@@ -209,6 +209,8 @@ try {
     const map = await readSignalListeningMapV1(access), topics = await readSignalListeningMentionTopicsV1(access);
     const study = flag("study") ? await getSignalStudyV1(pool, required("study")) : null;
     if (flag("study") && (!study || study.workspace_id !== access.workspace_id)) throw new Error("study not found in this workspace");
+    // Only a finished study: in one still asking, a mention without its three answers would read as outside the cut.
+    if (study && study.status !== "completed") throw new Error("the study is not finished");
     const base_map_id = topics.base_map_id ?? study?.base_map_id;
     if (!base_map_id) throw new Error("nothing to export: the brand has no finished cycle and no study was given");
     const names = new Map(map.themes.flatMap(theme => theme.topics.map(topic => [topic.topic_key, topic.name.original] as const)));
