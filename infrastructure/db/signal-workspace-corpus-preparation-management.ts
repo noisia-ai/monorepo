@@ -102,6 +102,46 @@ export async function loadSignalWorkspaceCorpusPreparationStoreV1(args: {
   };
 }
 
+/** Sets how many chunks of each text the workspace keeps: null keeps them all (the
+ * default), N keeps the first N. Only someone who may import into an active workspace
+ * can set it, and only before any of its texts is prepared: a prepared text keeps the
+ * manifest it was cut with. The workspace row is locked, and every preparation commit
+ * reads the setting under a shared lock on that row, so neither can pass the other. */
+export async function setSignalWorkspaceCorpusChunkLimitV1(args: {
+  database: SignalWorkspaceCorpusPreparationDatabaseV1; workspace_id: string; actor_user_id: string; max_chunks: number | null;
+}): Promise<{ max_chunks_per_root: number | null }> {
+  if (args.max_chunks !== null && (!Number.isSafeInteger(args.max_chunks) || args.max_chunks < 1 || args.max_chunks > 64)) {
+    throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_chunk_limit_invalid", 422);
+  }
+  const client = await args.database.connect();
+  try {
+    await client.query("BEGIN");
+    const capabilities = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client,
+      workspace_id: args.workspace_id, actor_user_id: args.actor_user_id });
+    if (!capabilities.can_view || !capabilities.can_import_mentions) {
+      throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_forbidden", 403);
+    }
+    const workspace = (await client.query<{ status: string }>(
+      "SELECT status FROM signal_workspaces WHERE id=$1::uuid FOR UPDATE", [args.workspace_id])).rows[0];
+    if (workspace?.status !== "active") throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_forbidden", 403);
+    const started = (await client.query<{ prepared: boolean; running: boolean }>(`SELECT
+      EXISTS(SELECT 1 FROM signal_corpus_text_assets WHERE workspace_id=$1::uuid AND chunks IS NOT NULL) prepared,
+      EXISTS(SELECT 1 FROM signal_corpus_preparation_runs WHERE workspace_id=$1::uuid AND status IN('queued','running')) running`,
+    [args.workspace_id])).rows[0]!;
+    if (started.prepared || started.running) throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_chunk_limit_after_preparation", 409);
+    await client.query(`UPDATE signal_workspaces SET updated_at=clock_timestamp(),metadata=CASE WHEN $2::int IS NULL
+        THEN metadata #- '{corpus_preparation,max_chunks_per_root}'
+        ELSE jsonb_set(jsonb_set(metadata,'{corpus_preparation}',COALESCE(metadata->'corpus_preparation','{}'::jsonb)),
+          '{corpus_preparation,max_chunks_per_root}',to_jsonb($2::int)) END
+      WHERE id=$1::uuid`, [args.workspace_id, args.max_chunks]);
+    await client.query("COMMIT");
+    return { max_chunks_per_root: args.max_chunks };
+  } catch (error) {
+    await client.query("ROLLBACK").catch(() => undefined);
+    throw error;
+  } finally { client.release(); }
+}
+
 /** Creates only the durable intent; snapshotting and processing belong to the Worker. */
 export async function requestSignalWorkspaceCorpusPreparationStoreV1(args: {
   database: SignalWorkspaceCorpusPreparationDatabaseV1; workspace_id: string;

@@ -173,9 +173,10 @@ export function validateSignalCorpusTextChunksV1(text:string,hash:string,chunks:
 }
 /** Workspace setting `metadata.corpus_preparation.max_chunks_per_root`: absent
  * keeps every chunk; 1..64 keeps the first N chunks of each text. */
-export async function readSignalWorkspaceCorpusChunkLimitV1(client:Pick<PoolClient,"query">,workspace_id:string):Promise<number|null> {
+export async function readSignalWorkspaceCorpusChunkLimitV1(client:Pick<PoolClient,"query">,workspace_id:string,lock=false):Promise<number|null> {
+  // A commit holds the workspace row shared, so the setting cannot change under the page it writes.
   const value=(await client.query<{value:string|null}>(
-    "SELECT metadata#>>'{corpus_preparation,max_chunks_per_root}' value FROM signal_workspaces WHERE id=$1::uuid",[workspace_id])).rows[0]?.value??null;
+    `SELECT metadata#>>'{corpus_preparation,max_chunks_per_root}' value FROM signal_workspaces WHERE id=$1::uuid${lock?" FOR SHARE":""}`,[workspace_id])).rows[0]?.value??null;
   if(value===null) return null;
   if(!/^[1-9][0-9]?$/u.test(value) || Number(value)>64) return fail("corpus_preparation_chunk_limit_invalid",422);
   return Number(value);
@@ -260,7 +261,7 @@ export async function commitSignalWorkspaceCorpusPreparationPageV1(args:{databas
         [run.workspace_id,args.assets.map(asset=>asset.text_sha256),SIGNAL_CORPUS_CHUNK_POLICY_V1])).rows;
       const byHash=new Map(fetched.map(asset=>[asset.text_sha256,asset]));
       const pending:Array<{text_sha256:string;chunks:SignalCorpusTextChunksV1}>=[];
-      const limit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id);
+      const limit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id,true);
       for(const entry of args.assets){
         const asset=byHash.get(entry.text_sha256);if(!asset)return fail("corpus_preparation_asset_not_found",404);
         validateSignalCorpusTextChunksV1(asset.full_text,entry.text_sha256,entry.chunks,limit);

@@ -74,15 +74,9 @@ async function main() {
       print(identity);
     } else if (mode === "chunk-limit") {
       const value = required("max-chunks"), limit = value === "all" ? null : Number(value);
-      if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1 || limit > 64)) throw new Error("operator_chunk_limit_invalid");
-      // Texts already prepared keep the manifest they were cut with, so this is set before the first preparation.
-      const prepared = (await pool.query<{ n: string }>("SELECT count(*)::text n FROM signal_corpus_text_assets WHERE workspace_id=$1::uuid AND chunks IS NOT NULL", [workspaceId()])).rows[0]!;
-      if (Number(prepared.n) > 0) throw new Error("operator_chunk_limit_after_preparation");
-      const updated = await pool.query(`UPDATE signal_workspaces SET updated_at=now(),metadata=CASE WHEN $2::int IS NULL
-          THEN metadata #- '{corpus_preparation,max_chunks_per_root}'
-          ELSE jsonb_set(jsonb_set(metadata,'{corpus_preparation}',COALESCE(metadata->'corpus_preparation','{}'::jsonb)),'{corpus_preparation,max_chunks_per_root}',to_jsonb($2::int)) END
-        WHERE id=$1::uuid`, [workspaceId(), limit]);
-      print({ updated: updated.rowCount, max_chunks_per_root: limit });
+      // Authorization, the lock against a running preparation and the refusal once texts are prepared are the store's.
+      const { setSignalWorkspaceCorpusChunkLimitV1 } = await import("../../infrastructure/db/index");
+      print(await setSignalWorkspaceCorpusChunkLimitV1({ database: pool, workspace_id: workspaceId(), actor_user_id: actor.id, max_chunks: limit }));
     } else if (mode === "import") {
       const path = required("file"), start = required("start"), end = required("end"), sourceId = required("source");
       if (![start, end].every(value => /^\d{4}-\d{2}-\d{2}$/u.test(value))) throw new Error("operator_import_period_invalid");
