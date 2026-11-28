@@ -35,6 +35,7 @@ import {
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
 } from "@noisia/db";
+import { resolveSignalStudyAxesV1 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1 } from "../src/providers/jev-paced-client";
 import { createListeningRawStoreV1, processSignalListeningRunV1, readListeningJevSettingsV1 } from "../src/workers/signal-listening-job";
@@ -229,7 +230,6 @@ try {
       if (!members.has(row.root_id)) members.set(row.root_id, []);
       members.get(row.root_id)!.push({ motive_key: row.motive_key, layer: layer.get(row.motive_key) ?? null });
     }
-    const line = (direction: string) => rules?.direction_min_probability_by?.[direction] ?? rules?.direction_min_probability ?? 0;
     const file = createWriteStream(join(out, "menciones.jsonl"), { mode: 0o600 });
     let written = 0, after = "00000000-0000-0000-0000-000000000000";
     for (;;) {
@@ -243,9 +243,14 @@ try {
       for (const mention of page) {
         const answer = axes.get(mention.root_id);
         const record = { ...mention, topics: held.get(mention.root_id) ?? { confirmed: [], probable: [] },
-          study: !study ? null : !answer ? { in_cut: false } : { in_cut: true, direction: answer.direction, direction_probability: answer.direction_probability,
-            direction_counts: answer.direction !== "none" && (answer.direction_probability ?? 0) >= line(answer.direction),
-            target: answer.target, use: answer.use, motives: members.get(mention.root_id) ?? [] } };
+          study: !study ? null : !answer ? { in_cut: false } : (() => {
+            // As the study counts it: a direction under its line is none, and for an alternative subject a rejection
+            // of the conventional category is a move toward the alternative. The classifier's own choice stays beside it.
+            const read = resolveSignalStudyAxesV1(study.subject, answer, rules!);
+            return { in_cut: true, direction: read.direction, direction_answered: read.source_direction, direction_probability: answer.direction_probability,
+              direction_counts: read.direction !== "none", counted_as: read.aggregate, target: answer.target, use: answer.use,
+              motives: members.get(mention.root_id) ?? [] };
+          })() };
         if (!file.write(`${JSON.stringify(record)}\n`)) await once(file, "drain");
         written += 1;
       }
