@@ -163,6 +163,51 @@ export async function readSignalListeningMapV1(access: Access & {
   });
 }
 
+export type SignalListeningMentionTopicsV1 = {
+  contract_version: "signal-listening-mention-topics-v1"; workspace_id: string; cycle_id: string | null; base_map_id: string | null;
+  /** The confirmation line and the start of the probable band the rows were read with. */
+  approval: number | null; probable: number | null;
+  rows: Array<{ root_id: string; topic_key: string; level: "confirmed" | "probable";
+    /** The classifier's probability; 1 or 0 where it chose between two topics; null where only a person put the mention there. */
+    probability: number | null; by_person: boolean }>;
+};
+/** What the reviewed map says of every mention, for a complete export: the topics that hold it and the ones in the
+ * probable band, after merges and corrections, as the map counts them. It reads no text. */
+export async function readSignalListeningMentionTopicsV1(access: Access): Promise<SignalListeningMentionTopicsV1> {
+  return shared.transaction(access.database, async client => {
+    await client.query("SET TRANSACTION READ ONLY");
+    await shared.authorize(client, access, "view");
+    const map = await finalMap(client, access.workspace_id);
+    const empty: SignalListeningMentionTopicsV1 = { contract_version: "signal-listening-mention-topics-v1", workspace_id: access.workspace_id,
+      cycle_id: null, base_map_id: null, approval: null, probable: null, rows: [] };
+    if (!map) return empty;
+    const probable = map.policy.probable ?? map.policy.approval, base = [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval];
+    // Three plain reads joined here: one statement that anti-joins the map against itself does not finish on a large brand.
+    const members = (await client.query<{ root_id: string; topic_key: string; by_person: boolean }>(
+      `WITH ${EFFECTIVE} SELECT root_id,topic_key,by_person FROM effective`, [...base, ...pairs(map.merged)])).rows;
+    const answers = (await client.query<{ root_id: string; topic_key: string; probability: number; ok: boolean }>(
+      `WITH ${cycles.VALID} SELECT root_id,topic_key,probability::float8 probability,ok FROM valid WHERE ok OR probability>=$5::real`, [...base, probable])).rows;
+    const corrected = new Set((await client.query<{ root_id: string; topic_key: string }>(`SELECT DISTINCT root_id,topic_key FROM signal_listening_human_edits
+      WHERE workspace_id=$1 AND operation IN('remove_label','add_label')`, [access.workspace_id])).rows.map(row => `${row.root_id}|${row.topic_key}`));
+    const now = (topic_key: string) => map.merged.get(topic_key) ?? topic_key, key = (root_id: string, topic_key: string) => `${root_id}|${topic_key}`;
+    const best = new Map<string, number>(), below = new Map<string, { root_id: string; topic_key: string; probability: number }>();
+    for (const answer of answers) {
+      const topic_key = now(answer.topic_key), id = key(answer.root_id, topic_key);
+      if ((best.get(id) ?? -1) < answer.probability) best.set(id, answer.probability);
+      // Probable, as the map counts it: below the line and not something a person already corrected there.
+      if (!answer.ok && !corrected.has(key(answer.root_id, answer.topic_key)) && !corrected.has(id)
+        && (below.get(id)?.probability ?? -1) < answer.probability) below.set(id, { root_id: answer.root_id, topic_key, probability: answer.probability });
+    }
+    const confirmed = new Set(members.map(member => key(member.root_id, member.topic_key)));
+    const rows: SignalListeningMentionTopicsV1["rows"] = [
+      ...members.map(member => ({ root_id: member.root_id, topic_key: member.topic_key, level: "confirmed" as const,
+        probability: best.get(key(member.root_id, member.topic_key)) ?? null, by_person: member.by_person })),
+      // A mention the topic already holds is not also probable in it.
+      ...[...below].filter(([id]) => !confirmed.has(id)).map(([, row]) => ({ ...row, level: "probable" as const, by_person: false }))];
+    return { ...empty, cycle_id: map.cycle_id, base_map_id: map.base_map_id, approval: map.policy.approval, probable: map.policy.probable ?? null, rows };
+  });
+}
+
 export type SignalListeningTopicMentionsV1 = {
   contract_version: "signal-listening-topic-mentions-v1"; workspace_id: string; topic_key: string; total: number;
   mentions: Array<{ root_id: string; text: string; url: string | null; platform: string | null; published_at: string | null;
