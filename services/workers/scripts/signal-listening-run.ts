@@ -20,7 +20,7 @@
  *   study-local  --study <uuid> [--steps <n>]                            advance a study in this process (no JEV pass)
  *   study-requeue --study <uuid>                                         put a failed study back in the queue; paid steps are kept
  *   promote  --workspace <uuid> --actor <uuid> --study <uuid> --motives <key,key>   carry motives to the defined topics
- *   export   --workspace <uuid> --actor <uuid> --out <dir> [--study <uuid>]            write the reviewed map, the study and one line per mention to private files
+ *   export   --workspace <uuid> --actor <uuid> --out <dir> [--study <uuid>] [--with-quotes]   write the reviewed map, the study and one line per mention to private files
  */
 import pg from "pg";
 import { randomUUID } from "node:crypto";
@@ -203,7 +203,8 @@ try {
     console.log(JSON.stringify(await promoteSignalStudyMotivesV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
       study_id: required("study"), motive_keys: required("motives").split(",").map(item => item.trim()).filter(Boolean) })));
   } else if (mode === "export") {
-    // Private files for an audit: identifiers, links and answers, never the text of a mention. Only counts are printed.
+    // Private files for an audit: identifiers, links and answers. No text of a mention is written unless the operator
+    // asks for the study's quotes with --with-quotes. Only counts are printed.
     const access = { database: pool, workspace_id: required("workspace"), actor_user_id: required("actor") }, out = required("out");
     mkdirSync(out, { recursive: true, mode: 0o700 });
     const map = await readSignalListeningMapV1(access), topics = await readSignalListeningMentionTopicsV1(access);
@@ -253,8 +254,13 @@ try {
     file.end();
     await once(file, "finish");
     writeFileSync(join(out, "mapa.json"), JSON.stringify(map, null, 1), { mode: 0o600 });
+    // The study's output carries excerpts of the posts it quotes: they are dropped here, and the mention each one comes from stays.
+    const quoted = rest.includes("--with-quotes"), output = study?.output ? structuredClone(study.output) as Record<string, any> : null;
+    if (output && !quoted) for (const motive of Array.isArray(output.motives) ? output.motives : []) {
+      for (const verbatim of Array.isArray(motive?.verbatims) ? motive.verbatims : []) delete verbatim.quote;
+    }
     if (study) writeFileSync(join(out, "estudio.json"), JSON.stringify({ id: study.id, name: study.name, status: study.status, subject: study.subject, cut: study.cut,
-      rules, spent_usd: study.spent_micro_usd / 1e6, output: study.output, motives }, null, 1), { mode: 0o600 });
+      rules, spent_usd: study.spent_micro_usd / 1e6, quotes_included: quoted, output, motives }, null, 1), { mode: 0o600 });
     console.log(JSON.stringify({ mentions: written, with_a_topic: held.size, cycle: topics.cycle_id !== null, topics: names.size,
       confirmed_rows: topics.rows.filter(row => row.level === "confirmed").length, probable_rows: topics.rows.filter(row => row.level === "probable").length,
       study: study ? { answered: axes.size, with_motive: members.size, motives: motives.length } : null }));
