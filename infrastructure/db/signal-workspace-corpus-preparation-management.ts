@@ -106,7 +106,8 @@ export async function loadSignalWorkspaceCorpusPreparationStoreV1(args: {
  * default), N keeps the first N. Only someone who may import into an active workspace
  * can set it, and only before any of its texts is prepared: a prepared text keeps the
  * manifest it was cut with. The workspace row is locked, and every preparation commit
- * reads the setting under a shared lock on that row, so neither can pass the other. */
+ * reads the setting under a shared lock on that row, so neither can pass the other.
+ * Interest decisions need the whole text and refuse a workspace that sets a limit. */
 export async function setSignalWorkspaceCorpusChunkLimitV1(args: {
   database: SignalWorkspaceCorpusPreparationDatabaseV1; workspace_id: string; actor_user_id: string; max_chunks: number | null;
 }): Promise<{ max_chunks_per_root: number | null }> {
