@@ -176,14 +176,22 @@ export async function readSignalWorkspaceCorpusChunkLimitV1(client:Pick<PoolClie
   if(!/^[1-9][0-9]?$/u.test(value) || Number(value)>64) return fail("corpus_preparation_chunk_limit_invalid",422);
   return Number(value);
 }
-/** The start of `source` that fits in `$2` UTF-16 code units, cut between characters: what the chunker
- * would give as its first chunks. With `$2` null, the whole text. The kept text is the prepared asset,
- * so every reader downstream sees a text its chunks cover in full. */
+/** The start of `source` that the chunker gives as its first `$2` chunks: each chunk takes up to 1,400
+ * UTF-16 code units and never splits a character, so the cut is found chunk by chunk, as the chunker
+ * finds it. With `$2` null, the whole text. The kept text is the prepared asset, so every reader
+ * downstream sees a text its chunks cover in full, in exactly that many chunks at most. */
 const ASTRAL = "U&'[\\+010000-\\+10FFFF]'";
 export const SIGNAL_CORPUS_KEPT_TEXT_SQL_V1 = (source:string) => `CASE
-  WHEN $2::int IS NULL OR char_length(${source})+regexp_count(${source},${ASTRAL})<=$2::int THEN ${source}
-  ELSE left(${source},(SELECT size FROM generate_series(LEAST($2::int,char_length(${source})),1,-1) size
-    WHERE size+regexp_count(left(${source},size),${ASTRAL})<=$2::int LIMIT 1)) END`;
+  WHEN $2::int IS NULL OR char_length(${source})+regexp_count(${source},${ASTRAL})<=1400 THEN ${source}
+  ELSE left(${source},(WITH RECURSIVE cut(chunks,taken) AS (
+      SELECT 0,0
+      UNION ALL
+      SELECT cut.chunks+1,cut.taken+step.size FROM cut
+      CROSS JOIN LATERAL (SELECT substr(${source},cut.taken+1) rest) tail
+      CROSS JOIN LATERAL (SELECT size FROM generate_series(LEAST(1400,char_length(tail.rest)),1,-1) size
+        WHERE size+regexp_count(left(tail.rest,size),${ASTRAL})<=1400 LIMIT 1) step
+      WHERE cut.chunks<$2::int AND cut.taken<char_length(${source}))
+    SELECT max(taken) FROM cut)) END`;
 const PAGE_TEXT_BYTES = 6 * 1024 * 1024;
 async function readPage(client:PoolClient,run:LockedRun,limit:number):Promise<SignalWorkspaceCorpusPreparationPageV1> {
   const candidates=(await client.query<SignalWorkspaceCorpusPreparationPageV1["items"][number]&{text_bytes:number}>(`
@@ -374,7 +382,7 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
         text_clean,published_at,language,country,platform,url FROM mentions WHERE id=roots.root_id OFFSET 0) root
         ON root.workspace_id=$1::uuid AND root.id=root.canonical_mention_id
       CROSS JOIN LATERAL (SELECT ${SIGNAL_CORPUS_KEPT_TEXT_SQL_V1("root.text_clean")} text) kept`,
-      [run.workspace_id,chunkLimit===null?null:chunkLimit*1400]);
+      [run.workspace_id,chunkLimit]);
     await client.query(`INSERT INTO signal_corpus_text_assets(workspace_id,text_sha256,chunk_policy_version,full_text)
       SELECT DISTINCT $1::uuid,asset_sha256,$2,full_text FROM corpus_preparation_snapshot_roots
       WHERE asset_sha256 IS NOT NULL ON CONFLICT(workspace_id,text_sha256,chunk_policy_version) DO NOTHING`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1]);

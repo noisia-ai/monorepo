@@ -123,15 +123,15 @@ export async function setSignalWorkspaceCorpusChunkLimitV1(args: {
     if (!capabilities.can_view || !capabilities.can_import_mentions) {
       throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_forbidden", 403);
     }
+    // The revision row first, then the workspace row: the order a preparation snapshot takes them in.
+    await client.query("INSERT INTO signal_corpus_preparation_input_state(workspace_id) VALUES($1::uuid) ON CONFLICT(workspace_id) DO NOTHING", [args.workspace_id]);
+    await client.query("SELECT workspace_id FROM signal_corpus_preparation_input_state WHERE workspace_id=$1::uuid FOR UPDATE", [args.workspace_id]);
     const workspace = (await client.query<{ status: string; current: string | null }>(
       `SELECT status,metadata#>>'{corpus_preparation,max_chunks_per_root}' current FROM signal_workspaces WHERE id=$1::uuid FOR UPDATE`,
       [args.workspace_id])).rows[0];
     if (workspace?.status !== "active") throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_forbidden", 403);
     const changed = (workspace.current === null ? null : Number(workspace.current)) !== args.max_chunks;
     if (changed) {
-      // The revision row first: it is the lock a snapshot and every writer of the corpus already take.
-      await client.query(`INSERT INTO signal_corpus_preparation_input_state(workspace_id) VALUES($1::uuid) ON CONFLICT(workspace_id) DO NOTHING`, [args.workspace_id]);
-      await client.query("SELECT workspace_id FROM signal_corpus_preparation_input_state WHERE workspace_id=$1::uuid FOR UPDATE", [args.workspace_id]);
       await client.query(`UPDATE signal_workspaces SET updated_at=clock_timestamp(),metadata=CASE WHEN $2::int IS NULL
           THEN metadata #- '{corpus_preparation,max_chunks_per_root}'
           ELSE jsonb_set(jsonb_set(metadata,'{corpus_preparation}',COALESCE(metadata->'corpus_preparation','{}'::jsonb)),
