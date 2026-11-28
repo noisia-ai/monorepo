@@ -68,7 +68,7 @@ export async function signalWorkspaceCorpusPreparationJobV1(
           throw new Error("corpus_preparation_asset_hash_mismatch");
         }
         if (!asset.chunks) prepared.set(asset.text_sha256,
-          prepareWorkspaceCorpusTextChunksV1(asset.text, asset.text_sha256));
+          prepareWorkspaceCorpusTextChunksV1(asset.text, asset.text_sha256, { max_chunks: asset.chunk_limit ?? null }));
       }
       const next = await store.commitPage({ database, lease, page,
         assets: Array.from(prepared, ([text_sha256, chunks]) => ({ text_sha256, chunks })) });

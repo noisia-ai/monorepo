@@ -9,15 +9,25 @@ export type WorkspaceCorpusTextChunksV1 = {
   max_code_units: typeof WORKSPACE_CORPUS_TEXT_CHUNK_SIZE_V1;
   text_sha256: string;
   code_units: number;
+  /** Present only when the workspace keeps the first N chunks of each text. */
+  chunk_limit?: number;
   chunks: Array<{ start: number; end: number; sha256: string }>;
 };
+export const WORKSPACE_CORPUS_TEXT_CHUNK_LIMIT_MAX_V1 = 64;
 
 /** Offsets reference the immutable asset, preserving whitespace and complete text.
- * No provider tokenizer, overlap, text copies in the result, or total chunk limit. */
+ * No provider tokenizer, overlap or text copies in the result. By default every
+ * chunk is kept; a workspace may keep only the first `max_chunks` of each text,
+ * and the manifest then says so in `chunk_limit`. */
 export function prepareWorkspaceCorpusTextChunksV1(
   text: string,
-  expectedHash: string
+  expectedHash: string,
+  options: { max_chunks?: number | null } = {}
 ): WorkspaceCorpusTextChunksV1 {
+  const limit = options.max_chunks ?? null;
+  if (limit !== null && (!Number.isSafeInteger(limit) || limit < 1 || limit > WORKSPACE_CORPUS_TEXT_CHUNK_LIMIT_MAX_V1)) {
+    throw new Error("corpus_preparation_chunk_limit_invalid");
+  }
   const textHash = sha256(text);
   if (!/^sha256:[0-9a-f]{64}$/u.test(expectedHash) || textHash !== expectedHash) {
     throw new Error("corpus_preparation_asset_hash_mismatch");
@@ -30,6 +40,7 @@ export function prepareWorkspaceCorpusTextChunksV1(
       && isLowSurrogate(text.charCodeAt(end))) end -= 1;
     chunks.push({ start, end, sha256: sha256(text.slice(start, end)) });
     start = end;
+    if (limit !== null && chunks.length === limit) break;
   }
   return {
     contract_version: WORKSPACE_CORPUS_TEXT_CHUNK_POLICY_V1,
@@ -37,6 +48,7 @@ export function prepareWorkspaceCorpusTextChunksV1(
     max_code_units: WORKSPACE_CORPUS_TEXT_CHUNK_SIZE_V1,
     text_sha256: textHash,
     code_units: text.length,
+    ...(limit === null ? {} : { chunk_limit: limit }),
     chunks
   };
 }

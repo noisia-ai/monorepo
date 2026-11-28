@@ -16,6 +16,7 @@ export type SignalCorpusTextChunksV1 = {
   max_code_units: 1400;
   text_sha256: string;
   code_units: number;
+  chunk_limit?: number;
   chunks: Array<{ start: number; end: number; sha256: string }>;
 };
 export type SignalWorkspaceCorpusPreparationCountsV1 = {
@@ -151,10 +152,14 @@ export async function claimSignalWorkspaceCorpusPreparationRunV1(args:{database:
   });
 }
 
-export function validateSignalCorpusTextChunksV1(text:string,hash:string,chunks:SignalCorpusTextChunksV1):void {
+/** `limit` is the workspace's setting: null keeps every chunk (the default), N
+ * keeps the first N. A manifest must say the limit it was cut with, and that
+ * must be the workspace's, so a text is never prepared two ways. */
+export function validateSignalCorpusTextChunksV1(text:string,hash:string,chunks:SignalCorpusTextChunksV1,limit:number|null=null):void {
   if(digest(text)!==hash || chunks?.contract_version!==SIGNAL_CORPUS_CHUNK_POLICY_V1 || chunks.offset_unit!=="utf16"
     || chunks.max_code_units!==1400 || chunks.text_sha256!==hash || chunks.code_units!==text.length
-    || !Array.isArray(chunks.chunks)) fail("corpus_preparation_chunk_integrity_failed",422);
+    || !Array.isArray(chunks.chunks) || (chunks.chunk_limit??null)!==limit
+    || (limit!==null && chunks.chunks.length>limit)) fail("corpus_preparation_chunk_integrity_failed",422);
   let cursor=0;
   for(const chunk of chunks.chunks) {
     const end=chunk.end;
@@ -164,7 +169,16 @@ export function validateSignalCorpusTextChunksV1(text:string,hash:string,chunks:
       ||digest(text.slice(cursor,end))!==chunk.sha256) fail("corpus_preparation_chunk_integrity_failed",422);
     cursor=end;
   }
-  if(cursor!==text.length) fail("corpus_preparation_chunk_integrity_failed",422);
+  if(cursor!==text.length && !(limit!==null && chunks.chunks.length===limit)) fail("corpus_preparation_chunk_integrity_failed",422);
+}
+/** Workspace setting `metadata.corpus_preparation.max_chunks_per_root`: absent
+ * keeps every chunk; 1..64 keeps the first N chunks of each text. */
+export async function readSignalWorkspaceCorpusChunkLimitV1(client:Pick<PoolClient,"query">,workspace_id:string):Promise<number|null> {
+  const value=(await client.query<{value:string|null}>(
+    "SELECT metadata#>>'{corpus_preparation,max_chunks_per_root}' value FROM signal_workspaces WHERE id=$1::uuid",[workspace_id])).rows[0]?.value??null;
+  if(value===null) return null;
+  if(!/^[1-9][0-9]?$/u.test(value) || Number(value)>64) return fail("corpus_preparation_chunk_limit_invalid",422);
+  return Number(value);
 }
 const PAGE_TEXT_BYTES = 6 * 1024 * 1024;
 async function readPage(client:PoolClient,run:LockedRun,limit:number):Promise<SignalWorkspaceCorpusPreparationPageV1> {
@@ -210,7 +224,7 @@ export async function readSignalWorkspaceCorpusPreparationAssetV1(args:{database
     return asset;
   });
 }
-export async function readSignalWorkspaceCorpusPreparationAssetsV1(args:{database:SignalWorkspaceCorpusPreparationDatabaseV1;lease:SignalWorkspaceCorpusPreparationLeaseV1;page:SignalWorkspaceCorpusPreparationPageV1}):Promise<Array<{text:string;text_sha256:string;chunks:SignalCorpusTextChunksV1|null}>> {
+export async function readSignalWorkspaceCorpusPreparationAssetsV1(args:{database:SignalWorkspaceCorpusPreparationDatabaseV1;lease:SignalWorkspaceCorpusPreparationLeaseV1;page:SignalWorkspaceCorpusPreparationPageV1}):Promise<Array<{text:string;text_sha256:string;chunks:SignalCorpusTextChunksV1|null;chunk_limit?:number|null}>> {
   return transaction(args.database,async client=>{
     const run=await lockedLease(client,args.lease);
     if(run.phase!=="chunking"||args.page.cursor!==run.cursor_root_id||args.page.items.length>100)
@@ -220,9 +234,11 @@ export async function readSignalWorkspaceCorpusPreparationAssetsV1(args:{databas
       ||actual.items.some((item,i)=>item.root_id!==args.page.items[i]?.root_id))return fail("corpus_preparation_checkpoint_conflict");
     const hashes=[...new Set(actual.items.filter(item=>item.asset_sha256 && !item.asset_ready).map(item=>item.asset_sha256!))];
     if(hashes.length===0)return [];
+    const chunk_limit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id);
     return (await client.query<{text:string;text_sha256:string;chunks:SignalCorpusTextChunksV1|null}>(`
       SELECT full_text text,text_sha256,chunks FROM signal_corpus_text_assets WHERE workspace_id=$1::uuid
-        AND text_sha256=ANY($2::text[]) AND chunk_policy_version=$3`,[run.workspace_id,hashes,SIGNAL_CORPUS_CHUNK_POLICY_V1])).rows;
+        AND text_sha256=ANY($2::text[]) AND chunk_policy_version=$3`,[run.workspace_id,hashes,SIGNAL_CORPUS_CHUNK_POLICY_V1])).rows
+      .map(asset=>({...asset,chunk_limit}));
   });
 }
 export async function commitSignalWorkspaceCorpusPreparationPageV1(args:{database:SignalWorkspaceCorpusPreparationDatabaseV1;lease:SignalWorkspaceCorpusPreparationLeaseV1;page:SignalWorkspaceCorpusPreparationPageV1;assets:Array<{text_sha256:string;chunks:SignalCorpusTextChunksV1}>}):Promise<SignalWorkspaceCorpusPreparationLeaseV1> {
@@ -244,9 +260,10 @@ export async function commitSignalWorkspaceCorpusPreparationPageV1(args:{databas
         [run.workspace_id,args.assets.map(asset=>asset.text_sha256),SIGNAL_CORPUS_CHUNK_POLICY_V1])).rows;
       const byHash=new Map(fetched.map(asset=>[asset.text_sha256,asset]));
       const pending:Array<{text_sha256:string;chunks:SignalCorpusTextChunksV1}>=[];
+      const limit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id);
       for(const entry of args.assets){
         const asset=byHash.get(entry.text_sha256);if(!asset)return fail("corpus_preparation_asset_not_found",404);
-        validateSignalCorpusTextChunksV1(asset.full_text,entry.text_sha256,entry.chunks);
+        validateSignalCorpusTextChunksV1(asset.full_text,entry.text_sha256,entry.chunks,limit);
         if(asset.chunks===null)pending.push(entry);
         else if(!isDeepStrictEqual(asset.chunks,entry.chunks))return fail("corpus_preparation_chunk_integrity_failed",422);
       }
