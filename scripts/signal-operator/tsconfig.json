@@ -1,0 +1,5 @@
+{
+  "extends": "../../apps/studio/tsconfig.json",
+  "compilerOptions": { "baseUrl": "../../apps/studio", "incremental": false, "noEmit": true },
+  "include": ["./*.ts"]
+}

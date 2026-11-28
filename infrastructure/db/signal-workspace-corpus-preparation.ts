@@ -166,6 +166,32 @@ export function validateSignalCorpusTextChunksV1(text:string,hash:string,chunks:
   }
   if(cursor!==text.length) fail("corpus_preparation_chunk_integrity_failed",422);
 }
+/** Workspace setting `metadata.corpus_preparation.max_chunks_per_root`: absent prepares each text whole;
+ * 1..64 prepares only its start, as long as that many chunks. A snapshot reads it under a shared lock
+ * on the workspace row, so it cannot change under the texts the snapshot seals. */
+export async function readSignalWorkspaceCorpusChunkLimitV1(client:Pick<PoolClient,"query">,workspace_id:string,lock=false):Promise<number|null> {
+  const value=(await client.query<{value:string|null}>(
+    `SELECT metadata#>>'{corpus_preparation,max_chunks_per_root}' value FROM signal_workspaces WHERE id=$1::uuid${lock?" FOR SHARE":""}`,[workspace_id])).rows[0]?.value??null;
+  if(value===null) return null;
+  if(!/^[1-9][0-9]?$/u.test(value) || Number(value)>64) return fail("corpus_preparation_chunk_limit_invalid",422);
+  return Number(value);
+}
+/** The start of `source` that the chunker gives as its first `$2` chunks: each chunk takes up to 1,400
+ * UTF-16 code units and never splits a character, so the cut is found chunk by chunk, as the chunker
+ * finds it. With `$2` null, the whole text. The kept text is the prepared asset, so every reader
+ * downstream sees a text its chunks cover in full, in exactly that many chunks at most. */
+const ASTRAL = "U&'[\\+010000-\\+10FFFF]'";
+export const SIGNAL_CORPUS_KEPT_TEXT_SQL_V1 = (source:string) => `CASE
+  WHEN $2::int IS NULL OR char_length(${source})+regexp_count(${source},${ASTRAL})<=1400 THEN ${source}
+  ELSE left(${source},(WITH RECURSIVE cut(chunks,taken) AS (
+      SELECT 0,0
+      UNION ALL
+      SELECT cut.chunks+1,cut.taken+step.size FROM cut
+      CROSS JOIN LATERAL (SELECT substr(${source},cut.taken+1) rest) tail
+      CROSS JOIN LATERAL (SELECT size FROM generate_series(LEAST(1400,char_length(tail.rest)),1,-1) size
+        WHERE size+regexp_count(left(tail.rest,size),${ASTRAL})<=1400 LIMIT 1) step
+      WHERE cut.chunks<$2::int AND cut.taken<char_length(${source}))
+    SELECT max(taken) FROM cut)) END`;
 const PAGE_TEXT_BYTES = 6 * 1024 * 1024;
 async function readPage(client:PoolClient,run:LockedRun,limit:number):Promise<SignalWorkspaceCorpusPreparationPageV1> {
   const candidates=(await client.query<SignalWorkspaceCorpusPreparationPageV1["items"][number]&{text_bytes:number}>(`
@@ -309,6 +335,7 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
       LEFT JOIN signal_licensing_policies licensing ON licensing.id=binding.licensing_policy_id
         AND licensing.workspace_id=$1::uuid AND licensing.status='active' AND licensing.effective_from<=now()
         AND (licensing.effective_to IS NULL OR licensing.effective_to>now())`,[run.workspace_id]);
+    const chunkLimit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id,true);
     await client.query(`CREATE TEMP TABLE corpus_preparation_snapshot_roots ON COMMIT DROP AS
       WITH paths AS (
         SELECT origin.canonical_mention_id root_id,membership.import_batch_id,membership.data_source_id,
@@ -344,16 +371,18 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
           WHEN NOT roots.authorized THEN 'rights_blocked'
           WHEN NULLIF(btrim(root.text_clean),'') IS NULL THEN 'missing_text' ELSE 'eligible' END disposition,
         CASE WHEN root.inclusion_status='included' AND roots.authorized AND NULLIF(btrim(root.text_clean),'') IS NOT NULL
-          THEN 'sha256:'||encode(sha256(convert_to(root.text_clean,'UTF8')),'hex') ELSE NULL END asset_sha256,
+          THEN 'sha256:'||encode(sha256(convert_to(kept.text,'UTF8')),'hex') ELSE NULL END asset_sha256,
         CASE WHEN root.inclusion_status='included' AND roots.authorized AND NULLIF(btrim(root.text_clean),'') IS NOT NULL
-          THEN root.text_clean ELSE NULL END full_text,
+          THEN kept.text ELSE NULL END full_text,
         jsonb_build_object('inclusion_status',root.inclusion_status,'exclusion_reason',root.exclusion_reason,
           'published_at',root.published_at,'language',root.language,'country',root.country,'platform',root.platform,
           'url',root.url,'text_sha256','sha256:'||encode(sha256(convert_to(root.text_clean,'UTF8')),'hex')) root_metadata,
         roots.provenance,roots.semantic_eligible
       FROM roots JOIN LATERAL (SELECT id,workspace_id,canonical_mention_id,inclusion_status,exclusion_reason,
         text_clean,published_at,language,country,platform,url FROM mentions WHERE id=roots.root_id OFFSET 0) root
-        ON root.workspace_id=$1::uuid AND root.id=root.canonical_mention_id`,[run.workspace_id]);
+        ON root.workspace_id=$1::uuid AND root.id=root.canonical_mention_id
+      CROSS JOIN LATERAL (SELECT ${SIGNAL_CORPUS_KEPT_TEXT_SQL_V1("root.text_clean")} text) kept`,
+      [run.workspace_id,chunkLimit]);
     await client.query(`INSERT INTO signal_corpus_text_assets(workspace_id,text_sha256,chunk_policy_version,full_text)
       SELECT DISTINCT $1::uuid,asset_sha256,$2,full_text FROM corpus_preparation_snapshot_roots
       WHERE asset_sha256 IS NOT NULL ON CONFLICT(workspace_id,text_sha256,chunk_policy_version) DO NOTHING`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1]);

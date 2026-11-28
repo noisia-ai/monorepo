@@ -20,17 +20,22 @@
  *   study-local  --study <uuid> [--steps <n>]                            advance a study in this process (no JEV pass)
  *   study-requeue --study <uuid>                                         put a failed study back in the queue; paid steps are kept
  *   promote  --workspace <uuid> --actor <uuid> --study <uuid> --motives <key,key>   carry motives to the defined topics
+ *   export   --workspace <uuid> --actor <uuid> --out <dir> [--study <uuid>] [--with-quotes]   write the reviewed map, the study and one line per mention to private files
  */
 import pg from "pg";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { once } from "node:events";
+import { join } from "node:path";
 import {
+  readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
   claimSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
 } from "@noisia/db";
+import { resolveSignalStudyAxesV1 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1 } from "../src/providers/jev-paced-client";
 import { createListeningRawStoreV1, processSignalListeningRunV1, readListeningJevSettingsV1 } from "../src/workers/signal-listening-job";
@@ -198,5 +203,71 @@ try {
   } else if (mode === "promote") {
     console.log(JSON.stringify(await promoteSignalStudyMotivesV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
       study_id: required("study"), motive_keys: required("motives").split(",").map(item => item.trim()).filter(Boolean) })));
-  } else throw new Error("usage: signal-listening-run.ts request|status|local|requeue|import|estimate|question|listen|metrics|cycle|cycle-status|cycle-local|study|study-recount|study-status|study-local|study-requeue|promote");
+  } else if (mode === "export") {
+    // Private files for an audit: identifiers, links and answers. No text of a mention is written unless the operator
+    // asks for the study's quotes with --with-quotes. Only counts are printed.
+    const access = { database: pool, workspace_id: required("workspace"), actor_user_id: required("actor") }, out = required("out");
+    mkdirSync(out, { recursive: true, mode: 0o700 });
+    const map = await readSignalListeningMapV1(access), topics = await readSignalListeningMentionTopicsV1(access);
+    const study = flag("study") ? await getSignalStudyV1(pool, required("study")) : null;
+    if (flag("study") && (!study || study.workspace_id !== access.workspace_id)) throw new Error("study not found in this workspace");
+    // Only a finished study: in one still asking, a mention without its three answers would read as outside the cut.
+    if (study && study.status !== "completed") throw new Error("the study is not finished");
+    const base_map_id = topics.base_map_id ?? study?.base_map_id;
+    if (!base_map_id) throw new Error("nothing to export: the brand has no finished cycle and no study was given");
+    const names = new Map(map.themes.flatMap(theme => theme.topics.map(topic => [topic.topic_key, topic.name.original] as const)));
+    const held = new Map<string, { confirmed: unknown[]; probable: unknown[] }>();
+    for (const row of topics.rows) {
+      if (!held.has(row.root_id)) held.set(row.root_id, { confirmed: [], probable: [] });
+      held.get(row.root_id)![row.level].push({ topic_key: row.topic_key, name: names.get(row.topic_key) ?? null, probability: row.probability,
+        ...(row.by_person ? { by_person: true } : {}) });
+    }
+    const rules = study ? signalStudyRulesOfV1(study) : null, motives = study ? await listSignalStudyMotivesV1(pool, study.id) : [];
+    const layer = new Map(motives.map(motive => [motive.motive_key, motive.layer]));
+    const axes = new Map((study ? await readSignalStudyAxesV1(pool, study) : []).map(row => [row.root_id, row]));
+    const members = new Map<string, Array<{ motive_key: string; layer: string | null }>>();
+    for (const row of study ? await readSignalStudyMembershipsV1(pool, study) : []) {
+      if (!members.has(row.root_id)) members.set(row.root_id, []);
+      members.get(row.root_id)!.push({ motive_key: row.motive_key, layer: layer.get(row.motive_key) ?? null });
+    }
+    const file = createWriteStream(join(out, "menciones.jsonl"), { mode: 0o600 });
+    let written = 0, after = "00000000-0000-0000-0000-000000000000";
+    for (;;) {
+      const page = (await pool.query<{ root_id: string; provider_record_id: string | null; url: string | null; platform: string | null; content_type: string | null;
+        country: string | null; language: string | null; published_at: string | null; inclusion_status: string; exclusion_reason: string | null; in_map: boolean }>(
+        `SELECT mention.id root_id,mention.provider_record_id,mention.url,COALESCE(mention.resolved_platform,mention.platform) platform,mention.content_type,
+          mention.country,mention.language,mention.published_at::text,mention.inclusion_status,mention.exclusion_reason,(item.root_id IS NOT NULL) in_map
+        FROM mentions mention LEFT JOIN signal_mass_labeling_items item ON item.workspace_id=mention.workspace_id AND item.map_id=$2 AND item.root_id=mention.id
+        WHERE mention.workspace_id=$1 AND mention.id>$3::uuid ORDER BY mention.id LIMIT 5000`, [access.workspace_id, base_map_id, after])).rows;
+      if (!page.length) break;
+      for (const mention of page) {
+        const answer = axes.get(mention.root_id);
+        const record = { ...mention, topics: held.get(mention.root_id) ?? { confirmed: [], probable: [] },
+          study: !study ? null : !answer ? { in_cut: false } : (() => {
+            // As the study counts it: a direction under its line is none, and for an alternative subject a rejection
+            // of the conventional category is a move toward the alternative. The classifier's own choice stays beside it.
+            const read = resolveSignalStudyAxesV1(study.subject, answer, rules!);
+            return { in_cut: true, direction: read.direction, direction_answered: read.source_direction, direction_probability: answer.direction_probability,
+              direction_counts: read.direction !== "none", counted_as: read.aggregate, target: answer.target, use: answer.use,
+              motives: members.get(mention.root_id) ?? [] };
+          })() };
+        if (!file.write(`${JSON.stringify(record)}\n`)) await once(file, "drain");
+        written += 1;
+      }
+      after = page.at(-1)!.root_id;
+    }
+    file.end();
+    await once(file, "finish");
+    writeFileSync(join(out, "mapa.json"), JSON.stringify(map, null, 1), { mode: 0o600 });
+    // The study's output carries excerpts of the posts it quotes: they are dropped here, and the mention each one comes from stays.
+    const quoted = rest.includes("--with-quotes"), output = study?.output ? structuredClone(study.output) as Record<string, any> : null;
+    if (output && !quoted) for (const motive of Array.isArray(output.motives) ? output.motives : []) {
+      for (const verbatim of Array.isArray(motive?.verbatims) ? motive.verbatims : []) delete verbatim.quote;
+    }
+    if (study) writeFileSync(join(out, "estudio.json"), JSON.stringify({ id: study.id, name: study.name, status: study.status, subject: study.subject, cut: study.cut,
+      rules, spent_usd: study.spent_micro_usd / 1e6, quotes_included: quoted, output, motives }, null, 1), { mode: 0o600 });
+    console.log(JSON.stringify({ mentions: written, with_a_topic: held.size, cycle: topics.cycle_id !== null, topics: names.size,
+      confirmed_rows: topics.rows.filter(row => row.level === "confirmed").length, probable_rows: topics.rows.filter(row => row.level === "probable").length,
+      study: study ? { answered: axes.size, with_motive: members.size, motives: motives.length } : null }));
+  } else throw new Error("usage: signal-listening-run.ts request|status|local|requeue|import|estimate|question|listen|metrics|cycle|cycle-status|cycle-local|study|study-recount|study-status|study-local|study-requeue|promote|export");
 } finally { await pool.end(); }
