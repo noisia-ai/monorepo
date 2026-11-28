@@ -87,13 +87,15 @@ async function main() {
       if (!source) throw new Error("operator_source_unavailable");
       const digest = createHash("sha256");
       for await (const chunk of createReadStream(path)) digest.update(chunk);
-      const key = `operator-import-${digest.digest("hex")}`;
+      // One key per distinct import: the same bytes into another source, slot, period or file name is another import.
+      const slotKey = flag("slot") ?? "primary-brand";
+      const key = `operator-import-${createHash("sha256").update(JSON.stringify([digest.digest("hex"), sourceId, slotKey, start, end, basename(path)])).digest("hex")}`;
       const { createWorkspaceImportUploadV1, finalizeWorkspaceImportUploadV1, retryWorkspaceImportFromStorageV1 } = await import("../../apps/studio/src/lib/data-os/workspace-async-import");
       const { uploadWorkspaceImportMultipartStreamV1 } = await import("../../apps/studio/src/lib/data-os/workspace-import-storage");
       const access = { workspace, actor, access: "manual-import" as const, sourceId };
       const created = await createWorkspaceImportUploadV1({ ...access, fileName: basename(path), fileSizeBytes: statSync(path).size, contentType: "text/csv",
         idempotencyKey: key, contentRevisionMode: "append_only", contributedByStudyCorpusId: null, supersedesImportBatchId: null,
-        acquisition: { sourceKey: source.source_key, slotKey: flag("slot") ?? "primary-brand",
+        acquisition: { sourceKey: source.source_key, slotKey,
           queryEvidence: { class: "unavailable", queryVersion: null, reason: "provider_did_not_embed_query" },
           period: { start, end, timezone: workspace.timezone } } });
       let batchId = created.batch.id;
