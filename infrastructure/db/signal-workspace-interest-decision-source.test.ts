@@ -96,11 +96,6 @@ test("text, coverage and current rights fail closed", () => {
     chunks: { ...base.chunks, chunks: [{ ...chunk, end: chunk.end - 1 }] } }, source, interest), /chunks_invalid/);
 });
 
-test("a workspace that keeps only the first chunks of each text is refused by name", () => {
-  assert.throws(() => verifySignalWorkspaceInterestDecisionRootV1({ ...base,
-    chunks: { ...base.chunks, chunk_limit: 1 } }, source, interest), /workspace_interest_source_chunk_limit_unsupported/);
-});
-
 test("malformed source request never touches the database", async () => {
   const database = { connect: async () => { throw new Error("unexpected connection"); } };
   await assert.rejects(readSignalWorkspaceInterestDecisionSourcePageV1({ database: database as never,

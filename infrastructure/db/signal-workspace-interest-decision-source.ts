@@ -82,7 +82,7 @@ type Run = {
 type Row = {
   root_id: string; fingerprint: string; root_correction_digest: string;
   asset_sha256: string; full_text: string | null;
-  chunks: { contract_version: string; text_sha256: string; offset_unit: string; chunk_limit?: number;
+  chunks: { contract_version: string; text_sha256: string; offset_unit: string;
     chunks: Array<{ start: number; end: number; sha256: string }> } | null;
   item_evidence: Record<string, unknown>; item_state: string;
   rights_ok: boolean; text_current: boolean;
@@ -99,9 +99,6 @@ export function verifySignalWorkspaceInterestDecisionRootV1(row: Row, source: Ru
     || row.chunks.text_sha256 !== row.asset_sha256 || row.chunks.offset_unit !== "utf16"
     || !Array.isArray(row.chunks.chunks) || !row.chunks.chunks.length
     || !row.rights_ok || !row.text_current) return fail("workspace_interest_source_integrity_invalid", 409);
-  // Interest decisions read and seal the whole text. A workspace that keeps only the first
-  // chunks of each text is refused by name here, not as a broken source.
-  if (row.chunks.chunk_limit !== undefined) return fail("workspace_interest_source_chunk_limit_unsupported", 409);
   const refs = row.chunks.chunks, chunks: SignalWorkspaceInterestDecisionChunkV1[] = [];
   const coverage = createHash("sha256");
   let offset = 0;

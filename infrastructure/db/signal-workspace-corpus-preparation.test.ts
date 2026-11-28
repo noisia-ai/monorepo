@@ -31,16 +31,3 @@ test("changed asset, wrong hash, altered policy and empty coverage fail closed",
  }
  assert.throws(()=>validateSignalCorpusTextChunksV1(text+" changed",hash(text),good),/corpus_preparation_chunk_integrity_failed/);
 });
-test("a workspace that keeps the first chunks accepts only manifests cut with its own limit",()=>{
- const text="x".repeat(1400*3+7);
- const first={...metadata(text,[[0,1400]]),chunk_limit:1};
- validateSignalCorpusTextChunksV1(text,hash(text),first,1);
- // The default keeps every chunk: a cut manifest is refused, and so is a full one where a limit is set.
- assert.throws(()=>validateSignalCorpusTextChunksV1(text,hash(text),first),/corpus_preparation_chunk_integrity_failed/);
- const full=metadata(text,[[0,1400],[1400,2800],[2800,4200],[4200,text.length]]);
- assert.throws(()=>validateSignalCorpusTextChunksV1(text,hash(text),full,1),/corpus_preparation_chunk_integrity_failed/);
- assert.throws(()=>validateSignalCorpusTextChunksV1(text,hash(text),{...full,chunk_limit:2},2),/corpus_preparation_chunk_integrity_failed/);
- assert.throws(()=>validateSignalCorpusTextChunksV1(text,hash(text),{...first,chunk_limit:2},2),/corpus_preparation_chunk_integrity_failed/);
- // A text shorter than the limit is still covered in full.
- const short="short text";validateSignalCorpusTextChunksV1(short,hash(short),{...metadata(short,[[0,short.length]]),chunk_limit:1},1);
-});

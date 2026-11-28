@@ -43,20 +43,3 @@ test("preparation rejects changed asset bytes instead of generating metadata for
     /corpus_preparation_asset_hash_mismatch/u);
   assert.deepEqual(prepareWorkspaceCorpusTextChunksV1("", hash("")).chunks, []);
 });
-
-test("a chunk limit keeps the first chunks and says so; the default keeps them all", () => {
-  const text = "x".repeat(1_400 * 3 + 7);
-  const full = prepareWorkspaceCorpusTextChunksV1(text, hash(text));
-  assert.equal(full.chunks.length, 4);
-  assert.equal(Object.hasOwn(full, "chunk_limit"), false);
-  const first = prepareWorkspaceCorpusTextChunksV1(text, hash(text), { max_chunks: 1 });
-  assert.deepEqual(first.chunks, full.chunks.slice(0, 1));
-  assert.equal(first.chunk_limit, 1);
-  assert.equal(first.code_units, text.length);
-  const short = prepareWorkspaceCorpusTextChunksV1("short", hash("short"), { max_chunks: 1 });
-  assert.equal(short.chunks.length, 1);
-  assert.equal(short.chunks[0]!.end, 5);
-  for (const invalid of [0, -1, 1.5, 65]) {
-    assert.throws(() => prepareWorkspaceCorpusTextChunksV1(text, hash(text), { max_chunks: invalid }), /corpus_preparation_chunk_limit_invalid/u);
-  }
-});

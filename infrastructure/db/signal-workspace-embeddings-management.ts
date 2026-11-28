@@ -111,7 +111,7 @@ async function quote(queryable: SignalWorkspaceEmbeddingsQueryableV1, workspace:
     SELECT item.asset_sha256,count(*) root_count FROM signal_corpus_preparation_items item JOIN prepared ON prepared.id=item.run_id
       WHERE item.disposition='eligible' GROUP BY item.asset_sha256
   ), sizes AS MATERIALIZED (
-    SELECT assets.asset_sha256,assets.root_count,LEAST(min(octet_length(text.full_text)),count(*)*4200)::bigint full_text_bytes,
+    SELECT assets.asset_sha256,assets.root_count,min(octet_length(text.full_text))::bigint full_text_bytes,
       count(*) chunk_count,count(cache.chunk_sha256) cached_count
     FROM assets JOIN signal_corpus_text_assets text ON text.workspace_id=$1::uuid AND text.text_sha256=assets.asset_sha256 AND text.chunk_policy_version=$2
     CROSS JOIN LATERAL jsonb_array_elements(text.chunks->'chunks') chunk

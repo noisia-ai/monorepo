@@ -16,7 +16,6 @@ export type SignalCorpusTextChunksV1 = {
   max_code_units: 1400;
   text_sha256: string;
   code_units: number;
-  chunk_limit?: number;
   chunks: Array<{ start: number; end: number; sha256: string }>;
 };
 export type SignalWorkspaceCorpusPreparationCountsV1 = {
@@ -152,14 +151,10 @@ export async function claimSignalWorkspaceCorpusPreparationRunV1(args:{database:
   });
 }
 
-/** `limit` is the workspace's setting: null keeps every chunk (the default), N
- * keeps the first N. A manifest must say the limit it was cut with, and that
- * must be the workspace's, so a text is never prepared two ways. */
-export function validateSignalCorpusTextChunksV1(text:string,hash:string,chunks:SignalCorpusTextChunksV1,limit:number|null=null):void {
+export function validateSignalCorpusTextChunksV1(text:string,hash:string,chunks:SignalCorpusTextChunksV1):void {
   if(digest(text)!==hash || chunks?.contract_version!==SIGNAL_CORPUS_CHUNK_POLICY_V1 || chunks.offset_unit!=="utf16"
     || chunks.max_code_units!==1400 || chunks.text_sha256!==hash || chunks.code_units!==text.length
-    || !Array.isArray(chunks.chunks) || (chunks.chunk_limit??null)!==limit
-    || (limit!==null && chunks.chunks.length>limit)) fail("corpus_preparation_chunk_integrity_failed",422);
+    || !Array.isArray(chunks.chunks)) fail("corpus_preparation_chunk_integrity_failed",422);
   let cursor=0;
   for(const chunk of chunks.chunks) {
     const end=chunk.end;
@@ -169,18 +164,26 @@ export function validateSignalCorpusTextChunksV1(text:string,hash:string,chunks:
       ||digest(text.slice(cursor,end))!==chunk.sha256) fail("corpus_preparation_chunk_integrity_failed",422);
     cursor=end;
   }
-  if(cursor!==text.length && !(limit!==null && chunks.chunks.length===limit)) fail("corpus_preparation_chunk_integrity_failed",422);
+  if(cursor!==text.length) fail("corpus_preparation_chunk_integrity_failed",422);
 }
-/** Workspace setting `metadata.corpus_preparation.max_chunks_per_root`: absent
- * keeps every chunk; 1..64 keeps the first N chunks of each text. */
+/** Workspace setting `metadata.corpus_preparation.max_chunks_per_root`: absent prepares each text whole;
+ * 1..64 prepares only its start, as long as that many chunks. A snapshot reads it under a shared lock
+ * on the workspace row, so it cannot change under the texts the snapshot seals. */
 export async function readSignalWorkspaceCorpusChunkLimitV1(client:Pick<PoolClient,"query">,workspace_id:string,lock=false):Promise<number|null> {
-  // A commit holds the workspace row shared, so the setting cannot change under the page it writes.
   const value=(await client.query<{value:string|null}>(
     `SELECT metadata#>>'{corpus_preparation,max_chunks_per_root}' value FROM signal_workspaces WHERE id=$1::uuid${lock?" FOR SHARE":""}`,[workspace_id])).rows[0]?.value??null;
   if(value===null) return null;
   if(!/^[1-9][0-9]?$/u.test(value) || Number(value)>64) return fail("corpus_preparation_chunk_limit_invalid",422);
   return Number(value);
 }
+/** The start of `source` that fits in `$2` UTF-16 code units, cut between characters: what the chunker
+ * would give as its first chunks. With `$2` null, the whole text. The kept text is the prepared asset,
+ * so every reader downstream sees a text its chunks cover in full. */
+const ASTRAL = "U&'[\\+010000-\\+10FFFF]'";
+export const SIGNAL_CORPUS_KEPT_TEXT_SQL_V1 = (source:string) => `CASE
+  WHEN $2::int IS NULL OR char_length(${source})+regexp_count(${source},${ASTRAL})<=$2::int THEN ${source}
+  ELSE left(${source},(SELECT size FROM generate_series(LEAST($2::int,char_length(${source})),1,-1) size
+    WHERE size+regexp_count(left(${source},size),${ASTRAL})<=$2::int LIMIT 1)) END`;
 const PAGE_TEXT_BYTES = 6 * 1024 * 1024;
 async function readPage(client:PoolClient,run:LockedRun,limit:number):Promise<SignalWorkspaceCorpusPreparationPageV1> {
   const candidates=(await client.query<SignalWorkspaceCorpusPreparationPageV1["items"][number]&{text_bytes:number}>(`
@@ -225,7 +228,7 @@ export async function readSignalWorkspaceCorpusPreparationAssetV1(args:{database
     return asset;
   });
 }
-export async function readSignalWorkspaceCorpusPreparationAssetsV1(args:{database:SignalWorkspaceCorpusPreparationDatabaseV1;lease:SignalWorkspaceCorpusPreparationLeaseV1;page:SignalWorkspaceCorpusPreparationPageV1}):Promise<Array<{text:string;text_sha256:string;chunks:SignalCorpusTextChunksV1|null;chunk_limit?:number|null}>> {
+export async function readSignalWorkspaceCorpusPreparationAssetsV1(args:{database:SignalWorkspaceCorpusPreparationDatabaseV1;lease:SignalWorkspaceCorpusPreparationLeaseV1;page:SignalWorkspaceCorpusPreparationPageV1}):Promise<Array<{text:string;text_sha256:string;chunks:SignalCorpusTextChunksV1|null}>> {
   return transaction(args.database,async client=>{
     const run=await lockedLease(client,args.lease);
     if(run.phase!=="chunking"||args.page.cursor!==run.cursor_root_id||args.page.items.length>100)
@@ -235,11 +238,9 @@ export async function readSignalWorkspaceCorpusPreparationAssetsV1(args:{databas
       ||actual.items.some((item,i)=>item.root_id!==args.page.items[i]?.root_id))return fail("corpus_preparation_checkpoint_conflict");
     const hashes=[...new Set(actual.items.filter(item=>item.asset_sha256 && !item.asset_ready).map(item=>item.asset_sha256!))];
     if(hashes.length===0)return [];
-    const chunk_limit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id);
     return (await client.query<{text:string;text_sha256:string;chunks:SignalCorpusTextChunksV1|null}>(`
       SELECT full_text text,text_sha256,chunks FROM signal_corpus_text_assets WHERE workspace_id=$1::uuid
-        AND text_sha256=ANY($2::text[]) AND chunk_policy_version=$3`,[run.workspace_id,hashes,SIGNAL_CORPUS_CHUNK_POLICY_V1])).rows
-      .map(asset=>({...asset,chunk_limit}));
+        AND text_sha256=ANY($2::text[]) AND chunk_policy_version=$3`,[run.workspace_id,hashes,SIGNAL_CORPUS_CHUNK_POLICY_V1])).rows;
   });
 }
 export async function commitSignalWorkspaceCorpusPreparationPageV1(args:{database:SignalWorkspaceCorpusPreparationDatabaseV1;lease:SignalWorkspaceCorpusPreparationLeaseV1;page:SignalWorkspaceCorpusPreparationPageV1;assets:Array<{text_sha256:string;chunks:SignalCorpusTextChunksV1}>}):Promise<SignalWorkspaceCorpusPreparationLeaseV1> {
@@ -261,10 +262,9 @@ export async function commitSignalWorkspaceCorpusPreparationPageV1(args:{databas
         [run.workspace_id,args.assets.map(asset=>asset.text_sha256),SIGNAL_CORPUS_CHUNK_POLICY_V1])).rows;
       const byHash=new Map(fetched.map(asset=>[asset.text_sha256,asset]));
       const pending:Array<{text_sha256:string;chunks:SignalCorpusTextChunksV1}>=[];
-      const limit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id,true);
       for(const entry of args.assets){
         const asset=byHash.get(entry.text_sha256);if(!asset)return fail("corpus_preparation_asset_not_found",404);
-        validateSignalCorpusTextChunksV1(asset.full_text,entry.text_sha256,entry.chunks,limit);
+        validateSignalCorpusTextChunksV1(asset.full_text,entry.text_sha256,entry.chunks);
         if(asset.chunks===null)pending.push(entry);
         else if(!isDeepStrictEqual(asset.chunks,entry.chunks))return fail("corpus_preparation_chunk_integrity_failed",422);
       }
@@ -327,6 +327,7 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
       LEFT JOIN signal_licensing_policies licensing ON licensing.id=binding.licensing_policy_id
         AND licensing.workspace_id=$1::uuid AND licensing.status='active' AND licensing.effective_from<=now()
         AND (licensing.effective_to IS NULL OR licensing.effective_to>now())`,[run.workspace_id]);
+    const chunkLimit=await readSignalWorkspaceCorpusChunkLimitV1(client,run.workspace_id,true);
     await client.query(`CREATE TEMP TABLE corpus_preparation_snapshot_roots ON COMMIT DROP AS
       WITH paths AS (
         SELECT origin.canonical_mention_id root_id,membership.import_batch_id,membership.data_source_id,
@@ -362,16 +363,18 @@ export async function snapshotSignalWorkspaceCorpusPreparationV1(args:{database:
           WHEN NOT roots.authorized THEN 'rights_blocked'
           WHEN NULLIF(btrim(root.text_clean),'') IS NULL THEN 'missing_text' ELSE 'eligible' END disposition,
         CASE WHEN root.inclusion_status='included' AND roots.authorized AND NULLIF(btrim(root.text_clean),'') IS NOT NULL
-          THEN 'sha256:'||encode(sha256(convert_to(root.text_clean,'UTF8')),'hex') ELSE NULL END asset_sha256,
+          THEN 'sha256:'||encode(sha256(convert_to(kept.text,'UTF8')),'hex') ELSE NULL END asset_sha256,
         CASE WHEN root.inclusion_status='included' AND roots.authorized AND NULLIF(btrim(root.text_clean),'') IS NOT NULL
-          THEN root.text_clean ELSE NULL END full_text,
+          THEN kept.text ELSE NULL END full_text,
         jsonb_build_object('inclusion_status',root.inclusion_status,'exclusion_reason',root.exclusion_reason,
           'published_at',root.published_at,'language',root.language,'country',root.country,'platform',root.platform,
           'url',root.url,'text_sha256','sha256:'||encode(sha256(convert_to(root.text_clean,'UTF8')),'hex')) root_metadata,
         roots.provenance,roots.semantic_eligible
       FROM roots JOIN LATERAL (SELECT id,workspace_id,canonical_mention_id,inclusion_status,exclusion_reason,
         text_clean,published_at,language,country,platform,url FROM mentions WHERE id=roots.root_id OFFSET 0) root
-        ON root.workspace_id=$1::uuid AND root.id=root.canonical_mention_id`,[run.workspace_id]);
+        ON root.workspace_id=$1::uuid AND root.id=root.canonical_mention_id
+      CROSS JOIN LATERAL (SELECT ${SIGNAL_CORPUS_KEPT_TEXT_SQL_V1("root.text_clean")} text) kept`,
+      [run.workspace_id,chunkLimit===null?null:chunkLimit*1400]);
     await client.query(`INSERT INTO signal_corpus_text_assets(workspace_id,text_sha256,chunk_policy_version,full_text)
       SELECT DISTINCT $1::uuid,asset_sha256,$2,full_text FROM corpus_preparation_snapshot_roots
       WHERE asset_sha256 IS NOT NULL ON CONFLICT(workspace_id,text_sha256,chunk_policy_version) DO NOTHING`,[run.workspace_id,SIGNAL_CORPUS_CHUNK_POLICY_V1]);

@@ -102,15 +102,14 @@ export async function loadSignalWorkspaceCorpusPreparationStoreV1(args: {
   };
 }
 
-/** Sets how many chunks of each text the workspace keeps: null keeps them all (the
- * default), N keeps the first N. Only someone who may import into an active workspace
- * can set it, and only before any of its texts is prepared: a prepared text keeps the
- * manifest it was cut with. The workspace row is locked, and every preparation commit
- * reads the setting under a shared lock on that row, so neither can pass the other.
- * Interest decisions need the whole text and refuse a workspace that sets a limit. */
+/** Sets how much of each text the workspace prepares: null prepares it whole (the default), N only its
+ * start, as long as N chunks. Only someone who may import into an active workspace can set it, and not
+ * while a preparation is queued or running. The setting is an input of preparation: a change moves the
+ * input revision, so the texts are prepared again and what was built on them is stale.
+ * Evidence readers that compare a prepared text with the mention's current text see a shortened one as changed. */
 export async function setSignalWorkspaceCorpusChunkLimitV1(args: {
   database: SignalWorkspaceCorpusPreparationDatabaseV1; workspace_id: string; actor_user_id: string; max_chunks: number | null;
-}): Promise<{ max_chunks_per_root: number | null }> {
+}): Promise<{ max_chunks_per_root: number | null; changed: boolean }> {
   if (args.max_chunks !== null && (!Number.isSafeInteger(args.max_chunks) || args.max_chunks < 1 || args.max_chunks > 64)) {
     throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_chunk_limit_invalid", 422);
   }
@@ -122,21 +121,28 @@ export async function setSignalWorkspaceCorpusChunkLimitV1(args: {
     if (!capabilities.can_view || !capabilities.can_import_mentions) {
       throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_forbidden", 403);
     }
-    const workspace = (await client.query<{ status: string }>(
-      "SELECT status FROM signal_workspaces WHERE id=$1::uuid FOR UPDATE", [args.workspace_id])).rows[0];
+    const workspace = (await client.query<{ status: string; current: string | null }>(
+      `SELECT status,metadata#>>'{corpus_preparation,max_chunks_per_root}' current FROM signal_workspaces WHERE id=$1::uuid FOR UPDATE`,
+      [args.workspace_id])).rows[0];
     if (workspace?.status !== "active") throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_forbidden", 403);
-    const started = (await client.query<{ prepared: boolean; running: boolean }>(`SELECT
-      EXISTS(SELECT 1 FROM signal_corpus_text_assets WHERE workspace_id=$1::uuid AND chunks IS NOT NULL) prepared,
-      EXISTS(SELECT 1 FROM signal_corpus_preparation_runs WHERE workspace_id=$1::uuid AND status IN('queued','running')) running`,
-    [args.workspace_id])).rows[0]!;
-    if (started.prepared || started.running) throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_chunk_limit_after_preparation", 409);
-    await client.query(`UPDATE signal_workspaces SET updated_at=clock_timestamp(),metadata=CASE WHEN $2::int IS NULL
-        THEN metadata #- '{corpus_preparation,max_chunks_per_root}'
-        ELSE jsonb_set(jsonb_set(metadata,'{corpus_preparation}',COALESCE(metadata->'corpus_preparation','{}'::jsonb)),
-          '{corpus_preparation,max_chunks_per_root}',to_jsonb($2::int)) END
-      WHERE id=$1::uuid`, [args.workspace_id, args.max_chunks]);
+    const changed = (workspace.current === null ? null : Number(workspace.current)) !== args.max_chunks;
+    if (changed) {
+      // The revision row first: it is the lock a snapshot and every writer of the corpus already take.
+      await client.query(`INSERT INTO signal_corpus_preparation_input_state(workspace_id) VALUES($1::uuid) ON CONFLICT(workspace_id) DO NOTHING`, [args.workspace_id]);
+      await client.query("SELECT workspace_id FROM signal_corpus_preparation_input_state WHERE workspace_id=$1::uuid FOR UPDATE", [args.workspace_id]);
+      const running = (await client.query(`SELECT 1 FROM signal_corpus_preparation_runs
+        WHERE workspace_id=$1::uuid AND status IN('queued','running') LIMIT 1`, [args.workspace_id])).rows.length > 0;
+      if (running) throw new SignalWorkspaceCorpusPreparationError("corpus_preparation_chunk_limit_while_preparing", 409);
+      await client.query(`UPDATE signal_workspaces SET updated_at=clock_timestamp(),metadata=CASE WHEN $2::int IS NULL
+          THEN metadata #- '{corpus_preparation,max_chunks_per_root}'
+          ELSE jsonb_set(jsonb_set(metadata,'{corpus_preparation}',COALESCE(metadata->'corpus_preparation','{}'::jsonb)),
+            '{corpus_preparation,max_chunks_per_root}',to_jsonb($2::int)) END
+        WHERE id=$1::uuid`, [args.workspace_id, args.max_chunks]);
+      await client.query(`UPDATE signal_corpus_preparation_input_state SET input_revision=input_revision+1,updated_at=clock_timestamp()
+        WHERE workspace_id=$1::uuid`, [args.workspace_id]);
+    }
     await client.query("COMMIT");
-    return { max_chunks_per_root: args.max_chunks };
+    return { max_chunks_per_root: args.max_chunks, changed };
   } catch (error) {
     await client.query("ROLLBACK").catch(() => undefined);
     throw error;
