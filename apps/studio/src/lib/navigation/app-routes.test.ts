@@ -54,9 +54,20 @@ test("every page of the app calls a guard itself", async () => {
   }
 });
 
+/** Pages under a section that show one item of it. Each guards the section it belongs to. */
+const BRAND_DETAIL_PAGES: Record<string, string> = {
+  "/briefs/[engagementId]": "briefs"
+};
+
 test("every brand page guards the section of its own address", async () => {
   const pages = (await appFiles()).filter((file) => file.name === "page.tsx" && file.route.startsWith(BRAND_PREFIX));
   const served = new Map(pages.map((page) => [page.route.slice(BRAND_PREFIX.length), page]));
+  for (const [path, key] of Object.entries(BRAND_DETAIL_PAGES)) {
+    const page = served.get(path);
+    assert.ok(page, `no page serves ${path}`);
+    assert.ok(page.source.includes(`requireBrandSection(slug, "${key}")`), `${page.route} must guard the section ${key}`);
+    served.delete(path);
+  }
   for (const section of APP_BRAND_SECTIONS) {
     const page = served.get(section.path);
     assert.ok(page, `no page serves the section ${section.key}`);
@@ -79,7 +90,8 @@ test("pages outside a brand call the guard of their audience", async () => {
 test("a section open to clients never mounts a team screen", async () => {
   const pages = (await appFiles()).filter((file) => file.name === "page.tsx" && file.route.startsWith(BRAND_PREFIX));
   for (const page of pages) {
-    const section = APP_BRAND_SECTIONS.find((item) => item.path === page.route.slice(BRAND_PREFIX.length))!;
+    const path = page.route.slice(BRAND_PREFIX.length);
+    const section = APP_BRAND_SECTIONS.find((item) => item.path === path || item.key === BRAND_DETAIL_PAGES[path])!;
     const mountsTeamScreen = page.source.includes("@/app/studio/");
     if (section.audience === "everyone") assert.equal(mountsTeamScreen, false, `${page.route} is open to clients`);
   }

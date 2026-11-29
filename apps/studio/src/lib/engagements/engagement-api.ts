@@ -1,0 +1,58 @@
+import { BrandEngagementError } from "@noisia/db";
+
+import { forbidden, unauthorized } from "@/lib/api/responses";
+import { getAuthenticatedAppUser } from "@/lib/auth/session";
+import { briefAnswerIssues, currentBriefTemplate } from "@/lib/engagements/brief";
+import { appSessionAudience } from "@/lib/navigation/app-navigation";
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+
+/**
+ * Who is calling an engagement route. Only the Noisia team gets through; the
+ * database functions check the same thing again on their side.
+ */
+export async function engagementActor(params: Promise<{ id: string; engagementId?: string }>) {
+  const session = await getAuthenticatedAppUser();
+  if (!session) return { response: unauthorized("/brands") } as const;
+  if (appSessionAudience(session.appUser) !== "team") return { response: forbidden() } as const;
+  const { id, engagementId } = await params;
+  if (!UUID.test(id) || (engagementId !== undefined && !UUID.test(engagementId))) return { response: notFound() } as const;
+  return { actor: { brand_id: id.toLowerCase(), actor_user_id: session.appUser.id }, engagementId: engagementId?.toLowerCase() } as const;
+}
+
+export function notFound() {
+  return Response.json({ error: "not_found" }, { status: 404 });
+}
+
+/** The current template of a kind and the answers checked against it, or the response that refuses them. */
+export function checkedBrief(kind: unknown, answers: unknown) {
+  const template = typeof kind === "string" ? currentBriefTemplate(kind) : null;
+  if (!template) return { response: Response.json({ error: "engagement_kind_invalid" }, { status: 422 }) } as const;
+  const issues = briefAnswerIssues(template, answers ?? {});
+  if (issues.length > 0) {
+    return { response: Response.json({ error: "engagement_brief_invalid", details: { fields: issues } }, { status: 422 }) } as const;
+  }
+  return { template } as const;
+}
+
+/** Runs the work; a refusal of the engagement module comes back as its response instead of the value. */
+export async function engagementValue<T>(work: () => Promise<T>) {
+  try {
+    return { value: await work() } as const;
+  } catch (error) {
+    if (error instanceof BrandEngagementError) return { response: Response.json({ error: error.code }, { status: error.status }) } as const;
+    throw error;
+  }
+}
+
+/** The same, answered as JSON. */
+export async function engagementResponse<T>(work: () => Promise<T>, status = 200) {
+  const result = await engagementValue(work);
+  if ("response" in result) return result.response;
+  return Response.json({ data: result.value }, { status, headers: { "Cache-Control": "private, no-store" } });
+}
+
+export async function jsonBody(request: Request): Promise<Record<string, unknown>> {
+  const body = await request.json().catch(() => null);
+  return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+}

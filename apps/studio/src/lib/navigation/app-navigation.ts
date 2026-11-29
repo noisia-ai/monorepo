@@ -12,6 +12,7 @@ export type AppGlobalNavigationKey = "clients" | "brands" | "team" | "settings";
 
 export type AppBrandSectionKey =
   | "overview"
+  | "briefs"
   | "sources"
   | "sources-mentions"
   | "knowledge"
@@ -48,6 +49,7 @@ type AppBrandSection = {
 
 export const APP_BRAND_SECTIONS: readonly AppBrandSection[] = [
   { key: "overview", path: "", audience: "team" },
+  { key: "briefs", path: "/briefs", audience: "team" },
   { key: "sources", path: "/sources", audience: "team" },
   { key: "sources-mentions", path: "/sources/mentions", audience: "team", depth: 1 },
   { key: "knowledge", path: "/knowledge", audience: "everyone" },

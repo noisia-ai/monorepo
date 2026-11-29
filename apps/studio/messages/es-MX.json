@@ -5133,6 +5133,7 @@
       "global": { "clients": "Clientes", "brands": "Marcas", "team": "Equipo", "settings": "Ajustes" },
       "brand": {
         "overview": "Resumen",
+        "briefs": "Encargos",
         "sources": "Fuentes",
         "sources-mentions": "Registro de menciones",
         "knowledge": "Lo que sabemos",
@@ -5167,6 +5168,653 @@
       "emptyTitle": "Todavía no tienes marcas",
       "emptyBody": "Cuando Noisia te dé acceso a una marca, aparecerá aquí.",
       "open": "Abrir"
+    }
+  },
+  "Briefs": {
+    "templates": {
+      "brand_study": {
+        "title": "Estudio de marca",
+        "subtitle": "Para responder una pregunta de negocio concreta, por proyecto. Lo usamos en el workshop para cerrar la pregunta, el alcance y la entrega."
+      },
+      "brand_report": {
+        "title": "Reporte de marca",
+        "subtitle": "Para el monitoreo continuo de tu marca, tu competencia o una campaña. Con esto armamos el primer mes, que construye la línea base."
+      },
+      "political_study": {
+        "title": "Estudio político",
+        "subtitle": "Para responder una pregunta estratégica sobre un actor, un tema o un territorio, por proyecto. Lo usamos en el workshop para cerrar la pregunta, el alcance y la entrega."
+      },
+      "political_report": {
+        "title": "Reporte político",
+        "subtitle": "Para el monitoreo continuo de una campaña, una gestión o un tema público. La frecuencia sube conforme se acerca la fecha clave."
+      }
+    },
+    "sections": {
+      "general": {
+        "title": "Datos generales"
+      },
+      "decision": {
+        "title": "La decisión"
+      },
+      "question": {
+        "title": "La pregunta"
+      },
+      "scope": {
+        "title": "El alcance"
+      },
+      "existing": {
+        "title": "Lo que ya tienes"
+      },
+      "delivery": {
+        "title": "La entrega"
+      },
+      "follow": {
+        "title": "Qué quieres seguir"
+      },
+      "listen": {
+        "title": "Qué se escucha",
+        "intro": "Cada marca, producto, servicio, influencer o persona que el reporte sigue es un factor. Una industria no es un factor: contiene varios."
+      },
+      "listen_political": {
+        "title": "Qué se escucha"
+      },
+      "cadence": {
+        "title": "Cadencia y entrega"
+      },
+      "cadence_political": {
+        "title": "Cadencia y entrega",
+        "intro": "En campaña, la frecuencia sigue al calendario: mensual hasta seis meses antes, quincenal a tres meses, semanal a dos meses y diaria el último mes."
+      },
+      "limits": {
+        "title": "Lo que acordamos desde el inicio",
+        "intro": "Cuatro límites que protegen la lectura y a quien la usa. Márcalos cuando los hayas leído."
+      },
+      "internal": {
+        "title": "Lo completa Noisia",
+        "intro": "Después del workshop. Es lo que necesita el equipo para arrancar sin volver a preguntar."
+      }
+    },
+    "fields": {
+      "company": {
+        "label": "Empresa"
+      },
+      "brand_subject": {
+        "label": "Marca, producto o servicio",
+        "help": "El sujeto del trabajo, como lo nombra la gente."
+      },
+      "industry": {
+        "label": "Industria o categoría"
+      },
+      "markets": {
+        "label": "Mercados y ciudades",
+        "help": "País, estados o ciudades que importan."
+      },
+      "deliverable_language": {
+        "label": "Idioma del entregable"
+      },
+      "filled_by": {
+        "label": "Quién llena este brief",
+        "help": "Nombre, área y correo."
+      },
+      "needed_by": {
+        "label": "Para cuándo lo necesitas",
+        "help": "La fecha en que tomas la decisión, no solo la de entrega."
+      },
+      "decision": {
+        "label": "¿Qué decisión vas a tomar con este estudio?",
+        "help": "Lanzar, reposicionar, entrar a un mercado, ajustar un mensaje, priorizar un producto."
+      },
+      "cost_of_error": {
+        "label": "¿Qué pasa si te equivocas?",
+        "help": "Ayuda a medir el riesgo y la profundidad que necesita el estudio."
+      },
+      "result_users": {
+        "label": "¿Quién va a usar el resultado?",
+        "help": "Las personas o áreas que van a actuar con él."
+      },
+      "prior_attempts": {
+        "label": "¿Qué intentaste antes y por qué no alcanzó?"
+      },
+      "decision_moment": {
+        "label": "¿En qué momento de decisión estás?",
+        "help": "Marca una. Si no estás seguro, márcalo y lo definimos juntos."
+      },
+      "business_question": {
+        "label": "La pregunta de negocio, en una frase",
+        "help": "Ejemplo: ¿qué empuja a probar una bebida fría nueva, y qué la frena?"
+      },
+      "hypotheses": {
+        "label": "¿Qué crees que está pasando?",
+        "help": "Tus hipótesis. Las medimos una por una; no las damos por buenas."
+      },
+      "study_subject": {
+        "label": "¿Sobre quién es el estudio?"
+      },
+      "competitors": {
+        "label": "Competidores",
+        "help": "Los que tu cliente compara contigo hoy. Hasta cuatro."
+      },
+      "period": {
+        "label": "Periodo"
+      },
+      "key_dates": {
+        "label": "Fechas o momentos clave dentro del periodo",
+        "help": "Lanzamientos, campañas, temporadas, crisis."
+      },
+      "conversation_places": {
+        "label": "Dónde crees que se habla de tu marca",
+        "help": "Marca todas las que apliquen."
+      },
+      "confusable_terms": {
+        "label": "Palabras que se confunden con tu marca",
+        "help": "Nombres compartidos, otros significados, cuentas que no son tuyas."
+      },
+      "uses_listening_tool": {
+        "label": "¿Usas una herramienta de social listening?"
+      },
+      "listening_tool_gap": {
+        "label": "¿Cuál, y qué te deja corto?"
+      },
+      "own_data": {
+        "label": "Datos propios que puedes compartir",
+        "help": "NPS, encuestas, ventas por ciudad o canal, CRM, desempeño de campañas."
+      },
+      "prior_studies": {
+        "label": "Estudios o reportes previos sobre el tema",
+        "help": "Nombre, fecha y quién los hizo."
+      },
+      "study_formats": {
+        "label": "Formato",
+        "help": "Marca todas las que necesites."
+      },
+      "presentation_audience": {
+        "label": "¿Quién va a estar en la presentación?"
+      },
+      "sensitive_topics": {
+        "label": "Temas sensibles o confidenciales",
+        "help": "Lo que no debe aparecer en el documento."
+      },
+      "methodology": {
+        "label": "Metodología"
+      },
+      "research_question": {
+        "label": "Pregunta de investigación final"
+      },
+      "subject_type": {
+        "label": "Sujeto"
+      },
+      "universe_cuts": {
+        "label": "Universo y cortes",
+        "help": "Qué búsqueda representa el universo y cuáles son cortes, contexto o competidor."
+      },
+      "closed_period_date": {
+        "label": "Fecha completamente cerrada del periodo"
+      },
+      "kept_languages_channels": {
+        "label": "Idiomas y canales que se conservan"
+      },
+      "exclusions_homonyms": {
+        "label": "Exclusiones y homónimos esperados"
+      },
+      "low_volume_plan": {
+        "label": "Si el volumen no alcanza",
+        "help": "Bajar el alcance del método, ampliar la ventana o subir el sujeto a categoría."
+      },
+      "owner_delivery_date": {
+        "label": "Responsable y fecha de entrega"
+      },
+      "report_type": {
+        "label": "Tipo de reporte",
+        "help": "Marca uno."
+      },
+      "recurring_questions": {
+        "label": "¿Qué quieres saber cada periodo?",
+        "help": "Las preguntas que el reporte tiene que contestar siempre."
+      },
+      "team_decisions": {
+        "label": "¿Qué decisiones toma tu equipo con esta lectura?"
+      },
+      "report_recipients": {
+        "label": "¿Quién recibe el reporte y qué hace con él?"
+      },
+      "factors_to_follow": {
+        "label": "Marcas, productos o personas a seguir",
+        "help": "Uno por línea, con sus cuentas oficiales si las hay."
+      },
+      "report_competitors": {
+        "label": "Competidores",
+        "help": "Hasta cuatro, con sus cuentas oficiales."
+      },
+      "campaigns_to_follow": {
+        "label": "Campañas o momentos a seguir",
+        "help": "Nombre, fechas y hashtags."
+      },
+      "report_confusable_terms": {
+        "label": "Palabras que se confunden con tu marca"
+      },
+      "sensitive_watch": {
+        "label": "Temas sensibles que hay que vigilar",
+        "help": "Lo que, si aparece, quieres saber antes que nadie."
+      },
+      "cadence": {
+        "label": "Cadencia",
+        "help": "Marca una. La diaria es para seguimiento en crisis."
+      },
+      "start_date": {
+        "label": "Fecha de arranque",
+        "help": "El contrato es mensual, con mínimo de tres meses."
+      },
+      "report_formats": {
+        "label": "Formato",
+        "help": "Marca todas las que necesites."
+      },
+      "report_identity": {
+        "label": "Identidad del reporte"
+      },
+      "alert_recipients": {
+        "label": "Quién recibe las alertas, y por qué canal"
+      },
+      "factors_searches": {
+        "label": "Factores y búsquedas",
+        "help": "Una búsqueda por factor; cada competidor con su propio universo."
+      },
+      "baseline_period": {
+        "label": "Periodo base",
+        "help": "El primer mes construye la línea base contra la que se compara el resto."
+      },
+      "period_metrics": {
+        "label": "Métricas por periodo"
+      },
+      "closed_cut_date": {
+        "label": "Fecha completamente cerrada de cada corte"
+      },
+      "owner_first_delivery": {
+        "label": "Responsable y fecha de la primera entrega"
+      },
+      "client": {
+        "label": "Cliente",
+        "help": "Campaña, partido, gobierno, consultora o agencia."
+      },
+      "actor_or_topic": {
+        "label": "Actor o tema",
+        "help": "La persona, el cargo, la iniciativa o el tema a leer."
+      },
+      "territory": {
+        "label": "Territorio",
+        "help": "País, estado, municipios o distrito."
+      },
+      "key_date": {
+        "label": "Fecha clave",
+        "help": "Elección, informe, votación, arranque de campaña."
+      },
+      "pol_filled_by": {
+        "label": "Quién llena este brief",
+        "help": "Nombre, rol y correo."
+      },
+      "strategic_decision": {
+        "label": "¿Qué decisión estratégica vas a tomar?",
+        "help": "Mensaje, posicionamiento, agenda, prioridad territorial, alianzas."
+      },
+      "decision_deadline": {
+        "label": "¿Para cuándo?"
+      },
+      "pol_result_users": {
+        "label": "¿Quién va a usar el resultado?",
+        "help": "Candidatura, coordinación, comunicación, estrategia territorial."
+      },
+      "needs_to_understand": {
+        "label": "¿Qué necesitas entender?",
+        "help": "Marca todas las que apliquen."
+      },
+      "strategic_question": {
+        "label": "La pregunta, en una frase",
+        "help": "Ejemplo: ¿qué acerca y qué aleja a los votantes jóvenes del candidato en la capital?"
+      },
+      "opponents": {
+        "label": "Contrincantes y otros actores a comparar",
+        "help": "Personas, partidos o figuras. Hasta cuatro."
+      },
+      "priority_regions": {
+        "label": "Regiones o municipios prioritarios"
+      },
+      "key_moments": {
+        "label": "Momentos clave dentro del periodo",
+        "help": "Debates, informes, anuncios, crisis, eventos."
+      },
+      "confusable_names": {
+        "label": "Nombres que se confunden con el actor",
+        "help": "Homónimos, apodos, cuentas que no son oficiales."
+      },
+      "excluded_topics": {
+        "label": "Temas que deben quedar fuera"
+      },
+      "own_polls": {
+        "label": "Encuestas propias",
+        "help": "Casa encuestadora, fechas y temas. Sirven para validar lo que la conversación muestra."
+      },
+      "prior_monitoring": {
+        "label": "Monitoreo o estudios previos"
+      },
+      "official_accounts": {
+        "label": "Cuentas oficiales del actor"
+      },
+      "pol_presentation_audience": {
+        "label": "¿Quién va a estar en la presentación?"
+      },
+      "confidentiality": {
+        "label": "Nivel de confidencialidad"
+      },
+      "limit_not_vote_intention": {
+        "label": "Conversación no es intención de voto",
+        "help": "El volumen de conversación no proyecta votos ni resultados."
+      },
+      "limit_location": {
+        "label": "La ubicación depende de la fuente",
+        "help": "La precisión geográfica cambia según la red y la publicación."
+      },
+      "limit_messages": {
+        "label": "Sugerimos mensajes",
+        "help": "Las recomendaciones de mensaje son sugerencias; no prometemos mover la opinión pública."
+      },
+      "limit_peaks": {
+        "label": "Un pico se explica con su origen",
+        "help": "Un pico solo se atribuye a la publicación que lo inició, verificada."
+      },
+      "methodology_frame": {
+        "label": "Metodología y marco",
+        "help": "Si el tema se mueve rápido, se lee con un marco de volatilidad e incertidumbre explicado en su propia slide."
+      },
+      "pol_universe_cuts": {
+        "label": "Universo y cortes",
+        "help": "Una búsqueda por actor; cada contrincante con su propio universo."
+      },
+      "expected_noise": {
+        "label": "Ruido esperado",
+        "help": "Homónimos, conversación de otros territorios, cuentas automatizadas."
+      },
+      "deliverable_terms": {
+        "label": "Terminología del entregable",
+        "help": "Contrincantes, sugerencias de mensaje, en vivo."
+      },
+      "tracking_type": {
+        "label": "Tipo de seguimiento",
+        "help": "Marca uno."
+      },
+      "actor_accounts": {
+        "label": "Actor y cuentas oficiales"
+      },
+      "report_opponents": {
+        "label": "Contrincantes y otros actores",
+        "help": "Con sus cuentas oficiales. Hasta cuatro."
+      },
+      "agenda_topics": {
+        "label": "Temas de agenda a seguir",
+        "help": "Seguridad, economía, servicios, obras, lo que esté en juego."
+      },
+      "report_confusable_names": {
+        "label": "Nombres que se confunden con el actor"
+      },
+      "initial_cadence": {
+        "label": "Cadencia inicial",
+        "help": "Marca una."
+      },
+      "follows_campaign_calendar": {
+        "label": "¿Sigue el calendario de campaña?"
+      },
+      "pol_start_date": {
+        "label": "Fecha de arranque"
+      },
+      "pol_report_formats": {
+        "label": "Formato",
+        "help": "Marca todas las que necesites."
+      },
+      "pol_alert_recipients": {
+        "label": "Quién recibe las alertas, por qué canal y en qué horario"
+      },
+      "report_own_polls": {
+        "label": "Encuestas propias",
+        "help": "Casa encuestadora, fechas y temas."
+      },
+      "current_monitoring": {
+        "label": "Monitoreo actual",
+        "help": "Herramienta, agencia o equipo interno, y qué le falta."
+      },
+      "pol_factors_searches": {
+        "label": "Factores y búsquedas",
+        "help": "Una búsqueda por actor; cada contrincante con su propio universo."
+      },
+      "cadence_calendar": {
+        "label": "Calendario de cadencia",
+        "help": "Fechas en que cambia la frecuencia."
+      },
+      "pol_baseline_period": {
+        "label": "Periodo base",
+        "help": "El primer mes construye la línea base."
+      },
+      "alert_protocol": {
+        "label": "Protocolo de alertas",
+        "help": "Qué dispara una alerta y a quién le llega."
+      },
+      "commercial_terms": {
+        "label": "¿Pagado o freebie?",
+        "help": "Si es de cortesía, quién lo autorizó."
+      }
+    },
+    "options": {
+      "deliverable_language": {
+        "spanish": "Español",
+        "english": "Inglés",
+        "both": "Los dos"
+      },
+      "decision_moment": {
+        "launch": "Para lanzar: ¿sobre qué territorio construyo sin sonar genérico?",
+        "enter": "Para entrar: ¿cómo funciona esta categoría o mercado?",
+        "defend": "Para defender: ¿qué capitaliza mi competencia y dónde soy vulnerable?",
+        "optimize": "Para optimizar: ¿dónde se rompe el camino entre la intención y la compra?",
+        "innovate": "Para innovar: ¿qué necesidad sigue sin resolverse?",
+        "not_sure": "No estoy seguro"
+      },
+      "study_subject": {
+        "my_brand": "Mi marca",
+        "brand_vs_competitors": "Mi marca frente a mis competidores",
+        "whole_category": "La categoría completa, sin una marca protagonista"
+      },
+      "period": {
+        "last_3_months": "Últimos 3 meses",
+        "last_6_months": "Últimos 6 meses",
+        "last_12_months": "Últimos 12 meses",
+        "other": "Otro (escríbelo abajo)"
+      },
+      "conversation_places": {
+        "social": "Redes sociales",
+        "reviews": "Reseñas y calificaciones",
+        "search_ai": "Búsqueda y respuestas de IA",
+        "forums": "Foros y comunidades",
+        "media": "Medios"
+      },
+      "uses_listening_tool": {
+        "yes": "Sí",
+        "no": "No"
+      },
+      "study_formats": {
+        "live_presentation": "Presentación en vivo",
+        "pdf": "Documento PDF",
+        "pptx": "PPTX editable"
+      },
+      "presentation_audience": {
+        "leadership": "Dirección",
+        "marketing": "Marketing y marca",
+        "insights": "Insights o investigación",
+        "agency": "Agencia o creativos",
+        "product": "Producto",
+        "other": "Otro"
+      },
+      "subject_type": {
+        "brand": "Marca",
+        "category_with_brand": "Categoría, con la marca leída dentro",
+        "comparative": "Comparativo"
+      },
+      "report_type": {
+        "brand_monitoring": "Monitoreo de marca: qué se dice de mi marca y de qué depende",
+        "brand_and_competition": "Marca y competencia: cómo estoy contra ellos y qué capitalizan",
+        "campaign_reading": "Lectura de campaña o momento: cómo le fue a lo que lancé"
+      },
+      "cadence": {
+        "daily": "Diaria",
+        "weekly": "Semanal",
+        "biweekly": "Quincenal",
+        "monthly": "Mensual"
+      },
+      "report_formats": {
+        "pdf": "PDF",
+        "pptx": "PPTX",
+        "executive_summary": "Executive summary",
+        "email": "Email",
+        "whatsapp": "WhatsApp",
+        "live_dashboard": "Dashboard en vivo"
+      },
+      "report_identity": {
+        "noisia": "Marca Noisia",
+        "client": "Tu marca",
+        "both": "Las dos"
+      },
+      "needs_to_understand": {
+        "draws_and_repels": "Qué acerca y qué aleja a la gente del actor",
+        "territory_topics": "Qué temas mueven la conversación en el territorio",
+        "by_region_segment": "Cómo cambia la lectura por región o por segmento",
+        "versus_opponents": "Cómo se compara el actor con sus contrincantes",
+        "initiative_reception": "Cómo se recibe una iniciativa o una decisión de gobierno",
+        "moment_reading": "Cómo se leyó un momento: debate, informe, crisis"
+      },
+      "pol_presentation_audience": {
+        "candidate": "Candidatura o titular",
+        "campaign_coordination": "Coordinación de campaña",
+        "communications": "Comunicación",
+        "territorial_strategy": "Estrategia territorial",
+        "other": "Otro"
+      },
+      "confidentiality": {
+        "core_team": "Solo el equipo núcleo",
+        "extended_team": "Equipo ampliado",
+        "shareable": "Se puede compartir"
+      },
+      "limit_not_vote_intention": {
+        "read_and_agreed": "Leído y acordado"
+      },
+      "limit_location": {
+        "read_and_agreed": "Leído y acordado"
+      },
+      "limit_messages": {
+        "read_and_agreed": "Leído y acordado"
+      },
+      "limit_peaks": {
+        "read_and_agreed": "Leído y acordado"
+      },
+      "tracking_type": {
+        "election_campaign": "Campaña electoral",
+        "government": "Gestión de gobierno",
+        "public_initiative": "Una iniciativa o tema público",
+        "ongoing_crisis": "Una crisis en curso"
+      },
+      "initial_cadence": {
+        "monthly": "Mensual",
+        "biweekly": "Quincenal",
+        "weekly": "Semanal",
+        "daily_live": "Diaria, en vivo"
+      },
+      "follows_campaign_calendar": {
+        "rises": "Sí, que suba conforme se acerca la fecha",
+        "fixed": "No, frecuencia fija"
+      },
+      "pol_report_formats": {
+        "pdf": "PDF",
+        "pptx": "PPTX",
+        "executive_summary": "Executive summary",
+        "whatsapp": "WhatsApp",
+        "email": "Email",
+        "live_dashboard": "Dashboard en vivo"
+      },
+      "commercial_terms": {
+        "paid": "Pagado",
+        "freebie": "Freebie",
+        "undecided": "Por definir"
+      }
+    }
+  },
+  "Engagements": {
+    "eyebrow": "{brand} · Encargos",
+    "title": "Encargos",
+    "subtitle": "Cada encargo de esta marca y lo que se pidió.",
+    "listTitle": "{count, plural, =0 {Sin encargos} one {# encargo} other {# encargos}}",
+    "emptyTitle": "Todavía no hay encargos",
+    "emptyBody": "Crea uno para dejar por escrito lo que pidió el cliente.",
+    "open": "Abrir",
+    "revision": "Revisión {revision}",
+    "updated": "Actualizado el {date}",
+    "status": {
+      "draft": "Borrador",
+      "approved": "Aprobado",
+      "archived": "Archivado"
+    },
+    "progress": {
+      "client": "Parte del cliente: {filled} de {total}",
+      "internal": "Parte de Noisia: {filled} de {total}"
+    },
+    "create": {
+      "title": "Nuevo encargo",
+      "subtitle": "Elige el tipo; el brief trae las preguntas de ese tipo.",
+      "kind": "Tipo",
+      "name": "Nombre",
+      "namePlaceholder": "Por ejemplo: Estudio de categoría, primer semestre",
+      "submit": "Crear encargo",
+      "submitting": "Creando…",
+      "error": "No se pudo crear. Inténtalo de nuevo."
+    },
+    "editor": {
+      "back": "Todos los encargos",
+      "name": "Nombre del encargo",
+      "internalBadge": "Sólo Noisia",
+      "note": "Qué cambió (opcional)",
+      "notePlaceholder": "Por ejemplo: después del workshop",
+      "save": "Guardar",
+      "saving": "Guardando…",
+      "saved": "Guardado como revisión {revision}",
+      "unchanged": "No hay cambios que guardar",
+      "unsaved": "Cambios sin guardar",
+      "approve": "Marcar como aprobado",
+      "approving": "Aprobando…",
+      "approvedNow": "Revisión {revision} aprobada",
+      "approvedAt": "Aprobado en la revisión {revision}",
+      "approveHint": "Guarda tus cambios antes de aprobar.",
+      "archive": "Archivar",
+      "archived": "Este encargo está archivado. Se puede leer, pero no editar.",
+      "conflict": "Alguien guardó este brief mientras lo editabas. Recarga para ver su versión; tus cambios siguen en esta pantalla.",
+      "reload": "Recargar",
+      "error": "No se pudo guardar. Inténtalo de nuevo.",
+      "invalid": "Hay respuestas que no son válidas. Revísalas y guarda de nuevo.",
+      "clear": "Quitar selección",
+      "agentProposed": "Propuesto por el agente",
+      "agentQuote": "De la llamada: «{quote}»",
+      "agentUnverified": "Sin cita que lo respalde"
+    },
+    "history": {
+      "title": "Historial",
+      "subtitle": "Cada revisión guardada, de la más nueva a la más vieja.",
+      "revisionBy": "Revisión {revision} · {author}",
+      "unknownAuthor": "Autor desconocido",
+      "byAgent": "Propuesta del agente",
+      "first": "Se creó el brief",
+      "noChanges": "Ningún campo cambió",
+      "empty": "vacío",
+      "before": "Antes",
+      "after": "Después",
+      "current": "Vigente",
+      "approved": "Aprobada"
+    },
+    "studies": {
+      "title": "Estudios que arrancaron de este brief",
+      "empty": "Todavía ningún estudio arrancó de este brief.",
+      "item": "Estudio {id} · revisión {revision}"
     }
   }
 }
