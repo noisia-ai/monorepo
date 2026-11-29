@@ -261,7 +261,7 @@ function Climax({ sc, t, n, total, locale }: { sc: Extract<StudyScene, { type: "
         </div>
       </Top>
       <div data-qa={`${sc.id}.count`} style={{ position: "absolute", left: SAFE.side, right: SAFE.side, top: 640, opacity: 1 - countOut }}>
-        <BigNumber value={0} from={sc.count.from} label={sc.count.label} locale={locale} delay={Math.max(8, zeroAt - 34)} tone={color.coral} />
+        <BigNumber value={sc.count.to} from={sc.count.from} label={sc.count.label} locale={locale} delay={Math.max(8, zeroAt - 34)} tone={color.coral} />
         {sc.note ? (
           <div style={{ marginTop: 26 }}>
             <DataNote note={sc.note} locale={locale} delay={zeroAt} />

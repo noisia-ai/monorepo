@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { useCurrentFrame } from "../engine";
+import { Img, staticFile, useCurrentFrame } from "../engine";
 import type { Clip, Quote } from "../schema";
 import { Icon, PlatformMark, platformLabel } from "../brand/marks";
 import { color, font } from "../brand/theme";
@@ -18,6 +18,38 @@ export function ProofCard({ quote, clip, at, outAt, locale, big = false }: { quo
   const out = outAt ? progress(f, outAt - 4, 14) : 0;
   const words = bare(quote.text).split(" ");
   const spoken = clip ? alignWords(words, clip) : null;
+  const img = quote.image;
+  // With the post's capture beside or above it, the quote steps down a size so the card still fits.
+  const size = big ? (img ? 54 : 60) : img ? 38 : 44;
+  const shot = img ? (
+    <Img
+      src={staticFile(`piece/${img.src}`)}
+      style={{
+        display: "block",
+        borderRadius: 16,
+        border: `2px solid ${color.line}`,
+        objectFit: "cover",
+        flex: "none",
+        // Beside the quote, never above it: a capture on top pushed the card into the caption band.
+        ...(img.ratio === "vertical" ? { width: big ? 150 : 96, height: big ? 267 : 171 } : { width: big ? 300 : 216, height: big ? 169 : 122 })
+      }}
+    />
+  ) : null;
+  const text = (
+    <div style={{ fontSize: size, lineHeight: 1.25, color: color.ink }}>
+      “
+      {words.map((w, i) => {
+        const on = spoken ? f >= spoken[i] - 2 : true;
+        return (
+          <span key={i} style={{ opacity: on ? 1 : 0.2 }}>
+            {w}
+            {i < words.length - 1 ? " " : ""}
+          </span>
+        );
+      })}
+      ”
+    </div>
+  );
   return (
     <div
       style={{
@@ -35,19 +67,14 @@ export function ProofCard({ quote, clip, at, outAt, locale, big = false }: { quo
         <Icon name="quote-message" size={30} stroke={color.teal} width={2} />
         {quote.voiced ? (locale === "en" ? "verified post, voiced" : "post verificado, con voz") : locale === "en" ? "verified post" : "post verificado"}
       </div>
-      <div style={{ fontSize: big ? 60 : 44, lineHeight: 1.25, color: color.ink }}>
-        “
-        {words.map((w, i) => {
-          const on = spoken ? f >= spoken[i] - 2 : true;
-          return (
-            <span key={i} style={{ opacity: on ? 1 : 0.2 }}>
-              {w}
-              {i < words.length - 1 ? " " : ""}
-            </span>
-          );
-        })}
-        ”
-      </div>
+      {shot ? (
+        <div style={{ display: "flex", gap: 24, alignItems: "flex-start" }}>
+          {shot}
+          {text}
+        </div>
+      ) : (
+        text
+      )}
       {quote.translation ? (
         <div style={{ fontSize: big ? 34 : 29, lineHeight: 1.35, color: color.muted, marginTop: 12, opacity: progress(f, (clip?.at ?? at) + 10, 14) }}>{quote.translation}</div>
       ) : null}
