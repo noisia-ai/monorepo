@@ -102,3 +102,14 @@ test("the app adds no middleware", async () => {
   const files = await readdir(fileURLToPath(new URL("../..", import.meta.url)));
   assert.equal(files.some((file) => /^middleware\.[jt]sx?$/u.test(file)), false);
 });
+
+test("the listening workspace resolves the workspace again with the session it reads itself", async () => {
+  const source = await readFile(new URL("../../components/signal-v2/SignalV2WorkspacePage.tsx", import.meta.url), "utf8");
+  const session = source.indexOf("const session = await requirePortalUser(returnPath);");
+  const resolve = source.indexOf("await resolveSignalWorkspaceForUser(session.appUser, { workspaceId })");
+  const refuse = source.indexOf('if (!workspace || workspace.status !== "active") notFound();');
+  // The id a page hands over only says which workspace to ask for: whether this
+  // person may see it is decided here, from the session, on every request.
+  assert.ok(session > 0 && resolve > session && refuse > resolve);
+  assert.equal(source.slice(0, refuse).includes("pool.query"), false);
+});
