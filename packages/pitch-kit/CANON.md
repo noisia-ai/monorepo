@@ -221,9 +221,11 @@ puede verificar en su fuente, no entra. Sin excepción y en cualquier familia.
 
 ### 5.7 El estudio se cobra por su corpus
 
-El tamaño del corpus es lo que se vende, así que todo deck de estudio para cliente lleva el embudo
-de tres pasos: menciones recolectadas, menciones únicas y posts analizados (`DATA.md` §25, y su
-slide en `LAYOUTS.md`). Lo que nunca se muestra es la mecánica de lectura: ni "muestra aleatoria",
+El tamaño de la conversación es lo que se vende, así que todo deck de estudio para cliente lleva
+**la conversación total arriba, con su etiqueta literal**, y sus lecturas en proporciones con la base
+dicha en palabras. No lleva embudo de conteos ni la cifra de la muestra en ninguna slide (`DATA.md`
+§25, decidido el 29 nov 2026). La primera búsqueda es la de la categoría completa (`DATA.md` §2.6), y
+un mercado chico se lee con todas las fuentes desde el plan (`DATA.md` §2.8). Lo que nunca se muestra es la mecánica de lectura: ni "muestra aleatoria",
 ni "leídos uno por uno", ni "codificado a mano", ni cuántos posts se leyeron por tema, ni cuántas
 búsquedas se corrieron. Un deck que dijo "4 posts leídos" en un tema invitó a que se lo cobraran de
 vuelta. Esa mecánica vive en el changelog del caso, y `leak-check.py` ya la busca.
@@ -385,7 +387,8 @@ Y la revisión técnica pasa:
 - [ ] `builders/check-styles.py`, `builders/qa-layout.py` y `builders/check-quotes.py` pasaron
       limpios sobre el `index.html` final.
 - [ ] `builders/check-corpus.py work/corpus.json --deck index.html` pasó: cada búsqueda con su
-      versión total exportada, el embudo con la diferencia por red y el total recolectado en el deck.
+      versión total exportada, la diferencia por red en el registro, el total recolectado en el deck y
+      ninguna cifra de la muestra.
 - [ ] Cada slide se renderizó a 1920 × 1080 y se vio, no solo se leyó en código.
 - [ ] El PDF se revisó página por página, y después del último cambio se volvió a renderizar.
 - [ ] `builders/leak-check.py` pasó limpio sobre slides y notas del orador.

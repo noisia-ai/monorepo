@@ -497,7 +497,7 @@
       "name": "Cómo se leyó: alcance, límites y trazabilidad",
       "file": "slides/method/method.html",
       "category": "methodology",
-      "when": "Cerca del final de un estudio o una muestra. Abre con una tira de datos duros (periodo, mercado, corpus original, corpus depurado y la cobertura de la codificación), sigue con los cuatro bloques, y cierra con las fuentes y su conteo más la acotación en .foot. Hace defendible el deck completo: qué se escuchó, qué se dejó fuera, cómo se leyó y qué evidencia lo respalda, más el límite honesto en el .note. Client-safe obligatorio: sin nombres de herramienta, sin sintaxis de query, sin archivos ni la palabra ETL. El detalle técnico vive en PROVENANCE_AND_CHANGELOG.md.",
+      "when": "Cerca del final de un estudio o una muestra. Abre con una tira de datos duros (periodo, mercado, conversación total, fuentes, canales e idiomas; sin la cifra de la muestra, DATA.md §25), sigue con los cuatro bloques, y cierra con las fuentes y su conteo más la acotación en .foot. Hace defendible el deck completo: qué se escuchó, qué se dejó fuera, cómo se leyó y qué evidencia lo respalda, más el límite honesto en el .note. Client-safe obligatorio: sin nombres de herramienta, sin sintaxis de query, sin archivos ni la palabra ETL. El detalle técnico vive en PROVENANCE_AND_CHANGELOG.md.",
       "variants": [
         "light"
       ],
