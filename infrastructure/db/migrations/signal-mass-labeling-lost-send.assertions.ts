@@ -68,16 +68,18 @@ export async function assertMassLabelingJevLostSendReleaseV1(args: {
     assert.deepEqual(await books(), booked);
   });
 
-  await scenario("lost_send_with_a_recorded_answer", async () => {
-    // Marked as absent, and then an answer is on record after all: it is not given up.
+  await scenario("lost_send_answer_found_after_the_search", async () => {
+    // Recorded as absent, and then storage holds the answer after all. The record is not final: the next search
+    // recovers the answer as it would any other, and the Retry gives nothing up.
     assert.deepEqual(await recoverMassLabelingJevReceiptsV1({ database: args.database, run_id, storage: empty }), { recovered: 0, absent: 1 });
-    await query("UPDATE signal_labeling_calls SET raw_storage_key='workspace-engine/recorded-after-the-search' WHERE id=$1", [call_id]);
+    assert.deepEqual(await recoverMassLabelingJevReceiptsV1({ database: args.database, run_id, storage: args.storage }), { recovered: 1, absent: 0 });
+    const settled = await call();
+    assert.equal(settled.status, "settled");
+    assert.equal(Number(settled.terminal_exposure_micro_usd), 0);
+    assert.notEqual((await result()).status, "error");
     const retried = await retry();
     assert.equal(retried.released_calls, 0);
-    const kept = await call();
-    assert.equal(kept.status, "unknown");
-    assert.equal(Number(kept.terminal_exposure_micro_usd), 0);
-    assert.deepEqual(await books(), booked);
+    assert.equal((await call()).status, "settled");
   });
 
   await scenario("lost_send_asked_by_a_client", async () => {
@@ -86,9 +88,10 @@ export async function assertMassLabelingJevLostSendReleaseV1(args: {
     assert.deepEqual(await recoverMassLabelingJevReceiptsV1({ database: args.database, run_id, storage: empty }), { recovered: 0, absent: 1 });
     const client = randomUUID();
     await query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
-      SELECT $1,$2,'Local rollback-only client','client','client_admin',workspace.organization_id,'active' FROM signal_workspaces workspace WHERE workspace.id=$3`,
+      SELECT $1::uuid,$2::text,'Local rollback-only client','client','client_admin',workspace.organization_id,'active'
+      FROM signal_workspaces workspace WHERE workspace.id=$3::uuid`,
       [client, `${client}@lost-send.example.test`, args.workspace_id]);
-    await query("INSERT INTO user_brand_access(user_id,brand_id,access_level) SELECT $1,brand_id,'admin' FROM signal_workspaces WHERE id=$2", [client, args.workspace_id]);
+    await query("INSERT INTO user_brand_access(user_id,brand_id,access_level) SELECT $1::uuid,brand_id,'admin' FROM signal_workspaces WHERE id=$2::uuid", [client, args.workspace_id]);
     await assert.rejects(retryMassLabelingProductV2({ ...args, actor_user_id: client, run_id }), /receipt_recovery_required/);
     assert.equal((await call()).status, "unknown");
     assert.deepEqual(await books(), booked);

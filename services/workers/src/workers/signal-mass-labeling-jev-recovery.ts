@@ -30,9 +30,11 @@ export async function recoverMassLabelingJevReceiptsV1(args: {
   if (!run || run.identity.params.request_version !== "mass-labeling-jev-v2") return { recovered: 0, absent: 0 };
   const configuration = massLabelingConfigurationV2(run.identity.params);
   if (labelerDigestV1(run.identity) !== labelerDigestV1(massLabelingJevIdentityV2(configuration))) throw new Error("mass_labeling_identity_invalid");
+  // A send already recorded as absent is searched again, after the ones never searched: the record is what storage
+  // said then, and an answer found now is still recovered.
   const calls = (await args.database.query<LabelingCallV1<MassLabelingInputV1>>(`SELECT * FROM signal_labeling_calls
     WHERE run_id=$1 AND workspace_id=$2 AND status='unknown' AND results_applied
-      AND stop_reason IS DISTINCT FROM $3 ORDER BY created_at,id LIMIT 200`,
+    ORDER BY (stop_reason IS NOT DISTINCT FROM $3),created_at,id LIMIT 200`,
     [run.id, run.workspace_id, MASS_LABELING_JEV_WORKER_LOST_REASON_V1])).rows;
   if (!calls.length) return { recovered: 0, absent: 0 };
   const storage = args.storage ?? createWorkspaceEngineStorageV1();
