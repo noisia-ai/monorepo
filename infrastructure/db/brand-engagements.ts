@@ -91,14 +91,9 @@ async function authorizeTeam(client: Queryable, scope: Omit<Scope, "database">) 
     `SELECT true ok FROM users WHERE id=$1::uuid AND status='active' AND user_type='noisia_internal'
        AND primary_role IN ('noisia_admin','analyst')`, [scope.actor_user_id])).rows[0];
   if (!actor) fail("engagement_forbidden", 403);
-  const brand = (await client.query<{ organization_id: string }>(
-    "SELECT organization_id::text FROM brands WHERE id=$1::uuid", [scope.brand_id])).rows[0];
+  const brand = (await client.query("SELECT 1 FROM brands WHERE id=$1::uuid", [scope.brand_id])).rows[0];
   if (!brand) fail("engagement_brand_not_found", 404);
-  return brand;
 }
-
-const lock = (client: Queryable, engagement_id: string) =>
-  client.query("SELECT pg_advisory_xact_lock(hashtextextended('brand-engagement:'||$1,0))", [engagement_id]);
 
 /** Keys sorted at every level, so the same content always gives the same digest. */
 function canonical(value: unknown): string {
@@ -113,7 +108,9 @@ function canonical(value: unknown): string {
 export function brandBriefContentDigestV1(content: {
   template_key: string; template_version: number; answers: BrandBriefAnswersV1; field_sources: BrandBriefFieldSourcesV1;
 }) {
-  return `sha256:${createHash("sha256").update(canonical(content)).digest("hex")}`;
+  // Only these four make a brief: whatever else the caller's object carries is left out.
+  const { template_key, template_version, answers, field_sources } = content;
+  return `sha256:${createHash("sha256").update(canonical({ template_key, template_version, answers, field_sources })).digest("hex")}`;
 }
 
 /**
@@ -184,7 +181,8 @@ function note(value: unknown) {
   return value.trim() || null;
 }
 
-const ENGAGEMENT_COLUMNS = `engagement.id::text, engagement.organization_id::text, engagement.brand_id::text, engagement.kind,
+// The client is read through the brand: the engagement does not store it.
+const ENGAGEMENT_COLUMNS = `engagement.id::text, brand.organization_id::text, engagement.brand_id::text, engagement.kind,
   engagement.title, engagement.status, engagement.approved_revision, engagement.approved_at, engagement.created_at, engagement.updated_at,
   (SELECT max(revision) FROM brand_engagement_brief_revisions revision WHERE revision.engagement_id = engagement.id) AS revision`;
 
@@ -199,11 +197,25 @@ const engagement = (row: EngagementRow): BrandEngagementV1 => ({
 async function loadEngagementRow(client: Queryable, brand_id: string, engagement_id: string) {
   if (!UUID.test(engagement_id)) fail("engagement_not_found", 404);
   const row = (await client.query<EngagementRow>(
-    `SELECT ${ENGAGEMENT_COLUMNS} FROM brand_engagements engagement WHERE engagement.id=$1::uuid AND engagement.brand_id=$2::uuid`,
+    `SELECT ${ENGAGEMENT_COLUMNS} FROM brand_engagements engagement JOIN brands brand ON brand.id = engagement.brand_id
+     WHERE engagement.id=$1::uuid AND engagement.brand_id=$2::uuid`,
     [engagement_id, brand_id])).rows[0];
   // An engagement of another brand answers like one that does not exist.
   if (!row) fail("engagement_not_found", 404);
   return row;
+}
+
+/**
+ * The same, holding the engagement's row until the transaction ends. Every
+ * write goes through here, so two people saving at once take turns and the
+ * second one sees what the first one wrote.
+ */
+async function lockEngagementRow(client: Queryable, brand_id: string, engagement_id: string) {
+  if (!UUID.test(engagement_id)) fail("engagement_not_found", 404);
+  const locked = (await client.query(
+    "SELECT 1 FROM brand_engagements WHERE id=$1::uuid AND brand_id=$2::uuid FOR UPDATE", [engagement_id, brand_id])).rows[0];
+  if (!locked) fail("engagement_not_found", 404);
+  return loadEngagementRow(client, brand_id, engagement_id);
 }
 
 type StoredRevision = { revision: number; content_digest: string };
@@ -239,16 +251,16 @@ export async function createBrandEngagementWithClientV1(client: Queryable, args:
   kind: unknown; title: unknown; template_key: unknown; template_version: unknown;
   answers?: unknown; field_sources?: unknown; provenance?: "human" | "agent"; note?: unknown;
 }) {
-  const brand = await authorizeTeam(client, args);
+  await authorizeTeam(client, args);
   if (typeof args.kind !== "string" || !(BRAND_ENGAGEMENT_KINDS_V1 as readonly string[]).includes(args.kind)) fail("engagement_kind_invalid", 422);
   const title = typeof args.title === "string" ? args.title.trim() : "";
   if (!title || title.length > BRAND_BRIEF_LIMITS_V1.title) fail("engagement_title_invalid", 422);
   const chosen = template(args);
   const content = normalizeBrandBriefContentV1({ answers: args.answers ?? {}, field_sources: args.field_sources });
   const id = (await client.query<{ id: string }>(
-    `INSERT INTO brand_engagements (organization_id, brand_id, kind, title, created_by_user_id)
-     VALUES ($1::uuid,$2::uuid,$3,$4,$5::uuid) RETURNING id::text`,
-    [brand.organization_id, args.brand_id, args.kind, title, args.actor_user_id])).rows[0]!.id;
+    `INSERT INTO brand_engagements (brand_id, kind, title, created_by_user_id)
+     VALUES ($1::uuid,$2,$3,$4::uuid) RETURNING id::text`,
+    [args.brand_id, args.kind, title, args.actor_user_id])).rows[0]!.id;
   await insertRevision(client, { engagement_id: id, revision: 1, ...chosen, ...content,
     provenance: args.provenance ?? "human", note: note(args.note), actor_user_id: args.actor_user_id });
   return engagement(await loadEngagementRow(client, args.brand_id, id));
@@ -265,8 +277,7 @@ export async function saveBrandEngagementBriefV1(args: Scope & {
 }) {
   return transaction(args.database, async client => {
     await authorizeTeam(client, args);
-    const row = await loadEngagementRow(client, args.brand_id, args.engagement_id);
-    await lock(client, row.id);
+    const row = await lockEngagementRow(client, args.brand_id, args.engagement_id);
     if (row.status === "archived") fail("engagement_archived");
     const before = await latestRevision(client, row.id);
     if ((before?.revision ?? 0) !== args.expected_revision) fail("engagement_revision_conflict");
@@ -290,8 +301,7 @@ export async function saveBrandEngagementBriefV1(args: Scope & {
 export async function approveBrandEngagementBriefV1(args: Scope & { engagement_id: string; revision: number }) {
   return transaction(args.database, async client => {
     await authorizeTeam(client, args);
-    const row = await loadEngagementRow(client, args.brand_id, args.engagement_id);
-    await lock(client, row.id);
+    const row = await lockEngagementRow(client, args.brand_id, args.engagement_id);
     if (row.status === "archived") fail("engagement_archived");
     const latest = await latestRevision(client, row.id);
     if (!latest || latest.revision !== args.revision) fail("engagement_revision_conflict");
@@ -307,8 +317,7 @@ export async function approveBrandEngagementBriefV1(args: Scope & { engagement_i
 export async function archiveBrandEngagementV1(args: Scope & { engagement_id: string }) {
   return transaction(args.database, async client => {
     await authorizeTeam(client, args);
-    const row = await loadEngagementRow(client, args.brand_id, args.engagement_id);
-    await lock(client, row.id);
+    const row = await lockEngagementRow(client, args.brand_id, args.engagement_id);
     await client.query("UPDATE brand_engagements SET status='archived', updated_at=clock_timestamp() WHERE id=$1::uuid", [row.id]);
     return engagement(await loadEngagementRow(client, args.brand_id, row.id));
   });
@@ -318,7 +327,8 @@ export async function listBrandEngagementsV1(args: Scope) {
   return transaction(args.database, async client => {
     await authorizeTeam(client, args);
     const rows = (await client.query<EngagementRow>(
-      `SELECT ${ENGAGEMENT_COLUMNS} FROM brand_engagements engagement WHERE engagement.brand_id=$1::uuid
+      `SELECT ${ENGAGEMENT_COLUMNS} FROM brand_engagements engagement JOIN brands brand ON brand.id = engagement.brand_id
+       WHERE engagement.brand_id=$1::uuid
        ORDER BY (engagement.status='archived'), engagement.updated_at DESC, engagement.id`, [args.brand_id])).rows;
     return rows.map(engagement);
   });

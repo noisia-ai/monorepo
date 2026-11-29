@@ -49,6 +49,9 @@ test("the digest does not depend on key order and changes with the content", () 
   const one = brandBriefContentDigestV1({ ...base, answers: { a: "1", b: ["x", "y"] }, field_sources: { a: { by: "human" } } });
   const two = brandBriefContentDigestV1({ ...base, field_sources: { a: { by: "human" } }, answers: { b: ["x", "y"], a: "1" } });
   assert.equal(one, two);
+  // Whatever else rides along on the object (who saved, the note, the revision) is not part of the brief.
+  assert.equal(one, brandBriefContentDigestV1({ ...base, answers: { a: "1", b: ["x", "y"] }, field_sources: { a: { by: "human" } },
+    note: "after the workshop", revision: 7, actor_user_id: "someone" } as Parameters<typeof brandBriefContentDigestV1>[0]));
   assert.match(one, /^sha256:[0-9a-f]{64}$/u);
   assert.notEqual(one, brandBriefContentDigestV1({ ...base, answers: { a: "2", b: ["x", "y"] }, field_sources: { a: { by: "human" } } }));
   assert.notEqual(one, brandBriefContentDigestV1({ ...base, template_version: 2, answers: { a: "1", b: ["x", "y"] }, field_sources: { a: { by: "human" } } }));

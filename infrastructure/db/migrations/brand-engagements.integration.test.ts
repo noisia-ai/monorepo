@@ -132,6 +132,41 @@ test("an engagement keeps every revision of its brief and stays inside its brand
     await rejects(saveBrandEngagementBriefV1({ ...team, engagement_id: second.id, expected_revision: 1,
       template_key: "brand_report", template_version: 1, answers: { cadence: ["monthly"] } }), "engagement_archived", 409);
 
+    // The database itself refuses what the code should never try.
+    const refused = async (sql: string, values: unknown[], message: RegExp) => {
+      await scoped.query("SAVEPOINT refused");
+      await assert.rejects(scoped.query(sql, values), message, sql);
+      await scoped.query("ROLLBACK TO SAVEPOINT refused");
+    };
+    // History is only added to.
+    await refused("UPDATE brand_engagement_brief_revisions SET note='rewritten' WHERE engagement_id=$1 AND revision=1",
+      [created.id], /brand_engagement_brief_revision_immutable/u);
+    await refused("DELETE FROM brand_engagement_brief_revisions WHERE engagement_id=$1 AND revision=1",
+      [created.id], /brand_engagement_brief_revision_immutable/u);
+    await refused("TRUNCATE brand_engagement_brief_revisions CASCADE", [], /brand_engagement_brief_revision_immutable/u);
+    // An approval names a revision that exists, and who gave it.
+    await refused("UPDATE brand_engagements SET approved_revision=99 WHERE id=$1", [created.id], /brand_engagements_approved_revision_fk/u);
+    await refused("UPDATE brand_engagements SET approved_by_user_id=NULL WHERE id=$1", [created.id], /violates check constraint/u);
+    await refused("UPDATE brand_engagements SET status='approved' WHERE id=$1", [second.id], /violates check constraint/u);
+    // A study of one brand cannot be tied to the engagement of another, even by a direct insert.
+    const foreign = await createBrandEngagementV1({ ...team, brand_id: ids.second.brand_id, kind: "brand_study", title: "Other brand", ...template });
+    await refused("INSERT INTO brand_engagement_studies (study_id, engagement_id, brief_revision) VALUES ($1,$2,1)",
+      ["00000000-0000-4000-8000-0000000000a2", foreign.id], /brand_engagement_study_brand_mismatch|foreign key/u);
+    await scoped.query("SET LOCAL session_replication_role = replica");
+    await scoped.query(
+      `INSERT INTO signal_studies (id, workspace_id, base_map_id, configuration_id, lexicon_revision, name, methodology, subject, cut, cap_micro_usd)
+       VALUES ('00000000-0000-4000-8000-0000000000a2', $1, gen_random_uuid(), gen_random_uuid(), 0, 'Synthetic study 2', '{}', '{}', '{}', 1)`,
+      [ids.first.workspace_id]);
+    await scoped.query("SET LOCAL session_replication_role = origin");
+    await refused("INSERT INTO brand_engagement_studies (study_id, engagement_id, brief_revision) VALUES ($1,$2,1)",
+      ["00000000-0000-4000-8000-0000000000a2", foreign.id], /brand_engagement_study_brand_mismatch/u);
+    await refused("UPDATE brand_engagement_studies SET engagement_id=$2, brief_revision=1 WHERE study_id=$1",
+      [study, foreign.id], /brand_engagement_study_brand_mismatch/u);
+    // The client of an engagement is always the client of its brand.
+    assert.equal((await scoped.query<{ n: number }>(
+      `SELECT count(*)::int n FROM information_schema.columns WHERE table_name='brand_engagements' AND column_name='organization_id'`)).rows[0]!.n, 0);
+    assert.equal(foreign.organization_id, ids.second.organization_id);
+
     // Server-side only: no role of the public API can read the tables.
     const exposed = (await scoped.query<{ n: number }>(
       `SELECT count(*)::int n FROM information_schema.role_table_grants
@@ -144,6 +179,60 @@ test("an engagement keeps every revision of its brief and stays inside its brand
   } finally {
     await scoped.query("ROLLBACK").catch(() => undefined);
     scoped.release();
+    await pool.end();
+  }
+});
+
+
+test("two people saving the same brief at once take turns, and only one of them wins", {
+  skip: process.env.NOISIA_R18_PG_TEST !== "true" && process.env.NOISIA_MFP_PG_CI !== "true", timeout: 120_000
+}, async () => {
+  assert.ok(["127.0.0.1", "localhost"].includes(new URL(process.env.DATABASE_URL ?? "postgresql://unset").hostname),
+    "this test only runs against a local disposable PostgreSQL");
+  const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
+  const pool: Pool = await openDatabase(), admin = await pool.connect();
+  // Concurrent saves need rows other connections can see, so these are really
+  // written and really removed. They are inserted with triggers off, so the
+  // brand provisions nothing else and what is removed is exactly what was added.
+  const suffix = Math.random().toString(16).slice(2, 10).padEnd(8, "0");
+  const organization = `00000000-0000-4000-8000-0000${suffix}`, brand = `00000000-0000-4000-8001-0000${suffix}`,
+    actor = `00000000-0000-4000-8002-0000${suffix}`;
+  try {
+    await admin.query("SET session_replication_role = replica");
+    await admin.query("INSERT INTO organizations(id,slug,legal_name,status) VALUES($1,$2,'Synthetic brief concurrency client','active')",
+      [organization, `brief-concurrency-${suffix}`]);
+    await admin.query(
+      "INSERT INTO brands(id,organization_id,slug,name,description,status) VALUES($1,$2,$3,'Synthetic brief concurrency brand','Invented test identity','active')",
+      [brand, organization, `brief-concurrency-${suffix}`]);
+    await admin.query(
+      `INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+       VALUES($1,$2,'Synthetic brief concurrency actor','noisia_internal','noisia_admin',NULL,'active')`, [actor, `${actor}@example.test`]);
+    await admin.query("SET session_replication_role = origin");
+
+    const team = { database: pool, brand_id: brand, actor_user_id: actor };
+    const template = { template_key: "brand_study", template_version: 1 };
+    const created = await createBrandEngagementV1({ ...team, kind: "brand_study", title: "Air fryers", ...template });
+    const saves = await Promise.allSettled(["Kitchen Co", "Fry House", "Crisp Works"].map(competitors =>
+      saveBrandEngagementBriefV1({ ...team, engagement_id: created.id, expected_revision: 1, ...template, answers: { competitors } })));
+    const won = saves.filter(save => save.status === "fulfilled");
+    const lost = saves.filter(save => save.status === "rejected") as PromiseRejectedResult[];
+    assert.equal(won.length, 1, "exactly one of the three saves is written");
+    assert.equal(lost.length, 2);
+    for (const save of lost) {
+      assert.ok(save.reason instanceof BrandEngagementError && save.reason.code === "engagement_revision_conflict", String(save.reason));
+    }
+    const loaded = await loadBrandEngagementV1({ ...team, engagement_id: created.id });
+    assert.deepEqual(loaded.revisions.map(revision => revision.revision), [2, 1]);
+    assert.equal(loaded.engagement.organization_id, organization);
+  } finally {
+    await admin.query("SET session_replication_role = replica");
+    await admin.query("DELETE FROM brand_engagement_brief_revisions WHERE engagement_id IN (SELECT id FROM brand_engagements WHERE brand_id=$1)", [brand]);
+    await admin.query("DELETE FROM brand_engagements WHERE brand_id=$1", [brand]);
+    await admin.query("DELETE FROM brands WHERE id=$1", [brand]);
+    await admin.query("DELETE FROM users WHERE id=$1", [actor]);
+    await admin.query("DELETE FROM organizations WHERE id=$1", [organization]);
+    await admin.query("SET session_replication_role = origin");
+    admin.release();
     await pool.end();
   }
 });
