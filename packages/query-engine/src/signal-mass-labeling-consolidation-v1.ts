@@ -514,6 +514,8 @@ export type MassLabelingPlacementRepairReceiptV1 = {
   narrowed_topics: Array<{ topic_key: string; groups_when_defined: number; groups_now: number }>;
 };
 const repairFail = (): never => { throw new Error("mass_consolidation_placement_repair_invalid"); };
+// The order goes into the request and its digest, so it must not depend on the process locale.
+const byCodeUnit = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
 const repairSource = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
 const placementAnswer = z.object({ placements: z.array(z.object({ group_id: groupId, option: z.string().min(1).max(140) }).strict()).min(1).max(200) }).strict();
 
@@ -531,8 +533,8 @@ function placementConflicts(batch: MassLabelingConsolidationBatchV1, raw: string
   const insufficient = new Set(batch.source_groups.filter(group => group.status === "insufficient").map(group => group.group_id));
   const conflicts = [...places].filter(([, options]) => options.length > 1)
     .map(([group_id, options]) => ({ group_id, options: [...options].sort((left, right) =>
-      left === "excluded" ? 1 : right === "excluded" ? -1 : left.localeCompare(right)) }))
-    .sort((left, right) => left.group_id.localeCompare(right.group_id));
+      left === "excluded" ? 1 : right === "excluded" ? -1 : byCodeUnit(left, right)) }))
+    .sort((left, right) => byCodeUnit(left.group_id, right.group_id));
   // The same place twice is not a choice, and a group without enough text has only one valid place.
   if (!conflicts.length || conflicts.some(conflict => new Set(conflict.options).size !== conflict.options.length
     || insufficient.has(conflict.group_id))) return null;
@@ -558,7 +560,7 @@ function resolvePlacements(batch: MassLabelingConsolidationBatchV1, raw: string,
   value.excluded_groups = value.excluded_groups.filter(group => !chosen.has(group.group_id) || chosen.get(group.group_id) === "excluded");
   block.text = JSON.stringify(value);
   return { parsed: parseMassLabelingConsolidationResponseV1(batch, JSON.stringify(envelope)),
-    removed_topic_keys: removed.sort(), narrowed_topics: narrowed.sort((left, right) => left.topic_key.localeCompare(right.topic_key)) };
+    removed_topic_keys: removed.sort(byCodeUnit), narrowed_topics: narrowed.sort((left, right) => byCodeUnit(left.topic_key, right.topic_key)) };
 }
 
 /** One short question about a paid answer whose only fault is groups in two places. The request is a pure function

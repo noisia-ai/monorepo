@@ -350,12 +350,16 @@ export async function consolidateMassLabelingGroupsV1(args: {
         return rejected();
       repairRaw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     } else if (repairCall.state === "reserved") {
+      let sendClaimed = false;
       try {
         const receipt = await (args.send ?? sendMassLabelingConsolidationV1)({
           batch, placement_repair: { repair, raw_response: raw },
           api_key: args.api_key ?? (process.env.NOISIA_MASS_LABELING_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY) ?? "",
           enabled: args.provider_enabled ?? process.env.NOISIA_WORKSPACE_INTERPRETATION_ENABLED === "true",
-          authorize_send: async () => (await store.sent({ ...repairAttempt, execution_token: lease.execution_token })).send_authorized,
+          authorize_send: async () => {
+            sendClaimed = true;
+            return (await store.sent({ ...repairAttempt, execution_token: lease.execution_token })).send_authorized;
+          },
           persist_receipt: async (received) => {
             await writeFile(repairPath, received.bytes, { mode: 0o600 });
             const stored = await storage.put({ workspace_id: lease.workspace_id, execution_id: lease.execution_id,
@@ -370,6 +374,9 @@ export async function consolidateMassLabelingGroupsV1(args: {
         if (error instanceof Error && /^workspace_engine_mass_consolidation_repair_/u.test(error.message)) throw error;
         if (error instanceof WorkspaceInterpretationTransportErrorV1
           && error.message === "workspace_engine_mass_consolidation_send_not_authorized") throw error;
+        // Stopped before the send was claimed: nothing left this process, so the reservation stays and a later
+        // pass can still ask. Only a claimed send can use up the one repair.
+        if (!sendClaimed) throw error;
         await store.fail({ ...repairAttempt,
           outcome: error instanceof WorkspaceInterpretationTransportErrorV1 ? error.outcome : "outcome_unknown",
           error_code: "workspace_engine_mass_consolidation_transport_failed" }).catch(() => undefined);

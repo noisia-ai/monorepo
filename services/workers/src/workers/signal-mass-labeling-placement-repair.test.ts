@@ -24,7 +24,7 @@ type Source = { topics: Array<{ topic_key: string; name: string; definition: str
  * reply to the follow-up. The ledger keeps one call per idempotency key, as the database does. */
 async function fixture(change: (source: Source, groups: string[]) => void,
   decide: (conflicts: Conflict[]) => unknown = conflicts => ({ placements: conflicts.map(conflict => ({ group_id: conflict.group_id, option: conflict.options[0]!.option })) }),
-  repairTransport: "ok" | "lost" = "ok") {
+  repairTransport: "ok" | "lost" | "denied_once" = "ok") {
   const directory = await mkdtemp(join(tmpdir(), "mass-placement-repair-test-"));
   const contextDigest = sha("context"), workspace = id(1), execution = id(2);
   const lease: SignalWorkspaceEngineLeaseV1 = {
@@ -62,7 +62,7 @@ async function fixture(change: (source: Source, groups: string[]) => void,
   const byId = (call_id: string) => { const found = [...ledger.values()].find(call => call.call_id === call_id); assert.ok(found); return found; };
   const files = new Map<string, Buffer>(), sends: string[] = [];
   const artifacts: Array<{ metadata: Record<string, unknown>; bytes: Buffer }> = [];
-  let charges = 0;
+  let charges = 0, denied = false;
   const args: Parameters<typeof consolidateMassLabelingGroupsV1>[0] = {
     database: {} as never, lease, actor_user_id: id(6),
     proposals: packets.map(({ artifact_id, file }) => ({ artifact_id, file })), directory,
@@ -120,6 +120,10 @@ async function fixture(change: (source: Source, groups: string[]) => void,
     },
     send: async input => {
       const repair = input.placement_repair;
+      if (repair && repairTransport === "denied_once" && !denied) {
+        denied = true;
+        throw new WorkspaceInterpretationTransportErrorV1("workspace_engine_mass_consolidation_not_sent", "definitely_not_sent");
+      }
       if (!(await input.authorize_send()))
         throw new WorkspaceInterpretationTransportErrorV1("workspace_engine_mass_consolidation_send_not_authorized", "outcome_unknown");
       sends.push(repair ? "repair" : "source");
@@ -206,6 +210,17 @@ test("a follow-up that left no answer is not sent again", async () => {
     await assert.rejects(consolidateMassLabelingGroupsV1(f.args), /^Error: workspace_engine_mass_consolidation_repair_unavailable$/u);
     assert.deepEqual(f.sends, ["source", "repair"]); assert.equal(f.calls().length, 2); assert.equal(f.calls()[1]!.state, "outcome_unknown");
     assert.equal(f.charges(), 1); assert.equal(f.artifacts.length, 0);
+  } finally { await f.cleanup(); }
+});
+
+test("a follow-up stopped before it was sent keeps its reservation and is asked on the next pass", async () => {
+  const f = await fixture((source, groups) => { source.topics[1]!.group_ids.push(groups[0]!); }, undefined, "denied_once");
+  try {
+    await assert.rejects(consolidateMassLabelingGroupsV1(f.args), /mass_consolidation_not_sent/u);
+    assert.deepEqual(f.sends, ["source"]); assert.equal(f.calls()[1]!.state, "reserved"); assert.equal(f.charges(), 1);
+    const result = await consolidateMassLabelingGroupsV1(f.args);
+    assert.deepEqual(result.output.topics.map(topic => topic.group_ids.length), [1, 1, 1, 1, 1]);
+    assert.deepEqual(f.sends, ["source", "repair"]); assert.equal(f.calls().length, 2); assert.equal(f.charges(), 2);
   } finally { await f.cleanup(); }
 });
 
