@@ -114,17 +114,42 @@ def check(corpus, deck_text=None):
             fails.append(f"el deck no muestra las recolectadas ({c:,}); el total va arriba con su etiqueta literal")
         # Since 29 Nov 2026 the deck shows the total only: no funnel, no sample figure (DATA.md §25).
         for name, n in (("únicas", u), ("analizadas", a)):
-            if count(n) and n >= 100 and n != c and shows(deck_text, n):
+            if count(n) and n >= 100 and n != c and shows(deck_text, n, c):
                 fails.append(f"el deck muestra las {name} ({n:,}); solo va la conversación total, la muestra vive en el registro")
     return fails
 
 
-def shows(text, n):
-    """True when n appears as a whole number in text, with any thousands separator."""
-    s = f"{n:,}"
-    seps = (",", ".", " ", "\u00a0", "\u202f", "")
-    pats = [re.escape(s.replace(",", sep)) for sep in seps]
-    return any(re.search(rf"(?<![\d.,]){p}(?![\d])", text) for p in pats)
+NUM = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,\u00a0\u202f ]\d{3})+|\d+)([.,]\d+)?(?![\d])")
+ABBR = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s?(mil|k|K|millones|M)\b")
+
+
+def numbers(text):
+    """Every whole number written in text, read as a complete token: 29,000,000 is 29 million and
+    never 29,000; 2,700.50 is a decimal and never 2,700."""
+    for m in NUM.finditer(text):
+        if m.group(2) and len(m.group(2)) != 4:      # a decimal tail (.5, ,50), not a thousands group
+            continue
+        yield int(re.sub(r"\D", "", m.group(0)))
+
+
+def abbreviated(text):
+    """Every abbreviated figure (29 mil, 2,7 mil, 12k, 1.4 M) as (value, scale)."""
+    for m in ABBR.finditer(text):
+        v = float(m.group(1).replace(",", "."))
+        yield v, (1_000_000 if m.group(2) in ("millones", "M") else 1_000)
+
+
+def same_abbr(n, v, scale):
+    x = n / scale
+    return round(x) == v or round(x, 1) == v
+
+
+def shows(text, n, total=None):
+    """True when the deck prints n, exactly (with any thousands separator) or abbreviated
+    (29 mil, 2,7 mil, 12k, 1.4 M). An abbreviation that also fits the total is the total's."""
+    if any(x == n for x in numbers(text)):
+        return True
+    return any(same_abbr(n, v, sc) and not (total and same_abbr(total, v, sc)) for v, sc in abbreviated(text))
 
 
 def deck_visible_text(path):
