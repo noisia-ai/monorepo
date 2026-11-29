@@ -118,7 +118,12 @@ export const quoteSchema = z.object({
   emotion: z.string().regex(/^\[[a-z ]+\]$/).optional(),
   // What the voice reads when the literal spelling would be read wrong ("eh votado" → "he votado").
   // The card always shows `text`, literal.
-  say: z.string().max(260).optional()
+  say: z.string().max(260).optional(),
+  // The post itself, as evidence (VIDEO.md §4.3): a capture in the piece's images/ folder, taken from
+  // `url`. build-video checks its sidecar (<src>.source.json: url and sha256) before rendering.
+  image: z
+    .object({ src: z.string().regex(/^images\//, "the image lives in the piece's images/ folder"), url: z.string().url(), ratio: z.enum(["vertical", "horizontal"]) })
+    .optional()
 });
 export type Quote = z.infer<typeof quoteSchema>;
 
@@ -257,7 +262,8 @@ export const studySceneSchema = z.discriminatedUnion("type", [
     id: z.string(),
     label: z.string().max(40),
     head: z.string().max(110),
-    count: z.object({ from: z.number(), label: z.string().max(80) }),
+    // Counts down from `from` to `to` (0 unless said: some climaxes land on a small real figure).
+    count: z.object({ from: z.number(), to: z.number().min(0).default(0), label: z.string().max(80) }),
     note: noteSchema.optional(),
     chat: z.array(quoteSchema).min(2).max(5),
     empty: z.string().max(60),
@@ -307,6 +313,8 @@ export const studySchema = z
       // The climax count is a figure too: without a cold open it needs its note, like a chapter's chart.
       if (s.type === "climax" && !s.note && !opensWithBase)
         ctx.addIssue({ code: "custom", path: ["scenes", i, "note"], message: `climax "${s.id}" shows a count without its note: mentions, period, channels` });
+      if (s.type === "climax" && s.count.to >= s.count.from)
+        ctx.addIssue({ code: "custom", path: ["scenes", i, "count", "to"], message: `climax "${s.id}" counts down: to must be under from` });
       if (s.type === "chapter" || s.type === "climax") thinNote(s.note, i, ctx);
     });
     copyRules(piece.scenes as Record<string, unknown>[], ctx);

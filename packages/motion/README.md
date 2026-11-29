@@ -63,7 +63,7 @@ PPTX) y PNG de ese cuadro (para el PDF). Lo usa el builder de Credenciales
 ## Audio y timing (`builders/audio.py`)
 
 ```bash
-python3 builders/audio.py pieza.json --budget     # caracteres a generar; sin llamar a la API
+python3 builders/audio.py pieza.json --budget     # caracteres a generar y si el saldo alcanza; no genera nada
 python3 builders/audio.py pieza.json --estimate   # timing sin audio, para un borrador mudo; sin API
 python3 builders/audio.py pieza.json              # voces y música con ElevenLabs, timing real
 ```
@@ -75,7 +75,11 @@ python3 builders/audio.py pieza.json              # voces y música con ElevenLa
   ahí solo. Antes de generar se corre `--budget` y se dice el gasto.
 - Las reglas de tiempo de §5.3 (la voz en el cuadro 6, la cita 6 cuadros después, el Spark 8 después,
   la escena cierra 20 después) son constantes al inicio de `audio.py`: un solo lugar.
-- La carpeta del caso puede traer `images/` (atmósfera); la pieza las nombra como `images/x.jpg`.
+- La carpeta del caso puede traer `images/` (atmósfera, o la captura de un post en `quote.image`, con
+  su `<archivo>.source.json`: `url` y `sha256`); la pieza las nombra como `images/x.jpg`.
+- Todo render con audio real sale nivelado a -14 LUFS y -1 dBTP (`qa.py normalize`, con `loudnorm`).
+- Una copia de este paquete fuera del repo encuentra el website con `NOISIA_REPO=<raíz del repo>` en la
+  shell o en `packages/motion/.env`.
 - Modelos y ajustes de voz: `voices.model`, `voices.quoteModel` y `voices.settings` en la pieza; si
   no, los defaults de `audio.py`. Una cita con `say` se lee así y se muestra literal.
 - La música aprobada se bloquea con `"musicLock": true`. Ningún audio se sobrescribe sin guardar el

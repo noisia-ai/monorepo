@@ -1,26 +1,26 @@
 import type { ReactElement } from "react";
 // The website's own compositions and copy, unchanged. At bundle time their "./runtime" import is
 // pointed at src/engine.ts (Remotion), which exposes the same names: the "two engines" of VIDEO.md §6.
-import { ApproachComposition } from "../../../../apps/website-next/src/motion/ApproachComposition";
-import { LearnSurveyComposition } from "../../../../apps/website-next/src/motion/LearnSurveyComposition";
-import { KeywordsComposition, KEYWORDS } from "../../../../apps/website-next/src/motion/KeywordsComposition";
-import { UnderstandComposition } from "../../../../apps/website-next/src/motion/UnderstandComposition";
-import { MethodCountComposition, METHOD_COUNT } from "../../../../apps/website-next/src/motion/MethodCountComposition";
-import { MethodNumberComposition, METHOD_NUMBER } from "../../../../apps/website-next/src/motion/MethodNumberComposition";
-import { MethodWeightComposition, METHOD_WEIGHT } from "../../../../apps/website-next/src/motion/MethodWeightComposition";
-import { HowArchitectComposition, HOW_ARCHITECT } from "../../../../apps/website-next/src/motion/HowArchitectComposition";
-import { HowEvidenceComposition, HOW_EVIDENCE } from "../../../../apps/website-next/src/motion/HowEvidenceComposition";
-import { OneConversationComposition, ONE, ONE_FRAMES } from "../../../../apps/website-next/src/motion/OneConversationComposition";
-import { SourcesHubComposition, HUB_FRAMES } from "../../../../apps/website-next/src/motion/SourcesHubComposition";
-import { ReportComposition, StudyComposition, PlanComposition } from "../../../../apps/website-next/src/motion/OfferCompositions";
-import { APPROACH_FRAMES } from "../../../../apps/website-next/src/motion/ApproachComposition";
-import { LEARN_SURVEY } from "../../../../apps/website-next/src/motion/LearnSurveyComposition";
-import { UNDERSTAND, OFFER } from "../../../../apps/website-next/src/motion/sizes";
-import { compareMotion, surveyMotion } from "../../../../apps/website-next/src/content/pages/compare";
-import { howItWorks } from "../../../../apps/website-next/src/content/pages/howItWorks";
-import { methodsPage } from "../../../../apps/website-next/src/content/pages/methods";
-import { offer } from "../../../../apps/website-next/src/content/pages/offer";
-import { socialIntelligence } from "../../../../apps/website-next/src/content/pages/socialIntelligence";
+import { ApproachComposition } from "@/motion/ApproachComposition";
+import { LearnSurveyComposition } from "@/motion/LearnSurveyComposition";
+import { KeywordsComposition, KEYWORDS } from "@/motion/KeywordsComposition";
+import { UnderstandComposition } from "@/motion/UnderstandComposition";
+import { MethodCountComposition, METHOD_COUNT } from "@/motion/MethodCountComposition";
+import { MethodNumberComposition, METHOD_NUMBER } from "@/motion/MethodNumberComposition";
+import { MethodWeightComposition, METHOD_WEIGHT } from "@/motion/MethodWeightComposition";
+import { HowArchitectComposition, HOW_ARCHITECT } from "@/motion/HowArchitectComposition";
+import { HowEvidenceComposition, HOW_EVIDENCE } from "@/motion/HowEvidenceComposition";
+import { OneConversationComposition, ONE, ONE_FRAMES } from "@/motion/OneConversationComposition";
+import { SourcesHubComposition, HUB_FRAMES } from "@/motion/SourcesHubComposition";
+import { ReportComposition, StudyComposition, PlanComposition } from "@/motion/OfferCompositions";
+import { APPROACH_FRAMES } from "@/motion/ApproachComposition";
+import { LEARN_SURVEY } from "@/motion/LearnSurveyComposition";
+import { UNDERSTAND, OFFER } from "@/motion/sizes";
+import { compareMotion, surveyMotion } from "@/content/pages/compare";
+import { howItWorks } from "@/content/pages/howItWorks";
+import { methodsPage } from "@/content/pages/methods";
+import { offer } from "@/content/pages/offer";
+import { socialIntelligence } from "@/content/pages/socialIntelligence";
 
 export type Locale = "es" | "en";
 type Entry = {
