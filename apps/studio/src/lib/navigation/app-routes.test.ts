@@ -1,0 +1,104 @@
+import assert from "node:assert/strict";
+import { readdir, readFile } from "node:fs/promises";
+import { join, relative, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+import { APP_BRAND_SECTIONS } from "./app-navigation";
+
+/**
+ * Walks the pages of the single app as they are on disk. A page added later
+ * without a guard, or with the guard of another section, fails here.
+ */
+const APP_DIR = fileURLToPath(new URL("../../app", import.meta.url));
+const APP_GROUPS = ["(app)", "(app-brand)", "(app-workspace)"];
+const BRAND_PREFIX = "/brands/[slug]";
+const GUARD = /\b(requireAppUser|requireTeamUser|requireBrandSection)\(/u;
+
+/** Pages that are not a brand section, and the guard each must call. */
+const GLOBAL_PAGES: Record<string, "requireAppUser" | "requireTeamUser"> = {
+  "/brands": "requireAppUser",
+  "/brands/new": "requireTeamUser",
+  "/clients": "requireTeamUser",
+  "/clients/[org]": "requireTeamUser",
+  "/settings": "requireTeamUser",
+  "/team": "requireTeamUser"
+};
+
+async function walk(directory: string): Promise<string[]> {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const nested = await Promise.all(entries.map((entry) => {
+    const path = join(directory, entry.name);
+    return entry.isDirectory() ? walk(path) : Promise.resolve([path]);
+  }));
+  return nested.flat();
+}
+
+async function appFiles() {
+  const files = (await Promise.all(APP_GROUPS.map((group) => walk(join(APP_DIR, group))))).flat();
+  return Promise.all(files.filter((file) => /\.tsx?$/u.test(file)).map(async (file) => ({
+    file,
+    /** The address the file serves: route groups do not appear in it. */
+    route: `/${relative(APP_DIR, file).split(sep).slice(1, -1).join("/")}`.replace(/\/$/u, "") || "/",
+    name: file.split(sep).at(-1)!,
+    source: await readFile(file, "utf8")
+  })));
+}
+
+test("every page of the app calls a guard itself", async () => {
+  const pages = (await appFiles()).filter((file) => file.name === "page.tsx");
+  assert.ok(pages.length >= 16, `expected the app pages, found ${pages.length}`);
+  for (const page of pages) {
+    assert.match(page.source, GUARD, `${page.route} has no guard`);
+    assert.match(page.source, /export const dynamic = "force-dynamic";/u, `${page.route} must not be cached`);
+  }
+});
+
+test("every brand page guards the section of its own address", async () => {
+  const pages = (await appFiles()).filter((file) => file.name === "page.tsx" && file.route.startsWith(BRAND_PREFIX));
+  const served = new Map(pages.map((page) => [page.route.slice(BRAND_PREFIX.length), page]));
+  for (const section of APP_BRAND_SECTIONS) {
+    const page = served.get(section.path);
+    assert.ok(page, `no page serves the section ${section.key}`);
+    assert.ok(
+      page.source.includes(`requireBrandSection(slug, "${section.key}")`),
+      `${page.route} must guard the section ${section.key}`
+    );
+  }
+  assert.deepEqual([...served.keys()].sort(), APP_BRAND_SECTIONS.map((section) => section.path).sort());
+});
+
+test("pages outside a brand call the guard of their audience", async () => {
+  const pages = (await appFiles()).filter((file) => file.name === "page.tsx" && !file.route.startsWith(BRAND_PREFIX));
+  assert.deepEqual(pages.map((page) => page.route).sort(), Object.keys(GLOBAL_PAGES).sort());
+  for (const page of pages) {
+    assert.ok(page.source.includes(`${GLOBAL_PAGES[page.route]}(`), `${page.route} must call ${GLOBAL_PAGES[page.route]}`);
+  }
+});
+
+test("a section open to clients never mounts a team screen", async () => {
+  const pages = (await appFiles()).filter((file) => file.name === "page.tsx" && file.route.startsWith(BRAND_PREFIX));
+  for (const page of pages) {
+    const section = APP_BRAND_SECTIONS.find((item) => item.path === page.route.slice(BRAND_PREFIX.length))!;
+    const mountsTeamScreen = page.source.includes("@/app/studio/");
+    if (section.audience === "everyone") assert.equal(mountsTeamScreen, false, `${page.route} is open to clients`);
+  }
+});
+
+test("no link of the app prefetches a protected route", async () => {
+  const shared = await Promise.all([
+    "../../components/workspace/AppShell.tsx",
+    "../../components/workspace/AppSidebar.tsx",
+    "../../components/brands/AppBrandList.tsx"
+  ].map(async (path) => ({ route: path, source: await readFile(new URL(path, import.meta.url), "utf8") })));
+  for (const file of [...await appFiles(), ...shared]) {
+    for (const tag of file.source.match(/<Link\b[^>]*>/gu) ?? []) {
+      assert.ok(tag.includes("prefetch={false}"), `${file.route}: ${tag}`);
+    }
+  }
+});
+
+test("the app adds no middleware", async () => {
+  const files = await readdir(fileURLToPath(new URL("../..", import.meta.url)));
+  assert.equal(files.some((file) => /^middleware\.[jt]sx?$/u.test(file)), false);
+});

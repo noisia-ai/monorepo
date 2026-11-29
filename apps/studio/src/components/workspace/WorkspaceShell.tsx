@@ -57,7 +57,8 @@ export function WorkspaceProductBrand({
   product
 }: {
   href: string;
-  product: string;
+  /** The single app has one product, so it shows the logo alone. */
+  product?: string;
 }) {
   return (
     <Link className="workspace-shell__product-brand" href={href} prefetch={false}>
@@ -68,7 +69,7 @@ export function WorkspaceProductBrand({
         src="/assets/logos/logo_black.svg"
         width={70}
       />
-      <span>{product}</span>
+      {product ? <span>{product}</span> : null}
     </Link>
   );
 }
