@@ -34,6 +34,13 @@ class Corpus(unittest.TestCase):
                              {"query": "marcas", "version": "total", "rows": 2000}])
         self.assertTrue(any("versión total" in f for f in cc.check(c)))
 
+    def test_total_export_needs_its_row_count(self):
+        for rows in (None, "30000"):
+            exports = [{"query": "categoria", "version": "total"}, {"query": "marcas", "version": "total", "rows": 2000}]
+            if rows is not None:
+                exports[0]["rows"] = rows
+            self.assertTrue(any("cuántas filas" in f for f in cc.check(variant(exports=exports))))
+
     def test_collected_from_analysis_counts_fails(self):
         c = variant(funnel__collected=11500)
         self.assertTrue(any("suma de los totales" in f for f in cc.check(c)))

@@ -15,6 +15,7 @@
     "baseUrl": ".",
     "paths": {
       "@/*": ["../../apps/website-next/src/*"],
+      "@kit/*": ["../pitch-kit/*"],
       "react": ["node_modules/@types/react"],
       "react/*": ["node_modules/@types/react/*"],
       "iconoir-react": ["node_modules/iconoir-react"],
