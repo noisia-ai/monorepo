@@ -475,3 +475,166 @@ export function buildMassLabelingConsolidationRecoveryDecisionV2(args: {
   if (!checked.success) return fail();
   return checked.data;
 }
+
+export const MASS_LABELING_PLACEMENT_REPAIR_CONTRACT_V1 = "workspace-mass-labeling-placement-repair-v1" as const;
+const PLACEMENT_REPAIR_STAGE_V1 = "global-consolidation-placement-repair-v1" as const;
+export const MASS_LABELING_PLACEMENT_REPAIR_PROMPT_V1 = `You already consolidated source groups into a topic map. Your answer put some groups in more than one place, and each group must be in exactly one.
+For every group under conflicts, choose exactly one of the options supplied for it: one of the topics that already lists it, or the excluded list.
+Judge by the group's own name and definition against each topic's name and definition and against the exclusion reason.
+Do not create, rename, merge or reword anything. Topics keep the name and definition you already wrote.
+If you choose excluded for the only group of a topic, that topic is removed from the map.
+Return one placement per listed group, with its option value exactly as supplied.`;
+export const MASS_LABELING_PLACEMENT_REPAIR_SCHEMA_V1 = Object.freeze({
+  type: "object", additionalProperties: false,
+  properties: { placements: { type: "array", description: "Exactly one entry for each group under conflicts.",
+    items: { type: "object", additionalProperties: false,
+      properties: { group_id: { type: "string", description: "A group_id supplied under conflicts." },
+        option: { type: "string", description: "One option value supplied for that group, copied exactly." } },
+      required: ["group_id", "option"] } } },
+  required: ["placements"],
+});
+export type MassLabelingPlacementConflictV1 = { group_id: string; options: string[] };
+export type MassLabelingPlacementRepairBatchV1 = {
+  contract_version: typeof MASS_LABELING_PLACEMENT_REPAIR_CONTRACT_V1;
+  workspace_id: string; source_engine_execution_id: string; source_call_id: string;
+  source_request_digest: string; source_response_sha256: string; source_groups_digest: string;
+  conflicts: MassLabelingPlacementConflictV1[];
+  request_body: string; request_digest: string;
+  configuration: MassLabelingConsolidationBatchV1["configuration"]; reserved_micro_usd: number;
+};
+/** What the map says about its own repair. The model chose every place; code only applied the choices. */
+export type MassLabelingPlacementRepairReceiptV1 = {
+  contract_version: typeof MASS_LABELING_PLACEMENT_REPAIR_CONTRACT_V1; decided_by: "model";
+  source_call_id: string; source_request_digest: string; source_response_sha256: string;
+  request_digest: string; response_sha256: string;
+  repaired_groups: Array<{ group_id: string; option: string }>;
+  /** Topics whose only group went elsewhere. */
+  removed_topic_keys: string[];
+  /** Topics that keep the definition written with more groups than they now hold. */
+  narrowed_topics: Array<{ topic_key: string; groups_when_defined: number; groups_now: number }>;
+};
+const repairFail = (): never => { throw new Error("mass_consolidation_placement_repair_invalid"); };
+// The order goes into the request and its digest, so it must not depend on the process locale.
+const byCodeUnit = (left: string, right: string) => left < right ? -1 : left > right ? 1 : 0;
+const repairSource = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u);
+const placementAnswer = z.object({ placements: z.array(z.object({ group_id: groupId, option: z.string().min(1).max(140) }).strict()).min(1).max(200) }).strict();
+
+/** Groups a paid answer placed more than once, each with the places it was given. Null when the answer has
+ * nothing of the kind, or when a choice of place could not make it meet the contract. */
+function placementConflicts(batch: MassLabelingConsolidationBatchV1, raw: string): MassLabelingPlacementConflictV1[] | null {
+  let value: unknown;
+  try { value = parseMassLabelingConsolidationEnvelopeV1(raw).value; } catch { return null; }
+  const checked = catalog.safeParse(value);
+  if (!checked.success || new Set(checked.data.topics.map(topic => topic.topic_key)).size !== checked.data.topics.length) return null;
+  const places = new Map<string, string[]>();
+  const put = (group: string, option: string) => { places.set(group, [...(places.get(group) ?? []), option]); };
+  for (const topic of checked.data.topics) for (const group of topic.group_ids) put(group, `topic:${topic.topic_key}`);
+  for (const excluded of checked.data.excluded_groups) put(excluded.group_id, "excluded");
+  const insufficient = new Set(batch.source_groups.filter(group => group.status === "insufficient").map(group => group.group_id));
+  const conflicts = [...places].filter(([, options]) => options.length > 1)
+    .map(([group_id, options]) => ({ group_id, options: [...options].sort((left, right) =>
+      left === "excluded" ? 1 : right === "excluded" ? -1 : byCodeUnit(left, right)) }))
+    .sort((left, right) => byCodeUnit(left.group_id, right.group_id));
+  // The same place twice is not a choice, and a group without enough text has only one valid place.
+  if (!conflicts.length || conflicts.some(conflict => new Set(conflict.options).size !== conflict.options.length
+    || insufficient.has(conflict.group_id))) return null;
+  try { resolvePlacements(batch, raw, new Map(conflicts.map(conflict => [conflict.group_id, conflict.options[0]!]))); }
+  catch { return null; }
+  return conflicts;
+}
+
+/** Pure: the source answer with every chosen group left only in its chosen place, checked by the unchanged contract. */
+function resolvePlacements(batch: MassLabelingConsolidationBatchV1, raw: string, chosen: Map<string, string>) {
+  const envelope = JSON.parse(raw) as { content: Array<{ type: string; text?: string }> };
+  const block = envelope.content.find(item => item.type === "text")!;
+  const value = JSON.parse(block.text!) as { topics: Array<{ topic_key: string; group_ids: string[] }>;
+    excluded_groups: Array<{ group_id: string }> };
+  const narrowed: MassLabelingPlacementRepairReceiptV1["narrowed_topics"] = [], removed: string[] = [];
+  for (const topic of value.topics) {
+    const before = topic.group_ids.length;
+    topic.group_ids = topic.group_ids.filter(group => !chosen.has(group) || chosen.get(group) === `topic:${topic.topic_key}`);
+    if (!topic.group_ids.length) removed.push(topic.topic_key);
+    else if (topic.group_ids.length < before) narrowed.push({ topic_key: topic.topic_key, groups_when_defined: before, groups_now: topic.group_ids.length });
+  }
+  value.topics = value.topics.filter(topic => topic.group_ids.length);
+  value.excluded_groups = value.excluded_groups.filter(group => !chosen.has(group.group_id) || chosen.get(group.group_id) === "excluded");
+  block.text = JSON.stringify(value);
+  return { parsed: parseMassLabelingConsolidationResponseV1(batch, JSON.stringify(envelope)),
+    removed_topic_keys: removed.sort(byCodeUnit), narrowed_topics: narrowed.sort((left, right) => byCodeUnit(left.topic_key, right.topic_key)) };
+}
+
+/** One short question about a paid answer whose only fault is groups in two places. The request is a pure function
+ * of the source call and its stored answer, so asking again is the same request. Null when it does not apply. */
+export function buildMassLabelingPlacementRepairRequestV1(args: {
+  batch: MassLabelingConsolidationBatchV1; raw_response: string; source_call_id: string;
+}): MassLabelingPlacementRepairBatchV1 | null {
+  const { batch } = args;
+  const rebuilt = buildMassLabelingConsolidationRequestV1({ workspace_id: batch.workspace_id,
+    source_engine_execution_id: batch.source_engine_execution_id, source_groups: batch.source_groups,
+    configuration: batch.configuration, ...(batch.category_context ? { category_context: batch.category_context } : {}) });
+  if (digest(rebuilt) !== digest(batch) || !repairSource.safeParse(args.source_call_id).success) return repairFail();
+  const conflicts = placementConflicts(batch, args.raw_response);
+  if (!conflicts) return null;
+  const answer = JSON.parse((JSON.parse(args.raw_response) as { content: Array<{ type: string; text?: string }> })
+    .content.find(item => item.type === "text")!.text!) as { topics: Array<{ topic_key: string; name: string; definition: string; group_ids: string[] }>;
+    excluded_groups: Array<{ group_id: string; reason: string }> };
+  const source_response_sha256 = `sha256:${createHash("sha256").update(args.raw_response).digest("hex")}`;
+  const max_tokens = Math.min(batch.configuration.consolidation_max_output_tokens, 1024 + 160 * conflicts.length);
+  const request_body = JSON.stringify({
+    model: batch.configuration.model, max_tokens, stream: false, thinking: { type: "disabled" },
+    system: MASS_LABELING_PLACEMENT_REPAIR_PROMPT_V1,
+    output_config: { effort: "high", format: { type: "json_schema", schema: MASS_LABELING_PLACEMENT_REPAIR_SCHEMA_V1 } },
+    messages: [{ role: "user", content: JSON.stringify({
+      contract_version: MASS_LABELING_PLACEMENT_REPAIR_CONTRACT_V1, stage: PLACEMENT_REPAIR_STAGE_V1,
+      workspace_id: batch.workspace_id, source_engine_execution_id: batch.source_engine_execution_id,
+      source_call_id: args.source_call_id.toLowerCase(), source_request_digest: batch.request_digest, source_response_sha256,
+      ...(batch.category_context ? { category_context: batch.category_context } : {}),
+      conflicts: conflicts.map(conflict => {
+        const group = batch.source_groups.find(item => item.group_id === conflict.group_id)!;
+        return { group_id: conflict.group_id, group: { name: group.name, definition: group.definition, status: group.status },
+          options: conflict.options.map(option => {
+            if (option === "excluded") return { option, reason: answer.excluded_groups.find(item => item.group_id === conflict.group_id)!.reason };
+            const topic = answer.topics.find(item => `topic:${item.topic_key}` === option)!;
+            return { option, topic: { name: topic.name, definition: topic.definition, group_count: topic.group_ids.length } };
+          }) };
+      }),
+    }) }],
+  });
+  const bytes = Buffer.byteLength(request_body);
+  if (bytes > 786_432) return repairFail();
+  return {
+    contract_version: MASS_LABELING_PLACEMENT_REPAIR_CONTRACT_V1,
+    workspace_id: batch.workspace_id, source_engine_execution_id: batch.source_engine_execution_id,
+    source_call_id: args.source_call_id.toLowerCase(), source_request_digest: batch.request_digest, source_response_sha256,
+    source_groups_digest: batch.source_groups_digest, conflicts, request_body, configuration: batch.configuration,
+    request_digest: digest({ stage: PLACEMENT_REPAIR_STAGE_V1, request_body, configuration: batch.configuration }),
+    reserved_micro_usd: signalWorkspaceInterpretationCostV1({ input_tokens: bytes * 4 + 8192, output_tokens: max_tokens,
+      cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, batch.configuration),
+  };
+}
+
+/** Pure: (source answer, repair answer) gives one map or fails. The model's choices are applied as given and the
+ * result passes the same contract as any consolidation; nothing here decides where a group belongs. */
+export function applyMassLabelingPlacementRepairV1(args: {
+  batch: MassLabelingConsolidationBatchV1; raw_response: string; source_call_id: string; repair_raw_response: string;
+}): { output: MassLabelingConsolidationOutputV1; usage: SignalWorkspaceInterpretationUsageV1;
+  repair_usage: SignalWorkspaceInterpretationUsageV1; receipt: MassLabelingPlacementRepairReceiptV1 } {
+  const repair = buildMassLabelingPlacementRepairRequestV1(args);
+  if (!repair) return repairFail();
+  let envelope: ReturnType<typeof parseMassLabelingConsolidationEnvelopeV1>;
+  try { envelope = parseMassLabelingConsolidationEnvelopeV1(args.repair_raw_response); } catch { return repairFail(); }
+  const answer = placementAnswer.safeParse(envelope.value);
+  if (!answer.success) return repairFail();
+  const chosen = new Map(answer.data.placements.map(item => [item.group_id, item.option]));
+  if (chosen.size !== answer.data.placements.length || chosen.size !== repair.conflicts.length
+    || repair.conflicts.some(conflict => !conflict.options.includes(chosen.get(conflict.group_id) ?? ""))) return repairFail();
+  let resolved: ReturnType<typeof resolvePlacements>;
+  try { resolved = resolvePlacements(args.batch, args.raw_response, chosen); } catch { return repairFail(); }
+  return { output: resolved.parsed.output, usage: resolved.parsed.usage, repair_usage: envelope.usage,
+    receipt: { contract_version: MASS_LABELING_PLACEMENT_REPAIR_CONTRACT_V1, decided_by: "model",
+      source_call_id: repair.source_call_id, source_request_digest: repair.source_request_digest,
+      source_response_sha256: repair.source_response_sha256, request_digest: repair.request_digest,
+      response_sha256: `sha256:${createHash("sha256").update(args.repair_raw_response).digest("hex")}`,
+      repaired_groups: repair.conflicts.map(conflict => ({ group_id: conflict.group_id, option: chosen.get(conflict.group_id)! })),
+      removed_topic_keys: resolved.removed_topic_keys, narrowed_topics: resolved.narrowed_topics } };
+}

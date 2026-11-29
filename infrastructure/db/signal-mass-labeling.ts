@@ -16,6 +16,7 @@ import {createSignalLabelingStoreV1, requestMentionFacetsV1, SignalLabelingError
   type LabelingRunV1, type LabelingCallV1} from "./signal-labeling-runs";
 import {verifyMassLabelingSourceCheckpointsWithClientV1,type MassLabelingSourceCheckpointV1} from "./signal-mass-labeling-source";
 import {verifySignalWorkspaceMassLabelingGlobalReceiptRecoveryWithClientV1,MASS_LABELING_GLOBAL_RECEIPT_DECISION_SELECT_V1,type SignalWorkspaceMassLabelingOperatorReceiptRecoveryV1} from "./signal-mass-labeling-global-recovery";
+import {verifyMassLabelingPlacementRepairWithClientV1,type MassLabelingPlacementRepairArtifactV1} from "./signal-mass-labeling-placement-repair";
 import {readClassicPolicyActiveWorkV1} from "./signal-classic-policy-completion";
 
 export const MASS_LABELING_REQUEST_VERSION_V1 = "mass-labeling-jev-v1";
@@ -93,6 +94,7 @@ export async function createMassLabelingMapV1(args: {
   const assignmentsDigest = sha(args.assignments_raw), consolidationDigest = sha(args.consolidation_raw);
   const consolidation = JSON.parse(args.consolidation_raw) as {workspace_id: string; source_engine_execution_id: string;
     source_groups:MassLabelingSourceGroupV1[];source_groups_digest:string;raw_response:string;category_context?:{category:string;terms:string[]};configuration?:SignalWorkspaceInterpretationConfigurationV1;operator_receipt_recovery?:SignalWorkspaceMassLabelingOperatorReceiptRecoveryV1;
+    placement_repair?:MassLabelingPlacementRepairArtifactV1;
     output: {topics: Array<Omit<MassLabelingTopicV1,"definition_digest">>}};
   const batch=buildMassLabelingConsolidationRequestV1({workspace_id:args.workspace_id,
     source_engine_execution_id:args.source_engine_execution_id,source_groups:consolidation.source_groups,
@@ -101,7 +103,9 @@ export async function createMassLabelingMapV1(args: {
   const operator=consolidation.operator_receipt_recovery;
   if(operator&&(Object.keys(operator).sort().join(",")!=="contract_version,decision_digest,decision_id"
     ||operator.contract_version!=="workspace-mass-labeling-global-receipt-decision-v1"||!uuid.test(operator.decision_id)))fail("mass_labeling_consolidation_invalid");
-  let parsed=operator?null:parseMassLabelingConsolidationResponseV1(batch,consolidation.raw_response);
+  const placementRepair=consolidation.placement_repair;
+  if(operator&&placementRepair)fail("mass_labeling_consolidation_invalid");
+  let parsed=operator||placementRepair?null:parseMassLabelingConsolidationResponseV1(batch,consolidation.raw_response);
   if(consolidation.source_groups_digest!==batch.source_groups_digest||parsed&&digest(parsed.output)!==digest(consolidation.output))
     fail("mass_labeling_consolidation_invalid");
   if (consolidation.workspace_id !== args.workspace_id || consolidation.source_engine_execution_id !== args.source_engine_execution_id
@@ -151,6 +155,9 @@ export async function createMassLabelingMapV1(args: {
       parsed=await verifySignalWorkspaceMassLabelingGlobalReceiptRecoveryWithClientV1(client,{workspace_id:args.workspace_id,execution_id:args.source_engine_execution_id,
         actor_user_id:args.actor_user_id,call_id:editorial.call_id,decision_id:operator.decision_id,decision_digest:operator.decision_digest,batch,raw_response:consolidation.raw_response});
     }else if(editorial.metadata.recovery_decision_id||editorial.metadata.recovery_decision_digest)fail("mass_labeling_consolidation_receipt_invalid");
+    if(placementRepair)parsed=await verifyMassLabelingPlacementRepairWithClientV1(client,{workspace_id:args.workspace_id,execution_id:args.source_engine_execution_id,
+      source_call_id:editorial.call_id,artifact_metadata:editorial.metadata,batch,raw_response:consolidation.raw_response,placement_repair:placementRepair});
+    else if(editorial.metadata.placement_repair_call_id)fail("mass_labeling_consolidation_receipt_invalid");
     if(!parsed||digest(parsed.output)!==digest(consolidation.output)||editorial.request_digest!==batch.request_digest||editorial.response_sha256!==sha(consolidation.raw_response)
       ||digest(editorial.call_configuration)!==digest(batch.configuration)||digest(editorial.usage)!==digest(parsed.usage)) fail("mass_labeling_consolidation_receipt_invalid");
     const lane = source.artifact_key === "assignments.guided.jsonl" ? "guided" : "open";
@@ -523,7 +530,7 @@ export async function exportMassLabelingSnapshotV1(args: {
       budget_date,budget_timezone,budget_daily_cap_micro_usd::text,failure_code,
       response_http_status,response_storage_key,response_sha256,response_size_bytes::text,provider_request_id,
       CASE WHEN response_storage_key IS NOT NULL THEN COALESCE((metadata->>'response_complete')::boolean,true) END response_complete,
-      jsonb_strip_nulls(jsonb_build_object('mass_labeling_stage',metadata->'mass_labeling_stage','editorial_repair',metadata->'editorial_repair',
+      jsonb_strip_nulls(jsonb_build_object('mass_labeling_stage',metadata->'mass_labeling_stage','editorial_repair',metadata->'editorial_repair','placement_repair',metadata->'placement_repair',
         'provider_terminal_receipt',metadata->'provider_terminal_receipt','provider_terminal_billing_reconciliation',metadata->'provider_terminal_billing_reconciliation',
         'interpretation_admission',metadata->'interpretation_admission','interpretation_revision_digest',metadata->'interpretation_revision_digest')) metadata
       FROM engine_cost_events WHERE workspace_id=$1 AND catalog_execution_id=$2

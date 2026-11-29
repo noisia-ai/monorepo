@@ -17,6 +17,8 @@ import {
 } from "@noisia/db";
 import {
   buildMassLabelingConsolidationRequestV1,
+  buildMassLabelingPlacementRepairRequestV1,
+  applyMassLabelingPlacementRepairV1,
   parseMassLabelingConsolidationResponseV1,
   recoverMassLabelingConsolidationResponseV1,
   massLabelingConsolidationUsageV1,
@@ -247,16 +249,23 @@ export async function consolidateMassLabelingGroupsV1(args: {
   await store.settle({ ...attempt, usage });
   let parsed: ReturnType<typeof parseMassLabelingConsolidationResponseV1>;
   let receiptDecision: Awaited<ReturnType<typeof readSignalWorkspaceMassLabelingGlobalReceiptDecisionV1>> = null;
+  let placementRepair: Awaited<ReturnType<typeof repairPlacements>> = null;
   try {
     parsed = parseMassLabelingConsolidationResponseV1(batch, raw);
   } catch (error) {
-    if (!args.recovery_only || !store.receiptDecision) throw error;
+    if (!args.recovery_only) {
+      placementRepair = await repairPlacements();
+      if (!placementRepair) throw error;
+      parsed = { output: placementRepair.applied.output, usage: placementRepair.applied.usage };
+    } else {
+    if (!store.receiptDecision) throw error;
     receiptDecision = await store.receiptDecision({ database, lease, call_id: call.call_id });
     if (!receiptDecision || receiptDecision.workspace_id !== lease.workspace_id || receiptDecision.execution_id !== lease.execution_id
       || receiptDecision.call_id !== call.call_id || receiptDecision.request_digest !== batch.request_digest
       || receiptDecision.response_sha256 !== sha(raw) || receiptDecision.source_groups_digest !== batch.source_groups_digest
       || receiptDecision.decision_digest !== digest(receiptDecision.decision)) return invalid();
     parsed = recoverMassLabelingConsolidationResponseV1(batch, raw, receiptDecision.decision);
+    }
   }
   const { output } = parsed;
   const operatorReceiptRecovery = receiptDecision ? {
@@ -274,6 +283,8 @@ export async function consolidateMassLabelingGroupsV1(args: {
     ...("localization_contract_version" in batch.configuration ? { configuration: batch.configuration } : {}),
     output,
     ...(operatorReceiptRecovery ? { operator_receipt_recovery: operatorReceiptRecovery } : {}),
+    ...(placementRepair ? { placement_repair: { ...placementRepair.applied.receipt, call_id: placementRepair.call_id,
+      raw_response: placementRepair.raw_response } } : {}),
   });
   const file = join(args.directory, "mass-labeling-consolidation.json");
   await writeFile(file, content, { mode: 0o600 });
@@ -303,8 +314,87 @@ export async function consolidateMassLabelingGroupsV1(args: {
         stage: "global-consolidation-v1",
         ...(receiptDecision ? { recovery_decision_id: receiptDecision.decision_id,
           recovery_decision_digest: receiptDecision.decision_digest } : {}),
+        ...(placementRepair ? { placement_repair_call_id: placementRepair.call_id,
+          placement_repair_request_digest: placementRepair.applied.receipt.request_digest,
+          placement_repair_response_sha256: placementRepair.applied.receipt.response_sha256,
+          placement_repair_decided_by: placementRepair.applied.receipt.decided_by,
+          placement_repair_group_count: placementRepair.applied.receipt.repaired_groups.length,
+          placement_repair_removed_topic_count: placementRepair.applied.receipt.removed_topic_keys.length,
+          placement_repair_narrowed_topic_count: placementRepair.applied.receipt.narrowed_topics.length } : {}),
       },
     },
   });
   return { artifact_id: artifact.artifact_id, output };
+
+  /** The stored answer placed some groups twice and has no other fault: ask the model, once, where each one goes.
+   * The question is a pure function of that answer, so a replay finds the same call and never sends again.
+   * Its answer is stored and charged before it is used; the merged map must pass the unchanged contract. */
+  async function repairPlacements() {
+    const repair = buildMassLabelingPlacementRepairRequestV1({ batch, raw_response: raw, source_call_id: call.call_id });
+    if (!repair) return null;
+    const unavailable = (): never => { throw new Error("workspace_engine_mass_consolidation_repair_unavailable"); };
+    const rejected = (): never => { throw new Error("workspace_engine_mass_consolidation_repair_invalid"); };
+    const repairCall = await store.reserve({ ...reservation,
+      idempotency_key: `mass-map-repair:${repair.request_digest.slice(7)}`,
+      request_digest: repair.request_digest, reserved_micro_usd: repair.reserved_micro_usd,
+      placement_repair: { contract_version: repair.contract_version, source_call_id: repair.source_call_id,
+        source_request_digest: repair.source_request_digest, source_response_sha256: repair.source_response_sha256 } });
+    const repairAttempt = { database, call_id: repairCall.call_id, attempt_token: repairCall.attempt_token };
+    const repairPath = join(args.directory, `mass-consolidation-repair-${repairCall.call_id}.json`);
+    let repairRaw: string;
+    if (repairCall.response) {
+      await storage.get({ workspace_id: lease.workspace_id, execution_id: lease.execution_id,
+        stored: { ...repairCall.response, media_type: "application/json" }, destination: repairPath });
+      const bytes = await readFile(repairPath);
+      if (sha(bytes) !== repairCall.response.sha256 || !repairCall.response.complete || repairCall.response.http_status !== 200)
+        return rejected();
+      repairRaw = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } else if (repairCall.state === "reserved") {
+      let sendClaimed = false;
+      try {
+        const receipt = await (args.send ?? sendMassLabelingConsolidationV1)({
+          batch, placement_repair: { repair, raw_response: raw },
+          api_key: args.api_key ?? (process.env.NOISIA_MASS_LABELING_ANTHROPIC_API_KEY || process.env.ANTHROPIC_API_KEY) ?? "",
+          enabled: args.provider_enabled ?? process.env.NOISIA_WORKSPACE_INTERPRETATION_ENABLED === "true",
+          authorize_send: async () => {
+            sendClaimed = true;
+            return (await store.sent({ ...repairAttempt, execution_token: lease.execution_token })).send_authorized;
+          },
+          persist_receipt: async (received) => {
+            await writeFile(repairPath, received.bytes, { mode: 0o600 });
+            const stored = await storage.put({ workspace_id: lease.workspace_id, execution_id: lease.execution_id,
+              file: repairPath, sha256: received.sha256, size_bytes: received.bytes.length, media_type: "application/json" });
+            await store.response({ ...repairAttempt, response: { ...stored, http_status: received.http_status,
+              provider_request_id: received.provider_request_id, complete: received.complete } });
+          },
+        });
+        if (!receipt.complete || receipt.http_status !== 200) return rejected();
+        repairRaw = new TextDecoder("utf-8", { fatal: true }).decode(receipt.bytes);
+      } catch (error) {
+        if (error instanceof Error && /^workspace_engine_mass_consolidation_repair_/u.test(error.message)) throw error;
+        if (error instanceof WorkspaceInterpretationTransportErrorV1
+          && error.message === "workspace_engine_mass_consolidation_send_not_authorized") throw error;
+        // Stopped before the send was claimed: nothing left this process, so the reservation stays and a later
+        // pass can still ask. Only a claimed send can use up the one repair.
+        if (!sendClaimed) throw error;
+        await store.fail({ ...repairAttempt,
+          outcome: error instanceof WorkspaceInterpretationTransportErrorV1 ? error.outcome : "outcome_unknown",
+          error_code: "workspace_engine_mass_consolidation_transport_failed" }).catch(() => undefined);
+        throw error;
+      }
+    } else {
+      // The one repair was reserved before and did not leave an answer. There is no second one.
+      return unavailable();
+    }
+    const repairUsage = massLabelingConsolidationUsageV1(repairRaw);
+    if (!repairUsage) {
+      await store.fail({ ...repairAttempt, outcome: "outcome_unknown", error_code: "workspace_engine_mass_consolidation_invalid" });
+      return rejected();
+    }
+    await store.settle({ ...repairAttempt, usage: repairUsage });
+    try {
+      return { call_id: repairCall.call_id, raw_response: repairRaw,
+        applied: applyMassLabelingPlacementRepairV1({ batch, raw_response: raw, source_call_id: call.call_id, repair_raw_response: repairRaw }) };
+    } catch { return rejected(); }
+  }
 }

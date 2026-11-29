@@ -34,7 +34,8 @@ const hash = (value: string | Buffer) => `sha256:${createHash("sha256").update(v
 
 /** Runs in its own process so Studio aliases resolve exactly as they do in the
  * normal brand-creation service, and every external transport is synthetic. */
-for (const variant of ["current", "legacy", "receipt_recovery"] as const) test(`the native product engine worker admits a new client study without a private operator (${variant})`, {
+const variants = ["current", "legacy", "receipt_recovery", "placement_repair"] as const;
+for (const variant of variants) test(`the native product engine worker admits a new client study without a private operator (${variant})`, {
   skip: process.env.NOISIA_MFP_PG_CI !== "true", timeout: 600_000,
 }, async () => {
   if (process.env.NOISIA_MFP_NATIVE_ENGINE_CHILD !== "true") {
@@ -43,7 +44,8 @@ for (const variant of ["current", "legacy", "receipt_recovery"] as const) test(`
     for (const key of ["NODE_TEST_CONTEXT", "REDIS_URL", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "TYPESAFE_API_KEY", "NOISIA_MASS_LABELING_ENABLED"]) delete env[key];
     const child = spawnSync(process.execPath, ["--test", "--test-name-pattern", `\\(${variant}\\)$`, "--import", "tsx", fileURLToPath(import.meta.url)], { env, encoding: "utf8", timeout: 540_000, maxBuffer: 2_000_000 });
     assert.equal(child.status, 0, child.stdout + child.stderr);
-    assert.match(child.stdout, /# pass 1\b/u); assert.match(child.stdout, /# skipped 2\b/u); assert.match(child.stdout, /native_product_engine_signal_ready/u);
+    assert.match(child.stdout, /# pass 1\b/u); // Each child runs one variant and skips the others.
+    assert.match(child.stdout, new RegExp(`# skipped ${variants.length - 1}\\b`, "u")); assert.match(child.stdout, /native_product_engine_signal_ready/u);
     return;
   }
   const configuration = variant === "legacy" ? legacyConfiguration : currentConfiguration;
@@ -159,7 +161,7 @@ for (const variant of ["current", "legacy", "receipt_recovery"] as const) test(`
       const en = { name: `Bicycle topic ${index}`, definition: `Bicycle repair conversation ${index}.` };
       return { original_language: "en", original: en, en, es: { name: `Bicicletas ${index}`, definition: `Conversación sobre bicicletas ${index}.` } };
     };
-    let groupRequests = 0, consolidationRequests = 0, processes = 0;
+    let groupRequests = 0, consolidationRequests = 0, repairRequests = 0, processes = 0, secondRepair = "not tried";
     const interpretedGroups = new Set<string>();
     process.env.NOISIA_WORKSPACE_INTERPRETATION_ENABLED = "true";
     process.env.ANTHROPIC_API_KEY = "synthetic-native-product-test-key";
@@ -179,6 +181,25 @@ for (const variant of ["current", "legacy", "receipt_recovery"] as const) test(`
           return { cluster_id: group.cluster_id, cluster_digest: group.cluster_digest, status: variant === "receipt_recovery" ? "mixed" : "coherent", ...loc.en,
             localization: loc, inclusion: [{ text: "Bicycle repairs and maintenance.", citations: [group.representatives[0]!.ref_id] }], exclusion: [], citations: [group.representatives[0]!.ref_id] };
         }) };
+      } else if (packet.conflicts) {
+        // The follow-up names only the two groups the first answer placed twice, with the places it gave them.
+        repairRequests++;
+        assert.equal(variant, "placement_repair"); assert.equal(packet.contract_version, "workspace-mass-labeling-placement-repair-v1");
+        const conflicts = packet.conflicts as Array<{ group_id: string; options: Array<{ option: string }> }>;
+        assert.deepEqual(conflicts.map(conflict => conflict.options.map(item => item.option)),
+          [["topic:bicycle_0", "topic:bicycle_1"], ["topic:bicycle_3", "excluded"]]);
+        output = { placements: [{ group_id: conflicts[0]!.group_id, option: "topic:bicycle_1" }, { group_id: conflicts[1]!.group_id, option: "topic:bicycle_3" }] };
+        // While the one follow-up is out, a different question about the same answer cannot be reserved.
+        const live = (await database.query(`SELECT execution.execution_token,execution.input_snapshot->'interpretation_config' config,
+          call.call_configuration,call.reserved_micro_usd::int reserved,call.metadata->'mass_labeling_stage' stage,call.metadata->'placement_repair' bound
+          FROM engine_cost_events call JOIN signal_topic_catalog_executions execution ON execution.id=call.catalog_execution_id
+          WHERE call.catalog_execution_id=$1 AND call.metadata ? 'placement_repair'`, [started.execution_id])).rows[0];
+        const { reserveSignalWorkspaceEngineInterpretationV1 } = await import("../signal-workspace-engine-interpretation");
+        secondRepair = await reserveSignalWorkspaceEngineInterpretationV1({ database, workspace_id: workspace, actor_user_id: clientActor,
+          execution_id: started.execution_id, idempotency_key: `second-repair-${randomUUID()}`, request_digest: hash("another question"),
+          configuration: live.call_configuration, reserved_micro_usd: live.reserved, budget_timezone: live.config.budget_timezone,
+          daily_cap_micro_usd: live.config.daily_cap_micro_usd, execution_token: live.execution_token, mass_labeling_stage: live.stage,
+          placement_repair: live.bound }).then(() => "reserved", error => String((error as Error).message));
       } else {
         consolidationRequests++;
         assert.equal(packet.groups.length, 4); assert.equal(packet.category_context.category, "bicycles");
@@ -189,8 +210,11 @@ for (const variant of ["current", "legacy", "receipt_recovery"] as const) test(`
             excluded_groups:groups.slice(0,2).map(g=>({group_id:g.group_id,reason:"Mixed group with limited representation and redundant coverage."})),
             category_lexicon:{category:"bicycles",terms:["bicycle","bicycles","bike"]}};
         } else output = { topics: packet.groups.map((group: { group_id: string }, index: number) => {
-          const loc = localization(index); return { topic_key: `bicycle_${index}`, ...loc.en, localization: loc, group_ids: [group.group_id] };
-        }), excluded_groups: [], category_lexicon: { category: "bicycles", terms: ["bicycle", "bicycles", "bike"] } };
+          const loc = localization(index); return { topic_key: `bicycle_${index}`, ...loc.en, localization: loc,
+            // The first group also sits in the second topic, and the last one is also excluded.
+            group_ids: variant === "placement_repair" && index === 1 ? [group.group_id, packet.groups[0].group_id] : [group.group_id] };
+        }), excluded_groups: variant === "placement_repair" ? [{ group_id: packet.groups[3].group_id, reason: "Listed here by mistake." }] : [],
+          category_lexicon: { category: "bicycles", terms: ["bicycle", "bicycles", "bike"] } };
       }
       return new Response(JSON.stringify({ id: `synthetic-${groupRequests}-${consolidationRequests}`, type: "message", role: "assistant", model: body.model,
         stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify(output) }], usage: { input_tokens: 100, output_tokens: 100 } }),
@@ -276,7 +300,7 @@ for (const variant of ["current", "legacy", "receipt_recovery"] as const) test(`
       assert.deepEqual((await database.query("SELECT input_digest,result_summary->'fit_checkpoint' fit FROM signal_topic_catalog_executions WHERE id=$1",[started.execution_id])).rows[0],fit);
     }
     assert.ok(!("operator_required" in result)); assert.equal(processes, 1); assert.equal(interpretedGroups.size, 4);
-    assert.ok(groupRequests >= 1); assert.equal(consolidationRequests, 1);
+    assert.ok(groupRequests >= 1); assert.equal(consolidationRequests, 1); assert.equal(repairRequests, variant === "placement_repair" ? 1 : 0);
     const finished = (await database.query("SELECT status,actor_user_id FROM signal_topic_catalog_executions WHERE id=$1", [started.execution_id])).rows[0]!;
     assert.equal(finished.status, "ready"); assert.equal(finished.actor_user_id, clientActor);
     assert.ok("output_catalog_profile_id" in result && result.output_catalog_profile_id);
@@ -286,14 +310,31 @@ for (const variant of ["current", "legacy", "receipt_recovery"] as const) test(`
     const ledger = (await database.query(`SELECT cost.actor_user_id,cost.call_state,execution.processing_admission_id,admission.actor_user_id admission_actor
       FROM engine_cost_events cost JOIN signal_topic_catalog_executions execution ON execution.id=cost.catalog_execution_id
       JOIN signal_processing_admissions admission ON admission.id=execution.processing_admission_id WHERE cost.catalog_execution_id=$1`, [started.execution_id])).rows;
-    assert.equal(ledger.length, groupRequests + consolidationRequests);
+    assert.equal(ledger.length, groupRequests + consolidationRequests + repairRequests);
     assert.ok(ledger.every(row => row.actor_user_id === clientActor && row.call_state === "settled" && row.processing_admission_id && row.admission_actor === clientActor));
     const materialized = await materializeMassLabelingProductMapV2({ database, storage });
     assert.equal(materialized.materialized, true, JSON.stringify(materialized)); assert.ok(materialized.map_id);
     const settings = await getMassLabelingStudyPolicyV1(access);
     assert.equal(settings.lexicon_provenance, "editorial"); assert.equal(settings.category, "bicycles"); assert.ok(settings.lexicon_terms.includes("bicycle"));
     const map = (await database.query("SELECT created_by_user_id,root_count,catalog FROM signal_mass_labeling_maps WHERE id=$1", [materialized.map_id])).rows[0]!;
-    assert.equal(map.created_by_user_id, clientActor); assert.equal(Number(map.root_count), 80); assert.equal(map.catalog.length, variant === "receipt_recovery" ? 2 : 4);
+    assert.equal(map.created_by_user_id, clientActor); assert.equal(Number(map.root_count), 80); assert.equal(map.catalog.length, variant === "receipt_recovery" ? 2 : variant === "placement_repair" ? 3 : 4);
+    if (variant === "placement_repair") {
+      // One paid follow-up, bound to the answer it repairs; the published map names it and what it changed.
+      const repairs = (await database.query(`SELECT repair.id,repair.metadata->'placement_repair' bound,source.id source_id,source.response_sha256 source_sha
+        FROM engine_cost_events repair JOIN engine_cost_events source ON source.id::text=repair.metadata#>>'{placement_repair,source_call_id}'
+        WHERE repair.catalog_execution_id=$1 AND repair.metadata ? 'placement_repair'`, [started.execution_id])).rows;
+      assert.equal(repairs.length, 1); assert.equal(repairs[0].bound.source_response_sha256, repairs[0].source_sha);
+      assert.equal(secondRepair, "workspace_engine_mass_consolidation_repair_unavailable");
+      const artifact = (await database.query(`SELECT metadata,content FROM analysis_artifacts WHERE engine_execution_id=$1
+        AND artifact_key='mass-labeling-consolidation.json'`, [started.execution_id])).rows[0];
+      assert.equal(artifact.metadata.call_id, repairs[0].source_id); assert.equal(artifact.metadata.placement_repair_call_id, repairs[0].id);
+      assert.equal(artifact.metadata.placement_repair_decided_by, "model"); assert.equal(artifact.metadata.placement_repair_group_count, 2);
+      assert.equal(artifact.metadata.placement_repair_removed_topic_count, 1); assert.equal(artifact.metadata.placement_repair_narrowed_topic_count, 0);
+      const stored = JSON.parse(bodies.get(artifact.content.storage_key)!.toString("utf8"));
+      assert.deepEqual(stored.placement_repair.removed_topic_keys, ["bicycle_0"]);
+      assert.deepEqual(map.catalog.map((topic: { topic_key: string; group_ids: string[] }) => [topic.topic_key, topic.group_ids.length]),
+        [["bicycle_1", 2], ["bicycle_2", 1], ["bicycle_3", 1]]);
+    }
     if(variant==="receipt_recovery") await assertNativePaidAdmissionExpiryV2({database,execution_id:started.execution_id});
     console.log("native_product_engine_signal_ready");
   } finally {

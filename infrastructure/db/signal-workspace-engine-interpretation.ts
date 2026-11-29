@@ -13,6 +13,9 @@ export type SignalWorkspaceEngineEditorialRepairV1={
  contract_version:'workspace-editorial-repair-v1';source_call_id:string;source_request_digest:string;
  source_response_sha256:string;diagnostic:'output_invalid';protocol_digest:string;
 };
+/** One short follow-up to a paid global answer whose groups sit in two places. Bound to that exact answer. */
+export type SignalWorkspaceEnginePlacementRepairV1={contract_version:'workspace-mass-labeling-placement-repair-v1';
+ source_call_id:string;source_request_digest:string;source_response_sha256:string};
 export type SignalWorkspaceEngineInterpretationCallAdmissionV1={operation_id:string;grant_digest:string;admission_not_after:string};
 export type SignalWorkspaceEngineInterpretationCallV1={
  admission?:SignalWorkspaceEngineInterpretationCallAdmissionV1|null;
@@ -20,6 +23,7 @@ export type SignalWorkspaceEngineInterpretationCallV1={
  state:'reserved'|'in_flight'|'response_persisted'|'settled'|'outcome_unknown'|'definitely_not_sent'|'terminal_confirmed';
  reserved_micro_usd:number;settled_micro_usd:number|null;request_digest:string;interpretation_revision_digest:string|null;
  editorial_repair:SignalWorkspaceEngineEditorialRepairV1|null;
+ placement_repair?:SignalWorkspaceEnginePlacementRepairV1|null;
  response:null|{storage_key:string;sha256:string;size_bytes:number;http_status:number;provider_request_id:string|null;complete:boolean};
 };
 export type SignalWorkspaceEngineInterpretationConfigurationV1={
@@ -48,9 +52,9 @@ type Row={admission:SignalWorkspaceEngineInterpretationCallAdmissionV1|null;id:s
  call_state:SignalWorkspaceEngineInterpretationCallV1['state'];attempt_token:string;retry_of_call_id:string|null;reserved_micro_usd:string;settled_micro_usd:string|null;
  call_configuration:SignalWorkspaceEngineInterpretationConfigurationV1;response_storage_key:string|null;response_sha256:string|null;response_size_bytes:string|null;
  response_http_status:number|null;provider_request_id:string|null;response_complete:boolean;budget_date:string;budget_timezone:string;budget_daily_cap_micro_usd:string|null;failure_code:string|null;
- unit_keys?:string[]|null;mass_labeling_stage:{stage:string;source_groups_digest:string}|null;interpretation_revision_digest:string|null;editorial_repair:SignalWorkspaceEngineEditorialRepairV1|null};
+ unit_keys?:string[]|null;mass_labeling_stage:{stage:string;source_groups_digest:string}|null;interpretation_revision_digest:string|null;editorial_repair:SignalWorkspaceEngineEditorialRepairV1|null;placement_repair?:SignalWorkspaceEnginePlacementRepairV1|null};
 const view=(r:Row):SignalWorkspaceEngineInterpretationCallV1=>({admission:r.admission?{...r.admission,admission_not_after:new Date(r.admission.admission_not_after).toISOString()}:null,call_id:r.id,execution_id:r.catalog_execution_id,workspace_id:r.workspace_id,attempt_token:r.attempt_token,retry_of_call_id:r.retry_of_call_id,
- state:r.call_state,reserved_micro_usd:natural(r.reserved_micro_usd),settled_micro_usd:r.settled_micro_usd===null?null:natural(r.settled_micro_usd),request_digest:r.request_digest,interpretation_revision_digest:r.interpretation_revision_digest??null,editorial_repair:r.editorial_repair,
+ state:r.call_state,reserved_micro_usd:natural(r.reserved_micro_usd),settled_micro_usd:r.settled_micro_usd===null?null:natural(r.settled_micro_usd),request_digest:r.request_digest,interpretation_revision_digest:r.interpretation_revision_digest??null,editorial_repair:r.editorial_repair,placement_repair:r.placement_repair??null,
  response:r.response_storage_key?{storage_key:r.response_storage_key,sha256:r.response_sha256!,size_bytes:natural(r.response_size_bytes),http_status:r.response_http_status!,provider_request_id:r.provider_request_id,complete:r.response_complete}:null});
 async function authorize(c:PoolClient,workspace:string,actor:string,execute=true,executionId?:string){const cap=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:c,workspace_id:workspace,actor_user_id:actor});
  const discovery=execute&&!cap.can_execute_topics&&executionId&&(await c.query<{discovery:boolean}>("SELECT (input_snapshot ? 'discovery_population' OR input_snapshot->>'mass_labeling_product'='true') discovery FROM signal_topic_catalog_executions WHERE id=$1::uuid AND workspace_id=$2::uuid AND input_contract IN('workspace-topic-engine-v1','workspace-incremental-editorial-v1')",[executionId,workspace])).rows[0]?.discovery===true;
@@ -90,7 +94,7 @@ async function execution(c:PoolClient,workspace:string,id:string,actor:string,ch
 const rowSQL=`SELECT id,workspace_id,catalog_execution_id,actor_user_id,request_digest,request_seal,call_state,attempt_token,retry_of_call_id,
  reserved_micro_usd::text,settled_micro_usd::text,call_configuration,response_storage_key,response_sha256,response_size_bytes::text,
  response_http_status,provider_request_id,COALESCE((metadata->>'response_complete')::boolean,true) response_complete,budget_date::text,budget_timezone,budget_daily_cap_micro_usd::text,failure_code,
- metadata->'unit_manifest' unit_keys,metadata->'mass_labeling_stage' mass_labeling_stage,metadata->'editorial_repair' editorial_repair,metadata->>'interpretation_revision_digest' interpretation_revision_digest,
+ metadata->'unit_manifest' unit_keys,metadata->'mass_labeling_stage' mass_labeling_stage,metadata->'editorial_repair' editorial_repair,metadata->'placement_repair' placement_repair,metadata->>'interpretation_revision_digest' interpretation_revision_digest,
  CASE WHEN metadata ? 'interpretation_admission' THEN metadata->'interpretation_admission'||jsonb_build_object('admission_not_after',
  (SELECT result->>'admission_not_after' FROM signal_classification_operations WHERE id=(metadata->'interpretation_admission'->>'operation_id')::uuid)) END admission
  FROM engine_cost_events WHERE workspace_contract='workspace-engine-interpretation-v1'`;
@@ -121,7 +125,7 @@ export async function reserveSignalWorkspaceEngineInterpretationV1(args:{databas
  configuration:SignalWorkspaceEngineInterpretationConfigurationV1;reserved_micro_usd:number;budget_timezone:string;daily_cap_micro_usd:number|null;
  unit_keys?:string[];
  mass_labeling_stage?:{stage:"global-consolidation-v1";source_groups_digest:string};
- retry_of_call_id?:string;execution_token?:string;interpretation_revision_digest?:string;admission_operation_id?:string;editorial_repair?:SignalWorkspaceEngineEditorialRepairV1}):Promise<SignalWorkspaceEngineInterpretationCallV1>{
+ retry_of_call_id?:string;execution_token?:string;interpretation_revision_digest?:string;admission_operation_id?:string;editorial_repair?:SignalWorkspaceEngineEditorialRepairV1;placement_repair?:SignalWorkspaceEnginePlacementRepairV1}):Promise<SignalWorkspaceEngineInterpretationCallV1>{
  const config=args.configuration;
  if(!validKey(args.idempotency_key)||!digest.test(args.request_digest)||!digest.test(config.prompt_digest)||!digest.test(config.schema_digest)
   ||config.provider!=='anthropic'||!config.model||config.model.length>120||!config.pricing_version||config.pricing_version.length>200
@@ -132,6 +136,14 @@ export async function reserveSignalWorkspaceEngineInterpretationV1(args:{databas
  if(massStage&&(massStage.stage!=="global-consolidation-v1"||!digest.test(massStage.source_groups_digest)))
   return fail("workspace_mass_labeling_stage_invalid",422);
  const repair=args.editorial_repair;
+ // A placement repair is a global call of the same stage about one stored answer. It is never itself retried or repaired.
+ const placement=args.placement_repair;
+ if(placement&&(!massStage||repair||args.retry_of_call_id||args.unit_keys
+  ||Object.keys(placement).sort().join(',')!=='contract_version,source_call_id,source_request_digest,source_response_sha256'
+  ||placement.contract_version!=='workspace-mass-labeling-placement-repair-v1'
+  ||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/u.test(placement.source_call_id)
+  ||!digest.test(placement.source_request_digest)||!digest.test(placement.source_response_sha256)||placement.source_request_digest===args.request_digest))
+   return fail('workspace_engine_mass_consolidation_repair_unavailable',422);
  if(repair&&(Object.keys(repair).sort().join(',')!=='contract_version,diagnostic,protocol_digest,source_call_id,source_request_digest,source_response_sha256'
   ||repair.contract_version!=='workspace-editorial-repair-v1'||repair.diagnostic!=='output_invalid'
   ||!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(repair.source_call_id)
@@ -140,7 +152,7 @@ export async function reserveSignalWorkspaceEngineInterpretationV1(args:{databas
    return fail('workspace_engine_interpretation_repair_invalid',422);
  const sealFor=(admissionId?:string|null)=>signalWorkspaceEmbeddingDigestV1({request_digest:args.request_digest,configuration:config,reserved_micro_usd:args.reserved_micro_usd,
   budget_timezone:args.budget_timezone,daily_cap_micro_usd:args.daily_cap_micro_usd,execution_id:args.execution_id,retry_of_call_id:args.retry_of_call_id??null,
-  ...(massStage?{mass_labeling_stage:massStage}:{}),...(admissionId?{admission_operation_id:admissionId}:{}),...(repair?{editorial_repair:repair}:{}),...(args.interpretation_revision_digest?{interpretation_revision_digest:args.interpretation_revision_digest}:{})});
+  ...(massStage?{mass_labeling_stage:massStage}:{}),...(admissionId?{admission_operation_id:admissionId}:{}),...(repair?{editorial_repair:repair}:{}),...(placement?{placement_repair:placement}:{}),...(args.interpretation_revision_digest?{interpretation_revision_digest:args.interpretation_revision_digest}:{})});
  const seal=sealFor(args.admission_operation_id);
  return tx(args.database,async c=>{await authorize(c,args.workspace_id,args.actor_user_id,true,args.execution_id);await actorLock(c,args.actor_user_id);
   const byKey=(await c.query<Row>(`${rowSQL} AND workspace_id=$1::uuid AND idempotency_key=$2 FOR UPDATE`,[args.workspace_id,args.idempotency_key])).rows[0];
@@ -179,6 +191,22 @@ export async function reserveSignalWorkspaceEngineInterpretationV1(args:{databas
    if(!args.retry_of_call_id&&(await c.query("SELECT 1 FROM engine_cost_events WHERE catalog_execution_id=$1::uuid AND lower(metadata->'editorial_repair'->>'source_call_id')=lower($2::text) AND retry_of_call_id IS NULL LIMIT 1",[args.execution_id,repair.source_call_id])).rows.length)
      return fail('workspace_engine_interpretation_repair_unavailable');
   }
+  if(placement){
+   // The same request replays above by its key or digest. Reaching here means no call exists for it yet, so
+   // any repair already recorded for this answer is a different one, and one answer gets one repair.
+   const source=(await c.query<Row>(`${rowSQL} AND id=$1::uuid FOR UPDATE`,[placement.source_call_id])).rows[0];
+   if(!sealed||!source||source.workspace_id!==args.workspace_id||source.catalog_execution_id!==args.execution_id||source.actor_user_id!==args.actor_user_id
+    ||source.call_state!=='settled'||!source.response_storage_key||source.response_http_status!==200||!source.response_complete
+    ||source.editorial_repair!==null||source.placement_repair
+    ||signalWorkspaceEmbeddingDigestV1(source.mass_labeling_stage??null)!==signalWorkspaceEmbeddingDigestV1(massStage??null)
+    ||source.request_digest!==placement.source_request_digest||source.response_sha256!==placement.source_response_sha256
+    ||signalWorkspaceEmbeddingDigestV1(source.call_configuration)!==signalWorkspaceEmbeddingDigestV1(config)
+    ||(await c.query("SELECT 1 FROM analysis_artifacts WHERE engine_execution_id=$1::uuid AND metadata->>'call_id'=$2 LIMIT 1",[args.execution_id,source.id])).rows.length
+    ||(await c.query("SELECT 1 FROM engine_cost_events WHERE catalog_execution_id=$1::uuid AND lower(metadata->'placement_repair'->>'source_call_id')=lower($2::text) LIMIT 1",[args.execution_id,placement.source_call_id])).rows.length)
+     return fail('workspace_engine_mass_consolidation_repair_unavailable');
+   if((await c.query("SELECT 1 FROM engine_cost_events WHERE catalog_execution_id=$1::uuid AND call_state IN('in_flight','response_persisted','outcome_unknown') LIMIT 1",[args.execution_id])).rows.length)
+     return fail('workspace_engine_interpretation_outcome_unknown');
+  }
   if(attempts.some(row=>row.call_state==='terminal_confirmed')){
    if(!(await c.query<{valid:boolean}>('SELECT workspace_engine_terminal_checkpoint_v1($1::uuid) valid',[args.execution_id])).rows[0]?.valid)
     return fail('workspace_engine_checkpoint_invalid');
@@ -215,7 +243,7 @@ export async function reserveSignalWorkspaceEngineInterpretationV1(args:{databas
    provider,model,operation,idempotency_key,request_digest,request_seal,call_configuration,call_state,attempt_token,reserved_micro_usd,budget_date,budget_timezone,budget_daily_cap_micro_usd,retry_of_call_id,metadata)
    VALUES($1::uuid,'workspace-engine-interpretation-v1',$2::uuid,$3::uuid,$4::uuid,'anthropic',$5,'workspace-engine-interpretation',
     $6,$7,$8,$9::jsonb,'reserved',$10::uuid,$11,$12::date,$13,$14,$15::uuid,$16::jsonb)`,[id,args.workspace_id,args.execution_id,args.actor_user_id,config.model,
-    args.idempotency_key,args.request_digest,seal,JSON.stringify(config),token,args.reserved_micro_usd,date,args.budget_timezone,args.daily_cap_micro_usd,args.retry_of_call_id??null,JSON.stringify({...pilotRun&&!massStage?{unit_manifest:[...args.unit_keys!].sort()}:{},...massStage?{mass_labeling_stage:massStage}:{},...admission?{interpretation_admission:{operation_id:admission.operation_id,grant_digest:admission.grant_digest}}:{},...repair?{editorial_repair:repair}:{},...args.interpretation_revision_digest?{interpretation_revision_digest:args.interpretation_revision_digest}:{}})]);
+    args.idempotency_key,args.request_digest,seal,JSON.stringify(config),token,args.reserved_micro_usd,date,args.budget_timezone,args.daily_cap_micro_usd,args.retry_of_call_id??null,JSON.stringify({...pilotRun&&!massStage?{unit_manifest:[...args.unit_keys!].sort()}:{},...massStage?{mass_labeling_stage:massStage}:{},...admission?{interpretation_admission:{operation_id:admission.operation_id,grant_digest:admission.grant_digest}}:{},...repair?{editorial_repair:repair}:{},...placement?{placement_repair:placement}:{},...args.interpretation_revision_digest?{interpretation_revision_digest:args.interpretation_revision_digest}:{}})]);
   if(pilotRun&&!massStage)await registerSignalWorkspaceEngineInterpretationUnitsWithClientV1(c,pilotRun,{
    call_id:repair?.source_call_id??id,request_digest:repair?.source_request_digest??args.request_digest,unit_keys:args.unit_keys!});
   if(pilotRun&&!massStage)await c.query("SET CONSTRAINTS workspace_interpretation_unit_manifest_owner IMMEDIATE");

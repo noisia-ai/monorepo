@@ -1,8 +1,10 @@
 import { Agent } from "undici";
 import {
   buildMassLabelingConsolidationRequestV1,
+  buildMassLabelingPlacementRepairRequestV1,
   assertAnthropicProviderAccessV1,
   type MassLabelingConsolidationBatchV1,
+  type MassLabelingPlacementRepairBatchV1,
 } from "@noisia/query-engine";
 import {
   readWorkspaceInterpretationReceiptV1,
@@ -36,6 +38,8 @@ export async function assertMassLabelingEditorialAccessV1(args: {
  * before a parser or downstream catalog validation can reject their format. */
 export async function sendMassLabelingConsolidationV1(args: {
   batch: MassLabelingConsolidationBatchV1;
+  /** The short follow-up about groups the stored answer placed twice. It is rebuilt here from that answer. */
+  placement_repair?: { repair: MassLabelingPlacementRepairBatchV1; raw_response: string };
   api_key: string;
   enabled: boolean;
   authorize_send: () => Promise<boolean>;
@@ -61,6 +65,17 @@ export async function sendMassLabelingConsolidationV1(args: {
     rebuilt.request_body !== args.batch.request_body
   )
     throw denied();
+  let request_body = args.batch.request_body;
+  if (args.placement_repair) {
+    let repair: MassLabelingPlacementRepairBatchV1 | null;
+    try {
+      repair = buildMassLabelingPlacementRepairRequestV1({ batch: args.batch,
+        raw_response: args.placement_repair.raw_response, source_call_id: args.placement_repair.repair.source_call_id });
+    } catch { throw denied(); }
+    if (!repair || repair.request_digest !== args.placement_repair.repair.request_digest
+      || repair.request_body !== args.placement_repair.repair.request_body) throw denied();
+    request_body = repair.request_body;
+  }
   if (!(await args.authorize_send()))
     throw new WorkspaceInterpretationTransportErrorV1(
       "workspace_engine_mass_consolidation_send_not_authorized",
@@ -78,7 +93,7 @@ export async function sendMassLabelingConsolidationV1(args: {
         headers: {
           "x-api-key": args.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json",
         },
-        body: args.batch.request_body,
+        body: request_body,
       };
       response = await (args.fetch_impl ?? fetch)("https://api.anthropic.com/v1/messages", request);
     } catch {
