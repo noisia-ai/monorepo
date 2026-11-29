@@ -7,11 +7,11 @@
 ## Cómo se usa
 
 1. Copia el prompt maestro. No hace falta rellenar nada: el prompt pregunta.
-2. Pega debajo lo que tengas: el brief, la transcripción de la llamada y el contexto que dictes. Si
-   ya sabes la familia, el bloque que corresponda.
+2. Pega debajo lo que tengas: el brief, la transcripción de la llamada, todos los correos del hilo
+   y el contexto que dictes. Si ya sabes la familia, el bloque que corresponda.
 3. El chat lee, investiga y te hace una sola ronda de preguntas con los permisos que necesita. Desde
    tu sí trabaja en automático: opera SentiOne, baja y verifica, y solo te detiene en las tres frases,
-   en el primer corte y si algo cambia el universo.
+   en la tabla de densidad, en el primer corte y si algo cambia el universo.
 4. Si hay un caso anterior del mismo terreno, pasa su `PROVENANCE_AND_CHANGELOG.md` **solo como
    registro**, para heredar decisiones de alcance y caveats. Nunca para reusar su contenido.
 
@@ -24,8 +24,14 @@ nada. Copia el bloque completo, no le quites las preguntas.
 Vamos a construir un entregable de Noisia. Antes de proponer nada, lee el kit y pregúntame.
 
 EL KIT ESTÁ EN: packages/pitch-kit/, dentro del repo de Noisia. Si no sabes dónde está el repo en
-esta máquina, pregúntame. Trabaja sobre main actualizado (git pull), y si no encuentras
-packages/pitch-kit/CANON.md estás en una versión vieja del kit: detente y avísame.
+esta máquina, pregúntame. Lee main sin tocar el checkout del repo, que lo comparten otras sesiones
+(nada de pull, checkout ni stash ahí): git fetch origin, y después
+git archive origin/main packages/pitch-kit | tar -x -C <caso>/work/kit_main/ (crea la carpeta
+antes), con el sha de git rev-parse origin/main anotado en PROVENANCE_AND_CHANGELOG.md. Lee el kit
+de esa copia. examples/_local/ no viene en ella porque no está en git: ese se lee del checkout, sin
+tocarlo. Puede haber más de una copia del repo en la máquina y solo una tiene el índice: antes de
+darlo por ausente, búscalo con find ~/Downloads -path '*examples/_local/INDEX.md' y usa el que dé. Si no encuentras packages/pitch-kit/CANON.md estás en una versión vieja del kit: detente
+y avísame.
 
 LEE PRIMERO, en este orden. Es la fuente de verdad, no inventes estructura ni método:
 - CANON.md        el contrato: las tres autoridades, las familias, las reglas transversales
@@ -85,6 +91,11 @@ blanco: investiga y propónme la respuesta para que solo la confirme.
 Si el brief viene en un Google Doc, sus casillas no se leen por el conector (trae todas las
 opciones sin decir cuál está marcada): confírmamelas aquí.
 
+ANTES DEL PLAN, escribe PEDIDOS_DEL_CLIENTE.md en la carpeta del caso: cada cosa que el cliente
+pidió (marca, periodo, entregable, formato), con su fuente y su fecha, sacada del brief, de la
+transcripción y de TODOS los correos del hilo, no solo del primero. Cada pedido lleva un assert en
+el builder. Una versión salió sin una marca que el cliente pidió por correo un día después del brief.
+
 EN ESA MISMA RONDA PÍDEME LOS PERMISOS, una sola vez, para no frenarte después:
 - reescribir el proyecto de SentiOne que te diga, con respaldo de sus reglas antes de tocarlo, y
   guardar en él (sin esa frase escrita, el clasificador bloquea Save);
@@ -114,11 +125,13 @@ el ETL, y el idioma se prueba en la vista previa (METHODOLOGY.md §1).
 FLUJO:
 advisor para cerrar el alcance
   → desk research con fuente por afirmación: portafolio y precios, homónimos, vocabulario local,
-    bibliotecas de anuncios, calendario (DATA.md §2). Si es pagado, también el plan de search y
-    pauta (METHODOLOGY.md §4.7)
-  → UNA sola aprobación del plan completo (queries, exportaciones, capas, construcción), con la
-    lista de todas las descargas que vas a necesitar (fuentes, dominios, tamaños) para que las
-    apruebe de una vez y no una por una a media sesión
+    bibliotecas de anuncios, calendario (DATA.md §2). La búsqueda va siempre, pagado o freebie:
+    Searchbuzz para el volumen junto a Google Trends, porque Trends descarta los términos chicos.
+    Si es pagado, también el plan de pauta (METHODOLOGY.md §4.7)
+  → UNA sola aprobación del plan completo (queries, exportaciones, capas, construcción, y el costo
+    estimado de la codificación en tokens y dinero), con la lista de todas las descargas que vas a
+    necesitar (fuentes, dominios, tamaños) para que las apruebe de una vez y no una por una a media
+    sesión
   → queries generadas con script y validadas con builders/check-queries.py
   → si operas la herramienta: respaldo del proyecto, queries pegadas desde el archivo, totales en el
     manifiesto antes de cada export, y un export chico de prueba perfilado antes de bajar el resto
@@ -128,25 +141,36 @@ advisor para cerrar el alcance
     los demás
   → los gates de DATA.md antes de cualquier conclusión, y me dices cuáles fallan
   → un lote piloto codificado y recodificado a ciegas, con kappa por eje, antes de lanzar los
-    demás lotes. Codebook sin capa por defecto: evidencia literal y "unclear" permitido
+    demás lotes. Codebook sin capa por defecto: evidencia literal y "unclear" permitido. Con los
+    tokens medidos en el piloto, me dices el costo de los demás lotes antes de lanzar los agentes,
+    y si pasa del estimado del plan esperas mi sí. Van en tandas medidas, de unos cuatro: ocho lotes
+    en paralelo agotaron a la mitad el límite de gasto de la cuenta
   → codificación en dos ejes, con su cobertura y su guard de sesgo. Al terminar, compara los ejes
     por codificador en los temas frontera: si la diferencia pasa de unos 15 puntos, escribe la regla
     de esos casos y recodifícalos a ciegas (METHODOLOGY.md §4.6)
   → mapa de hallazgos con verbatims reales ligados
   → LAS TRES FRASES, escritas completas en el chat, y esperas mi sí: las tres cosas que el cliente va a repetir en su siguiente
     junta, cada una con su cifra; la prueba de lo obvio para cada una (¿la pudo escribir antes
-    del estudio?); y lo que esta base no da. Ver LAYOUTS.md, "Before the sequence"
-  → la tabla de densidad, en todo estudio: qué lleva cada slide de los dos estudios aprobados más
-    recientes del índice (serie, canal, imágenes, logos, citas, implicación), y el primer corte se
-    mide contra ella. Todo estudio, también freebie, abre con la capa "todo a la vez": panorama,
-    todos los temas con su curva y un mapa de calor (LAYOUTS.md)
+    del estudio?); y lo que esta base no da. Cada pregunta del brief tiene su campo codificado con
+    datos; la que no lo tiene se declara vacía en las tres frases y en la slide de método, nunca se
+    contesta con otro campo. Ver LAYOUTS.md, "Before the sequence"
+  → la tabla de densidad, en todo estudio, en DENSIDAD_VS_REFERENCIAS.md en la carpeta del caso:
+    qué lleva cada slide de los dos estudios aprobados más recientes del índice (serie, canal,
+    imágenes, logos, citas, implicación), y el primer corte se mide contra ella. Antes de escribirla
+    pega en el chat la ruta y el sha256 de examples/_local/INDEX.md y de las dos referencias: un
+    registro dijo que el índice no estaba y sí estaba. Te detienes y esperas mi sí, como en las tres
+    frases: sin ese archivo aprobado no corre el builder. Todo estudio, también freebie, abre con la
+    capa "todo a la vez": panorama, todos los temas con su curva y un mapa de calor (LAYOUTS.md)
   → slides sobre el engine, con los fragmentos de slides/ y un fondo propio por slide
     con builders/gen-backgrounds.py. Si falta Pillow, instálalo; no portes los builders
-  → builders/check-styles.py y builders/leak-check.py en cada build, no solo al final: una franja
-    de color corregida volvió en los dos cortes siguientes
-  → render slide por slide con builders/qa-render.py, y los miras. Si es pagado, pon cada render
+  → builders/check-styles.py, builders/leak-check.py, builders/check-quotes.py y
+    builders/check-corpus.py en cada build, no solo al final: una franja de color corregida volvió
+    en los dos cortes siguientes, y un V01 salió sin la versión total del corpus
+  → builders/qa-layout.py (huecos, lo que sale del marco, gráficas que no llenan su caja) y render
+    slide por slide con builders/qa-render.py, y los miras. Si es pagado, pon cada render
     junto a la referencia y cuenta paneles de datos por slide, no solo slides
   → PDF, y lo revisas página por página
+  → antes de entregar, relees el hilo de correos completo contra PEDIDOS_DEL_CLIENTE.md
   → PROVENANCE_AND_CHANGELOG.md y GUION_POR_SLIDE.md desde templates/
   → el PDF vigente a Drive, en Leads/<Cliente>, preguntándome si hay duda de carpeta
 
@@ -161,7 +185,8 @@ mover.
 
 NO NEGOCIABLES:
 - Cero em dash en todo el HTML, incluido el title. Se verifica con grep antes de entregar.
-- Footer izquierdo: noisia · social intelligence architects
+- Footer izquierdo: noisia · social intelligence architects, o la acotación de la slide con su
+  ícono en su lugar (.slide-footer.with-note)
 - Se enlazan los cuatro archivos del engine y se usan sus clases. Si una clase tuya ya existe en
   el engine, bórrala. El style del deck es solo para lo específico de ese deck.
 - La portada y cualquier slide con fondo o ilustración a sangre llevan class="atmos plain".
@@ -184,7 +209,8 @@ NO NEGOCIABLES:
   tiempo, canal), de qué está hecho, cómo se ve en la vida real (imágenes de posts, videos o
   anuncios) y en sus palabras (citas). Cada marca nombrada lleva su logo. Y cierra con el bloque
   "para pauta". Un pagado escueto se rechazó entero. LAYOUTS.md, "What a paid study carries".
-- La marca cliente va en el acento y las demás en gris; el rojo es solo freno o alerta. CHARTS.md §11.
+- La marca cliente va en el acento y las demás en gris; si la marca cliente no está en la gráfica,
+  cada marca va en el color de su logo. El rojo es solo freno o alerta. CHARTS.md §11.
 - Todo texto que afirma algo lleva su assert en el build, no solo los títulos: subportadas,
   respuesta, apertura, notas y pies. Por mercado si hay varios. Una subportada dijo que algo "se queda
   arriba" y el dato decía lo contrario. Otro assert falla si un título trae dos puntos a media frase.
@@ -196,8 +222,9 @@ NO NEGOCIABLES:
 - En un tema sensible (violencia, salud, seguridad), las slides oscuras van sin rojo.
 - La respuesta cabe en una frase que el cliente pueda repetir. Las salvedades van una vez, en la
   slide de método.
-- Sin eyebrow en las slides del cuerpo, salvo para un nombre acuñado o, en un pagado con más de
-  tres preguntas, la pregunta del brief sobre la slide que la responde. La nota de insight en un
+- Sin eyebrow en las slides del cuerpo, salvo para un nombre acuñado o la pregunta del brief sobre
+  la slide que la responde. La XL lleva una subportada por pregunta, siempre clara (blanco o bloom);
+  el deck regular y el compacto no llevan subportadas y la pregunta va como eyebrow. La nota de insight en un
   tercio de las slides como máximo, el pie solo donde una cifra necesita su base, y nunca tres
   slides seguidas con el mismo layout. LAYOUTS.md, "Rhythm".
 - Verbatims reales, con liga, plataforma y fecha, y sin la liga pegada dentro del texto.
@@ -238,8 +265,9 @@ ANTES DE ESCRIBIR:
   transcript de la sesión.
 - Abre PROVENANCE_AND_CHANGELOG.md y las versiones archivadas del deck, y pon la primera versión
   junto a la final.
-- Haz git pull y lee el kit en main. Lo que ya está no se propone de nuevo; lo que estaba y no se
-  aplicó es justo lo que más importa.
+- Lee el kit en main como al empezar, con git archive de origin/main a work/kit_main/ y su sha,
+  sin tocar el checkout. Lo que ya está no se propone de nuevo; lo que estaba y no se aplicó es
+  justo lo que más importa.
 
 LO QUE TIENE QUE TRAER, en este orden:
 1. El commit del kit que leíste al empezar y el de main hoy.
@@ -414,7 +442,8 @@ REGLAS DE ESTE DECK, todas en INTERNAL.md:
 FLUJO:
 mapa narrativo aprobado
   → slides sobre el engine
-  → render de cada slide con builders/qa-render.py, y las miras todas
+  → render de cada slide con builders/qa-render.py, y las miras todas; builders/qa-layout.py y
+    builders/check-styles.py pasan limpios
   → PDF revisado página por página
   → GUION_POR_SLIDE.md con el detalle y las fuentes que no caben en la slide
 

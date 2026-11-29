@@ -2,7 +2,7 @@
 """
 audio.py: voices, music and timing for a Noisia video piece (rules in packages/pitch-kit/VIDEO.md §5.3).
 
-    python3 builders/audio.py piece.json --budget     # characters to generate and what they cost; no API call
+    python3 builders/audio.py piece.json --budget     # characters to generate and whether the balance covers them; generates nothing
     python3 builders/audio.py piece.json --estimate   # timing without audio, for a silent draft; no API call
     python3 builders/audio.py piece.json              # ElevenLabs voices + music, then the real timing
 
@@ -146,6 +146,7 @@ def read_key(piece_dir):
     except urllib.error.HTTPError as e:
         raise SystemExit(f"The ElevenLabs key did not validate ({e.code}). Check the .env.")
     left = sub.get("character_limit", 0) - sub.get("character_count", 0)
+    read_key.left = left
     print(f"ElevenLabs key ok · {left:,} characters left this period")
     return key
 
@@ -280,7 +281,7 @@ def time_piece(piece, v):
     return scenes, t
 
 
-def budget(piece):
+def budget(piece, piece_dir):
     texts = []
     for sc in piece["scenes"]:
         for k in ("vo", "vo2"):
@@ -295,20 +296,34 @@ def budget(piece):
     print(f"Plan for ~3 passes while the script settles: ~{3 * n:,} characters (only changed clips are regenerated).")
     if piece.get("music"):
         print("Music: one /v1/music track, billed apart. Confirm its commercial licence on the plan before publishing.")
+    # The balance, so the plan says before generating whether the period covers it. One free GET;
+    # nothing is generated. Without a key it says so and the count above still stands.
+    try:
+        read_key(piece_dir)
+    except SystemExit as e:
+        print(f"Balance not read: {e}")
+        return
+    left = read_key.left
+    if left >= 3 * n:
+        print(f"Enough: {left:,} characters left covers the ~3 passes ({3 * n:,}).")
+    elif left >= n:
+        print(f"Tight: {left:,} characters left covers one full pass ({n:,}) but not ~3. Ask before generating.")
+    else:
+        print(f"NOT ENOUGH: {left:,} characters left, one full pass needs {n:,}. Ask the user before generating.")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("piece")
     ap.add_argument("--estimate", action="store_true", help="timing without audio, no API call")
-    ap.add_argument("--budget", action="store_true", help="characters to generate, no API call")
+    ap.add_argument("--budget", action="store_true", help="characters to generate and whether the balance covers them; generates nothing")
     a = ap.parse_args()
     path = os.path.abspath(a.piece)
     piece = json.load(open(path, encoding="utf-8"))
     if piece.get("format") not in ("social", "study"):
         raise SystemExit("audio.py is for social and study pieces")
     if a.budget:
-        budget(piece)
+        budget(piece, os.path.dirname(path))
         return
     narrator = (piece.get("voices") or {}).get("narrator", "")
     if not a.estimate and (not narrator or narrator.endswith("_VOICE_ID")):

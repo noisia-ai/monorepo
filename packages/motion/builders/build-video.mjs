@@ -14,11 +14,12 @@
  * packages/motion/.env and passed to every render.
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir, cpus } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
+import { createHash } from "node:crypto";
 import { bundle } from "@remotion/bundler";
 import { renderFrames, renderMedia, renderStill, selectComposition } from "@remotion/renderer";
 
@@ -99,6 +100,29 @@ if (format === "clip") {
     if (timing.estimated) console.log("Timing is estimated (no audio): this is a silent draft.");
   }
   inputProps = { piece: raw, timing };
+}
+
+// ---------------------------------------------------------------- a quote's capture came from its post
+// A quote may carry the post's capture as evidence (quote.image, VIDEO.md §4.3). Its sidecar
+// <src>.source.json says where it came from and its sha256; a capture swapped or edited afterwards
+// fails here, before a frame renders.
+function quoteImages(node, found = []) {
+  if (Array.isArray(node)) node.forEach((n) => quoteImages(n, found));
+  else if (node && typeof node === "object") {
+    if (node.verified === true && node.image && typeof node.image === "object") found.push(node.image);
+    Object.values(node).forEach((n) => quoteImages(n, found));
+  }
+  return found;
+}
+for (const img of quoteImages(raw)) {
+  const file = join(dirname(input), img.src);
+  const side = `${file}.source.json`;
+  if (!existsSync(file)) fail(`quote image not found: ${img.src}`);
+  if (!existsSync(side)) fail(`quote image without its sidecar: ${img.src}.source.json ({"url", "sha256"})`);
+  const meta = JSON.parse(readFileSync(side, "utf8"));
+  if (meta.url !== img.url) fail(`quote image ${img.src}: the sidecar says ${meta.url}, the piece says ${img.url}`);
+  const sha = createHash("sha256").update(readFileSync(file)).digest("hex");
+  if (meta.sha256 !== sha) fail(`quote image ${img.src}: its sha256 does not match the sidecar; capture it again from ${img.url}`);
 }
 
 // ---------------------------------------------------------------- public folder: brand assets + the piece's own files
@@ -245,5 +269,17 @@ if (opt.gif) {
   process.stdout.write("\n");
 }
 rmSync(work, { recursive: true, force: true });
+// The mix to -14 LUFS integrated, -1 dBTP (VIDEO.md §5.3). The levels in Mix.tsx alone left three
+// shipped studies between -17 and -21 LUFS. Only pieces with audio: a muted draft has nothing to level.
+if (!opt.gif && format !== "deck" && timing && !timing.estimated) {
+  const tmpOut = out.replace(/\.mp4$/, ".prenorm.mp4");
+  renameSync(out, tmpOut);
+  const r = spawnSync("python3", [join(HERE, "qa.py"), "normalize", tmpOut, out], { stdio: "inherit" });
+  if (r.status !== 0) {
+    renameSync(tmpOut, out);
+    fail("qa.py normalize failed; the render is kept without leveling");
+  }
+  rmSync(tmpOut, { force: true });
+}
 const mb = (statSync(out).size / 1e6).toFixed(1);
 console.log(`${out} · ${mb} MB`);

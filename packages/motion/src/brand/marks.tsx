@@ -2,7 +2,7 @@ import {
   siAppstore, siDiscord, siFacebook, siGoogle, siGooglemaps, siGoogleplay, siInstagram, siPinterest, siReddit,
   siSpotify, siTelegram, siThreads, siTiktok, siTripadvisor, siTrustpilot, siTwitch, siWhatsapp, siX, siYoutube
 } from "simple-icons";
-import kitIcons from "../../../pitch-kit/assets/icons.json";
+import kitIcons from "@kit/assets/icons.json";
 import { color } from "./theme";
 
 /**

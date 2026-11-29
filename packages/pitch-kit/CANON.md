@@ -167,7 +167,9 @@ Lo que sí se rompió: **casi ningún deck enlaza `deck-components.css`** y en s
 - **Cero em dash.** No es una preferencia estilística, es una huella de IA que el lector detecta.
   Se verifica antes de entregar, incluido el `<title>`:
   `grep -c '—' index.html` tiene que dar `0`.
-- **Footer izquierdo:** `noisia · social intelligence architects`, exactamente así.
+- **Footer izquierdo:** `noisia · social intelligence architects`, exactamente así, o la acotación
+  de esa slide (su fuente, su base o su límite) con su ícono, en lugar de la línea de marca:
+  `.slide-footer.with-note` (`LAYOUTS.md`). El cliente la pidió en dos estudios seguidos.
 - **Header derecho:** la marca `noisia.ai`, o una etiqueta corta de sección, o el mercado y el
   año. Nunca el propósito de la slide ni la misma frase del eyebrow o del título. Una sola
   convención por deck, elegida en la portada y sostenida hasta el cierre.
@@ -262,7 +264,10 @@ hasta entonces se abre el HTML. **No se construyen slides antes de que el corpus
 El render slide por slide no es opcional. Un deck revisado solo en código llega con overflow,
 iconos rotos y texto cortado. Hay herramienta para eso, no hace falta hacerlo a mano:
 `builders/qa-render.py` renderiza todas las slides, marca las que tienen tinta pegada al borde y
-arma hojas de contacto de cuatro para revisarlas en bloque.
+arma hojas de contacto de cuatro para revisarlas en bloque. `builders/qa-layout.py` mide lo que el
+render no ve: huecos de más de 80 px en la slide o dentro de un panel, tinta que baja al footer o
+sale del marco, y gráficas que ocupan menos del 85% de su `.cslot`. Sale con 1 si encuentra algo;
+un V01 se rechazó por huecos y gráficas chicas, y su V02 salió con este script en cero.
 
 **Las cifras no se teclean.** Todo número que aparece en una slide se calcula de la tabla codificada
 al momento de construir el deck. En un estudio pagado, una sola fuente de datos alimenta el deck: un
@@ -279,7 +284,9 @@ cambiar solo.
 fondo al doble de resolución no se ve mejor en el PDF y sí lo engorda: en un caso llevó el
 entregable de 8.5 MB a 19 MB sin ganancia visible. La excepción son los fondos de
 `builders/gen-backgrounds.py`: se generan a 480 × 270, desenfocados, y el CSS los estira. Ya son
-difusos, así que el estiramiento no se nota, y pesan kilobytes. No se reescalan a 1920.
+difusos, así que el estiramiento no se nota, y pesan kilobytes. No se reescalan a 1920. El mapa T&B, `assets/tb-map.png`, va a 1600 px con su transparencia
+(unos 990 KB): a 2796 px pesaba 3.5 MB y, por el alfa, el aligerado del PDF no lo toca. Bajarlo a
+paleta de 256 colores rompe sus degradados.
 
 **Los builders necesitan Pillow.** Si la máquina no lo tiene, se instala (`python3 -m pip install
 --user pillow`) antes de tocar nada más. En un caso se portaron los builders a otro lenguaje para
@@ -304,8 +311,9 @@ node builders/build-portable.mjs <deck>/index.html <deck>/salida.html
 exportado, no el HTML.** `build-pdf.mjs` borra el PDF anterior antes de exportar y compara las
 páginas contra las slides del deck: una exportación falló una vez sin error, dejó el PDF viejo en su
 lugar y ese fue el que se mandó. Las hojas de contacto finales se arman desde el PDF, no desde el
-HTML (en macOS sin poppler, PyMuPDF o un script de PDFKit sirven). `qa-render.py` marca tinta pegada al borde; no detecta texto encimado ni
-huecos. Esos solo los ve alguien mirando. Un título acortado después del último render salió
+HTML (en macOS sin poppler, PyMuPDF o un script de PDFKit sirven). `qa-render.py` marca tinta pegada al borde; los huecos, lo que baja al
+footer o sale del marco y las gráficas que no llenan su caja los marca `qa-layout.py`. El texto
+encimado todavía solo lo ve alguien mirando. Un título acortado después del último render salió
 entregado en tres líneas encima de una matriz.
 
 **El feedback trae más pedidos de los que enumera.** Antes de responder a una ronda se lee completa
@@ -347,6 +355,12 @@ Estructura de una carpeta de trabajo:
 `index.html` es la fuente. El PDF, el HTML portátil y el PPTX son salidas y no se editan como
 fuente.
 
+**El PPTX es una salida admitida de un estudio**, cuando el cliente lo pide, y tiene su límite: se
+ve igual que el PDF y su texto se edita, pero no sobrevive un rediseño. Un cambio de estructura o de
+layout se hace en `index.html` y el PPTX se vuelve a sacar. El builder compartido de estudio HTML a
+PPTX está pendiente: `builders/build-pptx.py` arma un spec propio (`deck.json`) y no convierte un
+estudio, así que hoy cada caso trae el suyo.
+
 ## 8. Definition of done
 
 El entregable está terminado cuando alguien que no participó puede responder, solo con el
@@ -364,19 +378,31 @@ Y la revisión técnica pasa:
 
 - [ ] `grep -c '—' index.html` da `0`.
 - [ ] No quedan `{{PLACEHOLDER}}`, comentarios ni TODO visibles.
-- [ ] El footer dice `noisia · social intelligence architects` y la numeración `NN / TOTAL` es correcta.
-- [ ] Se enlaza `deck-components.css` y el `<style>` del deck no redefine sus clases.
+- [ ] El footer dice `noisia · social intelligence architects`, o la acotación de la slide con su
+      ícono, y la numeración `NN / TOTAL` es correcta.
+- [ ] Se enlaza `deck-components.css` y el `<style>` del deck no redefine sus clases
+      (`check-styles.py` avisa cuando una regla propia es una clase del engine sin acotar).
+- [ ] `builders/check-styles.py`, `builders/qa-layout.py` y `builders/check-quotes.py` pasaron
+      limpios sobre el `index.html` final.
+- [ ] `builders/check-corpus.py work/corpus.json --deck index.html` pasó: cada búsqueda con su
+      versión total exportada, el embudo con la diferencia por red y el total recolectado en el deck.
 - [ ] Cada slide se renderizó a 1920 × 1080 y se vio, no solo se leyó en código.
 - [ ] El PDF se revisó página por página, y después del último cambio se volvió a renderizar.
 - [ ] `builders/leak-check.py` pasó limpio sobre slides y notas del orador.
-- [ ] Cada verbatim tiene liga, plataforma y fecha.
+- [ ] Cada verbatim tiene liga, plataforma y fecha, y está literal en su fuente (`check-quotes.py`).
 - [ ] Hay imágenes reales en el deck: posts, videos o anuncios con su pie, que pasaron el Quality
       Gate y el Size Gate (`LAYOUTS.md`). En todo estudio y toda muestra, no solo en un pagado.
 - [ ] Cada marca nombrada lleva su logo real, y cada hallazgo principal su serie en el tiempo y su
       corte por canal.
-- [ ] Antes del builder se llenó la tabla de densidad contra los dos estudios aprobados más recientes
-      del índice, sea pagado o freebie, y el estudio abre con la capa "todo a la vez": panorama,
-      todos los temas con su curva y un mapa de calor (`LAYOUTS.md`).
+- [ ] Antes del builder se aprobó `DENSIDAD_VS_REFERENCIAS.md` en la carpeta del caso: la tabla de
+      densidad contra los dos estudios aprobados más recientes del índice, sea pagado o freebie, con
+      la ruta y el sha256 del índice y de las dos referencias. El estudio abre con la capa "todo a la
+      vez": panorama, todos los temas con su curva y un mapa de calor (`LAYOUTS.md`).
+- [ ] `PEDIDOS_DEL_CLIENTE.md` lista cada pedido (marca, periodo, entregable, formato) con su fuente
+      y su fecha, sacado del brief, la transcripción y todos los correos del hilo. Cada pedido tiene
+      su assert en el builder, y el hilo se releyó completo antes de entregar.
+- [ ] Cada pregunta del brief tiene su campo codificado con datos, o se declaró vacía en las tres
+      frases y en la slide de método.
 - [ ] La retrospectiva del caso (`CAMBIOS_PROPUESTOS_AL_PITCH_KIT.md`) se escribió con el prompt de
       retrospectiva de `PROMPTS.md`.
 - [ ] Ningún dato de cliente entró a este repo.
@@ -397,6 +423,14 @@ cada componente:
 | Portada de estudio, las cuatro capas, canales y método | `slides/cover-study`, `slides/tb-layers`, `slides/channels`, `slides/method`, registradas en `catalog.json` |
 | El enlace a `deck-components.css` en el shell | `engine/deck-template.html` |
 | `.atmos.plain`, que apaga el blob cyan en la portada | `engine/deck.css` |
+| La acotación en el footer, `.slide-footer.with-note` con `.fnote`, y el footer por encima de una imagen a sangre | `engine/deck.css` |
+| `justify-content: safe center` en `.mid` y `.hero-stack`: lo que no cabe ya no sube encima del título | `engine/deck-components.css`, `engine/deck.css` |
+| El glosario, `.gloss.big` y su fragmento con ícono por término | `engine/deck-components.css`, `slides/glossary` |
+| Los asserts de cada caso: citas literales, corpus con su versión total, huecos y llenado | `builders/check-quotes.py`, `builders/check-corpus.py`, `builders/qa-layout.py` |
+| El bloque del capítulo de una XL: tablero, tres lecturas y el cierre "para la campaña" con su ilustración | `slides/chapter-dashboard`, `slides/three-readings`, `slides/campaign-panel`, `assets/illu/` |
+| Dónde actuar como tabla por capa, la siguiente fase con Noisia y el método en anillos | `slides/where-to-act`, `slides/next-phase`, `slides/method-rings` |
+| El KPI con ícono y base, el mapa de calor por marca con su guía de lectura y la banda de rango | `.kpi .kbase`, `slides/brand-heatmap`, `.readguide`, `.rband` |
+| La portada a sangre con el fundido horneado y su comprobación de luminancia | `builders/cover-fade.py` |
 
 Los nombres cambiaron al promoverse: lo que en un deck se llamaba `.vgrid` y `.vc` aquí es `.fwg`
 y `.fwc`, y `.layer-permissions` es `.lperm`. Si abres un deck viejo, esa es la equivalencia.
@@ -409,7 +443,7 @@ Lo que sigue pendiente:
 | Declarar en un solo lugar la jerarquía de fases de un journey | Tres documentos dan tres respuestas: emergen del corpus, set canónico de siete, o default de cinco. Dos de ellos viven en el repo de website | Media |
 | Migrar los decks entregados al engine enlazado | Siguen cargando su bloque inline. No urge, pero el siguiente que se toque debería migrarse | Baja |
 | Fragmentos para hipótesis, mapa, espejo y kanban | Los componentes ya están en el engine, falta el fragmento con placeholders | Baja |
-| `qa-render.py` no detecta texto encimado dentro de la slide | Una galería se encimó con el título y el pie y el script dijo "sin desborde". Falta comparar la caja del título contra la del contenido. Mientras tanto, la revisión visual sigue siendo obligatoria | Media |
+| Texto encimado dentro de la slide | Una galería se encimó con el título y el pie y el script dijo "sin desborde". `qa-layout.py` ya marca lo que baja al footer o sale del marco; falta comparar la caja del título contra la del contenido. Mientras tanto, la revisión visual sigue siendo obligatoria | Media |
 | La composición título · bloque · pie en el engine | Tres casos la construyeron con clases propias (`.mid.lay` con `.cblock` y `.pie`, o `flex:1` en línea) para no dejar el contenido arriba con media lámina vacía | Alta |
 | Helpers de gráficas analíticas en el engine | Series (`lines`), barras verticales, calor, sparkline, logo a tamaño óptico, tarjeta de video con Size Gate y cita con assert literal. Un pagado los hizo todos a mano en SVG dentro de su builder | Alta |
 | Un helper de logos a tamaño óptico | Recortar cada logo a su tinta y dibujarlo con la misma área visual (`LAYOUTS.md`, galería). Hoy cada caso lo resuelve a mano | Media |
@@ -420,6 +454,6 @@ Lo que sigue pendiente:
 | El núcleo de entrega de datos como builder | Streaming, id estable, zona horaria, baldes, vacío contra cero (`DATA_DELIVERY.md` §11). Se extrae cuando un segundo caso lo use igual; hoy está en el registro de un caso | Media |
 | Lo que le falta al builder de video | `VIDEO.md` §8: que el website use las escenas de `packages/motion` en lugar de su copia, los efectos de sonido en la mezcla, cuatro patrones de deck y tres gráficas, y la primera pieza real de cada formato con voces escuchada por una persona | Media |
 | Un builder multimercado | Un estudio en tres mercados armó su propio builder por país, alimentado por un módulo de narrativa, más un builder del resumen transversal. La propuesta: un builder por familia con un JSON por mercado | Media |
-| Componentes de la card de recomendación, el mapa de calor día × tema y la marca de bandera | Se pidieron y gustaron en el estudio multimercado; viven como estilos inline de su builder | Media |
+| El mapa de calor día × tema y la marca de bandera | Se pidieron y gustaron en el estudio multimercado; viven como estilos inline de su builder. La card de recomendación ya está en `slides/campaign-panel` | Media |
 | Fragmentos del embudo de corpus, la slide de subtemas y la galería | Salieron de un estudio multimercado y se describen en `LAYOUTS.md`; falta sanitizarlos como fragmentos | Media |
 | Probar el PDF que exporta LibreOffice en el sandbox de claude.ai | Google Slides ya se probó y se ve igual que la vista previa. El PDF del sandbox, con la fuente empaquetada, falta verlo en una corrida real de la skill | Media |

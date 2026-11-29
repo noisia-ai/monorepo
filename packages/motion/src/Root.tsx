@@ -8,7 +8,7 @@ import { Study, type StudyProps } from "./study/Study";
 import { Deck, deckFrames, type DeckProps } from "./deck/Deck";
 import { Website, type WebsiteProps } from "./website/Website";
 import { WEBSITE } from "./website/registry";
-import stories from "../../../apps/website-next/src/content/stories/public/the-mexican-home.json";
+import stories from "@/content/stories/public/the-mexican-home.json";
 import socialExample from "../examples/social.json";
 import studyExample from "../examples/study.json";
 import studyTiming from "../examples/study.timing.json";
@@ -29,7 +29,7 @@ export function Root() {
         {...VERTICAL}
         durationInFrames={1}
         defaultProps={{ title: parsedStory.es.title, scenes: parsedStory.es.scenes, locale: "es", tag: undefined, showTitle: true, base: { channels: (parsedStory.sources as string[]) ?? [], period: parsedStory.period as string, market: parsedStory.market as string, method: parsedStory.method as string } } as ClipProps}
-        calculateMetadata={({ props }) => {
+        calculateMetadata={({ props }: { props: ClipProps }) => {
           // Raw story scenes come from the CLI: parse them so optional fields get their defaults.
           const scenes = z.array(sceneSchema).min(2).max(7).parse(props.scenes);
           return { durationInFrames: clipDuration(scenes, props.base), props: { ...props, scenes } };
@@ -41,7 +41,7 @@ export function Root() {
         {...VERTICAL}
         durationInFrames={1}
         defaultProps={{ piece: socialExample as unknown as SocialPiece, timing: null } as SocialProps}
-        calculateMetadata={({ props }) => {
+        calculateMetadata={({ props }: { props: SocialProps }) => {
           const piece = socialSchema.parse(props.piece);
           const timing = props.timing ? timingSchema.parse(props.timing) : null;
           return { durationInFrames: socialDuration(piece, timing), props: { piece, timing } };
@@ -53,7 +53,7 @@ export function Root() {
         {...VERTICAL}
         durationInFrames={1}
         defaultProps={{ piece: studyExample as unknown as StudyPiece, timing: studyTiming as unknown as Timing } as StudyProps}
-        calculateMetadata={({ props }) => {
+        calculateMetadata={({ props }: { props: StudyProps }) => {
           const piece = studySchema.parse(props.piece);
           const timing = timingSchema.parse(props.timing);
           if (timing.scenes.length !== piece.scenes.length) throw new Error("timing.json does not match the piece: run builders/audio.py again");
@@ -68,7 +68,7 @@ export function Root() {
         fps={30}
         durationInFrames={1}
         defaultProps={{ piece: deckExample as unknown as DeckPiece, rotate: 0 } as DeckProps}
-        calculateMetadata={({ props }) => {
+        calculateMetadata={({ props }: { props: DeckProps }) => {
           const piece = deckSchema.parse(props.piece);
           return { durationInFrames: deckFrames(piece), width: piece.box.w, height: piece.box.h, props: { ...props, piece } };
         }}
@@ -81,7 +81,7 @@ export function Root() {
         fps={30}
         durationInFrames={1}
         defaultProps={{ name: "understand", locale: "es", rotate: 0 } as WebsiteProps}
-        calculateMetadata={({ props }) => {
+        calculateMetadata={({ props }: { props: WebsiteProps }) => {
           const e = WEBSITE[props.name];
           if (!e) throw new Error(`no website composition "${props.name}". Names: ${Object.keys(WEBSITE).join(", ")}`);
           // The catalog travels in the props so builders/website-assets.mjs can list names and posters.

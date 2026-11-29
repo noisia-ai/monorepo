@@ -1,0 +1,61 @@
+<!-- slide: where-to-act · Dónde actuar, por capa · variants: light
+     Una tabla, no un kanban (LAYOUTS.md, slide 13 de la secuencia de estudio). Una columna por capa
+     bajo su permiso: actúa de lleno (.full), influye en parte (.part), solo se alinea (.align). Filas:
+     cuánto pesa (cifra en .wact-big y "n de N voces" en .wact-small), cuánto empuja (cifra y su barra
+     de dirección), lleva una marca (cuántas menciones de la capa nombran una marca: fue la lectura
+     más útil), dónde se dice más (marca de la red y su parte), de qué se habla (tres temas con ícono)
+     y qué puede hacer la marca. La versión por lugar cambia las columnas por filas: dónde, qué puede
+     hacer la marca, la cifra del estudio, quién lo ha hecho y cuándo. -->
+<section class="slide" data-label="Dónde actuar">
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <h2 class="hl">{{TITLE}}</h2>
+      <div class="wact" style="--cols:4;">
+      <div></div>
+      <div class="wact-head full" style="grid-column:span 2;">Actúa de lleno</div>
+      <div class="wact-head part">Influye en parte</div>
+      <div class="wact-head align">Solo se alinea</div>
+      <div></div>
+      <div class="wact-layer"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{LAYER_1}}</div>
+      <div class="wact-layer"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{LAYER_2}}</div>
+      <div class="wact-layer"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{LAYER_3}}</div>
+      <div class="wact-layer"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{LAYER_4}}</div>
+      <div class="wact-lab">Cuánto pesa</div>
+      <div class="wact-cell"><div class="wact-big" style="color:var(--teal);">{{WEIGHT_1}}</div><div class="wact-small">{{WEIGHT_1_BASE}}</div></div>
+      <div class="wact-cell"><div class="wact-big" style="color:var(--teal);">{{WEIGHT_2}}</div><div class="wact-small">{{WEIGHT_2_BASE}}</div></div>
+      <div class="wact-cell"><div class="wact-big" style="color:var(--teal);">{{WEIGHT_3}}</div><div class="wact-small">{{WEIGHT_3_BASE}}</div></div>
+      <div class="wact-cell"><div class="wact-big" style="color:var(--teal);">{{WEIGHT_4}}</div><div class="wact-small">{{WEIGHT_4_BASE}}</div></div>
+      <div class="wact-lab">Cuánto empuja</div>
+      <div class="wact-cell"><div><span class="wact-mid" style="color:var(--teal);">{{PUSH_1}}</span> <span class="wact-small">empuja · {{BRAKE_1}} frena</span></div><!-- barra empuja / frena del builder --></div>
+      <div class="wact-cell"><div><span class="wact-mid" style="color:var(--teal);">{{PUSH_2}}</span> <span class="wact-small">empuja · {{BRAKE_2}} frena</span></div><!-- barra empuja / frena del builder --></div>
+      <div class="wact-cell"><div><span class="wact-mid" style="color:var(--teal);">{{PUSH_3}}</span> <span class="wact-small">empuja · {{BRAKE_3}} frena</span></div><!-- barra empuja / frena del builder --></div>
+      <div class="wact-cell"><div><span class="wact-mid" style="color:var(--teal);">{{PUSH_4}}</span> <span class="wact-small">empuja · {{BRAKE_4}} frena</span></div><!-- barra empuja / frena del builder --></div>
+      <div class="wact-lab">Lleva una marca</div>
+      <div class="wact-cell"><div><span class="wact-mid" style="color:var(--coral);">{{BRAND_1}}</span> <span class="wact-small">{{BRAND_1_BASE}}</span></div></div>
+      <div class="wact-cell"><div><span class="wact-mid" style="color:var(--coral);">{{BRAND_2}}</span> <span class="wact-small">{{BRAND_2_BASE}}</span></div></div>
+      <div class="wact-cell"><div><span class="wact-mid" style="color:var(--coral);">{{BRAND_3}}</span> <span class="wact-small">{{BRAND_3_BASE}}</span></div></div>
+      <div class="wact-cell"><div><span class="wact-mid" style="color:var(--coral);">{{BRAND_4}}</span> <span class="wact-small">{{BRAND_4_BASE}}</span></div></div>
+      <div class="wact-lab">Dónde se dice más</div>
+      <div class="wact-cell"><div style="display:flex; gap:8px; align-items:center; font-weight:700;"><!-- marca de la red -->{{NETWORK_1}}<span style="margin-left:auto; font-weight:800;">{{NETWORK_1_SHARE}}</span></div></div>
+      <div class="wact-cell"><div style="display:flex; gap:8px; align-items:center; font-weight:700;"><!-- marca de la red -->{{NETWORK_2}}<span style="margin-left:auto; font-weight:800;">{{NETWORK_2_SHARE}}</span></div></div>
+      <div class="wact-cell"><div style="display:flex; gap:8px; align-items:center; font-weight:700;"><!-- marca de la red -->{{NETWORK_3}}<span style="margin-left:auto; font-weight:800;">{{NETWORK_3_SHARE}}</span></div></div>
+      <div class="wact-cell"><div style="display:flex; gap:8px; align-items:center; font-weight:700;"><!-- marca de la red -->{{NETWORK_4}}<span style="margin-left:auto; font-weight:800;">{{NETWORK_4_SHARE}}</span></div></div>
+      <div class="wact-lab">De qué se habla</div>
+      <div class="wact-cell"><!-- tres temas: ícono, nombre y su parte -->{{TOPICS_1}}</div>
+      <div class="wact-cell"><!-- tres temas: ícono, nombre y su parte -->{{TOPICS_2}}</div>
+      <div class="wact-cell"><!-- tres temas: ícono, nombre y su parte -->{{TOPICS_3}}</div>
+      <div class="wact-cell"><!-- tres temas: ícono, nombre y su parte -->{{TOPICS_4}}</div>
+      <div class="wact-lab">Qué puede hacer la marca</div>
+      <div class="wact-cell do full">{{CAN_DO_1}}</div>
+      <div class="wact-cell do full">{{CAN_DO_2}}</div>
+      <div class="wact-cell do">{{CAN_DO_3}}</div>
+      <div class="wact-cell do">{{CAN_DO_4}}</div>
+      </div>
+    </div>
+    <div class="slide-footer with-note"><span class="fnote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{FOOTNOTE}}</span></span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>

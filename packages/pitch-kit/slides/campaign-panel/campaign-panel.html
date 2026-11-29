@@ -1,0 +1,58 @@
+<!-- slide: campaign-panel · Para la campaña, cierre del capítulo · variants: light
+     El panel teal lleva una ilustración de línea blanca de assets/illu/ (una por capítulo, sin texto ni
+     logos; nada generado) y la pregunta del capítulo. Las tres tarjetas: la acción, cómo, "Del estudio"
+     con su cifra y "Quién lo ha hecho" con el precedente real. La tarjeta abre con la miniatura real
+     del precedente con sus vistas, o con una cifra del estudio si no hay precedente que mostrar
+     (LAYOUTS.md, recomendaciones). Un ícono de foco en lugar de la ilustración se leyó "muy AI". -->
+<section class="slide" data-label="Para la campaña">
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <h2 class="hl">{{TITLE}}</h2>
+      <div class="camp">
+        <div class="camp-panel">
+          <img src="assets/illu/{{ILLUSTRATION}}.svg" alt="">
+          <div class="camp-kicker">Para la campaña</div>
+          <div class="camp-q">{{CHAPTER_QUESTION}}</div>
+        </div>
+        <div class="rec">
+          <!-- Con precedente: <a class="rec-media" href="{{REC_1_LINK}}"><img src="assets/img/{{REC_1_THUMB}}" alt=""><span class="rec-pill">(marca de la red) {{REC_1_VIEWS}}</span></a>
+               Sin precedente que mostrar, la cifra del estudio: -->
+          <div class="rec-stat"><b>{{REC_1_BIG}}</b><span>{{REC_1_BIG_LABEL}}</span></div>
+          <div class="rec-head"><span class="rec-n">1</span><h4>{{REC_1_ACTION}}</h4></div>
+          <p>{{REC_1_HOW}}</p>
+          <div class="rec-proof">
+            <div class="from"><b>Del estudio.</b> {{REC_1_FROM_STUDY}}</div>
+            <div><b>Quién lo ha hecho.</b> {{REC_1_PRECEDENT}}</div>
+          </div>
+        </div>
+        <div class="rec">
+          <!-- Con precedente: <a class="rec-media" href="{{REC_2_LINK}}"><img src="assets/img/{{REC_2_THUMB}}" alt=""><span class="rec-pill">(marca de la red) {{REC_2_VIEWS}}</span></a>
+               Sin precedente que mostrar, la cifra del estudio: -->
+          <div class="rec-stat"><b>{{REC_2_BIG}}</b><span>{{REC_2_BIG_LABEL}}</span></div>
+          <div class="rec-head"><span class="rec-n">2</span><h4>{{REC_2_ACTION}}</h4></div>
+          <p>{{REC_2_HOW}}</p>
+          <div class="rec-proof">
+            <div class="from"><b>Del estudio.</b> {{REC_2_FROM_STUDY}}</div>
+            <div><b>Quién lo ha hecho.</b> {{REC_2_PRECEDENT}}</div>
+          </div>
+        </div>
+        <div class="rec">
+          <!-- Con precedente: <a class="rec-media" href="{{REC_3_LINK}}"><img src="assets/img/{{REC_3_THUMB}}" alt=""><span class="rec-pill">(marca de la red) {{REC_3_VIEWS}}</span></a>
+               Sin precedente que mostrar, la cifra del estudio: -->
+          <div class="rec-stat"><b>{{REC_3_BIG}}</b><span>{{REC_3_BIG_LABEL}}</span></div>
+          <div class="rec-head"><span class="rec-n">3</span><h4>{{REC_3_ACTION}}</h4></div>
+          <p>{{REC_3_HOW}}</p>
+          <div class="rec-proof">
+            <div class="from"><b>Del estudio.</b> {{REC_3_FROM_STUDY}}</div>
+            <div><b>Quién lo ha hecho.</b> {{REC_3_PRECEDENT}}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer with-note"><span class="fnote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{FOOTNOTE}}</span></span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>

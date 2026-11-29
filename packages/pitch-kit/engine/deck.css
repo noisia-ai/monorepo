@@ -108,8 +108,19 @@ html, body { margin: 0; padding: 0; background: #061218; }
   display: flex; justify-content: space-between; align-items: center;
   font-size: var(--edge-size); color: var(--fg-secondary);
   opacity: var(--edge-opacity);
+  /* Above any image that bleeds into the bottom band: a cover photo at 113% hid the page number. */
+  position: relative; z-index: 2;
 }
 .slide.dark .slide-footer { opacity: var(--edge-opacity-dark); }
+/* The slide's footnote in the footer line, in place of the brand line: an icon, then the source,
+   the base or the limit of that slide in italics. Asked for twice by the client side of two studies.
+   Without a note the footer keeps `noisia · social intelligence architects`.
+   <div class="slide-footer with-note"><span class="fnote"><svg class="ic">…</svg><span>Base: …</span></span><span>07 / 23</span></div> */
+.slide-footer.with-note { opacity: 1; padding-top: 14px; align-items: flex-end; gap: 40px; }
+.slide-footer .fnote { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; line-height: 1.35;
+  font-style: italic; color: var(--fg-secondary); max-width: 1560px; }
+.slide-footer .fnote .ic { width: 17px; height: 17px; flex: none; margin-top: 1px; opacity: .7; }
+.slide-footer.with-note > span:last-child { opacity: var(--edge-opacity); white-space: nowrap; }
 
 .cover-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 80px; flex: 1; align-items: end; }
 .cover-meta { display: flex; flex-direction: column; gap: 28px; padding-bottom: 20px; }
@@ -184,7 +195,8 @@ html, body { margin: 0; padding: 0; background: #061218; }
 .metric-cell .val { font-size: 110px; font-weight: 700; line-height: 0.9; color: var(--fg-emphasis); letter-spacing: -0.02em; }
 .metric-cell .desc { font-size: var(--type-small); color: var(--fg-secondary); line-height: 1.4; }
 
-.hero-stack { display: flex; flex-direction: column; gap: 50px; flex: 1; justify-content: center; }
+/* `safe center`: content that does not fit starts at the top instead of spilling upward onto the title. */
+.hero-stack { display: flex; flex-direction: column; gap: 50px; flex: 1; justify-content: safe center; }
 .hero-stack .kill { font-size: 110px; font-weight: 500; line-height: 1; letter-spacing: -0.01em; color: var(--fg-emphasis); margin: 0; }
 .hero-stack .kill .accent { color: var(--signal-dark); }
 

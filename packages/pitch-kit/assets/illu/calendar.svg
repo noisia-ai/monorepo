@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 240" width="300" height="240" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- calendar body -->
+  <rect x="68" y="62" width="164" height="150" rx="14"/>
+  <path d="M68 98h164"/>
+  <path d="M98 50v24M202 50v24"/>
+  <!-- bow tied on the top edge -->
+  <path d="M150 62c-14-26-42-30-40-12s22 16 40 12z"/>
+  <path d="M150 62c14-26 42-30 40-12s-22 16-40 12z"/>
+  <rect x="144" y="56" width="12" height="12" rx="4"/>
+  <path d="M146 68l-8 20M154 68l8 20"/>
+  <!-- day grid -->
+  <g stroke="none" fill="#fff">
+    <circle cx="96" cy="122" r="3.2"/><circle cx="124" cy="122" r="3.2"/><circle cx="152" cy="122" r="3.2"/><circle cx="180" cy="122" r="3.2"/><circle cx="208" cy="122" r="3.2"/>
+    <circle cx="96" cy="148" r="3.2"/><circle cx="124" cy="148" r="3.2"/><circle cx="152" cy="148" r="3.2"/><circle cx="208" cy="148" r="3.2"/>
+    <circle cx="96" cy="174" r="3.2"/><circle cx="124" cy="174" r="3.2"/><circle cx="152" cy="174" r="3.2"/><circle cx="180" cy="174" r="3.2"/><circle cx="208" cy="174" r="3.2"/>
+  </g>
+  <!-- the marked day, same date every year -->
+  <circle cx="180" cy="148" r="11"/>
+</svg>

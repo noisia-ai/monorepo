@@ -137,11 +137,15 @@ reemplaza. En noisia.ai/insights, cada historia ajusta su fondo al insight y se 
 ### 4.3 Imágenes
 
 - **La evidencia** son posts, videos o anuncios reales, con su pie, por el Quality Gate y el Size Gate
-  de `LAYOUTS.md`.
+  de `LAYOUTS.md`. En el estudio, una cita puede llevar la captura de su post: `quote.image` con `src`
+  (en la carpeta `images/` de la pieza), `url` (el post) y `ratio` (`vertical` u `horizontal`). Va al
+  lado del texto, nunca encima: encima empujó la tarjeta a la franja de subtítulos. La captura lleva
+  junto a ella `<src>.source.json` con `url` y `sha256`, y `build-video.mjs` no renderiza si el archivo
+  cambió o si la liga no es la misma que la de la cita.
 - **La atmósfera** puede fotografiarse o generarse con el método y el prompt de `HUMAN_SIGNALS.md`
   (§VI, en 9:16 para video). Pasa su control de calidad (§VIII, sobre todo la integridad anatómica) y
   nunca lleva texto, logos ni datos dentro.
-- **La imagen del estudio** (persona en niebla en el lugar real, `HUMAN_SIGNALS.md` §VII.1) sirve de
+- **La imagen del estudio** (gente real en el momento del hallazgo, en niebla y en el lugar real, `HUMAN_SIGNALS.md` §VII.1) sirve de
   atmósfera en el video de ese estudio: la horizontal para 16:9 y la vertical para 9:16.
 - Una imagen de atmósfera nunca va junto a una cita como si la ilustrara: la cita es de una persona real
   y la imagen no lo es.
@@ -257,7 +261,7 @@ video de estudio y se valida con la primera pieza publicada.
 - **Un capítulo por pregunta o tema** (10.5 a 16 s cada uno), todos con los mismos tres tiempos: el
   insight, la prueba (el dato y una voz real) y el Creative Spark. Ninguno se queda solo descriptivo: el
   feedback fue que "no todas las slides tienen la misma densidad".
-- **El clímax con el mejor hallazgo de espacio vacío** (~15 s): un contador baja a 0, la música cae y
+- **El clímax con el mejor hallazgo de espacio vacío** (~15 s): un contador baja a 0 (o a una cifra real chica, con `count.to`), la música cae y
   aparece un chat de grupo con posts reales y el hueco de la marca escribiendo.
 - **La base por canales** (~8 a 12 s): el reparto de todos los canales y, en los que nombra la voz, de qué
   se habla ahí; cada tarjeta entra cuando la voz dice su canal. `vs` pone en pantalla la comparación que
@@ -289,19 +293,25 @@ anclan a una palabra: el número arranca cuando el narrador la dice.
 - **Las voces del sistema no sirven para entregar** ("se escuchan súper feas"); sirven de borrador sin
   key.
 - **ElevenLabs por API**, endpoint `/v1/text-to-speech/{voice}/with-timestamps`:
-  - narrador: **una voz profesional de la biblioteca compartida, poco usada, elegida con muestras;
-    nunca una premade.** Una premade popular se rechazó como "la voz que anda circulando en todos los
-    videos de internet". Se busca en `/v1/shared-voices` con `category=professional`, el idioma y el
-    género, un uso anual moderado (entre unos 300 mil y 6 millones de caracteres) y una descripción de
-    narración o documental; se generan tres muestras con una línea del guion y elige el usuario. Las
-    voces compartidas funcionan por `voice_id` sin agregarlas a la cuenta. Modelo por defecto
+  - narrador: **una voz de calidad de estudio de la biblioteca compartida, femenina y joven, que poca
+    gente usa; nunca una premade.** La razón: en el video social ya circula mucho contenido con las
+    voces populares de este proveedor. Una premade popular se rechazó como "la
+    voz que anda circulando en todos los videos de internet". En la biblioteca se filtra por voz de
+    estudio, mujer y joven (por API, `/v1/shared-voices` con `category=professional`, el idioma,
+    `gender=female` y `age=young`), y el uso se mide con `cloned_by_count`: miles está bien (un estudio
+    aprobado usó una de unos 8 mil); cientos de miles o millones quedan fuera. Una descripción de
+    narración o documental ayuda. Se generan tres muestras con una línea del guion, pero no reemplazan
+    ese filtro: elige el usuario, y en un estudio eligió una voz distinta de las tres. Las voces
+    compartidas funcionan por `voice_id` sin agregarlas a la cuenta. Modelo por defecto
     `eleven_multilingual_v2` con `stability 0.42`, `similarity_boost 0.8`, `style 0.35`,
     `use_speaker_boost`; la pieza los cambia con `voices.model`, `voices.quoteModel` y
     `voices.settings` (Eleven v4 solo acepta `stability` y `similarity_boost`);
   - la voz de la apertura se elige también **por ritmo**: la cita del cold open no debería pasar de unos
     10 s. Una de 13 s fue "muy lenta"; la misma cita con otras voces duró de 9.3 a 11.9 s;
   - voces del público: `eleven_v3` con `language_code` del mercado, voces nativas de la biblioteca
-    compartida, y un tag de emoción al inicio de cada cita (`[laughing]`, `[mocking]`, `[excited]`…).
+    compartida con el mismo criterio de uso, elegidas por el mercado y el tono de cada post (de unos
+    cientos a unos 12 mil en `cloned_by_count`), y un tag de emoción al inicio de cada cita
+    (`[laughing]`, `[mocking]`, `[excited]`…).
     Los tags llegan en la alineación como palabras y se filtran. Si la cita trae ortografía de la calle
     ("eh votado", "asen"), su `say` dice lo que lee la voz y la tarjeta sigue mostrando el texto literal.
     Una cita en otro idioma lleva su `translation`, en la tarjeta y en el chat del clímax, y **la
@@ -323,7 +333,10 @@ anclan a una palabra: el número arranca cuando el narrador la dice.
   privada.**
 - **Mezcla:** narrador 0.95, citas 1.0, whoosh 0.45, pop 0.5, tick 0.22, hit 0.3 a 0.85. Música 0.26
   libre, 0.09 bajo la voz y 0.02 en el clímax, **con rampas de 6 a 8 cuadros**, no escalones, y la
-  mezcla a -14 LUFS integrado (`ffmpeg -af ebur128` para medir).
+  mezcla a -14 LUFS integrado y -1 dBTP. **`build-video.mjs` la nivela solo** con dos pasadas de
+  `loudnorm` sobre todo render con audio real (`qa.py normalize`): los niveles de la mezcla, sin ese
+  paso, dejaron tres estudios entregados entre -17 y -21 LUFS, y nadie lo vio porque el ffmpeg de
+  Remotion no trae `ebur128`. `qa.py check` mide con `loudnorm` cuando falta `ebur128`.
 - **Caché por hash del spec** (texto, voz, modelo, ajustes): volver a correr solo regenera lo que cambió.
 
 **La key y el costo:**
@@ -336,6 +349,11 @@ anclan a una palabra: el número arranca cuando el narrador la dice.
 - **Antes de generar se dice el presupuesto en caracteres:** el video terminado usa ~750 por minuto, y
   con tres pases de narración más las citas y pruebas se gastaron ~5,000. Música y efectos se cobran
   aparte.
+- **Antes de proponer muestras se revisa el saldo** de la cuenta en `/v1/user/subscription` contra los
+  caracteres que pide la pieza: en un estudio hacían falta unos cinco mil y quedaban menos de dos mil.
+  `audio.py --budget` cuenta los caracteres y lee el saldo con la key del `.env.local` (una consulta
+  gratis, no genera nada): dice si alcanza para unas tres pasadas, solo para una, o no alcanza. Si no
+  alcanza para tres, se le dice al usuario antes de generar nada.
 
 **QA:** stills de cada marca (fin de la voz, fin de la cita, Spark completo) y de cada transición (el
 arranque de la escena y el cuadro justo antes de cada marca): los encimados que vio el usuario estaban en
@@ -346,8 +364,10 @@ si un bloque baja a la franja de los subtítulos (60 px sobre ella), aunque en e
 mide la caja ya animada, no el contenedor: una tarjeta que entraba subiendo desde 80 px pisaba los
 subtítulos y la primera versión de la guardia no lo vio. La tarjeta de la
 cita y el Spark van debajo de la gráfica y su nota, en la misma columna, así que una gráfica alta los
-empuja hacia abajo en lugar de quedar debajo de ellos. El audio solo lo puede aprobar una persona
-escuchándolo; se le pide al usuario.
+empuja hacia abajo en lugar de quedar debajo de ellos. La loudness a -14 LUFS es parte de la QA y
+**requiere un ffmpeg completo con `ebur128`** en la máquina: el que trae Remotion no lo tiene y
+`builders/qa.py` solo avisa. Sin él la mezcla queda sin medir, y se entrega diciéndolo, no como
+medida. El audio solo lo puede aprobar una persona escuchándolo; se le pide al usuario.
 
 **El `data.json` del caso.** El builder del deck de cada caso escribe `video/data.json` con las mismas
 variables de sus slides, cada bloque con su `_calc`, y un `make_piece.py` del caso arma la pieza desde
@@ -462,7 +482,10 @@ coordinado con quien lleva el website.
 **Al hacer un video no se edita el kit, y eso nunca baja la calidad.** Si el kit produce un defecto
 (un encimado, un orden fijo, un validador que no deja hacer lo correcto), la sesión del caso lo resuelve
 con una copia parchada de `packages/motion` en su carpeta (`public/` copiado, nunca enlazado), entrega
-bien, y deja el parche con su explicación para integrarlo. Así llegó todo lo de la apertura con tesis,
+bien, y deja el parche con su explicación para integrarlo. Una copia fuera del repo encuentra el
+website con `NOISIA_REPO` (la raíz del repo, en la shell o en el `.env` del paquete): `Root.tsx` y
+`src/website/registry.tsx` lo importan como `@/…` y `builders/webpack-website.cjs` es el único lugar que
+resuelve la ruta, así que ya no hay rutas que reescribir con sed. Así llegó todo lo de la apertura con tesis,
 las fases en fila, la base por canales y la seña.
 
 **Pendiente:**
@@ -479,5 +502,4 @@ las fases en fila, la base por canales y la seña.
   el cupo antes de diseñar.
 - `--estimate` mide todo a 15 caracteres por segundo y puede inflar las citas en otro alfabeto; el
   audio real lo corrige.
-- La loudness: el ffmpeg que trae Remotion no tiene `ebur128`; la medición a -14 LUFS necesita uno
-  completo.
+
