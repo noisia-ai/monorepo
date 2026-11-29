@@ -13,5 +13,5 @@ export default async function Page() {
     redirect(defaultAuthenticatedPath(session.appUser.primaryRole));
   }
 
-  redirect(loginPath("/studio"));
+  redirect(loginPath("/"));
 }

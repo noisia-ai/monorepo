@@ -26,6 +26,7 @@ import { SignalTriggerExplorer } from "@/components/signal/SignalTriggerExplorer
 import { Icon } from "@/components/ui/Icon";
 import { SourceIcon } from "@/components/ui/SourceIcon";
 import { requirePortalUser } from "@/lib/auth/guards";
+import { redirectLegacySignalWorkspace } from "@/lib/navigation/legacy-redirects";
 import { canManageCorpus } from "@/lib/auth/roles";
 import { validateEnginePublishReadiness } from "@/lib/engine/publish-guards";
 import { pool } from "@/lib/db";
@@ -81,6 +82,7 @@ export default async function SignalOutputPage({
       const suffix = canonical.size > 0 ? `?${canonical.toString()}` : "";
       redirect(`/signal/${outputId}/reports/triggers-barriers${suffix}`);
     }
+    await redirectLegacySignalWorkspace(outputId, "", query);
     return (
       <SignalV2WorkspacePage
         searchParams={searchParams}

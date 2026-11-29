@@ -123,3 +123,14 @@ const postgresAppBrandStore: AppBrandStore = {
     return resolveSignalWorkspaceForUser(user, { workspaceId });
   }
 };
+
+/** The app address of a brand known only by its id, as the old screens knew it. */
+export async function loadAppBrandSlugById(brandId: string) {
+  if (!BRAND_ID_PATTERN.test(brandId)) return null;
+  const { pool } = await import("@/lib/db");
+  const result = await pool.query<{ slug: string }>("SELECT slug FROM brands WHERE id = $1::uuid", [brandId]);
+  const slug = result.rows[0]?.slug;
+  return slug && isAppBrandSlug(slug) ? slug : null;
+}
+
+const BRAND_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;

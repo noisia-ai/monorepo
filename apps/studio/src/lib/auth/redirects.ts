@@ -29,7 +29,9 @@ export function authContinuePath(next?: string | null) {
 }
 
 export function postLoginPath(role: string, next?: string | null) {
-  const safeNext = safeRelativePath(next, "");
+  const requested = safeRelativePath(next, "");
+  // The root only forwards to the person's home, so go there directly.
+  const safeNext = requested === "/" ? "" : requested;
 
   if (safeNext.startsWith("/studio") && canAccessStudio(role)) {
     return safeNext;

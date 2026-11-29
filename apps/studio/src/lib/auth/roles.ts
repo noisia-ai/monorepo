@@ -84,8 +84,10 @@ export function canViewClientOutputs(role: string) {
   return Boolean(normalizeRole(role));
 }
 
+// Where a signed-in person lands in the single app: the team on the list of
+// clients, a client on the list of its brands.
 export function defaultAuthenticatedPath(role: string) {
-  return canAccessStudio(role) ? "/studio" : "/signal";
+  return canAccessStudio(role) ? "/clients" : "/brands";
 }
 
 export function brandAccessLevelForRole(role: string) {

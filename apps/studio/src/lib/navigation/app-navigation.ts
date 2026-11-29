@@ -1,4 +1,4 @@
-import { canAccessStudio, canManageTeam, normalizeRole } from "@/lib/auth/roles";
+import { canAccessStudio, canManageTeam, defaultAuthenticatedPath, normalizeRole } from "@/lib/auth/roles";
 
 /**
  * The single app: Clients -> Brand -> sections. This file is the one place
@@ -100,7 +100,7 @@ export function canOpenAppBrandSection(role: string, key: AppBrandSectionKey) {
 }
 
 export function appHomePath(role: string) {
-  return appAudienceForRole(role) === "team" ? "/clients" : "/brands";
+  return defaultAuthenticatedPath(role);
 }
 
 export function buildAppNavigation(args: {

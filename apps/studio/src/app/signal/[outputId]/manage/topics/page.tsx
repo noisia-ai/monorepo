@@ -6,6 +6,7 @@ import { BrandMonitoringJourney } from "@/components/brands/BrandMonitoringJourn
 import { TopicsManager } from "@/components/brands/TopicsManager";
 import { SignalV2ModuleHeader } from "@/components/signal-v2/SignalV2ModuleHeader";
 import { requirePortalUser } from "@/lib/auth/guards";
+import { redirectLegacyBrand } from "@/lib/navigation/legacy-redirects";
 import { loadClientBrandWorkspaceEntryV1 } from "@/lib/data-os/workspace-management-entry";
 import { loadSignalTopicsManagementProductV1 } from "@/lib/data-os/signal-topics-management";
 import { signalWorkspaceFeatureEnabledV1 } from "@noisia/db";
@@ -20,6 +21,7 @@ export default async function ClientBrandTopicsPage({ params }: { params: Promis
     requirePortalUser(`/signal/${encodeURIComponent(outputId)}/manage/topics`)]);
   const entry = await loadClientBrandWorkspaceEntryV1(session.appUser, outputId);
   if (!entry) notFound();
+  await redirectLegacyBrand(session.appUser, entry.brandId, "knowledge-setup");
   const initial = await loadSignalTopicsManagementProductV1({ workspace: entry.workspace, actor: session.appUser });
   const [mfpEnabled, massLabelingEnabled] = await Promise.all([
     signalWorkspaceFeatureEnabledV1({queryable:pool,workspace_id:entry.workspaceId,feature:"concept_membership"}),
