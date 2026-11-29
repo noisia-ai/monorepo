@@ -34,6 +34,9 @@ test("an engagement keeps every revision of its brief and stays inside its brand
   // Runs wherever a disposable migrated PostgreSQL is offered: the CI job sets the second flag today.
   skip: process.env.NOISIA_R18_PG_TEST !== "true" && process.env.NOISIA_MFP_PG_CI !== "true", timeout: 120_000
 }, async () => {
+  // Never a shared database: only a disposable PostgreSQL on this machine.
+  assert.ok(["127.0.0.1", "localhost"].includes(new URL(process.env.DATABASE_URL ?? "postgresql://unset").hostname),
+    "this test only runs against a local disposable PostgreSQL");
   const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
   const pool: Pool = await openDatabase(), scoped = await pool.connect();
   try {
