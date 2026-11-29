@@ -126,3 +126,29 @@ test("without a cold open, the climax count needs its note too", () => {
   for (const s of study.scenes as Record<string, unknown>[]) if ((s.type === "chapter" && s.chart) || s.type === "climax") s.note ??= note;
   assert.doesNotThrow(() => studySchema.parse(study));
 });
+
+test("the climax counts down to 0 unless told otherwise, and never up", () => {
+  const study = ex("study.json");
+  const post = { text: "Nadie habla de esto", platform: "tiktok", meta: "MX · may 2026", verified: true };
+  const climax = { type: "climax", id: "gap", label: "el hueco", head: "Nadie lo dice", count: { from: 100, label: "de cada 100" },
+    chat: [post, post], empty: "La marca está escribiendo", spark: { line: "Llena el hueco." }, vo: "Nadie lo dice." };
+  study.scenes.splice(2, 0, climax);
+  const count = () => (studySchema.parse(study).scenes[2] as { count: { to: number } }).count.to;
+  assert.equal(count(), 0);
+  climax.count = { ...climax.count, to: 7 } as typeof climax.count;
+  assert.equal(count(), 7);
+  climax.count = { ...climax.count, to: 120 } as typeof climax.count;
+  assert.throws(() => studySchema.parse(study), /counts down/);
+});
+
+test("a quote's capture lives in images/ and names the post it came from", () => {
+  const study = ex("study.json");
+  const sc = study.scenes.find((s: { quote?: unknown }) => s.quote);
+  assert.ok(sc, "the example study has a quote");
+  sc.quote.image = { src: "images/post.jpg", url: "https://www.tiktok.com/@a/video/1", ratio: "vertical" };
+  assert.doesNotThrow(() => studySchema.parse(study));
+  sc.quote.image = { src: "../post.jpg", url: "https://www.tiktok.com/@a/video/1", ratio: "vertical" };
+  assert.throws(() => studySchema.parse(study), /images\/ folder/);
+  sc.quote.image = { src: "images/post.jpg", ratio: "horizontal" };
+  assert.throws(() => studySchema.parse(study));
+});
