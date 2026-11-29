@@ -56,6 +56,11 @@ class Corpus(unittest.TestCase):
         c = variant(funnel__analysed=40000)
         self.assertTrue(any("no baja" in f for f in cc.check(c)))
 
+    def test_deck_must_not_show_the_sample(self):
+        self.assertTrue(any("analizadas" in f for f in cc.check(EXAMPLE, "32.000 menciones; lecturas sobre 2.700 voces")))
+        self.assertTrue(any("únicas" in f for f in cc.check(EXAMPLE, "32,000 recolectadas, 29,000 únicas")))
+        self.assertEqual(cc.check(EXAMPLE, "32,000 menciones; 12,700 en TikTok"), [])
+
     def test_deck_must_show_collected(self):
         self.assertEqual(cc.check(EXAMPLE, "Conversación recolectada: 32.000 menciones"), [])
         self.assertEqual(cc.check(EXAMPLE, "32 mil menciones sobre la categoría"), [])

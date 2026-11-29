@@ -31,8 +31,9 @@ Se rechazó. Una regla en prosa se pierde con la prisa; esta corre en cada build
 3. `funnel.collected` no es la suma de los totales (±2%), o el embudo no baja: recolectadas ≥ únicas
    ≥ analizadas;
 4. falta `network_note`, la línea que explica la diferencia por red;
-5. con --deck, la cifra de recolectadas no aparece en el texto del deck. El total va arriba con su
-   etiqueta literal y la n analizada va en pies y método (`DATA.md` §25).
+5. con --deck, la cifra de recolectadas no aparece en el texto del deck, o aparece la de únicas o la
+   de analizadas. El total va arriba con su etiqueta literal; la muestra no se muestra en ninguna
+   slide y vive en el registro (`DATA.md` §25, decidido el 29 nov 2026).
 
 Sale con 1 si algo falla. Solo biblioteca estándar.
 """
@@ -111,7 +112,19 @@ def check(corpus, deck_text=None):
     if deck_text is not None and count(c):
         if not any(form in deck_text for form in forms(c)):
             fails.append(f"el deck no muestra las recolectadas ({c:,}); el total va arriba con su etiqueta literal")
+        # Since 29 Nov 2026 the deck shows the total only: no funnel, no sample figure (DATA.md §25).
+        for name, n in (("únicas", u), ("analizadas", a)):
+            if count(n) and n >= 100 and n != c and shows(deck_text, n):
+                fails.append(f"el deck muestra las {name} ({n:,}); solo va la conversación total, la muestra vive en el registro")
     return fails
+
+
+def shows(text, n):
+    """True when n appears as a whole number in text, with any thousands separator."""
+    s = f"{n:,}"
+    seps = (",", ".", " ", "\u00a0", "\u202f", "")
+    pats = [re.escape(s.replace(",", sep)) for sep in seps]
+    return any(re.search(rf"(?<![\d.,]){p}(?![\d])", text) for p in pats)
 
 
 def deck_visible_text(path):
