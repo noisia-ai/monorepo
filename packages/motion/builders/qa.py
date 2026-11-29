@@ -4,6 +4,10 @@ qa.py: checks a rendered piece (VIDEO.md §5.3 QA).
 
     python3 builders/qa.py sheet <stills folder> <out.png>     contact sheet of the stills, labelled
     python3 builders/qa.py check <video.mp4> [--format study]  size, duration, fps, audio, loudness
+    python3 builders/qa.py normalize <in.mp4> <out.mp4>        audio to -14 LUFS, -1 dBTP; video copied
+
+Loudness is measured with ffmpeg's loudnorm when ebur128 is missing (Remotion's ffmpeg has no
+ebur128). build-video.mjs normalizes every voiced render on its own.
 
 The stills come from build-video.mjs --qa, which renders every scene at its markers: end of the
 voice, end of the quote, the spark complete. That is where every overlap showed up before. The audio
@@ -53,6 +57,40 @@ def ff(tool, *a):
     return subprocess.run([found[0], *a], capture_output=True, text=True, env=env)
 
 
+def loudnorm_stats(video, target=-14):
+    """Measure with ffmpeg's loudnorm (EBU R128), which Remotion's ffmpeg does ship (it has no
+    ebur128). Returns its JSON: input_i (LUFS), input_tp, input_lra, input_thresh, target_offset."""
+    r = ff("ffmpeg", "-hide_banner", "-nostats", "-i", video, "-vn", "-af",
+           f"loudnorm=I={target}:TP=-1:LRA=11:print_format=json", "-f", "null", "-")
+    m = re.search(r'\{[^{}]*"input_i"[^{}]*\}', r.stderr or "")
+    return json.loads(m.group(0)) if m else None
+
+
+def loudness(video):
+    st = loudnorm_stats(video)
+    return float(st["input_i"]) if st else None
+
+
+def normalize(video, out, target=-14):
+    """Two-pass loudnorm to `target` LUFS integrated, true peak -1 dBTP, video stream copied.
+
+    Before this, three shipped study videos measured -17.4, -19.0 and -20.7 LUFS against the -14
+    the mix asks for (VIDEO.md §5.3): the check could not measure with Remotion's ffmpeg, so nobody saw it.
+    """
+    st = loudnorm_stats(video, target)
+    if not st:
+        raise SystemExit("normalize: could not measure the audio")
+    af = (f"loudnorm=I={target}:TP=-1:LRA=11:measured_I={st['input_i']}:measured_TP={st['input_tp']}:"
+          f"measured_LRA={st['input_lra']}:measured_thresh={st['input_thresh']}:offset={st['target_offset']}:linear=true")
+    r = ff("ffmpeg", "-hide_banner", "-nostats", "-v", "error", "-y", "-i", video, "-map", "0:v", "-map", "0:a",
+           "-c:v", "copy", "-af", af, "-ar", "48000", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", out)
+    if r.returncode != 0:
+        raise SystemExit(f"normalize: ffmpeg failed: {(r.stderr or '')[-400:]}")
+    after = loudness(out)
+    print(f"loudness {float(st['input_i']):.1f} → {after:.1f} LUFS (target {target})")
+    return after
+
+
 def check(video, fmt=None):
     r = ff("ffprobe", "-v", "error", "-show_entries", "stream=codec_type,width,height,r_frame_rate:format=duration,size", "-of", "json", video)
     info = json.loads(r.stdout or "{}")
@@ -76,7 +114,13 @@ def check(video, fmt=None):
             if abs(lufs + 14) > 2:
                 problems.append(f"loudness {lufs:.1f} LUFS, target -14")
         else:
-            print("loudness: this ffmpeg has no ebur128; measure with a full ffmpeg")
+            lufs = loudness(video)
+            if lufs is None:
+                print("loudness: could not measure (no ebur128 and no loudnorm in this ffmpeg)")
+            else:
+                print(f"loudness {lufs:.1f} LUFS integrated (target -14, measured with loudnorm)")
+                if abs(lufs + 14) > 2:
+                    problems.append(f"loudness {lufs:.1f} LUFS, target -14: python3 builders/qa.py normalize <in> <out>")
     for p in problems:
         print("PROBLEM:", p)
     return not problems
@@ -85,6 +129,8 @@ def check(video, fmt=None):
 if __name__ == "__main__":
     if len(sys.argv) >= 4 and sys.argv[1] == "sheet":
         sheet(sys.argv[2], sys.argv[3])
+    elif len(sys.argv) >= 4 and sys.argv[1] == "normalize":
+        normalize(sys.argv[2], sys.argv[3])
     elif len(sys.argv) >= 3 and sys.argv[1] == "check":
         fmt = sys.argv[sys.argv.index("--format") + 1] if "--format" in sys.argv else None
         sys.exit(0 if check(sys.argv[2], fmt) else 1)
