@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 240" width="300" height="240" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+  <!-- gift box -->
+  <rect x="84" y="118" width="132" height="92" rx="8"/>
+  <rect x="74" y="96" width="152" height="24" rx="6"/>
+  <path d="M150 96v114"/>
+  <!-- bow -->
+  <path d="M150 96c-10-24-40-30-42-14s24 14 42 14z"/>
+  <path d="M150 96c10-24 40-30 42-14s-24 14-42 14z"/>
+  <!-- heart rising -->
+  <path d="M150 62c-8-12-26-10-26 4 0 12 26 26 26 26s26-14 26-26c0-14-18-16-26-4z" transform="translate(0 -26)"/>
+  <!-- warm sparkles -->
+  <path d="M96 52v14M89 59h14"/>
+  <path d="M212 40v12M206 46h12"/>
+  <path d="M232 92l8-6M60 88l-8-6"/>
+</svg>

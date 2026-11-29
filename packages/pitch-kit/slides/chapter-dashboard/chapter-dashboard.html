@@ -1,0 +1,42 @@
+<!-- slide: chapter-dashboard · Tablero del capítulo · variants: light
+     Abre cada capítulo de una XL, después de su subportada (LAYOUTS.md, "An XL is sized by chapters").
+     Arriba cuatro KPIs con ícono a la izquierda de la etiqueta y su base debajo. A la izquierda la curva
+     del capítulo en su `.cslot` (CHARTS.md §12) y las dos cajas: qué significa y para la campaña
+     (palanca y camino, tono, cuidado). A la derecha red, capa y emoción en barras con ícono.
+     Cada cifra sale de la tabla del caso; el título dice el hallazgo del capítulo, no "Tablero". -->
+<section class="slide" data-label="Tablero">
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <h2 class="hl">{{TITLE}}</h2>
+      <div class="dash-kpis">
+        <div class="kpi"><div class="kn">{{KPI_1_VALUE}}</div><div class="kl"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{KPI_1_LABEL}}</span></div><div class="kbase">{{KPI_1_BASE}}</div></div>
+        <div class="kpi"><div class="kn">{{KPI_2_VALUE}}</div><div class="kl"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{KPI_2_LABEL}}</span></div><div class="kbase">{{KPI_2_BASE}}</div></div>
+        <div class="kpi"><div class="kn">{{KPI_3_VALUE}}</div><div class="kl"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{KPI_3_LABEL}}</span></div><div class="kbase">{{KPI_3_BASE}}</div></div>
+        <div class="kpi"><div class="kn">{{KPI_4_VALUE}}</div><div class="kl"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{KPI_4_LABEL}}</span></div><div class="kbase">{{KPI_4_BASE}}</div></div>
+      </div>
+      <div class="dash">
+        <div class="dash-main">
+          <div class="card" style="padding:10px 14px;"><div class="cslot" data-slot="curva"><!-- curva del capítulo en el tiempo, SVG a la medida de la caja --></div></div>
+          <div class="dash-boxes">
+            <div class="dash-sig"><div class="ph" style="color:var(--teal);">Qué significa</div><p>{{WHAT_IT_MEANS}}</p></div>
+            <div class="card dash-camp" style="padding:14px 18px;"><div class="ph">Para la campaña</div>
+              <div class="dash-row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><div><b>Palanca y camino.</b> {{LEVER}}</div></div>
+              <div class="dash-row"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><div><b>Tono.</b> {{TONE}}</div></div>
+              <div class="dash-row care"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><div><b>Cuidado.</b> {{CARE}}</div></div>
+            </div>
+          </div>
+        </div>
+        <div class="dash-side">
+        <div class="card" style="padding:12px 18px;"><div class="ph">En qué red</div><!-- barras horizontales del builder (CHARTS.md §2), tres a cinco filas con ícono o marca --></div>
+        <div class="card" style="padding:12px 18px;"><div class="ph">Desde dónde se dice</div><!-- barras horizontales del builder (CHARTS.md §2), tres a cinco filas con ícono o marca --></div>
+        <div class="card" style="padding:12px 18px;"><div class="ph">Qué se siente</div><!-- barras horizontales del builder (CHARTS.md §2), tres a cinco filas con ícono o marca --></div>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer with-note"><span class="fnote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{FOOTNOTE}}</span></span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>

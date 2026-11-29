@@ -537,6 +537,168 @@
       ],
       "height": "Título y subtítulo unos 150px; tres filas de términos de 90 a 120px cada una, según el largo de la definición.",
       "fits_with": "Nada más: el aire sobrante se reparte con el gap de .gloss, no con otro bloque."
+    },
+    {
+      "id": "chapter-dashboard",
+      "name": "Tablero del capítulo",
+      "file": "slides/chapter-dashboard/chapter-dashboard.html",
+      "category": "study",
+      "when": "Abre cada capítulo de una XL, después de su subportada: cuatro KPIs con ícono y base, la curva del capítulo, qué significa, para la campaña (palanca, tono, cuidado) y red, capa y emoción en barras. El título dice el hallazgo del capítulo.",
+      "variants": [
+        "light"
+      ],
+      "placeholders": [
+        "HEADER_RIGHT",
+        "TITLE",
+        "KPI_1..4_VALUE/LABEL/BASE",
+        "WHAT_IT_MEANS",
+        "LEVER",
+        "TONE",
+        "CARE",
+        "FOOTNOTE",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "KPIs 90px; el bloque principal llena el resto con la curva flexible.",
+      "fits_with": "Va lleno. La curva va en su .cslot y se dibuja a la medida (CHARTS.md §12)."
+    },
+    {
+      "id": "three-readings",
+      "name": "Tres lecturas",
+      "file": "slides/three-readings/three-readings.html",
+      "category": "study",
+      "when": "Dos por capítulo en una XL, después del tablero y los datos: cifra con base, hallazgo, qué significa, capa con ícono y dos citas literales por lectura. Marca 'direccional' cuando la base es chica.",
+      "variants": [
+        "light"
+      ],
+      "placeholders": [
+        "HEADER_RIGHT",
+        "TITLE",
+        "R1..3_FIGURE/BASE/TITLE/MEANS/LAYER/LAYER_DESC",
+        "R1..3_QUOTE_1..2/DATE/LINK",
+        "FOOTNOTE",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "Las tres cards llenan la altura; las citas se pegan abajo.",
+      "fits_with": "Nada más. Si queda aire a media card, una cita más o un texto más completo; qa-layout.py lo marca."
+    },
+    {
+      "id": "where-to-act",
+      "name": "Dónde actuar, por capa",
+      "file": "slides/where-to-act/where-to-act.html",
+      "category": "study",
+      "when": "Slide 13 de la secuencia de estudio: una tabla, no un kanban. Columnas por capa bajo su permiso; filas: cuánto pesa, cuánto empuja, lleva una marca, dónde se dice más, de qué se habla y qué puede hacer la marca.",
+      "variants": [
+        "light"
+      ],
+      "placeholders": [
+        "HEADER_RIGHT",
+        "TITLE",
+        "LAYER_1..4",
+        "WEIGHT_1..4(+_BASE)",
+        "PUSH_1..4",
+        "BRAKE_1..4",
+        "BRAND_1..4(+_BASE)",
+        "NETWORK_1..4(+_SHARE)",
+        "TOPICS_1..4",
+        "CAN_DO_1..4",
+        "FOOTNOTE",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "La tabla llena la slide: las filas reparten la altura.",
+      "fits_with": "Una nota corta debajo, como mucho."
+    },
+    {
+      "id": "campaign-panel",
+      "name": "Para la campaña",
+      "file": "slides/campaign-panel/campaign-panel.html",
+      "category": "study",
+      "when": "Cierre de cada capítulo: panel teal con una ilustración de línea de assets/illu/ y la pregunta del capítulo, más tres recomendaciones con la miniatura real del precedente y sus vistas, o una cifra del estudio.",
+      "variants": [
+        "light"
+      ],
+      "placeholders": [
+        "HEADER_RIGHT",
+        "TITLE",
+        "ILLUSTRATION",
+        "CHAPTER_QUESTION",
+        "REC_1..3_ACTION/HOW/FROM_STUDY/PRECEDENT",
+        "REC_1..3_BIG/BIG_LABEL o REC_1..3_THUMB/VIEWS/LINK",
+        "FOOTNOTE",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "Panel y cards de unos 560px.",
+      "fits_with": "Nada más."
+    },
+    {
+      "id": "next-phase",
+      "name": "Siguiente fase con Noisia",
+      "file": "slides/next-phase/next-phase.html",
+      "category": "closing",
+      "when": "Cierre del estudio: la pregunta que la conversación deja abierta, lo que ya muestra y lo que mediría Noisia en la siguiente fase, con el llamado suave abajo. Nunca la encarga a la encuesta de otro.",
+      "variants": [
+        "light"
+      ],
+      "placeholders": [
+        "HEADER_RIGHT",
+        "TITLE",
+        "Q1..5",
+        "Q1..5_SOCIAL",
+        "Q1..5_NOISIA",
+        "CTA",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "Cinco a seis filas de 70px y el llamado de 80px.",
+      "fits_with": "Nada más."
+    },
+    {
+      "id": "method-rings",
+      "name": "El método en anillos",
+      "file": "slides/method-rings/method-rings.html",
+      "category": "methodology",
+      "when": "Para un método leído en capas que no es T&B: anillos en SVG detrás de la slide, de izquierda a derecha, y una columna por capa con su número, si se cuenta o se lee encima, su nombre, qué es y una cita literal.",
+      "variants": [
+        "light"
+      ],
+      "placeholders": [
+        "HEADER_RIGHT",
+        "EYEBROW",
+        "TITLE",
+        "SUBTITLE",
+        "L1..4_KIND/LABEL/NAME/DESC",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "Título y bajada 220px; columnas de 260 a 360px con su cita.",
+      "fits_with": "Nada más: los anillos son el diagrama."
+    },
+    {
+      "id": "brand-heatmap",
+      "name": "Mapa de calor por marca",
+      "file": "slides/brand-heatmap/brand-heatmap.html",
+      "category": "data",
+      "when": "Benchmark de marcas sin la marca cliente en la gráfica: cada marca en el color de su logo a tres intensidades, el logo junto a la fila y la guía 'Cómo leer' arriba.",
+      "variants": [
+        "light"
+      ],
+      "placeholders": [
+        "HEADER_RIGHT",
+        "TITLE",
+        "HOW_TO_READ",
+        "COL_1..N",
+        "BRAND_1..N(+_NAME)",
+        "R*_RGB",
+        "R*C*_ALPHA/FG",
+        "FOOTNOTE",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "31px por fila en .tmx.compact; hasta 17 filas.",
+      "fits_with": "Con pocas filas, sube la altura de fila antes de agregar otro bloque."
     }
   ]
 }
