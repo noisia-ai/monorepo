@@ -5165,6 +5165,7 @@
       "subtitle": "Las marcas a las que tienes acceso.",
       "teamSubtitle": "Todas las marcas, de todos los clientes.",
       "newBrand": "Nueva marca",
+      "pagination": { "label": "Páginas de marcas", "previous": "Anterior", "next": "Siguiente", "position": "Página {page} de {total}" },
       "listTitle": "{count, plural, one {# marca} other {# marcas}}",
       "emptyTitle": "Todavía no tienes marcas",
       "emptyBody": "Cuando Noisia te dé acceso a una marca, aparecerá aquí.",
