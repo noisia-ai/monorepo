@@ -5166,6 +5166,7 @@
       "subtitle": "The brands you have access to.",
       "teamSubtitle": "Every brand, across all clients.",
       "newBrand": "New brand",
+      "pagination": { "label": "Pages of brands", "previous": "Previous", "next": "Next", "position": "Page {page} of {total}" },
       "listTitle": "{count, plural, one {# brand} other {# brands}}",
       "emptyTitle": "No brands yet",
       "emptyBody": "When Noisia gives you access to a brand, it will appear here.",

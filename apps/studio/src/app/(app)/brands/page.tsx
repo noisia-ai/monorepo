@@ -6,7 +6,9 @@ import { AdminWorkspaceHeader } from "@/components/admin/AdminWorkspacePrimitive
 import { AppBrandList } from "@/components/brands/AppBrandList";
 import { requireAppUser } from "@/lib/auth/app-guards";
 import { listBrandsForUser } from "@/lib/data/brands";
+import { APP_LIST_PAGE_SIZE, appListPage, appListPaging } from "@/lib/navigation/app-list-paging";
 import { appBrandPath, appSessionAudience } from "@/lib/navigation/app-navigation";
+import type { StudioSearchParams } from "@/lib/url/search";
 
 export const dynamic = "force-dynamic";
 
@@ -15,12 +17,13 @@ export const dynamic = "force-dynamic";
  * team sees every brand, a client the ones it has access to. The list reads
  * only names, so it opens at once however much data a brand holds.
  */
-export default async function BrandsPage() {
+export default async function BrandsPage({ searchParams }: { searchParams?: StudioSearchParams }) {
   const session = await requireAppUser("/brands");
   const isTeam = appSessionAudience(session.appUser) === "team";
+  const page = appListPage((await searchParams)?.page);
   const [t, brands] = await Promise.all([
     getTranslations("App.brands"),
-    listBrandsForUser(session.appUser, { pageSize: 100 })
+    listBrandsForUser(session.appUser, { page, pageSize: APP_LIST_PAGE_SIZE })
   ]);
   return (
     <div className="admin-workspace-page">
@@ -43,6 +46,8 @@ export default async function BrandsPage() {
           name: brand.displayName ?? brand.name,
           slug: brand.slug
         }))}
+        paging={appListPaging({ basePath: "/brands", page, total: brands.pagination.total })}
+        total={brands.pagination.total}
       />
     </div>
   );
