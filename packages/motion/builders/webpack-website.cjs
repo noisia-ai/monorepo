@@ -11,15 +11,23 @@ const PKG = resolve(__dirname, "..");
 // The website's src. In the repo it sits two levels up; a copy of this package in a case folder sets
 // NOISIA_REPO to the repo's root (the shell, or this package's .env) instead of rewriting paths with sed.
 // Root.tsx and src/website/registry.tsx import it as "@/…", so this is the only place it is resolved.
-const REPO = process.env.NOISIA_REPO ? resolve(process.env.NOISIA_REPO.replace(/^~/, process.env.HOME || "~")) : resolve(PKG, "..", "..");
-const SITE = join(REPO, "apps", "website-next", "src");
-if (!existsSync(SITE)) {
-  throw new Error(`webpack-website: no website at ${SITE}. Set NOISIA_REPO to the repo root (the folder with apps/website-next).`);
+// Resolved when the bridge runs, not when this file is required: website-assets.mjs requires it before
+// it reads .env, and a NOISIA_REPO set only there was missed.
+function repo() {
+  return process.env.NOISIA_REPO ? resolve(process.env.NOISIA_REPO.replace(/^~/, process.env.HOME || "~")) : resolve(PKG, "..", "..");
+}
+function site() {
+  const dir = join(repo(), "apps", "website-next", "src");
+  if (!existsSync(dir)) {
+    throw new Error(`webpack-website: no website at ${dir}. Set NOISIA_REPO to the repo root (the folder with apps/website-next).`);
+  }
+  return dir;
 }
 // The package folder itself (iconoir-react does not export ./package.json, so no require.resolve).
 const own = (m) => realpathSync(join(PKG, "node_modules", m));
 
 function websiteBridge(config) {
+  const SITE = site();
   return {
     ...config,
     resolve: {
@@ -28,6 +36,8 @@ function websiteBridge(config) {
         ...(config.resolve && config.resolve.alias),
         [join(SITE, "motion", "runtime")]: join(PKG, "src", "engine.ts"),
         "@": SITE,
+        // The kit's shared assets (assets/icons.json in src/brand/marks.tsx), from the same repo root.
+        "@kit": join(repo(), "packages", "pitch-kit"),
         "iconoir-react": own("iconoir-react"),
         "simple-icons": own("simple-icons"),
       },
@@ -35,4 +45,4 @@ function websiteBridge(config) {
   };
 }
 
-module.exports = { websiteBridge, SITE };
+module.exports = { websiteBridge, site, repo };
