@@ -126,7 +126,7 @@ export async function interpretWorkspaceEngineV1(args: {
   const originalPlan = pilot ? [...batchSignalWorkspaceInterpretationV1(context.context,args.clusters,configuration)] : null;
   if(originalPlan){
     await recoverPilotReceipts(originalPlan);
-    const globalReceipt=recoveredCalls.some(call=>call.is_global_consolidation&&call.response);
+    const globalReceipt=recoveredCalls.some(call=>call.is_global_consolidation&&!call.placement_repair&&call.response);
     const pendingUnits=args.clusters.some(group=>!completedUnits.has(group.cluster_id));
     if(args.recovery_only&&(pendingUnits||"consolidation_contract_version" in configuration&&!globalReceipt)){
       if(!store.pauseRecovery)return fail("workspace_engine_interpretation_receipt_recovery_required");
@@ -172,7 +172,7 @@ export async function interpretWorkspaceEngineV1(args: {
   if ("consolidation_contract_version" in configuration && args.clusters.length) {
     await args.heartbeat("interpreting");
     await consolidateMassLabelingGroupsV1({database,lease,actor_user_id:context.actor_user_id,
-      recovery_only:args.recovery_only,recovery_call:args.recovery_only?recoveredCalls.find(call=>call.is_global_consolidation&&call.response):undefined,
+      recovery_only:args.recovery_only,recovery_call:args.recovery_only?recoveredCalls.find(call=>call.is_global_consolidation&&!call.placement_repair&&call.response):undefined,
       proposals,expected_group_ids:args.clusters.map(c=>c.cluster_id),
       expected_cluster_digests:Object.fromEntries(args.clusters.map(c=>[c.cluster_id,c.cluster_digest])),
       directory:args.directory,storage,api_key:args.api_key,provider_enabled:args.provider_enabled});
