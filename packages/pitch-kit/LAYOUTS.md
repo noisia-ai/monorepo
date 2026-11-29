@@ -139,7 +139,9 @@ own image goes full-bleed, compose it at 1920 × 1080 from its horizontal 3:2 ve
 **baked into the asset**: a smoothstep from about 36% to 68% of the width toward white, so the
 luminance behind every line of copy stays at or above 0.98. Do not crop the 3:2 to the canvas, and
 do not fake the fade with a CSS overlay. The vertical 2:3 bleeding right stays the default cover; this
-variant is for when the scene reads better wide.
+variant is for when the scene reads better wide. `builders/cover-fade.py <image> cover.jpg --copy
+x0,y0,x1,y1` composes it, bakes the fade and fails if the luminance behind a copy box drops below
+0.98; the output is an opaque JPEG the PDF lightener can still compress.
 
 ### Variant: the client's mark on a market study
 
@@ -187,7 +189,7 @@ Slides 5 and 15 used to be optional. The four most recent studies all shipped wi
 are part of the sequence now. A study that drops one should say why in its provenance record.
 Slide 12 stays optional and depends on the brief: a category-agnostic study has no rival to name.
 
-**Where to act is a table, not a kanban.** The `.kan` kanban (act here / partial / align only, an
+**Where to act is a table, not a kanban** (`slides/where-to-act`). The `.kan` kanban (act here / partial / align only, an
 icon, a figure and a subtitle per card) is no longer the default: in an approved paid study it was
 judged below the quality bar and replaced by a table, which shipped. One row per place to act, five
 columns: where, what the brand can do, from the study (the figure that backs it), who has done it,
@@ -216,7 +218,7 @@ being short.
 
 **An XL is sized by chapters, not by a quota.** Its length is the number of chapters times a fixed
 block per chapter (the chapter's dashboard, its data, its reads, real life with its quotes, and its
-close), so it is never padded toward a slide count and never cut to reach one. One XL rejected for
+close: `slides/chapter-dashboard`, `slides/three-readings`, `slides/campaign-panel`), so it is never padded toward a slide count and never cut to reach one. One XL rejected for
 its empty slides came back approved and much shorter, with no finding lost, once each chapter ran
 the same block.
 **When an XL passes 40 slides, a compact deck of 25 to 40 ships with it**, plus the three-slide
@@ -429,9 +431,14 @@ framework (VUCA and the like), one slide with its four pressures **as they show 
 subject**, each with its own figure, beats three slides explaining what the framework is. The
 reader learns the frame by seeing it hold numbers.
 
-**When the study uses a different frame** (a fast-moving public-affairs topic, a risk read, a
-maturity model), keep the same slide *function* and swap the diagram for a 2×2 grid of framework
-cards: the `.fwg` / `.fwc` components, each an `.icobox` + a `.tag` with the term + a
+**When the study's method reads in layers but is not T&B**, draw it like the T&B map: concentric
+rings behind the slide, growing from left to right, one column per layer over its ring
+(`slides/method-rings`). A 2×2 grid of cards for a layered method was asked to become "a diagram
+very similar to Triggers and Barriers", and the rings shipped approved.
+
+**When the study uses a different frame that is not layered** (a fast-moving public-affairs topic, a
+risk read, a maturity model), keep the same slide *function* and swap the diagram for a 2×2 grid of
+framework cards: the `.fwg` / `.fwc` components, each an `.icobox` + a `.tag` with the term + a
 plain-language headline + two lines of what it means here. The rule is that the frame gets explained on its own slide, in human language, **before**
 any slide uses it. Never introduce a frame and use it in the same breath.
 
@@ -519,6 +526,7 @@ precedent's thumbnail, with its views and who posted it, or the study's figure. 
 recommendation panel can carry one white line illustration on the teal panel, one per chapter.
 Never a generated image or a stock photo there, and never a lone light-bulb icon, which reads as
 made by AI. The study-image style (`HUMAN_SIGNALS.md` §VII.1) does not apply to recommendations.
+Start from `slides/campaign-panel`; the line illustrations live in `assets/illu/` (`ICONS.md`).
 
 - **Only what a brand team can execute**: communication, content, activation, media and
   partnerships. "Make getting into the stadium easy" is not marketing's to do, and it was rejected.
@@ -541,7 +549,7 @@ it does appear. The client wants to place its ideas on numbers; it already has t
 **The closing slide separates what people write from what matters to them, and says what comes
 next.** Social measures what people write; what matters gets validated in a next phase. Three
 columns: the question to validate, what social already shows, and **what Noisia would measure in
-the next phase**, with a soft call to action under the table. The question is not handed off to
+the next phase**, with a soft call to action under the table (`slides/next-phase`). The question is not handed off to
 someone else's survey and is not phrased as an assignment: a closing that sent each question to a
 survey questionnaire read as giving the next phase away.
 
@@ -585,7 +593,7 @@ From an approved paid study of many brands across one holiday season, by functio
 - **Every brand at once.** Small multiples, one per brand: its logo, its figure per 10,000, a
   sparkline in the brand's colour and a chip with its main network.
 - **Heat maps** of brand × network, brand × month and brand × situation, each brand in its own
-  colour (`CHARTS.md` §11), with a "How to read" line under each.
+  colour (`CHARTS.md` §11), with a "How to read" line (`slides/brand-heatmap`, `.readguide`).
 - **Volume against people's share**: two bars per brand, what the brand's conversation weighs and
   how much of it comes from people. Next to it, a ranking of people's voice with each brand's
   likely range as a soft band behind its bar (`CHARTS.md` §2).

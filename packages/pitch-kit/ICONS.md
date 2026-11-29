@@ -75,6 +75,11 @@ same cover illustration were found across shipped decks, all byte-identical. Cop
 `tb-map.png`, `cover-illustration.png`, `logo_norm.svg`. An ampersand in a filename also has to be
 URL-encoded in the `src`, which is one more thing to get wrong.
 
+`assets/illu/` holds the white line illustrations for the teal "For the campaign" panel
+(`slides/campaign-panel`): `conversation.svg`, `calendar.svg`, `gift.svg`. They are drawn in SVG by
+hand at 300 × 240, stroke 2.5, white, no text and no logos; nothing generated. One per chapter, never
+the same one twice in a deck. A new one follows the same stroke and size and goes into this folder.
+
 ## The T&B map ships in English, and nothing goes on top of it
 
 `assets/tb-map.png` labels its rings `cultural` / `social` / `personal` and, innermost,

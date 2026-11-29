@@ -427,6 +427,10 @@ cada componente:
 | `justify-content: safe center` en `.mid` y `.hero-stack`: lo que no cabe ya no sube encima del título | `engine/deck-components.css`, `engine/deck.css` |
 | El glosario, `.gloss.big` y su fragmento con ícono por término | `engine/deck-components.css`, `slides/glossary` |
 | Los asserts de cada caso: citas literales, corpus con su versión total, huecos y llenado | `builders/check-quotes.py`, `builders/check-corpus.py`, `builders/qa-layout.py` |
+| El bloque del capítulo de una XL: tablero, tres lecturas y el cierre "para la campaña" con su ilustración | `slides/chapter-dashboard`, `slides/three-readings`, `slides/campaign-panel`, `assets/illu/` |
+| Dónde actuar como tabla por capa, la siguiente fase con Noisia y el método en anillos | `slides/where-to-act`, `slides/next-phase`, `slides/method-rings` |
+| El KPI con ícono y base, el mapa de calor por marca con su guía de lectura y la banda de rango | `.kpi .kbase`, `slides/brand-heatmap`, `.readguide`, `.rband` |
+| La portada a sangre con el fundido horneado y su comprobación de luminancia | `builders/cover-fade.py` |
 
 Los nombres cambiaron al promoverse: lo que en un deck se llamaba `.vgrid` y `.vc` aquí es `.fwg`
 y `.fwc`, y `.layer-permissions` es `.lperm`. Si abres un deck viejo, esa es la equivalencia.
@@ -450,6 +454,6 @@ Lo que sigue pendiente:
 | El núcleo de entrega de datos como builder | Streaming, id estable, zona horaria, baldes, vacío contra cero (`DATA_DELIVERY.md` §11). Se extrae cuando un segundo caso lo use igual; hoy está en el registro de un caso | Media |
 | Lo que le falta al builder de video | `VIDEO.md` §8: que el website use las escenas de `packages/motion` en lugar de su copia, los efectos de sonido en la mezcla, cuatro patrones de deck y tres gráficas, y la primera pieza real de cada formato con voces escuchada por una persona | Media |
 | Un builder multimercado | Un estudio en tres mercados armó su propio builder por país, alimentado por un módulo de narrativa, más un builder del resumen transversal. La propuesta: un builder por familia con un JSON por mercado | Media |
-| Componentes de la card de recomendación, el mapa de calor día × tema y la marca de bandera | Se pidieron y gustaron en el estudio multimercado; viven como estilos inline de su builder | Media |
+| El mapa de calor día × tema y la marca de bandera | Se pidieron y gustaron en el estudio multimercado; viven como estilos inline de su builder. La card de recomendación ya está en `slides/campaign-panel` | Media |
 | Fragmentos del embudo de corpus, la slide de subtemas y la galería | Salieron de un estudio multimercado y se describen en `LAYOUTS.md`; falta sanitizarlos como fragmentos | Media |
 | Probar el PDF que exporta LibreOffice en el sandbox de claude.ai | Google Slides ya se probó y se ve igual que la vista previa. El PDF del sandbox, con la fuente empaquetada, falta verlo en una corrida real de la skill | Media |
