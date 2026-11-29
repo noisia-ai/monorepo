@@ -137,7 +137,11 @@ reemplaza. En noisia.ai/insights, cada historia ajusta su fondo al insight y se 
 ### 4.3 Imágenes
 
 - **La evidencia** son posts, videos o anuncios reales, con su pie, por el Quality Gate y el Size Gate
-  de `LAYOUTS.md`.
+  de `LAYOUTS.md`. En el estudio, una cita puede llevar la captura de su post: `quote.image` con `src`
+  (en la carpeta `images/` de la pieza), `url` (el post) y `ratio` (`vertical` u `horizontal`). Va al
+  lado del texto, nunca encima: encima empujó la tarjeta a la franja de subtítulos. La captura lleva
+  junto a ella `<src>.source.json` con `url` y `sha256`, y `build-video.mjs` no renderiza si el archivo
+  cambió o si la liga no es la misma que la de la cita.
 - **La atmósfera** puede fotografiarse o generarse con el método y el prompt de `HUMAN_SIGNALS.md`
   (§VI, en 9:16 para video). Pasa su control de calidad (§VIII, sobre todo la integridad anatómica) y
   nunca lleva texto, logos ni datos dentro.
@@ -257,7 +261,7 @@ video de estudio y se valida con la primera pieza publicada.
 - **Un capítulo por pregunta o tema** (10.5 a 16 s cada uno), todos con los mismos tres tiempos: el
   insight, la prueba (el dato y una voz real) y el Creative Spark. Ninguno se queda solo descriptivo: el
   feedback fue que "no todas las slides tienen la misma densidad".
-- **El clímax con el mejor hallazgo de espacio vacío** (~15 s): un contador baja a 0, la música cae y
+- **El clímax con el mejor hallazgo de espacio vacío** (~15 s): un contador baja a 0 (o a una cifra real chica, con `count.to`), la música cae y
   aparece un chat de grupo con posts reales y el hueco de la marca escribiendo.
 - **La base por canales** (~8 a 12 s): el reparto de todos los canales y, en los que nombra la voz, de qué
   se habla ahí; cada tarjeta entra cuando la voz dice su canal. `vs` pone en pantalla la comparación que
@@ -329,7 +333,10 @@ anclan a una palabra: el número arranca cuando el narrador la dice.
   privada.**
 - **Mezcla:** narrador 0.95, citas 1.0, whoosh 0.45, pop 0.5, tick 0.22, hit 0.3 a 0.85. Música 0.26
   libre, 0.09 bajo la voz y 0.02 en el clímax, **con rampas de 6 a 8 cuadros**, no escalones, y la
-  mezcla a -14 LUFS integrado (`ffmpeg -af ebur128` para medir).
+  mezcla a -14 LUFS integrado y -1 dBTP. **`build-video.mjs` la nivela solo** con dos pasadas de
+  `loudnorm` sobre todo render con audio real (`qa.py normalize`): los niveles de la mezcla, sin ese
+  paso, dejaron tres estudios entregados entre -17 y -21 LUFS, y nadie lo vio porque el ffmpeg de
+  Remotion no trae `ebur128`. `qa.py check` mide con `loudnorm` cuando falta `ebur128`.
 - **Caché por hash del spec** (texto, voz, modelo, ajustes): volver a correr solo regenera lo que cambió.
 
 **La key y el costo:**
@@ -344,8 +351,9 @@ anclan a una palabra: el número arranca cuando el narrador la dice.
   aparte.
 - **Antes de proponer muestras se revisa el saldo** de la cuenta en `/v1/user/subscription` contra los
   caracteres que pide la pieza: en un estudio hacían falta unos cinco mil y quedaban menos de dos mil.
-  `audio.py --budget` solo cuenta los caracteres; el saldo se lee aparte, y si no alcanza se le dice al
-  usuario antes de generar nada.
+  `audio.py --budget` cuenta los caracteres y lee el saldo con la key del `.env.local` (una consulta
+  gratis, no genera nada): dice si alcanza para unas tres pasadas, solo para una, o no alcanza. Si no
+  alcanza para tres, se le dice al usuario antes de generar nada.
 
 **QA:** stills de cada marca (fin de la voz, fin de la cita, Spark completo) y de cada transición (el
 arranque de la escena y el cuadro justo antes de cada marca): los encimados que vio el usuario estaban en
@@ -474,7 +482,10 @@ coordinado con quien lleva el website.
 **Al hacer un video no se edita el kit, y eso nunca baja la calidad.** Si el kit produce un defecto
 (un encimado, un orden fijo, un validador que no deja hacer lo correcto), la sesión del caso lo resuelve
 con una copia parchada de `packages/motion` en su carpeta (`public/` copiado, nunca enlazado), entrega
-bien, y deja el parche con su explicación para integrarlo. Así llegó todo lo de la apertura con tesis,
+bien, y deja el parche con su explicación para integrarlo. Una copia fuera del repo encuentra el
+website con `NOISIA_REPO` (la raíz del repo, en la shell o en el `.env` del paquete): `Root.tsx` y
+`src/website/registry.tsx` lo importan como `@/…` y `builders/webpack-website.cjs` es el único lugar que
+resuelve la ruta, así que ya no hay rutas que reescribir con sed. Así llegó todo lo de la apertura con tesis,
 las fases en fila, la base por canales y la seña.
 
 **Pendiente:**
@@ -491,5 +502,4 @@ las fases en fila, la base por canales y la seña.
   el cupo antes de diseñar.
 - `--estimate` mide todo a 15 caracteres por segundo y puede inflar las citas en otro alfabeto; el
   audio real lo corrige.
-- La loudness: el ffmpeg que trae Remotion no tiene `ebur128`; la medición a -14 LUFS necesita uno
-  completo.
+
