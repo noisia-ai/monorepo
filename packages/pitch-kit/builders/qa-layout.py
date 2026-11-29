@@ -17,7 +17,8 @@ salió con este script en 0/0/0. Revisa, en cada slide:
    medido dentro de su padding.
 3. **Se sale:** tinta por debajo del borde superior del footer o fuera del marco a los lados.
 4. **Gráficas que no llenan:** cada `.cslot` (la caja dedicada a una gráfica, `CHARTS.md`) mide qué
-   parte de su ancho y su alto ocupa su `<svg>`; por debajo de --fill (0.85) se marca.
+   parte de su ancho y su alto ocupa lo que su `<svg>` dibuja, no su caja: un viewBox de otra
+   proporción queda chico dentro de un svg al 100%. Por debajo de --fill (0.85) se marca.
 
 Las portadas (la slide o un elemento suyo con "cover" en la clase) y las slides oscuras no se revisan por huecos: el aire es
 parte del diseño. Una slide o un elemento con `data-qa="skip"` sale de la revisión, y un elemento
@@ -58,8 +59,15 @@ window.addEventListener('load', () => setTimeout(() => {
       out.sizes[id] = [c.clientWidth, c.clientHeight];
       const s = c.querySelector('svg');
       if (s) {
-        const cr = c.getBoundingClientRect(), r = s.getBoundingClientRect();
-        out.fill.push([L, c.dataset.slot || String(j + 1), +(r.width / cr.width).toFixed(2), +(r.height / cr.height).toFixed(2)]);
+        // The drawing, not the svg's viewport: an 800×200 viewBox in a 400×400 slot fills its whole
+        // box as an element but draws only 400×100. Union of what the svg actually paints.
+        const cr = c.getBoundingClientRect(); let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+        s.querySelectorAll('path,rect,circle,ellipse,line,polyline,polygon,text,image,use').forEach(g => {
+          const r = g.getBoundingClientRect(); if (r.width < 0.5 && r.height < 0.5) return;
+          x0 = Math.min(x0, r.left); y0 = Math.min(y0, r.top); x1 = Math.max(x1, r.right); y1 = Math.max(y1, r.bottom);
+        });
+        const r = x1 > x0 ? { width: x1 - x0, height: y1 - y0 } : s.getBoundingClientRect();
+        out.fill.push([L, c.dataset.slot || String(j + 1), +(Math.min(1, r.width / cr.width)).toFixed(2), +(Math.min(1, r.height / cr.height)).toFixed(2)]);
       }
     });
     if (sec.dataset.qa === 'skip') return;
