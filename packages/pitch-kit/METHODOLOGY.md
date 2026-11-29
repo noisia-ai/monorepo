@@ -241,6 +241,12 @@ What held up across three markets:
   small (under about 3,000 posts), code all of it instead of sampling.** It removes the dilemma of
   inflating a number or showing four mentions: in one market the user, frustrated, asked to "invent
   the distribution"; coding the full corpus gave real percentages instead, and that is what shipped.
+- **"Moved" is its own emotion, not sadness.** Every emotion list in a codebook carries `moved`
+  (in Spanish copy, *conmovido*): tears at an ad, a parade, a reunion, a gift that landed. Coded as
+  sadness, they read as grief on the chart. When a person rereads what was coded sadness, a good
+  share turns out not to be (crying shown only with an emoji, a figurative "I'll cry", someone else's
+  emotion), and the tears at an ad stay in sadness when the list has nowhere else to put them. `moved` only counts when the text says it:
+  "made me cry" over an ad is `moved`, a crying emoji alone is not an emotion.
 - **Subthemes are their own layer.** The share of a subtheme inside its theme comes from the reading;
   the monthly curve and the channel split come from the full corpus by word rule (or from the
   reading, in a census).
