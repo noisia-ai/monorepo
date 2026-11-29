@@ -15,7 +15,8 @@ import {seedComposedFixture,quoteComposedFixture,startComposedFixture,semanticCo
 import {seedSignalTopicEditorialRenewalSourceV1,createSignalTopicEditorialRenewalSyntheticSavesV1,snapshotSignalTopicEditorialRenewalSyntheticHistoryV1} from "./signal-topic-editorial-renewal.synthetic.fixture";
 import {createMassLabelingMapV1, createMassLabelingStoreV1, requestMassLabelingV1,
   continueMassLabelingV1, provisionMassLabelingPolicyV1, selectMassLabelingTopicsV1,
-  correctMassLabelingTopicV1, exportMassLabelingSnapshotV1, measureMassLabelingSmokeV1} from "../signal-mass-labeling";
+  correctMassLabelingTopicV1, exportMassLabelingSnapshotV1, measureMassLabelingSmokeV1,
+  massLabelingItemPageSqlV1} from "../signal-mass-labeling";
 import {loadSignalWorkspaceTopicsOverviewV1, loadSignalWorkspaceTopicEvidenceV1,
   loadSignalWorkspaceTopicDetailV1,loadSignalWorkspaceTopicsPageV1} from "../signal-workspace-topics-serving";
 import {importMassLabelingR13V1} from "../signal-mass-labeling-r13";
@@ -458,6 +459,25 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
     assert.equal(await createSignalLabelingStoreV1({database, storeRaw: async () => "unused"}).claim(admitted.run_id), null);
     const run = await store.claim(admitted.run_id); assert.ok(run);
     const inputs = await store.inputs(run); assert.equal(inputs.length,Math.min(200,rootCount));
+    // The page reader must return the rows of the statement it replaced, which
+    // joined the mention and the map before cutting the page.
+    const samePage=async(expected:number,label:string,run_id=run.id,workspace_id=run.workspace_id)=>{
+      const reference=(await raw.query(`SELECT item.root_id,item.input_digest,item.text,NULL::text title,mention.platform,
+        mention.content_type,NULL::text author,mention.published_at::text,mention.language,item.chunk_index,
+        item.map_id,map.map_digest,item.candidates
+        FROM signal_mass_labeling_runs mass JOIN signal_mass_labeling_maps map ON map.id=mass.map_id
+        JOIN signal_mass_labeling_items item ON item.map_id=mass.map_id AND item.workspace_id=mass.workspace_id
+        JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id
+        WHERE mass.run_id=$1 AND mass.workspace_id=$2
+          AND (mass.smoke_root_limit IS NULL OR item.ordinal<=mass.smoke_root_limit)
+          AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_call_roots call WHERE call.run_id=mass.run_id AND call.root_id=item.root_id)
+        ORDER BY item.root_id LIMIT 200`,[run_id,workspace_id])).rows;
+      const page=(await raw.query(massLabelingItemPageSqlV1,[run_id,workspace_id])).rows;
+      assert.equal(page.length,expected,label);assert.deepEqual(page,reference,label);
+    };
+    await samePage(Math.min(200,rootCount),"first page, no call yet");
+    await samePage(0,"a run read under another workspace id has no page",run.id,randomUUID());
+    await samePage(0,"an unknown run has no page",randomUUID());
     if(authorization==="scoped-funding"){
       const {authorizeMassLabelingFullBudgetV1}=await import("../signal-mass-labeling-funding");
       const admission=(await query("SELECT * FROM signal_mass_labeling_scoped_admissions WHERE target_id=$1",[run.id])).rows[0]!;
@@ -491,11 +511,13 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
       const smokeCallIds=new Set<string>();
       for(let pageNo=0;pageNo<5;pageNo++){
         const page=await store.inputs(run);assert.equal(page.length,200);
+        await samePage(200,`smoke page ${pageNo+1}, ${pageNo*200} roots already called`);
         const calls=await store.reserve(run,proposalsFor(page,50));assert.equal(calls.length,200);
         for(const call of calls){assert.ok(!smokeCallIds.has(call.id));smokeCallIds.add(call.id);}
         await payPage(run,calls);
       }
       assert.equal(smokeCallIds.size,1000);assert.equal((await store.inputs(run)).length,0);
+      await samePage(0,"the smoke limit leaves the two roots beyond it out of the page");
       const smoke=await measureMassLabelingSmokeV1({...access,run_id:run.id});
       assert.equal(smoke.metrics.technical_failure,false);assert.ok(smoke.metrics_digest);
       fundingRequest.expected_smoke_metrics_digest=smoke.metrics_digest!;
@@ -543,6 +565,7 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
       await continueMassLabelingV1({...access,run_id:run.id});assert.equal((await continueMassLabelingV1({...access,run_id:run.id})).replayed,true);
       const continuation=await store.claim(run.id);assert.ok(continuation);assert.equal(continuation.id,run.id);
       const remaining=await store.inputs(continuation);assert.equal(remaining.length,2);
+      await samePage(2,"continued past the smoke limit, 1,000 roots already called");
       assert.ok(remaining.every(input=>!inputs.some(prior=>prior.root_id===input.root_id)));
       await assert.rejects(store.reserve(continuation,proposalsFor(remaining,800_000)),/cap_exhausted/,
         "the effective ceiling is 1.5M total rather than 1M plus 1.5M");
@@ -585,7 +608,8 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
       await denied("UPDATE signal_labeling_calls SET status='submitting' WHERE id=$1",[fullCalls[0]!.id],/extension_invalid/);
       await query("ROLLBACK TO SAVEPOINT funded_base_revoked_before_send");await query("RELEASE SAVEPOINT funded_base_revoked_before_send");
       await payPage(continuation,fullCalls);
-      assert.equal((await store.inputs(continuation)).length,0);assert.equal(await store.finish(continuation),"completed");await store.release(continuation);
+      assert.equal((await store.inputs(continuation)).length,0);await samePage(0,"every root has its call");
+      assert.equal(await store.finish(continuation),"completed");await store.release(continuation);
       const final=await exportMassLabelingSnapshotV1({...access,map_id:map.map_id});assert.equal(final.calls.length,1002);assert.equal(final.items.length,1002);
       assert.deepEqual((await query(`SELECT count(*)::int rows,count(DISTINCT root_id)::int roots,count(DISTINCT call_id)::int calls
         FROM signal_mass_labeling_call_roots WHERE run_id=$1`,[run.id])).rows[0],{rows:1002,roots:1002,calls:1002},"every root has exactly one paid call");
