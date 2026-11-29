@@ -201,8 +201,9 @@ read of the slide.
 **The sequence is a ceiling, not a floor.** A study can land at twelve slides and be better for it.
 The narrative order that survived review: the finding that opens the story goes **right after the
 frame**, not as a late support slide; the plumbing (the de-noising detail, the corpus composition)
-goes to the annex, and if two annex slides repeat each other's numbers, they merge. The three-step
-corpus funnel is the exception: the study is sold by its size, so it stays in the body (see below). A slide that
+goes to the annex, and if two annex slides repeat each other's numbers, they merge. The total
+conversation is the exception: the study is sold by its size, so it stays up front, as one figure
+with its literal label and no funnel of counts (`DATA.md` §25). A slide that
 arrives confusing after two clear ones is cut and its finding folded into a neighbour. When the
 funnel does appear, it is drawn as a real funnel, decreasing width and centred, not as a list.
 
@@ -257,7 +258,8 @@ consequence for whoever buys media. Its approved version added, in this order:
 1. **"The answers" on slide 3**, before anything else: one row per question, an icon, the answer
    in one line and its figure. It is the slide the client forwards; whoever reads one slide reads
    that one. Then an index by chapter with page numbers computed at build time.
-2. **The panorama**, before or next to the frame: the funnel (collected, unique, analysed), channel
+2. **The panorama**, before or next to the frame: the total conversation with its literal label (no
+   funnel, no sample figure: `DATA.md` §25), every source the study read (`DATA.md` §2.8), channel
    share and channel by month, the topics with their curve and topic by channel, and the layers by
    channel and by month with one real mention per layer. The T&B frame uses `slides/tb-layers-evidence`
    whenever there are verbatims, and in a paid study there always are. **The layer slide explains
@@ -296,8 +298,8 @@ the T&B frame on it would have got in the way.
 four top line observations" the next day, every time: three things to know, the markets or
 questions side by side, the main bet.
 
-**Slide 4 of a paid study is mentions over time by channel**, with the funnel as a strip of figures
-above it; that is the convention clients expect. No text-only slide outside the cover, the chapter
+**Slide 4 of a paid study is mentions over time by channel**, with the total conversation as a strip
+of figures above it (total, period, channels, sources; never the sample); that is the convention clients expect. No text-only slide outside the cover, the chapter
 covers and the answer; every figure of a front or theme carries its channel cut. Before delivering,
 put the render next to the paid reference and count data panels per slide, not only slides: a
 first cut was rejected with an empty-ish closing trio and a slide of four loose figures.
@@ -446,10 +448,10 @@ any slide uses it. Never introduce a frame and use it in the same breath.
 
 One slide, near the end, that makes the whole deck defensible. What goes on it:
 
-- **A strip of hard facts across the top**, one cell each, in plain words: period, market, original
-  corpus, de-noised corpus, mentions analyzed, channels. The original and the de-noised figure side by
-  side are what give the discard its dimension. Coding agreement (κ), coverage of the coding, models
-  and batches live in `PROVENANCE_AND_CHANGELOG.md`, never on the slide: "why do you put coding
+- **A strip of hard facts across the top**, one cell each, in plain words: period, market, total
+  conversation, sources, channels, languages. No de-noised or analysed figure: the discard is told in
+  words in the blocks below (`DATA.md` §25). Coding agreement (κ), coverage of the coding, the sample,
+  models and batches live in `PROVENANCE_AND_CHANGELOG.md`, never on the slide: "why do you put coding
   agreement there, it's too technical" was the note, and `leak-check.py` now looks for those words.
 - Four `.irow` blocks: what was listened to, what was left out and roughly how much, how it was
   read, and what the evidence is.
@@ -565,11 +567,10 @@ slides. Patching only the new slide leaves the deck arguing with itself.
 - **A country map whenever the data has a country field**, with its coverage in the footnote: the
   share of posts that carry a country. When the base per country does not hold a finding, the
   finding is not split by country and the method says why.
-- **The corpus funnel.** Three cards, collected → unique → analysed, each with a proportional bar.
-  Under them two equal cards: channels, and languages with a census figure for the market and its
-  source. Because the study is sold by corpus size, this one is **not** annex plumbing: it goes at the
-  start of the method or as its own slide (`DATA.md` §25, `CANON.md` §5.7). The de-noising detail,
-  the composition of the discard, still goes to the annex.
+- **The total conversation.** One figure with its literal label and its bar per market, then two
+  equal cards: channels, and languages with a census figure for the market and its source. Because the
+  study is sold by its size, it is **not** annex plumbing: it opens the method or has its own slide.
+  Since 29 Nov 2026 it carries no funnel of counts and no sample figure (`DATA.md` §25, `CANON.md` §5.7).
 - **Subthemes, right after the theme's data slide.** One card per subtheme with its share, a chip
   carrying the name the subtheme had on the previous slide to the right of the share, an evocative
   title with its definition for this market, a trend line, the channels and a literal quote. The
@@ -586,8 +587,8 @@ From an approved paid study of many brands across one holiday season, by functio
 
 - **The answers first.** Three cards, each with a big figure, the finding in one line and the page
   that proves it.
-- **The universe.** A funnel from the total conversation to social to the voice about the brands,
-  then the bars by network and the lines of month × network.
+- **The universe.** The total conversation with its label, then the bars by network and the lines of
+  month × network. The voice about the brands is said as a share, in words, not as a step of a funnel.
 - **The country map**, with the share of posts that carry a country in the footnote (see the
   multi-market section above).
 - **Every brand at once.** Small multiples, one per brand: its logo, its figure per 10,000, a

@@ -31,8 +31,9 @@ Se rechazó. Una regla en prosa se pierde con la prisa; esta corre en cada build
 3. `funnel.collected` no es la suma de los totales (±2%), o el embudo no baja: recolectadas ≥ únicas
    ≥ analizadas;
 4. falta `network_note`, la línea que explica la diferencia por red;
-5. con --deck, la cifra de recolectadas no aparece en el texto del deck. El total va arriba con su
-   etiqueta literal y la n analizada va en pies y método (`DATA.md` §25).
+5. con --deck, la cifra de recolectadas no aparece en el texto del deck, o aparece la de únicas o la
+   de analizadas. El total va arriba con su etiqueta literal; la muestra no se muestra en ninguna
+   slide y vive en el registro (`DATA.md` §25, decidido el 29 nov 2026).
 
 Sale con 1 si algo falla. Solo biblioteca estándar.
 """
@@ -112,7 +113,44 @@ def check(corpus, deck_text=None):
     if deck_text is not None and count(c):
         if not any(form in deck_text for form in forms(c)):
             fails.append(f"el deck no muestra las recolectadas ({c:,}); el total va arriba con su etiqueta literal")
+        # Since 29 Nov 2026 the deck shows the total only: no funnel, no sample figure (DATA.md §25).
+        for name, n in (("únicas", u), ("analizadas", a)):
+            if count(n) and n >= 100 and n != c and shows(deck_text, n, c):
+                fails.append(f"el deck muestra las {name} ({n:,}); solo va la conversación total, la muestra vive en el registro")
     return fails
+
+
+NUM = re.compile(r"(?<![\d.,])(\d{1,3}(?:[.,\u00a0\u202f ]\d{3})+|\d+)([.,]\d+)?(?![\d])")
+ABBR = re.compile(r"(?<![\d.,])(\d+(?:[.,]\d+)?)\s?(mil|k|K|millones|M)\b")
+
+
+def numbers(text):
+    """Every whole number written in text, read as a complete token: 29,000,000 is 29 million and
+    never 29,000; 2,700.50 is a decimal and never 2,700."""
+    for m in NUM.finditer(text):
+        if m.group(2) and len(m.group(2)) != 4:      # a decimal tail (.5, ,50), not a thousands group
+            continue
+        yield int(re.sub(r"\D", "", m.group(0)))
+
+
+def abbreviated(text):
+    """Every abbreviated figure (29 mil, 2,7 mil, 12k, 1.4 M) as (value, scale)."""
+    for m in ABBR.finditer(text):
+        v = float(m.group(1).replace(",", "."))
+        yield v, (1_000_000 if m.group(2) in ("millones", "M") else 1_000)
+
+
+def same_abbr(n, v, scale):
+    x = n / scale
+    return round(x) == v or round(x, 1) == v
+
+
+def shows(text, n, total=None):
+    """True when the deck prints n, exactly (with any thousands separator) or abbreviated
+    (29 mil, 2,7 mil, 12k, 1.4 M). An abbreviation that also fits the total is the total's."""
+    if any(x == n for x in numbers(text)):
+        return True
+    return any(same_abbr(n, v, sc) and not (total and same_abbr(total, v, sc)) for v, sc in abbreviated(text))
 
 
 def deck_visible_text(path):

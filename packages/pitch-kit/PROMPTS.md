@@ -115,8 +115,11 @@ Entrégame las queries listas para copiar y pegar, una por bloque, con su nombre
 configuración de interfaz al lado: idioma, país, ventana y fuentes. Nunca en piezas para que yo
 las combine, cada una con sus palabras de TikTok debajo.
 
-EN LOS DOS CASOS: cada query en dos versiones, sin rawText: para el volumen total (lo que el cliente
-ve en el embudo) y con rawText: sobre el ancla para el análisis (METHODOLOGY.md §1). El razonamiento
+EN LOS DOS CASOS: primero la búsqueda de la categoría completa, que da la conversación total que ve
+el cliente, y después las de cada pregunta (DATA.md §2.6). Si con el país sale chica, lees las
+primeras menciones, sumas el vocabulario local y vuelves a contar; con vocabulario propio del mercado
+el país puede salir (DATA.md §2.7). Cada query en dos versiones, sin rawText: para el volumen total y
+con rawText: sobre el ancla para el análisis (METHODOLOGY.md §1). El razonamiento
 de cada query va en un archivo aparte. Los acentos no están documentados en LQL, así que cada término acentuado va también
 sin acento, y si la variante sin acento es palabra de otro idioma (portugués y español), ese export
 se filtra por idioma en el ETL. El país no filtra redes: el mercado va en la query y se resuelve en
@@ -125,9 +128,11 @@ el ETL, y el idioma se prueba en la vista previa (METHODOLOGY.md §1).
 FLUJO:
 advisor para cerrar el alcance
   → desk research con fuente por afirmación: portafolio y precios, homónimos, vocabulario local,
-    bibliotecas de anuncios, calendario (DATA.md §2). La búsqueda va siempre, pagado o freebie:
-    Searchbuzz para el volumen junto a Google Trends, porque Trends descarta los términos chicos.
-    Si es pagado, también el plan de pauta (METHODOLOGY.md §4.7)
+    bibliotecas de anuncios, calendario (DATA.md §2). Las fuentes del estudio se declaran en el plan
+    y conviven en cada pregunta, no en un anexo (DATA.md §2.8): conversación social, búsquedas
+    (Searchbuzz junto a Google Trends, porque Trends descarta los términos chicos), asistentes de IA
+    (GEO, METHODOLOGY.md §4.10), anuncios activos y desk. Van siempre, pagado o freebie, y más en
+    un mercado chico. Si es pagado, también el plan de pauta (METHODOLOGY.md §4.7)
   → UNA sola aprobación del plan completo (queries, exportaciones, capas, construcción, y el costo
     estimado de la codificación en tokens y dinero), con la lista de todas las descargas que vas a
     necesitar (fuentes, dominios, tamaños) para que las apruebe de una vez y no una por una a media
@@ -217,8 +222,11 @@ NO NEGOCIABLES:
 - Toda participación por capa se calcula por mención única, con su assert (DATA.md §7).
 - El vocabulario de proceso (codificado, ponderado, base, muestra) vive solo en la slide de método.
   Donde un conteo necesita su límite, va en el pie, en palabras llanas.
-- En un pagado, la slide 4 son las menciones en el tiempo por canal, con el embudo como tira de
-  cifras arriba, y ninguna slide es solo texto fuera de portada, subportadas y respuesta.
+- Arriba va la conversación total con su etiqueta literal; las lecturas van en proporciones y su
+  base en palabras. Ni embudo de conteos ni la cifra de la muestra en ninguna slide, ni κ
+  (DATA.md §25).
+- En un pagado, la slide 4 son las menciones en el tiempo por canal, con la conversación total como
+  tira de cifras arriba, y ninguna slide es solo texto fuera de portada, subportadas y respuesta.
 - En un tema sensible (violencia, salud, seguridad), las slides oscuras van sin rojo.
 - La respuesta cabe en una frase que el cliente pueda repetir. Las salvedades van una vez, en la
   slide de método.

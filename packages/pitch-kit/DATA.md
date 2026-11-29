@@ -83,6 +83,57 @@ daba 260 menciones contra un piso de 800; al subir a categoría, el hallazgo cen
 justamente el silencio, 1,911 de 1,934 menciones de categoría no nombraban a ninguna marca. Eso no
 se podía afirmar desde el corpus de marca, porque ahí no había con qué comparar.
 
+## 2.6 La conversación total va primero
+
+El estudio se cobra por la conversación que mide (§25), así que **la primera búsqueda es la de la
+categoría completa**, no la de las preguntas. En un caso de alimentos en un mercado chico, la primera
+versión buscó hábitos y ocasiones de consumo con el país exigido en el texto y salieron 434 voces; la
+búsqueda de toda la categoría traía 31,566 menciones, y con las demás búsquedas, 104,486. Se rechazó
+por chica. El orden:
+
+1. **La categoría completa** (rol universo principal, §3): el producto y todas sus formas de
+   nombrarlo, en el mercado. Da la cifra total que ve el cliente.
+2. **Las búsquedas por pregunta** (ocasiones, hábitos, marcas, temas): cortes temáticos que se leen
+   dentro del total, no en su lugar.
+
+Quien arma las queries piensa en el entregable, no solo en el brief: qué cifra va a ver el cliente
+arriba, y qué búsqueda la sostiene. El plan nombra las dos capas antes de correr nada.
+
+## 2.7 El vocabulario local amplía la búsqueda
+
+Si con el país la conversación sale chica, la cifra no se acepta: primero se aprende cómo se nombra
+ahí el producto. Lo que conocemos de una categoría no es como se dice en cada mercado.
+
+1. Se leen las primeras menciones pertinentes (unas 100 a 200, de la vista previa o del primer
+   export) y se listan las formas locales: apodos del producto, regionalismos, platos, usos, marcas
+   locales.
+2. Esas formas entran a la query (rol referencia indirecta, §3) y se vuelve a contar.
+3. Con vocabulario propio del mercado, **el filtro de país puede salir**: se asume, de forma
+   direccional, que quien habla así está ahí. Solo entra sin país una forma que no se usa igual en
+   otros países: en la vista previa, la mayoría de lo que trae con país tiene que ser del mercado
+   objetivo. Si no, se queda con su ancla de país (§8).
+4. Cada vuelta queda en el registro: qué formas entraron, de qué menciones salieron y cuánto sumó cada
+   una. Se repite mientras una vuelta traiga formas nuevas.
+
+## 2.8 Un mercado chico no es un estudio chico
+
+Va a haber clientes y preguntas chicos. La respuesta no es un deck delgado sino leer con todas las
+fuentes que ya tenemos, **declaradas desde el plan y no al final**. Todo estudio, pagado o freebie:
+
+| Fuente | Qué dice | Cómo |
+|---|---|---|
+| Conversación social | Lo que la gente dice en público | La escucha, §3 y `SENTIONE.md` |
+| Búsquedas | Lo que busca en privado: volumen, serie de 48 meses, Share of Search | Searchbuzz junto a Google Trends, `METHODOLOGY.md` §4.7 |
+| Asistentes de IA (GEO) | Qué responde la IA a las preguntas del estudio | `METHODOLOGY.md` §4.10 |
+| Anuncios | Qué prometen las marcas | Bibliotecas de anuncios, `METHODOLOGY.md` §4.7 |
+| Desk | Prensa, datos oficiales, precios | Con fuente y fecha por afirmación |
+
+**Las fuentes conviven.** Cada pregunta se responde con la combinación, en la misma slide o el mismo
+capítulo, no con una slide por fuente al final. La portada y el método dicen desde el inicio con
+cuántas fuentes se leyó, no solo social listening. La conversación social sigue siendo la base que se
+codifica; las demás no se suman a su cifra ni se codifican en T&B, pero son fuentes del estudio y se
+cuentan como tales.
+
 ## 3. Contrato de entrada
 
 ### Por archivo se registra
@@ -385,6 +436,14 @@ hilo y atribuir la reacción.
 Un comentario no se clasifica como positivo o negativo porque la publicación original contenga
 esas palabras.
 
+**Una marca heredada cuenta para presencia, no para tono** (decidido el 29 nov 2026). Un comentario
+que no nombra una marca pero responde a un post que sí la nombra ("yo ya no compro eso" bajo una nota
+sobre la marca X) hereda la marca del padre. Cuenta en la presencia de la marca, porque la marca
+estuvo en esa conversación, y se guarda en su propio campo (`marca_heredada`), nunca mezclado con
+las marcas del texto propio. No cuenta para su tono ni su dirección: no se sabe si "eso" es la marca
+o la categoría. En un caso, ocho codificadores chocaron igual en estos comentarios hasta que se separó
+en la agregación.
+
 **La voz institucional se separa de la ciudadana antes de codificar dirección.** Es el gate C
 aplicado al emisor, no al sujeto. Cualquier corpus con una cuenta oficial activa, de gobierno, de
 marca o de institución, trae boletines escritos en vocabulario de logro que un clasificador lee
@@ -514,7 +573,9 @@ y lotes de 150, más un piloto doble a ciegas de 300. Lo que funcionó y lo que 
 - Un validador de una línea por id al cerrar cada lote, y después de cada ola una muestra de texto
   contra glosa, para ver que la etiqueta corresponde a esa mención.
 - El kappa entre dos agentes del mismo modelo se declara como **consistencia del libro de códigos**, no
-  como acuerdo entre personas, y vive en el registro.
+  como acuerdo entre personas, y vive en el registro. **Nunca va al deck del cliente**, ni con su nombre
+  ni parafraseado (decidido el 29 nov 2026): el cliente lee lo que se encontró, no cómo se controló
+  la lectura. `leak-check.py` busca la palabra.
 
 ## 16. Verbatims
 
@@ -721,29 +782,46 @@ volver a ejecutar el proceso sin reconstruir decisiones de memoria.
 
 ## 25. El corpus que se cobra, y cómo se presenta
 
-Regla comercial: el estudio se cobra por el tamaño del corpus. Todo deck client-facing lleva una
-slide de embudo, al inicio del método o en la slide de corpus:
+Regla comercial: el estudio se cobra por el tamaño de la conversación que mide. **El cliente ve una
+cifra, la conversación total**, arriba y con su etiqueta literal. La muestra que se lee no se muestra
+(decidido el 29 nov 2026).
 
-1. **Menciones recolectadas:** la suma de menciones únicas de cada búsqueda, **desde la versión sin
-   `rawText:` de cada query** (los totales de la interfaz). La versión con `rawText:` da el resto del
-   embudo. Por eso cada query se corre en dos versiones (`METHODOLOGY.md` §1). Una mención que
-   aparece en dos búsquedas cuenta en las dos; una descarga repetida del mismo periodo no cuenta dos veces.
-   YouTube va aparte: la analítica del tablero no cuenta sus comentarios, y la vista de la query sin
-   `rawText:` los infla con los que entran por el título o la descripción del video. La base es la
-   analítica de la query sin `rawText:`, más YouTube medido sobre su texto propio (`SENTIONE.md` §4).
-   **La diferencia entre las dos versiones, por red, va en el embudo con una línea que la
-   explique**: en un caso, `rawText:` dejó TikTok en una de cada nueve filas, porque los comentarios
-   llevaban el ancla solo en el video padre.
-2. **Menciones únicas** del universo del estudio.
-3. **Posts de fans analizados:** la voz que queda después de la limpieza. Es la base que se vende como analizada.
+**Cómo se calcula la conversación total:** la suma de menciones únicas de cada búsqueda, **desde la
+versión sin `rawText:` de cada query** (los totales de la interfaz). La versión con `rawText:` es la
+que se analiza; por eso cada query se corre en dos versiones (`METHODOLOGY.md` §1). Una mención que
+aparece en dos búsquedas cuenta en las dos; una descarga repetida del mismo periodo no cuenta dos
+veces. YouTube va aparte: la analítica del tablero no cuenta sus comentarios, y la vista de la query
+sin `rawText:` los infla con los que entran por el título o la descripción del video. La base es la
+analítica de la query sin `rawText:`, más YouTube medido sobre su texto propio (`SENTIONE.md` §4). La
+primera búsqueda es la de la categoría completa (§2.6): sin ella, la cifra total sale chica aunque la
+conversación no lo sea.
+
+**Cómo se presenta:**
+- **Arriba, la conversación total con su etiqueta literal**, en el panorama o la apertura:
+  "104,486 menciones recolectadas sobre la categoría, nov 2025 a oct 2026". La etiqueta dice lo que
+  es: si la búsqueda no filtró país (§2.7), no se llama "la conversación de <país>".
+- **Las lecturas, en proporciones:** "6 de cada 10 personas que hablan de la categoría lo hacen
+  desde el susto sanitario".
+- **El pie dice en palabras sobre qué se leyó, sin cifra:** "Proporciones sobre la conversación de
+  personas, sin medios, marcas ni otros países." Así nunca se afirma que se leyó todo.
+- **No hay embudo de conteos en el deck, ni la cifra de la muestra en ninguna slide**, tampoco en el
+  método ni en un pie. Un embudo que bajaba de 104 mil a 2 mil "genera más desconfianza que
+  confianza". El método explica la limpieza en palabras.
+- **La diferencia entre las dos versiones por red se calcula siempre** y queda en el registro. Entra
+  al deck solo cuando explica un hallazgo, en palabras: "en TikTok, la gente comenta el video sin
+  nombrar el tema", nunca con las dos cifras.
+
+Lo que vive solo en `PROVENANCE_AND_CHANGELOG.md`: las menciones únicas, la base leída y sus n por
+tema, el embudo completo, la diferencia por red, κ y la cobertura de la codificación. Si el cliente
+pregunta cuántas se leyeron, se contesta en la llamada.
 
 **Se comprueba en código, no en prosa.** El ETL escribe `work/corpus.json` (la forma está en
 `templates/corpus.example.json`): por búsqueda, el contador de las dos versiones y su reparto por red,
 las exportaciones con su versión, el embudo y la línea de la diferencia por red. `builders/check-corpus.py
 work/corpus.json --deck index.html` falla si a una búsqueda le falta su versión total exportada, si las
-recolectadas no son la suma de los totales, si el embudo no baja, si falta la línea por red o si el
-deck no muestra el total recolectado. Esta sección ya pedía todo eso y un V01 salió igual con 434
-voces: el país se filtró en el texto propio y solo se exportó la versión con `rawText:`, contra
+recolectadas no son la suma de los totales, si el embudo no baja, si falta la línea por red, si el
+deck no muestra el total recolectado o si muestra la cifra de la muestra. Esta sección ya pedía todo
+eso y un V01 salió igual con 434 voces: el país se filtró en el texto propio y solo se exportó la versión con `rawText:`, contra
 31.566 menciones en la total. Se rechazó; con la versión total y el país por la cuenta o el post padre
 (§8), el V02 llegó a 2.695 voces.
 
@@ -752,10 +830,6 @@ puede abrir con una **capa 0 de escala**: la conversación del tema en el mundo 
 estudio, leída por la API del tablero, junto a lo recolectado. Va como escala, nunca como total de un
 país: la herramienta no da totales por país para redes. En un caso, 4.0 millones en el mundo contra
 417 mil recolectadas.
-
-En el deck client-facing no aparece la mecánica interna: ni tamaños de muestra, ni "random sample",
-ni "coded/read by hand", ni "posts read on it: N". Tono y subtemas se presentan sobre la base
-analizada.
 
 Límites, que no se negocian:
 - Nunca se afirma que cada post fue leído a mano, ni se escribe un número que no salga de los datos.

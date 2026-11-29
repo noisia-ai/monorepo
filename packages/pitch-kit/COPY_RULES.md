@@ -394,13 +394,13 @@ traslapan nunca se suman. El criterio completo está en `CANON.md`, sección 5.3
 **Los números se escriben como en el mercado del cliente.** En Chile y el resto del Cono Sur, coma
 decimal y punto de miles: 0,29 y 1.224. En México, al revés. Se decide al empezar el deck y no se
 mezcla. Y **la pregunta “¿de dónde sale ese porcentaje?” se responde antes de que la hagan**: una
-línea de “cómo leer los porcentajes” en la slide de método, y el embudo con sus cifras (capturado,
-depurado, núcleo) en la misma slide.
+línea de “cómo leer los porcentajes” en la slide de método, en palabras: sobre qué conversación se
+leyó y qué se dejó fuera, sin la cifra de la muestra (`DATA.md` §25).
 
-**Total contra muestra: el porcentaje grande, la base chica, el tamaño en el total.** En la slide el
-porcentaje va grande y su base va chica debajo, como "n de N voces". El tamaño del tema se ancla en la
-conversación total recolectada (la portada, el pie del panorama), nunca en lo analizado: la base
-analizada dice de dónde sale el porcentaje, no cuánto pesa el tema. Con menos de 20 casos va el
+**Total contra muestra: el porcentaje grande, la base en palabras, el tamaño en el total.** En la
+slide el porcentaje va grande y su base va chica debajo, en palabras ("de la conversación de personas
+sobre la categoría"), nunca como "n de N voces". El tamaño del tema se ancla en la conversación total
+recolectada (la portada, el panorama), nunca en lo analizado (`DATA.md` §25). Con menos de 20 casos va el
 conteo y una lectura cualitativa, no un porcentaje (`DATA.md` §25).
 
 ## 3. Tono Noisia para press

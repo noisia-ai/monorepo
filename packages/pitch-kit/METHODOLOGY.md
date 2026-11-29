@@ -95,6 +95,9 @@ Hard rules, learned the hard way:
     from "Spanish": tick both. Profile the first export every time either way, and keep the gate C
     check in the ETL as the net.
   How to operate the tool, read its totals and export: `SENTIONE.md`.
+- **The whole category first, then the questions** (`DATA.md` §2.6), and **local vocabulary before
+  accepting a small figure** (`DATA.md` §2.7): read the first mentions, add the local ways of naming
+  the product, count again; with vocabulary of its own the country filter can come off.
 - **Every query in two versions:** without `rawText:` for the total volume, with it for the analysis.
   One query brought 1,019,192 mentions in the first and 173,214 in the second, with the subject in the
   post's own text in over 99%. The client needed to see the total; the analysis needed the clean one.
@@ -372,6 +375,35 @@ Two different claims, measured differently, and a deck says which one it makes.
   the top five or six shown with their logos, each with a deep read of what people say about it.
 - **Each question declares its base.** A question per brand is not answered from a seasonal
   corpus that carries a dozen pieces per brand (`DATA.md` §2).
+
+## 4.10 GEO: the study's questions, asked to AI assistants
+
+GEO is one of the study's sources from the plan on, next to conversation, search, ads and desk
+(`DATA.md` §2.8), and it answers the same research questions. It reads what people get when they ask
+an assistant instead of a search engine: whether the brand shows up, how it is described, which
+brands get recommended and what sources the assistant leans on. In a small market it is often the
+layer that makes a quiet brand readable: in one study the three assistants knew the client brand when
+it was named and left it out of all six general answers, where the category leader appeared in three.
+
+**Protocol:**
+- **The questions, written down before asking**, in the consumer's words and the deck's language:
+  the brand by name, the category with no brand ("what is the best X", "which X should I buy"), the
+  brand against the leader, and one per research question that a person would actually type.
+- **Three assistants at least** (ChatGPT, Gemini, Claude), each with web search on when it has it.
+- **One new chat per question**, never a thread: an earlier answer steers the next.
+- **Each app's default model, with memory and personalisation off.** In one study the account's
+  memory pulled two answers toward another country. If a setting cannot be changed, it is written as
+  a limit on that row. API or app is recorded per row; the API needs its key from the repo root's
+  `.env.local`, like every tool key.
+- **Date and mode per answer**, and the full text kept in the case folder (`inputs/geo/`).
+
+**Output table**, one row per assistant × question: whether the brand is named, how it is described
+(tone in plain words), which brands are recommended, and which sources are cited. The deck reads it
+next to the other sources of the same question, not on a slide of its own at the end.
+
+**Evidence level: directional, a picture of that day.** Answers change with the model and the date,
+so the footnote says "answers from <date>". It is not coded in T&B and never added to the
+conversation figure.
 
 ## 5. Provenance + changelog — how the system evolves
 
