@@ -90,8 +90,9 @@ def check(corpus, deck_text=None):
         tot = [e for e in exports if e.get("query") == qid and e.get("version") == "total"]
         if not tot:
             fails.append(f"{qid}: no hay exportación en versión total; el ETL no puede partir solo de la de análisis")
-        elif count(q.get("total")) and q["total"] and count(tot[0].get("rows")) \
-                and abs(tot[0]["rows"] - q["total"]) > 0.01 * q["total"]:
+        elif not count(tot[0].get("rows")):
+            fails.append(f"{qid}: la exportación total no dice cuántas filas trae (`rows`, un entero)")
+        elif count(q.get("total")) and q["total"] and abs(tot[0]["rows"] - q["total"]) > 0.01 * q["total"]:
             fails.append(f"{qid}: la exportación total trae {tot[0]['rows']} filas y el contador {q['total']}")
 
     f = corpus.get("funnel") or {}
