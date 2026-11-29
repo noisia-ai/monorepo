@@ -282,6 +282,7 @@ export function WorkspaceNavLink({
   activeClassName,
   children,
   className,
+  current,
   href,
   icon,
   label,
@@ -295,6 +296,12 @@ export function WorkspaceNavLink({
   active?: boolean;
   activeClassName?: string;
   children?: ReactNode;
+  /**
+   * Whether this link is the very page on screen. It defaults to `active`.
+   * Pass `false` for a link that is only highlighted because a page under it
+   * is open, so a click still goes back to it.
+   */
+  current?: boolean;
   href: string;
   icon?: ReactNode;
   label?: ReactNode;
@@ -306,7 +313,7 @@ export function WorkspaceNavLink({
   return (
     <Link
       aria-busy={pending}
-      aria-current={active ? "page" : undefined}
+      aria-current={active ? (current === false ? "true" : "page") : undefined}
       className={classes(
         "workspace-shell__nav-link",
         className,
@@ -324,7 +331,7 @@ export function WorkspaceNavLink({
           || event.shiftKey
           || event.altKey
         ) return;
-        if (active && !onNavigate) {
+        if (active && current !== false && !onNavigate) {
           event.preventDefault();
           return;
         }

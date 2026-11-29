@@ -7,6 +7,7 @@ import {
   activeAppNavigationKey,
   appBrandPath,
   appHomePath,
+  isCurrentAppNavigationPath,
   appSessionAudience,
   buildAppNavigation,
   canOpenAppBrandSection,
@@ -109,3 +110,13 @@ function keyPaths(value: unknown, prefix = ""): string[] {
   if (!value || typeof value !== "object") return [prefix];
   return Object.entries(value).flatMap(([key, child]) => keyPaths(child, prefix ? `${prefix}.${key}` : key)).sort();
 }
+
+test("a link is the current page only on its own address, not on a page under it", () => {
+  assert.equal(isCurrentAppNavigationPath("/brands", "/brands"), true);
+  assert.equal(isCurrentAppNavigationPath("/brands", "/brands/"), true);
+  assert.equal(isCurrentAppNavigationPath("/brands", "/brands/new"), false);
+  assert.equal(isCurrentAppNavigationPath("/clients", "/clients/kitchen-co"), false);
+  assert.equal(isCurrentAppNavigationPath("/brands/air-fryer", "/brands/air-fryer/sources"), false);
+  // The sidebar still highlights the parent, so the person sees where they are.
+  assert.equal(activeAppNavigationKey([{ key: "brands", href: "/brands" }], "/brands/new"), "brands");
+});

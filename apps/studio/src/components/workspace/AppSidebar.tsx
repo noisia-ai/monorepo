@@ -20,6 +20,7 @@ import type { ReactNode } from "react";
 import { WorkspaceNavLink, WorkspaceNavigation } from "@/components/workspace/WorkspaceShell";
 import {
   activeAppNavigationKey,
+  isCurrentAppNavigationPath,
   type AppBrandSectionKey,
   type AppGlobalNavigationKey,
   type AppNavigation
@@ -83,6 +84,7 @@ export function AppSidebar({
           {global.map((item) => (
             <WorkspaceNavLink
               active={globalActive === item.key}
+              current={isCurrentAppNavigationPath(item.href, pathname)}
               href={item.href}
               icon={globalIcon(item.key)}
               key={item.key}
@@ -110,6 +112,7 @@ export function AppSidebar({
           <WorkspaceNavLink
             active={(pendingBrandKey ?? brandActive) === item.key}
             className={item.depth === 1 ? "app-nav__link--nested" : undefined}
+            current={isCurrentAppNavigationPath(item.href, pathname)}
             href={item.href}
             icon={item.depth === 1 ? undefined : brandIcon(item.key)}
             key={item.key}

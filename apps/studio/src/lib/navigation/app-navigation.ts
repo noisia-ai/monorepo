@@ -145,3 +145,12 @@ export function activeAppNavigationKey<Key extends string>(
   }
   return best?.key ?? null;
 }
+
+/**
+ * Whether a link points at the very page on screen, as opposed to a page
+ * under it. A link that is only an ancestor stays highlighted but must still
+ * take the person back to it.
+ */
+export function isCurrentAppNavigationPath(href: string, pathname: string) {
+  return (pathname.replace(/\/+$/u, "") || "/") === (href.replace(/\/+$/u, "") || "/");
+}
