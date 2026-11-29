@@ -6,7 +6,9 @@
 // workflow, which is NOI-151. Until then this file only brings the brand
 // engagement test into the pattern the job already runs.
 //
-// The real test is `brand-engagements.integration.test.ts`. It runs only with
-// the flag the job sets (`NOISIA_MFP_PG_CI`) and refuses any database that is
-// not on the local machine.
+// The real tests are `brand-engagements.integration.test.ts` and
+// `brand-intake-agent.integration.test.ts`. They run only with the flag the
+// job sets (`NOISIA_MFP_PG_CI`) and refuse any database that is not on the
+// local machine.
 import "./brand-engagements.integration.test";
+import "./brand-intake-agent.integration.test";

@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1, BRAND_INTAKE_AGENT_MODEL_V1, BrandIntakeAgentError,
+  brandIntakeAgentCapMicroUsdV1, brandIntakeAgentCostMicroUsdV1, reserveBrandIntakeAgentRunV1
+} from "./brand-intake-agent-runs";
+
+const refused = (work: () => unknown, code: string) => assert.throws(work, (error: unknown) =>
+  error instanceof BrandIntakeAgentError && error.code === code, code);
+const neverConnects = { connect: (async () => { throw new Error("the database must not be reached"); }) as never };
+
+test("the agent runs on Sonnet 4.6 and no other model has a price", () => {
+  assert.equal(BRAND_INTAKE_AGENT_MODEL_V1, "claude-sonnet-4-6");
+  for (const model of ["claude-opus-4-8", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", ""]) {
+    refused(() => brandIntakeAgentCostMicroUsdV1(model, { input_tokens: 1, output_tokens: 1 }), "agent_model_not_allowed");
+  }
+});
+
+test("a call costs three millionths of a dollar per input token and fifteen per output token", () => {
+  const model = BRAND_INTAKE_AGENT_MODEL_V1;
+  assert.equal(brandIntakeAgentCostMicroUsdV1(model, { input_tokens: 1_000_000, output_tokens: 0 }), 3_000_000);
+  assert.equal(brandIntakeAgentCostMicroUsdV1(model, { input_tokens: 0, output_tokens: 1_000_000 }), 15_000_000);
+  // A one-hour call transcript: about 16 thousand tokens in, 4 thousand out. Eleven cents.
+  assert.equal(brandIntakeAgentCostMicroUsdV1(model, { input_tokens: 16_000, output_tokens: 4_000 }), 108_000);
+  // Cache tokens are priced too, and a fraction of a millionth rounds up.
+  assert.equal(brandIntakeAgentCostMicroUsdV1(model, { input_tokens: 0, output_tokens: 0, cache_creation_input_tokens: 1, cache_read_input_tokens: 1 }), 5);
+  refused(() => brandIntakeAgentCostMicroUsdV1(model, { input_tokens: -1, output_tokens: 0 }), "agent_usage_invalid");
+  refused(() => brandIntakeAgentCostMicroUsdV1(model, { input_tokens: 1.5, output_tokens: 0 }), "agent_usage_invalid");
+});
+
+test("the cap shown before a call is its worst case", () => {
+  const model = BRAND_INTAKE_AGENT_MODEL_V1;
+  assert.equal(brandIntakeAgentCapMicroUsdV1(model, { input_tokens: 16_000, max_output_tokens: 8_000 }), 168_000);
+  refused(() => brandIntakeAgentCapMicroUsdV1(model, { input_tokens: 10, max_output_tokens: 0 }), "agent_estimate_invalid");
+});
+
+test("a call whose worst case is above the limit is refused before the database or the provider is reached", async () => {
+  const base = { database: neverConnects, actor_user_id: "00000000-0000-4000-8000-000000000001", kind: "transcript_to_intake" as const,
+    idempotency_key: "air-fryer-call-1", request_digest: `sha256:${"a".repeat(64)}`, model: BRAND_INTAKE_AGENT_MODEL_V1 };
+  const rejects = (work: Promise<unknown>, code: string) => assert.rejects(work, (error: unknown) =>
+    error instanceof BrandIntakeAgentError && error.code === code, code);
+  // 120 thousand tokens of input alone is 36 cents; with 16 thousand of output it passes half a dollar.
+  assert.ok(brandIntakeAgentCapMicroUsdV1(base.model, { input_tokens: 120_000, max_output_tokens: 16_000 }) > BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1);
+  await rejects(reserveBrandIntakeAgentRunV1({ ...base, estimated_input_tokens: 120_000, max_output_tokens: 16_000 }), "agent_cost_above_limit");
+  // A caller can lower the limit for one call, never raise it.
+  await rejects(reserveBrandIntakeAgentRunV1({ ...base, estimated_input_tokens: 16_000, max_output_tokens: 8_000, limit_micro_usd: 100_000 }), "agent_cost_above_limit");
+  await rejects(reserveBrandIntakeAgentRunV1({ ...base, estimated_input_tokens: 120_000, max_output_tokens: 16_000, limit_micro_usd: 9_000_000 }), "agent_cost_above_limit");
+  await rejects(reserveBrandIntakeAgentRunV1({ ...base, model: "claude-opus-4-8", estimated_input_tokens: 10, max_output_tokens: 10 }), "agent_model_not_allowed");
+  await rejects(reserveBrandIntakeAgentRunV1({ ...base, idempotency_key: "short", estimated_input_tokens: 10, max_output_tokens: 10 }), "agent_idempotency_key_required");
+  await rejects(reserveBrandIntakeAgentRunV1({ ...base, request_digest: "nope", estimated_input_tokens: 10, max_output_tokens: 10 }), "agent_request_invalid");
+  await rejects(reserveBrandIntakeAgentRunV1({ ...base, engagement_id: "00000000-0000-4000-8000-000000000002", estimated_input_tokens: 10, max_output_tokens: 10 }), "agent_scope_invalid");
+});

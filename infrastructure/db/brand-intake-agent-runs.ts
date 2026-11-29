@@ -1,0 +1,254 @@
+import type { Pool, PoolClient } from "pg";
+
+/**
+ * Receipts for the paid calls of the brand intake agent (migration 0302).
+ *
+ * The order is fixed: reserve, call the provider, settle, and only then use
+ * the answer. A reservation fixes the most the call may cost before it is
+ * made. Settling stores the answer with its usage and cost in one write.
+ * Asking again with the same key returns the stored answer and pays nothing.
+ */
+
+type Database = Pick<Pool, "connect">;
+type Queryable = Pick<PoolClient, "query">;
+
+export const BRAND_INTAKE_AGENT_KINDS_V1 = ["brief_to_brand_os", "transcript_to_intake", "brand_research"] as const;
+export type BrandIntakeAgentKindV1 = (typeof BRAND_INTAKE_AGENT_KINDS_V1)[number];
+
+/** The only model the intake agent may use. The table refuses any other family. */
+export const BRAND_INTAKE_AGENT_MODEL_V1 = "claude-sonnet-4-6";
+
+/**
+ * List prices in millionths of a dollar. One token of input costs 3 and one
+ * of output 15 (USD 3 and USD 15 per million tokens, Claude Sonnet 4.6,
+ * checked 2026-11-29). Writing to the prompt cache costs a quarter more than
+ * input and reading from it a tenth; the agent does not cache, but a response
+ * that reports cache tokens is still priced.
+ */
+export const BRAND_INTAKE_AGENT_PRICES_V1 = {
+  [BRAND_INTAKE_AGENT_MODEL_V1]: { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 }
+} as const;
+
+/** No call may be allowed more than this, whatever is asked: USD 0.50. The table enforces it too. */
+export const BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1 = 500_000;
+/** A reservation nobody settled after this long is treated as lost. */
+export const BRAND_INTAKE_AGENT_STALE_SECONDS_V1 = 600;
+
+export type BrandIntakeAgentUsageV1 = {
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
+  input_tokens: number;
+  output_tokens: number;
+};
+
+export type BrandIntakeAgentRunV1 = {
+  brand_id: string | null;
+  cap_micro_usd: number;
+  completed_at: string | null;
+  cost_micro_usd: number | null;
+  created_at: string;
+  engagement_id: string | null;
+  error_code: string | null;
+  estimated_input_tokens: number;
+  id: string;
+  input_tokens: number | null;
+  kind: BrandIntakeAgentKindV1;
+  max_output_tokens: number;
+  model: string;
+  output_tokens: number | null;
+  result: Record<string, unknown> | null;
+  status: "reserved" | "completed" | "failed";
+  transcript_id: string | null;
+};
+
+export class BrandIntakeAgentError extends Error {
+  constructor(readonly code: string, readonly status = 409) {
+    super(code);
+    this.name = "BrandIntakeAgentError";
+  }
+}
+function fail(code: string, status = 409): never { throw new BrandIntakeAgentError(code, status); }
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+const DIGEST = /^sha256:[0-9a-f]{64}$/u;
+const ERROR_CODE = /^[a-z][a-z0-9_]{0,63}$/u;
+const whole = (value: unknown): value is number => Number.isInteger(value) && (value as number) >= 0;
+
+function prices(model: string) {
+  const price = (BRAND_INTAKE_AGENT_PRICES_V1 as Record<string, { input: number; output: number; cache_write: number; cache_read: number }>)[model];
+  if (!price) fail("agent_model_not_allowed", 422);
+  return price;
+}
+
+/** What a call cost, from the usage the provider reported. Rounded up to the next millionth. */
+export function brandIntakeAgentCostMicroUsdV1(model: string, usage: BrandIntakeAgentUsageV1) {
+  const price = prices(model);
+  const counts = [usage.input_tokens, usage.output_tokens, usage.cache_creation_input_tokens ?? 0, usage.cache_read_input_tokens ?? 0];
+  if (!counts.every(whole)) fail("agent_usage_invalid", 422);
+  return Math.ceil(usage.input_tokens * price.input + usage.output_tokens * price.output
+    + (usage.cache_creation_input_tokens ?? 0) * price.cache_write + (usage.cache_read_input_tokens ?? 0) * price.cache_read);
+}
+
+/**
+ * The most a call can cost: every counted input token plus every output token
+ * it is allowed to write. This is the number shown to the person before the
+ * call, and the cap the receipt is reserved with.
+ */
+export function brandIntakeAgentCapMicroUsdV1(model: string, estimate: { input_tokens: number; max_output_tokens: number }) {
+  if (!whole(estimate.input_tokens) || !whole(estimate.max_output_tokens) || estimate.max_output_tokens < 1) fail("agent_estimate_invalid", 422);
+  return brandIntakeAgentCostMicroUsdV1(model, { input_tokens: estimate.input_tokens, output_tokens: estimate.max_output_tokens });
+}
+
+async function transaction<T>(database: Database, work: (client: PoolClient) => Promise<T>) {
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL search_path=public,extensions,pg_temp");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
+  finally { client.release(); }
+}
+
+/** Only an active member of the team spends on the agent. Re-read from the database every time. */
+async function authorizeTeam(client: Queryable, actor_user_id: string) {
+  if (!UUID.test(actor_user_id)) fail("agent_scope_invalid", 422);
+  const actor = (await client.query(
+    `SELECT 1 FROM users WHERE id=$1::uuid AND status='active' AND user_type='noisia_internal'
+       AND primary_role IN ('noisia_admin','analyst')`, [actor_user_id])).rows[0];
+  if (!actor) fail("agent_forbidden", 403);
+}
+
+const COLUMNS = `id::text, kind, brand_id::text, engagement_id::text, transcript_id::text, model, estimated_input_tokens,
+  max_output_tokens, cap_micro_usd::float8 AS cap_micro_usd, status, input_tokens, output_tokens,
+  cost_micro_usd::float8 AS cost_micro_usd, result, error_code, created_at, completed_at`;
+type Row = Omit<BrandIntakeAgentRunV1, "created_at" | "completed_at"> & { created_at: Date; completed_at: Date | null };
+const run = (row: Row): BrandIntakeAgentRunV1 => ({
+  ...row, created_at: row.created_at.toISOString(), completed_at: row.completed_at?.toISOString() ?? null
+});
+
+export type BrandIntakeAgentReservationV1 =
+  /** A new receipt: the caller may now make the call, and must settle it. */
+  | { state: "reserved"; run: BrandIntakeAgentRunV1 }
+  /** This exact request was already paid for: use the stored answer. */
+  | { state: "replay"; run: BrandIntakeAgentRunV1 }
+  /** The same request is being answered right now by another tab or a retry. */
+  | { state: "in_progress"; run: BrandIntakeAgentRunV1 }
+  /** The earlier attempt with this key failed. Asking again needs a new key. */
+  | { state: "failed"; run: BrandIntakeAgentRunV1 };
+
+/**
+ * Reserves the receipt of a call before it is made. The cap is checked here:
+ * a call whose worst case is above the limit is refused and nothing is spent.
+ */
+export async function reserveBrandIntakeAgentRunV1(args: {
+  database: Database; actor_user_id: string; kind: BrandIntakeAgentKindV1; idempotency_key: string;
+  brand_id?: string | null; engagement_id?: string | null; transcript_id?: string | null;
+  request_digest: string; model: string; estimated_input_tokens: number; max_output_tokens: number;
+  /** A lower limit for this call. It can never raise the limit of the table. */
+  limit_micro_usd?: number;
+}): Promise<BrandIntakeAgentReservationV1> {
+  if (!(BRAND_INTAKE_AGENT_KINDS_V1 as readonly string[]).includes(args.kind)) fail("agent_kind_invalid", 422);
+  if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("agent_idempotency_key_required", 400);
+  if (!DIGEST.test(args.request_digest)) fail("agent_request_invalid", 422);
+  for (const id of [args.brand_id, args.engagement_id, args.transcript_id]) if (id != null && !UUID.test(id)) fail("agent_scope_invalid", 422);
+  if (args.engagement_id && !args.brand_id) fail("agent_scope_invalid", 422);
+  const cap = brandIntakeAgentCapMicroUsdV1(args.model, { input_tokens: args.estimated_input_tokens, max_output_tokens: args.max_output_tokens });
+  const limit = Math.min(BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1, args.limit_micro_usd ?? BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1);
+  if (cap > limit) fail("agent_cost_above_limit", 422);
+
+  return transaction(args.database, async client => {
+    await authorizeTeam(client, args.actor_user_id);
+    const inserted = (await client.query<Row>(
+      `INSERT INTO brand_intake_agent_runs
+         (actor_user_id, kind, idempotency_key, brand_id, engagement_id, transcript_id, request_digest, model,
+          estimated_input_tokens, max_output_tokens, cap_micro_usd)
+       VALUES ($1::uuid,$2,$3,$4::uuid,$5::uuid,$6::uuid,$7,$8,$9,$10,$11)
+       ON CONFLICT (actor_user_id, kind, idempotency_key) DO NOTHING RETURNING ${COLUMNS}`,
+      [args.actor_user_id, args.kind, args.idempotency_key, args.brand_id ?? null, args.engagement_id ?? null,
+        args.transcript_id ?? null, args.request_digest, args.model, args.estimated_input_tokens, args.max_output_tokens, cap])).rows[0];
+    if (inserted) return { state: "reserved", run: run(inserted) };
+
+    const existing = (await client.query<Row & { request_digest: string; stale: boolean }>(
+      `SELECT ${COLUMNS}, request_digest, created_at < clock_timestamp() - make_interval(secs => $4) AS stale
+       FROM brand_intake_agent_runs WHERE actor_user_id=$1::uuid AND kind=$2 AND idempotency_key=$3 FOR UPDATE`,
+      [args.actor_user_id, args.kind, args.idempotency_key, BRAND_INTAKE_AGENT_STALE_SECONDS_V1])).rows[0];
+    if (!existing) fail("agent_reservation_failed");
+    const { request_digest, stale, ...row } = existing;
+    // The same key for a different request is a mistake of the caller, never a replay.
+    if (request_digest !== args.request_digest) fail("agent_idempotency_key_conflict");
+    if (row.status === "completed") return { state: "replay", run: run(row) };
+    if (row.status === "failed") return { state: "failed", run: run(row) };
+    if (!stale) return { state: "in_progress", run: run(row) };
+    // Whoever reserved it never came back. Close it so the screen can ask again with a new key.
+    const closed = (await client.query<Row>(
+      `UPDATE brand_intake_agent_runs SET status='failed', error_code='abandoned', completed_at=clock_timestamp()
+       WHERE id=$1::uuid AND status='reserved' RETURNING ${COLUMNS}`, [row.id])).rows[0];
+    return { state: "failed", run: run(closed ?? row) };
+  });
+}
+
+/**
+ * Settles a reserved receipt with the answer, its usage and its cost in one
+ * write. Returns the stored run: the caller shows the answer from it, so what
+ * is shown is always what was saved.
+ */
+export async function completeBrandIntakeAgentRunV1(args: {
+  database: Database; actor_user_id: string; run_id: string; usage: BrandIntakeAgentUsageV1; result: Record<string, unknown>;
+}) {
+  if (!UUID.test(args.run_id) || !UUID.test(args.actor_user_id)) fail("agent_scope_invalid", 422);
+  if (!args.result || typeof args.result !== "object" || Array.isArray(args.result)) fail("agent_result_invalid", 422);
+  return transaction(args.database, async client => {
+    const reserved = (await client.query<{ model: string }>(
+      "SELECT model FROM brand_intake_agent_runs WHERE id=$1::uuid AND actor_user_id=$2::uuid AND status='reserved' FOR UPDATE",
+      [args.run_id, args.actor_user_id])).rows[0];
+    if (!reserved) fail("agent_run_not_reserved");
+    const cost = brandIntakeAgentCostMicroUsdV1(reserved.model, args.usage);
+    const row = (await client.query<Row>(
+      `UPDATE brand_intake_agent_runs SET status='completed', input_tokens=$2, output_tokens=$3, cost_micro_usd=$4,
+         result=$5::jsonb, completed_at=clock_timestamp() WHERE id=$1::uuid RETURNING ${COLUMNS}`,
+      [args.run_id, inputTokens(args.usage), args.usage.output_tokens, cost, JSON.stringify(args.result)])).rows[0]!;
+    return run(row);
+  });
+}
+
+/** Closes a reserved receipt that did not produce a usable answer. If the provider charged, the charge is kept. */
+export async function failBrandIntakeAgentRunV1(args: {
+  database: Database; actor_user_id: string; run_id: string; error_code: string; usage?: BrandIntakeAgentUsageV1 | null;
+}) {
+  if (!UUID.test(args.run_id) || !UUID.test(args.actor_user_id)) fail("agent_scope_invalid", 422);
+  const error_code = ERROR_CODE.test(args.error_code) ? args.error_code : "agent_call_failed";
+  return transaction(args.database, async client => {
+    const reserved = (await client.query<{ model: string }>(
+      "SELECT model FROM brand_intake_agent_runs WHERE id=$1::uuid AND actor_user_id=$2::uuid AND status='reserved' FOR UPDATE",
+      [args.run_id, args.actor_user_id])).rows[0];
+    if (!reserved) fail("agent_run_not_reserved");
+    const usage = args.usage ?? null;
+    const row = (await client.query<Row>(
+      `UPDATE brand_intake_agent_runs SET status='failed', error_code=$2, input_tokens=$3, output_tokens=$4, cost_micro_usd=$5,
+         completed_at=clock_timestamp() WHERE id=$1::uuid RETURNING ${COLUMNS}`,
+      [args.run_id, error_code, usage ? inputTokens(usage) : null, usage?.output_tokens ?? null,
+        usage ? brandIntakeAgentCostMicroUsdV1(reserved.model, usage) : null])).rows[0]!;
+    return run(row);
+  });
+}
+
+/** Input as the receipt shows it: everything that was read, cached or not. */
+function inputTokens(usage: BrandIntakeAgentUsageV1) {
+  return usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+}
+
+/** The receipts of a brand, newest first, and what they add up to. Only the team reads them. */
+export async function listBrandIntakeAgentRunsV1(args: { database: Database; actor_user_id: string; brand_id: string; limit?: number }) {
+  if (!UUID.test(args.brand_id)) fail("agent_scope_invalid", 422);
+  return transaction(args.database, async client => {
+    await authorizeTeam(client, args.actor_user_id);
+    const rows = (await client.query<Row>(
+      `SELECT ${COLUMNS} FROM brand_intake_agent_runs WHERE brand_id=$1::uuid ORDER BY created_at DESC, id LIMIT $2`,
+      [args.brand_id, Math.min(Math.max(args.limit ?? 50, 1), 200)])).rows;
+    const total = (await client.query<{ spent: number }>(
+      "SELECT COALESCE(sum(cost_micro_usd), 0)::float8 AS spent FROM brand_intake_agent_runs WHERE brand_id=$1::uuid", [args.brand_id])).rows[0]!;
+    return { runs: rows.map(run), spent_micro_usd: total.spent };
+  });
+}
