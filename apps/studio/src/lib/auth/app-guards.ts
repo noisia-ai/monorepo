@@ -1,0 +1,67 @@
+import { notFound, redirect } from "next/navigation";
+
+import { requirePortalUser } from "@/lib/auth/guards";
+import { loadAppBrandForUser, type AppBrand } from "@/lib/data/app-brand";
+import {
+  appBrandPath,
+  appSessionAudience,
+  buildAppNavigation,
+  canOpenAppBrandSection,
+  isAppBrandSlug,
+  type AppBrandSectionKey,
+  type AppNavigation
+} from "@/lib/navigation/app-navigation";
+
+/**
+ * Guards of the single app. Every page under the app calls one of these
+ * itself: a layout does not run again when the person moves between sibling
+ * pages, so a layout alone would not protect them. There is no middleware.
+ *
+ * What a person may not open answers "not found", the same as what does not
+ * exist, so a client never learns that a team screen or another client's
+ * brand is there.
+ */
+export type AppSession = Awaited<ReturnType<typeof requirePortalUser>>;
+
+/** Anyone with a valid, active account: the team and clients. */
+export async function requireAppUser(next: string) {
+  const session = await requirePortalUser(next);
+  if (!appSessionAudience(session.appUser)) redirect("/unauthorized");
+  return session;
+}
+
+/** Only the Noisia team. A client gets "not found". */
+export async function requireTeamUser(next: string) {
+  const session = await requireAppUser(next);
+  if (appSessionAudience(session.appUser) !== "team") notFound();
+  return session;
+}
+
+/**
+ * The frame around a brand's pages. It asks for the section every audience
+ * may open, so it passes for anyone who may see the brand at all. It does not
+ * replace the guard of each page.
+ */
+export async function requireBrandAccess(slug: string) {
+  return requireBrandSection(slug, "knowledge");
+}
+
+/**
+ * One section of one brand. Checks, in this order, that the role may open
+ * the section and that this person may see this brand.
+ */
+export async function requireBrandSection(slug: string, section: AppBrandSectionKey): Promise<{
+  brand: AppBrand;
+  navigation: AppNavigation;
+  session: AppSession;
+}> {
+  if (!isAppBrandSlug(slug)) notFound();
+  const session = await requireAppUser(appBrandPath(slug, section));
+  const role = session.appUser.primaryRole;
+  if (!canOpenAppBrandSection(role, section)) notFound();
+  const brand = await loadAppBrandForUser(session.appUser, slug);
+  if (!brand) notFound();
+  const navigation = buildAppNavigation({ role, brand: { slug: brand.slug, name: brand.name } });
+  if (!navigation) notFound();
+  return { session, brand, navigation };
+}
