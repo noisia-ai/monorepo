@@ -737,6 +737,16 @@ slide de embudo, al inicio del método o en la slide de corpus:
 2. **Menciones únicas** del universo del estudio.
 3. **Posts de fans analizados:** la voz que queda después de la limpieza. Es la base que se vende como analizada.
 
+**Se comprueba en código, no en prosa.** El ETL escribe `work/corpus.json` (la forma está en
+`templates/corpus.example.json`): por búsqueda, el contador de las dos versiones y su reparto por red,
+las exportaciones con su versión, el embudo y la línea de la diferencia por red. `builders/check-corpus.py
+work/corpus.json --deck index.html` falla si a una búsqueda le falta su versión total exportada, si las
+recolectadas no son la suma de los totales, si el embudo no baja, si falta la línea por red o si el
+deck no muestra el total recolectado. Esta sección ya pedía todo eso y un V01 salió igual con 434
+voces: el país se filtró en el texto propio y solo se exportó la versión con `rawText:`, contra
+31.566 menciones en la total. Se rechazó; con la versión total y el país por la cuenta o el post padre
+(§8), el V02 llegó a 2.695 voces.
+
 Si el tema existe fuera del corpus (un evento global, una categoría en varios idiomas), el embudo
 puede abrir con una **capa 0 de escala**: la conversación del tema en el mundo y en los idiomas del
 estudio, leída por la API del tablero, junto a lo recolectado. Va como escala, nunca como total de un

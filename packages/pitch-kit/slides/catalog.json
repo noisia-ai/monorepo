@@ -1,7 +1,7 @@
 {
   "$schema": "./catalog.schema.json",
   "version": 4,
-  "updated": "2026-09-24",
+  "updated": "2026-11-29",
   "note": "Machine-readable index of reusable Noisia slide templates. Agents read this to know what slides exist. When you add a slide, ADD ITS ENTRY HERE (see ../AGENTS.md → contribution loop). El contrato del sistema es ../CANON.md; las secuencias, ../LAYOUTS.md. Cada entrada declara su capacidad: 'height' es lo que ocupa y 'fits_with' es qué más cabe en la slide con ella, para no descubrirlo renderizando.",
   "engine": {
     "canvas": "1920x1080",
@@ -517,6 +517,26 @@
       ],
       "height": "La tira de datos son 92px, los cuatro bloques unos 260px, fuentes 56px y la acotación 24px.",
       "fits_with": "Título de una línea. Va lleno: no le agregues nada más."
+    },
+    {
+      "id": "glossary",
+      "name": "Glosario: el contrato de alcance",
+      "file": "slides/glossary/glossary.html",
+      "category": "methodology",
+      "when": "Al cierre de un estudio o una muestra, en dos slides: \"Qué medimos, y dónde\" (Canales, Mención, Conversación orgánica, Sentimiento o los dos ejes, Verbatim) y las ranuras del método (el motivo, la unidad contada, dónde vive, qué se puede mover). Seis términos por slide, cada uno con su ícono Iconoir. Título literal \"Glosario\". Sin cifras: una definición con número tiene que cuadrar con el deck.",
+      "variants": [
+        "light"
+      ],
+      "placeholders": [
+        "HEADER_RIGHT",
+        "SUBTITLE",
+        "TERM_1..6",
+        "DEF_1..6",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "Título y subtítulo unos 150px; tres filas de términos de 90 a 120px cada una, según el largo de la definición.",
+      "fits_with": "Nada más: el aire sobrante se reparte con el gap de .gloss, no con otro bloque."
     }
   ]
 }

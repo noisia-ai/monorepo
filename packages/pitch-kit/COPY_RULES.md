@@ -247,6 +247,13 @@ y el mismo periodo".
 
 ## 2.7 Las citas
 
+**Toda frase entre comillas se comprueba contra su fuente, con herramienta.** `builders/check-quotes.py
+index.html --source <corpus> [--source <anuncios, búsquedas, respuestas de asistentes>]` falla si una
+frase entre "…", “…” o «…» no está literal en ninguna fuente, o si una card de verbatim sale sin liga o
+sin fecha. Una cita recortada con "…" se revisa por tramos. En un caso atrapó tres paráfrasis en tablas
+y notas, una cifra tecleada en el glosario, dos textos de anuncio recortados y una pregunta
+parafraseada. Un término entre comillas que no es cita (el nombre de una búsqueda) va en `--allow`.
+
 **La cubeta sirve para buscar la cita, nunca para elegirla.** Un par de etiquetas como
 `trigger|cultural` contiene lenguaje normativo y lenguaje de orgullo a la vez, así que tomar las
 dos primeras de la cubeta mete citas críticas debajo de un título sobre el orgullo. La cubeta

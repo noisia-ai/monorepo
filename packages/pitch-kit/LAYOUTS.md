@@ -19,7 +19,11 @@ Every deck links the engine in this order and does not fork it:
 `deck-components.css` is the reason the kit exists. If your inline `<style>` redefines `.note`,
 `.kpi`, `.vq`, `.barh`, `.mtx`, `.kan`, `.mir`, `.gloss` or any other component class, delete it
 and use the component. If a class in your inline block shows up in a second deck, promote it to
-the engine (`AGENTS.md` → contribution loop).
+the engine (`AGENTS.md` → contribution loop). **The engine's class names are reserved**, including
+the short ones: `python3 builders/check-styles.py --clases` lists each with its file and line, and
+check-styles warns when your CSS defines one bare (`.mini { … }`). In one case a local `.mini`
+inherited the engine's 120 × 9 px bar and every note shipped cut to 9 px, with no error. A scoped
+tweak (`.panel .mini`) is yours to make; a deliberate global one carries `check-styles: allow`.
 
 Assets keep one canonical name each: `assets/tb-map.png`, `assets/cover-illustration.png`,
 `assets/logo_norm.svg`.
@@ -319,8 +323,10 @@ paid study and once in a freebie that read the table as paid-only and took its c
 counter-example of the index.
 
 **The visual review measures fill, not only overflow.** A card more than a quarter empty asks for a
-chart or more evidence. `qa-render.py` does not catch it, so each slide is looked at, at 1280px and
-on the contact sheet.
+chart or more evidence. `builders/qa-layout.py` measures it on every build: vertical gaps over 80 px
+on the slide and inside each panel, ink below the footer line or outside the frame, and charts
+under 85% of their `.cslot` (`CHARTS.md` §12). A V01 rejected for gaps and small charts came back
+as a V02 at zero on this script. Each slide is still looked at, at 1280px and on the contact sheet.
 
 **Titles are audited against the chart under them, not only against their number.** Three titles
 of the approved version passed their assert and still said more than the slide showed: one named a
@@ -450,6 +456,9 @@ lives in `PROVENANCE_AND_CHANGELOG.md`. See `COPY_RULES.md` §0 and `CANON.md` �
 this deck shows raw counts or share of conversation.
 
 ### The glossaries are the scope contract, not filler
+
+Start from `slides/glossary`: six terms per slide on `.gloss.big`, each with its Iconoir icon (a
+`.gterm` without one loses its column), titled literally "Glosario".
 
 This is where each family declares what it measured and how far it goes, in the client's own
 language. Reusing them is how two decks from different months stay comparable. Taken from the
@@ -722,7 +731,11 @@ months, what was there before, why didn't I see it. In a report the de-noising i
   body slides it is off by default (see "Rhythm" above). Commercial decks carry none at all.
 - **Icons everywhere**, and real (see `ICONS.md`).
 - **`data-label` is navigation metadata**, never rendered copy.
-- **Footer left is `noisia · social intelligence architects`**, footer right is `NN / TOTAL`.
+- **Footer left is `noisia · social intelligence architects`**, footer right is `NN / TOTAL`. A slide
+  with a source, a base or a limit to state puts it there instead of the brand line, in italics with
+  its icon: `.slide-footer.with-note` with a `.fnote` (`engine/deck.css`). The client side asked for
+  it in two studies in a row. Never both lines, and never the note as a loose `.foot` above the footer
+  when the footer has room.
 - **The closing pages are titled literally.** Glosario. Método y alcance. Alcance y límites. The
   body of the deck carries titles that state a finding; a sentence-shaped title on a reference page
   reads as filler. See `COPY_RULES.md`.
