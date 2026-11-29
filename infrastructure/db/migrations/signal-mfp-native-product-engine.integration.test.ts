@@ -34,7 +34,8 @@ const hash = (value: string | Buffer) => `sha256:${createHash("sha256").update(v
 
 /** Runs in its own process so Studio aliases resolve exactly as they do in the
  * normal brand-creation service, and every external transport is synthetic. */
-for (const variant of ["current", "legacy", "receipt_recovery", "placement_repair"] as const) test(`the native product engine worker admits a new client study without a private operator (${variant})`, {
+const variants = ["current", "legacy", "receipt_recovery", "placement_repair"] as const;
+for (const variant of variants) test(`the native product engine worker admits a new client study without a private operator (${variant})`, {
   skip: process.env.NOISIA_MFP_PG_CI !== "true", timeout: 600_000,
 }, async () => {
   if (process.env.NOISIA_MFP_NATIVE_ENGINE_CHILD !== "true") {
@@ -43,7 +44,8 @@ for (const variant of ["current", "legacy", "receipt_recovery", "placement_repai
     for (const key of ["NODE_TEST_CONTEXT", "REDIS_URL", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN", "ANTHROPIC_API_KEY", "VOYAGE_API_KEY", "TYPESAFE_API_KEY", "NOISIA_MASS_LABELING_ENABLED"]) delete env[key];
     const child = spawnSync(process.execPath, ["--test", "--test-name-pattern", `\\(${variant}\\)$`, "--import", "tsx", fileURLToPath(import.meta.url)], { env, encoding: "utf8", timeout: 540_000, maxBuffer: 2_000_000 });
     assert.equal(child.status, 0, child.stdout + child.stderr);
-    assert.match(child.stdout, /# pass 1\b/u); assert.match(child.stdout, /# skipped 2\b/u); assert.match(child.stdout, /native_product_engine_signal_ready/u);
+    assert.match(child.stdout, /# pass 1\b/u); // Each child runs one variant and skips the others.
+    assert.match(child.stdout, new RegExp(`# skipped ${variants.length - 1}\\b`, "u")); assert.match(child.stdout, /native_product_engine_signal_ready/u);
     return;
   }
   const configuration = variant === "legacy" ? legacyConfiguration : currentConfiguration;
