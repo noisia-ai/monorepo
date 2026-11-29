@@ -1,4 +1,5 @@
 import {verifySignalWorkspaceMassLabelingGlobalReceiptRecoveryWithClientV1,type SignalWorkspaceMassLabelingOperatorReceiptRecoveryV1} from "./signal-mass-labeling-global-recovery";
+import {verifyMassLabelingPlacementRepairWithClientV1,type MassLabelingPlacementRepairArtifactV1} from "./signal-mass-labeling-placement-repair";
 import {loadMassLabelingProductEstimateWithClientV2} from "./signal-mass-labeling-product-estimate";
 import type { PoolClient } from "pg";
 import { createHash, randomUUID } from "node:crypto";
@@ -153,14 +154,16 @@ export async function applyMassLabelingEditorialLexiconV1(args: {
 }) {
   const proposal = JSON.parse(args.consolidation_raw) as { workspace_id: string; source_engine_execution_id: string;
     source_groups: MassLabelingSourceGroupV1[]; configuration: SignalWorkspaceInterpretationConfigurationV1; category_context: MassLabelingCategoryContextV2;
-    output: unknown; operator_receipt_recovery?:SignalWorkspaceMassLabelingOperatorReceiptRecoveryV1 };
+    output: unknown; operator_receipt_recovery?:SignalWorkspaceMassLabelingOperatorReceiptRecoveryV1; placement_repair?:MassLabelingPlacementRepairArtifactV1 };
   const batch = buildMassLabelingConsolidationRequestV1({ workspace_id: proposal.workspace_id, source_engine_execution_id: proposal.source_engine_execution_id,
     source_groups: proposal.source_groups, configuration: proposal.configuration, category_context: proposal.category_context });
   const parsed = JSON.parse(args.consolidation_raw) as { raw_response: string };
   const operator=proposal.operator_receipt_recovery;
   if(operator&&(Object.keys(operator).sort().join(",")!=="contract_version,decision_digest,decision_id"
     ||operator.contract_version!=="workspace-mass-labeling-global-receipt-decision-v1"))fail("mass_labeling_editorial_lexicon_invalid");
-  let output=operator?null:parseMassLabelingConsolidationResponseV1(batch,parsed.raw_response).output;
+  const placementRepair=proposal.placement_repair;
+  if(operator&&placementRepair)fail("mass_labeling_editorial_lexicon_invalid");
+  let output=operator||placementRepair?null:parseMassLabelingConsolidationResponseV1(batch,parsed.raw_response).output;
   if (proposal.workspace_id !== args.workspace_id || proposal.source_engine_execution_id !== args.source_engine_execution_id) fail("mass_labeling_editorial_lexicon_invalid");
   const sha = `sha256:${createHash("sha256").update(args.consolidation_raw).digest("hex")}`;
   const verified = await transaction(args.database, async client => {
@@ -182,6 +185,9 @@ export async function applyMassLabelingEditorialLexiconV1(args: {
         execution_id:args.source_engine_execution_id,actor_user_id:args.actor_user_id,call_id:receipt.call_id,
         decision_id:operator.decision_id,decision_digest:operator.decision_digest,batch,raw_response:parsed.raw_response})).output;
     }else if(receipt.metadata.recovery_decision_id||receipt.metadata.recovery_decision_digest)fail("mass_labeling_editorial_lexicon_receipt_required");
+    if(placementRepair)output=(await verifyMassLabelingPlacementRepairWithClientV1(client,{workspace_id:args.workspace_id,execution_id:args.source_engine_execution_id,
+      source_call_id:receipt.call_id,artifact_metadata:receipt.metadata,batch,raw_response:parsed.raw_response,placement_repair:placementRepair})).output;
+    else if(receipt.metadata.placement_repair_call_id)fail("mass_labeling_editorial_lexicon_receipt_required");
     if(!output?.category_lexicon||digest(output)!==digest(proposal.output))fail("mass_labeling_editorial_lexicon_invalid");
     return{policy:await loadMassLabelingStudyPolicyWithClientV1(client,args.workspace_id),lexical:output.category_lexicon};
   });
