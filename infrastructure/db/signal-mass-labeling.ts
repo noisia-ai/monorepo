@@ -292,16 +292,32 @@ export async function continueMassLabelingV1(args: {
   });
 }
 
-const itemPageSql = `SELECT item.root_id,item.input_digest,item.text,NULL::text title,mention.platform,
-  mention.content_type,NULL::text author,mention.published_at::text,mention.language,item.chunk_index,
-  item.map_id,map.map_digest,item.candidates
-  FROM signal_mass_labeling_runs mass JOIN signal_mass_labeling_maps map ON map.id=mass.map_id
-  JOIN signal_mass_labeling_items item ON item.map_id=mass.map_id AND item.workspace_id=mass.workspace_id
-  JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id
-  WHERE mass.run_id=$1 AND mass.workspace_id=$2
-    AND (mass.smoke_root_limit IS NULL OR item.ordinal<=mass.smoke_root_limit)
-    AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_call_roots call WHERE call.run_id=mass.run_id AND call.root_id=item.root_id)
-  ORDER BY item.root_id LIMIT 200`;
+/** The next 200 roots of the run's map that have no call yet, in root order.
+ * The page is cut on the items alone, walking their (workspace, map, root)
+ * index beside the run's call roots, and the mention is joined to those 200
+ * rows afterwards; every item has its mention and its map by foreign key, so
+ * joining them later returns the same rows. Joined before the cut, the planner
+ * walked the workspace's mentions in order and rescanned every item without a
+ * call for each one, which grew with labeled x pending and passed the
+ * statement limit on a map of 68 thousand roots. */
+export const massLabelingItemPageSqlV1 = `WITH scope AS MATERIALIZED (
+    SELECT mass.map_id,mass.smoke_root_limit,map.map_digest
+    FROM signal_mass_labeling_runs mass JOIN signal_mass_labeling_maps map ON map.id=mass.map_id
+    WHERE mass.run_id=$1::uuid AND mass.workspace_id=$2::uuid
+  ), page AS MATERIALIZED (
+    SELECT item.workspace_id,item.root_id,item.input_digest,item.text,item.chunk_index,item.map_id,item.candidates
+    FROM signal_mass_labeling_items item
+    WHERE item.workspace_id=$2::uuid AND item.map_id=(SELECT map_id FROM scope)
+      AND ((SELECT smoke_root_limit FROM scope) IS NULL OR item.ordinal<=(SELECT smoke_root_limit FROM scope))
+      AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_call_roots call WHERE call.run_id=$1::uuid AND call.root_id=item.root_id)
+    ORDER BY item.root_id LIMIT 200
+  )
+  SELECT page.root_id,page.input_digest,page.text,NULL::text title,mention.platform,
+    mention.content_type,NULL::text author,mention.published_at::text,mention.language,page.chunk_index,
+    page.map_id,scope.map_digest,page.candidates
+  FROM page CROSS JOIN scope
+  JOIN mentions mention ON mention.workspace_id=page.workspace_id AND mention.id=page.root_id
+  ORDER BY page.root_id`;
 
 export function createMassLabelingStoreV1(options: Omit<Parameters<typeof createSignalLabelingStoreV1>[0], "adapter">) {
   return createSignalLabelingStoreV1<MassLabelingInputV1, MassLabelingResultV1>({...options, adapter: {
@@ -309,7 +325,7 @@ export function createMassLabelingStoreV1(options: Omit<Parameters<typeof create
     policy: massLabelingRunPolicyWithClientV1,
     pending_calls_only: true, persist_results_before_write: true,
     inputs: async (client, run) => {
-      const rows=(await client.query<MassLabelingInputV1>(itemPageSql,[run.id,run.workspace_id])).rows;
+      const rows=(await client.query<MassLabelingInputV1>(massLabelingItemPageSqlV1,[run.id,run.workspace_id])).rows;
       if(run.identity.params.request_version!=="mass-labeling-jev-v2"||!rows.length)return rows;
       const map=await mapCurrent(client,run.workspace_id,rows[0]!.map_id);
       const imported=(await client.query<{topic_key:string;localization:SignalTopicLocalizationV1}>(
