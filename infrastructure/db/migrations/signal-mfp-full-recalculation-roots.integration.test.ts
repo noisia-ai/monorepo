@@ -46,7 +46,7 @@ test("a full recalculation reads exactly the view's current roots of its own wor
         VALUES($1,$2,$3,$1,$4,$4,'synthetic',$5,$6,$7,$7,$8,'2026-09-02T12:00:00Z','synthetic','synthetic','en','included')`,
       [root, twice.workspace_id, twice.source_id, `second-${root}`, batch, fixtureSha(text), text, text.length]);
       await database.query(`INSERT INTO signal_mention_import_memberships(workspace_id,mention_id,import_batch_id,data_source_id,ingestion_disposition)
-        VALUES($1,$2,$3,$4,'included')`, [twice.workspace_id, root, batch, twice.source_id]);
+        VALUES($1,$2,$3,$4,'included') ON CONFLICT(mention_id,import_batch_id) DO NOTHING`, [twice.workspace_id, root, batch, twice.source_id]);
     }
     const secondRun = await prepare(twice);
     assert.notEqual(secondRun, firstRun, "the fixture must hold two completed preparations of one workspace");
