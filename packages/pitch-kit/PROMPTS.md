@@ -163,9 +163,11 @@ advisor para cerrar el alcance
     capa "todo a la vez": panorama, todos los temas con su curva y un mapa de calor (LAYOUTS.md)
   → slides sobre el engine, con los fragmentos de slides/ y un fondo propio por slide
     con builders/gen-backgrounds.py. Si falta Pillow, instálalo; no portes los builders
-  → builders/check-styles.py y builders/leak-check.py en cada build, no solo al final: una franja
-    de color corregida volvió en los dos cortes siguientes
-  → render slide por slide con builders/qa-render.py, y los miras. Si es pagado, pon cada render
+  → builders/check-styles.py, builders/leak-check.py, builders/check-quotes.py y
+    builders/check-corpus.py en cada build, no solo al final: una franja de color corregida volvió
+    en los dos cortes siguientes, y un V01 salió sin la versión total del corpus
+  → builders/qa-layout.py (huecos, lo que sale del marco, gráficas que no llenan su caja) y render
+    slide por slide con builders/qa-render.py, y los miras. Si es pagado, pon cada render
     junto a la referencia y cuenta paneles de datos por slide, no solo slides
   → PDF, y lo revisas página por página
   → antes de entregar, relees el hilo de correos completo contra PEDIDOS_DEL_CLIENTE.md
@@ -183,7 +185,8 @@ mover.
 
 NO NEGOCIABLES:
 - Cero em dash en todo el HTML, incluido el title. Se verifica con grep antes de entregar.
-- Footer izquierdo: noisia · social intelligence architects
+- Footer izquierdo: noisia · social intelligence architects, o la acotación de la slide con su
+  ícono en su lugar (.slide-footer.with-note)
 - Se enlazan los cuatro archivos del engine y se usan sus clases. Si una clase tuya ya existe en
   el engine, bórrala. El style del deck es solo para lo específico de ese deck.
 - La portada y cualquier slide con fondo o ilustración a sangre llevan class="atmos plain".
@@ -439,7 +442,8 @@ REGLAS DE ESTE DECK, todas en INTERNAL.md:
 FLUJO:
 mapa narrativo aprobado
   → slides sobre el engine
-  → render de cada slide con builders/qa-render.py, y las miras todas
+  → render de cada slide con builders/qa-render.py, y las miras todas; builders/qa-layout.py y
+    builders/check-styles.py pasan limpios
   → PDF revisado página por página
   → GUION_POR_SLIDE.md con el detalle y las fuentes que no caben en la slide
 

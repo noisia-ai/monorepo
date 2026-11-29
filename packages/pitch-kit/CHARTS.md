@@ -233,3 +233,14 @@ Una tabla que compara dos fuentes **agrupa por columna, no por fuente**: encabez
 valencia y debajo el par NPS · conversación. La celda donde las fuentes divergen se resalta con
 fondo amarillo suave y borde, y solo esa; si se resaltan todas, ninguna dice nada.
 
+## 12. La gráfica llena su caja
+
+Cada gráfica va en su propia caja, `<div class="cslot" data-slot="<nombre>">`, que el layout dimensiona
+(el panel, la columna, `flex:1`), y el SVG se dibuja a ese tamaño. Un SVG con `viewBox` fijo dentro de
+una caja de otra proporción queda chico y centrado, con aire alrededor: en un V01 rechazado las
+gráficas no llenaban sus paneles.
+
+`builders/qa-layout.py index.html --sizes work/layout_sizes.json` mide cada `.cslot` en Chrome y escribe
+`{"<data-label>:<data-slot>": [ancho, alto]}`. El builder del caso hace una segunda pasada que lee ese
+archivo y dibuja cada SVG con su `viewBox` igual a la caja. El mismo script falla si un SVG ocupa
+menos del 85% del ancho o del alto de su `.cslot`.
