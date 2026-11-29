@@ -46,6 +46,12 @@
 .kpi .kl { font-size:17px; font-weight:600; color:var(--fg-secondary); }
 .kpi .kn { font-size:46px; font-weight:700; line-height:1; color:var(--ink); }
 .kpi .km { font-size:15px; color:var(--fg-secondary); }
+/* KPI tile with its icon and its base: the icon goes to the LEFT of the label, never stacked over the
+   figure (ICONS.md), and the base goes under it in small type. Asked for in an approved paid study.
+   <div class="kpi"><div class="kn">34%</div><div class="kl"><svg class="ic">…</svg><span>label</span></div><div class="kbase">379 de 1,103 voces</div></div> */
+.kpi .kl:has(> .ic) { display:flex; align-items:flex-start; gap:8px; line-height:1.35; }
+.kpi .kl > .ic { width:18px; height:18px; flex:none; margin-top:2px; color:var(--teal); }
+.kpi .kbase { font-size:14px; color:var(--fg-secondary); }
 
 /* --- horizontal bars (share of voice, channels) — SOFT gradient ------------ */
 .bars { display:flex; flex-direction:column; gap:13px; }
@@ -356,3 +362,136 @@
 .deck-dense { --pad-top:68px; --pad-bottom:60px; --gap-title:34px; }
 .deck-dense .hl { font-size:46px; }
 .deck-dense .eb { font-size:18px; }
+
+/* ============================================================================
+   Study components promoted from three approved studies (Nov 2026). Each has a fragment in
+   slides/ with the markup; names carry their own prefix so they do not collide with older,
+   shorter engine classes (`check-styles.py --clases`).
+   ============================================================================ */
+
+/* --- chapter dashboard (slides/chapter-dashboard) ---------------------------- */
+/* One per chapter in an XL: KPIs on top; the curve and two boxes (what it means, for the campaign)
+   on the left; network, layer and emotion bars on the right. */
+.dash-kpis { display:grid; grid-auto-flow:column; grid-auto-columns:1fr; gap:12px; margin-bottom:12px; }
+.dash-kpis .kpi { padding:12px 18px; }
+.dash-kpis .kpi .kn { font-size:38px; }
+.dash { display:grid; grid-template-columns:1.75fr 1fr; gap:16px; align-items:stretch; flex:1; min-height:0; }
+.dash-main, .dash-side { display:flex; flex-direction:column; gap:12px; min-height:0; }
+.dash-main > .card:first-child { flex:1; min-height:0; overflow:hidden; }
+.dash-side > .card { flex:1; }
+.dash-boxes { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+.dash-sig { background:var(--teal-soft); border-radius:16px; padding:14px 18px; }
+.dash-sig p { font-size:15.5px; line-height:1.45; color:var(--ink); margin:0; }
+.dash-camp { display:flex; flex-direction:column; gap:8px; }
+.dash-row { display:flex; gap:10px; align-items:flex-start; font-size:14.5px; line-height:1.38; color:var(--ink); }
+.dash-row > .ic { width:18px; height:18px; flex:none; margin-top:1px; color:var(--teal); }
+.dash-row.care > .ic { color:var(--coral); }
+
+/* --- three readings (slides/three-readings) ---------------------------------- */
+/* A reading is a figure with its base, the finding, what it means, its layer with icon and two
+   short literal quotes. Three side by side, stretched to the same height. */
+.read3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; align-items:stretch; flex:1; min-height:0; }
+.reading { background:var(--canvas); border:1px solid var(--border-subtle); border-radius:18px; padding:18px 22px; display:flex; flex-direction:column; gap:10px; min-height:0; }
+.reading-top { display:flex; gap:12px; align-items:baseline; }
+.reading-fig { font-size:44px; font-weight:800; line-height:1; color:var(--teal); white-space:nowrap; }
+.reading-base { font-size:14.5px; line-height:1.3; color:var(--fg-secondary); }
+.reading-top .tag { margin-left:auto; align-self:flex-start; }
+.reading h4 { font-size:24px; line-height:1.25; margin:0; color:var(--ink); }
+.reading p { font-size:18px; line-height:1.47; margin:0; color:var(--ink); }
+.reading-layer { display:flex; gap:8px; align-items:center; font-size:16px; color:var(--fg-secondary); }
+.reading-layer .ic { width:17px; height:17px; flex:none; color:var(--teal); }
+.reading-quotes { margin-top:auto; display:flex; flex-direction:column; gap:8px; }
+.qmini { background:var(--surface-01); border-radius:12px; padding:10px 14px; display:flex; flex-direction:column; gap:6px; }
+.qmini .qt { font-size:16.5px; line-height:1.4; font-style:italic; color:var(--ink); }
+.qmini .mt { display:flex; gap:7px; align-items:center; font-size:13.5px; color:var(--fg-secondary); }
+.qmini .mt a { color:var(--teal); font-weight:700; text-decoration:none; }
+
+/* --- where to act, by layer (slides/where-to-act) ---------------------------- */
+/* A table, not a kanban (LAYOUTS.md, slide 13). Row labels on the left, one column per layer, the
+   permission as a header underlined in its colour. The last row, what the brand can do, is tinted
+   where the brand can act fully. */
+.wact { display:grid; grid-template-columns:220px repeat(var(--cols, 4), 1fr); grid-template-rows:auto auto; grid-auto-rows:1fr; gap:10px 14px; align-items:stretch; flex:1; min-height:0; }
+.wact-head { text-align:center; font-size:19px; font-weight:800; padding-bottom:6px; border-bottom:3px solid currentColor; }
+.wact-head.full { color:var(--teal); } .wact-head.part { color:var(--amber); } .wact-head.align { color:var(--fg-secondary); }
+.wact-layer { display:flex; gap:10px; align-items:center; justify-content:center; font-size:22px; font-weight:800; color:var(--ink); padding:4px 0; }
+.wact-layer .ic { width:22px; height:22px; color:var(--teal); }
+.wact-lab { display:flex; align-items:center; font-size:18px; font-weight:800; color:var(--ink); }
+.wact-cell { background:var(--canvas); border:1px solid var(--border-subtle); border-radius:14px; padding:12px 16px; box-sizing:border-box; display:flex; flex-direction:column; justify-content:center; gap:4px; font-size:17px; line-height:1.4; color:var(--ink); }
+.wact-cell.do { font-size:18px; }
+.wact-cell.do.full { background:var(--teal-soft); border-color:transparent; }
+.wact-big { font-size:40px; font-weight:800; line-height:1; }
+.wact-mid { font-size:24px; font-weight:800; }
+.wact-small { font-size:15px; color:var(--fg-secondary); }
+
+/* --- for the campaign (slides/campaign-panel) -------------------------------- */
+/* The chapter close: a teal panel with one white line illustration (assets/illu/) and the
+   chapter's question, then three recommendation cards. Each card opens with the real precedent's
+   thumbnail and its views, or with a figure of the study when there is no precedent to show. */
+.camp { display:grid; grid-template-columns:330px repeat(3, 1fr); gap:20px; align-items:stretch; }
+.camp-panel { border-radius:22px; background:var(--teal); color:#fff; padding:34px 28px 30px; display:flex; flex-direction:column; }
+.camp-panel img { width:100%; max-width:270px; height:auto; display:block; margin:4px auto 0; }
+.camp-kicker { margin-top:auto; font-size:15px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; opacity:.85; }
+.camp-q { font-size:31px; line-height:1.15; font-weight:700; margin-top:10px; }
+.rec { background:var(--canvas); border:1px solid var(--border-subtle); border-radius:18px; padding:18px 20px 22px; display:flex; flex-direction:column; gap:12px; }
+.rec-media { position:relative; display:block; height:232px; border-radius:14px; overflow:hidden; background:var(--surface-02); }
+.rec-media img { width:100%; height:100%; object-fit:cover; object-position:center 30%; display:block; }
+.rec-pill { position:absolute; left:10px; bottom:10px; display:inline-flex; align-items:center; gap:7px; background:#fff; border-radius:99px; padding:4px 11px 4px 5px; font-size:14px; font-weight:700; color:var(--ink); }
+.rec-stat { height:232px; border-radius:14px; background:var(--teal-soft); display:flex; flex-direction:column; justify-content:center; padding:0 24px; }
+.rec-stat b { font-size:58px; line-height:1; color:var(--teal); }
+.rec-stat span { font-size:17px; line-height:1.35; color:var(--fg-secondary); margin-top:8px; }
+.rec-head { display:flex; align-items:center; gap:12px; }
+.rec-n { flex:none; width:34px; height:34px; border-radius:50%; background:var(--teal); color:#fff; font-weight:800; font-size:17px; display:flex; align-items:center; justify-content:center; }
+.rec h4 { font-size:24px; line-height:1.18; margin:0; color:var(--ink); }
+.rec > p { font-size:18px; line-height:1.45; margin:0; color:var(--fg-primary); }
+.rec-proof { margin-top:auto; display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--border-subtle); padding-top:10px; }
+.rec-proof div { font-size:16px; line-height:1.42; color:var(--fg-secondary); }
+.rec-proof b { color:var(--ink); } .rec-proof .from b { color:var(--teal); }
+
+/* --- next phase with Noisia (slides/next-phase) ------------------------------ */
+/* The closing table: the question, what the conversation already shows, what Noisia would
+   measure in the next phase; and the soft call to action under it (LAYOUTS.md, closing slide). */
+.nextp { background:var(--canvas); border:1px solid var(--border-subtle); border-radius:18px; padding:14px 26px; }
+.nextp-row { display:grid; grid-template-columns:1fr 1fr 1.2fr; gap:24px; padding:18px 0; border-bottom:1px solid var(--border-subtle); font-size:20px; line-height:1.4; color:var(--ink); }
+.nextp-row:last-child { border-bottom:none; }
+.nextp-row > :last-child { color:var(--teal); }
+.nextp-head { font-size:14px; font-weight:800; text-transform:uppercase; letter-spacing:.04em; color:var(--fg-secondary); padding:4px 0 8px; }
+.nextp-head > :last-child { color:var(--fg-secondary); }
+.nextp-cta { margin-top:20px; background:var(--teal-soft); border-radius:16px; padding:22px 28px; display:flex; gap:22px; align-items:center; font-size:21px; line-height:1.45; color:var(--ink); }
+.nextp-cta > .ic { width:30px; height:30px; flex:none; color:var(--teal); }
+.nextp-cta b { color:var(--teal); }
+
+/* --- method in rings (slides/method-rings) ----------------------------------- */
+/* For a method read in layers that is not T&B: concentric rings drawn in SVG behind the slide,
+   growing from left to right so the deepest layer sits on the right, and one column per layer
+   over its ring. SVG and not boxes with aspect-ratio: the PDF breaks those shapes. */
+.rings-bg { position:absolute; left:0; top:0; width:1920px; height:1080px; z-index:0; pointer-events:none; }
+.slide:has(> .rings-bg) .frame { z-index:1; }
+.mcols { display:grid; grid-template-columns:repeat(var(--cols, 4), 1fr); gap:48px; align-items:start; margin-top:20px; }
+.mcol { display:flex; flex-direction:column; gap:12px; }
+.mcol-top { display:flex; align-items:center; gap:12px; }
+.mcol-num { flex:none; width:44px; height:44px; border-radius:50%; background:var(--teal); color:#fff; font-weight:800; font-size:20px; display:flex; align-items:center; justify-content:center; }
+.mcol-kind { font-size:12px; font-weight:700; letter-spacing:.05em; text-transform:uppercase; padding:3px 9px; border-radius:99px; background:#fff; color:var(--teal); }
+.mcol-kind.read { background:var(--coral-soft); color:var(--coral); }
+.mcol-label { font-size:13px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; color:var(--teal); }
+.mcol h4 { font-size:36px; margin:-6px 0 0; color:var(--ink); }
+.mcol p { font-size:20px; line-height:1.45; color:var(--fg-secondary); margin:0; }
+
+/* --- brand heatmap and its reading guide (slides/brand-heatmap) -------------- */
+/* On `.tmx.compact`: each cell takes its brand's logo colour at three strengths (.14 / .38 / .9,
+   CHARTS.md §11) inline; the logo sits right-aligned next to the row. "How to read" goes above. */
+.readguide { display:flex; align-items:center; gap:12px; margin:0 0 10px; font-size:15px; color:var(--fg-secondary); }
+.readguide b { font-size:13px; letter-spacing:.06em; text-transform:uppercase; color:var(--teal); }
+.readguide-sw { display:flex; gap:3px; }
+.readguide-sw i { display:inline-block; width:22px; height:14px; border-radius:4px; background:var(--teal); }
+.readguide-sw i:nth-child(1) { opacity:.14; } .readguide-sw i:nth-child(2) { opacity:.38; } .readguide-sw i:nth-child(3) { opacity:.9; }
+.tmx .rh.brand { justify-content:flex-end; padding-right:8px; }
+.tmx .rh.brand img { max-height:24px; max-width:96px; display:block; }
+
+/* --- range band (CHARTS.md §2) ---------------------------------------------- */
+/* An estimate with its likely range: a solid bar in the brand colour and a soft band of the same
+   colour behind it, lo to hi. No grey track and no capped lines: both versions were rejected.
+   Set --c (colour), --est, --lo and --hi (percent of the row) inline. */
+.rband { position:relative; display:block; height:14px; }
+.rband::before { content:""; position:absolute; left:var(--lo); width:calc(var(--hi) - var(--lo)); top:-4px; height:22px; border-radius:99px; background:var(--c, var(--teal)); opacity:.2; }
+.rband::after { content:""; position:absolute; left:0; top:1px; height:12px; width:var(--est); border-radius:0 99px 99px 0; background:var(--c, var(--teal)); }
+

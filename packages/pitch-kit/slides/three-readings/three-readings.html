@@ -1,0 +1,49 @@
+<!-- slide: three-readings · Tres lecturas · variants: light
+     Dos por capítulo en una XL, después del tablero y los datos. Cada lectura: la cifra con su base en
+     una frase completa, el hallazgo, qué significa, su capa con ícono y dos citas literales cortas con
+     red, fecha y liga, que no se repiten en el deck. Si la base es chica, la etiqueta "direccional" y
+     la acotación en el footer. Las citas pasan check-quotes.py. -->
+<section class="slide" data-label="Qué significa">
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <h2 class="hl">{{TITLE}}</h2>
+      <div class="read3">
+        <div class="reading">
+          <div class="reading-top"><div class="reading-fig">{{R1_FIGURE}}</div><div class="reading-base">{{R1_BASE}}</div><!-- <span class="tag met">direccional</span> si la base es chica --></div>
+          <h4>{{R1_TITLE}}</h4>
+          <p>{{R1_MEANS}}</p>
+          <div class="reading-layer"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span><b>{{R1_LAYER}}</b>, {{R1_LAYER_DESC}}</span></div>
+          <div class="reading-quotes">
+            <div class="qmini"><div class="qt">“{{R1_QUOTE_1}}”</div><div class="mt"><!-- marca de la red --><span>{{R1_DATE_1}}</span><a href="{{R1_LINK_1}}">ver post ↗</a></div></div>
+            <div class="qmini"><div class="qt">“{{R1_QUOTE_2}}”</div><div class="mt"><!-- marca de la red --><span>{{R1_DATE_2}}</span><a href="{{R1_LINK_2}}">ver post ↗</a></div></div>
+          </div>
+        </div>
+        <div class="reading">
+          <div class="reading-top"><div class="reading-fig">{{R2_FIGURE}}</div><div class="reading-base">{{R2_BASE}}</div><!-- <span class="tag met">direccional</span> si la base es chica --></div>
+          <h4>{{R2_TITLE}}</h4>
+          <p>{{R2_MEANS}}</p>
+          <div class="reading-layer"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span><b>{{R2_LAYER}}</b>, {{R2_LAYER_DESC}}</span></div>
+          <div class="reading-quotes">
+            <div class="qmini"><div class="qt">“{{R2_QUOTE_1}}”</div><div class="mt"><!-- marca de la red --><span>{{R2_DATE_1}}</span><a href="{{R2_LINK_1}}">ver post ↗</a></div></div>
+            <div class="qmini"><div class="qt">“{{R2_QUOTE_2}}”</div><div class="mt"><!-- marca de la red --><span>{{R2_DATE_2}}</span><a href="{{R2_LINK_2}}">ver post ↗</a></div></div>
+          </div>
+        </div>
+        <div class="reading">
+          <div class="reading-top"><div class="reading-fig">{{R3_FIGURE}}</div><div class="reading-base">{{R3_BASE}}</div><!-- <span class="tag met">direccional</span> si la base es chica --></div>
+          <h4>{{R3_TITLE}}</h4>
+          <p>{{R3_MEANS}}</p>
+          <div class="reading-layer"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span><b>{{R3_LAYER}}</b>, {{R3_LAYER_DESC}}</span></div>
+          <div class="reading-quotes">
+            <div class="qmini"><div class="qt">“{{R3_QUOTE_1}}”</div><div class="mt"><!-- marca de la red --><span>{{R3_DATE_1}}</span><a href="{{R3_LINK_1}}">ver post ↗</a></div></div>
+            <div class="qmini"><div class="qt">“{{R3_QUOTE_2}}”</div><div class="mt"><!-- marca de la red --><span>{{R3_DATE_2}}</span><a href="{{R3_LINK_2}}">ver post ↗</a></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer with-note"><span class="fnote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{FOOTNOTE}}</span></span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>

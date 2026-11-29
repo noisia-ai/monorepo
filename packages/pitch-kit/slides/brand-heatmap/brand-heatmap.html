@@ -1,0 +1,37 @@
+<!-- slide: brand-heatmap · Mapa de calor por marca · variants: light
+     Para un benchmark sin la marca cliente en la gráfica: cada marca en el color de su logo
+     (CHARTS.md §11), los negros como grises distintos. Tres intensidades: .14, .38 y .9 según el corte;
+     texto blanco en la alta salvo colores claros, oscuro en las demás, celda vacía en --surface-01.
+     El logo pegado a la fila, alineado a la derecha. La guía "Cómo leer" va arriba, en una línea.
+     Filas y columnas las pone el builder: aquí van 3 × 4 de muestra. -->
+<section class="slide" data-label="Mapa de calor">
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <h2 class="hl">{{TITLE}}</h2>
+      <div class="readguide"><b>Cómo leer</b><span class="readguide-sw"><i></i><i></i><i></i></span><span>{{HOW_TO_READ}}</span></div>
+      <div class="tmx compact" style="grid-template-columns:110px repeat(4, 1fr); gap:3px 4px;">
+        <div></div><div class="th">{{COL_1}}</div><div class="th">{{COL_2}}</div><div class="th">{{COL_3}}</div><div class="th">{{COL_4}}</div>
+        <div class="rh brand"><img src="assets/logos/{{BRAND_1}}.png" alt="{{BRAND_1_NAME}}"></div>
+        <div class="cl" style="background:rgba({{R1_RGB}},{{R1C1_ALPHA}}); color:{{R1C1_FG}};">{{R1C1}}</div>
+        <div class="cl" style="background:rgba({{R1_RGB}},{{R1C2_ALPHA}}); color:{{R1C2_FG}};">{{R1C2}}</div>
+        <div class="cl" style="background:rgba({{R1_RGB}},{{R1C3_ALPHA}}); color:{{R1C3_FG}};">{{R1C3}}</div>
+        <div class="cl" style="background:rgba({{R1_RGB}},{{R1C4_ALPHA}}); color:{{R1C4_FG}};">{{R1C4}}</div>
+        <div class="rh brand"><img src="assets/logos/{{BRAND_2}}.png" alt="{{BRAND_2_NAME}}"></div>
+        <div class="cl" style="background:rgba({{R2_RGB}},{{R2C1_ALPHA}}); color:{{R2C1_FG}};">{{R2C1}}</div>
+        <div class="cl" style="background:rgba({{R2_RGB}},{{R2C2_ALPHA}}); color:{{R2C2_FG}};">{{R2C2}}</div>
+        <div class="cl" style="background:rgba({{R2_RGB}},{{R2C3_ALPHA}}); color:{{R2C3_FG}};">{{R2C3}}</div>
+        <div class="cl" style="background:rgba({{R2_RGB}},{{R2C4_ALPHA}}); color:{{R2C4_FG}};">{{R2C4}}</div>
+        <div class="rh brand"><img src="assets/logos/{{BRAND_3}}.png" alt="{{BRAND_3_NAME}}"></div>
+        <div class="cl" style="background:rgba({{R3_RGB}},{{R3C1_ALPHA}}); color:{{R3C1_FG}};">{{R3C1}}</div>
+        <div class="cl" style="background:rgba({{R3_RGB}},{{R3C2_ALPHA}}); color:{{R3C2_FG}};">{{R3C2}}</div>
+        <div class="cl" style="background:rgba({{R3_RGB}},{{R3C3_ALPHA}}); color:{{R3C3_FG}};">{{R3C3}}</div>
+        <div class="cl" style="background:rgba({{R3_RGB}},{{R3C4_ALPHA}}); color:{{R3C4_FG}};">{{R3C4}}</div>
+      </div>
+    </div>
+    <div class="slide-footer with-note"><span class="fnote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{FOOTNOTE}}</span></span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>

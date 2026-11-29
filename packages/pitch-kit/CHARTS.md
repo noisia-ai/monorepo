@@ -57,7 +57,8 @@ function barPath(x, y, w, h, r = 8) {
 **Un rango es una barra y su banda, nada más.** La estimación va como barra sólida en el color de la
 marca, y detrás una banda redondeada del mismo color al 20% que va del valor bajo al alto. Nunca
 pista gris + banda + barra, que se leyó como tres tipos de líneas, y nunca líneas con topes en los
-extremos, que se vieron feas. El rango se explica una vez en `.foot`.
+extremos, que se vieron feas. El rango se explica una vez en `.foot`. En el engine es `.rband`, con
+`--c`, `--est`, `--lo` y `--hi` en línea.
 ## 3. Líneas
 
 **Siempre curvadas. Nunca segmentos rectos.** Una serie en segmentos se ve como un gráfico de

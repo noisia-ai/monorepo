@@ -1,0 +1,54 @@
+<!-- slide: method-rings · El método en anillos · variants: light
+     Para un método leído en capas que no es T&B (el T&B usa assets/tb-map.png). Los anillos van en SVG
+     detrás de la slide y crecen de izquierda a derecha: la capa más profunda queda a la derecha y cada
+     columna se lee sobre su anillo. SVG y no cajas con aspect-ratio, que el PDF rompe. El chip dice si
+     la capa se cuenta mención por mención ("Se cuenta") o se lee a través de las demás ("Se lee
+     encima", .read). El nombre del método va en el título, en el idioma del deck. -->
+<section class="slide" data-label="Método">
+  <svg class="rings-bg" viewBox="0 0 1920 1080" aria-hidden="true">
+    <circle cx="2060" cy="640" r="1800" fill="#f3f6f6"/><circle cx="2060" cy="640" r="1390" fill="#edf3f3"/>
+    <circle cx="2060" cy="640" r="980" fill="#e4f0f0"/><circle cx="2060" cy="640" r="570" fill="#d6eeee"/>
+  </svg>
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <span class="eb"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{EYEBROW}}</span>
+      <h2 class="hl">{{TITLE}}</h2>
+      <p class="sub" style="max-width:1300px; margin:0 0 34px;">{{SUBTITLE}}</p>
+      <div class="mcols" style="--cols:4;">
+        <div class="mcol">
+          <div class="mcol-top"><span class="mcol-num">1</span><span class="mcol-kind">{{L1_KIND}}</span></div>
+          <div class="mcol-label">{{L1_LABEL}}</div>
+          <h4>{{L1_NAME}}</h4>
+          <p>{{L1_DESC}}</p>
+          <!-- una cita literal corta de esta capa, con su assert (check-quotes.py) -->
+        </div>
+        <div class="mcol">
+          <div class="mcol-top"><span class="mcol-num">2</span><span class="mcol-kind">{{L2_KIND}}</span></div>
+          <div class="mcol-label">{{L2_LABEL}}</div>
+          <h4>{{L2_NAME}}</h4>
+          <p>{{L2_DESC}}</p>
+          <!-- una cita literal corta de esta capa, con su assert (check-quotes.py) -->
+        </div>
+        <div class="mcol">
+          <div class="mcol-top"><span class="mcol-num">3</span><span class="mcol-kind">{{L3_KIND}}</span></div>
+          <div class="mcol-label">{{L3_LABEL}}</div>
+          <h4>{{L3_NAME}}</h4>
+          <p>{{L3_DESC}}</p>
+          <!-- una cita literal corta de esta capa, con su assert (check-quotes.py) -->
+        </div>
+        <div class="mcol">
+          <div class="mcol-top"><span class="mcol-num">4</span><span class="mcol-kind read">{{L4_KIND}}</span></div>
+          <div class="mcol-label">{{L4_LABEL}}</div>
+          <h4>{{L4_NAME}}</h4>
+          <p>{{L4_DESC}}</p>
+          <!-- una cita literal corta de esta capa, con su assert (check-quotes.py) -->
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer"><span>noisia · social intelligence architects</span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>
