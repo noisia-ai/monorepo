@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -91,4 +91,13 @@ test("the config forwards exactly the old Studio screens that have a home in the
   assert.ok(id);
   assert.equal(new RegExp(`^${id}$`, "u").test("new"), false);
   assert.equal(new RegExp(`^${id}$`, "u").test("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), true);
+});
+
+test("the forwarding address answers only to the team, and checks before it looks the brand up", () => {
+  const source = readFileSync(path.join(APP_DIR, "go/brand/[id]/[[...rest]]/route.ts"), "utf8");
+  const guard = source.indexOf("await requireTeamUser(");
+  const lookup = source.indexOf("await loadAppBrandSlugById(");
+  assert.ok(guard > 0 && lookup > guard);
+  assert.match(source, /export const dynamic = "force-dynamic"/u);
+  assert.equal(/export async function (POST|PUT|PATCH|DELETE)/u.test(source), false);
 });

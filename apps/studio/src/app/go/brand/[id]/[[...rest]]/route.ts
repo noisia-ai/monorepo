@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import type { NextRequest } from "next/server";
 
 import { requireTeamUser } from "@/lib/auth/app-guards";
 import { loadAppBrandSlugById } from "@/lib/data/app-brand";
@@ -10,16 +11,13 @@ const BRAND_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 
 /**
  * Old Studio addresses name a brand by its id; the app names it by its slug.
- * `next.config.mjs` forwards the old addresses here, and this page finishes
- * the trip. It shows nothing of its own.
+ * `next.config.mjs` forwards the old addresses here, and this finishes the
+ * trip. It answers only with a redirect, to the team, and shows nothing.
  */
-export default async function LegacyStudioBrandPage({
-  params,
-  searchParams
-}: {
-  params: Promise<{ id: string; rest?: string[] }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
-}) {
+export async function GET(
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string; rest?: string[] }> }
+) {
   const { id, rest = [] } = await params;
   const restPath = rest.length > 0 ? `/${rest.join("/")}` : "";
   const section = appSectionForLegacyStudioBrand(restPath);
@@ -27,5 +25,7 @@ export default async function LegacyStudioBrandPage({
   await requireTeamUser(`/studio/brands/${id.toLowerCase()}${restPath}`);
   const slug = await loadAppBrandSlugById(id);
   if (!slug) notFound();
-  redirect(appBrandPathWithSearch(slug, section, await searchParams));
+  const query: Record<string, string[]> = {};
+  for (const [key, value] of request.nextUrl.searchParams) (query[key] ??= []).push(value);
+  redirect(appBrandPathWithSearch(slug, section, query));
 }
