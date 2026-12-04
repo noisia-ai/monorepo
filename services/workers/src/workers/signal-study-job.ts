@@ -11,7 +11,7 @@ import {
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
   decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
-  planSignalStudyGroupingV1, signalStudyCommonLineRulesV1, signalStudyCutIsScopedV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
+  planSignalStudyGroupingV1, signalStudyCommonLineRulesV1, signalStudyPoolCanGroupV1, signalStudyCutIsScopedV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
   describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
@@ -119,7 +119,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     const axes = new Map(rows.map(row => [row.root_id, resolveSignalStudyAxesV1(study.subject, row, rules)]));
     const pool = rows.filter(row => signalStudyInMotivePoolV1(template, axes.get(row.root_id)!)).map(row => row.root_id);
     const groups: StoredGroup[] = [], grouping: Array<Record<string, unknown>> = [];
-    if (pool.length >= rules.min_group * 2) {
+    if (signalStudyPoolCanGroupV1(pool.length, rules)) {
       const texts: string[] = [], ids: string[] = [], chunks: Float32Array[] = [];
       let dimensions = 0;
       for (let from = 0; from < pool.length; from += 500) {
@@ -194,24 +194,25 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     return "continue";
   }
 
+  const supported = rules.motive_min_mentions !== undefined || rules.motive_min_share !== undefined || rules.motive_merge_overlap !== undefined;
+  // Each motive with the posts of the subject confirmed for it, and the motives that fall short of the support the rules ask.
+  const measureSupport = async () => {
+    const motives = await listSignalStudyMotivesV1(database, study.id), memberships = await readSignalStudyMembershipsV1(database, study);
+    const subject = new Set((await readSignalStudyAxesV1(database, study)).filter(row => { const read = resolveSignalStudyAxesV1(study.subject, row, rules);
+      return read.direction !== "none" && read.aggregate === "subject"; }).map(row => row.root_id));
+    const members = new Map<string, Set<string>>();
+    for (const row of memberships) if (subject.has(row.root_id)) members.set(row.motive_key, (members.get(row.motive_key) ?? new Set()).add(row.root_id));
+    const support = signalStudyMotiveSupportV1({ motive_keys: motives.map(motive => motive.motive_key), members, subject_roots: subject.size, rules });
+    // What is set aside keeps its words and its reason in the study, since its row leaves the motives.
+    const wording = new Map(motives.map(motive => [motive.motive_key, motive.wording]));
+    return { aside: motives.map(motive => motive.motive_key).filter(key => !support.kept.includes(key)),
+      support: { ...describeSignalStudyMotiveSupportV1(support, wording), subject_roots: subject.size } };
+  };
+
   if (study.step === "motives_asked" || study.step === "layers_coded") {
     // A study made when the layer was read before the motives were confirmed stopped at `layers_coded` without its first
     // pass. It takes it here; for a study that already has it, this only reads the finished run.
     if (study.step === "layers_coded" && await jevPass(database, study, "study_motives_v1", 1, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
-    const supported = rules.motive_min_mentions !== undefined || rules.motive_min_share !== undefined || rules.motive_merge_overlap !== undefined;
-    // Each motive with the posts of the subject confirmed for it, and the motives that fall short of the support the rules ask.
-    const measureSupport = async () => {
-      const motives = await listSignalStudyMotivesV1(database, study.id), memberships = await readSignalStudyMembershipsV1(database, study);
-      const subject = new Set((await readSignalStudyAxesV1(database, study)).filter(row => { const read = resolveSignalStudyAxesV1(study.subject, row, rules);
-        return read.direction !== "none" && read.aggregate === "subject"; }).map(row => row.root_id));
-      const members = new Map<string, Set<string>>();
-      for (const row of memberships) if (subject.has(row.root_id)) members.set(row.motive_key, (members.get(row.motive_key) ?? new Set()).add(row.root_id));
-      const support = signalStudyMotiveSupportV1({ motive_keys: motives.map(motive => motive.motive_key), members, subject_roots: subject.size, rules });
-      // What is set aside keeps its words and its reason in the study, since its row leaves the motives.
-      const wording = new Map(motives.map(motive => [motive.motive_key, motive.wording]));
-      return { aside: motives.map(motive => motive.motive_key).filter(key => !support.kept.includes(key)),
-        support: { ...describeSignalStudyMotiveSupportV1(support, wording), subject_roots: subject.size } };
-    };
     if (state.contrast_done) {
       // The rewritten motives are asked again; everything else is already in the cache.
       if (await jevPass(database, study, "study_motives_v1", 2, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
@@ -254,6 +255,14 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
   }
 
   if (study.step === "members_confirmed") {
+    // A study counted again under higher lines starts here with the motives of the one it comes from, whose members may
+    // now be fewer: their support is measured again on what this count keeps, once, before any layer is read. Nothing is asked.
+    if (study.state.recount_of && supported && !(state.motive_support as { recounted?: boolean } | undefined)?.recounted) {
+      const measured = await measureSupport();
+      await setAsideSignalStudyMotivesV1(database, study, measured.aside, "members_confirmed",
+        { motive_support: { ...measured.support, recounted: true }, motive_support_of_source: state.motive_support ?? null });
+      return "continue";
+    }
     // The layer is read post by post, on posts confirmed for each motive, twice and blind. A motive takes the layer most
     // of its posts show; agreement is measured over the posts, not over a dozen motives.
     const motives = await listSignalStudyMotivesV1(database, study.id), memberships = await readSignalStudyMembershipsV1(database, study);
@@ -432,7 +441,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     // Motives set aside before the result, each with its words and why: too small, matching a larger one (set aside, not
     // merged: the larger keeps only its own posts), or not about consuming the subject.
     ...(study.state.motive_support ? { motive_support: study.state.motive_support } : {}),
-    ...(study.state.motive_support_before_contrast ? { motive_support_before_contrast: study.state.motive_support_before_contrast } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
+    ...(study.state.motive_support_before_contrast ? { motive_support_before_contrast: study.state.motive_support_before_contrast } : {}),
+    ...(study.state.motive_support_of_source ? { motive_support_of_source: study.state.motive_support_of_source } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
     motives: motiveRows, layers,
     competitor: { mentions: directed.filter(row => axes.get(row.root_id)!.aggregate === "competitor").length,
       motives: motiveRows.filter(motive => motive.competitor_mentions > 0).map(motive => ({ motive_key: motive.motive_key, mentions: motive.competitor_mentions })) },
