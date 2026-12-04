@@ -257,10 +257,11 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
   if (study.step === "members_confirmed") {
     // A study counted again under higher lines starts here with the motives of the one it comes from, whose members may
     // now be fewer: their support is measured again on what this count keeps, once, before any layer is read. Nothing is asked.
-    if (study.state.recount_of && supported && !(state.motive_support as { recounted?: boolean } | undefined)?.recounted) {
+    // The mark is this study's own: a recount never carries it, so a recount of a recount measures again too.
+    if (study.state.recount_of && supported && study.state.support_recounted !== study.id) {
       const measured = await measureSupport();
       await setAsideSignalStudyMotivesV1(database, study, measured.aside, "members_confirmed",
-        { motive_support: { ...measured.support, recounted: true }, motive_support_of_source: state.motive_support ?? null });
+        { motive_support: { ...measured.support, recounted: true }, motive_support_of_source: state.motive_support ?? null, support_recounted: study.id });
       return "continue";
     }
     // The layer is read post by post, on posts confirmed for each motive, twice and blind. A motive takes the layer most
