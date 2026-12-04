@@ -1,10 +1,12 @@
 import test from "node:test";
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { applySignalListeningReviewV1, applySignalListeningRuleMergesV1, buildSignalListeningReviewPayloadV1, signalListeningPairQuestionV1, signalListeningPairVerdictV1, clusterSignalListeningOrphansV1, decideSignalListeningCycleStopV1,
   signalListeningReviewCostMicroUsdV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 as policy, validateSignalListeningCatalogV1,
   buildSignalListeningPurityBatchesV1, decideSignalListeningPurityV1, readSignalListeningPurityVerdictsV1, signalListeningOrphanExamplesV1, signalListeningPlacementOptionsV1,
   signalListeningPlacementQuestionV1, signalListeningRequiredOrphanGroupsV1, SIGNAL_LISTENING_PLACEMENT_NONE_V1, SIGNAL_LISTENING_PURITY_SCHEMA_V1, SIGNAL_LISTENING_REVIEW_SCHEMA_V1,
-  SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_ROUND_LIMIT_V1, signalListeningClosingPlacementV1,
+  SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_ROUND_LIMIT_V1, signalListeningClosingPlacementV1, SIGNAL_LISTENING_REVIEW_SCHEMA_ORPHANS_V1,
+  SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, signalListeningCatchAllTopicV1, signalListeningReviewPromptV1,
   type SignalListeningCatalogTopicV1, type SignalListeningCycleEvidenceV1 } from "./signal-listening-cycle-v1";
 
 const topic = (topic_key: string, extra: Partial<SignalListeningCatalogTopicV1> = {}): SignalListeningCatalogTopicV1 => ({ topic_key,
@@ -287,11 +289,13 @@ test("the largest groups that hold most of the orphans must get a destination, a
   assert.deepEqual(payload.orphan_groups.map((group: { key: string; cohesion: number; needs_destination?: boolean }) => [group.key, group.cohesion, group.needs_destination ?? false]),
     [["orphans_1", 0.48, true], ["orphans_2", 0.7, true], ["orphans_3", 0.6, false], ["orphans_4", 0.65, false]], "largest first, with how alike its posts are");
   // The answer is asked for the destinations right after the themes, before any topic is written.
-  assert.deepEqual(SIGNAL_LISTENING_REVIEW_SCHEMA_V1.required, ["themes", "orphan_groups", "changed", "kept"]);
-  assert.deepEqual(Object.keys(SIGNAL_LISTENING_REVIEW_SCHEMA_V1.properties), ["themes", "orphan_groups", "changed", "kept"]);
-  // Words of the category used in another sense get an outside topic, not nothing.
-  assert.doesNotMatch(SIGNAL_LISTENING_REVIEW_SYSTEM_V1, /Vocabulary of the category alone is not a topic/u);
-  assert.match(SIGNAL_LISTENING_REVIEW_SYSTEM_V1, /outside: the posts use the words of the category in another sense/u);
+  assert.deepEqual(SIGNAL_LISTENING_REVIEW_SCHEMA_ORPHANS_V1.required, ["themes", "orphan_groups", "changed", "kept"]);
+  assert.deepEqual(Object.keys(SIGNAL_LISTENING_REVIEW_SCHEMA_ORPHANS_V1.properties), ["themes", "orphan_groups", "changed", "kept"]);
+  // Words of the category used in another sense get an outside topic, not nothing; and a new topic is never the category in general.
+  assert.doesNotMatch(SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, /Vocabulary of the category alone is not a topic/u);
+  assert.match(SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, /outside: the posts use the words of the category in another sense/u);
+  assert.match(SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, /A new topic names a specific theme or use; it is never the category in general/u);
+  assert.deepEqual(signalListeningReviewPromptV1(policy), { system: SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, schema: SIGNAL_LISTENING_REVIEW_SCHEMA_ORPHANS_V1 });
 });
 
 test("loose groups are shown with more examples; a stored policy without the rule keeps eight", () => {
@@ -314,9 +318,9 @@ test("a review sends figurative use to an outside topic that stays visible, the 
   const outside = result.catalog.find(item => item.topic_key === "nickname_use")!;
   assert.deepEqual([outside.domain, outside.from_outside_disposition, outside.orphan_group_keys], ["outside", true, ["orphans_1"]]);
   assert.equal(result.catalog.find(item => item.topic_key === "weekly_refill")!.from_outside_disposition, undefined);
-  assert.deepEqual(result.dispositions.groups.map(group => [group.group_key, group.disposition, group.applied, group.reason ?? null]),
+  assert.deepEqual(result.dispositions!.groups.map(group => [group.group_key, group.disposition, group.applied, group.reason ?? null]),
     [["orphans_1", "outside", true, null], ["orphans_2", "new", true, null], ["orphans_3", "noise", true, null], ["orphans_4", null, false, "missing"]]);
-  assert.deepEqual([result.dispositions.required, result.dispositions.missing_required, result.dispositions.covered_share], [["orphans_1", "orphans_2"], [], 0.95]);
+  assert.deepEqual([result.dispositions!.required, result.dispositions!.missing_required, result.dispositions!.covered_share], [["orphans_1", "orphans_2"], [], 0.95]);
   assert.equal(result.summary.outside, 2, "the outside topic is counted with the others, hidden only by default");
 });
 
@@ -332,34 +336,39 @@ test("a destination that breaks a rule is reported, never invented, and a malfor
     { key: "orphans_3", disposition: "maybe", topic_key: "" },
     "not an entry", null,
   ]) });
-  assert.deepEqual(result.dispositions.groups.slice(0, 2).map(group => [group.group_key, group.applied, group.reason ?? null]),
+  assert.deepEqual(result.dispositions!.groups.slice(0, 2).map(group => [group.group_key, group.applied, group.reason ?? null]),
     [["orphans_1", false, "target_not_outside"], ["orphans_2", true, null]]);
   // Every group the new topic was built on went outside: the topic is outside, whatever the answer labelled it.
-  assert.deepEqual(result.dispositions.set_outside, ["refill"]);
+  assert.deepEqual(result.dispositions!.set_outside, ["refill"]);
   assert.equal(result.catalog.find(item => item.topic_key === "refill")!.domain, "outside");
-  assert.deepEqual(result.dispositions.missing_required, ["orphans_1"]);
+  assert.deepEqual(result.dispositions!.missing_required, ["orphans_1"]);
   assert.deepEqual(result.rejected.map(item => item.reason).sort(),
     ["disposition_group_unknown", "disposition_group_unknown", "disposition_group_unknown", "disposition_invalid", "disposition_repeated"]);
-  // An answer written before destinations existed still applies; its new topics imply the destination of their groups.
-  const older = applySignalListeningReviewV1({ catalog, orphan_groups: orphanGroups, output: answer(themes, [proposal("refill", "new", [], { orphan_group_keys: ["orphans_2"] })]) });
-  assert.deepEqual(older.dispositions.groups.find(group => group.group_key === "orphans_2"), { group_key: "orphans_2", roots: 250, disposition: "new", topic_key: "refill",
+  // An answer without destinations still applies; its new topics imply the destination of their groups.
+  const older = applySignalListeningReviewV1({ catalog, orphan_groups: orphanGroups, rules, output: answer(themes, [proposal("refill", "new", [], { orphan_group_keys: ["orphans_2"] })]) });
+  assert.deepEqual(older.dispositions!.groups.find(group => group.group_key === "orphans_2"), { group_key: "orphans_2", roots: 250, disposition: "new", topic_key: "refill",
     implied: true, applied: true });
-  assert.deepEqual(applySignalListeningReviewV1({ catalog, orphan_groups: orphanGroups, output: { ...answer(themes, []), orphan_groups: "none" } }).dispositions.missing_required, []);
+  assert.deepEqual(applySignalListeningReviewV1({ catalog, orphan_groups: orphanGroups, rules, output: { ...answer(themes, []), orphan_groups: "none" } }).dispositions!.missing_required,
+    ["orphans_1", "orphans_2"]);
+  // Without the rules of a loop with destinations, nothing is read from them.
+  assert.equal(applySignalListeningReviewV1({ catalog, orphan_groups: orphanGroups, output: withGroups([], [{ key: "orphans_1", disposition: "noise", topic_key: "" }]) })
+    .dispositions, undefined);
 });
 
 test("a group can join an existing topic: its centre moves towards the group, so the loop asks again", () => {
-  const result = applySignalListeningReviewV1({ catalog: [...catalog, outsideTopic("games")], orphan_groups: orphanGroups, output: withGroups([],
+  const rules = { policy, evidence: { topics: [], twins: [] } };
+  const result = applySignalListeningReviewV1({ catalog: [...catalog, outsideTopic("games")], orphan_groups: orphanGroups, rules, output: withGroups([],
     [{ key: "orphans_1", disposition: "outside", topic_key: "games" }, { key: "orphans_4", disposition: "new", topic_key: "price" },
       { key: "orphans_2", disposition: "new", topic_key: "games" }]) });
   const games = result.catalog.find(item => item.topic_key === "games")!;
   assert.deepEqual([games.orphan_group_keys, games.from_outside_disposition, games.localization], [["orphans_1"], true, outsideTopic("games").localization]);
   assert.deepEqual(result.catalog.find(item => item.topic_key === "price")!.orphan_group_keys, ["orphans_4"]);
-  assert.equal(result.dispositions.groups.find(group => group.group_key === "orphans_2")!.reason, "target_is_outside");
-  assert.deepEqual([result.dispositions.joined, result.map_changed], [["games", "price"], true]);
+  assert.equal(result.dispositions!.groups.find(group => group.group_key === "orphans_2")!.reason, "target_is_outside");
+  assert.deepEqual([result.dispositions!.joined, result.map_changed], [["games", "price"], true]);
   // The mark travels with the topic while it stays outside, and is dropped if a later review places it in the category.
-  const later = applySignalListeningReviewV1({ catalog: result.catalog, orphan_groups: [], output: answer(themes, [proposal("games", "keep", ["games"], { domain: "outside" })]) });
+  const later = applySignalListeningReviewV1({ catalog: result.catalog, orphan_groups: [], rules, output: answer(themes, [proposal("games", "keep", ["games"], { domain: "outside" })]) });
   assert.equal(later.catalog.find(item => item.topic_key === "games")!.from_outside_disposition, true);
-  const moved = applySignalListeningReviewV1({ catalog: result.catalog, orphan_groups: [], output: answer(themes, [proposal("games", "keep", ["games"], { domain: "category" })]) });
+  const moved = applySignalListeningReviewV1({ catalog: result.catalog, orphan_groups: [], rules, output: answer(themes, [proposal("games", "keep", ["games"], { domain: "category" })]) });
   assert.equal(moved.catalog.find(item => item.topic_key === "games")!.from_outside_disposition, undefined);
   assert.throws(() => validateSignalListeningCatalogV1([{ ...topic("a"), from_outside_disposition: false }]), /listening_catalog_invalid/);
 });
@@ -466,4 +475,78 @@ test("a loop that ends, also after a first review that changed nothing, places i
   assert.equal(closing({ round_no: SIGNAL_LISTENING_ROUND_LIMIT_V1 }), false, "no round fits after the last one");
   assert.equal(closing({ remaining_micro_usd: 549_999 }), false, "the pass and its purity sample do not fit");
   assert.equal(closing({ remaining_micro_usd: 50_000, purity_reserve_micro_usd: 0 }), true, "without a purity rule only the pass is paid");
+});
+
+// ---------- R19 review of H4: loops stored before, and the category in general
+
+test("a loop stored before orphan destinations is reviewed with develop's prompt, schema and payload, byte for byte", () => {
+  const sha = (value: string) => createHash("sha256").update(value).digest("hex").slice(0, 16);
+  const { placement: _placement, purity: _purity, ...rest } = policy;
+  const old = { ...rest, orphan: { min_roots_to_regroup: 200, roots_per_group: 250, min_group: 25, max_groups: 40, examples: 8 }, stop: { max_rounds: 3 as const, min_improvement: 0.01 } };
+  // Hashes taken from develop before R19: its prompt, its schema and its payload for this map.
+  const prompt = signalListeningReviewPromptV1(old);
+  assert.equal(prompt.system, SIGNAL_LISTENING_REVIEW_SYSTEM_V1);
+  assert.equal(prompt.schema, SIGNAL_LISTENING_REVIEW_SCHEMA_V1);
+  assert.equal(sha(prompt.system), "adcbd5fe14c01b1e");
+  assert.equal(sha(JSON.stringify(prompt.schema)), "89298d255faf777c");
+  const small = (topic_key: string) => ({ ...topic(topic_key), localization: { original_language: "pt-BR", original: { name: `${topic_key} pt`, definition: `Sobre ${topic_key}.` },
+    en: { name: `${topic_key} en`, definition: `About ${topic_key}.` }, es: { name: `${topic_key} es`, definition: `Sobre ${topic_key}.` } } });
+  const payload = buildSignalListeningReviewPayloadV1({ category: "sparkling water", question_language: "en", catalog: [small("bitter"), small("price")], themes: [],
+    evidence: evidence(1, 0.5, 0.05), policy: old, orphan_groups: [{ group_key: "orphans_2", roots: 250, cohesion: 0.7, examples: ["b"] },
+      { group_key: "orphans_1", roots: 600, cohesion: 0.48, examples: ["a"] }] });
+  assert.equal(sha(payload), "110f9866a952f434");
+  // Its answer is applied as before: no destinations read, no topic refused for being the category.
+  const result = applySignalListeningReviewV1({ catalog, orphan_groups: orphanGroups, rules: { policy: old, evidence: { topics: [], twins: [] },
+    scope: { category: "sparkling water", lexicon_terms: ["sparkling water"] } }, output: withGroups([proposal("sparkling_water", "new", [], { orphan_group_keys: ["orphans_1"] })],
+    [{ key: "orphans_1", disposition: "noise", topic_key: "" }]) });
+  assert.equal(result.dispositions, undefined);
+  assert.ok(result.catalog.some(item => item.topic_key === "sparkling_water"));
+});
+
+test("a new topic that only names the category or its lexicon is refused as a catch-all", () => {
+  const scope = { category: "agua con gas", lexicon_terms: ["agua mineral", "sparkling water", "seltzer"] };
+  const worded = (name: string, definition: string) => ({ name, definition });
+  const specific = worded("Price of sparkling water", "Posts about how much sparkling water costs or whether it is worth its price.");
+  const only = (key: string, ...wordings: Array<{ name: string; definition: string }>) => signalListeningCatchAllTopicV1({ key, wordings: wordings.length ? wordings : [specific], ...scope });
+  assert.equal(only("sparkling_water"), true, "the key is the lexicon");
+  assert.equal(only("sparkling_water_general"), true, "and a word that says nothing");
+  assert.equal(only("seltzer_posts"), true);
+  assert.equal(only("water_price", worded("Agua con gas en general", "Publicaciones sobre agua con gas.")), true, "a name or definition in another language");
+  assert.equal(only("water_price", worded("Sparkling water price", "Posts that mention sparkling water.")), true, "a definition that is only the category");
+  assert.equal(only("sparkling_water_price"), false);
+  assert.equal(only("seltzer_cocktails", worded("Seltzer in cocktails", "Posts about mixing seltzer into cocktails or long drinks.")), false);
+  // In a review with destinations the proposal is refused, and its groups are reported without a destination.
+  const rules = { policy, evidence: { topics: [], twins: [] }, scope };
+  const result = applySignalListeningReviewV1({ catalog, orphan_groups: orphanGroups, rules, output: withGroups([
+    proposal("sparkling_water", "new", [], { orphan_group_keys: ["orphans_1"], original: worded("Agua con gas", "Todo sobre agua con gas."),
+      en: worded("Sparkling water", "Everything about sparkling water."), es: worded("Agua con gas", "Todo sobre agua con gas.") }),
+    proposal("seltzer_cocktails", "new", [], { orphan_group_keys: ["orphans_2"], en: worded("Seltzer in cocktails", "Posts about mixing seltzer into cocktails.") }),
+  ], [{ key: "orphans_1", disposition: "new", topic_key: "sparkling_water" }, { key: "orphans_2", disposition: "new", topic_key: "seltzer_cocktails" }]) });
+  assert.deepEqual(result.rejected.filter(item => item.reason === "catch_all"), [{ key: "sparkling_water", reason: "catch_all" }]);
+  assert.equal(result.catalog.some(item => item.topic_key === "sparkling_water"), false);
+  assert.ok(result.catalog.some(item => item.topic_key === "seltzer_cocktails"));
+  assert.equal(result.dispositions!.groups.find(group => group.group_key === "orphans_1")!.reason, "target_unknown");
+});
+
+test("from round three, a topic the last review created whose own members fit it under the floor is withdrawn", () => {
+  const items = [...Array.from({ length: 10 }, (_, index) => ({ id: `n${index}`, topic_key: "general_talk", root_id: `n${index}`, side: "sample" as const })),
+    ...Array.from({ length: 10 }, (_, index) => ({ id: `c${index}`, topic_key: "refill", root_id: `c${index}`, side: "control" as const })),
+    ...Array.from({ length: 10 }, (_, index) => ({ id: `s${index}`, topic_key: "refill", root_id: `s${index}`, side: "sample" as const }))];
+  // general_talk: 5 of 10 of its own members fit; refill: its members 6 of 10, what was placed in it 6 of 10.
+  const verdicts = new Map(items.map(item => [item.id, Number(item.id.slice(1)) < (item.topic_key === "general_talk" ? 5 : 6) ? "yes" as const : "no" as const]));
+  const topics = [{ topic_key: "general_talk", kind: "new" as const, members: 200, placed: 0, created: true },
+    { topic_key: "refill", kind: "placed" as const, members: 100, placed: 30, created: true }];
+  const at = (round_no: number, purity = policy.purity!) => decideSignalListeningPurityV1({ policy: purity, items, verdicts, topics, round_no });
+  const third = at(3);
+  assert.deepEqual(third.topics.map(topic => [topic.topic_key, topic.kept, topic.reason, topic.withdrawn ?? false]),
+    [["general_talk", false, "new_below_floor", true], ["refill", false, "new_below_floor", true]]);
+  assert.equal(third.map_purity_after, null, "nothing withdrawn is counted after the round");
+  assert.deepEqual(at(2).topics.map(topic => [topic.topic_key, topic.kept, topic.reason, topic.withdrawn ?? false]),
+    [["general_talk", null, "measured", false], ["refill", true, "fits_like_control", false]], "round two only measures");
+  const { withdraw_new_from_round: _from, ...older } = policy.purity!;
+  assert.equal(at(4, older).topics.some(topic => topic.withdrawn), false, "a policy without the rule withdraws nothing");
+  // A topic that was not created by the last review, or whose purity nobody could read, stays.
+  const kept = decideSignalListeningPurityV1({ policy: policy.purity!, items, verdicts: new Map(), round_no: 3, topics: [{ ...topics[0]!, created: true }, { ...topics[1]!, created: false }] });
+  assert.equal(kept.topics.some(topic => topic.withdrawn), false);
+  assert.deepEqual([policy.purity!.call_reserve_micro_usd, policy.purity!.withdraw_new_from_round], [250_000, 3]);
 });
