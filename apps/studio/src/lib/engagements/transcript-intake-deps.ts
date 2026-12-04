@@ -18,6 +18,8 @@ export function transcriptUploadDeps(): TranscriptUploadDeps {
   return {
     authorize: (actor_user_id) => authorizeBrandCallTranscriptUploadV1({ database: pool, actor_user_id }),
     newId: () => randomUUID(),
+    // One line a person or a job can search for. The scheduled clean-up of NOI-167 reads these.
+    orphaned: (storage_key) => console.warn(JSON.stringify({ event: "transcript_object_orphaned", storage_key })),
     put: (args) => putTranscriptObject(args),
     register: (args) => registerBrandCallTranscriptV1({ database: pool, ...args }),
     recordText: (args) => recordBrandCallTranscriptTextV1({ database: pool, ...args })

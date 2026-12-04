@@ -33,6 +33,8 @@ export type TranscriptUploadDeps = {
   /** Refuses whoever may not upload. Called before anything is stored. */
   authorize(actor_user_id: string): Promise<void>;
   newId(): string;
+  /** Told when a file was stored and could not be recorded: an object nothing points at. The key only, never the content. */
+  orphaned(storage_key: string): void;
   put(args: { body: Uint8Array | string; contentType: "application/pdf" | "text/plain; charset=utf-8"; key: string }): Promise<void>;
   /** The text of a PDF and its number of pages. Absent where no reader is installed. */
   readPdf?: (bytes: Uint8Array) => Promise<TranscriptPdfReading>;
@@ -96,6 +98,16 @@ export function transcriptTextFromBytes(bytes: Uint8Array) {
   return text;
 }
 
+/** Records a stored file. If that fails the file stays in storage with nothing pointing at it, and that is said before the failure goes on. */
+async function recorded<T>(storage_key: string, deps: TranscriptUploadDeps, register: () => Promise<T>) {
+  try {
+    return await register();
+  } catch (error) {
+    deps.orphaned(storage_key);
+    throw error;
+  }
+}
+
 export async function uploadTranscript(args: { actor_user_id: string; bytes: Uint8Array; file_name: unknown }, deps: TranscriptUploadDeps): Promise<TranscriptUploadResult> {
   await deps.authorize(args.actor_user_id);
   const id = deps.newId(), keys = transcriptObjectKeys(id);
@@ -104,17 +116,17 @@ export async function uploadTranscript(args: { actor_user_id: string; bytes: Uin
     const text = transcriptTextFromBytes(args.bytes);
     // A text file is its own text: one object, kept as it was read.
     await deps.put({ key: keys.text, body: text, contentType: "text/plain; charset=utf-8" });
-    await deps.register({
+    await recorded(keys.text, deps, () => deps.register({
       actor_user_id: args.actor_user_id, id, file_name: args.file_name, storage_key: keys.text, size_bytes: args.bytes.byteLength,
       sha256: `sha256:${createHash("sha256").update(args.bytes).digest("hex")}`
-    });
+    }));
     return shown(await deps.recordText({ actor_user_id: args.actor_user_id, transcript_id: id, page_count: null, text: { chars: text.length, storage_key: keys.text } }));
   }
 
   const file = inspectTranscriptPdf(args.bytes);
   if (!deps.readPdf) return fail("transcript_pdf_unsupported", 415);
   await deps.put({ key: keys.pdf, body: args.bytes, contentType: "application/pdf" });
-  await deps.register({ actor_user_id: args.actor_user_id, id, file_name: args.file_name, storage_key: keys.pdf, ...file });
+  await recorded(keys.pdf, deps, () => deps.register({ actor_user_id: args.actor_user_id, id, file_name: args.file_name, storage_key: keys.pdf, ...file }));
   // A file that cannot be read is kept and recorded as having no text: a scan, or a damaged file.
   const reading = await deps.readPdf(args.bytes).catch(() => null);
   const text = reading ? normalizeTranscript(reading.text) : "";

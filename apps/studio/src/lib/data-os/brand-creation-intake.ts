@@ -1,7 +1,7 @@
-import { sql, type SQL } from "drizzle-orm";
+import type { SQL } from "drizzle-orm";
 import {
   BrandCallTranscriptError, BrandEngagementError, BrandIntakeAgentError, createBrandEngagementWithClientV1, linkBrandCallTranscriptWithClientV1,
-  loadOwnBrandIntakeAgentRunV1, type BrandBriefFieldSourcesV1
+  loadOwnBrandIntakeAgentRunV1, pgClientOnDrizzleV1, type BrandBriefFieldSourcesV1
 } from "@noisia/db";
 
 import { forbidden } from "@/lib/api/responses";
@@ -63,8 +63,10 @@ export async function brandCreationIntakeV1(
   const issues = briefAnswerIssues(template, answers);
   if (issues.length > 0) return refuse("engagement_brief_invalid", 422, { fields: issues });
 
+  // A call can come without a reading: it was uploaded and nobody asked the agent. It is still tied to the brand.
+  // A reading never comes without its call.
   const transcript_id = raw.transcript_id ?? null, run_id = raw.run_id ?? null;
-  if ((transcript_id === null) !== (run_id === null)) return refuse("brand_intake_invalid");
+  if (run_id !== null && transcript_id === null) return refuse("brand_intake_invalid");
   let field_sources: BrandBriefFieldSourcesV1 = {};
   if (typeof transcript_id === "string" && typeof run_id === "string") {
     if (!UUID.test(transcript_id) || !UUID.test(run_id)) return refuse("brand_intake_invalid");
@@ -82,7 +84,7 @@ export async function brandCreationIntakeV1(
     const accepted = acceptedBriefFromProposal(stored.proposal, claimed, { run_id: run.id, transcript_id: transcript_id.toLowerCase() });
     // The person may have changed an answer after accepting it. Then it is theirs, and the passage no longer backs it.
     field_sources = Object.fromEntries(Object.entries(accepted.field_sources).filter(([field]) => same(answers[field], accepted.answers[field]!)));
-  } else if (transcript_id !== null || run_id !== null) {
+  } else if (run_id !== null || (transcript_id !== null && (typeof transcript_id !== "string" || !UUID.test(transcript_id)))) {
     return refuse("brand_intake_invalid");
   }
   const intake: BrandCreationIntakeV1 = {
@@ -95,20 +97,8 @@ export async function brandCreationIntakeV1(
 
 type DrizzleExecutor = { execute(query: SQL): Promise<unknown> };
 
-/**
- * The brand's transaction, as the plain client the engagement and transcript
- * functions take. `$1`-style placeholders become bound parameters of the same
- * transaction; no value is ever written into the text.
- */
-export function pgClientOnDrizzle(tx: DrizzleExecutor) {
-  return {
-    query: async (text: string, values: unknown[] = []) => {
-      const parts = text.split(/\$(\d+)/u);
-      const chunks = parts.map((part, index) => (index % 2 === 0 ? sql.raw(part) : sql.param(values[Number(part) - 1])));
-      return tx.execute(sql.join(chunks, sql.raw("")));
-    }
-  };
-}
+/** The brand's transaction, as the plain client the engagement and transcript functions take. It lives with those functions. */
+export const pgClientOnDrizzle = pgClientOnDrizzleV1;
 
 /** Inside the brand's transaction: the engagement with its first revision, and the transcript tied to the brand. */
 export async function writeBrandCreationIntakeV1(tx: DrizzleExecutor, args: { actorUserId: string; brandId: string; intake: BrandCreationIntakeV1 }) {

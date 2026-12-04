@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
+import { isoTimestampV1, NOISIA_TEAM_ROLES_SQL_V1 } from "./brand-common";
+
 /**
  * Receipts for the paid calls of the brand intake agent (migration 0302).
  *
@@ -123,7 +125,7 @@ async function authorizeTeam(client: Queryable, actor_user_id: string, need: "re
   if (!UUID.test(actor_user_id)) fail("agent_scope_invalid", 422);
   const actor = (await client.query<{ primary_role: string }>(
     `SELECT primary_role FROM users WHERE id=$1::uuid AND status='active' AND user_type='noisia_internal'
-       AND primary_role IN ('noisia_admin','analyst','founder','admin')`, [actor_user_id])).rows[0];
+       AND primary_role IN (${NOISIA_TEAM_ROLES_SQL_V1})`, [actor_user_id])).rows[0];
   if (!actor) fail("agent_forbidden", 403);
   if (need === "spend" && !(BRAND_INTAKE_AGENT_SPENDER_ROLES_V1 as readonly string[]).includes(actor.primary_role)) fail("agent_spend_forbidden", 403);
 }
@@ -131,9 +133,9 @@ async function authorizeTeam(client: Queryable, actor_user_id: string, need: "re
 const COLUMNS = `id::text, kind, brand_id::text, engagement_id::text, transcript_id::text, model, estimated_input_tokens,
   max_output_tokens, cap_micro_usd::float8 AS cap_micro_usd, status, input_tokens, output_tokens,
   cost_micro_usd::float8 AS cost_micro_usd, exceeded_cap, result, error_code, created_at, completed_at`;
-type Row = Omit<BrandIntakeAgentRunV1, "created_at" | "completed_at"> & { created_at: Date; completed_at: Date | null };
+type Row = Omit<BrandIntakeAgentRunV1, "created_at" | "completed_at"> & { created_at: Date | string; completed_at: Date | string | null };
 const run = (row: Row): BrandIntakeAgentRunV1 => ({
-  ...row, created_at: row.created_at.toISOString(), completed_at: row.completed_at?.toISOString() ?? null
+  ...row, created_at: isoTimestampV1(row.created_at), completed_at: row.completed_at ? isoTimestampV1(row.completed_at) : null
 });
 
 export type BrandIntakeAgentReservationV1 =
@@ -195,6 +197,18 @@ export async function reserveBrandIntakeAgentRunV1(args: {
         `SELECT id::text, created_at < clock_timestamp() - make_interval(secs => $2) AS stale
          FROM brand_intake_agent_runs WHERE engagement_id=$1::uuid AND status='reserved' FOR UPDATE`,
         [args.engagement_id, BRAND_INTAKE_AGENT_STALE_SECONDS_V1])).rows[0];
+      if (open && !open.stale) fail("agent_run_in_progress");
+      if (open) await closeAsUnknown(client, open.id, "abandoned");
+    }
+
+    if (args.transcript_id) {
+      // One reading of a call at a time, whoever asks and from however many tabs. A second one waits here for the
+      // first to be written, then finds it and is refused instead of paying for the same call again.
+      await client.query("SELECT pg_advisory_xact_lock(hashtextextended('brand-intake-agent-transcript:'||$1,0))", [args.transcript_id]);
+      const open = (await client.query<{ id: string; stale: boolean }>(
+        `SELECT id::text, created_at < clock_timestamp() - make_interval(secs => $2) AS stale
+         FROM brand_intake_agent_runs WHERE transcript_id=$1::uuid AND status='reserved' FOR UPDATE`,
+        [args.transcript_id, BRAND_INTAKE_AGENT_STALE_SECONDS_V1])).rows[0];
       if (open && !open.stale) fail("agent_run_in_progress");
       if (open) await closeAsUnknown(client, open.id, "abandoned");
     }
@@ -312,16 +326,23 @@ export async function loadOwnBrandIntakeAgentRunV1(args: { database: Database; a
   });
 }
 
+/**
+ * A receipt is of a brand when it names it, or when it names a call that was
+ * later tied to it: the reading of a call is paid before its brand exists, and
+ * that spending belongs to the brand all the same.
+ */
+const OF_BRAND = `(brand_id=$1::uuid OR transcript_id IN (SELECT id FROM brand_call_transcripts WHERE brand_id=$1::uuid))`;
+
 /** The receipts of a brand, newest first, and what they add up to. Only the team reads them. */
 export async function listBrandIntakeAgentRunsV1(args: { database: Database; actor_user_id: string; brand_id: string; limit?: number }) {
   if (!UUID.test(args.brand_id)) fail("agent_scope_invalid", 422);
   return transaction(args.database, async client => {
     await authorizeTeam(client, args.actor_user_id);
     const rows = (await client.query<Row>(
-      `SELECT ${COLUMNS} FROM brand_intake_agent_runs WHERE brand_id=$1::uuid ORDER BY created_at DESC, id LIMIT $2`,
+      `SELECT ${COLUMNS} FROM brand_intake_agent_runs WHERE ${OF_BRAND} ORDER BY created_at DESC, id LIMIT $2`,
       [args.brand_id, Math.min(Math.max(args.limit ?? 50, 1), 200)])).rows;
     const total = (await client.query<{ spent: number }>(
-      "SELECT COALESCE(sum(cost_micro_usd), 0)::float8 AS spent FROM brand_intake_agent_runs WHERE brand_id=$1::uuid", [args.brand_id])).rows[0]!;
+      `SELECT COALESCE(sum(cost_micro_usd), 0)::float8 AS spent FROM brand_intake_agent_runs WHERE ${OF_BRAND}`, [args.brand_id])).rows[0]!;
     return { runs: rows.map(run), spent_micro_usd: total.spent };
   });
 }

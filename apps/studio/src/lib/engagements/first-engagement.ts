@@ -31,17 +31,18 @@ export type FirstEngagementIntake = {
 
 /**
  * What the creation request carries for the first engagement, or nothing.
- * Without a name there is no engagement; but a call that was read, or answers
- * that were accepted, are not dropped in silence: a name is asked for.
+ * Without a name there is no engagement; but a call that was uploaded, or
+ * answers that were accepted, are not dropped in silence: a name is asked for.
  */
 export function firstEngagementIntake(value: FirstEngagement): { error: "title_required" } | { intake: FirstEngagementIntake | undefined } {
   const title = value.title.trim(), read = Boolean(value.transcript_id && value.run_id);
-  if (!title) return read || Object.keys(value.answers).length > 0 ? { error: "title_required" } : { intake: undefined };
+  if (!title) return value.transcript_id || Object.keys(value.answers).length > 0 ? { error: "title_required" } : { intake: undefined };
   return {
     intake: {
       engagement: { kind: value.kind, title, answers: value.answers, agent_fields: read ? value.agent_fields : [] },
-      // The call travels only with the reading that was made of it: the server accepts both or neither.
-      ...(read ? { transcript_id: value.transcript_id!, run_id: value.run_id! } : {})
+      // The call is tied to the brand whether or not the agent read it. A reading only travels with its call.
+      ...(value.transcript_id ? { transcript_id: value.transcript_id } : {}),
+      ...(read ? { run_id: value.run_id! } : {})
     }
   };
 }

@@ -19,14 +19,13 @@ test("a brand is created without an engagement unless one is named, and a call t
   const empty = emptyFirstEngagement();
   assert.deepEqual(firstEngagementIntake(empty), { intake: undefined });
   assert.deepEqual(firstEngagementIntake({ ...empty, title: "   " }), { intake: undefined });
-  // A call that was only uploaded, and never read, changes nothing.
-  assert.deepEqual(firstEngagementIntake({ ...empty, transcript_id: CALL }), { intake: undefined });
-  // Accepted answers, or a call the agent read, need the engagement they belong to.
+  // Accepted answers, or a call that was uploaded (read or not), need the engagement they belong to.
   assert.deepEqual(firstEngagementIntake({ ...empty, answers: { period: ["last_12_months"] } }), { error: "title_required" });
+  assert.deepEqual(firstEngagementIntake({ ...empty, transcript_id: CALL }), { error: "title_required" });
   assert.deepEqual(firstEngagementIntake({ ...empty, transcript_id: CALL, run_id: RUN }), { error: "title_required" });
 });
 
-test("the request carries the call only together with the reading that was made of it", () => {
+test("the call is tied to the brand whether or not it was read, and a reading only travels with its call", () => {
   const named = { ...emptyFirstEngagement("brand_report"), title: "  Reporte mensual  " };
   assert.deepEqual(firstEngagementIntake(named), {
     intake: { engagement: { kind: "brand_report", title: "Reporte mensual", answers: {}, agent_fields: [] } }
@@ -38,10 +37,14 @@ test("the request carries the call only together with the reading that was made 
       transcript_id: CALL, run_id: RUN
     }
   });
-  // Without a reading nothing can be said to come from the agent, whatever the form held.
+  // Without a reading nothing can be said to come from the agent, whatever the form held. The call still goes with the brand.
   const unread = firstEngagementIntake({ ...fromCall, run_id: null });
   assert.ok("intake" in unread && unread.intake);
-  assert.deepEqual([unread.intake.engagement.agent_fields, "transcript_id" in unread.intake, "run_id" in unread.intake], [[], false, false]);
+  assert.deepEqual([unread.intake.engagement.agent_fields, unread.intake.transcript_id, "run_id" in unread.intake], [[], CALL, false]);
+  // A reading whose call is gone is not sent at all.
+  const orphan = firstEngagementIntake({ ...fromCall, transcript_id: null });
+  assert.ok("intake" in orphan && orphan.intake);
+  assert.deepEqual(["transcript_id" in orphan.intake, "run_id" in orphan.intake, orphan.intake.engagement.agent_fields], [false, false, []]);
 });
 
 test("the creation form sends the first engagement with the brand, and only the team is shown it", () => {

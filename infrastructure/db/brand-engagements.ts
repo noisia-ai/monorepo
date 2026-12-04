@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 
+import { isoTimestampV1, NOISIA_TEAM_ROLES_SQL_V1 } from "./brand-common";
+
 /**
  * The engagement and its versioned brief (migration 0301).
  *
@@ -89,7 +91,7 @@ async function authorizeTeam(client: Queryable, scope: Omit<Scope, "database">) 
   if (!UUID.test(scope.brand_id) || !UUID.test(scope.actor_user_id)) fail("engagement_scope_invalid", 422);
   const actor = (await client.query<{ ok: boolean }>(
     `SELECT true ok FROM users WHERE id=$1::uuid AND status='active' AND user_type='noisia_internal'
-       AND primary_role IN ('noisia_admin','analyst')`, [scope.actor_user_id])).rows[0];
+       AND primary_role IN (${NOISIA_TEAM_ROLES_SQL_V1})`, [scope.actor_user_id])).rows[0];
   if (!actor) fail("engagement_forbidden", 403);
   const brand = (await client.query("SELECT 1 FROM brands WHERE id=$1::uuid", [scope.brand_id])).rows[0];
   if (!brand) fail("engagement_brand_not_found", 404);
@@ -187,11 +189,12 @@ const ENGAGEMENT_COLUMNS = `engagement.id::text, brand.organization_id::text, en
   (SELECT max(revision) FROM brand_engagement_brief_revisions revision WHERE revision.engagement_id = engagement.id) AS revision`;
 
 type EngagementRow = Omit<BrandEngagementV1, "approved_at" | "created_at" | "updated_at" | "revision"> & {
-  approved_at: Date | null; created_at: Date; updated_at: Date; revision: number | null;
+  approved_at: Date | string | null; created_at: Date | string; updated_at: Date | string; revision: number | null;
 };
+// A row read inside the transaction that creates a brand comes with its moments as text, not as dates.
 const engagement = (row: EngagementRow): BrandEngagementV1 => ({
-  ...row, revision: row.revision ?? 0, approved_at: row.approved_at?.toISOString() ?? null,
-  created_at: row.created_at.toISOString(), updated_at: row.updated_at.toISOString()
+  ...row, revision: row.revision ?? 0, approved_at: row.approved_at ? isoTimestampV1(row.approved_at) : null,
+  created_at: isoTimestampV1(row.created_at), updated_at: isoTimestampV1(row.updated_at)
 });
 
 async function loadEngagementRow(client: Queryable, brand_id: string, engagement_id: string) {
@@ -345,23 +348,23 @@ export async function loadBrandEngagementV1(args: Scope & { engagement_id: strin
     await authorizeTeam(client, args);
     const row = await loadEngagementRow(client, args.brand_id, args.engagement_id);
     const revisions = (await client.query<Omit<BrandEngagementBriefRevisionV1, "created_at" | "created_by"> & {
-      created_at: Date; created_by_id: string | null; created_by_name: string | null;
+      created_at: Date | string; created_by_id: string | null; created_by_name: string | null;
     }>(
       `SELECT revision.revision, revision.template_key, revision.template_version, revision.answers, revision.field_sources,
          revision.provenance, revision.note, revision.created_at, author.id::text created_by_id,
          COALESCE(NULLIF(btrim(author.full_name), ''), author.email) created_by_name
        FROM brand_engagement_brief_revisions revision LEFT JOIN users author ON author.id = revision.created_by_user_id
        WHERE revision.engagement_id=$1::uuid ORDER BY revision.revision DESC`, [row.id])).rows;
-    const studies = (await client.query<{ study_id: string; brief_revision: number; created_at: Date }>(
+    const studies = (await client.query<{ study_id: string; brief_revision: number; created_at: Date | string }>(
       `SELECT study_id::text, brief_revision, created_at FROM brand_engagement_studies WHERE engagement_id=$1::uuid ORDER BY created_at DESC`,
       [row.id])).rows;
     return {
       engagement: engagement(row),
       revisions: revisions.map(({ created_at, created_by_id, created_by_name, ...revision }): BrandEngagementBriefRevisionV1 => ({
-        ...revision, created_at: created_at.toISOString(),
+        ...revision, created_at: isoTimestampV1(created_at),
         created_by: created_by_id ? { id: created_by_id, name: created_by_name ?? "" } : null
       })),
-      studies: studies.map(study => ({ ...study, created_at: study.created_at.toISOString() }))
+      studies: studies.map(study => ({ ...study, created_at: isoTimestampV1(study.created_at) }))
     };
   });
 }

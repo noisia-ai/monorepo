@@ -6,7 +6,11 @@ import {
   authorizeBrandCallTranscriptUploadV1, BrandCallTranscriptError, brandCallTranscriptFileNameV1, linkBrandCallTranscriptWithClientV1, loadBrandCallTranscriptV1,
   recordBrandCallTranscriptTextV1, registerBrandCallTranscriptV1
 } from "../brand-call-transcripts";
-import { BRAND_INTAKE_AGENT_MODEL_V1, reserveBrandIntakeAgentRunV1 } from "../brand-intake-agent-runs";
+import { pgClientOnDrizzleV1 } from "../brand-common";
+import { createBrandEngagementWithClientV1 } from "../brand-engagements";
+import {
+  BRAND_INTAKE_AGENT_MODEL_V1, BrandIntakeAgentError, failBrandIntakeAgentRunV1, listBrandIntakeAgentRunsV1, reserveBrandIntakeAgentRunV1
+} from "../brand-intake-agent-runs";
 import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
 
 /** Each "transaction" of the code under test becomes a savepoint on the test's connection. */
@@ -103,6 +107,107 @@ test("a transcript belongs to its uploader until it is tied to a brand, and then
   } finally {
     await scoped.query("ROLLBACK").catch(() => undefined);
     scoped.release();
+    await pool.end();
+  }
+});
+
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u;
+
+test("the first engagement and its call are written through a real Drizzle transaction, as the creation of a brand does", {
+  skip: process.env.NOISIA_R18_PG_TEST !== "true" && process.env.NOISIA_MFP_PG_CI !== "true", timeout: 120_000
+}, async () => {
+  assert.ok(["127.0.0.1", "localhost"].includes(new URL(process.env.DATABASE_URL ?? "postgresql://unset").hostname),
+    "this test only runs against a local disposable PostgreSQL");
+  const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
+  const { drizzle } = await import("drizzle-orm/node-postgres");
+  const { sql } = await import("drizzle-orm");
+  const pool: Pool = await openDatabase(), scoped = await pool.connect();
+  const undo = new Error("undo everything this test wrote");
+  try {
+    await drizzle(scoped).transaction(async (tx) => {
+      const ids = await createProcessingPolicyIdentitiesV1({ database: pool, scoped });
+      const database = nested(scoped);
+      // Someone who may pay for the agent under an old name of the role: they must also be able to open the engagement.
+      const founder = "00000000-0000-4000-8000-0000000000f1";
+      await scoped.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+        VALUES($1,'founder@example.test','Synthetic founder','noisia_internal','founder',NULL,'active')`, [founder]);
+      const id = "00000000-0000-4000-8000-0000000000e5";
+      await registerBrandCallTranscriptV1({ database, actor_user_id: founder, id, file_name: "air-fryer-call.txt", storage_key: `transcripts/${id}/call.txt`,
+        sha256: digest("5"), size_bytes: 4096 });
+      const paid = await reserveBrandIntakeAgentRunV1({ database, actor_user_id: founder, kind: "transcript_to_intake", idempotency_key: "air-fryer-call-5",
+        transcript_id: id, request_digest: digest("b"), model: BRAND_INTAKE_AGENT_MODEL_V1, estimated_input_tokens: 16_000, max_output_tokens: 8_192 });
+      assert.deepEqual([paid.state, paid.run.brand_id], ["reserved", null]);
+
+      // Why this test exists: inside this transaction a moment arrives as the text the database wrote, not as a date.
+      const raw = await tx.execute(sql`SELECT clock_timestamp() AS moment`) as unknown as { rows: Array<{ moment: unknown }> };
+      assert.equal(typeof raw.rows[0]!.moment, "string");
+
+      const client = pgClientOnDrizzleV1(tx) as unknown as PoolClient;
+      const engagement = await createBrandEngagementWithClientV1(client, {
+        brand_id: ids.first.brand_id, actor_user_id: founder, kind: "brand_study", title: "  Air fryers  ", template_key: "brand_study", template_version: 1,
+        answers: {}
+      });
+      assert.deepEqual([engagement.title, engagement.revision, engagement.status, engagement.approved_at], ["Air fryers", 1, "draft", null]);
+      assert.match(engagement.created_at, ISO);
+      assert.match(engagement.updated_at, ISO);
+      const linked = await linkBrandCallTranscriptWithClientV1(client, { actor_user_id: founder, brand_id: ids.first.brand_id, transcript_id: id });
+      assert.equal(linked.brand_id, ids.first.brand_id);
+      assert.match(linked.created_at, ISO);
+
+      // The reading was paid before the brand existed. Once the call is tied to the brand, that spending is the brand's.
+      const receipts = await listBrandIntakeAgentRunsV1({ database, actor_user_id: founder, brand_id: ids.first.brand_id });
+      assert.deepEqual(receipts.runs.map((run) => [run.id, run.brand_id, run.transcript_id]), [[paid.run.id, null, id]]);
+      assert.deepEqual((await listBrandIntakeAgentRunsV1({ database, actor_user_id: founder, brand_id: ids.second.brand_id })).runs, []);
+      throw undo;
+    });
+  } catch (error) {
+    if (error !== undo) throw error;
+  } finally {
+    scoped.release();
+    await pool.end();
+  }
+});
+
+test("two requests to read the same call at once: one is reserved and the other is refused, not paid twice", {
+  skip: process.env.NOISIA_R18_PG_TEST !== "true" && process.env.NOISIA_MFP_PG_CI !== "true", timeout: 120_000
+}, async () => {
+  assert.ok(["127.0.0.1", "localhost"].includes(new URL(process.env.DATABASE_URL ?? "postgresql://unset").hostname),
+    "this test only runs against a local disposable PostgreSQL");
+  const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
+  const pool: Pool = await openDatabase(), admin = await pool.connect();
+  // Concurrent requests need rows other connections can see, so these are really written and really removed.
+  const suffix = Math.random().toString(16).slice(2, 10).padEnd(8, "0");
+  const actor = `00000000-0000-4000-8003-0000${suffix}`, id = `00000000-0000-4000-8004-0000${suffix}`;
+  try {
+    await admin.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+      VALUES($1,$2,'Synthetic transcript concurrency actor','noisia_internal','noisia_admin',NULL,'active')`, [actor, `${actor}@example.test`]);
+    await registerBrandCallTranscriptV1({ database: pool, actor_user_id: actor, id, file_name: "air-fryer-call.txt", storage_key: `transcripts/${id}/call.txt`,
+      sha256: digest("6"), size_bytes: 4096 });
+    const ask = (idempotency_key: string) => reserveBrandIntakeAgentRunV1({ database: pool, actor_user_id: actor, kind: "transcript_to_intake", idempotency_key,
+      transcript_id: id, request_digest: digest("c"), model: BRAND_INTAKE_AGENT_MODEL_V1, estimated_input_tokens: 16_000, max_output_tokens: 8_192 });
+    const inProgress = (reason: unknown) => reason instanceof BrandIntakeAgentError && reason.code === "agent_run_in_progress";
+
+    // Two tabs, each with its own key, as two mounts of the screen have.
+    const tabs = await Promise.allSettled([ask(`tab-one-${suffix}`), ask(`tab-two-${suffix}`), ask(`tab-three-${suffix}`)]);
+    const won = tabs.filter((tab): tab is PromiseFulfilledResult<Awaited<ReturnType<typeof ask>>> => tab.status === "fulfilled");
+    const lost = tabs.filter((tab): tab is PromiseRejectedResult => tab.status === "rejected");
+    assert.equal(won.length, 1, "exactly one reading is reserved");
+    assert.equal(won[0]!.value.state, "reserved");
+    assert.equal(lost.length, 2);
+    for (const tab of lost) assert.ok(inProgress(tab.reason), String(tab.reason));
+    assert.equal((await admin.query("SELECT 1 FROM brand_intake_agent_runs WHERE transcript_id=$1", [id])).rowCount, 1);
+
+    // While it is open, another key is still refused; once it is closed, the call can be read again.
+    await assert.rejects(ask(`later-${suffix}`), inProgress);
+    await failBrandIntakeAgentRunV1({ database: pool, actor_user_id: actor, run_id: won[0]!.value.run.id, error_code: "agent_call_failed", charged: "none" });
+    assert.equal((await ask(`later-${suffix}`)).state, "reserved");
+  } finally {
+    await admin.query("SET session_replication_role = replica");
+    await admin.query("DELETE FROM brand_intake_agent_runs WHERE actor_user_id=$1", [actor]);
+    await admin.query("DELETE FROM brand_call_transcripts WHERE uploaded_by_user_id=$1", [actor]);
+    await admin.query("DELETE FROM users WHERE id=$1", [actor]);
+    await admin.query("SET session_replication_role = origin");
+    admin.release();
     await pool.end();
   }
 });

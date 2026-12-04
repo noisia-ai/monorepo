@@ -110,9 +110,19 @@ test("only the team opens an engagement with a brand, and the brief is checked a
   assert.deepEqual(await refusal(team, { engagement: { ...engagement, title: "  " } }), [422, "engagement_title_invalid"]);
   assert.deepEqual(await refusal(team, { engagement: { ...engagement, answers: { cadence: ["monthly"] } } }), [422, "engagement_brief_invalid"]);
   assert.deepEqual(await refusal(team, { engagement: "x" }), [422, "brand_intake_invalid"]);
-  // A transcript without its receipt, or a receipt without its transcript, is not an intake.
-  assert.deepEqual(await refusal(team, { engagement, transcript_id: TRANSCRIPT }), [422, "brand_intake_invalid"]);
+  // A reading without its call is not an intake, and neither is a call or a reading that is not an id.
+  assert.deepEqual(await refusal(team, { engagement, run_id: RUN }), [422, "brand_intake_invalid"]);
   assert.deepEqual(await refusal(team, { engagement, run_id: "not-a-uuid", transcript_id: TRANSCRIPT }), [422, "brand_intake_invalid"]);
+  assert.deepEqual(await refusal(team, { engagement, transcript_id: "not-a-uuid" }), [422, "brand_intake_invalid"]);
+  assert.deepEqual(await refusal(team, { engagement, transcript_id: 42 }), [422, "brand_intake_invalid"]);
+});
+
+test("a call nobody asked the agent to read is still tied to the brand, and nothing in the brief is said to be the agent's", async () => {
+  const prepared = await brandCreationIntakeV1({ actor: team, database: untouched, raw: {
+    engagement: { kind: "brand_study", title: "Estudio de categoría", answers: {}, agent_fields: ["period"] }, transcript_id: TRANSCRIPT.toUpperCase()
+  } });
+  assert.ok("intake" in prepared && prepared.intake);
+  assert.deepEqual([prepared.intake.transcript_id, prepared.intake.provenance, prepared.intake.field_sources], [TRANSCRIPT, "human", {}]);
 });
 
 test("a brief a person wrote is theirs", async () => {

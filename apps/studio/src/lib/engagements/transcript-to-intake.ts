@@ -88,6 +88,15 @@ export function normalizeTranscript(text: string) {
   return text.replace(/\r\n?/gu, "\n").replace(/[ \t]+\n/gu, "\n").replace(/\n{3,}/gu, "\n\n").trim();
 }
 
+/**
+ * The transcript is sent between two tags. Something on the call that looks
+ * like one of them is shown as text, so nothing said on the call can close the
+ * transcript early and pass for what comes after it.
+ */
+export function fencedTranscript(text: string) {
+  return text.replace(/<(?=\s*\/?\s*transcript\b)/giu, "&lt;");
+}
+
 /** The request for the provider. The same body, without `max_tokens`, is what gets its tokens counted beforehand. */
 export function transcriptToIntakeRequest(args: { kindTitle: string; labels: BriefLabels; template: BriefTemplate; transcript: string }) {
   const fields = briefFields(args.template).map((field) => fieldLine(field, args.labels)).join("\n");
@@ -99,7 +108,7 @@ export function transcriptToIntakeRequest(args: { kindTitle: string; labels: Bri
     tool_choice: { type: "tool" as const, name: TRANSCRIPT_TO_INTAKE_TOOL },
     messages: [{
       role: "user" as const,
-      content: `Type of engagement: ${args.kindTitle}\n\nFields of the brief (key | label | kind):\n${fields}\n\n<transcript>\n${args.transcript}\n</transcript>`
+      content: `Type of engagement: ${args.kindTitle}\n\nFields of the brief (key | label | kind):\n${fields}\n\n<transcript>\n${fencedTranscript(args.transcript)}\n</transcript>`
     }]
   };
 }

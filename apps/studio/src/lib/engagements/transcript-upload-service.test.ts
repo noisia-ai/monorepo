@@ -26,6 +26,7 @@ function harness(overrides: Partial<TranscriptUploadDeps> = {}) {
   const deps: TranscriptUploadDeps = {
     authorize: async () => { log.push("authorize"); },
     newId: () => ID,
+    orphaned: (key) => { log.push(`orphaned:${key}`); },
     put: async ({ key, body, contentType }) => { log.push(`put:${key}`); stored.set(key, { body, contentType }); },
     register: async (args) => { log.push("register"); registered.push(args); return row("uploaded", null, null); },
     recordText: async ({ text, page_count }) => { log.push(text ? "text" : "no_text"); return row(text ? "text_ready" : "no_text", text, page_count); },
@@ -60,6 +61,20 @@ test("a refused person leaves nothing in storage", async () => {
   const { deps, log, stored } = harness({ authorize: async () => { throw new Error("transcript_forbidden"); } });
   await assert.rejects(uploadTranscript({ actor_user_id: "client", bytes: call, file_name: "call.txt" }, deps), /transcript_forbidden/u);
   assert.deepEqual([log, stored.size], [[], 0]);
+});
+
+test("a file that was stored and could not be recorded is said, by its key and nothing else", async () => {
+  const { deps, log, stored } = harness({ register: async () => { throw new Error("database is away"); } });
+  await assert.rejects(uploadTranscript({ actor_user_id: "actor", bytes: call, file_name: "call.txt" }, deps), /database is away/u);
+  assert.deepEqual(log, ["authorize", `put:transcripts/${ID}/call.txt`, `orphaned:transcripts/${ID}/call.txt`]);
+  assert.equal(stored.size, 1, "the object is still there: nothing here deletes");
+  // A file that was recorded is never reported.
+  const fine = harness();
+  await uploadTranscript({ actor_user_id: "actor", bytes: call, file_name: "call.txt" }, fine.deps);
+  assert.equal(fine.log.some((entry) => entry.startsWith("orphaned")), false);
+  // The real wiring writes one line with the event and the key: no name, no person, no content.
+  const wiring = readFileSync(path.resolve(import.meta.dirname, "transcript-intake-deps.ts"), "utf8");
+  assert.match(wiring, /orphaned: \(storage_key\) => console\.warn\(JSON\.stringify\(\{ event: "transcript_object_orphaned", storage_key \}\)\),/u);
 });
 
 test("what is not text is not kept as text", async () => {

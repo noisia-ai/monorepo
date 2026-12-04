@@ -1,5 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
+import { isoTimestampV1, NOISIA_TEAM_ROLES_SQL_V1 } from "./brand-common";
+
 /**
  * The record of a call transcript (migration 0302).
  *
@@ -57,14 +59,15 @@ async function authorizeTeam(client: Queryable, actor_user_id: string) {
   if (!UUID.test(actor_user_id)) fail("transcript_scope_invalid", 422);
   const actor = (await client.query(
     `SELECT 1 FROM users WHERE id=$1::uuid AND status='active' AND user_type='noisia_internal'
-       AND primary_role IN ('noisia_admin','analyst','founder','admin')`, [actor_user_id])).rows[0];
+       AND primary_role IN (${NOISIA_TEAM_ROLES_SQL_V1})`, [actor_user_id])).rows[0];
   if (!actor) fail("transcript_forbidden", 403);
 }
 
 const COLUMNS = `id::text, uploaded_by_user_id::text, brand_id::text, file_name, storage_key, text_storage_key, sha256,
   size_bytes::float8 AS size_bytes, page_count, text_chars, status, created_at`;
-type Row = Omit<BrandCallTranscriptV1, "created_at"> & { created_at: Date };
-const transcript = (row: Row): BrandCallTranscriptV1 => ({ ...row, created_at: row.created_at.toISOString() });
+type Row = Omit<BrandCallTranscriptV1, "created_at"> & { created_at: Date | string };
+// Tying a transcript to its brand runs inside the transaction that creates the brand, where a moment comes as text.
+const transcript = (row: Row): BrandCallTranscriptV1 => ({ ...row, created_at: isoTimestampV1(row.created_at) });
 
 /** A file name as it is shown: no path, no control characters, at most 200 characters. */
 export function brandCallTranscriptFileNameV1(value: unknown) {
