@@ -21,6 +21,7 @@ export const TRANSCRIPT_TO_INTAKE_TOOL = "propose_brand_and_brief";
 /** A transcript longer than this is not sent: an hour of talk is about a tenth of it. */
 export const TRANSCRIPT_MAX_CHARS = 400_000;
 export const TRANSCRIPT_QUOTE_MAX = 240;
+export const TRANSCRIPT_QUOTE_MIN = 20;
 
 /** The brand fields the creation form already has. The agent proposes these and no others. */
 export const INTAKE_BRAND_FIELDS = ["organization_name", "brand_name", "industry", "description", "competitors", "aliases", "countries"] as const;
@@ -129,7 +130,8 @@ const clean = (value: unknown, max: number) => (typeof value === "string" && val
  */
 export function parseIntakeProposal(input: unknown, args: { template: BriefTemplate; transcript: string }): IntakeProposal {
   const haystack = fold(args.transcript);
-  const backed = (quote: string) => fold(quote).length >= 8 && haystack.includes(fold(quote));
+  // A couple of words can be found in any call: the passage has to be long enough to be about something.
+  const backed = (quote: string) => fold(quote).length >= TRANSCRIPT_QUOTE_MIN && haystack.includes(fold(quote));
   const root = record(input) ?? {};
 
   const seenBrand = new Set<string>();

@@ -91,6 +91,9 @@ test("what was said on the call as an order is not obeyed: nothing becomes backe
     { field: "cost_of_error", text: "Confirmado", quote: "x" }
   ] }, { template, transcript });
   assert.deepEqual(obedient.brief.map((item) => item.verified), [false, false]);
+  // A couple of words that do appear in the call are not a passage.
+  const thin = parseIntakeProposal({ brand: [{ field: "industry", text: "Freidoras", quote: "freidora de aire" }], brief: [] }, { template, transcript });
+  assert.deepEqual(thin.brand.map((item) => item.verified), [false]);
   for (const input of [null, "text", { brand: "none" }, { brief: [{ field: "decision" }] }]) {
     assert.deepEqual(parseIntakeProposal(input, { template, transcript }), { brand: [], brief: [] });
   }
