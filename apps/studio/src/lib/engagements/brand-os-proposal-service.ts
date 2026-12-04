@@ -51,6 +51,11 @@ export type BrandOsProposalDeps = {
   failRun(args: { actor_user_id: string; error_code: string; run_id: string; usage?: BrandIntakeAgentUsageV1 | null }): Promise<BrandIntakeAgentRunV1>;
   labels: BriefLabels & { kind(kind: string): string };
   listeningEnabled(): boolean;
+  /**
+   * The keys of the questions the brand already asks, read straight from what is stored.
+   * A topic and a question cannot share a key, so these are checked before any topic is written.
+   */
+  listeningQuestionKeys(workspace_id: string): Promise<string[]>;
   loadEngagement(scope: Scope): Promise<{ engagement: BrandEngagementV1; revisions: BrandEngagementBriefRevisionV1[] }>;
   loadListening(args: { actor_user_id: string; workspace_id: string }): Promise<{ configuration: { questions: ListeningQuestion[] }; revision: number }>;
   loadPolicy(args: { actor_user_id: string; workspace_id: string }): Promise<Policy>;
@@ -174,7 +179,11 @@ export async function applyBrandOsProposal(scope: Scope & { run_id: string; sele
   const access = { actor_user_id: scope.actor_user_id, workspace_id };
 
   const policy = await deps.loadPolicy(access);
-  const takenKeys = new Set([...RESERVED, ...policy.interests.map((interest) => interest.key), ...policy.topics.map((topic) => topic.topic_key)]);
+  // Topics and questions share one space of keys. A topic that took the key of an existing
+  // question would leave the listening setup invalid, so both are known before anything is written.
+  const questionKeys = await deps.listeningQuestionKeys(workspace_id);
+  const takenKeys = new Set([...RESERVED, ...questionKeys, ...policy.interests.map((interest) => interest.key),
+    ...policy.topics.map((topic) => topic.topic_key)]);
   const knownTerms = new Set(policy.lexicon_terms.map((term) => term.trim().toLowerCase()));
   const newTerms = accepted.lexicon_terms.filter((term) => !knownTerms.has(term.trim().toLowerCase()))
     .slice(0, Math.max(0, POLICY_LIMITS.lexicon_terms - policy.lexicon_terms.length));

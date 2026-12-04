@@ -33,6 +33,7 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
     brandName: async () => "Crisp",
     workspaceId: async () => "workspace",
     listeningEnabled: () => true,
+    listeningQuestionKeys: async () => [],
     loadEngagement: async () => ({
       engagement: { id: "engagement", brand_id: "brand", organization_id: "org", kind: "brand_study", title: "Air fryers",
         status: (state.status ?? "approved") as "approved", approved_revision: state.approved === undefined ? 2 : state.approved,
@@ -145,6 +146,19 @@ test("applying writes only what was ticked and verified, read from the receipt",
   assert.deepEqual(saved.policy?.interests.map((interest) => interest.key), ["price", "recalls"]);
   assert.equal(saved.listening?.expected_revision, 7);
   assert.deepEqual(saved.listening?.questions.map((question) => [question.key, question.origin, question.human_locked, question.active]), [["stance", "agent", false, true]]);
+});
+
+test("a topic that would take the key of a question the brand already asks is skipped before anything is written", async () => {
+  // Listening can be off, or unreadable: the stored question keys are checked all the same.
+  const { deps, log, saved } = harness({ listeningQuestionKeys: async () => ["recalls"], listeningEnabled: () => false });
+  await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, deps);
+  log.length = 0;
+  const onlyTheClash = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { topics: ["recalls"] } }, deps);
+  assert.deepEqual(log, [], "nothing is saved when the only topic clashes");
+  assert.deepEqual([onlyTheClash.topics_added, onlyTheClash.topics_skipped], [[], ["recalls"]]);
+  const withCategory = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true, topics: ["recalls"] } }, deps);
+  assert.deepEqual(saved.policy?.interests.map((interest) => interest.key), ["price"], "the clashing topic never reaches the policy");
+  assert.deepEqual([withCategory.category_applied, withCategory.topics_skipped], [true, ["recalls"]]);
 });
 
 test("applying nothing writes nothing, and a receipt of another engagement is not found", async () => {

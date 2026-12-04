@@ -36,6 +36,11 @@ export async function brandOsProposalDeps(): Promise<BrandOsProposalDeps> {
       `SELECT workspace.id::text FROM signal_workspaces workspace JOIN brands brand
          ON brand.id = workspace.brand_id AND brand.organization_id = workspace.organization_id
        WHERE workspace.brand_id=$1::uuid AND workspace.status='active' ORDER BY workspace.created_at DESC LIMIT 1`, [brand_id])).rows[0]?.id ?? null,
+    listeningQuestionKeys: async (workspace_id) => (await pool.query<{ key: string }>(
+      `SELECT question->>'key' AS key FROM (
+         SELECT configuration FROM signal_listening_configurations WHERE workspace_id=$1::uuid ORDER BY revision DESC LIMIT 1
+       ) latest CROSS JOIN LATERAL jsonb_array_elements(COALESCE(latest.configuration->'questions', '[]'::jsonb)) question`,
+      [workspace_id])).rows.map((row) => row.key).filter((key): key is string => typeof key === "string"),
     reserveRun: (args) => reserveBrandIntakeAgentRunV1({ database: pool, kind: "brief_to_brand_os", ...args }),
     completeRun: (args) => completeBrandIntakeAgentRunV1({ database: pool, ...args }),
     failRun: (args) => failBrandIntakeAgentRunV1({ database: pool, ...args }),
