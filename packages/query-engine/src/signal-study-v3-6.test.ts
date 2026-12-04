@@ -31,7 +31,7 @@ test("the cut takes no unknown field and no unknown voice", () => {
 test("r16b-v3.6 widens the cut, lowers only the barrier line and asks its three questions again", () => {
   assert.equal(template.version, "r16b-v3.6");
   assert.deepEqual(template.rules.cut, { voice: "individual", promotion_max: 0.85, also_voices: { unknown: 0.7 }, exclude_hashtag_only: true,
-    require_category_lexicon: true, or_category_topic: true, market: { page_min_known: 2, page_min_share: 0.8 } });
+    require_category_lexicon: true, or_category_topic: true, market: { page_min_known: 2, page_min_share: 0.8, elsewhere_min: 0.7, mismatch_max_share: 0.5, mismatch_min_known: 20 } });
   assert.equal(template.rules.direction_min_probability, 0.7);
   assert.deepEqual(template.rules.direction_min_probability_by, { barrier: 0.5, mixed: 0.85 });
   assert.equal(template.rules.competitor_as_category, true);

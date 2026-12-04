@@ -32,8 +32,10 @@ export type SignalStudyPermissionV1 = typeof SIGNAL_STUDY_PERMISSIONS_V1[number]
 const templateSchema = z.object({
   contract_version: z.literal("signal-study-template-v1"), key, version: text(80), model: z.literal("jev-1.13.0"), instructions: text(2000),
   /** The three questions of every study and, with a market, the question of where the speaker is: asked only of the
-   * posts whose country neither the provider nor their page gives. */
-  axes: z.array(z.object({ key, role: z.enum(["direction", "target", "use", "market"]), text: text(1600), options: z.array(option).min(2).max(12) }).strict()).min(3).max(4),
+   * posts whose country neither the provider nor their page gives. A question with instructions of its own is asked
+   * with them instead of the template's: the market question does, so it does not depend on the subject. */
+  axes: z.array(z.object({ key, role: z.enum(["direction", "target", "use", "market"]), text: text(1600), options: z.array(option).min(2).max(12),
+    instructions: text(1200).optional() }).strict()).min(3).max(4),
   motive_question: z.object({ text: text(600), negative: text(600) }).strict(),
   layers: z.array(z.object({ key: z.enum(SIGNAL_STUDY_LAYERS_V1), permission: z.enum(SIGNAL_STUDY_PERMISSIONS_V1) }).strict()).length(5),
   diagnostics: z.array(z.object({ key, layer: z.enum(SIGNAL_STUDY_LAYERS_V1), question: text(1600) }).strict()).min(1).max(8),
@@ -51,7 +53,14 @@ const templateSchema = z.object({
        * in another country is left out; one without a country takes the country its page or account has in most of the
        * posts that do carry one, when there are enough of them; the rest are asked where the speaker is, and only a
        * sign of another country leaves them out. */
-      market: z.object({ page_min_known: z.number().int().min(1).max(1000), page_min_share: z.number().min(0.5).max(1) }).strict().optional() }).strict(),
+      market: z.object({ page_min_known: z.number().int().min(1).max(1000),
+        /** More than half: a page whose posts split one to one between two countries takes neither. */
+        page_min_share: z.number().gt(0.5).max(1),
+        /** Only an answer this sure that the speaker is elsewhere leaves a post out; below it, the post stays. */
+        elsewhere_min: z.number().min(0.5).max(1),
+        /** When more than this share of the posts the provider places (and at least `mismatch_min_known` of them) are in
+         * other countries, the market is probably not the brand's: the study stops before anything is asked. */
+        mismatch_max_share: z.number().gt(0).max(1), mismatch_min_known: z.number().int().min(1) }).strict().optional() }).strict(),
     group_directions: z.array(z.string()).min(1), group_targets: z.array(z.string()).min(1), group_use: z.string(),
     /** When the subject is a category, a stance toward a brand of the category talked about as the product
      * (`competitor_as_product`) counts toward the subject, reported apart from the category. A choice among brands
@@ -105,10 +114,13 @@ export function validateSignalStudyTemplateV1(value: unknown): SignalStudyTempla
     || new Set(parsed.data.layers.map(layer => layer.key)).size !== 5) {
     throw new Error("study_template_invalid");
   }
-  // The market question and the market of the cut go together, and its options say where the speaker is.
+  // The market question and the market of the cut go together, and its options say where the speaker is. It has
+  // instructions of its own and names no subject, so the same market asks the same question in every study.
   const market = parsed.data.axes.find(axis => axis.role === "market");
+  const namesOnlyTheCountry = (value: string) => [...value.matchAll(/\{\{([a-z_]+)\}\}/gu)].every(match => match[1] === "country");
   if (Boolean(market) !== Boolean(parsed.data.rules.cut.market)
-    || (market && JSON.stringify(market.options.map(item => item.key).sort()) !== JSON.stringify([...SIGNAL_STUDY_MARKET_CHOICES_V1].sort()))) {
+    || (market && (JSON.stringify(market.options.map(item => item.key).sort()) !== JSON.stringify([...SIGNAL_STUDY_MARKET_CHOICES_V1].sort())
+      || !market.instructions || ![market.instructions, market.text, ...market.options.map(item => item.definition)].every(namesOnlyTheCountry)))) {
     throw new Error("study_template_invalid");
   }
   return parsed.data;
@@ -191,7 +203,9 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_5: Readonly<SignalStudyTemplateV1> = va
  *   up to 0.85 of promotion, and posts the lexicon misses that the map places in a confirmed topic of the category.
  * - The cut counts the voice of the brand's market. A post the provider places in another country leaves; one without a
  *   country takes the country of its page or account when at least two of its posts carry one and four in five agree;
- *   the rest are asked where the speaker is, and only a sign of another country leaves them out.
+ *   the rest are asked where the writer is, with instructions of their own that name no subject (so the same market is
+ *   asked once per workspace), and only an explicit sign, at 0.70 or more, that the writer is in another country leaves
+ *   them out. When more than half of the posts the provider places are in other countries, the study stops before asking.
  * The instructions are part of each of the three questions, so a study made with it asks the three again; the voice,
  * the promotion and the topics of the listening are not asked again.
  */
@@ -287,7 +301,8 @@ export function compileSignalStudyAxesV1(template: SignalStudyTemplateV1, subjec
   const rules = interpolateSignalStudyTextV1(template.instructions, subject);
   const country = market?.names?.length ? { country: market.names.join(" or ") } : null;
   const entries = template.axes.flatMap(axis => axis.role === "market" && !country ? [] : [[axis.role, asked(template.model, axis.key, `study:${template.key}:${axis.key}`, { type: "choice",
-    instructions: { rules, question: interpolateSignalStudyTextV1(axis.text, subject, country ?? {}) },
+    instructions: { rules: axis.instructions ? interpolateSignalStudyTextV1(axis.instructions, subject, country ?? {}) : rules,
+      question: interpolateSignalStudyTextV1(axis.text, subject, country ?? {}) },
     criteria: Object.fromEntries(axis.options.map(item => [item.key, interpolateSignalStudyTextV1(item.definition, subject, country ?? {})])) })] as const]);
   return Object.fromEntries(entries) as SignalStudyAxesQuestionsV1;
 }
@@ -304,11 +319,18 @@ export function validateSignalStudyCountriesV1(value: unknown): SignalStudyMarke
   return { countries, names };
 }
 /** The market of a study's cut when it counts one: the template asks for it and the study froze at least one country. */
-export type SignalStudyCutMarketV1 = SignalStudyMarketV1 & { page_min_known: number; page_min_share: number };
+export type SignalStudyCutMarketV1 = SignalStudyMarketV1 & { page_min_known: number; page_min_share: number; elsewhere_min: number;
+  mismatch_max_share: number; mismatch_min_known: number };
 export function signalStudyCutMarketV1(cut: { market?: Partial<SignalStudyCutMarketV1> }): SignalStudyCutMarketV1 | null {
   const market = cut.market;
-  return market && typeof market.page_min_known === "number" && typeof market.page_min_share === "number" && market.countries?.length
-    && market.names?.length === market.countries.length ? market as SignalStudyCutMarketV1 : null;
+  return market && (["page_min_known", "page_min_share", "elsewhere_min", "mismatch_max_share", "mismatch_min_known"] as const).every(rule => typeof market[rule] === "number")
+    && market.countries?.length && market.names?.length === market.countries.length ? market as SignalStudyCutMarketV1 : null;
+}
+/** Whether the posts the provider places say the market is not the study's: too many of them, and at least enough of
+ * them to tell, are in other countries. A brand left with a default country would otherwise lose most of its posts. */
+export function signalStudyMarketMismatchV1(market: Pick<SignalStudyCutMarketV1, "mismatch_max_share" | "mismatch_min_known">,
+  provider: { placed: number; elsewhere: number }): boolean {
+  return provider.placed >= market.mismatch_min_known && provider.elsewhere / provider.placed > market.mismatch_max_share;
 }
 /** The page or account a post was published on, from its link: the network and the first part of the path. Posts of
  * the same page or account tend to come from one country. Kept as a pattern that Postgres and JavaScript read alike. */
@@ -318,7 +340,12 @@ export const SIGNAL_STUDY_PAGE_PATTERN_V1 = "^https?://(?:www\\.|m\\.)?(facebook
   + "hashtag|search|profile\\.php|people|pages|stories|p|tv|explore|i|intent|home|login|messages|notifications)(?:[/?#]|$))(@?[^/?#]+)";
 export function signalStudyPageOfV1(url: string | null | undefined): string | null {
   const match = new RegExp(SIGNAL_STUDY_PAGE_PATTERN_V1, "iu").exec(url ?? "");
-  return match ? `${match[1]}/${match[2]}`.toLowerCase() : null;
+  // The same account under both names of the network is one page.
+  return match ? `${match[1]}/${match[2]}`.toLowerCase().replace(/^twitter\.com\//u, "x.com/") : null;
+}
+/** The same page as SQL, over a link column and the parameter that holds the pattern. */
+export function signalStudyPageSqlV1(url: string, pattern: string): string {
+  return `regexp_replace(lower(array_to_string(regexp_match(${url},${pattern},'i'),'/')),'^twitter\\.com/','x.com/')`;
 }
 /** The yes-or-no question that confirms a root for one motive. */
 export function signalStudyMotiveQuestionV1(template: SignalStudyTemplateV1, subject: SignalStudySubjectV1, motive: { key: string; name: string; definition: string }): SignalListeningAskedQuestionV1 {
