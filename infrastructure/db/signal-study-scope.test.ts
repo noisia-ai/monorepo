@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { signalListeningBaseConfigurationV1, SIGNAL_STUDY_TB_TEMPLATE_V3_5, SIGNAL_STUDY_TB_TEMPLATE_V3_6 } from "@noisia/query-engine";
-import { countSignalStudyCutV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
+import { countSignalStudyCutV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, recountSignalStudyV1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
 
 type Call = { sql: string; params: unknown[] };
 const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
@@ -97,4 +97,21 @@ test("the topics of the category add their members as people see them, with thei
   assert.match(insert.sql, /SELECT DISTINCT \$7::uuid,effective\.root_id FROM effective WHERE effective\.topic_key=ANY\(\$8::text\[\]\)/u);
   assert.deepEqual(insert.params, ["00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-0000000000aa", 0.85,
     ["price"], ["football"], "00000000-0000-4000-8000-000000000001", ["price", "taste"]]);
+});
+
+test("a finished study is counted again with its own template when none is given, as before r16b-v3.6", async () => {
+  const source: SignalStudyV1 = { ...study(brandCut), status: "completed", step: "published", state: { groups: [] } };
+  const answers = (call: Call) => call.sql.includes("brand_same_organization") ? [{ workspace_status: "active", brand_status: "active", organization_status: "active",
+    brand_same_organization: true, actor_status: "active", user_type: "noisia_internal", primary_role: "noisia_admin", same_organization: true, brand_access_level: null }]
+    : call.sql.includes("receipt->>'idempotency_key'") ? [] : call.sql.includes("status='completed'") ? [source] : undefined;
+  const args = { workspace_id: source.workspace_id, actor_user_id: "00000000-0000-4000-8000-000000000009", source_study_id: source.id, name: "again",
+    cap_micro_usd: 2_000_000, idempotency_key: "recount-of-a-v3-5-study" };
+  const { calls, database } = fake(answers);
+  assert.equal((await recountSignalStudyV1({ database, ...args })).replayed, false);
+  const insert = calls.find(call => call.sql.startsWith("INSERT INTO signal_studies"))!;
+  assert.deepEqual(JSON.parse(insert.params[6] as string), SIGNAL_STUDY_TB_TEMPLATE_V3_5, "the study's own template");
+  assert.ok(calls.some(call => call.sql.startsWith("INSERT INTO signal_study_motives")));
+  // Today's template only when it is passed; its questions differ from the ones this study asked, so it is refused.
+  await assert.rejects(recountSignalStudyV1({ database: fake(answers).database, ...args, template: SIGNAL_STUDY_TB_TEMPLATE_V3_6 }),
+    (error: { code?: string }) => error.code === "study_recount_questions_differ");
 });

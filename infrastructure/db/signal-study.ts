@@ -110,9 +110,10 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
 }
 
 /**
- * Counts a finished study again under the rules of today's template, without asking anything: the new study keeps the
- * subject, the cut, the motives and their questions of the finished one, and starts where the layer is read. It is for a
- * change of rules that leaves every question as it was, such as a line of direction; if a question differs it refuses.
+ * Counts a finished study again, without asking anything: the new study keeps the subject, the cut, the motives and their
+ * questions of the finished one, and starts where the layer is read. It is for a change of rules that leaves every
+ * question as it was, such as a line of direction; if a question differs it refuses. Its rules are the study's own
+ * template unless another one is passed.
  */
 export async function recountSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; source_study_id: string; name: string;
   cap_micro_usd: number; idempotency_key: string; direction_lines?: unknown; template?: unknown }) {
@@ -128,8 +129,8 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     if (!source) fail("study_not_found", 404);
     let template: SignalStudyTemplateV1, lines: SignalStudyDirectionLinesV1 | null;
     try {
-      // Today's template. A study made with an earlier one whose questions differ is refused just below: pass its own template.
-      template = validateSignalStudyTemplateV1(args.template ?? SIGNAL_STUDY_TB_TEMPLATE_V3_6);
+      // The study's own template unless another one is passed. One whose questions differ is refused just below.
+      template = validateSignalStudyTemplateV1(args.template ?? source.methodology);
       lines = args.direction_lines === undefined || args.direction_lines === null ? null : validateSignalStudyDirectionLinesV1(args.direction_lines, template.rules);
     } catch { fail("study_request_invalid", 422); }
     // Every question has to be the one already answered, read the same way, or the motives and their members would not be these.
