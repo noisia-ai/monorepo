@@ -1,0 +1,98 @@
+/**
+ * The two calls Studio makes to the Messages API for the intake agent: count
+ * the tokens of a request, which is free, and make the request with one tool
+ * the model must call. Studio talks to the API with `fetch`, like the brand
+ * research route; it does not carry the SDK.
+ */
+
+const API = "https://api.anthropic.com/v1";
+const VERSION = "2023-06-01";
+
+export type AnthropicUsage = {
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
+  input_tokens: number;
+  output_tokens: number;
+};
+
+export type AnthropicToolRequest = {
+  max_tokens: number;
+  messages: Array<{ content: string; role: "user" }>;
+  model: string;
+  system: string;
+  tool_choice: { name: string; type: "tool" };
+  tools: readonly unknown[];
+};
+
+export class AnthropicCallError extends Error {
+  constructor(
+    readonly code: "anthropic_key_missing" | "anthropic_request_failed" | "anthropic_timeout" | "anthropic_response_invalid",
+    /** What the provider says it charged, when it answered at all. */
+    readonly usage: AnthropicUsage | null = null
+  ) {
+    super(code);
+    this.name = "AnthropicCallError";
+  }
+}
+
+export type AnthropicDeps = { apiKey?: string; fetch?: typeof fetch; timeoutMs?: number };
+
+function headers(deps: AnthropicDeps) {
+  const apiKey = deps.apiKey ?? process.env.ANTHROPIC_API_KEY ?? "";
+  if (!apiKey) throw new AnthropicCallError("anthropic_key_missing");
+  return { "x-api-key": apiKey, "anthropic-version": VERSION, "content-type": "application/json" };
+}
+
+async function post(path: string, body: unknown, deps: AnthropicDeps) {
+  const requestHeaders = headers(deps);
+  let response: Response;
+  try {
+    response = await (deps.fetch ?? fetch)(`${API}${path}`, {
+      method: "POST", headers: requestHeaders, body: JSON.stringify(body), signal: AbortSignal.timeout(deps.timeoutMs ?? 120_000)
+    });
+  } catch (error) {
+    throw new AnthropicCallError(error instanceof Error && error.name === "TimeoutError" ? "anthropic_timeout" : "anthropic_request_failed");
+  }
+  const json = await response.json().catch(() => null) as Record<string, unknown> | null;
+  if (!response.ok || !json) throw new AnthropicCallError("anthropic_request_failed", usageOf(json));
+  return json;
+}
+
+const count = (value: unknown) => (Number.isInteger(value) && (value as number) >= 0 ? value as number : null);
+
+function usageOf(json: Record<string, unknown> | null): AnthropicUsage | null {
+  const usage = json?.usage as Record<string, unknown> | undefined;
+  const input_tokens = count(usage?.input_tokens), output_tokens = count(usage?.output_tokens);
+  if (input_tokens === null || output_tokens === null) return null;
+  return {
+    input_tokens, output_tokens,
+    cache_creation_input_tokens: count(usage?.cache_creation_input_tokens) ?? 0,
+    cache_read_input_tokens: count(usage?.cache_read_input_tokens) ?? 0
+  };
+}
+
+/** How many input tokens the request is. Counting is not billed. */
+export async function countAnthropicInputTokens(request: AnthropicToolRequest, deps: AnthropicDeps = {}) {
+  const { max_tokens: _maxTokens, ...countable } = request;
+  const json = await post("/messages/count_tokens", countable, deps);
+  const tokens = count(json.input_tokens);
+  if (tokens === null) throw new AnthropicCallError("anthropic_response_invalid");
+  return tokens;
+}
+
+/**
+ * Makes the request and returns what the model put in the tool call, with the
+ * usage the provider reports. `input` is null when the model did not call the
+ * tool or ran out of room: the caller still has the usage to record.
+ */
+export async function callAnthropicTool(request: AnthropicToolRequest, deps: AnthropicDeps = {}) {
+  const json = await post("/messages", request, deps);
+  const usage = usageOf(json);
+  if (!usage) throw new AnthropicCallError("anthropic_response_invalid");
+  const stop_reason = typeof json.stop_reason === "string" ? json.stop_reason : null;
+  const blocks = Array.isArray(json.content) ? json.content as Array<Record<string, unknown>> : [];
+  const call = blocks.find((block) => block.type === "tool_use" && block.name === request.tool_choice.name);
+  // A call cut short by the output limit carries half an answer: it is not used.
+  const input = call && stop_reason === "tool_use" && call.input && typeof call.input === "object" ? call.input : null;
+  return { input, usage, stop_reason };
+}

@@ -1,7 +1,9 @@
-import { BrandEngagementError } from "@noisia/db";
+import { BrandEngagementError, BrandIntakeAgentError, SignalLabelingError } from "@noisia/db";
 
+import { AnthropicCallError } from "@/lib/anthropic/messages";
 import { forbidden, unauthorized } from "@/lib/api/responses";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
+import { BrandOsProposalError } from "@/lib/engagements/brand-os-proposal-service";
 import { briefAnswerIssues, currentBriefTemplate } from "@/lib/engagements/brief";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
 
@@ -35,12 +37,19 @@ export function checkedBrief(kind: unknown, answers: unknown) {
   return { template } as const;
 }
 
-/** Runs the work; a refusal of the engagement module comes back as its response instead of the value. */
+/** Runs the work; a refusal of the engagement, the receipts, the listening setup or the provider comes back as its response instead of the value. */
 export async function engagementValue<T>(work: () => Promise<T>) {
   try {
     return { value: await work() } as const;
   } catch (error) {
-    if (error instanceof BrandEngagementError) return { response: Response.json({ error: error.code }, { status: error.status }) } as const;
+    if (error instanceof BrandEngagementError || error instanceof BrandIntakeAgentError || error instanceof SignalLabelingError
+      || error instanceof BrandOsProposalError) {
+      return { response: Response.json({ error: error.code }, { status: error.status }) } as const;
+    }
+    if (error instanceof AnthropicCallError) {
+      // The key is a matter of configuration, not of the request; everything else is the provider's.
+      return { response: Response.json({ error: error.code }, { status: error.code === "anthropic_key_missing" ? 503 : 502 }) } as const;
+    }
     throw error;
   }
 }

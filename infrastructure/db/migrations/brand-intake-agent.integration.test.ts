@@ -5,7 +5,7 @@ import type { Pool, PoolClient } from "pg";
 import { createBrandEngagementV1 } from "../brand-engagements";
 import {
   BRAND_INTAKE_AGENT_MODEL_V1, BrandIntakeAgentError, completeBrandIntakeAgentRunV1, failBrandIntakeAgentRunV1,
-  listBrandIntakeAgentRunsV1, reserveBrandIntakeAgentRunV1
+  listBrandIntakeAgentRunsV1, loadBrandIntakeAgentRunV1, reserveBrandIntakeAgentRunV1
 } from "../brand-intake-agent-runs";
 import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
 
@@ -103,6 +103,12 @@ test("a paid call is reserved, settled once, and never paid twice", {
     assert.equal(receipts.spent_micro_usd, (3_900 * 3 + 1_200 * 15) + (4_000 * 3 + 100 * 15));
     assert.deepEqual(await listBrandIntakeAgentRunsV1({ database, actor_user_id: actor, brand_id: ids.foreign.brand_id }), { runs: [], spent_micro_usd: 0 });
     await rejects(listBrandIntakeAgentRunsV1({ database, actor_user_id: ids.actors.firstAdmin, brand_id: ids.first.brand_id }), "agent_forbidden", 403);
+
+    // One receipt is read through its brand, and only there.
+    assert.deepEqual((await loadBrandIntakeAgentRunV1({ database, actor_user_id: actor, brand_id: ids.first.brand_id, run_id: first.run.id })).result,
+      { category: "Air fryers" });
+    await rejects(loadBrandIntakeAgentRunV1({ database, actor_user_id: actor, brand_id: ids.second.brand_id, run_id: first.run.id }), "agent_run_not_found", 404);
+    await rejects(loadBrandIntakeAgentRunV1({ database, actor_user_id: ids.actors.firstAdmin, brand_id: ids.first.brand_id, run_id: first.run.id }), "agent_forbidden", 403);
 
     // The database itself refuses what the code should never try.
     const refused = async (sql: string, values: unknown[], message: RegExp) => {

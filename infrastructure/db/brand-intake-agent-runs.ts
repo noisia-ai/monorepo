@@ -239,6 +239,18 @@ function inputTokens(usage: BrandIntakeAgentUsageV1) {
   return usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
 }
 
+/** One receipt of a brand. A receipt of another brand answers like one that does not exist. */
+export async function loadBrandIntakeAgentRunV1(args: { database: Database; actor_user_id: string; brand_id: string; run_id: string }) {
+  if (!UUID.test(args.brand_id) || !UUID.test(args.run_id)) fail("agent_run_not_found", 404);
+  return transaction(args.database, async client => {
+    await authorizeTeam(client, args.actor_user_id);
+    const row = (await client.query<Row>(
+      `SELECT ${COLUMNS} FROM brand_intake_agent_runs WHERE id=$1::uuid AND brand_id=$2::uuid`, [args.run_id, args.brand_id])).rows[0];
+    if (!row) fail("agent_run_not_found", 404);
+    return run(row);
+  });
+}
+
 /** The receipts of a brand, newest first, and what they add up to. Only the team reads them. */
 export async function listBrandIntakeAgentRunsV1(args: { database: Database; actor_user_id: string; brand_id: string; limit?: number }) {
   if (!UUID.test(args.brand_id)) fail("agent_scope_invalid", 422);
