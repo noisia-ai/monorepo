@@ -10281,3 +10281,65 @@ body.semantic-review-controls-open .admin-shell__main {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.brief-proposal {
+  display: grid;
+  gap: 12px;
+  padding: 12px 18px 16px;
+}
+
+.brief-proposal__bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: space-between;
+}
+
+.brief-proposal__bar > p {
+  margin: 0;
+}
+
+.brief-proposal__group {
+  border: 1px solid var(--workspace-border);
+  border-radius: 10px;
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  min-width: 0;
+  padding: 6px 14px 12px;
+}
+
+.brief-proposal__group > legend {
+  font-size: 13px;
+  font-weight: 650;
+  padding: 0 6px;
+}
+
+.brief-proposal__item {
+  align-items: flex-start;
+  cursor: pointer;
+  display: flex;
+  font-size: 13px;
+  gap: 10px;
+  line-height: 1.45;
+}
+
+.brief-proposal__item > input {
+  margin-top: 3px;
+}
+
+.brief-proposal__item > span {
+  display: grid;
+  gap: 2px;
+}
+
+.brief-proposal__text,
+.brief-proposal__source {
+  color: var(--workspace-muted);
+  font-size: 12.5px;
+}
+
+.brief-proposal__source--unverified {
+  color: var(--workspace-danger);
+}

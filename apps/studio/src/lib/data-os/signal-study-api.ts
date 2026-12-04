@@ -12,6 +12,8 @@ export const studyCreateInputSchemaV1 = z.object({
   cap_micro_usd: z.number().int().min(6_000_000).max(200_000_000),
   /** The study's own lexicon, for a study that is not about the category the brand listens to. */
   lexicon_terms: z.array(text(80)).min(1).max(400).optional(),
+  /** The brief this study starts from, and the revision of it that was read. Recorded with the study; it changes nothing of how the study runs. */
+  engagement: z.object({ id: z.string().uuid(), revision: z.number().int().positive() }).strict().optional(),
   /** Added by the Studio mutation hook to every POST: a retried click is the same study. */
   idempotency_key: z.string().min(8).max(200),
 }).strict();

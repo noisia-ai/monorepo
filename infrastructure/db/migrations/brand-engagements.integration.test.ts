@@ -134,15 +134,22 @@ test("an engagement keeps every revision of its brief and stays inside its brand
     assert.deepEqual(await linkStudyToBrandEngagementV1({ ...link, brief_revision: 2 }),
       { study_id: study, engagement_id: created.id, brief_revision: 2 });
     await linkStudyToBrandEngagementV1({ ...link, brief_revision: 2 });
-    await rejects(linkStudyToBrandEngagementV1({ ...link, brief_revision: 3 }), "engagement_study_already_linked", 409);
-    await rejects(linkStudyToBrandEngagementV1({ ...link, engagement_id: second.id, brief_revision: 1 }), "engagement_study_already_linked", 409);
+    // Only the approved revision of an approved brief starts a study: not a newer unapproved one, not a draft.
+    await rejects(linkStudyToBrandEngagementV1({ ...link, brief_revision: 3 }), "engagement_not_approved", 409);
+    await rejects(linkStudyToBrandEngagementV1({ ...link, engagement_id: second.id, brief_revision: 1 }), "engagement_not_approved", 409);
+    // And a study that is already tied to one brief is not tied to another.
+    const other = await createBrandEngagementV1({ ...team, kind: "brand_study", title: "Another approved brief", ...template });
+    await approveBrandEngagementBriefV1({ ...team, engagement_id: other.id, revision: 1 });
+    await rejects(linkStudyToBrandEngagementV1({ ...link, engagement_id: other.id, brief_revision: 1 }), "engagement_study_already_linked", 409);
     assert.deepEqual((await loadBrandEngagementV1({ ...team, engagement_id: created.id })).studies.map(row => row.study_id), [study]);
     await rejects(linkStudyToBrandEngagementV1({ ...team, engagement_id: created.id, study_id: "00000000-0000-4000-8000-00000000dead", brief_revision: 2 }),
       "engagement_study_not_found", 404);
 
     // An archived engagement is kept, listed last, and no longer edited.
     assert.equal((await archiveBrandEngagementV1({ ...team, engagement_id: second.id })).status, "archived");
-    assert.deepEqual((await listBrandEngagementsV1(team)).map(row => row.id), [created.id, second.id]);
+    const listed = (await listBrandEngagementsV1(team)).map(row => row.id);
+    assert.deepEqual([...listed.slice(0, -1)].sort(), [created.id, other.id].sort());
+    assert.equal(listed.at(-1), second.id, "the archived one is listed last");
     await rejects(saveBrandEngagementBriefV1({ ...team, engagement_id: second.id, expected_revision: 1, expected_title: "Monthly report",
       template_key: "brand_report", template_version: 1, answers: { cadence: ["monthly"] } }), "engagement_archived", 409);
 

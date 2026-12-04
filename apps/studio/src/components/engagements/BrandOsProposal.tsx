@@ -1,0 +1,222 @@
+"use client";
+
+import { useFormatter, useTranslations } from "next-intl";
+import { useState } from "react";
+
+import type { BrandOsApplyResult, BrandOsProposalEstimate, BrandOsProposalResult } from "@/lib/engagements/brand-os-proposal-service";
+
+type Selection = { category: boolean; lexicon_terms: string[]; questions: string[]; topics: string[] };
+type Busy = null | "estimate" | "run" | "apply";
+
+const KNOWN_ERRORS = [
+  "engagement_not_approved", "agent_cost_above_limit", "agent_run_in_progress", "agent_run_failed", "agent_call_failed",
+  "agent_answer_invalid", "anthropic_key_missing", "engagement_workspace_missing", "engagement_brief_empty", "agent_proposal_stale",
+  "agent_estimate_stale", "engagement_category_required", "agent_outcome_unknown", "agent_settle_failed", "agent_spend_forbidden",
+  "agent_daily_limit_reached"
+] as const;
+/** After these the money may be gone: the next attempt is a new charge, and only a person starts it. */
+const CHARGE_UNKNOWN = ["agent_outcome_unknown", "agent_settle_failed"];
+
+/**
+ * Asks the agent to propose the brand's listening setup from the approved
+ * brief. The cost is shown before asking, the answer comes back with what it
+ * cost, and nothing reaches the brand until the person ticks it and applies.
+ */
+export function BrandOsProposal({ approved, brandId, engagementId }: { approved: boolean; brandId: string; engagementId: string }) {
+  const t = useTranslations("Engagements.proposal");
+  const briefs = useTranslations("Briefs.fields");
+  const format = useFormatter();
+  const [busy, setBusy] = useState<Busy>(null);
+  const [estimate, setEstimate] = useState<BrandOsProposalEstimate | null>(null);
+  const [result, setResult] = useState<BrandOsProposalResult | null>(null);
+  const [selection, setSelection] = useState<Selection>({ category: false, lexicon_terms: [], topics: [], questions: [] });
+  const [applied, setApplied] = useState<BrandOsApplyResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // One key per attempt. The same key is sent again if the network fails, so a retry never pays twice.
+  const [attempt, setAttempt] = useState(() => crypto.randomUUID());
+  // The last attempt went out and nobody knows how it ended. It was counted at its cap.
+  const [unknown, setUnknown] = useState(false);
+
+  const base = `/api/brands/${brandId}/engagements/${engagementId}/brand-os-proposal`;
+  const usd = (micro: number) => format.number(micro / 1_000_000, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fieldLabel = (key: string) => (briefs.has(`${key}.label`) ? briefs(`${key}.label`) : key);
+
+  async function post<T>(path: string, init: { body?: unknown; headers?: Record<string, string> } = {}): Promise<T | null> {
+    setError(null);
+    try {
+      const response = await fetch(`${base}${path}`, {
+        method: "POST", headers: { "Content-Type": "application/json", ...init.headers }, body: JSON.stringify(init.body ?? {})
+      });
+      const json = await response.json().catch(() => null) as { data?: T; error?: string } | null;
+      if (!response.ok || !json?.data) {
+        const code = json?.error ?? "";
+        setError((KNOWN_ERRORS as readonly string[]).includes(code) ? code : "default");
+        // A failed attempt that is known to be closed needs its own receipt next time. One whose end
+        // is unknown keeps its key, so nothing asks again by itself: the person decides to start over.
+        if (CHARGE_UNKNOWN.includes(code)) setUnknown(true);
+        // So does a key that was already used for another request.
+        if (["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"].includes(code)) setAttempt(crypto.randomUUID());
+        // The brief or its cost changed since the estimate: the person looks at the cost again before paying.
+        if (code === "agent_estimate_stale" || code === "agent_estimate_required") setEstimate(null);
+        return null;
+      }
+      return json.data;
+    } catch {
+      setError("default");
+      return null;
+    }
+  }
+
+  async function seeCost() {
+    setBusy("estimate");
+    setEstimate(await post<BrandOsProposalEstimate>("/estimate"));
+    setBusy(null);
+  }
+
+  async function ask() {
+    if (!estimate) return;
+    setBusy("run");
+    const answer = await post<BrandOsProposalResult>("", {
+      headers: { "Idempotency-Key": attempt }, body: { revision: estimate.revision, cap_micro_usd: estimate.cap_micro_usd }
+    });
+    if (answer) {
+      setResult(answer);
+      setApplied(null);
+      // Nothing starts ticked. A verified quote says the passage is in the brief, not that the
+      // proposal follows from it: the person reads each one and ticks what they agree with.
+      setSelection({ category: false, lexicon_terms: [], topics: [], questions: [] });
+    }
+    setBusy(null);
+  }
+
+  async function apply() {
+    if (!result) return;
+    setBusy("apply");
+    setApplied(await post<BrandOsApplyResult>("/apply", { body: { run_id: result.run_id, selection } }));
+    setBusy(null);
+  }
+
+  const toggle = (list: "lexicon_terms" | "topics" | "questions", value: string) => setSelection((current) => ({
+    ...current, [list]: current[list].includes(value) ? current[list].filter((item) => item !== value) : [...current[list], value]
+  }));
+  const source = (item: { quote: string; source_field: string; verified: boolean }) => (
+    <small className={item.verified ? "brief-proposal__source" : "brief-proposal__source brief-proposal__source--unverified"}>
+      {item.verified ? t("from", { field: fieldLabel(item.source_field), quote: item.quote }) : t("unverified")}
+    </small>
+  );
+  const ticked = (selection.category ? 1 : 0) + selection.lexicon_terms.length + selection.topics.length + selection.questions.length;
+  const proposal = result?.proposal;
+  const nothing = proposal && !proposal.category && proposal.lexicon_terms.length + proposal.topics.length + proposal.questions.length === 0;
+
+  if (!approved) return <p className="brief-history__quiet">{t("needsApproval")}</p>;
+
+  return (
+    <div className="brief-proposal">
+      <div className="brief-proposal__bar">
+        {estimate ? (
+          <p className={estimate.allowed ? "brief-feedback" : "brief-feedback brief-feedback--error"}>
+            {estimate.allowed
+              ? t("cost", { cap: usd(estimate.cap_micro_usd), model: estimate.model })
+              : t("aboveLimit", { cap: usd(estimate.cap_micro_usd), limit: usd(estimate.limit_micro_usd) })}
+          </p>
+        ) : <span />}
+        {unknown ? (
+          <button className="admin-button" disabled={busy !== null} type="button"
+            onClick={() => { setAttempt(crypto.randomUUID()); setEstimate(null); setUnknown(false); setError(null); }}>
+            {t("startOver")}
+          </button>
+        ) : estimate?.allowed ? (
+          <button className="admin-button admin-button--primary" disabled={busy !== null} onClick={() => void ask()} type="button">
+            {busy === "run" ? t("asking") : t("ask", { cap: usd(estimate.cap_micro_usd) })}
+          </button>
+        ) : (
+          <button className="admin-button" disabled={busy !== null} onClick={() => void seeCost()} type="button">
+            {busy === "estimate" ? t("estimating") : t("estimate")}
+          </button>
+        )}
+      </div>
+      {error ? <p className="brief-feedback brief-feedback--error" role="alert">{t(`errors.${error}`)}</p> : null}
+
+      {result && proposal ? (
+        <>
+          <p className="brief-feedback" role="status">
+            {t("spent", { cost: usd(result.cost_micro_usd), input: result.input_tokens, output: result.output_tokens })}
+            {result.replayed ? ` ${t("replayed")}` : ""}
+          </p>
+          {nothing ? <p className="brief-history__quiet">{t("empty")}</p> : null}
+
+          {proposal.category ? (
+            <fieldset className="brief-proposal__group">
+              <legend>{t("category")}</legend>
+              <label className="brief-proposal__item">
+                <input checked={selection.category} disabled={!proposal.category.verified}
+                  onChange={() => setSelection((current) => ({ ...current, category: !current.category }))} type="checkbox" />
+                <span><strong>{proposal.category.value}</strong>{source(proposal.category)}</span>
+              </label>
+            </fieldset>
+          ) : null}
+
+          {proposal.lexicon_terms.length > 0 ? (
+            <fieldset className="brief-proposal__group">
+              <legend>{t("lexicon")}</legend>
+              {proposal.lexicon_terms.map((item) => (
+                <label className="brief-proposal__item" key={item.term}>
+                  <input checked={selection.lexicon_terms.includes(item.term)} disabled={!item.verified}
+                    onChange={() => toggle("lexicon_terms", item.term)} type="checkbox" />
+                  <span><strong>{item.term}</strong>{source(item)}</span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+
+          {proposal.topics.length > 0 ? (
+            <fieldset className="brief-proposal__group">
+              <legend>{t("topics")}</legend>
+              {proposal.topics.map((item) => (
+                <label className="brief-proposal__item" key={item.key}>
+                  <input checked={selection.topics.includes(item.key)} disabled={!item.verified} onChange={() => toggle("topics", item.key)} type="checkbox" />
+                  <span><strong>{item.name}</strong><span className="brief-proposal__text">{item.definition}</span>{source(item)}</span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+
+          {proposal.questions.length > 0 ? (
+            <fieldset className="brief-proposal__group">
+              <legend>{t("questions")}</legend>
+              {proposal.questions.map((item) => (
+                <label className="brief-proposal__item" key={item.key}>
+                  <input checked={selection.questions.includes(item.key)} disabled={!item.verified}
+                    onChange={() => toggle("questions", item.key)} type="checkbox" />
+                  <span>
+                    <strong>{item.text}</strong>
+                    <span className="brief-proposal__text">{t(`scope.${item.scope}`)}</span>
+                    <span className="brief-proposal__text">{item.options.map((option) => option.definition).join(" · ")}</span>
+                    {source(item)}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+
+          {nothing ? null : (
+            <div className="brief-proposal__bar">
+              <span aria-live="polite" className={applied ? "brief-feedback brief-feedback--success" : "brief-feedback"} role="status">
+                {applied ? t("applied", {
+                  category: applied.category_applied ? 1 : 0, lexicon: applied.lexicon_added,
+                  topics: applied.topics_added.length, questions: applied.questions_added.length
+                }) : ""}
+                {applied && applied.topics_skipped.length + applied.questions_skipped.length > 0 && !applied.questions_error
+                  ? ` ${t("skipped", { count: applied.topics_skipped.length + applied.questions_skipped.length })}` : ""}
+                {applied?.questions_error ? ` ${t("questionsError", { reason: applied.questions_error })}` : ""}
+              </span>
+              <button className="admin-button admin-button--primary" disabled={busy !== null || ticked === 0} onClick={() => void apply()} type="button">
+                {busy === "apply" ? t("applying") : t("apply", { count: ticked })}
+              </button>
+            </div>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
+}
