@@ -9,6 +9,8 @@ import {
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
+import { SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
+import { signalListeningEditsInternalsV1 as edits } from "./signal-listening-edits";
 import { getMassLabelingStudyPolicyV1, updateMassLabelingStudyPolicyV1 } from "./signal-mass-labeling-study-policy";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -313,40 +315,26 @@ export async function matchSignalStudyScopeLexiconV1(database: Database, study: 
   return studyMatches(database, study.id);
 }
 /**
- * Second part, when the cut asks for it: the posts the map places in a confirmed topic of the category, added to the
- * study's. Topics and members are read as the listening loop reads them: domain `category` in the catalog of its last
- * round, members over its approval line or as it decided for posts two topics shared, and the topics it folded into a
- * topic of the category. Without a finished loop nothing is added and `source` is null, so the study can say so.
+ * Second part, when the cut asks for it: the posts the reviewed map places in a topic of the category, added to the
+ * study's. The map is read as people see it on the Topics page: the last round of the last finished listening loop,
+ * members over its approval line or as the loop decided, with every correction and merge people made after it, which
+ * prevail. Only when that loop is on the study's map; otherwise nothing is added and `source` is null, so the study can
+ * say so. One statement, as the page reads it, with nested loops off.
  */
-export async function matchSignalStudyCategoryTopicsV1(database: Database, study: SignalStudyV1, heartbeat: () => Promise<unknown> = async () => undefined,
-  page = 4000): Promise<{ matched: number; source: SignalStudyCategoryTopicsV1 | null }> {
-  const round = (await database.query<{ id: string; cycle_id: string; catalog: unknown; review: unknown; approval: number | null }>(
-    `SELECT round.id,round.cycle_id,round.catalog,round.review,(cycle.policy->>'approval')::float8 approval
-     FROM signal_listening_cycles cycle JOIN signal_listening_rounds round ON round.cycle_id=cycle.id
-     WHERE cycle.workspace_id=$1 AND cycle.base_map_id=$2 AND cycle.status='completed' ORDER BY cycle.completed_at DESC,round.round_no DESC LIMIT 1`,
-    [study.workspace_id, study.base_map_id])).rows[0];
-  if (!round || round.approval === null || !Number.isFinite(round.approval)) return { matched: await studyMatches(database, study.id), source: null };
-  const category = signalStudyCategoryTopicKeysV1(round.catalog, round.review);
-  if (category.length) {
-    const last = await lastOrdinal(database, study);
-    for (let from = 0; from < last; from += page) {
-      await shared.transaction(database, async client => {
-        // The planner cannot estimate the join on the digest of the text; nested loops over it grow with the square of the answers.
-        await client.query("SET LOCAL enable_nestloop=off");
-        await client.query(`INSERT INTO signal_study_lexicon_matches(study_id,root_id)
-          SELECT DISTINCT $1::uuid,item.root_id FROM signal_mass_labeling_items item
-          JOIN signal_listening_round_topics topic ON topic.round_id=$4 AND topic.topic_key=ANY($5::text[])
-          JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=item.workspace_id AND answer.root_id=item.root_id
-            AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
-          LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=$6 AND decided.question_id=topic.question_id AND decided.root_id=answer.root_id
-            AND decided.input_sha=answer.input_sha
-          WHERE item.workspace_id=$2 AND item.map_id=$3 AND item.ordinal>$7 AND item.ordinal<=$8 AND COALESCE(decided.belongs,answer.probability>=$9::real)
-          ON CONFLICT DO NOTHING`, [study.id, study.workspace_id, study.base_map_id, round.id, category, round.cycle_id, from, from + page, round.approval]);
-      });
-      await heartbeat();
-    }
-  }
-  return { matched: await studyMatches(database, study.id), source: { cycle_id: round.cycle_id, round_id: round.id, topics: category.length } };
+export async function matchSignalStudyCategoryTopicsV1(database: Database, study: SignalStudyV1, heartbeat: () => Promise<unknown> = async () => undefined):
+  Promise<{ matched: number; source: SignalStudyCategoryTopicsV1 | null }> {
+  const source = await shared.transaction(database, async client => {
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    const map = await edits.finalMap(client, study.workspace_id);
+    if (!map || map.base_map_id !== study.base_map_id) return null;
+    const category = signalStudyCategoryTopicKeysV1(map.catalog);
+    if (category.length) await client.query(`WITH ${edits.EFFECTIVE} INSERT INTO signal_study_lexicon_matches(study_id,root_id)
+      SELECT DISTINCT $7::uuid,effective.root_id FROM effective WHERE effective.topic_key=ANY($8::text[]) ON CONFLICT DO NOTHING`,
+      [study.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...edits.pairs(map.merged), study.id, category]);
+    return { cycle_id: map.cycle_id, round_id: map.round_id, topics: category.length };
+  });
+  await heartbeat();
+  return { matched: await studyMatches(database, study.id), source };
 }
 /** Writes the layer each motive took from its posts. Wording, questions and centres are left as they are. */
 export async function setSignalStudyMotiveLayersV1(database: Database, study: Pick<SignalStudyV1, "id" | "lease_token">,

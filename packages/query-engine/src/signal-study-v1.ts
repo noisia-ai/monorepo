@@ -167,21 +167,11 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_6: Readonly<SignalStudyTemplateV1> = va
 export function signalStudyCutIsScopedV1(cut: Partial<Pick<SignalStudyTemplateV1["rules"]["cut"], "also_voices" | "or_category_topic">> & { lexicon_terms?: string[] }): boolean {
   return Boolean(cut.lexicon_terms?.length || cut.or_category_topic || Object.keys(cut.also_voices ?? {}).length);
 }
-/**
- * The topics of the category in the last round of a listening loop: domain `category` in its catalog. A pair the loop
- * folded in its last pass is one topic, the one that stays: the folded topic counts as the category only when the topic
- * that stays is of the category, whatever its own domain. Read from stored JSON, so anything malformed is skipped.
- */
-export function signalStudyCategoryTopicKeysV1(catalog: unknown, review: unknown): string[] {
-  const topics = new Map((Array.isArray(catalog) ? catalog : []).flatMap((topic: { topic_key?: unknown; domain?: unknown }) =>
-    typeof topic?.topic_key === "string" ? [[topic.topic_key, topic.domain === "category"] as const] : []));
-  const category = new Map(topics);
-  const merges = (review as { closing_merges?: unknown } | null)?.closing_merges;
-  for (const merge of Array.isArray(merges) ? merges : []) {
-    const { stays, folded } = (merge ?? {}) as { stays?: unknown; folded?: unknown };
-    if (typeof stays === "string" && typeof folded === "string" && stays !== folded && topics.has(stays) && topics.has(folded)) category.set(folded, topics.get(stays)!);
-  }
-  return [...category].filter(([, inside]) => inside).map(([key]) => key).sort();
+/** The topics of the category in a catalog of the listening loop: domain `category`. A topic folded into another one
+ * holds no members of its own, so its domain does not matter. Read from stored JSON: anything malformed is skipped. */
+export function signalStudyCategoryTopicKeysV1(catalog: unknown): string[] {
+  return [...new Set((Array.isArray(catalog) ? catalog : []).flatMap((topic: { topic_key?: unknown; domain?: unknown }) =>
+    typeof topic?.topic_key === "string" && topic.domain === "category" ? [topic.topic_key] : []))].sort();
 }
 /** Lines a study raises for itself. Each one carries the blind evidence that justifies it: the precision the direction
  * had at the template's line, and the digest of the answer key of the blind package that measured it. */

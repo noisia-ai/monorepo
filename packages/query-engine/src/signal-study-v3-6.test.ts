@@ -92,12 +92,9 @@ test("only the brand's lexicon over private people is not kept with the study", 
   assert.equal(signalStudyCutIsScopedV1({ ...before.rules.cut, also_voices: { unknown: 0.7 } }), true);
 });
 
-test("the topics of the category are those of its domain, with a folded topic following the topic that stays", () => {
+test("the topics of the category are those of its domain in the catalog", () => {
   const catalog = [{ topic_key: "taste", domain: "category" }, { topic_key: "price", domain: "category" }, { topic_key: "football", domain: "outside" },
-    { topic_key: "flavour", domain: "adjacent" }, { topic_key: "jokes", domain: "category" }, { domain: "category" }];
-  assert.deepEqual(signalStudyCategoryTopicKeysV1(catalog, null), ["jokes", "price", "taste"]);
-  const review = { closing_merges: [{ stays: "taste", folded: "flavour" }, { stays: "football", folded: "jokes" }, { stays: "price", folded: "gone" },
-    { stays: "price", folded: "price" }, null, "x"] };
-  assert.deepEqual(signalStudyCategoryTopicKeysV1(catalog, review), ["flavour", "price", "taste"]);
-  for (const nothing of [null, undefined, {}, "x", [null, 3]]) assert.deepEqual(signalStudyCategoryTopicKeysV1(nothing, review), []);
+    { topic_key: "flavour", domain: "adjacent" }, { topic_key: "taste", domain: "category" }, { domain: "category" }, null];
+  assert.deepEqual(signalStudyCategoryTopicKeysV1(catalog), ["price", "taste"]);
+  for (const nothing of [null, undefined, {}, "x", [null, 3]]) assert.deepEqual(signalStudyCategoryTopicKeysV1(nothing), []);
 });

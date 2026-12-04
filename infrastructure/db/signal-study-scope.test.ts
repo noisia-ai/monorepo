@@ -68,30 +68,33 @@ test("the brand's lexicon is kept with a scoped study in pages, at the study's l
   assert.deepEqual(inserts.map(insert => [insert.params[4], insert.params[5]]), [[0, 4000], [4000, 8000], [8000, 12000]]);
 });
 
-test("without a finished listening loop no topic is added, and the scope says so", async () => {
-  const { calls, database } = fake(call => call.sql.includes("FROM signal_listening_cycles") ? [] : undefined);
-  const scope = await matchSignalStudyCategoryTopicsV1(database, study({ ...SIGNAL_STUDY_TB_TEMPLATE_V3_6.rules.cut, start_at: null, end_at: null }, SIGNAL_STUDY_TB_TEMPLATE_V3_6));
-  assert.deepEqual(scope, { matched: 42, source: null });
-  assert.equal(calls.some(call => call.sql.includes("INSERT")), false);
+const scoped = () => study({ ...SIGNAL_STUDY_TB_TEMPLATE_V3_6.rules.cut, start_at: null, end_at: null }, SIGNAL_STUDY_TB_TEMPLATE_V3_6);
+const reviewed = (base_map_id: string) => (call: Call) => {
+  if (call.sql.includes("FROM signal_listening_cycles")) return [{ id: "00000000-0000-4000-8000-0000000000bb", base_map_id, completed_at: "2026-12-01",
+    policy: { approval: 0.85 } }];
+  if (call.sql.includes("FROM signal_listening_rounds")) return [{ id: "00000000-0000-4000-8000-0000000000aa", round_no: 3, themes: [], closing: null,
+    catalog: [{ topic_key: "taste", domain: "category" }, { topic_key: "football", domain: "outside" }, { topic_key: "price", domain: "category" }] }];
+  if (call.sql.includes("operation='merge_topics'")) return [{ source: "price", target: "football" }];
+  return undefined;
+};
+
+test("without a finished listening loop on the study's map no topic is added, and the scope says so", async () => {
+  for (const answer of [(call: Call) => call.sql.includes("FROM signal_listening_cycles") ? [] : undefined, reviewed("00000000-0000-4000-8000-0000000000ff")]) {
+    const { calls, database } = fake(answer);
+    assert.deepEqual(await matchSignalStudyCategoryTopicsV1(database, scoped()), { matched: 42, source: null });
+    assert.equal(calls.some(call => call.sql.includes("INSERT")), false);
+  }
 });
 
-test("the topics of the category add their members as the loop reads them, in pages without nested loops", async () => {
-  const round = { id: "00000000-0000-4000-8000-0000000000aa", cycle_id: "00000000-0000-4000-8000-0000000000bb", approval: 0.85,
-    catalog: [{ topic_key: "taste", domain: "category" }, { topic_key: "football", domain: "outside" }, { topic_key: "flavour", domain: "adjacent" }],
-    review: { closing_merges: [{ stays: "taste", folded: "flavour" }] } };
-  const { calls, database } = fake(call => call.sql.includes("FROM signal_listening_cycles") ? [round] : undefined);
-  const scope = await matchSignalStudyCategoryTopicsV1(database, study({ ...SIGNAL_STUDY_TB_TEMPLATE_V3_6.rules.cut, start_at: null, end_at: null }, SIGNAL_STUDY_TB_TEMPLATE_V3_6));
-  assert.deepEqual(scope, { matched: 42, source: { cycle_id: round.cycle_id, round_id: round.id, topics: 2 } });
-  const cycle = calls.find(call => call.sql.includes("FROM signal_listening_cycles"))!;
-  assert.match(cycle.sql, /cycle\.status='completed' ORDER BY cycle\.completed_at DESC,round\.round_no DESC LIMIT 1/u);
-  const inserts = calls.filter(call => call.sql.includes("INSERT INTO signal_study_lexicon_matches"));
-  assert.equal(inserts.length, 3);
-  for (const insert of inserts) {
-    assert.deepEqual(insert.params[4], ["flavour", "taste"]);
-    assert.equal(insert.params[5], round.cycle_id);
-    assert.equal(insert.params[8], 0.85);
-    assert.match(insert.sql, /COALESCE\(decided\.belongs,answer\.probability>=\$9::real\)/u);
-    const at = calls.indexOf(insert);
-    assert.equal(calls[at - 1]!.sql, "SET LOCAL enable_nestloop=off");
-  }
+test("the topics of the category add their members as people see them, with their corrections and merges", async () => {
+  const { calls, database } = fake(reviewed("00000000-0000-4000-8000-000000000003"));
+  assert.deepEqual(await matchSignalStudyCategoryTopicsV1(database, scoped()), { matched: 42,
+    source: { cycle_id: "00000000-0000-4000-8000-0000000000bb", round_id: "00000000-0000-4000-8000-0000000000aa", topics: 2 } });
+  const at = calls.findIndex(call => call.sql.includes("INSERT INTO signal_study_lexicon_matches")), insert = calls[at]!;
+  assert.ok(calls.slice(0, at).some(call => call.sql === "SET LOCAL enable_nestloop=off"));
+  // Corrections and merges people made are read by the same statement the Topics page reads.
+  assert.match(insert.sql, /signal_listening_human_edits/u);
+  assert.match(insert.sql, /SELECT DISTINCT \$7::uuid,effective\.root_id FROM effective WHERE effective\.topic_key=ANY\(\$8::text\[\]\)/u);
+  assert.deepEqual(insert.params, ["00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", "00000000-0000-4000-8000-0000000000aa", 0.85,
+    ["price"], ["football"], "00000000-0000-4000-8000-000000000001", ["price", "taste"]]);
 });
