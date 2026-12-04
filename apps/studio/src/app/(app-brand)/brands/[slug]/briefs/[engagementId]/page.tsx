@@ -5,6 +5,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { AdminResourceSection, AdminStatus, AdminWorkspaceHeader } from "@/components/admin/AdminWorkspacePrimitives";
+import { BrandOsProposal } from "@/components/engagements/BrandOsProposal";
 import { BriefEditor } from "@/components/engagements/BriefEditor";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { pool } from "@/lib/db";
@@ -68,6 +69,14 @@ export default async function BrandBriefPage({ params }: { params: Promise<{ slu
         template={template}
         title={engagement.title}
       />
+
+      <AdminResourceSection subtitle={t("proposal.subtitle")} title={t("proposal.title")}>
+        <BrandOsProposal
+          approved={engagement.status !== "archived" && engagement.approved_revision !== null && engagement.approved_revision === engagement.revision}
+          brandId={brand.id}
+          engagementId={engagement.id}
+        />
+      </AdminResourceSection>
 
       <AdminResourceSection subtitle={t("history.subtitle")} title={t("history.title")}>
         <ol className="brief-history">

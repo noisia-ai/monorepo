@@ -73,7 +73,8 @@ function usageOf(json: Record<string, unknown> | null): AnthropicUsage | null {
 
 /** How many input tokens the request is. Counting is not billed. */
 export async function countAnthropicInputTokens(request: AnthropicToolRequest, deps: AnthropicDeps = {}) {
-  const { max_tokens: _maxTokens, ...countable } = request;
+  const countable: Partial<AnthropicToolRequest> = { ...request };
+  delete countable.max_tokens;
   const json = await post("/messages/count_tokens", countable, deps);
   const tokens = count(json.input_tokens);
   if (tokens === null) throw new AnthropicCallError("anthropic_response_invalid");

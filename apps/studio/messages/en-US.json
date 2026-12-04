@@ -5814,6 +5814,47 @@
       "current": "Current",
       "approved": "Approved"
     },
+    "proposal": {
+      "title": "Propose the listening setup",
+      "subtitle": "The agent reads this approved brief and proposes the category, the words people use, topics and questions. You accept or discard each one.",
+      "needsApproval": "Approve the latest revision of the brief first. The agent only reads what a person approved.",
+      "estimate": "See what it would cost",
+      "estimating": "Counting…",
+      "cost": "This call costs at most {cap}. It uses {model}.",
+      "aboveLimit": "This brief is too long for one call: it could cost {cap} and the limit is {limit}.",
+      "ask": "Ask the agent (at most {cap})",
+      "asking": "The agent is reading the brief…",
+      "spent": "This cost {cost} ({input} tokens in, {output} out).",
+      "replayed": "This answer was already paid for; it was not asked again.",
+      "empty": "The agent found nothing in the brief to propose.",
+      "category": "Category",
+      "lexicon": "Words people use",
+      "topics": "Topics to follow",
+      "questions": "Questions for every mention",
+      "from": "From “{field}”: “{quote}”",
+      "unverified": "The quote is not in the brief. It cannot be applied.",
+      "scope": {
+        "all": "Every mention",
+        "consumer_category": "Only consumers talking about the category"
+      },
+      "apply": "Apply what is ticked ({count})",
+      "applying": "Applying…",
+      "applied": "Saved: {category, plural, =0 {} other {the category, }}{lexicon, plural, one {# word} other {# words}}, {topics, plural, one {# topic} other {# topics}} and {questions, plural, one {# question} other {# questions}}.",
+      "skipped": "{count, plural, one {# was not added because it already existed or there was no room.} other {# were not added because they already existed or there was no room.}}",
+      "questionsError": "The questions were not saved ({reason}). The rest was.",
+      "errors": {
+        "engagement_not_approved": "Approve the latest revision of the brief before asking the agent.",
+        "agent_cost_above_limit": "This call could go over the limit per call. It was not made.",
+        "agent_run_in_progress": "The agent is already answering this same request. Wait a moment.",
+        "agent_run_failed": "The earlier attempt failed. Ask again.",
+        "agent_call_failed": "The agent did not answer. If the provider charged for the attempt, it is recorded.",
+        "agent_answer_invalid": "The agent answered with something that cannot be used. The cost is recorded; ask again.",
+        "anthropic_key_missing": "The provider key is not configured in this environment.",
+        "engagement_workspace_missing": "This brand has no active listening workspace yet.",
+        "engagement_brief_empty": "The approved brief is empty.",
+        "default": "It could not be done. Try again."
+      }
+    },
     "studies": {
       "title": "Studies that started from this brief",
       "empty": "No study has started from this brief yet.",

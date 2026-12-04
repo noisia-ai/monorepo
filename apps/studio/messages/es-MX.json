@@ -5814,6 +5814,47 @@
       "current": "Vigente",
       "approved": "Aprobada"
     },
+    "proposal": {
+      "title": "Proponer la configuración de escucha",
+      "subtitle": "El agente lee este brief aprobado y propone la categoría, las palabras que usa la gente, tópicos y preguntas. Tú aceptas o descartas cada una.",
+      "needsApproval": "Primero aprueba la última revisión del brief. El agente sólo lee lo que una persona aprobó.",
+      "estimate": "Ver cuánto costaría",
+      "estimating": "Contando…",
+      "cost": "Esta llamada cuesta como máximo {cap}. Usa {model}.",
+      "aboveLimit": "Este brief es demasiado largo para una sola llamada: podría costar {cap} y el tope es {limit}.",
+      "ask": "Pedir al agente (máximo {cap})",
+      "asking": "El agente está leyendo el brief…",
+      "spent": "Esto costó {cost} ({input} tokens de entrada, {output} de salida).",
+      "replayed": "Esta respuesta ya estaba pagada; no se volvió a pedir.",
+      "empty": "El agente no encontró en el brief nada que proponer.",
+      "category": "Categoría",
+      "lexicon": "Palabras que usa la gente",
+      "topics": "Tópicos a seguir",
+      "questions": "Preguntas para cada mención",
+      "from": "De «{field}»: «{quote}»",
+      "unverified": "La cita no está en el brief. No se puede aplicar.",
+      "scope": {
+        "all": "Todas las menciones",
+        "consumer_category": "Sólo consumidores que hablan de la categoría"
+      },
+      "apply": "Aplicar lo marcado ({count})",
+      "applying": "Aplicando…",
+      "applied": "Guardado: {category, plural, =0 {} other {la categoría, }}{lexicon, plural, one {# palabra} other {# palabras}}, {topics, plural, one {# tópico} other {# tópicos}} y {questions, plural, one {# pregunta} other {# preguntas}}.",
+      "skipped": "{count, plural, one {# no se agregó porque ya existía o no había espacio.} other {# no se agregaron porque ya existían o no había espacio.}}",
+      "questionsError": "Las preguntas no se guardaron ({reason}). Lo demás sí.",
+      "errors": {
+        "engagement_not_approved": "Aprueba la última revisión del brief antes de pedirle al agente.",
+        "agent_cost_above_limit": "Esta llamada podría pasar del tope por llamada. No se hizo.",
+        "agent_run_in_progress": "El agente ya está contestando esta misma petición. Espera un momento.",
+        "agent_run_failed": "El intento anterior falló. Vuelve a pedirlo.",
+        "agent_call_failed": "El agente no contestó. Si el proveedor cobró el intento, quedó registrado.",
+        "agent_answer_invalid": "El agente contestó algo que no se puede usar. El costo quedó registrado; vuelve a pedirlo.",
+        "anthropic_key_missing": "Falta configurar la llave del proveedor en este entorno.",
+        "engagement_workspace_missing": "Esta marca todavía no tiene un espacio de escucha activo.",
+        "engagement_brief_empty": "El brief aprobado está vacío.",
+        "default": "No se pudo. Inténtalo de nuevo."
+      }
+    },
     "studies": {
       "title": "Estudios que arrancaron de este brief",
       "empty": "Todavía ningún estudio arrancó de este brief.",
