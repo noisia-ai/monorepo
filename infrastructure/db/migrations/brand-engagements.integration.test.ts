@@ -68,12 +68,12 @@ test("an engagement keeps every revision of its brief and stays inside its brand
     for (const brand_id of [ids.second.brand_id, ids.foreign.brand_id]) {
       assert.deepEqual(await listBrandEngagementsV1({ ...team, brand_id }), []);
       await rejects(loadBrandEngagementV1({ ...team, brand_id, engagement_id: created.id }), "engagement_not_found", 404);
-      await rejects(saveBrandEngagementBriefV1({ ...team, brand_id, engagement_id: created.id, expected_revision: 1, ...template, answers: {} }),
+      await rejects(saveBrandEngagementBriefV1({ ...team, brand_id, engagement_id: created.id, expected_revision: 1, expected_title: "Air fryers in Mexico", ...template, answers: {} }),
         "engagement_not_found", 404);
     }
 
     // A save needs the revision it edited; a stale one writes nothing.
-    const edit = { ...team, engagement_id: created.id, ...template };
+    const edit = { ...team, engagement_id: created.id, expected_title: "Air fryers in Mexico", ...template };
     await rejects(saveBrandEngagementBriefV1({ ...edit, expected_revision: 0, answers: { competitors: "Kitchen Co" } }), "engagement_revision_conflict", 409);
     const saved = await saveBrandEngagementBriefV1({ ...edit, expected_revision: 1, note: "after the workshop",
       answers: { business_question: "What makes people try an air fryer?", competitors: "Kitchen Co" },
@@ -91,6 +91,20 @@ test("an engagement keeps every revision of its brief and stays inside its brand
     assert.equal(loaded.revisions[0]!.created_by?.id, ids.actors.internal);
     assert.deepEqual(loaded.revisions[0]!.field_sources, { competitors: { by: "agent", quote: "we mostly lose to Kitchen Co", verified: true } });
     assert.deepEqual(loaded.revisions[1]!.answers, { business_question: "What makes people try an air fryer?" });
+
+    // A rename adds no revision, so the name is checked on its own: a form opened
+    // before the rename cannot put the old name back, even if it only edits an answer.
+    const renamed = await saveBrandEngagementBriefV1({ ...edit, expected_revision: 2, title: "Air fryers in Mexico, 2027",
+      answers: { business_question: "What makes people try an air fryer?", competitors: "Kitchen Co" },
+      field_sources: { competitors: { by: "agent", quote: "we mostly lose to Kitchen Co", verified: true } } });
+    assert.equal(renamed.title, "Air fryers in Mexico, 2027");
+    assert.equal(renamed.revision, 2);
+    await rejects(saveBrandEngagementBriefV1({ ...edit, expected_revision: 2, answers: { competitors: "Fry House" } }), "engagement_revision_conflict", 409);
+    await rejects(saveBrandEngagementBriefV1({ ...edit, expected_revision: 2, title: "Air fryers in Mexico", answers: { competitors: "Kitchen Co" } }),
+      "engagement_revision_conflict", 409);
+    await rejects(saveBrandEngagementBriefV1({ ...edit, expected_title: undefined, expected_revision: 2, answers: {} }), "engagement_title_invalid", 422);
+    assert.equal((await loadBrandEngagementV1({ ...team, engagement_id: created.id })).engagement.title, "Air fryers in Mexico, 2027");
+    edit.expected_title = "Air fryers in Mexico, 2027";
 
     // Only the revision on screen can be marked as good.
     await rejects(approveBrandEngagementBriefV1({ ...team, engagement_id: created.id, revision: 1 }), "engagement_revision_conflict", 409);
@@ -129,7 +143,7 @@ test("an engagement keeps every revision of its brief and stays inside its brand
     // An archived engagement is kept, listed last, and no longer edited.
     assert.equal((await archiveBrandEngagementV1({ ...team, engagement_id: second.id })).status, "archived");
     assert.deepEqual((await listBrandEngagementsV1(team)).map(row => row.id), [created.id, second.id]);
-    await rejects(saveBrandEngagementBriefV1({ ...team, engagement_id: second.id, expected_revision: 1,
+    await rejects(saveBrandEngagementBriefV1({ ...team, engagement_id: second.id, expected_revision: 1, expected_title: "Monthly report",
       template_key: "brand_report", template_version: 1, answers: { cadence: ["monthly"] } }), "engagement_archived", 409);
 
     // The database itself refuses what the code should never try.
@@ -213,7 +227,7 @@ test("two people saving the same brief at once take turns, and only one of them 
     const template = { template_key: "brand_study", template_version: 1 };
     const created = await createBrandEngagementV1({ ...team, kind: "brand_study", title: "Air fryers", ...template });
     const saves = await Promise.allSettled(["Kitchen Co", "Fry House", "Crisp Works"].map(competitors =>
-      saveBrandEngagementBriefV1({ ...team, engagement_id: created.id, expected_revision: 1, ...template, answers: { competitors } })));
+      saveBrandEngagementBriefV1({ ...team, engagement_id: created.id, expected_revision: 1, expected_title: "Air fryers", ...template, answers: { competitors } })));
     const won = saves.filter(save => save.status === "fulfilled");
     const lost = saves.filter(save => save.status === "rejected") as PromiseRejectedResult[];
     assert.equal(won.length, 1, "exactly one of the three saves is written");

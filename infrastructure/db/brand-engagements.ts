@@ -267,12 +267,14 @@ export async function createBrandEngagementWithClientV1(client: Queryable, args:
 }
 
 /**
- * Saves the brief as a new revision. The caller says which revision it edited;
- * if someone saved in between, nothing is written and the caller is told.
+ * Saves the brief as a new revision. The caller says which revision it edited
+ * and which name the engagement had when it was opened; if someone saved or
+ * renamed in between, nothing is written and the caller is told. A rename
+ * does not add a revision, so the name is checked on its own.
  * Saving content identical to the last revision adds nothing.
  */
 export async function saveBrandEngagementBriefV1(args: Scope & {
-  engagement_id: string; expected_revision: number; template_key: unknown; template_version: unknown;
+  engagement_id: string; expected_revision: number; expected_title: unknown; template_key: unknown; template_version: unknown;
   answers: unknown; field_sources?: unknown; provenance?: "human" | "agent"; note?: unknown; title?: unknown;
 }) {
   return transaction(args.database, async client => {
@@ -281,6 +283,9 @@ export async function saveBrandEngagementBriefV1(args: Scope & {
     if (row.status === "archived") fail("engagement_archived");
     const before = await latestRevision(client, row.id);
     if ((before?.revision ?? 0) !== args.expected_revision) fail("engagement_revision_conflict");
+    if (typeof args.expected_title !== "string") fail("engagement_title_invalid", 422);
+    // A form opened before someone renamed the engagement would put the old name back.
+    if (args.expected_title.trim() !== row.title) fail("engagement_revision_conflict");
     const chosen = template(args);
     const content = normalizeBrandBriefContentV1(args);
     if (args.title !== undefined) {
