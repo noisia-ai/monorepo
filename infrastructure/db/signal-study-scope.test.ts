@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { signalListeningBaseConfigurationV1, SIGNAL_STUDY_TB_TEMPLATE_V3_5, SIGNAL_STUDY_TB_TEMPLATE_V3_6 } from "@noisia/query-engine";
-import { countSignalStudyCutV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, recountSignalStudyV1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
+import { countSignalStudyCutV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, recountSignalStudyV1, setAsideSignalStudyMotivesV1,
+  type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
 
 type Call = { sql: string; params: unknown[] };
 const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
@@ -114,4 +115,20 @@ test("a finished study is counted again with its own template when none is given
   // Today's template only when it is passed; its questions differ from the ones this study asked, so it is refused.
   await assert.rejects(recountSignalStudyV1({ database: fake(answers).database, ...args, template: SIGNAL_STUDY_TB_TEMPLATE_V3_6 }),
     (error: { code?: string }) => error.code === "study_recount_questions_differ");
+});
+
+test("motives set aside leave the study in the same transaction that moves it on, and only under its lease", async () => {
+  const held = { id: "00000000-0000-4000-8000-000000000001", lease_token: "00000000-0000-4000-8000-0000000000cc" };
+  const { calls, database } = fake(call => call.sql.startsWith("UPDATE signal_studies") ? [{}] : undefined);
+  await setAsideSignalStudyMotivesV1(database, held, ["rare", "flavour"], "checked", { literal_use: { min: 0.7 } });
+  const statements = calls.map(call => call.sql.split(/\s+/u).slice(0, 2).join(" "));
+  assert.deepEqual(statements, ["BEGIN", "SET LOCAL", "UPDATE signal_studies", "DELETE FROM", "COMMIT"]);
+  assert.deepEqual(calls[2]!.params.slice(0, 3), [held.id, held.lease_token, "checked"]);
+  assert.deepEqual(calls[3]!.params, [held.id, ["rare", "flavour"]]);
+  const none = fake(call => call.sql.startsWith("UPDATE signal_studies") ? [{}] : undefined);
+  await setAsideSignalStudyMotivesV1(none.database, held, [], "motives_asked", {});
+  assert.equal(none.calls.some(call => call.sql.startsWith("DELETE")), false, "nothing to remove, nothing removed");
+  const lost = fake(call => call.sql.startsWith("UPDATE signal_studies") ? [] : undefined);
+  await assert.rejects(setAsideSignalStudyMotivesV1(lost.database, held, ["rare"], "checked", {}), /study_lease_lost/u);
+  assert.equal(lost.calls.some(call => call.sql.startsWith("DELETE")), false);
 });

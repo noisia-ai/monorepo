@@ -150,7 +150,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     const cut: SignalStudyCutV1 = { ...kept, ...(lines ? { direction_lines: lines } : {}) }, id = randomUUID();
     // The scope travels with the posts it kept, so the count says what its cut was made of.
     const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done", "lexicon_matched", "scope_lexicon",
-      "category_topics"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
+      "category_topics", "grouping", "motive_support"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,jsonb_build_object('idempotency_key',$13::text,'recount_of',$14::text))`,
       [id, args.workspace_id, source.base_map_id, source.configuration_id, source.lexicon_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(source.subject),
@@ -536,6 +536,19 @@ export async function rewordSignalStudyMotivesV1(database: Database, study: Sign
   });
 }
 
+/**
+ * Sets motives of a study aside before it is finished: they leave its motives, so nothing counts, reads or carries them
+ * further, and the note of why, with the step the study goes on from, is written in the same transaction.
+ */
+export async function setAsideSignalStudyMotivesV1(database: Database, study: Pick<SignalStudyV1, "id" | "lease_token">, motive_keys: string[],
+  step: SignalStudyStepV1, state: Record<string, unknown>) {
+  await shared.transaction(database, async client => {
+    const updated = await client.query(`UPDATE signal_studies SET step=$3,state=state||$4::jsonb,lease_until=now()+${LEASE},updated_at=now()
+      WHERE id=$1 AND lease_token=$2 AND status='running'`, [study.id, study.lease_token, step, json(state)]);
+    if (updated.rowCount !== 1) throw new Error("study_lease_lost");
+    if (motive_keys.length) await client.query("DELETE FROM signal_study_motives WHERE study_id=$1 AND motive_key=ANY($2::text[])", [study.id, motive_keys]);
+  });
+}
 export type SignalStudyMembershipV1 = { root_id: string; motive_key: string };
 /** Roots confirmed for each motive: the classifier said yes at or above the approval threshold. */
 export async function readSignalStudyMembershipsV1(database: Database, study: SignalStudyV1): Promise<SignalStudyMembershipV1[]> {

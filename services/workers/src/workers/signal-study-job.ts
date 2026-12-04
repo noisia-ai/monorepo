@@ -3,7 +3,7 @@ import type { Pool } from "pg";
 import {
   advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, countSignalStudyStumbleV1, finishSignalStudyV1, getSignalStudyV1,
   listSignalStudyMotivesV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
-  recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1,
+  recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
   signalStudyRulesOfV1,
 } from "@noisia/db";
@@ -11,7 +11,8 @@ import {
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
   decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
-  signalStudyCommonLineRulesV1, signalStudyCutIsScopedV1, signalStudyMentionKappaV1, signalStudyPermissionForLayerV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1, SIGNAL_STUDY_MENTION_LAYERS_SCHEMA_V1, SIGNAL_STUDY_MOTIVES_SCHEMA_V1,
+  planSignalStudyGroupingV1, signalStudyCommonLineRulesV1, signalStudyCutIsScopedV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
+  signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
 import { createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
@@ -90,7 +91,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
   if (!fresh) throw new Error("study_unavailable");
   const study: SignalStudyV1 = { ...fresh, lease_token: args.study.lease_token }, template = study.methodology, rules = signalStudyRulesOfV1(study);
   const state = study.state as { groups?: StoredGroup[]; motives?: StoredMotive[]; contrast_done?: boolean; directed_roots?: number; lexicon_matched?: number | null;
-    scope_lexicon?: number };
+    scope_lexicon?: number; motive_support?: unknown };
   const system = (part: keyof typeof template.editorial) => `${template.editorial.base}\n\n${template.editorial[part]}`;
 
   if (study.step === "created") {
@@ -117,7 +118,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     const rows = await readSignalStudyAxesV1(database, study);
     const axes = new Map(rows.map(row => [row.root_id, resolveSignalStudyAxesV1(study.subject, row, rules)]));
     const pool = rows.filter(row => signalStudyInMotivePoolV1(template, axes.get(row.root_id)!)).map(row => row.root_id);
-    const groups: StoredGroup[] = [];
+    const groups: StoredGroup[] = [], grouping: Array<Record<string, unknown>> = [];
     if (pool.length >= rules.min_group * 2) {
       const texts: string[] = [], ids: string[] = [], chunks: Float32Array[] = [];
       let dimensions = 0;
@@ -132,23 +133,33 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       }
       const vectors = new Float32Array(ids.length * dimensions);
       chunks.forEach((chunk, index) => vectors.set(chunk, index * dimensions));
-      const wanted = Math.max(rules.min_groups, Math.min(rules.max_groups, Math.round(ids.length / rules.roots_per_group)));
-      // Posts without a vector cannot be grouped: with too few left there are no groups, and the study says so.
-      const clustered = ids.length >= rules.min_group * 2 ? clusterSignalListeningOrphansV1({ vectors, dimensions, groups: wanted })
-        : { assignments: new Int32Array(0), similarities: new Float32Array(0), centroids: new Float32Array(0) };
-      const members = new Map<number, number[]>();
-      clustered.assignments.forEach((group, row) => { const list = members.get(group); if (list) list.push(row); else members.set(group, [row]); });
-      [...members].filter(([, list]) => list.length >= rules.min_group).sort((a, b) => b[1].length - a[1].length).forEach(([group, list], index) => {
+      // Posts without a vector cannot be grouped: with too few left there are no groups, and the study says so. A template
+      // that groups by direction groups the posts that pull and those that hold back apart; otherwise the pool is one part.
+      const found: Array<{ rows: number[]; centroid: number[]; similarity: Map<number, number> }> = [];
+      for (const part of planSignalStudyGroupingV1(ids.map(id => signalStudyPoolSideV1(axes.get(id)!)), rules)) {
+        if (!part.groups) { grouping.push({ side: part.side, posts: part.rows.length, groups: 0, kept: 0, posts_in_kept_groups: 0 }); continue; }
+        const own = new Float32Array(part.rows.length * dimensions);
+        part.rows.forEach((row, index) => own.set(vectors.subarray(row * dimensions, (row + 1) * dimensions), index * dimensions));
+        const clustered = clusterSignalListeningOrphansV1({ vectors: own, dimensions, groups: part.groups });
+        const members = new Map<number, number[]>(), similarity = new Map<number, number>();
+        clustered.assignments.forEach((group, index) => {
+          const row = part.rows[index]!, list = members.get(group); similarity.set(row, clustered.similarities[index]!);
+          if (list) list.push(row); else members.set(group, [row]);
+        });
+        const kept = [...members].filter(([, list]) => list.length >= rules.min_group);
+        for (const [group, list] of kept) found.push({ rows: list, centroid: Array.from(clustered.centroids.subarray(group * dimensions, (group + 1) * dimensions)), similarity });
+        grouping.push({ side: part.side, posts: part.rows.length, groups: part.groups, kept: kept.length, posts_in_kept_groups: kept.reduce((sum, [, list]) => sum + list.length, 0) });
+      }
+      found.sort((a, b) => b.rows.length - a.rows.length).forEach(({ rows: list, centroid, similarity }, index) => {
         const group_key = `group_${index + 1}`;
-        const sampled = list.map(row => ({ root_id: ids[row]!, text: texts[row]!, similarity: clustered.similarities[row]! }));
+        const sampled = list.map(row => ({ root_id: ids[row]!, text: texts[row]!, similarity: similarity.get(row)! }));
         const sample = (pass: "a" | "b") => sampleSignalStudyGroupV1({ group_key, members: sampled, random: rules.random_sample, far: rules.far_sample, pass, excerpt_chars: rules.excerpt_chars });
-        groups.push({ group_key, roots: list.length, directions: count(list.map(row => axes.get(ids[row]!)!.direction)), sample: sample("a"), sample_b: sample("b"),
-          centroid: Array.from(clustered.centroids.subarray(group * dimensions, (group + 1) * dimensions)) });
+        groups.push({ group_key, roots: list.length, directions: count(list.map(row => axes.get(ids[row]!)!.direction)), sample: sample("a"), sample_b: sample("b"), centroid });
       });
     }
     // Posts that only help to discover motives are grouped and named with the rest and counted nowhere.
     await advanceSignalStudyV1(database, study, "grouped", { groups, pool_roots: pool.length, pool_discovery_only_roots: pool.filter(root => axes.get(root)!.discovery).length,
-      directed_roots: rows.filter(row => axes.get(row.root_id)!.direction !== "none").length });
+      directed_roots: rows.filter(row => axes.get(row.root_id)!.direction !== "none").length, ...(rules.group_by_direction ? { grouping } : {}) });
     return "continue";
   }
 
@@ -156,11 +167,12 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     const groups = state.groups ?? [];
     let motives: StoredMotive[] = [], naming: Record<string, unknown> = { groups: 0 };
     if (groups.length) {
-      const output = await agentStep({ database, study, agent: args.agent, key: "motives", system: system("motives"), schema: SIGNAL_STUDY_MOTIVES_SCHEMA_V1,
+      const output = await agentStep({ database, study, agent: args.agent, key: "motives", system: system("motives"), schema: signalStudyMotivesSchemaV1(template),
         payload: buildSignalStudyMotivesPayloadV1({ subject: study.subject, groups }) });
       const named = applySignalStudyMotivesV1({ groups, output });
       motives = named.motives;
-      naming = { groups: groups.length, motives: motives.length, insufficient_groups: named.insufficient_groups, uncovered_groups: named.uncovered_groups, rejected: named.rejected };
+      naming = { groups: groups.length, motives: motives.length, insufficient_groups: named.insufficient_groups, uncovered_groups: named.uncovered_groups, rejected: named.rejected,
+        ...(template.rules.motive_literal_min === undefined ? {} : { non_consumption_groups: named.non_consumption_groups }) };
     }
     const byKey = new Map(groups.map(group => [group.group_key, group]));
     await saveSignalStudyMotivesV1(database, study, motives.map(motive => {
@@ -193,6 +205,18 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       return "continue";
     }
     const motives = await listSignalStudyMotivesV1(database, study.id), memberships = await readSignalStudyMembershipsV1(database, study);
+    // Before anything is paid for them, a motive too small to stand, or the same reason as a larger one, is set aside, once.
+    const supported = rules.motive_min_mentions !== undefined || rules.motive_min_share !== undefined || rules.motive_merge_overlap !== undefined;
+    if (supported && state.motive_support === undefined) {
+      const subject = new Set((await readSignalStudyAxesV1(database, study)).filter(row => { const read = resolveSignalStudyAxesV1(study.subject, row, rules);
+        return read.direction !== "none" && read.aggregate === "subject"; }).map(row => row.root_id));
+      const members = new Map<string, Set<string>>();
+      for (const row of memberships) if (subject.has(row.root_id)) members.set(row.motive_key, (members.get(row.motive_key) ?? new Set()).add(row.root_id));
+      const support = signalStudyMotiveSupportV1({ motive_keys: motives.map(motive => motive.motive_key), members, subject_roots: subject.size, rules });
+      await setAsideSignalStudyMotivesV1(database, study, motives.map(motive => motive.motive_key).filter(key => !support.kept.includes(key)), study.step,
+        { motive_support: { ...support, subject_roots: subject.size } });
+      return "continue";
+    }
     const sizes = count(memberships.map(row => row.motive_key));
     // Layers are not read yet: here only a motive that holds more than half of the cut is rewritten.
     const dominance = signalStudyDominanceV1({ template, directed_roots: state.directed_roots ?? 0, layer_roots: {},
@@ -241,14 +265,14 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     }
     const posts: SignalStudyLayerPostV1[] = picked.flatMap((item, index) => texts.has(item.root_id)
       ? [{ id: `p${index + 1}`, motive_key: item.motive_key, text: cutSignalStudyTextV1(texts.get(item.root_id)!, 600) }] : []);
-    let stability: Record<string, unknown> = { unit: "posts", n: 0, kappa: null, agreement: null };
+    let stability: Record<string, unknown> = { unit: "posts", n: 0, kappa: null, agreement: null }, literal: ReturnType<typeof signalStudyMotiveLiteralV1> | null = null;
     if (posts.length) {
       const named = motives.map(motive => ({ motive_key: motive.motive_key, ...wordingOf(motive) }));
       // Kept under their own names: a study made before the layer was read by post holds readings by motive under the
       // old ones, in another shape, and takes these readings again instead of failing on them.
       const reading = async (key: "layers_a" | "layers_b") => applySignalStudyMentionLayersV1({ posts, output: await agentStep({ database, study, agent: args.agent,
         key: key === "layers_a" ? "post_layers_a" : "post_layers_b",
-        system: system("layers"), schema: SIGNAL_STUDY_MENTION_LAYERS_SCHEMA_V1,
+        system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
         payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named, posts, order: key }) }) });
       const first = await reading("layers_a"), second = await reading("layers_b");
       const agreement = signalStudyMentionKappaV1(first, second), both = decideSignalStudyMotiveLayersV1({ template, posts, readings: [first, second] });
@@ -258,7 +282,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       if (rules.layer_tiebreak_reading && open.length && study.cap_micro_usd - study.spent_micro_usd >= AGENT_STEP_MIN_MICRO_USD) {
         const again = posts.filter(post => open.includes(post.motive_key));
         const third = applySignalStudyMentionLayersV1({ posts: again, output: await agentStep({ database, study, agent: args.agent, key: "post_layers_c",
-          system: system("layers"), schema: SIGNAL_STUDY_MENTION_LAYERS_SCHEMA_V1,
+          system: system("layers"), schema: signalStudyMentionLayersSchemaV1(template),
           payload: buildSignalStudyMentionLayersPayloadV1({ template, subject: study.subject, motives: named.filter(motive => open.includes(motive.motive_key)), posts: again, order: "layers_c" }) }) });
         const settled = decideSignalStudyMotiveLayersV1({ template, posts: again, readings: [first, second, third], lead: rules.layer_tiebreak_margin });
         decided = both.map(item => settled.find(other => other.motive_key === item.motive_key) ?? item);
@@ -266,19 +290,28 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       }
       await setSignalStudyMotiveLayersV1(database, study, decided.map(item => ({ motive_key: item.motive_key, layer: item.layer, permission: item.permission,
         layer_record: { unit: "posts", posts: item.posts, votes: item.votes, share: item.share, proofs: item.proofs } })));
+      // A motive whose posts the two readings mostly found not about consuming the subject is set aside below.
+      if (rules.motive_literal_min !== undefined) literal = signalStudyMotiveLiteralV1({ posts, readings: [first, second], min: rules.motive_literal_min });
       const without = [...first.values(), ...second.values()].filter(item => item.downgraded !== null).length;
       stability = { unit: "posts", n: agreement.n, kappa: agreement.kappa, agreement: agreement.agreement, kappa_min: rules.kappa_min,
         readings_without_literal_proof: without, motives_without_majority: decided.filter(item => item.layer === "unclear").map(item => item.motive_key),
         ...(tiebreak ? { third_reading: tiebreak } : {}) };
     }
     // Reported, not acted on: a layer that holds more than half of the cut.
-    const after = await listSignalStudyMotivesV1(database, study.id), layerOf = new Map(after.map(motive => [motive.motive_key, motive.layer]));
+    const aside = new Set((literal ?? []).filter(item => !item.stands).map(item => item.motive_key));
+    const after = (await listSignalStudyMotivesV1(database, study.id)).filter(motive => !aside.has(motive.motive_key)), layerOf = new Map(after.map(motive => [motive.motive_key, motive.layer]));
     const inLayer = new Map<string, Set<string>>();
-    for (const row of memberships) { const layer = layerOf.get(row.motive_key) ?? "unclear", roots = inLayer.get(layer); if (roots) roots.add(row.root_id); else inLayer.set(layer, new Set([row.root_id])); }
+    for (const row of memberships) {
+      if (aside.has(row.motive_key)) continue;
+      const layer = layerOf.get(row.motive_key) ?? "unclear", roots = inLayer.get(layer); if (roots) roots.add(row.root_id); else inLayer.set(layer, new Set([row.root_id]));
+    }
     // Counted here, not taken from an earlier step: a study counted again under new lines starts at this step.
     const directedNow = rows.filter(row => resolveSignalStudyAxesV1(study.subject, row, rules).direction !== "none").length;
     const dominant_layers = [...inLayer].filter(([, roots]) => roots.size / Math.max(1, directedNow) > rules.dominance_max).map(([layer]) => layer).sort();
-    await advanceSignalStudyV1(database, study, "checked", { layer_stability: stability, checks: { ...(study.state.checks as Record<string, unknown> | undefined ?? {}), dominant_layers } });
+    const checked = { layer_stability: stability, checks: { ...(study.state.checks as Record<string, unknown> | undefined ?? {}), dominant_layers } };
+    // The motives set aside leave in the same write that moves the study on, so a restart never reads the layers of other posts.
+    if (literal) await setAsideSignalStudyMotivesV1(database, study, [...aside].sort(), "checked", { ...checked, literal_use: { min: rules.motive_literal_min, motives: literal } });
+    else await advanceSignalStudyV1(database, study, "checked", checked);
     return "continue";
   }
 
@@ -363,7 +396,9 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       counted_as: count(directed.map(row => axes.get(row.root_id)!.aggregate)) },
     // Motives were discovered on more posts than are counted: those with a direction sure enough to group, below the line that counts.
     discovery: { grouped_mentions: Number(study.state.pool_roots ?? 0), of_them_counted: Number(study.state.pool_roots ?? 0) - Number(study.state.pool_discovery_only_roots ?? 0),
-      of_them_only_for_discovery: Number(study.state.pool_discovery_only_roots ?? 0) },
+      of_them_only_for_discovery: Number(study.state.pool_discovery_only_roots ?? 0),
+      // How each side of the pool was grouped, when posts that pull and posts that hold back are grouped apart.
+      ...(study.state.grouping ? { grouping: study.state.grouping } : {}) },
     directed: { mentions: directed.length, about_the_subject: subjectRoots.size,
       // How the posts that count toward the subject were used, as the use question read them.
       about_the_subject_by_use: count(directed.filter(row => subjectRoots.has(row.root_id)).map(row => row.use)),
@@ -379,6 +414,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       at_the_common_line: { line: rules.direction_min_probability, ...balance(root => atCommon.get(root)!) },
       counted_below_the_common_line: [...subjectRoots].filter(root => atCommon.get(root)!.direction === "none").length },
     layer_stability: study.state.layer_stability ?? null, checks: study.state.checks ?? null, naming: study.state.naming ?? null,
+    // Motives set aside before the result: too small, the same reason as a larger one, or not about consuming the subject.
+    ...(study.state.motive_support ? { motive_support: study.state.motive_support } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
     motives: motiveRows, layers,
     competitor: { mentions: directed.filter(row => axes.get(row.root_id)!.aggregate === "competitor").length,
       motives: motiveRows.filter(motive => motive.competitor_mentions > 0).map(motive => ({ motive_key: motive.motive_key, mentions: motive.competitor_mentions })) },
