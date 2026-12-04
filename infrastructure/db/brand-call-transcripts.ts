@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from "pg";
 
 import { isoTimestampV1, NOISIA_TEAM_ROLES_SQL_V1 } from "./brand-common";
+import { BRAND_INTAKE_AGENT_STALE_SECONDS_V1 } from "./brand-intake-agent-runs";
 
 /**
  * The record of a call transcript (migration 0302).
@@ -140,10 +141,22 @@ export async function recordBrandCallTranscriptTextV1(args: {
 
 /**
  * Ties a transcript to the brand that was created from it, inside the
- * transaction that creates the brand. Only its uploader ties it, and only once.
+ * transaction that creates the brand. Only its uploader ties it, and only
+ * once, and never while a paid reading of it is still open.
  */
 export async function linkBrandCallTranscriptWithClientV1(client: Queryable, args: { actor_user_id: string; brand_id: string; transcript_id: string }) {
   if (!UUID.test(args.brand_id) || !UUID.test(args.transcript_id) || !UUID.test(args.actor_user_id)) fail("transcript_scope_invalid", 422);
+  // The lock a reading takes when it is reserved: a reading cannot start while the call changes hands.
+  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('brand-intake-agent-transcript:'||$1,0))", [args.transcript_id]);
+  // A reading still open names no brand. Once the call belongs to one, the receipts' guard would refuse to settle
+  // it, and a paid answer would be lost. One nobody came back for is closed at its cap first; one still within
+  // its time is waited for: the call is not tied until it ends.
+  await client.query(
+    `UPDATE brand_intake_agent_runs SET status='outcome_unknown', error_code='abandoned', cost_micro_usd=cap_micro_usd, completed_at=clock_timestamp()
+     WHERE transcript_id=$1::uuid AND status='reserved' AND created_at < clock_timestamp() - make_interval(secs => $2::int)`,
+    [args.transcript_id, BRAND_INTAKE_AGENT_STALE_SECONDS_V1]);
+  const reading = (await client.query("SELECT 1 FROM brand_intake_agent_runs WHERE transcript_id=$1::uuid AND status='reserved' LIMIT 1", [args.transcript_id])).rows[0];
+  if (reading) fail("transcript_reading_in_progress");
   const row = (await client.query<Row>(
     `UPDATE brand_call_transcripts SET brand_id=$2::uuid, linked_at=clock_timestamp()
      WHERE id=$1::uuid AND uploaded_by_user_id=$3::uuid AND brand_id IS NULL AND status <> 'deleted' RETURNING ${COLUMNS}`,

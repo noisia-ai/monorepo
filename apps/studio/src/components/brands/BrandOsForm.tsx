@@ -213,6 +213,8 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
         body: JSON.stringify({ ...createPayload, preparation: intent })
       });
       const json = await res.json().catch(() => ({}));
+      // A reading of the call started elsewhere is still open: nothing was created, and the reason is said.
+      if (!res.ok && json?.error === "transcript_reading_in_progress") throw new Error(tCall("waitForCall"));
       if (!res.ok) throw new Error(formatApiError(json, t("fallbackCreateError"), t("fieldFallback"), t("invalidFallback")));
       preparation.accepted("create-brand");
       // A brand born with its first engagement opens on that engagement's brief, where the accepted answers can be read and approved.

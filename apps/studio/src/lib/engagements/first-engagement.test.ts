@@ -55,6 +55,8 @@ test("the creation form sends the first engagement with the brand, and only the 
   assert.match(form, /type="submit" disabled=\{isSubmitting \|\| callBusy\}/u);
   assert.match(form, /onBusyChange=\{setCallBusy\}/u);
   assert.match(read("../../components/engagements/CallIntake.tsx"), /useEffect\(\(\) => \{ onBusyChange\(busy !== null\); \}, \[busy, onBusyChange\]\);/u);
+  // A reading open in another tab refuses the creation on the server, and the form says why.
+  assert.match(form, /if \(!res\.ok && json\?\.error === "transcript_reading_in_progress"\) throw new Error\(tCall\("waitForCall"\)\);/u);
   // A missing name is said before anything is sent.
   const refusal = form.indexOf('if ("error" in first) { setError(tCall("titleRequired")); return; }'), sent = form.indexOf('fetch("/api/brands"');
   assert.ok(refusal > 0 && sent > refusal);

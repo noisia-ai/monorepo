@@ -97,6 +97,16 @@ test("a transcript belongs to its uploader until it is tied to a brand, and then
       estimated_input_tokens: 16_000, max_output_tokens: 8_192 });
     assert.deepEqual([reservation.state, reservation.run.transcript_id, reservation.run.brand_id], ["reserved", id, null]);
 
+    // While that reading is open the call is not tied: its receipt names no brand and could not be settled afterwards.
+    const tie = async (work: () => Promise<unknown>) => {
+      await scoped.query("SAVEPOINT tie_attempt");
+      try { return await work(); } finally { await scoped.query("ROLLBACK TO SAVEPOINT tie_attempt").catch(() => undefined); }
+    };
+    await tie(() => rejects(linkBrandCallTranscriptWithClientV1(scoped, { actor_user_id: uploader, brand_id: ids.first.brand_id, transcript_id: id }),
+      "transcript_reading_in_progress", 409));
+    assert.equal((await loadBrandCallTranscriptV1({ database, actor_user_id: uploader, transcript_id: id })).brand_id, null);
+    await failBrandIntakeAgentRunV1({ database, actor_user_id: uploader, run_id: reservation.run.id, error_code: "agent_call_failed", charged: "none" });
+
     // It is tied to a brand by its uploader, once, and then the team reads it there.
     await rejects(linkBrandCallTranscriptWithClientV1(scoped, { actor_user_id: colleague, brand_id: ids.first.brand_id, transcript_id: id }), "transcript_not_found", 404);
     const linked = await linkBrandCallTranscriptWithClientV1(scoped, { actor_user_id: uploader, brand_id: ids.first.brand_id, transcript_id: id });
@@ -141,6 +151,9 @@ test("the first engagement and its call are written through a real Drizzle trans
       // Why this test exists: inside this transaction a moment arrives as the text the database wrote, not as a date.
       const raw = await tx.execute(sql`SELECT clock_timestamp() AS moment`) as unknown as { rows: Array<{ moment: unknown }> };
       assert.equal(typeof raw.rows[0]!.moment, "string");
+
+      // The reading ends before the brand is created: the form does not let it be otherwise.
+      await failBrandIntakeAgentRunV1({ database, actor_user_id: founder, run_id: paid.run.id, error_code: "agent_call_failed", charged: "none" });
 
       const client = pgClientOnDrizzleV1(tx) as unknown as PoolClient;
       const engagement = await createBrandEngagementWithClientV1(client, {
