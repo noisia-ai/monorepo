@@ -10,6 +10,7 @@ import { BrandMonitoringJourney } from "@/components/brands/BrandMonitoringJourn
 import { CompetitorManager } from "@/components/brands/CompetitorManager";
 import { KnowledgeBaseManager } from "@/components/brands/KnowledgeBaseManager";
 import { requirePortalUser } from "@/lib/auth/guards";
+import { redirectLegacyBrand } from "@/lib/navigation/legacy-redirects";
 import { loadClientBrandContextAccessV1 } from "@/lib/auth/client-brand-self-service-server";
 import { getBrandDetailForUser } from "@/lib/data/brands";
 import { loadClientBrandWorkspaceEntryV1 } from "@/lib/data-os/workspace-management-entry";
@@ -22,6 +23,7 @@ export default async function ClientBrandOsPage({ params }: { params: Promise<{ 
   const session = await requirePortalUser(`/signal/${encodeURIComponent(outputId)}/manage/brand-os`);
   const entry = await loadClientBrandWorkspaceEntryV1(session.appUser, outputId);
   if (!entry || !entry.canManageBrandContext) notFound();
+  await redirectLegacyBrand(session.appUser, entry.brandId, "brand-context");
   const [authority, brand, t] = await Promise.all([
     loadClientBrandContextAccessV1(session.appUser, entry.brandId),
     getBrandDetailForUser(session.appUser, entry.brandId),

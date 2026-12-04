@@ -7,6 +7,7 @@ import { BrandMonitoringJourney } from "@/components/brands/BrandMonitoringJourn
 import { ClientBrandWorkspaceData } from "@/components/brands/ClientBrandWorkspaceData";
 import { SignalV2ModuleHeader } from "@/components/signal-v2/SignalV2ModuleHeader";
 import { requirePortalUser } from "@/lib/auth/guards";
+import { redirectLegacyBrand } from "@/lib/navigation/legacy-redirects";
 import { loadClientBrandWorkspaceEntryV1 } from "@/lib/data-os/workspace-management-entry";
 import { loadWorkspaceCorpusReadinessForActorV1 } from "@/lib/data-os/workspace-corpus-readiness";
 import { pool } from "@/lib/db";
@@ -20,6 +21,7 @@ export default async function ClientBrandDataPage({ params }: { params: Promise<
     requirePortalUser(`/signal/${encodeURIComponent(outputId)}/manage/data`)]);
   const entry = await loadClientBrandWorkspaceEntryV1(session.appUser, outputId);
   if (!entry) notFound();
+  await redirectLegacyBrand(session.appUser, entry.brandId, "sources");
   const [summaries, readiness] = await Promise.all([
     loadAdminWorkspaceCorpusSummariesV1({ queryable: pool, workspace_ids: [entry.workspaceId], actor_user_id: session.appUser.id }),
     loadWorkspaceCorpusReadinessForActorV1({ queryable: pool, workspaceId: entry.workspaceId, actorUserId: session.appUser.id })

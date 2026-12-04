@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+import { pathToFileURL } from "node:url";
+
+import { APP_BRAND_SECTIONS } from "./app-navigation";
+import {
+  appBrandPathWithSearch,
+  appSectionForLegacySignalWorkspace,
+  appSectionForLegacyStudioBrand
+} from "./legacy-routes";
+
+const APP_DIR = path.resolve(import.meta.dirname, "../../app");
+
+test("each old Studio brand screen with a home in the app points to it", () => {
+  assert.equal(appSectionForLegacyStudioBrand(""), "overview");
+  assert.equal(appSectionForLegacyStudioBrand("/"), "overview");
+  assert.equal(appSectionForLegacyStudioBrand("/data"), "sources");
+  assert.equal(appSectionForLegacyStudioBrand("/data/"), "sources");
+  assert.equal(appSectionForLegacyStudioBrand("/data/mentions"), "sources-mentions");
+  assert.equal(appSectionForLegacyStudioBrand("/topics"), "knowledge-setup");
+  assert.equal(appSectionForLegacyStudioBrand("/reports"), "deliverables-manage");
+  assert.equal(appSectionForLegacyStudioBrand("/settings"), "brand-settings");
+  assert.equal(appSectionForLegacyStudioBrand("/brand-os"), "brand-context");
+});
+
+test("old Studio screens without a home in the app stay where they are", () => {
+  for (const rest of ["/edit", "/data/review", "/data/discovery-review", "/data/governed-views", "/reports/runs/abc", "/constructor", "/__proto__"]) {
+    assert.equal(appSectionForLegacyStudioBrand(rest), null, rest);
+  }
+});
+
+test("each old Signal workspace screen points to its section", () => {
+  assert.equal(appSectionForLegacySignalWorkspace(""), "knowledge");
+  assert.equal(appSectionForLegacySignalWorkspace("/mentions"), "knowledge-mentions");
+  assert.equal(appSectionForLegacySignalWorkspace("/topics-narratives"), "knowledge-topics");
+  assert.equal(appSectionForLegacySignalWorkspace("/reports/triggers-barriers"), "deliverables");
+  assert.equal(appSectionForLegacySignalWorkspace("/manage/topics"), "knowledge-setup");
+  assert.equal(appSectionForLegacySignalWorkspace("/manage/data"), "sources");
+  assert.equal(appSectionForLegacySignalWorkspace("/manage/brand-os"), "brand-context");
+  assert.equal(appSectionForLegacySignalWorkspace("/settings"), null);
+  assert.equal(appSectionForLegacySignalWorkspace("/deck"), null);
+});
+
+test("the query the visitor arrived with is kept", () => {
+  assert.equal(appBrandPathWithSearch("air-fryer", "overview"), "/brands/air-fryer");
+  assert.equal(
+    appBrandPathWithSearch("air-fryer", "knowledge-mentions", { start: "2026-01-01", source: ["x", "tiktok"], empty: undefined }),
+    "/brands/air-fryer/knowledge/mentions?start=2026-01-01&source=x&source=tiktok"
+  );
+});
+
+test("every old screen that is redirected exists, and so does the page it lands on", () => {
+  const sections = new Map(APP_BRAND_SECTIONS.map((section) => [section.key, section]));
+  const studio = ["", "/data", "/data/mentions", "/topics", "/reports", "/settings", "/brand-os"];
+  for (const rest of studio) {
+    assert.ok(existsSync(path.join(APP_DIR, "studio/brands/[id]", rest, "page.tsx")), `studio ${rest}`);
+    const key = appSectionForLegacyStudioBrand(rest);
+    assert.ok(key && sections.has(key), rest);
+  }
+  const signal = ["", "/mentions", "/topics-narratives", "/reports/triggers-barriers", "/manage/topics", "/manage/data", "/manage/brand-os"];
+  for (const rest of signal) {
+    assert.ok(existsSync(path.join(APP_DIR, "signal/[outputId]", rest, "page.tsx")), `signal ${rest}`);
+    const key = appSectionForLegacySignalWorkspace(rest);
+    assert.ok(key && sections.has(key), rest);
+  }
+});
+
+test("the config forwards exactly the old Studio screens that have a home in the app", async () => {
+  const configFile = pathToFileURL(path.resolve(import.meta.dirname, "../../../next.config.mjs")).href;
+  const { default: nextConfig, LEGACY_STUDIO_BRAND_SCREENS } = await import(configFile) as {
+    default: { redirects?: () => Promise<Array<{ destination: string; permanent: boolean; source: string }>> };
+    LEGACY_STUDIO_BRAND_SCREENS: string[];
+  };
+  for (const rest of LEGACY_STUDIO_BRAND_SCREENS) {
+    assert.ok(appSectionForLegacyStudioBrand(rest), rest);
+  }
+  for (const rest of ["/edit", "/data/review", "/data/discovery-review", "/data/governed-views"]) {
+    assert.equal(LEGACY_STUDIO_BRAND_SCREENS.includes(rest), false, rest);
+  }
+  const redirects = await nextConfig.redirects?.();
+  assert.equal(redirects?.length, 7);
+  for (const rule of redirects ?? []) {
+    assert.match(rule.source, /^\/studio\/brands\/:id\(/u);
+    assert.match(rule.destination, /^\/go\/brand\/:id/u);
+    assert.equal(rule.permanent, false);
+  }
+  // `/studio/brands/new` is a word, not an id, so it is never forwarded.
+  const id = /:id\((.+?)\)(?:\/|$)/u.exec(redirects?.[0]?.source ?? "")?.[1];
+  assert.ok(id);
+  assert.equal(new RegExp(`^${id}$`, "u").test("new"), false);
+  assert.equal(new RegExp(`^${id}$`, "u").test("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"), true);
+});
+
+test("the forwarding address answers only to the team, and checks before it looks the brand up", () => {
+  const source = readFileSync(path.join(APP_DIR, "go/brand/[id]/[[...rest]]/route.ts"), "utf8");
+  const guard = source.indexOf("await requireTeamUser(");
+  const lookup = source.indexOf("await loadAppBrandSlugById(");
+  assert.ok(guard > 0 && lookup > guard);
+  assert.match(source, /export const dynamic = "force-dynamic"/u);
+  assert.equal(/export async function (POST|PUT|PATCH|DELETE)/u.test(source), false);
+});
