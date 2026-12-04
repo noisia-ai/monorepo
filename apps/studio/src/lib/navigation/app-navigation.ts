@@ -62,6 +62,12 @@ export const APP_BRAND_SECTIONS: readonly AppBrandSection[] = [
 
 const BRAND_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
+/**
+ * Where a brand is created. It is not under `/brands/`, where every word is a
+ * brand's address: a brand called "new" must still open its own pages.
+ */
+export const APP_NEW_BRAND_PATH = "/new/brand";
+
 export function isAppBrandSlug(value: string) {
   return value.length <= 80 && BRAND_SLUG_PATTERN.test(value);
 }

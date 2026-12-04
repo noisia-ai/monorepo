@@ -9,7 +9,7 @@ import { requireTeamUser } from "@/lib/auth/app-guards";
 import { listBrandsForUser } from "@/lib/data/brands";
 import { listOrganizationsForAdmin } from "@/lib/data/team";
 import { APP_LIST_PAGE_SIZE, appListPage, appListPaging } from "@/lib/navigation/app-list-paging";
-import { appBrandPath } from "@/lib/navigation/app-navigation";
+import { APP_NEW_BRAND_PATH, appBrandPath } from "@/lib/navigation/app-navigation";
 import type { StudioSearchParams } from "@/lib/url/search";
 
 export const dynamic = "force-dynamic";
@@ -36,7 +36,7 @@ export default async function ClientPage({ params, searchParams }: {
             <Link className="admin-button" href="/clients" prefetch={false}>
               <ArrowLeft aria-hidden size={14} />{t("back")}
             </Link>
-            <Link className="admin-button admin-button--primary" href="/brands/new" prefetch={false}>
+            <Link className="admin-button admin-button--primary" href={APP_NEW_BRAND_PATH} prefetch={false}>
               <Plus aria-hidden size={15} weight="bold" />{t("newBrand")}
             </Link>
           </>

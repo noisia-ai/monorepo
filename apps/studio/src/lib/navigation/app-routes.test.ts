@@ -4,7 +4,7 @@ import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 
-import { APP_BRAND_SECTIONS } from "./app-navigation";
+import { APP_BRAND_SECTIONS, APP_NEW_BRAND_PATH, isAppBrandSlug } from "./app-navigation";
 
 /**
  * Walks the pages of the single app as they are on disk. A page added later
@@ -18,9 +18,9 @@ const GUARD = /\b(requireAppUser|requireTeamUser|requireBrandSection)\(/u;
 /** Pages that are not a brand section, and the guard each must call. */
 const GLOBAL_PAGES: Record<string, "requireAppUser" | "requireTeamUser"> = {
   "/brands": "requireAppUser",
-  "/brands/new": "requireTeamUser",
   "/clients": "requireTeamUser",
   "/clients/[org]": "requireTeamUser",
+  "/new/brand": "requireTeamUser",
   "/settings": "requireTeamUser",
   "/team": "requireTeamUser"
 };
@@ -112,4 +112,15 @@ test("the listening workspace resolves the workspace again with the session it r
   // person may see it is decided here, from the session, on every request.
   assert.ok(session > 0 && resolve > session && refuse > resolve);
   assert.equal(source.slice(0, refuse).includes("pool.query"), false);
+});
+
+test("no fixed page takes the address of a brand or of a client", async () => {
+  const routes = (await appFiles()).filter((file) => file.name === "page.tsx" || file.name === "route.ts").map((file) => file.route);
+  for (const [prefix, dynamic] of [["/brands/", "[slug]"], ["/clients/", "[org]"]] as const) {
+    const first = new Set(routes.filter((route) => route.startsWith(prefix)).map((route) => route.slice(prefix.length).split("/")[0]!));
+    // Under these addresses the first word is always the name of a brand or a client.
+    assert.deepEqual([...first], [dynamic], `${prefix} has a fixed page that would hide a ${dynamic} with the same name`);
+  }
+  assert.equal(isAppBrandSlug("new"), true, "a brand can be called new");
+  assert.equal(APP_NEW_BRAND_PATH.startsWith("/brands/"), false);
 });
