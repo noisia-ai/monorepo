@@ -5857,6 +5857,7 @@
         "engagement_brief_empty": "The approved brief is empty.",
         "agent_proposal_stale": "The brief changed after this proposal was made. Ask the agent again for the approved revision.",
         "agent_estimate_stale": "The brief or its cost changed since you looked. See the cost again before asking.",
+        "engagement_category_required": "Tick the category, or set one on the brand, before applying words, topics or questions.",
         "default": "It could not be done. Try again."
       }
     },

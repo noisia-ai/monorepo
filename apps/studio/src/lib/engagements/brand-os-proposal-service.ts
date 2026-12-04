@@ -212,6 +212,10 @@ export async function applyBrandOsProposal(scope: Scope & { run_id: string; sele
   const room = Math.max(0, POLICY_LIMITS.interests - policy.interests.length);
   const newTopics = accepted.topics.filter((topic) => !takenKeys.has(topic.key)).slice(0, room);
   const category = accepted.category && accepted.category !== policy.category ? accepted.category : null;
+  // Words, topics and questions all hang from the category. Without one, nothing else can be saved,
+  // so the person is told before anything is written instead of after half of it failed.
+  const wantsMore = accepted.lexicon_terms.length + accepted.topics.length + accepted.questions.length > 0;
+  if (wantsMore && !(category ?? policy.category).trim()) fail("engagement_category_required", 422);
 
   if (category || newTerms.length > 0 || newTopics.length > 0) {
     await deps.savePolicy({

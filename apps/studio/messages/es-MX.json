@@ -5857,6 +5857,7 @@
         "engagement_brief_empty": "El brief aprobado está vacío.",
         "agent_proposal_stale": "El brief cambió después de esta propuesta. Vuelve a pedirle al agente con la revisión aprobada.",
         "agent_estimate_stale": "El brief o su costo cambió desde que lo viste. Vuelve a ver el costo antes de pedirlo.",
+        "engagement_category_required": "Marca la categoría, o ponle una a la marca, antes de aplicar palabras, tópicos o preguntas.",
         "default": "No se pudo. Inténtalo de nuevo."
       }
     },

@@ -174,7 +174,10 @@ test("applying writes only what was ticked and verified, read from the receipt",
 
 test("a topic that would take the key of a question the brand already asks is skipped before anything is written", async () => {
   // Listening can be off, or unreadable: the stored question keys are checked all the same.
-  const { deps, log, saved } = harness({ listeningQuestionKeys: async () => ["recalls"], listeningEnabled: () => false });
+  const { deps, log, saved } = harness({ listeningQuestionKeys: async () => ["recalls"], listeningEnabled: () => false,
+    // The brand already has its category, so a topic alone could be applied.
+    loadPolicy: async () => ({ revision: 4, category: "Small appliances", candidate_language: "en", interest_threshold: 0.85, lexicon_terms: ["kitchen co"],
+      interests: [{ key: "price", name: "Price", definition: "Existing.", active: true }], topics: [] }) });
   await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
   log.length = 0;
   const onlyTheClash = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { topics: ["recalls"] } }, deps);
@@ -214,6 +217,23 @@ test("a topic whose key already names a topic in any map of the brand is skipped
   assert.deepEqual([applied.category_applied, applied.topics_added, applied.topics_skipped, applied.questions_added], [true, [], ["recalls"], ["stance"]]);
 });
 
+test("without a category nothing else is applied, and the person is told before anything is written", async () => {
+  // The brand has no category yet (the harness's policy), and the person unticked the proposed one.
+  const { deps, log } = harness();
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
+  log.length = 0;
+  for (const selection of [{ topics: ["recalls"] }, { lexicon_terms: ["Kitchen Co"] }, { questions: ["stance"] }]) {
+    await rejects(applyBrandOsProposal({ ...scope, run_id: "key-00001", selection }, deps), "engagement_category_required");
+  }
+  assert.deepEqual(log, []);
+  // With the category ticked, or already set on the brand, the rest goes through.
+  assert.deepEqual((await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true, topics: ["recalls"] } }, deps)).topics_added, ["recalls"]);
+  const withCategory = harness({ loadPolicy: async () => ({ revision: 4, category: "Air fryers", candidate_language: "en", interest_threshold: 0.85,
+    lexicon_terms: [], interests: [], topics: [] }) });
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, withCategory.deps);
+  assert.deepEqual((await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { topics: ["recalls"] } }, withCategory.deps)).topics_added, ["recalls"]);
+});
+
 test("applying nothing writes nothing, and a receipt of another engagement is not found", async () => {
   const { deps, log } = harness();
   await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
@@ -228,7 +248,7 @@ test("applying nothing writes nothing, and a receipt of another engagement is no
 test("if the questions cannot be saved, the rest stays saved and the reason is given", async () => {
   const off = harness({ listeningEnabled: () => false });
   await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, off.deps);
-  const skipped = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { topics: ["recalls"], questions: ["stance"] } }, off.deps);
+  const skipped = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true, topics: ["recalls"], questions: ["stance"] } }, off.deps);
   assert.deepEqual([skipped.topics_added, skipped.questions_skipped, skipped.questions_error], [["recalls"], ["stance"], "listening_not_enabled"]);
   assert.equal(off.log.includes("saveListening"), false);
 

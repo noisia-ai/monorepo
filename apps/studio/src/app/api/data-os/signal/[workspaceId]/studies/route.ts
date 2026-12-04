@@ -44,7 +44,10 @@ export async function POST(request: Request, context: Context) {
     const created = await requestSignalStudyV1({ ...resolved.access, ...input });
     const linked = brief ? await linkStudyToBrandEngagementV1({ ...brief.scope, study_id: created.study_id, brief_revision: brief.revision })
       .then(() => true, () => false) : null;
-    return topicResponse({ contract_version: "signal-study-created-v1", ...created, ...(linked === null ? {} : { engagement_linked: linked }) }, 202);
+    // The study exists but is not tied to its brief. Answering as a server failure keeps the form's
+    // attempt and its key: Retry sends the same request, the study is replayed, not created twice, and the link is tried again.
+    if (linked === false) return topicResponse({ error: "engagement_link_failed", study_id: created.study_id }, 503);
+    return topicResponse({ contract_version: "signal-study-created-v1", ...created, ...(linked === null ? {} : { engagement_linked: true }) }, 202);
   } catch (error) { return topicError(error, "study_rejected"); }
 }
 
