@@ -93,8 +93,9 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
     const base = compileSignalListeningConfigurationV1(configuration).base;
     const baseIds = await shared.questionIds(client, args.workspace_id, [base.voice.question_digest, base.promotion.question_digest]);
     const voiceId = baseIds.get(base.voice.question_digest), promotionId = baseIds.get(base.promotion.question_digest);
-    // With its own lexicon the cut is only known once the study starts and matches it; the base answers are still required.
-    if (voiceId === undefined || promotionId === undefined || (!lexicon && !(await client.query(`SELECT 1 FROM (${shared.consumerRootsSql(3)}) consumer LIMIT 1`,
+    // A scoped cut (its own lexicon, the category topics people corrected, or voices beyond individuals) is only known once
+    // the study starts and reads it; the plain consumer cut cannot see it, so only the base answers are required then.
+    if (voiceId === undefined || promotionId === undefined || (!signalStudyCutIsScopedV1(cut) && !(await client.query(`SELECT 1 FROM (${shared.consumerRootsSql(3)}) consumer LIMIT 1`,
       [args.workspace_id, target.map_id, voiceId, promotionId, SIGNAL_LISTENING_CONSUMER_CUT_V1.voice, cut.promotion_max, policy_revision])).rows.length)) {
       fail("study_listening_required");
     }
