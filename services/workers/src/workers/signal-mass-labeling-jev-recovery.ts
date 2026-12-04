@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import {
+  markMassLabelingJevResponseAbsentV1, MASS_LABELING_JEV_WORKER_LOST_REASON_V1,
   reconcileMassLabelingJevReceiptV1, type LabelingRunV1, type LabelingCallV1,
   type createMassLabelingStoreV1,
 } from "@noisia/db";
@@ -14,7 +15,9 @@ import { jevUsageV1 } from "./signal-jev-labeling-page";
 import { createWorkspaceEngineStorageV1, type WorkspaceEngineStorageV1 } from "./signal-workspace-engine-storage";
 
 /** Recovers only bytes previously returned for this exact frozen call. This
- * function has no provider, input selection, reservation or retry transport. */
+ * function has no provider, input selection, reservation or retry transport.
+ * Where storage answers that it holds nothing for a send, that absence is
+ * recorded on the call: it is the evidence an explicit Retry needs to give it up. */
 export async function recoverMassLabelingJevReceiptsV1(args: {
   database: Parameters<typeof createMassLabelingStoreV1>[0]["database"];
   run_id: string; storage?: WorkspaceEngineStorageV1;
@@ -24,16 +27,19 @@ export async function recoverMassLabelingJevReceiptsV1(args: {
     JOIN signal_entity_context_versions context ON context.workspace_id=run.workspace_id AND context.version_no=run.entity_context_version_no
     WHERE run.id=$1 AND run.kind='mass_labeling' AND run.status='failed' AND run.error_code='labeling_outcome_unknown'
       AND (run.lease_until IS NULL OR run.lease_until<now())`, [args.run_id])).rows[0];
-  if (!run || run.identity.params.request_version !== "mass-labeling-jev-v2") return { recovered: 0 };
+  if (!run || run.identity.params.request_version !== "mass-labeling-jev-v2") return { recovered: 0, absent: 0 };
   const configuration = massLabelingConfigurationV2(run.identity.params);
   if (labelerDigestV1(run.identity) !== labelerDigestV1(massLabelingJevIdentityV2(configuration))) throw new Error("mass_labeling_identity_invalid");
+  // A send already recorded as absent is searched again, after the ones never searched: the record is what storage
+  // said then, and an answer found now is still recovered.
   const calls = (await args.database.query<LabelingCallV1<MassLabelingInputV1>>(`SELECT * FROM signal_labeling_calls
-    WHERE run_id=$1 AND workspace_id=$2 AND status='unknown' AND results_applied ORDER BY created_at,id LIMIT 200`,
-    [run.id, run.workspace_id])).rows;
-  if (!calls.length) return { recovered: 0 };
+    WHERE run_id=$1 AND workspace_id=$2 AND status='unknown' AND results_applied
+    ORDER BY (stop_reason IS NOT DISTINCT FROM $3),created_at,id LIMIT 200`,
+    [run.id, run.workspace_id, MASS_LABELING_JEV_WORKER_LOST_REASON_V1])).rows;
+  if (!calls.length) return { recovered: 0, absent: 0 };
   const storage = args.storage ?? createWorkspaceEngineStorageV1();
   if (!storage.recoverIncomplete) throw new Error("mass_labeling_jev_recovery_storage_unavailable");
-  let recovered = 0;
+  let recovered = 0, absent = 0;
   for (const call of calls) {
     if (call.inputs.length !== 1) throw new Error("mass_labeling_input_invalid");
     const input = call.inputs[0]!;
@@ -45,7 +51,12 @@ export async function recoverMassLabelingJevReceiptsV1(args: {
       || call.custom_id !== `mass_${requestDigest.slice(7, 67)}`) throw new Error("mass_labeling_jev_recovery_request_invalid");
     const stored = await storage.recoverIncomplete({ workspace_id: run.workspace_id, execution_id: run.id,
       name: `response-${call.id}.json`, max_bytes: 8 * 1024 * 1024 });
-    if (!stored) continue;
+    if (!stored) {
+      // The listing answered and holds nothing for this send: that is recorded, and nothing else changes here.
+      if ((await markMassLabelingJevResponseAbsentV1({ database: args.database, run_id: run.id, workspace_id: run.workspace_id,
+        actor_user_id: run.actor_user_id, call_id: call.id })).marked) absent++;
+      continue;
+    }
     if (Buffer.byteLength(stored.raw_text) !== stored.size_bytes
       || `sha256:${createHash("sha256").update(stored.raw_text).digest("hex")}` !== stored.sha256) throw new Error("mass_labeling_jev_recovery_raw_invalid");
     const parsed = validateJevResponseV1(request, JSON.parse(stored.raw_text) as JevRawResponseV1);
@@ -57,5 +68,5 @@ export async function recoverMassLabelingJevReceiptsV1(args: {
       usage, settled_micro_usd: llmCostMicroUsdV1(usage, llmPriceV1("typesafe", run.identity.model, "sync", Number(run.identity.params.input_usd_per_mtok))), result });
     if (!settlement.replayed) recovered++;
   }
-  return { recovered };
+  return { recovered, absent };
 }

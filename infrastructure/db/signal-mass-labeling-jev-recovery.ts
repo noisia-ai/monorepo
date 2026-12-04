@@ -8,6 +8,7 @@ import { mapCurrent, writeMassLabelingResultsV1 } from "./signal-mass-labeling";
 import { loadMassLabelingStudyPolicyWithClientV1 } from "./signal-mass-labeling-study-policy";
 import { SignalLabelingError, type LabelingCallV1, type LabelingRunV1 } from "./signal-labeling-runs";
 import type { LabelingDatabaseV1 } from "./signal-mention-facets";
+import type { PoolClient } from "pg";
 
 function fail(code: string): never { throw new SignalLabelingError(code); }
 /** Storage-only recovery of an existing native request. The run stays failed
@@ -84,4 +85,64 @@ export async function reconcileMassLabelingJevReceiptV1(args: {
     return { recovered: true, replayed: false };
   } catch (error) { await client.query("ROLLBACK"); throw error; }
   finally { client.release(); }
+}
+
+/** Why a synchronous JEV send is given up: its worker died and storage holds no byte of an answer. */
+export const MASS_LABELING_JEV_WORKER_LOST_REASON_V1 = "worker_lost_no_response";
+/**
+ * A synchronous JEV send whose outcome nobody knows and of which nothing was kept: no stored answer, no usage, no
+ * settlement. A batch, or a send with any trace of an answer, is never this: those keep the ordinary recovery.
+ */
+const UNANSWERED_SYNC_SEND = `call.status='unknown' AND call.provider='typesafe' AND call.transport='sync' AND call.provider_batch_id IS NULL
+  AND call.raw_storage_key IS NULL AND call.raw_sha256 IS NULL AND call.settled_micro_usd IS NULL AND call.usage IS NULL
+  AND call.terminal_exposure_micro_usd=0 AND call.results_applied
+  AND EXISTS(SELECT 1 FROM signal_mass_labeling_results outcome WHERE outcome.workspace_id=call.workspace_id AND outcome.call_id=call.id AND outcome.status='error')`;
+/** The run stopped on an unknown outcome and no worker holds it. */
+const RUN_WITHOUT_WORKER = `run.kind='mass_labeling' AND run.status='failed' AND run.error_code='labeling_outcome_unknown'
+  AND (run.lease_until IS NULL OR run.lease_until<now())`;
+
+/**
+ * Records that storage was searched for the answer of an interrupted send and holds nothing. It is evidence only: the
+ * call stays unknown and its reservation stays counted. Called by the storage recovery, which is the one that can look.
+ */
+export async function markMassLabelingJevResponseAbsentV1(args: {
+  database: LabelingDatabaseV1; run_id: string; workspace_id: string; actor_user_id: string; call_id: string;
+}) {
+  const client = await args.database.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('mfp-labeling:'||$1,0))", [args.workspace_id]);
+    const caps = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client, ...args, lock_authority: true });
+    if (!caps.can_request_processing || !caps.can_edit_topics
+      || !await signalWorkspaceFeatureEnabledV1({ queryable: client, workspace_id: args.workspace_id, feature: "mass_labeling" })) fail("mass_labeling_forbidden");
+    const marked = (await client.query(`UPDATE signal_labeling_calls call SET stop_reason=$4,updated_at=now()
+      FROM signal_labeling_runs run
+      WHERE call.id=$1 AND call.run_id=$2 AND call.workspace_id=$3 AND run.id=call.run_id AND run.workspace_id=call.workspace_id
+        AND run.actor_user_id=$5 AND ${RUN_WITHOUT_WORKER} AND ${UNANSWERED_SYNC_SEND} AND call.stop_reason IS NULL`,
+      [args.call_id, args.run_id, args.workspace_id, MASS_LABELING_JEV_WORKER_LOST_REASON_V1, args.actor_user_id])).rowCount === 1;
+    await client.query("COMMIT");
+    return { marked };
+  } catch (error) { await client.query("ROLLBACK"); throw error; }
+  finally { client.release(); }
+}
+
+/**
+ * Gives up the sends of a run that storage was searched for and that have no answer, so an explicit Retry can go on.
+ * Nothing is forgiven: each call ends as failed with its whole reservation as terminal exposure, which the run and the
+ * organization keep counting, and its root keeps the error it already had, so nobody reads it as labeled. Only a
+ * Noisia user can do it, inside the Retry transaction that already holds the run. A call that was not searched for,
+ * that is part of a batch or that has any trace of an answer is left as it is and keeps blocking the Retry.
+ */
+export async function releaseMassLabelingJevLostSendsWithClientV1(client: PoolClient, args: {
+  workspace_id: string; actor_user_id: string; run_id: string;
+}): Promise<{ released_calls: number; released_micro_usd: number }> {
+  const internal = (await client.query("SELECT 1 FROM users WHERE id=$1 AND user_type='noisia_internal' AND status='active'", [args.actor_user_id])).rows.length === 1;
+  if (!internal) return { released_calls: 0, released_micro_usd: 0 };
+  const released = (await client.query<{ reserved_micro_usd: string }>(`UPDATE signal_labeling_calls call
+    SET status='failed',terminal_exposure_micro_usd=call.reserved_micro_usd,updated_at=now()
+    FROM signal_labeling_runs run
+    WHERE call.run_id=$1 AND call.workspace_id=$2 AND run.id=call.run_id AND run.workspace_id=call.workspace_id
+      AND ${RUN_WITHOUT_WORKER} AND ${UNANSWERED_SYNC_SEND} AND call.stop_reason=$3
+    RETURNING call.reserved_micro_usd::text`, [args.run_id, args.workspace_id, MASS_LABELING_JEV_WORKER_LOST_REASON_V1])).rows;
+  return { released_calls: released.length, released_micro_usd: released.reduce((sum, call) => sum + Number(call.reserved_micro_usd), 0) };
 }

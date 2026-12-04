@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { recoverMassLabelingJevReceiptsV1 } from "../../../services/workers/src/workers/signal-mass-labeling-jev-recovery";
 import { retryMassLabelingProductV2 } from "../signal-mass-labeling-product";
 import { assertMassLabelingServingProjectionV1 } from "./signal-mass-labeling-serving-projection.assertions";
+import { assertMassLabelingJevLostSendReleaseV1 } from "./signal-mass-labeling-lost-send.assertions";
 import {estimateMassLabelingProductV2} from "../signal-mass-labeling-product-estimate";
 import {massLabelingConfigurationV2} from "@noisia/query-engine";
 import assert from "node:assert/strict";
@@ -110,6 +111,9 @@ export async function assertMassLabelingProductNativeV2(args: {
     sha256: sha, size_bytes: Buffer.byteLength(interrupted.raw_text), media_type: "application/json", raw_text: interrupted.raw_text };
   const storage = { async put() { throw new Error("unexpected storage write in mocked recovery"); }, async get() { throw new Error("unexpected storage read in mocked recovery"); },
     async recoverIncomplete() { return stored; } };
+  // A send whose worker died and of which storage holds nothing; each case is rolled back before the recovery below.
+  if (!args.concurrent_recovery) await assertMassLabelingJevLostSendReleaseV1({ ...args, run_id: admitted.run_id, call_id: interrupted.call_id,
+    storage, claim: run_id => store.claim(run_id) });
   const sendsBeforeRecovery = sends;
   await assert.rejects(recoverMassLabelingJevReceiptsV1({ database: args.database, run_id: admitted.run_id,
     storage: { ...storage, async recoverIncomplete() { return { ...stored, raw_text: "corrupt" }; } } }), /recovery_raw_invalid/);

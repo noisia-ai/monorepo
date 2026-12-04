@@ -2,7 +2,7 @@ import type { Pool, PoolClient } from "pg";
 import type { SignalListeningCatalogTopicV1, SignalListeningCyclePolicyV1, SignalListeningThemeV1 } from "@noisia/query-engine";
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
-import { signalListeningCycleInternalsV1 as cycles } from "./signal-listening-cycle";
+import { signalListeningCycleInternalsV1 as cycles, SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
 
 /**
  * The reviewed map as people see it, and their corrections to it. A correction
@@ -127,6 +127,8 @@ export async function readSignalListeningMapV1(access: Access & {
   const counted = periodFilter(access.period, 7, access.segment), probablyCounted = periodFilter(access.period, 8, access.segment);
   return shared.transaction(access.database, async client => {
     await client.query("SET TRANSACTION READ ONLY");
+    // Every read below joins the answers of the whole map: see the note on the setting.
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
     const caps = await shared.authorize(client, access, "view");
     const empty: SignalListeningMapV1 = { contract_version: "signal-listening-map-v1", workspace_id: access.workspace_id, cycle_id: null, round: null, completed_at: null,
       can_edit: caps.can_edit_topics, themes: [] };
@@ -176,6 +178,7 @@ export type SignalListeningMentionTopicsV1 = {
 export async function readSignalListeningMentionTopicsV1(access: Access): Promise<SignalListeningMentionTopicsV1> {
   return shared.transaction(access.database, async client => {
     await client.query("SET TRANSACTION READ ONLY");
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
     await shared.authorize(client, access, "view");
     const map = await finalMap(client, access.workspace_id);
     const empty: SignalListeningMentionTopicsV1 = { contract_version: "signal-listening-mention-topics-v1", workspace_id: access.workspace_id,

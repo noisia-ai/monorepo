@@ -155,7 +155,11 @@ async function main() {
           await store.requestMassLabelingProductV2({ ...access, map_id: body.map_id, idempotency_key: body.idempotency_key,
             cap_micro_usd: body.cap_micro_usd, provider_available: studyLabelingProviderAvailableV2() });
         } else if (body.action === "continue") await store.continueMassLabelingV1({ ...access, run_id: body.run_id });
-        else await store.retryMassLabelingProductV2({ ...access, run_id: body.run_id });
+        else {
+          // What a Retry gave up, when it gave something up, is part of what the operator is told.
+          const retried = await store.retryMassLabelingProductV2({ ...access, run_id: body.run_id });
+          if (retried.released_calls) console.error(JSON.stringify({ released_calls: retried.released_calls, released_micro_usd: retried.released_micro_usd }));
+        }
       }
       print({ ...await store.loadMassLabelingProductStatusV2(access), provider_available: studyLabelingProviderAvailableV2() });
     } else throw new Error("mode must be brand, chunk-limit, import, settings, preparation, embeddings, analysis or labeling");
