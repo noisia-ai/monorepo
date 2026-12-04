@@ -173,7 +173,12 @@ const RESERVED = ["voice", "promotion", "trigger_barrier"];
 export async function applyBrandOsProposal(scope: Scope & { run_id: string; selection: BrandOsSelection }, deps: BrandOsProposalDeps): Promise<BrandOsApplyResult> {
   const run = await deps.loadRun({ actor_user_id: scope.actor_user_id, brand_id: scope.brand_id, run_id: scope.run_id });
   if (run.kind !== "brief_to_brand_os" || run.engagement_id !== scope.engagement_id) fail("agent_run_not_found", 404);
-  const accepted = selectFromBrandOsProposal(stored(run, true).proposal, scope.selection);
+  const proposed = stored(run, true);
+  // A proposal is of the revision it read. Once the brief has moved on, or lost its approval, it is no longer applied.
+  const { engagement, revisions } = await deps.loadEngagement(scope);
+  if (engagement.status === "archived") fail("engagement_archived");
+  if (revisions[0]?.revision !== proposed.revision || engagement.approved_revision !== proposed.revision) fail("agent_proposal_stale");
+  const accepted = selectFromBrandOsProposal(proposed.proposal, scope.selection);
   const workspace_id = await deps.workspaceId(scope.brand_id);
   if (!workspace_id) return fail("engagement_workspace_missing");
   const access = { actor_user_id: scope.actor_user_id, workspace_id };

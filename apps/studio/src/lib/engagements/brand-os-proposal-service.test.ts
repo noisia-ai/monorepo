@@ -161,6 +161,25 @@ test("a topic that would take the key of a question the brand already asks is sk
   assert.deepEqual([withCategory.category_applied, withCategory.topics_skipped], [true, ["recalls"]]);
 });
 
+test("a proposal is not applied once the brief has a newer revision or is no longer approved", async () => {
+  const state: { approved?: number | null; status?: string } = {};
+  const { deps, log } = harness({}, state);
+  await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, deps);
+  log.length = 0;
+  // Someone saved a newer revision, which is not approved yet: the old proposal read another brief.
+  const moved: typeof deps = { ...deps, loadEngagement: async (args) => {
+    const loaded = await deps.loadEngagement(args);
+    return { engagement: { ...loaded.engagement, revision: 3 }, revisions: [{ ...loaded.revisions[0]!, revision: 3 }, ...loaded.revisions] };
+  } };
+  await rejects(applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true } }, moved), "agent_proposal_stale");
+  const unapproved: typeof deps = { ...deps, loadEngagement: async (args) => {
+    const loaded = await deps.loadEngagement(args);
+    return { ...loaded, engagement: { ...loaded.engagement, approved_revision: null } };
+  } };
+  await rejects(applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true } }, unapproved), "agent_proposal_stale");
+  assert.deepEqual(log, [], "nothing is written for a stale proposal");
+});
+
 test("applying nothing writes nothing, and a receipt of another engagement is not found", async () => {
   const { deps, log } = harness();
   await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, deps);

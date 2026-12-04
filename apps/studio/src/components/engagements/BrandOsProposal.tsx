@@ -10,7 +10,7 @@ type Busy = null | "estimate" | "run" | "apply";
 
 const KNOWN_ERRORS = [
   "engagement_not_approved", "agent_cost_above_limit", "agent_run_in_progress", "agent_run_failed", "agent_call_failed",
-  "agent_answer_invalid", "anthropic_key_missing", "engagement_workspace_missing", "engagement_brief_empty"
+  "agent_answer_invalid", "anthropic_key_missing", "engagement_workspace_missing", "engagement_brief_empty", "agent_proposal_stale"
 ] as const;
 
 /**
@@ -46,7 +46,8 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
         const code = json?.error ?? "";
         setError((KNOWN_ERRORS as readonly string[]).includes(code) ? code : "default");
         // A failed attempt is closed: the next one needs its own receipt.
-        if (code === "agent_run_failed" || code === "agent_call_failed" || code === "agent_answer_invalid") setAttempt(crypto.randomUUID());
+        // So does a key that was already used for another request.
+        if (["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"].includes(code)) setAttempt(crypto.randomUUID());
         return null;
       }
       return json.data;

@@ -75,6 +75,8 @@ export default async function BrandBriefPage({ params }: { params: Promise<{ slu
           approved={engagement.status !== "archived" && engagement.approved_revision !== null && engagement.approved_revision === engagement.revision}
           brandId={brand.id}
           engagementId={engagement.id}
+          // A proposal belongs to the revision it read: a new revision starts from nothing, with its own cost and its own receipt.
+          key={engagement.revision}
         />
       </AdminResourceSection>
 

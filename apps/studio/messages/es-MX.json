@@ -5855,6 +5855,7 @@
         "anthropic_key_missing": "Falta configurar la llave del proveedor en este entorno.",
         "engagement_workspace_missing": "Esta marca todavía no tiene un espacio de escucha activo.",
         "engagement_brief_empty": "El brief aprobado está vacío.",
+        "agent_proposal_stale": "El brief cambió después de esta propuesta. Vuelve a pedirle al agente con la revisión aprobada.",
         "default": "No se pudo. Inténtalo de nuevo."
       }
     },

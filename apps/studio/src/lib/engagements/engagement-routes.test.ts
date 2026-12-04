@@ -49,7 +49,10 @@ test("a save names the revision and the name it was opened with, and the form is
   // What was typed while the save travelled is kept: only what was sent is settled.
   assert.match(editor, /setTitle\(\(current\) => \(current === sent\.title \? data\.title : current\)\)/u);
   const page = readFileSync(path.resolve(import.meta.dirname, "../../app/(app-brand)/brands/[slug]/briefs/[engagementId]/page.tsx"), "utf8");
-  assert.equal(page.includes("key={engagement.revision}"), false, "a key by revision rebuilds the form and drops what was being typed");
+  // The editor is never rebuilt by a save. The agent's proposal is the opposite: it belongs to one revision and starts over with the next.
+  const editorTag = /<BriefEditor[\s\S]*?\/>/u.exec(page)?.[0] ?? "", proposalTag = /<BrandOsProposal[\s\S]*?\/>/u.exec(page)?.[0] ?? "";
+  assert.equal(editorTag.includes("key="), false, "a key by revision rebuilds the form and drops what was being typed");
+  assert.equal(proposalTag.includes("key={engagement.revision}"), true, "a proposal must not outlive the revision it read");
 });
 
 test("a study that names a brief is checked against it before the study is created", async () => {
