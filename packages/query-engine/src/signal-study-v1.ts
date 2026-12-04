@@ -320,6 +320,11 @@ export type SignalStudyGroupingSideV1 = { side: "all" | "pull" | "brake"; rows: 
  * group per `roots_per_group` posts, and never more groups than it can fill to `min_group`; a side with fewer posts
  * than one group is not grouped. Zero groups means the part is not grouped.
  */
+/** Whether a motive pool can be grouped at all: one group's worth of posts when they are grouped by direction (one side
+ * can make a group on its own), two groups' worth when the pool is one part. */
+export function signalStudyPoolCanGroupV1(posts: number, rules: Pick<SignalStudyTemplateV1["rules"], "min_group" | "group_by_direction">): boolean {
+  return posts >= (rules.group_by_direction ? rules.min_group : rules.min_group * 2);
+}
 export function planSignalStudyGroupingV1(sides: Array<"pull" | "brake">,
   rules: Pick<SignalStudyTemplateV1["rules"], "roots_per_group" | "min_groups" | "max_groups" | "min_group" | "group_by_direction">): SignalStudyGroupingSideV1[] {
   const all = sides.map((_, row) => row), total = all.length;

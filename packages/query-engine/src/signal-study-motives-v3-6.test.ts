@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   applySignalStudyMentionLayersV1, applySignalStudyMotivesV1, describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, planSignalStudyGroupingV1, resolveSignalStudyAxesV1, signalStudyMentionLayersSchemaV1,
-  signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPoolSideV1, SIGNAL_STUDY_MENTION_LAYERS_SCHEMA_V1,
+  signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPoolCanGroupV1, signalStudyPoolSideV1, SIGNAL_STUDY_MENTION_LAYERS_SCHEMA_V1,
   SIGNAL_STUDY_MOTIVES_SCHEMA_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_5 as before, SIGNAL_STUDY_TB_TEMPLATE_V3_6 as template, type SignalStudyGroupV1,
   type SignalStudyLayerPostV1, type SignalStudySubjectV1,
 } from "./signal-study-v1";
@@ -33,6 +33,12 @@ test("apart, each side takes its share of the groups and never more than it can 
   assert.deepEqual(plan(20, 480), [["pull", 20, 1], ["brake", 480, 12]], "the larger side keeps its share of the least groups");
   assert.deepEqual(plan(10, 480).map(([, , groups]) => groups), [0, 12]);
   assert.deepEqual(plan(0, 40).map(([, , groups]) => groups), [0, 2]);
+  // The pool reaches the planner with one group's worth of posts when they are grouped apart, and two when pooled.
+  assert.equal(signalStudyPoolCanGroupV1(template.rules.min_group, template.rules), true);
+  assert.deepEqual(plan(template.rules.min_group, 0).map(([, , groups]) => groups), [1, 0]);
+  assert.equal(signalStudyPoolCanGroupV1(template.rules.min_group - 1, template.rules), false);
+  assert.equal(signalStudyPoolCanGroupV1(before.rules.min_group * 2 - 1, before.rules), false);
+  assert.equal(signalStudyPoolCanGroupV1(before.rules.min_group * 2, before.rules), true);
 });
 
 test("the same reason twice is one motive, and a motive too small to stand is set aside", () => {
