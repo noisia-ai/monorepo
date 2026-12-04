@@ -5167,6 +5167,7 @@
         "knowledge-setup": "Configurar tópicos",
         "deliverables": "Entregables",
         "deliverables-manage": "Preparar y publicar",
+        "access": "Accesos",
         "brand-settings": "Configuración",
         "brand-context": "Contexto de marca"
       }
@@ -5767,6 +5768,84 @@
         "freebie": "Freebie",
         "undecided": "Por definir"
       }
+    }
+  },
+  "BrandAccess": {
+    "eyebrow": "{brand} · Accesos",
+    "title": "Quién del cliente tiene acceso",
+    "subtitle": "Las personas de {organization} que pueden ver esta marca. Entran con su correo y un código que les llega; no hay contraseñas.",
+    "roles": {
+      "client_admin": "Cliente admin",
+      "client_viewer": "Cliente lector",
+      "unknown": "Sin papel de cliente"
+    },
+    "roleHints": {
+      "client_viewer": "Cliente lector: ve la marca y sus entregables. No cambia nada.",
+      "client_admin": "Cliente admin: ve la marca y puede administrar lo que le toca al cliente."
+    },
+    "members": {
+      "title": "Personas con acceso ({count})",
+      "subtitle": "Quitar a alguien surte efecto de inmediato: en su siguiente clic ya no ve la marca.",
+      "emptyTitle": "Nadie del cliente tiene acceso todavía",
+      "emptyBody": "Invita abajo a la primera persona.",
+      "lastLogin": "Último ingreso: {date}",
+      "neverLoggedIn": "Nunca ha entrado",
+      "suspended": "Cuenta suspendida",
+      "remove": "Quitar acceso"
+    },
+    "invitations": {
+      "title": "Invitaciones pendientes ({count})",
+      "subtitle": "Personas invitadas que todavía no entran por primera vez.",
+      "empty": "No hay invitaciones pendientes.",
+      "sent": "Invitada el {date}",
+      "expires": "vence el {date}",
+      "expired": "Vencida: invítala de nuevo",
+      "remove": "Retirar invitación"
+    },
+    "invite": {
+      "title": "Invitar a alguien",
+      "subtitle": "La persona queda en {organization} y ve esta marca. Para cambiar un correo, invita el nuevo y quita el viejo.",
+      "email": "Correo",
+      "emailPlaceholder": "nombre@empresa.com",
+      "role": "Papel",
+      "submit": "Invitar",
+      "submitting": "Invitando…",
+      "adminOnly": "Sólo un administrador de Noisia puede invitar o quitar personas.",
+      "sent": "Invitación enviada a {email}. Verá la marca cuando entre por primera vez con ese correo.",
+      "notSent": "La invitación de {email} quedó lista, pero el correo no se envió. Copia la liga de entrada y mándasela tú: debe entrar con ese mismo correo.",
+      "granted": "{email} ya tenía cuenta: ve la marca desde ahora. No se le envió correo; avísale tú.",
+      "already": "{email} ya tenía acceso a esta marca. No cambió nada.",
+      "roleKept": "Conserva el papel que ya tenía: {role}. El papel se cambia en Equipo."
+    },
+    "copyLink": "Copiar liga de entrada",
+    "copied": "Liga copiada",
+    "confirmRemove": "Sí, quitar",
+    "removing": "Quitando…",
+    "cancel": "Cancelar",
+    "log": {
+      "title": "Bitácora",
+      "subtitle": "Cada cambio de quién puede ver esta marca. No se puede editar ni borrar.",
+      "empty": "Todavía no hay cambios registrados.",
+      "someone": "Alguien del equipo",
+      "events": {
+        "invited": "{actor} invitó a {email} como {role}.",
+        "invitation_revoked": "{actor} retiró la invitación de {email}.",
+        "invitation_accepted": "{email} entró por primera vez y su invitación quedó aceptada.",
+        "access_granted": "{actor} dio acceso a {email} como {role}.",
+        "access_revoked": "{actor} quitó el acceso de {email}."
+      }
+    },
+    "errors": {
+      "access_email_invalid": "Ese correo no es válido.",
+      "access_role_invalid": "Elige un papel de cliente.",
+      "access_manage_forbidden": "Sólo un administrador de Noisia puede invitar o quitar personas.",
+      "access_forbidden": "No tienes permiso para ver los accesos de esta marca.",
+      "access_internal_user": "Ese correo es del equipo de Noisia, que ya ve todas las marcas.",
+      "access_user_suspended": "Esa cuenta está suspendida. Reactívala en Equipo antes de darle una marca.",
+      "access_other_organization": "Esa persona pertenece a otro cliente. Una persona sólo puede estar en un cliente.",
+      "access_invitation_conflict": "Ese correo ya tiene una invitación pendiente para otro cliente o para el equipo. Retírala en Equipo antes de invitarlo aquí.",
+      "access_not_found": "Ese acceso ya no existe. La lista se actualizó.",
+      "default": "No se pudo. Inténtalo de nuevo."
     }
   },
   "Engagements": {

@@ -1,4 +1,4 @@
-import { BrandCallTranscriptError, BrandEngagementError, BrandIntakeAgentError, SignalLabelingError } from "@noisia/db";
+import { BrandCallTranscriptError, BrandClientAccessError, BrandEngagementError, BrandIntakeAgentError, SignalLabelingError } from "@noisia/db";
 
 import { AnthropicCallError } from "@/lib/anthropic/messages";
 import { forbidden, unauthorized } from "@/lib/api/responses";
@@ -61,7 +61,7 @@ export async function engagementValue<T>(work: () => Promise<T>) {
   } catch (error) {
     if (error instanceof BrandEngagementError || error instanceof BrandIntakeAgentError || error instanceof SignalLabelingError
       || error instanceof BrandOsProposalError || error instanceof BrandCallTranscriptError || error instanceof TranscriptIntakeError
-      || error instanceof TranscriptStorageError || error instanceof TranscriptUploadError) {
+      || error instanceof TranscriptStorageError || error instanceof TranscriptUploadError || error instanceof BrandClientAccessError) {
       return { response: Response.json({ error: error.code }, { status: error.status }) } as const;
     }
     if (error instanceof AnthropicCallError) {

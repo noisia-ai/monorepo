@@ -21,6 +21,7 @@ export type AppBrandSectionKey =
   | "knowledge-setup"
   | "deliverables"
   | "deliverables-manage"
+  | "access"
   | "brand-settings"
   | "brand-context";
 
@@ -58,6 +59,7 @@ export const APP_BRAND_SECTIONS: readonly AppBrandSection[] = [
   { key: "knowledge-setup", path: "/knowledge/setup", audience: "team", depth: 1 },
   { key: "deliverables", path: "/deliverables", audience: "everyone" },
   { key: "deliverables-manage", path: "/deliverables/manage", audience: "team", depth: 1 },
+  { key: "access", path: "/access", audience: "team" },
   { key: "brand-settings", path: "/settings", audience: "team" },
   { key: "brand-context", path: "/settings/brand-context", audience: "team", depth: 1 }
 ];
