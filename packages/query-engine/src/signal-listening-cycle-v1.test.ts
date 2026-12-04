@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { applySignalListeningReviewV1, applySignalListeningRuleMergesV1, buildSignalListeningReviewPayloadV1, signalListeningPairQuestionV1, signalListeningPairVerdictV1, clusterSignalListeningOrphansV1, decideSignalListeningCycleStopV1,
   signalListeningReviewCostMicroUsdV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 as policy, validateSignalListeningCatalogV1,
+  buildSignalListeningPurityBatchesV1, decideSignalListeningPurityV1, readSignalListeningPurityVerdictsV1, signalListeningOrphanExamplesV1, signalListeningPlacementOptionsV1,
+  signalListeningPlacementQuestionV1, signalListeningRequiredOrphanGroupsV1, SIGNAL_LISTENING_PLACEMENT_NONE_V1, SIGNAL_LISTENING_PURITY_SCHEMA_V1, SIGNAL_LISTENING_REVIEW_SCHEMA_V1,
+  SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_ROUND_LIMIT_V1,
   type SignalListeningCatalogTopicV1, type SignalListeningCycleEvidenceV1 } from "./signal-listening-cycle-v1";
 
 const topic = (topic_key: string, extra: Partial<SignalListeningCatalogTopicV1> = {}): SignalListeningCatalogTopicV1 => ({ topic_key,
@@ -79,8 +82,25 @@ test("the stop rule is the round limit, no change, or no improvement", () => {
   assert.equal(decide(evidence(2, 0.225, 0.075), evidence(1, 0.23, 0.08)), "stagnation");
   assert.equal(decide(evidence(2, 0.229, 0.02), evidence(1, 0.23, 0.08)), "continue", "one of the two improving is enough");
   assert.equal(decide(evidence(2, 0.1, 0.01), evidence(1, 0.23, 0.08), false), "map_unchanged");
-  assert.equal(decide(evidence(3, 0.05, 0.01), evidence(2, 0.15, 0.03)), "max_rounds");
+  // The loop has four rounds now (the store accepts round numbers up to 4); a cycle stored with three still stops at three.
+  assert.equal(decide(evidence(3, 0.05, 0.01), evidence(2, 0.15, 0.03)), "continue");
+  assert.equal(decide(evidence(4, 0.05, 0.01), evidence(3, 0.15, 0.03)), "max_rounds");
+  const { improvement_on: _on, ...stop } = policy.stop;
+  const old = { ...policy, stop: { ...stop, max_rounds: 3 as const } };
+  assert.equal(decideSignalListeningCycleStopV1({ policy: old, current: evidence(3, 0.05, 0.01), previous: evidence(2, 0.15, 0.03), map_changed: true }).reason, "max_rounds");
   assert.equal(decide({ ...evidence(1, 0, 0), category_roots: 0, orphan_rate: null, twin_root_rate: null }, null), "no_category_population");
+});
+
+test("stagnation is measured on the posts without a category topic when both rounds carry it", () => {
+  const withCategory = (round: number, orphan_rate: number, without: number) => ({ ...evidence(round, orphan_rate, 0.05), without_category_topic_rate: without });
+  // Orphans fell by ten points because figurative use got an outside topic, but the category did not move: that is stagnation.
+  assert.equal(decideSignalListeningCycleStopV1({ policy, current: withCategory(2, 0.4, 0.6), previous: withCategory(1, 0.5, 0.605), map_changed: true }).reason, "stagnation");
+  // The category moved although the orphans barely did: the loop goes on.
+  assert.equal(decideSignalListeningCycleStopV1({ policy, current: withCategory(2, 0.495, 0.55), previous: withCategory(1, 0.5, 0.6), map_changed: true }).reason, "continue");
+  // A policy stored before the measure existed, or a round measured without it, compares the orphans as before.
+  const { improvement_on: _on, ...stop } = policy.stop;
+  assert.equal(decideSignalListeningCycleStopV1({ policy: { ...policy, stop }, current: withCategory(2, 0.4, 0.6), previous: withCategory(1, 0.5, 0.605), map_changed: true }).reason, "continue");
+  assert.equal(decideSignalListeningCycleStopV1({ policy, current: withCategory(2, 0.4, 0.6), previous: evidence(1, 0.5, 0.05), map_changed: true }).reason, "continue");
 });
 
 test("the review payload carries the asked wording, the evidence and the locks", () => {
@@ -245,4 +265,193 @@ test("a topic remembers every topic folded into it, so what people corrected on 
   assert.deepEqual(merged.catalog.find(item => item.topic_key === "taste_and_cost")!.folded_keys, ["auction", "bitter", "bitterness", "price"]);
   // A topic nothing was folded into carries no such list.
   assert.equal(chain.catalog.find(item => item.topic_key === "auction")!.folded_keys, undefined);
+});
+
+// ---------- R19: every large orphan group gets a destination
+
+const orphanGroups = [
+  { group_key: "orphans_1", roots: 600, cohesion: 0.48, examples: ["used as a nickname for a rival team"] },
+  { group_key: "orphans_2", roots: 250, cohesion: 0.7, examples: ["a refill that lasts the whole week"] },
+  { group_key: "orphans_3", roots: 100, cohesion: 0.6, examples: ["random chatter"] },
+  { group_key: "orphans_4", roots: 50, cohesion: 0.65, examples: ["the bottle cap breaks"] },
+];
+const outsideTopic = (key: string, extra: Partial<SignalListeningCatalogTopicV1> = {}) => topic(key, { domain: "outside", ...extra });
+const withGroups = (items: Array<ReturnType<typeof proposal>>, destinations: unknown) => ({ ...answer(themes, items), orphan_groups: destinations });
+
+test("the largest groups that hold most of the orphans must get a destination, and the review is told which", () => {
+  assert.deepEqual(signalListeningRequiredOrphanGroupsV1(orphanGroups, 0.8), ["orphans_1", "orphans_2"]);
+  assert.deepEqual(signalListeningRequiredOrphanGroupsV1(orphanGroups, 0.9), ["orphans_1", "orphans_2", "orphans_3"]);
+  assert.deepEqual(signalListeningRequiredOrphanGroupsV1(orphanGroups, undefined), [], "a policy without the rule marks nothing");
+  const payload = JSON.parse(buildSignalListeningReviewPayloadV1({ category: "sparkling water", question_language: "en", catalog, themes: [], policy,
+    evidence: evidence(1, 0.5, 0.05), orphan_groups: [...orphanGroups].reverse() }));
+  assert.deepEqual(payload.orphan_groups.map((group: { key: string; cohesion: number; needs_destination?: boolean }) => [group.key, group.cohesion, group.needs_destination ?? false]),
+    [["orphans_1", 0.48, true], ["orphans_2", 0.7, true], ["orphans_3", 0.6, false], ["orphans_4", 0.65, false]], "largest first, with how alike its posts are");
+  // The answer is asked for the destinations right after the themes, before any topic is written.
+  assert.deepEqual(SIGNAL_LISTENING_REVIEW_SCHEMA_V1.required, ["themes", "orphan_groups", "changed", "kept"]);
+  assert.deepEqual(Object.keys(SIGNAL_LISTENING_REVIEW_SCHEMA_V1.properties), ["themes", "orphan_groups", "changed", "kept"]);
+  // Words of the category used in another sense get an outside topic, not nothing.
+  assert.doesNotMatch(SIGNAL_LISTENING_REVIEW_SYSTEM_V1, /Vocabulary of the category alone is not a topic/u);
+  assert.match(SIGNAL_LISTENING_REVIEW_SYSTEM_V1, /outside: the posts use the words of the category in another sense/u);
+});
+
+test("loose groups are shown with more examples; a stored policy without the rule keeps eight", () => {
+  assert.equal(signalListeningOrphanExamplesV1(policy.orphan, 0.5), 16);
+  assert.equal(signalListeningOrphanExamplesV1(policy.orphan, 0.55), 8, "the line itself is not loose");
+  const { loose_cohesion: _line, examples_loose: _more, ...old } = policy.orphan;
+  assert.equal(signalListeningOrphanExamplesV1(old, 0.2), 8);
+});
+
+test("a review sends figurative use to an outside topic that stays visible, the category to a new topic, and noise nowhere", () => {
+  const rules = { policy, evidence: { topics: [], twins: [] } };
+  const result = applySignalListeningReviewV1({ catalog: [...catalog, outsideTopic("games")], orphan_groups: orphanGroups, rules, output: withGroups([
+    proposal("nickname_use", "new", [], { orphan_group_keys: ["orphans_1"], domain: "outside" }),
+    proposal("weekly_refill", "new", [], { orphan_group_keys: ["orphans_2"] }),
+  ], [
+    { key: "orphans_1", disposition: "outside", topic_key: "nickname_use" },
+    { key: "orphans_2", disposition: "new", topic_key: "weekly_refill" },
+    { key: "orphans_3", disposition: "noise", topic_key: "" },
+  ]) });
+  const outside = result.catalog.find(item => item.topic_key === "nickname_use")!;
+  assert.deepEqual([outside.domain, outside.from_outside_disposition, outside.orphan_group_keys], ["outside", true, ["orphans_1"]]);
+  assert.equal(result.catalog.find(item => item.topic_key === "weekly_refill")!.from_outside_disposition, undefined);
+  assert.deepEqual(result.dispositions.groups.map(group => [group.group_key, group.disposition, group.applied, group.reason ?? null]),
+    [["orphans_1", "outside", true, null], ["orphans_2", "new", true, null], ["orphans_3", "noise", true, null], ["orphans_4", null, false, "missing"]]);
+  assert.deepEqual([result.dispositions.required, result.dispositions.missing_required, result.dispositions.covered_share], [["orphans_1", "orphans_2"], [], 0.95]);
+  assert.equal(result.summary.outside, 2, "the outside topic is counted with the others, hidden only by default");
+});
+
+test("a destination that breaks a rule is reported, never invented, and a malformed list never loses the review", () => {
+  const rules = { policy, evidence: { topics: [], twins: [] } };
+  const result = applySignalListeningReviewV1({ catalog: [...catalog, outsideTopic("games")], orphan_groups: orphanGroups, rules, output: withGroups([
+    proposal("refill", "new", [], { orphan_group_keys: ["orphans_2"] }),
+  ], [
+    { key: "orphans_1", disposition: "outside", topic_key: "price" },
+    { key: "orphans_2", disposition: "outside", topic_key: "refill" },
+    { key: "orphans_2", disposition: "noise", topic_key: "" },
+    { key: "orphans_9", disposition: "noise", topic_key: "" },
+    { key: "orphans_3", disposition: "maybe", topic_key: "" },
+    "not an entry", null,
+  ]) });
+  assert.deepEqual(result.dispositions.groups.slice(0, 2).map(group => [group.group_key, group.applied, group.reason ?? null]),
+    [["orphans_1", false, "target_not_outside"], ["orphans_2", true, null]]);
+  // Every group the new topic was built on went outside: the topic is outside, whatever the answer labelled it.
+  assert.deepEqual(result.dispositions.set_outside, ["refill"]);
+  assert.equal(result.catalog.find(item => item.topic_key === "refill")!.domain, "outside");
+  assert.deepEqual(result.dispositions.missing_required, ["orphans_1"]);
+  assert.deepEqual(result.rejected.map(item => item.reason).sort(),
+    ["disposition_group_unknown", "disposition_group_unknown", "disposition_group_unknown", "disposition_invalid", "disposition_repeated"]);
+  // An answer written before destinations existed still applies; its new topics imply the destination of their groups.
+  const older = applySignalListeningReviewV1({ catalog, orphan_groups: orphanGroups, output: answer(themes, [proposal("refill", "new", [], { orphan_group_keys: ["orphans_2"] })]) });
+  assert.deepEqual(older.dispositions.groups.find(group => group.group_key === "orphans_2"), { group_key: "orphans_2", roots: 250, disposition: "new", topic_key: "refill",
+    implied: true, applied: true });
+  assert.deepEqual(applySignalListeningReviewV1({ catalog, orphan_groups: orphanGroups, output: { ...answer(themes, []), orphan_groups: "none" } }).dispositions.missing_required, []);
+});
+
+test("a group can join an existing topic: its centre moves towards the group, so the loop asks again", () => {
+  const result = applySignalListeningReviewV1({ catalog: [...catalog, outsideTopic("games")], orphan_groups: orphanGroups, output: withGroups([],
+    [{ key: "orphans_1", disposition: "outside", topic_key: "games" }, { key: "orphans_4", disposition: "new", topic_key: "price" },
+      { key: "orphans_2", disposition: "new", topic_key: "games" }]) });
+  const games = result.catalog.find(item => item.topic_key === "games")!;
+  assert.deepEqual([games.orphan_group_keys, games.from_outside_disposition, games.localization], [["orphans_1"], true, outsideTopic("games").localization]);
+  assert.deepEqual(result.catalog.find(item => item.topic_key === "price")!.orphan_group_keys, ["orphans_4"]);
+  assert.equal(result.dispositions.groups.find(group => group.group_key === "orphans_2")!.reason, "target_is_outside");
+  assert.deepEqual([result.dispositions.joined, result.map_changed], [["games", "price"], true]);
+  // The mark travels with the topic while it stays outside, and is dropped if a later review places it in the category.
+  const later = applySignalListeningReviewV1({ catalog: result.catalog, orphan_groups: [], output: answer(themes, [proposal("games", "keep", ["games"], { domain: "outside" })]) });
+  assert.equal(later.catalog.find(item => item.topic_key === "games")!.from_outside_disposition, true);
+  const moved = applySignalListeningReviewV1({ catalog: result.catalog, orphan_groups: [], output: answer(themes, [proposal("games", "keep", ["games"], { domain: "category" })]) });
+  assert.equal(moved.catalog.find(item => item.topic_key === "games")!.from_outside_disposition, undefined);
+  assert.throws(() => validateSignalListeningCatalogV1([{ ...topic("a"), from_outside_disposition: false }]), /listening_catalog_invalid/);
+});
+
+// ---------- R19: placing the orphans just below the line
+
+test("the default policy places orphans from 0.50 among three topics and judges purity on fifteen posts per side", () => {
+  assert.deepEqual([policy.placement, policy.purity?.sample, policy.purity?.max_drop, policy.stop.max_rounds, policy.stop.improvement_on, policy.orphan.disposition_coverage],
+    [{ min_probability: 0.5, options: 3 }, 15, 0.05, 4, "without_category_topic", 0.8]);
+  assert.equal(SIGNAL_LISTENING_ROUND_LIMIT_V1, 4);
+});
+
+test("a post is asked to place only when it holds no topic and its likeliest topic reached the line", () => {
+  const place = policy.placement!, same = (key: string) => [key];
+  assert.deepEqual(signalListeningPlacementOptionsV1(place, [{ topic_key: "price", probability: 0.62, ok: false }, { topic_key: "bitter", probability: 0.4, ok: false },
+    { topic_key: "auction", probability: 0.05, ok: false }, { topic_key: "ritual", probability: 0.3, ok: false }], same), ["bitter", "price", "ritual"], "three likeliest, in key order");
+  assert.equal(signalListeningPlacementOptionsV1(place, [{ topic_key: "price", probability: 0.49, ok: false }], same), null, "below the line");
+  assert.equal(signalListeningPlacementOptionsV1(place, [{ topic_key: "price", probability: 0.62, ok: false }, { topic_key: "bitter", probability: 0.9, ok: true }], same), null,
+    "a member is not an orphan");
+  assert.equal(signalListeningPlacementOptionsV1(place, [], same), null);
+  // A topic folded into another in this round is offered as the topic that stands for it now; a key that would read as `none` is never offered.
+  assert.deepEqual(signalListeningPlacementOptionsV1(place, [{ topic_key: "old", probability: 0.7, ok: false }, { topic_key: "none", probability: 0.6, ok: false },
+    { topic_key: "price", probability: 0.55, ok: false }, { topic_key: "gone", probability: 0.52, ok: false }],
+    key => key === "old" ? ["bitterness"] : key === "gone" ? [] : [key]), ["bitterness", "price"]);
+});
+
+test("the placement question offers k topics and none, and is one question for the same topics whatever their order", () => {
+  const worded = (topic_key: string) => ({ topic_key, name: `${topic_key} name`, definition: `About ${topic_key}, not about anything else.` });
+  const question = signalListeningPlacementQuestionV1("jev-1.13.0", [worded("price"), worded("bitter"), worded("ritual")]);
+  assert.equal(question.kind, "choice");
+  assert.equal(question.label, "place:bitter+price+ritual");
+  const criteria = (question.wire as { criteria: Record<string, string> }).criteria;
+  assert.deepEqual(Object.keys(criteria), ["bitter", "price", "ritual", SIGNAL_LISTENING_PLACEMENT_NONE_V1]);
+  assert.equal(criteria.price, "price name: About price, not about anything else.");
+  assert.match((question.wire as { instructions: { question: string } }).instructions.question, /Choose none when it meets none of the definitions: that is a valid answer/u);
+  assert.equal(signalListeningPlacementQuestionV1("jev-1.13.0", [worded("ritual"), worded("price"), worded("bitter")]).question_digest, question.question_digest);
+  assert.notEqual(signalListeningPlacementQuestionV1("jev-1.13.0", [worded("price"), worded("bitter")]).question_digest, question.question_digest);
+  assert.notEqual(signalListeningPlacementQuestionV1("jev-1.13.0", [{ ...worded("price"), definition: "Anything." }, worded("bitter"), worded("ritual")]).question_digest,
+    question.question_digest, "new wording of any option is a new question");
+  assert.throws(() => signalListeningPlacementQuestionV1("jev-1.13.0", []), /listening_placement_invalid/);
+  assert.throws(() => signalListeningPlacementQuestionV1("jev-1.13.0", [worded("none")]), /listening_placement_invalid/);
+  // The pair question is untouched: answers already paid for keep their identity.
+  assert.deepEqual(Object.keys((signalListeningPairQuestionV1("jev-1.13.0", worded("bitter"), worded("price")).wire as { criteria: Record<string, string> }).criteria),
+    ["left", "right", "both", "neither"]);
+});
+
+// ---------- R19: purity by a blind sample
+
+const posts = (topic_key: string, side: "sample" | "control", count: number) => Array.from({ length: count }, (_, index) =>
+  ({ root_id: `${topic_key}-${side}-${index}`, text: `post ${index} about ${topic_key}`, side }));
+const judgedTopic = (topic_key: string, sample: number, control: number) => ({ topic_key, name: topic_key, definition: `About ${topic_key}.`,
+  posts: [...posts(topic_key, "sample", sample), ...posts(topic_key, "control", control)] });
+
+test("purity calls keep a topic's posts together, hide which were placed, and have stable keys", () => {
+  const batches = buildSignalListeningPurityBatchesV1({ posts_per_call: 60, topics: [judgedTopic("price", 15, 15), judgedTopic("bitter", 15, 15), judgedTopic("ritual", 10, 0),
+    judgedTopic("empty", 0, 0)] });
+  assert.deepEqual(batches.map(batch => [...new Set(batch.items.map(item => item.topic_key))].sort()), [["bitter", "price"], ["ritual"]]);
+  const payload = JSON.parse(batches[0]!.payload);
+  assert.deepEqual(Object.keys(payload.posts[0]).sort(), ["id", "text", "topic"], "the judge never sees whether a post was placed");
+  assert.deepEqual(payload.posts.map((post: { id: string }) => post.id), batches[0]!.items.map(item => item.id));
+  assert.ok(batches[0]!.items.slice(0, 15).some(item => item.side === "control") && batches[0]!.items.slice(0, 15).some(item => item.side === "sample"), "sides are mixed");
+  const again = buildSignalListeningPurityBatchesV1({ posts_per_call: 60, topics: [judgedTopic("bitter", 15, 15), judgedTopic("price", 15, 15), judgedTopic("ritual", 10, 0)] });
+  assert.deepEqual(again.map(batch => batch.batch_key), batches.map(batch => batch.batch_key), "a restart finds the stored answer again");
+  assert.match(batches[0]!.batch_key, /^purity_[0-9a-f]{24}$/u);
+  assert.deepEqual(SIGNAL_LISTENING_PURITY_SCHEMA_V1.properties.verdicts.items.properties.fit.enum, ["yes", "partial", "no"]);
+});
+
+test("purity verdicts are read tolerantly and a batch stays only if it fits about as well as the topic's own members", () => {
+  const [batch] = buildSignalListeningPurityBatchesV1({ posts_per_call: 200, topics: [judgedTopic("price", 10, 10), judgedTopic("bitter", 10, 10),
+    judgedTopic("ritual", 10, 0), judgedTopic("fresh", 20, 0), judgedTopic("unread", 10, 10)] });
+  const items = batch!.items, fit = (topic_key: string, side: "sample" | "control", yes: number) => items.filter(item => item.topic_key === topic_key && item.side === side)
+    .map((item, index) => ({ id: item.id, fit: index < yes ? "yes" : index === yes ? "partial" : "no" }));
+  const output = { verdicts: [...fit("price", "sample", 8), ...fit("price", "control", 8), ...fit("bitter", "sample", 5), ...fit("bitter", "control", 9),
+    ...fit("ritual", "sample", 7), ...fit("fresh", "sample", 18), { id: "p999", fit: "yes" }, { id: items[0]!.id, fit: "no" }, { id: "x", fit: "maybe" }, null] };
+  const verdicts = readSignalListeningPurityVerdictsV1(output, items);
+  assert.equal(verdicts.size, 70, "unknown, repeated and malformed verdicts are ignored");
+  assert.equal(readSignalListeningPurityVerdictsV1("not json", items).size, 0);
+  const decided = decideSignalListeningPurityV1({ policy: policy.purity!, items, verdicts, topics: [
+    { topic_key: "price", kind: "placed", members: 300, placed: 40 }, { topic_key: "bitter", kind: "placed", members: 100, placed: 30 },
+    { topic_key: "ritual", kind: "placed", members: 0, placed: 10 }, { topic_key: "fresh", kind: "new", members: 50, placed: 0 },
+    { topic_key: "unread", kind: "placed", members: 80, placed: 12 }] });
+  const by = new Map(decided.topics.map(topic => [topic.topic_key, topic]));
+  assert.deepEqual([by.get("price")!.kept, by.get("price")!.reason, by.get("price")!.sample], [true, "fits_like_control", { judged: 10, yes: 8, partial: 1 }]);
+  assert.deepEqual([by.get("bitter")!.kept, by.get("bitter")!.reason], [false, "below_control"], "50 % against 90 % of its members");
+  assert.deepEqual([by.get("ritual")!.kept, by.get("ritual")!.reason], [true, "fits_floor"], "no member of its own: held to the floor");
+  assert.deepEqual([by.get("fresh")!.kept, by.get("fresh")!.reason, by.get("fresh")!.sample_yes_rate], [null, "measured", 0.9]);
+  assert.deepEqual([by.get("unread")!.kept, by.get("unread")!.reason], [false, "not_judged"]);
+  // Before: members only (price 300 × 0.8, bitter 100 × 0.9). After: plus the kept batches (price 40 × 0.8, ritual 10 × 0.7) and the new
+  // topic (50 × 0.9); the dropped bitter batch adds nothing.
+  assert.equal(Math.round(decided.map_purity_before! * 10_000), Math.round((300 * 0.8 + 100 * 0.9) / 400 * 10_000));
+  assert.equal(Math.round(decided.map_purity_after! * 10_000), Math.round((300 * 0.8 + 100 * 0.9 + 40 * 0.8 + 10 * 0.7 + 50 * 0.9) / 500 * 10_000));
+  // Exactly five points below the control is still kept: the comparison is not decided by a rounding hair.
+  const edge = decideSignalListeningPurityV1({ policy: { ...policy.purity!, max_drop: 0.1 }, items, verdicts, topics: [{ topic_key: "price", kind: "placed", members: 10, placed: 10 }] });
+  assert.equal(edge.topics[0]!.kept, true);
 });
