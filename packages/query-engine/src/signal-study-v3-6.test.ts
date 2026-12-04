@@ -31,7 +31,7 @@ test("the cut takes no unknown field and no unknown voice", () => {
 test("r16b-v3.6 widens the cut, lowers only the barrier line and asks its three questions again", () => {
   assert.equal(template.version, "r16b-v3.6");
   assert.deepEqual(template.rules.cut, { voice: "individual", promotion_max: 0.85, also_voices: { unknown: 0.7 }, exclude_hashtag_only: true,
-    require_category_lexicon: true, or_category_topic: true });
+    require_category_lexicon: true, or_category_topic: true, market: { page_min_known: 2, page_min_share: 0.8 } });
   assert.equal(template.rules.direction_min_probability, 0.7);
   assert.deepEqual(template.rules.direction_min_probability_by, { barrier: 0.5, mixed: 0.85 });
   assert.equal(template.rules.competitor_as_category, true);
@@ -46,8 +46,9 @@ test("r16b-v3.6 widens the cut, lowers only the barrier line and asks its three 
     template.rules.motive_literal_min], [true, 15, 0.015, 0.6, 0.7]);
   const now = compileSignalStudyAxesV1(template, category), then = compileSignalStudyAxesV1(before, category);
   for (const axis of ["direction", "target", "use"] as const) assert.notEqual(now[axis].question_digest, then[axis].question_digest, axis);
-  // Same options, but the competing brand named as the product has its own.
-  const options = (axes: typeof template.axes) => axes.map(axis => axis.options.map(option => option.key).filter(key => key !== "competitor_as_product"));
+  // Same options, but the competing brand named as the product has its own, and the market question is new.
+  const options = (axes: typeof template.axes) => axes.filter(axis => axis.role !== "market")
+    .map(axis => axis.options.map(option => option.key).filter(key => key !== "competitor_as_product"));
   assert.deepEqual(options(template.axes), options(before.axes), "same options");
 });
 

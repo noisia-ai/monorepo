@@ -73,6 +73,25 @@
           "definition": "Neither literal consumption or evaluation nor a supported figurative or ironic use."
         }
       ]
+    },
+    {
+      "key": "study_market",
+      "role": "market",
+      "text": "Is there a sign in the text of where the speaker is: in {{country}}, or in another country?",
+      "options": [
+        {
+          "key": "in_market",
+          "definition": "Something in the text places the speaker in {{country}}: a city, a region, a store, a price in its currency, a public figure, an institution, a law or an event of {{country}} that they treat as their own, or they speak of {{country}} from inside it."
+        },
+        {
+          "key": "elsewhere",
+          "definition": "Something in the text places the speaker in another country: a city, a region, a price in a currency, an institution, a law or an event of another country that they treat as their own, or they speak of {{country}} as a foreign place. Naming another country, a product from abroad or news from abroad is not enough."
+        },
+        {
+          "key": "no_signal",
+          "definition": "Nothing in the text says where the speaker is, or the signs point both ways."
+        }
+      ]
     }
   ],
   "motive_question": {
@@ -139,7 +158,11 @@
       },
       "exclude_hashtag_only": true,
       "require_category_lexicon": true,
-      "or_category_topic": true
+      "or_category_topic": true,
+      "market": {
+        "page_min_known": 2,
+        "page_min_share": 0.8
+      }
     },
     "group_directions": [
       "trigger",
