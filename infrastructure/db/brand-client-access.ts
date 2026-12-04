@@ -225,8 +225,8 @@ export async function inviteBrandClientV1(args: Scope & { database: Database; em
       invitation = undefined;
     }
     if (invitation) {
-      const role = CLIENT_ROLE_NAMES[invitation.primary_role];
-      // An invitation to the team, or to another client, is not ours to widen.
+      // An invitation to the team, to another client, or written with a role name of the past, is not ours to widen.
+      const role = (BRAND_CLIENT_ROLES_V1 as readonly string[]).includes(invitation.primary_role) ? invitation.primary_role as BrandClientRoleV1 : null;
       if (!role || invitation.organization_id !== scope.organization_id) fail("access_invitation_conflict");
       const level = BRAND_CLIENT_ACCESS_LEVEL_V1[role];
       const carried = (await client.query<{ revoked_at: Date | null }>(
@@ -306,7 +306,8 @@ export async function revokeBrandInvitationV1(args: Scope & { database: Database
  * The first sign-in of an invited person: the brands their invitation carried
  * become theirs. Called after the sign-in created the person from the
  * invitation. Only brands of the organization the person was placed in are
- * given, and only to an active client. Calling it again changes nothing.
+ * given, and only to an active client, from an invitation that was not taken
+ * back or left to run out. Calling it again changes nothing.
  */
 export async function acceptInvitationBrandGrantsV1(args: { database: Database; invitation_id: string; user_id: string }) {
   if (!UUID.test(args.invitation_id) || !UUID.test(args.user_id)) fail("access_scope_invalid", 422);
@@ -314,6 +315,7 @@ export async function acceptInvitationBrandGrantsV1(args: { database: Database; 
     const person = (await client.query<{ email: string; organization_id: string | null; primary_role: string }>(
       `SELECT lower(person.email) AS email, person.organization_id::text, person.primary_role
        FROM users person JOIN invitations invitation ON invitation.id=$2::uuid AND lower(invitation.email)=lower(person.email)
+         AND invitation.status IN ('pending', 'accepted')
        WHERE person.id=$1::uuid AND person.status='active' AND person.user_type='client' FOR UPDATE OF person`,
       [args.user_id, args.invitation_id])).rows[0];
     if (!person?.organization_id) return { granted: 0 };

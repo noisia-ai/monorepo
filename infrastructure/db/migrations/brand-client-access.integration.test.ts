@@ -145,6 +145,12 @@ test("the team gives a client email a brand, takes it back, and every change is 
     await rejects(revokeBrandInvitationV1({ ...scope, invitation_id: other }), "access_not_found", 404);
     assert.equal((await revokeBrandInvitationV1({ ...scope, brand_id: second, invitation_id: other })).invitation_closed, true);
     assert.equal((await scoped.query<{ status: string }>("SELECT status FROM invitations WHERE id=$1", [other])).rows[0]!.status, "revoked");
+    // A closed invitation gives nothing, even to the person it named.
+    const late = "00000000-0000-4000-8000-0000000000b3";
+    await scoped.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+      VALUES($1,'otra@casa-ejemplo.test','Synthetic late person','client','client_admin',$2,'active')`, [late, ids.first.organization_id]);
+    assert.deepEqual(await acceptInvitationBrandGrantsV1({ database, invitation_id: other, user_id: late }), { granted: 0 });
+    await scoped.query("UPDATE users SET email='otra.antes@casa-ejemplo.test' WHERE id=$1", [late]);
     // Inviting again after that makes a fresh invitation.
     assert.equal((await inviteBrandClientV1({ ...scope, email: "otra@casa-ejemplo.test", role: "client_viewer" })).role, "client_viewer");
 
@@ -160,6 +166,10 @@ test("the team gives a client email a brand, takes it back, and every change is 
              ('ajena@otra-casa.test','client_viewer',$2,'pending','synthetic-foreign-token',$1, now() + interval '7 days')`, [admin, ids.foreign.organization_id]);
     await rejects(inviteBrandClientV1({ ...scope, email: "equipo@example.test", role: "client_viewer" }), "access_invitation_conflict", 409);
     await rejects(inviteBrandClientV1({ ...scope, email: "ajena@otra-casa.test", role: "client_viewer" }), "access_invitation_conflict", 409);
+    // So is one written with a role name of the past: the guard of the table would refuse its brands.
+    await scoped.query(`INSERT INTO invitations (email, primary_role, organization_id, status, token, invited_by_user_id, expires_at)
+      VALUES ('antigua@casa-ejemplo.test','brand_manager',$1,'pending','synthetic-legacy-token',$2, now() + interval '7 days')`, [ids.first.organization_id, admin]);
+    await rejects(inviteBrandClientV1({ ...scope, email: "antigua@casa-ejemplo.test", role: "client_viewer" }), "access_invitation_conflict", 409);
 
     // The log has every change of this brand, newest first, and cannot be changed.
     const log = await listBrandAccessAuditV1(scope);
