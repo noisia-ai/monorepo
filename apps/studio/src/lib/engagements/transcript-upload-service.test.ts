@@ -5,7 +5,10 @@ import path from "node:path";
 import test from "node:test";
 
 import { TRANSCRIPT_MAX_CHARS } from "./transcript-to-intake";
-import { TRANSCRIPT_TEXT_MAX_BYTES, TranscriptUploadError, transcriptTextFromBytes, uploadTranscript, type TranscriptUploadDeps } from "./transcript-upload-service";
+import {
+  TRANSCRIPT_TEXT_MAX_BYTES, TRANSCRIPT_UPLOAD_MAX_BYTES, transcriptFileFromRequest, TranscriptUploadError, transcriptTextFromBytes, uploadTranscript,
+  type TranscriptUploadDeps
+} from "./transcript-upload-service";
 
 // The invented call about an air fryer in Mexico. No company, brand or person in it is real.
 const call = readFileSync(path.resolve(import.meta.dirname, "fixtures/air-fryer-call.es.txt"));
@@ -120,7 +123,7 @@ test("every transcript route identifies a team member before it reads the body o
     const handler = handlers[0]!;
     const guard = handler.indexOf("await transcriptActor("), refusal = handler.indexOf('if ("response" in access) return access.response;');
     assert.ok(guard >= 0 && refusal > guard, `${file}: no guard`);
-    for (const reach of ["request.formData()", "jsonBody(request)", "transcriptUploadDeps()", "transcriptIntakeDeps()"]) {
+    for (const reach of ["transcriptFileFromRequest(request)", "jsonBody(request)", "transcriptUploadDeps()", "transcriptIntakeDeps()"]) {
       const at = handler.indexOf(reach);
       assert.ok(at < 0 || at > refusal, `${file}: ${reach} before the guard`);
     }
@@ -134,11 +137,44 @@ test("every transcript route identifies a team member before it reads the body o
   assert.match(actor, /if \(appSessionAudience\(session\.appUser\) !== "team"\) return \{ response: forbidden\(\) \}/u);
 });
 
-test("an upload is measured before it is read, and a paid reading needs its key and the cost that was shown", () => {
-  const upload = readFileSync(path.join(ROUTES, "route.ts"), "utf8");
-  const measured = upload.indexOf("declared > TRANSCRIPT_MAX_BYTES + FORM_OVERHEAD_BYTES"), read = upload.indexOf("request.formData()");
-  assert.ok(measured > 0 && read > measured);
-  assert.match(upload, /if \(!Number\.isInteger\(declared\) \|\| declared < 1\) return Response\.json\(\{ error: "transcript_length_required" \}, \{ status: 411 \}\);/u);
+test("an upload is never held beyond the size a call may have, whatever it declares", async () => {
+  const form = (bytes: Uint8Array, field = "file") => {
+    const body = new FormData();
+    body.append(field, new File([bytes as unknown as BlobPart], "llamada.txt", { type: "text/plain" }));
+    return body;
+  };
+  const sent = await transcriptFileFromRequest(new Request("http://studio.test/upload", { method: "POST", body: form(call) }));
+  assert.deepEqual([sent.name, sent.size], ["llamada.txt", call.byteLength]);
+  assert.deepEqual(new Uint8Array(await sent.arrayBuffer()), new Uint8Array(call));
+
+  // A declared size above the limit is refused without reading the body.
+  let offered = 0;
+  const declared = new Request("http://studio.test/upload", {
+    method: "POST", headers: { "content-length": String(TRANSCRIPT_UPLOAD_MAX_BYTES + 1), "content-type": "multipart/form-data; boundary=x" },
+    body: new ReadableStream({ pull(controller) { offered += 1; controller.enqueue(new Uint8Array(8)); } }), duplex: "half"
+  } as RequestInit);
+  // A stream offers its first piece by itself; anything after that would be this code asking for more.
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const before = offered;
+  await refuses(transcriptFileFromRequest(declared), "transcript_too_large", 413);
+  assert.equal(offered, before);
+
+  // A body that declares nothing is dropped at the byte that passes the limit, not after it has all arrived.
+  let pulled = 0;
+  const endless = new Request("http://studio.test/upload", {
+    method: "POST", headers: { "content-type": "multipart/form-data; boundary=x" },
+    body: new ReadableStream({ pull(controller) { pulled += 1; controller.enqueue(new Uint8Array(1024)); } }), duplex: "half"
+  } as RequestInit);
+  await refuses(transcriptFileFromRequest(endless, 4096), "transcript_too_large", 413);
+  assert.ok(pulled >= 5 && pulled < 32, String(pulled));
+
+  // No file, a file under another name, or something that is not a form.
+  await refuses(transcriptFileFromRequest(new Request("http://studio.test/upload", { method: "POST" })), "transcript_file_required", 400);
+  await refuses(transcriptFileFromRequest(new Request("http://studio.test/upload", { method: "POST", body: form(call, "other") })), "transcript_file_required", 400);
+  await refuses(transcriptFileFromRequest(new Request("http://studio.test/upload", { method: "POST", body: "{}" })), "transcript_file_required", 400);
+});
+
+test("a paid reading needs its key and the cost that was shown", () => {
   const run = readFileSync(path.join(ROUTES, "[transcriptId]/intake/route.ts"), "utf8");
   assert.match(run, /if \(idempotency_key\.length < 8 \|\| idempotency_key\.length > 200\) return Response\.json\(\{ error: "idempotency_key_required" \}, \{ status: 400 \}\);/u);
   assert.match(run, /if \(!Number\.isInteger\(body\.cap_micro_usd\)\) return Response\.json\(\{ error: "agent_estimate_required" \}, \{ status: 422 \}\);/u);

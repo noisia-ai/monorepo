@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import type { BrandCallTranscriptV1 } from "@noisia/db";
 
-import { inspectTranscriptPdf, transcriptObjectKeys } from "@/lib/engagements/transcript-storage";
+import { inspectTranscriptPdf, TRANSCRIPT_MAX_BYTES, transcriptObjectKeys } from "@/lib/engagements/transcript-storage";
 import { normalizeTranscript, TRANSCRIPT_MAX_CHARS } from "@/lib/engagements/transcript-to-intake";
 
 /**
@@ -15,10 +15,12 @@ import { normalizeTranscript, TRANSCRIPT_MAX_CHARS } from "@/lib/engagements/tra
  */
 
 export const TRANSCRIPT_TEXT_MAX_BYTES = 2 * 1024 * 1024;
+/** The most a request that carries a file may weigh: the largest file, and room for the form's own wrapping around it. */
+export const TRANSCRIPT_UPLOAD_MAX_BYTES = TRANSCRIPT_MAX_BYTES + 64 * 1024;
 
 export class TranscriptUploadError extends Error {
-  constructor(readonly code: "transcript_empty" | "transcript_not_text" | "transcript_pdf_unsupported" | "transcript_too_large" | "transcript_too_long",
-    readonly status = 422) {
+  constructor(readonly code: "transcript_empty" | "transcript_file_required" | "transcript_not_text" | "transcript_pdf_unsupported"
+    | "transcript_too_large" | "transcript_too_long", readonly status = 422) {
     super(code);
     this.name = "TranscriptUploadError";
   }
@@ -45,6 +47,34 @@ export type TranscriptUploadResult = {
 const shown = (row: BrandCallTranscriptV1): TranscriptUploadResult => ({
   id: row.id, file_name: row.file_name, status: row.status, size_bytes: row.size_bytes, page_count: row.page_count, text_chars: row.text_chars
 });
+
+/**
+ * The file of an upload: the one field `file` of a form. The body is never
+ * held beyond the limit: a declared size above it is refused unread, and a
+ * body that declares none, or lies, is dropped at the byte that passes it.
+ */
+export async function transcriptFileFromRequest(request: Request, limit = TRANSCRIPT_UPLOAD_MAX_BYTES): Promise<File> {
+  const declared = Number(request.headers.get("content-length") ?? Number.NaN);
+  if (Number.isFinite(declared) && declared > limit) fail("transcript_too_large", 413);
+  const reader = request.body?.getReader();
+  if (!reader) return fail("transcript_file_required", 400);
+  const chunks: Uint8Array[] = [];
+  for (let size = 0; ;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > limit) {
+      await reader.cancel().catch(() => undefined);
+      return fail("transcript_too_large", 413);
+    }
+    chunks.push(value);
+  }
+  const form = await new Request("http://upload.invalid/", {
+    method: "POST", headers: { "content-type": request.headers.get("content-type") ?? "" }, body: Buffer.concat(chunks)
+  }).formData().catch(() => null);
+  const file = form?.get("file");
+  return file instanceof File ? file : fail("transcript_file_required", 400);
+}
 
 const isPdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 1024)).toString("latin1").includes("%PDF-");
 
