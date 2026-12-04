@@ -44,8 +44,9 @@ const templateSchema = z.object({
        * of words, and people name the category through dishes, uses and slang no list foresees. */
       or_category_topic: z.literal(true).optional() }).strict(),
     group_directions: z.array(z.string()).min(1), group_targets: z.array(z.string()).min(1), group_use: z.string(),
-    /** When the subject is a category, a stance toward a brand of the category talked about as the product counts toward
-     * the subject. Its target is still the competing brand, so the output reports it apart from the category. */
+    /** When the subject is a category, a stance toward a brand of the category talked about as the product
+     * (`competitor_as_product`) counts toward the subject, reported apart from the category. A choice among brands
+     * (`competitor_brand`: preferring, switching, comparing) stays with the competitor. */
     competitor_as_category: z.literal(true).optional(),
     /** The uses that count toward the subject and enter motive discovery. Without it, only `group_use`. */
     group_uses: z.array(z.string()).min(1).max(4).optional(),
@@ -153,8 +154,9 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_5: Readonly<SignalStudyTemplateV1> = va
  * - Barriers between 0.50 and 0.70 were right almost every time and triggers there were not: barrier counts from 0.50,
  *   trigger stays at 0.70, mixed at 0.85. The output reports the balance of trigger and barrier at the common line too,
  *   so a lower line for one direction is never read as a finding.
- * - When the subject is a category, a brand of it named as the product is an instance of the category: its stance counts
- *   toward the subject and is reported apart (`competitor_as_category`).
+ * - When the subject is a category, a brand of it named as the product is an instance of the category: the target question
+ *   gives it its own option (`competitor_as_product`), its stance counts toward the subject and is reported apart
+ *   (`competitor_as_category`). A choice among brands (preferring, switching, comparing) stays with the competitor.
  * - The use question names the word of the category used for a person or a group as figurative.
  * - The cut also counts the voice the classifier could not identify (`unknown`, up to 0.70 of promotion), private people
  *   up to 0.85 of promotion, and posts the lexicon misses that the map places in a confirmed topic of the category.
@@ -278,9 +280,11 @@ export function resolveSignalStudyAxesV1(subject: SignalStudySubjectV1, given: {
   const weak = line !== undefined && given.direction !== "none" && (given.direction_probability ?? 0) < line;
   const answers = { ...given, direction: weak ? "none" : given.direction };
   const inverted = subject.kind === "alternative" && answers.target === "category" && answers.direction === "barrier" && answers.use === "literal";
-  const asCategory = answers.target === "competitor_brand" && subject.kind === "category" && rules?.competitor_as_category === true;
+  // A brand named as the product (r16b-v3.6 on) is still a competing brand unless it counts toward a category subject.
+  const competitor = answers.target === "competitor_brand" || answers.target === "competitor_as_product";
+  const asCategory = answers.target === "competitor_as_product" && subject.kind === "category" && rules?.competitor_as_category === true;
   const aggregate: SignalStudyAxesV1["aggregate"] = answers.use === "figurative_or_ironic" ? "figurative_or_ironic" : !counted.includes(answers.use) ? "other"
-    : answers.target === "competitor_brand" && !asCategory ? "competitor" : answers.target === "alternative" && subject.kind !== "alternative" ? "alternative" : "subject";
+    : competitor && !asCategory ? "competitor" : answers.target === "alternative" && subject.kind !== "alternative" ? "alternative" : "subject";
   return { source_direction: given.direction, direction_probable: weak ? given.direction : null,
     discovery: weak && rules?.direction_discovery_min_probability !== undefined && (given.direction_probability ?? 0) >= rules.direction_discovery_min_probability,
     direction: inverted ? "trigger" : answers.direction, target: answers.target, use: answers.use, alternative_inverted: inverted,

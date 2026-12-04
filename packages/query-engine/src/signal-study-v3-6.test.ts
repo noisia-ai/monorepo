@@ -40,7 +40,9 @@ test("r16b-v3.6 widens the cut, lowers only the barrier line and asks its three 
   assert.deepEqual(rest, earlier, "no other rule moved");
   const now = compileSignalStudyAxesV1(template, category), then = compileSignalStudyAxesV1(before, category);
   for (const axis of ["direction", "target", "use"] as const) assert.notEqual(now[axis].question_digest, then[axis].question_digest, axis);
-  assert.deepEqual(template.axes.map(axis => axis.options.map(option => option.key)), before.axes.map(axis => axis.options.map(option => option.key)), "same options");
+  // Same options, but the competing brand named as the product has its own.
+  const options = (axes: typeof template.axes) => axes.map(axis => axis.options.map(option => option.key).filter(key => key !== "competitor_as_product"));
+  assert.deepEqual(options(template.axes), options(before.axes), "same options");
 });
 
 test("a stance counts when it is a claim the speaker states, and none keeps the neutral question and the joke without a claim", () => {
@@ -70,10 +72,17 @@ test("barrier counts from 0.50 and trigger from 0.70, and the common line puts b
 });
 
 test("a competing brand named as the product counts toward a category, apart, and never toward a brand", () => {
-  const answers = { direction: "trigger", target: "competitor_brand", use: "literal", direction_probability: 0.9 };
-  const now = resolveSignalStudyAxesV1(category, answers, template.rules), then = resolveSignalStudyAxesV1(category, answers, before.rules);
-  assert.deepEqual([now.aggregate, now.competitor_as_category, now.target], ["subject", true, "competitor_brand"]);
+  // «Brand Two is full of additives, it is bad for you»: the stance speaks of the product, and holds for the category.
+  const answers = { direction: "barrier", target: "competitor_as_product", use: "literal", direction_probability: 0.9 };
+  const now = resolveSignalStudyAxesV1(category, answers, template.rules);
+  assert.deepEqual([now.aggregate, now.competitor_as_category, now.target], ["subject", true, "competitor_as_product"]);
   assert.equal(signalStudyInMotivePoolV1(template, now), true);
+  // «I switched from Brand Two to Brand One»: a choice among brands stays with the competitor, also in a category study.
+  const choice = resolveSignalStudyAxesV1(category, { ...answers, direction: "trigger", target: "competitor_brand" }, template.rules);
+  assert.deepEqual([choice.aggregate, choice.competitor_as_category], ["competitor", false]);
+  assert.equal(signalStudyInMotivePoolV1(template, choice), false);
+  // An earlier template has no option for the product: a competing brand is a competitor, as it was.
+  const then = resolveSignalStudyAxesV1(category, { ...answers, target: "competitor_brand" }, before.rules);
   assert.deepEqual([then.aggregate, then.competitor_as_category], ["competitor", false]);
   assert.equal(signalStudyInMotivePoolV1(before, then), false);
   const ofBrand = resolveSignalStudyAxesV1(brand, answers, template.rules);
@@ -97,4 +106,14 @@ test("the topics of the category are those of its domain in the catalog", () => 
     { topic_key: "flavour", domain: "adjacent" }, { topic_key: "taste", domain: "category" }, { domain: "category" }, null];
   assert.deepEqual(signalStudyCategoryTopicKeysV1(catalog), ["price", "taste"]);
   for (const nothing of [null, undefined, {}, "x", [null, 3]]) assert.deepEqual(signalStudyCategoryTopicKeysV1(nothing), []);
+});
+
+test("the target question tells the product of the category from a choice among brands", () => {
+  const options = template.axes.find(axis => axis.role === "target")!.options, definition = (key: string) => options.find(item => item.key === key)!.definition;
+  assert.deepEqual(options.map(item => item.key), ["category", "own_brand", "competitor_as_product", "competitor_brand", "alternative"]);
+  assert.match(definition("competitor_as_product"), /named as the product of the category: the stance speaks of the product itself/u);
+  assert.match(definition("competitor_brand"), /choice among brands: preferring it or not, switching to it or away from it, or comparing it/u);
+  assert.match(definition("competitor_brand"), /not automatically rejection of the category/u);
+  assert.match(template.instructions, /a choice among brands, not a stance toward the category/u);
+  assert.deepEqual(template.rules.group_targets, ["category", "own_brand", "competitor_as_product", "alternative"]);
 });

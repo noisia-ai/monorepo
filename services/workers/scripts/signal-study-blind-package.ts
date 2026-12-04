@@ -80,7 +80,7 @@ try {
   const axes = answered.map(row => ({ ...row, resolved: resolveSignalStudyAxesV1(study.subject, row, signalStudyRulesOfV1(study)) }));
   const stratum: Record<typeof AXES_STRATA[number][0], (row: typeof axes[number]) => boolean> = {
     direction_mixed: row => row.resolved.direction === "mixed", use_figurative_or_ironic: row => row.use === "figurative_or_ironic",
-    target_competitor_brand: row => row.resolved.direction !== "none" && row.target === "competitor_brand", target_own_brand: row => row.resolved.direction !== "none" && row.target === "own_brand",
+    target_competitor_brand: row => row.resolved.direction !== "none" && ["competitor_brand", "competitor_as_product"].includes(row.target), target_own_brand: row => row.resolved.direction !== "none" && row.target === "own_brand",
     target_alternative: row => row.resolved.direction !== "none" && row.target === "alternative",
     direction_trigger: row => row.resolved.source_direction === "trigger" && row.resolved.direction !== "none", direction_barrier: row => row.resolved.source_direction === "barrier" && row.resolved.direction !== "none",
     none_inside_cut: row => row.resolved.direction === "none" };
