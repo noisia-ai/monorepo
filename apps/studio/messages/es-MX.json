@@ -5117,5 +5117,59 @@
       "retry": "Reintentar",
       "error": "No se pudo crear el estudio."
     }
+  },
+  "App": {
+    "a11y": { "skip": "Saltar al contenido" },
+    "signOut": "Cerrar sesión",
+    "audience": { "team": "Equipo Noisia", "client": "Cliente" },
+    "nav": {
+      "label": "Navegación principal",
+      "brandNavigation": "Secciones de {brand}",
+      "open": "Abrir navegación",
+      "close": "Cerrar navegación",
+      "backToClients": "Clientes",
+      "backToBrands": "Todas las marcas",
+      "brandLabel": "Marca",
+      "global": { "clients": "Clientes", "brands": "Marcas", "team": "Equipo", "settings": "Ajustes" },
+      "brand": {
+        "overview": "Resumen",
+        "sources": "Fuentes",
+        "sources-mentions": "Registro de menciones",
+        "knowledge": "Lo que sabemos",
+        "knowledge-topics": "Tópicos y narrativas",
+        "knowledge-mentions": "Menciones",
+        "knowledge-setup": "Configurar tópicos",
+        "deliverables": "Entregables",
+        "deliverables-manage": "Preparar y publicar",
+        "brand-settings": "Configuración",
+        "brand-context": "Contexto de marca"
+      }
+    },
+    "clients": {
+      "eyebrow": "Noisia",
+      "title": "Clientes",
+      "subtitle": "Cada cliente y sus marcas.",
+      "newBrand": "Nueva marca",
+      "listTitle": "{count, plural, one {# cliente} other {# clientes}}",
+      "emptyTitle": "Todavía no hay clientes",
+      "emptyBody": "Crea la primera marca y su cliente se crea con ella.",
+      "brandCount": "{count, plural, =0 {Sin marcas activas} one {# marca activa} other {# marcas activas}}",
+      "open": "Abrir",
+      "back": "Clientes",
+      "clientEyebrow": "Cliente",
+      "clientSubtitle": "Las marcas de este cliente."
+    },
+    "brands": {
+      "eyebrow": "Noisia",
+      "title": "Marcas",
+      "subtitle": "Las marcas a las que tienes acceso.",
+      "teamSubtitle": "Todas las marcas, de todos los clientes.",
+      "newBrand": "Nueva marca",
+      "pagination": { "label": "Páginas de marcas", "previous": "Anterior", "next": "Siguiente", "position": "Página {page} de {total}" },
+      "listTitle": "{count, plural, one {# marca} other {# marcas}}",
+      "emptyTitle": "Todavía no tienes marcas",
+      "emptyBody": "Cuando Noisia te dé acceso a una marca, aparecerá aquí.",
+      "open": "Abrir"
+    }
   }
 }

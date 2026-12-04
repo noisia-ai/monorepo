@@ -46,35 +46,59 @@ import {
   findSignalStrategicStudy
 } from "@/lib/signal-v2/workspace-navigation";
 import { SignalV2BrandMonitoring } from "@/components/signal-v2/SignalV2BrandMonitoring";
+import { SignalAppShellProvider, type SignalAppShell } from "@/components/signal-v2/SignalAppShellContext";
+import { appBrandPath, appSessionAudience } from "@/lib/navigation/app-navigation";
 import { loadNativeSignalTopicsPageV1 } from "@/lib/data-os/signal-workspace-topics-native";
 import { buildNativeSignalMonitoringV1 } from "@/lib/data-os/signal-workspace-monitoring-native";
 import { loadNativeSignalMentionsV1 } from "@/lib/data-os/signal-workspace-mentions-native";
 
-export async function SignalV2WorkspacePage({
-  activeModule = "monitoring",
-  activeReportKey,
-  legacyOutputId,
-  searchParams,
-  workspaceSlug
-}: {
+type SignalV2WorkspacePageProps = {
   activeModule?: "monitoring" | "mentions" | "topics" | "settings";
   activeReportKey?: "triggers-barriers";
+  /** Set by the single app. The page then uses the app's sidebar and addresses. */
+  app?: SignalAppShell;
   legacyOutputId?: string;
   searchParams: Promise<Record<string, string | string[] | undefined>>;
+  /** The app resolves the brand first and passes the exact workspace; a slug can repeat across organizations. */
+  workspaceId?: string;
   workspaceSlug?: string;
-}) {
-  const returnPath = workspaceSlug
-    ? `/signal/${workspaceSlug}`
-    : `/signal-v2/${legacyOutputId ?? ""}`;
+};
+
+export async function SignalV2WorkspacePage(props: SignalV2WorkspacePageProps) {
+  const content = await SignalV2WorkspaceContent(props);
+  return props.app
+    ? <SignalAppShellProvider value={props.app}>{content}</SignalAppShellProvider>
+    : content;
+}
+
+async function SignalV2WorkspaceContent({
+  activeModule = "monitoring",
+  activeReportKey,
+  app,
+  legacyOutputId,
+  searchParams,
+  workspaceId,
+  workspaceSlug
+}: SignalV2WorkspacePageProps) {
+  const returnPath = app
+    ? appBrandPath(app.brandSlug, activeReportKey ? "deliverables" : "knowledge")
+    : workspaceSlug
+      ? `/signal/${workspaceSlug}`
+      : `/signal-v2/${legacyOutputId ?? ""}`;
   const session = await requirePortalUser(returnPath);
-  const workspace = workspaceSlug
+  const workspace = workspaceId
+    ? await resolveSignalWorkspaceForUser(session.appUser, { workspaceId })
+    : workspaceSlug
     ? await resolveSignalWorkspaceForUser(session.appUser, { workspaceSlug })
     : legacyOutputId
       ? await resolveLegacyOutputSignalWorkspaceForUser(session.appUser, legacyOutputId)
       : null;
   if (!workspace || workspace.status !== "active") notFound();
   const nativeInsightsWorkspaceId = process.env.NOISIA_MONITORING_INSIGHTS_ENABLED === "true" ? workspace.id : null;
-  const manageTopicsHref = session.appUser.userType === "noisia_internal"
+  // In the single app only the team sets up topics; a client has no such screen.
+  const manageTopicsHref = app
+    ? appSessionAudience(session.appUser) === "team" ? appBrandPath(app.brandSlug, "knowledge-setup") : null
+    : session.appUser.userType === "noisia_internal"
     && workspace.subject.type === "brand"
     ? `/studio/brands/${workspace.subject.id}/topics`
     : workspace.subject.type === "brand"

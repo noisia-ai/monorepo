@@ -5117,5 +5117,59 @@
       "retry": "Retry",
       "error": "The study could not be created."
     }
+  },
+  "App": {
+    "a11y": { "skip": "Skip to content" },
+    "signOut": "Sign out",
+    "audience": { "team": "Noisia team", "client": "Client" },
+    "nav": {
+      "label": "Main navigation",
+      "brandNavigation": "Sections of {brand}",
+      "open": "Open navigation",
+      "close": "Close navigation",
+      "backToClients": "Clients",
+      "backToBrands": "All brands",
+      "brandLabel": "Brand",
+      "global": { "clients": "Clients", "brands": "Brands", "team": "Team", "settings": "Settings" },
+      "brand": {
+        "overview": "Overview",
+        "sources": "Sources",
+        "sources-mentions": "Mention log",
+        "knowledge": "What we know",
+        "knowledge-topics": "Topics & narratives",
+        "knowledge-mentions": "Mentions",
+        "knowledge-setup": "Topic setup",
+        "deliverables": "Deliverables",
+        "deliverables-manage": "Prepare & publish",
+        "brand-settings": "Settings",
+        "brand-context": "Brand context"
+      }
+    },
+    "clients": {
+      "eyebrow": "Noisia",
+      "title": "Clients",
+      "subtitle": "Every client and its brands.",
+      "newBrand": "New brand",
+      "listTitle": "{count, plural, one {# client} other {# clients}}",
+      "emptyTitle": "No clients yet",
+      "emptyBody": "Create the first brand and its client is created with it.",
+      "brandCount": "{count, plural, =0 {No active brands} one {# active brand} other {# active brands}}",
+      "open": "Open",
+      "back": "Clients",
+      "clientEyebrow": "Client",
+      "clientSubtitle": "The brands of this client."
+    },
+    "brands": {
+      "eyebrow": "Noisia",
+      "title": "Brands",
+      "subtitle": "The brands you have access to.",
+      "teamSubtitle": "Every brand, across all clients.",
+      "newBrand": "New brand",
+      "pagination": { "label": "Pages of brands", "previous": "Previous", "next": "Next", "position": "Page {page} of {total}" },
+      "listTitle": "{count, plural, one {# brand} other {# brands}}",
+      "emptyTitle": "No brands yet",
+      "emptyBody": "When Noisia gives you access to a brand, it will appear here.",
+      "open": "Open"
+    }
   }
 }

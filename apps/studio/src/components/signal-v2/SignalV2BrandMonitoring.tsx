@@ -27,7 +27,7 @@ import {
   Warning,
   X
 } from "@phosphor-icons/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { EChartsCoreOption } from "echarts/core";
 import type {
@@ -66,6 +66,16 @@ import { useNativeMonitoringInsights } from "@/components/signal-v2/useNativeMon
 import { NativeMonitoringInsightControls } from "@/components/signal-v2/NativeMonitoringInsightControls";
 import { SignalV2ModuleHeader } from "@/components/signal-v2/SignalV2ModuleHeader";
 import { SignalV2Settings } from "@/components/signal-v2/SignalV2Settings";
+import { SignalAppShellContext } from "@/components/signal-v2/SignalAppShellContext";
+import { AppSidebar } from "@/components/workspace/AppSidebar";
+import { appBrandPath, type AppBrandSectionKey } from "@/lib/navigation/app-navigation";
+import {
+  appBrandWorkspaceRoutes,
+  isSignalWorkspaceStudyPathname,
+  signalWorkspaceModuleFromPathname,
+  signalWorkspaceModuleHref,
+  signalWorkspaceRoutes
+} from "@/lib/signal-v2/workspace-routes";
 import { SignalV2ModuleSkeleton } from "@/components/signal-v2/SignalV2RouteSkeleton";
 import {
   WorkspaceGlobalSidebar,
@@ -209,6 +219,11 @@ export function SignalV2BrandMonitoring({
   const t = useTranslations("SignalV2");
   const locale = useLocale();
   const [data, setData] = useState(initialData);
+  const appShell = useContext(SignalAppShellContext);
+  const appBrandSlug = appShell?.brandSlug ?? null;
+  const routes = useMemo(() => (
+    appBrandSlug ? appBrandWorkspaceRoutes(appBrandSlug) : signalWorkspaceRoutes(data.workspace.slug)
+  ), [appBrandSlug, data.workspace.slug]);
   const [mentionsData, setMentionsData] = useState(initialMentions);
   const [nativeMentionsUnavailable, setNativeMentionsUnavailable] = useState(initialNativeMentionsUnavailable);
   const hasNativeMentions = Boolean(mentionsData?.native);
@@ -284,7 +299,7 @@ export function SignalV2BrandMonitoring({
   }, [workspaceMenuOpen]);
 
   useEffect(() => {
-    setCurrentModule(activeStudy ? "study" : moduleFromPathname(window.location.pathname));
+    setCurrentModule(activeStudy ? "study" : signalWorkspaceModuleFromPathname(window.location.pathname));
     setCurrentStudy(activeStudy);
     setTriggersBarriersData(initialTriggersBarriers);
     setPendingModule(null);
@@ -608,7 +623,7 @@ export function SignalV2BrandMonitoring({
     setError(null);
 
     if (historyMode === "push") {
-      window.history.pushState(null, "", moduleHref(data.workspace.slug, target, query));
+      window.history.pushState(null, "", signalWorkspaceModuleHref(routes, target, query));
     }
     if (cachedPayload) {
       applyModulePayload(target, cachedPayload);
@@ -655,7 +670,7 @@ export function SignalV2BrandMonitoring({
       setCurrentModule(target);
       failedNavigationRef.current = null;
       setInitialModuleState("complete");
-      if (historyMode === "none") window.history.replaceState(null, "", moduleHref(data.workspace.slug, target, query));
+      if (historyMode === "none") window.history.replaceState(null, "", signalWorkspaceModuleHref(routes, target, query));
     } catch {
       if (controller.signal.aborted || sequence !== navigationSequenceRef.current) return;
       failedNavigationRef.current = { target, query: query.toString() };
@@ -668,7 +683,7 @@ export function SignalV2BrandMonitoring({
         window.history.replaceState(
           null,
           "",
-          moduleHref(data.workspace.slug, previousModule, previousQuery)
+          signalWorkspaceModuleHref(routes, previousModule, previousQuery)
         );
       }
     } finally {
@@ -683,6 +698,7 @@ export function SignalV2BrandMonitoring({
     initialModuleState,
     data,
     invalidateNativeTopicEvidence,
+    routes,
     mentionsData,
     pendingModule,
     t,
@@ -746,7 +762,7 @@ export function SignalV2BrandMonitoring({
     setError(null);
 
     if (historyMode === "push") {
-      window.history.pushState(null, "", moduleHref(data.workspace.slug, "study", query));
+      window.history.pushState(null, "", signalWorkspaceModuleHref(routes, "study", query));
     }
     if (cachedPayload) {
       applyModulePayload("study", cachedPayload);
@@ -775,7 +791,7 @@ export function SignalV2BrandMonitoring({
         window.history.replaceState(
           null,
           "",
-          moduleHref(data.workspace.slug, previousModule, previousQuery)
+          signalWorkspaceModuleHref(routes, previousModule, previousQuery)
         );
       }
     } finally {
@@ -792,6 +808,7 @@ export function SignalV2BrandMonitoring({
     data,
     mentionsData,
     pendingModule,
+    routes,
     t,
     topicsNarrativesData,
     triggersBarriersData
@@ -799,18 +816,18 @@ export function SignalV2BrandMonitoring({
 
   useEffect(() => {
     const onPopState = () => {
-      if (window.location.pathname.endsWith("/reports/triggers-barriers")
+      if (isSignalWorkspaceStudyPathname(window.location.pathname)
         && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" && topicsNarrativesData.consumer_indicators) {
         setCurrentModule("study"); setCurrentStudy(null); setPendingModule(null); void readNativeTopics(); return;
       }
-      const requestedStudy = window.location.pathname.endsWith("/reports/triggers-barriers")
+      const requestedStudy = isSignalWorkspaceStudyPathname(window.location.pathname)
         ? strategicStudies.find((study) => study.reportKey === "triggers-barriers")
         : null;
       if (requestedStudy) {
         void navigateToStudy(requestedStudy, "none");
         return;
       }
-      const requestedModule = moduleFromPathname(window.location.pathname);
+      const requestedModule = signalWorkspaceModuleFromPathname(window.location.pathname);
       if (requestedModule === "settings") {
         setCurrentModule("settings");
         setCurrentStudy(null);
@@ -1210,13 +1227,23 @@ export function SignalV2BrandMonitoring({
   }, [data.conversation_drivers.items, t]);
 
   const viewSuffix = viewKey === "brand" || viewKey === "all_conversations" ? "" : `?view=${encodeURIComponent(viewKey)}`;
-  const canonicalHome = `/signal/${data.workspace.slug}${viewSuffix}`;
-  const canonicalMentions = `/signal/${data.workspace.slug}/mentions${viewSuffix}`;
-  const canonicalTopicsNarratives = `/signal/${data.workspace.slug}/topics-narratives${viewKey === "all_conversations" ? "?view=all_conversations" : viewSuffix}`;
-  const canonicalSettings = `/signal/${data.workspace.slug}/settings${viewSuffix}`;
+  const canonicalHome = `${routes.monitoring}${viewSuffix}`;
+  const canonicalMentions = `${routes.mentions}${viewSuffix}`;
+  const canonicalTopicsNarratives = `${routes.topics}${viewKey === "all_conversations" ? "?view=all_conversations" : viewSuffix}`;
+  const canonicalSettings = `${routes.settings ?? routes.monitoring}${viewSuffix}`;
   const legacyReport = legacyOutputId ? `/signal/${legacyOutputId}` : canonicalHome;
   const firstStrategicStudy = strategicStudies[0] ?? null;
   const nativeConsumers = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" && Boolean(topicsNarrativesData.consumer_indicators);
+  const navigateAppBrandSection = (key: AppBrandSectionKey) => {
+    if (emptyWorkspace) return undefined;
+    if (key === "knowledge") return () => void navigateToModule("monitoring");
+    if (key === "knowledge-topics") return () => void navigateToModule("topics");
+    if (key === "knowledge-mentions") return () => void navigateToModule("mentions");
+    if (key === "deliverables" && !nativeConsumers && firstStrategicStudy) {
+      return () => void navigateToStudy(firstStrategicStudy);
+    }
+    return undefined;
+  };
   const activeGlobalFilterCount = Object.values(data.filter.dimensions)
     .reduce((total, values) => total + (values?.length ?? 0), 0)
     + Number(Boolean(data.filter.search_query));
@@ -1240,7 +1267,7 @@ export function SignalV2BrandMonitoring({
         >
           <List size={19} weight="bold" />
         </button>
-        <WorkspaceProductBrand href={canonicalHome} product="Signal" />
+        <WorkspaceProductBrand href={appShell ? appShell.navigation.global[0]?.href ?? canonicalHome : canonicalHome} product={appShell ? undefined : "Signal"} />
         <WorkspaceSearchTrigger onClick={() => setSearchOpen(true)}>
           {t("search.placeholder")}
         </WorkspaceSearchTrigger>
@@ -1250,6 +1277,14 @@ export function SignalV2BrandMonitoring({
       </WorkspaceTopbar>
 
       <WorkspaceGlobalSidebar className="signal-v2-sidebar" aria-label={t("nav.label")} id="signal-v2-sidebar">
+        {appShell ? (
+          <AppSidebar
+            activeBrandKey={appBrandSectionForModule(pendingModule ?? currentModule)}
+            navigation={appShell.navigation}
+            onNavigateBrand={navigateAppBrandSection}
+            pendingBrandKey={pendingModule ? appBrandSectionForModule(pendingModule) : null}
+          />
+        ) : (<>
         <div className="signal-v2-workspace-picker" ref={workspaceMenuRef}>
           <button
             aria-expanded={workspaceMenuOpen}
@@ -1320,7 +1355,7 @@ export function SignalV2BrandMonitoring({
           />
           <NavLink
             active={(pendingModule ?? currentModule) === "study"}
-            href={nativeConsumers ? moduleHref(data.workspace.slug, "study", new URLSearchParams({ conversation_segment: "conversation" })) : firstStrategicStudy?.href ?? `${legacyReport}#tb-decision-field`}
+            href={nativeConsumers ? signalWorkspaceModuleHref(routes, "study", new URLSearchParams({ conversation_segment: "conversation" })) : firstStrategicStudy?.href ?? `${legacyReport}#tb-decision-field`}
             icon={<FileText />}
             label={t("nav.reports")}
             onNavigate={!nativeConsumers && firstStrategicStudy
@@ -1337,6 +1372,7 @@ export function SignalV2BrandMonitoring({
             label={t("nav.settings")}
           />
         </div>
+        </>)}
       </WorkspaceGlobalSidebar>
       <WorkspaceOverlay
         aria-hidden={!sidebarOpen}
@@ -1393,6 +1429,7 @@ export function SignalV2BrandMonitoring({
             canManage={Boolean(manageTopicsHref) || canRefreshInsights}
             manageTopicsHref={manageTopicsHref}
             reason={emptyWorkspaceReason}
+            sourcesHref={appBrandSlug ? appBrandPath(appBrandSlug, "sources") : null}
             workspaceSubjectId={workspaceSubjectId}
           />
         ) : currentModule === "study" && currentStudy && triggersBarriersData ? (
@@ -1866,7 +1903,7 @@ export function SignalV2BrandMonitoring({
               <Link href={canonicalMentions} onClick={() => setSearchOpen(false)} prefetch={false}>
                 <ListMagnifyingGlass size={16} />{t("nav.mentions")}
               </Link>
-              <Link href={nativeConsumers ? moduleHref(data.workspace.slug, "study", new URLSearchParams({ conversation_segment: "conversation" })) : firstStrategicStudy?.href ?? `${legacyReport}#tb-decision-field`} onClick={() => setSearchOpen(false)} prefetch={false}>
+              <Link href={nativeConsumers ? signalWorkspaceModuleHref(routes, "study", new URLSearchParams({ conversation_segment: "conversation" })) : appShell ? routes.study : firstStrategicStudy?.href ?? `${legacyReport}#tb-decision-field`} onClick={() => setSearchOpen(false)} prefetch={false}>
                 <FileText size={16} />{t("nav.reports")}
               </Link>
             </div>
@@ -1877,24 +1914,34 @@ export function SignalV2BrandMonitoring({
   );
 }
 
+function appBrandSectionForModule(module: string): AppBrandSectionKey | null {
+  if (module === "monitoring") return "knowledge";
+  if (module === "topics") return "knowledge-topics";
+  if (module === "mentions") return "knowledge-mentions";
+  if (module === "study") return "deliverables";
+  return null;
+}
+
 function SignalV2EmptyWorkspace({
   brandName,
   canManage,
   manageTopicsHref,
   reason,
+  sourcesHref,
   workspaceSubjectId
 }: {
   brandName: string;
   canManage: boolean;
   manageTopicsHref: string | null;
   reason: "source_missing" | "population_unavailable" | "empty_result";
+  sourcesHref: string | null;
   workspaceSubjectId: string;
 }) {
   const t = useTranslations("SignalV2");
   const contentKey = reason === "source_missing" ? "source" : reason === "empty_result" ? "empty" : "population";
   const actionHref = reason === "population_unavailable" && manageTopicsHref
     ? manageTopicsHref
-    : `/studio/brands/${workspaceSubjectId}`;
+    : sourcesHref ?? `/studio/brands/${workspaceSubjectId}`;
   return (
     <div className="signal-v2-empty-workspace">
       <SignalV2ModuleHeader
@@ -2078,13 +2125,6 @@ function StrategicStudyContent({
   );
 }
 
-function moduleFromPathname(pathname: string): SignalStandardModule | "settings" {
-  if (pathname.endsWith("/mentions")) return "mentions";
-  if (pathname.endsWith("/topics-narratives")) return "topics";
-  if (pathname.endsWith("/settings")) return "settings";
-  return "monitoring";
-}
-
 /** Module reads are GETs. One bounded retry covers a changed network or proxy outage. */
 export async function readSignalModule(url: string, signal: AbortSignal, loadModule: () => Promise<unknown>) {
   const read = async () => {
@@ -2198,25 +2238,6 @@ function buildStudyQuery(currentSearch: string) {
 
 function moduleCacheKey(module: SignalWorkspaceModule, query: URLSearchParams) {
   return `${module}:${query.toString()}`;
-}
-
-function moduleHref(
-  workspaceSlug: string,
-  module: SignalWorkspaceModule,
-  query: URLSearchParams
-) {
-  const base = `/signal/${workspaceSlug}`;
-  const pathname = module === "mentions"
-    ? `${base}/mentions`
-    : module === "topics"
-      ? `${base}/topics-narratives`
-      : module === "study"
-        ? `${base}/reports/triggers-barriers`
-        : module === "settings"
-          ? `${base}/settings`
-        : base;
-  const search = query.toString();
-  return search ? `${pathname}?${search}` : pathname;
 }
 
 function NavLink({
