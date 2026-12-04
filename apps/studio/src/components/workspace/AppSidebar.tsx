@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import {
   ArrowLeft,
   Buildings,
+  ClipboardText,
   Database,
   FileText,
   Gauge,
@@ -37,6 +38,7 @@ function globalIcon(key: AppGlobalNavigationKey): ReactNode {
 
 function brandIcon(key: AppBrandSectionKey): ReactNode {
   if (key === "overview") return <Gauge />;
+  if (key === "briefs") return <ClipboardText />;
   if (key === "sources") return <Database />;
   if (key === "knowledge") return <Pulse />;
   if (key === "deliverables") return <FileText />;

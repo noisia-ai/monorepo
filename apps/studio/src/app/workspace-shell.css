@@ -10023,3 +10023,261 @@ body.semantic-review-controls-open .admin-shell__main {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* Briefs: the engagement's brief as a form, and its history. */
+.brief-create__hint {
+  color: var(--workspace-muted);
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: 8px;
+}
+
+.brief-editor {
+  display: grid;
+  gap: 16px;
+}
+
+.brief-editor__title input {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.brief-section {
+  background: var(--workspace-surface);
+  border: 1px solid var(--workspace-border);
+  border-radius: 10px;
+  margin: 0;
+  min-width: 0;
+  padding: 4px 18px 10px;
+}
+
+.brief-section > legend {
+  align-items: center;
+  display: flex;
+  font-size: 14px;
+  font-weight: 650;
+  gap: 8px;
+  padding: 0 6px;
+}
+
+.brief-section--internal {
+  background: #fafaf7;
+  border-style: dashed;
+}
+
+.brief-section__badge {
+  background: #1c1c1c;
+  border-radius: 999px;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 2px 8px;
+}
+
+.brief-section__intro {
+  color: var(--workspace-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+  margin: 6px 0 2px;
+}
+
+.brief-field {
+  border-top: 1px solid var(--workspace-border);
+  display: grid;
+  gap: 8px 24px;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  padding: 12px 0;
+}
+
+.brief-section > .brief-field:first-of-type {
+  border-top: 0;
+}
+
+.brief-field__label strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.brief-field__label small {
+  color: var(--workspace-muted);
+  display: block;
+  font-size: 12px;
+  line-height: 1.45;
+  margin-top: 3px;
+}
+
+.brief-field__answer input:not([type="radio"]):not([type="checkbox"]),
+.brief-field__answer textarea {
+  background: var(--workspace-surface);
+  border: 1px solid var(--workspace-border-strong);
+  border-radius: 7px;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.5;
+  padding: 7px 9px;
+  width: 100%;
+}
+
+.brief-field__answer textarea {
+  resize: vertical;
+}
+
+.brief-options {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.brief-option {
+  align-items: flex-start;
+  cursor: pointer;
+  display: flex;
+  font-size: 13px;
+  gap: 8px;
+  line-height: 1.4;
+}
+
+.brief-option input {
+  margin-top: 2px;
+}
+
+.brief-field__source {
+  background: #f3f6ff;
+  border-radius: 7px;
+  color: #26357a;
+  font-size: 12px;
+  line-height: 1.45;
+  margin: 8px 0 0;
+  padding: 6px 9px;
+}
+
+.brief-field__source--unverified {
+  background: #fff5e6;
+  color: #7a4a00;
+}
+
+.brief-editor__footer {
+  background: var(--workspace-surface);
+  border: 1px solid var(--workspace-border);
+  border-radius: 10px;
+  bottom: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
+  display: grid;
+  gap: 10px;
+  padding: 12px 16px;
+  position: sticky;
+}
+
+.brief-editor__actions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.brief-feedback {
+  align-items: center;
+  color: var(--workspace-muted);
+  display: inline-flex;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  gap: 6px;
+  margin-right: auto;
+}
+
+.brief-feedback--success {
+  color: var(--workspace-success);
+}
+
+.brief-feedback--error {
+  color: var(--workspace-danger);
+}
+
+.brief-feedback--notice {
+  background: #f5f5f2;
+  border-radius: 8px;
+  margin: 0;
+  padding: 10px 12px;
+}
+
+.brief-history {
+  display: grid;
+  gap: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.brief-history__item {
+  border-top: 1px solid var(--workspace-border);
+  padding: 12px 18px;
+}
+
+.brief-history__item:first-child {
+  border-top: 0;
+}
+
+.brief-history__item > header {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 8px;
+}
+
+.brief-history__item > header > span {
+  color: var(--workspace-muted);
+  font-size: 12px;
+}
+
+.brief-history__note {
+  font-size: 13px;
+  margin: 6px 0 0;
+}
+
+.brief-history__quiet {
+  color: var(--workspace-muted);
+  font-size: 12.5px;
+  margin: 6px 0 0;
+  padding: 0 18px;
+}
+
+.brief-history__item .brief-history__quiet {
+  padding: 0;
+}
+
+.brief-history__changes {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.brief-history__changes dt {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.brief-history__changes dd {
+  font-size: 12.5px;
+  line-height: 1.45;
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}
+
+.brief-history__changes dd > span {
+  color: var(--workspace-muted);
+  display: inline-block;
+  min-width: 64px;
+}
+
+@media (max-width: 760px) {
+  .brief-field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
