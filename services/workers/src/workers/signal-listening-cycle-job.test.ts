@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createSonnetListeningReviewerV1, ListeningReviewErrorV1 } from "./signal-listening-cycle-job";
+import type { SignalListeningCycleV1, SignalListeningRoundV1 } from "@noisia/db";
+import { signalListeningBaseConfigurationV1, signalListeningReviewCostMicroUsdV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
+import { createSonnetListeningReviewerV1, ListeningReviewErrorV1, placeListeningOrphansV1, type ListeningReviewerV1 } from "./signal-listening-cycle-job";
 
 type Sent = { model: string; max_tokens: number; system: string; thinking: unknown; output_config: { format: { type: string; schema: unknown } };
   messages: Array<{ role: string; content: string }> };
@@ -30,4 +32,120 @@ test("a refusal, a truncated answer or broken JSON is an error, never a partial 
     (error: unknown) => error instanceof ListeningReviewErrorV1 && error.code === "listening_review_truncated" && error.usage?.output_tokens === 5,
     "a truncated review keeps its usage so it can still be charged");
   await assert.rejects(fakeClient({ stop_reason: "end_turn", content: [{ type: "text", text: "not json" }] }).reviewer({ system: "", payload: "{}" }), /listening_review_output_invalid/);
+});
+
+test("the same model judges purity samples with their own schema and a short answer", async () => {
+  const { sent, reviewer } = fakeClient({ stop_reason: "end_turn", content: [{ type: "text", text: '{"verdicts":[]}' }] });
+  await reviewer({ system: "judge", payload: "{}", schema: { type: "object" }, max_tokens: 8000 });
+  assert.deepEqual([sent[0]!.model, sent[0]!.max_tokens, sent[0]!.output_config.format.schema], ["claude-sonnet-4-6", 8000, { type: "object" }]);
+  await reviewer({ system: "rules", payload: "{}" });
+  assert.equal(sent[1]!.max_tokens, 64_000, "the map review keeps its own limit and schema");
+  assert.deepEqual((sent[1]!.output_config.format.schema as { required: string[] }).required, ["themes", "orphan_groups", "changed", "kept"]);
+});
+
+// ---------- placing orphans: what is paid, when it is charged, and what stays
+
+const policy = SIGNAL_LISTENING_CYCLE_POLICY_V1;
+const cycle = { id: "c1", workspace_id: "w1", base_map_id: "m1", configuration_id: "cfg", lexicon_revision: 1, policy, lease_token: "t1" } as unknown as SignalListeningCycleV1;
+const worded = (topic_key: string) => ({ topic_key, localization: { original_language: "en", original: { name: topic_key, definition: `About ${topic_key}.` },
+  en: { name: topic_key, definition: `About ${topic_key}.` }, es: { name: topic_key, definition: `Sobre ${topic_key}.` } }, domain: "category" as const, theme_key: null,
+  origin: "agent" as const, human_locked: false, source_topic_keys: [], orphan_group_keys: [] });
+const catalog = [worded("price"), worded("bitter")];
+const root = (name: string) => `00000000-0000-4000-8000-${Buffer.from(name).toString("hex").padStart(12, "0").slice(-12)}`, sha = (name: string) => Buffer.from(name.padEnd(32, "_")).toString("hex");
+const orphans = { price: ["a1", "a2", "a3"], bitter: ["b1", "b2"] } as Record<string, string[]>;
+const members = { price: ["m1", "m2", "m3"], bitter: ["n1", "n2", "n3"] } as Record<string, string[]>;
+
+function placementDatabase() {
+  const sent: Array<{ sql: string; params: unknown[] }> = [];
+  const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
+  const names = [...orphans.price!, ...orphans.bitter!];
+  let pages = 0;
+  const route = (sql: string, params: unknown[]): unknown[] => {
+    if (sql.startsWith("SELECT id FROM signal_listening_rounds")) return [{ id: "prev" }];
+    if (sql.startsWith("SELECT configuration FROM")) return [{ configuration }];
+    if (sql.startsWith("SELECT topic_key,question_id::text FROM signal_listening_round_topics")) return [{ topic_key: "price", question_id: "11" }, { topic_key: "bitter", question_id: "12" }];
+    if (sql.includes("FROM signal_mass_labeling_items item WHERE")) return pages++ ? [] : names.map((name, index) => ({ ordinal: index + 1, root_id: root(name), input_digest: `sha256:${sha(name)}` }));
+    if (sql.includes("signal_mass_labeling_category_matches")) return (params[2] as string[]).map(root_id => ({ root_id }));
+    if (sql.includes("FROM signal_listening_round_topics topic JOIN signal_listening_answers")) return names.flatMap(name => ["price", "bitter"].map(topic_key => ({
+      round_id: (params[3] as string[])[0], root_id: root(name), topic_key, input_sha: sha(name), probability: topic_key === "price" ? 0.6 : 0.4, ok: false })));
+    if (sql.startsWith("SELECT id::text,question_digest FROM signal_listening_questions")) return (params[1] as string[]).map(question_digest => ({ id: "500", question_digest }));
+    if (sql.includes("choice,encode(input_sha,'hex') input_sha FROM signal_listening_answers")) return names.map(name => ({ root_id: root(name), question_id: "500",
+      choice: name.startsWith("a") ? "price" : "bitter", input_sha: sha(name) }));
+    if (sql.startsWith("WITH wanted AS")) return ["price", "bitter"].flatMap(topic_key => members[topic_key]!.map(name => ({ topic_key, members: topic_key === "price" ? 100 : 50,
+      root_id: root(name), text: `member ${name}` })));
+    if (sql.startsWith("SELECT root_id::text root_id,left(text,$4::int) text")) return (params[2] as string[]).map(root_id => ({ root_id, text: `placed ${root_id}` }));
+    if (sql.includes("purity_attempts") && sql.includes("RETURNING")) return [{ attempts: 1 }];
+    if (sql.startsWith("SELECT 1 FROM signal_listening_cycles")) return [{ ok: 1 }];
+    return [];
+  };
+  const query = async (sql: string, params: unknown[] = []) => { const flat = sql.replace(/\s+/gu, " ").trim(); sent.push({ sql: flat, params });
+    const rows = route(flat, params); return { rows, rowCount: rows.length || 1 }; };
+  return { sent, database: { query, connect: async () => ({ query, release: () => undefined }) } as never };
+}
+const round = (review: Record<string, unknown> | null = null) => ({ id: "r2", cycle_id: "c1", workspace_id: "w1", round_no: 2, step: "asked", catalog, themes: [],
+  evidence: null, orphan_groups: null, review, run_id: "run" }) as unknown as SignalListeningRoundV1;
+const previous = { ...round(), id: "prev", round_no: 1 } as unknown as SignalListeningRoundV1;
+/** A judge that says yes to members and to posts placed in price, and no to posts placed in bitter. */
+function judge() {
+  const calls: Array<{ system: string; payload: string }> = [];
+  const reviewer: ListeningReviewerV1 = async request => {
+    calls.push(request);
+    const { posts } = JSON.parse(request.payload) as { posts: Array<{ id: string; topic: string; text: string }> };
+    return { model: "claude-sonnet-4-6", usage: { input_tokens: 10_000, output_tokens: 1_000 },
+      output: { verdicts: posts.map(post => ({ id: post.id, fit: post.text.startsWith("placed") && post.topic === "bitter" ? "no" : "yes" })) } };
+  };
+  return { calls, reviewer };
+}
+
+test("a placed batch stays only if its blind sample fits like the topic's members, and every paid answer is charged before it is used", async () => {
+  const db = placementDatabase(), { calls, reviewer } = judge();
+  const record = await placeListeningOrphansV1({ database: db.database, cycle, round: round(), previous, reviewer, budget_micro_usd: 5_000_000 });
+  assert.equal(calls.length, 1, "one call holds both topics");
+  assert.doesNotMatch(calls[0]!.payload, /"side"|control|sample/u, "the judge is not told which posts were placed");
+  assert.deepEqual(record!.placement.topics, [{ topic_key: "bitter", placed: 2, kept: false, reason: "below_control" }, { topic_key: "price", placed: 3, kept: true, reason: "fits_like_control" }]);
+  assert.deepEqual([record!.placement.kept, record!.placement.dropped, record!.purity!.calls, record!.purity!.cost_micro_usd], [3, 2, 1, signalListeningReviewCostMicroUsdV1({ input_tokens: 10_000, output_tokens: 1_000 })]);
+  assert.equal(record!.purity!.map_purity_before, 1);
+  const at = (test: (sql: string) => boolean) => db.sent.findIndex(item => test(item.sql));
+  const stored = at(sql => sql.includes("'purity_answers'") && sql.startsWith("UPDATE")), charged = at(sql => sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd"));
+  const written = at(sql => sql.startsWith("INSERT INTO signal_listening_answer_overrides"));
+  assert.ok(stored > 0 && stored < charged && charged < written, "stored, then charged, then used");
+  assert.deepEqual(db.sent[written]!.params.slice(2, 5), [[11, 11, 11], [root("a1"), root("a2"), root("a3")], [500, 500, 500]], "only the batch that stays is written");
+  assert.deepEqual(db.sent[at(sql => sql.startsWith("DELETE FROM signal_listening_answer_overrides"))]!.params.slice(1, 3), [[12, 12], [root("b1"), root("b2")]]);
+  // Placing never touches what the classifier answered: it only adds decisions of the loop.
+  assert.equal(db.sent.some(item => /^(INSERT|UPDATE|DELETE) \w* ?signal_listening_answers\b/u.test(item.sql)), false);
+});
+
+test("after a restart a stored answer is reused, a finished step is read back, and a call the budget cannot cover is not made", async () => {
+  const first = placementDatabase(), { reviewer } = judge();
+  await placeListeningOrphansV1({ database: first.database, cycle, round: round(), previous, reviewer, budget_micro_usd: 5_000_000 });
+  const record = first.sent.find(item => item.sql.includes("'purity_answers'") && item.sql.startsWith("UPDATE"))!;
+  const answers = { [record.params[1] as string]: JSON.parse(record.params[2] as string) };
+  // The answer was stored but the step did not finish: the same batch is found and nothing is paid again.
+  const again = placementDatabase(), second = judge();
+  const replayed = await placeListeningOrphansV1({ database: again.database, cycle, round: round({ purity_answers: answers }), previous, reviewer: second.reviewer, budget_micro_usd: 5_000_000 });
+  assert.equal(second.calls.length, 0);
+  assert.equal(again.sent.some(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")), false);
+  assert.equal(replayed!.placement.kept, 3);
+  // The step finished: its record is returned as it was, without reading or writing anything.
+  const done = placementDatabase();
+  assert.deepEqual(await placeListeningOrphansV1({ database: done.database, cycle, round: round({ placement: replayed }), previous, reviewer: second.reviewer, budget_micro_usd: 0 }), replayed);
+  assert.equal(done.sent.length, 0);
+  // Without room for a call nothing is judged, so nothing placed stays.
+  const poor = placementDatabase(), third = judge();
+  const unjudged = await placeListeningOrphansV1({ database: poor.database, cycle, round: round(), previous, reviewer: third.reviewer, budget_micro_usd: 100_000 });
+  assert.equal(third.calls.length, 0);
+  assert.deepEqual([unjudged!.placement.kept, unjudged!.placement.dropped, unjudged!.placement.topics.map(topic => topic.reason)], [0, 5, ["not_judged", "not_judged"]]);
+  assert.equal(poor.sent.some(item => item.sql.startsWith("INSERT INTO signal_listening_answer_overrides")), false);
+});
+
+test("a billed answer that cannot be read is charged once and leaves its batch unjudged; a cycle without the purity rule keeps every placement", async () => {
+  const db = placementDatabase();
+  const failing: ListeningReviewerV1 = async () => { throw new ListeningReviewErrorV1("listening_review_truncated", { input_tokens: 10_000, output_tokens: 8_000 }); };
+  const record = await placeListeningOrphansV1({ database: db.database, cycle, round: round(), previous, reviewer: failing, budget_micro_usd: 5_000_000 });
+  assert.deepEqual([record!.purity!.failed_calls, record!.placement.kept], [1, 0]);
+  assert.equal(db.sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).length, 1);
+  const { purity: _purity, ...unchecked } = policy;
+  const plain = placementDatabase(), none = judge();
+  const kept = await placeListeningOrphansV1({ database: plain.database, cycle: { ...cycle, policy: unchecked }, round: round(), previous, reviewer: none.reviewer, budget_micro_usd: 0 });
+  assert.deepEqual([none.calls.length, kept!.placement.kept, kept!.purity], [0, 5, undefined]);
 });
