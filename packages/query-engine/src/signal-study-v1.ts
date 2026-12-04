@@ -580,6 +580,28 @@ export function signalStudyMotiveLiteralV1(args: { posts: SignalStudyLayerPostV1
     return { motive_key, ...totals, share, stands: share === null || share >= args.min };
   });
 }
+/** A motive set aside keeps its own words, and the note of why says it as a reader takes it. */
+export type SignalStudySetAsideV1 = { wording: SignalStudyWordingV1 | null; note: { en: string; es: string } };
+const setAsideNote = {
+  too_small: { en: "Set aside: too few mentions", es: "Apartado por tener pocas menciones" },
+  not_literal: { en: "Set aside: its posts do not use the word literally", es: "Apartado por uso no literal" },
+};
+/**
+ * The motives set aside for their support, each with its wording and its reason. One that holds the same posts as a
+ * larger motive is set aside for matching it, and names it; it is not merged into it, the larger one keeps only its own.
+ */
+export function describeSignalStudyMotiveSupportV1(support: SignalStudyMotiveSupportV1, wording: ReadonlyMap<string, SignalStudyWordingV1>) {
+  const name = (key: string) => ({ en: wording.get(key)?.en.name ?? key, es: wording.get(key)?.es.name ?? key });
+  return { ...support,
+    merged: support.merged.map(item => ({ ...item, reason: "merged" as const, wording: wording.get(item.motive_key) ?? null, into_name: name(item.into),
+      note: { en: `Set aside: it matches "${name(item.into).en}"`, es: `Apartado por coincidir con «${name(item.into).es}»` } })),
+    too_small: support.too_small.map(item => ({ ...item, reason: "too_small" as const, threshold: support.threshold, wording: wording.get(item.motive_key) ?? null,
+      note: setAsideNote.too_small })) };
+}
+/** The literal use of each motive; one that does not stand keeps its wording and its reason. */
+export function describeSignalStudyMotiveLiteralV1(literal: ReturnType<typeof signalStudyMotiveLiteralV1>, wording: ReadonlyMap<string, SignalStudyWordingV1>) {
+  return literal.map(item => item.stands ? item : { ...item, reason: "not_literal" as const, wording: wording.get(item.motive_key) ?? null, note: setAsideNote.not_literal });
+}
 /** Agreement between the two readings, post by post. */
 export function signalStudyMentionKappaV1(first: Map<string, SignalStudyPostLayerV1>, second: Map<string, SignalStudyPostLayerV1>): { kappa: number | null; agreement: number | null; n: number } {
   const pairs = [...first].flatMap(([id, coded]) => second.has(id) ? [[coded.layer, second.get(id)!.layer] as const] : []);

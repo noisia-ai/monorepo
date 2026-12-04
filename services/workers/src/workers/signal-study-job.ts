@@ -12,7 +12,7 @@ import {
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
   decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
   planSignalStudyGroupingV1, signalStudyCommonLineRulesV1, signalStudyCutIsScopedV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
-  signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
+  describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
 import { createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
@@ -207,7 +207,10 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       const members = new Map<string, Set<string>>();
       for (const row of memberships) if (subject.has(row.root_id)) members.set(row.motive_key, (members.get(row.motive_key) ?? new Set()).add(row.root_id));
       const support = signalStudyMotiveSupportV1({ motive_keys: motives.map(motive => motive.motive_key), members, subject_roots: subject.size, rules });
-      return { aside: motives.map(motive => motive.motive_key).filter(key => !support.kept.includes(key)), support: { ...support, subject_roots: subject.size } };
+      // What is set aside keeps its words and its reason in the study, since its row leaves the motives.
+      const wording = new Map(motives.map(motive => [motive.motive_key, motive.wording]));
+      return { aside: motives.map(motive => motive.motive_key).filter(key => !support.kept.includes(key)),
+        support: { ...describeSignalStudyMotiveSupportV1(support, wording), subject_roots: subject.size } };
     };
     if (state.contrast_done) {
       // The rewritten motives are asked again; everything else is already in the cache.
@@ -309,7 +312,8 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     }
     // Reported, not acted on: a layer that holds more than half of the cut.
     const aside = new Set((literal ?? []).filter(item => !item.stands).map(item => item.motive_key));
-    const after = (await listSignalStudyMotivesV1(database, study.id)).filter(motive => !aside.has(motive.motive_key)), layerOf = new Map(after.map(motive => [motive.motive_key, motive.layer]));
+    const listed = await listSignalStudyMotivesV1(database, study.id), wording = new Map(listed.map(motive => [motive.motive_key, motive.wording]));
+    const after = listed.filter(motive => !aside.has(motive.motive_key)), layerOf = new Map(after.map(motive => [motive.motive_key, motive.layer]));
     const inLayer = new Map<string, Set<string>>();
     for (const row of memberships) {
       if (aside.has(row.motive_key)) continue;
@@ -320,7 +324,8 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     const dominant_layers = [...inLayer].filter(([, roots]) => roots.size / Math.max(1, directedNow) > rules.dominance_max).map(([layer]) => layer).sort();
     const checked = { layer_stability: stability, checks: { ...(study.state.checks as Record<string, unknown> | undefined ?? {}), dominant_layers } };
     // The motives set aside leave in the same write that moves the study on, so a restart never reads the layers of other posts.
-    if (literal) await setAsideSignalStudyMotivesV1(database, study, [...aside].sort(), "checked", { ...checked, literal_use: { min: rules.motive_literal_min, motives: literal } });
+    if (literal) await setAsideSignalStudyMotivesV1(database, study, [...aside].sort(), "checked",
+      { ...checked, literal_use: { min: rules.motive_literal_min, motives: describeSignalStudyMotiveLiteralV1(literal, wording) } });
     else await advanceSignalStudyV1(database, study, "checked", checked);
     return "continue";
   }
@@ -424,7 +429,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       at_the_common_line: { line: rules.direction_min_probability, ...balance(root => atCommon.get(root)!) },
       counted_below_the_common_line: [...subjectRoots].filter(root => atCommon.get(root)!.direction === "none").length },
     layer_stability: study.state.layer_stability ?? null, checks: study.state.checks ?? null, naming: study.state.naming ?? null,
-    // Motives set aside before the result: too small, the same reason as a larger one, or not about consuming the subject.
+    // Motives set aside before the result, each with its words and why: too small, matching a larger one (set aside, not
+    // merged: the larger keeps only its own posts), or not about consuming the subject.
     ...(study.state.motive_support ? { motive_support: study.state.motive_support } : {}),
     ...(study.state.motive_support_before_contrast ? { motive_support_before_contrast: study.state.motive_support_before_contrast } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
     motives: motiveRows, layers,

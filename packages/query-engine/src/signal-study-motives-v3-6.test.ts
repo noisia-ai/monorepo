@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  applySignalStudyMentionLayersV1, applySignalStudyMotivesV1, planSignalStudyGroupingV1, resolveSignalStudyAxesV1, signalStudyMentionLayersSchemaV1,
+  applySignalStudyMentionLayersV1, applySignalStudyMotivesV1, describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, planSignalStudyGroupingV1, resolveSignalStudyAxesV1, signalStudyMentionLayersSchemaV1,
   signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPoolSideV1, SIGNAL_STUDY_MENTION_LAYERS_SCHEMA_V1,
   SIGNAL_STUDY_MOTIVES_SCHEMA_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_5 as before, SIGNAL_STUDY_TB_TEMPLATE_V3_6 as template, type SignalStudyGroupV1,
   type SignalStudyLayerPostV1, type SignalStudySubjectV1,
@@ -88,4 +88,23 @@ test("each reading of the layers says how a post uses the word, and a motive mos
     { motive_key: "taste", readings: 8, literal: 7, share: 0.875, stands: true },
     { motive_key: "unread", readings: 0, literal: 0, share: null, stands: true }]);
   assert.throws(() => applySignalStudyMentionLayersV1({ posts, output: { posts: [{ id: "p1", proof: "", normative_proof: "", layer: "unclear", use: "ironic" }] } }));
+});
+
+test("a motive set aside keeps its words and why, and one that matched another names it without saying it was merged", () => {
+  const words = (name: string, nombre: string) => ({ original_language: "en", original: { name, definition: `${name}.` }, en: { name, definition: `${name}.` },
+    es: { name: nombre, definition: `${nombre}.` } });
+  const wording = new Map([["taste", words("Taste", "Sabor")], ["flavour", words("Flavour", "Gusto")], ["rare", words("Rare", "Raro")], ["insult", words("Insult", "Insulto")]]);
+  const support = describeSignalStudyMotiveSupportV1({ threshold: 15, kept: ["taste"], merged: [{ motive_key: "flavour", into: "taste", overlap: 0.75, mentions: 40 }],
+    too_small: [{ motive_key: "rare", mentions: 10 }] }, wording);
+  assert.deepEqual(support.merged, [{ motive_key: "flavour", into: "taste", overlap: 0.75, mentions: 40, reason: "merged", wording: wording.get("flavour"),
+    into_name: { en: "Taste", es: "Sabor" }, note: { en: 'Set aside: it matches "Taste"', es: "Apartado por coincidir con «Sabor»" } }]);
+  assert.deepEqual(support.too_small, [{ motive_key: "rare", mentions: 10, reason: "too_small", threshold: 15, wording: wording.get("rare"),
+    note: { en: "Set aside: too few mentions", es: "Apartado por tener pocas menciones" } }]);
+  assert.deepEqual([support.threshold, support.kept], [15, ["taste"]]);
+  assert.doesNotMatch(JSON.stringify(support), /fusion|merged into/u);
+  const literal = describeSignalStudyMotiveLiteralV1([{ motive_key: "insult", readings: 4, literal: 1, share: 0.25, stands: false },
+    { motive_key: "taste", readings: 8, literal: 7, share: 0.875, stands: true }], wording);
+  assert.deepEqual(literal, [{ motive_key: "insult", readings: 4, literal: 1, share: 0.25, stands: false, reason: "not_literal", wording: wording.get("insult"),
+    note: { en: "Set aside: its posts do not use the word literally", es: "Apartado por uso no literal" } },
+    { motive_key: "taste", readings: 8, literal: 7, share: 0.875, stands: true }]);
 });
