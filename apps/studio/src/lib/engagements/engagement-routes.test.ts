@@ -38,3 +38,15 @@ test("the guard lets only the team through", () => {
   assert.match(source, /if \(!session\) return \{ response: unauthorized\(/u);
   assert.match(source, /if \(appSessionAudience\(session\.appUser\) !== "team"\) return \{ response: forbidden\(\) \}/u);
 });
+
+test("a save names the revision and the name it was opened with, and the form is not rebuilt after it", () => {
+  const route = readFileSync(path.join(ROUTES, "[engagementId]/route.ts"), "utf8");
+  assert.match(route, /!Number\.isInteger\(body\.expected_revision\) \|\| typeof body\.expected_title !== "string"/u);
+  assert.match(route, /expected_title: body\.expected_title/u);
+  const editor = readFileSync(path.resolve(import.meta.dirname, "../../components/engagements/BriefEditor.tsx"), "utf8");
+  assert.match(editor, /expected_revision: saved\.revision, expected_title: saved\.title, answers: sent\.answers/u);
+  // What was typed while the save travelled is kept: only what was sent is settled.
+  assert.match(editor, /setTitle\(\(current\) => \(current === sent\.title \? data\.title : current\)\)/u);
+  const page = readFileSync(path.resolve(import.meta.dirname, "../../app/(app-brand)/brands/[slug]/briefs/[engagementId]/page.tsx"), "utf8");
+  assert.equal(page.includes("key={engagement.revision}"), false, "a key by revision rebuilds the form and drops what was being typed");
+});

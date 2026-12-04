@@ -10,6 +10,7 @@ import { requestMentionFacetsV1, SignalLabelingError } from "./signal-labeling-r
 import type { LabelingDatabaseV1 } from "./signal-mention-facets";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
 import { mapCurrent, selectMassLabelingTopicsV1 } from "./signal-mass-labeling";
+import { releaseMassLabelingJevLostSendsWithClientV1 } from "./signal-mass-labeling-jev-recovery";
 import { loadSignalWorkspaceMassLabelingSeedsV1 } from "./signal-workspace-mass-labeling-profile";
 import { readClassicPolicyActiveWorkV1 } from "./signal-classic-policy-completion";
 import { loadMassLabelingStudyPolicyWithClientV1, proposeMassLabelingStudyLexiconV1 } from "./signal-mass-labeling-study-policy";
@@ -214,7 +215,8 @@ export async function publishMassLabelingProductResultV2(args: { database: Label
 }
 
 /** Retry the same frozen run after a recoverable interruption. Uncertain sends
- * without their durable response require receipt recovery before proceeding. */
+ * without their durable response require receipt recovery before proceeding; the
+ * ones that recovery searched storage for and found unanswered are given up first. */
 export async function retryMassLabelingProductV2(args: {
   database: LabelingDatabaseV1; workspace_id: string; actor_user_id: string; run_id: string;
 }) {
@@ -230,10 +232,12 @@ export async function retryMassLabelingProductV2(args: {
     if (!run) fail("mass_labeling_run_unavailable", 404);
     if (run.status !== "failed") fail("mass_labeling_retry_unavailable");
     await mapCurrent(client, args.workspace_id, run.map_id);
+    // Sends the storage recovery searched for and found without an answer are given up here, at their whole reservation.
+    const released = await releaseMassLabelingJevLostSendsWithClientV1(client, args);
     if ((await client.query(`SELECT 1 FROM signal_labeling_calls WHERE run_id=$1
       AND status IN('submitting','submitted','unknown') AND raw_storage_key IS NULL LIMIT 1`, [args.run_id])).rows.length) fail("mass_labeling_receipt_recovery_required");
     await client.query(`UPDATE signal_labeling_runs SET status='queued',error_code=NULL,lease_token=NULL,lease_until=NULL,next_poll_at=now(),updated_at=now()
       WHERE id=$1 AND status='failed'`, [args.run_id]);
-    return { run_id: args.run_id };
+    return { run_id: args.run_id, ...released };
   });
 }

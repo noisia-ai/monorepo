@@ -105,9 +105,13 @@ export async function registerFacetContextV1(
       lexical_terms: [],
       labeled_entity_ids: [],
     };
+    // The workspace reader returns the same rows as the view and starts from this
+    // workspace's own preparation. Filtering the view crossed every eligible item
+    // with every workspace's input state and passed the statement limit on a
+    // workspace with 200 thousand prepared items.
     change.affected = (
       await client.query<{ root_id: string }>(
-        "SELECT root_id FROM signal_mention_facets_current_v1 WHERE workspace_id=$1",
+        "SELECT root_id FROM signal_workspace_mention_facets_read_v1($1::uuid)",
         [workspaceId],
       )
     ).rows.map((row) => row.root_id);

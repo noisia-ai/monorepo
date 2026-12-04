@@ -7,7 +7,7 @@ import { AppBrandList } from "@/components/brands/AppBrandList";
 import { requireAppUser } from "@/lib/auth/app-guards";
 import { listBrandsForUser } from "@/lib/data/brands";
 import { APP_LIST_PAGE_SIZE, appListPage, appListPaging } from "@/lib/navigation/app-list-paging";
-import { appBrandPath, appSessionAudience } from "@/lib/navigation/app-navigation";
+import { APP_NEW_BRAND_PATH, appBrandPath, appSessionAudience } from "@/lib/navigation/app-navigation";
 import type { StudioSearchParams } from "@/lib/url/search";
 
 export const dynamic = "force-dynamic";
@@ -29,7 +29,7 @@ export default async function BrandsPage({ searchParams }: { searchParams?: Stud
     <div className="admin-workspace-page">
       <AdminWorkspaceHeader
         actions={isTeam ? (
-          <Link className="admin-button admin-button--primary" href="/brands/new" prefetch={false}>
+          <Link className="admin-button admin-button--primary" href={APP_NEW_BRAND_PATH} prefetch={false}>
             <Plus aria-hidden size={14} />{t("newBrand")}
           </Link>
         ) : undefined}

@@ -63,7 +63,6 @@ export default async function BrandBriefPage({ params }: { params: Promise<{ slu
         brandId={brand.id}
         engagementId={engagement.id}
         fieldSources={latest?.field_sources ?? {}}
-        key={engagement.revision}
         revision={engagement.revision}
         status={engagement.status}
         template={template}

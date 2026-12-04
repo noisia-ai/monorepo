@@ -32,8 +32,9 @@ const same = (left: BriefAnswers, right: BriefAnswers) => {
 
 /**
  * The brief of an engagement as a form. Saving adds a revision; the server
- * refuses the save if someone else saved first, and the person keeps what
- * they typed.
+ * refuses the save if someone else saved or renamed first, and the person
+ * keeps what they typed. The form is never rebuilt after a save, so what is
+ * typed while a save is on its way stays on screen as an unsaved change.
  */
 export function BriefEditor(props: BriefEditorProps) {
   const t = useTranslations("Engagements.editor");
@@ -65,19 +66,24 @@ export function BriefEditor(props: BriefEditorProps) {
     if (!dirty) { setFeedback({ kind: "unchanged" }); return; }
     setBusy("save");
     setFeedback(null);
+    // What is sent is fixed here; the person may keep typing while it travels.
+    const sent = { answers, note, title };
     try {
       const response = await fetch(base, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ expected_revision: saved.revision, answers, field_sources: sources, note, title })
+        body: JSON.stringify({
+          expected_revision: saved.revision, expected_title: saved.title, answers: sent.answers, field_sources: sources, note: sent.note, title: sent.title
+        })
       });
       if (response.status === 409) { setFeedback({ kind: "conflict" }); return; }
       if (response.status === 422) { setFeedback({ kind: "invalid" }); return; }
       if (!response.ok) throw new Error(String(response.status));
       const { data } = await response.json() as { data: { revision: number; title: string } };
-      setSaved({ answers, title: data.title, revision: data.revision });
-      setTitle(data.title);
-      setNote("");
+      setSaved({ answers: sent.answers, title: data.title, revision: data.revision });
+      // Only what was sent is settled. Anything typed since then is kept and shows as unsaved.
+      setTitle((current) => (current === sent.title ? data.title : current));
+      setNote((current) => (current === sent.note ? "" : current));
       setFeedback({ kind: "saved", revision: data.revision });
       router.refresh();
     } catch {
