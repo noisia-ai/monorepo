@@ -130,6 +130,14 @@ async function authorizeTeam(client: Queryable, actor_user_id: string, need: "re
   if (need === "spend" && !(BRAND_INTAKE_AGENT_SPENDER_ROLES_V1 as readonly string[]).includes(actor.primary_role)) fail("agent_spend_forbidden", 403);
 }
 
+/**
+ * A receipt is of a brand when it names it, or when it names a call that was
+ * later tied to it: the reading of a call is paid before its brand exists, and
+ * that spending belongs to the brand all the same: in its list of receipts and
+ * in what it may still spend today.
+ */
+const OF_BRAND = `(brand_id=$1::uuid OR transcript_id IN (SELECT id FROM brand_call_transcripts WHERE brand_id=$1::uuid))`;
+
 const COLUMNS = `id::text, kind, brand_id::text, engagement_id::text, transcript_id::text, model, estimated_input_tokens,
   max_output_tokens, cap_micro_usd::float8 AS cap_micro_usd, status, input_tokens, output_tokens,
   cost_micro_usd::float8 AS cost_micro_usd, exceeded_cap, result, error_code, created_at, completed_at`;
@@ -218,7 +226,7 @@ export async function reserveBrandIntakeAgentRunV1(args: {
       `SELECT COALESCE(sum(CASE WHEN status='reserved' THEN cap_micro_usd ELSE COALESCE(cost_micro_usd, 0) END), 0)::float8 AS spent
        FROM brand_intake_agent_runs
        WHERE created_at > clock_timestamp() - interval '24 hours'
-         AND CASE WHEN $1::uuid IS NULL THEN brand_id IS NULL AND actor_user_id=$2::uuid ELSE brand_id=$1::uuid END`,
+         AND CASE WHEN $1::uuid IS NULL THEN brand_id IS NULL AND actor_user_id=$2::uuid ELSE ${OF_BRAND} END`,
       [args.brand_id ?? null, args.actor_user_id])).rows[0]!.spent;
     if (spent + cap > BRAND_INTAKE_AGENT_DAILY_LIMIT_MICRO_USD_V1) fail("agent_daily_limit_reached", 429);
 
@@ -325,13 +333,6 @@ export async function loadOwnBrandIntakeAgentRunV1(args: { database: Database; a
     return run(row);
   });
 }
-
-/**
- * A receipt is of a brand when it names it, or when it names a call that was
- * later tied to it: the reading of a call is paid before its brand exists, and
- * that spending belongs to the brand all the same.
- */
-const OF_BRAND = `(brand_id=$1::uuid OR transcript_id IN (SELECT id FROM brand_call_transcripts WHERE brand_id=$1::uuid))`;
 
 /** The receipts of a brand, newest first, and what they add up to. Only the team reads them. */
 export async function listBrandIntakeAgentRunsV1(args: { database: Database; actor_user_id: string; brand_id: string; limit?: number }) {

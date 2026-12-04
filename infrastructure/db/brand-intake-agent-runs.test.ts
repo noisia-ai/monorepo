@@ -59,3 +59,13 @@ test("the limits are half a dollar a call and two dollars a day per brand, and o
   assert.deepEqual([...BRAND_INTAKE_AGENT_SPENDER_ROLES_V1], ["noisia_admin", "founder", "admin"]);
   assert.equal((BRAND_INTAKE_AGENT_SPENDER_ROLES_V1 as readonly string[]).includes("analyst"), false);
 });
+
+test("what a brand spent includes the reading of the call it was created from, in its receipts and in its daily limit", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("./brand-intake-agent-runs.ts", import.meta.url), "utf8");
+  assert.match(source, /const OF_BRAND = `\(brand_id=\$1::uuid OR transcript_id IN \(SELECT id FROM brand_call_transcripts WHERE brand_id=\$1::uuid\)\)`;/u);
+  // The list, its total and the admission of a new call all read the same rule.
+  assert.equal(source.split("${OF_BRAND}").length - 1, 3);
+  assert.match(source, /CASE WHEN \$1::uuid IS NULL THEN brand_id IS NULL AND actor_user_id=\$2::uuid ELSE \$\{OF_BRAND\} END/u);
+  assert.equal(/WHERE brand_id=\$1::uuid ORDER BY|ELSE brand_id=\$1::uuid END/u.test(source), false);
+});
