@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SIGNAL_LISTENING_CYCLE_POLICY_V1, signalListeningBaseConfigurationV1, signalListeningPlacementQuestionV1, signalListeningTopicWordingV1 } from "@noisia/query-engine";
 import {
-  applySignalListeningPlacementsV1, listSignalListeningOrphanRootsV1, measureSignalListeningRoundV1, recordSignalListeningPurityAnswerV1, scanSignalListeningPlacementsV1,
+  applySignalListeningPlacementsV1, beginSignalListeningPurityCallV1, listSignalListeningOrphanRootsV1, measureSignalListeningRoundV1, recordSignalListeningPurityAnswerV1,
+  requestSignalListeningRoundRunV1, scanSignalListeningPlacementsV1,
   SIGNAL_LISTENING_VALID_JOIN_SETTING_V1, type SignalListeningCycleV1,
 } from "./signal-listening-cycle";
 
@@ -103,7 +104,7 @@ test("the orphans a round asked to place are read page by page and only a real c
     return [];
   });
   let beats = 0;
-  const scan = await scanSignalListeningPlacementsV1(db.database, cycle, { id: "r2", round_no: 2, catalog: catalog as never }, async () => { beats++; });
+  const scan = await scanSignalListeningPlacementsV1(db.database, cycle, { id: "r2", round_no: 2, catalog: catalog as never, review: null }, async () => { beats++; });
   assert.ok(scan);
   assert.deepEqual(scan.placements, [{ root_id: root("a"), topic_key: "price", question_id: 11, decided_by_question_id: 500, input_sha: sha("a") }]);
   // b chose none; c chose a topic it has no answer of its own for in this round; d took a topic by its own answer; e is not the category;
@@ -115,15 +116,28 @@ test("the orphans a round asked to place are read page by page and only a real c
   assert.equal(db.sent.some(item => /^(INSERT|UPDATE|DELETE)/u.test(item.sql)), false, "reading the choices writes nothing");
   // A cycle that does not place, or the first round of a loop, has nothing to read.
   const { placement: _placement, ...older } = cycle.policy;
-  assert.equal(await scanSignalListeningPlacementsV1(db.database, { ...cycle, policy: older }, { id: "r2", round_no: 2, catalog: catalog as never }), null);
-  assert.equal(await scanSignalListeningPlacementsV1(db.database, cycle, { id: "r1", round_no: 1, catalog: catalog as never }), null);
+  assert.equal(await scanSignalListeningPlacementsV1(db.database, { ...cycle, policy: older }, { id: "r2", round_no: 2, catalog: catalog as never, review: null }), null);
+  assert.equal(await scanSignalListeningPlacementsV1(db.database, cycle, { id: "r1", round_no: 1, catalog: catalog as never, review: null }), null);
+  // Nor does a round whose budget left no room to judge what it places: it asked no one.
+  assert.equal(await scanSignalListeningPlacementsV1(db.database, cycle, { id: "r2", round_no: 2, catalog: catalog as never, review: { placement_off: "no_room_for_purity" } }), null);
+  // What the previous round held is read without the decisions of this round's pairs: a post both topics of a pair held there
+  // is not an orphan of it, whatever this round's pair decided.
+  const standing = db.sent.filter(item => item.sql.includes("FROM signal_listening_round_topics topic JOIN signal_listening_answers"));
+  assert.ok(standing.every(item => /decided\.decided_by_question_id<>ALL\(\$6::bigint\[\]\)/u.test(item.sql)));
+  assert.deepEqual(standing.find(item => (item.params[3] as string[])[0] === "prev")!.params[5], []);
+  pages = 0;
+  await scanSignalListeningPlacementsV1(db.database, cycle, { id: "r2", round_no: 2, catalog: catalog as never,
+    review: { pairs: [{ left: "price", right: "bitter", question_id: 700 }, { left: "price", right: "ritual", question_id: 701 }] } });
+  assert.deepEqual(db.sent.filter(item => item.sql.includes("FROM signal_listening_round_topics topic JOIN signal_listening_answers") && (item.params[3] as string[])[0] === "prev")
+    .at(-1)!.params[5], [700, 701]);
 });
 
 test("placements that stay are written, a dropped batch is taken back, and the record closes the step, in one transaction", async () => {
   const placed = (root_id: string, topic_key: string) => ({ root_id, topic_key, question_id: topic_key === "price" ? 11 : 12, decided_by_question_id: 500, input_sha: "ab".repeat(32) });
   const db = scripted(sql => sql.startsWith("SELECT 1 FROM signal_listening_cycles") ? [{ "?column?": 1 }] : []);
-  await applySignalListeningPlacementsV1(db.database, { id: "c1", workspace_id: "w1", lease_token: "t1" }, { id: "r2" },
+  const applied = await applySignalListeningPlacementsV1(db.database, { id: "c1", workspace_id: "w1", lease_token: "t1" }, { id: "r2" },
     { kept: [placed("a", "price")], dropped: [placed("b", "bitter")], record: { placement: { kept: 1, dropped: 1 } } });
+  assert.deepEqual([applied.record.placement.kept, applied.record.placement.already_decided, applied.catalog], [1, 0, null]);
   const steps = db.sent.map(item => item.sql.split(" ").slice(0, 2).join(" "));
   assert.deepEqual(steps, ["BEGIN", "SET LOCAL", "SELECT 1", "INSERT INTO", "DELETE FROM", "UPDATE signal_listening_rounds", "COMMIT"]);
   assert.match(db.sent[3]!.sql, /true,placed\.decided_by/u, "a placement says the post belongs to the chosen topic");
@@ -132,7 +146,7 @@ test("placements that stay are written, a dropped batch is taken back, and the r
   assert.deepEqual(db.sent[4]!.params, ["c1", [12], ["b"], [500]]);
   // Without the lease nothing is written.
   const lost = scripted(() => []);
-  await assert.rejects(applySignalListeningPlacementsV1(lost.database, { id: "c1", workspace_id: "w1", lease_token: "t1" }, { id: "r2" }, { kept: [], dropped: [], record: {} }),
+  await assert.rejects(applySignalListeningPlacementsV1(lost.database, { id: "c1", workspace_id: "w1", lease_token: "t1" }, { id: "r2" }, { kept: [], dropped: [], record: { placement: {} } }),
     /listening_cycle_lease_lost/u);
   assert.equal(lost.sent.some(item => /^(INSERT|DELETE|UPDATE)/u.test(item.sql)), false);
 });
@@ -151,4 +165,58 @@ test("a purity answer is stored and charged once, before it is used", async () =
   assert.equal(charges.length, 1, "a repeated record finds the answer stored and does not charge it again");
   assert.deepEqual(charges[0]!.params, ["c1", 1200]);
   assert.match(db.sent.find(item => item.sql.includes("purity_answers"))!.sql, /NOT COALESCE\(review->'purity_answers','\{\}'::jsonb\) \? \$2::text/u);
+});
+
+// ---------- R19 review of H4
+
+test("only the placements written are counted, and a new topic that failed its purity leaves the round unless a person edited it", async () => {
+  const placed = (root_id: string) => ({ root_id, topic_key: "price", question_id: 11, decided_by_question_id: 500, input_sha: "ab".repeat(32) });
+  const catalog = [worded("price", "category"), worded("general_talk", "category"), worded("renamed", "category"), worded("locked_one", "category", { human_locked: true })];
+  const db = scripted(sql => sql.startsWith("SELECT 1 FROM signal_listening_cycles") ? [{ ok: 1 }]
+    : sql.startsWith("INSERT INTO signal_listening_answer_overrides") ? [{}, {}]
+    : sql.startsWith("SELECT catalog FROM signal_listening_rounds") ? [{ catalog }]
+    : sql.startsWith("SELECT display_names") ? [{ display_names: {} }]
+    : sql.includes("FROM signal_listening_human_edits") ? [{ topic_key: "renamed" }] : []);
+  const applied = await applySignalListeningPlacementsV1(db.database, { id: "c1", workspace_id: "w1", lease_token: "t1" }, { id: "r3" },
+    { kept: [placed("a"), placed("b"), placed("c")], dropped: [], withdraw: ["general_talk", "renamed", "locked_one", "general_talk"], record: { placement: { kept: 3 } } });
+  // Three were kept, two were written: the third was already decided by the loop for that topic.
+  assert.deepEqual([applied.record.placement.kept, applied.record.placement.already_decided], [2, 1]);
+  assert.deepEqual([applied.record.placement.withdrawn, applied.record.placement.withdrawal_refused], [["general_talk"], ["locked_one", "renamed"]]);
+  assert.deepEqual(applied.catalog!.map(topic => topic.topic_key), ["price", "renamed", "locked_one"]);
+  const removed = db.sent.find(item => item.sql.startsWith("DELETE FROM signal_listening_round_topics"))!;
+  assert.deepEqual(removed.params, ["r3", ["general_talk"]]);
+  const steps = db.sent.map(item => item.sql.split(" ").slice(0, 3).join(" "));
+  assert.ok(steps.indexOf("UPDATE signal_listening_rounds SET") < steps.lastIndexOf("COMMIT"));
+  assert.equal(JSON.parse(db.sent.filter(item => item.sql.includes("jsonb_build_object('placement'")).at(-1)!.params[1] as string).placement.kept, 2);
+});
+
+test("a purity call charges its reserve when it begins and settles it to its cost; past its attempts it is not made", async () => {
+  let attempts: number | null = 1;
+  const db = scripted(sql => sql.startsWith("SELECT 1 FROM signal_listening_cycles") ? [{ ok: 1 }]
+    : sql.includes("purity_attempts") && sql.startsWith("UPDATE") ? attempts === null ? [] : [{ attempts }] : []);
+  const begin = () => beginSignalListeningPurityCallV1(db.database, { id: "c1", lease_token: "t1" }, { id: "r2" }, "purity_abc", { max_attempts: 2, reserve_micro_usd: 250_000 });
+  assert.equal(await begin(), 1);
+  const update = db.sent.find(item => item.sql.includes("purity_attempts"))!;
+  assert.match(update.sql, /COALESCE\(\(review->'purity_attempts'->>\$2::text\)::int,0\)<\$3::int AND NOT COALESCE\(review->'purity_answers','\{\}'::jsonb\) \? \$2::text/u);
+  assert.deepEqual(db.sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).map(item => item.params), [["c1", 250_000]]);
+  attempts = null;
+  assert.equal(await begin(), null, "out of attempts, or already answered");
+  assert.equal(db.sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).length, 1, "and nothing more is charged");
+  // The answer settles the reserve to what the call cost.
+  await recordSignalListeningPurityAnswerV1(db.database, { id: "c1", lease_token: "t1" }, { id: "r2" }, "purity_abc", { cost_micro_usd: 1200 }, 1200, 250_000);
+  assert.deepEqual(db.sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).at(-1)!.params, ["c1", 1200 - 250_000]);
+});
+
+test("a round whose budget has no room to judge what it places asks no orphan to choose a topic", async () => {
+  const db = scripted(sql => sql.startsWith("SELECT run_id") ? [{ run_id: null }] : []);
+  await requestSignalListeningRoundRunV1(db.database, cycle, { id: "r2" }, 900_000, { place: false });
+  const insert = db.sent.find(item => item.sql.startsWith("INSERT INTO signal_listening_runs"))!;
+  assert.equal(JSON.parse(insert.params[2] as string).place, false);
+  const mark = db.sent.find(item => item.sql.startsWith("UPDATE signal_listening_rounds SET run_id"))!;
+  assert.match(mark.sql, /placement_off/u);
+  assert.equal(mark.params[2], true);
+  const plain = scripted(sql => sql.startsWith("SELECT run_id") ? [{ run_id: null }] : []);
+  await requestSignalListeningRoundRunV1(plain.database, cycle, { id: "r2" }, 900_000);
+  assert.equal("place" in JSON.parse(plain.sent.find(item => item.sql.startsWith("INSERT INTO signal_listening_runs"))!.params[2] as string), false);
+  assert.equal(plain.sent.find(item => item.sql.startsWith("UPDATE signal_listening_rounds SET run_id"))!.params[2], false);
 });
