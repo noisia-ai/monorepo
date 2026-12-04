@@ -9,8 +9,8 @@ const scope = { actor_user_id: "actor", brand_id: "brand", engagement_id: "engag
 const usage = { input_tokens: 900, output_tokens: 300 };
 const toolInput = {
   category: { value: "Air fryers", source_field: "industry", quote: "Air fryers" },
-  lexicon_terms: [{ term: "Kitchen Co", source_field: "competitors", quote: "Kitchen Co" }, { term: "Ninja", source_field: "competitors", quote: "Ninja leads" }],
-  topics: [{ key: "recalls", name: "Recalls", definition: "Recalls and overheating.", source_field: "sensitive_topics", quote: "Recalls" },
+  lexicon_terms: [{ term: "Kitchen Co", source_field: "competitors", quote: "Kitchen Co and Fry House" }, { term: "Ninja", source_field: "competitors", quote: "Ninja leads the market" }],
+  topics: [{ key: "recalls", name: "Recalls", definition: "Recalls and overheating.", source_field: "sensitive_topics", quote: "Recalls in 2025" },
     { key: "price", name: "Price", definition: "Price talk.", source_field: "industry", quote: "Air fryers" }],
   questions: [{ key: "stance", text: "Wants one?", scope: "all", source_field: "industry", quote: "Air fryers",
     options: [{ key: "yes", definition: "Wants one." }, { key: "no", definition: "Does not." }] }]
@@ -23,7 +23,7 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
     id, kind: "brief_to_brand_os" as const, brand_id: "brand", engagement_id: "engagement", transcript_id: null, model: "claude-sonnet-4-6",
     estimated_input_tokens: 900, max_output_tokens: 4096, cap_micro_usd: 64_140, status: runs.get(id)!.status as "reserved",
     input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_micro_usd: runs.get(id)!.cost, result: runs.get(id)!.result,
-    error_code: null, created_at: "2026-12-04T00:00:00.000Z", completed_at: null
+    error_code: null, exceeded_cap: false, created_at: "2026-12-04T00:00:00.000Z", completed_at: null
   });
   const saved: { policy?: Parameters<BrandOsProposalDeps["savePolicy"]>[0]; listening?: Parameters<BrandOsProposalDeps["saveListening"]>[0] } = {};
   const deps: BrandOsProposalDeps = {
@@ -46,7 +46,11 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
     reserveRun: async (args) => {
       log.push("reserve");
       const existing = runs.get(args.idempotency_key);
-      if (existing) return { state: existing.status === "completed" ? "replay" : existing.status === "failed" ? "failed" : "in_progress", run: run(args.idempotency_key) };
+      if (existing) {
+        const state = existing.status === "completed" ? "replay" : existing.status === "failed" ? "failed"
+          : existing.status === "outcome_unknown" ? "unknown" : "in_progress";
+        return { state, run: run(args.idempotency_key) } as Awaited<ReturnType<BrandOsProposalDeps["reserveRun"]>>;
+      }
       runs.set(args.idempotency_key, { status: "reserved", result: null, cost: null });
       return { state: "reserved", run: run(args.idempotency_key) };
     },
@@ -56,7 +60,11 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
       runs.set(run_id, { status: "completed", result, cost: usage.input_tokens * 3 + usage.output_tokens * 15 });
       return run(run_id);
     },
-    failRun: async ({ run_id, error_code }) => { log.push(`fail:${error_code}`); runs.set(run_id, { status: "failed", result: null, cost: null }); return run(run_id); },
+    failRun: async ({ run_id, error_code, charged }) => {
+      log.push(`fail:${error_code}:${typeof charged === "string" ? charged : "usage"}`);
+      runs.set(run_id, { status: charged === "unknown" ? "outcome_unknown" : "failed", result: null, cost: null });
+      return run(run_id);
+    },
     loadRun: async ({ run_id }) => { if (!runs.has(run_id)) throw new BrandOsProposalError("agent_run_not_found", 404); return run(run_id); },
     loadPolicy: async () => ({ revision: 4, category: "", candidate_language: "en", interest_threshold: 0.85, lexicon_terms: ["kitchen co"],
       interests: [{ key: "price", name: "Price", definition: "Existing.", active: true }], topics: [] }),
@@ -140,18 +148,44 @@ test("a refused reservation never reaches the provider", async () => {
   assert.equal(above.log.includes("call"), false);
 });
 
-test("a call that fails, or answers with nothing usable, closes its receipt and keeps what was charged", async () => {
-  const broken = harness({ callTool: async () => { throw Object.assign(new Error("x"), { code: "anthropic_timeout", usage: null }); } });
-  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, broken.deps), "agent_call_failed");
-  assert.deepEqual(broken.log, ["count", "reserve", "fail:anthropic_timeout"]);
+test("a call nobody knows the end of is counted at its cap, and asking again with the same key does not pay again", async () => {
+  // A timeout: the request may have been served.
+  const lost = harness({ callTool: async () => { throw Object.assign(new Error("x"), { code: "anthropic_timeout", charged: "unknown" }); } });
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, lost.deps), "agent_outcome_unknown");
+  assert.deepEqual(lost.log, ["count", "reserve", "fail:anthropic_timeout:unknown"]);
+  // The screen, or a retry on its own, sends the same key again: the provider is not called a second time.
+  lost.log.length = 0;
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, lost.deps), "agent_outcome_unknown");
+  assert.deepEqual(lost.log, ["count", "reserve"]);
+  // An error that says nothing about its cost is not assumed to be free.
+  const silent = harness({ callTool: async () => { throw new Error("socket hang up"); } });
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, silent.deps), "agent_outcome_unknown");
+  assert.deepEqual(silent.log, ["count", "reserve", "fail:agent_call_failed:unknown"]);
+});
 
-  const failures: Array<{ error_code: string; usage?: unknown }> = [];
+test("a call the provider refused is known to be free, and one that answered badly keeps what it was charged", async () => {
+  const refused = harness({ callTool: async () => { throw Object.assign(new Error("x"), { code: "anthropic_rejected", charged: "none" }); } });
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, refused.deps), "agent_call_failed");
+  assert.deepEqual(refused.log, ["count", "reserve", "fail:anthropic_rejected:none"]);
+
+  const failures: Array<{ charged: unknown; error_code: string }> = [];
   const cut = harness({
     callTool: async () => ({ input: null, usage, stop_reason: "max_tokens" }),
-    failRun: async (args) => { failures.push(args); return {} as never; }
+    failRun: async (args) => { failures.push({ error_code: args.error_code, charged: args.charged }); return {} as never; }
   });
   await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00002" }, cut.deps), "agent_answer_invalid");
-  assert.deepEqual(failures, [{ actor_user_id: "actor", run_id: "key-00002", error_code: "agent_answer_invalid", usage }]);
+  assert.deepEqual(failures, [{ error_code: "agent_answer_invalid", charged: usage }]);
+});
+
+test("an answer that was paid for and could not be stored keeps its real cost", async () => {
+  const failures: Array<{ charged: unknown; error_code: string }> = [];
+  const { deps, log } = harness({
+    completeRun: async () => { throw new Error("database gone"); },
+    failRun: async (args) => { failures.push({ error_code: args.error_code, charged: args.charged }); return {} as never; }
+  });
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps), "agent_settle_failed");
+  assert.deepEqual(log, ["count", "reserve", "call"]);
+  assert.deepEqual(failures, [{ error_code: "agent_settle_failed", charged: usage }]);
 });
 
 test("applying writes only what was ticked and verified, read from the receipt", async () => {
@@ -232,6 +266,26 @@ test("without a category nothing else is applied, and the person is told before 
     lexicon_terms: [], interests: [], topics: [] }) });
   await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, withCategory.deps);
   assert.deepEqual((await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { topics: ["recalls"] } }, withCategory.deps)).topics_added, ["recalls"]);
+});
+
+test("applying twice at the same moment says what was already there instead of failing", async () => {
+  // The second click reads the policy before the first one saved: the writer refuses it once, and reading again shows the first one's work.
+  let reads = 0, saves = 0;
+  const first = { revision: 4, category: "", candidate_language: "en" as const, interest_threshold: 0.85, lexicon_terms: [], interests: [], topics: [] };
+  const afterTheOther = { ...first, revision: 5, category: "Air fryers", interests: [{ key: "recalls", name: "Recalls", definition: "Recalls and overheating.", active: true }] };
+  const { deps } = harness({
+    loadPolicy: async () => (reads++ === 0 ? first : afterTheOther),
+    savePolicy: async () => { saves += 1; throw Object.assign(new Error("x"), { code: "study_policy_conflict" }); }
+  });
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
+  const applied = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true, topics: ["recalls"] } }, deps);
+  assert.deepEqual([reads, saves], [2, 1], "one refused save, one fresh read, and nothing left to write");
+  assert.deepEqual([applied.category_applied, applied.topics_added, applied.topics_skipped], [false, [], ["recalls"]]);
+  // A conflict that repeats is a real one, and it is not swallowed.
+  const stuck = harness({ savePolicy: async () => { throw Object.assign(new Error("x"), { code: "study_policy_conflict" }); } });
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, stuck.deps);
+  await assert.rejects(applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true } }, stuck.deps), (error: unknown) =>
+    (error as { code?: string }).code === "study_policy_conflict");
 });
 
 test("applying nothing writes nothing, and a receipt of another engagement is not found", async () => {

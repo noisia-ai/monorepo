@@ -11,8 +11,11 @@ type Busy = null | "estimate" | "run" | "apply";
 const KNOWN_ERRORS = [
   "engagement_not_approved", "agent_cost_above_limit", "agent_run_in_progress", "agent_run_failed", "agent_call_failed",
   "agent_answer_invalid", "anthropic_key_missing", "engagement_workspace_missing", "engagement_brief_empty", "agent_proposal_stale",
-  "agent_estimate_stale", "engagement_category_required"
+  "agent_estimate_stale", "engagement_category_required", "agent_outcome_unknown", "agent_settle_failed", "agent_spend_forbidden",
+  "agent_daily_limit_reached"
 ] as const;
+/** After these the money may be gone: the next attempt is a new charge, and only a person starts it. */
+const CHARGE_UNKNOWN = ["agent_outcome_unknown", "agent_settle_failed"];
 
 /**
  * Asks the agent to propose the brand's listening setup from the approved
@@ -31,6 +34,8 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   const [error, setError] = useState<string | null>(null);
   // One key per attempt. The same key is sent again if the network fails, so a retry never pays twice.
   const [attempt, setAttempt] = useState(() => crypto.randomUUID());
+  // The last attempt went out and nobody knows how it ended. It was counted at its cap.
+  const [unknown, setUnknown] = useState(false);
 
   const base = `/api/brands/${brandId}/engagements/${engagementId}/brand-os-proposal`;
   const usd = (micro: number) => format.number(micro / 1_000_000, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -46,7 +51,9 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
       if (!response.ok || !json?.data) {
         const code = json?.error ?? "";
         setError((KNOWN_ERRORS as readonly string[]).includes(code) ? code : "default");
-        // A failed attempt is closed: the next one needs its own receipt.
+        // A failed attempt that is known to be closed needs its own receipt next time. One whose end
+        // is unknown keeps its key, so nothing asks again by itself: the person decides to start over.
+        if (CHARGE_UNKNOWN.includes(code)) setUnknown(true);
         // So does a key that was already used for another request.
         if (["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"].includes(code)) setAttempt(crypto.randomUUID());
         // The brief or its cost changed since the estimate: the person looks at the cost again before paying.
@@ -75,13 +82,9 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
     if (answer) {
       setResult(answer);
       setApplied(null);
-      // Everything verified starts ticked; the person unticks what they do not want.
-      setSelection({
-        category: Boolean(answer.proposal.category?.verified),
-        lexicon_terms: answer.proposal.lexicon_terms.filter((item) => item.verified).map((item) => item.term),
-        topics: answer.proposal.topics.filter((item) => item.verified).map((item) => item.key),
-        questions: answer.proposal.questions.filter((item) => item.verified).map((item) => item.key)
-      });
+      // Nothing starts ticked. A verified quote says the passage is in the brief, not that the
+      // proposal follows from it: the person reads each one and ticks what they agree with.
+      setSelection({ category: false, lexicon_terms: [], topics: [], questions: [] });
     }
     setBusy(null);
   }
@@ -117,7 +120,12 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
               : t("aboveLimit", { cap: usd(estimate.cap_micro_usd), limit: usd(estimate.limit_micro_usd) })}
           </p>
         ) : <span />}
-        {estimate?.allowed ? (
+        {unknown ? (
+          <button className="admin-button" disabled={busy !== null} type="button"
+            onClick={() => { setAttempt(crypto.randomUUID()); setEstimate(null); setUnknown(false); setError(null); }}>
+            {t("startOver")}
+          </button>
+        ) : estimate?.allowed ? (
           <button className="admin-button admin-button--primary" disabled={busy !== null} onClick={() => void ask()} type="button">
             {busy === "run" ? t("asking") : t("ask", { cap: usd(estimate.cap_micro_usd) })}
           </button>

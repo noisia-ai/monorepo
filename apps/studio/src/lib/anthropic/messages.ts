@@ -26,9 +26,13 @@ export type AnthropicToolRequest = {
 
 export class AnthropicCallError extends Error {
   constructor(
-    readonly code: "anthropic_key_missing" | "anthropic_request_failed" | "anthropic_timeout" | "anthropic_response_invalid",
-    /** What the provider says it charged, when it answered at all. */
-    readonly usage: AnthropicUsage | null = null
+    readonly code: "anthropic_key_missing" | "anthropic_rejected" | "anthropic_request_failed" | "anthropic_timeout" | "anthropic_response_invalid",
+    /**
+     * What is known about the cost. `none`: the request never left, or the provider answered that it
+     * would not take it. `unknown`: it went out and no readable answer came back, so nobody can say
+     * it was free. Otherwise, the usage the provider reported.
+     */
+    readonly charged: AnthropicUsage | "none" | "unknown"
   ) {
     super(code);
     this.name = "AnthropicCallError";
@@ -39,7 +43,7 @@ export type AnthropicDeps = { apiKey?: string; fetch?: typeof fetch; timeoutMs?:
 
 function headers(deps: AnthropicDeps) {
   const apiKey = deps.apiKey ?? process.env.ANTHROPIC_API_KEY ?? "";
-  if (!apiKey) throw new AnthropicCallError("anthropic_key_missing");
+  if (!apiKey) throw new AnthropicCallError("anthropic_key_missing", "none");
   return { "x-api-key": apiKey, "anthropic-version": VERSION, "content-type": "application/json" };
 }
 
@@ -51,10 +55,13 @@ async function post(path: string, body: unknown, deps: AnthropicDeps) {
       method: "POST", headers: requestHeaders, body: JSON.stringify(body), signal: AbortSignal.timeout(deps.timeoutMs ?? 120_000)
     });
   } catch (error) {
-    throw new AnthropicCallError(error instanceof Error && error.name === "TimeoutError" ? "anthropic_timeout" : "anthropic_request_failed");
+    // The request may have reached the provider before the wait ended or the connection dropped.
+    throw new AnthropicCallError(error instanceof Error && error.name === "TimeoutError" ? "anthropic_timeout" : "anthropic_request_failed", "unknown");
   }
   const json = await response.json().catch(() => null) as Record<string, unknown> | null;
-  if (!response.ok || !json) throw new AnthropicCallError("anthropic_request_failed", usageOf(json));
+  // An error the provider itself answered with is a request it did not serve. A success nobody can read is not.
+  if (!response.ok) throw new AnthropicCallError("anthropic_rejected", usageOf(json) ?? "none");
+  if (!json) throw new AnthropicCallError("anthropic_response_invalid", "unknown");
   return json;
 }
 
@@ -77,7 +84,7 @@ export async function countAnthropicInputTokens(request: AnthropicToolRequest, d
   delete countable.max_tokens;
   const json = await post("/messages/count_tokens", countable, deps);
   const tokens = count(json.input_tokens);
-  if (tokens === null) throw new AnthropicCallError("anthropic_response_invalid");
+  if (tokens === null) throw new AnthropicCallError("anthropic_response_invalid", "none");
   return tokens;
 }
 
@@ -89,7 +96,7 @@ export async function countAnthropicInputTokens(request: AnthropicToolRequest, d
 export async function callAnthropicTool(request: AnthropicToolRequest, deps: AnthropicDeps = {}) {
   const json = await post("/messages", request, deps);
   const usage = usageOf(json);
-  if (!usage) throw new AnthropicCallError("anthropic_response_invalid");
+  if (!usage) throw new AnthropicCallError("anthropic_response_invalid", "unknown");
   const stop_reason = typeof json.stop_reason === "string" ? json.stop_reason : null;
   const blocks = Array.isArray(json.content) ? json.content as Array<Record<string, unknown>> : [];
   const call = blocks.find((block) => block.type === "tool_use" && block.name === request.tool_choice.name);

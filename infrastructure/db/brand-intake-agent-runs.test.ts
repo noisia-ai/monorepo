@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
-  BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1, BRAND_INTAKE_AGENT_MODEL_V1, BrandIntakeAgentError,
+  BRAND_INTAKE_AGENT_DAILY_LIMIT_MICRO_USD_V1, BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1, BRAND_INTAKE_AGENT_MODEL_V1,
+  BRAND_INTAKE_AGENT_SPENDER_ROLES_V1, BrandIntakeAgentError,
   brandIntakeAgentCapMicroUsdV1, brandIntakeAgentCostMicroUsdV1, reserveBrandIntakeAgentRunV1
 } from "./brand-intake-agent-runs";
 
@@ -50,4 +51,11 @@ test("a call whose worst case is above the limit is refused before the database 
   await rejects(reserveBrandIntakeAgentRunV1({ ...base, idempotency_key: "short", estimated_input_tokens: 10, max_output_tokens: 10 }), "agent_idempotency_key_required");
   await rejects(reserveBrandIntakeAgentRunV1({ ...base, request_digest: "nope", estimated_input_tokens: 10, max_output_tokens: 10 }), "agent_request_invalid");
   await rejects(reserveBrandIntakeAgentRunV1({ ...base, engagement_id: "00000000-0000-4000-8000-000000000002", estimated_input_tokens: 10, max_output_tokens: 10 }), "agent_scope_invalid");
+});
+
+test("the limits are half a dollar a call and two dollars a day per brand, and only administrators spend", () => {
+  assert.equal(BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1, 500_000);
+  assert.equal(BRAND_INTAKE_AGENT_DAILY_LIMIT_MICRO_USD_V1, 2_000_000);
+  assert.deepEqual([...BRAND_INTAKE_AGENT_SPENDER_ROLES_V1], ["noisia_admin", "founder", "admin"]);
+  assert.equal((BRAND_INTAKE_AGENT_SPENDER_ROLES_V1 as readonly string[]).includes("analyst"), false);
 });

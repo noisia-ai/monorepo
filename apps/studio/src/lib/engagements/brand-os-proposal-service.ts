@@ -53,7 +53,7 @@ export type BrandOsProposalDeps = {
   countTokens(request: BriefToBrandOsRequest): Promise<number>;
   costCap(estimate: { input_tokens: number; max_output_tokens: number }): number;
   costLimit: number;
-  failRun(args: { actor_user_id: string; error_code: string; run_id: string; usage?: BrandIntakeAgentUsageV1 | null }): Promise<BrandIntakeAgentRunV1>;
+  failRun(args: { actor_user_id: string; charged: BrandIntakeAgentUsageV1 | "none" | "unknown"; error_code: string; run_id: string }): Promise<BrandIntakeAgentRunV1>;
   labels: BriefLabels & { kind(kind: string): string };
   listeningEnabled(): boolean;
   /**
@@ -150,26 +150,38 @@ export async function runBrandOsProposal(
   if (reservation.state === "replay") return stored(reservation.run, true);
   if (reservation.state === "in_progress") fail("agent_run_in_progress");
   if (reservation.state === "failed") fail("agent_run_failed");
+  // The same key again after a call nobody knows the end of: it was counted at its cap, and it is not made again.
+  if (reservation.state === "unknown") fail("agent_outcome_unknown");
 
   const run_id = reservation.run.id;
   let answer: Awaited<ReturnType<BrandOsProposalDeps["callTool"]>>;
   try {
     answer = await deps.callTool(prepared.request);
   } catch (error) {
-    const usage = (error as { usage?: BrandIntakeAgentUsageV1 | null }).usage ?? null;
+    // Unless the provider helper says otherwise, a call that threw may have been served: it is not free.
+    const known = (error as { charged?: BrandIntakeAgentUsageV1 | "none" | "unknown" }).charged;
+    const charged = known ?? "unknown";
     const code = (error as { code?: string }).code;
-    await deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code: typeof code === "string" ? code : "agent_call_failed", usage });
-    return fail("agent_call_failed", 502);
+    await deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code: typeof code === "string" ? code : "agent_call_failed", charged });
+    return fail(charged === "unknown" ? "agent_outcome_unknown" : "agent_call_failed", 502);
   }
   if (answer.input === null || answer.input === undefined) {
     // It answered and was charged, but not with something usable: the charge is kept, the answer is not.
-    await deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code: "agent_answer_invalid", usage: answer.usage });
+    await deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code: "agent_answer_invalid", charged: answer.usage });
     return fail("agent_answer_invalid", 502);
   }
   const proposal = parseBrandOsProposal(answer.input, prepared.lines);
-  const settled = await deps.completeRun({
-    actor_user_id: scope.actor_user_id, run_id, usage: answer.usage, result: { proposal, revision: prepared.revision }
-  });
+  let settled: BrandIntakeAgentRunV1;
+  try {
+    settled = await deps.completeRun({
+      actor_user_id: scope.actor_user_id, run_id, usage: answer.usage, result: { proposal, revision: prepared.revision }
+    });
+  } catch {
+    // The call was made and paid for, and the answer could not be stored. Its real cost is recorded
+    // if that is still possible; if not, the receipt stays open and is closed at its cap.
+    await deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code: "agent_settle_failed", charged: answer.usage }).catch(() => undefined);
+    return fail("agent_settle_failed", 500);
+  }
   return stored(settled, false);
 }
 
@@ -199,31 +211,47 @@ export async function applyBrandOsProposal(scope: Scope & { run_id: string; sele
   if (!workspace_id) return fail("engagement_workspace_missing");
   const access = { actor_user_id: scope.actor_user_id, workspace_id };
 
-  const policy = await deps.loadPolicy(access);
-  // Topics and questions share one space of keys. A topic that took the key of an existing
-  // question would leave the listening setup invalid, so both are known before anything is written.
-  const questionKeys = await deps.listeningQuestionKeys(workspace_id);
-  const catalogKeys = accepted.topics.length > 0 ? await deps.catalogTopicKeys(workspace_id, accepted.topics.map((topic) => topic.key)) : [];
-  const takenKeys = new Set([...RESERVED, ...questionKeys, ...catalogKeys, ...policy.interests.map((interest) => interest.key),
-    ...policy.topics.map((topic) => topic.topic_key)]);
-  const knownTerms = new Set(policy.lexicon_terms.map((term) => term.trim().toLowerCase()));
-  const newTerms = accepted.lexicon_terms.filter((term) => !knownTerms.has(term.trim().toLowerCase()))
-    .slice(0, Math.max(0, POLICY_LIMITS.lexicon_terms - policy.lexicon_terms.length));
-  const room = Math.max(0, POLICY_LIMITS.interests - policy.interests.length);
-  const newTopics = accepted.topics.filter((topic) => !takenKeys.has(topic.key)).slice(0, room);
-  const category = accepted.category && accepted.category !== policy.category ? accepted.category : null;
-  // Words, topics and questions all hang from the category. Without one, nothing else can be saved,
-  // so the person is told before anything is written instead of after half of it failed.
-  const wantsMore = accepted.lexicon_terms.length + accepted.topics.length + accepted.questions.length > 0;
-  if (wantsMore && !(category ?? policy.category).trim()) fail("engagement_category_required", 422);
+  const writePolicy = async () => {
+    const policy = await deps.loadPolicy(access);
+    // Topics and questions share one space of keys. A topic that took the key of an existing
+    // question would leave the listening setup invalid, so both are known before anything is written.
+    const questionKeys = await deps.listeningQuestionKeys(workspace_id);
+    const catalogKeys = accepted.topics.length > 0 ? await deps.catalogTopicKeys(workspace_id, accepted.topics.map((topic) => topic.key)) : [];
+    const takenKeys = new Set([...RESERVED, ...questionKeys, ...catalogKeys, ...policy.interests.map((interest) => interest.key),
+      ...policy.topics.map((topic) => topic.topic_key)]);
+    const knownTerms = new Set(policy.lexicon_terms.map((term) => term.trim().toLowerCase()));
+    const newTerms = accepted.lexicon_terms.filter((term) => !knownTerms.has(term.trim().toLowerCase()))
+      .slice(0, Math.max(0, POLICY_LIMITS.lexicon_terms - policy.lexicon_terms.length));
+    const room = Math.max(0, POLICY_LIMITS.interests - policy.interests.length);
+    const newTopics = accepted.topics.filter((topic) => !takenKeys.has(topic.key)).slice(0, room);
+    const category = accepted.category && accepted.category !== policy.category ? accepted.category : null;
+    // Words, topics and questions all hang from the category. Without one, nothing else can be saved,
+    // so the person is told before anything is written instead of after half of it failed.
+    const wantsMore = accepted.lexicon_terms.length + accepted.topics.length + accepted.questions.length > 0;
+    if (wantsMore && !(category ?? policy.category).trim()) fail("engagement_category_required", 422);
 
-  if (category || newTerms.length > 0 || newTopics.length > 0) {
-    await deps.savePolicy({
-      ...access, expected_revision: policy.revision, candidate_language: policy.candidate_language, interest_threshold: policy.interest_threshold,
-      category: category ?? policy.category, lexicon_terms: [...policy.lexicon_terms, ...newTerms],
-      interests: [...policy.interests, ...newTopics.map((topic) => ({ key: topic.key, name: topic.name, definition: topic.definition, active: true }))]
-    });
+    if (category || newTerms.length > 0 || newTopics.length > 0) {
+      await deps.savePolicy({
+        ...access, expected_revision: policy.revision, candidate_language: policy.candidate_language, interest_threshold: policy.interest_threshold,
+        category: category ?? policy.category, lexicon_terms: [...policy.lexicon_terms, ...newTerms],
+        interests: [...policy.interests, ...newTopics.map((topic) => ({ key: topic.key, name: topic.name, definition: topic.definition, active: true }))]
+      });
+    }
+    return { category, newTerms, newTopics, takenKeys };
+  };
+
+  // Someone else, or a second click, may save at the same moment. The writer refuses the stale one;
+  // reading again shows what is already there, and what was just applied is then reported as skipped.
+  let saved: Awaited<ReturnType<typeof writePolicy>> | null = null;
+  for (let attempt = 0; saved === null; attempt += 1) {
+    try {
+      saved = await writePolicy();
+    } catch (error) {
+      if (attempt > 0 || (error as { code?: string }).code !== "study_policy_conflict") throw error;
+    }
   }
+  const { category, newTerms, newTopics, takenKeys } = saved;
+
   for (const topic of newTopics) takenKeys.add(topic.key);
 
   const result: BrandOsApplyResult = {
@@ -236,20 +264,26 @@ export async function applyBrandOsProposal(scope: Scope & { run_id: string; sele
   if (!deps.listeningEnabled()) return { ...result, questions_skipped: accepted.questions.map((question) => question.key), questions_error: "listening_not_enabled" };
 
   try {
-    const listening = await deps.loadListening(access);
-    const current = listening.configuration.questions;
-    for (const question of current) takenKeys.add(question.key);
-    const newQuestions = accepted.questions.filter((question) => !takenKeys.has(question.key))
-      .slice(0, Math.max(0, POLICY_LIMITS.questions - current.length));
-    result.questions_skipped = accepted.questions.filter((question) => !newQuestions.includes(question)).map((question) => question.key);
-    if (newQuestions.length > 0) {
-      await deps.saveListening({
-        ...access, expected_revision: listening.revision,
-        questions: [...current, ...newQuestions.map((question): ListeningQuestion => ({
-          key: question.key, text: question.text, options: question.options, scope: question.scope, active: true, origin: "agent", human_locked: false
-        }))]
-      });
-      result.questions_added = newQuestions.map((question) => question.key);
+    for (let attempt = 0; ; attempt += 1) {
+      const listening = await deps.loadListening(access);
+      const current = listening.configuration.questions;
+      const taken = new Set([...takenKeys, ...current.map((question) => question.key)]);
+      const newQuestions = accepted.questions.filter((question) => !taken.has(question.key))
+        .slice(0, Math.max(0, POLICY_LIMITS.questions - current.length));
+      result.questions_skipped = accepted.questions.filter((question) => !newQuestions.includes(question)).map((question) => question.key);
+      if (newQuestions.length === 0) break;
+      try {
+        await deps.saveListening({
+          ...access, expected_revision: listening.revision,
+          questions: [...current, ...newQuestions.map((question): ListeningQuestion => ({
+            key: question.key, text: question.text, options: question.options, scope: question.scope, active: true, origin: "agent", human_locked: false
+          }))]
+        });
+        result.questions_added = newQuestions.map((question) => question.key);
+        break;
+      } catch (error) {
+        if (attempt > 0 || (error as { code?: string }).code !== "listening_revision_conflict") throw error;
+      }
     }
   } catch (error) {
     // The category, words and topics are already saved. Say so, and say why the questions were not.

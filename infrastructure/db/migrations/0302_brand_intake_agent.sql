@@ -70,6 +70,13 @@ CREATE TRIGGER brand_call_transcripts_no_truncate BEFORE TRUNCATE
 -- `cap_micro_usd` is the most the call may cost, fixed before it is made, and
 -- no call may be allowed more than half a dollar. `result` is what the agent
 -- proposed; nothing in it is applied to the brand until a person accepts it.
+--
+-- A call ends in one of three ways. `completed`: it answered, and the usage
+-- the provider reported is its cost. `failed`: it is known how it ended; it
+-- cost what the provider reported, or nothing if the provider never took it.
+-- `outcome_unknown`: the request went out and no readable answer came back
+-- (a timeout, a cut connection, a receipt nobody settled). Nobody can say it
+-- was free, so it is counted at its cap.
 CREATE TABLE IF NOT EXISTS brand_intake_agent_runs (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  actor_user_id uuid NOT NULL REFERENCES users(id),
@@ -84,11 +91,13 @@ CREATE TABLE IF NOT EXISTS brand_intake_agent_runs (
  estimated_input_tokens integer NOT NULL CHECK (estimated_input_tokens >= 0),
  max_output_tokens integer NOT NULL CHECK (max_output_tokens > 0),
  cap_micro_usd bigint NOT NULL CHECK (cap_micro_usd BETWEEN 1 AND 500000),
- status text NOT NULL DEFAULT 'reserved' CHECK (status IN ('reserved', 'completed', 'failed')),
+ status text NOT NULL DEFAULT 'reserved' CHECK (status IN ('reserved', 'completed', 'failed', 'outcome_unknown')),
  input_tokens integer CHECK (input_tokens IS NULL OR input_tokens >= 0),
  output_tokens integer CHECK (output_tokens IS NULL OR output_tokens >= 0),
  web_searches integer CHECK (web_searches IS NULL OR web_searches >= 0),
  cost_micro_usd bigint CHECK (cost_micro_usd IS NULL OR cost_micro_usd >= 0),
+ -- The provider reported more than the cap allowed for. It is recorded, never hidden.
+ exceeded_cap boolean NOT NULL DEFAULT false,
  result jsonb CHECK (result IS NULL OR jsonb_typeof(result) = 'object'),
  error_code text CHECK (error_code IS NULL OR error_code ~ '^[a-z][a-z0-9_]{0,63}$'),
  created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -99,12 +108,24 @@ CREATE TABLE IF NOT EXISTS brand_intake_agent_runs (
  CHECK (status <> 'completed' OR (result IS NOT NULL AND input_tokens IS NOT NULL AND output_tokens IS NOT NULL AND cost_micro_usd IS NOT NULL AND error_code IS NULL)),
  -- A call that failed may still have been charged: it keeps its usage, and never a result.
  CHECK (status <> 'failed' OR (error_code IS NOT NULL AND result IS NULL)),
- CHECK ((input_tokens IS NULL) = (cost_micro_usd IS NULL) AND (input_tokens IS NULL) = (output_tokens IS NULL))
+ -- An unknown outcome has no usage to report and costs exactly its cap.
+ CHECK (status <> 'outcome_unknown' OR (error_code IS NOT NULL AND result IS NULL AND input_tokens IS NULL
+   AND output_tokens IS NULL AND cost_micro_usd = cap_micro_usd)),
+ CHECK ((input_tokens IS NULL) = (output_tokens IS NULL)),
+ CHECK (status = 'outcome_unknown' OR (input_tokens IS NULL) = (cost_micro_usd IS NULL)),
+ CHECK (NOT exceeded_cap OR cost_micro_usd > cap_micro_usd)
 );
 CREATE INDEX IF NOT EXISTS brand_intake_agent_runs_brand
  ON brand_intake_agent_runs (brand_id, created_at DESC) WHERE brand_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS brand_intake_agent_runs_engagement
  ON brand_intake_agent_runs (engagement_id, created_at DESC) WHERE engagement_id IS NOT NULL;
+-- One call at a time per engagement: a second tab or a second click cannot
+-- open another while the first is still unsettled.
+CREATE UNIQUE INDEX IF NOT EXISTS brand_intake_agent_runs_one_open_per_engagement
+ ON brand_intake_agent_runs (engagement_id) WHERE status = 'reserved' AND engagement_id IS NOT NULL;
+-- What a brand, or a person before the brand exists, spent lately.
+CREATE INDEX IF NOT EXISTS brand_intake_agent_runs_actor
+ ON brand_intake_agent_runs (actor_user_id, created_at DESC);
 
 -- A receipt is written twice at most: reserved, then settled. What it was for
 -- never changes, a settled receipt never changes at all, and none is removed.

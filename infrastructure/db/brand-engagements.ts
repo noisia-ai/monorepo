@@ -368,7 +368,8 @@ export async function loadBrandEngagementV1(args: Scope & { engagement_id: strin
 
 /**
  * Records that a study started from this brief, at the revision it read. The
- * study must belong to a workspace of the same brand. A study is linked once.
+ * brief must be approved at that revision, and the study must belong to a
+ * workspace of the same brand. A study is linked once.
  */
 export async function linkStudyToBrandEngagementV1(args: Scope & { engagement_id: string; study_id: string; brief_revision: number }) {
   return transaction(args.database, async client => {
@@ -382,6 +383,8 @@ export async function linkStudyToBrandEngagementV1(args: Scope & { engagement_id
     const revision = (await client.query(
       "SELECT 1 FROM brand_engagement_brief_revisions WHERE engagement_id=$1::uuid AND revision=$2", [row.id, args.brief_revision])).rows[0];
     if (!revision) fail("engagement_revision_conflict");
+    // A study starts from what a person signed off: the approved revision of an approved brief.
+    if (row.status !== "approved" || row.approved_revision !== args.brief_revision) fail("engagement_not_approved");
     const inserted = await client.query(
       `INSERT INTO brand_engagement_studies (study_id, engagement_id, brief_revision, created_by_user_id)
        VALUES ($1::uuid,$2::uuid,$3,$4::uuid) ON CONFLICT (study_id) DO NOTHING`,

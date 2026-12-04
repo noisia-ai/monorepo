@@ -31,6 +31,10 @@ export const BRAND_INTAKE_AGENT_PRICES_V1 = {
 
 /** No call may be allowed more than this, whatever is asked: USD 0.50. The table enforces it too. */
 export const BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1 = 500_000;
+/** The most a brand's intake may cost in any 24 hours, counting what is reserved and what is unknown at its cap: USD 2. */
+export const BRAND_INTAKE_AGENT_DAILY_LIMIT_MICRO_USD_V1 = 2_000_000;
+/** Who may spend. The team reads the receipts; only these roles make a paid call, as with the rest of paid processing. */
+export const BRAND_INTAKE_AGENT_SPENDER_ROLES_V1 = ["noisia_admin", "founder", "admin"] as const;
 /** A reservation nobody settled after this long is treated as lost. */
 export const BRAND_INTAKE_AGENT_STALE_SECONDS_V1 = 600;
 
@@ -50,6 +54,8 @@ export type BrandIntakeAgentRunV1 = {
   engagement_id: string | null;
   error_code: string | null;
   estimated_input_tokens: number;
+  /** The provider reported more than the cap allowed for. */
+  exceeded_cap: boolean;
   id: string;
   input_tokens: number | null;
   kind: BrandIntakeAgentKindV1;
@@ -57,7 +63,8 @@ export type BrandIntakeAgentRunV1 = {
   model: string;
   output_tokens: number | null;
   result: Record<string, unknown> | null;
-  status: "reserved" | "completed" | "failed";
+  /** `outcome_unknown`: the request went out and nobody knows how it ended. It counts at its cap. */
+  status: "reserved" | "completed" | "failed" | "outcome_unknown";
   transcript_id: string | null;
 };
 
@@ -111,18 +118,19 @@ async function transaction<T>(database: Database, work: (client: PoolClient) => 
   finally { client.release(); }
 }
 
-/** Only an active member of the team spends on the agent. Re-read from the database every time. */
-async function authorizeTeam(client: Queryable, actor_user_id: string) {
+/** Re-read from the database every time: the team reads the receipts, and only an administrator spends. */
+async function authorizeTeam(client: Queryable, actor_user_id: string, need: "read" | "spend" = "read") {
   if (!UUID.test(actor_user_id)) fail("agent_scope_invalid", 422);
-  const actor = (await client.query(
-    `SELECT 1 FROM users WHERE id=$1::uuid AND status='active' AND user_type='noisia_internal'
-       AND primary_role IN ('noisia_admin','analyst')`, [actor_user_id])).rows[0];
+  const actor = (await client.query<{ primary_role: string }>(
+    `SELECT primary_role FROM users WHERE id=$1::uuid AND status='active' AND user_type='noisia_internal'
+       AND primary_role IN ('noisia_admin','analyst','founder','admin')`, [actor_user_id])).rows[0];
   if (!actor) fail("agent_forbidden", 403);
+  if (need === "spend" && !(BRAND_INTAKE_AGENT_SPENDER_ROLES_V1 as readonly string[]).includes(actor.primary_role)) fail("agent_spend_forbidden", 403);
 }
 
 const COLUMNS = `id::text, kind, brand_id::text, engagement_id::text, transcript_id::text, model, estimated_input_tokens,
   max_output_tokens, cap_micro_usd::float8 AS cap_micro_usd, status, input_tokens, output_tokens,
-  cost_micro_usd::float8 AS cost_micro_usd, result, error_code, created_at, completed_at`;
+  cost_micro_usd::float8 AS cost_micro_usd, exceeded_cap, result, error_code, created_at, completed_at`;
 type Row = Omit<BrandIntakeAgentRunV1, "created_at" | "completed_at"> & { created_at: Date; completed_at: Date | null };
 const run = (row: Row): BrandIntakeAgentRunV1 => ({
   ...row, created_at: row.created_at.toISOString(), completed_at: row.completed_at?.toISOString() ?? null
@@ -135,8 +143,10 @@ export type BrandIntakeAgentReservationV1 =
   | { state: "replay"; run: BrandIntakeAgentRunV1 }
   /** The same request is being answered right now by another tab or a retry. */
   | { state: "in_progress"; run: BrandIntakeAgentRunV1 }
-  /** The earlier attempt with this key failed. Asking again needs a new key. */
-  | { state: "failed"; run: BrandIntakeAgentRunV1 };
+  /** The earlier attempt with this key failed, and it is known what it cost. Asking again needs a new key. */
+  | { state: "failed"; run: BrandIntakeAgentRunV1 }
+  /** The earlier attempt with this key went out and nobody knows how it ended. It was counted at its cap. */
+  | { state: "unknown"; run: BrandIntakeAgentRunV1 };
 
 /**
  * Reserves the receipt of a call before it is made. The cap is checked here:
@@ -159,34 +169,63 @@ export async function reserveBrandIntakeAgentRunV1(args: {
   if (cap > limit) fail("agent_cost_above_limit", 422);
 
   return transaction(args.database, async client => {
-    await authorizeTeam(client, args.actor_user_id);
-    const inserted = (await client.query<Row>(
-      `INSERT INTO brand_intake_agent_runs
-         (actor_user_id, kind, idempotency_key, brand_id, engagement_id, transcript_id, request_digest, model,
-          estimated_input_tokens, max_output_tokens, cap_micro_usd)
-       VALUES ($1::uuid,$2,$3,$4::uuid,$5::uuid,$6::uuid,$7,$8,$9,$10,$11)
-       ON CONFLICT (actor_user_id, kind, idempotency_key) DO NOTHING RETURNING ${COLUMNS}`,
-      [args.actor_user_id, args.kind, args.idempotency_key, args.brand_id ?? null, args.engagement_id ?? null,
-        args.transcript_id ?? null, args.request_digest, args.model, args.estimated_input_tokens, args.max_output_tokens, cap])).rows[0];
-    if (inserted) return { state: "reserved", run: run(inserted) };
+    await authorizeTeam(client, args.actor_user_id, "spend");
+    // One reservation at a time per brand (or per person, before the brand exists), so the checks below see each other.
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('brand-intake-agent:'||$1,0))", [args.brand_id ?? args.actor_user_id]);
 
     const existing = (await client.query<Row & { request_digest: string; stale: boolean }>(
       `SELECT ${COLUMNS}, request_digest, created_at < clock_timestamp() - make_interval(secs => $4) AS stale
        FROM brand_intake_agent_runs WHERE actor_user_id=$1::uuid AND kind=$2 AND idempotency_key=$3 FOR UPDATE`,
       [args.actor_user_id, args.kind, args.idempotency_key, BRAND_INTAKE_AGENT_STALE_SECONDS_V1])).rows[0];
-    if (!existing) fail("agent_reservation_failed");
-    const { request_digest, stale, ...row } = existing;
-    // The same key for a different request is a mistake of the caller, never a replay.
-    if (request_digest !== args.request_digest) fail("agent_idempotency_key_conflict");
-    if (row.status === "completed") return { state: "replay", run: run(row) };
-    if (row.status === "failed") return { state: "failed", run: run(row) };
-    if (!stale) return { state: "in_progress", run: run(row) };
-    // Whoever reserved it never came back. Close it so the screen can ask again with a new key.
-    const closed = (await client.query<Row>(
-      `UPDATE brand_intake_agent_runs SET status='failed', error_code='abandoned', completed_at=clock_timestamp()
-       WHERE id=$1::uuid AND status='reserved' RETURNING ${COLUMNS}`, [row.id])).rows[0];
-    return { state: "failed", run: run(closed ?? row) };
+    if (existing) {
+      const { request_digest, stale, ...row } = existing;
+      // The same key for a different request is a mistake of the caller, never a replay.
+      if (request_digest !== args.request_digest) fail("agent_idempotency_key_conflict");
+      if (row.status === "completed") return { state: "replay", run: run(row) };
+      if (row.status === "failed") return { state: "failed", run: run(row) };
+      if (row.status === "outcome_unknown") return { state: "unknown", run: run(row) };
+      if (!stale) return { state: "in_progress", run: run(row) };
+      return { state: "unknown", run: await closeAsUnknown(client, row.id, "abandoned") };
+    }
+
+    if (args.engagement_id) {
+      // Another tab or another click on the same engagement. If it is still within its time, wait for it;
+      // if nobody came back for it, close it as unknown so it stops holding the engagement.
+      const open = (await client.query<{ id: string; stale: boolean }>(
+        `SELECT id::text, created_at < clock_timestamp() - make_interval(secs => $2) AS stale
+         FROM brand_intake_agent_runs WHERE engagement_id=$1::uuid AND status='reserved' FOR UPDATE`,
+        [args.engagement_id, BRAND_INTAKE_AGENT_STALE_SECONDS_V1])).rows[0];
+      if (open && !open.stale) fail("agent_run_in_progress");
+      if (open) await closeAsUnknown(client, open.id, "abandoned");
+    }
+
+    // What was spent, reserved or left unknown in the last day, each at the most it can have cost.
+    const spent = (await client.query<{ spent: number }>(
+      `SELECT COALESCE(sum(CASE WHEN status='reserved' THEN cap_micro_usd ELSE COALESCE(cost_micro_usd, 0) END), 0)::float8 AS spent
+       FROM brand_intake_agent_runs
+       WHERE created_at > clock_timestamp() - interval '24 hours'
+         AND CASE WHEN $1::uuid IS NULL THEN brand_id IS NULL AND actor_user_id=$2::uuid ELSE brand_id=$1::uuid END`,
+      [args.brand_id ?? null, args.actor_user_id])).rows[0]!.spent;
+    if (spent + cap > BRAND_INTAKE_AGENT_DAILY_LIMIT_MICRO_USD_V1) fail("agent_daily_limit_reached", 429);
+
+    const inserted = (await client.query<Row>(
+      `INSERT INTO brand_intake_agent_runs
+         (actor_user_id, kind, idempotency_key, brand_id, engagement_id, transcript_id, request_digest, model,
+          estimated_input_tokens, max_output_tokens, cap_micro_usd)
+       VALUES ($1::uuid,$2,$3,$4::uuid,$5::uuid,$6::uuid,$7,$8,$9,$10,$11) RETURNING ${COLUMNS}`,
+      [args.actor_user_id, args.kind, args.idempotency_key, args.brand_id ?? null, args.engagement_id ?? null,
+        args.transcript_id ?? null, args.request_digest, args.model, args.estimated_input_tokens, args.max_output_tokens, cap])).rows[0]!;
+    return { state: "reserved", run: run(inserted) };
   });
+}
+
+/** Nobody can say what this call cost, so it costs its cap. */
+async function closeAsUnknown(client: Queryable, run_id: string, error_code: string) {
+  const row = (await client.query<Row>(
+    `UPDATE brand_intake_agent_runs SET status='outcome_unknown', error_code=$2, cost_micro_usd=cap_micro_usd, completed_at=clock_timestamp()
+     WHERE id=$1::uuid AND status='reserved' RETURNING ${COLUMNS}`, [run_id, error_code])).rows[0];
+  if (!row) fail("agent_run_not_reserved");
+  return run(row);
 }
 
 /**
@@ -200,36 +239,42 @@ export async function completeBrandIntakeAgentRunV1(args: {
   if (!UUID.test(args.run_id) || !UUID.test(args.actor_user_id)) fail("agent_scope_invalid", 422);
   if (!args.result || typeof args.result !== "object" || Array.isArray(args.result)) fail("agent_result_invalid", 422);
   return transaction(args.database, async client => {
-    const reserved = (await client.query<{ model: string }>(
-      "SELECT model FROM brand_intake_agent_runs WHERE id=$1::uuid AND actor_user_id=$2::uuid AND status='reserved' FOR UPDATE",
+    const reserved = (await client.query<{ model: string; cap: number }>(
+      "SELECT model, cap_micro_usd::float8 AS cap FROM brand_intake_agent_runs WHERE id=$1::uuid AND actor_user_id=$2::uuid AND status='reserved' FOR UPDATE",
       [args.run_id, args.actor_user_id])).rows[0];
     if (!reserved) fail("agent_run_not_reserved");
     const cost = brandIntakeAgentCostMicroUsdV1(reserved.model, args.usage);
+    // What was spent is what the provider reported, even past the cap; going past it is written down.
     const row = (await client.query<Row>(
-      `UPDATE brand_intake_agent_runs SET status='completed', input_tokens=$2, output_tokens=$3, cost_micro_usd=$4,
+      `UPDATE brand_intake_agent_runs SET status='completed', input_tokens=$2, output_tokens=$3, cost_micro_usd=$4, exceeded_cap=$6,
          result=$5::jsonb, completed_at=clock_timestamp() WHERE id=$1::uuid RETURNING ${COLUMNS}`,
-      [args.run_id, inputTokens(args.usage), args.usage.output_tokens, cost, JSON.stringify(args.result)])).rows[0]!;
+      [args.run_id, inputTokens(args.usage), args.usage.output_tokens, cost, JSON.stringify(args.result), cost > reserved.cap])).rows[0]!;
     return run(row);
   });
 }
 
-/** Closes a reserved receipt that did not produce a usable answer. If the provider charged, the charge is kept. */
+/**
+ * Closes a reserved receipt that did not produce a usable answer, saying what is known about its cost:
+ * the usage the provider reported; `"none"` when the provider never took the request;
+ * or `"unknown"` when the request went out and no readable answer came back, which counts at the cap.
+ */
 export async function failBrandIntakeAgentRunV1(args: {
-  database: Database; actor_user_id: string; run_id: string; error_code: string; usage?: BrandIntakeAgentUsageV1 | null;
+  database: Database; actor_user_id: string; run_id: string; error_code: string; charged: BrandIntakeAgentUsageV1 | "none" | "unknown";
 }) {
   if (!UUID.test(args.run_id) || !UUID.test(args.actor_user_id)) fail("agent_scope_invalid", 422);
   const error_code = ERROR_CODE.test(args.error_code) ? args.error_code : "agent_call_failed";
   return transaction(args.database, async client => {
-    const reserved = (await client.query<{ model: string }>(
-      "SELECT model FROM brand_intake_agent_runs WHERE id=$1::uuid AND actor_user_id=$2::uuid AND status='reserved' FOR UPDATE",
+    const reserved = (await client.query<{ model: string; cap: number }>(
+      "SELECT model, cap_micro_usd::float8 AS cap FROM brand_intake_agent_runs WHERE id=$1::uuid AND actor_user_id=$2::uuid AND status='reserved' FOR UPDATE",
       [args.run_id, args.actor_user_id])).rows[0];
     if (!reserved) fail("agent_run_not_reserved");
-    const usage = args.usage ?? null;
+    if (args.charged === "unknown") return closeAsUnknown(client, args.run_id, error_code);
+    const usage = args.charged === "none" ? null : args.charged;
+    const cost = usage ? brandIntakeAgentCostMicroUsdV1(reserved.model, usage) : null;
     const row = (await client.query<Row>(
-      `UPDATE brand_intake_agent_runs SET status='failed', error_code=$2, input_tokens=$3, output_tokens=$4, cost_micro_usd=$5,
+      `UPDATE brand_intake_agent_runs SET status='failed', error_code=$2, input_tokens=$3, output_tokens=$4, cost_micro_usd=$5, exceeded_cap=$6,
          completed_at=clock_timestamp() WHERE id=$1::uuid RETURNING ${COLUMNS}`,
-      [args.run_id, error_code, usage ? inputTokens(usage) : null, usage?.output_tokens ?? null,
-        usage ? brandIntakeAgentCostMicroUsdV1(reserved.model, usage) : null])).rows[0]!;
+      [args.run_id, error_code, usage ? inputTokens(usage) : null, usage?.output_tokens ?? null, cost, cost !== null && cost > reserved.cap])).rows[0]!;
     return run(row);
   });
 }

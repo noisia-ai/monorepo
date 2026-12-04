@@ -48,13 +48,23 @@ test("an answer cut short or without the tool is not used, but its usage is stil
   assert.equal((await callAnthropicTool(request, { apiKey: "test-key", fetch: other.fetchImpl })).input, null);
 });
 
-test("no key, a refusal of the provider and a malformed answer each have their own error", async () => {
-  const code = (expected: string) => (error: unknown) => error instanceof AnthropicCallError && error.code === expected;
+test("each failure says what is known about its cost", async () => {
+  const failure = (code: string, charged: unknown) => (error: unknown) => {
+    assert.ok(error instanceof AnthropicCallError);
+    assert.deepEqual([error.code, error.charged], [code, charged]);
+    return true;
+  };
   const never = (async () => { throw new Error("must not be called"); }) as unknown as typeof fetch;
-  await assert.rejects(callAnthropicTool(request, { apiKey: "", fetch: never }), code("anthropic_key_missing"));
-  await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", fetch: fakeFetch(529, { error: { message: "overloaded" } }).fetchImpl }), code("anthropic_request_failed"));
-  await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", fetch: fakeFetch(200, { content: [] }).fetchImpl }), code("anthropic_response_invalid"));
-  await assert.rejects(countAnthropicInputTokens(request, { apiKey: "test-key", fetch: fakeFetch(200, { tokens: 3 }).fetchImpl }), code("anthropic_response_invalid"));
+  // Never sent, or refused by the provider: free.
+  await assert.rejects(callAnthropicTool(request, { apiKey: "", fetch: never }), failure("anthropic_key_missing", "none"));
+  await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", fetch: fakeFetch(529, { error: { message: "overloaded" } }).fetchImpl }), failure("anthropic_rejected", "none"));
+  await assert.rejects(countAnthropicInputTokens(request, { apiKey: "test-key", fetch: fakeFetch(200, { tokens: 3 }).fetchImpl }), failure("anthropic_response_invalid", "none"));
+  // Sent, and no readable answer came back: nobody can say it was free.
   const timeout = (async () => { throw Object.assign(new Error("timed out"), { name: "TimeoutError" }); }) as unknown as typeof fetch;
-  await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", fetch: timeout }), code("anthropic_timeout"));
+  await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", fetch: timeout }), failure("anthropic_timeout", "unknown"));
+  const dropped = (async () => { throw new Error("socket hang up"); }) as unknown as typeof fetch;
+  await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", fetch: dropped }), failure("anthropic_request_failed", "unknown"));
+  await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", fetch: fakeFetch(200, { content: [] }).fetchImpl }), failure("anthropic_response_invalid", "unknown"));
+  const unreadable = (async () => new Response("<html>gateway</html>", { status: 200 })) as unknown as typeof fetch;
+  await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", fetch: unreadable }), failure("anthropic_response_invalid", "unknown"));
 });

@@ -17,7 +17,7 @@ import type { BriefAnswers, BriefTemplate } from "@/lib/engagements/brief-templa
 export const BRIEF_TO_BRAND_OS_MODEL = "claude-sonnet-4-6";
 export const BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS = 4096;
 export const BRIEF_TO_BRAND_OS_TOOL = "propose_brand_os";
-export const BRIEF_TO_BRAND_OS_LIMITS = { lexicon_terms: 40, topics: 12, questions: 6, options: 8, quote: 240 } as const;
+export const BRIEF_TO_BRAND_OS_LIMITS = { lexicon_terms: 40, topics: 12, questions: 6, options: 8, quote: 240, quote_min: 20 } as const;
 
 const KEY = /^[a-z][a-z0-9_]{0,63}$/u;
 /** Names the listening configuration keeps for itself. */
@@ -35,7 +35,8 @@ export function briefLines(template: BriefTemplate, answers: BriefAnswers, label
   return briefFields(template).flatMap((field) => {
     const value = answers[field.key];
     if (value === undefined || value.length === 0) return [];
-    const text = Array.isArray(value) ? value.map((option) => labels.option(field.key, option)).join("; ") : value;
+    // One answer is one line: a line break inside it could otherwise pass for the start of another field.
+    const text = Array.isArray(value) ? value.map((option) => labels.option(field.key, option)).join("; ") : value.replace(/\s*\n+\s*/gu, " / ");
     return text.trim() ? [{ field: field.key, label: labels.field(field.key), text: text.trim() }] : [];
   });
 }
@@ -152,8 +153,9 @@ export function parseBrandOsProposal(input: unknown, lines: BriefLine[]): BrandO
     const source_field = text(item.source_field, 64), quote = text(item.quote, BRIEF_TO_BRAND_OS_LIMITS.quote);
     if (!source_field || !quote) return null;
     const answer = byField.get(source_field);
-    // A quote of two or three characters proves nothing.
-    return { source_field, quote, verified: Boolean(answer) && fold(quote).length >= 4 && answer!.includes(fold(quote)) };
+    // A couple of words prove nothing: the passage has to be a real piece of the answer, or all of a short one.
+    const enough = answer ? fold(quote).length >= Math.min(BRIEF_TO_BRAND_OS_LIMITS.quote_min, answer.length) : false;
+    return { source_field, quote, verified: Boolean(answer) && enough && answer!.includes(fold(quote)) };
   };
   const root = record(input) ?? {};
   const keys = new Set<string>();

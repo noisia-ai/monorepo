@@ -58,8 +58,9 @@ async function briefOfStudy(
   if (!resolved.brandId) return { response: topicResponse({ error: "engagement_not_found" }, 404) } as const;
   const scope = { database: resolved.access.database, brand_id: resolved.brandId, actor_user_id: resolved.access.actor_user_id, engagement_id: engagement.id };
   const loaded = await loadBrandEngagementV1(scope);
-  if (!loaded.revisions.some((revision) => revision.revision === engagement.revision)) {
-    return { response: topicResponse({ error: "engagement_revision_conflict" }, 409) } as const;
+  // A study starts from what a person signed off: not from a draft, an archived brief, or an older revision.
+  if (loaded.engagement.status !== "approved" || loaded.engagement.approved_revision !== engagement.revision) {
+    return { response: topicResponse({ error: "engagement_not_approved" }, 409) } as const;
   }
   return { scope, revision: engagement.revision } as const;
 }

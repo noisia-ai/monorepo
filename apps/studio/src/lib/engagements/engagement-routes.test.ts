@@ -72,6 +72,8 @@ test("a study that names a brief is checked against it before the study is creat
   // The brief never travels into the study itself, and its brand comes from the workspace, not from the request.
   assert.match(route, /const \{ engagement, \.\.\.input \} = studyCreateInputSchemaV1\.parse/u);
   assert.match(route, /brand_id: resolved\.brandId/u);
+  // Only an approved brief, at its approved revision, can start a study.
+  assert.match(route, /loaded\.engagement\.status !== "approved" \|\| loaded\.engagement\.approved_revision !== engagement\.revision/u);
   // A study that could not be tied to its brief is not reported as done: the form keeps its attempt and can retry.
   assert.match(route, /if \(linked === false\) return topicResponse\(\{ error: "engagement_link_failed", study_id: created\.study_id \}, 503\);/u);
   const mutation = readFileSync(path.resolve(import.meta.dirname, "../../components/brands/useMfpResource.ts"), "utf8");
