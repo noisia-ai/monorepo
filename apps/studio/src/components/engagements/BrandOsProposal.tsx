@@ -10,7 +10,8 @@ type Busy = null | "estimate" | "run" | "apply";
 
 const KNOWN_ERRORS = [
   "engagement_not_approved", "agent_cost_above_limit", "agent_run_in_progress", "agent_run_failed", "agent_call_failed",
-  "agent_answer_invalid", "anthropic_key_missing", "engagement_workspace_missing", "engagement_brief_empty", "agent_proposal_stale"
+  "agent_answer_invalid", "anthropic_key_missing", "engagement_workspace_missing", "engagement_brief_empty", "agent_proposal_stale",
+  "agent_estimate_stale"
 ] as const;
 
 /**
@@ -48,6 +49,8 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
         // A failed attempt is closed: the next one needs its own receipt.
         // So does a key that was already used for another request.
         if (["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"].includes(code)) setAttempt(crypto.randomUUID());
+        // The brief or its cost changed since the estimate: the person looks at the cost again before paying.
+        if (code === "agent_estimate_stale" || code === "agent_estimate_required") setEstimate(null);
         return null;
       }
       return json.data;
@@ -64,8 +67,11 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   }
 
   async function ask() {
+    if (!estimate) return;
     setBusy("run");
-    const answer = await post<BrandOsProposalResult>("", { headers: { "Idempotency-Key": attempt } });
+    const answer = await post<BrandOsProposalResult>("", {
+      headers: { "Idempotency-Key": attempt }, body: { revision: estimate.revision, cap_micro_usd: estimate.cap_micro_usd }
+    });
     if (answer) {
       setResult(answer);
       setApplied(null);

@@ -67,6 +67,9 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
   return { deps, log, runs, saved };
 }
 
+/** What the estimate showed the person: revision 2, at most the worst case of 900 tokens in. */
+const shown = { estimated_revision: 2, accepted_cap_micro_usd: 900 * 3 + 4096 * 15 };
+
 const rejects = (work: Promise<unknown>, code: string) => assert.rejects(work, (error: unknown) =>
   error instanceof BrandOsProposalError && error.code === code, code);
 
@@ -82,13 +85,13 @@ test("the estimate counts tokens, says the worst case, and spends nothing", asyn
 
 test("the agent only reads a brief whose latest revision a person approved", async () => {
   await rejects(estimateBrandOsProposal(scope, harness({}, { approved: null }).deps), "engagement_not_approved");
-  await rejects(runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, harness({}, { approved: 1 }).deps), "engagement_not_approved");
-  await rejects(runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, harness({}, { status: "archived" }).deps), "engagement_archived");
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, harness({}, { approved: 1 }).deps), "engagement_not_approved");
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, harness({}, { status: "archived" }).deps), "engagement_archived");
 });
 
 test("a call is reserved before it is made and settled before it is returned", async () => {
   const { deps, log } = harness();
-  const result = await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, deps);
+  const result = await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
   assert.deepEqual(log, ["count", "reserve", "call", "complete"]);
   assert.equal(result.replayed, false);
   assert.equal(result.cost_micro_usd, 900 * 3 + 300 * 15);
@@ -98,27 +101,47 @@ test("a call is reserved before it is made and settled before it is returned", a
 
   // The same key again: the stored answer comes back and the provider is not called.
   log.length = 0;
-  const again = await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, deps);
+  const again = await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
   assert.deepEqual(log, ["count", "reserve"]);
   assert.equal(again.replayed, true);
   assert.deepEqual(again.proposal, result.proposal);
+});
+
+test("the paid call is for the revision and at most the cost the person was shown", async () => {
+  // The brief got a newer approved revision in another tab after the estimate.
+  const moved = harness();
+  await rejects(runBrandOsProposal({ ...scope, ...shown, estimated_revision: 1, idempotency_key: "key-00001" }, moved.deps), "agent_estimate_stale");
+  assert.deepEqual(moved.log, [], "a stale revision is refused before anything is counted or reserved");
+  // The same revision would now cost more than was shown.
+  const dearer = harness({ countTokens: async () => 5_000 });
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, dearer.deps), "agent_estimate_stale");
+  assert.equal(dearer.log.includes("reserve"), false);
+  assert.equal(dearer.log.includes("call"), false);
+  // Without an estimate there is no call at all.
+  await rejects(runBrandOsProposal({ ...scope, estimated_revision: 2, accepted_cap_micro_usd: 0, idempotency_key: "key-00001" }, harness().deps), "agent_estimate_required");
+  // The receipt carries the accepted cost as its own limit.
+  const limits: number[] = [];
+  const exact = harness();
+  const reserve = exact.deps.reserveRun;
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, { ...exact.deps, reserveRun: async (args) => { limits.push(args.limit_micro_usd); return reserve(args); } });
+  assert.deepEqual(limits, [shown.accepted_cap_micro_usd]);
 });
 
 test("a refused reservation never reaches the provider", async () => {
   for (const [state, code] of [["in_progress", "agent_run_in_progress"], ["failed", "agent_run_failed"]] as const) {
     const { deps, log, runs } = harness();
     runs.set("key-00001", { status: state === "failed" ? "failed" : "reserved", result: null, cost: null });
-    await rejects(runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, deps), code);
+    await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps), code);
     assert.equal(log.includes("call"), false);
   }
   const above = harness({ reserveRun: async () => { throw new BrandOsProposalError("agent_cost_above_limit", 422); } });
-  await rejects(runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, above.deps), "agent_cost_above_limit");
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, above.deps), "agent_cost_above_limit");
   assert.equal(above.log.includes("call"), false);
 });
 
 test("a call that fails, or answers with nothing usable, closes its receipt and keeps what was charged", async () => {
   const broken = harness({ callTool: async () => { throw Object.assign(new Error("x"), { code: "anthropic_timeout", usage: null }); } });
-  await rejects(runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, broken.deps), "agent_call_failed");
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, broken.deps), "agent_call_failed");
   assert.deepEqual(broken.log, ["count", "reserve", "fail:anthropic_timeout"]);
 
   const failures: Array<{ error_code: string; usage?: unknown }> = [];
@@ -126,13 +149,13 @@ test("a call that fails, or answers with nothing usable, closes its receipt and 
     callTool: async () => ({ input: null, usage, stop_reason: "max_tokens" }),
     failRun: async (args) => { failures.push(args); return {} as never; }
   });
-  await rejects(runBrandOsProposal({ ...scope, idempotency_key: "key-00002" }, cut.deps), "agent_answer_invalid");
+  await rejects(runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00002" }, cut.deps), "agent_answer_invalid");
   assert.deepEqual(failures, [{ actor_user_id: "actor", run_id: "key-00002", error_code: "agent_answer_invalid", usage }]);
 });
 
 test("applying writes only what was ticked and verified, read from the receipt", async () => {
   const { deps, log, saved } = harness();
-  await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, deps);
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
   log.length = 0;
   const applied = await applyBrandOsProposal({ ...scope, run_id: "key-00001",
     selection: { category: true, lexicon_terms: ["Kitchen Co", "Ninja"], topics: ["recalls", "price"], questions: ["stance"] } }, deps);
@@ -151,7 +174,7 @@ test("applying writes only what was ticked and verified, read from the receipt",
 test("a topic that would take the key of a question the brand already asks is skipped before anything is written", async () => {
   // Listening can be off, or unreadable: the stored question keys are checked all the same.
   const { deps, log, saved } = harness({ listeningQuestionKeys: async () => ["recalls"], listeningEnabled: () => false });
-  await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, deps);
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
   log.length = 0;
   const onlyTheClash = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { topics: ["recalls"] } }, deps);
   assert.deepEqual(log, [], "nothing is saved when the only topic clashes");
@@ -164,7 +187,7 @@ test("a topic that would take the key of a question the brand already asks is sk
 test("a proposal is not applied once the brief has a newer revision or is no longer approved", async () => {
   const state: { approved?: number | null; status?: string } = {};
   const { deps, log } = harness({}, state);
-  await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, deps);
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
   log.length = 0;
   // Someone saved a newer revision, which is not approved yet: the old proposal read another brief.
   const moved: typeof deps = { ...deps, loadEngagement: async (args) => {
@@ -182,7 +205,7 @@ test("a proposal is not applied once the brief has a newer revision or is no lon
 
 test("applying nothing writes nothing, and a receipt of another engagement is not found", async () => {
   const { deps, log } = harness();
-  await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, deps);
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
   log.length = 0;
   const applied = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: {} }, deps);
   assert.deepEqual(log, []);
@@ -193,13 +216,13 @@ test("applying nothing writes nothing, and a receipt of another engagement is no
 
 test("if the questions cannot be saved, the rest stays saved and the reason is given", async () => {
   const off = harness({ listeningEnabled: () => false });
-  await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, off.deps);
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, off.deps);
   const skipped = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { topics: ["recalls"], questions: ["stance"] } }, off.deps);
   assert.deepEqual([skipped.topics_added, skipped.questions_skipped, skipped.questions_error], [["recalls"], ["stance"], "listening_not_enabled"]);
   assert.equal(off.log.includes("saveListening"), false);
 
   const failing = harness({ saveListening: async () => { throw Object.assign(new Error("x"), { code: "listening_lexicon_required" }); } });
-  await runBrandOsProposal({ ...scope, idempotency_key: "key-00001" }, failing.deps);
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, failing.deps);
   const partial = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true, questions: ["stance"] } }, failing.deps);
   assert.deepEqual([partial.category_applied, partial.questions_added, partial.questions_error], [true, [], "listening_lexicon_required"]);
 });

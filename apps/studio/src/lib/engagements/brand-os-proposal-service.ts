@@ -62,7 +62,8 @@ export type BrandOsProposalDeps = {
   loadRun(args: { actor_user_id: string; brand_id: string; run_id: string }): Promise<BrandIntakeAgentRunV1>;
   reserveRun(args: {
     actor_user_id: string; brand_id: string; engagement_id: string; estimated_input_tokens: number; idempotency_key: string;
-    max_output_tokens: number; model: string; request_digest: string;
+    /** The most the person agreed to. The receipt is refused if its worst case is above it. */
+    limit_micro_usd: number; max_output_tokens: number; model: string; request_digest: string;
   }): Promise<BrandIntakeAgentReservationV1>;
   saveListening(args: { actor_user_id: string; expected_revision: number; questions: ListeningQuestion[]; workspace_id: string }): Promise<unknown>;
   savePolicy(args: {
@@ -119,17 +120,27 @@ function stored(run: BrandIntakeAgentRunV1, replayed: boolean): BrandOsProposalR
 }
 
 /**
- * Makes the one paid call. The receipt is reserved first and settled before
- * anything is returned, so an answer that was paid for is never lost and the
- * same request is never paid for twice.
+ * Makes the one paid call, for the revision and at most the cost the person
+ * was shown. If the brief moved on since the estimate, or would now cost
+ * more, nothing is reserved and the person is asked to look at the cost
+ * again. The receipt is reserved first and settled before anything is
+ * returned, so an answer that was paid for is never lost and the same request
+ * is never paid for twice.
  */
-export async function runBrandOsProposal(scope: Scope & { idempotency_key: string }, deps: BrandOsProposalDeps): Promise<BrandOsProposalResult> {
+export async function runBrandOsProposal(
+  scope: Scope & { accepted_cap_micro_usd: number; estimated_revision: number; idempotency_key: string }, deps: BrandOsProposalDeps
+): Promise<BrandOsProposalResult> {
+  if (!Number.isInteger(scope.estimated_revision) || !Number.isInteger(scope.accepted_cap_micro_usd) || scope.accepted_cap_micro_usd < 1) {
+    fail("agent_estimate_required", 422);
+  }
   const prepared = await prepare(scope, deps);
+  if (prepared.revision !== scope.estimated_revision) fail("agent_estimate_stale");
   const input_tokens = await deps.countTokens(prepared.request);
+  if (deps.costCap({ input_tokens, max_output_tokens: BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS }) > scope.accepted_cap_micro_usd) fail("agent_estimate_stale");
   const reservation = await deps.reserveRun({
     actor_user_id: scope.actor_user_id, brand_id: scope.brand_id, engagement_id: scope.engagement_id, idempotency_key: scope.idempotency_key,
     request_digest: prepared.digest, model: BRIEF_TO_BRAND_OS_MODEL, estimated_input_tokens: input_tokens,
-    max_output_tokens: BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS
+    max_output_tokens: BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS, limit_micro_usd: scope.accepted_cap_micro_usd
   });
   if (reservation.state === "replay") return stored(reservation.run, true);
   if (reservation.state === "in_progress") fail("agent_run_in_progress");
