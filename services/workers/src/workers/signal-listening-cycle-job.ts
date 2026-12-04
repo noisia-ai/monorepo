@@ -13,7 +13,7 @@ import {
   applySignalListeningReviewV1, applySignalListeningRuleMergesV1, buildSignalListeningPurityBatchesV1, buildSignalListeningReviewPayloadV1, clusterSignalListeningOrphansV1,
   decideSignalListeningCycleStopV1, decideSignalListeningPurityV1, readSignalListeningPurityVerdictsV1, signalListeningOrphanExamplesV1, signalListeningReviewCostMicroUsdV1,
   signalListeningTopicWordingV1, SIGNAL_LISTENING_PURITY_SCHEMA_V1, SIGNAL_LISTENING_PURITY_SYSTEM_V1, SIGNAL_LISTENING_REVIEW_MODEL_V1, SIGNAL_LISTENING_REVIEW_SCHEMA_V1,
-  SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_ROUND_LIMIT_V1, signalListeningClosingPlacementV1,
+  SIGNAL_LISTENING_ROUND_LIMIT_V1, signalListeningClosingPlacementV1, signalListeningReviewPromptV1, signalListeningReviewsOrphansV1,
   type SignalListeningPlacementEvidenceV1, type SignalListeningPurityEvidenceV1, type SignalListeningPurityItemV1,
 } from "@noisia/query-engine";
 
@@ -32,7 +32,7 @@ export class ListeningReviewErrorV1 extends Error {
 const REVIEW_RESERVE_MICRO_USD = 1_500_000;
 /** A review that fails is tried once more; after that the cycle stops instead of paying again. */
 const MAX_REVIEW_ATTEMPTS = 2;
-/** A purity call that keeps dying is given up after this many attempts: its batch is then not judged and does not stay. */
+/** Attempts at one purity call: a second one only after a restart cut the first short. Its batch is then not judged and does not stay. */
 const MAX_PURITY_ATTEMPTS = 2;
 /** A purity answer is a verdict per post: short. */
 const PURITY_MAX_TOKENS = 8_000;
@@ -103,7 +103,9 @@ export async function regroupListeningOrphansV1(database: Database, cycle: Signa
 
 /** What the placement step of a round recorded with it. Its presence is the mark that the step is done. */
 export type ListeningPlacementRecordV1 = { placement: SignalListeningPlacementEvidenceV1; purity?: SignalListeningPurityEvidenceV1 };
-type StoredPurityAnswer = { model?: string; usage?: ListeningReviewUsageV1; cost_micro_usd: number; output?: unknown; error?: string };
+type StoredPurityAnswer = { model?: string; usage?: ListeningReviewUsageV1; cost_micro_usd: number; output?: unknown; error?: string;
+  /** No answer came back, so whether it was billed is unknown: its reserve stays charged. */
+  outcome_unknown?: true };
 const sampleOrder = (root_id: string, topic_key: string) => createHash("sha256").update(`${topic_key}\0${root_id}`).digest("hex");
 
 /**
@@ -116,7 +118,7 @@ const sampleOrder = (root_id: string, topic_key: string) => createHash("sha256")
  */
 export async function placeListeningOrphansV1(args: { database: Database; cycle: SignalListeningCycleV1; round: SignalListeningRoundV1;
   previous: SignalListeningRoundV1 | null; reviewer: ListeningReviewerV1; heartbeat?: () => Promise<void>;
-  /** What the purity calls of this round may spend: the remaining budget minus what a review of the round still needs. */
+  /** What the purity calls of this round may spend: at most the round's purity reserve, and never what a review of the round still needs. */
   budget_micro_usd: number }): Promise<ListeningPlacementRecordV1 | null> {
   const { database, cycle, round } = args;
   const done = (round.review as { placement?: ListeningPlacementRecordV1 } | null)?.placement;
@@ -155,24 +157,29 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
       return { topic_key, ...wording, posts };
     }) });
     const stored = { ...((round.review as { purity_answers?: Record<string, StoredPurityAnswer> } | null)?.purity_answers ?? {}) };
-    const tried = (round.review as { purity_attempts?: Record<string, number> } | null)?.purity_attempts ?? {};
+    const reserve = policy.call_reserve_micro_usd;
     let budget = args.budget_micro_usd;
     for (const batch of batches) {
-      if (stored[batch.batch_key] || (tried[batch.batch_key] ?? 0) >= MAX_PURITY_ATTEMPTS || budget < policy.call_reserve_micro_usd) continue;
-      if (await beginSignalListeningPurityCallV1(database, round, batch.batch_key) > MAX_PURITY_ATTEMPTS) continue;
+      if (stored[batch.batch_key] || budget < reserve) continue;
+      // The reserve is charged with the attempt, before the provider is called; a batch out of attempts is not judged.
+      if (await beginSignalListeningPurityCallV1(database, cycle, round, batch.batch_key, { max_attempts: MAX_PURITY_ATTEMPTS, reserve_micro_usd: reserve }) === null) continue;
+      budget -= reserve;
       let answer: StoredPurityAnswer;
       try {
         const judged = await args.reviewer({ system: SIGNAL_LISTENING_PURITY_SYSTEM_V1, payload: batch.payload, max_tokens: PURITY_MAX_TOKENS,
           schema: SIGNAL_LISTENING_PURITY_SCHEMA_V1 as unknown as Record<string, unknown> });
         answer = { model: judged.model, usage: judged.usage, cost_micro_usd: signalListeningReviewCostMicroUsdV1(judged.usage), output: judged.output };
       } catch (error) {
-        // An unusable answer that was billed is kept with its error: charged once, never paid again, and its batch not judged.
-        if (!(error instanceof ListeningReviewErrorV1) || !error.usage) throw error;
-        answer = { usage: error.usage, cost_micro_usd: signalListeningReviewCostMicroUsdV1(error.usage), error: error.code };
+        // A failed call never fails the loop: its batch is not judged and keeps no placement. A billed answer that cannot be
+        // used costs what it used; a call that never answered (overloaded, cut off) keeps its reserve.
+        answer = error instanceof ListeningReviewErrorV1 && error.usage
+          ? { usage: error.usage, cost_micro_usd: signalListeningReviewCostMicroUsdV1(error.usage), error: error.code }
+          : { cost_micro_usd: reserve, outcome_unknown: true,
+            error: error instanceof ListeningReviewErrorV1 ? error.code : "listening_purity_call_failed" };
       }
-      // The paid answer is stored and charged before anything is decided on it.
-      await recordSignalListeningPurityAnswerV1(database, cycle, round, batch.batch_key, answer, answer.cost_micro_usd);
-      stored[batch.batch_key] = answer; budget -= answer.cost_micro_usd;
+      // The answer is stored, and its charge settled from the reserve to its cost, before anything is decided on it.
+      await recordSignalListeningPurityAnswerV1(database, cycle, round, batch.batch_key, answer, answer.cost_micro_usd, reserve);
+      stored[batch.batch_key] = answer; budget += reserve - answer.cost_micro_usd;
       await args.heartbeat?.();
     }
     // Ids are per call: they are made unique across the calls before the verdicts are counted.
@@ -184,7 +191,9 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
         if (read.has(item.id)) verdicts.set(`${batch.batch_key}/${item.id}`, read.get(item.id)!);
       }
     }
-    const decided = decideSignalListeningPurityV1({ policy, items, verdicts, topics: judged.map(topic_key => ({ topic_key, kind: byTopic.has(topic_key) ? "placed" as const : "new" as const,
+    const isNew = new Set(created);
+    const decided = decideSignalListeningPurityV1({ policy, items, verdicts, round_no: round.round_no, topics: judged.map(topic_key => ({ topic_key,
+      kind: byTopic.has(topic_key) ? "placed" as const : "new" as const, created: isNew.has(topic_key),
       members: controls.get(topic_key)?.members ?? 0, placed: byTopic.get(topic_key)?.length ?? 0 })) });
     const paid = batches.flatMap(batch => stored[batch.batch_key] ? [stored[batch.batch_key]!] : []);
     purity = { calls: paid.length, failed_calls: paid.filter(answer => answer.error).length, cost_micro_usd: paid.reduce((sum, answer) => sum + answer.cost_micro_usd, 0), ...decided };
@@ -192,12 +201,15 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
     for (const topic of decided.topics) reasons.set(topic.topic_key, topic.reason);
   }
   const keep = scan.placements.filter(placed => kept.has(placed.topic_key)), drop = scan.placements.filter(placed => !kept.has(placed.topic_key));
+  const withdraw = (purity?.topics ?? []).filter(topic => topic.withdrawn).map(topic => topic.topic_key);
   const record: ListeningPlacementRecordV1 = {
     placement: { ...counts, kept: keep.length, dropped: drop.length, topics: [...byTopic].sort(([a], [b]) => a.localeCompare(b))
       .map(([topic_key, placed]) => ({ topic_key, placed: placed.length, kept: kept.has(topic_key), reason: reasons.get(topic_key) ?? "not_judged" })) },
     ...(purity ? { purity } : {}) };
-  await applySignalListeningPlacementsV1(database, cycle, round, { kept: keep, dropped: drop, record });
-  return record;
+  const applied = await applySignalListeningPlacementsV1(database, cycle, round, { kept: keep, dropped: drop, withdraw, record });
+  // A topic taken out leaves the round before it is measured.
+  if (applied.catalog) round.catalog = applied.catalog;
+  return applied.record;
 }
 
 export type ListeningCycleStepV1 = "continue" | "waiting" | "done";
@@ -222,9 +234,10 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     if (!round.run_id) {
       // So does the purity sample, when there is room for it. Without room the pass still runs: what it places is then not
       // judged and does not stay, which is better than ending a loop that used to finish.
-      const reserve = reviewReserve + (remaining - reviewReserve - purityReserve >= 50_000 ? purityReserve : 0);
+      // Without room the pass still runs, but asks no orphan to choose a topic: what it placed could not be judged.
+      const room = remaining - reviewReserve - purityReserve >= 50_000, reserve = reviewReserve + (room ? purityReserve : 0);
       if (remaining - reserve < 50_000) { await finishSignalListeningCycleV1(database, cycle, { status: "failed", error_code: "listening_cycle_cap_reached" }); return "done"; }
-      await requestSignalListeningRoundRunV1(database, cycle, round, remaining - reserve);
+      await requestSignalListeningRoundRunV1(database, cycle, round, remaining - reserve, purityReserve && !room ? { place: false } : {});
       return "waiting";
     }
     const run = await settleSignalListeningRoundRunV1(database, cycle, round);
@@ -237,8 +250,9 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     // What the classifier chose for the pairs of this round becomes membership before anything is counted, and so do the
     // orphans it placed, once a blind sample says their batch is as pure as the topic.
     const choices = await settleSignalListeningPairChoicesV1(database, cycle, round);
+    // The purity sample spends at most its round reserve: the rest of the budget is for the rounds still to come.
     const placed = cycle.policy.placement ? await placeListeningOrphansV1({ database, cycle, round, previous, reviewer: args.reviewer, heartbeat: args.heartbeat,
-      budget_micro_usd: remaining - reviewReserve }) : null;
+      budget_micro_usd: Math.min(remaining - reviewReserve, purityReserve || Infinity) }) : null;
     await measureSignalListeningRoundV1(database, cycle, round, choices, placed);
     return "continue";
   }
@@ -302,13 +316,14 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
       if (await beginSignalListeningReviewV1(database, round) > MAX_REVIEW_ATTEMPTS) {
         await finishSignalListeningCycleV1(database, cycle, { status: "failed", error_code: "listening_review_attempts_exhausted" }); return "done";
       }
-      const configuration = await readSignalListeningCycleConfigurationV1(database, cycle);
+      const configuration = await readSignalListeningCycleConfigurationV1(database, cycle), prompt = signalListeningReviewPromptV1(cycle.policy);
       const payload = buildSignalListeningReviewPayloadV1({ category: configuration.category, question_language: configuration.candidate_language,
         catalog: round.catalog, themes: round.themes, evidence: round.evidence!, policy: cycle.policy,
         orphan_groups: groups.map(({ centroid: _centroid, ...group }) => group) });
       const started = Date.now();
       let reviewed: Awaited<ReturnType<ListeningReviewerV1>>;
-      try { reviewed = await args.reviewer({ system: SIGNAL_LISTENING_REVIEW_SYSTEM_V1, payload }); }
+      // A loop stored before orphan destinations is asked exactly as it was: same prompt, no schema of its own.
+      try { reviewed = await args.reviewer(signalListeningReviewsOrphansV1(cycle.policy) ? { ...prompt, payload } : { system: prompt.system, payload }); }
       catch (error) {
         // An unusable answer was still billed: the cycle is charged before it stops.
         if (error instanceof ListeningReviewErrorV1 && error.usage) await chargeSignalListeningCycleV1(database, cycle, signalListeningReviewCostMicroUsdV1(error.usage));
@@ -319,10 +334,13 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
       // The paid answer is stored and charged before anything is built on it.
       await recordSignalListeningReviewAnswerV1(database, cycle, round, answer, answer.cost_micro_usd);
     }
+    // With orphan destinations, a new topic that is only the category or its lexicon is refused.
+    const scope = signalListeningReviewsOrphansV1(cycle.policy) ? await readSignalListeningCycleConfigurationV1(database, cycle)
+      .then(configuration => ({ category: configuration.category, lexicon_terms: configuration.lexicon_terms })) : undefined;
     const result = applySignalListeningReviewV1({ catalog: round.catalog, themes: round.themes, orphan_groups: groups, output: answer.output,
-      rules: { policy: cycle.policy, evidence: round.evidence! } });
+      rules: { policy: cycle.policy, evidence: round.evidence!, ...(scope ? { scope } : {}) } });
     const review = { ...(round.review ?? {}), answer, summary: result.summary, rejected: result.rejected, map_changed: result.map_changed,
-      rule_merges: result.rule_merges, probation: result.probation, dispositions: result.dispositions,
+      rule_merges: result.rule_merges, probation: result.probation, ...(result.dispositions ? { dispositions: result.dispositions } : {}),
       usage: answer.usage, cost_micro_usd: answer.cost_micro_usd, duration_ms: answer.duration_ms, payload_bytes: answer.payload_bytes };
     if (!result.map_changed) {
       // Nothing to ask again: the map keeps its wording and only gains its themes and domains. Its orphans close to a topic

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SignalListeningCycleV1, SignalListeningRoundV1 } from "@noisia/db";
-import { signalListeningBaseConfigurationV1, signalListeningReviewCostMicroUsdV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
+import { signalListeningBaseConfigurationV1, signalListeningReviewCostMicroUsdV1, signalListeningReviewPromptV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
 import { createSonnetListeningReviewerV1, ListeningReviewErrorV1, placeListeningOrphansV1, type ListeningReviewerV1 } from "./signal-listening-cycle-job";
 
 type Sent = { model: string; max_tokens: number; system: string; thinking: unknown; output_config: { format: { type: string; schema: unknown } };
@@ -40,7 +40,9 @@ test("the same model judges purity samples with their own schema and a short ans
   assert.deepEqual([sent[0]!.model, sent[0]!.max_tokens, sent[0]!.output_config.format.schema], ["claude-sonnet-4-6", 8000, { type: "object" }]);
   await reviewer({ system: "rules", payload: "{}" });
   assert.equal(sent[1]!.max_tokens, 64_000, "the map review keeps its own limit and schema");
-  assert.deepEqual((sent[1]!.output_config.format.schema as { required: string[] }).required, ["themes", "orphan_groups", "changed", "kept"]);
+  assert.deepEqual((sent[1]!.output_config.format.schema as { required: string[] }).required, ["themes", "changed", "kept"], "a loop without orphan destinations is asked as before");
+  await reviewer({ ...signalListeningReviewPromptV1(SIGNAL_LISTENING_CYCLE_POLICY_V1), payload: "{}" });
+  assert.deepEqual((sent[2]!.output_config.format.schema as { required: string[] }).required, ["themes", "orphan_groups", "changed", "kept"]);
 });
 
 // ---------- placing orphans: what is paid, when it is charged, and what stays
@@ -55,7 +57,7 @@ const root = (name: string) => `00000000-0000-4000-8000-${Buffer.from(name).toSt
 const orphans = { price: ["a1", "a2", "a3"], bitter: ["b1", "b2"] } as Record<string, string[]>;
 const members = { price: ["m1", "m2", "m3"], bitter: ["n1", "n2", "n3"] } as Record<string, string[]>;
 
-function placementDatabase() {
+function placementDatabase(options: { already_decided?: number; out_of_attempts?: boolean } = {}) {
   const sent: Array<{ sql: string; params: unknown[] }> = [];
   const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
   const names = [...orphans.price!, ...orphans.bitter!];
@@ -74,14 +76,21 @@ function placementDatabase() {
     if (sql.startsWith("WITH wanted AS")) return ["price", "bitter"].flatMap(topic_key => members[topic_key]!.map(name => ({ topic_key, members: topic_key === "price" ? 100 : 50,
       root_id: root(name), text: `member ${name}` })));
     if (sql.startsWith("SELECT root_id::text root_id,left(text,$4::int) text")) return (params[2] as string[]).map(root_id => ({ root_id, text: `placed ${root_id}` }));
-    if (sql.includes("purity_attempts") && sql.includes("RETURNING")) return [{ attempts: 1 }];
+    if (sql.includes("purity_attempts") && sql.includes("RETURNING")) return options.out_of_attempts ? [] : [{ attempts: 1 }];
     if (sql.startsWith("SELECT 1 FROM signal_listening_cycles")) return [{ ok: 1 }];
     return [];
   };
   const query = async (sql: string, params: unknown[] = []) => { const flat = sql.replace(/\s+/gu, " ").trim(); sent.push({ sql: flat, params });
-    const rows = route(flat, params); return { rows, rowCount: rows.length || 1 }; };
+    const rows = route(flat, params);
+    // A post the loop had already decided on for that topic is not written again.
+    if (flat.startsWith("INSERT INTO signal_listening_answer_overrides")) return { rows, rowCount: (params[2] as unknown[]).length - (options.already_decided ?? 0) };
+    return { rows, rowCount: rows.length || 1 }; };
   return { sent, database: { query, connect: async () => ({ query, release: () => undefined }) } as never };
 }
+const isBegin = (sql: string) => sql.startsWith("UPDATE signal_listening_rounds") && sql.includes("jsonb_build_object('purity_attempts'");
+const isStored = (sql: string) => sql.startsWith("UPDATE signal_listening_rounds") && sql.includes("jsonb_build_object('purity_answers'");
+const isCharge = (sql: string) => sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd");
+const reserve = policy.purity!.call_reserve_micro_usd;
 const round = (review: Record<string, unknown> | null = null) => ({ id: "r2", cycle_id: "c1", workspace_id: "w1", round_no: 2, step: "asked", catalog, themes: [],
   evidence: null, orphan_groups: null, review, run_id: "run" }) as unknown as SignalListeningRoundV1;
 const previous = { ...round(), id: "prev", round_no: 1 } as unknown as SignalListeningRoundV1;
@@ -106,9 +115,12 @@ test("a placed batch stays only if its blind sample fits like the topic's member
   assert.deepEqual([record!.placement.kept, record!.placement.dropped, record!.purity!.calls, record!.purity!.cost_micro_usd], [3, 2, 1, signalListeningReviewCostMicroUsdV1({ input_tokens: 10_000, output_tokens: 1_000 })]);
   assert.equal(record!.purity!.map_purity_before, 1);
   const at = (test: (sql: string) => boolean) => db.sent.findIndex(item => test(item.sql));
-  const stored = at(sql => sql.includes("'purity_answers'") && sql.startsWith("UPDATE")), charged = at(sql => sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd"));
-  const written = at(sql => sql.startsWith("INSERT INTO signal_listening_answer_overrides"));
-  assert.ok(stored > 0 && stored < charged && charged < written, "stored, then charged, then used");
+  const begun = at(isBegin), stored = at(isStored), written = at(sql => sql.startsWith("INSERT INTO signal_listening_answer_overrides"));
+  const charges = db.sent.flatMap((item, index) => isCharge(item.sql) ? [{ index, amount: item.params[1] as number }] : []);
+  // The reserve is charged with the attempt, before the call; the answer is stored and its charge settled to its cost before it is used.
+  assert.deepEqual(charges.map(charge => charge.amount), [reserve, signalListeningReviewCostMicroUsdV1({ input_tokens: 10_000, output_tokens: 1_000 }) - reserve]);
+  assert.ok(begun > 0 && begun < charges[0]!.index && charges[0]!.index < stored && stored < charges[1]!.index && charges[1]!.index < written,
+    "reserved, then stored and settled, then used");
   assert.deepEqual(db.sent[written]!.params.slice(2, 5), [[11, 11, 11], [root("a1"), root("a2"), root("a3")], [500, 500, 500]], "only the batch that stays is written");
   assert.deepEqual(db.sent[at(sql => sql.startsWith("DELETE FROM signal_listening_answer_overrides"))]!.params.slice(1, 3), [[12, 12], [root("b1"), root("b2")]]);
   // Placing never touches what the classifier answered: it only adds decisions of the loop.
@@ -118,13 +130,13 @@ test("a placed batch stays only if its blind sample fits like the topic's member
 test("after a restart a stored answer is reused, a finished step is read back, and a call the budget cannot cover is not made", async () => {
   const first = placementDatabase(), { reviewer } = judge();
   await placeListeningOrphansV1({ database: first.database, cycle, round: round(), previous, reviewer, budget_micro_usd: 5_000_000 });
-  const record = first.sent.find(item => item.sql.includes("'purity_answers'") && item.sql.startsWith("UPDATE"))!;
+  const record = first.sent.find(item => isStored(item.sql))!;
   const answers = { [record.params[1] as string]: JSON.parse(record.params[2] as string) };
   // The answer was stored but the step did not finish: the same batch is found and nothing is paid again.
   const again = placementDatabase(), second = judge();
   const replayed = await placeListeningOrphansV1({ database: again.database, cycle, round: round({ purity_answers: answers }), previous, reviewer: second.reviewer, budget_micro_usd: 5_000_000 });
   assert.equal(second.calls.length, 0);
-  assert.equal(again.sent.some(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")), false);
+  assert.equal(again.sent.some(item => isCharge(item.sql) || isBegin(item.sql)), false);
   assert.equal(replayed!.placement.kept, 3);
   // The step finished: its record is returned as it was, without reading or writing anything.
   const done = placementDatabase();
@@ -143,9 +155,44 @@ test("a billed answer that cannot be read is charged once and leaves its batch u
   const failing: ListeningReviewerV1 = async () => { throw new ListeningReviewErrorV1("listening_review_truncated", { input_tokens: 10_000, output_tokens: 8_000 }); };
   const record = await placeListeningOrphansV1({ database: db.database, cycle, round: round(), previous, reviewer: failing, budget_micro_usd: 5_000_000 });
   assert.deepEqual([record!.purity!.failed_calls, record!.placement.kept], [1, 0]);
-  assert.equal(db.sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).length, 1);
+  const charged = db.sent.filter(item => isCharge(item.sql)).map(item => item.params[1] as number);
+  assert.equal(charged.reduce((sum, amount) => sum + amount, 0), signalListeningReviewCostMicroUsdV1({ input_tokens: 10_000, output_tokens: 8_000 }),
+    "the reserve is settled to what the unusable answer used");
   const { purity: _purity, ...unchecked } = policy;
   const plain = placementDatabase(), none = judge();
   const kept = await placeListeningOrphansV1({ database: plain.database, cycle: { ...cycle, policy: unchecked }, round: round(), previous, reviewer: none.reviewer, budget_micro_usd: 0 });
   assert.deepEqual([none.calls.length, kept!.placement.kept, kept!.purity], [0, 5, undefined]);
+});
+
+test("a call that never answers (overloaded) does not stop the loop: its batch is not judged and its attempt stays charged at the reserve", async () => {
+  const db = placementDatabase();
+  const overloaded: ListeningReviewerV1 = async () => { throw Object.assign(new Error("overloaded_error"), { status: 529 }); };
+  const record = await placeListeningOrphansV1({ database: db.database, cycle, round: round(), previous, reviewer: overloaded, budget_micro_usd: 5_000_000 });
+  assert.deepEqual([record!.purity!.calls, record!.purity!.failed_calls, record!.purity!.cost_micro_usd], [1, 1, reserve]);
+  assert.deepEqual([record!.placement.kept, record!.placement.topics.map(topic => topic.reason)], [0, ["not_judged", "not_judged"]]);
+  const stored = JSON.parse(db.sent.find(item => isStored(item.sql))!.params[2] as string) as Record<string, unknown>;
+  assert.deepEqual([stored.outcome_unknown, stored.error, stored.cost_micro_usd], [true, "listening_purity_call_failed", reserve]);
+  assert.deepEqual(db.sent.filter(item => isCharge(item.sql)).map(item => item.params[1]), [reserve, 0], "charged before the call, and nothing given back");
+  assert.equal(db.sent.some(item => item.sql.startsWith("INSERT INTO signal_listening_answer_overrides")), false);
+  // The step is recorded as done, so the loop goes on to measure the round instead of asking again.
+  assert.ok(db.sent.some(item => item.sql.startsWith("UPDATE signal_listening_rounds") && item.sql.includes("jsonb_build_object('placement'")));
+});
+
+test("placements are counted as written: a post the loop had already decided on for that topic keeps that decision", async () => {
+  const db = placementDatabase({ already_decided: 1 }), { reviewer } = judge();
+  const record = await placeListeningOrphansV1({ database: db.database, cycle, round: round(), previous, reviewer, budget_micro_usd: 5_000_000 });
+  assert.deepEqual([record!.placement.kept, (record!.placement as { already_decided?: number }).already_decided], [2, 1]);
+});
+
+test("a batch out of attempts, or a budget below the reserve, is neither called nor charged", async () => {
+  const db = placementDatabase(), { calls, reviewer } = judge();
+  const record = await placeListeningOrphansV1({ database: db.database, cycle, round: round(), previous, reviewer, budget_micro_usd: reserve - 1 });
+  assert.equal(calls.length, 0);
+  assert.equal(db.sent.some(item => isBegin(item.sql) || isCharge(item.sql)), false);
+  assert.equal(record!.placement.kept, 0);
+  const spent = placementDatabase({ out_of_attempts: true }), again = judge();
+  const unjudged = await placeListeningOrphansV1({ database: spent.database, cycle, round: round(), previous, reviewer: again.reviewer, budget_micro_usd: 5_000_000 });
+  assert.equal(again.calls.length, 0);
+  assert.equal(spent.sent.some(item => isCharge(item.sql)), false, "the attempt that was refused is not charged");
+  assert.deepEqual(unjudged!.placement.topics.map(topic => topic.reason), ["not_judged", "not_judged"]);
 });
