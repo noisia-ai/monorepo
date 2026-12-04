@@ -215,7 +215,8 @@ export async function inviteBrandClientV1(args: Scope & { database: Database; em
       return { outcome: "granted", email, role, role_kept: role !== asked };
     }
 
-    let invitation = (await client.query<{ expired: boolean; id: string; organization_id: string | null; primary_role: string }>(
+    type Pending = { expired: boolean; id: string; organization_id: string | null; primary_role: string };
+    let invitation: Pending | undefined = (await client.query<Pending>(
       `SELECT id::text, organization_id::text, primary_role, COALESCE(expires_at <= clock_timestamp(), false) AS expired
        FROM invitations WHERE lower(email)=$1 AND status='pending' ORDER BY created_at DESC LIMIT 1 FOR UPDATE`, [email])).rows[0];
     if (invitation && invitation.expired) {
