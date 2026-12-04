@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { SignalListeningCycleV1, SignalListeningRoundV1 } from "@noisia/db";
 import { signalListeningBaseConfigurationV1, signalListeningReviewCostMicroUsdV1, signalListeningReviewPromptV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
-import { createSonnetListeningReviewerV1, ListeningReviewErrorV1, placeListeningOrphansV1, type ListeningReviewerV1 } from "./signal-listening-cycle-job";
+import { createSonnetListeningReviewerV1, ListeningReviewErrorV1, placeListeningOrphansV1, stepSignalListeningCycleV1, type ListeningReviewerV1 } from "./signal-listening-cycle-job";
 
 type Sent = { model: string; max_tokens: number; system: string; thinking: unknown; output_config: { format: { type: string; schema: unknown } };
   messages: Array<{ role: string; content: string }> };
@@ -195,4 +195,37 @@ test("a batch out of attempts, or a budget below the reserve, is neither called 
   assert.equal(again.calls.length, 0);
   assert.equal(spent.sent.some(item => isCharge(item.sql)), false, "the attempt that was refused is not charged");
   assert.deepEqual(unjudged!.placement.topics.map(topic => topic.reason), ["not_judged", "not_judged"]);
+});
+
+test("a closing pass after an unchanged review is opened only if the balance left after paying that review still covers it", async () => {
+  const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
+  const evidence = { round: 2, roots: 1000, category_roots: 500, orphan_roots: 200, orphan_rate: 0.4, twin_roots: 0, twin_root_rate: 0, topics: [], twins: [] };
+  // A review that leaves the map as it is: same topics, no orphan group to place.
+  const unchanged = { themes: [{ key: "water", name_original: "Water", name_en: "Water", name_es: "Agua" }],
+    kept: catalog.map(topic => ({ key: topic.topic_key, domain: "category", theme_key: "water" })), changed: [], orphan_groups: [] };
+  const usage = { input_tokens: 100_000, output_tokens: 53_334 }, cost = signalListeningReviewCostMicroUsdV1(usage);
+  async function step(cap_micro_usd: number) {
+    const sent: string[] = [];
+    const cycleRow = { ...cycle, cap_micro_usd, spent_micro_usd: 0 };
+    const regrouped = { ...round(), round_no: 2, step: "regrouped", evidence, orphan_groups: [] };
+    const route = (sql: string): unknown[] => {
+      if (sql.includes("FROM signal_listening_cycles WHERE id=$1") && !sql.startsWith("SELECT 1")) return [cycleRow];
+      if (sql.includes("FROM signal_listening_rounds WHERE cycle_id=$1")) return [regrouped];
+      if (sql.startsWith("SELECT configuration FROM")) return [{ configuration }];
+      if (sql.startsWith("SELECT 1 FROM signal_listening_cycles")) return [{ ok: 1 }];
+      if (sql.includes("RETURNING (review->>'attempts')::int attempts")) return [{ attempts: 1 }];
+      return [];
+    };
+    const query = async (text: string) => { const sql = text.replace(/\s+/gu, " ").trim(); sent.push(sql); const rows = route(sql); return { rows, rowCount: rows.length || 1 }; };
+    const reviewer: ListeningReviewerV1 = async () => ({ model: "claude-sonnet-4-6", usage, output: unchanged });
+    const result = await stepSignalListeningCycleV1({ database: { query, connect: async () => ({ query, release: () => undefined }) } as never, cycle: cycleRow as never, reviewer });
+    return { result, sent };
+  }
+  // Before the review there is room for the review and the pass; after paying it, not for the pass: the loop closes.
+  const purity = policy.purity!.round_reserve_micro_usd;
+  const short = await step(cost + 50_000 + purity - 1);
+  assert.ok(cost + 50_000 + purity - 1 >= 1_500_000, "the review itself is affordable");
+  assert.equal(short.result, "done");
+  assert.ok(short.sent.some(sql => sql.startsWith("UPDATE signal_listening_rounds SET review=$2::jsonb") && sql.includes("step='reviewed'")), "the review is saved");
+  assert.equal(short.sent.some(sql => sql.startsWith("INSERT INTO signal_listening_rounds")), false, "no settling round is opened");
 });

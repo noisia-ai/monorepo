@@ -232,9 +232,8 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
   const purityReserve = cycle.policy.placement && cycle.policy.purity ? cycle.policy.purity.round_reserve_micro_usd : 0;
   if (round.step === "created") {
     if (!round.run_id) {
-      // So does the purity sample, when there is room for it. Without room the pass still runs: what it places is then not
-      // judged and does not stay, which is better than ending a loop that used to finish.
-      // Without room the pass still runs, but asks no orphan to choose a topic: what it placed could not be judged.
+      // So does the purity sample, when there is room for it. Without room the pass still runs, but asks no orphan to
+      // choose a topic: what it placed could not be judged, and ending a loop that used to finish would be worse.
       const room = remaining - reviewReserve - purityReserve >= 50_000, reserve = reviewReserve + (room ? purityReserve : 0);
       if (remaining - reserve < 50_000) { await finishSignalListeningCycleV1(database, cycle, { status: "failed", error_code: "listening_cycle_cap_reached" }); return "done"; }
       await requestSignalListeningRoundRunV1(database, cycle, round, remaining - reserve, purityReserve && !room ? { place: false } : {});
@@ -310,6 +309,8 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     const groups = round.orphan_groups ?? [];
     type StoredAnswer = { model: string; usage: ListeningReviewUsageV1; cost_micro_usd: number; duration_ms: number; payload_bytes: number; output: unknown };
     let answer = (round.review as { answer?: StoredAnswer } | null)?.answer;
+    // What is left after this round's review: a stored answer is already in what the cycle spent, one paid now is not.
+    let balance = remaining;
     if (!answer) {
       // The measured round is a valid result on its own: when the budget cannot pay for a review, the cycle ends there.
       if (remaining < REVIEW_RESERVE_MICRO_USD) { await finishSignalListeningCycleV1(database, cycle, { status: "completed", stop_reason: "budget" }); return "done"; }
@@ -333,6 +334,7 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
         duration_ms: Date.now() - started, payload_bytes: Buffer.byteLength(payload), output: reviewed.output };
       // The paid answer is stored and charged before anything is built on it.
       await recordSignalListeningReviewAnswerV1(database, cycle, round, answer, answer.cost_micro_usd);
+      balance -= answer.cost_micro_usd;
     }
     // With orphan destinations, a new topic that is only the category or its lexicon is refused.
     const scope = signalListeningReviewsOrphansV1(cycle.policy) ? await readSignalListeningCycleConfigurationV1(database, cycle)
@@ -346,7 +348,7 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
       // Nothing to ask again: the map keeps its wording and only gains its themes and domains. Its orphans close to a topic
       // are still asked once, in a last pass that places them and closes the loop, as when it stops on its own.
       if (signalListeningClosingPlacementV1({ policy: cycle.policy, orphan_roots: round.evidence?.orphan_roots ?? 0, round_no: round.round_no,
-        remaining_micro_usd: remaining, purity_reserve_micro_usd: purityReserve })) {
+        remaining_micro_usd: balance, purity_reserve_micro_usd: purityReserve })) {
         const confirmed = await readSignalListeningConfirmedCentroidsV1(database, cycle, round, args.heartbeat);
         await openSignalListeningNextRoundV1({ database, cycle, round, catalog: result.catalog, themes: result.themes, confirmed, settling: true, pairs: [],
           from_step: "regrouped", review: { ...review, settled: { stop_reason: "map_unchanged", rule_merges: [], rejected: result.rejected, pairs_asked: 0 } } });
