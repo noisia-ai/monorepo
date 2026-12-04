@@ -198,6 +198,17 @@ export type SignalListeningPairChoiceV1 = { left: string; right: string; shared:
   jaccard?: number | null };
 export type SignalListeningOrphanGroupV1 = { group_key: string; roots: number; cohesion: number; examples: string[] };
 
+/**
+ * Whether a loop that ends still opens one last pass to place the orphans close to a topic: placement is on, the round
+ * left orphans, the store accepts another round, and the budget pays for the pass and the purity sample of what it
+ * places. Placement never runs in the first round, so a loop that ends after it, because the review changed nothing,
+ * places its orphans only through this pass.
+ */
+export function signalListeningClosingPlacementV1(args: { policy: Pick<SignalListeningCyclePolicyV1, "placement">; orphan_roots: number; round_no: number;
+  remaining_micro_usd: number; purity_reserve_micro_usd: number }): boolean {
+  return Boolean(args.policy.placement) && args.orphan_roots > 0 && args.round_no < SIGNAL_LISTENING_ROUND_LIMIT_V1
+    && args.remaining_micro_usd >= 50_000 + args.purity_reserve_micro_usd;
+}
 /** Decide after measuring round `current.round`. The rule is fixed before the cycle runs:
  * stop at the round limit, when there is no category population, when the review
  * changed nothing, or when neither orphans nor twins improved by the minimum. */

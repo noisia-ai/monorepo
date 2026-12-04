@@ -480,6 +480,9 @@ export async function openSignalListeningNextRoundV1(args: { database: Database;
   confirmed: SignalListeningConfirmedCentroidsV1;
   /** A last round with no review: it only asks what the merges of the rule left pending. Opened right after measuring. */
   settling?: boolean;
+  /** The step the round is left from: after measuring for a settling round, after its review otherwise. A review that
+   * changed nothing can still open a settling round, to place its orphans. */
+  from_step?: "measured" | "regrouped";
   /** Pairs accepted together very often that are still two topics: the posts both hold are asked to choose. */
   pairs?: Array<{ left: string; right: string; jaccard?: number | null }> }): Promise<{ round_id: string }> {
   const { cycle, round, confirmed } = args, configuration = await readSignalListeningCycleConfigurationV1(args.database, cycle);
@@ -487,7 +490,7 @@ export async function openSignalListeningNextRoundV1(args: { database: Database;
     const owned = (await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length;
     if (!owned) throw new Error("listening_cycle_lease_lost");
     await client.query("UPDATE signal_listening_rounds SET review=$2::jsonb,step='reviewed',updated_at=now() WHERE id=$1 AND step=$3",
-      [round.id, JSON.stringify(args.review), args.settling ? "measured" : "regrouped"]);
+      [round.id, JSON.stringify(args.review), args.from_step ?? (args.settling ? "measured" : "regrouped")]);
     const existing = (await client.query<{ id: string }>("SELECT id FROM signal_listening_rounds WHERE cycle_id=$1 AND round_no=$2", [cycle.id, round.round_no + 1])).rows[0];
     if (existing) return { round_id: existing.id };
     const previous = new Map((await client.query<{ topic_key: string; centroid: string | null }>(

@@ -13,7 +13,7 @@ import {
   applySignalListeningReviewV1, applySignalListeningRuleMergesV1, buildSignalListeningPurityBatchesV1, buildSignalListeningReviewPayloadV1, clusterSignalListeningOrphansV1,
   decideSignalListeningCycleStopV1, decideSignalListeningPurityV1, readSignalListeningPurityVerdictsV1, signalListeningOrphanExamplesV1, signalListeningReviewCostMicroUsdV1,
   signalListeningTopicWordingV1, SIGNAL_LISTENING_PURITY_SCHEMA_V1, SIGNAL_LISTENING_PURITY_SYSTEM_V1, SIGNAL_LISTENING_REVIEW_MODEL_V1, SIGNAL_LISTENING_REVIEW_SCHEMA_V1,
-  SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_ROUND_LIMIT_V1,
+  SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_ROUND_LIMIT_V1, signalListeningClosingPlacementV1,
   type SignalListeningPlacementEvidenceV1, type SignalListeningPurityEvidenceV1, type SignalListeningPurityItemV1,
 } from "@noisia/query-engine";
 
@@ -277,7 +277,8 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
         return "done";
       }
       // Orphans just below the line are placed in the last pass too, when there is room to judge what it places.
-      const placing = Boolean(cycle.policy.placement) && (round.evidence?.orphan_roots ?? 0) > 0 && remaining >= 50_000 + purityReserve;
+      const placing = signalListeningClosingPlacementV1({ policy: cycle.policy, orphan_roots: round.evidence?.orphan_roots ?? 0, round_no: round.round_no,
+        remaining_micro_usd: remaining, purity_reserve_micro_usd: purityReserve });
       if (merges && (merges.rule_merges.length || merges.probation.length || placing) && remaining >= 50_000) {
         if (merges.rule_merges.length) await settleSignalListeningPairChoicesV1(database, cycle, round, merges.rule_merges);
         const confirmed = await readSignalListeningConfirmedCentroidsV1(database, cycle, round, args.heartbeat);
@@ -324,7 +325,15 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
       rule_merges: result.rule_merges, probation: result.probation, dispositions: result.dispositions,
       usage: answer.usage, cost_micro_usd: answer.cost_micro_usd, duration_ms: answer.duration_ms, payload_bytes: answer.payload_bytes };
     if (!result.map_changed) {
-      // Nothing to ask again: the map keeps its wording and only gains its themes and domains.
+      // Nothing to ask again: the map keeps its wording and only gains its themes and domains. Its orphans close to a topic
+      // are still asked once, in a last pass that places them and closes the loop, as when it stops on its own.
+      if (signalListeningClosingPlacementV1({ policy: cycle.policy, orphan_roots: round.evidence?.orphan_roots ?? 0, round_no: round.round_no,
+        remaining_micro_usd: remaining, purity_reserve_micro_usd: purityReserve })) {
+        const confirmed = await readSignalListeningConfirmedCentroidsV1(database, cycle, round, args.heartbeat);
+        await openSignalListeningNextRoundV1({ database, cycle, round, catalog: result.catalog, themes: result.themes, confirmed, settling: true, pairs: [],
+          from_step: "regrouped", review: { ...review, settled: { stop_reason: "map_unchanged", rule_merges: [], rejected: result.rejected, pairs_asked: 0 } } });
+        return "continue";
+      }
       await saveSignalListeningReviewV1(database, cycle, round, review, { catalog: result.catalog, themes: result.themes });
       await finishSignalListeningCycleV1(database, cycle, { status: "completed", stop_reason: "map_unchanged" });
       return "done";

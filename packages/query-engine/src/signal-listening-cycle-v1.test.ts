@@ -4,7 +4,7 @@ import { applySignalListeningReviewV1, applySignalListeningRuleMergesV1, buildSi
   signalListeningReviewCostMicroUsdV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 as policy, validateSignalListeningCatalogV1,
   buildSignalListeningPurityBatchesV1, decideSignalListeningPurityV1, readSignalListeningPurityVerdictsV1, signalListeningOrphanExamplesV1, signalListeningPlacementOptionsV1,
   signalListeningPlacementQuestionV1, signalListeningRequiredOrphanGroupsV1, SIGNAL_LISTENING_PLACEMENT_NONE_V1, SIGNAL_LISTENING_PURITY_SCHEMA_V1, SIGNAL_LISTENING_REVIEW_SCHEMA_V1,
-  SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_ROUND_LIMIT_V1,
+  SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_ROUND_LIMIT_V1, signalListeningClosingPlacementV1,
   type SignalListeningCatalogTopicV1, type SignalListeningCycleEvidenceV1 } from "./signal-listening-cycle-v1";
 
 const topic = (topic_key: string, extra: Partial<SignalListeningCatalogTopicV1> = {}): SignalListeningCatalogTopicV1 => ({ topic_key,
@@ -454,4 +454,16 @@ test("purity verdicts are read tolerantly and a batch stays only if it fits abou
   // Exactly five points below the control is still kept: the comparison is not decided by a rounding hair.
   const edge = decideSignalListeningPurityV1({ policy: { ...policy.purity!, max_drop: 0.1 }, items, verdicts, topics: [{ topic_key: "price", kind: "placed", members: 10, placed: 10 }] });
   assert.equal(edge.topics[0]!.kept, true);
+});
+
+test("a loop that ends, also after a first review that changed nothing, places its orphans once when placement is on and the budget pays", () => {
+  const closing = (change: Partial<Parameters<typeof signalListeningClosingPlacementV1>[0]>) => signalListeningClosingPlacementV1({ policy, orphan_roots: 120, round_no: 1,
+    remaining_micro_usd: 600_000, purity_reserve_micro_usd: 500_000, ...change });
+  // Placement never runs in the first round: a loop that stops after its first review places only through this pass.
+  assert.equal(closing({}), true);
+  assert.equal(closing({ policy: { ...policy, placement: undefined } }), false, "placement off");
+  assert.equal(closing({ orphan_roots: 0 }), false, "no orphans left");
+  assert.equal(closing({ round_no: SIGNAL_LISTENING_ROUND_LIMIT_V1 }), false, "no round fits after the last one");
+  assert.equal(closing({ remaining_micro_usd: 549_999 }), false, "the pass and its purity sample do not fit");
+  assert.equal(closing({ remaining_micro_usd: 50_000, purity_reserve_micro_usd: 0 }), true, "without a purity rule only the pass is paid");
 });
