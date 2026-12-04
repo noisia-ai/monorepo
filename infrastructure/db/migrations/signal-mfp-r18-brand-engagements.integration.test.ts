@@ -7,10 +7,12 @@
 // engagement test into the pattern the job already runs.
 //
 // The real tests are `brand-engagements.integration.test.ts`,
-// `brand-intake-agent.integration.test.ts` and
-// `brand-call-transcripts.integration.test.ts`. They run only with the flag
+// `brand-intake-agent.integration.test.ts`,
+// `brand-call-transcripts.integration.test.ts` and
+// `brand-client-access.integration.test.ts`. They run only with the flag
 // the job sets (`NOISIA_MFP_PG_CI`) and refuse any database that is not on
 // the local machine.
 import "./brand-engagements.integration.test";
 import "./brand-intake-agent.integration.test";
 import "./brand-call-transcripts.integration.test";
+import "./brand-client-access.integration.test";
