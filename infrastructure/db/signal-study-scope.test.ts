@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { signalListeningBaseConfigurationV1, SIGNAL_STUDY_PAGE_PATTERN_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_5, SIGNAL_STUDY_TB_TEMPLATE_V3_6 } from "@noisia/query-engine";
-import { countSignalStudyCutV1, countSignalStudyMarketV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, placeSignalStudyMarketPagesV1, recountSignalStudyV1,
+import { countSignalStudyCutV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, placeSignalStudyMarketPagesV1, recountSignalStudyV1,
   setAsideSignalStudyMotivesV1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
 
 type Call = { sql: string; params: unknown[] };
@@ -134,7 +134,7 @@ test("motives set aside leave the study in the same transaction that moves it on
   assert.equal(lost.calls.some(call => call.sql.startsWith("DELETE")), false);
 });
 
-const market = { page_min_known: 2, page_min_share: 0.8, countries: ["NZ"], names: ["New Zealand"] };
+const market = { page_min_known: 2, page_min_share: 0.8, elsewhere_min: 0.7, mismatch_max_share: 0.5, mismatch_min_known: 20, countries: ["NZ"], names: ["New Zealand"] };
 const placedStudy = (): SignalStudyV1 => ({ ...scoped(), cut: { ...scoped().cut, market }, state: { market_pages: { "facebook.com/somepage": "PT", "x.com/someone": "NZ" } } });
 
 test("a study with a market leaves out posts placed elsewhere by the provider, their page or their speaker, and says which ones to ask", async () => {
@@ -143,11 +143,12 @@ test("a study with a market leaves out posts placed elsewhere by the provider, t
   const call = counted(calls);
   assert.match(call.sql, /SELECT consumer\.root_id,COALESCE\(place\.provider,place\.page_country\) IS NULL ask_market FROM/u);
   assert.match(call.sql, /NULLIF\(upper\(btrim\(mention\.country\)\),''\) provider/u);
-  assert.match(call.sql, /\$13::jsonb->>lower\(array_to_string\(regexp_match\(mention\.url,\$12,'i'\),'\/'\)\) page_country/u);
+  assert.match(call.sql, /\$13::jsonb->>regexp_replace\(lower\(array_to_string\(regexp_match\(mention\.url,\$12,'i'\),'\/'\)\),'\^twitter\\\.com\/','x\.com\/'\) page_country/u);
   assert.match(call.sql, /market\.question_id=\$14 AND market\.root_id=consumer\.root_id AND market\.workspace_id=\$1\s+AND market\.input_sha=decode\(substr\(placed\.input_digest,8\),'hex'\)/u);
-  assert.match(call.sql, /\(COALESCE\(place\.provider,place\.page_country\)=ANY\(\$11::text\[\]\) OR \(COALESCE\(place\.provider,place\.page_country\) IS NULL AND market\.choice IS DISTINCT FROM 'elsewhere'\)\)/u);
+  // Only an answer at or above the line that the speaker is elsewhere leaves a post out.
+  assert.match(call.sql, /\(COALESCE\(place\.provider,place\.page_country\)=ANY\(\$11::text\[\]\) OR \(COALESCE\(place\.provider,place\.page_country\) IS NULL\s+AND \(market\.choice IS DISTINCT FROM 'elsewhere' OR market\.probability<\$15::real\)\)\)/u);
   // The question of the market is the third digest looked up: the fake gives it id 13.
-  assert.deepEqual(call.params.slice(10), [["NZ"], SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify({ "facebook.com/somepage": "PT", "x.com/someone": "NZ" }), 13]);
+  assert.deepEqual(call.params.slice(10), [["NZ"], SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify({ "facebook.com/somepage": "PT", "x.com/someone": "NZ" }), 13, 0.7]);
 });
 
 test("pages are placed once, from the posts that carry a country, and only those that also hold posts without one are kept", async () => {
@@ -158,22 +159,61 @@ test("pages are placed once, from the posts that carry a country, and only those
   const call = calls.find(item => item.sql.includes("WITH known AS MATERIALIZED"))!;
   assert.deepEqual(call.params, ["00000000-0000-4000-8000-000000000002", SIGNAL_STUDY_PAGE_PATTERN_V1, 2, 0.8]);
   assert.match(call.sql, /wanted AS MATERIALIZED \(SELECT DISTINCT .* NULLIF\(btrim\(country\),''\) IS NULL/su);
+  // twitter.com and x.com are one network: an account is one page under either name.
+  assert.equal(call.sql.match(/regexp_replace\(lower\(array_to_string\(regexp_match\(url,\$2,'i'\),'\/'\)\),'\^twitter\\\.com\/','x\.com\/'\)/gu)?.length, 2);
   assert.equal(await placeSignalStudyMarketPagesV1(fake().database, scoped()), null, "without countries nothing is placed");
 });
 
 test("the receipt of the market counts every post of the cut before it, by where it was placed and why it stayed or left", async () => {
-  const placed = (provider: string | null, page_country: string | null, choice: string | null, roots: number) => ({ provider, page_country, choice, roots,
-    home: provider ?? page_country ? (provider ?? page_country) === "NZ" : null });
+  const placed = (provider: string | null, page_country: string | null, choice: string | null, roots: number, sure: boolean | null = null) => ({ provider, page_country, choice, roots,
+    sure, home: provider ?? page_country ? (provider ?? page_country) === "NZ" : null });
   const rows = [placed("NZ", null, null, 10), placed("PT", null, null, 4), placed(null, "NZ", null, 3), placed(null, "PT", null, 2), placed("AU", "NZ", null, 1),
-    placed(null, null, "elsewhere", 5), placed(null, null, "in_market", 6), placed(null, null, "no_signal", 7), placed(null, null, null, 8)];
+    placed(null, null, "elsewhere", 5, true), placed(null, null, "elsewhere", 9, false), placed(null, null, "in_market", 6), placed(null, null, "no_signal", 7), placed(null, null, null, 8)];
   const { calls, database } = fake(call => call.sql.includes("SELECT place.provider,place.page_country,COALESCE") ? rows : undefined);
-  const receipt = await countSignalStudyMarketV1(database, { ...placedStudy(), state: { ...placedStudy().state, market_placement: { placed_pages: 2 } } });
-  assert.deepEqual(receipt, { countries: ["NZ"], names: ["New Zealand"], page_min_known: 2, page_min_share: 0.8, stayed: { provider: 10, page: 3, in_market: 6, no_signal: 7, not_asked: 8 },
-    left: { provider: 5, page: 2, elsewhere: 5 }, left_countries: { PT: 6, AU: 1 }, pages: { placed_pages: 2 } });
+  const receipt = await countSignalStudyMarketV1(database, { ...placedStudy(), state: { ...placedStudy().state, market_placement: { placed_pages: 2 },
+    market_provider: { placed: 17, elsewhere: 5 } } });
+  assert.deepEqual(receipt, { countries: ["NZ"], names: ["New Zealand"], page_min_known: 2, page_min_share: 0.8, elsewhere_min: 0.7,
+    stayed: { provider: 10, page: 3, in_market: 6, no_signal: 7, elsewhere_unsure: 9, not_asked: 8 },
+    left: { provider: 5, page: 2, elsewhere: 5 }, left_countries: { PT: 6, AU: 1 }, pages: { placed_pages: 2 }, provider: { placed: 17, elsewhere: 5 } });
   const call = calls.find(item => item.sql.includes("SELECT place.provider,place.page_country,COALESCE"))!;
   assert.match(call.sql, /COALESCE\(place\.provider,place\.page_country\)=ANY\(\$11::text\[\]\) home/u);
   // Counted over the cut without its market: the cut's own statement has no market in it, and its parameters come first.
   assert.doesNotMatch(call.sql.split(") included")[0]!, /ask_market/u);
-  assert.equal(call.params.length, 14);
+  assert.match(call.sql, /market\.probability>=\$15::real sure/u);
+  assert.equal(call.params.length, 15);
   assert.equal(await countSignalStudyMarketV1(fake().database, scoped()), null);
+});
+
+test("the posts the provider places are counted over the cut before its market, to tell a market that is not the study's", async () => {
+  const { calls, database } = fake(call => call.sql.startsWith("SELECT count(*)::int placed") ? [{ placed: 40, elsewhere: 31 }] : undefined);
+  assert.deepEqual(await countSignalStudyMarketProviderV1(database, placedStudy()), { placed: 40, elsewhere: 31 });
+  const call = calls.find(item => item.sql.startsWith("SELECT count(*)::int placed"))!;
+  assert.match(call.sql, /count\(\*\) FILTER \(WHERE NOT provider=ANY\(\$11::text\[\]\)\)::int elsewhere/u);
+  assert.match(call.sql, /WHERE provider IS NOT NULL/u);
+  assert.doesNotMatch(call.sql, /ask_market|page_country/u, "only the provider's country counts here");
+  assert.deepEqual(call.params.at(-1), ["NZ"]);
+  assert.equal(await countSignalStudyMarketProviderV1(fake().database, scoped()), null, "without countries there is nothing to tell");
+});
+
+test("a study made with r16b-v3.6 before it counted a market is counted again with today's v3.6, without a market", async () => {
+  const plain = JSON.parse(JSON.stringify(SIGNAL_STUDY_TB_TEMPLATE_V3_6)) as typeof SIGNAL_STUDY_TB_TEMPLATE_V3_6;
+  const { market: _market, ...cutRules } = plain.rules.cut;
+  const earlier = { ...plain, axes: plain.axes.filter(axis => axis.role !== "market"), rules: { ...plain.rules, cut: cutRules } };
+  const source: SignalStudyV1 = { ...study({ ...brandCut, also_voices: { unknown: 0.7 }, or_category_topic: true }, earlier as never), status: "completed", step: "published", state: { groups: [] } };
+  const answers = (call: Call) => call.sql.includes("brand_same_organization") ? [{ workspace_status: "active", brand_status: "active", organization_status: "active",
+    brand_same_organization: true, actor_status: "active", user_type: "noisia_internal", primary_role: "noisia_admin", same_organization: true, brand_access_level: null }]
+    : call.sql.includes("receipt->>'idempotency_key'") ? [] : call.sql.includes("status='completed'") ? [source] : undefined;
+  const args = { workspace_id: source.workspace_id, actor_user_id: "00000000-0000-4000-8000-000000000009", source_study_id: source.id, name: "again",
+    cap_micro_usd: 2_000_000, idempotency_key: "recount-of-a-v3-6-study-without-market" };
+  const { calls, database } = fake(answers);
+  assert.equal((await recountSignalStudyV1({ database, ...args, template: SIGNAL_STUDY_TB_TEMPLATE_V3_6 })).replayed, false);
+  const insert = calls.find(call => call.sql.startsWith("INSERT INTO signal_studies"))!;
+  assert.equal(JSON.parse(insert.params[8] as string).market, undefined, "the count keeps the cut it ran with: no market");
+  // A study that counted a market keeps comparing it: another rule of the market is another count.
+  const withMarket: SignalStudyV1 = { ...source, methodology: SIGNAL_STUDY_TB_TEMPLATE_V3_6 as never, cut: { ...source.cut, market } };
+  const other = JSON.parse(JSON.stringify(SIGNAL_STUDY_TB_TEMPLATE_V3_6));
+  other.rules.cut.market.page_min_known = 3;
+  const again = fake(call => call.sql.includes("status='completed'") ? [withMarket] : answers(call));
+  await assert.rejects(recountSignalStudyV1({ database: again.database, ...args, template: other }),
+    (error: { code?: string }) => error.code === "study_recount_questions_differ");
 });
