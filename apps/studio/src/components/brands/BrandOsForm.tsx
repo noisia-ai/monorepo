@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
 import { useBrandContextPreparation } from "./BrandContextPreparationNotice";
+import { CallIntake, type CallBrandFields } from "@/components/engagements/CallIntake";
+import { emptyFirstEngagement, firstEngagementIntake } from "@/lib/engagements/first-engagement";
+import type { IntakeBrandField } from "@/lib/engagements/transcript-to-intake";
 import { WorkspaceTimezoneField } from "@/components/admin/WorkspaceTimezoneField";
 import { browserWorkspaceTimezone, DEFAULT_WORKSPACE_TIMEZONE } from "@/lib/timezone-catalog";
 import { Icon } from "@/components/ui/Icon";
@@ -40,9 +43,12 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
   mfpOptInAllowed?: boolean;
 }) {
   const t = useTranslations("BrandOs.form");
+  const tCall = useTranslations("Engagements.call");
   const locale = useLocale();
   const router = useRouter();
   const preparation = useBrandContextPreparation(false);
+  // The brand's first engagement and the call it came from. Only the team sees it; a client creating its own brand has none.
+  const [firstEngagement, setFirstEngagement] = useState(() => emptyFirstEngagement());
   const [brandValue, setBrandValue] = useState("");
   const [displayNameValue, setDisplayNameValue] = useState("");
   const [organizationValue, setOrganizationValue] = useState("");
@@ -131,6 +137,29 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
     setAiDraft((current) => (current ? { ...current, ...patch } : current));
   }
 
+  /** Places what the person accepted from the call. A value the form's lists do not have is left for the person to choose. */
+  function placeCallBrandFields(fields: CallBrandFields): IntakeBrandField[] {
+    const unplaced: IntakeBrandField[] = [];
+    const text = (field: IntakeBrandField) => (typeof fields[field] === "string" ? (fields[field] as string).trim() : "");
+    const items = (field: IntakeBrandField) => (Array.isArray(fields[field]) ? fields[field] as string[] : []);
+    if (text("organization_name")) setOrganizationValue(text("organization_name"));
+    if (text("brand_name")) setBrandValue(text("brand_name"));
+    if (text("description")) setDescriptionValue(text("description"));
+    if (text("industry")) {
+      const wanted = text("industry").toLowerCase();
+      const industry = INDUSTRY_OPTIONS.find((option) => option.toLowerCase() === wanted)
+        ?? INDUSTRY_OPTIONS.find((option) => (INDUSTRY_SEARCH_ALIASES.get(option) ?? []).some((alias) => alias.toLowerCase() === wanted));
+      if (industry) setIndustryValue(industry); else unplaced.push("industry");
+    }
+    if (items("countries").length > 0) {
+      const countries = items("countries").filter((code) => COUNTRY_OPTIONS.some((option) => option.value === code));
+      if (countries.length > 0) setCountryValues(countries); else unplaced.push("countries");
+    }
+    if (items("aliases").length > 0) acceptListSuggestions(aliasValues, items("aliases"), setAliasValues);
+    if (items("competitors").length > 0) acceptListSuggestions(competitorValues, items("competitors"), setCompetitorValues);
+    return unplaced;
+  }
+
   function preventImplicitSubmit(event: KeyboardEvent<HTMLFormElement>) {
     const target = event.target as HTMLElement | null;
     if (event.key !== "Enter") return;
@@ -141,6 +170,8 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    const first = clientContext ? { intake: undefined } : firstEngagementIntake(firstEngagement);
+    if ("error" in first) { setError(tCall("titleRequired")); return; }
     setIsSubmitting(true);
 
     const form = new FormData(event.currentTarget);
@@ -170,18 +201,23 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
     };
 
     try {
-      const intent = preparation.forUnfundedRequest("create-brand", requestPayload);
+      // The first engagement is part of what is being asked: changing it is a new request with its own key.
+      const createPayload = first.intake ? { ...requestPayload, intake: first.intake } : requestPayload;
+      const intent = preparation.forUnfundedRequest("create-brand", createPayload);
       const res = await fetch("/api/brands", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": intent.idempotency_key },
-        body: JSON.stringify({ ...requestPayload, preparation: intent })
+        body: JSON.stringify({ ...createPayload, preparation: intent })
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(formatApiError(json, t("fallbackCreateError"), t("fieldFallback"), t("invalidFallback")));
       preparation.accepted("create-brand");
+      // A brand born with its first engagement opens on that engagement's brief, where the accepted answers can be read and approved.
+      const briefHref = json.intake?.engagement_id && typeof json.data?.slug === "string"
+        ? `/brands/${encodeURIComponent(json.data.slug)}/briefs/${json.intake.engagement_id}` : null;
       router.push(clientContext
         ? `/signal/${encodeURIComponent(json.signal_workspace.slug)}/manage/brand-os`
-        : `/studio/brands/${json.data.id}/brand-os`);
+        : briefHref ?? `/studio/brands/${json.data.id}/brand-os`);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("fallbackCreateError"));
@@ -191,6 +227,9 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
 
   return (
     <form className="new-study-shell brand-os-shell admin-brand-intake" onKeyDown={preventImplicitSubmit} onSubmit={onSubmit}>
+      {clientContext ? null : (
+        <CallIntake disabled={isSubmitting} onBrandFields={placeCallBrandFields} onChange={setFirstEngagement} value={firstEngagement} />
+      )}
       <section className="admin-section admin-intake-section admin-intake-section--raised">
         <div className="new-study-section-head">
           <p className="vitals-eyebrow">{t("identityEyebrow")}</p>

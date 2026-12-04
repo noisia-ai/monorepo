@@ -1,0 +1,44 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import test from "node:test";
+
+import { NextIntlClientProvider } from "next-intl";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { BrandOsForm } from "../../components/brands/BrandOsForm";
+import { FIRST_ENGAGEMENT_KINDS } from "./first-engagement";
+
+// The components are compiled with the classic JSX runtime here, which looks for React by name.
+Object.assign(globalThis, { React });
+const router = { back() {}, forward() {}, prefetch: async () => {}, push() {}, refresh() {}, replace() {} } as never;
+
+for (const locale of ["es-MX", "en-US"] as const) {
+  const messages = JSON.parse(readFileSync(path.resolve(import.meta.dirname, `../../../messages/${locale}.json`), "utf8"));
+  // A text the screen asks for and the language does not have fails the test instead of showing a key.
+  const render = (children: React.ReactNode) => renderToStaticMarkup(
+    <NextIntlClientProvider locale={locale} messages={messages} onError={(error) => { throw error; }} timeZone="UTC">
+      <AppRouterContext.Provider value={router}>{children}</AppRouterContext.Provider>
+    </NextIntlClientProvider>);
+  const call = messages.Engagements.call;
+
+  test(`${locale}: the team's creation form opens with the first engagement and a place for the call, and asks for no money by itself`, () => {
+    const html = render(<BrandOsForm />);
+    assert.ok(html.includes(call.title) && html.includes(call.name) && html.includes(call.file) && html.includes(call.usePasted));
+    // The block comes before the brand's own fields, which it fills.
+    assert.ok(html.indexOf(call.title) < html.indexOf('name="name"'));
+    for (const kind of FIRST_ENGAGEMENT_KINDS) assert.ok(html.includes(`<option value="${kind}"`), kind);
+    assert.match(html, /<input accept="\.txt,\.md,\.vtt,\.srt,text\/plain"[^>]*type="file"/u);
+    // Until a call is kept there is nothing to price, nothing to ask and nothing proposed.
+    for (const absent of [call.estimate, call.startOver, call.brand, call.brief]) assert.equal(html.includes(absent), false, absent);
+    assert.doesNotMatch(html, /type="checkbox"[^>]*checked/u);
+  });
+
+  test(`${locale}: a client creating its own brand is not shown the engagement or the call`, () => {
+    const html = render(<BrandOsForm clientContext={{ organizationId: "00000000-0000-4000-8000-000000000001", organizationName: "Casa Ejemplo" }} />);
+    for (const absent of [call.title, call.file, call.usePasted]) assert.equal(html.includes(absent), false, absent);
+    assert.doesNotMatch(html, /type="file"/u);
+  });
+}
