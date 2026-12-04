@@ -21,7 +21,7 @@ import { join, resolve } from "node:path";
 import pg from "pg";
 import { getSignalStudyV1, listSignalStudyMotivesV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyRootsV1, signalStudyRulesOfV1 } from "@noisia/db";
 import { compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, resolveSignalStudyAxesV1, SIGNAL_LISTENING_CONSUMER_CUT_V1,
-  validateSignalListeningConfigurationV1 } from "@noisia/query-engine";
+  signalStudyCutIsScopedV1, validateSignalListeningConfigurationV1 } from "@noisia/query-engine";
 
 const flag = (name: string) => { const index = process.argv.indexOf(`--${name}`); return index >= 0 ? process.argv[index + 1] : undefined; };
 const required = (name: string) => flag(name) ?? (() => { throw new Error(`--${name} is required`); })();
@@ -93,8 +93,9 @@ try {
   const compiled = compileSignalListeningConfigurationV1(configuration);
   const baseIds = new Map((await pool.query<{ id: string; question_digest: string }>("SELECT id::text,question_digest FROM signal_listening_questions WHERE workspace_id=$1 AND question_digest=ANY($2::text[])",
     [study.workspace_id, [compiled.base.voice.question_digest, compiled.base.promotion.question_digest]])).rows.map(row => [row.question_digest, row.id]));
-  // Outside the cut by the lexicon the study used: its own when it has one, the brand's otherwise. A post already drawn is not drawn again.
-  const ownLexicon = Boolean(study.cut.lexicon_terms?.length);
+  // Outside the cut by what the study kept as its scope (its own lexicon, or the brand's widened with the topics of the
+  // category), or by the brand's lexicon when it kept none. A post already drawn is not drawn again.
+  const ownLexicon = signalStudyCutIsScopedV1(study.cut);
   const outside = (await pool.query<{ root_id: string; text: string }>(`SELECT item.root_id,item.text FROM signal_mass_labeling_items item
     JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id AND NOT segment.hashtag_only
     JOIN signal_listening_answers voice ON voice.question_id=$3::bigint AND voice.root_id=item.root_id AND voice.workspace_id=item.workspace_id

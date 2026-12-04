@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
   advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, countSignalStudyStumbleV1, finishSignalStudyV1, getSignalStudyV1,
-  listSignalStudyMotivesV1, matchSignalStudyLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
+  listSignalStudyMotivesV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
   signalStudyRulesOfV1,
@@ -11,7 +11,7 @@ import {
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
   decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
-  signalStudyMentionKappaV1, signalStudyPermissionForLayerV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1, SIGNAL_STUDY_MENTION_LAYERS_SCHEMA_V1, SIGNAL_STUDY_MOTIVES_SCHEMA_V1,
+  signalStudyCommonLineRulesV1, signalStudyCutIsScopedV1, signalStudyMentionKappaV1, signalStudyPermissionForLayerV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1, SIGNAL_STUDY_MENTION_LAYERS_SCHEMA_V1, SIGNAL_STUDY_MOTIVES_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
 import { createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
@@ -89,14 +89,23 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
   const { database } = args, fresh = await getSignalStudyV1(database, args.study.id);
   if (!fresh) throw new Error("study_unavailable");
   const study: SignalStudyV1 = { ...fresh, lease_token: args.study.lease_token }, template = study.methodology, rules = signalStudyRulesOfV1(study);
-  const state = study.state as { groups?: StoredGroup[]; motives?: StoredMotive[]; contrast_done?: boolean; directed_roots?: number; lexicon_matched?: number | null };
+  const state = study.state as { groups?: StoredGroup[]; motives?: StoredMotive[]; contrast_done?: boolean; directed_roots?: number; lexicon_matched?: number | null;
+    scope_lexicon?: number };
   const system = (part: keyof typeof template.editorial) => `${template.editorial.base}\n\n${template.editorial[part]}`;
 
   if (study.step === "created") {
-    // A study with its own lexicon finds its cut first; one that uses the brand's lexicon already has it.
-    if (study.cut.lexicon_terms?.length && state.lexicon_matched === undefined) {
-      const lexicon_matched = await matchSignalStudyLexiconV1(database, study, () => renewSignalStudyV1(database, study));
-      await advanceSignalStudyV1(database, study, "created", { lexicon_matched });
+    // A scoped cut is worked out first and kept with the study; one that uses the brand's lexicon over private people
+    // already has it. Two parts, each kept when it ends, so a restart neither repeats the lexicon nor blurs what each added.
+    if (signalStudyCutIsScopedV1(study.cut) && state.lexicon_matched === undefined) {
+      const heartbeat = () => renewSignalStudyV1(database, study);
+      if (state.scope_lexicon === undefined) {
+        const scope_lexicon = await matchSignalStudyScopeLexiconV1(database, study, heartbeat);
+        await advanceSignalStudyV1(database, study, "created", study.cut.or_category_topic ? { scope_lexicon } : { scope_lexicon, lexicon_matched: scope_lexicon });
+        return "continue";
+      }
+      const topics = await matchSignalStudyCategoryTopicsV1(database, study, heartbeat);
+      await advanceSignalStudyV1(database, study, "created", { lexicon_matched: topics.matched,
+        category_topics: topics.source && { ...topics.source, added: topics.matched - state.scope_lexicon } });
       return "continue";
     }
     if (await jevPass(database, study, "study_axes_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
@@ -317,6 +326,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       mentions: own.length, share_of_directed: subjectRoots.size ? own.length / subjectRoots.size : 0,
       mentions_with_trigger_signal: directions.trigger ?? 0, mentions_with_barrier_signal: directions.barrier ?? 0, mentions_with_tension: directions.mixed ?? 0,
       competitor_mentions: all.filter(root => axes.get(root)?.aggregate === "competitor").length,
+      // Of its mentions, those where a competing brand stood for the category: counted, and shown apart.
+      mentions_competitor_as_category: own.filter(root => axes.get(root)!.competitor_as_category).length,
       by_channel: top(count(own.map(root => meta.get(root)?.platform ?? "unknown")), 8), by_month: top(count(own.map(root => month(meta.get(root)?.published_at ?? null))), 36)
         .sort((a, b) => a.key.localeCompare(b.key)), listening_topics: top(count(own.flatMap(root => topics.get(root) ?? [])), 6), verbatims };
   }).sort((a, b) => b.mentions - a.mentions || a.motive_key.localeCompare(b.motive_key));
@@ -324,6 +335,14 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     const own = motiveRows.filter(motive => motive.layer === layer.key), mentions = new Set(own.flatMap(motive => (members.get(motive.motive_key) ?? []).filter(root => subjectRoots.has(root)))).size;
     return { layer: layer.key, permission: layer.permission, motives: own.length, mentions, share_of_directed: subjectRoots.size ? mentions / subjectRoots.size : 0 };
   });
+  // The balance of directions about the subject at the study's lines and at the common line, where no direction has a
+  // lower line than the rest: a template that lowers one line shows how much of its balance comes from that.
+  const common = signalStudyCommonLineRulesV1(rules), atCommon = new Map(rows.map(row => [row.root_id, resolveSignalStudyAxesV1(study.subject, row, common)]));
+  const balance = (of: (root: string) => SignalStudyAxesV1) => {
+    const directions = count(rows.flatMap(row => { const read = of(row.root_id); return read.direction !== "none" && read.aggregate === "subject" ? [read.direction] : []; }));
+    return { trigger: directions.trigger ?? 0, barrier: directions.barrier ?? 0, mixed: directions.mixed ?? 0,
+      trigger_per_barrier: directions.barrier ? (directions.trigger ?? 0) / directions.barrier : null };
+  };
   const barrierShare = subjectRoots.size ? directed.filter(row => subjectRoots.has(row.root_id) && axes.get(row.root_id)!.direction === "barrier").length / subjectRoots.size : null;
   // The guard of the methodology: a direction that takes more than its share of the cut means the rules read too much.
   const directionShares = Object.fromEntries(Object.entries(count(directed.map(row => axes.get(row.root_id)!.direction))).map(([key, mentions]) => [key, mentions / rows.length]));
@@ -334,7 +353,10 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     // The lines this study raised over the template's, with their evidence, and the study it was counted again from.
     ...(study.cut.direction_lines ? { direction_lines: study.cut.direction_lines } : {}), ...(study.state.recount_of ? { recount_of: study.state.recount_of } : {}),
     cut: { ...study.cut, mentions: sizes.cut_roots, corpus_mentions: sizes.corpus_roots, share_of_corpus: sizes.corpus_roots ? sizes.cut_roots / sizes.corpus_roots : 0,
-      answered: rows.length },
+      answered: rows.length,
+      // What a scoped cut kept when it started: the posts its lexicon named, and the topics of the category it added.
+      ...(typeof study.state.scope_lexicon === "number" ? { scope: { from_lexicon: study.state.scope_lexicon, kept: study.state.lexicon_matched ?? null,
+        category_topics: study.state.category_topics ?? null } } : {}) },
     axes: { direction: count(rows.map(row => axes.get(row.root_id)!.direction)),
       // Directions the classifier gave below the line that makes them count: kept, read as none.
       direction_probable: count(rows.flatMap(row => axes.get(row.root_id)!.direction_probable ? [axes.get(row.root_id)!.direction_probable!] : [])), target: count(rows.map(row => row.target)), use: count(rows.map(row => row.use)),
@@ -344,12 +366,18 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       of_them_only_for_discovery: Number(study.state.pool_discovery_only_roots ?? 0) },
     directed: { mentions: directed.length, about_the_subject: subjectRoots.size,
       // How the posts that count toward the subject were used, as the use question read them.
-      about_the_subject_by_use: count(directed.filter(row => subjectRoots.has(row.root_id)).map(row => row.use)), with_a_motive: [...assigned].filter(root => subjectRoots.has(root)).length,
+      about_the_subject_by_use: count(directed.filter(row => subjectRoots.has(row.root_id)).map(row => row.use)),
+      // Whom they were about. A competing brand that stood for the category counts toward it and is kept apart here.
+      about_the_subject_by_target: count(directed.filter(row => subjectRoots.has(row.root_id)).map(row => row.target)),
+      competitor_as_category: [...subjectRoots].filter(root => axes.get(root)!.competitor_as_category).length, with_a_motive: [...assigned].filter(root => subjectRoots.has(root)).length,
       without_a_motive: [...subjectRoots].filter(root => !assigned.has(root)).length },
     // The balance of direction depends in part on how the corpus was collected, so its base rates travel with it.
     query_bias: { note: "direction_balance_depends_on_the_corpus_query", cut_share_of_corpus: sizes.corpus_roots ? sizes.cut_roots / sizes.corpus_roots : null,
       directed_share_of_cut: rows.length ? directed.length / rows.length : null, barrier_share_of_directed: barrierShare,
       direction_share_of_cut: directionShares, directions_over_the_share_allowed: tooWide },
+    direction_balance: { counted: balance(root => axes.get(root)!),
+      at_the_common_line: { line: rules.direction_min_probability, ...balance(root => atCommon.get(root)!) },
+      counted_below_the_common_line: [...subjectRoots].filter(root => atCommon.get(root)!.direction === "none").length },
     layer_stability: study.state.layer_stability ?? null, checks: study.state.checks ?? null, naming: study.state.naming ?? null,
     motives: motiveRows, layers,
     competitor: { mentions: directed.filter(row => axes.get(row.root_id)!.aggregate === "competitor").length,
