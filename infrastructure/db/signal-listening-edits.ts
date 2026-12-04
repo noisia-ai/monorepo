@@ -106,6 +106,10 @@ function periodFilter(value: Period | undefined, first: number, segment: Segment
     AND (${to}::date IS NULL OR mention.published_at<((${to}::date+1)::timestamp AT TIME ZONE ${zone}::text))` };
 }
 
+/** For a study that widens its cut with the topics of the category: the reviewed map, and who belongs where in it once
+ * people's corrections and merges are applied, read exactly as this page reads them. */
+export const signalListeningEditsInternalsV1 = { finalMap, EFFECTIVE, pairs };
+
 export type SignalListeningMapV1 = {
   contract_version: "signal-listening-map-v1"; workspace_id: string; cycle_id: string | null; round: number | null; completed_at: string | null;
   /** Whether this person may correct mentions and merge topics. */

@@ -7,6 +7,7 @@ import seedV32 from "./data/study-templates/triggers-barriers.r16b-v3.2.json";
 import seedV33 from "./data/study-templates/triggers-barriers.r16b-v3.3.json";
 import seedV34 from "./data/study-templates/triggers-barriers.r16b-v3.4.json";
 import seedV35 from "./data/study-templates/triggers-barriers.r16b-v3.5.json";
+import seedV36 from "./data/study-templates/triggers-barriers.r16b-v3.6.json";
 import type { JevQuestionV1 } from "./signal-mention-facets-jev-v1";
 import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
 
@@ -22,6 +23,8 @@ const text = (max: number) => z.string().min(1).max(max).refine(value => value.t
 const option = z.object({ key, definition: text(1600) }).strict();
 export const SIGNAL_STUDY_LAYERS_V1 = ["psychological", "personal", "social", "cultural", "unclear"] as const;
 export const SIGNAL_STUDY_PERMISSIONS_V1 = ["movable", "partial", "structural_align_or_exit", "no_permission"] as const;
+/** Voices of the listening question a cut may count besides `individual`. */
+export const SIGNAL_STUDY_EXTRA_VOICES_V1 = ["unknown", "creator", "media", "brand_official", "retail_promo", "institution"] as const;
 export type SignalStudyLayerV1 = typeof SIGNAL_STUDY_LAYERS_V1[number];
 export type SignalStudyPermissionV1 = typeof SIGNAL_STUDY_PERMISSIONS_V1[number];
 const templateSchema = z.object({
@@ -32,8 +35,19 @@ const templateSchema = z.object({
   diagnostics: z.array(z.object({ key, layer: z.enum(SIGNAL_STUDY_LAYERS_V1), question: text(1600) }).strict()).min(1).max(8),
   editorial: z.object({ base: text(4000), motives: text(4000), layers: text(4000), boundary: text(4000), contrast: text(4000) }).strict(),
   rules: z.object({
-    cut: z.object({ voice: z.literal("individual"), promotion_max: z.number().min(0).max(1), exclude_hashtag_only: z.literal(true), require_category_lexicon: z.literal(true) }).strict(),
+    cut: z.object({ voice: z.literal("individual"), promotion_max: z.number().min(0).max(1),
+      /** Other voices that also count as people speaking, each with its own ceiling of promotion. The classifier answers
+       * `unknown` for many short comments of private people: without it they never reach a study. */
+      also_voices: z.record(z.enum(SIGNAL_STUDY_EXTRA_VOICES_V1), z.number().min(0).max(1)).optional(),
+      exclude_hashtag_only: z.literal(true), require_category_lexicon: z.literal(true),
+      /** Also the posts the lexicon misses that the map places in a confirmed topic of the category: the lexicon is a list
+       * of words, and people name the category through dishes, uses and slang no list foresees. */
+      or_category_topic: z.literal(true).optional() }).strict(),
     group_directions: z.array(z.string()).min(1), group_targets: z.array(z.string()).min(1), group_use: z.string(),
+    /** When the subject is a category, a stance toward a brand of the category talked about as the product
+     * (`competitor_as_product`) counts toward the subject, reported apart from the category. A choice among brands
+     * (`competitor_brand`: preferring, switching, comparing) stays with the competitor. */
+    competitor_as_category: z.literal(true).optional(),
     /** The uses that count toward the subject and enter motive discovery. Without it, only `group_use`. */
     group_uses: z.array(z.string()).min(1).max(4).optional(),
     /** A direction counts from this probability up; below it the post is kept as probable and read as `none`. */
@@ -124,13 +138,50 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_3: Readonly<SignalStudyTemplateV1> = va
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_4: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV34);
 /**
- * The template new studies are made with (r16b-v3.5). One line for barrier in every study punished the study where
+ * r16b-v3.5. One line for barrier in every study punished the study where
  * barrier was already right (it lost seven of ten of its barriers) for a weakness of the other. So the template counts
  * trigger and barrier from 0.70 and mixed from 0.85, and a study may raise the line of one direction with the blind
  * evidence of its own package (`SignalStudyDirectionLinesV1`). With the third reading of the layer, the layer with the
  * most votes wins when it leads the next one by ten points of the votes.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_5: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV35);
+/**
+ * The template new studies are made with (r16b-v3.6). Measured against two studies coded by hand, r16b-v3.5 agreed on
+ * direction where both read one, but gave one to a fifth or less of what people coded. What it missed, and the change:
+ * - The direction asked for a force «of the speaker's own», so a claim about the subject in the third person (it harms,
+ *   it costs too much, it cannot be trusted), a suspicious question or a joke with a claim read as `none`. A stance now
+ *   includes a claim the speaker states or endorses, and `none` keeps the neutral question and the joke without a claim.
+ * - Barriers between 0.50 and 0.70 were right almost every time and triggers there were not: barrier counts from 0.50,
+ *   trigger stays at 0.70, mixed at 0.85. The output reports the balance of trigger and barrier at the common line too,
+ *   so a lower line for one direction is never read as a finding.
+ * - When the subject is a category, a brand of it named as the product is an instance of the category: the target question
+ *   gives it its own option (`competitor_as_product`), its stance counts toward the subject and is reported apart
+ *   (`competitor_as_category`). A choice among brands (preferring, switching, comparing) stays with the competitor.
+ * - The use question names the word of the category used for a person or a group as figurative.
+ * - The cut also counts the voice the classifier could not identify (`unknown`, up to 0.70 of promotion), private people
+ *   up to 0.85 of promotion, and posts the lexicon misses that the map places in a confirmed topic of the category.
+ * The instructions are part of each of the three questions, so a study made with it asks the three again; the voice,
+ * the promotion and the topics of the listening are not asked again.
+ */
+export const SIGNAL_STUDY_TB_TEMPLATE_V3_6: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV36);
+/** The rules of a study's cut: the template's, except that a study with its own lexicon is about its own subject, not the
+ * brand's category, so the category topics of the brand's map never widen it. */
+export function signalStudyCutRulesV1(cut: SignalStudyTemplateV1["rules"]["cut"], own_lexicon: boolean): SignalStudyTemplateV1["rules"]["cut"] {
+  if (!own_lexicon) return cut;
+  const { or_category_topic: _topics, ...rest } = cut;
+  return rest;
+}
+/** A cut that is not the brand's lexicon over private people: it is worked out once, when its study starts, and kept with
+ * the study (its own lexicon, other voices or the topics of the category). */
+export function signalStudyCutIsScopedV1(cut: Partial<Pick<SignalStudyTemplateV1["rules"]["cut"], "also_voices" | "or_category_topic">> & { lexicon_terms?: string[] }): boolean {
+  return Boolean(cut.lexicon_terms?.length || cut.or_category_topic || Object.keys(cut.also_voices ?? {}).length);
+}
+/** The topics of the category in a catalog of the listening loop: domain `category`. A topic folded into another one
+ * holds no members of its own, so its domain does not matter. Read from stored JSON: anything malformed is skipped. */
+export function signalStudyCategoryTopicKeysV1(catalog: unknown): string[] {
+  return [...new Set((Array.isArray(catalog) ? catalog : []).flatMap((topic: { topic_key?: unknown; domain?: unknown }) =>
+    typeof topic?.topic_key === "string" && topic.domain === "category" ? [topic.topic_key] : []))].sort();
+}
 /** Lines a study raises for itself. Each one carries the blind evidence that justifies it: the precision the direction
  * had at the template's line, and the digest of the answer key of the blind package that measured it. */
 export type SignalStudyDirectionLinesV1 = Record<string, { line: number; precision_at_template_line: number; blind_package_sha256: string }>;
@@ -153,6 +204,14 @@ export function signalStudyRulesWithLinesV1(rules: SignalStudyTemplateV1["rules"
 /** The line a direction counts from: its own when the template gives it one. */
 export function signalStudyDirectionLineV1(rules: Pick<SignalStudyTemplateV1["rules"], "direction_min_probability" | "direction_min_probability_by">, direction: string): number | undefined {
   return rules.direction_min_probability_by?.[direction] ?? rules.direction_min_probability;
+}
+/** The same rules with no direction under the common line: a direction whose own line is lower takes the common one.
+ * A study shows its balance of directions at both, so a change of balance can be told from a change of line. */
+export function signalStudyCommonLineRulesV1<T extends Pick<SignalStudyTemplateV1["rules"], "direction_min_probability" | "direction_min_probability_by">>(rules: T): T {
+  const floor = rules.direction_min_probability;
+  if (!rules.direction_min_probability_by || floor === undefined) return rules;
+  return { ...rules, direction_min_probability_by: Object.fromEntries(Object.entries(rules.direction_min_probability_by)
+    .flatMap(([direction, line]) => typeof line === "number" ? [[direction, Math.max(line, floor)]] : [])) };
 }
 /** The SQL for the figure a template reads its direction lines on, over an answer aliased `direction`. */
 export function signalStudyDirectionProbabilitySqlV1(rules: Pick<SignalStudyTemplateV1["rules"], "direction_probability_of">): string {
@@ -215,22 +274,28 @@ export type SignalStudyAxesV1 = { direction: string; target: string; use: string
   /** True when that uncounted direction is sure enough to help discover motives. */
   discovery: boolean;
   /** Where the root is counted: the study subject, a competitor (reported apart), an alternative, or not at all. */
-  aggregate: "subject" | "competitor" | "alternative" | "figurative_or_ironic" | "other" };
+  aggregate: "subject" | "competitor" | "alternative" | "figurative_or_ironic" | "other";
+  /** Counted toward a category subject through a brand of the category named as the product. Reported apart. */
+  competitor_as_category: boolean };
 /** Reads the three answers of a root. When the subject is an alternative, rejecting
  * the conventional category counts as moving toward the alternative. */
 export function resolveSignalStudyAxesV1(subject: SignalStudySubjectV1, given: { direction: string; target: string; use: string; direction_probability?: number | null },
   rules?: Pick<SignalStudyTemplateV1["rules"], "direction_min_probability">
-    & Partial<Pick<SignalStudyTemplateV1["rules"], "group_use" | "group_uses" | "direction_discovery_min_probability" | "direction_min_probability_by">>): SignalStudyAxesV1 {
+    & Partial<Pick<SignalStudyTemplateV1["rules"], "group_use" | "group_uses" | "direction_discovery_min_probability" | "direction_min_probability_by" | "competitor_as_category">>): SignalStudyAxesV1 {
   const counted = signalStudyGroupUsesV1(rules);
   const line = rules ? signalStudyDirectionLineV1(rules, given.direction) : undefined;
   const weak = line !== undefined && given.direction !== "none" && (given.direction_probability ?? 0) < line;
   const answers = { ...given, direction: weak ? "none" : given.direction };
   const inverted = subject.kind === "alternative" && answers.target === "category" && answers.direction === "barrier" && answers.use === "literal";
+  // A brand named as the product (r16b-v3.6 on) is still a competing brand unless it counts toward a category subject.
+  const competitor = answers.target === "competitor_brand" || answers.target === "competitor_as_product";
+  const asCategory = answers.target === "competitor_as_product" && subject.kind === "category" && rules?.competitor_as_category === true;
+  const aggregate: SignalStudyAxesV1["aggregate"] = answers.use === "figurative_or_ironic" ? "figurative_or_ironic" : !counted.includes(answers.use) ? "other"
+    : competitor && !asCategory ? "competitor" : answers.target === "alternative" && subject.kind !== "alternative" ? "alternative" : "subject";
   return { source_direction: given.direction, direction_probable: weak ? given.direction : null,
     discovery: weak && rules?.direction_discovery_min_probability !== undefined && (given.direction_probability ?? 0) >= rules.direction_discovery_min_probability,
     direction: inverted ? "trigger" : answers.direction, target: answers.target, use: answers.use, alternative_inverted: inverted,
-    aggregate: answers.use === "figurative_or_ironic" ? "figurative_or_ironic" : !counted.includes(answers.use) ? "other"
-      : answers.target === "competitor_brand" ? "competitor" : answers.target === "alternative" && subject.kind !== "alternative" ? "alternative" : "subject" };
+    aggregate, competitor_as_category: asCategory && aggregate === "subject" };
 }
 /** Roots that enter motive discovery: a direction, counted or sure enough to help discover, about the subject, in a use
  * that counts. Pooled across directions. */

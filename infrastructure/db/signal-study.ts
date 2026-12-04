@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_TB_TEMPLATE_V3_5, type SignalStudyDirectionLinesV1,
+  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   type SignalListeningAskedQuestionV1, type SignalListeningConfigurationV1, type SignalListeningItemV1, type SignalStudyLayerV1,
   type SignalStudyPermissionV1, type SignalStudySubjectV1, type SignalStudyTemplateV1, type SignalStudyWordingV1,
@@ -9,6 +9,8 @@ import {
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
+import { SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
+import { signalListeningEditsInternalsV1 as edits } from "./signal-listening-edits";
 import { getMassLabelingStudyPolicyV1, updateMassLabelingStudyPolicyV1 } from "./signal-mass-labeling-study-policy";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -24,6 +26,10 @@ const json = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => 
 export const SIGNAL_STUDY_MIN_CAP_MICRO_USD_V1 = 6_000_000;
 
 export type SignalStudyCutV1 = { voice: "individual"; promotion_max: number; exclude_hashtag_only: true; require_category_lexicon: true;
+  /** Other voices counted as people speaking, each with its ceiling of promotion (template r16b-v3.6 on). */
+  also_voices?: Partial<Record<string, number>>;
+  /** Also the posts the map places in a confirmed topic of the category, worked out when the study starts. */
+  or_category_topic?: true;
   /** Optional period, as ISO timestamps. Without it the whole corpus is the cut. */
   start_at: string | null; end_at: string | null;
   /** The study's own lexicon. With it the cut is the posts these terms match, not the ones the brand's lexicon matches. */
@@ -63,7 +69,7 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
   if (typeof args.name !== "string" || !args.name.trim() || args.name.length > 200) fail("study_request_invalid", 422);
   let subject: SignalStudySubjectV1, template: SignalStudyTemplateV1, lexicon: string[] | null, lines: SignalStudyDirectionLinesV1 | null;
   try {
-    subject = validateSignalStudySubjectV1(args.subject); template = validateSignalStudyTemplateV1(args.template ?? SIGNAL_STUDY_TB_TEMPLATE_V3_5);
+    subject = validateSignalStudySubjectV1(args.subject); template = validateSignalStudyTemplateV1(args.template ?? SIGNAL_STUDY_TB_TEMPLATE_V3_6);
     lexicon = args.lexicon_terms === undefined || args.lexicon_terms === null ? null : validateSignalStudyLexiconV1(args.lexicon_terms);
     lines = args.direction_lines === undefined || args.direction_lines === null ? null : validateSignalStudyDirectionLinesV1(args.direction_lines, template.rules);
   } catch { fail("study_request_invalid", 422); }
@@ -81,14 +87,15 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
     if (!target) fail("listening_population_required");
     const { stored, configuration, configuration_digest, policy_revision } = await shared.compose(client, args.workspace_id);
     if (!lexicon && !configuration.lexicon_terms.length) fail("listening_lexicon_required", 422);
-    const cut: SignalStudyCutV1 = { ...template.rules.cut, start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}) };
+    const cut: SignalStudyCutV1 = { ...signalStudyCutRulesV1(template.rules.cut, Boolean(lexicon)), start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}) };
     // The cut is read from the base listening answers (who speaks, and whether it is promotion). Without them it would be
     // empty and the study would finish with nothing in it, so the brand is asked to listen first.
     const base = compileSignalListeningConfigurationV1(configuration).base;
     const baseIds = await shared.questionIds(client, args.workspace_id, [base.voice.question_digest, base.promotion.question_digest]);
     const voiceId = baseIds.get(base.voice.question_digest), promotionId = baseIds.get(base.promotion.question_digest);
-    // With its own lexicon the cut is only known once the study starts and matches it; the base answers are still required.
-    if (voiceId === undefined || promotionId === undefined || (!lexicon && !(await client.query(`SELECT 1 FROM (${shared.consumerRootsSql(3)}) consumer LIMIT 1`,
+    // A scoped cut (its own lexicon, the category topics people corrected, or voices beyond individuals) is only known once
+    // the study starts and reads it; the plain consumer cut cannot see it, so only the base answers are required then.
+    if (voiceId === undefined || promotionId === undefined || (!signalStudyCutIsScopedV1(cut) && !(await client.query(`SELECT 1 FROM (${shared.consumerRootsSql(3)}) consumer LIMIT 1`,
       [args.workspace_id, target.map_id, voiceId, promotionId, SIGNAL_LISTENING_CONSUMER_CUT_V1.voice, cut.promotion_max, policy_revision])).rows.length)) {
       fail("study_listening_required");
     }
@@ -104,9 +111,10 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
 }
 
 /**
- * Counts a finished study again under the rules of today's template, without asking anything: the new study keeps the
- * subject, the cut, the motives and their questions of the finished one, and starts where the layer is read. It is for a
- * change of rules that leaves every question as it was, such as a line of direction; if a question differs it refuses.
+ * Counts a finished study again, without asking anything: the new study keeps the subject, the cut, the motives and their
+ * questions of the finished one, and starts where the layer is read. It is for a change of rules that leaves every
+ * question as it was, such as a line of direction; if a question differs it refuses. Its rules are the study's own
+ * template unless another one is passed.
  */
 export async function recountSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; source_study_id: string; name: string;
   cap_micro_usd: number; idempotency_key: string; direction_lines?: unknown; template?: unknown }) {
@@ -122,7 +130,8 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     if (!source) fail("study_not_found", 404);
     let template: SignalStudyTemplateV1, lines: SignalStudyDirectionLinesV1 | null;
     try {
-      template = validateSignalStudyTemplateV1(args.template ?? SIGNAL_STUDY_TB_TEMPLATE_V3_5);
+      // The study's own template unless another one is passed. One whose questions differ is refused just below.
+      template = validateSignalStudyTemplateV1(args.template ?? source.methodology);
       lines = args.direction_lines === undefined || args.direction_lines === null ? null : validateSignalStudyDirectionLinesV1(args.direction_lines, template.rules);
     } catch { fail("study_request_invalid", 422); }
     // Every question has to be the one already answered, read the same way, or the motives and their members would not be these.
@@ -140,7 +149,9 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
       || JSON.stringify(signalStudyGroupUsesV1(asked)) !== JSON.stringify(signalStudyGroupUsesV1(ran))) fail("study_recount_widens_the_count", 422);
     const { direction_lines: _earlier, ...kept } = source.cut;
     const cut: SignalStudyCutV1 = { ...kept, ...(lines ? { direction_lines: lines } : {}) }, id = randomUUID();
-    const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
+    // The scope travels with the posts it kept, so the count says what its cut was made of.
+    const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done", "lexicon_matched", "scope_lexicon",
+      "category_topics"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,jsonb_build_object('idempotency_key',$13::text,'recount_of',$14::text))`,
       [id, args.workspace_id, source.base_map_id, source.configuration_id, source.lexicon_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(source.subject),
@@ -240,17 +251,25 @@ type Cut = { sql: string; params: unknown[] };
 async function cutOf(database: Queryable, study: SignalStudyV1): Promise<Cut> {
   const compiled = compileSignalListeningConfigurationV1(await studyConfiguration(database, study));
   const ids = await shared.questionIds(database, study.workspace_id, [compiled.base.voice.question_digest, compiled.base.promotion.question_digest]);
-  const own = Boolean(study.cut.lexicon_terms?.length);
+  // A scoped cut was worked out when its study started and is kept with it: its own lexicon, or the brand's widened with
+  // the topics of the category. The brand's lexicon over private people is read where the listening keeps it.
+  const own = signalStudyCutIsScopedV1(study.cut);
+  const voices = Object.entries(study.cut.also_voices ?? {}).filter((entry): entry is [string, number] => typeof entry[1] === "number");
   const base = [study.workspace_id, study.base_map_id, ids.get(compiled.base.voice.question_digest) ?? -1, ids.get(compiled.base.promotion.question_digest) ?? -1,
-    SIGNAL_LISTENING_CONSUMER_CUT_V1.voice, study.cut.promotion_max, own ? study.id : study.lexicon_revision, study.cut.start_at, study.cut.end_at];
+    SIGNAL_LISTENING_CONSUMER_CUT_V1.voice, study.cut.promotion_max, own ? study.id : study.lexicon_revision, study.cut.start_at, study.cut.end_at,
+    ...(voices.length ? [JSON.stringify(Object.fromEntries(voices))] : [])];
+  // Other voices count with their own ceiling of promotion; private people keep the cut's. Without them the SQL is the one
+  // studies made before r16b-v3.6 ran with, word for word.
+  const speaks = voices.length ? "(voice.choice=$5 OR $10::jsonb ? voice.choice)" : "voice.choice=$5";
+  const ceiling = voices.length ? "COALESCE(($10::jsonb->>voice.choice)::real,$6)" : "$6";
   // Same consumer rule either way; only the lexicon that says what the posts are about changes.
   const consumer = own ? `SELECT item.root_id FROM signal_mass_labeling_items item
     JOIN signal_study_lexicon_matches lexical ON lexical.study_id=$7::uuid AND lexical.root_id=item.root_id
     JOIN signal_mass_labeling_root_segments segment ON segment.map_id=item.map_id AND segment.root_id=item.root_id
     JOIN signal_listening_answers voice ON voice.question_id=$3 AND voice.root_id=item.root_id AND voice.workspace_id=item.workspace_id
-      AND voice.choice=$5 AND voice.input_sha=decode(substr(item.input_digest,8),'hex')
+      AND ${speaks} AND voice.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers promotion ON promotion.question_id=$4 AND promotion.root_id=item.root_id
-      AND promotion.workspace_id=item.workspace_id AND promotion.probability<=$6 AND promotion.input_sha=decode(substr(item.input_digest,8),'hex')
+      AND promotion.workspace_id=item.workspace_id AND promotion.probability<=${ceiling} AND promotion.input_sha=decode(substr(item.input_digest,8),'hex')
     WHERE item.workspace_id=$1 AND item.map_id=$2 AND NOT segment.hashtag_only` : shared.consumerRootsSql(3);
   return { params: base, sql: `SELECT consumer.root_id FROM (${consumer}) consumer
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=consumer.root_id
@@ -273,6 +292,53 @@ export async function matchSignalStudyLexiconV1(database: Database, study: Signa
     await heartbeat();
   }
   return (await database.query<{ matched: number }>("SELECT count(*)::int matched FROM signal_study_lexicon_matches WHERE study_id=$1", [study.id])).rows[0]!.matched;
+}
+/** Where the topics of the category were read: the last round of the last finished listening loop on the study's map. */
+export type SignalStudyCategoryTopicsV1 = { cycle_id: string; round_id: string; topics: number };
+const studyMatches = async (database: Queryable, study_id: string) =>
+  (await database.query<{ matched: number }>("SELECT count(*)::int matched FROM signal_study_lexicon_matches WHERE study_id=$1", [study_id])).rows[0]!.matched;
+const lastOrdinal = async (database: Queryable, study: SignalStudyV1) => (await database.query<{ last: number | null }>(
+  "SELECT max(ordinal)::int last FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2", [study.workspace_id, study.base_map_id])).rows[0]!.last ?? 0;
+/**
+ * First part of a scoped cut: the posts its lexicon names, kept with the study. Its own lexicon when it has one, the
+ * brand's otherwise. In pages, for the same reason as the study's own lexicon. Returns how many posts the study holds.
+ */
+export async function matchSignalStudyScopeLexiconV1(database: Database, study: SignalStudyV1, heartbeat: () => Promise<unknown> = async () => undefined, page = 4000): Promise<number> {
+  if (study.cut.lexicon_terms?.length) return (await matchSignalStudyLexiconV1(database, study, heartbeat, page))!;
+  const last = await lastOrdinal(database, study);
+  for (let from = 0; from < last; from += page) {
+    await database.query(`INSERT INTO signal_study_lexicon_matches(study_id,root_id)
+      SELECT $1,item.root_id FROM signal_mass_labeling_items item
+      JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$4::int AND lexical.root_id=item.root_id AND lexical.matched
+      WHERE item.workspace_id=$2 AND item.map_id=$3 AND item.ordinal>$5 AND item.ordinal<=$6 ON CONFLICT DO NOTHING`,
+      [study.id, study.workspace_id, study.base_map_id, study.lexicon_revision, from, from + page]);
+    await heartbeat();
+  }
+  return studyMatches(database, study.id);
+}
+/**
+ * Second part, when the cut asks for it: the posts the reviewed map places in a topic of the category, added to the
+ * study's. The map is read as people see it on the Topics page: the last round of the last finished listening loop,
+ * members over its approval line or as the loop decided, with every correction and merge people made after it, which
+ * prevail. Only when that loop is on the study's map; otherwise nothing is added and `source` is null, so the study can
+ * say so. One statement, as the page reads it, with nested loops off.
+ */
+export async function matchSignalStudyCategoryTopicsV1(database: Database, study: SignalStudyV1, heartbeat: () => Promise<unknown> = async () => undefined):
+  Promise<{ matched: number; source: SignalStudyCategoryTopicsV1 | null }> {
+  // A study with its own lexicon is not about the brand's category: its topics never widen that cut.
+  if (study.cut.lexicon_terms?.length || !study.cut.or_category_topic) return { matched: await studyMatches(database, study.id), source: null };
+  const source = await shared.transaction(database, async client => {
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    const map = await edits.finalMap(client, study.workspace_id);
+    if (!map || map.base_map_id !== study.base_map_id) return null;
+    const category = signalStudyCategoryTopicKeysV1(map.catalog);
+    if (category.length) await client.query(`WITH ${edits.EFFECTIVE} INSERT INTO signal_study_lexicon_matches(study_id,root_id)
+      SELECT DISTINCT $7::uuid,effective.root_id FROM effective WHERE effective.topic_key=ANY($8::text[]) ON CONFLICT DO NOTHING`,
+      [study.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...edits.pairs(map.merged), study.id, category]);
+    return { cycle_id: map.cycle_id, round_id: map.round_id, topics: category.length };
+  });
+  await heartbeat();
+  return { matched: await studyMatches(database, study.id), source };
 }
 /** Writes the layer each motive took from its posts. Wording, questions and centres are left as they are. */
 export async function setSignalStudyMotiveLayersV1(database: Database, study: Pick<SignalStudyV1, "id" | "lease_token">,
