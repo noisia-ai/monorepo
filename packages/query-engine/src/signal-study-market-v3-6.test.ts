@@ -40,13 +40,20 @@ test("a template asks where the speaker is exactly when its cut counts a market,
   assert.throws(() => validateSignalStudyTemplateV1(otherOptions));
   const twice = { ...plain, axes: [...plain.axes, plain.axes.find(axis => axis.role === "market")] };
   assert.throws(() => validateSignalStudyTemplateV1(twice));
+  // Three roles and a market are not enough: direction, target and use are always asked.
+  const noUse = { ...plain, axes: plain.axes.filter(axis => axis.role !== "use") };
+  assert.throws(() => validateSignalStudyTemplateV1(noUse), /study_template_invalid/u);
   assert.throws(() => validateSignalStudyTemplateV1({ ...plain, rules: { ...plain.rules, cut: { ...plain.rules.cut, market: { page_min_known: 2, page_min_share: 0.3 } } } }));
 });
 
 test("the countries of a market are ISO codes the runtime can name, in upper case, without repeats", () => {
   assert.deepEqual(validateSignalStudyCountriesV1(["pt", "NZ", " nz "]), { countries: ["NZ", "PT"], names: ["New Zealand", "Portugal"] });
   assert.deepEqual(validateSignalStudyCountriesV1([]), { countries: [], names: [] });
-  for (const wrong of [["ZZ"], ["XX"], ["NZL"], ["N1"], "NZ", [1], Array.from({ length: 11 }, () => "NZ")]) assert.throws(() => validateSignalStudyCountriesV1(wrong), JSON.stringify(wrong));
+  for (const wrong of [["ZZ"], ["XX"], ["NZL"], ["N1"], "NZ", [1], Array.from({ length: 33 }, () => "NZ")]) assert.throws(() => validateSignalStudyCountriesV1(wrong), JSON.stringify(wrong));
+  // A brand may have up to 32 countries, and a study that names none inherits them all.
+  const brand = ["AR", "AT", "AU", "BE", "BO", "BR", "CA", "CH", "CL", "CO", "CR", "DE", "DK", "EC", "ES", "FI", "FR", "GB", "GT", "HN", "IE", "IT",
+    "MX", "NL", "NO", "NZ", "PA", "PE", "PT", "PY", "SE", "UY"];
+  assert.equal(validateSignalStudyCountriesV1(brand).countries.length, 32);
 });
 
 test("a cut counts its market only with the template's rule and a country for each name", () => {

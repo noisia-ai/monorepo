@@ -99,7 +99,10 @@ const templateSchema = z.object({
 export type SignalStudyTemplateV1 = z.infer<typeof templateSchema>;
 export function validateSignalStudyTemplateV1(value: unknown): SignalStudyTemplateV1 {
   const parsed = templateSchema.safeParse(value);
-  if (!parsed.success || new Set(parsed.data.axes.map(axis => axis.role)).size !== parsed.data.axes.length || new Set(parsed.data.layers.map(layer => layer.key)).size !== 5) {
+  const roles = new Set(parsed.success ? parsed.data.axes.map(axis => axis.role) : []);
+  // Every study asks direction, target and use; the market question is the only one a template may leave out.
+  if (!parsed.success || roles.size !== parsed.data.axes.length || !(["direction", "target", "use"] as const).every(role => roles.has(role))
+    || new Set(parsed.data.layers.map(layer => layer.key)).size !== 5) {
     throw new Error("study_template_invalid");
   }
   // The market question and the market of the cut go together, and its options say where the speaker is.
@@ -289,9 +292,11 @@ export function compileSignalStudyAxesV1(template: SignalStudyTemplateV1, subjec
   return Object.fromEntries(entries) as SignalStudyAxesQuestionsV1;
 }
 const regionNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "code" });
+/** As many countries as a brand may have: a study inherits the brand's countries when it names none of its own. */
+export const SIGNAL_STUDY_MAX_COUNTRIES_V1 = 32;
 /** The countries of a study's market: ISO 3166 alpha-2 codes, upper case, each one a country the runtime can name. */
 export function validateSignalStudyCountriesV1(value: unknown): SignalStudyMarketV1 {
-  const parsed = z.array(z.string().trim().regex(/^[A-Za-z]{2}$/u)).max(10).safeParse(value);
+  const parsed = z.array(z.string().trim().regex(/^[A-Za-z]{2}$/u)).max(SIGNAL_STUDY_MAX_COUNTRIES_V1).safeParse(value);
   if (!parsed.success) throw new Error("study_countries_invalid");
   const countries = [...new Set(parsed.data.map(code => code.toUpperCase()))].sort();
   const names = countries.map(code => regionNames.of(code) ?? code);
