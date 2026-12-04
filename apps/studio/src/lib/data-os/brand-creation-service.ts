@@ -29,7 +29,9 @@ import { forbidden, validationError } from "@/lib/api/responses";
 import { buildBrandDataOsFieldSpecs, type BrandDataOsFieldSpecs } from "@/lib/data-os/field-specs";
 import { buildAutomaticBrandContextText } from "@/lib/data-os/brand-automatic-knowledge";
 import { brandCreationRequestDigestV1, storedBrandCreationRequestDigestV1 } from "@/lib/data-os/brand-creation-idempotency";
-import { brandCreationIntakeErrorResponse, brandCreationIntakeV1, writeBrandCreationIntakeV1 } from "@/lib/data-os/brand-creation-intake";
+import {
+  brandCreationIntakeErrorResponse, brandCreationIntakeV1, findBrandCreationIntakeV1, writeBrandCreationIntakeV1
+} from "@/lib/data-os/brand-creation-intake";
 import { signalBrandOsCanonicalSnapshotHashV1 } from "@/lib/data-os/signal-governance-control-plane";
 import { ensureBrandContextAfterCommittedMutationV1 } from "@/lib/data-os/signal-brand-context-preparation";
 import { provisionBrandContextPolicyAfterCreationV1 } from "@/lib/data-os/brand-context-policy-provisioning";
@@ -355,6 +357,11 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
 
       return { brand: createdBrand, signalWorkspace, replayed: false };
     });
+
+    // A replay writes nothing, but its answer still names the engagement the first creation made.
+    if (created.replayed && prepared.intake) {
+      createdIntake = await findBrandCreationIntakeV1(pool, { actorUserId: actor.id, brandId: created.brand.id, intake: prepared.intake });
+    }
 
     const processingPolicy = await provisionBrandContextPolicyAfterCreationV1({
       brandId: created.brand.id,

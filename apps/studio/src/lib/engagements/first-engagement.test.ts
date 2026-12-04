@@ -47,6 +47,11 @@ test("the request carries the call only together with the reading that was made 
 test("the creation form sends the first engagement with the brand, and only the team is shown it", () => {
   const form = read("../../components/brands/BrandOsForm.tsx");
   assert.match(form, /const first = clientContext \? \{ intake: undefined \} : firstEngagementIntake\(firstEngagement\);/u);
+  // While the call is being saved, priced or read, the brand cannot be created: by the button or by the keyboard.
+  assert.match(form, /if \(callBusy\) \{ setError\(tCall\("waitForCall"\)\); return; \}/u);
+  assert.match(form, /type="submit" disabled=\{isSubmitting \|\| callBusy\}/u);
+  assert.match(form, /onBusyChange=\{setCallBusy\}/u);
+  assert.match(read("../../components/engagements/CallIntake.tsx"), /useEffect\(\(\) => \{ onBusyChange\(busy !== null\); \}, \[busy, onBusyChange\]\);/u);
   // A missing name is said before anything is sent.
   const refusal = form.indexOf('if ("error" in first) { setError(tCall("titleRequired")); return; }'), sent = form.indexOf('fetch("/api/brands"');
   assert.ok(refusal > 0 && sent > refusal);

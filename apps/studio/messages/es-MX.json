@@ -5898,6 +5898,7 @@
       "passed": "Listo: {brand, plural, one {# dato de la marca pasó} other {# datos de la marca pasaron}} al formulario y {brief, plural, one {# respuesta quedará} other {# respuestas quedarán}} en el brief del encargo. Revisa los campos antes de crear la marca.",
       "unplaced": "No se pudo pasar: {fields}. Elígelo a mano en el formulario.",
       "titleRequired": "Ponle nombre al encargo: la llamada y lo que aceptaste se guardan con él.",
+      "waitForCall": "Espera a que termine de guardarse o leerse la llamada antes de crear la marca.",
       "brandFields": {
         "organization_name": "Organización",
         "brand_name": "Marca",

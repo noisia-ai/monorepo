@@ -7,7 +7,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 
 import { brandCreationRequestDigestV1 } from "./brand-creation-idempotency";
-import { brandCreationIntakeV1, pgClientOnDrizzle, writeBrandCreationIntakeV1 } from "./brand-creation-intake";
+import { brandCreationIntakeV1, findBrandCreationIntakeV1, pgClientOnDrizzle, writeBrandCreationIntakeV1 } from "./brand-creation-intake";
 import { createBrandSchema } from "../validation/brand";
 
 const team = { id: "11111111-1111-4111-8111-111111111111", primaryRole: "noisia_admin", userType: "noisia_internal" };
@@ -75,6 +75,28 @@ test("the service writes the intake only when there is one, and the operator scr
   assert.ok(service.lastIndexOf("replayed: true };") < write && write < service.indexOf("return { brand: createdBrand, signalWorkspace, replayed: false };"));
   const operator = readFileSync(path.resolve(import.meta.dirname, "../../../../../scripts/signal-operator/run.ts"), "utf8");
   assert.equal(/\bintake\b\s*:/u.test(operator), false);
+});
+
+test("a replayed creation writes nothing and still names the engagement the first one made", async () => {
+  const service = readFileSync(path.resolve(import.meta.dirname, "brand-creation-service.ts"), "utf8");
+  // After the transaction, only on a replay that carried an engagement, and before the steps that can fail after the commit.
+  const lookup = service.indexOf("if (created.replayed && prepared.intake) {\n      createdIntake = await findBrandCreationIntakeV1(pool, ");
+  assert.ok(lookup > service.indexOf("return { brand: createdBrand, signalWorkspace, replayed: false };"));
+  assert.ok(lookup < service.indexOf("await provisionBrandContextPolicyAfterCreationV1({"));
+  assert.equal(service.match(/findBrandCreationIntakeV1\(/gu)?.length, 1);
+
+  const prepared = await brandCreationIntakeV1({ actor: team, database: untouched, raw: { engagement: { kind: "brand_study", title: "  Estudio de categoría ", answers: {} } } });
+  assert.ok("intake" in prepared && prepared.intake);
+  const asked: Array<{ text: string; values: unknown[] }> = [];
+  const database = (rows: Array<{ engagement_id: string }>) => ({ query: async (text: string, values: unknown[]) => { asked.push({ text, values }); return { rows }; } });
+  const scope = { actorUserId: team.id, brandId: "66666666-6666-4666-8666-666666666666", intake: prepared.intake };
+  assert.deepEqual(await findBrandCreationIntakeV1(database([{ engagement_id: "77777777-7777-4777-8777-777777777777" }]), scope),
+    { engagement_id: "77777777-7777-4777-8777-777777777777" });
+  // It is found by what the request says it is, the oldest first: the one written with the brand. It reads and nothing else.
+  assert.deepEqual(asked[0]!.values, [scope.brandId, team.id, "brand_study", "Estudio de categoría"]);
+  assert.match(asked[0]!.text, /^SELECT id::text AS engagement_id FROM brand_engagements\s+WHERE brand_id=\$1::uuid AND created_by_user_id=\$2::uuid AND kind=\$3 AND btrim\(title\)=\$4 ORDER BY created_at, id LIMIT 1$/u);
+  // A first creation that carried no engagement has none to name.
+  assert.equal(await findBrandCreationIntakeV1(database([]), scope), null);
 });
 
 test("only the team opens an engagement with a brand, and the brief is checked against its template", async () => {

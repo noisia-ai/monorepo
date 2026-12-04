@@ -1,7 +1,7 @@
 "use client";
 
 import { useFormatter, useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { FIRST_ENGAGEMENT_KINDS, type FirstEngagement } from "@/lib/engagements/first-engagement";
 import type { TranscriptIntakeEstimate, TranscriptIntakeResult } from "@/lib/engagements/transcript-intake-service";
@@ -29,8 +29,10 @@ const ATTEMPT_CLOSED = ["agent_run_failed", "agent_call_failed", "agent_answer_i
  * before asking; the agent's reading comes back with what it cost; and
  * nothing reaches the form until the person ticks it and passes it on.
  */
-export function CallIntake({ disabled, onBrandFields, onChange, value }: {
+export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, value }: {
   disabled: boolean;
+  /** Told while the call is being saved, priced or read, so the form is not sent in the middle of it. */
+  onBusyChange: (busy: boolean) => void;
   /** Places the accepted brand fields in the form. Returns the ones it could not place. */
   onBrandFields: (fields: CallBrandFields) => IntakeBrandField[];
   /** Changes the engagement from what it is at that moment, so a name typed while a request travels is never overwritten. */
@@ -57,6 +59,8 @@ export function CallIntake({ disabled, onBrandFields, onChange, value }: {
   const newAttempt = () => setRetries((current) => ({ ...current, [slot]: (current[slot] ?? 0) + 1 }));
   // The last attempt went out and nobody knows how it ended. It was counted at its cap.
   const [unknown, setUnknown] = useState(false);
+
+  useEffect(() => { onBusyChange(busy !== null); }, [busy, onBusyChange]);
 
   const usd = (micro: number) => format.number(micro / 1_000_000, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const briefLabel = (key: string) => (briefs.has(`fields.${key}.label`) ? briefs(`fields.${key}.label`) : key);

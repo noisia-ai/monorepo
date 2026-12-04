@@ -5898,6 +5898,7 @@
       "passed": "Done: {brand, plural, one {# brand detail was} other {# brand details were}} passed to the form and {brief, plural, one {# answer} other {# answers}} will be kept in the engagement's brief. Check the fields before creating the brand.",
       "unplaced": "Could not be passed: {fields}. Choose it by hand in the form.",
       "titleRequired": "Name the engagement: the call and what you accepted are kept with it.",
+      "waitForCall": "Wait until the call has been saved or read before creating the brand.",
       "brandFields": {
         "organization_name": "Organization",
         "brand_name": "Brand",

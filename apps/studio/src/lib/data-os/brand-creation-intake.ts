@@ -124,6 +124,24 @@ export async function writeBrandCreationIntakeV1(tx: DrizzleExecutor, args: { ac
   return { engagement_id: engagement.id };
 }
 
+/**
+ * On a replay of a creation that carried an engagement: the engagement the
+ * first creation made, so the answer names it again and the form opens the
+ * same brief. It is looked for by what the request says it is (this brand,
+ * this person, this type and name) and the oldest one is taken, which is the
+ * one written with the brand. Nothing is written.
+ */
+export async function findBrandCreationIntakeV1(
+  database: { query(text: string, values: unknown[]): Promise<{ rows: Array<{ engagement_id: string }> }> },
+  args: { actorUserId: string; brandId: string; intake: BrandCreationIntakeV1 }
+) {
+  const row = (await database.query(
+    `SELECT id::text AS engagement_id FROM brand_engagements
+     WHERE brand_id=$1::uuid AND created_by_user_id=$2::uuid AND kind=$3 AND btrim(title)=$4 ORDER BY created_at, id LIMIT 1`,
+    [args.brandId, args.actorUserId, args.intake.kind, args.intake.title])).rows[0];
+  return row ? { engagement_id: row.engagement_id } : null;
+}
+
 /** A refusal of the engagement or the transcript undoes the whole creation and is answered as itself. */
 export function brandCreationIntakeErrorResponse(error: unknown) {
   return error instanceof BrandEngagementError || error instanceof BrandCallTranscriptError

@@ -49,6 +49,8 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
   const preparation = useBrandContextPreparation(false);
   // The brand's first engagement and the call it came from. Only the team sees it; a client creating its own brand has none.
   const [firstEngagement, setFirstEngagement] = useState(() => emptyFirstEngagement());
+  // The call is being saved, priced or read. Creating the brand now would leave the call and a paid reading behind.
+  const [callBusy, setCallBusy] = useState(false);
   const [brandValue, setBrandValue] = useState("");
   const [displayNameValue, setDisplayNameValue] = useState("");
   const [organizationValue, setOrganizationValue] = useState("");
@@ -170,6 +172,7 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    if (callBusy) { setError(tCall("waitForCall")); return; }
     const first = clientContext ? { intake: undefined } : firstEngagementIntake(firstEngagement);
     if ("error" in first) { setError(tCall("titleRequired")); return; }
     setIsSubmitting(true);
@@ -228,7 +231,8 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
   return (
     <form className="new-study-shell brand-os-shell admin-brand-intake" onKeyDown={preventImplicitSubmit} onSubmit={onSubmit}>
       {clientContext ? null : (
-        <CallIntake disabled={isSubmitting} onBrandFields={placeCallBrandFields} onChange={setFirstEngagement} value={firstEngagement} />
+        <CallIntake disabled={isSubmitting} onBrandFields={placeCallBrandFields} onBusyChange={setCallBusy} onChange={setFirstEngagement}
+          value={firstEngagement} />
       )}
       <section className="admin-section admin-intake-section admin-intake-section--raised">
         <div className="new-study-section-head">
@@ -437,7 +441,7 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
             <Icon name="alert" size={14} /> {error}
           </p>
         )}
-        <button className="admin-button admin-button--primary" type="submit" disabled={isSubmitting}>
+        <button className="admin-button admin-button--primary" type="submit" disabled={isSubmitting || callBusy}>
           {isSubmitting ? (
             <>
               <Icon name="spinner" size={14} /> {t("creating")}
