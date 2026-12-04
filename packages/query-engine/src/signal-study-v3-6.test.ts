@@ -9,7 +9,7 @@ import {
 } from "./signal-study-v1";
 
 const category: SignalStudySubjectV1 = { kind: "category", name: "sparkling water", category: "sparkling water", own_brand: "Brand One", competitors: ["Brand Two"], alternatives: [] };
-const brand: SignalStudySubjectV1 = { ...category, kind: "brand", name: "Brand One" };
+const brand: SignalStudySubjectV1 = { ...category, kind: "own_brand", name: "Brand One" };
 
 test("every earlier template reads the same under the stricter cut, and r16b-v3.5 is the file it was", () => {
   for (const earlier of [SIGNAL_STUDY_TB_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V2, SIGNAL_STUDY_TB_TEMPLATE_V3, SIGNAL_STUDY_TB_TEMPLATE_V3_2, SIGNAL_STUDY_TB_TEMPLATE_V3_3,
