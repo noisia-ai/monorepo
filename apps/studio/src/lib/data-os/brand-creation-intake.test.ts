@@ -64,13 +64,15 @@ test("the request a brand is created with is the same with and without an intake
 test("the service writes the intake only when there is one, and the operator script sends none", () => {
   const service = readFileSync(path.resolve(import.meta.dirname, "brand-creation-service.ts"), "utf8");
   assert.match(service, /const prepared = await brandCreationIntakeV1\(\{ actor, database: pool, raw: rawInput\.intake \}\);/u);
-  assert.match(service, /const intake = prepared\.intake\s+\? await writeBrandCreationIntakeV1\(tx, /u);
+  assert.match(service, /if \(prepared\.intake\) \{\s+createdIntake = await writeBrandCreationIntakeV1\(tx, /u);
   assert.equal(service.match(/writeBrandCreationIntakeV1\(/gu)?.length, 1);
   // It is checked before the transaction opens, and written as the last thing inside it.
   assert.ok(service.indexOf("brandCreationIntakeV1({") < service.indexOf("await db.transaction(async (tx) =>"));
   assert.ok(service.indexOf("writeBrandCreationIntakeV1(tx,") > service.indexOf("snapshotHash: signalBrandOsCanonicalSnapshotHashV1("));
-  // A replay of the same creation does not add a second engagement.
-  assert.equal(service.match(/replayed: true, intake: null/gu)?.length, 2);
+  // A replay of the same creation returns before that point, so it does not add a second engagement.
+  const write = service.indexOf("writeBrandCreationIntakeV1(tx,");
+  assert.equal(service.match(/replayed: true \};/gu)?.length, 2);
+  assert.ok(service.lastIndexOf("replayed: true };") < write && write < service.indexOf("return { brand: createdBrand, signalWorkspace, replayed: false };"));
   const operator = readFileSync(path.resolve(import.meta.dirname, "../../../../../scripts/signal-operator/run.ts"), "utf8");
   assert.equal(/\bintake\b\s*:/u.test(operator), false);
 });

@@ -75,6 +75,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
   const prepared = await brandCreationIntakeV1({ actor, database: pool, raw: rawInput.intake });
   if ("response" in prepared) return prepared.response;
 
+  let createdIntake: { engagement_id: string } | null = null;
   try {
     const created = await db.transaction(async (tx) => {
       if (clientCreation.allowed && !await lockClientBrandCreationAuthorityV1(tx, {
@@ -107,7 +108,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
             brandId: existingBrand.id,
             workspaceMetadata: existingWorkspace.metadata
           })) throw new BrandCreationIdempotencyConflict();
-          return { brand: existingBrand, signalWorkspace: existingWorkspace, replayed: true, intake: null };
+          return { brand: existingBrand, signalWorkspace: existingWorkspace, replayed: true };
         }
       }
       let organizationId = parsed.data.organization_id;
@@ -187,7 +188,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
           brandId: existingBrand.id,
           workspaceMetadata: existingWorkspace.metadata
         })) throw new BrandCreationIdempotencyConflict();
-        return { brand: existingBrand, signalWorkspace: existingWorkspace, replayed: true, intake: null };
+        return { brand: existingBrand, signalWorkspace: existingWorkspace, replayed: true };
       }
 
       const signalWorkspace = await initializeBrandSignalWorkspace(tx, {
@@ -347,10 +348,12 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
         })
       });
 
-      const intake = prepared.intake
-        ? await writeBrandCreationIntakeV1(tx, { actorUserId: actor.id, brandId: createdBrand.id, intake: prepared.intake })
-        : null;
-      return { brand: createdBrand, signalWorkspace, replayed: false, intake };
+      // Last thing inside the transaction, and only on a first creation: a replay returned above adds nothing.
+      if (prepared.intake) {
+        createdIntake = await writeBrandCreationIntakeV1(tx, { actorUserId: actor.id, brandId: createdBrand.id, intake: prepared.intake });
+      }
+
+      return { brand: createdBrand, signalWorkspace, replayed: false };
     });
 
     const processingPolicy = await provisionBrandContextPolicyAfterCreationV1({
@@ -375,8 +378,8 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
       },
       brand_context_preparation: preparation,
       brand_context_policy: processingPolicy,
-      replayed: created.replayed,
-      ...(created.intake ? { intake: created.intake } : {})
+      ...(createdIntake ? { intake: createdIntake } : {}),
+      replayed: created.replayed
     }, { status: 201 });
   } catch (err) {
     if (err instanceof ClientBrandCreationAuthorityChanged) return clientBrandScopeForbidden();
