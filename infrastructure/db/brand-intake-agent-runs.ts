@@ -296,6 +296,22 @@ export async function loadBrandIntakeAgentRunV1(args: { database: Database; acto
   });
 }
 
+/**
+ * A receipt of the person asking, whatever it was for. A call made before the
+ * brand exists (reading a transcript) has no brand to be read through, so it
+ * is read through who made it. Someone else's answers like one that does not exist.
+ */
+export async function loadOwnBrandIntakeAgentRunV1(args: { database: Database; actor_user_id: string; run_id: string }) {
+  if (!UUID.test(args.run_id)) fail("agent_run_not_found", 404);
+  return transaction(args.database, async client => {
+    await authorizeTeam(client, args.actor_user_id);
+    const row = (await client.query<Row>(
+      `SELECT ${COLUMNS} FROM brand_intake_agent_runs WHERE id=$1::uuid AND actor_user_id=$2::uuid`, [args.run_id, args.actor_user_id])).rows[0];
+    if (!row) fail("agent_run_not_found", 404);
+    return run(row);
+  });
+}
+
 /** The receipts of a brand, newest first, and what they add up to. Only the team reads them. */
 export async function listBrandIntakeAgentRunsV1(args: { database: Database; actor_user_id: string; brand_id: string; limit?: number }) {
   if (!UUID.test(args.brand_id)) fail("agent_scope_invalid", 422);
