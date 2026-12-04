@@ -72,6 +72,11 @@ export function brandCallTranscriptFileNameV1(value: unknown) {
   return name || "transcript.pdf";
 }
 
+/** Whether this person may upload at all. Asked before a file is put in storage, so a refusal leaves nothing behind. */
+export async function authorizeBrandCallTranscriptUploadV1(args: { database: Database; actor_user_id: string }) {
+  await transaction(args.database, client => authorizeTeam(client, args.actor_user_id));
+}
+
 /** Records a file that is already in private storage. The key is the caller's; it is never built from the file name. */
 export async function registerBrandCallTranscriptV1(args: {
   database: Database; actor_user_id: string; id: string; file_name: unknown; storage_key: string; sha256: string; size_bytes: number;

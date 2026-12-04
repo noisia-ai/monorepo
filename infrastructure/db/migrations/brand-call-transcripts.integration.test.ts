@@ -3,7 +3,7 @@ import test from "node:test";
 import type { Pool, PoolClient } from "pg";
 
 import {
-  BrandCallTranscriptError, brandCallTranscriptFileNameV1, linkBrandCallTranscriptWithClientV1, loadBrandCallTranscriptV1,
+  authorizeBrandCallTranscriptUploadV1, BrandCallTranscriptError, brandCallTranscriptFileNameV1, linkBrandCallTranscriptWithClientV1, loadBrandCallTranscriptV1,
   recordBrandCallTranscriptTextV1, registerBrandCallTranscriptV1
 } from "../brand-call-transcripts";
 import { BRAND_INTAKE_AGENT_MODEL_V1, reserveBrandIntakeAgentRunV1 } from "../brand-intake-agent-runs";
@@ -59,7 +59,10 @@ test("a transcript belongs to its uploader until it is tied to a brand, and then
     // Only the team uploads, and only a sane file is recorded.
     for (const client of [ids.actors.firstAdmin, ids.actors.viewer, ids.actors.suspended]) {
       await rejects(registerBrandCallTranscriptV1({ ...file, actor_user_id: client }), "transcript_forbidden", 403);
+      // The same answer is given before the file is stored, so a refusal leaves nothing in storage.
+      await rejects(authorizeBrandCallTranscriptUploadV1({ database, actor_user_id: client }), "transcript_forbidden", 403);
     }
+    await authorizeBrandCallTranscriptUploadV1({ database, actor_user_id: uploader });
     await rejects(registerBrandCallTranscriptV1({ ...file, size_bytes: 20 * 1024 * 1024 + 1 }), "transcript_invalid", 422);
     await rejects(registerBrandCallTranscriptV1({ ...file, sha256: "nope" }), "transcript_invalid", 422);
     const created = await registerBrandCallTranscriptV1(file);
