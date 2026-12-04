@@ -138,7 +138,7 @@ export async function listBrandClientAccessV1(args: Scope & { database: Database
 
 export type BrandAccessAuditEventV1 = {
   access_level: string | null; actor_email: string | null; actor_name: string | null; created_at: string;
-  event: "invited" | "invitation_revoked" | "invitation_accepted" | "access_granted" | "access_revoked";
+  event: "invited" | "invitation_revoked" | "invitation_accepted" | "account_placed" | "access_granted" | "access_revoked";
   id: string; role: string | null; subject_email: string;
 };
 
@@ -201,6 +201,8 @@ export async function inviteBrandClientV1(args: Scope & { database: Database; em
         role = asked;
         await client.query("UPDATE users SET organization_id=$2::uuid, primary_role=$3, user_type='client' WHERE id=$1::uuid",
           [person.id, scope.organization_id, role]);
+        // Placing an account in a client is a change of its own, with its own line: which account, by whom, as what.
+        await record(client, { brand_id: args.brand_id, event: "account_placed", subject_email: email, subject_user_id: person.id, role, actor_user_id: args.actor_user_id });
       }
       const level = BRAND_CLIENT_ACCESS_LEVEL_V1[role];
       const current = (await client.query<{ revoked_at: Date | null }>(

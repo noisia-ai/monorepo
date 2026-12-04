@@ -5831,6 +5831,7 @@
         "invited": "{actor} invitó a {email} como {role}.",
         "invitation_revoked": "{actor} retiró la invitación de {email}.",
         "invitation_accepted": "{email} entró por primera vez y su invitación quedó aceptada.",
+        "account_placed": "{actor} colocó la cuenta de {email} en este cliente como {role}. Se había registrado sola y no pertenecía a ninguno.",
         "access_granted": "{actor} dio acceso a {email} como {role}.",
         "access_revoked": "{actor} quitó el acceso de {email}."
       }

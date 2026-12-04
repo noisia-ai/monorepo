@@ -91,6 +91,10 @@ test("every text of the screen exists in both languages, and every refusal it na
   const screen = read("../../components/access/BrandAccessManager.tsx");
   const known = /const KNOWN_ERRORS = \[([\s\S]*?)\];/u.exec(screen)![1]!.match(/"[a-z_]+"/gu)!.map((code) => code.slice(1, -1));
   assert.deepEqual([...known, "default"].sort(), Object.keys(es.BrandAccess.errors).sort());
+  // Every kind of line the log can hold has its sentence.
+  const kinds = /event text NOT NULL CHECK \(event IN \(([^)]+)\)\)/u.exec(read("../../../../../infrastructure/db/migrations/0303_brand_client_access.sql"))![1]!
+    .match(/'[a-z_]+'/gu)!.map((kind) => kind.slice(1, -1));
+  assert.deepEqual(kinds.sort(), Object.keys(es.BrandAccess.log.events).sort());
   // Every refusal the database can give for a change is one the screen has words for.
   const database = read("../../../../../infrastructure/db/brand-client-access.ts");
   const codes = [...new Set([...database.matchAll(/fail\("(access_[a-z_]+)"/gu)].map((match) => match[1]!))];

@@ -5831,6 +5831,7 @@
         "invited": "{actor} invited {email} as {role}.",
         "invitation_revoked": "{actor} withdrew the invitation of {email}.",
         "invitation_accepted": "{email} signed in for the first time and their invitation was accepted.",
+        "account_placed": "{actor} placed the account of {email} in this client as {role}. It had signed up alone and belonged to none.",
         "access_granted": "{actor} gave access to {email} as {role}.",
         "access_revoked": "{actor} removed the access of {email}."
       }

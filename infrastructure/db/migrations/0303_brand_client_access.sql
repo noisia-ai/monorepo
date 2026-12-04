@@ -56,14 +56,15 @@ CREATE TRIGGER invitation_brand_grants_no_truncate BEFORE TRUNCATE
 
 -- One row per change to who can see a brand: an invitation sent or taken
 -- back, an invitation accepted by a first sign-in, access given to someone who
--- already had an account, access removed. The person is named by email, which
+-- already had an account, access removed, and an account that had signed up
+-- alone being placed in the client by the team. The person is named by email, which
 -- is what the team typed and what stays readable if the account changes.
 -- `actor_user_id` is empty only when nobody acted: the invited person's own
 -- first sign-in.
 CREATE TABLE IF NOT EXISTS access_audit_events (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
  brand_id uuid NOT NULL REFERENCES brands(id),
- event text NOT NULL CHECK (event IN ('invited', 'invitation_revoked', 'invitation_accepted', 'access_granted', 'access_revoked')),
+ event text NOT NULL CHECK (event IN ('invited', 'invitation_revoked', 'invitation_accepted', 'account_placed', 'access_granted', 'access_revoked')),
  subject_email text NOT NULL CHECK (char_length(subject_email) BETWEEN 3 AND 320 AND subject_email = lower(subject_email)),
  subject_user_id uuid REFERENCES users(id),
  invitation_id uuid REFERENCES invitations(id),

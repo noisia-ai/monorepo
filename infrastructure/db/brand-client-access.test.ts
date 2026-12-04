@@ -60,5 +60,5 @@ test("the module never deletes, and never asks anything of the identity provider
   assert.equal(/DELETE FROM|TRUNCATE/u.test(code), false);
   assert.equal(/kinde|fetch\(/iu.test(code), false);
   // Every change writes its line in the log inside the same transaction.
-  assert.equal(code.split("await record(client, {").length - 1, 6);
+  assert.equal(code.split("await record(client, {").length - 1, 7);
 });

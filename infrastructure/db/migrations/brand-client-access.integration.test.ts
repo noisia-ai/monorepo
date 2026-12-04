@@ -176,7 +176,11 @@ test("the team gives a client email a brand, takes it back, and every change is 
     const of = (email: string) => log.filter((row) => row.subject_email === email).map((row) => row.event).reverse();
     assert.deepEqual(of("nueva.persona@casa-ejemplo.test"), ["invited", "invitation_accepted", "access_revoked", "access_granted"]);
     assert.deepEqual(of("otra@casa-ejemplo.test"), ["invited", "invitation_revoked", "invited"]);
-    assert.deepEqual(of("suelta@casa-ejemplo.test"), ["access_granted"]);
+    // Placing an account that had signed up alone is said on its own line, before the access it then got, with who did it.
+    assert.deepEqual(of("suelta@casa-ejemplo.test"), ["account_placed", "access_granted"]);
+    const placement = log.find((row) => row.event === "account_placed")!;
+    assert.deepEqual([placement.role, placement.actor_email], ["client_admin", await emailOf(admin)]);
+    assert.equal(log.filter((row) => row.event === "account_placed").length, 1, "nobody else was placed: the others already belonged to this client");
     assert.equal(log.find((row) => row.event === "invitation_accepted")!.actor_email, null, "nobody acted: it was the person's own first sign-in");
     assert.equal(log.find((row) => row.event === "access_revoked")!.actor_email, await emailOf(admin));
     assert.ok(log.every((row, index) => index === 0 || log[index - 1]!.created_at >= row.created_at));
