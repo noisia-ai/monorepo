@@ -33,7 +33,8 @@ export function CallIntake({ disabled, onBrandFields, onChange, value }: {
   disabled: boolean;
   /** Places the accepted brand fields in the form. Returns the ones it could not place. */
   onBrandFields: (fields: CallBrandFields) => IntakeBrandField[];
-  onChange: (value: FirstEngagement) => void;
+  /** Changes the engagement from what it is at that moment, so a name typed while a request travels is never overwritten. */
+  onChange: (update: (current: FirstEngagement) => FirstEngagement) => void;
   value: FirstEngagement;
 }) {
   const t = useTranslations("Engagements.call");
@@ -47,8 +48,13 @@ export function CallIntake({ disabled, onBrandFields, onChange, value }: {
   const [ticks, setTicks] = useState<{ brand: string[]; brief: string[] }>({ brand: [], brief: [] });
   const [passed, setPassed] = useState<{ brand: number; brief: number; unplaced: IntakeBrandField[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  // One key per attempt. The same key is sent again if the network fails, so a retry never pays twice.
-  const [attempt, setAttempt] = useState(() => crypto.randomUUID());
+  // One key per attempt at reading one call for one kind of brief. The same key is sent again if the network fails, and
+  // again if the person leaves that kind and comes back to it: the stored answer returns and nothing is paid twice.
+  const [seed] = useState(() => crypto.randomUUID());
+  const [retries, setRetries] = useState<Record<string, number>>({});
+  const slot = `${call?.id ?? "none"}:${value.kind}`;
+  const attempt = `${seed}:${slot}:${retries[slot] ?? 0}`;
+  const newAttempt = () => setRetries((current) => ({ ...current, [slot]: (current[slot] ?? 0) + 1 }));
   // The last attempt went out and nobody knows how it ended. It was counted at its cap.
   const [unknown, setUnknown] = useState(false);
 
@@ -68,7 +74,7 @@ export function CallIntake({ disabled, onBrandFields, onChange, value }: {
         setError(KNOWN_ERRORS.includes(code) ? code : "default");
         // An attempt whose end is unknown keeps its key, so nothing asks again by itself: the person decides to start over.
         if (CHARGE_UNKNOWN.includes(code)) setUnknown(true);
-        if (ATTEMPT_CLOSED.includes(code)) setAttempt(crypto.randomUUID());
+        if (ATTEMPT_CLOSED.includes(code)) newAttempt();
         // The cost changed since the estimate: the person looks at it again before paying.
         if (code === "agent_estimate_stale" || code === "agent_estimate_required") setEstimate(null);
         return null;
@@ -85,8 +91,7 @@ export function CallIntake({ disabled, onBrandFields, onChange, value }: {
   /** What was read and accepted belongs to one call and one kind of brief. A new call or another kind starts clean. */
   function startOver(next: Partial<FirstEngagement>) {
     setEstimate(null); setResult(null); setTicks({ brand: [], brief: [] }); setPassed(null); setUnknown(false); setError(null);
-    setAttempt(crypto.randomUUID());
-    onChange({ ...value, answers: {}, agent_fields: [], run_id: null, ...next });
+    onChange((current) => ({ ...current, answers: {}, agent_fields: [], run_id: null, ...next }));
   }
 
   async function upload(file: File) {
@@ -120,7 +125,7 @@ export function CallIntake({ disabled, onBrandFields, onChange, value }: {
       // Nothing starts ticked. A backed passage says the words are in the call, not that the
       // proposal follows from them: the person reads each one and ticks what they agree with.
       setTicks({ brand: [], brief: [] });
-      onChange({ ...value, transcript_id: answer.transcript_id, run_id: answer.run_id, answers: {}, agent_fields: [] });
+      onChange((current) => ({ ...current, transcript_id: answer.transcript_id, run_id: answer.run_id, answers: {}, agent_fields: [] }));
     }
     setBusy(null);
   }
@@ -130,10 +135,10 @@ export function CallIntake({ disabled, onBrandFields, onChange, value }: {
     const brand = result.proposal.brand.filter((item) => item.verified && ticks.brand.includes(item.field));
     const brief = result.proposal.brief.filter((item) => item.verified && ticks.brief.includes(item.field));
     const unplaced = onBrandFields(Object.fromEntries(brand.map((item) => [item.field, item.value])));
-    onChange({
-      ...value, transcript_id: result.transcript_id, run_id: result.run_id,
+    onChange((current) => ({
+      ...current, transcript_id: result.transcript_id, run_id: result.run_id,
       answers: Object.fromEntries(brief.map((item) => [item.field, item.value])), agent_fields: brief.map((item) => item.field)
-    });
+    }));
     setPassed({ brand: brand.length - unplaced.length, brief: brief.length, unplaced });
   }
 
@@ -169,7 +174,7 @@ export function CallIntake({ disabled, onBrandFields, onChange, value }: {
         <label className="new-study-field">
           <span>{t("name")}</span>
           <input className="filter-input new-study-input" disabled={disabled} maxLength={200} placeholder={t("namePlaceholder")} value={value.title}
-            onChange={(event) => onChange({ ...value, title: event.target.value })} />
+            onChange={(event) => { const title = event.target.value; onChange((current) => ({ ...current, title })); }} />
         </label>
       </div>
 
@@ -212,7 +217,7 @@ export function CallIntake({ disabled, onBrandFields, onChange, value }: {
           ) : <span />}
           {unknown ? (
             <button className="admin-button" disabled={locked} type="button"
-              onClick={() => { setAttempt(crypto.randomUUID()); setEstimate(null); setUnknown(false); setError(null); }}>
+              onClick={() => { newAttempt(); setEstimate(null); setUnknown(false); setError(null); }}>
               {t("startOver")}
             </button>
           ) : estimate?.allowed ? (

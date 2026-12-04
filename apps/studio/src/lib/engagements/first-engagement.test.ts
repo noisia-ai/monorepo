@@ -73,8 +73,15 @@ test("on the screen nothing is ticked for the person, an unbacked proposal canno
   // An attempt whose end is unknown keeps its key; only the person starts a new one.
   assert.match(screen, /if \(CHARGE_UNKNOWN\.includes\(code\)\) setUnknown\(true\);/u);
   assert.match(screen, /const ATTEMPT_CLOSED = \["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"\];/u);
+  // The key belongs to one call read for one kind of brief: coming back to a kind that was already paid for returns its answer.
+  assert.match(screen, /const slot = `\$\{call\?\.id \?\? "none"\}:\$\{value\.kind\}`;/u);
+  assert.match(screen, /const attempt = `\$\{seed\}:\$\{slot\}:\$\{retries\[slot\] \?\? 0\}`;/u);
+  assert.equal(screen.includes("crypto.randomUUID()"), true);
+  assert.equal(screen.split("crypto.randomUUID()").length - 1, 1, "only the seed is random; a new key is a deliberate step");
   // Another kind of brief, or another call, drops what was read for the earlier one.
-  assert.match(screen, /onChange\(\{ \.\.\.value, answers: \{\}, agent_fields: \[\], run_id: null, \.\.\.next \}\)/u);
+  assert.match(screen, /onChange\(\(current\) => \(\{ \.\.\.current, answers: \{\}, agent_fields: \[\], run_id: null, \.\.\.next \}\)\)/u);
+  // Every change starts from the engagement as it is then: a name typed while a request travels is kept.
+  assert.equal(screen.includes("...value"), false);
   assert.match(screen, /onChange=\{\(event\) => startOver\(\{ kind: event\.target\.value \}\)\}/u);
 });
 
