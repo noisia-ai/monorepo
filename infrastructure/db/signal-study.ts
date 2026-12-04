@@ -150,7 +150,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     const cut: SignalStudyCutV1 = { ...kept, ...(lines ? { direction_lines: lines } : {}) }, id = randomUUID();
     // The scope travels with the posts it kept, so the count says what its cut was made of.
     const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done", "lexicon_matched", "scope_lexicon",
-      "category_topics", "grouping", "motive_support"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
+      "category_topics", "grouping", "motive_support", "motive_support_before_contrast"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,jsonb_build_object('idempotency_key',$13::text,'recount_of',$14::text))`,
       [id, args.workspace_id, source.base_map_id, source.configuration_id, source.lexicon_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(source.subject),

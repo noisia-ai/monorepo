@@ -198,25 +198,35 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     // A study made when the layer was read before the motives were confirmed stopped at `layers_coded` without its first
     // pass. It takes it here; for a study that already has it, this only reads the finished run.
     if (study.step === "layers_coded" && await jevPass(database, study, "study_motives_v1", 1, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
-    if (state.contrast_done) {
-      // The rewritten motives are asked again; everything else is already in the cache.
-      if (await jevPass(database, study, "study_motives_v1", 2, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
-      await advanceSignalStudyV1(database, study, "members_confirmed");
-      return "continue";
-    }
-    const motives = await listSignalStudyMotivesV1(database, study.id), memberships = await readSignalStudyMembershipsV1(database, study);
-    // Before anything is paid for them, a motive too small to stand, or the same reason as a larger one, is set aside, once.
     const supported = rules.motive_min_mentions !== undefined || rules.motive_min_share !== undefined || rules.motive_merge_overlap !== undefined;
-    if (supported && state.motive_support === undefined) {
+    // Each motive with the posts of the subject confirmed for it, and the motives that fall short of the support the rules ask.
+    const measureSupport = async () => {
+      const motives = await listSignalStudyMotivesV1(database, study.id), memberships = await readSignalStudyMembershipsV1(database, study);
       const subject = new Set((await readSignalStudyAxesV1(database, study)).filter(row => { const read = resolveSignalStudyAxesV1(study.subject, row, rules);
         return read.direction !== "none" && read.aggregate === "subject"; }).map(row => row.root_id));
       const members = new Map<string, Set<string>>();
       for (const row of memberships) if (subject.has(row.root_id)) members.set(row.motive_key, (members.get(row.motive_key) ?? new Set()).add(row.root_id));
       const support = signalStudyMotiveSupportV1({ motive_keys: motives.map(motive => motive.motive_key), members, subject_roots: subject.size, rules });
-      await setAsideSignalStudyMotivesV1(database, study, motives.map(motive => motive.motive_key).filter(key => !support.kept.includes(key)), study.step,
-        { motive_support: { ...support, subject_roots: subject.size } });
+      return { aside: motives.map(motive => motive.motive_key).filter(key => !support.kept.includes(key)), support: { ...support, subject_roots: subject.size } };
+    };
+    if (state.contrast_done) {
+      // The rewritten motives are asked again; everything else is already in the cache.
+      if (await jevPass(database, study, "study_motives_v1", 2, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
+      // A rewritten motive is narrower: it may keep too few posts to stand, or the same posts as another. Its support is
+      // measured again on what it kept, and the study moves on in the same transaction that sets it aside.
+      if (!supported) { await advanceSignalStudyV1(database, study, "members_confirmed"); return "continue"; }
+      const measured = await measureSupport();
+      await setAsideSignalStudyMotivesV1(database, study, measured.aside, "members_confirmed",
+        { motive_support: { ...measured.support, after_contrast: true }, motive_support_before_contrast: state.motive_support ?? null });
       return "continue";
     }
+    // Before anything is paid for them, a motive too small to stand, or the same reason as a larger one, is set aside, once.
+    if (supported && state.motive_support === undefined) {
+      const measured = await measureSupport();
+      await setAsideSignalStudyMotivesV1(database, study, measured.aside, study.step, { motive_support: measured.support });
+      return "continue";
+    }
+    const motives = await listSignalStudyMotivesV1(database, study.id), memberships = await readSignalStudyMembershipsV1(database, study);
     const sizes = count(memberships.map(row => row.motive_key));
     // Layers are not read yet: here only a motive that holds more than half of the cut is rewritten.
     const dominance = signalStudyDominanceV1({ template, directed_roots: state.directed_roots ?? 0, layer_roots: {},
@@ -415,7 +425,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       counted_below_the_common_line: [...subjectRoots].filter(root => atCommon.get(root)!.direction === "none").length },
     layer_stability: study.state.layer_stability ?? null, checks: study.state.checks ?? null, naming: study.state.naming ?? null,
     // Motives set aside before the result: too small, the same reason as a larger one, or not about consuming the subject.
-    ...(study.state.motive_support ? { motive_support: study.state.motive_support } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
+    ...(study.state.motive_support ? { motive_support: study.state.motive_support } : {}),
+    ...(study.state.motive_support_before_contrast ? { motive_support_before_contrast: study.state.motive_support_before_contrast } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
     motives: motiveRows, layers,
     competitor: { mentions: directed.filter(row => axes.get(row.root_id)!.aggregate === "competitor").length,
       motives: motiveRows.filter(motive => motive.competitor_mentions > 0).map(motive => ({ motive_key: motive.motive_key, mentions: motive.competitor_mentions })) },
