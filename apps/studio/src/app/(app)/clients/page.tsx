@@ -8,6 +8,7 @@ import {
 } from "@/components/admin/AdminWorkspacePrimitives";
 import { requireTeamUser } from "@/lib/auth/app-guards";
 import { listOrganizationsForAdmin } from "@/lib/data/team";
+import { APP_NEW_BRAND_PATH } from "@/lib/navigation/app-navigation";
 
 export const dynamic = "force-dynamic";
 
@@ -19,7 +20,7 @@ export default async function ClientsPage() {
     <div className="admin-workspace-page">
       <AdminWorkspaceHeader
         actions={(
-          <Link className="admin-button admin-button--primary" href="/brands/new" prefetch={false}>
+          <Link className="admin-button admin-button--primary" href={APP_NEW_BRAND_PATH} prefetch={false}>
             <Plus aria-hidden size={15} weight="bold" />{t("newBrand")}
           </Link>
         )}

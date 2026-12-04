@@ -236,6 +236,13 @@ const VALID = `valid AS MATERIALIZED (
     AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
   LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=(SELECT scoped.cycle_id FROM signal_listening_rounds scoped WHERE scoped.id=$3) AND decided.question_id=topic.question_id AND decided.root_id=answer.root_id AND decided.input_sha=answer.input_sha
   WHERE topic.round_id=$3)`;
+/**
+ * The planner believes `valid` holds one row: it cannot estimate the join on the digest of the text. With that belief it
+ * joins `valid` to itself, and to the category, with nested loops, and the work grows with the square of the answers: a
+ * map of 28 thousand posts did not finish inside the statement timeout. A hash or merge join reads each side once
+ * whatever the estimate says, so nested loops are discouraged in the transactions that join `valid` to something.
+ */
+export const SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 = "SET LOCAL enable_nestloop=off";
 /** A pair of topics the classifier settles post by post, as a round carries it. */
 export type SignalListeningRoundPairV1 = { left: string; right: string; question_id: number; jaccard?: number | null };
 const roundPairs = (round: Pick<SignalListeningRoundV1, "review">) => ((round.review as { pairs?: SignalListeningRoundPairV1[] } | null)?.pairs ?? []);
@@ -322,7 +329,8 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
   const client = await database.connect();
   try {
     await client.query("BEGIN"); await client.query("SET TRANSACTION READ ONLY");
-    const population = (await client.query<{ roots: number; category_roots: number; orphan_roots: number; orphan_roots_probable: number }>(`WITH ${VALID}, ${CATEGORY}
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    const population =(await client.query<{ roots: number; category_roots: number; orphan_roots: number; orphan_roots_probable: number }>(`WITH ${VALID}, ${CATEGORY}
       SELECT (SELECT count(*)::int FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2) roots,
         (SELECT count(*)::int FROM category) category_roots,
         (SELECT count(*)::int FROM category WHERE NOT EXISTS(SELECT 1 FROM valid WHERE valid.root_id=category.root_id AND valid.ok)) orphan_roots,
@@ -380,9 +388,17 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
 
 /** Roots about the category that no topic of the round accepted. Identifiers only: one pass over the answers. */
 export async function listSignalListeningOrphanRootsV1(database: Database, cycle: SignalListeningCycleV1, round: Pick<SignalListeningRoundV1, "id">): Promise<string[]> {
-  return (await database.query<{ root_id: string }>(`WITH ${VALID}, ${CATEGORY}, accepted AS MATERIALIZED (SELECT DISTINCT root_id FROM valid WHERE ok)
-    SELECT category.root_id FROM category LEFT JOIN accepted USING(root_id) WHERE accepted.root_id IS NULL ORDER BY 1`,
-    [cycle.workspace_id, cycle.base_map_id, round.id, cycle.policy.approval, cycle.lexicon_revision])).rows.map(row => row.root_id);
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN"); await client.query("SET TRANSACTION READ ONLY");
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    const roots = (await client.query<{ root_id: string }>(`WITH ${VALID}, ${CATEGORY}, accepted AS MATERIALIZED (SELECT DISTINCT root_id FROM valid WHERE ok)
+      SELECT category.root_id FROM category LEFT JOIN accepted USING(root_id) WHERE accepted.root_id IS NULL ORDER BY 1`,
+      [cycle.workspace_id, cycle.base_map_id, round.id, cycle.policy.approval, cycle.lexicon_revision])).rows.map(row => row.root_id);
+    await client.query("COMMIT");
+    return roots;
+  } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
+  finally { client.release(); }
 }
 /** The classified fragment of each given root and its vector. */
 export async function readSignalListeningRootVectorsV1(database: Database, cycle: SignalListeningCycleV1, root_ids: string[]) {
