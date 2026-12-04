@@ -34,6 +34,7 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
     workspaceId: async () => "workspace",
     listeningEnabled: () => true,
     listeningQuestionKeys: async () => [],
+    catalogTopicKeys: async () => [],
     loadEngagement: async () => ({
       engagement: { id: "engagement", brand_id: "brand", organization_id: "org", kind: "brand_study", title: "Air fryers",
         status: (state.status ?? "approved") as "approved", approved_revision: state.approved === undefined ? 2 : state.approved,
@@ -201,6 +202,16 @@ test("a proposal is not applied once the brief has a newer revision or is no lon
   } };
   await rejects(applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true } }, unapproved), "agent_proposal_stale");
   assert.deepEqual(log, [], "nothing is written for a stale proposal");
+});
+
+test("a topic whose key already names a topic in any map of the brand is skipped, and the rest is still applied", async () => {
+  const asked: string[][] = [];
+  const { deps, saved } = harness({ catalogTopicKeys: async (_workspace, candidates) => { asked.push(candidates); return ["recalls"]; } });
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
+  const applied = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true, topics: ["recalls"], questions: ["stance"] } }, deps);
+  assert.deepEqual(asked, [["recalls"]]);
+  assert.deepEqual(saved.policy?.interests.map((interest) => interest.key), ["price"]);
+  assert.deepEqual([applied.category_applied, applied.topics_added, applied.topics_skipped, applied.questions_added], [true, [], ["recalls"], ["stance"]]);
 });
 
 test("applying nothing writes nothing, and a receipt of another engagement is not found", async () => {

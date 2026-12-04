@@ -43,6 +43,11 @@ type ListeningQuestion = {
 
 export type BrandOsProposalDeps = {
   brandName(brand_id: string): Promise<string | null>;
+  /**
+   * Which of these keys already name a topic in any map of the workspace, selected or not.
+   * The writer of the study settings refuses an interest with such a key, so they are skipped beforehand.
+   */
+  catalogTopicKeys(workspace_id: string, candidates: string[]): Promise<string[]>;
   callTool(request: BriefToBrandOsRequest): Promise<{ input: unknown; stop_reason: string | null; usage: BrandIntakeAgentUsageV1 }>;
   completeRun(args: { actor_user_id: string; result: Record<string, unknown>; run_id: string; usage: BrandIntakeAgentUsageV1 }): Promise<BrandIntakeAgentRunV1>;
   countTokens(request: BriefToBrandOsRequest): Promise<number>;
@@ -198,7 +203,8 @@ export async function applyBrandOsProposal(scope: Scope & { run_id: string; sele
   // Topics and questions share one space of keys. A topic that took the key of an existing
   // question would leave the listening setup invalid, so both are known before anything is written.
   const questionKeys = await deps.listeningQuestionKeys(workspace_id);
-  const takenKeys = new Set([...RESERVED, ...questionKeys, ...policy.interests.map((interest) => interest.key),
+  const catalogKeys = accepted.topics.length > 0 ? await deps.catalogTopicKeys(workspace_id, accepted.topics.map((topic) => topic.key)) : [];
+  const takenKeys = new Set([...RESERVED, ...questionKeys, ...catalogKeys, ...policy.interests.map((interest) => interest.key),
     ...policy.topics.map((topic) => topic.topic_key)]);
   const knownTerms = new Set(policy.lexicon_terms.map((term) => term.trim().toLowerCase()));
   const newTerms = accepted.lexicon_terms.filter((term) => !knownTerms.has(term.trim().toLowerCase()))
