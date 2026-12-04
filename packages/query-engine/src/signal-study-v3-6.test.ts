@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import seedV35 from "./data/study-templates/triggers-barriers.r16b-v3.5.json";
 import {
-  compileSignalStudyAxesV1, resolveSignalStudyAxesV1, signalStudyCategoryTopicKeysV1, signalStudyCommonLineRulesV1, signalStudyCutIsScopedV1, signalStudyInMotivePoolV1,
+  compileSignalStudyAxesV1, resolveSignalStudyAxesV1, signalStudyCategoryTopicKeysV1, signalStudyCommonLineRulesV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, signalStudyInMotivePoolV1,
   SIGNAL_STUDY_TB_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V2, SIGNAL_STUDY_TB_TEMPLATE_V3, SIGNAL_STUDY_TB_TEMPLATE_V3_2, SIGNAL_STUDY_TB_TEMPLATE_V3_3,
   SIGNAL_STUDY_TB_TEMPLATE_V3_4, SIGNAL_STUDY_TB_TEMPLATE_V3_5 as before, SIGNAL_STUDY_TB_TEMPLATE_V3_6 as template, validateSignalStudyTemplateV1,
   type SignalStudySubjectV1,
@@ -98,6 +98,10 @@ test("only the brand's lexicon over private people is not kept with the study", 
   assert.equal(signalStudyCutIsScopedV1({ ...before.rules.cut, lexicon_terms: ["seltzer"] }), true);
   assert.equal(signalStudyCutIsScopedV1({ ...before.rules.cut, lexicon_terms: [] }), false);
   assert.equal(signalStudyCutIsScopedV1(template.rules.cut), true);
+  // A study with its own lexicon is about its own subject: the brand's category topics do not widen its cut.
+  assert.equal(signalStudyCutRulesV1(template.rules.cut, true).or_category_topic, undefined);
+  assert.equal(signalStudyCutRulesV1(template.rules.cut, false).or_category_topic, true);
+  assert.deepEqual(signalStudyCutRulesV1(before.rules.cut, true), before.rules.cut);
   assert.equal(signalStudyCutIsScopedV1({ ...before.rules.cut, also_voices: { unknown: 0.7 } }), true);
 });
 

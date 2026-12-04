@@ -164,6 +164,13 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_5: Readonly<SignalStudyTemplateV1> = va
  * the promotion and the topics of the listening are not asked again.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_6: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV36);
+/** The rules of a study's cut: the template's, except that a study with its own lexicon is about its own subject, not the
+ * brand's category, so the category topics of the brand's map never widen it. */
+export function signalStudyCutRulesV1(cut: SignalStudyTemplateV1["rules"]["cut"], own_lexicon: boolean): SignalStudyTemplateV1["rules"]["cut"] {
+  if (!own_lexicon) return cut;
+  const { or_category_topic: _topics, ...rest } = cut;
+  return rest;
+}
 /** A cut that is not the brand's lexicon over private people: it is worked out once, when its study starts, and kept with
  * the study (its own lexicon, other voices or the topics of the category). */
 export function signalStudyCutIsScopedV1(cut: Partial<Pick<SignalStudyTemplateV1["rules"]["cut"], "also_voices" | "or_category_topic">> & { lexicon_terms?: string[] }): boolean {
