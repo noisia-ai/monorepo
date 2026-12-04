@@ -5100,6 +5100,9 @@
     },
     "form": {
       "title": "New Triggers & Barriers study",
+      "brief": "Starts from a brief",
+      "briefNone": "No brief",
+      "briefOption": "{title} · revision {revision}",
       "help": "The study runs on its own from start to finish, within the spending cap.",
       "name": "Study name",
       "kind": "The subject is",
@@ -5856,6 +5859,7 @@
       }
     },
     "studies": {
+      "start": "Start a study from this brief",
       "title": "Studies that started from this brief",
       "empty": "No study has started from this brief yet.",
       "item": "Study {id} · revision {revision}"

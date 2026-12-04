@@ -5100,6 +5100,9 @@
     },
     "form": {
       "title": "Nuevo estudio de Triggers & Barriers",
+      "brief": "Arranca de un encargo",
+      "briefNone": "Sin encargo",
+      "briefOption": "{title} · revisión {revision}",
       "help": "El estudio corre solo de principio a fin, dentro del tope de gasto.",
       "name": "Nombre del estudio",
       "kind": "El sujeto es",
@@ -5856,6 +5859,7 @@
       }
     },
     "studies": {
+      "start": "Arrancar un estudio desde este encargo",
       "title": "Estudios que arrancaron de este brief",
       "empty": "Todavía ningún estudio arrancó de este brief.",
       "item": "Estudio {id} · revisión {revision}"

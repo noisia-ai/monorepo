@@ -1,4 +1,4 @@
-import { readSignalStudiesV1, requestSignalStudyV1 } from "@noisia/db";
+import { linkStudyToBrandEngagementV1, loadBrandEngagementV1, readSignalStudiesV1, requestSignalStudyV1 } from "@noisia/db";
 import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
 import { studyCreateInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
@@ -13,7 +13,10 @@ async function access(context: Context) {
   if (!isSignalListeningEnabled()) return { response: topicResponse({ error: "listening_not_enabled" }, 404) } as const;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return { response: loaded.response } as const;
-  return { access: { database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id } } as const;
+  return {
+    access: { database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id },
+    brandId: loaded.workspace.subject.type === "brand" ? loaded.workspace.subject.id : null
+  } as const;
 }
 
 /** The studies of the brand, newest first, without their full result. */
@@ -33,7 +36,27 @@ export async function POST(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
   try {
-    const input = studyCreateInputSchemaV1.parse(await request.json());
-    return topicResponse({ contract_version: "signal-study-created-v1", ...await requestSignalStudyV1({ ...resolved.access, ...input }) }, 202);
+    const { engagement, ...input } = studyCreateInputSchemaV1.parse(await request.json());
+    // A study that names a brief is checked against it before the study exists:
+    // the brief must be of this brand, the revision must exist, and only the team ties the two.
+    const brief = engagement ? await briefOfStudy(resolved, engagement) : null;
+    if (brief && "response" in brief) return brief.response;
+    const created = await requestSignalStudyV1({ ...resolved.access, ...input });
+    const linked = brief ? await linkStudyToBrandEngagementV1({ ...brief.scope, study_id: created.study_id, brief_revision: brief.revision })
+      .then(() => true, () => false) : null;
+    return topicResponse({ contract_version: "signal-study-created-v1", ...created, ...(linked === null ? {} : { engagement_linked: linked }) }, 202);
   } catch (error) { return topicError(error, "study_rejected"); }
+}
+
+async function briefOfStudy(
+  resolved: { access: { actor_user_id: string; database: typeof pool }; brandId: string | null },
+  engagement: { id: string; revision: number }
+) {
+  if (!resolved.brandId) return { response: topicResponse({ error: "engagement_not_found" }, 404) } as const;
+  const scope = { database: resolved.access.database, brand_id: resolved.brandId, actor_user_id: resolved.access.actor_user_id, engagement_id: engagement.id };
+  const loaded = await loadBrandEngagementV1(scope);
+  if (!loaded.revisions.some((revision) => revision.revision === engagement.revision)) {
+    return { response: topicResponse({ error: "engagement_revision_conflict" }, 409) } as const;
+  }
+  return { scope, revision: engagement.revision } as const;
 }

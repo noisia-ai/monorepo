@@ -51,3 +51,22 @@ test("a save names the revision and the name it was opened with, and the form is
   const page = readFileSync(path.resolve(import.meta.dirname, "../../app/(app-brand)/brands/[slug]/briefs/[engagementId]/page.tsx"), "utf8");
   assert.equal(page.includes("key={engagement.revision}"), false, "a key by revision rebuilds the form and drops what was being typed");
 });
+
+test("a study that names a brief is checked against it before the study is created", async () => {
+  const { studyCreateInputSchemaV1 } = await import("../data-os/signal-study-api");
+  const base = { name: "Air fryers", cap_micro_usd: 6_000_000, idempotency_key: "study-key-1",
+    subject: { kind: "category", name: "Air fryers", category: "Air fryers", own_brand: "Crisp", competitors: [], alternatives: [] } };
+  assert.equal(studyCreateInputSchemaV1.safeParse(base).success, true, "a study without a brief is still a study");
+  assert.equal(studyCreateInputSchemaV1.safeParse({ ...base, engagement: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", revision: 2 } }).success, true);
+  for (const engagement of [{ id: "not-a-uuid", revision: 1 }, { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", revision: 0 },
+    { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", revision: 1, brand_id: "x" }]) {
+    assert.equal(studyCreateInputSchemaV1.safeParse({ ...base, engagement }).success, false);
+  }
+  const route = readFileSync(path.resolve(import.meta.dirname, "../../app/api/data-os/signal/[workspaceId]/studies/route.ts"), "utf8");
+  const check = route.indexOf("await briefOfStudy(resolved, engagement)"), create = route.indexOf("await requestSignalStudyV1("),
+    link = route.indexOf("linkStudyToBrandEngagementV1({ ...brief.scope");
+  assert.ok(check > 0 && create > check && link > create);
+  // The brief never travels into the study itself, and its brand comes from the workspace, not from the request.
+  assert.match(route, /const \{ engagement, \.\.\.input \} = studyCreateInputSchemaV1\.parse/u);
+  assert.match(route, /brand_id: resolved\.brandId/u);
+});

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { studyCreateInputSchemaV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
@@ -21,7 +21,10 @@ const KINDS = ["category", "own_brand", "alternative"] as const;
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
 /** Brand OS: the studies of this brand. A study applies a methodology to a cut of the same corpus the report listens to. */
-export function Studies({ workspaceId, onAccessDenied, onPromoted }: { workspaceId: string; onAccessDenied?: () => void; onPromoted?: () => void }) {
+export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
+  /** With it, the form offers the brand's approved briefs to start the study from. */
+  brandId?: string; workspaceId: string; onAccessDenied?: () => void; onPromoted?: () => void;
+}) {
   const t = useTranslations("Studies");
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const resource = useMfpResource<List>(endpoint, "signal-studies-v1", undefined, true);
@@ -29,14 +32,34 @@ export function Studies({ workspaceId, onAccessDenied, onPromoted }: { workspace
   const [form, setForm] = useState({ name: "", kind: "category" as typeof KINDS[number], subject: "", category: "", own_brand: "", competitors: "", alternatives: "",
     conventional_category: "", lexicon: "", cap: "6.00" });
   const [open, setOpen] = useState<string | null>(null);
+  const [briefs, setBriefs] = useState<Array<{ approved_revision: number; id: string; title: string }>>([]);
+  const [brief, setBrief] = useState("");
+  useEffect(() => {
+    if (!brandId) return;
+    let live = true;
+    // Only the team may read briefs: for anyone else this answers 403 and the choice is simply not offered.
+    void fetch(`/api/brands/${encodeURIComponent(brandId)}/engagements`).then(response => response.ok ? response.json() : null).then((json: {
+      data?: Array<{ approved_revision: number | null; id: string; status: string; title: string }> } | null) => {
+      if (!live) return;
+      const approved = (json?.data ?? []).flatMap(item => item.status === "approved" && item.approved_revision
+        ? [{ id: item.id, title: item.title, approved_revision: item.approved_revision }] : []);
+      setBriefs(approved);
+      // A link from a brief opens this form with that brief already chosen.
+      const asked = new URLSearchParams(window.location.search).get("brief");
+      if (asked && approved.some(item => item.id === asked)) setBrief(asked);
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [brandId]);
   const list = resource.data?.workspace_id === workspaceId ? resource.data : null;
+  const chosenBrief = briefs.find(item => item.id === brief) ?? null;
   const input = useMemo(() => {
     const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name, cap_micro_usd: Math.round(Number(form.cap) * 1e6),
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
         alternatives: studyNamesFromTextV1(form.alternatives), ...(form.kind === "alternative" ? { conventional_category: form.conventional_category } : {}) },
-      ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}) });
+      ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}),
+      ...(chosenBrief ? { engagement: { id: chosenBrief.id, revision: chosenBrief.approved_revision } } : {}) });
     return parsed.success ? parsed.data : null;
-  }, [form]);
+  }, [form, chosenBrief]);
   if (!list) return resource.loading ? <p role="status">{t("loading")}</p>
     // The feature being off answers 404 and shows nothing; any other failure is said out loud.
     : resource.error && resource.error !== "forbidden" && resource.error !== "listening_not_enabled" ? <p className="team-msg team-msg--error" role="alert">{t("unavailable")}</p> : null;
@@ -64,6 +87,9 @@ export function Studies({ workspaceId, onAccessDenied, onPromoted }: { workspace
       {list.can_run ? <fieldset disabled={create.busy}>
         <legend>{t("form.title")}</legend>
         <p className="admin-drawer-form__hint">{t("form.help")}</p>
+        {briefs.length > 0 ? <label>{t("form.brief")}<select value={brief} onChange={event => setBrief(event.target.value)}>
+          <option value="">{t("form.briefNone")}</option>
+          {briefs.map(item => <option key={item.id} value={item.id}>{t("form.briefOption", { title: item.title, revision: item.approved_revision })}</option>)}</select></label> : null}
         {field("name", 200)}
         <label>{t("form.kind")}<select value={form.kind} onChange={event => setForm(current => ({ ...current, kind: event.target.value as typeof KINDS[number] }))}>
           {KINDS.map(kind => <option key={kind} value={kind}>{t(`kind.${kind}`)}</option>)}</select></label>
