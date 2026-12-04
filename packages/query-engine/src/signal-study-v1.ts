@@ -73,6 +73,17 @@ const templateSchema = z.object({
     random_sample: z.number().int().min(1).max(60), far_sample: z.number().int().min(0).max(20), excerpt_chars: z.number().int().min(80).max(2000),
     blind_passes: z.literal(2), kappa_min: z.number().min(0).max(1), boundary_recode_max: z.literal(1), dominance_max: z.number().min(0).max(1),
     motive_candidates: z.number().int().min(1).max(8), motive_approval_min: z.number().min(0).max(1), verbatims_per_motive: z.number().int().min(0).max(20),
+    /** Posts that pull and posts that hold back are grouped apart, each with its share of the groups: a reason held by few
+     * still gets groups of its own. Naming stays one step over every group, so a reason is never named twice. */
+    group_by_direction: z.literal(true).optional(),
+    /** A motive needs at least this many confirmed posts about the subject, and this share of them, or it is set aside. */
+    motive_min_mentions: z.number().int().min(1).optional(), motive_min_share: z.number().min(0).max(1).optional(),
+    /** Two motives that share this share of the members of the smaller are one reason: the smaller is set aside. */
+    motive_merge_overlap: z.number().gt(0).max(1).optional(),
+    /** Each reading of the layers also says how every post uses the word of the subject. A motive whose posts are literal
+     * in less than this share of the readings is set aside; with it, naming also sets aside groups that are not about
+     * consuming the subject. */
+    motive_literal_min: z.number().min(0).max(1).optional(),
     no_default_layer: z.literal(true), multilayer: z.literal("split"), without_literal_evidence: z.literal("unclear"), output_status: z.literal("directional"),
   }).strict(),
 }).strict();
@@ -297,6 +308,55 @@ export function signalStudyInMotivePoolV1(template: SignalStudyTemplateV1, axes:
   return template.rules.group_directions.includes(direction) && signalStudyGroupUsesV1(template.rules).includes(axes.use) && template.rules.group_targets.includes(axes.target)
     && axes.aggregate === "subject";
 }
+/** The side of the motive pool a post falls on when posts that pull and posts that hold back are grouped apart. A post
+ * that does both pulls: its pull is the part a pool of brakes would bury. */
+export function signalStudyPoolSideV1(axes: SignalStudyAxesV1): "pull" | "brake" {
+  return (axes.discovery ? axes.direction_probable : axes.direction) === "barrier" ? "brake" : "pull";
+}
+export type SignalStudyGroupingSideV1 = { side: "all" | "pull" | "brake"; rows: number[]; groups: number };
+/**
+ * How many groups each part of the pool asks for, given the side of each post. Pooled, as before: one part, grouped
+ * only when it has posts for two groups. Apart: each side takes its share of the least and the most groups, about one
+ * group per `roots_per_group` posts, and never more groups than it can fill to `min_group`; a side with fewer posts
+ * than one group is not grouped. Zero groups means the part is not grouped.
+ */
+export function planSignalStudyGroupingV1(sides: Array<"pull" | "brake">,
+  rules: Pick<SignalStudyTemplateV1["rules"], "roots_per_group" | "min_groups" | "max_groups" | "min_group" | "group_by_direction">): SignalStudyGroupingSideV1[] {
+  const all = sides.map((_, row) => row), total = all.length;
+  if (!rules.group_by_direction) {
+    return [{ side: "all", rows: all, groups: total >= rules.min_group * 2 ? Math.max(rules.min_groups, Math.min(rules.max_groups, Math.round(total / rules.roots_per_group))) : 0 }];
+  }
+  return (["pull", "brake"] as const).map(side => {
+    const rows = all.filter(row => sides[row] === side), share = rows.length / total;
+    if (rows.length < rules.min_group) return { side, rows, groups: 0 };
+    const least = Math.max(1, Math.round(rules.min_groups * share)), most = Math.max(least, Math.round(rules.max_groups * share));
+    return { side, rows, groups: Math.min(Math.max(least, Math.min(most, Math.round(rows.length / rules.roots_per_group))), Math.floor(rows.length / rules.min_group)) };
+  });
+}
+export type SignalStudyMotiveSupportV1 = { threshold: number; kept: string[];
+  merged: Array<{ motive_key: string; into: string; overlap: number; mentions: number }>; too_small: Array<{ motive_key: string; mentions: number }> };
+/**
+ * Which motives stand, from the posts about the subject confirmed for each. Largest first, a motive that shares
+ * `motive_merge_overlap` of its members with a larger one kept before it is the same reason and is set aside; then a
+ * motive under `max(motive_min_mentions, motive_min_share × posts about the subject)` is set aside. Counted on the
+ * classifier's answers, nothing is asked.
+ */
+export function signalStudyMotiveSupportV1(args: { motive_keys: string[]; members: Map<string, Set<string>>; subject_roots: number;
+  rules: Pick<SignalStudyTemplateV1["rules"], "motive_min_mentions" | "motive_min_share" | "motive_merge_overlap"> }): SignalStudyMotiveSupportV1 {
+  const own = (key: string) => args.members.get(key) ?? new Set<string>();
+  const threshold = Math.max(args.rules.motive_min_mentions ?? 0, Math.ceil((args.rules.motive_min_share ?? 0) * args.subject_roots));
+  const order = [...new Set(args.motive_keys)].sort((left, right) => own(right).size - own(left).size || left.localeCompare(right));
+  const standing: string[] = [], merged: SignalStudyMotiveSupportV1["merged"] = [];
+  for (const key of order) {
+    const members = own(key), line = args.rules.motive_merge_overlap;
+    const into = line === undefined || !members.size ? undefined : standing
+      .map(other => ({ other, overlap: [...members].filter(root => own(other).has(root)).length / members.size }))
+      .filter(item => item.overlap >= line).sort((left, right) => right.overlap - left.overlap || own(right.other).size - own(left.other).size)[0];
+    if (into) merged.push({ motive_key: key, into: into.other, overlap: into.overlap, mentions: members.size }); else standing.push(key);
+  }
+  const too_small = standing.filter(key => own(key).size < threshold).map(key => ({ motive_key: key, mentions: own(key).size }));
+  return { threshold, kept: standing.filter(key => own(key).size >= threshold).sort(), merged, too_small };
+}
 export function signalStudyPermissionForLayerV1(template: SignalStudyTemplateV1, layer: SignalStudyLayerV1): SignalStudyPermissionV1 {
   return template.layers.find(item => item.key === layer)!.permission;
 }
@@ -344,9 +404,12 @@ export type SignalStudyWordingV1 = { original_language: string; original: { name
   es: { name: string; definition: string } };
 const studyContext = (subject: SignalStudySubjectV1) => ({ subject: subject.name, subject_kind: subject.kind, category: subject.category, own_brand: subject.own_brand });
 
-export const SIGNAL_STUDY_MOTIVES_SCHEMA_V1 = object({
-  motives: { type: "array", items: object({ key: string, group_keys: strings, original_language: string, original: wordingWire, en: wordingWire, es: wordingWire }) },
-  insufficient_groups: strings });
+const motiveWire = { type: "array", items: object({ key: string, group_keys: strings, original_language: string, original: wordingWire, en: wordingWire, es: wordingWire }) };
+export const SIGNAL_STUDY_MOTIVES_SCHEMA_V1 = object({ motives: motiveWire, insufficient_groups: strings });
+/** The answer the naming step asks for. A template that checks the literal use also asks which groups are not about consuming the subject. */
+export function signalStudyMotivesSchemaV1(template: Pick<SignalStudyTemplateV1, "rules">) {
+  return template.rules.motive_literal_min === undefined ? SIGNAL_STUDY_MOTIVES_SCHEMA_V1 : object({ motives: motiveWire, non_consumption_groups: strings, insufficient_groups: strings });
+}
 export type SignalStudyGroupV1 = { group_key: string; roots: number; directions: Record<string, number>; sample: SignalStudySampleRowV1[] };
 export function buildSignalStudyMotivesPayloadV1(args: { subject: SignalStudySubjectV1; groups: SignalStudyGroupV1[] }): string {
   return JSON.stringify({ study: studyContext(args.subject), groups: args.groups.map(group => ({ key: group.group_key, posts: group.roots, directions: group.directions,
@@ -354,26 +417,32 @@ export function buildSignalStudyMotivesPayloadV1(args: { subject: SignalStudySub
 }
 export type SignalStudyMotiveV1 = { motive_key: string; wording: SignalStudyWordingV1; group_keys: string[] };
 /** Turns the agent's naming into motives. Every group ends in exactly one motive or is set aside;
- * a group the answer forgot becomes its own unnamed-by-agent leftover and is reported. */
+ * a group the answer forgot becomes its own unnamed-by-agent leftover and is reported. A group named as not about
+ * consuming the subject is set aside first, even when a motive also claims it, and a motive left without groups is
+ * reported with its name. */
 export function applySignalStudyMotivesV1(args: { groups: SignalStudyGroupV1[]; output: unknown }): { motives: SignalStudyMotiveV1[]; insufficient_groups: string[];
-  uncovered_groups: string[]; rejected: Array<{ key: string; reason: string }> } {
+  non_consumption_groups: string[]; uncovered_groups: string[]; rejected: Array<{ key: string; reason: string; name: string }> } {
   const parsed = z.object({ motives: z.array(z.object({ key: z.string(), group_keys: z.array(z.string()), original_language: z.string(),
     original: z.object({ name: z.string(), definition: z.string() }), en: z.object({ name: z.string(), definition: z.string() }),
-    es: z.object({ name: z.string(), definition: z.string() }) })).max(200), insufficient_groups: z.array(z.string()) }).safeParse(args.output);
+    es: z.object({ name: z.string(), definition: z.string() }) })).max(200), insufficient_groups: z.array(z.string()),
+    non_consumption_groups: z.array(z.string()).optional() }).safeParse(args.output);
   if (!parsed.success) throw new Error("study_motives_output_invalid");
-  const known = new Set(args.groups.map(group => group.group_key)), used = new Set<string>(), motives: SignalStudyMotiveV1[] = [], rejected: Array<{ key: string; reason: string }> = [];
+  const known = new Set(args.groups.map(group => group.group_key)), used = new Set<string>(), motives: SignalStudyMotiveV1[] = [];
+  const rejected: Array<{ key: string; reason: string; name: string }> = [];
+  const aside = [...new Set(parsed.data.non_consumption_groups ?? [])].filter(group => known.has(group)).sort();
+  for (const group of aside) used.add(group);
   for (const item of parsed.data.motives) {
     const groups = [...new Set(item.group_keys)].filter(group => known.has(group) && !used.has(group));
     const original = usable(item.original), en = usable(item.en), es = usable(item.es), language = clean(item.original_language);
     const problem = !validKey(item.key) ? "key_invalid" : motives.some(motive => motive.motive_key === item.key) ? "key_taken" : !groups.length ? "no_groups"
       : !original || !en || !es || language.length < 2 || language.length > 35 ? "wording_incomplete" : null;
-    if (problem) { rejected.push({ key: item.key, reason: problem }); continue; }
+    if (problem) { rejected.push({ key: item.key, reason: problem, name: clean(item.en.name).slice(0, 160) }); continue; }
     for (const group of groups) used.add(group);
     motives.push({ motive_key: item.key, wording: { original_language: language, original: original!, en: en!, es: es! }, group_keys: groups.sort() });
   }
   const insufficient = [...new Set(parsed.data.insufficient_groups)].filter(group => known.has(group) && !used.has(group));
   for (const group of insufficient) used.add(group);
-  return { motives, insufficient_groups: insufficient.sort(), uncovered_groups: [...known].filter(group => !used.has(group)).sort(), rejected };
+  return { motives, insufficient_groups: insufficient.sort(), non_consumption_groups: aside, uncovered_groups: [...known].filter(group => !used.has(group)).sort(), rejected };
 }
 
 const diagnosticWire = (keys: string[]) => object({ key: { type: "string", enum: keys }, changes_the_force: { type: "boolean" }, reason: string });
@@ -451,6 +520,12 @@ export function signalStudyLayerKappaV1(a: SignalStudyLayerCodingV1[], b: Signal
 /** The answer is written in this order and without a scratchpad: the literal proof comes before the layer it justifies. */
 export const SIGNAL_STUDY_MENTION_LAYERS_SCHEMA_V1 = object({ posts: { type: "array", items: object({ id: string, proof: string, normative_proof: string,
   layer: { type: "string", enum: [...SIGNAL_STUDY_LAYERS_V1] } }) } });
+export const SIGNAL_STUDY_POST_USES_V1 = ["literal", "figurative", "other"] as const;
+/** The answer a reading of the layers asks for. A template that checks the literal use also asks, first, how each post uses the word. */
+export function signalStudyMentionLayersSchemaV1(template: Pick<SignalStudyTemplateV1, "rules">) {
+  return template.rules.motive_literal_min === undefined ? SIGNAL_STUDY_MENTION_LAYERS_SCHEMA_V1 : object({ posts: { type: "array", items: object({ id: string,
+    use: { type: "string", enum: [...SIGNAL_STUDY_POST_USES_V1] }, proof: string, normative_proof: string, layer: { type: "string", enum: [...SIGNAL_STUDY_LAYERS_V1] } }) } });
+}
 export type SignalStudyLayerPostV1 = { id: string; motive_key: string; text: string };
 /** One blind reading: every post with the motive it was confirmed for. `order` shuffles the posts so two readings do not see them in the same sequence. */
 export function buildSignalStudyMentionLayersPayloadV1(args: { template: SignalStudyTemplateV1; subject: SignalStudySubjectV1;
@@ -461,7 +536,9 @@ export function buildSignalStudyMentionLayersPayloadV1(args: { template: SignalS
     motives: args.motives.map(motive => ({ key: motive.motive_key, name: motive.name, definition: motive.definition })),
     posts: posts.map(post => ({ id: post.id, motive: post.motive_key, text: post.text })) });
 }
-export type SignalStudyPostLayerV1 = { layer: SignalStudyLayerV1; proof: string | null; downgraded: string | null };
+export type SignalStudyPostLayerV1 = { layer: SignalStudyLayerV1; proof: string | null; downgraded: string | null;
+  /** How the post uses the word of the subject, when the reading was asked. */
+  use?: (typeof SIGNAL_STUDY_POST_USES_V1)[number] | null };
 /**
  * Reads one blind reading. The rules are enforced here, not trusted to the
  * agent: a layer without a literal fragment of that same post is `unclear`, and
@@ -469,7 +546,8 @@ export type SignalStudyPostLayerV1 = { layer: SignalStudyLayerV1; proof: string 
  * answer forgot is `unclear`.
  */
 export function applySignalStudyMentionLayersV1(args: { posts: SignalStudyLayerPostV1[]; output: unknown }): Map<string, SignalStudyPostLayerV1> {
-  const parsed = z.object({ posts: z.array(z.object({ id: z.string(), proof: z.string(), normative_proof: z.string(), layer: z.enum(SIGNAL_STUDY_LAYERS_V1) })) }).safeParse(args.output);
+  const parsed = z.object({ posts: z.array(z.object({ id: z.string(), proof: z.string(), normative_proof: z.string(), layer: z.enum(SIGNAL_STUDY_LAYERS_V1),
+    use: z.enum(SIGNAL_STUDY_POST_USES_V1).optional() })) }).safeParse(args.output);
   if (!parsed.success) throw new Error("study_layers_output_invalid");
   const answers = new Map(parsed.data.posts.map(item => [item.id, item]));
   return new Map(args.posts.map(post => {
@@ -478,8 +556,29 @@ export function applySignalStudyMentionLayersV1(args: { posts: SignalStudyLayerP
     const literal = (quote: string) => { const value = quote.trim(); return value.length >= 8 && post.text.includes(value) ? value : null; };
     const proof = literal(answer.proof);
     const downgraded = answer.layer === "unclear" ? null : !proof ? "no_literal_proof" : answer.layer === "cultural" && !literal(answer.normative_proof) ? "no_normative_proof" : null;
-    return [post.id, { layer: downgraded ? "unclear" : answer.layer, proof, downgraded }];
+    return [post.id, { layer: downgraded ? "unclear" : answer.layer, proof, downgraded, ...(answer.use ? { use: answer.use } : {}) }];
   }));
+}
+/**
+ * How literal the posts of each motive are, over every reading that said how a post uses the word. A motive under the
+ * line is not about consuming the subject and is set aside; a motive no reading spoke about stands.
+ */
+export function signalStudyMotiveLiteralV1(args: { posts: SignalStudyLayerPostV1[]; readings: Array<Map<string, SignalStudyPostLayerV1>>; min: number }):
+  Array<{ motive_key: string; readings: number; literal: number; share: number | null; stands: boolean }> {
+  const byMotive = new Map<string, { readings: number; literal: number }>();
+  for (const post of args.posts) {
+    const totals = byMotive.get(post.motive_key) ?? { readings: 0, literal: 0 };
+    for (const reading of args.readings) {
+      const use = reading.get(post.id)?.use;
+      if (!use) continue;
+      totals.readings += 1; if (use === "literal") totals.literal += 1;
+    }
+    byMotive.set(post.motive_key, totals);
+  }
+  return [...byMotive].sort(([left], [right]) => left.localeCompare(right)).map(([motive_key, totals]) => {
+    const share = totals.readings ? totals.literal / totals.readings : null;
+    return { motive_key, ...totals, share, stands: share === null || share >= args.min };
+  });
 }
 /** Agreement between the two readings, post by post. */
 export function signalStudyMentionKappaV1(first: Map<string, SignalStudyPostLayerV1>, second: Map<string, SignalStudyPostLayerV1>): { kappa: number | null; agreement: number | null; n: number } {

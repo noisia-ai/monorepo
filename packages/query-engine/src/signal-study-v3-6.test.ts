@@ -35,9 +35,15 @@ test("r16b-v3.6 widens the cut, lowers only the barrier line and asks its three 
   assert.equal(template.rules.direction_min_probability, 0.7);
   assert.deepEqual(template.rules.direction_min_probability_by, { barrier: 0.5, mixed: 0.85 });
   assert.equal(template.rules.competitor_as_category, true);
-  const { cut: _cut, direction_min_probability_by: _by, group_targets: _targets, competitor_as_category: _as, ...rest } = template.rules;
-  const { cut: _was, direction_min_probability_by: _wasBy, group_targets: _wasTargets, ...earlier } = before.rules;
-  assert.deepEqual(rest, earlier, "no other rule moved");
+  // The motives (H2) move the grouping, the candidates and add their checks; nothing else moved.
+  const moved = ["cut", "direction_min_probability_by", "group_targets", "competitor_as_category", "roots_per_group", "min_groups", "min_group", "random_sample",
+    "motive_candidates", "group_by_direction", "motive_min_mentions", "motive_min_share", "motive_merge_overlap", "motive_literal_min"];
+  const without = (rules: object) => Object.fromEntries(Object.entries(rules).filter(([key]) => !moved.includes(key)));
+  assert.deepEqual(without(template.rules), without(before.rules), "no other rule moved");
+  assert.deepEqual([template.rules.roots_per_group, template.rules.min_groups, template.rules.max_groups, template.rules.min_group, template.rules.random_sample,
+    template.rules.far_sample, template.rules.motive_candidates], [50, 12, 36, 15, 25, 5, 6]);
+  assert.deepEqual([template.rules.group_by_direction, template.rules.motive_min_mentions, template.rules.motive_min_share, template.rules.motive_merge_overlap,
+    template.rules.motive_literal_min], [true, 15, 0.015, 0.6, 0.7]);
   const now = compileSignalStudyAxesV1(template, category), then = compileSignalStudyAxesV1(before, category);
   for (const axis of ["direction", "target", "use"] as const) assert.notEqual(now[axis].question_digest, then[axis].question_digest, axis);
   // Same options, but the competing brand named as the product has its own.
