@@ -112,4 +112,14 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.ok(said.includes(text("wordsNoRoom", { count: 2, words: "basket, tray" })), said);
     await panel.close();
   });
+
+  test(`${locale}: a proposal that names the end client can be ticked, and says what it is`, async () => {
+    const panel = await proposed(locale, { ...source, value: "air fryers", end_client: true });
+    const box = panel.element.querySelector<HTMLInputElement>('input[type="checkbox"]');
+    assert.equal(box?.disabled, false);
+    // The notice sits next to the passage it came from; it does not replace it.
+    const said = box?.closest("label")?.textContent ?? "";
+    assert.ok(said.includes(panel.t.namesEndClient) && said.includes(source.quote), said);
+    await panel.close();
+  });
 }

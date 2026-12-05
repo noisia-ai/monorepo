@@ -5947,6 +5947,7 @@
       "questions": "Preguntas para cada mención",
       "from": "De «{field}»: «{quote}»",
       "unverified": "La cita no está en el brief. No se puede aplicar.",
+      "namesEndClient": "Nombra al cliente final (confidencial): se usa para escuchar y analizar, y no debe salir en lo que vea el cliente.",
       "scope": {
         "all": "Todas las menciones",
         "consumer_category": "Sólo consumidores que hablan de la categoría"

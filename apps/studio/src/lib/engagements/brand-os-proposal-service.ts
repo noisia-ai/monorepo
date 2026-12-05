@@ -96,7 +96,7 @@ async function prepare(scope: Scope, deps: BrandOsProposalDeps) {
   const brandName = await deps.brandName(scope.brand_id);
   if (!brandName) fail("engagement_brand_not_found", 404);
   const request = briefToBrandOsRequest({ brandName: brandName!, kindTitle: deps.labels.kind(engagement.kind), lines });
-  return { request, digest: briefToBrandOsRequestDigest(request), lines, revision: latest!.revision };
+  return { brandName: brandName!, request, digest: briefToBrandOsRequestDigest(request), lines, revision: latest!.revision };
 }
 
 export type BrandOsProposalEstimate = {
@@ -167,7 +167,7 @@ export async function runBrandOsProposal(
       max_output_tokens: BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS, limit_micro_usd: scope.accepted_cap_micro_usd
     }),
     call: (request) => deps.callTool(request),
-    result: (input) => ({ proposal: parseBrandOsProposal(input, prepared.lines), revision: prepared.revision }),
+    result: (input) => ({ proposal: parseBrandOsProposal(input, prepared.lines, { name: prepared.brandName }), revision: prepared.revision }),
     complete: (run_id, usage, result) => deps.completeRun({ actor_user_id: scope.actor_user_id, run_id, usage, result }),
     fail: (run_id, error_code, charged) => deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code, charged })
   });

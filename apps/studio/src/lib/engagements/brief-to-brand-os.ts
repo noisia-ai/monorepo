@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import { briefFields } from "@/lib/engagements/brief";
 import type { BriefAnswers, BriefTemplate } from "@/lib/engagements/brief-template-types";
+import { endClientOfBrief, mentionsEndClient, namesEndClient } from "@/lib/engagements/end-client";
 
 /**
  * From an approved brief to a proposal for the brand's listening setup:
@@ -12,6 +13,13 @@ import type { BriefAnswers, BriefTemplate } from "@/lib/engagements/brief-templa
  * Every proposal must point at the field of the brief it came from and quote
  * it word for word. The quote is checked here against the brief, so the agent
  * cannot propose what nobody wrote.
+ *
+ * A brief may name an end client: the company the work is ultimately for,
+ * kept as confidential context (`end-client.ts`). Context is not taken away:
+ * the end client can be listened to and analysed like anyone else, and what
+ * is confidential is left out where things are shown or delivered, not here.
+ * So a proposal that mentions it can be applied, and is marked, so the person
+ * sees what they are accepting.
  */
 
 export const BRIEF_TO_BRAND_OS_MODEL = "claude-sonnet-4-6";
@@ -51,6 +59,7 @@ const SYSTEM = [
   "`lexicon_terms` are words and names people actually type when they talk about that category: the brand, its products, competitors that the brief names, and everyday words for the category. No hashtags, no boolean operators, one term per item.",
   "`topics` are subjects worth following over time. Each has a short name and a definition that says what counts as that topic and what does not.",
   "`questions` are closed questions to ask of every mention, each with two to eight options that do not overlap. Write a definition for every option. Use scope `consumer_category` when the question only makes sense for a consumer talking about the category, and `all` otherwise. Only write a question when the brief asks something that can be answered mention by mention.",
+  "A line of the brief may name an end client, written as `Cliente final (confidencial): Name` or `End client (confidential): Name`: the company the work is ultimately for. Follow the brief about it as about anyone else: when the brief asks to read that company as one more player, propose it like the others. Only do not make it the category, and do not treat it as the brand of this setup unless it is the one named after `Brand:`.",
   "Keys are lowercase snake_case, start with a letter, and are unique across topics and questions. Do not use the keys voice, promotion or trigger_barrier.",
   "Write names, definitions and question texts in the language the brief is written in.",
   "Answer only by calling the tool. Do not write anything outside the tool call."
@@ -125,7 +134,8 @@ export function briefToBrandOsRequestDigest(request: BriefToBrandOsRequest) {
   return `sha256:${createHash("sha256").update(JSON.stringify(request)).digest("hex")}`;
 }
 
-type Source = { quote: string; source_field: string; verified: boolean };
+/** `end_client` says the proposal mentions the end client the brief keeps confidential. It can be applied; the mark is for the person to see. */
+type Source = { end_client?: true; quote: string; source_field: string; verified: boolean };
 export type BrandOsProposal = {
   category: (Source & { value: string }) | null;
   lexicon_terms: Array<Source & { term: string }>;
@@ -148,7 +158,14 @@ const list = (value: unknown) => (Array.isArray(value) ? value : []);
  * whose quote is not in the line it names is kept but marked as not verified,
  * so the person sees it and it cannot be applied.
  */
-export function parseBrandOsProposal(input: unknown, lines: BriefLine[]): BrandOsProposal {
+export function parseBrandOsProposal(input: unknown, lines: BriefLine[], brand: { name?: string } = {}): BrandOsProposal {
+  // A proposal that mentions the end client is marked, not held back. When the end client is the brand itself
+  // (an agency asks for a study of its client's brand, named like the company), there is nothing to mark.
+  const endClient = endClientOfBrief(lines);
+  const confidential = endClient && !(brand.name && namesEndClient(brand.name, endClient)) ? endClient : null;
+  // A key is read too, with its underscores as spaces: where a topic has no name yet, its key is what the screen shows.
+  const kept = <Item extends Source>(item: Item, ...texts: string[]): Item => (
+    confidential && texts.some((text) => mentionsEndClient(text.replaceAll("_", " "), confidential)) ? { ...item, end_client: true } : item);
   const byField = new Map(lines.map((line) => [line.field, fold(line.text)]));
   const source = (item: Record<string, unknown>): Source | null => {
     const source_field = text(item.source_field, 64), quote = text(item.quote, BRIEF_TO_BRAND_OS_LIMITS.quote);
@@ -170,14 +187,14 @@ export function parseBrandOsProposal(input: unknown, lines: BriefLine[]): BrandO
   const rawCategory = record(root.category);
   const categoryValue = rawCategory ? text(rawCategory.value, 160) : null;
   const categorySource = rawCategory ? source(rawCategory) : null;
-  const category = categoryValue && categorySource ? { value: categoryValue, ...categorySource } : null;
+  const category = categoryValue && categorySource ? kept({ value: categoryValue, ...categorySource }, categoryValue) : null;
 
   const seenTerms = new Set<string>();
   const lexicon_terms = list(root.lexicon_terms).flatMap((raw) => {
     const item = record(raw), term = item ? text(item.term, 200) : null, from = item ? source(item) : null;
     if (!term || !from || seenTerms.has(fold(term))) return [];
     seenTerms.add(fold(term));
-    return [{ term, ...from }];
+    return [kept({ term, ...from }, term)];
   }).slice(0, BRIEF_TO_BRAND_OS_LIMITS.lexicon_terms);
 
   const topics = list(root.topics).flatMap((raw) => {
@@ -186,7 +203,7 @@ export function parseBrandOsProposal(input: unknown, lines: BriefLine[]): BrandO
     const name = text(item.name, 160), definition = text(item.definition, 1200), from = source(item);
     if (!name || !definition || !from) return [];
     const key = freshKey(item.key);
-    return key ? [{ key, name, definition, ...from }] : [];
+    return key ? [kept({ key, name, definition, ...from }, key, name, definition)] : [];
   }).slice(0, BRIEF_TO_BRAND_OS_LIMITS.topics);
 
   const questions = list(root.questions).flatMap((raw) => {
@@ -203,7 +220,7 @@ export function parseBrandOsProposal(input: unknown, lines: BriefLine[]): BrandO
     }).slice(0, BRIEF_TO_BRAND_OS_LIMITS.options);
     if (!question || !from || !scope || options.length < 2) return [];
     const key = freshKey(item.key);
-    return key ? [{ key, text: question, scope, options, ...from }] : [];
+    return key ? [kept({ key, text: question, scope, options, ...from }, key, question, ...options.flatMap((option) => [option.key, option.definition]))] : [];
   }).slice(0, BRIEF_TO_BRAND_OS_LIMITS.questions);
 
   return { category, lexicon_terms, topics, questions };

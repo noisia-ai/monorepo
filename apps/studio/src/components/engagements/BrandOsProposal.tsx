@@ -116,9 +116,10 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   const toggle = (list: "lexicon_terms" | "topics" | "questions", value: string) => setSelection((current) => ({
     ...current, [list]: current[list].includes(value) ? current[list].filter((item) => item !== value) : [...current[list], value]
   }));
-  const source = (item: { quote: string; source_field: string; verified: boolean }) => (
+  const source = (item: { end_client?: true; quote: string; source_field: string; verified: boolean }) => (
     <small className={item.verified ? "brief-proposal__source" : "brief-proposal__source brief-proposal__source--unverified"}>
       {item.verified ? t("from", { field: fieldLabel(item.source_field), quote: item.quote }) : t("unverified")}
+      {item.end_client ? ` ${t("namesEndClient")}` : ""}
     </small>
   );
   const ticked = (selection.category ? 1 : 0) + selection.lexicon_terms.length + selection.topics.length + selection.questions.length;

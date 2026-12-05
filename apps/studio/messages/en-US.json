@@ -5947,6 +5947,7 @@
       "questions": "Questions for every mention",
       "from": "From “{field}”: “{quote}”",
       "unverified": "The quote is not in the brief. It cannot be applied.",
+      "namesEndClient": "It names the end client (confidential): it is used to listen and to analyse, and must not appear in what the client sees.",
       "scope": {
         "all": "Every mention",
         "consumer_category": "Only consumers talking about the category"

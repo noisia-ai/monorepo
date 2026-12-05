@@ -17,7 +17,8 @@ export const END_CLIENT_FIELD = "sensitive_topics";
 export const HIRING_COMPANY_FIELD = "company";
 
 /** `Cliente final (confidencial): Name`, as the agent is asked to write it, in Spanish, English or Portuguese. */
-const LINE = /(?:^|\n)\s*(?:cliente final|end client)\s*\(\s*(?:confidencial|confidential)\s*\)\s*:\s*([^\n,.;]+)/iu;
+/** A brief read as lines has its line breaks turned into " / ", so the line may also come after a slash. */
+const LINE = /(?:^|[\n/])\s*(?:cliente final|end client)\s*\(\s*(?:confidencial|confidential)\s*\)\s*:\s*([^\n,.;/]+)/iu;
 
 /** Whether this kind of brief has where to keep the end client. */
 export function keepsEndClient(template: BriefTemplate) {
@@ -44,4 +45,16 @@ export function namesEndClient(value: string, endClient: string) {
   const mine = plainWords(value), theirs = plainWords(endClient);
   if (mine.length === 0 || theirs.length === 0) return false;
   return mine.every((word) => theirs.includes(word)) || theirs.every((word) => mine.includes(word));
+}
+
+/** The end client named in a brief read as lines (`briefLines`), or `null`. */
+export function endClientOfBrief(lines: ReadonlyArray<{ field: string; text: string }>) {
+  return endClientIn(lines.find((line) => line.field === END_CLIENT_FIELD)?.text);
+}
+
+/** Whether a longer text mentions the end client: the words of its name, one after another. */
+export function mentionsEndClient(text: string, endClient: string) {
+  const mine = plainWords(text), theirs = plainWords(endClient);
+  if (theirs.length === 0) return false;
+  return mine.some((_, at) => theirs.every((word, offset) => mine[at + offset] === word));
 }
