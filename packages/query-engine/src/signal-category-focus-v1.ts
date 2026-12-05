@@ -44,20 +44,25 @@ function folded(text: string): string {
   }
   return out;
 }
-const wordChar = /[\p{L}\p{N}_]/u;
-/** Where the terms of the category appear in a text, as whole words: every position, in order. */
+/**
+ * Where the terms of the category appear in a text, as whole words: every position, in order.
+ *
+ * A mention is in the category because the database found a term in it after turning every run of characters that are
+ * not letters or digits into one space. The same is read here: the words of a term may be apart by a line break,
+ * several spaces, a hyphen or an underscore, and whatever is not a letter or a digit ends a word. Unlike the database,
+ * accents are not told apart, so a term written with or without them is found too.
+ */
 export function signalCategoryFocusTermPositionsV1(text: string, lexicon_terms: string[]): number[] {
   const hay = folded(text), found = new Set<number>();
   for (const raw of lexicon_terms) {
-    const term = folded(raw.trim());
-    if (!term) continue;
-    for (let at = hay.indexOf(term); at >= 0; at = hay.indexOf(term, at + 1)) {
-      const before = at > 0 ? hay[at - 1]! : " ", after = at + term.length < hay.length ? hay[at + term.length]! : " ";
-      if (!wordChar.test(before) && !wordChar.test(after)) found.add(at);
-    }
+    const words = folded(raw).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    if (!words.length) continue;
+    const term = new RegExp(`(?<![\\p{L}\\p{N}])${words.join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "gu");
+    for (let match = term.exec(hay); match; match = term.exec(hay)) { found.add(match.index); term.lastIndex = match.index + 1; }
   }
   return [...found].sort((a, b) => a - b);
 }
+const wordChar = /[\p{L}\p{N}_]/u;
 /** Cuts a slice at word boundaries: it never starts or ends inside a word, unless the slice is one long word. */
 function slice(text: string, from: number, to: number): string {
   let start = Math.max(0, from), end = Math.min(text.length, to);

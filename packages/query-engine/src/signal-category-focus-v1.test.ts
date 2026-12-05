@@ -23,6 +23,12 @@ test("a term of the category is found as a whole word, whatever its accents and 
   assert.deepEqual(signalCategoryFocusTermPositionsV1("Compré AGUA MINERAL y agua minerál, no aguamineral.", lexicon), [7, 22]);
   assert.deepEqual(signalCategoryFocusTermPositionsV1("nothing here", lexicon), []);
   assert.deepEqual(signalCategoryFocusTermPositionsV1("seltzer", ["", "  "]), [], "an empty term matches nothing");
+  // The database puts a mention in the category after turning whatever is not a letter or a digit into one space; the
+  // same words apart by a line break, several spaces, a hyphen or an underscore are the same term here.
+  assert.deepEqual(signalCategoryFocusTermPositionsV1("sparkling\nwater, sparkling   water; Sparkling-Water and #sparkling_water. Not sparklingwater nor sparkling waters.", lexicon), [0, 17, 36, 57]);
+  assert.deepEqual(signalCategoryFocusTermPositionsV1("agua—mineral y agua, mineral", ["  Agua   Mineral "]), [0, 15], "and a term is its words, however it was typed");
+  assert.deepEqual(signalCategoryFocusTermPositionsV1("a_seltzer_b, seltzer2 and 2seltzer", lexicon), [2], "an underscore ends a word, a digit does not");
+  assert.deepEqual(signalCategoryFocusTermPositionsV1("c++ (c) c", ["c++", "(c)"]), [0, 5, 8], "a term is read by its letters and digits, never as a pattern");
 });
 
 test("a short text is read whole, with a last line that says how long it is and how often the category appears", () => {
