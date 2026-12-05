@@ -428,7 +428,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     contract_version: "signal-study-output-v1", status: rules.output_status, generated_at: new Date().toISOString(),
     methodology: { key: template.key, version: template.version }, subject: study.subject,
     // The lines this study raised over the template's, with their evidence, and the study it was counted again from.
-    ...(study.cut.direction_lines ? { direction_lines: study.cut.direction_lines } : {}), ...(study.state.recount_of ? { recount_of: study.state.recount_of } : {}),
+    ...(study.cut.direction_lines ? { direction_lines: study.cut.direction_lines } : {}), ...(study.state.recount_of ? { recount_of: study.state.recount_of } : {}), ...(study.state.recount ? { recount: study.state.recount } : {}),
     cut: { ...study.cut, mentions: sizes.cut_roots, corpus_mentions: sizes.corpus_roots, share_of_corpus: sizes.corpus_roots ? sizes.cut_roots / sizes.corpus_roots : 0,
       answered: rows.length,
       // What a scoped cut kept when it started: the posts its lexicon named, and the topics of the category it added.

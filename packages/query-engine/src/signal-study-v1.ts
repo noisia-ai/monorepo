@@ -8,6 +8,7 @@ import seedV33 from "./data/study-templates/triggers-barriers.r16b-v3.3.json";
 import seedV34 from "./data/study-templates/triggers-barriers.r16b-v3.4.json";
 import seedV35 from "./data/study-templates/triggers-barriers.r16b-v3.5.json";
 import seedV36 from "./data/study-templates/triggers-barriers.r16b-v3.6.json";
+import seedV37 from "./data/study-templates/triggers-barriers.r16b-v3.7.json";
 import type { JevQuestionV1 } from "./signal-mention-facets-jev-v1";
 import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
 
@@ -187,7 +188,7 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_4: Readonly<SignalStudyTemplateV1> = va
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_5: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV35);
 /**
- * The template new studies are made with (r16b-v3.6). Measured against two studies coded by hand, r16b-v3.5 agreed on
+ * r16b-v3.6, kept for the studies made with it. Measured against two studies coded by hand, r16b-v3.5 agreed on
  * direction where both read one, but gave one to a fifth or less of what people coded. What it missed, and the change:
  * - The direction asked for a force «of the speaker's own», so a claim about the subject in the third person (it harms,
  *   it costs too much, it cannot be trusted), a suspicious question or a joke with a claim read as `none`. A stance now
@@ -210,6 +211,15 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_5: Readonly<SignalStudyTemplateV1> = va
  * the promotion and the topics of the listening are not asked again.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_6: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV36);
+/**
+ * The template new studies are made with (r16b-v3.7): r16b-v3.6 with one line moved. A post is a member of a motive from
+ * 0.70 of its answer, not 0.85. With 0.85 a motive held a fraction of the posts that state it; read blind, four in five
+ * of the posts between 0.70 and 0.85 belonged to their motive, and below 0.70 three in five. The questions are the ones
+ * of r16b-v3.6, so their answers are shared.
+ */
+export const SIGNAL_STUDY_TB_TEMPLATE_V3_7: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV37);
+/** The template a study is made with when its request names none. */
+export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_7;
 /** The rules of a study's cut: the template's, except that a study with its own lexicon is about its own subject, not the
  * brand's category, so the category topics of the brand's map never widen it. */
 export function signalStudyCutRulesV1(cut: SignalStudyTemplateV1["rules"]["cut"], own_lexicon: boolean): SignalStudyTemplateV1["rules"]["cut"] {

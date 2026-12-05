@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
+  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   type SignalListeningAskedQuestionV1, type SignalListeningConfigurationV1, type SignalListeningItemV1, type SignalStudyLayerV1,
@@ -75,7 +75,7 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
   if (typeof args.name !== "string" || !args.name.trim() || args.name.length > 200) fail("study_request_invalid", 422);
   let subject: SignalStudySubjectV1, template: SignalStudyTemplateV1, lexicon: string[] | null, lines: SignalStudyDirectionLinesV1 | null, market: SignalStudyMarketV1 | null, requested: SignalStudyMarketV1 | null;
   try {
-    subject = validateSignalStudySubjectV1(args.subject); template = validateSignalStudyTemplateV1(args.template ?? SIGNAL_STUDY_TB_TEMPLATE_V3_6);
+    subject = validateSignalStudySubjectV1(args.subject); template = validateSignalStudyTemplateV1(args.template ?? SIGNAL_STUDY_DEFAULT_TEMPLATE_V1);
     market = requested = args.countries === undefined || args.countries === null ? null : validateSignalStudyCountriesV1(args.countries);
     if (market && !template.rules.cut.market) throw new Error("study_template_has_no_market");
     lexicon = args.lexicon_terms === undefined || args.lexicon_terms === null ? null : validateSignalStudyLexiconV1(args.lexicon_terms);
@@ -154,23 +154,40 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     const same = (["direction", "target", "use", "market"] as const).every(role => before[role]?.question_digest === now[role]?.question_digest)
       && JSON.stringify(template.motive_question) === JSON.stringify(source.methodology.motive_question) && template.instructions === source.methodology.instructions
       && template.rules.direction_probability_of === source.methodology.rules.direction_probability_of
-      && template.rules.motive_approval_min === source.methodology.rules.motive_approval_min
       && JSON.stringify(cutRulesLike(template.rules.cut, source.methodology.rules.cut)) === JSON.stringify(source.methodology.rules.cut);
     if (!same) fail("study_recount_questions_differ", 422);
-    // Counting again can only leave posts out. A line lower than the one the study ran with would count posts that were
+    // The line a post is a member of a motive from may come down, and only on its own. A post with a direction is asked
+    // its closest motives whatever that line is, so a lower one reads more of the answers already paid and asks nothing.
+    // It moves with no other rule and no line of direction, so what the count shows is the effect of that line alone.
+    // A higher one is refused: a motive set aside for matching another under the lower line would not come back.
+    const lineWas = source.methodology.rules.motive_approval_min, lineIs = template.rules.motive_approval_min;
+    if (lineIs !== lineWas) {
+      // The cut was compared just above.
+      const { motive_approval_min: _is, cut: _cutIs, ...rulesAre } = template.rules, { motive_approval_min: _was, cut: _cutWas, ...rulesWere } = source.methodology.rules;
+      if (lineIs > lineWas || lines || JSON.stringify(rulesAre) !== JSON.stringify(rulesWere)) fail("study_recount_questions_differ", 422);
+    }
+    // A line of direction can only leave posts out. One lower than the study ran with would count posts that were
     // never asked their motives, so it is refused: that change needs a study of its own.
     const ran = signalStudyRulesOfV1(source), asked = signalStudyRulesWithLinesV1(template.rules, lines);
     if (["trigger", "barrier", "mixed"].some(direction => (signalStudyDirectionLineV1(asked, direction) ?? 0) < (signalStudyDirectionLineV1(ran, direction) ?? 0))
       || JSON.stringify(signalStudyGroupUsesV1(asked)) !== JSON.stringify(signalStudyGroupUsesV1(ran))) fail("study_recount_widens_the_count", 422);
+    // What the count was made from and with: the template of the study it comes from and its own, and the line of each.
+    // A count keeps the motives its source ended with. One the source set aside for holding too few posts might hold enough
+    // under a lower line, and the count does not bring it back: it is named here, so the count is not read as all a study
+    // made with this template would find.
+    const small = (source.state.motive_support as { too_small?: Array<{ motive_key?: unknown }> } | undefined)?.too_small ?? [];
+    const recounted = { template_of_source: source.methodology.version, template: template.version, motive_approval_min_of_source: lineWas, motive_approval_min: lineIs,
+      ...(lineIs < lineWas ? { set_aside_for_size_not_reconsidered: small.flatMap(item => typeof item?.motive_key === "string" ? [item.motive_key] : []) } : {}) };
     const { direction_lines: _earlier, ...kept } = source.cut;
     const cut: SignalStudyCutV1 = { ...kept, ...(lines ? { direction_lines: lines } : {}) }, id = randomUUID();
     // The scope travels with the posts it kept, so the count says what its cut was made of.
     const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done", "lexicon_matched", "scope_lexicon",
       "category_topics", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement", "market_provider", "market_confirmed"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
-      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,jsonb_build_object('idempotency_key',$13::text,'recount_of',$14::text))`,
+      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,$13::jsonb)`,
       [id, args.workspace_id, source.base_map_id, source.configuration_id, source.lexicon_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(source.subject),
-        JSON.stringify(cut), JSON.stringify({ ...carried, recount_of: source.id }), args.cap_micro_usd, args.actor_user_id, args.idempotency_key, source.id]);
+        JSON.stringify(cut), JSON.stringify({ ...carried, recount_of: source.id, recount: recounted }), args.cap_micro_usd, args.actor_user_id,
+        JSON.stringify({ idempotency_key: args.idempotency_key, recount_of: source.id, ...recounted })]);
     await client.query(`INSERT INTO signal_study_motives(study_id,motive_key,wording,layer,permission,layer_record,group_keys,centroid,question_id)
       SELECT $1,motive_key,wording,'unclear','no_permission','{}'::jsonb,group_keys,centroid,question_id FROM signal_study_motives WHERE study_id=$2`, [id, source.id]);
     await client.query("INSERT INTO signal_study_lexicon_matches(study_id,root_id) SELECT $1,root_id FROM signal_study_lexicon_matches WHERE study_id=$2", [id, source.id]);
