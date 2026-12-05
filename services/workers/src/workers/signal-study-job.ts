@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
-  advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, countSignalStudyStumbleV1, finishSignalStudyV1, getSignalStudyV1,
+  advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
   listSignalStudyMotivesV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
@@ -11,7 +11,7 @@ import {
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
   decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
-  planSignalStudyGroupingV1, signalStudyCommonLineRulesV1, signalStudyPoolCanGroupV1, signalStudyCutIsScopedV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
+  planSignalStudyGroupingV1, signalStudyCommonLineRulesV1, signalStudyPoolCanGroupV1, signalStudyCutIsScopedV1, signalStudyCutMarketV1, signalStudyMarketMismatchV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
   describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
@@ -107,6 +107,23 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       const topics = await matchSignalStudyCategoryTopicsV1(database, study, heartbeat);
       await advanceSignalStudyV1(database, study, "created", { lexicon_matched: topics.matched,
         category_topics: topics.source && { ...topics.source, added: topics.matched - state.scope_lexicon } });
+      return "continue";
+    }
+    // With a market, the pages and accounts are placed once before anything is asked, and kept with the study. When most
+    // of the posts the provider places are in other countries the market is probably not the brand's: the study stops
+    // there, before the classifier is paid, and says so.
+    const market = signalStudyCutMarketV1(study.cut);
+    if (market && study.state.market_pages === undefined) {
+      const provider = (await countSignalStudyMarketProviderV1(database, study))!;
+      if (signalStudyMarketMismatchV1(market, provider)) {
+        await finishSignalStudyV1(database, study, { status: "failed", error_code: "study_market_mismatch", output: { error: { code: "study_market_mismatch",
+          message: `${provider.elsewhere} of the ${provider.placed} posts the provider places are outside ${market.names.join(", ")}. Are the brand's countries configured right?`,
+          message_es: `${provider.elsewhere} de los ${provider.placed} posts con país del proveedor están fuera de ${market.names.join(", ")}. ¿Los países de la marca están bien configurados?`,
+          countries: market.countries, provider } } });
+        return "done";
+      }
+      const placed = (await placeSignalStudyMarketPagesV1(database, study))!;
+      await advanceSignalStudyV1(database, study, "created", { market_pages: placed.pages, market_placement: placed.placement, market_provider: provider });
       return "continue";
     }
     if (await jevPass(database, study, "study_axes_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
@@ -414,7 +431,9 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       answered: rows.length,
       // What a scoped cut kept when it started: the posts its lexicon named, and the topics of the category it added.
       ...(typeof study.state.scope_lexicon === "number" ? { scope: { from_lexicon: study.state.scope_lexicon, kept: study.state.lexicon_matched ?? null,
-        category_topics: study.state.category_topics ?? null } } : {}) },
+        category_topics: study.state.category_topics ?? null } } : {}),
+      // The market: what stayed and what left for its country, and why. Without countries, nothing left for it.
+      ...(study.cut.market ? { market: await countSignalStudyMarketV1(database, study) } : {}) },
     axes: { direction: count(rows.map(row => axes.get(row.root_id)!.direction)),
       // Directions the classifier gave below the line that makes them count: kept, read as none.
       direction_probable: count(rows.flatMap(row => axes.get(row.root_id)!.direction_probable ? [axes.get(row.root_id)!.direction_probable!] : [])), target: count(rows.map(row => row.target)), use: count(rows.map(row => row.use)),

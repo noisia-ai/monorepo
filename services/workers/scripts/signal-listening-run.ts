@@ -177,6 +177,8 @@ try {
       subject: JSON.parse(readFileSync(required("subject-file"), "utf8")), cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6),
       // Optional: the study's own lexicon for its cut, as a JSON array of terms in a private file.
       ...(flag("lexicon-file") ? { lexicon_terms: JSON.parse(readFileSync(flag("lexicon-file")!, "utf8")) } : {}),
+      // Optional: the countries of the market, comma separated, when they are not the brand's.
+      ...(flag("countries") ? { countries: flag("countries")!.split(",") } : {}),
       idempotency_key: flag("key") ?? randomUUID() })));
   } else if (mode === "study-recount") {
     // Counts a finished study again under today's template without asking anything. Lines raised for it come with their blind evidence.

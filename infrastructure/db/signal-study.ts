@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
+  signalStudyCutMarketV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   type SignalListeningAskedQuestionV1, type SignalListeningConfigurationV1, type SignalListeningItemV1, type SignalStudyLayerV1,
   type SignalStudyPermissionV1, type SignalStudySubjectV1, type SignalStudyTemplateV1, type SignalStudyWordingV1,
@@ -35,7 +36,10 @@ export type SignalStudyCutV1 = { voice: "individual"; promotion_max: number; exc
   /** The study's own lexicon. With it the cut is the posts these terms match, not the ones the brand's lexicon matches. */
   lexicon_terms?: string[];
   /** Lines of direction this study raises above the template's, each with the blind evidence that justifies it. */
-  direction_lines?: SignalStudyDirectionLinesV1 };
+  direction_lines?: SignalStudyDirectionLinesV1;
+  /** The market the study counts (template r16b-v3.6 on): the rule of the template with the countries frozen at creation.
+   * Without countries nothing is left out for its country. */
+  market?: Partial<SignalStudyCutMarketV1> };
 /** The rules a study counts with: its template's, with the lines it raised for itself. */
 export function signalStudyRulesOfV1(study: Pick<SignalStudyV1, "methodology" | "cut">): SignalStudyTemplateV1["rules"] {
   return signalStudyRulesWithLinesV1(study.methodology.rules, study.cut.direction_lines);
@@ -63,13 +67,17 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
   /** The study's own lexicon for its cut, when it is not about the category the brand listens to. */
   lexicon_terms?: unknown;
   /** Lines of direction raised for this study, with their blind evidence. */
-  direction_lines?: unknown }) {
+  direction_lines?: unknown;
+  /** The countries of the study's market, when they are not the brand's. */
+  countries?: unknown }) {
   if (!Number.isSafeInteger(args.cap_micro_usd) || args.cap_micro_usd < SIGNAL_STUDY_MIN_CAP_MICRO_USD_V1 || args.cap_micro_usd > 200_000_000) fail("study_cap_invalid", 422);
   if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("study_request_invalid", 422);
   if (typeof args.name !== "string" || !args.name.trim() || args.name.length > 200) fail("study_request_invalid", 422);
-  let subject: SignalStudySubjectV1, template: SignalStudyTemplateV1, lexicon: string[] | null, lines: SignalStudyDirectionLinesV1 | null;
+  let subject: SignalStudySubjectV1, template: SignalStudyTemplateV1, lexicon: string[] | null, lines: SignalStudyDirectionLinesV1 | null, market: SignalStudyMarketV1 | null;
   try {
     subject = validateSignalStudySubjectV1(args.subject); template = validateSignalStudyTemplateV1(args.template ?? SIGNAL_STUDY_TB_TEMPLATE_V3_6);
+    market = args.countries === undefined || args.countries === null ? null : validateSignalStudyCountriesV1(args.countries);
+    if (market && !template.rules.cut.market) throw new Error("study_template_has_no_market");
     lexicon = args.lexicon_terms === undefined || args.lexicon_terms === null ? null : validateSignalStudyLexiconV1(args.lexicon_terms);
     lines = args.direction_lines === undefined || args.direction_lines === null ? null : validateSignalStudyDirectionLinesV1(args.direction_lines, template.rules);
   } catch { fail("study_request_invalid", 422); }
@@ -87,7 +95,14 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
     if (!target) fail("listening_population_required");
     const { stored, configuration, configuration_digest, policy_revision } = await shared.compose(client, args.workspace_id);
     if (!lexicon && !configuration.lexicon_terms.length) fail("listening_lexicon_required", 422);
-    const cut: SignalStudyCutV1 = { ...signalStudyCutRulesV1(template.rules.cut, Boolean(lexicon)), start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}) };
+    // The market is the brand's countries unless the request names others. A brand without countries leaves none out.
+    if (template.rules.cut.market && !market) {
+      const countries = (await client.query<{ countries: string[] | null }>(`SELECT brand.countries::text[] countries FROM signal_workspaces workspace
+        JOIN brands brand ON brand.id=workspace.brand_id WHERE workspace.id=$1`, [args.workspace_id])).rows[0]?.countries ?? [];
+      try { market = validateSignalStudyCountriesV1(countries); } catch { fail("study_countries_invalid", 422); }
+    }
+    const cut: SignalStudyCutV1 = { ...signalStudyCutRulesV1(template.rules.cut, Boolean(lexicon)), start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}),
+      ...(template.rules.cut.market ? { market: { ...template.rules.cut.market, ...(market ?? { countries: [], names: [] }) } } : {}) };
     // The cut is read from the base listening answers (who speaks, and whether it is promotion). Without them it would be
     // empty and the study would finish with nothing in it, so the brand is asked to listen first.
     const base = compileSignalListeningConfigurationV1(configuration).base;
@@ -135,12 +150,12 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
       lines = args.direction_lines === undefined || args.direction_lines === null ? null : validateSignalStudyDirectionLinesV1(args.direction_lines, template.rules);
     } catch { fail("study_request_invalid", 422); }
     // Every question has to be the one already answered, read the same way, or the motives and their members would not be these.
-    const before = compileSignalStudyAxesV1(source.methodology, source.subject), now = compileSignalStudyAxesV1(template, source.subject);
-    const same = (["direction", "target", "use"] as const).every(role => before[role].question_digest === now[role].question_digest)
+    const before = compileSignalStudyAxesV1(source.methodology, source.subject, source.cut.market), now = compileSignalStudyAxesV1(template, source.subject, source.cut.market);
+    const same = (["direction", "target", "use", "market"] as const).every(role => before[role]?.question_digest === now[role]?.question_digest)
       && JSON.stringify(template.motive_question) === JSON.stringify(source.methodology.motive_question) && template.instructions === source.methodology.instructions
       && template.rules.direction_probability_of === source.methodology.rules.direction_probability_of
       && template.rules.motive_approval_min === source.methodology.rules.motive_approval_min
-      && JSON.stringify(template.rules.cut) === JSON.stringify(source.methodology.rules.cut);
+      && JSON.stringify(cutRulesLike(template.rules.cut, source.methodology.rules.cut)) === JSON.stringify(source.methodology.rules.cut);
     if (!same) fail("study_recount_questions_differ", 422);
     // Counting again can only leave posts out. A line lower than the one the study ran with would count posts that were
     // never asked their motives, so it is refused: that change needs a study of its own.
@@ -151,7 +166,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     const cut: SignalStudyCutV1 = { ...kept, ...(lines ? { direction_lines: lines } : {}) }, id = randomUUID();
     // The scope travels with the posts it kept, so the count says what its cut was made of.
     const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done", "lexicon_matched", "scope_lexicon",
-      "category_topics", "grouping", "motive_support", "motive_support_before_contrast"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
+      "category_topics", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,jsonb_build_object('idempotency_key',$13::text,'recount_of',$14::text))`,
       [id, args.workspace_id, source.base_map_id, source.configuration_id, source.lexicon_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(source.subject),
@@ -246,11 +261,33 @@ async function studyConfiguration(database: Queryable, study: Pick<SignalStudyV1
   if (!row) throw new Error("study_configuration_unavailable");
   return validateSignalListeningConfigurationV1(row.configuration);
 }
-type Cut = { sql: string; params: unknown[] };
+/** A study made before its template counted a market counts no market again: the market rule is left out of the comparison. */
+function cutRulesLike(cut: SignalStudyTemplateV1["rules"]["cut"], source: SignalStudyTemplateV1["rules"]["cut"]) {
+  if (source.market) return cut;
+  const { market: _market, ...rest } = cut;
+  return rest;
+}
+/** With a market, the cut also returns `ask_market`: true where neither the provider nor the page places the post. */
+type Cut = { sql: string; params: unknown[]; market: SignalStudyCutMarketV1 | null };
+/**
+ * Where each post of the cut is placed, over a joined `mention`: the country the provider gives (`place.provider`), the
+ * country its page or account took when the study started (`place.page_country`), and the answer to where its speaker
+ * is (`market`). Its parameters follow the cut's own, from `n + 1`: countries, page pattern, pages, market question, and
+ * the line an answer that the speaker is elsewhere must reach to leave a post out.
+ */
+const placeSql = (n: number, root: string) => `CROSS JOIN LATERAL (SELECT NULLIF(upper(btrim(mention.country)),'') provider,
+    $${n + 3}::jsonb->>${signalStudyPageSqlV1("mention.url", `$${n + 2}`)} page_country) place
+  JOIN signal_mass_labeling_items placed ON placed.workspace_id=$1 AND placed.map_id=$2 AND placed.root_id=${root}
+  LEFT JOIN signal_listening_answers market ON market.question_id=$${n + 4} AND market.root_id=${root} AND market.workspace_id=$1
+    AND market.input_sha=decode(substr(placed.input_digest,8),'hex')`;
+const marketParams = (study: SignalStudyV1, market: SignalStudyCutMarketV1, question_id: number | undefined) =>
+  [market.countries, SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify(study.state.market_pages ?? {}), question_id ?? -1, market.elsewhere_min];
 /** The cut as SQL: consumer voice that talks about the category, inside the period. Its first two parameters are the workspace and the map. */
 async function cutOf(database: Queryable, study: SignalStudyV1): Promise<Cut> {
   const compiled = compileSignalListeningConfigurationV1(await studyConfiguration(database, study));
-  const ids = await shared.questionIds(database, study.workspace_id, [compiled.base.voice.question_digest, compiled.base.promotion.question_digest]);
+  const market = signalStudyCutMarketV1(study.cut), asked = market ? compileSignalStudyAxesV1(study.methodology, study.subject, market).market : undefined;
+  const ids = await shared.questionIds(database, study.workspace_id, [compiled.base.voice.question_digest, compiled.base.promotion.question_digest,
+    ...(asked ? [asked.question_digest] : [])]);
   // A scoped cut was worked out when its study started and is kept with it: its own lexicon, or the brand's widened with
   // the topics of the category. The brand's lexicon over private people is read where the listening keeps it.
   const own = signalStudyCutIsScopedV1(study.cut);
@@ -271,9 +308,40 @@ async function cutOf(database: Queryable, study: SignalStudyV1): Promise<Cut> {
     JOIN signal_listening_answers promotion ON promotion.question_id=$4 AND promotion.root_id=item.root_id
       AND promotion.workspace_id=item.workspace_id AND promotion.probability<=${ceiling} AND promotion.input_sha=decode(substr(item.input_digest,8),'hex')
     WHERE item.workspace_id=$1 AND item.map_id=$2 AND NOT segment.hashtag_only` : shared.consumerRootsSql(3);
-  return { params: base, sql: `SELECT consumer.root_id FROM (${consumer}) consumer
+  const period = "($8::timestamptz IS NULL OR mention.published_at>=$8::timestamptz) AND ($9::timestamptz IS NULL OR mention.published_at<$9::timestamptz)";
+  if (!market) return { market, params: base, sql: `SELECT consumer.root_id FROM (${consumer}) consumer
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=consumer.root_id
-    WHERE ($8::timestamptz IS NULL OR mention.published_at>=$8::timestamptz) AND ($9::timestamptz IS NULL OR mention.published_at<$9::timestamptz)` };
+    WHERE ${period}` };
+  // A post placed in the market stays; one placed elsewhere leaves; one nobody places stays unless its speaker is surely elsewhere.
+  const n = base.length, country = "COALESCE(place.provider,place.page_country)";
+  return { market, params: [...base, ...marketParams(study, market, asked && ids.get(asked.question_digest))],
+    sql: `SELECT consumer.root_id,${country} IS NULL ask_market FROM (${consumer}) consumer
+    JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=consumer.root_id
+    ${placeSql(n, "consumer.root_id")}
+    WHERE ${period} AND (${country}=ANY($${n + 1}::text[]) OR (${country} IS NULL
+      AND (market.choice IS DISTINCT FROM 'elsewhere' OR market.probability<$${n + 5}::real)))` };
+}
+/**
+ * Places the pages and accounts of the workspace once, when a study with a market starts: a page takes the country most
+ * of its posts carry, when at least `page_min_known` carry one and `page_min_share` of them agree. Only pages that also
+ * hold posts without a country are kept: those are the posts it places. Kept with the study, so its cut does not move
+ * when posts are imported later.
+ */
+export async function placeSignalStudyMarketPagesV1(database: Queryable, study: SignalStudyV1): Promise<{ pages: Record<string, string>;
+  placement: { known_pages: number; placed_pages: number; in_market_pages: number } } | null> {
+  const market = signalStudyCutMarketV1(study.cut);
+  if (!market) return null;
+  const rows = (await database.query<{ page: string; country: string | null; known: number }>(`WITH known AS MATERIALIZED (
+      SELECT page,(array_agg(country ORDER BY n DESC,country))[1] country,sum(n)::int known,max(n)::float8/sum(n) share FROM (
+        SELECT ${signalStudyPageSqlV1("url", "$2")} page,upper(btrim(country)) country,count(*)::int n FROM mentions
+        WHERE workspace_id=$1 AND NULLIF(btrim(country),'') IS NOT NULL AND url ~* $2 GROUP BY 1,2) counted GROUP BY page),
+    wanted AS MATERIALIZED (SELECT DISTINCT ${signalStudyPageSqlV1("url", "$2")} page FROM mentions
+      WHERE workspace_id=$1 AND NULLIF(btrim(country),'') IS NULL AND url ~* $2)
+    SELECT known.page,CASE WHEN known.known>=$3 AND known.share>=$4 THEN known.country END country,known.known FROM known JOIN wanted ON wanted.page=known.page ORDER BY known.page`,
+    [study.workspace_id, SIGNAL_STUDY_PAGE_PATTERN_V1, market.page_min_known, market.page_min_share])).rows;
+  const pages = Object.fromEntries(rows.flatMap(row => row.country ? [[row.page, row.country]] : []));
+  return { pages, placement: { known_pages: rows.length, placed_pages: Object.keys(pages).length,
+    in_market_pages: Object.values(pages).filter(country => market.countries.includes(country)).length } };
 }
 /**
  * Matches the study's own lexicon against the corpus, once, in pages: one statement over every post
@@ -350,11 +418,12 @@ export async function setSignalStudyMotiveLayersV1(database: Database, study: Pi
       WHERE motive.study_id=$1 AND motive.motive_key=coded.motive_key`, [study.id, json(layers)]);
   });
 }
-/** Registers the three questions of the study and remembers their ids. */
+/** Registers the questions of the study (three, and where the speaker is when it counts a market) and remembers their ids. */
 export async function ensureSignalStudyAxesV1(database: Database, study: SignalStudyV1) {
-  const axes = compileSignalStudyAxesV1(study.methodology, study.subject);
+  const axes = compileSignalStudyAxesV1(study.methodology, study.subject, signalStudyCutMarketV1(study.cut));
   const ids = await ensureSignalListeningQuestionsV1(database, study.workspace_id, study.methodology.model, Object.values(axes));
-  return { axes, ids: { direction: ids.get(axes.direction.question_digest)!, target: ids.get(axes.target.question_digest)!, use: ids.get(axes.use.question_digest)! } };
+  return { axes, ids: { direction: ids.get(axes.direction.question_digest)!, target: ids.get(axes.target.question_digest)!, use: ids.get(axes.use.question_digest)!,
+    ...(axes.market ? { market: ids.get(axes.market.question_digest)! } : {}) } };
 }
 
 export type SignalStudyRunPlanV1 = { planner: "study_axes_v1" | "study_motives_v1"; study_id: string; input_usd_per_mtok: number; pass: number };
@@ -391,7 +460,7 @@ export async function settleSignalStudyRunV1(database: Database, study: Pick<Sig
   });
 }
 
-type SourceRow = { root_id: string; input_digest: string; text: string; candidates?: string[] | null };
+type SourceRow = { root_id: string; input_digest: string; text: string; candidates?: string[] | null; ask_market?: boolean };
 /**
  * Source of the JEV passes of a study. `study_axes_v1` asks the three questions
  * of the methodology on every root of the cut. `study_motives_v1` asks each
@@ -413,7 +482,8 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
     ...(language === "en" ? motive.wording.en : motive.wording.original) })]));
   const motiveIds = new Map(motives.flatMap(motive => motive.question_id === null ? [] : [[motive.motive_key, motive.question_id] as const]));
   const fixed: SignalListeningAskedQuestionV1[] = [axes.direction, axes.target, axes.use];
-  const fixedIds = new Map([[axes.direction.question_digest, axisIds.direction], [axes.target.question_digest, axisIds.target], [axes.use.question_digest, axisIds.use]]);
+  const fixedIds = new Map([[axes.direction.question_digest, axisIds.direction], [axes.target.question_digest, axisIds.target], [axes.use.question_digest, axisIds.use],
+    ...(axes.market && axisIds.market !== undefined ? [[axes.market.question_digest, axisIds.market] as const] : [])]);
   const wanted = plan.planner === "study_axes_v1" ? [...fixedIds.values()] : [...motiveIds.values()];
   let cursor: string | null = null;
   return {
@@ -423,7 +493,7 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
       for (;;) {
         const page = cut.params.length;
         const rows: SourceRow[] = plan.planner === "study_axes_v1"
-          ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text FROM (${cut.sql}) included
+          ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${cut.market ? ",included.ask_market" : ""} FROM (${cut.sql}) included
               JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
               WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`, [...cut.params, cursor, limit])).rows
           // Motives are only asked where the first question found a direction.
@@ -456,7 +526,9 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
         const items: SignalListeningItemV1[] = [];
         for (const row of rows) {
           const done = answered.get(row.root_id);
-          const pending = plan.planner === "study_axes_v1" ? fixed.filter(question => !done?.has(fixedIds.get(question.question_digest)!))
+          // Where the speaker is, only for a post neither the provider nor its page places.
+          const pending = plan.planner === "study_axes_v1" ? [...fixed, ...(row.ask_market && axes.market ? [axes.market] : [])]
+            .filter(question => !done?.has(fixedIds.get(question.question_digest)!))
             : (row.candidates ?? []).flatMap(motive_key => motiveQuestions.has(motive_key) && !done?.has(motiveIds.get(motive_key)!) ? [motiveQuestions.get(motive_key)!] : []);
           if (!pending.length) continue;
           const questions = pending.map((question, index) => ({ ...question, request_key: `q${index}` }));
@@ -486,6 +558,58 @@ export async function countSignalStudyCutV1(database: Database, study: SignalStu
   const corpus_roots = (await database.query<{ roots: number }>("SELECT count(*)::int roots FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2",
     [study.workspace_id, study.base_map_id])).rows[0]!.roots;
   return { cut_roots, corpus_roots };
+}
+/** The posts of the cut, before its market, that the provider places in a country, and how many of those are in another
+ * country than the study's. Read once when the study starts, before anything is asked. */
+export async function countSignalStudyMarketProviderV1(database: Database, study: SignalStudyV1): Promise<{ placed: number; elsewhere: number } | null> {
+  const market = signalStudyCutMarketV1(study.cut);
+  if (!market) return null;
+  const { market: _market, ...without } = study.cut, before = await cutOf(database, { ...study, cut: without }), n = before.params.length;
+  const row = (await database.query<{ placed: number; elsewhere: number }>(`SELECT count(*)::int placed,count(*) FILTER (WHERE NOT provider=ANY($${n + 1}::text[]))::int elsewhere
+    FROM (SELECT NULLIF(upper(btrim(mention.country)),'') provider FROM (${before.sql}) included
+      JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=included.root_id) placed WHERE provider IS NOT NULL`,
+    [...before.params, market.countries])).rows[0];
+  return { placed: row?.placed ?? 0, elsewhere: row?.elsewhere ?? 0 };
+}
+/** What the market did to the cut: every post of the cut without it, by where it was placed and why it stayed or left. */
+export type SignalStudyMarketReceiptV1 = { countries: string[]; names: string[]; page_min_known: number; page_min_share: number; elsewhere_min: number;
+  /** `elsewhere_unsure`: answered elsewhere below the line, so it stays. */
+  stayed: { provider: number; page: number; in_market: number; no_signal: number; elsewhere_unsure: number; not_asked: number };
+  left: { provider: number; page: number; elsewhere: number };
+  /** The countries the provider or the page gave to the posts that left, most first, at most ten. */
+  left_countries: Record<string, number>; pages: unknown;
+  /** The posts the provider places, and how many of them are in other countries, read when the study started. */
+  provider: unknown };
+export async function countSignalStudyMarketV1(database: Database, study: SignalStudyV1): Promise<SignalStudyMarketReceiptV1 | null> {
+  const market = signalStudyCutMarketV1(study.cut);
+  if (!market) return null;
+  const { market: _market, ...without } = study.cut, before = await cutOf(database, { ...study, cut: without }), n = before.params.length;
+  const asked = compileSignalStudyAxesV1(study.methodology, study.subject, market).market!;
+  const id = (await shared.questionIds(database, study.workspace_id, [asked.question_digest])).get(asked.question_digest);
+  const rows = (await database.query<{ provider: string | null; page_country: string | null; home: boolean | null; choice: string | null; sure: boolean | null; roots: number }>(
+    `SELECT place.provider,place.page_country,COALESCE(place.provider,place.page_country)=ANY($${n + 1}::text[]) home,market.choice,
+       market.probability>=$${n + 5}::real sure,count(*)::int roots
+     FROM (${before.sql}) included
+     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=included.root_id
+     ${placeSql(n, "included.root_id")}
+     GROUP BY 1,2,3,4,5`, [...before.params, ...marketParams(study, market, id)])).rows;
+  const receipt: SignalStudyMarketReceiptV1 = { countries: market.countries, names: market.names, page_min_known: market.page_min_known, page_min_share: market.page_min_share,
+    elsewhere_min: market.elsewhere_min, stayed: { provider: 0, page: 0, in_market: 0, no_signal: 0, elsewhere_unsure: 0, not_asked: 0 },
+    left: { provider: 0, page: 0, elsewhere: 0 }, left_countries: {},
+    pages: study.state.market_placement ?? null, provider: study.state.market_provider ?? null };
+  const away = new Map<string, number>();
+  for (const row of rows) {
+    const country = row.provider ?? row.page_country, home = row.home === true;
+    if (country !== null) {
+      receipt[home ? "stayed" : "left"][row.provider !== null ? "provider" : "page"] += row.roots;
+      if (!home) away.set(country, (away.get(country) ?? 0) + row.roots);
+    } else if (row.choice === "elsewhere" && row.sure) receipt.left.elsewhere += row.roots;
+    else if (row.choice === "elsewhere") receipt.stayed.elsewhere_unsure += row.roots;
+    else if (row.choice === "in_market" || row.choice === "no_signal") receipt.stayed[row.choice] += row.roots;
+    else receipt.stayed.not_asked += row.roots;
+  }
+  receipt.left_countries = Object.fromEntries([...away].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10));
+  return receipt;
 }
 /** The classified text of the given roots, their vector and what is needed to show a verbatim. */
 export async function readSignalStudyRootsV1(database: Database, study: Pick<SignalStudyV1, "workspace_id" | "base_map_id">, root_ids: string[], options: { vectors: boolean }) {
