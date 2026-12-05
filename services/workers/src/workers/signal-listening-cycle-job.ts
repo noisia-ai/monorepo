@@ -7,6 +7,9 @@ import {
   beginSignalListeningReviewV1, chargeSignalListeningCycleV1, claimSignalListeningCycleV1, finishSignalListeningCycleV1, recordSignalListeningReviewAnswerV1, recordSignalListeningClosingMergesV1, lockSignalListeningEditedTopicsV1, signalListeningCarriedClosingMergesV1, getSignalListeningCycleV1, measureSignalListeningRoundV1, openSignalListeningNextRoundV1, readSignalListeningConfirmedCentroidsV1, settleSignalListeningPairChoicesV1,
   listSignalListeningOrphanRootsV1, readSignalListeningCycleConfigurationV1, readSignalListeningRootVectorsV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1,
   requestSignalListeningRoundRunV1, saveSignalListeningOrphanGroupsV1, saveSignalListeningReviewV1, settleSignalListeningRoundRunV1,
+  beginSignalListeningRewriteV1, readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
+  settleSignalListeningDefinitionPassV1, signalListeningDefinitionStateV1, trimSignalListeningOrphanGroupsV1, type SignalListeningDefinitionAskV1,
+  readSignalListeningMemberSamplesV1, readSignalListeningRedefinitionAnswersV1, refreshSignalListeningSetAsideV1,
   type SignalListeningCycleV1, type SignalListeningRoundV1, type SignalListeningStoredOrphanGroupV1,
 } from "@noisia/db";
 import {
@@ -15,6 +18,11 @@ import {
   signalListeningTopicWordingV1, SIGNAL_LISTENING_PURITY_SCHEMA_V1, SIGNAL_LISTENING_PURITY_SYSTEM_V1, SIGNAL_LISTENING_REVIEW_MODEL_V1, SIGNAL_LISTENING_REVIEW_SCHEMA_V1,
   SIGNAL_LISTENING_ROUND_LIMIT_V1, signalListeningClosingPlacementV1, signalListeningReviewPromptV1, signalListeningReviewsOrphansV1,
   type SignalListeningPlacementEvidenceV1, type SignalListeningPurityEvidenceV1, type SignalListeningPurityItemV1,
+  buildSignalListeningRewritePayloadV1, decideSignalListeningDefinitionsV1, markSignalListeningUncreatedGroupsV1, readSignalListeningRewordingsV1,
+  signalListeningChecksDefinitionsV1, signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningProposedTopicsV1,
+  signalListeningReviewOutputAfterCheckV1, signalListeningGroupsAfterReviewV1, signalListeningSetAsideGroupsV1, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
+  type SignalListeningDefinitionCheckV1, type SignalListeningDefinitionVerdictV1, type SignalListeningReviewResultV1, type SignalListeningRewordingV1,
+  decideSignalListeningRedefinitionsV1, signalListeningRedefinedTopicsV1, type SignalListeningRedefinitionCheckV1,
 } from "@noisia/query-engine";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -36,6 +44,10 @@ const MAX_REVIEW_ATTEMPTS = 2;
 const MAX_PURITY_ATTEMPTS = 2;
 /** A purity answer is a verdict per post: short. */
 const PURITY_MAX_TOKENS = 8_000;
+/** A rewrite answers a few definitions in three languages. */
+const REWRITE_MAX_TOKENS = 16_000;
+/** A rewrite call that began and stored no answer (the worker stopped in between) is made once more, and no more. */
+const MAX_REWRITE_ATTEMPTS = 2;
 
 /**
  * The map review runs on Claude Sonnet 4.6, streamed because the answer can be
@@ -66,7 +78,9 @@ export function createSonnetListeningReviewerV1(options: { apiKey: string; clien
 /** Groups the roots about the category that no topic accepted, to show the reviewer what may be missing. */
 export async function regroupListeningOrphansV1(database: Database, cycle: SignalListeningCycleV1, round: Pick<SignalListeningRoundV1, "id">,
   heartbeat: () => Promise<void> = async () => undefined): Promise<SignalListeningStoredOrphanGroupV1[]> {
-  const policy = cycle.policy.orphan, excerpts: string[] = [], chunks: Float32Array[] = [];
+  const policy = cycle.policy.orphan, excerpts: string[] = [], chunks: Float32Array[] = [], ids: string[] = [];
+  // A loop that checks definitions keeps who is in each group: the samples of the check come from there.
+  const keep = signalListeningChecksDefinitionsV1(cycle.policy);
   let dimensions = 0;
   const roots = await listSignalListeningOrphanRootsV1(database, cycle, round);
   if (roots.length < policy.min_roots_to_regroup) return [];
@@ -74,7 +88,7 @@ export async function regroupListeningOrphansV1(database: Database, cycle: Signa
     for (const row of await readSignalListeningRootVectorsV1(database, cycle, roots.slice(from, from + 500))) {
       dimensions ||= row.vector.length;
       if (row.vector.length !== dimensions) continue;
-      excerpts.push(row.excerpt); chunks.push(Float32Array.from(row.vector));
+      excerpts.push(row.excerpt); chunks.push(Float32Array.from(row.vector)); ids.push(row.root_id);
     }
     await heartbeat();
   }
@@ -97,6 +111,7 @@ export async function regroupListeningOrphansV1(database: Database, cycle: Signa
       const spread = ranked.filter((_, position) => position >= typical.length && (position - typical.length) % step === 0).slice(0, examples - typical.length);
       return { group_key: `orphans_${index + 1}`, roots: rows.length, cohesion,
         examples: [...typical, ...spread].map(row => excerpts[row]!),
+        ...(keep ? { members: ranked.map(row => ids[row]!), example_roots: [...typical, ...spread].map(row => ids[row]!) } : {}),
         centroid: Array.from(clustered.centroids.subarray(group * dimensions, (group + 1) * dimensions)) };
     });
 }
@@ -233,6 +248,145 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
   return applied.record;
 }
 
+/** What the definition check of a review leaves for the review to be applied with. */
+export type ListeningDefinitionCheckV1 = {
+  /** The review's answer with the rewritten wordings in, and without the topics that create nothing. */
+  output: unknown;
+  /** Proposed topics that are not created, and why. Their groups keep no destination: the posts stay orphans. */
+  uncreated: Map<string, Exclude<SignalListeningDefinitionVerdictV1, "passed" | "passed_rewritten">>;
+  /** The groups each of those topics was written for, as the check recorded them before the map was rebuilt without it. */
+  written_for: Map<string, string[]>;
+  /** Stored with the round under `review.definitions.result`. Null when the loop does not check definitions. */
+  receipt: Record<string, unknown> | null };
+/**
+ * Checks the definition of every topic a review proposes to create from orphans, before any is created. Reanudable:
+ * each classifier pass is requested once and its id kept, the rewrite marks its attempt and charges its reserve before
+ * the provider is called, its answer is stored and settled to its cost before it is used, and the decision is stored last. `waiting` while a pass runs; `again` after something was stored, so the step is entered
+ * anew with what the cycle has really spent.
+ *
+ * 1. Each proposed topic is asked over sample A of its own groups: posts the review did not read.
+ * 2. The ones the classifier accepts on too few are rewritten once, in one call, seeing what was accepted and rejected.
+ * 3. A rewritten definition is asked over A again (reported) and over sample B, which nobody saw (decisive). A
+ *    definition that stood is asked over B too, to report how it holds further from the centre of its group.
+ * 4. A topic that fails, that could not be checked, or that nobody answered about is not created.
+ *
+ * A redefinition is checked in the first pass too, on a sample of the topic's own confirmed members that the review
+ * did not read: it is applied when it keeps enough of them, and otherwise the topic keeps the wording it had. It is
+ * never rewritten, and each topic is decided on its own sample, whatever happens to the twin it was contrasted with.
+ */
+export async function checkListeningDefinitionsV1(args: { database: Database; cycle: SignalListeningCycleV1; round: SignalListeningRoundV1;
+  groups: SignalListeningStoredOrphanGroupV1[]; output: unknown; apply: (output: unknown) => SignalListeningReviewResultV1; reviewer: ListeningReviewerV1;
+  remaining_micro_usd: number }): Promise<"waiting" | "again" | ListeningDefinitionCheckV1> {
+  const { database, cycle, round } = args, rule = cycle.policy.definition_check;
+  if (!rule || !signalListeningChecksDefinitionsV1(cycle.policy)) return { output: args.output, uncreated: new Map(), written_for: new Map(), receipt: null };
+  const state = signalListeningDefinitionStateV1(round);
+  type Stored = { checks: SignalListeningDefinitionCheckV1[]; reworded: Record<string, SignalListeningRewordingV1>; redefinitions?: SignalListeningRedefinitionCheckV1[] };
+  const finish = (result: Stored): ListeningDefinitionCheckV1 => {
+    const uncreated = new Map(result.checks.flatMap(check => check.verdict === "passed" || check.verdict === "passed_rewritten" ? [] : [[check.topic_key, check.verdict] as const]));
+    const reworded = new Map(result.checks.flatMap(check => check.verdict === "passed_rewritten" && result.reworded[check.topic_key] ? [[check.topic_key, result.reworded[check.topic_key]!] as const] : []));
+    const kept_previous = new Set((result.redefinitions ?? []).filter(item => item.verdict !== "applied").map(item => item.topic_key));
+    return { output: signalListeningReviewOutputAfterCheckV1(args.output, { reworded, dropped: new Set(uncreated.keys()), kept_previous }), uncreated,
+      written_for: new Map(result.checks.filter(check => uncreated.has(check.topic_key)).map(check => [check.topic_key, check.orphan_group_keys])),
+      receipt: result as unknown as Record<string, unknown> };
+  };
+  if (state.result) return finish(state.result as unknown as Stored);
+  const applied = args.apply(args.output).catalog, proposed = signalListeningProposedTopicsV1(round.catalog, applied);
+  const redefined = rule.redefinition_min_kept === undefined ? [] : signalListeningRedefinedTopicsV1(round.catalog, applied);
+  // A review that creates and redefines nothing has nothing to check: nothing is asked and nothing is stored on its own.
+  if (!proposed.length && !redefined.length) return finish({ checks: [], reworded: {} });
+  const configuration = await readSignalListeningCycleConfigurationV1(database, cycle), language = configuration.candidate_language;
+  // Each redefined topic is asked its new wording over members it confirmed under the old one.
+  const memberSamples = await readSignalListeningMemberSamplesV1(database, cycle, round, redefined.map(topic => topic.topic_key), rule.sample);
+  const asksRedefined = redefined.flatMap(topic => (memberSamples.get(topic.topic_key)?.roots.length ?? 0) >= rule.min_sample
+    ? [{ topic_key: topic.topic_key, wording: signalListeningTopicWordingV1(topic, language), roots: memberSamples.get(topic.topic_key)!.roots }] : []);
+  const topics = proposed.map(topic => {
+    const samples = signalListeningDefinitionSamplesV1(args.groups, topic.orphan_group_keys, rule);
+    return { topic, samples, checkable: samples.available >= rule.min_sample && samples.a.length > 0,
+      roots: args.groups.filter(group => topic.orphan_group_keys.includes(group.group_key)).reduce((sum, group) => sum + group.roots, 0) };
+  });
+  const checkable = topics.filter(item => item.checkable);
+  const pass = async (number: 1 | 2, asks: SignalListeningDefinitionAskV1[]): Promise<"waiting" | "again" | "ready" | "skipped"> => {
+    if (!asks.length) return "ready";
+    let run_id = state.runs?.[String(number)];
+    if (!run_id) {
+      // Without room for the pass nothing is asked, and what was not asked creates no topic.
+      if (args.remaining_micro_usd < rule.pass_cap_micro_usd + 50_000) return "skipped";
+      await requestSignalListeningDefinitionPassV1(database, cycle, round, number, asks, rule.pass_cap_micro_usd);
+      return "waiting";
+    }
+    const run = await settleSignalListeningDefinitionPassV1(database, cycle, round, number, run_id);
+    if (run.status === "queued" || run.status === "running") return "waiting";
+    // The pass was charged just now: the step ends here, so whatever is spent next is checked against what is really left.
+    // A pass that stopped short is read as far as it got: a sample it answered only in part decides nothing.
+    return run.charged_now ? "again" : "ready";
+  };
+  const asks1 = checkable.map(item => ({ topic_key: item.topic.topic_key, wording: signalListeningTopicWordingV1(item.topic, language), roots: item.samples.a }));
+  const firstPass = await pass(1, [...asks1, ...asksRedefined]);
+  if (firstPass === "waiting" || firstPass === "again") return firstPass;
+  const first = await readSignalListeningDefinitionAnswersV1(database, cycle, asks1, rule.shown);
+  const failing = signalListeningDefinitionsToRewriteV1(rule, asks1.map(ask => ({ topic_key: ask.topic_key, sample: ask.roots.length, a: first.get(ask.topic_key) ?? null })));
+  if (failing.length && !state.rewrite) {
+    // One rewrite per review, in one call for every definition that failed. Without room for it they stay as they failed.
+    const reserve = rule.rewrite_reserve_micro_usd;
+    // Calls that began before and stored no answer: the worker stopped between the call and its storing. Whether they
+    // were billed is unknown, so the reserve each one charged stays charged, and the rewrite says how much that is.
+    const held = (began: number) => began > 0 ? { held_micro_usd: began * reserve } : {};
+    if (args.remaining_micro_usd < reserve + 50_000) {
+      await recordSignalListeningRewriteV1(database, cycle, round, { cost_micro_usd: 0, error: "listening_rewrite_no_budget", topics: failing, ...held(state.rewrite_attempts ?? 0) });
+      return "again";
+    }
+    // The attempt is marked and its reserve charged before the provider is called: a restart from here on finds both.
+    const attempt = await beginSignalListeningRewriteV1(database, cycle, round, { max_attempts: MAX_REWRITE_ATTEMPTS, reserve_micro_usd: reserve });
+    if (attempt === null) {
+      // Every attempt began and none stored an answer. No other call is made: the definitions stay as they failed.
+      await recordSignalListeningRewriteV1(database, cycle, round, { cost_micro_usd: 0, error: "listening_rewrite_interrupted", topics: failing, ...held(state.rewrite_attempts ?? MAX_REWRITE_ATTEMPTS) });
+      return "again";
+    }
+    const payload = buildSignalListeningRewritePayloadV1({ category: configuration.category, question_language: language, topics: checkable
+      .filter(item => failing.includes(item.topic.topic_key)).map(item => ({ topic: item.topic, ...first.get(item.topic.topic_key)! })) });
+    let rewrite: NonNullable<ReturnType<typeof signalListeningDefinitionStateV1>["rewrite"]>;
+    try {
+      const answered = await args.reviewer({ system: SIGNAL_LISTENING_REWRITE_SYSTEM_V1, payload, schema: SIGNAL_LISTENING_REWRITE_SCHEMA_V1 as unknown as Record<string, unknown>, max_tokens: REWRITE_MAX_TOKENS });
+      rewrite = { model: answered.model, usage: answered.usage, cost_micro_usd: signalListeningReviewCostMicroUsdV1(answered.usage), output: answered.output, topics: failing, attempt, ...held(attempt - 1) };
+    } catch (error) {
+      // A failed rewrite never fails the loop: the definitions stay as they failed. A billed answer costs what it used;
+      // one that never came back keeps the reserve, since whether it was billed is unknown.
+      rewrite = error instanceof ListeningReviewErrorV1 && error.usage
+        ? { usage: error.usage, cost_micro_usd: signalListeningReviewCostMicroUsdV1(error.usage), error: error.code, topics: failing, attempt, ...held(attempt - 1) }
+        : { cost_micro_usd: reserve, error: error instanceof ListeningReviewErrorV1 ? error.code : "listening_rewrite_call_failed", topics: failing, attempt, ...held(attempt - 1) };
+    }
+    await recordSignalListeningRewriteV1(database, cycle, round, rewrite, reserve);
+    return "again";
+  }
+  const rewordings = state.rewrite?.output ? readSignalListeningRewordingsV1(state.rewrite.output, failing) : new Map<string, SignalListeningRewordingV1>();
+  const asked = (wording: SignalListeningRewordingV1) => language === "en" ? wording.en : wording.original;
+  // The second pass: a rewritten definition over A (to report) and over B (to decide); one that stood, over B (to report).
+  const asks2 = checkable.flatMap(item => {
+    const key = item.topic.topic_key, rewording = rewordings.get(key);
+    if (rewording) return [{ topic_key: key, wording: asked(rewording), roots: [...item.samples.a, ...item.samples.b] }];
+    return failing.includes(key) || !item.samples.b.length ? [] : [{ topic_key: key, wording: signalListeningTopicWordingV1(item.topic, language), roots: item.samples.b }];
+  });
+  const second = await pass(2, asks2);
+  if (second === "waiting" || second === "again") return second;
+  const over = async (side: "a" | "b") => readSignalListeningDefinitionAnswersV1(database, cycle, second === "skipped" ? [] : asks2.map(ask => ({ ...ask,
+    roots: checkable.find(item => item.topic.topic_key === ask.topic_key)!.samples[side] })), 0);
+  const afterA = await over("a"), overB = await over("b");
+  const count = (answers: Map<string, { asked: number; approved: number }>, key: string) => answers.has(key) ? { asked: answers.get(key)!.asked, approved: answers.get(key)!.approved } : null;
+  const checks = decideSignalListeningDefinitionsV1({ rule, topics: topics.map(item => {
+    const key = item.topic.topic_key, rewritten = rewordings.has(key);
+    return { topic_key: key, domain: item.topic.domain, orphan_group_keys: item.topic.orphan_group_keys, roots: item.roots, available: item.samples.available,
+      sample_a: item.samples.a.length, sample_b: item.samples.b.length, a_before: item.checkable ? count(first, key) : null,
+      a_after: rewritten ? count(afterA, key) : null, b: count(overB, key), rewritten, rewrite_failed: failing.includes(key) && !rewritten };
+  }) });
+  const kept = await readSignalListeningRedefinitionAnswersV1(database, cycle, round, asksRedefined);
+  const redefinitions = decideSignalListeningRedefinitionsV1({ rule, topics: redefined.map(topic => ({ topic_key: topic.topic_key,
+    members: memberSamples.get(topic.topic_key)?.members ?? 0, sample: memberSamples.get(topic.topic_key)?.roots.length ?? 0, answered: kept.get(topic.topic_key) ?? null })) });
+  await recordSignalListeningDefinitionResultV1(database, cycle, round, { checks, reworded: Object.fromEntries(rewordings), redefinitions,
+    min_approval: rule.min_approval, rewrite_cost_micro_usd: state.rewrite?.cost_micro_usd ?? 0, ...(state.rewrite?.error ? { rewrite_error: state.rewrite.error } : {}),
+    ...(state.rewrite?.held_micro_usd ? { rewrite_held_micro_usd: state.rewrite.held_micro_usd } : {}) });
+  return "again";
+}
+
 export type ListeningCycleStepV1 = "continue" | "waiting" | "done";
 /**
  * Advances a claimed cycle by one step. Every step is recorded before the next
@@ -341,7 +495,7 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
       const configuration = await readSignalListeningCycleConfigurationV1(database, cycle), prompt = signalListeningReviewPromptV1(cycle.policy);
       const payload = buildSignalListeningReviewPayloadV1({ category: configuration.category, question_language: configuration.candidate_language,
         catalog: round.catalog, themes: round.themes, evidence: round.evidence!, policy: cycle.policy,
-        orphan_groups: groups.map(({ centroid: _centroid, ...group }) => group) });
+        orphan_groups: groups.map(({ centroid: _centroid, members: _members, example_roots: _seen, ...group }) => group) });
       const started = Date.now();
       let reviewed: Awaited<ReturnType<ListeningReviewerV1>>;
       // A loop stored before orphan destinations is asked exactly as it was: same prompt, no schema of its own.
@@ -360,10 +514,20 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     // With orphan destinations, a new topic that is only the category or its lexicon is refused.
     const scope = signalListeningReviewsOrphansV1(cycle.policy) ? await readSignalListeningCycleConfigurationV1(database, cycle)
       .then(configuration => ({ category: configuration.category, lexicon_terms: configuration.lexicon_terms })) : undefined;
-    const result = applySignalListeningReviewV1({ catalog: round.catalog, themes: round.themes, orphan_groups: groups, output: answer.output,
+    const apply = (output: unknown) => applySignalListeningReviewV1({ catalog: round.catalog, themes: round.themes, orphan_groups: groups, output,
       rules: { policy: cycle.policy, evidence: round.evidence!, ...(scope ? { scope } : {}) } });
+    // Before any topic is created, the definition of each new one is asked to the classifier over posts of its own group.
+    const checked = await checkListeningDefinitionsV1({ database, cycle, round, groups, output: answer.output, apply, reviewer: args.reviewer, remaining_micro_usd: balance });
+    if (checked === "waiting") return "waiting";
+    if (checked === "again") return "continue";
+    const result = apply(checked.output), dispositions = markSignalListeningUncreatedGroupsV1(result.dispositions, checked.uncreated, checked.written_for);
+    // The review is decided: of who was in each group, the round keeps only what its receipt needs.
+    if (cycle.policy.definition_check && groups.some(group => group.members)) {
+      await trimSignalListeningOrphanGroupsV1(database, cycle, round, signalListeningGroupsAfterReviewV1(groups, signalListeningSetAsideGroupsV1(dispositions), cycle.policy.definition_check));
+    }
     const review = { ...(round.review ?? {}), answer, summary: result.summary, rejected: result.rejected, map_changed: result.map_changed,
-      rule_merges: result.rule_merges, probation: result.probation, ...(result.dispositions ? { dispositions: result.dispositions } : {}),
+      rule_merges: result.rule_merges, probation: result.probation, ...(dispositions ? { dispositions } : {}),
+      ...(checked.receipt ? { definitions: { ...signalListeningDefinitionStateV1(round), result: checked.receipt } } : {}),
       usage: answer.usage, cost_micro_usd: answer.cost_micro_usd, duration_ms: answer.duration_ms, payload_bytes: answer.payload_bytes };
     if (!result.map_changed) {
       // Nothing to ask again: the map keeps its wording and only gains its themes and domains. Its orphans close to a topic
@@ -376,6 +540,8 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
         return "continue";
       }
       await saveSignalListeningReviewV1(database, cycle, round, review, { catalog: result.catalog, themes: result.themes });
+      // No round follows to measure what this review set aside: it is counted into this round's evidence now.
+      await refreshSignalListeningSetAsideV1(database, cycle, round);
       await finishSignalListeningCycleV1(database, cycle, { status: "completed", stop_reason: "map_unchanged" });
       return "done";
     }
@@ -385,7 +551,9 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     await openSignalListeningNextRoundV1({ database, cycle, round, catalog: result.catalog, themes: result.themes, review, confirmed, pairs: result.probation });
     return "continue";
   }
-  // `reviewed` on the last round means the review changed nothing and the cycle only needs closing.
+  // `reviewed` on the last round means the review changed nothing and the cycle only needs closing. A restart between
+  // saving that review and closing lands here: what the review set aside is counted again, which changes nothing.
+  await refreshSignalListeningSetAsideV1(database, cycle, round);
   await finishSignalListeningCycleV1(database, cycle, { status: "completed", stop_reason: "map_unchanged" });
   return "done";
 }

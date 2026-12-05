@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setAsideSignalListeningCycleV1, signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
+import { signalListeningBaseConfigurationV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
+import { beginSignalListeningRewriteV1, createSignalListeningDefinitionSourceV1, recordSignalListeningRewriteV1, refreshSignalListeningSetAsideV1, setAsideSignalListeningCycleV1,
+  signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
 
 const catalog = [{ topic_key: "bitter" }, { topic_key: "bitterness" }, { topic_key: "price" }];
 
@@ -73,4 +75,97 @@ test("a loop is not set aside when it is not the last finished one, or once some
   await no(finished, { edit: true }, "listening_cycle_edited");
   await no(finished, {}, "listening_request_invalid", { reason: "short" });
   await no(finished, {}, "listening_request_invalid", { cycle_id: "not-a-uuid" });
+});
+
+test("the pass that checks definitions asks each post of a sample only the definitions it is a sample of, and never one already answered", async () => {
+  const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
+  const root = (name: string) => `00000000-0000-4000-8000-${name.padStart(12, "0")}`, sha = (name: string) => name.padEnd(64, "0");
+  const asks = [{ topic_key: "after_work", wording: { name: "After work", definition: "A drink at the end of the day." }, roots: [root("1"), root("2")] },
+    { topic_key: "refill", wording: { name: "Refill", definition: "Filling the bottle again." }, roots: [root("2"), root("3")] }];
+  const run = (plan: Record<string, unknown>) => ({ id: "run", workspace_id: aside.workspace_id, plan: { planner: "topics_definition_v1", round_id: aside.cycle_id, pass: 1, input_usd_per_mtok: 0.05, asks, ...plan } }) as never;
+  const sent: Call[] = [];
+  let digests: string[] = [];
+  const query = async (sql: string, params: unknown[] = []) => {
+    sent.push({ sql, params });
+    const rows = sql.includes("FROM signal_listening_rounds round JOIN signal_listening_cycles cycle") ? [{ base_map_id: "m1", configuration_id: "cfg", workspace_id: aside.workspace_id }]
+      : sql.startsWith("SELECT configuration FROM") ? [{ configuration }]
+      : sql.includes("FROM signal_listening_questions") ? (digests = params[1] as string[]).map((question_digest, index) => ({ id: String(21 + index), question_digest }))
+      : sql.includes("FROM signal_mass_labeling_items") ? (params[2] as string[]).map(root_id => ({ root_id, input_digest: `sha256:${sha(root_id.slice(-1))}`, text: `text ${root_id.slice(-1)}` }))
+      // The first post already has its answer to the first definition, on the text as it is; the second has one on an older text.
+      : sql.includes("FROM signal_listening_answers") ? [{ root_id: root("1"), question_id: "21", input_sha: sha("1") }, { root_id: root("2"), question_id: "21", input_sha: sha("9") }] : [];
+    return { rows, rowCount: rows.length || 1 };
+  };
+  const source = await createSignalListeningDefinitionSourceV1({ query, connect: async () => ({ query, release: () => undefined }) } as never, run({}));
+  const items = await source.next(100);
+  assert.deepEqual(items.map(item => [item.root_id.slice(-1), item.questions.map(question => question.label), item.request.state]),
+    [["2", ["topic:after_work", "topic:refill"], "text 2"], ["3", ["topic:refill"], "text 3"]]);
+  assert.equal(digests.length, 2);
+  assert.deepEqual(Object.keys(items[0]!.request.questions), ["q0", "q1"]);
+  assert.deepEqual(await source.next(100), [], "every post once");
+  source.rewind();
+  assert.equal((await source.next(100)).length, 2);
+  await assert.rejects(createSignalListeningDefinitionSourceV1({ query } as never, run({ planner: "topics_round_v1" })), /listening_plan_invalid/u);
+  await assert.rejects(createSignalListeningDefinitionSourceV1({ query } as never, run({ asks: "all" })), /listening_plan_invalid/u);
+});
+
+test("what the last review of a loop set aside is counted into the round it ends on, since no round follows to measure it", async () => {
+  const cycle = { id: aside.cycle_id, workspace_id: aside.workspace_id, base_map_id: "m1", lexicon_revision: 1, policy: SIGNAL_LISTENING_CYCLE_POLICY_V1, lease_token: "t1" } as never;
+  const sent: Call[] = [];
+  const query = async (sql: string, params: unknown[] = []) => {
+    sent.push({ sql, params });
+    const rows = sql.startsWith("SELECT 1 FROM signal_listening_cycles") ? [{ ok: 1 }]
+      // An earlier round sent one group to noise; the round the loop ends on wrote two groups for topics that were not created.
+      : sql.includes("review#>'{dispositions,groups}' groups") ? [
+        { groups: [{ group_key: "orphans_1", disposition: "noise", applied: true }, { group_key: "orphans_2", disposition: "new", applied: true }], members: { orphans_1: ["n1", "n2", "n3"] } },
+        { groups: [{ group_key: "orphans_1", disposition: "new", applied: false, reason: "undescribable" }, { group_key: "orphans_2", disposition: "outside", applied: false, reason: "too_small_to_validate" },
+          { group_key: "orphans_3", disposition: "new", applied: false, reason: "target_unknown" }], members: { orphans_1: ["u1", "u2"], orphans_2: ["u3"], orphans_3: ["x1"] } }]
+      : sql.includes("FROM held") ? [{ category_roots: 1000, orphan_roots: 600, noise_orphans: 2, uncreated_orphans: 3 }] : [];
+    return { rows, rowCount: rows.length || 1 };
+  };
+  const database = { query, connect: async () => ({ query, release: () => undefined }) } as never;
+  const patch = await refreshSignalListeningSetAsideV1(database, cycle, { id: "r2", round_no: 2 });
+  assert.deepEqual(patch, { set_aside: { noise: { groups: 1, roots: 3, still_orphans: 2 }, uncreated: { groups: 2, roots: 3, still_orphans: 3 } },
+    orphan_roots_without_noise: 598, orphan_rate_without_noise: 0.598, set_aside_counted_after_review: true });
+  const counted = sent.find(call => call.sql.includes("FROM held"))!;
+  assert.deepEqual(counted.params.slice(5), [["n1", "n2", "n3"], ["u1", "u2", "u3"]], "a group without a destination for another reason is not counted as uncreated");
+  // Only those counts are added to the evidence of the round: the rest stays as it was measured, and nothing is asked.
+  const update = sent.find(call => call.sql.startsWith("UPDATE signal_listening_rounds SET evidence=COALESCE(evidence,'{}'::jsonb)||"))!;
+  assert.deepEqual([update.params[0], JSON.parse(update.params[1] as string)], ["r2", patch]);
+  assert.equal(sent.some(call => /signal_listening_runs/u.test(call.sql)), false);
+  // A loop stored before the rule keeps the evidence it measured.
+  const { definition_check: _rule, ...older } = SIGNAL_LISTENING_CYCLE_POLICY_V1;
+  assert.equal(await refreshSignalListeningSetAsideV1(database, { ...(cycle as object), policy: older } as never, { id: "r2", round_no: 2 }), null);
+});
+
+test("a rewrite charges its reserve with the mark of its attempt, and its storing settles the reserve to what it cost", async () => {
+  const cycle = { id: "c1", lease_token: "t1" }, round = { id: "r1" };
+  const fake = (attempts: number | null, storedRows = 1) => {
+    const sent: Call[] = [];
+    const query = async (sql: string, params: unknown[] = []) => {
+      sent.push({ sql, params });
+      if (sql.startsWith("SELECT 1 FROM signal_listening_cycles")) return { rows: [{ ok: 1 }], rowCount: 1 };
+      if (sql.includes("'{definitions,rewrite_attempts}'")) return attempts === null ? { rows: [], rowCount: 0 } : { rows: [{ attempts }], rowCount: 1 };
+      return { rows: [], rowCount: sql.startsWith("UPDATE signal_listening_rounds") ? storedRows : 1 };
+    };
+    return { sent, database: { query, connect: async () => ({ query, release: () => undefined }) } as never };
+  };
+  const charges = (sent: Call[]) => sent.filter(call => call.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).map(call => call.params[1]);
+  // The attempt and the reserve go in one transaction, before any provider is called.
+  const begun = fake(1);
+  assert.equal(await beginSignalListeningRewriteV1(begun.database, cycle, round, { max_attempts: 2, reserve_micro_usd: 500_000 }), 1);
+  assert.deepEqual(charges(begun.sent), [500_000]);
+  const mark = begun.sent.find(call => call.sql.includes("'{definitions,rewrite_attempts}'"))!;
+  assert.match(mark.sql, /step='regrouped' AND NOT COALESCE\(review->'definitions','\{\}'::jsonb\) \? 'rewrite'/u, "never after a rewrite is stored");
+  assert.deepEqual(mark.params, ["r1", 2]);
+  // No attempt left, or a rewrite already stored: nothing is charged and no call may be made.
+  const spent = fake(null);
+  assert.equal(await beginSignalListeningRewriteV1(spent.database, cycle, round, { max_attempts: 2, reserve_micro_usd: 500_000 }), null);
+  assert.deepEqual(charges(spent.sent), []);
+  // Storing the answer gives back what the reserve held over its cost; storing it a second time changes nothing.
+  const settled = fake(1);
+  await recordSignalListeningRewriteV1(settled.database, cycle, round, { cost_micro_usd: 90_000, topics: ["a"] }, 500_000);
+  assert.deepEqual(charges(settled.sent), [-410_000]);
+  const twice = fake(1, 0);
+  await recordSignalListeningRewriteV1(twice.database, cycle, round, { cost_micro_usd: 90_000, topics: ["a"] }, 500_000);
+  assert.deepEqual(charges(twice.sent), []);
 });
