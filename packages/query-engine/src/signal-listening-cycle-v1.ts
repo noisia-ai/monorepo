@@ -1023,6 +1023,29 @@ export function signalListeningDefinitionSamplesV1(groups: Array<Pick<SignalList
   }
   return { a, b, available };
 }
+/**
+ * What a round keeps of a group's posts once its review is decided. While the review is open a group carries all of
+ * them, closest first. Afterwards only two kinds are needed: the posts the samples of the check came from (the
+ * examples and the first two samples' worth of the rest), and every post of a group that was set aside, sent to noise
+ * or written for a topic that was not created, since the receipt counts how many of those are still orphans.
+ */
+export function signalListeningGroupsAfterReviewV1<G extends Pick<SignalListeningOrphanGroupV1, "group_key" | "members" | "example_roots">>(groups: G[],
+  set_aside: Set<string>, rule: Pick<NonNullable<SignalListeningCyclePolicyV1["definition_check"]>, "sample">): G[] {
+  return groups.map(group => {
+    if (!group.members || set_aside.has(group.group_key)) return group;
+    const seen = new Set(group.example_roots ?? []);
+    let unseen = 0;
+    return { ...group, members: group.members.filter(root => seen.has(root) || unseen++ < rule.sample * 2) };
+  });
+}
+/** The reasons a group written for a new topic ends without one. Its posts stay orphans and are counted as set aside. */
+export const SIGNAL_LISTENING_UNCREATED_REASONS_V1 = ["undescribable", "too_small_to_validate", "not_answered"] as const;
+/** The groups of a review that were set aside: sent to noise, or written for a topic that was not created. */
+export function signalListeningSetAsideGroupsV1(dispositions: Pick<SignalListeningDispositionReportV1, "groups"> | undefined): Set<string> {
+  const uncreated = new Set<string>(SIGNAL_LISTENING_UNCREATED_REASONS_V1);
+  return new Set((dispositions?.groups ?? []).filter(group => group.disposition === "noise" && group.applied || !group.applied && uncreated.has(group.reason ?? ""))
+    .map(group => group.group_key));
+}
 /** The topics a review proposes to create from orphan groups, as its result carries them: the ones a definition check reads. */
 export function signalListeningProposedTopicsV1(before: Array<Pick<SignalListeningCatalogTopicV1, "topic_key">>, proposed: SignalListeningCatalogTopicV1[]): SignalListeningCatalogTopicV1[] {
   const known = new Set(before.map(topic => topic.topic_key));

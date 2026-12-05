@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   compileSignalListeningConfigurationV1, signalListeningPairQuestionV1, signalListeningPlacementOptionsV1, signalListeningPlacementQuestionV1, signalListeningTopicWordingV1,
-  SIGNAL_LISTENING_CYCLE_POLICY_V1, SIGNAL_LISTENING_PLACEMENT_NONE_V1, validateSignalListeningCatalogV1, validateSignalListeningConfigurationV1,
+  SIGNAL_LISTENING_CYCLE_POLICY_V1, SIGNAL_LISTENING_PLACEMENT_NONE_V1, SIGNAL_LISTENING_UNCREATED_REASONS_V1, validateSignalListeningCatalogV1, validateSignalListeningConfigurationV1,
   type SignalListeningAskedQuestionV1, type SignalListeningCatalogTopicV1, type SignalListeningConfigurationV1, type SignalListeningCycleEvidenceV1,
   type SignalListeningCyclePolicyV1, type SignalListeningItemV1, type SignalListeningOrphanGroupV1, type SignalListeningPairChoiceV1,
   type SignalListeningPlacementEvidenceV1, type SignalListeningPurityEvidenceV1, type SignalListeningThemeV1, type SignalTopicLocalizationV1,
@@ -430,7 +430,7 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
       `SELECT round_no,(SELECT array_agg(topic->>'topic_key') FROM jsonb_array_elements(catalog) topic) keys,review#>'{dispositions,groups}' groups,
          (SELECT jsonb_object_agg(listed->>'group_key',listed->'members') FROM jsonb_array_elements(COALESCE(orphan_groups,'[]'::jsonb)) listed WHERE listed ? 'members') members
        FROM signal_listening_rounds WHERE cycle_id=(SELECT cycle_id FROM signal_listening_rounds WHERE id=$1) AND round_no<=$2 ORDER BY round_no`, [round.id, round.round_no])).rows : null;
-    const uncreatedReasons = new Set(["undescribable", "too_small_to_validate", "not_answered"]);
+    const uncreatedReasons = new Set<string>(SIGNAL_LISTENING_UNCREATED_REASONS_V1);
     const setAside = (test: (group: { disposition: string | null; applied: boolean; reason?: string }) => boolean) => {
       const groups = (earlier ?? []).flatMap(row => (row.groups ?? []).filter(test).map(group => row.members?.[group.group_key] ?? []));
       return { groups: groups.length, roots: [...new Set(groups.flat())] };
@@ -1100,6 +1100,17 @@ export async function recordSignalListeningRewriteV1(database: Database, cycle: 
         '{definitions,rewrite}',$2::jsonb,true),updated_at=now() WHERE id=$1 AND step='regrouped' AND review#>'{definitions,rewrite}' IS NULL`, [round.id, JSON.stringify(rewrite)]);
     if (stored.rowCount === 1) await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1",
       [cycle.id, Math.ceil(rewrite.cost_micro_usd)]);
+  });
+}
+/** Replaces the orphan groups of a round under review with a shorter copy: who was in each group is only kept where the
+ * receipt of the round needs it. */
+export async function trimSignalListeningOrphanGroupsV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
+  round: Pick<SignalListeningRoundV1, "id">, groups: SignalListeningStoredOrphanGroupV1[]) {
+  await shared.transaction(database, async client => {
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
+      throw new Error("listening_cycle_lease_lost");
+    }
+    await client.query("UPDATE signal_listening_rounds SET orphan_groups=$2::jsonb,updated_at=now() WHERE id=$1 AND step='regrouped'", [round.id, JSON.stringify(groups)]);
   });
 }
 /** Stores what the definition check decided with the round: the mark that the check is done. */

@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   buildSignalListeningRewritePayloadV1, decideSignalListeningDefinitionsV1, markSignalListeningUncreatedGroupsV1, readSignalListeningRewordingsV1, signalListeningChecksDefinitionsV1,
-  signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningProposedTopicsV1, signalListeningReviewOutputAfterCheckV1,
+  signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningGroupsAfterReviewV1, signalListeningProposedTopicsV1, signalListeningReviewOutputAfterCheckV1,
+  signalListeningSetAsideGroupsV1,
   SIGNAL_LISTENING_CYCLE_POLICY_V1 as policy, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
   type SignalListeningCatalogTopicV1, type SignalListeningDispositionReportV1,
 } from "./signal-listening-cycle-v1";
@@ -119,4 +120,25 @@ test("the groups of a topic that was not created keep no destination and stay or
   assert.deepEqual([marked.missing_required, marked.covered_share], [["orphans_1", "orphans_2"], 100 / 600]);
   assert.equal(markSignalListeningUncreatedGroupsV1(dispositions, new Map()), dispositions);
   assert.equal(markSignalListeningUncreatedGroupsV1(undefined, new Map([["x", "undescribable" as const]])), undefined);
+});
+
+test("once a review is decided a round keeps every post only of the groups it set aside; of the rest, what the samples came from", () => {
+  const created = { group_key: "orphans_1", members: members("r", 300), example_roots: ["r0", "r1", "r250"] };
+  const noise = { group_key: "orphans_2", members: members("n", 300), example_roots: ["n0"] }, lost = { group_key: "orphans_3", members: members("u", 200), example_roots: ["u0"] };
+  const old: { group_key: string; members?: string[]; example_roots?: string[] } = { group_key: "orphans_4" };
+  const dispositions = { groups: [{ group_key: "orphans_1", roots: 300, disposition: "new" as const, topic_key: "after_work", applied: true },
+    { group_key: "orphans_2", roots: 300, disposition: "noise" as const, topic_key: null, applied: true },
+    { group_key: "orphans_3", roots: 200, disposition: "new" as const, topic_key: "tiny", applied: false, reason: "undescribable" },
+    { group_key: "orphans_4", roots: 50, disposition: "new" as const, topic_key: "gone", applied: false, reason: "target_unknown" }] };
+  const aside = signalListeningSetAsideGroupsV1(dispositions);
+  assert.deepEqual([...aside].sort(), ["orphans_2", "orphans_3"], "sent to noise, or written for a topic that was not created");
+  const kept = signalListeningGroupsAfterReviewV1([created, noise, lost, old], aside, rule);
+  // The examples and the first two samples' worth of the rest: the same samples come out of the shorter list.
+  assert.equal(kept[0]!.members!.length, 123);
+  assert.deepEqual(signalListeningDefinitionSamplesV1([kept[0]!], ["orphans_1"], rule).a, signalListeningDefinitionSamplesV1([created], ["orphans_1"], rule).a);
+  assert.deepEqual(signalListeningDefinitionSamplesV1([kept[0]!], ["orphans_1"], rule).b, signalListeningDefinitionSamplesV1([created], ["orphans_1"], rule).b);
+  assert.ok(kept[0]!.members!.includes("r250"), "an example far from the centre stays");
+  // What was set aside keeps every post: the receipt counts how many of them are still orphans.
+  assert.deepEqual([kept[1]!.members!.length, kept[2]!.members!.length, kept[3]], [300, 200, old]);
+  assert.deepEqual([...signalListeningSetAsideGroupsV1(undefined)], []);
 });

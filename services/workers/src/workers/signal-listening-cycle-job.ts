@@ -8,7 +8,7 @@ import {
   listSignalListeningOrphanRootsV1, readSignalListeningCycleConfigurationV1, readSignalListeningRootVectorsV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1,
   requestSignalListeningRoundRunV1, saveSignalListeningOrphanGroupsV1, saveSignalListeningReviewV1, settleSignalListeningRoundRunV1,
   readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
-  settleSignalListeningDefinitionPassV1, signalListeningDefinitionStateV1, type SignalListeningDefinitionAskV1,
+  settleSignalListeningDefinitionPassV1, signalListeningDefinitionStateV1, trimSignalListeningOrphanGroupsV1, type SignalListeningDefinitionAskV1,
   type SignalListeningCycleV1, type SignalListeningRoundV1, type SignalListeningStoredOrphanGroupV1,
 } from "@noisia/db";
 import {
@@ -19,7 +19,7 @@ import {
   type SignalListeningPlacementEvidenceV1, type SignalListeningPurityEvidenceV1, type SignalListeningPurityItemV1,
   buildSignalListeningRewritePayloadV1, decideSignalListeningDefinitionsV1, markSignalListeningUncreatedGroupsV1, readSignalListeningRewordingsV1,
   signalListeningChecksDefinitionsV1, signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningProposedTopicsV1,
-  signalListeningReviewOutputAfterCheckV1, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
+  signalListeningReviewOutputAfterCheckV1, signalListeningGroupsAfterReviewV1, signalListeningSetAsideGroupsV1, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
   type SignalListeningDefinitionCheckV1, type SignalListeningDefinitionVerdictV1, type SignalListeningReviewResultV1, type SignalListeningRewordingV1,
 } from "@noisia/query-engine";
 
@@ -485,6 +485,10 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     if (checked === "waiting") return "waiting";
     if (checked === "again") return "continue";
     const result = apply(checked.output), dispositions = markSignalListeningUncreatedGroupsV1(result.dispositions, checked.uncreated);
+    // The review is decided: of who was in each group, the round keeps only what its receipt needs.
+    if (cycle.policy.definition_check && groups.some(group => group.members)) {
+      await trimSignalListeningOrphanGroupsV1(database, cycle, round, signalListeningGroupsAfterReviewV1(groups, signalListeningSetAsideGroupsV1(dispositions), cycle.policy.definition_check));
+    }
     const review = { ...(round.review ?? {}), answer, summary: result.summary, rejected: result.rejected, map_changed: result.map_changed,
       rule_merges: result.rule_merges, probation: result.probation, ...(dispositions ? { dispositions } : {}),
       ...(checked.receipt ? { definitions: { ...signalListeningDefinitionStateV1(round), result: checked.receipt } } : {}),
