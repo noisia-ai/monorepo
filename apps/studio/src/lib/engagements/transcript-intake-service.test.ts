@@ -23,7 +23,7 @@ function harness(overrides: Partial<TranscriptIntakeDeps> = {}, transcript: { st
     id, kind: "transcript_to_intake" as const, brand_id: null, engagement_id: null, transcript_id: "transcript", model: "claude-sonnet-4-6",
     estimated_input_tokens: 1_900, max_output_tokens: 8_192, cap_micro_usd: shown.accepted_cap_micro_usd, status: runs.get(id)!.status as "reserved",
     input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_micro_usd: 1_900 * 3 + 700 * 15, result: runs.get(id)!.result,
-    error_code: null, exceeded_cap: false, created_at: "2026-12-04T00:00:00.000Z", completed_at: null
+    error_code: null, exceeded_cap: false, web_searches: null, created_at: "2026-12-04T00:00:00.000Z", completed_at: null
   });
   const reserved: Array<Parameters<TranscriptIntakeDeps["reserveRun"]>[0]> = [];
   const deps: TranscriptIntakeDeps = {

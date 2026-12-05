@@ -230,6 +230,27 @@ test("a paid call is reserved, settled once, and never paid twice", {
       `SELECT count(*)::int n FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r'
          AND relname IN ('brand_intake_agent_runs','brand_call_transcripts') AND NOT relrowsecurity`)).rows[0]!.n;
     assert.equal(unprotected, 0);
+
+    // Research of a brand that does not exist yet searches the web. Its cap counts the searches it may make
+    // and what they can bring back, and its receipt says how many it made and what they cost.
+    const researcher = "00000000-0000-4000-8000-0000000000c9";
+    await scoped.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+      VALUES($1,'researcher@example.test','Synthetic researcher','noisia_internal','noisia_admin',NULL,'active')`, [researcher]);
+    const research = { database, actor_user_id: researcher, kind: "brand_research" as const, idempotency_key: "air-fryer-research-1",
+      request_digest: digest("d"), model: BRAND_INTAKE_AGENT_MODEL_V1, estimated_input_tokens: 2_000, max_output_tokens: 4_096, max_web_searches: 2 };
+    const searching = await reserveBrandIntakeAgentRunV1(research);
+    assert.deepEqual([searching.state, searching.run.cap_micro_usd, searching.run.brand_id, searching.run.web_searches], ["reserved", 177_440, null, null]);
+    const searched = await completeBrandIntakeAgentRunV1({ database, actor_user_id: researcher, run_id: searching.run.id,
+      usage: { input_tokens: 21_400, output_tokens: 1_900, web_search_requests: 2 }, result: { suggestions: { aliases: ["Freidora Uno"] } } });
+    assert.deepEqual([searched.status, searched.web_searches, searched.cost_micro_usd, searched.exceeded_cap],
+      ["completed", 2, 21_400 * 3 + 1_900 * 15 + 20_000, false]);
+    // A call that searched and then failed keeps what it was charged, searches included.
+    const failing = await reserveBrandIntakeAgentRunV1({ ...research, idempotency_key: "air-fryer-research-2" });
+    const cut = await failBrandIntakeAgentRunV1({ database, actor_user_id: researcher, run_id: failing.run.id, error_code: "agent_answer_invalid",
+      charged: { input_tokens: 9_000, output_tokens: 300, web_search_requests: 1 } });
+    assert.deepEqual([cut.status, cut.web_searches, cut.cost_micro_usd], ["failed", 1, 9_000 * 3 + 300 * 15 + 10_000]);
+    // More searches than any call is allowed cannot even be reserved.
+    await rejects(reserveBrandIntakeAgentRunV1({ ...research, idempotency_key: "air-fryer-research-3", max_web_searches: 3 }), "agent_estimate_invalid", 422);
   } finally {
     await scoped.query("ROLLBACK").catch(() => undefined);
     scoped.release();

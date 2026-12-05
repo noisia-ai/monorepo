@@ -38,7 +38,16 @@ const industryOptions = INDUSTRY_OPTIONS.map((industry) => ({
   keywords: INDUSTRY_SEARCH_ALIASES.get(industry) ?? []
 }));
 
-export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
+type BrandResearchEstimate = { allowed: boolean; cap_micro_usd: number; limit_micro_usd: number; max_web_searches: number; model: string };
+type BrandResearchReceipt = { cost_micro_usd: number; replayed: boolean; web_searches: number };
+/** After these the attempt is closed, or its key belongs to another request: the next one needs its own receipt. */
+const RESEARCH_ATTEMPT_CLOSED = ["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"];
+/** After these the money may be gone: the next attempt is a new charge, and only a person starts it. */
+const RESEARCH_CHARGE_UNKNOWN = ["agent_outcome_unknown", "agent_settle_failed"];
+
+export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptInAllowed = false }: {
+  /** Whether this person may make a paid call of the intake agent. The server decides again; this only says what to offer. */
+  agentSpendAllowed?: boolean;
   clientContext?: { organizationId: string; organizationName: string };
   mfpOptInAllowed?: boolean;
 }) {
@@ -67,6 +76,11 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
   const [aiDraft, setAiDraft] = useState<BrandIntakeAiDraft | null>(null);
   const [aiStatus, setAiStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const [aiError, setAiError] = useState<string | null>(null);
+  // The most the research can cost, for exactly what would be sent. It is shown before the paid call and sent with it.
+  const [aiEstimate, setAiEstimate] = useState<(BrandResearchEstimate & { refine: string; signature: string }) | null>(null);
+  const [aiReceipt, setAiReceipt] = useState<BrandResearchReceipt | null>(null);
+  // The last research went out and nobody knows how it ended. It was counted at its cap.
+  const [aiUnknown, setAiUnknown] = useState(false);
   const [aiRefineInstruction, setAiRefineInstruction] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -85,38 +99,70 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
     && industryValue.trim().length >= 2
     && subindustryValues.length > 0;
   const generateIntakeDraft = useCallback(async (refineInstruction = "") => {
-    if (!aiContextReady) return;
+    if (!aiContextReady || !agentSpendAllowed) return;
+    const refine = refineInstruction.trim();
+    const payload = {
+      brand: brandValue.trim(),
+      display_name: displayNameValue.trim(),
+      organization_name: organizationName,
+      countries: countryValues,
+      industry: industryValue.trim(),
+      subindustries: subindustryValues,
+      description: descriptionValue,
+      aliases: aliasValues,
+      competitors: competitorValues,
+      knowledge_notes: knowledgeNotesValue,
+      locale,
+      refine_instruction: refine || undefined
+    };
+    const signature = JSON.stringify(payload);
+    const refusal = (code: unknown) => new Error(typeof code === "string" && t.has(`aiErrors.${code}`) ? t(`aiErrors.${code}`) : t("aiError"));
     setAiStatus("loading");
     setAiError(null);
     try {
+      // The first click asks what this exact research would cost at most. Counting is free and nothing is researched yet.
+      if (aiEstimate?.signature !== signature) {
+        const res = await fetch("/api/brands/intake-suggestions?estimate=1", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: signature
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok || !json.estimate) throw refusal(json?.error);
+        setAiEstimate({ ...(json.estimate as BrandResearchEstimate), refine, signature });
+        setAiReceipt(null);
+        setAiStatus("idle");
+        return;
+      }
+      if (!aiEstimate.allowed) { setAiStatus("idle"); return; }
+      // The second click pays. The key belongs to this exact request: sending it again returns the stored answer.
+      const intent = preparation.forUnfundedRequest("brand-research", payload);
       const res = await fetch("/api/brands/intake-suggestions", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          brand: brandValue.trim(),
-          display_name: displayNameValue.trim(),
-          organization_name: organizationName,
-          countries: countryValues,
-          industry: industryValue.trim(),
-          subindustries: subindustryValues,
-          description: descriptionValue,
-          aliases: aliasValues,
-          competitors: competitorValues,
-          knowledge_notes: knowledgeNotesValue,
-          locale,
-          refine_instruction: refineInstruction.trim() || undefined
-        })
+        headers: { "Content-Type": "application/json", "Idempotency-Key": intent.idempotency_key },
+        body: JSON.stringify({ ...payload, cap_micro_usd: aiEstimate.cap_micro_usd })
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(t("aiError"));
+      if (!res.ok) {
+        if (RESEARCH_ATTEMPT_CLOSED.includes(json?.error)) preparation.accepted("brand-research");
+        if (RESEARCH_CHARGE_UNKNOWN.includes(json?.error)) setAiUnknown(true);
+        // What was typed since the cost was shown made the call dearer: the cost is shown again before paying.
+        if (json?.error === "agent_estimate_stale" || json?.error === "agent_estimate_required") setAiEstimate(null);
+        throw refusal(json?.error);
+      }
+      preparation.accepted("brand-research");
       setAiDraft(json.suggestions as BrandIntakeAiDraft);
+      setAiReceipt((json.receipt ?? null) as BrandResearchReceipt | null);
+      setAiEstimate(null);
       setAiStatus("ready");
     } catch (err) {
       setAiStatus("error");
       setAiError(err instanceof Error ? err.message : t("aiError"));
     }
   }, [
+    agentSpendAllowed,
     aiContextReady,
+    aiEstimate,
     aliasValues,
     brandValue,
     competitorValues,
@@ -127,9 +173,23 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
     knowledgeNotesValue,
     locale,
     organizationName,
+    preparation,
     subindustryValues,
     t
   ]);
+
+  const usd = (micro: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(micro / 1_000_000);
+  /** The cost that was shown for this very button, if it still stands. */
+  const shownCost = (refine: string) => (aiEstimate && aiEstimate.refine === refine.trim() ? aiEstimate : null);
+  const researchLocked = !aiContextReady || aiStatus === "loading" || !agentSpendAllowed;
+  /** After an attempt of unknown end, the button only clears it: asking again is a new charge the person starts on purpose. */
+  function startResearchOver() {
+    preparation.accepted("brand-research");
+    setAiEstimate(null);
+    setAiUnknown(false);
+    setAiError(null);
+    setAiStatus("idle");
+  }
 
   function acceptListSuggestions(current: string[], suggestions: string[], setter: (values: string[]) => void) {
     setter(Array.from(new Set([...current, ...suggestions])).slice(0, 80));
@@ -315,6 +375,19 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
             <p className="vitals-eyebrow">{t("aiEyebrow")}</p>
             <strong>{t("aiStartTitle")}</strong>
             <small>{t("aiBudgetHint")}</small>
+            {agentSpendAllowed ? null : <small>{t("aiAdminOnly")}</small>}
+            {aiEstimate ? (
+              <small role="status">
+                {aiEstimate.allowed
+                  ? t("aiCost", { cap: usd(aiEstimate.cap_micro_usd), model: aiEstimate.model, searches: aiEstimate.max_web_searches })
+                  : t("aiAboveLimit", { cap: usd(aiEstimate.cap_micro_usd), limit: usd(aiEstimate.limit_micro_usd) })}
+              </small>
+            ) : null}
+            {aiReceipt ? (
+              <small role="status">
+                {t("aiSpent", { cost: usd(aiReceipt.cost_micro_usd), searches: aiReceipt.web_searches })}{aiReceipt.replayed ? ` ${t("aiReplayed")}` : ""}
+              </small>
+            ) : null}
             {aiStatus === "error" && (
               <span className="brand-ai-inline-error" role="alert">
                 <Icon name="alert" size={13} /> {aiError ?? t("aiError")}
@@ -324,12 +397,14 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
           <button
             className="admin-button"
             type="button"
-            disabled={!aiContextReady || aiStatus === "loading"}
+            disabled={researchLocked}
             onClick={() => {
-              void generateIntakeDraft();
+              if (aiUnknown) startResearchOver(); else void generateIntakeDraft();
             }}
           >
-            <Icon name={aiStatus === "loading" ? "spinner" : "sparkle"} size={14} /> {t("aiStart")}
+            <Icon name={aiStatus === "loading" ? "spinner" : "sparkle"} size={14} /> {aiUnknown
+              ? t("aiStartOver")
+              : shownCost("")?.allowed ? t("aiStartConfirm", { cap: usd(shownCost("")!.cap_micro_usd) }) : t("aiStart")}
           </button>
         </div>
       </section>
@@ -427,12 +502,13 @@ export function BrandOsForm({ clientContext, mfpOptInAllowed = false }: {
           <button
             className="admin-button brand-ai-refine-button"
             type="button"
-            disabled={!aiContextReady || aiStatus === "loading"}
+            disabled={researchLocked || aiUnknown}
             onClick={() => {
               void generateIntakeDraft(aiRefineInstruction);
             }}
           >
-            <Icon name={aiStatus === "loading" ? "spinner" : "sparkle"} size={14} /> {t("aiRegenerate")}
+            <Icon name={aiStatus === "loading" ? "spinner" : "sparkle"} size={14} /> {aiRefineInstruction.trim() && shownCost(aiRefineInstruction)?.allowed
+              ? t("aiRegenerateConfirm", { cap: usd(shownCost(aiRefineInstruction)!.cap_micro_usd) }) : t("aiRegenerate")}
           </button>
         </div>
       </section>

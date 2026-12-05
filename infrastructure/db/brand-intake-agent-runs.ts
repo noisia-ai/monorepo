@@ -31,6 +31,16 @@ export const BRAND_INTAKE_AGENT_PRICES_V1 = {
   [BRAND_INTAKE_AGENT_MODEL_V1]: { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 }
 } as const;
 
+/** One web search costs a cent (USD 10 per thousand, checked 2026-12-05). A search that fails is not charged. */
+export const BRAND_INTAKE_AGENT_WEB_SEARCH_MICRO_USD_V1 = 10_000;
+/**
+ * What a search brings back is read as input, and nobody can count it before
+ * the call. Each search a call may make is allowed this many input tokens in
+ * its cap.
+ */
+export const BRAND_INTAKE_AGENT_WEB_SEARCH_INPUT_TOKENS_V1 = 15_000;
+/** The most searches one call may be allowed. */
+export const BRAND_INTAKE_AGENT_MAX_WEB_SEARCHES_V1 = 2;
 /** No call may be allowed more than this, whatever is asked: USD 0.50. The table enforces it too. */
 export const BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1 = 500_000;
 /** The most a brand's intake may cost in any 24 hours, counting what is reserved and what is unknown at its cap: USD 2. */
@@ -45,6 +55,8 @@ export type BrandIntakeAgentUsageV1 = {
   cache_read_input_tokens?: number;
   input_tokens: number;
   output_tokens: number;
+  /** The web searches the provider says it made and charged. */
+  web_search_requests?: number;
 };
 
 export type BrandIntakeAgentRunV1 = {
@@ -68,6 +80,8 @@ export type BrandIntakeAgentRunV1 = {
   /** `outcome_unknown`: the request went out and nobody knows how it ended. It counts at its cap. */
   status: "reserved" | "completed" | "failed" | "outcome_unknown";
   transcript_id: string | null;
+  /** The web searches the call made. Empty for a call that could make none, or whose end is unknown. */
+  web_searches: number | null;
 };
 
 export class BrandIntakeAgentError extends Error {
@@ -92,20 +106,29 @@ function prices(model: string) {
 /** What a call cost, from the usage the provider reported. Rounded up to the next millionth. */
 export function brandIntakeAgentCostMicroUsdV1(model: string, usage: BrandIntakeAgentUsageV1) {
   const price = prices(model);
-  const counts = [usage.input_tokens, usage.output_tokens, usage.cache_creation_input_tokens ?? 0, usage.cache_read_input_tokens ?? 0];
+  const counts = [usage.input_tokens, usage.output_tokens, usage.cache_creation_input_tokens ?? 0, usage.cache_read_input_tokens ?? 0,
+    usage.web_search_requests ?? 0];
   if (!counts.every(whole)) fail("agent_usage_invalid", 422);
   return Math.ceil(usage.input_tokens * price.input + usage.output_tokens * price.output
-    + (usage.cache_creation_input_tokens ?? 0) * price.cache_write + (usage.cache_read_input_tokens ?? 0) * price.cache_read);
+    + (usage.cache_creation_input_tokens ?? 0) * price.cache_write + (usage.cache_read_input_tokens ?? 0) * price.cache_read)
+    + (usage.web_search_requests ?? 0) * BRAND_INTAKE_AGENT_WEB_SEARCH_MICRO_USD_V1;
 }
 
 /**
  * The most a call can cost: every counted input token plus every output token
- * it is allowed to write. This is the number shown to the person before the
- * call, and the cap the receipt is reserved with.
+ * it is allowed to write. A call that may search the web adds, for each search
+ * it may make, the search itself and an allowance for what it brings back.
+ * This is the number shown to the person before the call, and the cap the
+ * receipt is reserved with.
  */
-export function brandIntakeAgentCapMicroUsdV1(model: string, estimate: { input_tokens: number; max_output_tokens: number }) {
+export function brandIntakeAgentCapMicroUsdV1(model: string, estimate: { input_tokens: number; max_output_tokens: number; max_web_searches?: number }) {
+  const searches = estimate.max_web_searches ?? 0;
   if (!whole(estimate.input_tokens) || !whole(estimate.max_output_tokens) || estimate.max_output_tokens < 1) fail("agent_estimate_invalid", 422);
-  return brandIntakeAgentCostMicroUsdV1(model, { input_tokens: estimate.input_tokens, output_tokens: estimate.max_output_tokens });
+  if (!whole(searches) || searches > BRAND_INTAKE_AGENT_MAX_WEB_SEARCHES_V1) fail("agent_estimate_invalid", 422);
+  return brandIntakeAgentCostMicroUsdV1(model, {
+    input_tokens: estimate.input_tokens + searches * BRAND_INTAKE_AGENT_WEB_SEARCH_INPUT_TOKENS_V1,
+    output_tokens: estimate.max_output_tokens, web_search_requests: searches
+  });
 }
 
 async function transaction<T>(database: Database, work: (client: PoolClient) => Promise<T>) {
@@ -139,7 +162,7 @@ async function authorizeTeam(client: Queryable, actor_user_id: string, need: "re
 const OF_BRAND = `(brand_id=$1::uuid OR transcript_id IN (SELECT id FROM brand_call_transcripts WHERE brand_id=$1::uuid))`;
 
 const COLUMNS = `id::text, kind, brand_id::text, engagement_id::text, transcript_id::text, model, estimated_input_tokens,
-  max_output_tokens, cap_micro_usd::float8 AS cap_micro_usd, status, input_tokens, output_tokens,
+  max_output_tokens, cap_micro_usd::float8 AS cap_micro_usd, status, input_tokens, output_tokens, web_searches,
   cost_micro_usd::float8 AS cost_micro_usd, exceeded_cap, result, error_code, created_at, completed_at`;
 type Row = Omit<BrandIntakeAgentRunV1, "created_at" | "completed_at"> & { created_at: Date | string; completed_at: Date | string | null };
 const run = (row: Row): BrandIntakeAgentRunV1 => ({
@@ -168,13 +191,17 @@ export async function reserveBrandIntakeAgentRunV1(args: {
   request_digest: string; model: string; estimated_input_tokens: number; max_output_tokens: number;
   /** A lower limit for this call. It can never raise the limit of the table. */
   limit_micro_usd?: number;
+  /** The web searches the call may make. They are part of its cap. */
+  max_web_searches?: number;
 }): Promise<BrandIntakeAgentReservationV1> {
   if (!(BRAND_INTAKE_AGENT_KINDS_V1 as readonly string[]).includes(args.kind)) fail("agent_kind_invalid", 422);
   if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("agent_idempotency_key_required", 400);
   if (!DIGEST.test(args.request_digest)) fail("agent_request_invalid", 422);
   for (const id of [args.brand_id, args.engagement_id, args.transcript_id]) if (id != null && !UUID.test(id)) fail("agent_scope_invalid", 422);
   if (args.engagement_id && !args.brand_id) fail("agent_scope_invalid", 422);
-  const cap = brandIntakeAgentCapMicroUsdV1(args.model, { input_tokens: args.estimated_input_tokens, max_output_tokens: args.max_output_tokens });
+  const cap = brandIntakeAgentCapMicroUsdV1(args.model, {
+    input_tokens: args.estimated_input_tokens, max_output_tokens: args.max_output_tokens, max_web_searches: args.max_web_searches
+  });
   const limit = Math.min(BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1, args.limit_micro_usd ?? BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1);
   if (cap > limit) fail("agent_cost_above_limit", 422);
 
@@ -269,8 +296,9 @@ export async function completeBrandIntakeAgentRunV1(args: {
     // What was spent is what the provider reported, even past the cap; going past it is written down.
     const row = (await client.query<Row>(
       `UPDATE brand_intake_agent_runs SET status='completed', input_tokens=$2, output_tokens=$3, cost_micro_usd=$4, exceeded_cap=$6,
-         result=$5::jsonb, completed_at=clock_timestamp() WHERE id=$1::uuid RETURNING ${COLUMNS}`,
-      [args.run_id, inputTokens(args.usage), args.usage.output_tokens, cost, JSON.stringify(args.result), cost > reserved.cap])).rows[0]!;
+         web_searches=$7, result=$5::jsonb, completed_at=clock_timestamp() WHERE id=$1::uuid RETURNING ${COLUMNS}`,
+      [args.run_id, inputTokens(args.usage), args.usage.output_tokens, cost, JSON.stringify(args.result), cost > reserved.cap,
+        args.usage.web_search_requests ?? null])).rows[0]!;
     return run(row);
   });
 }
@@ -295,8 +323,9 @@ export async function failBrandIntakeAgentRunV1(args: {
     const cost = usage ? brandIntakeAgentCostMicroUsdV1(reserved.model, usage) : null;
     const row = (await client.query<Row>(
       `UPDATE brand_intake_agent_runs SET status='failed', error_code=$2, input_tokens=$3, output_tokens=$4, cost_micro_usd=$5, exceeded_cap=$6,
-         completed_at=clock_timestamp() WHERE id=$1::uuid RETURNING ${COLUMNS}`,
-      [args.run_id, error_code, usage ? inputTokens(usage) : null, usage?.output_tokens ?? null, cost, cost !== null && cost > reserved.cap])).rows[0]!;
+         web_searches=$7, completed_at=clock_timestamp() WHERE id=$1::uuid RETURNING ${COLUMNS}`,
+      [args.run_id, error_code, usage ? inputTokens(usage) : null, usage?.output_tokens ?? null, cost, cost !== null && cost > reserved.cap,
+        usage?.web_search_requests ?? null])).rows[0]!;
     return run(row);
   });
 }

@@ -3,7 +3,8 @@ import test from "node:test";
 
 import {
   BRAND_INTAKE_AGENT_DAILY_LIMIT_MICRO_USD_V1, BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1, BRAND_INTAKE_AGENT_MODEL_V1,
-  BRAND_INTAKE_AGENT_SPENDER_ROLES_V1, BrandIntakeAgentError,
+  BRAND_INTAKE_AGENT_MAX_WEB_SEARCHES_V1, BRAND_INTAKE_AGENT_SPENDER_ROLES_V1, BRAND_INTAKE_AGENT_WEB_SEARCH_INPUT_TOKENS_V1,
+  BRAND_INTAKE_AGENT_WEB_SEARCH_MICRO_USD_V1, BrandIntakeAgentError,
   brandIntakeAgentCapMicroUsdV1, brandIntakeAgentCostMicroUsdV1, reserveBrandIntakeAgentRunV1
 } from "./brand-intake-agent-runs";
 
@@ -68,4 +69,32 @@ test("what a brand spent includes the reading of the call it was created from, i
   assert.equal(source.split("${OF_BRAND}").length - 1, 3);
   assert.match(source, /CASE WHEN \$1::uuid IS NULL THEN brand_id IS NULL AND actor_user_id=\$2::uuid ELSE \$\{OF_BRAND\} END/u);
   assert.equal(/WHERE brand_id=\$1::uuid ORDER BY|ELSE brand_id=\$1::uuid END/u.test(source), false);
+});
+
+test("a call that may search the web is capped with each search and with what a search can bring back", () => {
+  const model = BRAND_INTAKE_AGENT_MODEL_V1;
+  assert.deepEqual([BRAND_INTAKE_AGENT_WEB_SEARCH_MICRO_USD_V1, BRAND_INTAKE_AGENT_WEB_SEARCH_INPUT_TOKENS_V1, BRAND_INTAKE_AGENT_MAX_WEB_SEARCHES_V1], [10_000, 15_000, 2]);
+  // Brand research: about 2 thousand tokens of request, 4,096 of answer, two searches.
+  // (2,000 + 2 x 15,000) x 3 + 4,096 x 15 + 2 x 10,000 = 177,440 millionths: under eighteen cents.
+  assert.equal(brandIntakeAgentCapMicroUsdV1(model, { input_tokens: 2_000, max_output_tokens: 4_096, max_web_searches: 2 }), 177_440);
+  // Without searches the cap is what it always was.
+  assert.equal(brandIntakeAgentCapMicroUsdV1(model, { input_tokens: 2_000, max_output_tokens: 4_096 }), 2_000 * 3 + 4_096 * 15);
+  assert.equal(brandIntakeAgentCapMicroUsdV1(model, { input_tokens: 2_000, max_output_tokens: 4_096, max_web_searches: 0 }), 2_000 * 3 + 4_096 * 15);
+  // No call is allowed more searches than the limit, and half a search is not a number of searches.
+  refused(() => brandIntakeAgentCapMicroUsdV1(model, { input_tokens: 10, max_output_tokens: 10, max_web_searches: 3 }), "agent_estimate_invalid");
+  refused(() => brandIntakeAgentCapMicroUsdV1(model, { input_tokens: 10, max_output_tokens: 10, max_web_searches: 1.5 }), "agent_estimate_invalid");
+  // What it cost is what the provider reports: its tokens, which include what the searches brought back, and each search made.
+  assert.equal(brandIntakeAgentCostMicroUsdV1(model, { input_tokens: 21_400, output_tokens: 1_900, web_search_requests: 2 }), 21_400 * 3 + 1_900 * 15 + 20_000);
+  assert.equal(brandIntakeAgentCostMicroUsdV1(model, { input_tokens: 21_400, output_tokens: 1_900, web_search_requests: 0 }), 21_400 * 3 + 1_900 * 15);
+  refused(() => brandIntakeAgentCostMicroUsdV1(model, { input_tokens: 1, output_tokens: 1, web_search_requests: -1 }), "agent_usage_invalid");
+});
+
+test("the searches a call made are written on its receipt when it is settled, whether it answered or failed", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("./brand-intake-agent-runs.ts", import.meta.url), "utf8");
+  assert.equal(source.split("web_searches=$7").length - 1, 2);
+  assert.match(source, /args\.usage\.web_search_requests \?\? null\]\)\)\.rows\[0\]!;/u);
+  assert.match(source, /usage\?\.web_search_requests \?\? null\]\)\)\.rows\[0\]!;/u);
+  // The cap a receipt is reserved with counts the searches it was allowed.
+  assert.match(source, /max_output_tokens: args\.max_output_tokens, max_web_searches: args\.max_web_searches/u);
 });

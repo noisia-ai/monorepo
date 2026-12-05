@@ -13,6 +13,8 @@ export type AnthropicUsage = {
   cache_read_input_tokens?: number;
   input_tokens: number;
   output_tokens: number;
+  /** The web searches the provider says it made and charged, for a request that could search. */
+  web_search_requests?: number;
 };
 
 export type AnthropicToolRequest = {
@@ -20,7 +22,9 @@ export type AnthropicToolRequest = {
   messages: Array<{ content: string; role: "user" }>;
   model: string;
   system: string;
-  tool_choice: { name: string; type: "tool" };
+  temperature?: number;
+  /** `auto` when the model has something to do before it calls the tool, such as searching the web. */
+  tool_choice: { name: string; type: "tool" } | { type: "auto" };
   tools: readonly unknown[];
 };
 
@@ -71,36 +75,63 @@ function usageOf(json: Record<string, unknown> | null): AnthropicUsage | null {
   const usage = json?.usage as Record<string, unknown> | undefined;
   const input_tokens = count(usage?.input_tokens), output_tokens = count(usage?.output_tokens);
   if (input_tokens === null || output_tokens === null) return null;
+  const searches = count((usage?.server_tool_use as Record<string, unknown> | undefined)?.web_search_requests);
   return {
     input_tokens, output_tokens,
     cache_creation_input_tokens: count(usage?.cache_creation_input_tokens) ?? 0,
-    cache_read_input_tokens: count(usage?.cache_read_input_tokens) ?? 0
+    cache_read_input_tokens: count(usage?.cache_read_input_tokens) ?? 0,
+    ...(searches === null ? {} : { web_search_requests: searches })
   };
 }
 
-/** How many input tokens the request is. Counting is not billed. */
+/**
+ * What the definition of a tool the provider runs itself, such as web search,
+ * is counted as. The counting address refuses a request that carries one, so
+ * it is counted without it and this is added for each: more than such a
+ * definition takes, so the cap shown is never too low on its account.
+ */
+export const SERVER_TOOL_DEFINITION_TOKENS = 1_000;
+
+/** A tool the provider runs: it has a versioned `type` of its own and no schema of ours. */
+const isServerTool = (tool: unknown) => {
+  const type = (tool as { type?: unknown } | null)?.type;
+  return typeof type === "string" && type !== "custom" && !(tool as { input_schema?: unknown }).input_schema;
+};
+
+/**
+ * How many input tokens the request is. Counting is not billed. Only what the
+ * counting address takes is sent: not the output limit, not the temperature,
+ * and not a tool the provider runs itself, which is accounted for by a fixed
+ * allowance instead.
+ */
 export async function countAnthropicInputTokens(request: AnthropicToolRequest, deps: AnthropicDeps = {}) {
-  const countable: Partial<AnthropicToolRequest> = { ...request };
+  const countable: Partial<AnthropicToolRequest> = { ...request, tools: request.tools.filter((tool) => !isServerTool(tool)) };
   delete countable.max_tokens;
+  delete countable.temperature;
+  const withheld = request.tools.length - countable.tools!.length;
   const json = await post("/messages/count_tokens", countable, deps);
   const tokens = count(json.input_tokens);
   if (tokens === null) throw new AnthropicCallError("anthropic_response_invalid", "none");
-  return tokens;
+  return tokens + withheld * SERVER_TOOL_DEFINITION_TOKENS;
 }
 
 /**
  * Makes the request and returns what the model put in the tool call, with the
  * usage the provider reports. `input` is null when the model did not call the
- * tool or ran out of room: the caller still has the usage to record.
+ * tool or ran out of room: the caller still has the usage to record. `text` is
+ * whatever the model wrote outside the tool. When the tool is not forced, the
+ * caller names it.
  */
-export async function callAnthropicTool(request: AnthropicToolRequest, deps: AnthropicDeps = {}) {
+export async function callAnthropicTool(request: AnthropicToolRequest, deps: AnthropicDeps = {}, toolName?: string) {
   const json = await post("/messages", request, deps);
   const usage = usageOf(json);
   if (!usage) throw new AnthropicCallError("anthropic_response_invalid", "unknown");
   const stop_reason = typeof json.stop_reason === "string" ? json.stop_reason : null;
   const blocks = Array.isArray(json.content) ? json.content as Array<Record<string, unknown>> : [];
-  const call = blocks.find((block) => block.type === "tool_use" && block.name === request.tool_choice.name);
+  const name = toolName ?? (request.tool_choice.type === "tool" ? request.tool_choice.name : null);
+  const call = blocks.find((block) => block.type === "tool_use" && block.name === name);
   // A call cut short by the output limit carries half an answer: it is not used.
   const input = call && stop_reason === "tool_use" && call.input && typeof call.input === "object" ? call.input : null;
-  return { input, usage, stop_reason };
+  const text = blocks.flatMap((block) => (block.type === "text" && typeof block.text === "string" ? [block.text] : [])).join("\n").trim();
+  return { input, usage, stop_reason, text };
 }
