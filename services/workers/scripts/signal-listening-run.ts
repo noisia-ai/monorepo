@@ -28,7 +28,7 @@ import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:
 import { once } from "node:events";
 import { join } from "node:path";
 import {
-  readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
+  readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
   claimSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
@@ -92,7 +92,8 @@ async function studyStatus(study_id: string) {
     layer_stability: state.layer_stability ? { ...state.layer_stability, decision_rules: undefined } : null, checks: state.checks ?? null,
     agent_costs_usd: Object.fromEntries(Object.entries(state.answers ?? {}).map(([key, value]: [string, any]) => [key, value.cost_micro_usd / 1e6])),
     motives: motives.length, layers: motives.reduce<Record<string, number>>((totals, motive) => { totals[motive.layer] = (totals[motive.layer] ?? 0) + 1; return totals; }, {}),
-    output: output ? { status: output.status, cut: { mentions: output.cut?.mentions, corpus_mentions: output.cut?.corpus_mentions, answered: output.cut?.answered },
+    output: output ? { status: output.status, cut: { mentions: output.cut?.mentions, corpus_mentions: output.cut?.corpus_mentions, answered: output.cut?.answered, market: output.cut?.market },
+      passes: output.passes,
       axes: output.axes, directed: output.directed, query_bias: output.query_bias,
       layers: output.layers, motives: (output.motives ?? []).map((motive: Record<string, any>) => ({ layer: motive.layer, permission: motive.permission, mentions: motive.mentions,
         trigger: motive.mentions_with_trigger_signal, barrier: motive.mentions_with_barrier_signal, tension: motive.mentions_with_tension, verbatims: motive.verbatims?.length })) } : null }, null, 1));
@@ -234,6 +235,8 @@ try {
       if (!members.has(row.root_id)) members.set(row.root_id, []);
       members.get(row.root_id)!.push({ motive_key: row.motive_key, layer: layer.get(row.motive_key) ?? null });
     }
+    // Where each post of the cut before its market is, as far as it is known: the label a study with a market leaves.
+    const placed = new Map((study ? await readSignalStudyMarketLabelsV1(pool, study) : []).map(({ root_id, ...label }) => [root_id, label]));
     const file = createWriteStream(join(out, "menciones.jsonl"), { mode: 0o600 });
     let written = 0, after = "00000000-0000-0000-0000-000000000000";
     for (;;) {
@@ -247,6 +250,7 @@ try {
       for (const mention of page) {
         const answer = axes.get(mention.root_id);
         const record = { ...mention, topics: held.get(mention.root_id) ?? { confirmed: [], probable: [] },
+          ...(placed.has(mention.root_id) ? { market: placed.get(mention.root_id) } : {}),
           study: !study ? null : !answer ? { in_cut: false } : (() => {
             // As the study counts it: a direction under its line is none, and for an alternative subject a rejection
             // of the conventional category is a move toward the alternative. The classifier's own choice stays beside it.
