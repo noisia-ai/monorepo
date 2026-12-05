@@ -95,6 +95,11 @@ test("the team gives a client email a brand, takes it back, and every change is 
     await scoped.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
       VALUES($1,'nueva.persona@casa-ejemplo.test','Synthetic invited person','client','client_viewer',$2,'active')`, [person, ids.first.organization_id]);
     assert.deepEqual(await acceptInvitationBrandGrantsV1({ database, invitation_id: pending[0]!.id, user_id: person }), { granted: 2 });
+    // Giving the brands and accepting the invitation are one step. A withdrawal that arrives afterwards finds no
+    // pending invitation, so it cannot say it worked while the person keeps the brands; the team removes the person instead.
+    assert.deepEqual((await scoped.query("SELECT status, accepted_by_user_id::text, accepted_at IS NOT NULL AS dated FROM invitations WHERE id=$1", [pending[0]!.id])).rows[0],
+      { status: "accepted", accepted_by_user_id: person, dated: true });
+    await rejects(revokeBrandInvitationV1({ ...scope, invitation_id: pending[0]!.id }), "access_not_found", 404);
     await scoped.query("UPDATE invitations SET status='accepted', accepted_at=now(), accepted_by_user_id=$2 WHERE id=$1", [pending[0]!.id, person]);
     assert.deepEqual(await acceptInvitationBrandGrantsV1({ database, invitation_id: pending[0]!.id, user_id: person }), { granted: 0 });
     // Someone else's invitation gives nothing.
@@ -180,10 +185,17 @@ test("the team gives a client email a brand, takes it back, and every change is 
     await scoped.query("UPDATE invitations SET organization_id=$2 WHERE id=$1", [moving, ids.foreign.organization_id]);
     await refusedBySql("UPDATE invitation_brand_grants SET revoked_at=clock_timestamp(), revoked_by_user_id=$3 WHERE invitation_id=$1 AND brand_id=$2",
       [moving, second, admin], /invitation_brand_grant_scope_mismatch/u);
+    // Someone invited the same way who does sign in first: they are placed in the invitation's client, the
+    // invitation is accepted, and the brand that client no longer has is not given to them.
+    await inviteBrandClientV1({ ...scope, brand_id: second, email: "llegada@casa-ejemplo.test", role: "client_viewer" });
+    const arriving = (await scoped.query<{ id: string }>("SELECT id::text FROM invitations WHERE email='llegada@casa-ejemplo.test' AND status='pending'")).rows[0]!.id;
+    await scoped.query("UPDATE invitations SET organization_id=$2 WHERE id=$1", [arriving, ids.foreign.organization_id]);
     const arrival = "00000000-0000-4000-8000-0000000000b4";
     await scoped.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
-      VALUES($1,'mudanza@casa-ejemplo.test','Synthetic early arrival','client','client_viewer',$2,'active')`, [arrival, ids.foreign.organization_id]);
-    assert.deepEqual(await acceptInvitationBrandGrantsV1({ database, invitation_id: moving, user_id: arrival }), { granted: 0 });
+      VALUES($1,'llegada@casa-ejemplo.test','Synthetic early arrival','client','client_viewer',$2,'active')`, [arrival, ids.foreign.organization_id]);
+    assert.deepEqual(await acceptInvitationBrandGrantsV1({ database, invitation_id: arriving, user_id: arrival }), { granted: 0 });
+    assert.equal((await scoped.query<{ status: string }>("SELECT status FROM invitations WHERE id=$1", [arriving])).rows[0]!.status, "accepted");
+    assert.equal((await scoped.query("SELECT 1 FROM user_brand_access WHERE user_id=$1", [arrival])).rowCount, 0);
     assert.equal((await listBrandClientAccessV1({ ...scope, brand_id: second })).invitations.some((row) => row.invitation_id === moving), true);
     assert.deepEqual(await revokeBrandInvitationV1({ ...scope, brand_id: second, invitation_id: moving }),
       { invitation_id: moving, email: "mudanza@casa-ejemplo.test", invitation_closed: true });

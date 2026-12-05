@@ -73,3 +73,14 @@ test("withdrawing an invitation whose brand moved to another client closes the i
   // Either way the change is written to the log.
   assert.match(withdraw, /event: "invitation_revoked"/u);
 });
+
+test("an invitation is accepted in the same transaction that gives its brands, with the invitation locked", () => {
+  const source = readFileSync(new URL("./brand-client-access.ts", import.meta.url), "utf8");
+  const accept = source.slice(source.indexOf("export async function acceptInvitationBrandGrantsV1"));
+  assert.match(accept, /FOR UPDATE OF person, invitation`/u);
+  const marked = accept.indexOf("UPDATE invitations SET status='accepted', accepted_at=clock_timestamp(), accepted_by_user_id=$1::uuid"), given = accept.indexOf("INSERT INTO user_brand_access");
+  assert.ok(marked > 0 && given > marked, "one transaction: accepted, then its brands");
+  // A withdrawal locks the same row and only acts on a pending invitation, so the two cannot interleave.
+  const withdraw = source.slice(source.indexOf("export async function revokeBrandInvitationV1"), source.indexOf("export async function acceptInvitationBrandGrantsV1"));
+  assert.match(withdraw, /FROM invitations WHERE id=\$1::uuid AND status='pending' FOR UPDATE/u);
+});

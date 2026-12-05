@@ -323,17 +323,28 @@ export async function revokeBrandInvitationV1(args: Scope & { database: Database
  * invitation. Only brands of the organization the person was placed in are
  * given, and only to an active client, from an invitation that was not taken
  * back or left to run out. Calling it again changes nothing.
+ *
+ * The invitation is marked accepted here, in the transaction that gives its
+ * brands and with the invitation locked. A withdrawal that arrives at the same
+ * moment therefore comes wholly before, and nothing is given, or wholly after,
+ * and finds no pending invitation: it never reports success while the person
+ * keeps the brands.
  */
 export async function acceptInvitationBrandGrantsV1(args: { database: Database; invitation_id: string; user_id: string }) {
   if (!UUID.test(args.invitation_id) || !UUID.test(args.user_id)) fail("access_scope_invalid", 422);
   return transaction(args.database, async client => {
-    const person = (await client.query<{ email: string; organization_id: string | null; primary_role: string }>(
-      `SELECT lower(person.email) AS email, person.organization_id::text, person.primary_role
+    const person = (await client.query<{ email: string; invitation_status: string; organization_id: string | null; primary_role: string }>(
+      `SELECT lower(person.email) AS email, person.organization_id::text, person.primary_role, invitation.status AS invitation_status
        FROM users person JOIN invitations invitation ON invitation.id=$2::uuid AND lower(invitation.email)=lower(person.email)
          AND invitation.status IN ('pending', 'accepted')
-       WHERE person.id=$1::uuid AND person.status='active' AND person.user_type='client' FOR UPDATE OF person`,
+       WHERE person.id=$1::uuid AND person.status='active' AND person.user_type='client' FOR UPDATE OF person, invitation`,
       [args.user_id, args.invitation_id])).rows[0];
     if (!person?.organization_id) return { granted: 0 };
+    if (person.invitation_status === "pending") {
+      await client.query(
+        `UPDATE invitations SET status='accepted', accepted_at=clock_timestamp(), accepted_by_user_id=$1::uuid, updated_at=clock_timestamp()
+         WHERE id=$2::uuid AND status='pending'`, [args.user_id, args.invitation_id]);
+    }
     const given = (await client.query<{ access_level: string; brand_id: string }>(
       `INSERT INTO user_brand_access (user_id, brand_id, access_level, granted_by_user_id)
        SELECT $1::uuid, carried.brand_id, carried.access_level, carried.granted_by_user_id
