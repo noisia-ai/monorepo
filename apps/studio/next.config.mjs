@@ -11,6 +11,9 @@ export const LEGACY_STUDIO_BRAND_SCREENS = ["", "/data", "/data/mentions", "/top
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
+  // The PDF reader loads its own parser when the first PDF arrives. It is left as it is
+  // in node_modules, on the server only, instead of being rebuilt into the bundle.
+  serverExternalPackages: ["unpdf"],
   async redirects() {
     return LEGACY_STUDIO_BRAND_SCREENS.map((rest) => ({
       source: `/studio/brands/:id(${BRAND_ID})${rest}`,

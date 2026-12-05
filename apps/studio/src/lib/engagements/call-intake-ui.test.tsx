@@ -30,7 +30,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
     // The block comes before the brand's own fields, which it fills.
     assert.ok(html.indexOf(call.title) < html.indexOf('name="name"'));
     for (const kind of FIRST_ENGAGEMENT_KINDS) assert.ok(html.includes(`<option value="${kind}"`), kind);
-    assert.match(html, /<input accept="\.txt,\.md,\.vtt,\.srt,text\/plain"[^>]*type="file"/u);
+    assert.match(html, /<input accept="\.pdf,\.txt,\.md,\.vtt,\.srt,application\/pdf,text\/plain"[^>]*type="file"/u);
     // Until a call is kept there is nothing to price, nothing to ask and nothing proposed.
     for (const absent of [call.estimate, call.startOver, call.brand, call.brief]) assert.equal(html.includes(absent), false, absent);
     assert.doesNotMatch(html, /type="checkbox"[^>]*checked/u);

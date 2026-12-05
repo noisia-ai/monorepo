@@ -9,11 +9,12 @@ import { getTranslations } from "next-intl/server";
 import { callAnthropicTool, countAnthropicInputTokens } from "@/lib/anthropic/messages";
 import { pool } from "@/lib/db";
 import type { TranscriptIntakeDeps } from "@/lib/engagements/transcript-intake-service";
+import { readTranscriptPdf } from "@/lib/engagements/transcript-pdf-text";
 import { getTranscriptObject, putTranscriptObject, TranscriptStorageError } from "@/lib/engagements/transcript-storage";
 import { TRANSCRIPT_TO_INTAKE_MODEL } from "@/lib/engagements/transcript-to-intake";
 import type { TranscriptUploadDeps } from "@/lib/engagements/transcript-upload-service";
 
-/** The real database and the real private storage behind an upload. No PDF reader is installed yet, so `readPdf` is absent. */
+/** The real database, the real private storage and the PDF reader behind an upload. */
 export function transcriptUploadDeps(): TranscriptUploadDeps {
   return {
     authorize: (actor_user_id) => authorizeBrandCallTranscriptUploadV1({ database: pool, actor_user_id }),
@@ -21,6 +22,7 @@ export function transcriptUploadDeps(): TranscriptUploadDeps {
     // One line a person or a job can search for. The scheduled clean-up of NOI-167 reads these.
     orphaned: (storage_key) => console.warn(JSON.stringify({ event: "transcript_object_orphaned", storage_key })),
     put: (args) => putTranscriptObject(args),
+    readPdf: (bytes) => readTranscriptPdf(bytes),
     register: (args) => registerBrandCallTranscriptV1({ database: pool, ...args }),
     recordText: (args) => recordBrandCallTranscriptTextV1({ database: pool, ...args })
   };
