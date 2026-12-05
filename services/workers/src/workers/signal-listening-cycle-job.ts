@@ -240,7 +240,9 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
   const record: ListeningPlacementRecordV1 = {
     // What the budget of the round left without a judge is said first, apart from what a judge rejected.
     placement: { ...counts, kept: keep.length, dropped: drop.length, ...(policy ? { not_judged: { topics: unread.length, placed: unread.reduce((sum, topic) => sum + topic.placed, 0) } } : {}),
-      topics: placedTopics },
+      topics: placedTopics,
+      // The topics an earlier round closed: nothing was placed in them here, so nothing of theirs was judged again.
+      ...(scan.closed_by_purity ? { closed_by_purity: scan.closed_by_purity } : {}) },
     ...(purity ? { purity } : {}) };
   const applied = await applySignalListeningPlacementsV1(database, cycle, round, { kept: keep, dropped: drop, withdraw, record });
   // A topic taken out leaves the round before it is measured.

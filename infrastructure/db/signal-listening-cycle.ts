@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   compileSignalListeningConfigurationV1, signalListeningPairQuestionV1, signalListeningPlacementOptionsV1, signalListeningPlacementQuestionV1, signalListeningTopicWordingV1,
+  signalListeningPurityClosedTopicsV1, type SignalListeningPurityTopicV1,
   SIGNAL_LISTENING_CYCLE_POLICY_V1, SIGNAL_LISTENING_PLACEMENT_NONE_V1, SIGNAL_LISTENING_UNCREATED_REASONS_V1, validateSignalListeningCatalogV1, validateSignalListeningConfigurationV1,
   type SignalListeningAskedQuestionV1, type SignalListeningCatalogTopicV1, type SignalListeningConfigurationV1, type SignalListeningCycleEvidenceV1,
   type SignalListeningCyclePolicyV1, type SignalListeningItemV1, type SignalListeningOrphanGroupV1, type SignalListeningPairChoiceV1,
@@ -771,7 +772,9 @@ function placementPlanner(scope: { workspace_id: string; cycle_id: string; previ
   policy: SignalListeningCyclePolicyV1; catalog: SignalListeningCatalogTopicV1[]; configuration: SignalListeningConfigurationV1;
   /** The pair questions of the round that places. Their decisions can rewrite answers of a topic both rounds share; read
    * with them, a post that held two topics in the previous round would look like an orphan that was never asked. */
-  round_pair_question_ids: number[] }) {
+  round_pair_question_ids: number[];
+  /** Topics that take no placements in this round: an earlier round dropped their batch for purity. */
+  closed?: ReadonlySet<string> }) {
   const placement = scope.policy.placement!, byKey = new Map(scope.catalog.map(topic => [topic.topic_key, topic]));
   const heirs = new Map<string, string[]>();
   for (const topic of scope.catalog) for (const source of topic.source_topic_keys) heirs.set(source, [...(heirs.get(source) ?? []), topic.topic_key]);
@@ -794,7 +797,7 @@ function placementPlanner(scope: { workspace_id: string; cycle_id: string; previ
       const before = (await standingOf(database, { workspace_id: scope.workspace_id, cycle_id: scope.cycle_id, round_ids: [scope.previous_round_id],
         approval: scope.policy.approval, roots: candidates, ignore_decided_by: scope.round_pair_question_ids })).get(scope.previous_round_id);
       for (const row of candidates) {
-        const options = signalListeningPlacementOptionsV1(placement, before?.get(row.root_id) ?? [], current);
+        const options = signalListeningPlacementOptionsV1(placement, before?.get(row.root_id) ?? [], current, scope.closed);
         if (options) planned.set(row.root_id, { options, question: questionFor(options) });
       }
       return planned;
@@ -802,6 +805,19 @@ function placementPlanner(scope: { workspace_id: string; cycle_id: string; previ
   };
 }
 
+/**
+ * The topics a round of a loop places nothing in, each with the round that dropped its batch for purity. Read from what
+ * the earlier rounds of the same loop recorded, so the pass that asks and the step that reads its answers agree. Empty
+ * when the rule of the loop does not close rejected topics.
+ */
+async function closedByPurity(database: Queryable, scope: { cycle_id: string; policy: SignalListeningCyclePolicyV1; catalog: SignalListeningCatalogTopicV1[];
+  configuration: SignalListeningConfigurationV1 }, round_no: number): Promise<Map<string, number>> {
+  if (!scope.policy.purity?.close_rejected) return new Map();
+  const earlier = (await database.query<{ round_no: number; catalog: SignalListeningCatalogTopicV1[]; purity_topics: SignalListeningPurityTopicV1[] | null }>(
+    `SELECT round_no,catalog,evidence#>'{purity,topics}' purity_topics FROM signal_listening_rounds WHERE cycle_id=$1 AND round_no<$2::int ORDER BY round_no`,
+    [scope.cycle_id, round_no])).rows;
+  return signalListeningPurityClosedTopicsV1({ earlier, catalog: scope.catalog, language: scope.configuration.candidate_language });
+}
 /** A post placed in a topic: the topic question whose answer it overrides, the question that placed it, and the text it was placed on. */
 export type SignalListeningPlacementV1 = { root_id: string; topic_key: string; question_id: number; decided_by_question_id: number; input_sha: string };
 /**
@@ -817,8 +833,9 @@ export async function scanSignalListeningPlacementsV1(database: Database, cycle:
   const previous = (await database.query<{ id: string }>("SELECT id FROM signal_listening_rounds WHERE cycle_id=$1 AND round_no=$2", [cycle.id, round.round_no - 1])).rows[0];
   if (!previous) return null;
   const configuration = await readSignalListeningCycleConfigurationV1(database, cycle);
+  const closed = await closedByPurity(database, { cycle_id: cycle.id, policy: cycle.policy, catalog: round.catalog, configuration }, round.round_no);
   const planner = placementPlanner({ workspace_id: cycle.workspace_id, cycle_id: cycle.id, previous_round_id: previous.id, lexicon_revision: cycle.lexicon_revision,
-    policy: cycle.policy, catalog: round.catalog, configuration, round_pair_question_ids: roundPairs(round).map(pair => pair.question_id) });
+    policy: cycle.policy, catalog: round.catalog, configuration, round_pair_question_ids: roundPairs(round).map(pair => pair.question_id), closed: new Set(closed.keys()) });
   const topics = new Map((await database.query<{ topic_key: string; question_id: string }>(
     "SELECT topic_key,question_id::text FROM signal_listening_round_topics WHERE round_id=$1", [round.id])).rows.map(row => [row.topic_key, Number(row.question_id)]));
   const placements: SignalListeningPlacementV1[] = [];
@@ -858,7 +875,10 @@ export async function scanSignalListeningPlacementsV1(database: Database, cycle:
     }
     await heartbeat();
   }
-  return { ...counts, placements, topic_ids: topics };
+  return { ...counts, placements, topic_ids: topics,
+    /** Null when the rule of the loop does not close rejected topics; else the topics this round placed nothing in. */
+    closed_by_purity: cycle.policy.purity?.close_rejected
+      ? [...closed].sort(([a], [b]) => a.localeCompare(b)).map(([topic_key, rejected_in_round]) => ({ topic_key, rejected_in_round })) : null };
 }
 
 /**
@@ -1004,8 +1024,8 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
     throw new Error("listening_plan_invalid");
   }
   const scope = (await database.query<{ base_map_id: string; configuration_id: string; policy: SignalListeningCyclePolicyV1; catalog: SignalListeningCatalogTopicV1[]; workspace_id: string;
-    previous_round_id: string | null; review: Record<string, unknown> | null; cycle_id: string; lexicon_revision: number }>(
-    `SELECT cycle.base_map_id,cycle.configuration_id,cycle.policy,round.catalog,cycle.workspace_id,round.review,cycle.id cycle_id,cycle.lexicon_revision,
+    previous_round_id: string | null; review: Record<string, unknown> | null; cycle_id: string; lexicon_revision: number; round_no: number }>(
+    `SELECT cycle.base_map_id,cycle.configuration_id,cycle.policy,round.catalog,cycle.workspace_id,round.review,cycle.id cycle_id,cycle.lexicon_revision,round.round_no,
        (SELECT earlier.id FROM signal_listening_rounds earlier WHERE earlier.cycle_id=round.cycle_id AND earlier.round_no=round.round_no-1) previous_round_id
      FROM signal_listening_rounds round
      JOIN signal_listening_cycles cycle ON cycle.id=round.cycle_id WHERE round.id=$1 AND round.workspace_id=$2`, [plan.round_id, run.workspace_id])).rows[0];
@@ -1026,7 +1046,9 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
   // Orphans of the previous round whose most likely topic reached the line are asked to choose among their likeliest topics.
   const placer = plan.place !== false && scope.policy.placement && scope.previous_round_id ? placementPlanner({ workspace_id: scope.workspace_id, cycle_id: scope.cycle_id,
     previous_round_id: scope.previous_round_id, lexicon_revision: scope.lexicon_revision, policy: scope.policy, catalog: validateSignalListeningCatalogV1(scope.catalog),
-    configuration, round_pair_question_ids: roundPairs(scope).map(pair => pair.question_id) }) : null;
+    configuration, round_pair_question_ids: roundPairs(scope).map(pair => pair.question_id),
+    // The same topics the step that reads the answers leaves out: a post is not asked about a topic that takes none.
+    closed: new Set((await closedByPurity(database, { cycle_id: scope.cycle_id, policy: scope.policy, catalog: scope.catalog, configuration }, scope.round_no)).keys()) }) : null;
   let cursor = 0;
   return {
     model: configuration.model, input_usd_per_mtok: plan.input_usd_per_mtok,

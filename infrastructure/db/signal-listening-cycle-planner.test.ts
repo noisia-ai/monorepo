@@ -220,3 +220,48 @@ test("a round whose budget has no room to judge what it places asks no orphan to
   assert.equal("place" in JSON.parse(plain.sent.find(item => item.sql.startsWith("INSERT INTO signal_listening_runs"))!.params[2] as string), false);
   assert.equal(plain.sent.find(item => item.sql.startsWith("UPDATE signal_listening_rounds SET run_id"))!.params[2], false);
 });
+
+test("a topic an earlier round dropped for purity is left out of what a post is asked to choose among, by the pass and by the read alike", async () => {
+  const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
+  const catalog = [worded("price", "category"), worded("bitter", "category"), worded("ritual", "adjacent")];
+  const sha = (letter: string) => letter.repeat(64), root = (letter: string) => `00000000-0000-4000-8000-${letter.repeat(12)}`;
+  const items = ["a", "c", "h"].map((letter, index) => ({ ordinal: index + 1, root_id: root(letter), input_digest: `sha256:${sha(letter)}` }));
+  const question = (keys: string[]) => signalListeningPlacementQuestionV1(configuration.model, keys.map(key => ({ topic_key: key, ...signalListeningTopicWordingV1(catalog.find(item => item.topic_key === key)! as never, "en") })));
+  const before = (letter: string, topic_key: string, probability: number) => ({ round_id: "prev", root_id: root(letter), topic_key, input_sha: sha(letter), probability, ok: false });
+  const now = (letter: string, topic_key: string) => ({ round_id: "r3", root_id: root(letter), topic_key, input_sha: sha(letter), probability: 0.3, ok: false });
+  const dropped = { topic_key: "price", kind: "placed", members: 100, placed: 40, sample: { judged: 15, yes: 6, partial: 0 }, control: { judged: 15, yes: 15, partial: 0 },
+    sample_yes_rate: 0.4, control_yes_rate: 1, kept: false, reason: "below_floor" };
+  const scripts = (earlier: unknown[]) => { let pages = 0; return scripted((sql, params) => {
+    if (sql.startsWith("SELECT id FROM signal_listening_rounds")) return [{ id: "prev" }];
+    if (sql.startsWith("SELECT configuration FROM")) return [{ configuration }];
+    if (sql.startsWith("SELECT round_no,catalog,evidence#>'{purity,topics}' purity_topics FROM signal_listening_rounds")) return earlier;
+    if (sql.startsWith("SELECT topic_key,question_id::text FROM signal_listening_round_topics")) return [{ topic_key: "price", question_id: "11" }, { topic_key: "bitter", question_id: "12" }, { topic_key: "ritual", question_id: "13" }];
+    if (sql.includes("FROM signal_mass_labeling_items item WHERE")) return pages++ ? [] : items;
+    if (sql.includes("signal_mass_labeling_category_matches")) return (params[2] as string[]).map(root_id => ({ root_id }));
+    // a: price is its only likely topic. c: price first, bitter at the line. h: bitter first, price second.
+    if (sql.includes("FROM signal_listening_round_topics topic JOIN signal_listening_answers")) return (params[3] as string[])[0] === "prev"
+      ? [before("a", "price", 0.8), before("a", "bitter", 0.4), before("c", "price", 0.7), before("c", "bitter", 0.5), before("h", "bitter", 0.6), before("h", "price", 0.55)]
+      : ["a", "c", "h"].flatMap(letter => [now(letter, "price"), now(letter, "bitter")]);
+    if (sql.startsWith("SELECT id::text,question_digest FROM signal_listening_questions")) return (params[1] as string[]).map((question_digest, index) => ({ id: String(500 + index), question_digest }));
+    if (sql.includes("choice,encode(input_sha,'hex') input_sha FROM signal_listening_answers")) return (params[2] as number[]).flatMap(id => ["a", "c", "h"].map(letter => ({ root_id: root(letter), question_id: String(id), choice: "bitter", input_sha: sha(letter) })));
+    return [];
+  }); };
+  const third = { id: "r3", round_no: 3, catalog: catalog as never, review: null };
+  const db = scripts([{ round_no: 2, catalog, purity_topics: [dropped] }]);
+  const scan = await scanSignalListeningPlacementsV1(db.database, cycle, third);
+  assert.deepEqual(scan!.closed_by_purity, [{ topic_key: "price", rejected_in_round: 2 }]);
+  // a is not asked: its best open topic is under the line. c and h are asked about bitter alone.
+  assert.deepEqual([scan!.eligible, scan!.chose_topic, scan!.placements.map(placed => [placed.root_id, placed.topic_key])], [2, 2, [[root("c"), "bitter"], [root("h"), "bitter"]]]);
+  assert.deepEqual(db.sent.find(item => item.sql.startsWith("SELECT id::text,question_digest"))!.params[1], [question(["bitter"]).question_digest], "price is in no question");
+  assert.deepEqual(db.sent.find(item => item.sql.startsWith("SELECT round_no,catalog,evidence#>"))!.params, ["c1", 3]);
+  // Without a rejection every post is asked among its likely topics, as before, and the receipt lists none closed.
+  const open = scripts([{ round_no: 2, catalog, purity_topics: [{ ...dropped, kept: true, reason: "not_clearly_below" }] }]);
+  const all = await scanSignalListeningPlacementsV1(open.database, cycle, third);
+  assert.deepEqual([all!.closed_by_purity, all!.eligible], [[], 3]);
+  assert.deepEqual(open.sent.find(item => item.sql.startsWith("SELECT id::text,question_digest"))!.params[1], [question(["bitter", "price"]).question_digest]);
+  // A loop stored before the rule reads no earlier round and says nothing of closed topics.
+  const { close_rejected: _rule, ...purity } = cycle.policy.purity!;
+  const older = scripts([{ round_no: 2, catalog, purity_topics: [dropped] }]);
+  const plain = await scanSignalListeningPlacementsV1(older.database, { ...cycle, policy: { ...cycle.policy, purity } }, third);
+  assert.deepEqual([plain!.closed_by_purity, plain!.eligible, older.sent.some(item => item.sql.startsWith("SELECT round_no,catalog,evidence#>"))], [null, 3, false]);
+});
