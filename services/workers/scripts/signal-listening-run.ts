@@ -14,6 +14,7 @@
  *   metrics  --workspace <uuid> --actor <uuid> --question <key>          distribution of one question
  *   cycle    --workspace <uuid> --actor <uuid> --cap-usd <n>             queue the automatic discovery loop
  *   cycle-status --cycle <uuid>                                          rounds, signals and spending of a loop
+ *   cycle-set-aside --workspace <uuid> --actor <uuid> --cycle <uuid> --reason <text>   set the last finished loop aside: the map goes back to the loop before it
  *   cycle-local  --cycle <uuid> [--steps <n>]                            advance a loop in this process (no JEV pass)
  *   study    --workspace <uuid> --actor <uuid> --name <text> --subject-file <json> --cap-usd <n> [--lexicon-file <json>]   queue a study
  *   study-recount --workspace <uuid> --actor <uuid> --study <uuid> --name <text> --cap-usd <n> [--template r16b-v3.7 | --default-template] [--direction-lines-file <json>]
@@ -32,7 +33,7 @@ import { join } from "node:path";
 import {
   readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
-  claimSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1,
+  claimSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1, setAsideSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
@@ -164,6 +165,10 @@ try {
   } else if (mode === "cycle") {
     console.log(JSON.stringify(await requestSignalListeningCycleV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
       cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6), idempotency_key: flag("key") ?? randomUUID() })));
+  } else if (mode === "cycle-set-aside") {
+    // Takes the map back to the loop before this one. Nothing is deleted; the loop's receipt says who, when and why.
+    console.log(JSON.stringify(await setAsideSignalListeningCycleV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
+      cycle_id: required("cycle"), reason: required("reason") })));
   } else if (mode === "cycle-status") {
     await cycleStatus(required("cycle"));
   } else if (mode === "cycle-local") {
@@ -288,5 +293,5 @@ try {
     console.log(JSON.stringify({ mentions: written, with_a_topic: held.size, cycle: topics.cycle_id !== null, topics: names.size,
       confirmed_rows: topics.rows.filter(row => row.level === "confirmed").length, probable_rows: topics.rows.filter(row => row.level === "probable").length,
       study: study ? { answered: axes.size, with_motive: members.size, motives: motives.length } : null }));
-  } else throw new Error("usage: signal-listening-run.ts request|status|local|requeue|import|estimate|question|listen|metrics|cycle|cycle-status|cycle-local|study|study-recount|study-status|study-local|study-requeue|promote|export");
+  } else throw new Error("usage: signal-listening-run.ts request|status|local|requeue|import|estimate|question|listen|metrics|cycle|cycle-status|cycle-set-aside|cycle-local|study|study-recount|study-status|study-local|study-requeue|promote|export");
 } finally { await pool.end(); }

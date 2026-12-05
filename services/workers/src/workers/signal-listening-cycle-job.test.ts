@@ -144,9 +144,12 @@ test("after a restart a stored answer is reused, a finished step is read back, a
   assert.equal(done.sent.length, 0);
   // Without room for a call nothing is judged, so nothing placed stays.
   const poor = placementDatabase(), third = judge();
-  const unjudged = await placeListeningOrphansV1({ database: poor.database, cycle, round: round(), previous, reviewer: third.reviewer, budget_micro_usd: 100_000 });
+  const unjudged = await placeListeningOrphansV1({ database: poor.database, cycle, round: round(), previous, reviewer: third.reviewer, budget_micro_usd: reserve - 1 });
   assert.equal(third.calls.length, 0);
   assert.deepEqual([unjudged!.placement.kept, unjudged!.placement.dropped, unjudged!.placement.topics.map(topic => topic.reason)], [0, 5, ["not_judged", "not_judged"]]);
+  // The receipt says apart what no judge read, so a round short of budget is not taken for one that rejected its batches.
+  assert.deepEqual(unjudged!.placement.not_judged, { topics: 2, placed: 5 });
+  assert.deepEqual(replayed!.placement.not_judged, { topics: 0, placed: 0 });
   assert.equal(poor.sent.some(item => item.sql.startsWith("INSERT INTO signal_listening_answer_overrides")), false);
 });
 

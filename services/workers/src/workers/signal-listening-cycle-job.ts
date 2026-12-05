@@ -154,7 +154,8 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
         ? [...(samples.get(topic_key) ?? []).flatMap(placed => excerpts.has(placed.root_id) ? [{ root_id: placed.root_id, text: excerpts.get(placed.root_id)!, side: "sample" as const }] : []),
           ...own.slice(0, policy.sample).map(post => ({ ...post, side: "control" as const }))]
         : own.map(post => ({ ...post, side: "sample" as const }));
-      return { topic_key, ...wording, posts };
+      // Judged first where the most posts were placed; a new topic that received none weighs its own members.
+      return { topic_key, ...wording, posts, weight: byTopic.get(topic_key)?.length ?? controls.get(topic_key)?.members ?? 0 };
     }) });
     const stored = { ...((round.review as { purity_answers?: Record<string, StoredPurityAnswer> } | null)?.purity_answers ?? {}) };
     const reserve = policy.call_reserve_micro_usd;
@@ -202,9 +203,13 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
   }
   const keep = scan.placements.filter(placed => kept.has(placed.topic_key)), drop = scan.placements.filter(placed => !kept.has(placed.topic_key));
   const withdraw = (purity?.topics ?? []).filter(topic => topic.withdrawn).map(topic => topic.topic_key);
+  const placedTopics = [...byTopic].sort(([a], [b]) => a.localeCompare(b))
+    .map(([topic_key, placed]) => ({ topic_key, placed: placed.length, kept: kept.has(topic_key), reason: reasons.get(topic_key) ?? "not_judged" as const }));
+  const unread = placedTopics.filter(topic => topic.reason === "not_judged");
   const record: ListeningPlacementRecordV1 = {
-    placement: { ...counts, kept: keep.length, dropped: drop.length, topics: [...byTopic].sort(([a], [b]) => a.localeCompare(b))
-      .map(([topic_key, placed]) => ({ topic_key, placed: placed.length, kept: kept.has(topic_key), reason: reasons.get(topic_key) ?? "not_judged" })) },
+    // What the budget of the round left without a judge is said first, apart from what a judge rejected.
+    placement: { ...counts, kept: keep.length, dropped: drop.length, ...(policy ? { not_judged: { topics: unread.length, placed: unread.reduce((sum, topic) => sum + topic.placed, 0) } } : {}),
+      topics: placedTopics },
     ...(purity ? { purity } : {}) };
   const applied = await applySignalListeningPlacementsV1(database, cycle, round, { kept: keep, dropped: drop, withdraw, record });
   // A topic taken out leaves the round before it is measured.
