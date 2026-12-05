@@ -95,28 +95,31 @@ test("each mention of the category is asked once, on its whole text, and skipped
   await assert.rejects(createSignalCategoryFocusSourceV1(db.database, { id: "run-3", workspace_id: workspace, plan: { ...plan, planner: "listening_v1" } as never }), /listening_plan_invalid/u);
 });
 
-test("the universe counts what each mention of the category was labelled, and what nobody labelled stays inside it", async () => {
-  const db = store(sql => sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 520, passing_roots: 330, other_sense_roots: 30, unsure_roots: 70 }] : undefined);
-  const universe = await readSignalCategoryUniverseV1(db.database, scope);
-  assert.deepEqual([universe.base, universe.focus_threshold, universe.base_roots, universe.unsure_roots, universe.unknown_roots, universe.unknown_flag], ["category_not_passing", 0.9, 640, 70, 50, true]);
+test("the universe counts what each mention was labelled, and loses a mention only for a kind of text that has a line", async () => {
+  const row = { category_roots: 1000, about_roots: 520, passing_roots: 330, other_sense_roots: 30, unsure_roots: 70 };
+  const db = store(sql => sql.startsWith("WITH category AS") ? [row] : undefined);
+  const universe = await readSignalCategoryUniverseV1(db.database, scope, { article: 0.9 });
+  assert.deepEqual([universe.base, universe.exclusion, universe.base_roots, universe.unsure_roots, universe.unknown_roots, universe.unknown_flag], ["category_not_passing", { article: 0.9 }, 640, 70, 50, true]);
   const counted = db.calls.find(call => call.sql.startsWith("WITH category AS"))!;
-  assert.deepEqual(counted.params, [workspace, map, 3, 77, 0.9]);
-  assert.match(counted.sql, /LEFT JOIN signal_listening_answers answer ON answer\.question_id=\$4::bigint AND answer\.root_id=category\.root_id AND answer\.workspace_id=\$1/u);
-  // The confidence read is the probability the classifier gave to the label it chose; under the line the mention stays.
-  assert.match(counted.sql, /COALESCE\(\(answer\.probabilities->>answer\.choice\)::real,answer\.probability\)>=\$5::real sure/u);
-  assert.match(counted.sql, /choice='passing' AND sure.*choice='other_sense' AND sure.*choice IN\('passing','other_sense'\) AND NOT sure/u);
-  // Whoever counts may use another line: the count says which.
-  const other = store(sql => sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 520, passing_roots: 360, other_sense_roots: 40, unsure_roots: 30 }] : undefined);
-  assert.equal((await readSignalCategoryUniverseV1(other.database, scope, "category_not_passing", 0.8)).focus_threshold, 0.8);
-  assert.equal(other.calls.find(call => call.sql.startsWith("WITH category AS"))!.params[4], 0.8);
-  // Before the question was ever asked, every mention is unknown and the universe is the whole category.
+  assert.deepEqual(counted.params, [workspace, map, 3, 77, JSON.stringify({ article: 0.9 })]);
+  // The line of a mention is the one of its kind of text; a kind without a line loses nothing.
+  assert.match(counted.sql, /\(\$5::jsonb->>mention\.content_type\)::real line/u);
+  assert.match(counted.sql, /choice IN\('passing','other_sense'\) AND line IS NOT NULL AND chosen_probability>=line leaves/u);
+  // The probability compared is the one of the label the classifier chose, not the confidence it reports beside it.
+  assert.match(counted.sql, /\(answer\.probabilities->>answer\.choice\)::real chosen_probability/u);
+  assert.doesNotMatch(counted.sql, /answer\.probability\b/u, "the confidence column is another number, and no line was measured on it");
+  // It starts with no line for any kind: the universe is the whole category, and what was labelled is counted as staying.
+  const off = store(sql => sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 520, passing_roots: 0, other_sense_roots: 0, unsure_roots: 430 }] : undefined);
+  const whole = await readSignalCategoryUniverseV1(off.database, scope);
+  assert.deepEqual([whole.base, whole.exclusion, whole.base_roots, whole.unsure_roots, off.calls.find(call => call.sql.startsWith("WITH category AS"))!.params[4]], ["category", {}, 1000, 430, "{}"]);
+  // Before the question was ever asked, every mention is unknown.
   const fresh = store(sql => sql.startsWith("SELECT id::text,question_digest") ? [] : sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 0, passing_roots: 0, other_sense_roots: 0, unsure_roots: 0 }] : undefined);
   const before = await readSignalCategoryUniverseV1(fresh.database, scope);
   assert.deepEqual([before.base_roots, before.unknown_roots, fresh.calls.find(call => call.sql.startsWith("WITH category AS"))!.params[3]], [1000, 1000, null]);
-  // The labels of given mentions, for a comparison with a judge: an answer that is not a label is not listed.
-  const labels = store(sql => sql.startsWith("SELECT root_id::text root_id,choice, COALESCE((probabilities->>choice)::float8,probability::float8) probability") ? [
-    { root_id: root(1), choice: "about", probability: 0.9 }, { root_id: root(2), choice: "passing", probability: 0.8 }, { root_id: root(3), choice: null, probability: 0.5 }] : undefined);
+  // The labels of given mentions, for a comparison with a judge, each with the probability of the label chosen.
+  const labels = store(sql => sql.startsWith("SELECT root_id::text root_id,choice, (probabilities->>choice)::float8 chosen_probability") ? [
+    { root_id: root(1), choice: "about", chosen_probability: 0.9 }, { root_id: root(2), choice: "passing", chosen_probability: 0.8 }, { root_id: root(3), choice: null, chosen_probability: null }] : undefined);
   assert.deepEqual(await readSignalCategoryFocusLabelsV1(labels.database, scope, [root(1), root(2), root(3)]),
-    [{ root_id: root(1), label: "about", probability: 0.9 }, { root_id: root(2), label: "passing", probability: 0.8 }]);
+    [{ root_id: root(1), label: "about", chosen_probability: 0.9 }, { root_id: root(2), label: "passing", chosen_probability: 0.8 }]);
   assert.deepEqual(await readSignalCategoryFocusLabelsV1(labels.database, scope, []), []);
 });

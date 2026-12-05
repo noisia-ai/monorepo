@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  readSignalCategoryFocusV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalCategoryUniverseV1, SIGNAL_CATEGORY_FOCUS_RULE_V1, SIGNAL_CATEGORY_FOCUS_THRESHOLD_V1,
+  readSignalCategoryFocusV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalCategoryUniverseV1, SIGNAL_CATEGORY_FOCUS_RULE_V1, SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1, type SignalCategoryFocusExclusionV1,
   validateSignalListeningConfigurationV1, type SignalCategoryFocusLabelV1, type SignalCategoryFocusRuleV1, type SignalCategoryUniverseV1,
   type SignalListeningConfigurationV1, type SignalListeningItemV1,
 } from "@noisia/query-engine";
@@ -124,38 +124,44 @@ export async function createSignalCategoryFocusSourceV1(database: Database, run:
 }
 
 /**
- * How many mentions of the category carry each label, and the universe a count made on «category, not in passing» has.
- * A mention leaves it only when the classifier labelled it as not about the category with at least `threshold` of
- * confidence in that label; one labelled so under the line, or without an answer, stays inside. The confidence read is
- * the probability the classifier gave to the label it chose, as stored.
+ * How many mentions of the category carry each label, and the universe a count has. A mention leaves it only when its
+ * kind of text (its content type) has a line in `exclusion` and the classifier labelled it as not about the category
+ * with at least that probability. With no line for any kind, which is how it starts, nothing leaves and the universe is
+ * the whole category; the labels are counted all the same, as mentions that stayed.
+ *
+ * The probability read is `chosen_probability`: the one the classifier gave to the label it chose, from the stored
+ * probabilities of the answer. The answer also carries a confidence in another column; it is another number, and the
+ * lines were measured against a judge on the probability of the chosen label.
  */
-export async function readSignalCategoryUniverseV1(database: Queryable, scope: SignalCategoryScopeV1, base: SignalCategoryUniverseV1["base"] = "category_not_passing",
-  threshold = SIGNAL_CATEGORY_FOCUS_THRESHOLD_V1): Promise<SignalCategoryUniverseV1> {
+export async function readSignalCategoryUniverseV1(database: Queryable, scope: SignalCategoryScopeV1,
+  exclusion: SignalCategoryFocusExclusionV1 = SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1): Promise<SignalCategoryUniverseV1> {
   const configuration = await configurationOf(database, scope);
   const digest = signalCategoryFocusQuestionV1(configuration.model, configuration.category).question_digest;
   const id = (await shared.questionIds(database, scope.workspace_id, [digest])).get(digest) ?? null;
   const counts = (await database.query<{ category_roots: number; about_roots: number; passing_roots: number; other_sense_roots: number; unsure_roots: number }>(`WITH category AS (
       SELECT DISTINCT item.root_id FROM signal_mass_labeling_items item
       JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$3::int AND lexical.root_id=item.root_id AND lexical.matched
-      WHERE item.workspace_id=$1 AND item.map_id=$2)
-    , labelled AS (SELECT category.root_id,answer.choice,COALESCE((answer.probabilities->>answer.choice)::real,answer.probability)>=$5::real sure
-      FROM category LEFT JOIN signal_listening_answers answer ON answer.question_id=$4::bigint AND answer.root_id=category.root_id AND answer.workspace_id=$1)
-    SELECT count(*)::int category_roots,(count(*) FILTER (WHERE choice='about'))::int about_roots,(count(*) FILTER (WHERE choice='passing' AND sure))::int passing_roots,
-      (count(*) FILTER (WHERE choice='other_sense' AND sure))::int other_sense_roots,(count(*) FILTER (WHERE choice IN('passing','other_sense') AND NOT sure))::int unsure_roots
-    FROM labelled`,
-    [scope.workspace_id, scope.map_id, scope.lexicon_revision, id, threshold])).rows[0]!;
-  return signalCategoryUniverseV1(counts, base, threshold);
+      WHERE item.workspace_id=$1 AND item.map_id=$2),
+    labelled AS (SELECT category.root_id,answer.choice,(answer.probabilities->>answer.choice)::real chosen_probability,($5::jsonb->>mention.content_type)::real line
+      FROM category LEFT JOIN signal_listening_answers answer ON answer.question_id=$4::bigint AND answer.root_id=category.root_id AND answer.workspace_id=$1
+      LEFT JOIN mentions mention ON mention.id=category.root_id AND mention.workspace_id=$1),
+    decided AS (SELECT choice,choice IN('passing','other_sense') AND line IS NOT NULL AND chosen_probability>=line leaves FROM labelled)
+    SELECT count(*)::int category_roots,(count(*) FILTER (WHERE choice='about'))::int about_roots,(count(*) FILTER (WHERE choice='passing' AND leaves))::int passing_roots,
+      (count(*) FILTER (WHERE choice='other_sense' AND leaves))::int other_sense_roots,(count(*) FILTER (WHERE choice IN('passing','other_sense') AND NOT leaves))::int unsure_roots
+    FROM decided`,
+    [scope.workspace_id, scope.map_id, scope.lexicon_revision, id, JSON.stringify(exclusion)])).rows[0]!;
+  return signalCategoryUniverseV1(counts, exclusion);
 }
 
 /** The label of each of the given mentions, with how sure the classifier was. Mentions without an answer are not listed. */
 export async function readSignalCategoryFocusLabelsV1(database: Queryable, scope: SignalCategoryScopeV1, roots: string[]):
-  Promise<Array<{ root_id: string; label: SignalCategoryFocusLabelV1; probability: number }>> {
+  Promise<Array<{ root_id: string; label: SignalCategoryFocusLabelV1; chosen_probability: number }>> {
   const configuration = await configurationOf(database, scope);
   const digest = signalCategoryFocusQuestionV1(configuration.model, configuration.category).question_digest;
   const id = (await shared.questionIds(database, scope.workspace_id, [digest])).get(digest);
   if (id === undefined || !roots.length) return [];
-  return (await database.query<{ root_id: string; choice: string | null; probability: number }>(`SELECT root_id::text root_id,choice,
-      COALESCE((probabilities->>choice)::float8,probability::float8) probability
+  return (await database.query<{ root_id: string; choice: string | null; chosen_probability: number }>(`SELECT root_id::text root_id,choice,
+      (probabilities->>choice)::float8 chosen_probability
     FROM signal_listening_answers WHERE workspace_id=$1 AND question_id=$2 AND root_id=ANY($3::uuid[]) ORDER BY root_id`, [scope.workspace_id, id, roots])).rows
-    .flatMap(row => { const label = readSignalCategoryFocusV1(row.choice); return label ? [{ root_id: row.root_id, label, probability: row.probability }] : []; });
+    .flatMap(row => { const label = readSignalCategoryFocusV1(row.choice); return label ? [{ root_id: row.root_id, label, chosen_probability: row.chosen_probability }] : []; });
 }
