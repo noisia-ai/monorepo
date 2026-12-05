@@ -4,6 +4,7 @@ import { briefFields } from "@/lib/engagements/brief";
 import type { BriefAnswers, BriefField, BriefTemplate } from "@/lib/engagements/brief-template-types";
 import type { BriefLabels } from "@/lib/engagements/brief-to-brand-os";
 import { quoteChecker } from "@/lib/engagements/transcript-quote";
+import { callWords, optionsNotInQuote, unsaidNames } from "@/lib/engagements/transcript-value";
 
 /**
  * From the transcript of a call to a proposal for the brand and for its
@@ -13,8 +14,10 @@ import { quoteChecker } from "@/lib/engagements/transcript-quote";
  * Every proposed value carries a passage of the transcript. The passage is
  * checked here against the transcript (`transcript-quote.ts` says what counts
  * as being in it), so a value nobody said on the call is shown as not backed
- * and is never accepted with a click. What was not said stays empty: the agent
- * does not fill gaps.
+ * and is never accepted with a click. A value whose passage is in the call is
+ * still not backed when it names someone or something nobody named, or picks
+ * an option its passage does not mention (`transcript-value.ts`). What was not
+ * said stays empty: the agent does not fill gaps.
  */
 
 export const TRANSCRIPT_TO_INTAKE_MODEL = "claude-sonnet-4-6";
@@ -120,8 +123,15 @@ export function transcriptToIntakeRequestDigest(request: TranscriptToIntakeReque
   return `sha256:${createHash("sha256").update(JSON.stringify(request)).digest("hex")}`;
 }
 
-export type IntakeBrandProposal = { field: IntakeBrandField; quote: string; value: string | string[]; verified: boolean };
-export type IntakeBriefProposal = { field: string; quote: string; value: string | string[]; verified: boolean };
+/**
+ * Why a value whose passage is in the call is still not backed: `unsaid` are
+ * the names in it that are nowhere in the call, `unquoted` the options its
+ * passage does not mention. Neither is there when the passage itself is not
+ * in the call, which is said first.
+ */
+type ValueGap = { unquoted?: string[]; unsaid?: string[] };
+export type IntakeBrandProposal = ValueGap & { field: IntakeBrandField; quote: string; value: string | string[]; verified: boolean };
+export type IntakeBriefProposal = ValueGap & { field: string; quote: string; value: string | string[]; verified: boolean };
 export type IntakeProposal = { brand: IntakeBrandProposal[]; brief: IntakeBriefProposal[] };
 
 const record = (value: unknown): Record<string, unknown> | null => (value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null);
@@ -136,6 +146,13 @@ const clean = (value: unknown, max: number) => (typeof value === "string" && val
 export function parseIntakeProposal(input: unknown, args: { template: BriefTemplate; transcript: string }): IntakeProposal {
   // A couple of words can be found in any call: the passage has to be long enough to be about something.
   const backed = quoteChecker(args.transcript, TRANSCRIPT_QUOTE_MIN);
+  const call = callWords(args.transcript);
+  /** The passage is in the call and the value adds no name to it. */
+  const checked = (quote: string, names: () => string[], options: () => string[] = () => []) => {
+    if (!backed(quote)) return { verified: false };
+    const unsaid = names(), unquoted = options();
+    return { verified: unsaid.length + unquoted.length === 0, ...(unsaid.length > 0 ? { unsaid } : {}), ...(unquoted.length > 0 ? { unquoted } : {}) };
+  };
   const root = record(input) ?? {};
 
   const seenBrand = new Set<string>();
@@ -156,7 +173,11 @@ export function parseIntakeProposal(input: unknown, args: { template: BriefTempl
     }
     if (!value) return [];
     seenBrand.add(field);
-    return [{ field, value, quote, verified: backed(quote) }];
+    const found = value;
+    // The name of the company, of the brand, a competitor or an alias is a name wherever it stands. A country is a code.
+    const everyWord = field !== "industry" && field !== "description";
+    const names = () => (field === "countries" ? [] : [...new Set([found].flat().flatMap((text) => unsaidNames(text, call, { everyWord })))]);
+    return [{ field, value, quote, ...checked(quote, names) }];
   });
 
   const fields = new Map(briefFields(args.template).map((field) => [field.key, field]));
@@ -174,7 +195,10 @@ export function parseIntakeProposal(input: unknown, args: { template: BriefTempl
     }
     if (!value) return [];
     seenBrief.add(field.key);
-    return [{ field: field.key, value, quote, verified: backed(quote) }];
+    const found = value;
+    return [{ field: field.key, value, quote, ...(typeof found === "string"
+      ? checked(quote, () => unsaidNames(found, call))
+      : checked(quote, () => [], () => optionsNotInQuote(field.key, found, quote))) }];
   });
 
   return { brand, brief };
