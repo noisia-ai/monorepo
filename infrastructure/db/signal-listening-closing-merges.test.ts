@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { signalListeningBaseConfigurationV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
-import { createSignalListeningDefinitionSourceV1, refreshSignalListeningSetAsideV1, setAsideSignalListeningCycleV1, signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
+import { beginSignalListeningRewriteV1, createSignalListeningDefinitionSourceV1, recordSignalListeningRewriteV1, refreshSignalListeningSetAsideV1, setAsideSignalListeningCycleV1,
+  signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
 
 const catalog = [{ topic_key: "bitter" }, { topic_key: "bitterness" }, { topic_key: "price" }];
 
@@ -134,4 +135,37 @@ test("what the last review of a loop set aside is counted into the round it ends
   // A loop stored before the rule keeps the evidence it measured.
   const { definition_check: _rule, ...older } = SIGNAL_LISTENING_CYCLE_POLICY_V1;
   assert.equal(await refreshSignalListeningSetAsideV1(database, { ...(cycle as object), policy: older } as never, { id: "r2", round_no: 2 }), null);
+});
+
+test("a rewrite charges its reserve with the mark of its attempt, and its storing settles the reserve to what it cost", async () => {
+  const cycle = { id: "c1", lease_token: "t1" }, round = { id: "r1" };
+  const fake = (attempts: number | null, storedRows = 1) => {
+    const sent: Call[] = [];
+    const query = async (sql: string, params: unknown[] = []) => {
+      sent.push({ sql, params });
+      if (sql.startsWith("SELECT 1 FROM signal_listening_cycles")) return { rows: [{ ok: 1 }], rowCount: 1 };
+      if (sql.includes("'{definitions,rewrite_attempts}'")) return attempts === null ? { rows: [], rowCount: 0 } : { rows: [{ attempts }], rowCount: 1 };
+      return { rows: [], rowCount: sql.startsWith("UPDATE signal_listening_rounds") ? storedRows : 1 };
+    };
+    return { sent, database: { query, connect: async () => ({ query, release: () => undefined }) } as never };
+  };
+  const charges = (sent: Call[]) => sent.filter(call => call.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).map(call => call.params[1]);
+  // The attempt and the reserve go in one transaction, before any provider is called.
+  const begun = fake(1);
+  assert.equal(await beginSignalListeningRewriteV1(begun.database, cycle, round, { max_attempts: 2, reserve_micro_usd: 500_000 }), 1);
+  assert.deepEqual(charges(begun.sent), [500_000]);
+  const mark = begun.sent.find(call => call.sql.includes("'{definitions,rewrite_attempts}'"))!;
+  assert.match(mark.sql, /step='regrouped' AND NOT COALESCE\(review->'definitions','\{\}'::jsonb\) \? 'rewrite'/u, "never after a rewrite is stored");
+  assert.deepEqual(mark.params, ["r1", 2]);
+  // No attempt left, or a rewrite already stored: nothing is charged and no call may be made.
+  const spent = fake(null);
+  assert.equal(await beginSignalListeningRewriteV1(spent.database, cycle, round, { max_attempts: 2, reserve_micro_usd: 500_000 }), null);
+  assert.deepEqual(charges(spent.sent), []);
+  // Storing the answer gives back what the reserve held over its cost; storing it a second time changes nothing.
+  const settled = fake(1);
+  await recordSignalListeningRewriteV1(settled.database, cycle, round, { cost_micro_usd: 90_000, topics: ["a"] }, 500_000);
+  assert.deepEqual(charges(settled.sent), [-410_000]);
+  const twice = fake(1, 0);
+  await recordSignalListeningRewriteV1(twice.database, cycle, round, { cost_micro_usd: 90_000, topics: ["a"] }, 500_000);
+  assert.deepEqual(charges(twice.sent), []);
 });

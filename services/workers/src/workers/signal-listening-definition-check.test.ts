@@ -38,7 +38,9 @@ function store(accept: (definition: string, sample: "a" | "b") => number, runs: 
   /** How many confirmed members `price` gives as a sample, and how many of them its new wording keeps. */
   members: { price: number; kept: number } = { price: 60, kept: 40 },
   /** The passes whose cost was already charged to the cycle before this call. */
-  charged: string[] = ["1", "2"]) {
+  charged: string[] = ["1", "2"],
+  /** How many rewrite calls had begun before this call. */
+  began = 0) {
   const sent: Array<{ sql: string; params: unknown[] }> = [], questions = new Map<string, { id: number; wire: string }>(), plans: Array<{ pass: number; cap: number; asks: Array<{ topic_key: string; wording: { definition: string }; roots: string[] }> }> = [];
   const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
   // The questions a loop registered before a restart are still there: every wording this file asks with is known.
@@ -62,6 +64,9 @@ function store(accept: (definition: string, sample: "a" | "b") => number, runs: 
     } else if (sql.startsWith("INSERT INTO signal_listening_runs")) {
       const plan = JSON.parse(params[2] as string) as { pass: number; asks: Array<{ topic_key: string; wording: { definition: string }; roots: string[] }> };
       plans.push({ pass: plan.pass, cap: params[3] as number, asks: plan.asks });
+    } else if (sql.startsWith("UPDATE signal_listening_rounds") && sql.includes("'{definitions,rewrite_attempts}'")) {
+      rows = began < (params[1] as number) ? [{ attempts: ++began }] : [];
+      return { rows, rowCount: rows.length };
     } else if (sql.startsWith("UPDATE signal_listening_rounds") && sql.includes("'{definitions,charged}'")) {
       return { rows: [], rowCount: charged.includes(params[1] as string) ? 0 : 1 };
     } else if (sql.startsWith("SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs")) {
@@ -124,7 +129,13 @@ test("a definition the classifier does not recognise is rewritten once, seeing w
     "refill stood on 40 of 60 and is not rewritten");
   const [rewrite] = stored(db.sent, "'{definitions,rewrite}'");
   assert.deepEqual([(JSON.parse(rewrite![1] as string) as { topics: string[]; cost_micro_usd: number }).topics, db.plans.length], [["after_work"], 0]);
-  assert.ok(db.sent.some(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")), "the rewrite is charged with its storing");
+  // The attempt is marked and its reserve charged before the provider is called; the storing settles it to what it cost.
+  const spent = (sent: Array<{ sql: string; params: unknown[] }>) => sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).map(item => item.params[1]);
+  const cost = (JSON.parse(rewrite![1] as string) as { cost_micro_usd: number; attempt: number }).cost_micro_usd;
+  assert.deepEqual(spent(db.sent), [rule.rewrite_reserve_micro_usd, cost - rule.rewrite_reserve_micro_usd]);
+  assert.ok(cost > 0 && cost < rule.rewrite_reserve_micro_usd);
+  const order = db.sent.map(item => item.sql);
+  assert.ok(order.findIndex(sql => sql.includes("'{definitions,rewrite_attempts}'")) < order.findIndex(sql => sql.includes("'{definitions,rewrite}',$2")), "the attempt is stored first");
   // A rewrite that fails never fails the loop: the definition stays as it failed, and the call costs what it used.
   const broken = store(firstAnswers);
   const failing: ListeningReviewerV1 = async () => { throw new ListeningReviewErrorV1("listening_review_truncated", { input_tokens: 20_000, output_tokens: 16_000 }); };
@@ -267,4 +278,43 @@ test("a pass charged in this step ends the step, so what is spent next is checke
   assert.deepEqual(decided.checks.map(item => [item.topic_key, item.verdict, item.rewrite_failed ?? false, item.b]),
     [["after_work", "undescribable", true, null], ["refill", "passed", false, null], ["tiny", "too_small_to_validate", false, null]]);
   assert.equal(decided.rewrite_error, "listening_rewrite_no_budget");
+});
+
+test("a rewrite call marks its attempt and charges its reserve before the provider is called, so a restart pays nothing outside the cap", async () => {
+  const spent = (sent: Array<{ sql: string; params: unknown[] }>) => sent.filter(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")).map(item => item.params[1]);
+  const reserve = rule.rewrite_reserve_micro_usd;
+  // The worker stops while the provider answers: nothing is stored after the call, but the attempt and its reserve are.
+  const stopped = store(firstAnswers);
+  let seen: Array<{ sql: string }> = [];
+  const dying: ListeningReviewerV1 = async () => { seen = [...stopped.sent]; throw new Error("the worker stopped here"); };
+  // (A thrown error that is not the provider's own is stored as a failed call; a stopped worker stores nothing. What
+  // matters here is what was already written when the provider was called.)
+  await check(stopped.database, round({ runs: { "1": "run1" } }), dying);
+  assert.ok(seen.some(item => item.sql.includes("'{definitions,rewrite_attempts}'")), "the attempt was stored before the call");
+  assert.deepEqual(spent(seen as never), [reserve], "and its reserve charged");
+  assert.equal(seen.some(item => item.sql.includes("'{definitions,rewrite}',$2")), false);
+  // Entered again after the stop: one attempt began and stored no answer. The call is made once more, on what is left,
+  // and its record says what stays charged for the one that was lost.
+  const again = store(firstAnswers, undefined, undefined, undefined, 1), calls: unknown[] = [];
+  const reviewer: ListeningReviewerV1 = async request => { calls.push(request); return { model: "claude-sonnet-4-6", usage: { input_tokens: 20_000, output_tokens: 2_000 }, output: { topics: [rewording] } }; };
+  assert.equal(await check(again.database, round({ runs: { "1": "run1" }, rewrite_attempts: 1 }), reviewer), "again");
+  const second = JSON.parse(stored(again.sent, "'{definitions,rewrite}',$2")[0]![1] as string) as { attempt: number; held_micro_usd: number; cost_micro_usd: number };
+  assert.deepEqual([calls.length, second.attempt, second.held_micro_usd], [1, 2, reserve]);
+  assert.deepEqual(spent(again.sent), [reserve, second.cost_micro_usd - reserve], "the lost call keeps its reserve; this one is settled to its cost");
+  // With too little left after the lost call, no other is made.
+  const short = store(firstAnswers, undefined, undefined, undefined, 1);
+  assert.equal(await check(short.database, round({ runs: { "1": "run1" }, rewrite_attempts: 1 }), noReviewer, reserve), "again");
+  assert.deepEqual([JSON.parse(stored(short.sent, "'{definitions,rewrite}',$2")[0]![1] as string), spent(short.sent)],
+    [{ cost_micro_usd: 0, error: "listening_rewrite_no_budget", topics: ["after_work"], held_micro_usd: reserve }, [0]]);
+  // Two calls began and neither stored an answer: no third is made, nothing more is charged, and the definition stays
+  // as it failed, saying that no rewrite of it could be used.
+  const lost = store(firstAnswers, undefined, undefined, undefined, 2);
+  assert.equal(await check(lost.database, round({ runs: { "1": "run1" }, rewrite_attempts: 2 }), noReviewer), "again");
+  const interrupted = JSON.parse(stored(lost.sent, "'{definitions,rewrite}',$2")[0]![1] as string) as Record<string, unknown>;
+  assert.deepEqual([interrupted, spent(lost.sent)], [{ cost_micro_usd: 0, error: "listening_rewrite_interrupted", topics: ["after_work"], held_micro_usd: 2 * reserve }, [0]]);
+  const decided = store(firstAnswers);
+  assert.equal(await check(decided.database, round({ runs: { "1": "run1", "2": "run2" }, rewrite_attempts: 2, rewrite: interrupted })), "again");
+  const result = JSON.parse(stored(decided.sent, "'{definitions,result}'")[0]![1] as string) as { checks: Array<Record<string, unknown>>; rewrite_error: string; rewrite_held_micro_usd: number };
+  assert.deepEqual([result.checks.find(item => item.topic_key === "after_work")!.verdict, result.checks.find(item => item.topic_key === "after_work")!.rewrite_failed, result.rewrite_error, result.rewrite_held_micro_usd],
+    ["undescribable", true, "listening_rewrite_interrupted", 2 * reserve]);
 });

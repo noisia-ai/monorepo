@@ -7,7 +7,7 @@ import {
   beginSignalListeningReviewV1, chargeSignalListeningCycleV1, claimSignalListeningCycleV1, finishSignalListeningCycleV1, recordSignalListeningReviewAnswerV1, recordSignalListeningClosingMergesV1, lockSignalListeningEditedTopicsV1, signalListeningCarriedClosingMergesV1, getSignalListeningCycleV1, measureSignalListeningRoundV1, openSignalListeningNextRoundV1, readSignalListeningConfirmedCentroidsV1, settleSignalListeningPairChoicesV1,
   listSignalListeningOrphanRootsV1, readSignalListeningCycleConfigurationV1, readSignalListeningRootVectorsV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1,
   requestSignalListeningRoundRunV1, saveSignalListeningOrphanGroupsV1, saveSignalListeningReviewV1, settleSignalListeningRoundRunV1,
-  readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
+  beginSignalListeningRewriteV1, readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
   settleSignalListeningDefinitionPassV1, signalListeningDefinitionStateV1, trimSignalListeningOrphanGroupsV1, type SignalListeningDefinitionAskV1,
   readSignalListeningMemberSamplesV1, readSignalListeningRedefinitionAnswersV1, refreshSignalListeningSetAsideV1,
   type SignalListeningCycleV1, type SignalListeningRoundV1, type SignalListeningStoredOrphanGroupV1,
@@ -46,6 +46,8 @@ const MAX_PURITY_ATTEMPTS = 2;
 const PURITY_MAX_TOKENS = 8_000;
 /** A rewrite answers a few definitions in three languages. */
 const REWRITE_MAX_TOKENS = 16_000;
+/** A rewrite call that began and stored no answer (the worker stopped in between) is made once more, and no more. */
+const MAX_REWRITE_ATTEMPTS = 2;
 
 /**
  * The map review runs on Claude Sonnet 4.6, streamed because the answer can be
@@ -258,8 +260,8 @@ export type ListeningDefinitionCheckV1 = {
   receipt: Record<string, unknown> | null };
 /**
  * Checks the definition of every topic a review proposes to create from orphans, before any is created. Reanudable:
- * each classifier pass is requested once and its id kept, the rewrite is stored and charged before it is used, and the
- * decision is stored last. `waiting` while a pass runs; `again` after something was stored, so the step is entered
+ * each classifier pass is requested once and its id kept, the rewrite marks its attempt and charges its reserve before
+ * the provider is called, its answer is stored and settled to its cost before it is used, and the decision is stored last. `waiting` while a pass runs; `again` after something was stored, so the step is entered
  * anew with what the cycle has really spent.
  *
  * 1. Each proposed topic is asked over sample A of its own groups: posts the review did not read.
@@ -325,8 +327,19 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
   const failing = signalListeningDefinitionsToRewriteV1(rule, asks1.map(ask => ({ topic_key: ask.topic_key, sample: ask.roots.length, a: first.get(ask.topic_key) ?? null })));
   if (failing.length && !state.rewrite) {
     // One rewrite per review, in one call for every definition that failed. Without room for it they stay as they failed.
-    if (args.remaining_micro_usd < rule.rewrite_reserve_micro_usd + 50_000) {
-      await recordSignalListeningRewriteV1(database, cycle, round, { cost_micro_usd: 0, error: "listening_rewrite_no_budget", topics: failing });
+    const reserve = rule.rewrite_reserve_micro_usd;
+    // Calls that began before and stored no answer: the worker stopped between the call and its storing. Whether they
+    // were billed is unknown, so the reserve each one charged stays charged, and the rewrite says how much that is.
+    const held = (began: number) => began > 0 ? { held_micro_usd: began * reserve } : {};
+    if (args.remaining_micro_usd < reserve + 50_000) {
+      await recordSignalListeningRewriteV1(database, cycle, round, { cost_micro_usd: 0, error: "listening_rewrite_no_budget", topics: failing, ...held(state.rewrite_attempts ?? 0) });
+      return "again";
+    }
+    // The attempt is marked and its reserve charged before the provider is called: a restart from here on finds both.
+    const attempt = await beginSignalListeningRewriteV1(database, cycle, round, { max_attempts: MAX_REWRITE_ATTEMPTS, reserve_micro_usd: reserve });
+    if (attempt === null) {
+      // Every attempt began and none stored an answer. No other call is made: the definitions stay as they failed.
+      await recordSignalListeningRewriteV1(database, cycle, round, { cost_micro_usd: 0, error: "listening_rewrite_interrupted", topics: failing, ...held(state.rewrite_attempts ?? MAX_REWRITE_ATTEMPTS) });
       return "again";
     }
     const payload = buildSignalListeningRewritePayloadV1({ category: configuration.category, question_language: language, topics: checkable
@@ -334,15 +347,15 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
     let rewrite: NonNullable<ReturnType<typeof signalListeningDefinitionStateV1>["rewrite"]>;
     try {
       const answered = await args.reviewer({ system: SIGNAL_LISTENING_REWRITE_SYSTEM_V1, payload, schema: SIGNAL_LISTENING_REWRITE_SCHEMA_V1 as unknown as Record<string, unknown>, max_tokens: REWRITE_MAX_TOKENS });
-      rewrite = { model: answered.model, usage: answered.usage, cost_micro_usd: signalListeningReviewCostMicroUsdV1(answered.usage), output: answered.output, topics: failing };
+      rewrite = { model: answered.model, usage: answered.usage, cost_micro_usd: signalListeningReviewCostMicroUsdV1(answered.usage), output: answered.output, topics: failing, attempt, ...held(attempt - 1) };
     } catch (error) {
       // A failed rewrite never fails the loop: the definitions stay as they failed. A billed answer costs what it used;
       // one that never came back keeps the reserve, since whether it was billed is unknown.
       rewrite = error instanceof ListeningReviewErrorV1 && error.usage
-        ? { usage: error.usage, cost_micro_usd: signalListeningReviewCostMicroUsdV1(error.usage), error: error.code, topics: failing }
-        : { cost_micro_usd: rule.rewrite_reserve_micro_usd, error: error instanceof ListeningReviewErrorV1 ? error.code : "listening_rewrite_call_failed", topics: failing };
+        ? { usage: error.usage, cost_micro_usd: signalListeningReviewCostMicroUsdV1(error.usage), error: error.code, topics: failing, attempt, ...held(attempt - 1) }
+        : { cost_micro_usd: reserve, error: error instanceof ListeningReviewErrorV1 ? error.code : "listening_rewrite_call_failed", topics: failing, attempt, ...held(attempt - 1) };
     }
-    await recordSignalListeningRewriteV1(database, cycle, round, rewrite);
+    await recordSignalListeningRewriteV1(database, cycle, round, rewrite, reserve);
     return "again";
   }
   const rewordings = state.rewrite?.output ? readSignalListeningRewordingsV1(state.rewrite.output, failing) : new Map<string, SignalListeningRewordingV1>();
@@ -369,7 +382,8 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
   const redefinitions = decideSignalListeningRedefinitionsV1({ rule, topics: redefined.map(topic => ({ topic_key: topic.topic_key,
     members: memberSamples.get(topic.topic_key)?.members ?? 0, sample: memberSamples.get(topic.topic_key)?.roots.length ?? 0, answered: kept.get(topic.topic_key) ?? null })) });
   await recordSignalListeningDefinitionResultV1(database, cycle, round, { checks, reworded: Object.fromEntries(rewordings), redefinitions,
-    min_approval: rule.min_approval, rewrite_cost_micro_usd: state.rewrite?.cost_micro_usd ?? 0, ...(state.rewrite?.error ? { rewrite_error: state.rewrite.error } : {}) });
+    min_approval: rule.min_approval, rewrite_cost_micro_usd: state.rewrite?.cost_micro_usd ?? 0, ...(state.rewrite?.error ? { rewrite_error: state.rewrite.error } : {}),
+    ...(state.rewrite?.held_micro_usd ? { rewrite_held_micro_usd: state.rewrite.held_micro_usd } : {}) });
   return "again";
 }
 

@@ -1100,8 +1100,12 @@ const definitionQuestion = (configuration: SignalListeningConfigurationV1, ask: 
   compileSignalListeningConfigurationV1(configuration).topic(ask.topic_key, ask.wording);
 /** What a round keeps of its definition check, under `review.definitions`. Each part is stored before the next begins. */
 export type SignalListeningDefinitionStateV1 = { runs?: Record<string, string>; charged?: Record<string, true>;
-  /** The paid rewrite, stored and charged before it is used. Absent when no definition failed, or none was rewritten yet. */
-  rewrite?: { model?: string; usage?: unknown; cost_micro_usd: number; output?: unknown; error?: string; topics: string[] };
+  /** How many rewrite calls began. Each one charged its reserve before the provider was called. */
+  rewrite_attempts?: number;
+  /** The paid rewrite, stored and charged before it is used. Absent when no definition failed, or none was rewritten yet.
+   * `held_micro_usd` is what stays charged for calls that began and never stored an answer: whether they were billed is
+   * unknown, so their reserve is not given back. */
+  rewrite?: { model?: string; usage?: unknown; cost_micro_usd: number; output?: unknown; error?: string; topics: string[]; attempt?: number; held_micro_usd?: number };
   /** Written last: the mark that the check is done. */
   result?: Record<string, unknown> };
 export const signalListeningDefinitionStateV1 = (round: Pick<SignalListeningRoundV1, "review">): SignalListeningDefinitionStateV1 =>
@@ -1153,8 +1157,31 @@ export async function settleSignalListeningDefinitionPassV1(database: Database, 
   });
 }
 /** Stores the paid rewrite with the round and charges it, once, before anything is built on it. */
+/**
+ * Marks that a rewrite call is about to be made and charges its reserve, in one small transaction, before the provider is
+ * called. A worker that stops between the call and the storing of its answer then finds the attempt and its charge: the
+ * next call is made against what is really left, and never more than `max_attempts` are made. Returns the number of this
+ * attempt, or null when a rewrite is already stored or no attempt is left.
+ */
+export async function beginSignalListeningRewriteV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
+  round: Pick<SignalListeningRoundV1, "id">, args: { max_attempts: number; reserve_micro_usd: number }): Promise<number | null> {
+  return shared.transaction(database, async client => {
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
+      throw new Error("listening_cycle_lease_lost");
+    }
+    const attempts = (await client.query<{ attempts: number }>(`UPDATE signal_listening_rounds SET review=jsonb_set(jsonb_set(COALESCE(review,'{}'::jsonb),'{definitions}',
+        COALESCE(review->'definitions','{}'::jsonb),true),'{definitions,rewrite_attempts}',to_jsonb(COALESCE((review#>>'{definitions,rewrite_attempts}')::int,0)+1),true),updated_at=now()
+      WHERE id=$1 AND step='regrouped' AND NOT COALESCE(review->'definitions','{}'::jsonb) ? 'rewrite' AND COALESCE((review#>>'{definitions,rewrite_attempts}')::int,0)<$2::int
+      RETURNING (review#>>'{definitions,rewrite_attempts}')::int attempts`, [round.id, args.max_attempts])).rows[0]?.attempts;
+    if (attempts === undefined) return null;
+    await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1", [cycle.id, Math.ceil(args.reserve_micro_usd)]);
+    return attempts;
+  });
+}
+/** Stores the rewrite and settles its charge from the reserve taken when its call began to its cost, in one small
+ * transaction, before it is used. A rewrite that was never called (no room for it, no attempt left) reserved nothing. */
 export async function recordSignalListeningRewriteV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
-  round: Pick<SignalListeningRoundV1, "id">, rewrite: NonNullable<SignalListeningDefinitionStateV1["rewrite"]>) {
+  round: Pick<SignalListeningRoundV1, "id">, rewrite: NonNullable<SignalListeningDefinitionStateV1["rewrite"]>, reserved_micro_usd = 0) {
   await shared.transaction(database, async client => {
     if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
       throw new Error("listening_cycle_lease_lost");
@@ -1162,7 +1189,7 @@ export async function recordSignalListeningRewriteV1(database: Database, cycle: 
     const stored = await client.query(`UPDATE signal_listening_rounds SET review=jsonb_set(jsonb_set(COALESCE(review,'{}'::jsonb),'{definitions}',COALESCE(review->'definitions','{}'::jsonb),true),
         '{definitions,rewrite}',$2::jsonb,true),updated_at=now() WHERE id=$1 AND step='regrouped' AND review#>'{definitions,rewrite}' IS NULL`, [round.id, JSON.stringify(rewrite)]);
     if (stored.rowCount === 1) await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1",
-      [cycle.id, Math.ceil(rewrite.cost_micro_usd)]);
+      [cycle.id, Math.ceil(rewrite.cost_micro_usd) - Math.ceil(reserved_micro_usd)]);
   });
 }
 /** Replaces the orphan groups of a round under review with a shorter copy: who was in each group is only kept where the
