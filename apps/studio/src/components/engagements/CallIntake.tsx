@@ -43,6 +43,8 @@ function remembered(): Remembered | null {
     return null;
   }
 }
+/** The answers that mean the remembered call can never be recovered: refused, not found, already with a brand, or not a kind of brief. */
+const GONE = [400, 403, 404, 409, 422];
 /** The brand was created with its call: there is nothing left to go back to. */
 export function forgetRememberedCall() { remember(null); }
 
@@ -89,7 +91,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
   // cannot be changed: a late answer would otherwise put the old call back over a new one.
   const [recovering, setRecovering] = useState(false);
 
-  useEffect(() => { onBusyChange(busy !== null); }, [busy, onBusyChange]);
+  useEffect(() => { onBusyChange(busy !== null || recovering); }, [busy, onBusyChange, recovering]);
 
   // After a reload: the call this tab had uploaded and, if it was already read for that kind of brief, the reading
   // as it was stored. Nothing is asked of the agent and nothing is paid. A call that is gone, or already has a
@@ -104,7 +106,11 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
         const response = await fetch(`/api/brands/call-transcripts/${before.transcript_id}?kind=${encodeURIComponent(before.kind)}`);
         const json = await response.json().catch(() => null) as { data?: { reading: TranscriptIntakeResult | null; transcript: TranscriptUploadResult } } | null;
         if (stale) return;
-        if (!response.ok || !json?.data || json.data.transcript.status !== "text_ready") { remember(null); return; }
+        // The call is forgotten only when the answer is final: it is gone, it already has a brand, or it has no text.
+        // A server that could not answer just now leaves it remembered, so the next reload can still bring back
+        // a reading that was paid for.
+        if (GONE.includes(response.status) || (response.ok && json?.data && json.data.transcript.status !== "text_ready")) { remember(null); return; }
+        if (!response.ok || !json?.data) return;
         const { reading, transcript } = json.data;
         setCall(transcript);
         setResult(reading);

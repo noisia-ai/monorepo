@@ -54,7 +54,8 @@ test("the creation form sends the first engagement with the brand, and only the 
   assert.match(form, /if \(callBusy\) \{ setError\(tCall\("waitForCall"\)\); return; \}/u);
   assert.match(form, /type="submit" disabled=\{isSubmitting \|\| callBusy\}/u);
   assert.match(form, /onBusyChange=\{setCallBusy\}/u);
-  assert.match(read("../../components/engagements/CallIntake.tsx"), /useEffect\(\(\) => \{ onBusyChange\(busy !== null\); \}, \[busy, onBusyChange\]\);/u);
+  // Recovering what the tab held before a reload counts as busy too: creating the brand meanwhile would send it without its call.
+  assert.match(read("../../components/engagements/CallIntake.tsx"), /useEffect\(\(\) => \{ onBusyChange\(busy !== null \|\| recovering\); \}, \[busy, onBusyChange, recovering\]\);/u);
   // A reading open in another tab refuses the creation on the server, and the form says why.
   assert.match(form, /if \(!res\.ok && json\?\.error === "transcript_reading_in_progress"\) throw new Error\(tCall\("waitForCall"\)\);/u);
   // A missing name is said before anything is sent.
@@ -101,6 +102,11 @@ test("on the screen nothing is ticked for the person, an unbacked proposal canno
   assert.ok(screen.indexOf("setRecovering(true);") < screen.indexOf("await fetch(`/api/brands/call-transcripts/${before.transcript_id}"));
   assert.match(screen, /\} finally \{\s+if \(!stale\) setRecovering\(false\);\s+\}/u);
   assert.match(screen, /const locked = disabled \|\| busy !== null \|\| recovering;/u);
+  // The call is forgotten only on a final answer. A server that could not answer just now leaves it remembered,
+  // so a later reload can still bring back a reading that was paid for.
+  assert.match(screen, /const GONE = \[400, 403, 404, 409, 422\];/u);
+  assert.match(screen, /if \(GONE\.includes\(response\.status\) \|\| \(response\.ok && json\?\.data && json\.data\.transcript\.status !== "text_ready"\)\) \{ remember\(null\); return; \}\s+if \(!response\.ok \|\| !json\?\.data\) return;/u);
+  assert.equal(screen.split("remember(null)").length - 1, 2, "on a final answer, and when the brand is created");
   const recover = read("../../app/api/brands/call-transcripts/[transcriptId]/route.ts");
   assert.equal(/runTranscriptIntake|estimateTranscriptIntake|transcriptIntakeDeps/u.test(recover), false, "recovering reaches neither the counting nor the paid call");
   // Another kind of brief, or another call, drops what was read for the earlier one.
