@@ -463,6 +463,8 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
     // answer still reaches the line), its answer fell under the line (the topic is asked with another wording), or the
     // topic is no longer in the round (taken out for its purity, or folded into another).
     // The topics a review of this loop reworded because their own members did not fit them: what they let go is said apart.
+    // A topic reworded that way in any earlier round counts here for the rest of the loop, also if a later review
+    // reworded it again in the usual way: the line says how much the rule cost, not which review let each post go.
     const underFloor = [...new Set((earlier ?? []).flatMap(row => row.under_floor_redefined ?? []))].sort();
     const causes = earlier ? (await client.query<{ pair_decision: number; redefinition: number; topic_gone: number; under_floor: number }>(`WITH ${VALID}, ${CATEGORY}, ${startedSql(6, 7)},
       lost AS (SELECT category.root_id FROM category WHERE EXISTS(SELECT 1 FROM started WHERE started.root_id=category.root_id)

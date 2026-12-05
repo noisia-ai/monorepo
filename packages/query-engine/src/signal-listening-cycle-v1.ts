@@ -676,12 +676,16 @@ export function signalListeningBinomialLowerTailV1(yes: number, judged: number, 
   }
   return Math.min(1, p);
 }
-/** The topics whose control read under the floor in the first reading of a round: the other half of their control is judged too. */
+/**
+ * The topics whose other half of the control is judged too in a round: those whose first half read under the floor, and
+ * those an earlier round already found under the floor (`marked`). The second are read whole whatever their first half
+ * says: only thirty posts may take away a mark that thirty posts put.
+ */
 export function signalListeningControlCandidatesV1(policy: NonNullable<SignalListeningCyclePolicyV1["purity"]>,
-  topics: Array<Pick<SignalListeningPurityTopicV1, "topic_key" | "kind" | "control" | "control_yes_rate" | "withdrawn">>): string[] {
+  topics: Array<Pick<SignalListeningPurityTopicV1, "topic_key" | "kind" | "control" | "control_yes_rate" | "withdrawn">>, marked: ReadonlySet<string> = new Set()): string[] {
   if (!policy.under_floor) return [];
-  return topics.filter(topic => topic.kind === "placed" && !topic.withdrawn && topic.control.judged > 0 && topic.control_yes_rate !== null && topic.control_yes_rate < policy.floor)
-    .map(topic => topic.topic_key).sort();
+  return topics.filter(topic => topic.kind === "placed" && !topic.withdrawn && topic.control.judged > 0 && topic.control_yes_rate !== null
+    && (topic.control_yes_rate < policy.floor || marked.has(topic.topic_key))).map(topic => topic.topic_key).sort();
 }
 /**
  * The controls that read very differently on the same posts in two consecutive rounds. `now` and `before` hold, by
@@ -1457,13 +1461,20 @@ export type SignalListeningUnderFloorTopicV1 = { topic_key: string; measured_in_
   /** What became of it in the review that lists it: the verdict of its redefinition, or `none` when the review proposed none. */
   redefinition?: SignalListeningRedefinitionVerdictV1 | "none" };
 /**
- * The topics of a map that are under the floor: the last round of the loop that read their control, with the wording
- * they are asked with now, found both halves of it clearly under the floor. A later reading that did not, or a wording
- * that changed since, takes the mark away: the mark is about what the topic says now.
+ * The topics of a map that are under the floor: a round of the loop found both halves of their control clearly under
+ * it, with the wording they are asked with now. The mark is taken away only by evidence as strong as what put it: a
+ * wording that changed since, or a later round that read both halves again (`min_judged` posts or more) and did not
+ * find them clearly under the floor. A later reading of one half alone leaves the mark: the same fifteen posts read 6,
+ * 14 and 4 yes in three rounds, so fifteen posts that read well take nothing back.
+ *
+ * Wordings are compared in `language`. A redefinition rewrites every language of a topic, so any one of them tells
+ * whether the wording changed; the loop compares the one its classifier is asked in, the map read compares English.
  */
 export function signalListeningUnderFloorTopicsV1(args: {
   rounds: Array<{ round_no: number; catalog: SignalListeningCatalogTopicV1[]; purity_topics: SignalListeningPurityTopicV1[] | null | undefined }>;
-  catalog: SignalListeningCatalogTopicV1[]; language: "en" | "original" }): SignalListeningUnderFloorTopicV1[] {
+  catalog: SignalListeningCatalogTopicV1[]; language: "en" | "original";
+  /** How many control posts a reading must have judged to take a mark away: both halves. */
+  min_judged: number }): SignalListeningUnderFloorTopicV1[] {
   const asked = (catalog: SignalListeningCatalogTopicV1[]) => new Map(catalog.map(topic => { const wording = signalListeningTopicWordingV1(topic, args.language);
     return [topic.topic_key, JSON.stringify([wording.name, wording.definition])] as const; }));
   const now = asked(args.catalog), under = new Map<string, SignalListeningUnderFloorTopicV1>();
@@ -1473,7 +1484,8 @@ export function signalListeningUnderFloorTopicsV1(args: {
       // Only a round that read the topic's control says anything of it.
       if (topic.kind !== "placed" || !topic.control?.judged || !now.has(topic.topic_key) || now.get(topic.topic_key) !== then.get(topic.topic_key)) continue;
       if (topic.under_floor) under.set(topic.topic_key, { topic_key: topic.topic_key, measured_in_round: round.round_no, ...topic.under_floor });
-      else under.delete(topic.topic_key);
+      // Both halves read, and not clearly under the floor: that takes the mark away. One half alone does not.
+      else if (topic.control.judged + (topic.control_more?.judged ?? 0) >= args.min_judged) under.delete(topic.topic_key);
     }
   }
   return [...under.values()].sort((a, b) => a.topic_key.localeCompare(b.topic_key));

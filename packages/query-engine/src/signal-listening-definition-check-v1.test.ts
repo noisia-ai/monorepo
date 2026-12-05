@@ -4,7 +4,7 @@ import {
   buildSignalListeningRewritePayloadV1, decideSignalListeningDefinitionsV1, decideSignalListeningRedefinitionsV1, signalListeningRedefinedTopicsV1, markSignalListeningUncreatedGroupsV1, readSignalListeningRewordingsV1, signalListeningChecksDefinitionsV1,
   signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningGroupsAfterReviewV1, signalListeningProposedTopicsV1, signalListeningReviewOutputAfterCheckV1,
   signalListeningSetAsideGroupsV1, addSignalListeningTestedGroupsV1, markSignalListeningTestedGroupsV1, signalListeningOfferedGroupsV1,
-  signalListeningRedefinitionAppliesV1, signalListeningUnderFloorTopicsV1,
+  signalListeningRedefinitionAppliesV1, signalListeningUnderFloorTopicsV1, signalListeningControlCandidatesV1,
   SIGNAL_LISTENING_CYCLE_POLICY_V1 as policy, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
   type SignalListeningCatalogTopicV1, type SignalListeningDispositionReportV1,
 } from "./signal-listening-cycle-v1";
@@ -304,9 +304,36 @@ test("a topic is under the floor by the last control read with the wording it ha
   // Round 3 did not read nutrition (its batch was dropped, so nothing was placed in it again); it read support and found it fine.
   const round3 = { round_no: 3, catalog: round2.catalog, purity_topics: [read("support", null), read("figure", null, "placed", 0)] };
   const now = [worded("nutrition", "v1"), worded("support", "v1"), worded("figure", "v2"), worded("guides", "v1")];
-  assert.deepEqual(signalListeningUnderFloorTopicsV1({ rounds: [round3, round2], catalog: now, language: "en" }),
-    [{ topic_key: "nutrition", measured_in_round: 2, judged: 30, yes: 10, p_value: 0.0001 }],
-    "support read well afterwards, figure is asked with another wording now, and a round that read no control of a topic says nothing of it");
-  assert.deepEqual(signalListeningUnderFloorTopicsV1({ rounds: [round2], catalog: round2.catalog, language: "en" }).map(topic => topic.topic_key), ["figure", "nutrition", "support"]);
-  assert.deepEqual(signalListeningUnderFloorTopicsV1({ rounds: [{ round_no: 2, catalog: round2.catalog, purity_topics: null }], catalog: now, language: "en" }), []);
+  assert.deepEqual(signalListeningUnderFloorTopicsV1({ rounds: [round3, round2], catalog: now, language: "en", min_judged: 30 }),
+    [{ topic_key: "nutrition", measured_in_round: 2, judged: 30, yes: 10, p_value: 0.0001 }, { topic_key: "support", measured_in_round: 2, judged: 30, yes: 12, p_value: 0.0001 }],
+    "figure is asked with another wording now; a round that read no control of a topic says nothing of it; and one half that read well takes no mark away");
+  assert.deepEqual(signalListeningUnderFloorTopicsV1({ rounds: [round2], catalog: round2.catalog, language: "en", min_judged: 30 }).map(topic => topic.topic_key), ["figure", "nutrition", "support"]);
+  assert.deepEqual(signalListeningUnderFloorTopicsV1({ rounds: [{ round_no: 2, catalog: round2.catalog, purity_topics: null }], catalog: now, language: "en", min_judged: 30 }), []);
+});
+
+test("a mark under the floor is taken away only by both halves of the control read again, or by another wording", () => {
+  const worded = (key: string, definition: string) => ({ topic_key: key, localization: { original_language: "en", original: { name: key, definition }, en: { name: key, definition },
+    es: { name: key, definition } }, domain: "category", theme_key: null, origin: "agent", human_locked: false, source_topic_keys: [], orphan_group_keys: [] }) as SignalListeningCatalogTopicV1;
+  const read = (yes: number, more: number | null, under: boolean) => ({ topic_key: "nutrition", kind: "placed", members: 800, placed: 90, sample: { judged: 15, yes: 12, partial: 0 },
+    control: { judged: 15, yes, partial: 0 }, ...(more === null ? {} : { control_more: { judged: 15, yes: more, partial: 0 } }), sample_yes_rate: 0.8, control_yes_rate: yes / 15, kept: true,
+    reason: "fits_like_control", ...(under ? { under_floor: { judged: 30, yes: yes + (more ?? 0), p_value: 0.0001 } } : {}) }) as never;
+  const catalog = [worded("nutrition", "v1")];
+  const marked = (later: unknown, now = catalog) => signalListeningUnderFloorTopicsV1({ catalog: now, language: "en", min_judged: 30,
+    rounds: [{ round_no: 1, catalog, purity_topics: [read(5, 5, true)] }, { round_no: 2, catalog: now, purity_topics: later === null ? null : [later as never] }] }).map(topic => [topic.topic_key, topic.measured_in_round]);
+  // Round 2 read fifteen posts and found 11 that fit: the same fifteen can read 6, 14 and 4. The mark of thirty posts stays,
+  // and so the review of round 2 still holds the topic's redefinition to a fifth, not to six in ten.
+  assert.deepEqual(marked(read(11, null, false)), [["nutrition", 1]]);
+  assert.deepEqual(marked(read(15, null, false)), [["nutrition", 1]], "however well one half reads");
+  // Both halves read again and not clearly under the floor: thirty posts take back what thirty posts said.
+  assert.deepEqual(marked(read(11, 13, false)), []);
+  assert.deepEqual(marked(read(9, 10, false)), [], "19 of 30 is not clearly under the floor either");
+  // Both halves read again and still clearly under: the mark moves to the round that read it last.
+  assert.deepEqual(marked(read(5, 6, true)), [["nutrition", 2]]);
+  // No reading at all in round 2, and another wording.
+  assert.deepEqual(marked(null), [["nutrition", 1]]);
+  assert.deepEqual(marked(read(11, null, false), [worded("nutrition", "v2")]), []);
+  // So a topic that carries the mark has both halves read whenever a round reads its control, whatever the first half says.
+  const first = [{ topic_key: "nutrition", kind: "placed" as const, control: { judged: 15, yes: 13, partial: 0 }, control_yes_rate: 13 / 15 },
+    { topic_key: "price", kind: "placed" as const, control: { judged: 15, yes: 13, partial: 0 }, control_yes_rate: 13 / 15 }];
+  assert.deepEqual([signalListeningControlCandidatesV1(policy.purity!, first), signalListeningControlCandidatesV1(policy.purity!, first, new Set(["nutrition"]))], [[], ["nutrition"]]);
 });

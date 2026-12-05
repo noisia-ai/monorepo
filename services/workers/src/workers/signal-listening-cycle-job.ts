@@ -272,7 +272,10 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
     // A control that read under the floor is not believed on fifteen posts: the other half of it, which the base already
     // gave, is judged in one more call shared by every such topic, and both halves together say whether the topic's own
     // members fit it. What is left of the round pays for it; without room, the first reading stands and nothing is said.
-    const more = signalListeningControlCandidatesV1(policy, decided.topics).flatMap(topic_key => {
+    // A topic an earlier round found under the floor is read whole again: only both halves can take that mark away.
+    const marked = policy.under_floor && round.round_no > 1 ? new Set(signalListeningUnderFloorTopicsV1({ catalog: round.catalog, language: configuration.candidate_language,
+      min_judged: policy.under_floor.min_judged, rounds: await readSignalListeningPurityReadingsV1(database, cycle, round.round_no - 1) }).map(topic => topic.topic_key)) : new Set<string>();
+    const more = signalListeningControlCandidatesV1(policy, decided.topics, marked).flatMap(topic_key => {
       const posts = (controls.get(topic_key)?.posts ?? []).slice(policy.sample, policy.sample * 2);
       return posts.length ? [{ topic_key, ...signalListeningTopicWordingV1(catalog.get(topic_key)!, configuration.candidate_language),
         posts: posts.map(post => ({ ...post, side: "control_more" as const })), weight: controls.get(topic_key)?.members ?? 0 }] : [];
@@ -358,7 +361,8 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
   const redefined = rule.redefinition_min_kept === undefined ? [] : signalListeningRedefinedTopicsV1(round.catalog, applied);
   const configuration = await readSignalListeningCycleConfigurationV1(database, cycle), language = configuration.candidate_language;
   // The topics whose own members clearly do not fit the wording they have, by the last control read with that wording.
-  const under = rule.under_floor_min_kept === undefined ? [] : signalListeningUnderFloorTopicsV1({ catalog: round.catalog, language,
+  const floor = cycle.policy.purity?.under_floor;
+  const under = rule.under_floor_min_kept === undefined || !floor ? [] : signalListeningUnderFloorTopicsV1({ catalog: round.catalog, language, min_judged: floor.min_judged,
     rounds: await readSignalListeningPurityReadingsV1(database, cycle, round.round_no) });
   const listed = (redefinitions: SignalListeningRedefinitionCheckV1[]) => under.length ? { under_floor: under.map(topic => ({ ...topic,
     redefinition: redefinitions.find(item => item.topic_key === topic.topic_key)?.verdict ?? "none" as const })) } : {};

@@ -130,14 +130,21 @@ export type SignalListeningMapV1 = {
  * The topics of a finished loop's map that are under the floor, by what its rounds read: the loop found that their own
  * members clearly do not fit the wording they have now. The rounds are only read when one of them marked a topic: most
  * maps have none, and a round carries its whole map.
+ *
+ * Only for a person who may edit topics. The mark carries how many posts a judge read and how many fit: nobody outside
+ * the team sees samples or a judge's counts, so for anyone else nothing is read and nothing is returned.
  */
-export async function readSignalListeningUnderFloorV1(client: Queryable, map: { cycle_id: string; catalog: SignalListeningCatalogTopicV1[] }) {
+export async function readSignalListeningUnderFloorV1(client: Queryable, map: { cycle_id: string; catalog: SignalListeningCatalogTopicV1[]; policy: SignalListeningCyclePolicyV1 },
+  caps: { can_edit_topics: boolean }) {
+  const rule = map.policy.purity?.under_floor;
+  if (!caps.can_edit_topics || !rule) return new Map<string, ReturnType<typeof signalListeningUnderFloorTopicsV1>[number]>();
   const readings = (await client.query<{ round_no: number; catalog: SignalListeningCatalogTopicV1[]; purity_topics: SignalListeningPurityTopicV1[] | null }>(
     `SELECT round_no,catalog,evidence#>'{purity,topics}' purity_topics FROM signal_listening_rounds WHERE cycle_id=$1
        AND EXISTS(SELECT 1 FROM signal_listening_rounds marked CROSS JOIN LATERAL jsonb_array_elements(COALESCE(marked.evidence#>'{purity,topics}','[]'::jsonb)) read
          WHERE marked.cycle_id=$1 AND read ? 'under_floor') ORDER BY round_no`, [map.cycle_id])).rows;
-  // The English wording is the one every topic has, whatever language its classifier is asked in.
-  return new Map(signalListeningUnderFloorTopicsV1({ rounds: readings, catalog: map.catalog, language: "en" }).map(topic => [topic.topic_key, topic]));
+  // The English wording is the one every topic has, whatever language its classifier is asked in. The loop compares the
+  // wording in that language instead; both agree as long as a redefinition rewrites every language of a topic, as it does.
+  return new Map(signalListeningUnderFloorTopicsV1({ rounds: readings, catalog: map.catalog, language: "en", min_judged: rule.min_judged }).map(topic => [topic.topic_key, topic]));
 }
 /** The map of the last finished discovery cycle: themes, their topics and how many mentions each holds after people's corrections. */
 export async function readSignalListeningMapV1(access: Access & {
@@ -167,7 +174,7 @@ export async function readSignalListeningMapV1(access: Access & {
         AND NOT EXISTS(SELECT 1 FROM latest WHERE latest.root_id=member.root_id AND latest.topic_key IN(member.topic_key,COALESCE(merged.target,member.topic_key))) GROUP BY 1`,
       [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...pairs(map.merged), map.policy.probable, ...probablyCounted.params])).rows
       .map(row => [row.topic_key, row.mentions]));
-    const under = await readSignalListeningUnderFloorV1(client, map);
+    const under = await readSignalListeningUnderFloorV1(client, map, caps);
     const names = new Map(map.themes.map(item => [item.theme_key, item.name]));
     const grouped = new Map<string | null, SignalListeningMapV1["themes"][number]>();
     for (const topic of map.catalog) {
