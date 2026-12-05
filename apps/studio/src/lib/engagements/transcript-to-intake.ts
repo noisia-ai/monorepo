@@ -3,16 +3,18 @@ import { createHash } from "node:crypto";
 import { briefFields } from "@/lib/engagements/brief";
 import type { BriefAnswers, BriefField, BriefTemplate } from "@/lib/engagements/brief-template-types";
 import type { BriefLabels } from "@/lib/engagements/brief-to-brand-os";
+import { quoteChecker } from "@/lib/engagements/transcript-quote";
 
 /**
  * From the transcript of a call to a proposal for the brand and for its
  * brief, in one answer. This file only builds the request and checks what
  * comes back; it calls nobody and saves nothing.
  *
- * Every proposed value carries a passage of the transcript, copied word for
- * word. The passage is checked here against the transcript, so a value nobody
- * said on the call is shown as not backed and is never accepted with a click.
- * What was not said stays empty: the agent does not fill gaps.
+ * Every proposed value carries a passage of the transcript. The passage is
+ * checked here against the transcript (`transcript-quote.ts` says what counts
+ * as being in it), so a value nobody said on the call is shown as not backed
+ * and is never accepted with a click. What was not said stays empty: the agent
+ * does not fill gaps.
  */
 
 export const TRANSCRIPT_TO_INTAKE_MODEL = "claude-sonnet-4-6";
@@ -118,12 +120,6 @@ export function transcriptToIntakeRequestDigest(request: TranscriptToIntakeReque
   return `sha256:${createHash("sha256").update(JSON.stringify(request)).digest("hex")}`;
 }
 
-/** Spaces, case and typographic quotes do not make two passages different. Words do. */
-function fold(text: string) {
-  return text.normalize("NFKC").replace(/[‘’‚′]/gu, "'").replace(/[“”„″«»]/gu, '"')
-    .replace(/\s+/gu, " ").trim().toLowerCase();
-}
-
 export type IntakeBrandProposal = { field: IntakeBrandField; quote: string; value: string | string[]; verified: boolean };
 export type IntakeBriefProposal = { field: string; quote: string; value: string | string[]; verified: boolean };
 export type IntakeProposal = { brand: IntakeBrandProposal[]; brief: IntakeBriefProposal[] };
@@ -138,9 +134,8 @@ const clean = (value: unknown, max: number) => (typeof value === "string" && val
  * field does not offer is dropped. A field proposed twice keeps the first.
  */
 export function parseIntakeProposal(input: unknown, args: { template: BriefTemplate; transcript: string }): IntakeProposal {
-  const haystack = fold(args.transcript);
   // A couple of words can be found in any call: the passage has to be long enough to be about something.
-  const backed = (quote: string) => fold(quote).length >= TRANSCRIPT_QUOTE_MIN && haystack.includes(fold(quote));
+  const backed = quoteChecker(args.transcript, TRANSCRIPT_QUOTE_MIN);
   const root = record(input) ?? {};
 
   const seenBrand = new Set<string>();
