@@ -84,14 +84,35 @@ function usageOf(json: Record<string, unknown> | null): AnthropicUsage | null {
   };
 }
 
-/** How many input tokens the request is. Counting is not billed. */
+/**
+ * What the definition of a tool the provider runs itself, such as web search,
+ * is counted as. The counting address refuses a request that carries one, so
+ * it is counted without it and this is added for each: more than such a
+ * definition takes, so the cap shown is never too low on its account.
+ */
+export const SERVER_TOOL_DEFINITION_TOKENS = 1_000;
+
+/** A tool the provider runs: it has a versioned `type` of its own and no schema of ours. */
+const isServerTool = (tool: unknown) => {
+  const type = (tool as { type?: unknown } | null)?.type;
+  return typeof type === "string" && type !== "custom" && !(tool as { input_schema?: unknown }).input_schema;
+};
+
+/**
+ * How many input tokens the request is. Counting is not billed. Only what the
+ * counting address takes is sent: not the output limit, not the temperature,
+ * and not a tool the provider runs itself, which is accounted for by a fixed
+ * allowance instead.
+ */
 export async function countAnthropicInputTokens(request: AnthropicToolRequest, deps: AnthropicDeps = {}) {
-  const countable: Partial<AnthropicToolRequest> = { ...request };
+  const countable: Partial<AnthropicToolRequest> = { ...request, tools: request.tools.filter((tool) => !isServerTool(tool)) };
   delete countable.max_tokens;
+  delete countable.temperature;
+  const withheld = request.tools.length - countable.tools!.length;
   const json = await post("/messages/count_tokens", countable, deps);
   const tokens = count(json.input_tokens);
   if (tokens === null) throw new AnthropicCallError("anthropic_response_invalid", "none");
-  return tokens;
+  return tokens + withheld * SERVER_TOOL_DEFINITION_TOKENS;
 }
 
 /**

@@ -111,6 +111,26 @@ test("an answer with nothing usable in it is charged and recorded, and not shown
   assert.deepEqual(lost.log, ["count", "reserve", "fail:anthropic_timeout:unknown"]);
 });
 
+test("the estimate of a real research request reaches the counting address without the search tool", async () => {
+  const { countAnthropicInputTokens, SERVER_TOOL_DEFINITION_TOKENS } = await import("../anthropic/messages");
+  const sent: Array<Record<string, unknown>> = [];
+  const fetchImpl = (async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    sent.push(body);
+    // What the provider does with a tool it runs itself in a count: it refuses the request.
+    const refused = (body.tools as Array<{ type?: string }>).some((tool) => typeof tool.type === "string" && tool.type.startsWith("web_search"));
+    return new Response(JSON.stringify(refused ? { type: "error", error: { type: "invalid_request_error" } } : { input_tokens: 2_000 }), { status: refused ? 400 : 200 });
+  }) as unknown as typeof fetch;
+  const { deps } = harness({ countTokens: (request) => countAnthropicInputTokens(request, { apiKey: "test-key", fetch: fetchImpl }) });
+  const estimate = await estimateBrandResearch({ input, limits }, deps);
+  assert.equal(estimate.input_tokens, 2_000 + SERVER_TOOL_DEFINITION_TOKENS);
+  assert.equal(estimate.cap_micro_usd, CAP + SERVER_TOOL_DEFINITION_TOKENS * 3);
+  assert.deepEqual((sent[0]!.tools as Array<{ name: string }>).map((tool) => tool.name), [BRAND_RESEARCH_TOOL]);
+  // The real wiring counts with that same function.
+  const wiring = readFileSync(path.resolve(import.meta.dirname, "brand-research-deps.ts"), "utf8");
+  assert.match(wiring, /countTokens: \(request\) => countAnthropicInputTokens\(request\),/u);
+});
+
 test("the route spends only through the receipts, and the form shows the cost before it pays", () => {
   const read = (relative: string) => readFileSync(path.resolve(import.meta.dirname, relative), "utf8");
   const route = read("../../app/api/brands/intake-suggestions/route.ts");
