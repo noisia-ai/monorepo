@@ -275,4 +275,14 @@ test("a study is counted again with a lower line of membership when nothing else
   await refused({ ...SIGNAL_STUDY_TB_TEMPLATE_V3_6, rules: { ...SIGNAL_STUDY_TB_TEMPLATE_V3_6.rules, motive_approval_min: 0.9 } });
   // The same rules without that change are still counted, as before.
   assert.equal((await recountSignalStudyV1({ database: fake(answers).database, ...args, template: SIGNAL_STUDY_TB_TEMPLATE_V3_6 })).replayed, false);
+  // The database gives a stored template back with its keys in its own order, shortest first: the rules are the same ones.
+  const stored = (value: unknown): unknown => Array.isArray(value) ? value.map(stored) : value && typeof value === "object"
+    ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.length - b.length || (a < b ? -1 : 1)).map(([key, item]) => [key, stored(item)])) : value;
+  const read: SignalStudyV1 = { ...source, methodology: stored(source.methodology) as never };
+  assert.notEqual(JSON.stringify(read.methodology.rules.cut), JSON.stringify(SIGNAL_STUDY_TB_TEMPLATE_V3_7.rules.cut), "the order of the keys does differ");
+  const fromDatabase = (call: Call) => call.sql.includes("status='completed'") ? [read] : answers(call);
+  assert.equal((await recountSignalStudyV1({ database: fake(fromDatabase).database, ...args, template: SIGNAL_STUDY_TB_TEMPLATE_V3_7 })).replayed, false);
+  // And a rule that does differ is still refused when the keys come in that order.
+  await assert.rejects(recountSignalStudyV1({ database: fake(fromDatabase).database, ...args, template: other({ motive_min_mentions: 10 }) }),
+    (error: { code?: string }) => error.code === "study_recount_questions_differ");
 });
