@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { AnthropicCallError, callAnthropicTool, countAnthropicInputTokens, SERVER_TOOL_DEFINITION_TOKENS, type AnthropicToolRequest } from "./messages";
+import {
+  AnthropicCallError, anthropicErrorStatus, callAnthropicTool, countAnthropicInputTokens, SERVER_TOOL_DEFINITION_TOKENS, type AnthropicToolRequest
+} from "./messages";
 import { buildAnthropicWebSearchTool } from "./web-search";
 
 const request: AnthropicToolRequest = {
@@ -84,7 +86,23 @@ test("each failure says what is known about its cost", async () => {
   const never = (async () => { throw new Error("must not be called"); }) as unknown as typeof fetch;
   // Never sent, or refused by the provider: free.
   await assert.rejects(callAnthropicTool(request, { apiKey: "", fetch: never }), failure("anthropic_key_missing", "none"));
-  await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", fetch: fakeFetch(529, { error: { message: "overloaded" } }).fetchImpl }), failure("anthropic_rejected", "none"));
+  const lines: string[] = [];
+  const log = (line: string) => { lines.push(line); };
+  await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", log, fetch: fakeFetch(529, { error: { type: "overloaded_error", message: "overloaded" } }).fetchImpl }),
+    failure("anthropic_rejected", "none"));
+  // A key the provider refuses is told apart: trying again will not fix it, and it is the environment's to put right.
+  for (const status of [401, 403]) {
+    const refused = fakeFetch(status, { error: { type: "authentication_error", message: "invalid x-api-key test-key" } }).fetchImpl;
+    await assert.rejects(countAnthropicInputTokens(request, { apiKey: "test-key", log, fetch: refused }), failure("anthropic_key_rejected", "none"));
+    await assert.rejects(callAnthropicTool(request, { apiKey: "test-key", log, fetch: refused }), failure("anthropic_key_rejected", "none"));
+  }
+  assert.deepEqual([new AnthropicCallError("anthropic_key_rejected", "none"), new AnthropicCallError("anthropic_key_missing", "none"),
+    new AnthropicCallError("anthropic_rejected", "none"), new AnthropicCallError("anthropic_timeout", "unknown")].map(anthropicErrorStatus), [503, 503, 502, 502]);
+  // What is written down says which refusal it was, and nothing of the key, the request or the provider's message.
+  assert.equal(lines[0], 'anthropic_refused {"path":"/messages","status":529,"type":"overloaded_error"}');
+  assert.equal(lines[1], 'anthropic_refused {"path":"/messages/count_tokens","status":401,"type":"authentication_error"}');
+  assert.equal(lines.length, 5);
+  assert.equal(lines.some((line) => /test-key|invalid/u.test(line)), false);
   await assert.rejects(countAnthropicInputTokens(request, { apiKey: "test-key", fetch: fakeFetch(200, { tokens: 3 }).fetchImpl }), failure("anthropic_response_invalid", "none"));
   // Sent, and no readable answer came back: nobody can say it was free.
   const timeout = (async () => { throw Object.assign(new Error("timed out"), { name: "TimeoutError" }); }) as unknown as typeof fetch;

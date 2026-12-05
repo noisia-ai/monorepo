@@ -10,7 +10,7 @@ type Busy = null | "estimate" | "run" | "apply";
 
 const KNOWN_ERRORS = [
   "engagement_not_approved", "agent_cost_above_limit", "agent_run_in_progress", "agent_run_failed", "agent_call_failed",
-  "agent_answer_invalid", "anthropic_key_missing", "engagement_workspace_missing", "engagement_brief_empty", "agent_proposal_stale",
+  "agent_answer_invalid", "anthropic_key_missing", "anthropic_key_rejected", "engagement_workspace_missing", "engagement_brief_empty", "agent_proposal_stale",
   "agent_estimate_stale", "engagement_category_required", "agent_outcome_unknown", "agent_settle_failed", "agent_spend_forbidden",
   "agent_daily_limit_reached"
 ] as const;

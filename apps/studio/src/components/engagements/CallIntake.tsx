@@ -15,7 +15,7 @@ const KNOWN_ERRORS = [
   "transcript_empty", "transcript_not_text", "transcript_pdf_unsupported", "transcript_too_large", "transcript_too_long",
   "transcript_storage_unconfigured", "transcript_storage_failed", "transcript_forbidden", "transcript_no_text", "transcript_not_ready",
   "transcript_not_found", "agent_cost_above_limit", "agent_run_in_progress", "agent_run_failed", "agent_call_failed", "agent_answer_invalid",
-  "anthropic_key_missing", "agent_estimate_stale", "agent_outcome_unknown", "agent_settle_failed", "agent_spend_forbidden",
+  "anthropic_key_missing", "anthropic_key_rejected", "agent_estimate_stale", "agent_outcome_unknown", "agent_settle_failed", "agent_spend_forbidden",
   "agent_daily_limit_reached"
 ];
 /** After these the money may be gone: the next attempt is a new charge, and only a person starts it. */

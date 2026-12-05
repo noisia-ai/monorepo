@@ -162,6 +162,7 @@
         "agent_settle_failed": "La investigación terminó, pero su respuesta no se pudo guardar. Su costo quedó contado. Volver a empezar es un cobro nuevo.",
         "agent_daily_limit_reached": "Llegaste al tope de gasto del agente por hoy. Inténtalo mañana.",
         "agent_estimate_stale": "Lo que escribiste cambió el costo. Vuelve a ver el costo antes de pedirla.",
+        "anthropic_key_rejected": "El proveedor rechazó la llave de este entorno. Avisa al equipo técnico: volver a intentarlo no lo arregla. No se cobró nada.",
         "anthropic_key_missing": "Falta configurar la llave del proveedor en este entorno."
       },
       "aiRefineTitle": "Refinar borradores",
@@ -5959,6 +5960,7 @@
         "agent_spend_forbidden": "Sólo un administrador puede pedirle al agente, porque cuesta dinero.",
         "agent_daily_limit_reached": "Esta marca llegó a su tope de gasto del agente por hoy. Inténtalo mañana.",
         "agent_answer_invalid": "El agente contestó algo que no se puede usar. El costo quedó registrado; vuelve a pedirlo.",
+        "anthropic_key_rejected": "El proveedor rechazó la llave de este entorno. Avisa al equipo técnico: volver a intentarlo no lo arregla. No se cobró nada.",
         "anthropic_key_missing": "Falta configurar la llave del proveedor en este entorno.",
         "engagement_workspace_missing": "Esta marca todavía no tiene un espacio de escucha activo.",
         "engagement_brief_empty": "El brief aprobado está vacío.",
@@ -6031,6 +6033,7 @@
         "agent_spend_forbidden": "Sólo un administrador puede pedirle al agente, porque cuesta dinero.",
         "agent_daily_limit_reached": "Llegaste al tope de gasto del agente por hoy. Inténtalo mañana.",
         "agent_answer_invalid": "El agente contestó algo que no se puede usar. El costo quedó registrado; vuelve a pedirlo.",
+        "anthropic_key_rejected": "El proveedor rechazó la llave de este entorno. Avisa al equipo técnico: volver a intentarlo no lo arregla. No se cobró nada.",
         "anthropic_key_missing": "Falta configurar la llave del proveedor en este entorno.",
         "agent_estimate_stale": "El costo cambió desde que lo viste. Vuelve a ver el costo antes de pedirlo.",
         "default": "No se pudo. Inténtalo de nuevo."
