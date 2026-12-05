@@ -98,7 +98,14 @@ export type SignalListeningCyclePolicyV1 = {
     /** Accepted and rejected posts of sample A a rewrite is shown, per topic and side. */
     shown: number;
     /** What each classifier pass of the check may spend, and what is kept free for the one rewrite of a review. */
-    pass_cap_micro_usd: number; rewrite_reserve_micro_usd: number };
+    pass_cap_micro_usd: number; rewrite_reserve_micro_usd: number;
+    /** A group of orphans is not proposed again when at least `min_shared` of its posts were already in a group whose
+     * definition a check found undescribable, in this loop or in an earlier one over the same corpus. The posts are
+     * grouped again every round, so the same mass comes back under another key and another name, and was paid for
+     * again. It is the share of the new group that counts, against every tested group together: a group that only
+     * grew, or that two tested groups were merged into, is the same mass. A group whose posts really changed is
+     * proposed again. Absent: every group is proposed every round. */
+    tested_groups?: { min_shared: number } };
   stop: { max_rounds: 3 | 4; min_improvement: number;
     /** What stagnation is measured on. `orphans` (or absent): roots without any topic, as in cycles before R19.
      * `without_category_topic`: roots without a topic of domain category or adjacent, so a round that gives an
@@ -160,7 +167,7 @@ export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePoli
   // A redefinition narrows on purpose, so it may lose some of the topic's members; one that loses more than four in ten
   // of them is emptying the topic, and is not applied.
   definition_check: { sample: 60, min_sample: 20, min_approval: 0.5, min_answered_share: 0.8, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000,
-    rewrite_reserve_micro_usd: 500_000 },
+    rewrite_reserve_micro_usd: 500_000, tested_groups: { min_shared: 0.8 } },
   stop: { max_rounds: 4 as const, min_improvement: 0.01, improvement_on: "without_category_topic" as const },
 });
 /** How many examples an orphan group of this cohesion is shown with. */
@@ -300,7 +307,10 @@ export type SignalListeningOrphanGroupV1 = { group_key: string; roots: number; c
   /** Every post of the group, from the closest to its centre outwards, and the ones whose text the review reads as
    * examples. Kept from the loops that check definitions on: the samples of the check come from here, and so does the
    * count of what a review sent to noise. Never shown to the review. */
-  members?: string[]; example_roots?: string[] };
+  members?: string[]; example_roots?: string[];
+  /** Its posts were already in a group a definition check found undescribable: how many of them, and their share. The
+   * review neither reads the group nor is asked for its destination; its posts stay orphans and are counted as set aside. */
+  tested?: { shared: number; share: number } };
 
 /**
  * Whether a loop that ends still opens one last pass to place the orphans close to a topic: placement is on, the round
@@ -772,7 +782,10 @@ export type SignalListeningReviewResultV1 = {
 export type SignalListeningDispositionReportV1 = {
   groups: Array<{ group_key: string; roots: number; disposition: SignalListeningOrphanDispositionV1 | null; topic_key: string | null; applied: boolean;
     /** Not named in the answer: taken from the new topic built on the group. */
-    implied?: true; reason?: string }>;
+    implied?: true; reason?: string;
+    /** For a group that was not shown to the review because it was already tested: how many of its posts were in a
+     * group a check found undescribable. */
+    shared?: number }>;
   /** The largest groups that had to get a destination, and those of them that did not. */
   required: string[]; missing_required: string[];
   /** Share of the grouped orphans with an applied destination (noise included). */
@@ -1129,8 +1142,41 @@ export function signalListeningGroupsAfterReviewV1<G extends Pick<SignalListenin
     return { ...group, members: group.members.filter(root => seen.has(root) || unseen++ < rule.sample * 2) };
   });
 }
-/** The reasons a group written for a new topic ends without one. Its posts stay orphans and are counted as set aside. */
-export const SIGNAL_LISTENING_UNCREATED_REASONS_V1 = ["undescribable", "too_small_to_validate", "not_answered"] as const;
+/** The reasons a group ends without a topic written for it: the definition failed its check or could not be checked, or
+ * the group is one a check already found undescribable. Its posts stay orphans and are counted as set aside. */
+export const SIGNAL_LISTENING_UNCREATED_REASONS_V1 = ["undescribable", "too_small_to_validate", "not_answered", "already_tested"] as const;
+/**
+ * Marks the groups of a round that were already tested: at least `min_shared` of their posts were in a group whose
+ * definition a check found undescribable. `tested` holds the posts of each such group, from this loop and from earlier
+ * ones over the same corpus. A group without its posts cannot be compared and is left as it is.
+ */
+export function markSignalListeningTestedGroupsV1<G extends Pick<SignalListeningOrphanGroupV1, "group_key" | "members">>(groups: G[], tested: string[][],
+  rule: { min_shared: number } | undefined): Array<G & Pick<SignalListeningOrphanGroupV1, "tested">> {
+  if (!rule || !tested.length) return groups;
+  const seen = new Set(tested.flat());
+  return groups.map(group => {
+    if (!group.members?.length) return group;
+    const shared = group.members.reduce((count, root) => count + (seen.has(root) ? 1 : 0), 0), share = shared / group.members.length;
+    // A rounding hair must not decide: shares are compared in whole tenths of a point.
+    return Math.round((share - rule.min_shared) * 1000) >= 0 ? { ...group, tested: { shared, share: Math.round(share * 1000) / 1000 } } : group;
+  });
+}
+/** The groups a review is shown and asked a destination for: every group but the ones already tested. */
+export function signalListeningOfferedGroupsV1<G extends Pick<SignalListeningOrphanGroupV1, "tested">>(groups: G[]): G[] {
+  return groups.filter(group => !group.tested);
+}
+/**
+ * Adds to what a review did with its groups the ones it was never shown because they were already tested. They have no
+ * destination and say why; they are not among the groups the review had to place, and its coverage is not counted on them.
+ */
+export function addSignalListeningTestedGroupsV1(dispositions: SignalListeningDispositionReportV1 | undefined,
+  groups: Array<Pick<SignalListeningOrphanGroupV1, "group_key" | "roots" | "tested">>): SignalListeningDispositionReportV1 | undefined {
+  const tested = groups.filter(group => group.tested);
+  if (!dispositions || !tested.length) return dispositions;
+  const listed = new Set(dispositions.groups.map(group => group.group_key));
+  return { ...dispositions, groups: [...dispositions.groups, ...tested.filter(group => !listed.has(group.group_key)).sort((a, b) => b.roots - a.roots || a.group_key.localeCompare(b.group_key))
+    .map(group => ({ group_key: group.group_key, roots: group.roots, disposition: null, topic_key: null, applied: false, reason: "already_tested", shared: group.tested!.shared }))] };
+}
 /** The groups of a review that were set aside: sent to noise, or written for a topic that was not created. */
 export function signalListeningSetAsideGroupsV1(dispositions: Pick<SignalListeningDispositionReportV1, "groups"> | undefined): Set<string> {
   const uncreated = new Set<string>(SIGNAL_LISTENING_UNCREATED_REASONS_V1);

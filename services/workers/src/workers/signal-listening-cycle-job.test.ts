@@ -310,3 +310,43 @@ test("a topic that lost its batch for purity is not placed in or judged again in
   assert.deepEqual([before!.placement.topics.map(topic => topic.topic_key), "closed_by_purity" in before!.placement], [["bitter", "price"], false]);
   assert.equal(older.sent.some(item => item.sql.startsWith("SELECT round_no,catalog,evidence#>")), false);
 });
+
+test("a review is neither shown nor asked about a group that was already tested, and the round says so and keeps who was in it", async () => {
+  const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
+  const evidence = { round: 2, roots: 1000, category_roots: 500, orphan_roots: 200, orphan_rate: 0.4, twin_roots: 0, twin_root_rate: 0, topics: [], twins: [] };
+  const listed = (group_key: string, size: number, tested?: { shared: number; share: number }) => ({ group_key, roots: size, cohesion: 0.7, examples: [`a post of ${group_key}`], centroid: [0],
+    members: Array.from({ length: size }, (_, index) => `${group_key}-${index}`), example_roots: [`${group_key}-0`], ...(tested ? { tested } : {}) });
+  // Two groups: the first holds the posts a check already found undescribable; the second is new.
+  const groups = [listed("orphans_1", 300, { shared: 270, share: 0.9 }), listed("orphans_2", 200)];
+  const answer = { themes: [{ key: "water", name_original: "Water", name_en: "Water", name_es: "Agua" }],
+    kept: catalog.map(topic => ({ key: topic.topic_key, domain: "category", theme_key: "water" })), changed: [], orphan_groups: [{ key: "orphans_2", disposition: "noise", topic_key: null }] };
+  const sent: Array<{ sql: string; params: unknown[] }> = [], payloads: string[] = [];
+  const cycleRow = { ...cycle, cap_micro_usd: 3_000_000, spent_micro_usd: 0 };
+  const regrouped = { ...round(), round_no: 2, step: "regrouped", evidence, orphan_groups: groups };
+  const route = (sql: string): unknown[] => {
+    if (sql.includes("FROM signal_listening_cycles WHERE id=$1") && !sql.startsWith("SELECT 1")) return [cycleRow];
+    if (sql.includes("FROM signal_listening_rounds WHERE cycle_id=$1")) return [regrouped];
+    if (sql.startsWith("SELECT configuration FROM")) return [{ configuration }];
+    if (sql.startsWith("SELECT 1 FROM signal_listening_cycles")) return [{ ok: 1 }];
+    if (sql.includes("RETURNING (review->>'attempts')::int attempts")) return [{ attempts: 1 }];
+    return [];
+  };
+  const query = async (text: string, params: unknown[] = []) => { const sql = text.replace(/\s+/gu, " ").trim(); sent.push({ sql, params }); const rows = route(sql); return { rows, rowCount: rows.length || 1 }; };
+  const reviewer: ListeningReviewerV1 = async request => { payloads.push(request.payload); return { model: "claude-sonnet-4-6", usage: { input_tokens: 50_000, output_tokens: 5_000 }, output: answer }; };
+  await stepSignalListeningCycleV1({ database: { query, connect: async () => ({ query, release: () => undefined }) } as never, cycle: cycleRow as never, reviewer });
+  // The review reads one group, and is asked a destination for that one alone.
+  assert.equal(payloads.length, 1);
+  const shown = JSON.parse(payloads[0]!) as { orphan_groups: Array<{ group_key?: string; key?: string }> };
+  assert.deepEqual(shown.orphan_groups.map(group => group.group_key ?? group.key), ["orphans_2"]);
+  assert.doesNotMatch(payloads[0]!, /a post of orphans_1/u, "not one example of the tested group is paid for again");
+  // What the round stores: the tested group has no destination and says why; the review's coverage is over what it was shown.
+  const saved = sent.find(item => item.sql.startsWith("UPDATE signal_listening_rounds SET review=$2::jsonb") && item.sql.includes("step='reviewed'"))!;
+  const dispositions = (JSON.parse(saved.params[1] as string) as { dispositions: { groups: Array<Record<string, unknown>>; required: string[]; missing_required: string[] } }).dispositions;
+  assert.deepEqual(dispositions.groups.map(group => [group.group_key, group.disposition, group.applied, group.reason ?? null]),
+    [["orphans_2", "noise", true, null], ["orphans_1", null, false, "already_tested"]]);
+  assert.deepEqual([dispositions.required, dispositions.missing_required], [["orphans_2"], []]);
+  // Both groups were set aside, so the round keeps who was in each: the next round, and the next loop, compare with them.
+  const trimmed = sent.find(item => item.sql.startsWith("UPDATE signal_listening_rounds SET orphan_groups=$2::jsonb"))!;
+  assert.deepEqual((JSON.parse(trimmed.params[1] as string) as Array<{ group_key: string; members: string[]; tested?: unknown }>).map(group => [group.group_key, group.members.length, group.tested ?? null]),
+    [["orphans_1", 300, { shared: 270, share: 0.9 }], ["orphans_2", 200, null]]);
+});

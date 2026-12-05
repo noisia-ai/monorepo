@@ -7,7 +7,7 @@ import {
   beginSignalListeningReviewV1, chargeSignalListeningCycleV1, claimSignalListeningCycleV1, finishSignalListeningCycleV1, recordSignalListeningReviewAnswerV1, recordSignalListeningClosingMergesV1, lockSignalListeningEditedTopicsV1, signalListeningCarriedClosingMergesV1, getSignalListeningCycleV1, measureSignalListeningRoundV1, openSignalListeningNextRoundV1, readSignalListeningConfirmedCentroidsV1, settleSignalListeningPairChoicesV1,
   listSignalListeningOrphanRootsV1, readSignalListeningCycleConfigurationV1, readSignalListeningRootVectorsV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1,
   requestSignalListeningRoundRunV1, saveSignalListeningOrphanGroupsV1, saveSignalListeningReviewV1, settleSignalListeningRoundRunV1,
-  beginSignalListeningRewriteV1, readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
+  beginSignalListeningRewriteV1, readSignalListeningTestedGroupsV1, readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
   settleSignalListeningDefinitionPassV1, signalListeningDefinitionStateV1, trimSignalListeningOrphanGroupsV1, type SignalListeningDefinitionAskV1,
   readSignalListeningMemberSamplesV1, readSignalListeningRedefinitionAnswersV1, refreshSignalListeningSetAsideV1,
   type SignalListeningCycleV1, type SignalListeningRoundV1, type SignalListeningStoredOrphanGroupV1,
@@ -20,7 +20,8 @@ import {
   type SignalListeningPlacementEvidenceV1, type SignalListeningPurityEvidenceV1, type SignalListeningPurityItemV1,
   buildSignalListeningRewritePayloadV1, decideSignalListeningDefinitionsV1, markSignalListeningUncreatedGroupsV1, readSignalListeningRewordingsV1,
   signalListeningChecksDefinitionsV1, signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningProposedTopicsV1,
-  signalListeningReviewOutputAfterCheckV1, signalListeningGroupsAfterReviewV1, signalListeningSetAsideGroupsV1, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
+  signalListeningReviewOutputAfterCheckV1, signalListeningGroupsAfterReviewV1, signalListeningSetAsideGroupsV1,
+  addSignalListeningTestedGroupsV1, markSignalListeningTestedGroupsV1, signalListeningOfferedGroupsV1, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
   type SignalListeningDefinitionCheckV1, type SignalListeningDefinitionVerdictV1, type SignalListeningReviewResultV1, type SignalListeningRewordingV1,
   decideSignalListeningRedefinitionsV1, signalListeningRedefinedTopicsV1, type SignalListeningRedefinitionCheckV1,
 } from "@noisia/query-engine";
@@ -99,7 +100,7 @@ export async function regroupListeningOrphansV1(database: Database, cycle: Signa
   const clustered = clusterSignalListeningOrphansV1({ vectors, dimensions, groups: wanted });
   const members = new Map<number, number[]>();
   clustered.assignments.forEach((group, row) => { const list = members.get(group); if (list) list.push(row); else members.set(group, [row]); });
-  return [...members].filter(([, rows]) => rows.length >= policy.min_group).sort((a, b) => b[1].length - a[1].length).slice(0, policy.max_groups)
+  const built = [...members].filter(([, rows]) => rows.length >= policy.min_group).sort((a, b) => b[1].length - a[1].length).slice(0, policy.max_groups)
     .map(([group, rows], index) => {
       const ranked = [...rows].sort((a, b) => clustered.similarities[b]! - clustered.similarities[a]!);
       const cohesion = Math.round(rows.reduce((sum, row) => sum + clustered.similarities[row]!, 0) / rows.length * 1000) / 1000;
@@ -114,6 +115,9 @@ export async function regroupListeningOrphansV1(database: Database, cycle: Signa
         ...(keep ? { members: ranked.map(row => ids[row]!), example_roots: [...typical, ...spread].map(row => ids[row]!) } : {}),
         centroid: Array.from(clustered.centroids.subarray(group * dimensions, (group + 1) * dimensions)) };
     });
+  // A group whose posts a check already found undescribable is marked: the review will not be asked about it again.
+  const rule = keep ? cycle.policy.definition_check?.tested_groups : undefined;
+  return rule ? markSignalListeningTestedGroupsV1(built, await readSignalListeningTestedGroupsV1(database, cycle, round), rule) : built;
 }
 
 /** What the placement step of a round recorded with it. Its presence is the mark that the step is done. */
@@ -484,6 +488,8 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
   }
   if (round.step === "regrouped") {
     const groups = round.orphan_groups ?? [];
+    // The groups already tested are neither read by the review nor given a destination: only the rest is offered.
+    const offered = signalListeningOfferedGroupsV1(groups);
     type StoredAnswer = { model: string; usage: ListeningReviewUsageV1; cost_micro_usd: number; duration_ms: number; payload_bytes: number; output: unknown };
     let answer = (round.review as { answer?: StoredAnswer } | null)?.answer;
     // What is left after this round's review: a stored answer is already in what the cycle spent, one paid now is not.
@@ -497,7 +503,7 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
       const configuration = await readSignalListeningCycleConfigurationV1(database, cycle), prompt = signalListeningReviewPromptV1(cycle.policy);
       const payload = buildSignalListeningReviewPayloadV1({ category: configuration.category, question_language: configuration.candidate_language,
         catalog: round.catalog, themes: round.themes, evidence: round.evidence!, policy: cycle.policy,
-        orphan_groups: groups.map(({ centroid: _centroid, members: _members, example_roots: _seen, ...group }) => group) });
+        orphan_groups: offered.map(({ centroid: _centroid, members: _members, example_roots: _seen, ...group }) => group) });
       const started = Date.now();
       let reviewed: Awaited<ReturnType<ListeningReviewerV1>>;
       // A loop stored before orphan destinations is asked exactly as it was: same prompt, no schema of its own.
@@ -516,13 +522,14 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     // With orphan destinations, a new topic that is only the category or its lexicon is refused.
     const scope = signalListeningReviewsOrphansV1(cycle.policy) ? await readSignalListeningCycleConfigurationV1(database, cycle)
       .then(configuration => ({ category: configuration.category, lexicon_terms: configuration.lexicon_terms })) : undefined;
-    const apply = (output: unknown) => applySignalListeningReviewV1({ catalog: round.catalog, themes: round.themes, orphan_groups: groups, output,
+    const apply = (output: unknown) => applySignalListeningReviewV1({ catalog: round.catalog, themes: round.themes, orphan_groups: offered, output,
       rules: { policy: cycle.policy, evidence: round.evidence!, ...(scope ? { scope } : {}) } });
     // Before any topic is created, the definition of each new one is asked to the classifier over posts of its own group.
-    const checked = await checkListeningDefinitionsV1({ database, cycle, round, groups, output: answer.output, apply, reviewer: args.reviewer, remaining_micro_usd: balance });
+    const checked = await checkListeningDefinitionsV1({ database, cycle, round, groups: offered, output: answer.output, apply, reviewer: args.reviewer, remaining_micro_usd: balance });
     if (checked === "waiting") return "waiting";
     if (checked === "again") return "continue";
-    const result = apply(checked.output), dispositions = markSignalListeningUncreatedGroupsV1(result.dispositions, checked.uncreated, checked.written_for);
+    const result = apply(checked.output);
+    const dispositions = addSignalListeningTestedGroupsV1(markSignalListeningUncreatedGroupsV1(result.dispositions, checked.uncreated, checked.written_for), groups);
     // The review is decided: of who was in each group, the round keeps only what its receipt needs.
     if (cycle.policy.definition_check && groups.some(group => group.members)) {
       await trimSignalListeningOrphanGroupsV1(database, cycle, round, signalListeningGroupsAfterReviewV1(groups, signalListeningSetAsideGroupsV1(dispositions), cycle.policy.definition_check));
