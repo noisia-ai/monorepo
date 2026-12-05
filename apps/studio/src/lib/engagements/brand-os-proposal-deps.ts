@@ -30,6 +30,9 @@ export async function brandOsProposalDeps(): Promise<BrandOsProposalDeps> {
     callTool: (request) => callAnthropicTool(request),
     listeningEnabled: () => isSignalListeningEnabled(),
     loadEngagement: (scope) => loadBrandEngagementV1({ database: pool, ...scope }),
+    brandCategoryHint: async (brand_id) => (await pool.query<{ hint: string | null }>(
+      "SELECT COALESCE(NULLIF(btrim(split_part(industry_sub, ',', 1)), ''), NULLIF(btrim(industry), '')) AS hint FROM brands WHERE id=$1::uuid",
+      [brand_id])).rows[0]?.hint ?? null,
     brandName: async (brand_id) => (await pool.query<{ name: string }>(
       "SELECT COALESCE(display_name, name) AS name FROM brands WHERE id=$1::uuid", [brand_id])).rows[0]?.name ?? null,
     workspaceId: async (brand_id) => (await pool.query<{ id: string }>(

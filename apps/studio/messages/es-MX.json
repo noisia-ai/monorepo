@@ -5930,6 +5930,9 @@
       "cost": "Esta llamada cuesta como máximo {cap}. Usa {model}.",
       "aboveLimit": "Este brief es demasiado largo para una sola llamada: podría costar {cap} y el tope es {limit}.",
       "ask": "Pedir al agente (máximo {cap})",
+      "noCategoryYet": "Esta marca todavía no tiene categoría: el agente puede proponerla y, si no, la escribes aquí antes de aplicar.",
+      "ownCategory": "Categoría de la marca",
+      "ownCategoryHint": "La marca no tiene categoría y el agente no propuso una que se pueda aceptar. Escríbela como la diría un consumidor; se guarda al aplicar.",
       "asking": "El agente está leyendo el brief…",
       "spent": "Esto costó {cost} ({input} tokens de entrada, {output} de salida).",
       "replayed": "Esta respuesta ya estaba pagada; no se volvió a pedir.",
@@ -5967,7 +5970,8 @@
         "engagement_brief_empty": "El brief aprobado está vacío.",
         "agent_proposal_stale": "El brief cambió después de esta propuesta. Vuelve a pedirle al agente con la revisión aprobada.",
         "agent_estimate_stale": "El brief o su costo cambió desde que lo viste. Vuelve a ver el costo antes de pedirlo.",
-        "engagement_category_required": "Marca la categoría, o ponle una a la marca, antes de aplicar palabras, tópicos o preguntas.",
+        "engagement_category_required": "Falta la categoría. Marca la que propuso el agente o escribe una en «Categoría de la marca», antes de aplicar palabras, tópicos o preguntas.",
+        "engagement_category_invalid": "La categoría es demasiado larga: máximo 160 caracteres.",
         "default": "No se pudo. Inténtalo de nuevo."
       }
     },
