@@ -164,6 +164,7 @@
         "agent_settle_failed": "The research finished but its answer could not be saved. Its cost was counted. Starting again is a new charge.",
         "agent_daily_limit_reached": "You reached the limit of agent spending for today. Try again tomorrow.",
         "agent_estimate_stale": "What you typed changed the cost. See the cost again before asking.",
+        "anthropic_key_rejected": "The provider refused this environment's key. Tell the engineering team: trying again will not fix it. Nothing was charged.",
         "anthropic_key_missing": "The provider key is not configured in this environment."
       },
       "aiRefineTitle": "Refine drafts",
@@ -5959,6 +5960,7 @@
         "agent_spend_forbidden": "Only an administrator can ask the agent, because it costs money.",
         "agent_daily_limit_reached": "This brand reached its limit of agent spending for today. Try again tomorrow.",
         "agent_answer_invalid": "The agent answered with something that cannot be used. The cost is recorded; ask again.",
+        "anthropic_key_rejected": "The provider refused this environment's key. Tell the engineering team: trying again will not fix it. Nothing was charged.",
         "anthropic_key_missing": "The provider key is not configured in this environment.",
         "engagement_workspace_missing": "This brand has no active listening workspace yet.",
         "engagement_brief_empty": "The approved brief is empty.",
@@ -6031,6 +6033,7 @@
         "agent_spend_forbidden": "Only an administrator can ask the agent, because it costs money.",
         "agent_daily_limit_reached": "You reached the limit of agent spending for today. Try again tomorrow.",
         "agent_answer_invalid": "The agent answered with something that cannot be used. The cost is recorded; ask again.",
+        "anthropic_key_rejected": "The provider refused this environment's key. Tell the engineering team: trying again will not fix it. Nothing was charged.",
         "anthropic_key_missing": "The provider key is not configured in this environment.",
         "agent_estimate_stale": "The cost changed since you looked. See the cost again before asking.",
         "default": "It could not be done. Try again."

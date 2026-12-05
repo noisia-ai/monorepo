@@ -51,6 +51,8 @@ export function BrandAccessManager({ access, brandId, log }: { access: BrandClie
       }
       // The lists and the log are the server's: they are read again after every change.
       router.refresh();
+      // What was said about the last invitation, with its link to copy, may no longer hold once something was removed.
+      if (key !== "invite") setInvited(null);
       return json.data;
     } catch {
       setError("default");

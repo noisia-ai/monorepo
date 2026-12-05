@@ -1,6 +1,6 @@
 import { BrandIntakeAgentError } from "@noisia/db";
 
-import { AnthropicCallError } from "@/lib/anthropic/messages";
+import { AnthropicCallError, anthropicErrorStatus } from "@/lib/anthropic/messages";
 import { forbidden, unauthorized, validationError } from "@/lib/api/responses";
 import { clientBrandCreationDecisionV1 } from "@/lib/auth/client-brand-self-service";
 import { canCreateBrandOrTheme } from "@/lib/auth/roles";
@@ -68,7 +68,7 @@ export async function POST(request: Request) {
     }
     if (error instanceof AnthropicCallError) {
       // The key is a matter of configuration, not of the request; everything else is the provider's.
-      return Response.json({ error: error.code }, { status: error.code === "anthropic_key_missing" ? 503 : 502, headers: NO_STORE });
+      return Response.json({ error: error.code }, { status: anthropicErrorStatus(error), headers: NO_STORE });
     }
     throw error;
   }

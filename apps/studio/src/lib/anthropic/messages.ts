@@ -30,7 +30,8 @@ export type AnthropicToolRequest = {
 
 export class AnthropicCallError extends Error {
   constructor(
-    readonly code: "anthropic_key_missing" | "anthropic_rejected" | "anthropic_request_failed" | "anthropic_timeout" | "anthropic_response_invalid",
+    readonly code: "anthropic_key_missing" | "anthropic_key_rejected" | "anthropic_rejected" | "anthropic_request_failed" | "anthropic_timeout"
+      | "anthropic_response_invalid",
     /**
      * What is known about the cost. `none`: the request never left, or the provider answered that it
      * would not take it. `unknown`: it went out and no readable answer came back, so nobody can say
@@ -43,7 +44,11 @@ export class AnthropicCallError extends Error {
   }
 }
 
-export type AnthropicDeps = { apiKey?: string; fetch?: typeof fetch; timeoutMs?: number };
+export type AnthropicDeps = { apiKey?: string; fetch?: typeof fetch; log?: (line: string) => void; timeoutMs?: number };
+
+/** A key that is missing or that the provider refuses is the environment's to fix, not the request's: 503. Everything else is the provider's: 502. */
+export const anthropicErrorStatus = (error: AnthropicCallError) =>
+  (error.code === "anthropic_key_missing" || error.code === "anthropic_key_rejected" ? 503 : 502);
 
 function headers(deps: AnthropicDeps) {
   const apiKey = deps.apiKey ?? process.env.ANTHROPIC_API_KEY ?? "";
@@ -64,7 +69,14 @@ async function post(path: string, body: unknown, deps: AnthropicDeps) {
   }
   const json = await response.json().catch(() => null) as Record<string, unknown> | null;
   // An error the provider itself answered with is a request it did not serve. A success nobody can read is not.
-  if (!response.ok) throw new AnthropicCallError("anthropic_rejected", usageOf(json) ?? "none");
+  if (!response.ok) {
+    // Which refusal it was is all that tells a key that stopped working from a request the provider will not take.
+    // Only the status and the provider's name for the error are written down: never the key, the request or the message.
+    const type = (json?.error as { type?: unknown } | undefined)?.type;
+    (deps.log ?? console.error)(`anthropic_refused ${JSON.stringify({ path, status: response.status, type: typeof type === "string" ? type.slice(0, 60) : null })}`);
+    const keyRefused = response.status === 401 || response.status === 403;
+    throw new AnthropicCallError(keyRefused ? "anthropic_key_rejected" : "anthropic_rejected", usageOf(json) ?? "none");
+  }
   if (!json) throw new AnthropicCallError("anthropic_response_invalid", "unknown");
   return json;
 }

@@ -1,6 +1,6 @@
 import { BrandCallTranscriptError, BrandClientAccessError, BrandEngagementError, BrandIntakeAgentError, SignalLabelingError } from "@noisia/db";
 
-import { AnthropicCallError } from "@/lib/anthropic/messages";
+import { AnthropicCallError, anthropicErrorStatus } from "@/lib/anthropic/messages";
 import { forbidden, unauthorized } from "@/lib/api/responses";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { BrandOsProposalError } from "@/lib/engagements/brand-os-proposal-service";
@@ -66,7 +66,7 @@ export async function engagementValue<T>(work: () => Promise<T>) {
     }
     if (error instanceof AnthropicCallError) {
       // The key is a matter of configuration, not of the request; everything else is the provider's.
-      return { response: Response.json({ error: error.code }, { status: error.code === "anthropic_key_missing" ? 503 : 502 }) } as const;
+      return { response: Response.json({ error: error.code }, { status: anthropicErrorStatus(error) }) } as const;
     }
     throw error;
   }
