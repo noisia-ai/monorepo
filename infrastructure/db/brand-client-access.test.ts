@@ -60,7 +60,7 @@ test("the module never deletes, and never asks anything of the identity provider
   assert.equal(/DELETE FROM|TRUNCATE/u.test(code), false);
   assert.equal(/kinde|fetch\(/iu.test(code), false);
   // Every change writes its line in the log inside the same transaction.
-  assert.equal(code.split("await record(client, {").length - 1, 7);
+  assert.equal(code.split("await record(client, {").length - 1, 8);
 });
 
 test("withdrawing an invitation whose brand moved to another client closes the invitation and touches no row the guard refuses", () => {
@@ -83,4 +83,15 @@ test("an invitation is accepted in the same transaction that gives its brands, w
   // A withdrawal locks the same row and only acts on a pending invitation, so the two cannot interleave.
   const withdraw = source.slice(source.indexOf("export async function revokeBrandInvitationV1"), source.indexOf("export async function acceptInvitationBrandGrantsV1"));
   assert.match(withdraw, /FROM invitations WHERE id=\$1::uuid AND status='pending' FOR UPDATE/u);
+});
+
+test("moving a brand withdraws its pending invitations first, inside the move, and the list shows only the brand's own client", () => {
+  const source = readFileSync(new URL("./brand-client-access.ts", import.meta.url), "utf8");
+  assert.match(source, /AND invitation\.status='pending'\s+AND invitation\.organization_id=\$2::uuid\s+ORDER BY lower\(invitation\.email\)`, \[args\.brand_id, scope\.organization_id\]/u);
+  const route = readFileSync(new URL("../../apps/studio/src/app/api/brands/[id]/route.ts", import.meta.url), "utf8");
+  const withdraw = route.indexOf("await withdrawInvitationsOfMovingBrandWithClientV1("), change = route.indexOf(".update(brands)");
+  // On the transaction of the move, and before the brand's client changes: after it, the guard refuses those rows.
+  assert.ok(route.indexOf("await db.transaction(async (tx) => {") < withdraw && withdraw < change);
+  assert.match(route, /if \(!clientEdit\.allowed && current\.organizationId !== parsed\.data\.organization_id\) \{\s+await withdrawInvitationsOfMovingBrandWithClientV1\(\s+pgClientOnDrizzleV1\(tx\)/u);
+  assert.match(route, /\{ actor_user_id: session\.appUser\.id, brand_id: current\.id \}/u);
 });

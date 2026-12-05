@@ -121,7 +121,8 @@ export async function listBrandClientAccessV1(args: Scope & { database: Database
               COALESCE(invitation.expires_at <= clock_timestamp(), false) AS expired, access.access_level, access.created_at
        FROM invitation_brand_grants access JOIN invitations invitation ON invitation.id = access.invitation_id
        WHERE access.brand_id=$1::uuid AND access.revoked_at IS NULL AND invitation.status='pending'
-       ORDER BY lower(invitation.email)`, [args.brand_id])).rows;
+         AND invitation.organization_id=$2::uuid
+       ORDER BY lower(invitation.email)`, [args.brand_id, scope.organization_id])).rows;
     return {
       can_manage: scope.can_manage, organization: { id: scope.organization_id, name: scope.organization_name },
       members: members.map(row => ({
@@ -282,11 +283,12 @@ export async function revokeBrandClientAccessV1(args: Scope & { database: Databa
  * brand is closed: it would otherwise still place the person in the
  * organization at their first sign-in, with nothing to see.
  *
- * A brand can be moved to another client after someone was invited to it.
- * The invitation then belongs to a client the brand no longer has, and the
- * guard of the table refuses any change to that row. The invitation is closed
- * instead, with every brand it carried: it was made for the former client,
- * and withdrawing it is what the team is asking for.
+ * Moving a brand to another client withdraws its pending invitations first
+ * (`withdrawInvitationsOfMovingBrandWithClientV1`). Should a row from before
+ * that still be found, whose invitation belongs to a client the brand no
+ * longer has, the guard of the table refuses any change to it. The
+ * invitation is then closed instead, with every brand it carried: it was
+ * made for the former client, and withdrawing it is what the team asks for.
  */
 export async function revokeBrandInvitationV1(args: Scope & { database: Database; invitation_id: string }) {
   if (!UUID.test(args.invitation_id)) fail("access_not_found", 404);
@@ -315,6 +317,37 @@ export async function revokeBrandInvitationV1(args: Scope & { database: Database
     });
     return { invitation_id: args.invitation_id, email: invitation.email, invitation_closed: closed };
   });
+}
+
+/**
+ * A brand is about to move to another client. Pending invitations stop
+ * carrying it, and one left with no brand is closed, each with its line in the
+ * log under whoever is moving the brand.
+ *
+ * It runs on the connection of the transaction that moves the brand, and
+ * before the brand's client changes: only then do the invitation and the
+ * brand still share a client, which is what the guard of the table asks for
+ * to let that row be touched. Who may move a brand is the caller's to check.
+ */
+export async function withdrawInvitationsOfMovingBrandWithClientV1(client: Queryable, args: { actor_user_id: string; brand_id: string }) {
+  if (!UUID.test(args.brand_id) || !UUID.test(args.actor_user_id)) fail("access_scope_invalid", 422);
+  const carried = (await client.query<{ access_level: string; email: string; invitation_id: string; primary_role: string }>(
+    `SELECT access.invitation_id::text, access.access_level, lower(invitation.email) AS email, invitation.primary_role
+     FROM invitation_brand_grants access JOIN invitations invitation ON invitation.id = access.invitation_id
+     WHERE access.brand_id=$1::uuid AND access.revoked_at IS NULL AND invitation.status='pending'
+     ORDER BY access.invitation_id FOR UPDATE OF access, invitation`, [args.brand_id])).rows;
+  for (const row of carried) {
+    await client.query(
+      "UPDATE invitation_brand_grants SET revoked_at=clock_timestamp(), revoked_by_user_id=$3::uuid WHERE invitation_id=$1::uuid AND brand_id=$2::uuid",
+      [row.invitation_id, args.brand_id, args.actor_user_id]);
+    const left = (await client.query("SELECT 1 FROM invitation_brand_grants WHERE invitation_id=$1::uuid AND revoked_at IS NULL LIMIT 1", [row.invitation_id])).rows[0];
+    if (!left) await client.query("UPDATE invitations SET status='revoked', updated_at=clock_timestamp() WHERE id=$1::uuid", [row.invitation_id]);
+    await record(client, {
+      brand_id: args.brand_id, event: "invitation_revoked", subject_email: row.email, invitation_id: row.invitation_id,
+      role: CLIENT_ROLE_NAMES[row.primary_role] ?? null, access_level: row.access_level, actor_user_id: args.actor_user_id
+    });
+  }
+  return { withdrawn: carried.length };
 }
 
 /**

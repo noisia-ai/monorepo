@@ -1,5 +1,8 @@
 import { and, eq, isNull, ne, sql } from "drizzle-orm";
-import { brandKnowledgeSources, brandSeeds, brands, competitors as competitorRelations, organizations, signalRefreshPolicies, signalWorkspaces, studyCorpora } from "@noisia/db";
+import {
+  brandKnowledgeSources, brandSeeds, brands, competitors as competitorRelations, organizations, pgClientOnDrizzleV1, signalRefreshPolicies,
+  signalWorkspaces, studyCorpora, withdrawInvitationsOfMovingBrandWithClientV1
+} from "@noisia/db";
 
 import { forbidden, unauthorized, validationError } from "@/lib/api/responses";
 import { syncClientBrandAccessForMovedBrand } from "@/lib/auth/org-sync";
@@ -120,6 +123,13 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
         input: mutationInput
       });
       if (operation.replay) return { row: operation.replay, replayed: true };
+      // The brand is about to change client. While it still belongs to the old one, pending invitations stop
+      // carrying it: afterwards the guard of that table would no longer let those rows be touched.
+      if (!clientEdit.allowed && current.organizationId !== parsed.data.organization_id) {
+        await withdrawInvitationsOfMovingBrandWithClientV1(
+          pgClientOnDrizzleV1(tx) as unknown as Parameters<typeof withdrawInvitationsOfMovingBrandWithClientV1>[0],
+          { actor_user_id: session.appUser.id, brand_id: current.id });
+      }
       const [row] = await tx
         .update(brands)
         .set({
