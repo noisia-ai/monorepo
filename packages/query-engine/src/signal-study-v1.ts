@@ -9,6 +9,7 @@ import seedV34 from "./data/study-templates/triggers-barriers.r16b-v3.4.json";
 import seedV35 from "./data/study-templates/triggers-barriers.r16b-v3.5.json";
 import seedV36 from "./data/study-templates/triggers-barriers.r16b-v3.6.json";
 import seedV37 from "./data/study-templates/triggers-barriers.r16b-v3.7.json";
+import seedV38 from "./data/study-templates/triggers-barriers.r16b-v3.8.json";
 import type { JevQuestionV1 } from "./signal-mention-facets-jev-v1";
 import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
 
@@ -61,7 +62,18 @@ const templateSchema = z.object({
         elsewhere_min: z.number().min(0.5).max(1),
         /** When more than this share of the posts the provider places (and at least `mismatch_min_known` of them) are in
          * other countries, the market is probably not the brand's: the study stops before anything is asked. */
-        mismatch_max_share: z.number().gt(0).max(1), mismatch_min_known: z.number().int().min(1) }).strict().optional() }).strict(),
+        mismatch_max_share: z.number().gt(0).max(1), mismatch_min_known: z.number().int().min(1),
+        /** `when_chosen` (r16b-v3.8 on): the country is a label, not a cut. Every post stays and says where it is, as far
+         * as it is known; the market only leaves posts out when the request of the study names its countries. Then a
+         * post stays with proof of the market (the provider, its page, or its writer says so), or when nobody places it
+         * and it names a local term of the lexicon or sits on a page that what is known of its posts places there.
+         * Without it the market reads the cut as r16b-v3.6 did, and a market that looks wrong stops the study. */
+        filter: z.literal("when_chosen").optional(),
+        /** A term of the lexicon is local when at least `term_min_known` of the posts the provider places name it and
+         * this share of them are in the market. */
+        term_min_known: z.number().int().min(1).optional(), term_min_share: z.number().gt(0).max(1).optional() }).strict()
+        .refine(market => (market.filter === undefined) === (market.term_min_known === undefined) && (market.filter === undefined) === (market.term_min_share === undefined))
+        .optional() }).strict(),
     group_directions: z.array(z.string()).min(1), group_targets: z.array(z.string()).min(1), group_use: z.string(),
     /** When the subject is a category, a stance toward a brand of the category talked about as the product
      * (`competitor_as_product`) counts toward the subject, reported apart from the category. A choice among brands
@@ -218,8 +230,19 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_6: Readonly<SignalStudyTemplateV1> = va
  * of r16b-v3.6, so their answers are shared.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_7: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV37);
+/**
+ * The template new studies are made with (r16b-v3.8): r16b-v3.7 with the country as a label. Cutting by the brand's
+ * countries took out posts a study wants: the country seldom comes with a post, and somebody abroad who talks about the
+ * category of their own country still counts. So by default nothing leaves for its country. Every post nobody places
+ * is asked where its writer is, in a pass of its own before the three questions, and the study says how its posts are
+ * spread: in the market, elsewhere, no sign. The market cuts only when the request names the countries; then that pass
+ * also decides who is asked the three questions: posts with proof of the market, and unplaced posts that name a local
+ * term of the lexicon or sit on a page placed there by what is known of its posts. Nothing stops a study for its market.
+ * The questions are the ones of r16b-v3.6, so their answers are shared.
+ */
+export const SIGNAL_STUDY_TB_TEMPLATE_V3_8: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV38);
 /** The template a study is made with when its request names none. */
-export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_7;
+export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_8;
 /** The rules of a study's cut: the template's, except that a study with its own lexicon is about its own subject, not the
  * brand's category, so the category topics of the brand's map never widen it. */
 export function signalStudyCutRulesV1(cut: SignalStudyTemplateV1["rules"]["cut"], own_lexicon: boolean): SignalStudyTemplateV1["rules"]["cut"] {
@@ -332,7 +355,42 @@ export function validateSignalStudyCountriesV1(value: unknown): SignalStudyMarke
 export type SignalStudyCutMarketV1 = SignalStudyMarketV1 & { page_min_known: number; page_min_share: number; elsewhere_min: number;
   mismatch_max_share: number; mismatch_min_known: number;
   /** Who named the countries, frozen when the study is made: the request or the brand. A cut kept without it is the brand's. */
-  source?: "request" | "brand" };
+  source?: "request" | "brand";
+  /** From r16b-v3.8: the market leaves posts out only when the request named the countries. */
+  filter?: "when_chosen"; term_min_known?: number; term_min_share?: number };
+/**
+ * How a study's market reads its cut.
+ * - `placed`: studies made before r16b-v3.8. A post placed in another country leaves, and so does one whose writer is
+ *   surely elsewhere; the rest stay.
+ * - `label`: nothing leaves. Each post carries where it is, as far as it is known.
+ * - `chosen`: the request named the countries. A post stays with proof of the market, or when nobody places it and a
+ *   local term or a local page speaks for it.
+ */
+export type SignalStudyMarketModeV1 = "placed" | "label" | "chosen";
+export function signalStudyMarketModeV1(market: Pick<SignalStudyCutMarketV1, "filter" | "source">): SignalStudyMarketModeV1 {
+  return market.filter !== "when_chosen" ? "placed" : market.source === "request" ? "chosen" : "label";
+}
+/**
+ * What a study does next, once its pages are placed and before it asks its three questions. From r16b-v3.8 the posts
+ * nobody places are first asked where their writer is, in a pass of their own; when the request named the countries,
+ * what that pass found is then worked out and kept, and only after that are the three questions asked, of the posts
+ * the market leaves. A study made before, or one without a market, goes straight to its three questions.
+ */
+export function signalStudyBeforeAxesV1(market: Pick<SignalStudyCutMarketV1, "filter" | "source"> | null,
+  done: { market_pass: boolean; local_placed: boolean }): "ask_market" | "place_local" | "ask_axes" {
+  const mode = market ? signalStudyMarketModeV1(market) : "placed";
+  if (mode === "placed") return "ask_axes";
+  if (!done.market_pass) return "ask_market";
+  return mode === "chosen" && !done.local_placed ? "place_local" : "ask_axes";
+}
+/** The terms of a lexicon that are local to a market: enough of the posts the provider places name them, and enough of
+ * those are in the market. Sorted, so the same counts keep the same list. */
+export function signalStudyLocalTermsV1(counts: Array<{ term: string; placed: number; in_market: number }>,
+  rule: Pick<SignalStudyCutMarketV1, "term_min_known" | "term_min_share">): string[] {
+  const known = rule.term_min_known, share = rule.term_min_share;
+  if (known === undefined || share === undefined) return [];
+  return [...new Set(counts.filter(item => item.placed >= known && item.in_market / item.placed >= share).map(item => item.term))].sort();
+}
 /** The market a new study keeps in its cut: the rule of its template, the countries the request named or else the brand's,
  * and which of the two they are. */
 export function signalStudyCutMarketOfRequestV1(rule: NonNullable<SignalStudyTemplateV1["rules"]["cut"]["market"]>,
@@ -350,11 +408,12 @@ export function signalStudyMarketMismatchV1(market: Pick<SignalStudyCutMarketV1,
   provider: { placed: number; elsewhere: number }): boolean {
   return provider.placed >= market.mismatch_min_known && provider.elsewhere / provider.placed > market.mismatch_max_share;
 }
-/** Whether a study stops before it asks anything because its market does not look like its own. Countries the brand
- * gave are doubted; countries the request named were chosen by who asked for the study, so it goes on and says so. */
-export function signalStudyMarketStopsV1(market: Pick<SignalStudyCutMarketV1, "mismatch_max_share" | "mismatch_min_known" | "source">,
+/** Whether a study stops before it asks anything because its market does not look like its own. Only a study made before
+ * r16b-v3.8 with the brand's countries does: countries the request named were chosen by who asked for the study, and from
+ * r16b-v3.8 the brand's countries leave no post out, so there is nothing to protect. */
+export function signalStudyMarketStopsV1(market: Pick<SignalStudyCutMarketV1, "mismatch_max_share" | "mismatch_min_known" | "source" | "filter">,
   provider: { placed: number; elsewhere: number }): boolean {
-  return market.source !== "request" && signalStudyMarketMismatchV1(market, provider);
+  return signalStudyMarketModeV1(market) === "placed" && market.source !== "request" && signalStudyMarketMismatchV1(market, provider);
 }
 /** The page or account a post was published on, from its link: the network and the first part of the path. Posts of
  * the same page or account tend to come from one country. Kept as a pattern that Postgres and JavaScript read alike. */
