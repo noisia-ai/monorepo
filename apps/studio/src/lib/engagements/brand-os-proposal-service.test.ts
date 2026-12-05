@@ -21,7 +21,7 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
   const runs = new Map<string, { status: string; result: Record<string, unknown> | null; cost: number | null }>();
   const run = (id: string) => ({
     id, kind: "brief_to_brand_os" as const, brand_id: "brand", engagement_id: "engagement", transcript_id: null, model: "claude-sonnet-4-6",
-    estimated_input_tokens: 900, max_output_tokens: 4096, cap_micro_usd: 64_140, status: runs.get(id)!.status as "reserved",
+    estimated_input_tokens: 900, max_output_tokens: 6000, cap_micro_usd: 92_700, status: runs.get(id)!.status as "reserved",
     input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_micro_usd: runs.get(id)!.cost, result: runs.get(id)!.result,
     error_code: null, exceeded_cap: false, web_searches: null, created_at: "2026-12-04T00:00:00.000Z", completed_at: null
   });
@@ -78,7 +78,7 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
 }
 
 /** What the estimate showed the person: revision 2, at most the worst case of 900 tokens in. */
-const shown = { estimated_revision: 2, accepted_cap_micro_usd: 900 * 3 + 4096 * 15 };
+const shown = { estimated_revision: 2, accepted_cap_micro_usd: 900 * 3 + 6000 * 15 };
 
 const rejects = (work: Promise<unknown>, code: string) => assert.rejects(work, (error: unknown) =>
   error instanceof BrandOsProposalError && error.code === code, code);
@@ -87,7 +87,7 @@ test("the estimate counts tokens, says the worst case, and spends nothing", asyn
   const { deps, log } = harness();
   const estimate = await estimateBrandOsProposal(scope, deps);
   assert.deepEqual(log, ["count"]);
-  assert.equal(estimate.cap_micro_usd, 900 * 3 + 4096 * 15);
+  assert.equal(estimate.cap_micro_usd, 900 * 3 + 6000 * 15);
   assert.equal(estimate.allowed, true);
   assert.equal(estimate.model, "claude-sonnet-4-6");
   assert.equal((await estimateBrandOsProposal(scope, harness({ costLimit: 1_000 }).deps)).allowed, false);
@@ -247,14 +247,26 @@ test("applying writes only what was ticked and verified, read from the receipt",
     selection: { category: true, lexicon_terms: ["Kitchen Co", "Ninja"], topics: ["recalls", "price"], questions: ["stance"] } }, deps);
   assert.deepEqual(log, ["savePolicy", "saveListening"]);
   // "Kitchen Co" was already a word of the brand; "Ninja" was not verified; "price" already exists as a topic.
-  assert.deepEqual(applied, { category_applied: true, lexicon_added: 0, topics_added: ["recalls"], topics_skipped: ["price"],
-    questions_added: ["stance"], questions_skipped: [], questions_error: null });
+  assert.deepEqual(applied, { category_applied: true, lexicon_added: 0, lexicon_known: ["Kitchen Co"], lexicon_no_room: [],
+    topics_added: ["recalls"], topics_skipped: ["price"], questions_added: ["stance"], questions_skipped: [], questions_error: null });
   assert.equal(saved.policy?.expected_revision, 4);
   assert.equal(saved.policy?.category, "Air fryers");
   assert.deepEqual(saved.policy?.lexicon_terms, ["kitchen co"]);
   assert.deepEqual(saved.policy?.interests.map((interest) => interest.key), ["price", "recalls"]);
   assert.equal(saved.listening?.expected_revision, 7);
   assert.deepEqual(saved.listening?.questions.map((question) => [question.key, question.origin, question.human_locked, question.active]), [["stance", "agent", false, true]]);
+});
+
+test("a word that does not fit in what a brand can hold is named, apart from the ones it already had", async () => {
+  const full = Array.from({ length: 256 }, (_, index) => `word ${index}`);
+  const { deps, saved } = harness({ loadPolicy: async () => ({ revision: 4, category: "Air fryers", candidate_language: "en", interest_threshold: 0.85,
+    lexicon_terms: full, interests: [], topics: [] }) });
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
+  const applied = await applyBrandOsProposal({ ...scope, run_id: "key-00001",
+    selection: { category: false, lexicon_terms: ["Kitchen Co"], topics: [], questions: [] } }, deps);
+  assert.deepEqual([applied.lexicon_added, applied.lexicon_known, applied.lexicon_no_room], [0, [], ["Kitchen Co"]]);
+  // Nothing new fits, so nothing is written.
+  assert.equal(saved.policy, undefined);
 });
 
 test("a topic that would take the key of a question the brand already asks is skipped before anything is written", async () => {

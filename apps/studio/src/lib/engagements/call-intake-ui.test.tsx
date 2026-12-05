@@ -8,7 +8,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { BrandOsForm } from "../../components/brands/BrandOsForm";
+import { BrandOsForm, IndustryFromCall } from "../../components/brands/BrandOsForm";
 import { FIRST_ENGAGEMENT_KINDS } from "./first-engagement";
 
 // The components are compiled with the classic JSX runtime here, which looks for React by name.
@@ -34,6 +34,17 @@ for (const locale of ["es-MX", "en-US"] as const) {
     // Until a call is kept there is nothing to price, nothing to ask and nothing proposed.
     for (const absent of [call.estimate, call.startOver, call.brand, call.brief]) assert.equal(html.includes(absent), false, absent);
     assert.doesNotMatch(html, /type="checkbox"[^>]*checked/u);
+  });
+
+  test(`${locale}: an industry the catalog does not have is shown with the closest one, for the person to confirm`, () => {
+    const form = messages.BrandOs.form;
+    const hinted = render(<IndustryFromCall closest="Technology" onUse={() => {}} said="Centros de datos" />);
+    assert.ok(hinted.includes("Centros de datos") && hinted.includes("Technology"));
+    assert.match(hinted, new RegExp(`<button[^>]*type="button"[^>]*>${form.industryUseClosest.replace("{closest}", "Technology")}</button>`, "u"));
+    // With nothing close, the person still reads what the call said, and is offered no guess.
+    const bare = render(<IndustryFromCall closest={null} onUse={() => {}} said="Freidoras de aire" />);
+    assert.ok(bare.includes("Freidoras de aire"));
+    assert.equal(bare.includes("<button"), false);
   });
 
   test(`${locale}: a client creating its own brand is not shown the engagement or the call`, () => {

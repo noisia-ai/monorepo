@@ -120,6 +120,9 @@
       "subindustry": "Subindustria",
       "subindustryPlaceholder": "Agrega una o más: Pet Food, Marketplace, Accessories...",
       "subindustryDisabled": "Primero selecciona una industria",
+      "industryFromCallClosest": "La llamada dijo «{said}», que no está en el catálogo. La más cercana es {closest}.",
+      "industryFromCallNone": "La llamada dijo «{said}», que no está en el catálogo. Elige la industria que más se le parezca.",
+      "industryUseClosest": "Usar {closest}",
       "timezone": "Zona horaria de la marca",
       "mfpOptIn": "Activar ficha por mención, descubrimiento y pertenencia para este workspace",
       "timezoneHelp": "Busca una ciudad o región. Esta zona se usa para los periodos de Signal y reportes.",
@@ -5953,6 +5956,8 @@
       "startOver": "Empezar un intento nuevo (cobro nuevo)",
       "applied": "Guardado: {category, plural, =0 {} other {la categoría, }}{lexicon, plural, one {# palabra} other {# palabras}}, {topics, plural, one {# tópico} other {# tópicos}} y {questions, plural, one {# pregunta} other {# preguntas}}.",
       "skipped": "{count, plural, one {# no se agregó porque ya existía o no había espacio.} other {# no se agregaron porque ya existían o no había espacio.}}",
+      "wordsKnown": "{count, plural, one {Una palabra no se agregó porque la marca ya la tenía: {words}.} other {# palabras no se agregaron porque la marca ya las tenía: {words}.}}",
+      "wordsNoRoom": "{count, plural, one {Una palabra no cupo: {words}.} other {# palabras no cupieron: {words}.}} La marca ya tiene el máximo de palabras.",
       "questionsError": "Las preguntas no se guardaron ({reason}). Lo demás sí.",
       "errors": {
         "engagement_not_approved": "Aprueba la última revisión del brief antes de pedirle al agente.",

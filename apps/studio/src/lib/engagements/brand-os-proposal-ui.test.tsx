@@ -4,9 +4,9 @@ import test from "node:test";
 import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { Window } from "happy-dom";
-import { NextIntlClientProvider } from "next-intl";
+import { createTranslator, NextIntlClientProvider } from "next-intl";
 
-import type { BrandOsProposalEstimate } from "./brand-os-proposal-service";
+import type { BrandOsApplyResult, BrandOsProposalEstimate } from "./brand-os-proposal-service";
 import type { BrandOsProposal as Proposal } from "./brief-to-brand-os";
 
 const browser = new Window({ url: "https://studio.example.test/brands/synthetic/engagements/one" });
@@ -23,8 +23,8 @@ const estimate: BrandOsProposalEstimate = {
 
 type Sent = { body: { category_value?: string; selection?: { category: boolean; topics: string[] } }; path: string };
 
-/** Mounts the panel of a brand that has no category and takes it as far as the paid answer. */
-async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"]) {
+/** Mounts the panel of a brand that has no category and takes it as far as the paid answer. With `applied`, applying is answered with it. */
+async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"], applied?: BrandOsApplyResult) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   const t = messages.Engagements.proposal;
   const sent: Sent[] = [];
@@ -34,6 +34,7 @@ async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"
     sent.push({ body: JSON.parse(init.body), path });
     if (path === "/estimate") return Response.json({ data: estimate });
     if (path === "") return Response.json({ data: { cost_micro_usd: 45_054, input_tokens: 2_058, output_tokens: 2_592, proposal, replayed: false, revision: 1, run_id: "run" } });
+    if (applied) return Response.json({ data: applied });
     // The service refuses words, topics or questions for a brand that would still have no category.
     return Response.json({ error: "engagement_category_required" }, { status: 422 });
   }) as never;
@@ -55,7 +56,7 @@ async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"
   await press(button(t.estimate));
   await press(button(t.ask.split("{")[0]));
   return {
-    button, element, press, sent, t,
+    button, element, messages, press, sent, t,
     field: () => element.querySelector<HTMLInputElement>('input[maxlength="160"]'),
     async close() { await act(async () => root.unmount()); element.remove(); }
   };
@@ -94,6 +95,21 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.equal(applied?.body.category_value, "");
     assert.deepEqual(applied?.body.selection, { category: false, lexicon_terms: [], questions: [], topics: ["basket"] });
     assert.ok(panel.element.querySelector('[role="alert"]')?.textContent?.includes(panel.t.errors.engagement_category_required));
+    await panel.close();
+  });
+
+  test(`${locale}: the words that were not saved are named, with the reason`, async () => {
+    const panel = await proposed(locale, null, {
+      category_applied: true, lexicon_added: 1, lexicon_known: ["crisp fryer"], lexicon_no_room: ["basket", "tray"],
+      questions_added: [], questions_error: null, questions_skipped: [], topics_added: ["basket"], topics_skipped: []
+    });
+    await panel.press(panel.element.querySelector('input[type="checkbox"]'));
+    await panel.press(panel.button(panel.t.apply.split("{")[0]));
+    const said = panel.element.querySelector(".brief-feedback--success")?.textContent ?? "";
+    const text = createTranslator({ locale, messages: panel.messages, namespace: "Engagements.proposal" });
+    // A count alone ("1 word") left the person guessing which of the ones they ticked was missing.
+    assert.ok(said.includes(text("wordsKnown", { count: 1, words: "crisp fryer" })), said);
+    assert.ok(said.includes(text("wordsNoRoom", { count: 2, words: "basket, tray" })), said);
     await panel.close();
   });
 }

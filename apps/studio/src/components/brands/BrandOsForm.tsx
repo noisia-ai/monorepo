@@ -12,7 +12,7 @@ import { WorkspaceTimezoneField } from "@/components/admin/WorkspaceTimezoneFiel
 import { browserWorkspaceTimezone, DEFAULT_WORKSPACE_TIMEZONE } from "@/lib/timezone-catalog";
 import { Icon } from "@/components/ui/Icon";
 import { COUNTRY_OPTIONS } from "@/lib/country-catalog";
-import { INDUSTRY_OPTIONS, INDUSTRY_SEARCH_ALIASES, subindustriesForIndustry } from "@/lib/industry-catalog";
+import { closestIndustry, industryNamed, INDUSTRY_OPTIONS, INDUSTRY_SEARCH_ALIASES, subindustriesForIndustry } from "@/lib/industry-catalog";
 import { slugify } from "@/lib/slug";
 import { BRAND_KNOWLEDGE_NOTES_MAX_CHARS } from "@/lib/data-os/brand-automatic-knowledge";
 import {
@@ -48,6 +48,22 @@ const RESEARCH_ATTEMPT_CLOSED = ["agent_run_failed", "agent_call_failed", "agent
 /** After these the money may be gone: the next attempt is a new charge, and only a person starts it. */
 const RESEARCH_CHARGE_UNKNOWN = ["agent_outcome_unknown", "agent_settle_failed"];
 
+/** What the call said the industry is, with the closest one of the catalog for the person to confirm. */
+export function IndustryFromCall({ closest, disabled, onUse, said }: {
+  closest: string | null; disabled?: boolean; onUse: (industry: string) => void; said: string;
+}) {
+  const t = useTranslations("BrandOs.form");
+  return (
+    <p className="brief-feedback" role="status">
+      {closest ? t("industryFromCallClosest", { said, closest }) : t("industryFromCallNone", { said })}
+      {closest ? " " : null}
+      {closest ? (
+        <button className="admin-button" disabled={disabled} onClick={() => onUse(closest)} type="button">{t("industryUseClosest", { closest })}</button>
+      ) : null}
+    </p>
+  );
+}
+
 export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptInAllowed = false }: {
   /** Whether this person may make a paid call of the intake agent. The server decides again; this only says what to offer. */
   agentSpendAllowed?: boolean;
@@ -69,6 +85,8 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
   const [countryValues, setCountryValues] = useState(["MX"]);
   const [industryValue, setIndustryValue] = useState("");
   const [subindustryValues, setSubindustryValues] = useState<string[]>([]);
+  // What the call said the industry is, when the catalog has no such name. Shown until the person chooses one.
+  const [callIndustry, setCallIndustry] = useState<{ closest: string | null; said: string } | null>(null);
   const [descriptionValue, setDescriptionValue] = useState("");
   const [aliasValues, setAliasValues] = useState<string[]>([]);
   const [competitorValues, setCompetitorValues] = useState<string[]>([]);
@@ -249,10 +267,10 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
     if (text("brand_name")) setBrandValue(text("brand_name"));
     if (text("description")) setDescriptionValue(text("description"));
     if (text("industry")) {
-      const wanted = text("industry").toLowerCase();
-      const industry = INDUSTRY_OPTIONS.find((option) => option.toLowerCase() === wanted)
-        ?? INDUSTRY_OPTIONS.find((option) => (INDUSTRY_SEARCH_ALIASES.get(option) ?? []).some((alias) => alias.toLowerCase() === wanted));
+      const industry = industryNamed(text("industry"));
       if (industry) setIndustryValue(industry); else unplaced.push("industry");
+      // An industry the catalog does not have is never saved by itself: the person sees what was said and the closest one there is.
+      setCallIndustry(industry ? null : { said: text("industry"), closest: closestIndustry(text("industry")) });
     }
     if (items("countries").length > 0) {
       const countries = items("countries").filter((code) => COUNTRY_OPTIONS.some((option) => option.value === code));
@@ -388,6 +406,8 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
             onChange={updateIndustry}
           />
         </div>
+        {callIndustry && !industryValue.trim()
+          ? <IndustryFromCall closest={callIndustry.closest} disabled={isSubmitting} onUse={updateIndustry} said={callIndustry.said} /> : null}
 
         <div className="new-study-grid">
           <WorkspaceTimezoneField value={timezoneValue} onChange={setTimezoneValue} surface="study" disabled={isSubmitting} />
