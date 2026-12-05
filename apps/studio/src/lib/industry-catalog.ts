@@ -171,6 +171,46 @@ export const SUBINDUSTRY_OPTIONS = Array.from(
   new Set(INDUSTRY_CATALOG.flatMap((item) => item.subindustries))
 ).sort((a, b) => a.localeCompare(b));
 
+/** The industry of the catalog with this name or alias, whatever its case. */
+export function industryNamed(text: string) {
+  const wanted = text.trim().toLowerCase();
+  return INDUSTRY_OPTIONS.find((option) => option.toLowerCase() === wanted)
+    ?? INDUSTRY_OPTIONS.find((option) => (INDUSTRY_SEARCH_ALIASES.get(option) ?? []).some((alias) => alias.toLowerCase() === wanted))
+    ?? null;
+}
+
+/** Words that say "this is an industry" and nothing about which one. */
+const GENERIC_WORDS = new Set(["industria", "industrias", "industry", "industries", "sector", "sectores", "mercado", "market", "categoria",
+  "category", "servicios", "services", "productos", "products", "general", "and", "the", "for", "para", "con", "del", "los", "las"]);
+const plainWords = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().split(/[^\p{L}\p{N}]+/u)
+  .filter((word) => word.length >= 3 && !GENERIC_WORDS.has(word));
+/** Two words name the same thing when they are equal or start with the same six letters: tecnología, tecnológica. */
+function akin(a: string, b: string) {
+  let shared = 0;
+  while (shared < a.length && shared < b.length && a[shared] === b[shared]) shared += 1;
+  return a === b || shared >= 6;
+}
+
+/**
+ * The industry of the catalog that an industry written in other words is
+ * closest to: the one whose name, aliases and subindustries share the most
+ * words with it. `null` when none shares a word, or when two share as many: a
+ * wrong hint is worse than none. It is a hint for a person to confirm, never
+ * a value to save by itself.
+ */
+export function closestIndustry(text: string): string | null {
+  // Its own name or alias wins over a word it shares with the subindustries of others ("Retail", "Beauty Retail").
+  const named = industryNamed(text);
+  if (named) return named;
+  const wanted = plainWords(text);
+  const scored = INDUSTRY_CATALOG.map((item) => {
+    const own = [item.industry, ...(item.aliases ?? []), ...item.subindustries].flatMap(plainWords);
+    return { industry: item.industry as string, score: wanted.filter((word) => own.some((other) => akin(word, other))).length };
+  }).sort((a, b) => b.score - a.score);
+  const [best, next] = scored;
+  return best && best.score > 0 && best.score > (next?.score ?? 0) ? best.industry : null;
+}
+
 export function subindustriesForIndustry(industry: string) {
   const normalized = industry.trim().toLowerCase();
   return INDUSTRY_CATALOG.find((item) => item.industry.toLowerCase() === normalized)?.subindustries ?? SUBINDUSTRY_OPTIONS;

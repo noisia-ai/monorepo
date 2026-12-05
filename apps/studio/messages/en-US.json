@@ -122,6 +122,9 @@
       "subindustry": "Subindustry",
       "subindustryPlaceholder": "Add one or more: Pet Food, Marketplace, Accessories...",
       "subindustryDisabled": "Select an industry first",
+      "industryFromCallClosest": "The call said “{said}”, which is not in the catalog. The closest one is {closest}.",
+      "industryFromCallNone": "The call said “{said}”, which is not in the catalog. Choose the industry closest to it.",
+      "industryUseClosest": "Use {closest}",
       "timezone": "Brand timezone",
       "mfpOptIn": "Enable mention facets, discovery, and concept membership for this workspace",
       "timezoneHelp": "Search for a city or region. Signal and reports use this timezone for their periods.",
@@ -5953,6 +5956,8 @@
       "startOver": "Start a new attempt (a new charge)",
       "applied": "Saved: {category, plural, =0 {} other {the category, }}{lexicon, plural, one {# word} other {# words}}, {topics, plural, one {# topic} other {# topics}} and {questions, plural, one {# question} other {# questions}}.",
       "skipped": "{count, plural, one {# was not added because it already existed or there was no room.} other {# were not added because they already existed or there was no room.}}",
+      "wordsKnown": "{count, plural, one {One word was not added because the brand already had it: {words}.} other {# words were not added because the brand already had them: {words}.}}",
+      "wordsNoRoom": "{count, plural, one {One word did not fit: {words}.} other {# words did not fit: {words}.}} The brand already holds as many words as it can.",
       "questionsError": "The questions were not saved ({reason}). The rest was.",
       "errors": {
         "engagement_not_approved": "Approve the latest revision of the brief before asking the agent.",

@@ -175,7 +175,12 @@ export async function runBrandOsProposal(
 }
 
 export type BrandOsApplyResult = {
-  category_applied: boolean; lexicon_added: number; questions_added: string[]; questions_error: string | null;
+  category_applied: boolean; lexicon_added: number;
+  /** The accepted words the brand already had, as the person ticked them. A word is the same whatever its case. */
+  lexicon_known: string[];
+  /** The accepted words that did not fit in what a brand can hold. */
+  lexicon_no_room: string[];
+  questions_added: string[]; questions_error: string | null;
   questions_skipped: string[]; topics_added: string[]; topics_skipped: string[];
 };
 
@@ -220,8 +225,12 @@ export async function applyBrandOsProposal(
     const takenKeys = new Set([...RESERVED, ...questionKeys, ...catalogKeys, ...policy.interests.map((interest) => interest.key),
       ...policy.topics.map((topic) => topic.topic_key)]);
     const knownTerms = new Set(policy.lexicon_terms.map((term) => term.trim().toLowerCase()));
-    const newTerms = accepted.lexicon_terms.filter((term) => !knownTerms.has(term.trim().toLowerCase()))
-      .slice(0, Math.max(0, POLICY_LIMITS.lexicon_terms - policy.lexicon_terms.length));
+    const unknownTerms = accepted.lexicon_terms.filter((term) => !knownTerms.has(term.trim().toLowerCase()));
+    const newTerms = unknownTerms.slice(0, Math.max(0, POLICY_LIMITS.lexicon_terms - policy.lexicon_terms.length));
+    // The person is told which words were left out and why: a count that does not add up says nothing.
+    const leftOut = {
+      known: accepted.lexicon_terms.filter((term) => !unknownTerms.includes(term)), no_room: unknownTerms.slice(newTerms.length)
+    };
     const room = Math.max(0, POLICY_LIMITS.interests - policy.interests.length);
     const newTopics = accepted.topics.filter((topic) => !takenKeys.has(topic.key)).slice(0, room);
     // The agent's category, if the person ticked it; otherwise the one they wrote, and that only for a brand that has none:
@@ -240,7 +249,7 @@ export async function applyBrandOsProposal(
         interests: [...policy.interests, ...newTopics.map((topic) => ({ key: topic.key, name: topic.name, definition: topic.definition, active: true }))]
       });
     }
-    return { category, newTerms, newTopics, takenKeys };
+    return { category, leftOut, newTerms, newTopics, takenKeys };
   };
 
   // Someone else, or a second click, may save at the same moment. The writer refuses the stale one;
@@ -253,12 +262,12 @@ export async function applyBrandOsProposal(
       if (attempt > 0 || (error as { code?: string }).code !== "study_policy_conflict") throw error;
     }
   }
-  const { category, newTerms, newTopics, takenKeys } = saved;
+  const { category, leftOut, newTerms, newTopics, takenKeys } = saved;
 
   for (const topic of newTopics) takenKeys.add(topic.key);
 
   const result: BrandOsApplyResult = {
-    category_applied: Boolean(category), lexicon_added: newTerms.length,
+    category_applied: Boolean(category), lexicon_added: newTerms.length, lexicon_known: leftOut.known, lexicon_no_room: leftOut.no_room,
     topics_added: newTopics.map((topic) => topic.key),
     topics_skipped: accepted.topics.filter((topic) => !newTopics.includes(topic)).map((topic) => topic.key),
     questions_added: [], questions_skipped: [], questions_error: null

@@ -240,6 +240,10 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
                   category: applied.category_applied ? 1 : 0, lexicon: applied.lexicon_added,
                   topics: applied.topics_added.length, questions: applied.questions_added.length
                 }) : ""}
+                {applied && applied.lexicon_known.length > 0
+                  ? ` ${t("wordsKnown", { count: applied.lexicon_known.length, words: applied.lexicon_known.join(", ") })}` : ""}
+                {applied && applied.lexicon_no_room.length > 0
+                  ? ` ${t("wordsNoRoom", { count: applied.lexicon_no_room.length, words: applied.lexicon_no_room.join(", ") })}` : ""}
                 {applied && applied.topics_skipped.length + applied.questions_skipped.length > 0 && !applied.questions_error
                   ? ` ${t("skipped", { count: applied.topics_skipped.length + applied.questions_skipped.length })}` : ""}
                 {applied?.questions_error ? ` ${t("questionsError", { reason: applied.questions_error })}` : ""}

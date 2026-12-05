@@ -15,7 +15,8 @@ import type { BriefAnswers, BriefTemplate } from "@/lib/engagements/brief-templa
  */
 
 export const BRIEF_TO_BRAND_OS_MODEL = "claude-sonnet-4-6";
-export const BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS = 4096;
+/** A brief with ten hypotheses already took nine tenths of 4,096: a fuller one would have been cut short. The cap shown before paying grows with it. */
+export const BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS = 6000;
 export const BRIEF_TO_BRAND_OS_TOOL = "propose_brand_os";
 export const BRIEF_TO_BRAND_OS_LIMITS = { lexicon_terms: 40, topics: 12, questions: 6, options: 8, quote: 240, quote_min: 20 } as const;
 
