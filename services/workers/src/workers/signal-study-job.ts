@@ -54,8 +54,13 @@ async function agentStep(args: { database: Database; study: SignalStudyV1; agent
   return answer.output;
 }
 
-/** Runs one JEV pass of the study, or reports that it is still running. */
-async function jevPass(database: Database, study: SignalStudyV1, planner: "study_market_v1" | "study_axes_v1" | "study_motives_v1", pass: number, reserve: number): Promise<"waiting" | "done"> {
+/**
+ * Runs one JEV pass of the study, or reports that it is still running. A finished pass is charged to the study in the
+ * database, so what the study has spent is read again here: a step that asks for one pass right after another (the
+ * market and then the three questions) gives the second one what is really left under the cap, not what was left
+ * before the first was charged.
+ */
+export async function runSignalStudyPassV1(database: Database, study: SignalStudyV1, planner: "study_market_v1" | "study_axes_v1" | "study_motives_v1", pass: number, reserve: number): Promise<"waiting" | "done"> {
   const run_id = (study.state.runs as Record<string, string> | undefined)?.[`${planner}:${pass}`];
   if (!run_id) {
     const budget = study.cap_micro_usd - study.spent_micro_usd - reserve;
@@ -66,8 +71,12 @@ async function jevPass(database: Database, study: SignalStudyV1, planner: "study
   const run = await settleSignalStudyRunV1(database, study, run_id);
   if (run.status === "queued" || run.status === "running") return "waiting";
   if (run.status !== "completed") throw new Error(`study_run_${run.status}`);
+  const charged = await getSignalStudyV1(database, study.id);
+  if (!charged) throw new Error("study_unavailable");
+  study.spent_micro_usd = charged.spent_micro_usd;
   return "done";
 }
+const jevPass = runSignalStudyPassV1;
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const count = <T extends string>(values: T[]) => values.reduce<Record<string, number>>((totals, value) => { totals[value] = (totals[value] ?? 0) + 1; return totals; }, {});
