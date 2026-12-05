@@ -6010,6 +6010,7 @@
       "brief": "Answers of the brief",
       "from": "In the call: “{quote}”",
       "unverified": "The quote is not in the call. It cannot be accepted.",
+      "isEndClient": "This is the end client, not the company that hires Noisia. It cannot be accepted here.",
       "nameNotSaid": "{count, plural, one {This name was not said on the call: {names}.} other {These names were not said on the call: {names}.}} It cannot be accepted.",
       "optionNotInQuote": "{count, plural, one {The quote does not say this: {options}.} other {The quote does not say this: {options}.}} It cannot be accepted.",
       "pass": "Pass what is ticked to the form ({count})",

@@ -119,5 +119,6 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.ok(t("nameNotSaid", { count: 2, names: "Horno, Azul" }).includes("Horno, Azul"));
     assert.ok(t("optionNotInQuote", { count: 1, options: "PDF" }).includes("PDF"));
     assert.notEqual(t("nameNotSaid", { count: 1, names: "x" }), t("unverified"));
+    assert.ok(t("isEndClient").length > 20 && t("isEndClient") !== t("unverified"));
   });
 }

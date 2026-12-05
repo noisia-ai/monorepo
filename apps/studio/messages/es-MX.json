@@ -6010,6 +6010,7 @@
       "brief": "Respuestas del brief",
       "from": "En la llamada: «{quote}»",
       "unverified": "La cita no está en la llamada. No se puede aceptar.",
+      "isEndClient": "Es el cliente final, no quien contrata a Noisia. No se puede aceptar aquí.",
       "nameNotSaid": "{count, plural, one {Este nombre no se dijo en la llamada: {names}.} other {Estos nombres no se dijeron en la llamada: {names}.}} No se puede aceptar.",
       "optionNotInQuote": "{count, plural, one {La cita no dice esto: {options}.} other {La cita no dice esto: {options}.}} No se puede aceptar.",
       "pass": "Pasar lo marcado al formulario ({count})",

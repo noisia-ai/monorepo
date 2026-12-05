@@ -223,9 +223,10 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
     setTicks((current) => ({ ...current, [list]: current[list].includes(field) ? current[list].filter((item) => item !== field) : [...current[list], field] }));
   };
   // A passage that is in the call is shown even when the value cannot be accepted: the person sees what was said and what was added to it.
-  const source = (field: string | null, item: { quote: string; unquoted?: string[]; unsaid?: string[]; verified: boolean }) => (
+  const source = (field: string | null, item: { end_client?: true; quote: string; unquoted?: string[]; unsaid?: string[]; verified: boolean }) => (
     <small className={item.verified ? "brief-proposal__source" : "brief-proposal__source brief-proposal__source--unverified"}>
       {item.verified ? t("from", { quote: item.quote })
+        : item.end_client ? `${t("from", { quote: item.quote })} ${t("isEndClient")}`
         : item.unsaid?.length ? `${t("from", { quote: item.quote })} ${t("nameNotSaid", { count: item.unsaid.length, names: item.unsaid.join(", ") })}`
           : item.unquoted?.length ? `${t("from", { quote: item.quote })} ${t("optionNotInQuote", { count: item.unquoted.length, options: shown(field, item.unquoted) })}`
             : t("unverified")}
