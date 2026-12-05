@@ -43,6 +43,8 @@ type ListeningQuestion = {
 };
 
 export type BrandOsProposalDeps = {
+  /** What the brand was filed under when it was created, in the words of the catalog: a starting point for its category, never the category itself. */
+  brandCategoryHint(brand_id: string): Promise<string | null>;
   brandName(brand_id: string): Promise<string | null>;
   /**
    * Which of these keys already name a topic in any map of the workspace, selected or not.
@@ -99,16 +101,29 @@ async function prepare(scope: Scope, deps: BrandOsProposalDeps) {
 
 export type BrandOsProposalEstimate = {
   allowed: boolean; cap_micro_usd: number; input_tokens: number; limit_micro_usd: number; max_output_tokens: number; model: string; revision: number;
+  /**
+   * Whether the brand already has the category everything else hangs from. When it has none, the agent may
+   * propose one; if it does not, the person writes it where they apply, starting from `category_hint`.
+   */
+  brand_has_category: boolean; category_hint: string | null;
 };
+
+export const BRAND_OS_CATEGORY_MAX_CHARS = 160;
 
 /** What the call would cost at most. Nothing is spent and nothing is written. */
 export async function estimateBrandOsProposal(scope: Scope, deps: BrandOsProposalDeps): Promise<BrandOsProposalEstimate> {
   const prepared = await prepare(scope, deps);
+  // What is paid for must have somewhere to be applied: a brand with no listening workspace is told before, not after.
+  const workspace_id = await deps.workspaceId(scope.brand_id);
+  if (!workspace_id) return fail("engagement_workspace_missing");
+  const brand_has_category = (await deps.loadPolicy({ actor_user_id: scope.actor_user_id, workspace_id })).category.trim().length > 0;
+  const hint = brand_has_category ? null : (await deps.brandCategoryHint(scope.brand_id))?.trim().slice(0, BRAND_OS_CATEGORY_MAX_CHARS) ?? null;
   const input_tokens = await deps.countTokens(prepared.request);
   const cap_micro_usd = deps.costCap({ input_tokens, max_output_tokens: BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS });
   return {
     model: BRIEF_TO_BRAND_OS_MODEL, revision: prepared.revision, input_tokens, max_output_tokens: BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS,
-    cap_micro_usd, limit_micro_usd: deps.costLimit, allowed: cap_micro_usd <= deps.costLimit
+    cap_micro_usd, limit_micro_usd: deps.costLimit, allowed: cap_micro_usd <= deps.costLimit,
+    brand_has_category, category_hint: hint || null
   };
 }
 
@@ -172,7 +187,18 @@ const RESERVED = ["voice", "promotion", "trigger_barrier"];
  * the proposal from the stored receipt, never from the request, and leaves
  * out anything whose quote could not be found in the brief.
  */
-export async function applyBrandOsProposal(scope: Scope & { run_id: string; selection: BrandOsSelection }, deps: BrandOsProposalDeps): Promise<BrandOsApplyResult> {
+export async function applyBrandOsProposal(
+  scope: Scope & {
+    /**
+     * The category the person wrote, for a brand that has none when the agent proposed none they could accept.
+     * It is the one thing applied that is not read from the receipt: it is the person's own word, not the agent's.
+     */
+    category_value?: string | null;
+    run_id: string; selection: BrandOsSelection;
+  }, deps: BrandOsProposalDeps
+): Promise<BrandOsApplyResult> {
+  const written = typeof scope.category_value === "string" ? scope.category_value.replace(/\s+/gu, " ").trim() : "";
+  if (written.length > BRAND_OS_CATEGORY_MAX_CHARS) fail("engagement_category_invalid", 422);
   const run = await deps.loadRun({ actor_user_id: scope.actor_user_id, brand_id: scope.brand_id, run_id: scope.run_id });
   if (run.kind !== "brief_to_brand_os" || run.engagement_id !== scope.engagement_id) fail("agent_run_not_found", 404);
   const proposed = stored(run, true);
@@ -198,7 +224,10 @@ export async function applyBrandOsProposal(scope: Scope & { run_id: string; sele
       .slice(0, Math.max(0, POLICY_LIMITS.lexicon_terms - policy.lexicon_terms.length));
     const room = Math.max(0, POLICY_LIMITS.interests - policy.interests.length);
     const newTopics = accepted.topics.filter((topic) => !takenKeys.has(topic.key)).slice(0, room);
-    const category = accepted.category && accepted.category !== policy.category ? accepted.category : null;
+    // The agent's category, if the person ticked it; otherwise the one they wrote, and that only for a brand that has none:
+    // a category the brand already has is changed where it is managed, or by accepting the agent's.
+    const chosen = accepted.category ?? (policy.category.trim() ? null : written || null);
+    const category = chosen && chosen !== policy.category ? chosen : null;
     // Words, topics and questions all hang from the category. Without one, nothing else can be saved,
     // so the person is told before anything is written instead of after half of it failed.
     const wantsMore = accepted.lexicon_terms.length + accepted.topics.length + accepted.questions.length > 0;

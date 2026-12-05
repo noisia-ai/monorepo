@@ -284,14 +284,17 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
 
       {call ? (
         <div className="brief-proposal__bar">
-          {estimate ? (
+          {estimate && !result ? (
             <p className={estimate.allowed ? "brief-feedback" : "brief-feedback brief-feedback--error"}>
               {estimate.allowed
                 ? t("cost", { cap: usd(estimate.cap_micro_usd), model: estimate.model })
                 : t("aboveLimit", { cap: usd(estimate.cap_micro_usd), limit: usd(estimate.limit_micro_usd) })}
             </p>
           ) : <span />}
-          {unknown ? (
+          {result ? (
+            // This call was read for this kind of brief. Reading it again would only return the same reading: another call or another kind starts over.
+            <button className="admin-button" disabled type="button">{t("alreadyRead")}</button>
+          ) : unknown ? (
             <button className="admin-button" disabled={locked} type="button"
               onClick={() => { newAttempt(); setEstimate(null); setUnknown(false); setError(null); }}>
               {t("startOver")}

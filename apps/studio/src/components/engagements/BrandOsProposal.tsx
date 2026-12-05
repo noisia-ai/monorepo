@@ -12,7 +12,7 @@ const KNOWN_ERRORS = [
   "engagement_not_approved", "agent_cost_above_limit", "agent_run_in_progress", "agent_run_failed", "agent_call_failed",
   "agent_answer_invalid", "anthropic_key_missing", "anthropic_key_rejected", "engagement_workspace_missing", "engagement_brief_empty", "agent_proposal_stale",
   "agent_estimate_stale", "engagement_category_required", "agent_outcome_unknown", "agent_settle_failed", "agent_spend_forbidden",
-  "agent_daily_limit_reached"
+  "agent_daily_limit_reached", "engagement_category_required", "engagement_category_invalid"
 ] as const;
 /** After these the money may be gone: the next attempt is a new charge, and only a person starts it. */
 const CHARGE_UNKNOWN = ["agent_outcome_unknown", "agent_settle_failed"];
@@ -31,6 +31,9 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   const [result, setResult] = useState<BrandOsProposalResult | null>(null);
   const [selection, setSelection] = useState<Selection>({ category: false, lexicon_terms: [], topics: [], questions: [] });
   const [applied, setApplied] = useState<BrandOsApplyResult | null>(null);
+  // Whether the brand has a category, as the estimate found it, and the one the person writes here when it has none.
+  const [brandHasCategory, setBrandHasCategory] = useState<boolean | null>(null);
+  const [ownCategory, setOwnCategory] = useState("");
   const [error, setError] = useState<string | null>(null);
   // One key per attempt. The same key is sent again if the network fails, so a retry never pays twice.
   const [attempt, setAttempt] = useState(() => crypto.randomUUID());
@@ -69,7 +72,13 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
 
   async function seeCost() {
     setBusy("estimate");
-    setEstimate(await post<BrandOsProposalEstimate>("/estimate"));
+    const found = await post<BrandOsProposalEstimate>("/estimate");
+    setEstimate(found);
+    if (found) {
+      setBrandHasCategory(found.brand_has_category);
+      // What the brand was filed under is a starting point; what the person already wrote here stays.
+      setOwnCategory((current) => current || found.category_hint || "");
+    }
     setBusy(null);
   }
 
@@ -92,7 +101,10 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   async function apply() {
     if (!result) return;
     setBusy("apply");
-    setApplied(await post<BrandOsApplyResult>("/apply", { body: { run_id: result.run_id, selection } }));
+    const done = await post<BrandOsApplyResult>("/apply", { body: { run_id: result.run_id, selection, category_value: writesCategory ? ownCategory : undefined } });
+    setApplied(done);
+    // The brand has its category from now on: there is nothing left to write here.
+    if (done?.category_applied) setBrandHasCategory(true);
     setBusy(null);
   }
 
@@ -107,6 +119,11 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   const ticked = (selection.category ? 1 : 0) + selection.lexicon_terms.length + selection.topics.length + selection.questions.length;
   const proposal = result?.proposal;
   const nothing = proposal && !proposal.category && proposal.lexicon_terms.length + proposal.topics.length + proposal.questions.length === 0;
+  // The brand has no category and the person has not taken one from the agent, because it proposed none, proposed one that
+  // cannot be accepted, or proposed one they do not agree with: a quote that checks out says the words are in the brief, not
+  // that the category is right. They write it here, where they apply, so what was paid for can always be applied in this panel.
+  const agentCategoryOffered = Boolean(proposal?.category?.verified);
+  const writesCategory = brandHasCategory === false && Boolean(proposal) && !(agentCategoryOffered && selection.category);
 
   if (!approved) return <p className="brief-history__quiet">{t("needsApproval")}</p>;
 
@@ -118,6 +135,7 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
             {estimate.allowed
               ? t("cost", { cap: usd(estimate.cap_micro_usd), model: estimate.model })
               : t("aboveLimit", { cap: usd(estimate.cap_micro_usd), limit: usd(estimate.limit_micro_usd) })}
+            {estimate.allowed && !estimate.brand_has_category && !result ? ` ${t("noCategoryYet")}` : ""}
           </p>
         ) : <span />}
         {unknown ? (
@@ -152,6 +170,17 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
                 <input checked={selection.category} disabled={!proposal.category.verified}
                   onChange={() => setSelection((current) => ({ ...current, category: !current.category }))} type="checkbox" />
                 <span><strong>{proposal.category.value}</strong>{source(proposal.category)}</span>
+              </label>
+            </fieldset>
+          ) : null}
+
+          {writesCategory && !nothing ? (
+            <fieldset className="brief-proposal__group">
+              <legend>{t("ownCategory")}</legend>
+              <label className="new-study-field">
+                <span>{t(agentCategoryOffered ? "ownCategoryInstead" : "ownCategoryHint")}</span>
+                <input className="filter-input new-study-input" disabled={busy !== null} maxLength={160} value={ownCategory}
+                  onChange={(event) => { setOwnCategory(event.target.value); setApplied(null); }} />
               </label>
             </fieldset>
           ) : null}
@@ -210,7 +239,8 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
                   ? ` ${t("skipped", { count: applied.topics_skipped.length + applied.questions_skipped.length })}` : ""}
                 {applied?.questions_error ? ` ${t("questionsError", { reason: applied.questions_error })}` : ""}
               </span>
-              <button className="admin-button admin-button--primary" disabled={busy !== null || ticked === 0} onClick={() => void apply()} type="button">
+              <button className="admin-button admin-button--primary" disabled={busy !== null || (ticked === 0 && !(writesCategory && ownCategory.trim()))}
+                onClick={() => void apply()} type="button">
                 {busy === "apply" ? t("applying") : t("apply", { count: ticked })}
               </button>
             </div>
