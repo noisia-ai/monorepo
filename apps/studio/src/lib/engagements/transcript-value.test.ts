@@ -32,6 +32,10 @@ test("a name that is nowhere in the call is found, and one that was said is not"
   assert.deepEqual(unsaidNames("Carla Ruiz lo entrega.", said), ["Carla", "Ruiz"]);
   // Singular or plural, with or without its accent, it is the same word; one or two letters are not looked at.
   assert.deepEqual(unsaidNames("Las Sucursales de Pan Dorado en EE. UU., según Sofia.", said), []);
+  // English gives a capital to languages, months and days whether or not anybody said them. An invented name stays a name.
+  assert.deepEqual(unsaidNames("The report is in Spanish and is due in March, on a Friday.", said), []);
+  assert.deepEqual(unsaidNames("The report is in Spanish, for Northwind, and is due in March.", said), ["Northwind"]);
+  assert.deepEqual(unsaidNames("Entrega en Marzo, en Español y en Português.", said), []);
   // The item of a list is a name wherever it stands.
   assert.deepEqual(unsaidNames("Trigo", said), []);
   assert.deepEqual(unsaidNames("Trigo", said, { everyWord: true }), ["Trigo"]);

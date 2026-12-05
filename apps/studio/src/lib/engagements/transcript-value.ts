@@ -22,6 +22,23 @@ function said(word: string, call: Set<string>) {
   return [word, `${word}s`, `${word}es`, word.replace(/s$/u, ""), word.replace(/es$/u, "")].some((form) => form.length > 0 && call.has(form));
 }
 
+/**
+ * Words that take a capital by grammar and name nobody: the days, the months
+ * and the names of languages, in Spanish, English and Portuguese. English
+ * writes "Spanish" and "March" with one whether or not anybody said them. The
+ * list is closed on purpose: nothing else is here until a call shows it is
+ * needed.
+ */
+const CAPITAL_BY_GRAMMAR = new Set([
+  "lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo",
+  "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+  "segunda", "terca", "quarta", "quinta", "sexta",
+  "enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "setiembre", "octubre", "noviembre", "diciembre",
+  "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
+  "janeiro", "fevereiro", "marco", "maio", "junho", "julho", "setembro", "outubro", "novembro", "dezembro",
+  "espanol", "castellano", "ingles", "portugues", "spanish", "english", "portuguese", "espanhol"
+]);
+
 /** Marks that can come right before the first word of a sentence. */
 const OPENING = /[\s¿¡"'“‘«]/u;
 /** What a sentence, a line or an item of a list ends with. */
@@ -52,16 +69,23 @@ export function unsaidNames(value: string, call: Set<string>, options: { everyWo
     const next = found[index + 1];
     return Boolean(next?.capital && /^\s+$/u.test(value.slice(word.end, next.at)));
   });
-  return [...new Set(names.filter((word) => wordsOf(word.text).some((part) => part.length >= 3 && !said(part, call))).map((word) => word.text))];
+  const missing = (part: string) => part.length >= 3 && !CAPITAL_BY_GRAMMAR.has(part) && !said(part, call);
+  return [...new Set(names.filter((word) => wordsOf(word.text).some(missing)).map((word) => word.text))];
 }
 
 /**
  * For the options that name a thing people say by its name, the words that
  * say it. A word ending in `*` is the start of a word ("present*": presentar,
- * presentación, presentation). An option that is not here is a judgement
- * ("the whole category", "paid", "to enter a market") or is settled by the
- * call itself (its language): no word in the passage could settle it, so it
- * is left to the person.
+ * presentación, presentation).
+ *
+ * The other fields with options carry no words, on purpose: who the study is
+ * about, the moment of decision, paid or free, who will be in the room,
+ * whether a listening tool is used, and the language of the deliverable. They
+ * are judgements, or are settled by the call itself (its language), so no
+ * word in a passage proves them and looking for one only turns good answers
+ * away: "the whole category" and "paid" are rarely said in those words. Their
+ * passage still has to be in the call, and the person reads it next to the
+ * option before accepting.
  */
 const OPTION_WORDS: Record<string, Record<string, readonly string[]>> = {
   study_formats: {
