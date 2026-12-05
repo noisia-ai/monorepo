@@ -96,6 +96,11 @@ test("on the screen nothing is ticked for the person, an unbacked proposal canno
   // Coming back, it only reads: the stored reading is shown again and nothing is asked of the agent.
   assert.match(screen, /await fetch\(`\/api\/brands\/call-transcripts\/\$\{before\.transcript_id\}\?kind=\$\{encodeURIComponent\(before\.kind\)\}`\);/u);
   assert.match(read("../../components/brands/BrandOsForm.tsx"), /preparation\.accepted\("create-brand"\);\s+forgetRememberedCall\(\);/u);
+  // While that question is in flight the call and the kind of brief cannot be changed, so a late answer never
+  // puts the old call back over a new one.
+  assert.ok(screen.indexOf("setRecovering(true);") < screen.indexOf("await fetch(`/api/brands/call-transcripts/${before.transcript_id}"));
+  assert.match(screen, /\} finally \{\s+if \(!stale\) setRecovering\(false\);\s+\}/u);
+  assert.match(screen, /const locked = disabled \|\| busy !== null \|\| recovering;/u);
   const recover = read("../../app/api/brands/call-transcripts/[transcriptId]/route.ts");
   assert.equal(/runTranscriptIntake|estimateTranscriptIntake|transcriptIntakeDeps/u.test(recover), false, "recovering reaches neither the counting nor the paid call");
   // Another kind of brief, or another call, drops what was read for the earlier one.

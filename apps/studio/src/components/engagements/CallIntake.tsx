@@ -85,6 +85,9 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
   const newAttempt = () => setRetries((current) => ({ ...current, [slot]: (current[slot] ?? 0) + 1 }));
   // The last attempt went out and nobody knows how it ended. It was counted at its cap.
   const [unknown, setUnknown] = useState(false);
+  // The form is asking what this tab held before a reload. Until that answers, the call and the kind of brief
+  // cannot be changed: a late answer would otherwise put the old call back over a new one.
+  const [recovering, setRecovering] = useState(false);
 
   useEffect(() => { onBusyChange(busy !== null); }, [busy, onBusyChange]);
 
@@ -95,6 +98,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
     const before = remembered();
     if (!before) return;
     let stale = false;
+    setRecovering(true);
     void (async () => {
       try {
         const response = await fetch(`/api/brands/call-transcripts/${before.transcript_id}?kind=${encodeURIComponent(before.kind)}`);
@@ -109,6 +113,8 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
         }));
       } catch {
         // The form works without what it remembered.
+      } finally {
+        if (!stale) setRecovering(false);
       }
     })();
     return () => { stale = true; };
@@ -217,7 +223,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
   );
   const proposal = result?.proposal;
   const nothing = proposal && proposal.brand.length + proposal.brief.length === 0;
-  const locked = disabled || busy !== null;
+  const locked = disabled || busy !== null || recovering;
 
   return (
     <section className="admin-section admin-intake-section">
