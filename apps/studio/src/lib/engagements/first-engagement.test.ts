@@ -88,6 +88,16 @@ test("on the screen nothing is ticked for the person, an unbacked proposal canno
   assert.match(screen, /const attempt = `\$\{seed\}:\$\{slot\}:\$\{retries\[slot\] \?\? 0\}`;/u);
   assert.equal(screen.includes("crypto.randomUUID()"), true);
   assert.equal(screen.split("crypto.randomUUID()").length - 1, 1, "only the seed is random; a new key is a deliberate step");
+  // What the tab remembers to survive a reload is which call and which kind of brief: never the call or what was read.
+  assert.match(screen, /type Remembered = \{ kind: string; transcript_id: string \};/u);
+  assert.equal(screen.split("window.sessionStorage.setItem(").length - 1, 1);
+  assert.match(screen, /window\.sessionStorage\.setItem\(REMEMBERED, JSON\.stringify\(value\)\)/u);
+  assert.match(screen, /remember\(transcript_id \? \{ transcript_id, kind: next\.kind \?\? value\.kind \} : null\);/u);
+  // Coming back, it only reads: the stored reading is shown again and nothing is asked of the agent.
+  assert.match(screen, /await fetch\(`\/api\/brands\/call-transcripts\/\$\{before\.transcript_id\}\?kind=\$\{encodeURIComponent\(before\.kind\)\}`\);/u);
+  assert.match(read("../../components/brands/BrandOsForm.tsx"), /preparation\.accepted\("create-brand"\);\s+forgetRememberedCall\(\);/u);
+  const recover = read("../../app/api/brands/call-transcripts/[transcriptId]/route.ts");
+  assert.equal(/runTranscriptIntake|estimateTranscriptIntake|transcriptIntakeDeps/u.test(recover), false, "recovering reaches neither the counting nor the paid call");
   // Another kind of brief, or another call, drops what was read for the earlier one.
   assert.match(screen, /onChange\(\(current\) => \(\{ \.\.\.current, answers: \{\}, agent_fields: \[\], run_id: null, \.\.\.next \}\)\)/u);
   // Every change starts from the engagement as it is then: a name typed while a request travels is kept.

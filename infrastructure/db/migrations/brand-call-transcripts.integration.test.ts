@@ -9,7 +9,8 @@ import {
 import { pgClientOnDrizzleV1 } from "../brand-common";
 import { createBrandEngagementWithClientV1 } from "../brand-engagements";
 import {
-  BRAND_INTAKE_AGENT_MODEL_V1, BrandIntakeAgentError, failBrandIntakeAgentRunV1, listBrandIntakeAgentRunsV1, reserveBrandIntakeAgentRunV1
+  BRAND_INTAKE_AGENT_MODEL_V1, BrandIntakeAgentError, completeBrandIntakeAgentRunV1, failBrandIntakeAgentRunV1, listBrandIntakeAgentRunsV1,
+  loadLatestOwnTranscriptReadingV1, reserveBrandIntakeAgentRunV1
 } from "../brand-intake-agent-runs";
 import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
 
@@ -213,7 +214,17 @@ test("two requests to read the same call at once: one is reserved and the other 
     // While it is open, another key is still refused; once it is closed, the call can be read again.
     await assert.rejects(ask(`later-${suffix}`), inProgress);
     await failBrandIntakeAgentRunV1({ database: pool, actor_user_id: actor, run_id: won[0]!.value.run.id, error_code: "agent_call_failed", charged: "none" });
-    assert.equal((await ask(`later-${suffix}`)).state, "reserved");
+    const later = await ask(`later-${suffix}`);
+    assert.equal(later.state, "reserved");
+
+    // A reloaded form asks for the reading it already paid for. There is none until one answers; then it is that one,
+    // for the kind of brief it was read for and no other.
+    const mine = { database: pool, actor_user_id: actor, transcript_id: id };
+    assert.equal(await loadLatestOwnTranscriptReadingV1({ ...mine, brief_kind: "brand_study" }), null);
+    await completeBrandIntakeAgentRunV1({ database: pool, actor_user_id: actor, run_id: later.run.id, usage: { input_tokens: 16_000, output_tokens: 900 },
+      result: { kind: "brand_study", proposal: { brand: [], brief: [] } } });
+    assert.equal((await loadLatestOwnTranscriptReadingV1({ ...mine, brief_kind: "brand_study" }))?.id, later.run.id);
+    assert.equal(await loadLatestOwnTranscriptReadingV1({ ...mine, brief_kind: "brand_report" }), null);
   } finally {
     await admin.query("SET session_replication_role = replica");
     await admin.query("DELETE FROM brand_intake_agent_runs WHERE actor_user_id=$1", [actor]);

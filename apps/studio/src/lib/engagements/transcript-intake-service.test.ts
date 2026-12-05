@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
-import { estimateTranscriptIntake, runTranscriptIntake, TranscriptIntakeError, type TranscriptIntakeDeps } from "./transcript-intake-service";
+import { estimateTranscriptIntake, recoverTranscriptIntake, runTranscriptIntake, TranscriptIntakeError, type TranscriptIntakeDeps } from "./transcript-intake-service";
 
 // The invented call about an air fryer in Mexico. No company, brand or person in it is real.
 const call = readFileSync(path.resolve(import.meta.dirname, "fixtures/air-fryer-call.es.txt"), "utf8");
@@ -94,4 +94,33 @@ test("nothing is paid beyond what was shown, and a lost call is counted at its c
   const lost = harness({ callTool: async () => { throw Object.assign(new Error("x"), { code: "anthropic_timeout", charged: "unknown" }); } });
   await rejects(runTranscriptIntake({ ...scope, ...shown, idempotency_key: "key-00001" }, lost.deps), "agent_outcome_unknown");
   assert.deepEqual(lost.log, ["read", "count", "reserve", "fail:anthropic_timeout:unknown"]);
+});
+
+test("a reloaded form gets back the call it had and the reading that was already paid for, without asking or spending", async () => {
+  const { deps, log } = harness();
+  const paid = await runTranscriptIntake({ ...scope, ...shown, idempotency_key: "reload-key-1" }, deps);
+  const before = log.length;
+  const asked: Array<{ actor_user_id: string; brief_kind: string; transcript_id: string }> = [];
+  const recovery = (run: Awaited<ReturnType<TranscriptIntakeDeps["completeRun"]>> | null, overrides: Partial<Pick<TranscriptIntakeDeps, "loadTranscript">> = {}) => ({
+    loadTranscript: deps.loadTranscript, ...overrides,
+    loadLatestReading: async (args: { actor_user_id: string; brief_kind: string; transcript_id: string }) => { asked.push(args); return run; }
+  });
+  const stored = await deps.completeRun({ actor_user_id: "actor", run_id: "reload-key-1", usage, result: { kind: "brand_study", proposal: paid.proposal } });
+  const back = await recoverTranscriptIntake(scope, recovery(stored));
+  assert.deepEqual(asked[0], { actor_user_id: "actor", transcript_id: "transcript", brief_kind: "brand_study" });
+  assert.deepEqual([back.transcript.id, back.transcript.status, back.transcript.text_chars], ["transcript", "text_ready", call.length]);
+  // The reading comes back as it was stored, marked as already paid, and where the call is kept is never told.
+  assert.deepEqual([back.reading?.run_id, back.reading?.replayed, back.reading?.proposal], ["reload-key-1", true, paid.proposal]);
+  assert.equal("storage_key" in back.transcript || "text_storage_key" in back.transcript, false);
+  // Nothing was counted, reserved or called to do it.
+  assert.deepEqual(log.slice(before), ["complete"]);
+
+  // A call that was uploaded and never read comes back without a reading.
+  assert.equal((await recoverTranscriptIntake(scope, recovery(null))).reading, null);
+  // A kind of brief that does not exist, and a call that already belongs to a brand, are refused.
+  await assert.rejects(recoverTranscriptIntake({ ...scope, kind: "survey" }, recovery(stored)),
+    (error: unknown) => error instanceof TranscriptIntakeError && error.code === "engagement_kind_invalid" && error.status === 422);
+  const linked = harness({}, { brand_id: "brand" });
+  await assert.rejects(recoverTranscriptIntake(scope, recovery(stored, { loadTranscript: linked.deps.loadTranscript })),
+    (error: unknown) => error instanceof TranscriptIntakeError && error.code === "transcript_already_linked" && error.status === 409);
 });

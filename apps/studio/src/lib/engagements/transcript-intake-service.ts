@@ -88,6 +88,36 @@ function stored(run: BrandIntakeAgentRunV1, replayed: boolean): TranscriptIntake
   };
 }
 
+export type TranscriptIntakeRecovery = {
+  reading: TranscriptIntakeResult | null;
+  transcript: { file_name: string; id: string; page_count: number | null; size_bytes: number; status: BrandCallTranscriptV1["status"]; text_chars: number | null };
+};
+
+/**
+ * What a reloaded screen needs to go on where it was: the call it had
+ * uploaded and, if the agent already read it for this kind of brief, that
+ * reading. Nothing is counted, asked or spent. A call that already belongs to
+ * a brand is not offered to the form that creates another one.
+ */
+export async function recoverTranscriptIntake(
+  scope: Scope,
+  deps: Pick<TranscriptIntakeDeps, "loadTranscript"> & {
+    loadLatestReading(args: { actor_user_id: string; brief_kind: string; transcript_id: string }): Promise<BrandIntakeAgentRunV1 | null>;
+  }
+): Promise<TranscriptIntakeRecovery> {
+  if (!currentBriefTemplate(scope.kind)) return fail("engagement_kind_invalid", 422);
+  const transcript = await deps.loadTranscript(scope);
+  if (transcript.brand_id) return fail("transcript_already_linked");
+  const run = await deps.loadLatestReading({ actor_user_id: scope.actor_user_id, transcript_id: transcript.id, brief_kind: scope.kind });
+  return {
+    transcript: {
+      id: transcript.id, file_name: transcript.file_name, status: transcript.status, size_bytes: transcript.size_bytes,
+      page_count: transcript.page_count, text_chars: transcript.text_chars
+    },
+    reading: run ? stored(run, true) : null
+  };
+}
+
 /** Makes the one paid call, at most at the cost the person was shown. */
 export async function runTranscriptIntake(
   scope: Scope & { accepted_cap_micro_usd: number; idempotency_key: string }, deps: TranscriptIntakeDeps
