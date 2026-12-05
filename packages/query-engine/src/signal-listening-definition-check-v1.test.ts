@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  buildSignalListeningRewritePayloadV1, decideSignalListeningDefinitionsV1, markSignalListeningUncreatedGroupsV1, readSignalListeningRewordingsV1, signalListeningChecksDefinitionsV1,
+  buildSignalListeningRewritePayloadV1, decideSignalListeningDefinitionsV1, decideSignalListeningRedefinitionsV1, signalListeningRedefinedTopicsV1, markSignalListeningUncreatedGroupsV1, readSignalListeningRewordingsV1, signalListeningChecksDefinitionsV1,
   signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningGroupsAfterReviewV1, signalListeningProposedTopicsV1, signalListeningReviewOutputAfterCheckV1,
   signalListeningSetAsideGroupsV1,
   SIGNAL_LISTENING_CYCLE_POLICY_V1 as policy, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
@@ -16,7 +16,7 @@ const topic = (topic_key: string, extra: Partial<SignalListeningCatalogTopicV1> 
   domain: "category", theme_key: null, origin: "agent", human_locked: false, source_topic_keys: [], orphan_group_keys: [], ...extra });
 
 test("the loop checks definitions with the rule the policy carries: half of sixty posts of the topic's own group", () => {
-  assert.deepEqual(rule, { sample: 60, min_sample: 20, min_approval: 0.5, shown: 8, pass_cap_micro_usd: 200_000, rewrite_reserve_micro_usd: 500_000 });
+  assert.deepEqual(rule, { sample: 60, min_sample: 20, min_approval: 0.5, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000, rewrite_reserve_micro_usd: 500_000 });
   assert.equal(signalListeningChecksDefinitionsV1(policy), true);
   const { definition_check: _rule, ...without } = policy;
   assert.equal(signalListeningChecksDefinitionsV1(without), false, "a loop stored before the rule creates topics as the review wrote them");
@@ -141,4 +141,44 @@ test("once a review is decided a round keeps every post only of the groups it se
   // What was set aside keeps every post: the receipt counts how many of them are still orphans.
   assert.deepEqual([kept[1]!.members!.length, kept[2]!.members!.length, kept[3]], [300, 200, old]);
   assert.deepEqual([...signalListeningSetAsideGroupsV1(undefined)], []);
+});
+
+test("a redefinition is the same topic under another wording; a merge, a new topic and a kept one are not", () => {
+  const before = [topic("price"), topic("bitter"), topic("bitterness"), topic("ritual")];
+  const reworded = { ...topic("price").localization, en: { name: "price en", definition: "Only what it costs, not where it is sold." } };
+  const proposed = [topic("price", { source_topic_keys: ["price"], localization: reworded }), topic("bitterness", { source_topic_keys: ["bitter", "bitterness"] }),
+    topic("ritual"), topic("after_work", { orphan_group_keys: ["orphans_1"] }),
+    // Listed as redefined with the wording it already had: nothing changes for its members.
+    topic("bitter", { source_topic_keys: ["bitter"] })];
+  assert.deepEqual(signalListeningRedefinedTopicsV1(before, proposed).map(item => item.topic_key), ["price"]);
+});
+
+test("a redefinition is applied when it keeps six in ten of the topic's own members, and otherwise the topic keeps its wording", () => {
+  const decide = (answered: { asked: number; approved: number; lost_with_another_topic: number } | null, sample = 60) =>
+    decideSignalListeningRedefinitionsV1({ rule, topics: [{ topic_key: "price", members: 400, sample, answered }] })[0]!;
+  assert.deepEqual(decide({ asked: 60, approved: 36, lost_with_another_topic: 20 }),
+    { topic_key: "price", members: 400, sample: 60, kept: { asked: 60, approved: 36, rate: 0.6 }, lost: 24, lost_with_another_topic: 20, verdict: "applied" });
+  // It empties the topic: seven of sixty members left. How many of the lost hold another topic tells a narrowing from that.
+  const emptied = decide({ asked: 60, approved: 7, lost_with_another_topic: 9 });
+  assert.deepEqual([emptied.verdict, emptied.lost, emptied.lost_with_another_topic], ["kept_previous", 53, 9]);
+  assert.equal(decide({ asked: 60, approved: 35, lost_with_another_topic: 25 }).verdict, "kept_previous", "under the line, however many moved to a neighbour");
+  // Too few members to tell, or no answer: the topic keeps the wording its members answered.
+  assert.equal(decide(null, 19).verdict, "too_small_to_validate");
+  assert.equal(decide(null).verdict, "not_answered");
+  assert.equal(decide({ asked: 0, approved: 0, lost_with_another_topic: 0 }).verdict, "not_answered");
+  // Each topic is decided on its own sample: one side of a contrasted pair may be applied and the other not.
+  assert.deepEqual(decideSignalListeningRedefinitionsV1({ rule, topics: [{ topic_key: "taste", members: 300, sample: 60, answered: { asked: 60, approved: 50, lost_with_another_topic: 8 } },
+    { topic_key: "bitter", members: 300, sample: 60, answered: { asked: 60, approved: 10, lost_with_another_topic: 5 } }] }).map(item => [item.topic_key, item.verdict]),
+    [["bitter", "kept_previous"], ["taste", "applied"]]);
+});
+
+test("a redefinition that is not applied leaves the review as a kept topic, where the review placed it", () => {
+  const redefine = (key: string) => ({ key, action: "redefine", source_topic_keys: [key], orphan_group_keys: [], domain: "adjacent", theme_key: "taste", original_language: "es",
+    original: { name: `${key} nuevo`, definition: "otra" }, en: { name: `${key} new`, definition: "another" }, es: { name: `${key} nuevo`, definition: "otra" } });
+  const output = { themes: [], kept: [{ key: "ritual", domain: "category", theme_key: "taste" }], changed: [redefine("price"), redefine("bitter")], orphan_groups: [] };
+  const after = signalListeningReviewOutputAfterCheckV1(output, { reworded: new Map(), dropped: new Set(), kept_previous: new Set(["price"]) }) as typeof output;
+  assert.deepEqual(after.changed.map(item => item.key), ["bitter"]);
+  assert.deepEqual(after.kept, [{ key: "ritual", domain: "category", theme_key: "taste" }, { key: "price", domain: "adjacent", theme_key: "taste" }],
+    "its wording stays; its domain and theme are the review's");
+  assert.deepEqual(signalListeningReviewOutputAfterCheckV1(output, { reworded: new Map(), dropped: new Set() }), { ...output, changed: output.changed });
 });

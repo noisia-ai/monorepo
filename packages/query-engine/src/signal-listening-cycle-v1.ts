@@ -79,6 +79,9 @@ export type SignalListeningCyclePolicyV1 = {
     min_sample: number;
     /** The share of a sample the classifier must accept for the definition to stand. */
     min_approval: number;
+    /** The share of a sample of a topic's own confirmed members that a redefinition must keep to be applied. Under it
+     * the topic keeps the wording it had. Absent: redefinitions are applied as the review wrote them. */
+    redefinition_min_kept?: number;
     /** Accepted and rejected posts of sample A a rewrite is shown, per topic and side. */
     shown: number;
     /** What each classifier pass of the check may spend, and what is kept free for the one rewrite of a review. */
@@ -133,7 +136,9 @@ export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePoli
   purity: { sample: 15, max_drop: 0.05, floor: 0.7, absolute_floor: true as const, text_chars: 700, posts_per_call: 90,
     round_reserve_micro_usd: 1_500_000, call_reserve_micro_usd: 100_000, withdraw_new_from_round: 2, withdraw_unjudged_new: true as const },
   // Half of the closest posts of its own group: a definition that does not recognise them does not describe the group.
-  definition_check: { sample: 60, min_sample: 20, min_approval: 0.5, shown: 8, pass_cap_micro_usd: 200_000, rewrite_reserve_micro_usd: 500_000 },
+  // A redefinition narrows on purpose, so it may lose some of the topic's members; one that loses more than four in ten
+  // of them is emptying the topic, and is not applied.
+  definition_check: { sample: 60, min_sample: 20, min_approval: 0.5, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000, rewrite_reserve_micro_usd: 500_000 },
   stop: { max_rounds: 4 as const, min_improvement: 0.01, improvement_on: "without_category_topic" as const },
 });
 /** How many examples an orphan group of this cohesion is shown with. */
@@ -209,7 +214,10 @@ export type SignalListeningCycleEvidenceV1 = {
    * round: `from_orphans`, posts that had no topic then and hold one now, by any mechanism; `lost`, posts that held one
    * then and hold none now (a pair settled against them, or a topic redefined around them). The orphans moved by
    * `lost - from_orphans`. */
-  gained?: { by_placement: number; by_new_topics: number; new_topics: number; from_orphans?: number; lost?: number };
+  gained?: { by_placement: number; by_new_topics: number; new_topics: number; from_orphans?: number; lost?: number;
+    /** Why the lost posts lost their topic: a pair settled against them, their answer fell under the line with the
+     * topic's new wording, or their topic is no longer in the round. */
+    lost_by?: { pair_decision: number; redefinition: number; topic_gone: number } };
   /** The posts a review set aside in this loop, and how many of them are still orphans: groups it sent to `noise`, and
    * groups written for a topic that was not created (its definition failed the check, or could not be checked). */
   set_aside?: { noise: { groups: number; roots: number; still_orphans: number }; uncreated: { groups: number; roots: number; still_orphans: number } };
@@ -1146,20 +1154,28 @@ export function readSignalListeningRewordingsV1(output: unknown, keys: string[])
   return found;
 }
 /**
- * The review's answer as the definition check leaves it: a rewritten topic carries its new wording, and a topic that
- * creates nothing is taken out of the answer, so the map is built without it. The destinations of its groups are then
- * marked with `markSignalListeningUncreatedGroupsV1`.
+ * The review's answer as the definition check leaves it: a rewritten topic carries its new wording, a topic that
+ * creates nothing is taken out of the answer, so the map is built without it, and a redefinition that is not applied
+ * becomes a kept topic: it stays where the review placed it, with the wording it had. The destinations of the groups of
+ * an uncreated topic are then marked with `markSignalListeningUncreatedGroupsV1`.
  */
-export function signalListeningReviewOutputAfterCheckV1(output: unknown, changes: { reworded: Map<string, SignalListeningRewordingV1>; dropped: Set<string> }): unknown {
+export function signalListeningReviewOutputAfterCheckV1(output: unknown, changes: { reworded: Map<string, SignalListeningRewordingV1>; dropped: Set<string>;
+  kept_previous?: Set<string> }): unknown {
   if (!output || typeof output !== "object" || !Array.isArray((output as { changed?: unknown }).changed)) return output;
+  const keptAsWas: Array<{ key: string; domain: unknown; theme_key: unknown }> = [];
   const changed = ((output as { changed: unknown[] }).changed).flatMap(entry => {
-    const item = entry as { key?: unknown; action?: unknown };
+    const item = entry as { key?: unknown; action?: unknown; domain?: unknown; theme_key?: unknown };
+    if (item?.action === "redefine" && typeof item.key === "string" && changes.kept_previous?.has(item.key)) {
+      keptAsWas.push({ key: item.key, domain: item.domain, theme_key: item.theme_key });
+      return [];
+    }
     if (item?.action !== "new" || typeof item.key !== "string") return [entry];
     if (changes.dropped.has(item.key)) return [];
     const wording = changes.reworded.get(item.key);
     return [wording ? { ...item, ...wording } : entry];
   });
-  return { ...(output as Record<string, unknown>), changed };
+  const kept = (output as { kept?: unknown }).kept;
+  return { ...(output as Record<string, unknown>), changed, ...(keptAsWas.length ? { kept: [...(Array.isArray(kept) ? kept : []), ...keptAsWas] } : {}) };
 }
 /**
  * After the map is built without the topics that failed their check: the groups that were written for them keep no
@@ -1172,4 +1188,43 @@ export function markSignalListeningUncreatedGroupsV1(dispositions: SignalListeni
   const applied = new Set(groups.filter(group => group.applied).map(group => group.group_key)), total = groups.reduce((sum, group) => sum + group.roots, 0);
   return { ...dispositions, groups, missing_required: dispositions.required.filter(key => !applied.has(key)),
     covered_share: total ? groups.reduce((sum, group) => sum + (group.applied ? group.roots : 0), 0) / total : null };
+}
+
+// ---------- a redefinition is checked against the topic's own members before it replaces the wording they answered
+
+/**
+ * The topics a review redefines, as its result carries them: same key, itself as only source, another wording. A
+ * redefinition changes the question every post is asked, and the members the topic already confirmed answered the old
+ * one. Merges are not read here: the topic that stays takes another one in, which is a different case.
+ */
+export function signalListeningRedefinedTopicsV1(before: SignalListeningCatalogTopicV1[], proposed: SignalListeningCatalogTopicV1[]): SignalListeningCatalogTopicV1[] {
+  const was = new Map(before.map(topic => [topic.topic_key, topic]));
+  return proposed.filter(topic => was.has(topic.topic_key) && topic.source_topic_keys.length === 1 && topic.source_topic_keys[0] === topic.topic_key
+    && JSON.stringify(topic.localization) !== JSON.stringify(was.get(topic.topic_key)!.localization)).sort((x, y) => x.topic_key.localeCompare(y.topic_key));
+}
+export type SignalListeningRedefinitionVerdictV1 = "applied" | "kept_previous" | "too_small_to_validate" | "not_answered";
+export type SignalListeningRedefinitionCheckV1 = { topic_key: string;
+  /** Members the topic confirmed under its wording before the review, and how many of them were asked the new one. */
+  members: number; sample: number;
+  /** How many of the sample the new wording still accepts. */
+  kept: SignalListeningDefinitionRateV1 | null;
+  /** Of the sample the new wording loses, how many hold another topic by the answers already stored. A narrowing sends
+   * its posts to a neighbour; a wording that empties the topic leaves them with nothing. */
+  lost: number; lost_with_another_topic: number;
+  verdict: SignalListeningRedefinitionVerdictV1 };
+/**
+ * Decides each redefinition on a sample of the topic's own confirmed members, none of them an example the review read.
+ * The new wording is applied when it keeps at least `redefinition_min_kept` of the sample. Otherwise the topic keeps the
+ * wording it had: it is not rewritten. With too few members to tell, or no answer, it keeps it too.
+ */
+export function decideSignalListeningRedefinitionsV1(args: { rule: NonNullable<SignalListeningCyclePolicyV1["definition_check"]>;
+  topics: Array<{ topic_key: string; members: number; sample: number; answered: { asked: number; approved: number; lost_with_another_topic: number } | null }> }): SignalListeningRedefinitionCheckV1[] {
+  const min = args.rule.redefinition_min_kept ?? 0;
+  return [...args.topics].sort((x, y) => x.topic_key.localeCompare(y.topic_key)).map(topic => {
+    const kept = rateOf(topic.answered), lost = topic.answered ? topic.answered.asked - topic.answered.approved : 0;
+    const base = { topic_key: topic.topic_key, members: topic.members, sample: topic.sample, kept, lost, lost_with_another_topic: topic.answered?.lost_with_another_topic ?? 0 };
+    if (topic.sample < args.rule.min_sample) return { ...base, verdict: "too_small_to_validate" as const };
+    if (!kept || kept.rate === null) return { ...base, verdict: "not_answered" as const };
+    return { ...base, verdict: passes(kept, min) ? "applied" as const : "kept_previous" as const };
+  });
 }

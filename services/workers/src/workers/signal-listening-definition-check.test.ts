@@ -34,12 +34,14 @@ const rewording = { key: "after_work", original_language: "en", original: { name
  * `accept(definition, sample)` posts of the sample it is asked over. Sample A of a group is its posts 8 to 67, and
  * sample B its posts 68 to 127.
  */
-function store(accept: (definition: string, sample: "a" | "b") => number, runs: Record<string, string> = { completed: "completed" }) {
+function store(accept: (definition: string, sample: "a" | "b") => number, runs: Record<string, string> = { completed: "completed" },
+  /** How many confirmed members `price` gives as a sample, and how many of them its new wording keeps. */
+  members: { price: number; kept: number } = { price: 60, kept: 40 }) {
   const sent: Array<{ sql: string; params: unknown[] }> = [], questions = new Map<string, { id: number; wire: string }>(), plans: Array<{ pass: number; cap: number; asks: Array<{ topic_key: string; wording: { definition: string }; roots: string[] }> }> = [];
   const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
   // The questions a loop registered before a restart are still there: every wording this file asks with is known.
   for (const [key, definition] of [["after_work", "Written for after_work."], ["refill", "Written for refill."], ["tiny", "Written for tiny."],
-    ["after_work", rewording.en.definition]] as const) {
+    ["after_work", rewording.en.definition], ["price", "Only what it costs."]] as const) {
     const question = compileSignalListeningConfigurationV1(configuration).topic(key, { name: key === "after_work" && definition === rewording.en.definition ? rewording.en.name : key, definition });
     questions.set(question.question_digest, { id: 100 + questions.size, wire: JSON.stringify(question.wire) });
   }
@@ -60,6 +62,12 @@ function store(accept: (definition: string, sample: "a" | "b") => number, runs: 
       plans.push({ pass: plan.pass, cap: params[3] as number, asks: plan.asks });
     } else if (sql.startsWith("SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs")) {
       rows = [{ status: runs[params[0] as string] ?? runs.completed ?? "completed", spent_micro_usd: 1_000, roots_done: 120 }];
+    } else if (sql.startsWith("WITH valid AS MATERIALIZED") && sql.includes("ranked AS")) {
+      // Members a topic confirmed, after the examples the review read: sixty of them for `price`.
+      rows = (params[4] as string[]).flatMap(topic_key => topic_key === "price" ? Array.from({ length: members.price }, (_, index) => ({ topic_key, members: 300, root_id: uuid("d", index) })) : []);
+    } else if (sql.startsWith("WITH valid AS MATERIALIZED") && sql.includes("asked AS MATERIALIZED")) {
+      const asked = (params[5] as string[]).length;
+      rows = members.kept < 0 ? [{ asked: 0, approved: 0, lost_with_another_topic: 0 }] : [{ asked, approved: members.kept, lost_with_another_topic: Math.min(30, asked - members.kept) }];
     } else if (sql.startsWith("SELECT answer.probability::float8 probability")) {
       const asked = [...questions.values()].find(question => question.id === params[2])!, roots = params[3] as string[];
       // A sample is told by where its posts sit in their group.
@@ -175,4 +183,49 @@ test("a loop stored before the rule, and a review that creates nothing, check no
   const kept = { ...reviewed, changed: [], orphan_groups: [] }, quiet = store(firstAnswers);
   const nothing = await checkListeningDefinitionsV1({ database: quiet.database, cycle, round: round(), groups, output: kept, apply, reviewer: noReviewer, remaining_micro_usd: 5_000_000 });
   assert.deepEqual([typeof nothing === "object" && [...nothing.uncreated], quiet.plans.length, quiet.sent.some(item => item.sql.startsWith("UPDATE"))], [[], 0, false]);
+});
+
+/** The same review, which also redefines `price`, a topic of the map. */
+const redefining = { ...reviewed, kept: [], changed: [...reviewed.changed, { key: "price", action: "redefine", source_topic_keys: ["price"], orphan_group_keys: [], domain: "category", theme_key: "water",
+  original_language: "en", original: { name: "price", definition: "Only what it costs." }, en: { name: "price", definition: "Only what it costs." }, es: { name: "precio", definition: "Sólo lo que cuesta." } }] };
+const checkRedefining = (database: never, review: ReturnType<typeof round>) =>
+  checkListeningDefinitionsV1({ database, cycle, round: review, groups, output: redefining, apply, reviewer: noReviewer, remaining_micro_usd: 5_000_000 });
+
+test("a redefinition is asked over members the topic already confirmed, in the same pass, and is applied only if it keeps enough of them", async () => {
+  const db = store(firstAnswers);
+  assert.equal(await checkRedefining(db.database, round()), "waiting");
+  // One pass: the new topics over sample A of their groups, and the redefined topic over sixty of its own members.
+  assert.deepEqual(db.plans[0]!.asks.map(ask => [ask.topic_key, ask.roots.length, ask.wording.definition]),
+    [["after_work", 60, "Written for after_work."], ["refill", 60, "Written for refill."], ["price", 60, "Only what it costs."]]);
+  assert.equal(db.plans[0]!.asks[2]!.roots[0], uuid("d", 0));
+  const sample = db.sent.find(item => item.sql.includes("ranked AS"))!;
+  assert.match(sample.sql, /WHERE position>\$6::int AND position<=\$6::int\+\$7::int/u, "after the examples the review read");
+  assert.deepEqual(sample.params.slice(4), [["price"], policy.examples_per_stratum, rule.sample]);
+  // It keeps 40 of 60: applied. The decision is stored with what it lost and where that went.
+  const rewrite = { model: "claude-sonnet-4-6", cost_micro_usd: 90_000, output: { topics: [rewording] }, topics: ["after_work"] };
+  const kept = store(firstAnswers);
+  assert.equal(await checkRedefining(kept.database, round({ runs: { "1": "run1", "2": "run2" }, rewrite })), "again");
+  const applied = JSON.parse(stored(kept.sent, "'{definitions,result}'")[0]![1] as string) as { redefinitions: Array<Record<string, any>> };
+  assert.deepEqual(applied.redefinitions, [{ topic_key: "price", members: 300, sample: 60, kept: { asked: 60, approved: 40, rate: 40 / 60 }, lost: 20, lost_with_another_topic: 20, verdict: "applied" }]);
+  const read = await checkRedefining(store(firstAnswers).database, round({ runs: { "1": "run1", "2": "run2" }, rewrite, result: applied }));
+  if (typeof read !== "object") return assert.fail("the stored decision is read back");
+  assert.equal(apply(read.output).catalog.find(topic => topic.topic_key === "price")!.localization.en.definition, "Only what it costs.");
+  // It keeps 7 of 60: the topic keeps the wording its members answered, and nothing rewrites it.
+  const emptied = store(firstAnswers, undefined, { price: 60, kept: 7 });
+  assert.equal(await checkRedefining(emptied.database, round({ runs: { "1": "run1", "2": "run2" }, rewrite })), "again");
+  const refused = JSON.parse(stored(emptied.sent, "'{definitions,result}'")[0]![1] as string) as { redefinitions: Array<Record<string, any>> };
+  assert.deepEqual(refused.redefinitions.map(item => [item.verdict, item.kept.approved, item.lost, item.lost_with_another_topic]), [["kept_previous", 7, 53, 30]]);
+  const back = await checkRedefining(store(firstAnswers).database, round({ runs: { "1": "run1", "2": "run2" }, rewrite, result: refused }));
+  if (typeof back !== "object") return assert.fail("the stored decision is read back");
+  const built = apply(back.output);
+  assert.equal(built.catalog.find(topic => topic.topic_key === "price")!.localization.en.definition, "About price.");
+  assert.ok(built.catalog.some(topic => topic.topic_key === "after_work"), "the new topics of the same review are decided on their own");
+  // With too few members to tell, the new wording is not asked and not applied.
+  const few = store(firstAnswers, undefined, { price: 12, kept: 12 });
+  assert.equal(await checkRedefining(few.database, round()), "waiting");
+  assert.deepEqual(few.plans[0]!.asks.map(ask => ask.topic_key), ["after_work", "refill"]);
+  const small = store(firstAnswers, undefined, { price: 12, kept: 12 });
+  assert.equal(await checkRedefining(small.database, round({ runs: { "1": "run1", "2": "run2" }, rewrite })), "again");
+  assert.deepEqual((JSON.parse(stored(small.sent, "'{definitions,result}'")[0]![1] as string) as { redefinitions: Array<Record<string, any>> }).redefinitions.map(item => [item.verdict, item.sample]),
+    [["too_small_to_validate", 12]]);
 });

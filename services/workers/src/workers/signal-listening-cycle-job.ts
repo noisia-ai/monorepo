@@ -9,6 +9,7 @@ import {
   requestSignalListeningRoundRunV1, saveSignalListeningOrphanGroupsV1, saveSignalListeningReviewV1, settleSignalListeningRoundRunV1,
   readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
   settleSignalListeningDefinitionPassV1, signalListeningDefinitionStateV1, trimSignalListeningOrphanGroupsV1, type SignalListeningDefinitionAskV1,
+  readSignalListeningMemberSamplesV1, readSignalListeningRedefinitionAnswersV1,
   type SignalListeningCycleV1, type SignalListeningRoundV1, type SignalListeningStoredOrphanGroupV1,
 } from "@noisia/db";
 import {
@@ -21,6 +22,7 @@ import {
   signalListeningChecksDefinitionsV1, signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningProposedTopicsV1,
   signalListeningReviewOutputAfterCheckV1, signalListeningGroupsAfterReviewV1, signalListeningSetAsideGroupsV1, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
   type SignalListeningDefinitionCheckV1, type SignalListeningDefinitionVerdictV1, type SignalListeningReviewResultV1, type SignalListeningRewordingV1,
+  decideSignalListeningRedefinitionsV1, signalListeningRedefinedTopicsV1, type SignalListeningRedefinitionCheckV1,
 } from "@noisia/query-engine";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -263,6 +265,10 @@ export type ListeningDefinitionCheckV1 = {
  * 3. A rewritten definition is asked over A again (reported) and over sample B, which nobody saw (decisive). A
  *    definition that stood is asked over B too, to report how it holds further from the centre of its group.
  * 4. A topic that fails, that could not be checked, or that nobody answered about is not created.
+ *
+ * A redefinition is checked in the first pass too, on a sample of the topic's own confirmed members that the review
+ * did not read: it is applied when it keeps enough of them, and otherwise the topic keeps the wording it had. It is
+ * never rewritten, and each topic is decided on its own sample, whatever happens to the twin it was contrasted with.
  */
 export async function checkListeningDefinitionsV1(args: { database: Database; cycle: SignalListeningCycleV1; round: SignalListeningRoundV1;
   groups: SignalListeningStoredOrphanGroupV1[]; output: unknown; apply: (output: unknown) => SignalListeningReviewResultV1; reviewer: ListeningReviewerV1;
@@ -270,17 +276,24 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
   const { database, cycle, round } = args, rule = cycle.policy.definition_check;
   if (!rule || !signalListeningChecksDefinitionsV1(cycle.policy)) return { output: args.output, uncreated: new Map(), receipt: null };
   const state = signalListeningDefinitionStateV1(round);
-  type Stored = { checks: SignalListeningDefinitionCheckV1[]; reworded: Record<string, SignalListeningRewordingV1> };
+  type Stored = { checks: SignalListeningDefinitionCheckV1[]; reworded: Record<string, SignalListeningRewordingV1>; redefinitions?: SignalListeningRedefinitionCheckV1[] };
   const finish = (result: Stored): ListeningDefinitionCheckV1 => {
     const uncreated = new Map(result.checks.flatMap(check => check.verdict === "passed" || check.verdict === "passed_rewritten" ? [] : [[check.topic_key, check.verdict] as const]));
     const reworded = new Map(result.checks.flatMap(check => check.verdict === "passed_rewritten" && result.reworded[check.topic_key] ? [[check.topic_key, result.reworded[check.topic_key]!] as const] : []));
-    return { output: signalListeningReviewOutputAfterCheckV1(args.output, { reworded, dropped: new Set(uncreated.keys()) }), uncreated, receipt: result as unknown as Record<string, unknown> };
+    const kept_previous = new Set((result.redefinitions ?? []).filter(item => item.verdict !== "applied").map(item => item.topic_key));
+    return { output: signalListeningReviewOutputAfterCheckV1(args.output, { reworded, dropped: new Set(uncreated.keys()), kept_previous }), uncreated,
+      receipt: result as unknown as Record<string, unknown> };
   };
   if (state.result) return finish(state.result as unknown as Stored);
-  const proposed = signalListeningProposedTopicsV1(round.catalog, args.apply(args.output).catalog);
-  // A review that creates nothing has nothing to check: nothing is asked and nothing is stored on its own.
-  if (!proposed.length) return finish({ checks: [], reworded: {} });
+  const applied = args.apply(args.output).catalog, proposed = signalListeningProposedTopicsV1(round.catalog, applied);
+  const redefined = rule.redefinition_min_kept === undefined ? [] : signalListeningRedefinedTopicsV1(round.catalog, applied);
+  // A review that creates and redefines nothing has nothing to check: nothing is asked and nothing is stored on its own.
+  if (!proposed.length && !redefined.length) return finish({ checks: [], reworded: {} });
   const configuration = await readSignalListeningCycleConfigurationV1(database, cycle), language = configuration.candidate_language;
+  // Each redefined topic is asked its new wording over members it confirmed under the old one.
+  const memberSamples = await readSignalListeningMemberSamplesV1(database, cycle, round, redefined.map(topic => topic.topic_key), rule.sample);
+  const asksRedefined = redefined.flatMap(topic => (memberSamples.get(topic.topic_key)?.roots.length ?? 0) >= rule.min_sample
+    ? [{ topic_key: topic.topic_key, wording: signalListeningTopicWordingV1(topic, language), roots: memberSamples.get(topic.topic_key)!.roots }] : []);
   const topics = proposed.map(topic => {
     const samples = signalListeningDefinitionSamplesV1(args.groups, topic.orphan_group_keys, rule);
     return { topic, samples, checkable: samples.available >= rule.min_sample && samples.a.length > 0,
@@ -301,7 +314,7 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
     return run.status === "queued" || run.status === "running" ? "waiting" : "ready";
   };
   const asks1 = checkable.map(item => ({ topic_key: item.topic.topic_key, wording: signalListeningTopicWordingV1(item.topic, language), roots: item.samples.a }));
-  if (await pass(1, asks1) === "waiting") return "waiting";
+  if (await pass(1, [...asks1, ...asksRedefined]) === "waiting") return "waiting";
   const first = await readSignalListeningDefinitionAnswersV1(database, cycle, asks1, rule.shown);
   const failing = signalListeningDefinitionsToRewriteV1(rule, asks1.map(ask => ({ topic_key: ask.topic_key, a: first.get(ask.topic_key) ?? null })));
   if (failing.length && !state.rewrite) {
@@ -346,7 +359,10 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
       sample_a: item.samples.a.length, sample_b: item.samples.b.length, a_before: item.checkable ? count(first, key) : null,
       a_after: rewritten ? count(afterA, key) : null, b: count(overB, key), rewritten };
   }) });
-  await recordSignalListeningDefinitionResultV1(database, cycle, round, { checks, reworded: Object.fromEntries(rewordings),
+  const kept = await readSignalListeningRedefinitionAnswersV1(database, cycle, round, asksRedefined);
+  const redefinitions = decideSignalListeningRedefinitionsV1({ rule, topics: redefined.map(topic => ({ topic_key: topic.topic_key,
+    members: memberSamples.get(topic.topic_key)?.members ?? 0, sample: memberSamples.get(topic.topic_key)?.roots.length ?? 0, answered: kept.get(topic.topic_key) ?? null })) });
+  await recordSignalListeningDefinitionResultV1(database, cycle, round, { checks, reworded: Object.fromEntries(rewordings), redefinitions,
     min_approval: rule.min_approval, rewrite_cost_micro_usd: state.rewrite?.cost_micro_usd ?? 0, ...(state.rewrite?.error ? { rewrite_error: state.rewrite.error } : {}) });
   return "again";
 }
