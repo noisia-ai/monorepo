@@ -265,3 +265,26 @@ test("a topic an earlier round dropped for purity is left out of what a post is 
   const plain = await scanSignalListeningPlacementsV1(older.database, { ...cycle, policy: { ...cycle.policy, purity } }, third);
   assert.deepEqual([plain!.closed_by_purity, plain!.eligible, older.sent.some(item => item.sql.startsWith("SELECT round_no,catalog,evidence#>"))], [null, 3, false]);
 });
+
+test("the posts a redefinition under the floor let go are counted apart from the other redefinitions", async () => {
+  const catalog = [worded("price", "category"), worded("nutrition", "category")];
+  const script = () => scripted(sql => sql.includes("category_roots") && !sql.includes("in_figurative") && !sql.includes("held_at_start") ? [{ roots: 20, category_roots: 10, orphan_roots: 6, orphan_roots_probable: 5 }]
+    : sql.includes("in_figurative") ? [{ category_topic_roots: 3, placed_roots: 4, figurative_roots: 0 }]
+    // Round 2's review reworded nutrition because its own members did not fit it; round 1 decided nothing.
+    : sql.includes("under_floor_redefined") ? [{ id: "r1", round_no: 1, created_at: "2026-12-05 10:00:00+00", keys: ["price", "nutrition"], groups: null, members: null, under_floor_redefined: null },
+      { id: "r2", round_no: 2, created_at: "2026-12-05 10:10:00+00", keys: ["price", "nutrition"], groups: null, members: null, under_floor_redefined: ["nutrition"] },
+      { id: "r3", round_no: 3, created_at: "2026-12-05 10:20:00+00", keys: ["price", "nutrition"], groups: null, members: null, under_floor_redefined: null }]
+    : sql.includes("held_at_start") ? [{ by_placement: 1, by_new_topics: 0, from_orphans: 1, lost: 9, noise_orphans: 0, uncreated_orphans: 0 }]
+    : sql.includes("answer_fell") ? [{ pair_decision: 1, redefinition: 2, topic_gone: 0, under_floor: 6 }] : []);
+  const db = script();
+  const evidence = await measureSignalListeningRoundV1(db.database, cycle, { id: "r3", round_no: 3, catalog: catalog as never });
+  assert.deepEqual(evidence.gained!.lost_by, { pair_decision: 1, redefinition: 2, topic_gone: 0, under_floor: 6 });
+  const causes = db.sent.find(item => item.sql.includes("answer_fell"))!;
+  assert.deepEqual(causes.params.at(-1), ["nutrition"], "the topics a review of this loop reworded under the floor");
+  assert.match(causes.sql, /NOT valid\.own AND started\.topic_key=ANY\(\$8::text\[\]\)/u, "a post whose answer fell with the new wording of one of them");
+  assert.match(causes.sql, /NOT decided_out AND answer_fell AND NOT under_floor\)\)::int redefinition/u, "and it is not counted with the other redefinitions");
+  // A loop stored before the rule keeps the three causes it always gave, with every reworded topic in `redefinition`.
+  const { under_floor_min_kept: _low, ...check } = cycle.policy.definition_check!;
+  const older = await measureSignalListeningRoundV1(script().database, { ...cycle, policy: { ...cycle.policy, definition_check: check } } as never, { id: "r3", round_no: 3, catalog: catalog as never });
+  assert.deepEqual(older.gained!.lost_by, { pair_decision: 1, redefinition: 8, topic_gone: 0 });
+});

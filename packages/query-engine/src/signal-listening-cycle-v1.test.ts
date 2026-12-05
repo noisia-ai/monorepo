@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { applySignalListeningReviewV1, applySignalListeningRuleMergesV1, buildSignalListeningReviewPayloadV1, signalListeningPairQuestionV1, signalListeningPairVerdictV1, clusterSignalListeningOrphansV1, decideSignalListeningCycleStopV1,
   signalListeningReviewCostMicroUsdV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 as policy, validateSignalListeningCatalogV1,
-  buildSignalListeningPurityBatchesV1, decideSignalListeningPurityV1, signalListeningFisherOneSidedV1, signalListeningPurityClosedTopicsV1, readSignalListeningPurityVerdictsV1, signalListeningOrphanExamplesV1, signalListeningPlacementOptionsV1,
+  buildSignalListeningPurityBatchesV1, decideSignalListeningPurityV1, signalListeningFisherOneSidedV1, signalListeningPurityClosedTopicsV1,
+  signalListeningBinomialLowerTailV1, signalListeningControlCandidatesV1, signalListeningUnstableReadingsV1, readSignalListeningPurityVerdictsV1, signalListeningOrphanExamplesV1, signalListeningPlacementOptionsV1,
   signalListeningPlacementQuestionV1, signalListeningRequiredOrphanGroupsV1, SIGNAL_LISTENING_PLACEMENT_NONE_V1, SIGNAL_LISTENING_PURITY_SCHEMA_V1, SIGNAL_LISTENING_REVIEW_SCHEMA_V1,
   SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_ROUND_LIMIT_V1, signalListeningClosingPlacementV1, SIGNAL_LISTENING_REVIEW_SCHEMA_ORPHANS_V1,
   SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, signalListeningCatchAllTopicV1, signalListeningReviewPromptV1,
@@ -648,4 +649,50 @@ test("a topic that lost its batch for purity takes no placements in later rounds
   // A topic folded into another is closed through its heir.
   assert.deepEqual(signalListeningPlacementOptionsV1(place, [{ topic_key: "old", probability: 0.9, ok: false }, standing[1]!], key => key === "old" ? ["deals"] : [key], closed), ["price"]);
   assert.equal(policy.purity!.close_rejected, true);
+});
+
+test("a topic is under the floor only when both halves of its control, thirty posts, are clearly under it", () => {
+  const rule = policy.purity!;
+  assert.deepEqual([rule.under_floor, rule.unstable_reading, rule.floor], [{ min_judged: 30, p_value: 0.1 }, { min_moved: 5, min_shared: 12 }, 0.7]);
+  // The exact lower tail against the floor, on the readings of the loop that asked for the rule.
+  const tail = (yes: number, judged: number) => Number(signalListeningBinomialLowerTailV1(yes, judged, 0.7).toFixed(4));
+  assert.deepEqual([tail(19, 45), tail(24, 45), tail(21, 30), tail(9, 15), tail(7, 15)], [0.0001, 0.0135, 0.5685, 0.2784, 0.05]);
+  assert.equal(signalListeningBinomialLowerTailV1(0, 0, 0.7), 1);
+  const decide = (control: number, more: number | null, purity = rule) => {
+    const side = (name: "sample" | "control" | "control_more", size: number) => Array.from({ length: size }, (_, index) => ({ id: `${name}${index}`, topic_key: "nutrition", root_id: `${name}${index}`, side: name }));
+    const own = [...side("sample", 15), ...side("control", 15), ...(more === null ? [] : side("control_more", 15))];
+    const yes = (item: (typeof own)[number]) => Number(item.id.replace(/\D+/gu, "")) < (item.side === "sample" ? 15 : item.side === "control" ? control : more!);
+    return decideSignalListeningPurityV1({ policy: purity, items: own, topics: [{ topic_key: "nutrition", kind: "placed", members: 800, placed: 90 }],
+      verdicts: new Map(own.map(item => [item.id, yes(item) ? "yes" as const : "partial" as const])) }).topics[0]!;
+  };
+  const read = (topic: ReturnType<typeof decide>) => [topic.control.yes, topic.control_more?.yes ?? null, topic.under_floor ? [topic.under_floor.judged, topic.under_floor.yes, Number(topic.under_floor.p_value.toFixed(4))] : null];
+  // Fifteen posts alone say nothing, however low they read: the same fifteen read 6, 14 and 4 yes in three rounds.
+  assert.deepEqual(read(decide(5, null)), [5, null, null]);
+  // With the other half read: 10 of 30 is clearly under the floor.
+  assert.deepEqual(read(decide(5, 5)), [5, 5, [30, 10, 0]]);
+  // A first half that read low and a second that read well: 21 of 30 is the floor itself, and 19 of 30 is not clearly under it.
+  assert.deepEqual(read(decide(9, 12)), [9, 12, null]);
+  assert.deepEqual(read(decide(9, 10)), [9, 10, null], "63 % of thirty, p 0.27: chance could give it");
+  assert.deepEqual(read(decide(7, 9)), [7, 9, [30, 16, 0.0401]]);
+  // It marks the topic and nothing else: the batch placed in it is decided as before, on the first half of the control.
+  const marked = decide(5, 5);
+  assert.deepEqual([marked.kept, marked.reason, marked.control_yes_rate, marked.withdrawn ?? false], [true, "fits_like_control", 5 / 15, false]);
+  // The topics whose other half is judged: a first reading under the floor. A loop stored before the rule extends none.
+  const first = [{ topic_key: "low", kind: "placed" as const, control: { judged: 15, yes: 9, partial: 0 }, control_yes_rate: 0.6 },
+    { topic_key: "fine", kind: "placed" as const, control: { judged: 15, yes: 11, partial: 0 }, control_yes_rate: 11 / 15 },
+    { topic_key: "none", kind: "placed" as const, control: { judged: 0, yes: 0, partial: 0 }, control_yes_rate: null },
+    { topic_key: "fresh", kind: "new" as const, control: { judged: 0, yes: 0, partial: 0 }, control_yes_rate: null }];
+  assert.deepEqual(signalListeningControlCandidatesV1(rule, first), ["low"]);
+  const { under_floor: _rule, ...before } = rule;
+  assert.deepEqual([signalListeningControlCandidatesV1(before, first), read(decide(5, 5, before))], [[], [5, 5, null]]);
+});
+
+test("a control that reads very differently on the same posts in two rounds is marked as an unstable reading", () => {
+  const rule = policy.purity!.unstable_reading!;
+  const reading = (yes: number, size = 15, from = 0) => new Map(Array.from({ length: size }, (_, index) => [`m${from + index}`, index < yes ? "yes" as const : "partial" as const]));
+  const marked = signalListeningUnstableReadingsV1({ rule, now: new Map([["support", reading(4)], ["price", reading(13)], ["trade", reading(4, 15, 6)], ["new", reading(2)]]),
+    before: new Map([["support", reading(14)], ["price", reading(15)], ["trade", reading(15)]]) });
+  // 14 of 15 and then 4 of 15 on the same posts: marked. Two posts moved: not. Only nine posts in common: not compared.
+  assert.deepEqual([...marked], [["support", { shared: 15, yes_before: 14, yes_now: 4 }]]);
+  assert.equal(signalListeningUnstableReadingsV1({ rule: undefined, now: new Map([["support", reading(4)]]), before: new Map([["support", reading(14)]]) }).size, 0);
 });

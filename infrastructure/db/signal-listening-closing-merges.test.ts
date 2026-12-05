@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { markSignalListeningTestedGroupsV1, signalListeningBaseConfigurationV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
+import { readSignalListeningUnderFloorV1 } from "./signal-listening-edits";
 import { beginSignalListeningRewriteV1, createSignalListeningDefinitionSourceV1, readSignalListeningTestedGroupsV1, recordSignalListeningRewriteV1, refreshSignalListeningSetAsideV1, setAsideSignalListeningCycleV1,
   signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
 
@@ -197,4 +198,34 @@ test("a group tested under another configuration is proposed again; under the sa
   assert.deepEqual(await marked("cfg1"), { shared: 90, share: 0.9 }, "the same way of asking: the group was tested, and is not proposed");
   // A configuration that gives the classifier something else to read (the post it answers, say) tested nothing yet.
   assert.equal(await marked("cfg2"), null);
+});
+
+test("the map the team reads marks a topic under the floor only by the last control read with the wording it has", async () => {
+  const worded = (key: string, definition: string) => ({ topic_key: key, localization: { original_language: "es", original: { name: key, definition: `es ${definition}` },
+    en: { name: key, definition }, es: { name: key, definition: `es ${definition}` } }, domain: "category", theme_key: null, origin: "agent", human_locked: false, source_topic_keys: [], orphan_group_keys: [] });
+  const read = (key: string, under: boolean) => ({ topic_key: key, kind: "placed", members: 800, placed: 90, sample: { judged: 15, yes: 9, partial: 0 }, control: { judged: 15, yes: 5, partial: 0 },
+    sample_yes_rate: 0.6, control_yes_rate: 1 / 3, kept: false, reason: "below_floor", ...(under ? { under_floor: { judged: 30, yes: 10, p_value: 0.0001 } } : {}) });
+  const rounds = [{ round_no: 2, catalog: [worded("nutrition", "v1"), worded("figure", "v1")], purity_topics: [read("nutrition", true), read("figure", true)] },
+    { round_no: 3, catalog: [worded("nutrition", "v1"), worded("figure", "v2")], purity_topics: null }];
+  const sent: Call[] = [];
+  const client = { query: async (sql: string, params: unknown[] = []) => { sent.push({ sql: sql.replace(/\s+/gu, " ").trim(), params }); return { rows: rounds, rowCount: rounds.length }; } } as never;
+  // nutrition keeps the wording it was read with; figure was reworded by the review after that round.
+  const map = { cycle_id: "c1", catalog: rounds[1]!.catalog as never, policy: SIGNAL_LISTENING_CYCLE_POLICY_V1 };
+  const under = await readSignalListeningUnderFloorV1(client, map, { can_edit_topics: true });
+  assert.deepEqual([...under].map(([key, topic]) => [key, topic.judged, topic.yes, topic.measured_in_round]), [["nutrition", 30, 10, 2]]);
+  assert.deepEqual(sent[0]!.params, ["c1"]);
+  assert.match(sent[0]!.sql, /AND EXISTS\(SELECT 1 FROM signal_listening_rounds marked .* read \? 'under_floor'\)/u, "the rounds are read only when one of them marked a topic");
+  // A map none of whose rounds marked anything reads nothing more and marks nothing.
+  const none = await readSignalListeningUnderFloorV1({ query: async () => ({ rows: [], rowCount: 0 }) } as never, map, { can_edit_topics: true });
+  assert.equal(none.size, 0);
+  // A reader who may not edit topics gets no mark, and nothing is read for them: the mark carries how many posts a judge
+  // read and how many fit, which nobody outside the team sees.
+  const asked: string[] = [];
+  const viewer = await readSignalListeningUnderFloorV1({ query: async (sql: string) => { asked.push(sql); return { rows: rounds, rowCount: rounds.length }; } } as never, map, { can_edit_topics: false });
+  assert.deepEqual([viewer.size, asked.length], [0, 0]);
+  // A loop stored before the rule has no mark to read.
+  const { under_floor: _rule, ...purity } = SIGNAL_LISTENING_CYCLE_POLICY_V1.purity!;
+  const older = await readSignalListeningUnderFloorV1({ query: async (sql: string) => { asked.push(sql); return { rows: rounds, rowCount: rounds.length }; } } as never,
+    { ...map, policy: { ...SIGNAL_LISTENING_CYCLE_POLICY_V1, purity } }, { can_edit_topics: true });
+  assert.deepEqual([older.size, asked.length], [0, 0]);
 });

@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SignalListeningCycleV1, SignalListeningRoundV1 } from "@noisia/db";
-import { signalListeningBaseConfigurationV1, signalListeningReviewCostMicroUsdV1, signalListeningReviewPromptV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
+import { signalListeningBaseConfigurationV1, signalListeningReviewCostMicroUsdV1, signalListeningReviewPromptV1, signalListeningUnderFloorTopicsV1,
+  SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
 import { createSonnetListeningReviewerV1, ListeningReviewErrorV1, placeListeningOrphansV1, stepSignalListeningCycleV1, type ListeningReviewerV1 } from "./signal-listening-cycle-job";
 
 type Sent = { model: string; max_tokens: number; system: string; thinking: unknown; output_config: { format: { type: string; schema: unknown } };
@@ -62,7 +63,8 @@ const members = { price: ["m1", "m2", "m3"], bitter: ["n1", "n2", "n3"] } as Rec
 function placementDatabase(options: { already_decided?: number; out_of_attempts?: boolean;
   /** Every orphan answers that none of its topics fits: the round places nothing. */ none?: boolean;
   /** The round also holds `fresh`, a topic the last review created, with members of its own. */ fresh?: boolean;
-  /** What the earlier rounds of the loop recorded: their map and how purity decided each batch. */ earlier?: unknown[] } = {}) {
+  /** What the earlier rounds of the loop recorded: their map and how purity decided each batch. */ earlier?: unknown[];
+  /** The members a topic confirmed on its own, when the test needs more of them than the three it has by default. */ members_of?: Record<string, string[]> } = {}) {
   const sent: Array<{ sql: string; params: unknown[] }> = [];
   const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
   const names = [...orphans.price!, ...orphans.bitter!];
@@ -81,7 +83,7 @@ function placementDatabase(options: { already_decided?: number; out_of_attempts?
     if (sql.startsWith("SELECT id::text,question_digest FROM signal_listening_questions")) return (params[1] as string[]).map(question_digest => ({ id: "500", question_digest }));
     if (sql.includes("choice,encode(input_sha,'hex') input_sha FROM signal_listening_answers")) return names.map(name => ({ root_id: root(name), question_id: "500",
       choice: options.none ? "none" : name.startsWith("a") ? "price" : "bitter", input_sha: sha(name) }));
-    if (sql.startsWith("WITH wanted AS")) return (params[2] as string[]).flatMap(topic_key => (topic_key === "fresh" ? ["f1", "f2", "f3"] : members[topic_key] ?? []).map(name => ({ topic_key,
+    if (sql.startsWith("WITH wanted AS")) return (params[2] as string[]).flatMap(topic_key => (topic_key === "fresh" ? ["f1", "f2", "f3"] : options.members_of?.[topic_key] ?? members[topic_key] ?? []).map(name => ({ topic_key,
       members: topic_key === "price" ? 100 : topic_key === "fresh" ? 40 : 50, root_id: root(name), text: `member ${name}` })));
     if (sql.startsWith("SELECT root_id::text root_id,left(text,$4::int) text")) return (params[2] as string[]).map(root_id => ({ root_id, text: `placed ${root_id}` }));
     if (sql.includes("purity_attempts") && sql.includes("RETURNING")) return options.out_of_attempts ? [] : [{ attempts: 1 }];
@@ -302,8 +304,8 @@ test("a topic that lost its batch for purity is not placed in or judged again in
   const open = placementDatabase({ earlier: [{ round_no: 2, catalog: reworded, purity_topics: [dropped] }] }), again = judge();
   const judged = await placeListeningOrphansV1({ database: open.database, cycle, round: third(), previous: { ...previous, id: "r2", round_no: 2 } as never, reviewer: again.reviewer, budget_micro_usd: 5_000_000 });
   assert.deepEqual([judged!.placement.closed_by_purity, judged!.placement.topics.map(topic => topic.topic_key)], [[], ["bitter", "price"]]);
-  // A loop stored before the rule places in every topic, and its receipt keeps the shape it had.
-  const { close_rejected: _rule, ...purity } = policy.purity!;
+  // A loop stored before the rules places in every topic, reads no earlier round, and its receipt keeps the shape it had.
+  const { close_rejected: _rule, under_floor: _floor, ...purity } = policy.purity!;
   const older = placementDatabase({ earlier: [{ round_no: 2, catalog, purity_topics: [dropped] }] });
   const before = await placeListeningOrphansV1({ database: older.database, cycle: { ...cycle, policy: { ...policy, purity } } as never, round: third(), previous: { ...previous, id: "r2", round_no: 2 } as never,
     reviewer: judge().reviewer, budget_micro_usd: 5_000_000 });
@@ -349,4 +351,78 @@ test("a review is neither shown nor asked about a group that was already tested,
   const trimmed = sent.find(item => item.sql.startsWith("UPDATE signal_listening_rounds SET orphan_groups=$2::jsonb"))!;
   assert.deepEqual((JSON.parse(trimmed.params[1] as string) as Array<{ group_key: string; members: string[]; tested?: unknown }>).map(group => [group.group_key, group.members.length, group.tested ?? null]),
     [["orphans_1", 300, { shared: 270, share: 0.9 }], ["orphans_2", 200, null]]);
+});
+
+test("a control that reads under the floor has its other half judged in the same round, and both halves say whether the topic is under it", async () => {
+  // bitter has thirty members of its own; the judge finds that none of them fits it.
+  const many = Array.from({ length: 30 }, (_, index) => `n${String(index + 1).padStart(2, "0")}`);
+  const db = placementDatabase({ members_of: { bitter: many } }), calls: Array<{ payload: string }> = [];
+  const reviewer: ListeningReviewerV1 = async request => { calls.push(request);
+    const { posts } = JSON.parse(request.payload) as { posts: Array<{ id: string; topic: string; text: string }> };
+    return { model: "claude-sonnet-4-6", usage: { input_tokens: 10_000, output_tokens: 1_000 }, output: { verdicts: posts.map(post => ({ id: post.id, fit: post.topic === "bitter" ? "no" : "yes" })) } }; };
+  const record = await placeListeningOrphansV1({ database: db.database, cycle, round: round(), previous, reviewer, budget_micro_usd: 5_000_000 });
+  assert.equal(calls.length, 2, "one more call, for the other half of the control of the topic that read low");
+  const second = JSON.parse(calls[1]!.payload) as { topics: Array<{ key: string }>; posts: Array<{ topic: string; text: string }> };
+  assert.deepEqual([second.topics.map(topic => topic.key), second.posts.length, second.posts.every(post => post.text.startsWith("member n"))], [["bitter"], 15, true]);
+  // The posts of the second half are not the ones already read.
+  const firstRead = new Set((JSON.parse(calls[0]!.payload) as { posts: Array<{ text: string }> }).posts.map(post => post.text));
+  assert.equal(second.posts.some(post => firstRead.has(post.text)), false);
+  const bitter = record!.purity!.topics.find(topic => topic.topic_key === "bitter")!, price = record!.purity!.topics.find(topic => topic.topic_key === "price")!;
+  assert.deepEqual([bitter.control, bitter.control_more, bitter.under_floor?.judged, bitter.under_floor?.yes], [{ judged: 15, yes: 0, partial: 0 }, { judged: 15, yes: 0, partial: 0 }, 30, 0]);
+  assert.ok(bitter.under_floor!.p_value < 0.0001);
+  assert.deepEqual([price.control_more ?? null, price.under_floor ?? null], [null, null], "a control that reads well is not extended");
+  // Both calls are paid like any other: reserved, stored, settled. And counted.
+  const charges = db.sent.filter(item => isCharge(item.sql)).map(item => item.params[1]), cost = signalListeningReviewCostMicroUsdV1({ input_tokens: 10_000, output_tokens: 1_000 });
+  assert.deepEqual([charges, record!.purity!.calls, record!.purity!.cost_micro_usd], [[reserve, cost - reserve, reserve, cost - reserve], 2, 2 * cost]);
+  // Each stored answer carries what it judged: the post, the topic and the side behind every id.
+  const stored = db.sent.filter(item => isStored(item.sql)).map(item => JSON.parse(item.params[2] as string) as { items: Array<{ id: string; root_id: string; topic_key: string; side: string }> });
+  assert.deepEqual(stored.map(answer => [answer.items.length, [...new Set(answer.items.map(item => item.side))].sort()]), [[3 + 3 + 2 + 15, ["control", "sample"]], [15, ["control_more"]]]);
+  assert.ok(stored[0]!.items.every(item => /^p\d+$/u.test(item.id) && item.root_id && item.topic_key));
+  // Without room for the extra call the first reading stands, and nothing is said about the floor.
+  const short = placementDatabase({ members_of: { bitter: many } }), again: unknown[] = [];
+  const tight = await placeListeningOrphansV1({ database: short.database, cycle, round: round(), previous, budget_micro_usd: reserve + 10,
+    reviewer: async request => { again.push(request); return reviewer(request); } });
+  assert.equal(again.length, 1);
+  assert.deepEqual([tight!.purity!.topics.find(topic => topic.topic_key === "bitter")!.control_more ?? null, tight!.purity!.topics.find(topic => topic.topic_key === "bitter")!.under_floor ?? null], [null, null]);
+});
+
+test("a control read very differently from the round before, on the same posts and wording, is marked and decides nothing", async () => {
+  const many = Array.from({ length: 15 }, (_, index) => `m${String(index + 1).padStart(2, "0")}`);
+  // The round before read the fifteen members of price and found that all of them fit.
+  const before = { ...previous, review: { purity_answers: { purity_before: { cost_micro_usd: 1, output: { verdicts: many.map((_, index) => ({ id: `p${index + 1}`, fit: "yes" })) },
+    items: many.map((name, index) => ({ id: `p${index + 1}`, topic_key: "price", root_id: root(name), side: "control" })) } } } } as unknown as SignalListeningRoundV1;
+  // Now the judge accepts nine of the same fifteen.
+  const reviewer: ListeningReviewerV1 = async request => { const { posts } = JSON.parse(request.payload) as { posts: Array<{ id: string; topic: string; text: string }> };
+    return { model: "claude-sonnet-4-6", usage: { input_tokens: 10_000, output_tokens: 1_000 },
+      output: { verdicts: posts.map(post => ({ id: post.id, fit: post.topic === "price" && /member m(1[0-5])$/u.test(post.text) ? "partial" : "yes" })) } }; };
+  const db = placementDatabase({ members_of: { price: many } });
+  const record = await placeListeningOrphansV1({ database: db.database, cycle, round: round(), previous: before, reviewer, budget_micro_usd: 5_000_000 });
+  const price = record!.purity!.topics.find(topic => topic.topic_key === "price")!;
+  assert.deepEqual(price.unstable_reading, { against_round: 1, shared: 15, yes_before: 15, yes_now: 9 });
+  assert.deepEqual([price.kept, price.control_yes_rate, price.under_floor ?? null], [true, 0.6, null], "the batch is decided as always; fifteen posts do not put a topic under the floor");
+  assert.equal(record!.purity!.topics.find(topic => topic.topic_key === "bitter")!.unstable_reading, undefined);
+  // A topic asked with another wording than before is not compared: the reading changed because the question did.
+  const reworded = { ...before, catalog: [{ ...catalog[0]!, localization: { ...catalog[0]!.localization, en: { name: "price", definition: "As it read before." } } }, catalog[1]!] } as unknown as SignalListeningRoundV1;
+  const other = await placeListeningOrphansV1({ database: placementDatabase({ members_of: { price: many } }).database, cycle, round: round(), previous: reworded, reviewer, budget_micro_usd: 5_000_000 });
+  assert.equal(other!.purity!.topics.find(topic => topic.topic_key === "price")!.unstable_reading, undefined);
+});
+
+test("a topic an earlier round found under the floor has both halves of its control read again, also when the first half reads well", async () => {
+  const many = Array.from({ length: 30 }, (_, index) => `m${String(index + 1).padStart(2, "0")}`);
+  // Round 2 found price clearly under the floor, on thirty posts. Now, in round 3, the judge finds that all its members fit.
+  const marked = { topic_key: "price", kind: "placed", members: 100, placed: 3, sample: { judged: 3, yes: 3, partial: 0 }, control: { judged: 15, yes: 5, partial: 0 },
+    control_more: { judged: 15, yes: 5, partial: 0 }, sample_yes_rate: 1, control_yes_rate: 1 / 3, kept: true, reason: "fits_like_control", under_floor: { judged: 30, yes: 10, p_value: 0.0001 } };
+  const third = { ...round(), id: "r3", round_no: 3 } as unknown as SignalListeningRoundV1, before = { ...previous, id: "r2", round_no: 2 } as unknown as SignalListeningRoundV1;
+  const db = placementDatabase({ members_of: { price: many }, earlier: [{ round_no: 2, catalog, purity_topics: [marked] }] }), { calls, reviewer } = judge();
+  const record = await placeListeningOrphansV1({ database: db.database, cycle, round: third, previous: before, reviewer, budget_micro_usd: 5_000_000 });
+  assert.equal(calls.length, 2, "the second half is read although the first read 15 of 15");
+  const price = record!.purity!.topics.find(topic => topic.topic_key === "price")!;
+  assert.deepEqual([price.control, price.control_more, price.under_floor ?? null], [{ judged: 15, yes: 15, partial: 0 }, { judged: 15, yes: 15, partial: 0 }, null]);
+  // Thirty posts that fit: with this round on record the topic is no longer under the floor.
+  assert.deepEqual(signalListeningUnderFloorTopicsV1({ catalog, language: "en", min_judged: policy.purity!.under_floor!.min_judged,
+    rounds: [{ round_no: 2, catalog, purity_topics: [marked as never] }, { round_no: 3, catalog, purity_topics: record!.purity!.topics }] }), []);
+  // A topic without the mark whose first half reads well is read once, as always.
+  const plain = placementDatabase({ members_of: { price: many } }), once = judge();
+  await placeListeningOrphansV1({ database: plain.database, cycle, round: third, previous: before, reviewer: once.reviewer, budget_micro_usd: 5_000_000 });
+  assert.equal(once.calls.length, 1);
 });

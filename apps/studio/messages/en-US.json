@@ -5019,6 +5019,8 @@
       "probableHelp": "Mentions the classifier finds probable but does not confirm. They are kept and not counted.",
       "previousMap": "Previous map (history)",
       "mergedFrom": "{count, plural, one {includes # merged topic} other {includes # merged topics}}",
+      "underFloor": "under the quality floor",
+      "underFloorHelp": "{yes} of {judged} of its own mentions fit its definition. The definition needs a person's review.",
       "destination": "Another topic",
       "choose": "Choose a topic",
       "merge": "Merge this topic into the chosen one",

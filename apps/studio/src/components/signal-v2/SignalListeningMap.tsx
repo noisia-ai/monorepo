@@ -120,7 +120,9 @@ export function SignalListeningMap({ workspaceId, period, segment, refreshKey, o
         <th scope="row" title={topic.definition[language]}>
           {map.can_edit ? <button type="button" className="signal-v2-listening__topic" aria-expanded={open === topic.topic_key}
             onClick={() => setOpen(current => current === topic.topic_key ? null : topic.topic_key)}>{topic.name[language]}</button> : topic.name[language]}
-          {topic.merged_from.length ? <small> · {t("mergedFrom", { count: topic.merged_from.length })}</small> : null}</th>
+          {topic.merged_from.length ? <small> · {t("mergedFrom", { count: topic.merged_from.length })}</small> : null}
+          {/* For the team only: the loop found that the topic's own members do not fit its definition. */}
+          {map.can_edit && topic.under_floor ? <small title={t("underFloorHelp", { yes: topic.under_floor.yes, judged: topic.under_floor.judged })}> · {t("underFloor")}</small> : null}</th>
         <td>{t(`domain.${topic.domain}`)}</td>
         <td>{topic.mentions.toLocaleString()}{topic.probable_mentions ? <small title={t("probableHelp")}> · {t("probable", { count: topic.probable_mentions.toLocaleString() })}</small> : null}</td></tr>,
       open === topic.topic_key ? <tr key={`${topic.topic_key}:edit`}><td colSpan={3} className="signal-v2-listening__edit">

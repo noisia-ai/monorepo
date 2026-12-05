@@ -78,7 +78,18 @@ export type SignalListeningCyclePolicyV1 = {
     /** A topic that lost its batch for purity receives no placements in the later rounds of the same loop, unless the
      * wording it is asked with changed since: the same posts, placed again in the same topic, were judged again every
      * round for the same answer. Absent: every round places in every topic. */
-    close_rejected?: true };
+    close_rejected?: true;
+    /** A topic is under the floor when its own members fit it clearly under `floor`. One control of `sample` posts
+     * cannot say so (the same fifteen posts read 6, 14 and 4 yes in three rounds), so when a control reads under the
+     * floor the other half of the control the base already holds is judged in the same round, in one more call shared
+     * by every such topic. Both halves together decide: at least `min_judged` posts judged, a yes-rate under `floor`,
+     * and a one-sided exact binomial test against `floor` under `p_value`. Absent: no control is extended. */
+    under_floor?: { min_judged: number; p_value: number };
+    /** A control read in two consecutive rounds over the same posts, with the same wording, whose yes moved by
+     * `min_moved` or more is marked as an unstable reading. It only marks: a judge that jumps like that on the same
+     * posts usually means the definition is ambiguous, and that is for a person to see. `min_shared` is how many posts
+     * the two controls must share to be compared. Absent: nothing is marked. */
+    unstable_reading?: { min_moved: number; min_shared: number } };
   /** The definition of every topic a review creates from orphans is asked to the classifier over posts of its own group
    * before the topic is created. Absent: a new topic is created as the review wrote it (loops before this rule). */
   definition_check?: {
@@ -95,6 +106,12 @@ export type SignalListeningCyclePolicyV1 = {
     /** The share of a sample of a topic's own confirmed members that a redefinition must keep to be applied. Under it
      * the topic keeps the wording it had. Absent: redefinitions are applied as the review wrote them. */
     redefinition_min_kept?: number;
+    /** For a topic under the floor (its own members clearly do not fit it) the rule above protects a topic that is
+     * wrong: a redefinition that keeps few of its members may be exactly the right one. Its redefinition is applied when
+     * it keeps at least this share of the sample instead; the members it lets go become orphans and are counted apart.
+     * Under this share it would empty the topic, which no loop does on its own: the topic keeps its wording and is listed
+     * as under the floor, for a person. Absent: a topic under the floor is held to `redefinition_min_kept` like any other. */
+    under_floor_min_kept?: number;
     /** Accepted and rejected posts of sample A a rewrite is shown, per topic and side. */
     shown: number;
     /** What each classifier pass of the check may spend, and what is kept free for the one rewrite of a review. */
@@ -163,12 +180,13 @@ export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePoli
   placement: { min_probability: 0.5, options: 3 },
   purity: { sample: 15, max_drop: 0.05, floor: 0.7, absolute_floor: true as const, text_chars: 700, posts_per_call: 90,
     round_reserve_micro_usd: 1_500_000, call_reserve_micro_usd: 100_000, withdraw_new_from_round: 2, withdraw_unjudged_new: true as const,
-    clearly_below: { p_value: 0.1 }, close_rejected: true as const },
+    clearly_below: { p_value: 0.1 }, close_rejected: true as const, under_floor: { min_judged: 30, p_value: 0.1 },
+    unstable_reading: { min_moved: 5, min_shared: 12 } },
   // Half of the closest posts of its own group: a definition that does not recognise them does not describe the group.
   // A redefinition narrows on purpose, so it may lose some of the topic's members; one that loses more than four in ten
   // of them is emptying the topic, and is not applied.
   definition_check: { sample: 60, min_sample: 20, min_approval: 0.5, min_answered_share: 0.8, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000,
-    rewrite_reserve_micro_usd: 500_000, tested_groups: { min_shared: 0.8 } },
+    rewrite_reserve_micro_usd: 500_000, tested_groups: { min_shared: 0.8 }, under_floor_min_kept: 0.2 },
   stop: { max_rounds: 4 as const, min_improvement: 0.01, improvement_on: "without_category_topic" as const },
 });
 /** How many examples an orphan group of this cohesion is shown with. */
@@ -247,7 +265,10 @@ export type SignalListeningCycleEvidenceV1 = {
   gained?: { by_placement: number; by_new_topics: number; new_topics: number; from_orphans?: number; lost?: number;
     /** Why the lost posts lost their topic: a pair settled against them, their answer fell under the line with the
      * topic's new wording, or their topic is no longer in the round. */
-    lost_by?: { pair_decision: number; redefinition: number; topic_gone: number } };
+    lost_by?: { pair_decision: number; redefinition: number; topic_gone: number;
+      /** Of those whose answer fell with a new wording: the ones let go by a redefinition applied because its topic was
+       * under the floor. Said apart from `redefinition`, which does not count them. From the loops with that rule on. */
+      under_floor?: number } };
   /** The posts a review set aside in this loop, and how many of them are still orphans: groups it sent to `noise`, and
    * groups written for a topic that was not created (its definition failed the check, or could not be checked). */
   set_aside?: { noise: { groups: number; roots: number; still_orphans: number }; uncreated: { groups: number; roots: number; still_orphans: number } };
@@ -288,6 +309,13 @@ export type SignalListeningPurityTopicV1 = {
   sample_yes_rate: number | null; control_yes_rate: number | null;
   /** The one-sided Fisher exact test of the sample's yes against the control's, when the rule compares with it. */
   p_value?: number;
+  /** The other half of the control, judged because the first half read under the floor. */
+  control_more?: { judged: number; yes: number; partial: number };
+  /** Both halves of the control together are clearly under the floor: the topic's own members do not fit it. With how
+   * many were judged, how many fit, and the exact test against the floor. The topic is not taken out for it. */
+  under_floor?: { judged: number; yes: number; p_value: number };
+  /** The same control posts, with the same wording, read very differently in the round before. */
+  unstable_reading?: { against_round: number; shared: number; yes_before: number; yes_now: number };
   /** Whether the placed batch stays. Null for a new topic: it is measured, not decided. */
   kept: boolean | null; reason: SignalListeningPurityReasonV1;
   /** A topic the previous review created whose own members fit it under the floor, or that nobody judged when the rule
@@ -581,7 +609,9 @@ export const SIGNAL_LISTENING_PURITY_SCHEMA_V1 = {
   properties: { verdicts: { type: "array", items: { type: "object", additionalProperties: false, required: ["id", "fit"],
     properties: { id: text, fit: { type: "string", enum: ["yes", "partial", "no"] } } } } },
 } as const;
-export type SignalListeningPuritySampleV1 = "sample" | "control";
+/** `sample`: posts the round placed. `control`: members the topic confirmed on its own. `control_more`: the other half
+ * of the control, judged only when the first half read under the floor. */
+export type SignalListeningPuritySampleV1 = "sample" | "control" | "control_more";
 export type SignalListeningPurityItemV1 = { id: string; topic_key: string; root_id: string; side: SignalListeningPuritySampleV1 };
 export type SignalListeningPurityBatchV1 = { batch_key: string; payload: string; items: SignalListeningPurityItemV1[] };
 /** A deterministic order that does not follow the root, the topic or the side, so the judge cannot tell placed posts from members. */
@@ -636,6 +666,45 @@ export function signalListeningFisherOneSidedV1(sample: { judged: number; yes: n
   for (let x = Math.max(0, yes - control.judged); x <= Math.min(sample.yes, yes); x++) p += Math.exp(logChoose(yes, x) + logChoose(all - yes, sample.judged - x) - total);
   return Math.min(1, p);
 }
+/** The chance of this few yes or fewer among `judged` posts, if the true share of yes were `rate`: the lower tail of the binomial, exact. */
+export function signalListeningBinomialLowerTailV1(yes: number, judged: number, rate: number): number {
+  if (judged <= 0) return 1;
+  const logFactorial = (n: number) => { let sum = 0; for (let i = 2; i <= n; i++) sum += Math.log(i); return sum; };
+  let p = 0;
+  for (let k = 0; k <= Math.min(yes, judged); k++) {
+    p += Math.exp(logFactorial(judged) - logFactorial(k) - logFactorial(judged - k) + k * Math.log(rate) + (judged - k) * Math.log(1 - rate));
+  }
+  return Math.min(1, p);
+}
+/**
+ * The topics whose other half of the control is judged too in a round: those whose first half read under the floor, and
+ * those an earlier round already found under the floor (`marked`). The second are read whole whatever their first half
+ * says: only thirty posts may take away a mark that thirty posts put.
+ */
+export function signalListeningControlCandidatesV1(policy: NonNullable<SignalListeningCyclePolicyV1["purity"]>,
+  topics: Array<Pick<SignalListeningPurityTopicV1, "topic_key" | "kind" | "control" | "control_yes_rate" | "withdrawn">>, marked: ReadonlySet<string> = new Set()): string[] {
+  if (!policy.under_floor) return [];
+  return topics.filter(topic => topic.kind === "placed" && !topic.withdrawn && topic.control.judged > 0 && topic.control_yes_rate !== null
+    && (topic.control_yes_rate < policy.floor || marked.has(topic.topic_key))).map(topic => topic.topic_key).sort();
+}
+/**
+ * The controls that read very differently on the same posts in two consecutive rounds. `now` and `before` hold, by
+ * topic, the verdict of each control post; only topics asked with the same wording both times are given. A topic is
+ * marked when the two readings share at least `min_shared` posts and the yes among those moved by `min_moved` or more.
+ */
+export function signalListeningUnstableReadingsV1(args: { rule: NonNullable<NonNullable<SignalListeningCyclePolicyV1["purity"]>["unstable_reading"]> | undefined;
+  now: Map<string, Map<string, "yes" | "partial" | "no">>; before: Map<string, Map<string, "yes" | "partial" | "no">> }): Map<string, { shared: number; yes_before: number; yes_now: number }> {
+  const marked = new Map<string, { shared: number; yes_before: number; yes_now: number }>();
+  if (!args.rule) return marked;
+  for (const [topic_key, verdicts] of [...args.now].sort(([a], [b]) => a.localeCompare(b))) {
+    const earlier = args.before.get(topic_key);
+    if (!earlier) continue;
+    const shared = [...verdicts.keys()].filter(root => earlier.has(root));
+    const yes_now = shared.filter(root => verdicts.get(root) === "yes").length, yes_before = shared.filter(root => earlier.get(root) === "yes").length;
+    if (shared.length >= args.rule.min_shared && Math.abs(yes_now - yes_before) >= args.rule.min_moved) marked.set(topic_key, { shared: shared.length, yes_before, yes_now });
+  }
+  return marked;
+}
 /**
  * The topics a round places nothing in: an earlier round of the loop dropped their batch for purity (under the floor, or
  * below their control), and they are asked now with the wording they were rejected with. A topic whose wording changed
@@ -680,7 +749,7 @@ export function decideSignalListeningPurityV1(args: { policy: NonNullable<Signal
     return { judged: judged.length, yes: judged.filter(fit => fit === "yes").length, partial: judged.filter(fit => fit === "partial").length };
   };
   const rate = (side: { judged: number; yes: number }) => side.judged ? side.yes / side.judged : null;
-  const topics = [...args.topics].sort((a, b) => a.topic_key.localeCompare(b.topic_key)).map((topic): SignalListeningPurityTopicV1 => {
+  const decideOne = (topic: (typeof args.topics)[number]): SignalListeningPurityTopicV1 => {
     const sample = tally(topic.topic_key, "sample"), control = tally(topic.topic_key, "control");
     const sample_yes_rate = rate(sample), control_yes_rate = rate(control);
     const base = { topic_key: topic.topic_key, kind: topic.kind, members: topic.members, placed: topic.placed, sample, control, sample_yes_rate, control_yes_rate };
@@ -707,6 +776,17 @@ export function decideSignalListeningPurityV1(args: { policy: NonNullable<Signal
     // No worse than a control that is itself poor is not enough: the floor is absolute.
     if (kept && args.policy.absolute_floor && sample_yes_rate < args.policy.floor) return { ...base, kept: false, reason: "below_floor" };
     return { ...base, kept, reason: kept ? "fits_like_control" : "below_control" };
+  };
+  const topics = [...args.topics].sort((a, b) => a.topic_key.localeCompare(b.topic_key)).map((topic): SignalListeningPurityTopicV1 => {
+    const decided = decideOne(topic);
+    // Whether the topic's own members fit it is said apart from what happens to the batch placed in it.
+    if (topic.kind !== "placed") return decided;
+    const more = tally(topic.topic_key, "control_more"), rule = args.policy.under_floor;
+    const read = more.judged ? { ...decided, control_more: more } : decided;
+    const judged = decided.control.judged + more.judged, yes = decided.control.yes + more.yes;
+    if (!rule || judged < rule.min_judged || Math.round((yes / judged - args.policy.floor) * 1000) >= 0) return read;
+    const p_value = signalListeningBinomialLowerTailV1(yes, judged, args.policy.floor);
+    return p_value < rule.p_value ? { ...read, under_floor: { judged, yes, p_value } } : read;
   });
   let before = 0, beforeWeight = 0, after = 0, afterWeight = 0;
   for (const topic of topics) {
@@ -1360,7 +1440,11 @@ export function signalListeningRedefinedTopicsV1(before: SignalListeningCatalogT
   return proposed.filter(topic => was.has(topic.topic_key) && topic.source_topic_keys.length === 1 && topic.source_topic_keys[0] === topic.topic_key
     && JSON.stringify(topic.localization) !== JSON.stringify(was.get(topic.topic_key)!.localization)).sort((x, y) => x.topic_key.localeCompare(y.topic_key));
 }
-export type SignalListeningRedefinitionVerdictV1 = "applied" | "kept_previous" | "too_small_to_validate" | "not_answered";
+export type SignalListeningRedefinitionVerdictV1 = "applied" | "kept_previous" | "too_small_to_validate" | "not_answered"
+  /** Applied although it keeps less than a redefinition must, because the topic's own members did not fit the wording it had. */
+  | "applied_under_floor";
+/** Whether a redefinition changes the wording of its topic. */
+export const signalListeningRedefinitionAppliesV1 = (verdict: SignalListeningRedefinitionVerdictV1) => verdict === "applied" || verdict === "applied_under_floor";
 export type SignalListeningRedefinitionCheckV1 = { topic_key: string;
   /** Members the topic confirmed under its wording before the review, and how many of them were asked the new one. */
   members: number; sample: number;
@@ -1369,20 +1453,62 @@ export type SignalListeningRedefinitionCheckV1 = { topic_key: string;
   /** Of the sample the new wording loses, how many hold another topic by the answers already stored. A narrowing sends
    * its posts to a neighbour; a wording that empties the topic leaves them with nothing. */
   lost: number; lost_with_another_topic: number;
+  /** The topic was under the floor when its redefinition was decided. */
+  under_floor?: true;
   verdict: SignalListeningRedefinitionVerdictV1 };
+/** A topic whose own members clearly do not fit it, as the last control read with its present wording says. */
+export type SignalListeningUnderFloorTopicV1 = { topic_key: string; measured_in_round: number; judged: number; yes: number; p_value: number;
+  /** What became of it in the review that lists it: the verdict of its redefinition, or `none` when the review proposed none. */
+  redefinition?: SignalListeningRedefinitionVerdictV1 | "none" };
+/**
+ * The topics of a map that are under the floor: a round of the loop found both halves of their control clearly under
+ * it, with the wording they are asked with now. The mark is taken away only by evidence as strong as what put it: a
+ * wording that changed since, or a later round that read both halves again (`min_judged` posts or more) and did not
+ * find them clearly under the floor. A later reading of one half alone leaves the mark: the same fifteen posts read 6,
+ * 14 and 4 yes in three rounds, so fifteen posts that read well take nothing back.
+ *
+ * Wordings are compared in `language`. A redefinition rewrites every language of a topic, so any one of them tells
+ * whether the wording changed; the loop compares the one its classifier is asked in, the map read compares English.
+ */
+export function signalListeningUnderFloorTopicsV1(args: {
+  rounds: Array<{ round_no: number; catalog: SignalListeningCatalogTopicV1[]; purity_topics: SignalListeningPurityTopicV1[] | null | undefined }>;
+  catalog: SignalListeningCatalogTopicV1[]; language: "en" | "original";
+  /** How many control posts a reading must have judged to take a mark away: both halves. */
+  min_judged: number }): SignalListeningUnderFloorTopicV1[] {
+  const asked = (catalog: SignalListeningCatalogTopicV1[]) => new Map(catalog.map(topic => { const wording = signalListeningTopicWordingV1(topic, args.language);
+    return [topic.topic_key, JSON.stringify([wording.name, wording.definition])] as const; }));
+  const now = asked(args.catalog), under = new Map<string, SignalListeningUnderFloorTopicV1>();
+  for (const round of [...args.rounds].sort((a, b) => a.round_no - b.round_no)) {
+    const then = asked(round.catalog);
+    for (const topic of round.purity_topics ?? []) {
+      // Only a round that read the topic's control says anything of it.
+      if (topic.kind !== "placed" || !topic.control?.judged || !now.has(topic.topic_key) || now.get(topic.topic_key) !== then.get(topic.topic_key)) continue;
+      if (topic.under_floor) under.set(topic.topic_key, { topic_key: topic.topic_key, measured_in_round: round.round_no, ...topic.under_floor });
+      // Both halves read, and not clearly under the floor: that takes the mark away. One half alone does not.
+      else if (topic.control.judged + (topic.control_more?.judged ?? 0) >= args.min_judged) under.delete(topic.topic_key);
+    }
+  }
+  return [...under.values()].sort((a, b) => a.topic_key.localeCompare(b.topic_key));
+}
 /**
  * Decides each redefinition on a sample of the topic's own confirmed members, none of them an example the review read.
  * The new wording is applied when it keeps at least `redefinition_min_kept` of the sample. Otherwise the topic keeps the
  * wording it had: it is not rewritten. With too few members to tell, or no answer, it keeps it too.
  */
 export function decideSignalListeningRedefinitionsV1(args: { rule: NonNullable<SignalListeningCyclePolicyV1["definition_check"]>;
-  topics: Array<{ topic_key: string; members: number; sample: number; answered: { asked: number; approved: number; lost_with_another_topic: number } | null }> }): SignalListeningRedefinitionCheckV1[] {
-  const min = args.rule.redefinition_min_kept ?? 0;
+  topics: Array<{ topic_key: string; members: number; sample: number; answered: { asked: number; approved: number; lost_with_another_topic: number } | null }>;
+  /** The topics under the floor: their redefinition is held to `under_floor_min_kept` instead. */
+  under_floor?: ReadonlySet<string> }): SignalListeningRedefinitionCheckV1[] {
+  const min = args.rule.redefinition_min_kept ?? 0, low = args.rule.under_floor_min_kept;
   return [...args.topics].sort((x, y) => x.topic_key.localeCompare(y.topic_key)).map(topic => {
     const kept = rateOf(topic.answered), lost = topic.answered ? topic.answered.asked - topic.answered.approved : 0;
-    const base = { topic_key: topic.topic_key, members: topic.members, sample: topic.sample, kept, lost, lost_with_another_topic: topic.answered?.lost_with_another_topic ?? 0 };
+    const under = low !== undefined && Boolean(args.under_floor?.has(topic.topic_key));
+    const base = { topic_key: topic.topic_key, members: topic.members, sample: topic.sample, kept, lost, lost_with_another_topic: topic.answered?.lost_with_another_topic ?? 0,
+      ...(under ? { under_floor: true as const } : {}) };
     if (topic.sample < args.rule.min_sample) return { ...base, verdict: "too_small_to_validate" as const };
     if (!kept || !answeredEnough(topic.answered, topic.sample, args.rule)) return { ...base, verdict: "not_answered" as const };
-    return { ...base, verdict: passes(kept, min) ? "applied" as const : "kept_previous" as const };
+    if (passes(kept, min)) return { ...base, verdict: "applied" as const };
+    // Under the floor the wording it has is the one that is wrong: the new one is applied unless it would empty the topic.
+    return { ...base, verdict: under && passes(kept, low!) ? "applied_under_floor" as const : "kept_previous" as const };
   });
 }

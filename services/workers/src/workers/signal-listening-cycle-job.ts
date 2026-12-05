@@ -7,7 +7,7 @@ import {
   beginSignalListeningReviewV1, chargeSignalListeningCycleV1, claimSignalListeningCycleV1, finishSignalListeningCycleV1, recordSignalListeningReviewAnswerV1, recordSignalListeningClosingMergesV1, lockSignalListeningEditedTopicsV1, signalListeningCarriedClosingMergesV1, getSignalListeningCycleV1, measureSignalListeningRoundV1, openSignalListeningNextRoundV1, readSignalListeningConfirmedCentroidsV1, settleSignalListeningPairChoicesV1,
   listSignalListeningOrphanRootsV1, readSignalListeningCycleConfigurationV1, readSignalListeningRootVectorsV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1,
   requestSignalListeningRoundRunV1, saveSignalListeningOrphanGroupsV1, saveSignalListeningReviewV1, settleSignalListeningRoundRunV1,
-  beginSignalListeningRewriteV1, readSignalListeningTestedGroupsV1, readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
+  beginSignalListeningRewriteV1, readSignalListeningTestedGroupsV1, readSignalListeningPurityReadingsV1, readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
   settleSignalListeningDefinitionPassV1, signalListeningDefinitionStateV1, trimSignalListeningOrphanGroupsV1, type SignalListeningDefinitionAskV1,
   readSignalListeningMemberSamplesV1, readSignalListeningRedefinitionAnswersV1, refreshSignalListeningSetAsideV1,
   type SignalListeningCycleV1, type SignalListeningRoundV1, type SignalListeningStoredOrphanGroupV1,
@@ -21,9 +21,10 @@ import {
   buildSignalListeningRewritePayloadV1, decideSignalListeningDefinitionsV1, markSignalListeningUncreatedGroupsV1, readSignalListeningRewordingsV1,
   signalListeningChecksDefinitionsV1, signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningProposedTopicsV1,
   signalListeningReviewOutputAfterCheckV1, signalListeningGroupsAfterReviewV1, signalListeningSetAsideGroupsV1,
-  addSignalListeningTestedGroupsV1, markSignalListeningTestedGroupsV1, signalListeningOfferedGroupsV1, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
+  addSignalListeningTestedGroupsV1, markSignalListeningTestedGroupsV1, signalListeningOfferedGroupsV1, signalListeningControlCandidatesV1, signalListeningUnstableReadingsV1, type SignalListeningCatalogTopicV1, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
   type SignalListeningDefinitionCheckV1, type SignalListeningDefinitionVerdictV1, type SignalListeningReviewResultV1, type SignalListeningRewordingV1,
   decideSignalListeningRedefinitionsV1, signalListeningRedefinedTopicsV1, type SignalListeningRedefinitionCheckV1,
+  signalListeningRedefinitionAppliesV1, signalListeningUnderFloorTopicsV1, type SignalListeningUnderFloorTopicV1,
 } from "@noisia/query-engine";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -123,9 +124,42 @@ export async function regroupListeningOrphansV1(database: Database, cycle: Signa
 /** What the placement step of a round recorded with it. Its presence is the mark that the step is done. */
 export type ListeningPlacementRecordV1 = { placement: SignalListeningPlacementEvidenceV1; purity?: SignalListeningPurityEvidenceV1 };
 type StoredPurityAnswer = { model?: string; usage?: ListeningReviewUsageV1; cost_micro_usd: number; output?: unknown; error?: string;
+  /** What the call judged: the post, the topic and the side behind each id of the answer. Kept from the loops that
+   * mark unstable readings on, so a verdict can always be traced to its post; answers stored before carry none. */
+  items?: SignalListeningPurityItemV1[];
   /** No answer came back, so whether it was billed is unknown: its reserve stays charged. */
   outcome_unknown?: true };
 const sampleOrder = (root_id: string, topic_key: string) => createHash("sha256").update(`${topic_key}\0${root_id}`).digest("hex");
+type Fit = "yes" | "partial" | "no";
+/** The verdict of each control post, by topic: the first half of the control only, the one every round reads. */
+function controlVerdictsV1(items: SignalListeningPurityItemV1[], verdicts: Map<string, Fit>): Map<string, Map<string, Fit>> {
+  const byTopic = new Map<string, Map<string, Fit>>();
+  for (const item of items) {
+    if (item.side !== "control" || !verdicts.has(item.id)) continue;
+    if (!byTopic.has(item.topic_key)) byTopic.set(item.topic_key, new Map());
+    byTopic.get(item.topic_key)!.set(item.root_id, verdicts.get(item.id)!);
+  }
+  return byTopic;
+}
+/** The same, read from the answers the round before stored with the list of what each call judged. */
+function previousControlVerdictsV1(previous: Pick<SignalListeningRoundV1, "review"> | undefined, topics: Set<string>): Map<string, Map<string, Fit>> {
+  const items: SignalListeningPurityItemV1[] = [], verdicts = new Map<string, Fit>();
+  for (const [batch_key, answer] of Object.entries((previous?.review as { purity_answers?: Record<string, StoredPurityAnswer> } | null)?.purity_answers ?? {})) {
+    if (answer.error || !answer.items) continue;
+    const fits = readSignalListeningPurityVerdictsV1(answer.output, answer.items);
+    for (const item of answer.items) {
+      if (!topics.has(item.topic_key)) continue;
+      items.push({ ...item, id: `${batch_key}/${item.id}` });
+      if (fits.has(item.id)) verdicts.set(`${batch_key}/${item.id}`, fits.get(item.id)!);
+    }
+  }
+  return controlVerdictsV1(items, verdicts);
+}
+/** Whether a topic is asked now with the wording the round before asked it with. */
+function sameWordingV1(before: SignalListeningCatalogTopicV1[], topic: SignalListeningCatalogTopicV1, language: "en" | "original"): boolean {
+  const earlier = before.find(item => item.topic_key === topic.topic_key);
+  return Boolean(earlier) && JSON.stringify(signalListeningTopicWordingV1(earlier!, language)) === JSON.stringify(signalListeningTopicWordingV1(topic, language));
+}
 
 /**
  * Places the orphans of the previous round that were asked to choose a topic in this round, keeping only the batches a
@@ -195,7 +229,8 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
     const stored = { ...((round.review as { purity_answers?: Record<string, StoredPurityAnswer> } | null)?.purity_answers ?? {}) };
     const reserve = policy.call_reserve_micro_usd;
     let budget = args.budget_micro_usd;
-    for (const batch of batches) {
+    // Pays the calls nobody answered yet, within what the round has left. Each answer keeps the list of what it judged.
+    const pay = async (list: typeof batches) => { for (const batch of list) {
       if (stored[batch.batch_key] || budget < reserve) continue;
       // The reserve is charged with the attempt, before the provider is called; a batch out of attempts is not judged.
       if (await beginSignalListeningPurityCallV1(database, cycle, round, batch.batch_key, { max_attempts: MAX_PURITY_ATTEMPTS, reserve_micro_usd: reserve }) === null) continue;
@@ -213,25 +248,49 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
           : { cost_micro_usd: reserve, outcome_unknown: true,
             error: error instanceof ListeningReviewErrorV1 ? error.code : "listening_purity_call_failed" };
       }
+      if (policy.unstable_reading || policy.under_floor) answer = { ...answer, items: batch.items };
       // The answer is stored, and its charge settled from the reserve to its cost, before anything is decided on it.
       await recordSignalListeningPurityAnswerV1(database, cycle, round, batch.batch_key, answer, answer.cost_micro_usd, reserve);
       stored[batch.batch_key] = answer; budget += reserve - answer.cost_micro_usd;
       await args.heartbeat?.();
-    }
+    } };
     // Ids are per call: they are made unique across the calls before the verdicts are counted.
     const items: SignalListeningPurityItemV1[] = [], verdicts = new Map<string, "yes" | "partial" | "no">();
-    for (const batch of batches) {
-      const answer = stored[batch.batch_key], read = answer && !answer.error ? readSignalListeningPurityVerdictsV1(answer.output, batch.items) : new Map();
+    const read = (list: typeof batches) => { for (const batch of list) {
+      const answer = stored[batch.batch_key], fits = answer && !answer.error ? readSignalListeningPurityVerdictsV1(answer.output, batch.items) : new Map();
       for (const item of batch.items) {
         items.push({ ...item, id: `${batch.batch_key}/${item.id}` });
-        if (read.has(item.id)) verdicts.set(`${batch.batch_key}/${item.id}`, read.get(item.id)!);
+        if (fits.has(item.id)) verdicts.set(`${batch.batch_key}/${item.id}`, fits.get(item.id)!);
       }
-    }
+    } };
+    await pay(batches); read(batches);
     const isNew = new Set(created);
-    const decided = decideSignalListeningPurityV1({ policy, items, verdicts, round_no: round.round_no, topics: judged.map(topic_key => ({ topic_key,
+    const decide = () => decideSignalListeningPurityV1({ policy, items, verdicts, round_no: round.round_no, topics: judged.map(topic_key => ({ topic_key,
       kind: byTopic.has(topic_key) ? "placed" as const : "new" as const, created: isNew.has(topic_key),
       members: controls.get(topic_key)?.members ?? 0, placed: byTopic.get(topic_key)?.length ?? 0 })) });
-    const paid = batches.flatMap(batch => stored[batch.batch_key] ? [stored[batch.batch_key]!] : []);
+    let decided = decide(), asked = batches;
+    // A control that read under the floor is not believed on fifteen posts: the other half of it, which the base already
+    // gave, is judged in one more call shared by every such topic, and both halves together say whether the topic's own
+    // members fit it. What is left of the round pays for it; without room, the first reading stands and nothing is said.
+    // A topic an earlier round found under the floor is read whole again: only both halves can take that mark away.
+    const marked = policy.under_floor && round.round_no > 1 ? new Set(signalListeningUnderFloorTopicsV1({ catalog: round.catalog, language: configuration.candidate_language,
+      min_judged: policy.under_floor.min_judged, rounds: await readSignalListeningPurityReadingsV1(database, cycle, round.round_no - 1) }).map(topic => topic.topic_key)) : new Set<string>();
+    const more = signalListeningControlCandidatesV1(policy, decided.topics, marked).flatMap(topic_key => {
+      const posts = (controls.get(topic_key)?.posts ?? []).slice(policy.sample, policy.sample * 2);
+      return posts.length ? [{ topic_key, ...signalListeningTopicWordingV1(catalog.get(topic_key)!, configuration.candidate_language),
+        posts: posts.map(post => ({ ...post, side: "control_more" as const })), weight: controls.get(topic_key)?.members ?? 0 }] : [];
+    });
+    if (more.length) {
+      const extra = buildSignalListeningPurityBatchesV1({ posts_per_call: policy.posts_per_call, topics: more });
+      await pay(extra); read(extra);
+      decided = decide(); asked = [...batches, ...extra];
+    }
+    // The same control posts read very differently in the round before, with the same wording: said, never decided on.
+    const unstable = signalListeningUnstableReadingsV1({ rule: policy.unstable_reading, now: controlVerdictsV1(items, verdicts),
+      before: previousControlVerdictsV1(args.previous ?? undefined, new Set(judged.filter(topic_key => args.previous && sameWordingV1(args.previous.catalog, catalog.get(topic_key)!, configuration.candidate_language)))) });
+    if (unstable.size) decided = { ...decided, topics: decided.topics.map(topic => unstable.has(topic.topic_key)
+      ? { ...topic, unstable_reading: { against_round: args.previous!.round_no, ...unstable.get(topic.topic_key)! } } : topic) };
+    const paid = asked.flatMap(batch => stored[batch.batch_key] ? [stored[batch.batch_key]!] : []);
     purity = { calls: paid.length, failed_calls: paid.filter(answer => answer.error).length, cost_micro_usd: paid.reduce((sum, answer) => sum + answer.cost_micro_usd, 0), ...decided };
     kept = new Set(decided.topics.filter(topic => topic.kept).map(topic => topic.topic_key));
     for (const topic of decided.topics) reasons.set(topic.topic_key, topic.reason);
@@ -286,11 +345,13 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
   const { database, cycle, round } = args, rule = cycle.policy.definition_check;
   if (!rule || !signalListeningChecksDefinitionsV1(cycle.policy)) return { output: args.output, uncreated: new Map(), written_for: new Map(), receipt: null };
   const state = signalListeningDefinitionStateV1(round);
-  type Stored = { checks: SignalListeningDefinitionCheckV1[]; reworded: Record<string, SignalListeningRewordingV1>; redefinitions?: SignalListeningRedefinitionCheckV1[] };
+  type Stored = { checks: SignalListeningDefinitionCheckV1[]; reworded: Record<string, SignalListeningRewordingV1>; redefinitions?: SignalListeningRedefinitionCheckV1[];
+    /** The topics under the floor when the review was decided, and what became of each. */
+    under_floor?: SignalListeningUnderFloorTopicV1[] };
   const finish = (result: Stored): ListeningDefinitionCheckV1 => {
     const uncreated = new Map(result.checks.flatMap(check => check.verdict === "passed" || check.verdict === "passed_rewritten" ? [] : [[check.topic_key, check.verdict] as const]));
     const reworded = new Map(result.checks.flatMap(check => check.verdict === "passed_rewritten" && result.reworded[check.topic_key] ? [[check.topic_key, result.reworded[check.topic_key]!] as const] : []));
-    const kept_previous = new Set((result.redefinitions ?? []).filter(item => item.verdict !== "applied").map(item => item.topic_key));
+    const kept_previous = new Set((result.redefinitions ?? []).filter(item => !signalListeningRedefinitionAppliesV1(item.verdict)).map(item => item.topic_key));
     return { output: signalListeningReviewOutputAfterCheckV1(args.output, { reworded, dropped: new Set(uncreated.keys()), kept_previous }), uncreated,
       written_for: new Map(result.checks.filter(check => uncreated.has(check.topic_key)).map(check => [check.topic_key, check.orphan_group_keys])),
       receipt: result as unknown as Record<string, unknown> };
@@ -298,9 +359,16 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
   if (state.result) return finish(state.result as unknown as Stored);
   const applied = args.apply(args.output).catalog, proposed = signalListeningProposedTopicsV1(round.catalog, applied);
   const redefined = rule.redefinition_min_kept === undefined ? [] : signalListeningRedefinedTopicsV1(round.catalog, applied);
-  // A review that creates and redefines nothing has nothing to check: nothing is asked and nothing is stored on its own.
-  if (!proposed.length && !redefined.length) return finish({ checks: [], reworded: {} });
   const configuration = await readSignalListeningCycleConfigurationV1(database, cycle), language = configuration.candidate_language;
+  // The topics whose own members clearly do not fit the wording they have, by the last control read with that wording.
+  const floor = cycle.policy.purity?.under_floor;
+  const under = rule.under_floor_min_kept === undefined || !floor ? [] : signalListeningUnderFloorTopicsV1({ catalog: round.catalog, language, min_judged: floor.min_judged,
+    rounds: await readSignalListeningPurityReadingsV1(database, cycle, round.round_no) });
+  const listed = (redefinitions: SignalListeningRedefinitionCheckV1[]) => under.length ? { under_floor: under.map(topic => ({ ...topic,
+    redefinition: redefinitions.find(item => item.topic_key === topic.topic_key)?.verdict ?? "none" as const })) } : {};
+  // A review that creates and redefines nothing has nothing to check: nothing is asked and nothing is stored on its own.
+  // A topic under the floor is still listed with it: nobody proposed to reword it, and a person should know.
+  if (!proposed.length && !redefined.length) return finish({ checks: [], reworded: {}, ...listed([]) });
   // Each redefined topic is asked its new wording over members it confirmed under the old one.
   const memberSamples = await readSignalListeningMemberSamplesV1(database, cycle, round, redefined.map(topic => topic.topic_key), rule.sample);
   const asksRedefined = redefined.flatMap(topic => (memberSamples.get(topic.topic_key)?.roots.length ?? 0) >= rule.min_sample
@@ -385,9 +453,9 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
       a_after: rewritten ? count(afterA, key) : null, b: count(overB, key), rewritten, rewrite_failed: failing.includes(key) && !rewritten };
   }) });
   const kept = await readSignalListeningRedefinitionAnswersV1(database, cycle, round, asksRedefined);
-  const redefinitions = decideSignalListeningRedefinitionsV1({ rule, topics: redefined.map(topic => ({ topic_key: topic.topic_key,
+  const redefinitions = decideSignalListeningRedefinitionsV1({ rule, under_floor: new Set(under.map(topic => topic.topic_key)), topics: redefined.map(topic => ({ topic_key: topic.topic_key,
     members: memberSamples.get(topic.topic_key)?.members ?? 0, sample: memberSamples.get(topic.topic_key)?.roots.length ?? 0, answered: kept.get(topic.topic_key) ?? null })) });
-  await recordSignalListeningDefinitionResultV1(database, cycle, round, { checks, reworded: Object.fromEntries(rewordings), redefinitions,
+  await recordSignalListeningDefinitionResultV1(database, cycle, round, { checks, reworded: Object.fromEntries(rewordings), redefinitions, ...listed(redefinitions),
     min_approval: rule.min_approval, rewrite_cost_micro_usd: state.rewrite?.cost_micro_usd ?? 0, ...(state.rewrite?.error ? { rewrite_error: state.rewrite.error } : {}),
     ...(state.rewrite?.held_micro_usd ? { rewrite_held_micro_usd: state.rewrite.held_micro_usd } : {}) });
   return "again";

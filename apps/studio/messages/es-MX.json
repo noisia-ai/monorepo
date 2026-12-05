@@ -5019,6 +5019,8 @@
       "probableHelp": "Menciones que el clasificador ve probables pero no confirma. Se guardan y no se cuentan.",
       "previousMap": "Mapa anterior (historia)",
       "mergedFrom": "{count, plural, one {incluye # tópico fusionado} other {incluye # tópicos fusionados}}",
+      "underFloor": "bajo el piso de calidad",
+      "underFloorHelp": "{yes} de {judged} de sus propias menciones encajan con su definición. La definición necesita la revisión de una persona.",
       "destination": "Otro tópico",
       "choose": "Elige un tópico",
       "merge": "Fusionar este tópico en el elegido",

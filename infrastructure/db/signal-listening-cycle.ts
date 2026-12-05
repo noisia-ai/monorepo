@@ -427,8 +427,11 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
     // became of the posts a review set aside: sent to noise, or written for a topic that was not created. Both keep
     // counting as orphans; the count without the noise is given beside the usual one, never instead of it.
     const earlier = round.catalog && policy.definition_check ? (await client.query<{ id: string; round_no: number; created_at: string; keys: string[] | null;
-      groups: Array<{ group_key: string; disposition: string | null; applied: boolean; reason?: string }> | null; members: Record<string, string[]> | null }>(
+      groups: Array<{ group_key: string; disposition: string | null; applied: boolean; reason?: string }> | null; members: Record<string, string[]> | null;
+      under_floor_redefined: string[] | null }>(
       `SELECT id::text id,round_no,created_at::text created_at,(SELECT array_agg(topic->>'topic_key') FROM jsonb_array_elements(catalog) topic) keys,review#>'{dispositions,groups}' groups,
+         (SELECT array_agg(decided->>'topic_key') FROM jsonb_array_elements(COALESCE(review#>'{definitions,result,redefinitions}','[]'::jsonb)) decided
+           WHERE decided->>'verdict'='applied_under_floor') under_floor_redefined,
          (SELECT jsonb_object_agg(listed->>'group_key',listed->'members') FROM jsonb_array_elements(COALESCE(orphan_groups,'[]'::jsonb)) listed WHERE listed ? 'members') members
        FROM signal_listening_rounds WHERE cycle_id=(SELECT cycle_id FROM signal_listening_rounds WHERE id=$1) AND round_no<=$2 ORDER BY round_no`, [round.id, round.round_no])).rows : null;
     const uncreatedReasons = new Set<string>(SIGNAL_LISTENING_UNCREATED_REASONS_V1);
@@ -459,14 +462,19 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
     // Why each post that lost its topic lost it, by the topics it held at the start: a pair settled against it (its own
     // answer still reaches the line), its answer fell under the line (the topic is asked with another wording), or the
     // topic is no longer in the round (taken out for its purity, or folded into another).
-    const causes = earlier ? (await client.query<{ pair_decision: number; redefinition: number; topic_gone: number }>(`WITH ${VALID}, ${CATEGORY}, ${startedSql(6, 7)},
+    // The topics a review of this loop reworded because their own members did not fit them: what they let go is said apart.
+    // A topic reworded that way in any earlier round counts here for the rest of the loop, also if a later review
+    // reworded it again in the usual way: the line says how much the rule cost, not which review let each post go.
+    const underFloor = [...new Set((earlier ?? []).flatMap(row => row.under_floor_redefined ?? []))].sort();
+    const causes = earlier ? (await client.query<{ pair_decision: number; redefinition: number; topic_gone: number; under_floor: number }>(`WITH ${VALID}, ${CATEGORY}, ${startedSql(6, 7)},
       lost AS (SELECT category.root_id FROM category WHERE EXISTS(SELECT 1 FROM started WHERE started.root_id=category.root_id)
         AND NOT EXISTS(SELECT 1 FROM valid WHERE valid.root_id=category.root_id AND valid.ok)),
-      why AS (SELECT lost.root_id,COALESCE(bool_or(valid.own AND NOT valid.ok),false) decided_out,COALESCE(bool_or(NOT valid.own),false) answer_fell
+      why AS (SELECT lost.root_id,COALESCE(bool_or(valid.own AND NOT valid.ok),false) decided_out,COALESCE(bool_or(NOT valid.own),false) answer_fell,
+          COALESCE(bool_or(NOT valid.own AND started.topic_key=ANY($8::text[])),false) under_floor
         FROM lost JOIN started USING(root_id) LEFT JOIN valid ON valid.root_id=started.root_id AND valid.topic_key=started.topic_key GROUP BY 1)
-      SELECT (count(*) FILTER (WHERE decided_out))::int pair_decision,(count(*) FILTER (WHERE NOT decided_out AND answer_fell))::int redefinition,
-        (count(*) FILTER (WHERE NOT decided_out AND NOT answer_fell))::int topic_gone FROM why`,
-      [...base, cycle.lexicon_revision, ...startedAt])).rows[0] ?? null : null;
+      SELECT (count(*) FILTER (WHERE decided_out))::int pair_decision,(count(*) FILTER (WHERE NOT decided_out AND answer_fell AND NOT under_floor))::int redefinition,
+        (count(*) FILTER (WHERE NOT decided_out AND NOT answer_fell))::int topic_gone,(count(*) FILTER (WHERE NOT decided_out AND answer_fell AND under_floor))::int under_floor FROM why`,
+      [...base, cycle.lexicon_revision, ...startedAt, underFloor])).rows[0] ?? null : null;
     await client.query("COMMIT");
     const evidence: SignalListeningCycleEvidenceV1 = { round: round.round_no, roots: population.roots, category_roots: population.category_roots,
       orphan_roots: population.orphan_roots, orphan_rate: population.category_roots ? population.orphan_roots / population.category_roots : null,
@@ -487,7 +495,10 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
           figurative_roots: domains.figurative_roots, literal_category_roots: literal, literal_orphan_rate: share(population.orphan_roots, literal) };
       })() : {}),
       ...(mechanisms && noise && uncreated ? { gained: { by_placement: mechanisms.by_placement, by_new_topics: mechanisms.by_new_topics, new_topics: fresh.length,
-        from_orphans: mechanisms.from_orphans, lost: mechanisms.lost, ...(causes ? { lost_by: causes } : {}) },
+        from_orphans: mechanisms.from_orphans, lost: mechanisms.lost,
+        // A loop without the rule keeps the three causes it always gave.
+        ...(causes ? { lost_by: policy.definition_check?.under_floor_min_kept === undefined ? { pair_decision: causes.pair_decision, redefinition: causes.redefinition + causes.under_floor,
+          topic_gone: causes.topic_gone } : causes } : {}) },
         set_aside: { noise: { groups: noise.groups, roots: noise.roots.length, still_orphans: mechanisms.noise_orphans },
           uncreated: { groups: uncreated.groups, roots: uncreated.roots.length, still_orphans: mechanisms.uncreated_orphans } },
         orphan_roots_without_noise: population.orphan_roots - mechanisms.noise_orphans,
@@ -817,6 +828,12 @@ async function closedByPurity(database: Queryable, scope: { cycle_id: string; po
     `SELECT round_no,catalog,evidence#>'{purity,topics}' purity_topics FROM signal_listening_rounds WHERE cycle_id=$1 AND round_no<$2::int ORDER BY round_no`,
     [scope.cycle_id, round_no])).rows;
   return signalListeningPurityClosedTopicsV1({ earlier, catalog: scope.catalog, language: scope.configuration.candidate_language });
+}
+/** What each round of a loop, up to and including `round_no`, recorded of the purity of its topics, with the map it had. */
+export async function readSignalListeningPurityReadingsV1(database: Queryable, cycle: Pick<SignalListeningCycleV1, "id">, round_no: number) {
+  return (await database.query<{ round_no: number; catalog: SignalListeningCatalogTopicV1[]; purity_topics: SignalListeningPurityTopicV1[] | null }>(
+    `SELECT round_no,catalog,evidence#>'{purity,topics}' purity_topics FROM signal_listening_rounds WHERE cycle_id=$1 AND round_no<=$2::int ORDER BY round_no`,
+    [cycle.id, round_no])).rows;
 }
 /** A post placed in a topic: the topic question whose answer it overrides, the question that placed it, and the text it was placed on. */
 export type SignalListeningPlacementV1 = { root_id: string; topic_key: string; question_id: number; decided_by_question_id: number; input_sha: string };
