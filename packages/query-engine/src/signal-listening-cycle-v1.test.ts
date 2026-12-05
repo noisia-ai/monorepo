@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { applySignalListeningReviewV1, applySignalListeningRuleMergesV1, buildSignalListeningReviewPayloadV1, signalListeningPairQuestionV1, signalListeningPairVerdictV1, clusterSignalListeningOrphansV1, decideSignalListeningCycleStopV1,
   signalListeningReviewCostMicroUsdV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 as policy, validateSignalListeningCatalogV1,
-  buildSignalListeningPurityBatchesV1, decideSignalListeningPurityV1, readSignalListeningPurityVerdictsV1, signalListeningOrphanExamplesV1, signalListeningPlacementOptionsV1,
+  buildSignalListeningPurityBatchesV1, decideSignalListeningPurityV1, signalListeningFisherOneSidedV1, signalListeningPurityClosedTopicsV1, readSignalListeningPurityVerdictsV1, signalListeningOrphanExamplesV1, signalListeningPlacementOptionsV1,
   signalListeningPlacementQuestionV1, signalListeningRequiredOrphanGroupsV1, SIGNAL_LISTENING_PLACEMENT_NONE_V1, SIGNAL_LISTENING_PURITY_SCHEMA_V1, SIGNAL_LISTENING_REVIEW_SCHEMA_V1,
   SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_ROUND_LIMIT_V1, signalListeningClosingPlacementV1, SIGNAL_LISTENING_REVIEW_SCHEMA_ORPHANS_V1,
   SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, signalListeningCatchAllTopicV1, signalListeningReviewPromptV1,
@@ -456,7 +456,11 @@ test("purity verdicts are read tolerantly and a batch stays only if it fits abou
     { topic_key: "unread", kind: "placed", members: 80, placed: 12 }] });
   const by = new Map(decided.topics.map(topic => [topic.topic_key, topic]));
   assert.deepEqual([by.get("price")!.kept, by.get("price")!.reason, by.get("price")!.sample], [true, "fits_like_control", { judged: 10, yes: 8, partial: 1 }]);
-  assert.deepEqual([by.get("bitter")!.kept, by.get("bitter")!.reason], [false, "below_control"], "50 % against 90 % of its members");
+  assert.deepEqual([by.get("bitter")!.kept, by.get("bitter")!.reason], [false, "below_floor"], "50 % of it fits: the floor is read first");
+  // The loops before the exact test compared with the control alone, and said so.
+  const { clearly_below: _test, close_rejected: _close, ...compared } = policy.purity!;
+  assert.deepEqual(decideSignalListeningPurityV1({ policy: compared, items, verdicts, topics: [{ topic_key: "bitter", kind: "placed", members: 100, placed: 30 }] }).topics
+    .map(topic => [topic.kept, topic.reason, topic.p_value]), [[false, "below_control", undefined]], "50 % against 90 % of its members");
   assert.deepEqual([by.get("ritual")!.kept, by.get("ritual")!.reason], [true, "fits_floor"], "no member of its own: held to the floor");
   assert.deepEqual([by.get("fresh")!.kept, by.get("fresh")!.reason, by.get("fresh")!.sample_yes_rate], [null, "measured", 0.9]);
   assert.deepEqual([by.get("unread")!.kept, by.get("unread")!.reason], [false, "not_judged"]);
@@ -579,4 +583,69 @@ test("a topic the last review created whose own members fit it under the floor i
   assert.equal(unread({ ...policy.purity!, withdraw_unjudged_new: undefined }).topics.some(topic => topic.withdrawn), false);
   assert.equal(policy.purity!.withdraw_unjudged_new, true);
   assert.deepEqual([policy.purity!.call_reserve_micro_usd, policy.purity!.round_reserve_micro_usd, policy.purity!.withdraw_new_from_round], [100_000, 1_500_000, 2]);
+});
+
+test("over the floor a batch leaves only when it is clearly worse than its control, and under the floor it always leaves", () => {
+  const decide = (sample: [number, number], control: [number, number], purity = policy.purity!) => {
+    const side = (name: "sample" | "control", size: number) => Array.from({ length: size }, (_, index) => ({ id: `${name[0]}${index}`, topic_key: "deals", root_id: `${name[0]}${index}`, side: name }));
+    const own = [...side("sample", sample[1]), ...side("control", control[1])];
+    // A post that does not fit is read as partial: a partial is not a yes.
+    return decideSignalListeningPurityV1({ policy: purity, items: own, topics: [{ topic_key: "deals", kind: "placed", members: 200, placed: 180 }],
+      verdicts: new Map(own.map(item => [item.id, Number(item.id.slice(1)) < (item.side === "sample" ? sample[0] : control[0]) ? "yes" as const : "partial" as const])) }).topics[0]!;
+  };
+  const read = (topic: ReturnType<typeof decide>) => [topic.kept, topic.reason, topic.p_value === undefined ? null : Number(topic.p_value.toFixed(3))];
+  assert.deepEqual([policy.purity!.clearly_below, policy.purity!.max_drop, policy.purity!.floor], [{ p_value: 0.1 }, 0.05, 0.7]);
+  // One or two posts of fifteen that do not fit, against a control where all do, cannot be told from chance.
+  assert.deepEqual(read(decide([14, 15], [15, 15])), [true, "not_clearly_below", 0.5]);
+  assert.deepEqual(read(decide([13, 15], [15, 15])), [true, "not_clearly_below", 0.241]);
+  // Four can: it leaves, over the floor as it is.
+  assert.deepEqual(read(decide([11, 15], [15, 15])), [false, "below_control", 0.05]);
+  // Under the floor it leaves whatever its control reads, and the test is not asked.
+  assert.deepEqual(read(decide([8, 15], [15, 15])), [false, "below_floor", null]);
+  assert.deepEqual(read(decide([10, 15], [10, 15])), [false, "below_floor", null], "no worse than a control that is itself poor");
+  // Within the drop allowed nothing is tested; a control that is poor and a batch over the floor stay together.
+  assert.deepEqual(read(decide([15, 15], [15, 15])), [true, "fits_like_control", null]);
+  assert.deepEqual(read(decide([11, 15], [12, 15])), [true, "not_clearly_below", 0.5]);
+  // A small batch is held to the same test: two of seven that do not fit against fifteen of fifteen is not chance.
+  assert.deepEqual(read(decide([5, 7], [15, 15])), [false, "below_control", 0.091]);
+  assert.deepEqual(read(decide([3, 4], [13, 15])), [true, "not_clearly_below", 0.53]);
+  // Both conditions at once: a difference the test calls clear but inside the drop allowed stays.
+  assert.deepEqual(read(decide([180, 200], [198, 200], { ...policy.purity!, max_drop: 0.1 })), [true, "fits_like_control", null]);
+  assert.deepEqual(read(decide([180, 200], [198, 200])).slice(0, 2), [false, "below_control"]);
+  // The loops before the test dropped 14 of 15 against 15 of 15, and their stored rule still does.
+  const { clearly_below: _test, ...before } = policy.purity!;
+  assert.deepEqual(read(decide([14, 15], [15, 15], before)), [false, "below_control", null]);
+  // The test itself: exact, one-sided, and 1 when a side is empty.
+  assert.equal(Number(signalListeningFisherOneSidedV1({ judged: 15, yes: 11 }, { judged: 15, yes: 15 }).toFixed(4)), 0.0498);
+  assert.equal(signalListeningFisherOneSidedV1({ judged: 15, yes: 15 }, { judged: 15, yes: 11 }), 1);
+  assert.equal(signalListeningFisherOneSidedV1({ judged: 0, yes: 0 }, { judged: 15, yes: 15 }), 1);
+});
+
+test("a topic that lost its batch for purity takes no placements in later rounds of the loop, unless its wording changed", () => {
+  const worded = (topic_key: string, definition: string) => ({ ...topic(topic_key), localization: { original_language: "en", original: { name: topic_key, definition },
+    en: { name: topic_key, definition }, es: { name: topic_key, definition } } });
+  const judged = (topic_key: string, kept: boolean | null, reason: string, kind: "placed" | "new" = "placed") => ({ topic_key, kind, members: 100, placed: 30,
+    sample: { judged: 15, yes: 6, partial: 0 }, control: { judged: 15, yes: 15, partial: 0 }, sample_yes_rate: 0.4, control_yes_rate: 1, kept, reason }) as never;
+  const round2 = { round_no: 2, catalog: [worded("health", "v1"), worded("deals", "v1"), worded("recipes", "v1"), worded("price", "v1"), worded("unread", "v1"), worded("fresh", "v1")],
+    purity_topics: [judged("health", false, "below_control"), judged("deals", false, "below_floor"), judged("recipes", true, "not_clearly_below"), judged("price", false, "below_control"),
+      judged("unread", false, "not_judged"), judged("fresh", false, "new_below_floor", "new")] };
+  // Round 3 asks health with a new wording; the rest as they were.
+  const now = [worded("health", "v2"), worded("deals", "v1"), worded("recipes", "v1"), worded("price", "v1"), worded("unread", "v1")];
+  assert.deepEqual([...signalListeningPurityClosedTopicsV1({ earlier: [round2], catalog: now, language: "en" })], [["deals", 2], ["price", 2]],
+    "a batch nobody judged lost nothing to purity, a new topic is not a batch, and a new wording opens its topic again");
+  // Round 3 judged health again with its new wording and dropped it; round 4 asks it the same way: closed since round 3.
+  const round3 = { round_no: 3, catalog: now, purity_topics: [judged("health", false, "below_control")] };
+  assert.deepEqual([...signalListeningPurityClosedTopicsV1({ earlier: [round3, round2], catalog: now, language: "en" })], [["deals", 2], ["price", 2], ["health", 3]]);
+  // A topic that is no longer in the round is not listed, and a round that judged nothing closes nothing.
+  assert.deepEqual([...signalListeningPurityClosedTopicsV1({ earlier: [round2, { round_no: 3, catalog: now, purity_topics: null }], catalog: now.slice(0, 2), language: "en" })], [["deals", 2]]);
+  // What closing does to a post: the closed topic is not an option, and it does not lend its probability to the others.
+  const place = policy.placement!, same = (key: string) => [key], closed = new Set(["deals"]);
+  const standing = [{ topic_key: "deals", probability: 0.8, ok: false }, { topic_key: "price", probability: 0.6, ok: false }, { topic_key: "health", probability: 0.2, ok: false }];
+  assert.deepEqual(signalListeningPlacementOptionsV1(place, standing, same), ["deals", "health", "price"]);
+  assert.deepEqual(signalListeningPlacementOptionsV1(place, standing, same, closed), ["health", "price"]);
+  assert.equal(signalListeningPlacementOptionsV1(place, [standing[0]!, { topic_key: "price", probability: 0.4, ok: false }], same, closed), null, "the best open topic is under the line");
+  assert.equal(signalListeningPlacementOptionsV1(place, [standing[0]!], same, closed), null, "its only likely topic is closed: it is not asked");
+  // A topic folded into another is closed through its heir.
+  assert.deepEqual(signalListeningPlacementOptionsV1(place, [{ topic_key: "old", probability: 0.9, ok: false }, standing[1]!], key => key === "old" ? ["deals"] : [key], closed), ["price"]);
+  assert.equal(policy.purity!.close_rejected, true);
 });

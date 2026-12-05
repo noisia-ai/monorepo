@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {
   buildSignalListeningRewritePayloadV1, decideSignalListeningDefinitionsV1, decideSignalListeningRedefinitionsV1, signalListeningRedefinedTopicsV1, markSignalListeningUncreatedGroupsV1, readSignalListeningRewordingsV1, signalListeningChecksDefinitionsV1,
   signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningGroupsAfterReviewV1, signalListeningProposedTopicsV1, signalListeningReviewOutputAfterCheckV1,
-  signalListeningSetAsideGroupsV1,
+  signalListeningSetAsideGroupsV1, addSignalListeningTestedGroupsV1, markSignalListeningTestedGroupsV1, signalListeningOfferedGroupsV1,
   SIGNAL_LISTENING_CYCLE_POLICY_V1 as policy, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
   type SignalListeningCatalogTopicV1, type SignalListeningDispositionReportV1,
 } from "./signal-listening-cycle-v1";
@@ -17,7 +17,7 @@ const topic = (topic_key: string, extra: Partial<SignalListeningCatalogTopicV1> 
 
 test("the loop checks definitions with the rule the policy carries: half of sixty posts of the topic's own group", () => {
   assert.deepEqual(rule, { sample: 60, min_sample: 20, min_approval: 0.5, min_answered_share: 0.8, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000,
-    rewrite_reserve_micro_usd: 500_000 });
+    rewrite_reserve_micro_usd: 500_000, tested_groups: { min_shared: 0.8 } });
   assert.equal(signalListeningChecksDefinitionsV1(policy), true);
   const { definition_check: _rule, ...without } = policy;
   assert.equal(signalListeningChecksDefinitionsV1(without), false, "a loop stored before the rule creates topics as the review wrote them");
@@ -224,4 +224,47 @@ test("a group whose destination was only implied by a topic that was not created
   assert.deepEqual([...signalListeningSetAsideGroupsV1(marked)], ["orphans_1"], "so the round keeps who was in it and counts it as set aside");
   // Without the record, the group stays as the rebuilt map read it.
   assert.deepEqual(markSignalListeningUncreatedGroupsV1(rebuilt, uncreated)!.groups[0]!.reason, "missing");
+});
+
+test("a group whose posts a check already found undescribable is not proposed again, and one whose posts changed is", () => {
+  const ids = (prefix: string, from: number, to: number) => Array.from({ length: to - from }, (_, index) => `${prefix}${from + index}`);
+  const memory = policy.definition_check!.tested_groups!;
+  assert.deepEqual(memory, { min_shared: 0.8 });
+  // Tested before: two groups a check found undescribable, of 650 and 300 posts.
+  const tested = [ids("a", 0, 650), ids("b", 0, 300)];
+  const groups = [
+    // The same mass, grouped again: it kept 585 of the first group and took 60 of the second and 96 posts nobody tested.
+    // Against the first group alone it shares 585 of 806 (Jaccard 0.73); 645 of its 741 posts were already tested.
+    { group_key: "orphans_1", roots: 741, members: [...ids("a", 0, 585), ...ids("b", 0, 60), ...ids("n", 0, 96)] },
+    // Its posts really changed: 97 of 444 were tested.
+    { group_key: "orphans_2", roots: 444, members: [...ids("b", 100, 197), ...ids("m", 0, 347)] },
+    // Exactly at the line, and a hair under it.
+    { group_key: "orphans_3", roots: 110, members: [...ids("b", 200, 288), ...ids("k", 0, 22)] },
+    { group_key: "orphans_4", roots: 100, members: [...ids("a", 600, 679), ...ids("j", 0, 21)] },
+    // A group stored without its posts cannot be compared.
+    { group_key: "orphans_5", roots: 80 }];
+  const marked = markSignalListeningTestedGroupsV1(groups, tested, memory);
+  assert.deepEqual(marked.map(group => [group.group_key, group.tested ?? null]), [["orphans_1", { shared: 645, share: 0.87 }], ["orphans_2", null],
+    ["orphans_3", { shared: 88, share: 0.8 }], ["orphans_4", null], ["orphans_5", null]]);
+  // Only the rest is shown to the review and asked a destination for.
+  assert.deepEqual(signalListeningOfferedGroupsV1(marked).map(group => group.group_key), ["orphans_2", "orphans_4", "orphans_5"]);
+  // Nothing tested yet, or a loop stored before the rule: every group is proposed.
+  assert.equal(markSignalListeningTestedGroupsV1(groups, [], memory), groups);
+  assert.equal(markSignalListeningTestedGroupsV1(groups, tested, undefined), groups);
+  // The receipt of the review lists the groups it was never shown, with why, and counts them as set aside: their posts
+  // stay orphans. The review's own coverage is not counted on them.
+  const reviewed: SignalListeningDispositionReportV1 = { required: ["orphans_2"], missing_required: [], covered_share: 0.8, joined: [], set_outside: [], groups: [
+    { group_key: "orphans_2", roots: 444, disposition: "new", topic_key: "price", applied: true }, { group_key: "orphans_4", roots: 100, disposition: "noise", topic_key: null, applied: true },
+    { group_key: "orphans_5", roots: 80, disposition: null, topic_key: null, applied: false, reason: "missing" }] };
+  const report = addSignalListeningTestedGroupsV1(reviewed, marked)!;
+  assert.deepEqual(report.groups.slice(3), [
+    { group_key: "orphans_1", roots: 741, disposition: null, topic_key: null, applied: false, reason: "already_tested", shared: 645 },
+    { group_key: "orphans_3", roots: 110, disposition: null, topic_key: null, applied: false, reason: "already_tested", shared: 88 }]);
+  assert.deepEqual([report.required, report.covered_share], [["orphans_2"], 0.8]);
+  assert.deepEqual([...signalListeningSetAsideGroupsV1(report)].sort(), ["orphans_1", "orphans_3", "orphans_4"]);
+  // A round keeps who was in a group that was set aside, so the next round and the next loop can compare with it.
+  const after = signalListeningGroupsAfterReviewV1(marked.map(group => ({ ...group, example_roots: [] })), signalListeningSetAsideGroupsV1(report), policy.definition_check!);
+  assert.deepEqual(after.map(group => group.members?.length ?? null), [741, 120, 110, 100, null]);
+  assert.equal(addSignalListeningTestedGroupsV1(undefined, marked), undefined);
+  assert.equal(addSignalListeningTestedGroupsV1(reviewed, groups), reviewed);
 });

@@ -69,7 +69,16 @@ export type SignalListeningCyclePolicyV1 = {
     /** A new topic whose own members nobody judged (the budget of the round ended, the call failed, or the round had no
      * room to judge at all) is taken out like one under the floor: a topic is not published on the classifier's word
      * alone. Absent: unknown purity withdraws nothing (the first loops of R19). */
-    withdraw_unjudged_new?: true };
+    withdraw_unjudged_new?: true;
+    /** Over the floor, a batch leaves only when it is clearly worse than its control: a one-sided Fisher exact test of
+     * its yes against the control's yes gives less than `p_value`, and its yes-rate is more than `max_drop` under the
+     * control's. Both at once. Fifteen posts a side cannot tell 14 of 15 from 15 of 15, and a rule that asked the
+     * sample to be within five points of its control dropped such batches. Absent: `max_drop` alone compares. */
+    clearly_below?: { p_value: number };
+    /** A topic that lost its batch for purity receives no placements in the later rounds of the same loop, unless the
+     * wording it is asked with changed since: the same posts, placed again in the same topic, were judged again every
+     * round for the same answer. Absent: every round places in every topic. */
+    close_rejected?: true };
   /** The definition of every topic a review creates from orphans is asked to the classifier over posts of its own group
    * before the topic is created. Absent: a new topic is created as the review wrote it (loops before this rule). */
   definition_check?: {
@@ -89,7 +98,15 @@ export type SignalListeningCyclePolicyV1 = {
     /** Accepted and rejected posts of sample A a rewrite is shown, per topic and side. */
     shown: number;
     /** What each classifier pass of the check may spend, and what is kept free for the one rewrite of a review. */
-    pass_cap_micro_usd: number; rewrite_reserve_micro_usd: number };
+    pass_cap_micro_usd: number; rewrite_reserve_micro_usd: number;
+    /** A group of orphans is not proposed again when at least `min_shared` of its posts were already in a group whose
+     * definition a check found undescribable, in this loop or in an earlier one over the same corpus and with the same
+     * configuration (another configuration asks the classifier another way, and tests everything anew). The posts are
+     * grouped again every round, so the same mass comes back under another key and another name, and was paid for
+     * again. It is the share of the new group that counts, against every tested group together: a group that only
+     * grew, or that two tested groups were merged into, is the same mass. A group whose posts really changed is
+     * proposed again. Absent: every group is proposed every round. */
+    tested_groups?: { min_shared: number } };
   stop: { max_rounds: 3 | 4; min_improvement: number;
     /** What stagnation is measured on. `orphans` (or absent): roots without any topic, as in cycles before R19.
      * `without_category_topic`: roots without a topic of domain category or adjacent, so a round that gives an
@@ -128,7 +145,14 @@ export const SIGNAL_LISTENING_ROUND_LIMIT_V1 = 4;
  * their topic fit no better. And a new topic whose own members did not fit it was only measured. So: a call reserves
  * about what it costs and the round leaves room for every batch; a batch stays only at the floor or above, and no worse
  * than its control; a new topic under the floor, or one nobody could judge, leaves in the first round it is in; and
- * the judge reads the post, not its first 240 characters. */
+ * the judge reads the post, not its first 240 characters.
+ *
+ * The second loop with it judged every batch and kept none under the floor, and showed two more things. Asking a sample
+ * of fifteen to be within five points of its control drops a batch for a single post that does not fit: 13 or 14 of 15
+ * against 15 of 15. And the batches a round dropped were placed and judged again in the next two rounds, for the same
+ * answer: most of what purity cost bought nothing. So: the floor is read first and holds as before; over it a batch
+ * leaves only when it is clearly worse than its control; and a topic that lost its batch is not placed in again in the
+ * loop unless its wording changes. */
 export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePolicyV1> = Object.freeze({
   contract_version: "signal-listening-cycle-policy-v1", approval: 0.85, probable: 0.7, candidates_per_root: 4,
   twin: { min_jointly_asked: 20, min_jointly_approved: 10, jaccard: 0.2, coapproval: 0.4, overlap_of_smaller: 0.5, max_pairs: 80,
@@ -138,12 +162,13 @@ export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePoli
     loose_cohesion: 0.55, examples_loose: 16, disposition_coverage: 0.8 },
   placement: { min_probability: 0.5, options: 3 },
   purity: { sample: 15, max_drop: 0.05, floor: 0.7, absolute_floor: true as const, text_chars: 700, posts_per_call: 90,
-    round_reserve_micro_usd: 1_500_000, call_reserve_micro_usd: 100_000, withdraw_new_from_round: 2, withdraw_unjudged_new: true as const },
+    round_reserve_micro_usd: 1_500_000, call_reserve_micro_usd: 100_000, withdraw_new_from_round: 2, withdraw_unjudged_new: true as const,
+    clearly_below: { p_value: 0.1 }, close_rejected: true as const },
   // Half of the closest posts of its own group: a definition that does not recognise them does not describe the group.
   // A redefinition narrows on purpose, so it may lose some of the topic's members; one that loses more than four in ten
   // of them is emptying the topic, and is not applied.
   definition_check: { sample: 60, min_sample: 20, min_approval: 0.5, min_answered_share: 0.8, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000,
-    rewrite_reserve_micro_usd: 500_000 },
+    rewrite_reserve_micro_usd: 500_000, tested_groups: { min_shared: 0.8 } },
   stop: { max_rounds: 4 as const, min_improvement: 0.01, improvement_on: "without_category_topic" as const },
 });
 /** How many examples an orphan group of this cohesion is shown with. */
@@ -245,9 +270,14 @@ export type SignalListeningPlacementEvidenceV1 = {
   not_judged?: { topics: number; placed: number };
   /** New topics taken out of the round for failing their own purity, and those a person's edit kept in. */
   withdrawn?: string[]; withdrawal_refused?: string[];
+  /** Topics this round placed nothing in because an earlier round of the loop dropped their batch for purity and their
+   * wording is the same since. Present, empty or not, when the rule closes rejected topics. */
+  closed_by_purity?: Array<{ topic_key: string; rejected_in_round: number }>;
 };
 export type SignalListeningPurityReasonV1 = "fits_like_control" | "fits_floor" | "below_control" | "below_floor" | "not_judged" | "unchecked" | "measured"
-  | "new_below_floor" | "new_not_judged";
+  | "new_below_floor" | "new_not_judged"
+  /** Under its control by more than the drop allowed, but not clearly: the test could not tell them apart. It stays. */
+  | "not_clearly_below";
 export type SignalListeningPurityTopicV1 = {
   topic_key: string;
   /** `placed`: a topic that received placed posts. `new`: a topic created from orphans in the review before this round. */
@@ -256,6 +286,8 @@ export type SignalListeningPurityTopicV1 = {
   members: number; placed: number;
   sample: { judged: number; yes: number; partial: number }; control: { judged: number; yes: number; partial: number };
   sample_yes_rate: number | null; control_yes_rate: number | null;
+  /** The one-sided Fisher exact test of the sample's yes against the control's, when the rule compares with it. */
+  p_value?: number;
   /** Whether the placed batch stays. Null for a new topic: it is measured, not decided. */
   kept: boolean | null; reason: SignalListeningPurityReasonV1;
   /** A topic the previous review created whose own members fit it under the floor, or that nobody judged when the rule
@@ -276,7 +308,10 @@ export type SignalListeningOrphanGroupV1 = { group_key: string; roots: number; c
   /** Every post of the group, from the closest to its centre outwards, and the ones whose text the review reads as
    * examples. Kept from the loops that check definitions on: the samples of the check come from here, and so does the
    * count of what a review sent to noise. Never shown to the review. */
-  members?: string[]; example_roots?: string[] };
+  members?: string[]; example_roots?: string[];
+  /** Its posts were already in a group a definition check found undescribable: how many of them, and their share. The
+   * review neither reads the group nor is asked for its destination; its posts stay orphans and are counted as set aside. */
+  tested?: { shared: number; share: number } };
 
 /**
  * Whether a loop that ends still opens one last pass to place the orphans close to a topic: placement is on, the round
@@ -515,12 +550,16 @@ export function signalListeningPlacementQuestionV1(model: string, topics: Worded
  * round stands for a topic of that round (itself, or the topic it was folded into). Most likely first, at most `options`.
  */
 export function signalListeningPlacementOptionsV1(policy: NonNullable<SignalListeningCyclePolicyV1["placement"]>,
-  standing: Array<{ topic_key: string; probability: number; ok: boolean }>, current: (topic_key: string) => string[]): string[] | null {
+  standing: Array<{ topic_key: string; probability: number; ok: boolean }>, current: (topic_key: string) => string[],
+  /** Topics that take no placements in this round. A post is asked only among the others, and only when the most likely
+   * of the others reached the line: a closed topic neither is an option nor lends its probability to the rest. */
+  closed: ReadonlySet<string> = new Set()): string[] | null {
   if (!standing.length || standing.some(answer => answer.ok)) return null;
-  const ranked = [...standing].sort((a, b) => b.probability - a.probability || a.topic_key.localeCompare(b.topic_key));
-  if (ranked[0]!.probability < policy.min_probability) return null;
+  const open = (topic_key: string) => current(topic_key).filter(key => !closed.has(key));
+  const ranked = standing.filter(answer => open(answer.topic_key).length).sort((a, b) => b.probability - a.probability || a.topic_key.localeCompare(b.topic_key));
+  if (!ranked.length || ranked[0]!.probability < policy.min_probability) return null;
   const options: string[] = [];
-  for (const answer of ranked) for (const key of current(answer.topic_key)) {
+  for (const answer of ranked) for (const key of open(answer.topic_key)) {
     if (options.length < policy.options && key !== SIGNAL_LISTENING_PLACEMENT_NONE_V1 && !options.includes(key)) options.push(key);
   }
   return options.length ? options.sort() : null;
@@ -584,10 +623,49 @@ export function readSignalListeningPurityVerdictsV1(output: unknown, items: Sign
   return verdicts;
 }
 /**
+ * The chance that a sample fits as badly as it did, or worse, if it fits its topic as well as the control does: the
+ * one-sided Fisher exact test on yes against not-yes (a partial is not a yes). Exact, so it holds for fifteen a side
+ * and for a sample of two. 1 when either side is empty.
+ */
+export function signalListeningFisherOneSidedV1(sample: { judged: number; yes: number }, control: { judged: number; yes: number }): number {
+  if (sample.judged <= 0 || control.judged <= 0) return 1;
+  const logFactorial = (n: number) => { let sum = 0; for (let i = 2; i <= n; i++) sum += Math.log(i); return sum; };
+  const logChoose = (n: number, k: number) => logFactorial(n) - logFactorial(k) - logFactorial(n - k);
+  const yes = sample.yes + control.yes, all = sample.judged + control.judged, total = logChoose(all, sample.judged);
+  let p = 0;
+  for (let x = Math.max(0, yes - control.judged); x <= Math.min(sample.yes, yes); x++) p += Math.exp(logChoose(yes, x) + logChoose(all - yes, sample.judged - x) - total);
+  return Math.min(1, p);
+}
+/**
+ * The topics a round places nothing in: an earlier round of the loop dropped their batch for purity (under the floor, or
+ * below their control), and they are asked now with the wording they were rejected with. A topic whose wording changed
+ * since is open again, and so is one whose batch a later round judged and kept. Each with the round that rejected it.
+ */
+export function signalListeningPurityClosedTopicsV1(args: {
+  earlier: Array<{ round_no: number; catalog: SignalListeningCatalogTopicV1[]; purity_topics: SignalListeningPurityTopicV1[] | null | undefined }>;
+  catalog: SignalListeningCatalogTopicV1[]; language: "en" | "original" }): Map<string, number> {
+  const asked = (catalog: SignalListeningCatalogTopicV1[]) => new Map(catalog.map(topic => { const wording = signalListeningTopicWordingV1(topic, args.language);
+    return [topic.topic_key, JSON.stringify([wording.name, wording.definition])] as const; }));
+  const now = asked(args.catalog), closed = new Map<string, number>();
+  for (const round of [...args.earlier].sort((a, b) => a.round_no - b.round_no)) {
+    const then = asked(round.catalog);
+    for (const topic of round.purity_topics ?? []) {
+      if (topic.kind !== "placed") continue;
+      if (topic.kept) closed.delete(topic.topic_key);
+      else if ((topic.reason === "below_control" || topic.reason === "below_floor") && now.has(topic.topic_key) && now.get(topic.topic_key) === then.get(topic.topic_key)) {
+        closed.set(topic.topic_key, round.round_no);
+      }
+    }
+  }
+  return closed;
+}
+/**
  * Decides which placed batches stay and measures the map. A batch stays when its yes-rate is at least the yes-rate of
  * the members its topic confirmed on its own minus `max_drop`; a topic without members of its own is held to `floor`
  * instead. With `absolute_floor` the floor holds for every batch as well: under it a batch does not stay, however its
- * control reads. A batch nobody judged does not stay. A new topic is measured, not decided: its classifier answers are its own.
+ * control reads. With `clearly_below` the floor is read first, and over it a batch under its control by more than
+ * `max_drop` still stays unless the exact test says the difference is not chance.
+ * A batch nobody judged does not stay. A new topic is measured, not decided: its classifier answers are its own.
  * Map purity is the yes-rate weighted by members: before uses the members only, after adds the kept batches and the new topics.
  */
 export function decideSignalListeningPurityV1(args: { policy: NonNullable<SignalListeningCyclePolicyV1["purity"]>;
@@ -618,6 +696,14 @@ export function decideSignalListeningPurityV1(args: { policy: NonNullable<Signal
     if (control_yes_rate === null) return { ...base, kept: sample_yes_rate >= args.policy.floor, reason: sample_yes_rate >= args.policy.floor ? "fits_floor" : "below_floor" };
     // A rounding hair must not decide: rates are compared in whole tenths of a point.
     const kept = Math.round((sample_yes_rate - control_yes_rate + args.policy.max_drop) * 1000) >= 0;
+    if (args.policy.clearly_below) {
+      // The floor first: under it a batch leaves, whatever its control reads and whatever the test says.
+      if (args.policy.absolute_floor && sample_yes_rate < args.policy.floor) return { ...base, kept: false, reason: "below_floor" };
+      if (kept) return { ...base, kept: true, reason: "fits_like_control" };
+      // Under its control by more than the drop allowed: it leaves only if that is clearly not chance.
+      const p_value = signalListeningFisherOneSidedV1(sample, control);
+      return p_value < args.policy.clearly_below.p_value ? { ...base, p_value, kept: false, reason: "below_control" } : { ...base, p_value, kept: true, reason: "not_clearly_below" };
+    }
     // No worse than a control that is itself poor is not enough: the floor is absolute.
     if (kept && args.policy.absolute_floor && sample_yes_rate < args.policy.floor) return { ...base, kept: false, reason: "below_floor" };
     return { ...base, kept, reason: kept ? "fits_like_control" : "below_control" };
@@ -697,7 +783,10 @@ export type SignalListeningReviewResultV1 = {
 export type SignalListeningDispositionReportV1 = {
   groups: Array<{ group_key: string; roots: number; disposition: SignalListeningOrphanDispositionV1 | null; topic_key: string | null; applied: boolean;
     /** Not named in the answer: taken from the new topic built on the group. */
-    implied?: true; reason?: string }>;
+    implied?: true; reason?: string;
+    /** For a group that was not shown to the review because it was already tested: how many of its posts were in a
+     * group a check found undescribable. */
+    shared?: number }>;
   /** The largest groups that had to get a destination, and those of them that did not. */
   required: string[]; missing_required: string[];
   /** Share of the grouped orphans with an applied destination (noise included). */
@@ -1054,8 +1143,41 @@ export function signalListeningGroupsAfterReviewV1<G extends Pick<SignalListenin
     return { ...group, members: group.members.filter(root => seen.has(root) || unseen++ < rule.sample * 2) };
   });
 }
-/** The reasons a group written for a new topic ends without one. Its posts stay orphans and are counted as set aside. */
-export const SIGNAL_LISTENING_UNCREATED_REASONS_V1 = ["undescribable", "too_small_to_validate", "not_answered"] as const;
+/** The reasons a group ends without a topic written for it: the definition failed its check or could not be checked, or
+ * the group is one a check already found undescribable. Its posts stay orphans and are counted as set aside. */
+export const SIGNAL_LISTENING_UNCREATED_REASONS_V1 = ["undescribable", "too_small_to_validate", "not_answered", "already_tested"] as const;
+/**
+ * Marks the groups of a round that were already tested: at least `min_shared` of their posts were in a group whose
+ * definition a check found undescribable. `tested` holds the posts of each such group, from this loop and from earlier
+ * ones over the same corpus. A group without its posts cannot be compared and is left as it is.
+ */
+export function markSignalListeningTestedGroupsV1<G extends Pick<SignalListeningOrphanGroupV1, "group_key" | "members">>(groups: G[], tested: string[][],
+  rule: { min_shared: number } | undefined): Array<G & Pick<SignalListeningOrphanGroupV1, "tested">> {
+  if (!rule || !tested.length) return groups;
+  const seen = new Set(tested.flat());
+  return groups.map(group => {
+    if (!group.members?.length) return group;
+    const shared = group.members.reduce((count, root) => count + (seen.has(root) ? 1 : 0), 0), share = shared / group.members.length;
+    // A rounding hair must not decide: shares are compared in whole tenths of a point.
+    return Math.round((share - rule.min_shared) * 1000) >= 0 ? { ...group, tested: { shared, share: Math.round(share * 1000) / 1000 } } : group;
+  });
+}
+/** The groups a review is shown and asked a destination for: every group but the ones already tested. */
+export function signalListeningOfferedGroupsV1<G extends Pick<SignalListeningOrphanGroupV1, "tested">>(groups: G[]): G[] {
+  return groups.filter(group => !group.tested);
+}
+/**
+ * Adds to what a review did with its groups the ones it was never shown because they were already tested. They have no
+ * destination and say why; they are not among the groups the review had to place, and its coverage is not counted on them.
+ */
+export function addSignalListeningTestedGroupsV1(dispositions: SignalListeningDispositionReportV1 | undefined,
+  groups: Array<Pick<SignalListeningOrphanGroupV1, "group_key" | "roots" | "tested">>): SignalListeningDispositionReportV1 | undefined {
+  const tested = groups.filter(group => group.tested);
+  if (!dispositions || !tested.length) return dispositions;
+  const listed = new Set(dispositions.groups.map(group => group.group_key));
+  return { ...dispositions, groups: [...dispositions.groups, ...tested.filter(group => !listed.has(group.group_key)).sort((a, b) => b.roots - a.roots || a.group_key.localeCompare(b.group_key))
+    .map(group => ({ group_key: group.group_key, roots: group.roots, disposition: null, topic_key: null, applied: false, reason: "already_tested", shared: group.tested!.shared }))] };
+}
 /** The groups of a review that were set aside: sent to noise, or written for a topic that was not created. */
 export function signalListeningSetAsideGroupsV1(dispositions: Pick<SignalListeningDispositionReportV1, "groups"> | undefined): Set<string> {
   const uncreated = new Set<string>(SIGNAL_LISTENING_UNCREATED_REASONS_V1);

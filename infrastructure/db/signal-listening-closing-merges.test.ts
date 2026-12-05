@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { signalListeningBaseConfigurationV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
-import { beginSignalListeningRewriteV1, createSignalListeningDefinitionSourceV1, recordSignalListeningRewriteV1, refreshSignalListeningSetAsideV1, setAsideSignalListeningCycleV1,
+import { markSignalListeningTestedGroupsV1, signalListeningBaseConfigurationV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
+import { beginSignalListeningRewriteV1, createSignalListeningDefinitionSourceV1, readSignalListeningTestedGroupsV1, recordSignalListeningRewriteV1, refreshSignalListeningSetAsideV1, setAsideSignalListeningCycleV1,
   signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
 
 const catalog = [{ topic_key: "bitter" }, { topic_key: "bitterness" }, { topic_key: "price" }];
@@ -168,4 +168,33 @@ test("a rewrite charges its reserve with the mark of its attempt, and its storin
   const twice = fake(1, 0);
   await recordSignalListeningRewriteV1(twice.database, cycle, round, { cost_micro_usd: 90_000, topics: ["a"] }, 500_000);
   assert.deepEqual(charges(twice.sent), []);
+});
+
+test("the groups a check found undescribable are read for the whole corpus: the earlier rounds of the loop and the other loops on the same map", async () => {
+  const sent: Call[] = [];
+  const database = { query: async (sql: string, params: unknown[] = []) => { sent.push({ sql: sql.replace(/\s+/gu, " ").trim(), params });
+    return { rows: [{ members: ["r1", "r2"] }, { members: ["r3"] }], rowCount: 2 }; } } as never;
+  assert.deepEqual(await readSignalListeningTestedGroupsV1(database, { workspace_id: "w1", base_map_id: "m1", configuration_id: "cfg1" }, { id: "round-now" }), [["r1", "r2"], ["r3"]]);
+  const [read] = sent;
+  assert.deepEqual(read!.params, ["w1", "m1", "round-now", "cfg1"]);
+  assert.match(read!.sql, /cycle\.workspace_id=\$1 AND cycle\.base_map_id=\$2 AND cycle\.configuration_id=\$4/u, "another map is another corpus, and another configuration another way of asking");
+  assert.match(read!.sql, /round\.id<>\$3/u, "the round being grouped has decided nothing yet");
+  assert.match(read!.sql, /decided->>'reason'='undescribable' AND decided->>'applied'='false'/u, "only a definition that was tested and failed; a group nobody could check is proposed again");
+  assert.match(read!.sql, /listed->>'group_key'=decided->>'group_key' AND jsonb_typeof\(listed->'members'\)='array'/u);
+  assert.doesNotMatch(read!.sql, /cycle\.status|cycle\.id=/u, "a loop that was set aside tested its definitions all the same");
+});
+
+test("a group tested under another configuration is proposed again; under the same one it is not", async () => {
+  // What the rounds hold: one group of 100 posts found undescribable, by a loop that asked with configuration cfg1.
+  const tested = { configuration_id: "cfg1", members: Array.from({ length: 100 }, (_, index) => `p${index}`) };
+  const database = { query: async (_sql: string, params: unknown[] = []) => { const rows = params[3] === tested.configuration_id ? [{ members: tested.members }] : [];
+    return { rows, rowCount: rows.length }; } } as never;
+  // The same posts, grouped again by a later loop.
+  const groups = [{ group_key: "orphans_1", roots: 100, members: [...tested.members.slice(0, 90), ...Array.from({ length: 10 }, (_, index) => `n${index}`)] }];
+  const rule = SIGNAL_LISTENING_CYCLE_POLICY_V1.definition_check!.tested_groups!;
+  const marked = async (configuration_id: string) => markSignalListeningTestedGroupsV1(groups,
+    await readSignalListeningTestedGroupsV1(database, { workspace_id: "w1", base_map_id: "m1", configuration_id }, { id: "round-now" }), rule)[0]!.tested ?? null;
+  assert.deepEqual(await marked("cfg1"), { shared: 90, share: 0.9 }, "the same way of asking: the group was tested, and is not proposed");
+  // A configuration that gives the classifier something else to read (the post it answers, say) tested nothing yet.
+  assert.equal(await marked("cfg2"), null);
 });

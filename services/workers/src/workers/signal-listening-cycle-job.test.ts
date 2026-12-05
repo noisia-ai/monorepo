@@ -61,13 +61,15 @@ const members = { price: ["m1", "m2", "m3"], bitter: ["n1", "n2", "n3"] } as Rec
 
 function placementDatabase(options: { already_decided?: number; out_of_attempts?: boolean;
   /** Every orphan answers that none of its topics fits: the round places nothing. */ none?: boolean;
-  /** The round also holds `fresh`, a topic the last review created, with members of its own. */ fresh?: boolean } = {}) {
+  /** The round also holds `fresh`, a topic the last review created, with members of its own. */ fresh?: boolean;
+  /** What the earlier rounds of the loop recorded: their map and how purity decided each batch. */ earlier?: unknown[] } = {}) {
   const sent: Array<{ sql: string; params: unknown[] }> = [];
   const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
   const names = [...orphans.price!, ...orphans.bitter!];
   let pages = 0;
   const route = (sql: string, params: unknown[]): unknown[] => {
     if (sql.startsWith("SELECT id FROM signal_listening_rounds")) return [{ id: "prev" }];
+    if (sql.startsWith("SELECT round_no,catalog,evidence#>'{purity,topics}' purity_topics FROM signal_listening_rounds")) return options.earlier ?? [];
     if (sql.startsWith("SELECT configuration FROM")) return [{ configuration }];
     if (sql.startsWith("SELECT topic_key,question_id::text FROM signal_listening_round_topics")) return [{ topic_key: "price", question_id: "11" }, { topic_key: "bitter", question_id: "12" },
       ...(options.fresh ? [{ topic_key: "fresh", question_id: "13" }] : [])];
@@ -117,7 +119,8 @@ test("a placed batch stays only if its blind sample fits like the topic's member
   const record = await placeListeningOrphansV1({ database: db.database, cycle, round: round(), previous, reviewer, budget_micro_usd: 5_000_000 });
   assert.equal(calls.length, 1, "one call holds both topics");
   assert.doesNotMatch(calls[0]!.payload, /"side"|control|sample/u, "the judge is not told which posts were placed");
-  assert.deepEqual(record!.placement.topics, [{ topic_key: "bitter", placed: 2, kept: false, reason: "below_control" }, { topic_key: "price", placed: 3, kept: true, reason: "fits_like_control" }]);
+  assert.deepEqual(record!.placement.topics, [{ topic_key: "bitter", placed: 2, kept: false, reason: "below_floor" }, { topic_key: "price", placed: 3, kept: true, reason: "fits_like_control" }]);
+  assert.deepEqual(record!.placement.closed_by_purity, [], "no earlier round dropped a batch: every topic takes placements, and the receipt says so");
   assert.deepEqual([record!.placement.kept, record!.placement.dropped, record!.purity!.calls, record!.purity!.cost_micro_usd], [3, 2, 1, signalListeningReviewCostMicroUsdV1({ input_tokens: 10_000, output_tokens: 1_000 })]);
   assert.equal(record!.purity!.map_purity_before, 1);
   const at = (test: (sql: string) => boolean) => db.sent.findIndex(item => test(item.sql));
@@ -278,4 +281,72 @@ test("a new topic nobody could judge is not published: without budget for its ca
   const older = { ...cycle, policy: { ...policy, purity: { ...policy.purity!, withdraw_unjudged_new: undefined } } } as unknown as SignalListeningCycleV1;
   assert.equal(await placeListeningOrphansV1({ database: placementDatabase({ fresh: true }).database, cycle: older, round: freshRound({ placement_off: "no_room_for_purity" }), previous,
     reviewer: second.reviewer, budget_micro_usd: 0 }), null);
+});
+
+test("a topic that lost its batch for purity is not placed in or judged again in the loop, and the receipt names it", async () => {
+  // Round 2 dropped the batch of bitter: none of its placed posts fit.
+  const dropped = { topic_key: "bitter", kind: "placed", members: 50, placed: 2, sample: { judged: 2, yes: 0, partial: 0 }, control: { judged: 3, yes: 3, partial: 0 },
+    sample_yes_rate: 0, control_yes_rate: 1, kept: false, reason: "below_floor" };
+  const third = (review: Record<string, unknown> | null = null) => ({ ...round(review), id: "r3", round_no: 3 }) as unknown as SignalListeningRoundV1;
+  const db = placementDatabase({ earlier: [{ round_no: 1, catalog, purity_topics: null }, { round_no: 2, catalog, purity_topics: [dropped] }] }), { calls, reviewer } = judge();
+  const record = await placeListeningOrphansV1({ database: db.database, cycle, round: third(), previous: { ...previous, id: "r2", round_no: 2 } as never, reviewer, budget_micro_usd: 5_000_000 });
+  assert.deepEqual(record!.placement.closed_by_purity, [{ topic_key: "bitter", rejected_in_round: 2 }]);
+  // The posts that chose bitter are not placed: it was not among their options. Nothing of bitter reaches the judge.
+  assert.deepEqual(record!.placement.topics, [{ topic_key: "price", placed: 3, kept: true, reason: "fits_like_control" }]);
+  assert.deepEqual([record!.placement.chose_topic, record!.placement.kept, record!.placement.dropped, record!.purity!.topics.map(topic => topic.topic_key)], [3, 3, 0, ["price"]]);
+  assert.equal(calls.length, 1);
+  assert.equal((JSON.parse(calls[0]!.payload) as { posts: Array<{ topic: string }> }).posts.some(post => post.topic === "bitter"), false, "no post is paid for twice for the same answer");
+  assert.deepEqual(db.sent.find(item => item.sql.startsWith("SELECT round_no,catalog,evidence#>"))!.params, ["c1", 3], "only the rounds before this one, of this loop");
+  // The review after round 2 reworded bitter: it is asked with another definition now, so it takes placements and is judged again.
+  const reworded = [catalog[0]!, { ...catalog[1]!, localization: { ...catalog[1]!.localization, en: { name: "bitter", definition: "As it read before." } } }];
+  const open = placementDatabase({ earlier: [{ round_no: 2, catalog: reworded, purity_topics: [dropped] }] }), again = judge();
+  const judged = await placeListeningOrphansV1({ database: open.database, cycle, round: third(), previous: { ...previous, id: "r2", round_no: 2 } as never, reviewer: again.reviewer, budget_micro_usd: 5_000_000 });
+  assert.deepEqual([judged!.placement.closed_by_purity, judged!.placement.topics.map(topic => topic.topic_key)], [[], ["bitter", "price"]]);
+  // A loop stored before the rule places in every topic, and its receipt keeps the shape it had.
+  const { close_rejected: _rule, ...purity } = policy.purity!;
+  const older = placementDatabase({ earlier: [{ round_no: 2, catalog, purity_topics: [dropped] }] });
+  const before = await placeListeningOrphansV1({ database: older.database, cycle: { ...cycle, policy: { ...policy, purity } } as never, round: third(), previous: { ...previous, id: "r2", round_no: 2 } as never,
+    reviewer: judge().reviewer, budget_micro_usd: 5_000_000 });
+  assert.deepEqual([before!.placement.topics.map(topic => topic.topic_key), "closed_by_purity" in before!.placement], [["bitter", "price"], false]);
+  assert.equal(older.sent.some(item => item.sql.startsWith("SELECT round_no,catalog,evidence#>")), false);
+});
+
+test("a review is neither shown nor asked about a group that was already tested, and the round says so and keeps who was in it", async () => {
+  const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
+  const evidence = { round: 2, roots: 1000, category_roots: 500, orphan_roots: 200, orphan_rate: 0.4, twin_roots: 0, twin_root_rate: 0, topics: [], twins: [] };
+  const listed = (group_key: string, size: number, tested?: { shared: number; share: number }) => ({ group_key, roots: size, cohesion: 0.7, examples: [`a post of ${group_key}`], centroid: [0],
+    members: Array.from({ length: size }, (_, index) => `${group_key}-${index}`), example_roots: [`${group_key}-0`], ...(tested ? { tested } : {}) });
+  // Two groups: the first holds the posts a check already found undescribable; the second is new.
+  const groups = [listed("orphans_1", 300, { shared: 270, share: 0.9 }), listed("orphans_2", 200)];
+  const answer = { themes: [{ key: "water", name_original: "Water", name_en: "Water", name_es: "Agua" }],
+    kept: catalog.map(topic => ({ key: topic.topic_key, domain: "category", theme_key: "water" })), changed: [], orphan_groups: [{ key: "orphans_2", disposition: "noise", topic_key: null }] };
+  const sent: Array<{ sql: string; params: unknown[] }> = [], payloads: string[] = [];
+  const cycleRow = { ...cycle, cap_micro_usd: 3_000_000, spent_micro_usd: 0 };
+  const regrouped = { ...round(), round_no: 2, step: "regrouped", evidence, orphan_groups: groups };
+  const route = (sql: string): unknown[] => {
+    if (sql.includes("FROM signal_listening_cycles WHERE id=$1") && !sql.startsWith("SELECT 1")) return [cycleRow];
+    if (sql.includes("FROM signal_listening_rounds WHERE cycle_id=$1")) return [regrouped];
+    if (sql.startsWith("SELECT configuration FROM")) return [{ configuration }];
+    if (sql.startsWith("SELECT 1 FROM signal_listening_cycles")) return [{ ok: 1 }];
+    if (sql.includes("RETURNING (review->>'attempts')::int attempts")) return [{ attempts: 1 }];
+    return [];
+  };
+  const query = async (text: string, params: unknown[] = []) => { const sql = text.replace(/\s+/gu, " ").trim(); sent.push({ sql, params }); const rows = route(sql); return { rows, rowCount: rows.length || 1 }; };
+  const reviewer: ListeningReviewerV1 = async request => { payloads.push(request.payload); return { model: "claude-sonnet-4-6", usage: { input_tokens: 50_000, output_tokens: 5_000 }, output: answer }; };
+  await stepSignalListeningCycleV1({ database: { query, connect: async () => ({ query, release: () => undefined }) } as never, cycle: cycleRow as never, reviewer });
+  // The review reads one group, and is asked a destination for that one alone.
+  assert.equal(payloads.length, 1);
+  const shown = JSON.parse(payloads[0]!) as { orphan_groups: Array<{ group_key?: string; key?: string }> };
+  assert.deepEqual(shown.orphan_groups.map(group => group.group_key ?? group.key), ["orphans_2"]);
+  assert.doesNotMatch(payloads[0]!, /a post of orphans_1/u, "not one example of the tested group is paid for again");
+  // What the round stores: the tested group has no destination and says why; the review's coverage is over what it was shown.
+  const saved = sent.find(item => item.sql.startsWith("UPDATE signal_listening_rounds SET review=$2::jsonb") && item.sql.includes("step='reviewed'"))!;
+  const dispositions = (JSON.parse(saved.params[1] as string) as { dispositions: { groups: Array<Record<string, unknown>>; required: string[]; missing_required: string[] } }).dispositions;
+  assert.deepEqual(dispositions.groups.map(group => [group.group_key, group.disposition, group.applied, group.reason ?? null]),
+    [["orphans_2", "noise", true, null], ["orphans_1", null, false, "already_tested"]]);
+  assert.deepEqual([dispositions.required, dispositions.missing_required], [["orphans_2"], []]);
+  // Both groups were set aside, so the round keeps who was in each: the next round, and the next loop, compare with them.
+  const trimmed = sent.find(item => item.sql.startsWith("UPDATE signal_listening_rounds SET orphan_groups=$2::jsonb"))!;
+  assert.deepEqual((JSON.parse(trimmed.params[1] as string) as Array<{ group_key: string; members: string[]; tested?: unknown }>).map(group => [group.group_key, group.members.length, group.tested ?? null]),
+    [["orphans_1", 300, { shared: 270, share: 0.9 }], ["orphans_2", 200, null]]);
 });
