@@ -56,6 +56,12 @@ test("an option that names a thing is looked for in the passage; one that is a j
   assert.deepEqual(optionsNotInQuote("study_formats", ["live_presentation", "pdf"], "primero nos lo presentan y después mandan el PDF"), []);
   assert.deepEqual(optionsNotInQuote("study_formats", ["pptx"], "las láminas editables, por favor"), []);
   assert.deepEqual(optionsNotInQuote("period", ["last_12_months"], "los últimos doce meses"), []);
+  // People ask for several files: the plural of a format is the format.
+  assert.deepEqual(optionsNotInQuote("study_formats", ["pdf"], "Mándanos los PDFs al terminar el estudio"), []);
+  assert.deepEqual(optionsNotInQuote("study_formats", ["pptx"], "Please send the PPTs after the study is finished"), []);
+  assert.deepEqual(optionsNotInQuote("study_formats", ["live_presentation"], "queremos dos reuniones para verlo con el equipo"), []);
+  // A word that only starts like one is another word.
+  assert.deepEqual(optionsNotInQuote("study_formats", ["pdf"], "lo subimos al pdfmaker de siempre"), ["pdf"]);
   // "30" is not "3".
   assert.deepEqual(optionsNotInQuote("period", ["last_3_months"], "del 30 de marzo en adelante"), ["last_3_months"]);
   assert.deepEqual(optionsNotInQuote("conversation_places", ["social", "reviews", "forums"], "lo que se dice en redes y en las reseñas"), ["forums"]);

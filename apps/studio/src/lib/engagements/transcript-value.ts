@@ -113,7 +113,12 @@ const OPTION_WORDS: Record<string, Record<string, readonly string[]>> = {
 /** The proposed options of a field that its passage does not mention. Options that carry no words are not looked at. */
 export function optionsNotInQuote(field: string, options: string[], quote: string) {
   const tokens = wordsOf(quote), text = ` ${tokens.join(" ")} `;
-  const mentions = (word: string) => (word.endsWith("*") ? tokens.some((token) => token.startsWith(word.slice(0, -1))) : text.includes(` ${word} `));
+  // A word is in the passage as it is or in its plural ("PDFs", "reuniones"); two words, one after the other.
+  const mentions = (word: string) => {
+    if (word.endsWith("*")) return tokens.some((token) => token.startsWith(word.slice(0, -1)));
+    if (word.includes(" ")) return text.includes(` ${word} `);
+    return tokens.some((token) => token === word || token === `${word}s` || token === `${word}es`);
+  };
   return options.filter((option) => {
     const words = OPTION_WORDS[field]?.[option];
     return words ? !words.some(mentions) : false;
