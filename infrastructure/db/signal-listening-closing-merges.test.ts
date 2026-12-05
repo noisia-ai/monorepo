@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { signalListeningBaseConfigurationV1 } from "@noisia/query-engine";
-import { createSignalListeningDefinitionSourceV1, setAsideSignalListeningCycleV1, signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
+import { signalListeningBaseConfigurationV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
+import { createSignalListeningDefinitionSourceV1, refreshSignalListeningSetAsideV1, setAsideSignalListeningCycleV1, signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
 
 const catalog = [{ topic_key: "bitter" }, { topic_key: "bitterness" }, { topic_key: "price" }];
 
@@ -105,4 +105,33 @@ test("the pass that checks definitions asks each post of a sample only the defin
   assert.equal((await source.next(100)).length, 2);
   await assert.rejects(createSignalListeningDefinitionSourceV1({ query } as never, run({ planner: "topics_round_v1" })), /listening_plan_invalid/u);
   await assert.rejects(createSignalListeningDefinitionSourceV1({ query } as never, run({ asks: "all" })), /listening_plan_invalid/u);
+});
+
+test("what the last review of a loop set aside is counted into the round it ends on, since no round follows to measure it", async () => {
+  const cycle = { id: aside.cycle_id, workspace_id: aside.workspace_id, base_map_id: "m1", lexicon_revision: 1, policy: SIGNAL_LISTENING_CYCLE_POLICY_V1, lease_token: "t1" } as never;
+  const sent: Call[] = [];
+  const query = async (sql: string, params: unknown[] = []) => {
+    sent.push({ sql, params });
+    const rows = sql.startsWith("SELECT 1 FROM signal_listening_cycles") ? [{ ok: 1 }]
+      // An earlier round sent one group to noise; the round the loop ends on wrote two groups for topics that were not created.
+      : sql.includes("review#>'{dispositions,groups}' groups") ? [
+        { groups: [{ group_key: "orphans_1", disposition: "noise", applied: true }, { group_key: "orphans_2", disposition: "new", applied: true }], members: { orphans_1: ["n1", "n2", "n3"] } },
+        { groups: [{ group_key: "orphans_1", disposition: "new", applied: false, reason: "undescribable" }, { group_key: "orphans_2", disposition: "outside", applied: false, reason: "too_small_to_validate" },
+          { group_key: "orphans_3", disposition: "new", applied: false, reason: "target_unknown" }], members: { orphans_1: ["u1", "u2"], orphans_2: ["u3"], orphans_3: ["x1"] } }]
+      : sql.includes("FROM held") ? [{ category_roots: 1000, orphan_roots: 600, noise_orphans: 2, uncreated_orphans: 3 }] : [];
+    return { rows, rowCount: rows.length || 1 };
+  };
+  const database = { query, connect: async () => ({ query, release: () => undefined }) } as never;
+  const patch = await refreshSignalListeningSetAsideV1(database, cycle, { id: "r2", round_no: 2 });
+  assert.deepEqual(patch, { set_aside: { noise: { groups: 1, roots: 3, still_orphans: 2 }, uncreated: { groups: 2, roots: 3, still_orphans: 3 } },
+    orphan_roots_without_noise: 598, orphan_rate_without_noise: 0.598, set_aside_counted_after_review: true });
+  const counted = sent.find(call => call.sql.includes("FROM held"))!;
+  assert.deepEqual(counted.params.slice(5), [["n1", "n2", "n3"], ["u1", "u2", "u3"]], "a group without a destination for another reason is not counted as uncreated");
+  // Only those counts are added to the evidence of the round: the rest stays as it was measured, and nothing is asked.
+  const update = sent.find(call => call.sql.startsWith("UPDATE signal_listening_rounds SET evidence=COALESCE(evidence,'{}'::jsonb)||"))!;
+  assert.deepEqual([update.params[0], JSON.parse(update.params[1] as string)], ["r2", patch]);
+  assert.equal(sent.some(call => /signal_listening_runs/u.test(call.sql)), false);
+  // A loop stored before the rule keeps the evidence it measured.
+  const { definition_check: _rule, ...older } = SIGNAL_LISTENING_CYCLE_POLICY_V1;
+  assert.equal(await refreshSignalListeningSetAsideV1(database, { ...(cycle as object), policy: older } as never, { id: "r2", round_no: 2 }), null);
 });

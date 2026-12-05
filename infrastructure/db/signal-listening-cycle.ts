@@ -512,6 +512,47 @@ export async function listSignalListeningOrphanRootsV1(database: Database, cycle
   } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
   finally { client.release(); }
 }
+/**
+ * A round is measured before its own review, so what that review sets aside (groups sent to noise, groups written for a
+ * topic that was not created) is counted by the next round's measurement. When the review is the last thing the loop
+ * does, no round follows: this counts them into the evidence of the round the loop ends on, without asking anything.
+ * Only the counts of what was set aside and the orphans without noise change; the rest of the evidence stays as measured.
+ */
+export async function refreshSignalListeningSetAsideV1(database: Database, cycle: SignalListeningCycleV1, round: Pick<SignalListeningRoundV1, "id" | "round_no">) {
+  if (!cycle.policy.definition_check) return null;
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
+      throw new Error("listening_cycle_lease_lost");
+    }
+    const rows = (await client.query<{ groups: Array<{ group_key: string; disposition: string | null; applied: boolean; reason?: string }> | null; members: Record<string, string[]> | null }>(
+      `SELECT review#>'{dispositions,groups}' groups,
+         (SELECT jsonb_object_agg(listed->>'group_key',listed->'members') FROM jsonb_array_elements(COALESCE(orphan_groups,'[]'::jsonb)) listed WHERE listed ? 'members') members
+       FROM signal_listening_rounds WHERE cycle_id=$1 AND round_no<=$2 ORDER BY round_no`, [cycle.id, round.round_no])).rows;
+    const reasons = new Set<string>(SIGNAL_LISTENING_UNCREATED_REASONS_V1);
+    const setAside = (test: (group: { disposition: string | null; applied: boolean; reason?: string }) => boolean) => {
+      const groups = rows.flatMap(row => (row.groups ?? []).filter(test).map(group => row.members?.[group.group_key] ?? []));
+      return { groups: groups.length, roots: [...new Set(groups.flat())] };
+    };
+    const noise = setAside(group => group.disposition === "noise" && group.applied), uncreated = setAside(group => !group.applied && reasons.has(group.reason ?? ""));
+    const counted = (await client.query<{ category_roots: number; orphan_roots: number; noise_orphans: number; uncreated_orphans: number }>(`WITH ${VALID}, ${CATEGORY},
+      held AS (SELECT category.root_id,EXISTS(SELECT 1 FROM valid WHERE valid.root_id=category.root_id AND valid.ok) placed FROM category)
+      SELECT count(*)::int category_roots,(count(*) FILTER (WHERE NOT placed))::int orphan_roots,(count(*) FILTER (WHERE NOT placed AND root_id=ANY($6::uuid[])))::int noise_orphans,
+        (count(*) FILTER (WHERE NOT placed AND root_id=ANY($7::uuid[])))::int uncreated_orphans FROM held`,
+      [cycle.workspace_id, cycle.base_map_id, round.id, cycle.policy.approval, cycle.lexicon_revision, noise.roots, uncreated.roots])).rows[0];
+    if (!counted) { await client.query("ROLLBACK"); return null; }
+    const patch = { set_aside: { noise: { groups: noise.groups, roots: noise.roots.length, still_orphans: counted.noise_orphans },
+        uncreated: { groups: uncreated.groups, roots: uncreated.roots.length, still_orphans: counted.uncreated_orphans } },
+      orphan_roots_without_noise: counted.orphan_roots - counted.noise_orphans,
+      orphan_rate_without_noise: counted.category_roots ? (counted.orphan_roots - counted.noise_orphans) / counted.category_roots : null, set_aside_counted_after_review: true };
+    await client.query("UPDATE signal_listening_rounds SET evidence=COALESCE(evidence,'{}'::jsonb)||$2::jsonb,updated_at=now() WHERE id=$1", [round.id, JSON.stringify(patch)]);
+    await client.query("COMMIT");
+    return patch;
+  } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
+  finally { client.release(); }
+}
 /** The classified fragment of each given root and its vector. */
 export async function readSignalListeningRootVectorsV1(database: Database, cycle: SignalListeningCycleV1, root_ids: string[]) {
   return (await database.query<{ root_id: string; excerpt: string; vector: number[] }>(`SELECT item.root_id,left(item.text,$4::int) excerpt,embedding.embedding::real[] vector

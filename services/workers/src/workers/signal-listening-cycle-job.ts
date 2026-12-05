@@ -9,7 +9,7 @@ import {
   requestSignalListeningRoundRunV1, saveSignalListeningOrphanGroupsV1, saveSignalListeningReviewV1, settleSignalListeningRoundRunV1,
   readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
   settleSignalListeningDefinitionPassV1, signalListeningDefinitionStateV1, trimSignalListeningOrphanGroupsV1, type SignalListeningDefinitionAskV1,
-  readSignalListeningMemberSamplesV1, readSignalListeningRedefinitionAnswersV1,
+  readSignalListeningMemberSamplesV1, readSignalListeningRedefinitionAnswersV1, refreshSignalListeningSetAsideV1,
   type SignalListeningCycleV1, type SignalListeningRoundV1, type SignalListeningStoredOrphanGroupV1,
 } from "@noisia/db";
 import {
@@ -523,6 +523,8 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
         return "continue";
       }
       await saveSignalListeningReviewV1(database, cycle, round, review, { catalog: result.catalog, themes: result.themes });
+      // No round follows to measure what this review set aside: it is counted into this round's evidence now.
+      await refreshSignalListeningSetAsideV1(database, cycle, round);
       await finishSignalListeningCycleV1(database, cycle, { status: "completed", stop_reason: "map_unchanged" });
       return "done";
     }
@@ -532,7 +534,9 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     await openSignalListeningNextRoundV1({ database, cycle, round, catalog: result.catalog, themes: result.themes, review, confirmed, pairs: result.probation });
     return "continue";
   }
-  // `reviewed` on the last round means the review changed nothing and the cycle only needs closing.
+  // `reviewed` on the last round means the review changed nothing and the cycle only needs closing. A restart between
+  // saving that review and closing lands here: what the review set aside is counted again, which changes nothing.
+  await refreshSignalListeningSetAsideV1(database, cycle, round);
   await finishSignalListeningCycleV1(database, cycle, { status: "completed", stop_reason: "map_unchanged" });
   return "done";
 }
