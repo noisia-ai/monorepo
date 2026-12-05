@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
 import { useBrandContextPreparation } from "./BrandContextPreparationNotice";
-import { CallIntake, type CallBrandFields } from "@/components/engagements/CallIntake";
+import { CallIntake, forgetRememberedCall, type CallBrandFields } from "@/components/engagements/CallIntake";
 import { emptyFirstEngagement, firstEngagementIntake } from "@/lib/engagements/first-engagement";
 import type { IntakeBrandField } from "@/lib/engagements/transcript-to-intake";
 import { WorkspaceTimezoneField } from "@/components/admin/WorkspaceTimezoneField";
@@ -277,6 +277,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
       if (!res.ok && json?.error === "transcript_reading_in_progress") throw new Error(tCall("waitForCall"));
       if (!res.ok) throw new Error(formatApiError(json, t("fallbackCreateError"), t("fieldFallback"), t("invalidFallback")));
       preparation.accepted("create-brand");
+      forgetRememberedCall();
       // A brand born with its first engagement opens on that engagement's brief, where the accepted answers can be read and approved.
       const briefHref = json.intake?.engagement_id && typeof json.data?.slug === "string"
         ? `/brands/${encodeURIComponent(json.data.slug)}/briefs/${json.intake.engagement_id}` : null;

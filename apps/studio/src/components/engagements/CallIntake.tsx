@@ -20,6 +20,34 @@ const KNOWN_ERRORS = [
 ];
 /** After these the money may be gone: the next attempt is a new charge, and only a person starts it. */
 const CHARGE_UNKNOWN = ["agent_outcome_unknown", "agent_settle_failed"];
+/**
+ * Where the browser remembers which call this form was working with, and for
+ * which kind of brief: only the two, never the call or what was read. It is
+ * what lets a reloaded page show a paid reading again. It lasts as long as the tab.
+ */
+const REMEMBERED = "noisia:new-brand:call";
+type Remembered = { kind: string; transcript_id: string };
+function remember(value: Remembered | null) {
+  try {
+    if (value) window.sessionStorage.setItem(REMEMBERED, JSON.stringify(value));
+    else window.sessionStorage.removeItem(REMEMBERED);
+  } catch {
+    // A browser that keeps nothing only loses the convenience.
+  }
+}
+function remembered(): Remembered | null {
+  try {
+    const value = JSON.parse(window.sessionStorage.getItem(REMEMBERED) ?? "null") as Partial<Remembered> | null;
+    return value && typeof value.kind === "string" && typeof value.transcript_id === "string" ? { kind: value.kind, transcript_id: value.transcript_id } : null;
+  } catch {
+    return null;
+  }
+}
+/** The answers that mean the remembered call can never be recovered: refused, not found, already with a brand, or not a kind of brief. */
+const GONE = [400, 403, 404, 409, 422];
+/** The brand was created with its call: there is nothing left to go back to. */
+export function forgetRememberedCall() { remember(null); }
+
 /** After these the attempt is closed, or its key belongs to another request: the next one needs its own receipt. */
 const ATTEMPT_CLOSED = ["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"];
 
@@ -59,8 +87,46 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
   const newAttempt = () => setRetries((current) => ({ ...current, [slot]: (current[slot] ?? 0) + 1 }));
   // The last attempt went out and nobody knows how it ended. It was counted at its cap.
   const [unknown, setUnknown] = useState(false);
+  // The form is asking what this tab held before a reload. Until that answers, the call and the kind of brief
+  // cannot be changed: a late answer would otherwise put the old call back over a new one.
+  const [recovering, setRecovering] = useState(false);
 
-  useEffect(() => { onBusyChange(busy !== null); }, [busy, onBusyChange]);
+  useEffect(() => { onBusyChange(busy !== null || recovering); }, [busy, onBusyChange, recovering]);
+
+  // After a reload: the call this tab had uploaded and, if it was already read for that kind of brief, the reading
+  // as it was stored. Nothing is asked of the agent and nothing is paid. A call that is gone, or already has a
+  // brand, is simply forgotten.
+  useEffect(() => {
+    const before = remembered();
+    if (!before) return;
+    let stale = false;
+    setRecovering(true);
+    void (async () => {
+      try {
+        const response = await fetch(`/api/brands/call-transcripts/${before.transcript_id}?kind=${encodeURIComponent(before.kind)}`);
+        const json = await response.json().catch(() => null) as { data?: { reading: TranscriptIntakeResult | null; transcript: TranscriptUploadResult } } | null;
+        if (stale) return;
+        // The call is forgotten only when the answer is final: it is gone, it already has a brand, or it has no text.
+        // A server that could not answer just now leaves it remembered, so the next reload can still bring back
+        // a reading that was paid for.
+        if (GONE.includes(response.status) || (response.ok && json?.data && json.data.transcript.status !== "text_ready")) { remember(null); return; }
+        if (!response.ok || !json?.data) return;
+        const { reading, transcript } = json.data;
+        setCall(transcript);
+        setResult(reading);
+        onChange((current) => ({
+          ...current, kind: before.kind, transcript_id: transcript.id, run_id: reading?.run_id ?? null, answers: {}, agent_fields: []
+        }));
+      } catch {
+        // The form works without what it remembered.
+      } finally {
+        if (!stale) setRecovering(false);
+      }
+    })();
+    return () => { stale = true; };
+    // Once, when the form opens: it is about what the tab held before, not about what changes afterwards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const usd = (micro: number) => format.number(micro / 1_000_000, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const briefLabel = (key: string) => (briefs.has(`fields.${key}.label`) ? briefs(`fields.${key}.label`) : key);
@@ -96,6 +162,9 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
   function startOver(next: Partial<FirstEngagement>) {
     setEstimate(null); setResult(null); setTicks({ brand: [], brief: [] }); setPassed(null); setUnknown(false); setError(null);
     onChange((current) => ({ ...current, answers: {}, agent_fields: [], run_id: null, ...next }));
+    // The tab remembers the call it is on and the kind of brief it would be read for.
+    const transcript_id = "transcript_id" in next ? next.transcript_id ?? null : call?.id ?? null;
+    remember(transcript_id ? { transcript_id, kind: next.kind ?? value.kind } : null);
   }
 
   async function upload(file: File) {
@@ -160,7 +229,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
   );
   const proposal = result?.proposal;
   const nothing = proposal && proposal.brand.length + proposal.brief.length === 0;
-  const locked = disabled || busy !== null;
+  const locked = disabled || busy !== null || recovering;
 
   return (
     <section className="admin-section admin-intake-section">

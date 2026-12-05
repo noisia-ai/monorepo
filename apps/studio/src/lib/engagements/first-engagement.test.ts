@@ -54,7 +54,8 @@ test("the creation form sends the first engagement with the brand, and only the 
   assert.match(form, /if \(callBusy\) \{ setError\(tCall\("waitForCall"\)\); return; \}/u);
   assert.match(form, /type="submit" disabled=\{isSubmitting \|\| callBusy\}/u);
   assert.match(form, /onBusyChange=\{setCallBusy\}/u);
-  assert.match(read("../../components/engagements/CallIntake.tsx"), /useEffect\(\(\) => \{ onBusyChange\(busy !== null\); \}, \[busy, onBusyChange\]\);/u);
+  // Recovering what the tab held before a reload counts as busy too: creating the brand meanwhile would send it without its call.
+  assert.match(read("../../components/engagements/CallIntake.tsx"), /useEffect\(\(\) => \{ onBusyChange\(busy !== null \|\| recovering\); \}, \[busy, onBusyChange, recovering\]\);/u);
   // A reading open in another tab refuses the creation on the server, and the form says why.
   assert.match(form, /if \(!res\.ok && json\?\.error === "transcript_reading_in_progress"\) throw new Error\(tCall\("waitForCall"\)\);/u);
   // A missing name is said before anything is sent.
@@ -88,6 +89,26 @@ test("on the screen nothing is ticked for the person, an unbacked proposal canno
   assert.match(screen, /const attempt = `\$\{seed\}:\$\{slot\}:\$\{retries\[slot\] \?\? 0\}`;/u);
   assert.equal(screen.includes("crypto.randomUUID()"), true);
   assert.equal(screen.split("crypto.randomUUID()").length - 1, 1, "only the seed is random; a new key is a deliberate step");
+  // What the tab remembers to survive a reload is which call and which kind of brief: never the call or what was read.
+  assert.match(screen, /type Remembered = \{ kind: string; transcript_id: string \};/u);
+  assert.equal(screen.split("window.sessionStorage.setItem(").length - 1, 1);
+  assert.match(screen, /window\.sessionStorage\.setItem\(REMEMBERED, JSON\.stringify\(value\)\)/u);
+  assert.match(screen, /remember\(transcript_id \? \{ transcript_id, kind: next\.kind \?\? value\.kind \} : null\);/u);
+  // Coming back, it only reads: the stored reading is shown again and nothing is asked of the agent.
+  assert.match(screen, /await fetch\(`\/api\/brands\/call-transcripts\/\$\{before\.transcript_id\}\?kind=\$\{encodeURIComponent\(before\.kind\)\}`\);/u);
+  assert.match(read("../../components/brands/BrandOsForm.tsx"), /preparation\.accepted\("create-brand"\);\s+forgetRememberedCall\(\);/u);
+  // While that question is in flight the call and the kind of brief cannot be changed, so a late answer never
+  // puts the old call back over a new one.
+  assert.ok(screen.indexOf("setRecovering(true);") < screen.indexOf("await fetch(`/api/brands/call-transcripts/${before.transcript_id}"));
+  assert.match(screen, /\} finally \{\s+if \(!stale\) setRecovering\(false\);\s+\}/u);
+  assert.match(screen, /const locked = disabled \|\| busy !== null \|\| recovering;/u);
+  // The call is forgotten only on a final answer. A server that could not answer just now leaves it remembered,
+  // so a later reload can still bring back a reading that was paid for.
+  assert.match(screen, /const GONE = \[400, 403, 404, 409, 422\];/u);
+  assert.match(screen, /if \(GONE\.includes\(response\.status\) \|\| \(response\.ok && json\?\.data && json\.data\.transcript\.status !== "text_ready"\)\) \{ remember\(null\); return; \}\s+if \(!response\.ok \|\| !json\?\.data\) return;/u);
+  assert.equal(screen.split("remember(null)").length - 1, 2, "on a final answer, and when the brand is created");
+  const recover = read("../../app/api/brands/call-transcripts/[transcriptId]/route.ts");
+  assert.equal(/runTranscriptIntake|estimateTranscriptIntake|transcriptIntakeDeps/u.test(recover), false, "recovering reaches neither the counting nor the paid call");
   // Another kind of brief, or another call, drops what was read for the earlier one.
   assert.match(screen, /onChange\(\(current\) => \(\{ \.\.\.current, answers: \{\}, agent_fields: \[\], run_id: null, \.\.\.next \}\)\)/u);
   // Every change starts from the engagement as it is then: a name typed while a request travels is kept.

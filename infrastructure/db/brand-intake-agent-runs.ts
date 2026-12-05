@@ -363,6 +363,24 @@ export async function loadOwnBrandIntakeAgentRunV1(args: { database: Database; a
   });
 }
 
+/**
+ * The last reading of a call that the person asking paid for and that
+ * answered, for one kind of brief. It is how a screen that was reloaded shows
+ * again what was already paid, instead of asking for it to be paid twice.
+ * Nothing when there is none; someone else's reading is never returned.
+ */
+export async function loadLatestOwnTranscriptReadingV1(args: { database: Database; actor_user_id: string; transcript_id: string; brief_kind: string }) {
+  if (!UUID.test(args.transcript_id)) fail("agent_run_not_found", 404);
+  return transaction(args.database, async client => {
+    await authorizeTeam(client, args.actor_user_id);
+    const row = (await client.query<Row>(
+      `SELECT ${COLUMNS} FROM brand_intake_agent_runs
+       WHERE transcript_id=$1::uuid AND actor_user_id=$2::uuid AND kind='transcript_to_intake' AND status='completed' AND result->>'kind'=$3
+       ORDER BY completed_at DESC, id LIMIT 1`, [args.transcript_id, args.actor_user_id, args.brief_kind])).rows[0];
+    return row ? run(row) : null;
+  });
+}
+
 /** The receipts of a brand, newest first, and what they add up to. Only the team reads them. */
 export async function listBrandIntakeAgentRunsV1(args: { database: Database; actor_user_id: string; brand_id: string; limit?: number }) {
   if (!UUID.test(args.brand_id)) fail("agent_scope_invalid", 422);

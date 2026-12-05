@@ -194,7 +194,7 @@ function routeFiles(directory: string): string[] {
 
 test("every transcript route identifies a team member before it reads the body or reaches storage, the database or the agent", () => {
   const files = routeFiles(ROUTES);
-  assert.equal(files.length, 3);
+  assert.equal(files.length, 4);
   for (const file of files) {
     const source = readFileSync(file, "utf8");
     assert.match(source, /export const dynamic = "force-dynamic";/u, file);

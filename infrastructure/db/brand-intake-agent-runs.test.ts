@@ -98,3 +98,12 @@ test("the searches a call made are written on its receipt when it is settled, wh
   // The cap a receipt is reserved with counts the searches it was allowed.
   assert.match(source, /max_output_tokens: args\.max_output_tokens, max_web_searches: args\.max_web_searches/u);
 });
+
+test("only the person who paid for a reading gets it back, and only one that answered", async () => {
+  const { readFileSync } = await import("node:fs");
+  const { loadLatestOwnTranscriptReadingV1 } = await import("./brand-intake-agent-runs");
+  await assert.rejects(loadLatestOwnTranscriptReadingV1({ database: neverConnects, actor_user_id: "00000000-0000-4000-8000-000000000001", transcript_id: "nope", brief_kind: "brand_study" }),
+    (error: unknown) => error instanceof BrandIntakeAgentError && error.code === "agent_run_not_found");
+  const source = readFileSync(new URL("./brand-intake-agent-runs.ts", import.meta.url), "utf8");
+  assert.match(source, /WHERE transcript_id=\$1::uuid AND actor_user_id=\$2::uuid AND kind='transcript_to_intake' AND status='completed' AND result->>'kind'=\$3\s+ORDER BY completed_at DESC, id LIMIT 1/u);
+});
