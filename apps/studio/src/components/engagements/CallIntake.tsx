@@ -1,0 +1,291 @@
+"use client";
+
+import { useFormatter, useTranslations } from "next-intl";
+import { useEffect, useState } from "react";
+
+import { FIRST_ENGAGEMENT_KINDS, type FirstEngagement } from "@/lib/engagements/first-engagement";
+import type { TranscriptIntakeEstimate, TranscriptIntakeResult } from "@/lib/engagements/transcript-intake-service";
+import type { IntakeBrandField } from "@/lib/engagements/transcript-to-intake";
+import type { TranscriptUploadResult } from "@/lib/engagements/transcript-upload-service";
+
+export type CallBrandFields = Partial<Record<IntakeBrandField, string | string[]>>;
+type Busy = null | "upload" | "estimate" | "run";
+
+const KNOWN_ERRORS = [
+  "transcript_empty", "transcript_not_text", "transcript_pdf_unsupported", "transcript_too_large", "transcript_too_long",
+  "transcript_storage_unconfigured", "transcript_storage_failed", "transcript_forbidden", "transcript_no_text", "transcript_not_ready",
+  "transcript_not_found", "agent_cost_above_limit", "agent_run_in_progress", "agent_run_failed", "agent_call_failed", "agent_answer_invalid",
+  "anthropic_key_missing", "agent_estimate_stale", "agent_outcome_unknown", "agent_settle_failed", "agent_spend_forbidden",
+  "agent_daily_limit_reached"
+];
+/** After these the money may be gone: the next attempt is a new charge, and only a person starts it. */
+const CHARGE_UNKNOWN = ["agent_outcome_unknown", "agent_settle_failed"];
+/** After these the attempt is closed, or its key belongs to another request: the next one needs its own receipt. */
+const ATTEMPT_CLOSED = ["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"];
+
+/**
+ * The first engagement of a brand that is being created, and the call it
+ * came from. The call is kept privately; the cost of reading it is shown
+ * before asking; the agent's reading comes back with what it cost; and
+ * nothing reaches the form until the person ticks it and passes it on.
+ */
+export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, value }: {
+  disabled: boolean;
+  /** Told while the call is being saved, priced or read, so the form is not sent in the middle of it. */
+  onBusyChange: (busy: boolean) => void;
+  /** Places the accepted brand fields in the form. Returns the ones it could not place. */
+  onBrandFields: (fields: CallBrandFields) => IntakeBrandField[];
+  /** Changes the engagement from what it is at that moment, so a name typed while a request travels is never overwritten. */
+  onChange: (update: (current: FirstEngagement) => FirstEngagement) => void;
+  value: FirstEngagement;
+}) {
+  const t = useTranslations("Engagements.call");
+  const briefs = useTranslations("Briefs");
+  const format = useFormatter();
+  const [call, setCall] = useState<TranscriptUploadResult | null>(null);
+  const [pasted, setPasted] = useState("");
+  const [busy, setBusy] = useState<Busy>(null);
+  const [estimate, setEstimate] = useState<TranscriptIntakeEstimate | null>(null);
+  const [result, setResult] = useState<TranscriptIntakeResult | null>(null);
+  const [ticks, setTicks] = useState<{ brand: string[]; brief: string[] }>({ brand: [], brief: [] });
+  const [passed, setPassed] = useState<{ brand: number; brief: number; unplaced: IntakeBrandField[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // One key per attempt at reading one call for one kind of brief. The same key is sent again if the network fails, and
+  // again if the person leaves that kind and comes back to it: the stored answer returns and nothing is paid twice.
+  const [seed] = useState(() => crypto.randomUUID());
+  const [retries, setRetries] = useState<Record<string, number>>({});
+  const slot = `${call?.id ?? "none"}:${value.kind}`;
+  const attempt = `${seed}:${slot}:${retries[slot] ?? 0}`;
+  const newAttempt = () => setRetries((current) => ({ ...current, [slot]: (current[slot] ?? 0) + 1 }));
+  // The last attempt went out and nobody knows how it ended. It was counted at its cap.
+  const [unknown, setUnknown] = useState(false);
+
+  useEffect(() => { onBusyChange(busy !== null); }, [busy, onBusyChange]);
+
+  const usd = (micro: number) => format.number(micro / 1_000_000, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const briefLabel = (key: string) => (briefs.has(`fields.${key}.label`) ? briefs(`fields.${key}.label`) : key);
+  const shown = (field: string | null, item: string | string[]) => (Array.isArray(item)
+    ? item.map((entry) => (field && briefs.has(`options.${field}.${entry}`) ? briefs(`options.${field}.${entry}`) : entry)).join(", ")
+    : item);
+
+  async function send<T>(path: string, init: RequestInit): Promise<T | null> {
+    setError(null);
+    try {
+      const response = await fetch(`/api/brands/call-transcripts${path}`, { method: "POST", ...init });
+      const json = await response.json().catch(() => null) as { data?: T; error?: string } | null;
+      if (!response.ok || !json?.data) {
+        const code = json?.error ?? "";
+        setError(KNOWN_ERRORS.includes(code) ? code : "default");
+        // An attempt whose end is unknown keeps its key, so nothing asks again by itself: the person decides to start over.
+        if (CHARGE_UNKNOWN.includes(code)) setUnknown(true);
+        if (ATTEMPT_CLOSED.includes(code)) newAttempt();
+        // The cost changed since the estimate: the person looks at it again before paying.
+        if (code === "agent_estimate_stale" || code === "agent_estimate_required") setEstimate(null);
+        return null;
+      }
+      return json.data;
+    } catch {
+      setError("default");
+      return null;
+    }
+  }
+  const json = (body: unknown, headers: Record<string, string> = {}): RequestInit =>
+    ({ headers: { "Content-Type": "application/json", ...headers }, body: JSON.stringify(body) });
+
+  /** What was read and accepted belongs to one call and one kind of brief. A new call or another kind starts clean. */
+  function startOver(next: Partial<FirstEngagement>) {
+    setEstimate(null); setResult(null); setTicks({ brand: [], brief: [] }); setPassed(null); setUnknown(false); setError(null);
+    onChange((current) => ({ ...current, answers: {}, agent_fields: [], run_id: null, ...next }));
+  }
+
+  async function upload(file: File) {
+    setBusy("upload");
+    const body = new FormData();
+    body.append("file", file);
+    const saved = await send<TranscriptUploadResult>("", { body });
+    if (saved) {
+      setCall(saved);
+      setPasted("");
+      startOver({ transcript_id: saved.id });
+    }
+    setBusy(null);
+  }
+
+  async function seeCost() {
+    if (!call) return;
+    setBusy("estimate");
+    setEstimate(await send<TranscriptIntakeEstimate>(`/${call.id}/intake/estimate`, json({ kind: value.kind })));
+    setBusy(null);
+  }
+
+  async function ask() {
+    if (!call || !estimate) return;
+    setBusy("run");
+    const answer = await send<TranscriptIntakeResult>(`/${call.id}/intake`,
+      json({ kind: value.kind, cap_micro_usd: estimate.cap_micro_usd }, { "Idempotency-Key": attempt }));
+    if (answer) {
+      setResult(answer);
+      setPassed(null);
+      // Nothing starts ticked. A backed passage says the words are in the call, not that the
+      // proposal follows from them: the person reads each one and ticks what they agree with.
+      setTicks({ brand: [], brief: [] });
+      onChange((current) => ({ ...current, transcript_id: answer.transcript_id, run_id: answer.run_id, answers: {}, agent_fields: [] }));
+    }
+    setBusy(null);
+  }
+
+  function pass() {
+    if (!result) return;
+    const brand = result.proposal.brand.filter((item) => item.verified && ticks.brand.includes(item.field));
+    const brief = result.proposal.brief.filter((item) => item.verified && ticks.brief.includes(item.field));
+    const unplaced = onBrandFields(Object.fromEntries(brand.map((item) => [item.field, item.value])));
+    onChange((current) => ({
+      ...current, transcript_id: result.transcript_id, run_id: result.run_id,
+      answers: Object.fromEntries(brief.map((item) => [item.field, item.value])), agent_fields: brief.map((item) => item.field)
+    }));
+    setPassed({ brand: brand.length - unplaced.length, brief: brief.length, unplaced });
+  }
+
+  const toggle = (list: "brand" | "brief", field: string) => {
+    setPassed(null);
+    setTicks((current) => ({ ...current, [list]: current[list].includes(field) ? current[list].filter((item) => item !== field) : [...current[list], field] }));
+  };
+  const source = (item: { quote: string; verified: boolean }) => (
+    <small className={item.verified ? "brief-proposal__source" : "brief-proposal__source brief-proposal__source--unverified"}>
+      {item.verified ? t("from", { quote: item.quote }) : t("unverified")}
+    </small>
+  );
+  const proposal = result?.proposal;
+  const nothing = proposal && proposal.brand.length + proposal.brief.length === 0;
+  const locked = disabled || busy !== null;
+
+  return (
+    <section className="admin-section admin-intake-section">
+      <div className="new-study-section-head">
+        <p className="vitals-eyebrow">{t("eyebrow")}</p>
+        <h2>{t("title")}</h2>
+      </div>
+      <small className="new-study-hint">{t("hint")}</small>
+
+      <div className="new-study-grid">
+        <label className="new-study-field">
+          <span>{t("kind")}</span>
+          <select className="filter-input new-study-input" disabled={locked} value={value.kind}
+            onChange={(event) => startOver({ kind: event.target.value })}>
+            {FIRST_ENGAGEMENT_KINDS.map((kind) => <option key={kind} value={kind}>{briefs(`templates.${kind}.title`)}</option>)}
+          </select>
+        </label>
+        <label className="new-study-field">
+          <span>{t("name")}</span>
+          <input className="filter-input new-study-input" disabled={disabled} maxLength={200} placeholder={t("namePlaceholder")} value={value.title}
+            onChange={(event) => { const title = event.target.value; onChange((current) => ({ ...current, title })); }} />
+        </label>
+      </div>
+
+      {call ? (
+        <div className="brief-proposal__bar">
+          <p className="brief-feedback" role="status">{t("saved", { name: call.file_name, chars: call.text_chars ?? 0 })}</p>
+          <button className="admin-button" disabled={locked} type="button"
+            onClick={() => { setCall(null); startOver({ transcript_id: null }); }}>
+            {t("change")}
+          </button>
+        </div>
+      ) : (
+        <div className="new-study-grid">
+          <label className="new-study-field">
+            <span>{t("file")}</span>
+            <input accept=".txt,.md,.vtt,.srt,text/plain" className="filter-input new-study-input" disabled={locked} type="file"
+              onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
+            <small className="new-study-hint">{busy === "upload" ? t("uploading") : t("fileHint")}</small>
+          </label>
+          <label className="new-study-field">
+            <span>{t("paste")}</span>
+            <textarea className="filter-input new-study-textarea" disabled={locked} rows={4} value={pasted}
+              onChange={(event) => setPasted(event.target.value)} />
+            <button className="admin-button" disabled={locked || !pasted.trim()} type="button"
+              onClick={() => void upload(new File([pasted], "call.txt", { type: "text/plain" }))}>
+              {t("usePasted")}
+            </button>
+          </label>
+        </div>
+      )}
+
+      {call ? (
+        <div className="brief-proposal__bar">
+          {estimate ? (
+            <p className={estimate.allowed ? "brief-feedback" : "brief-feedback brief-feedback--error"}>
+              {estimate.allowed
+                ? t("cost", { cap: usd(estimate.cap_micro_usd), model: estimate.model })
+                : t("aboveLimit", { cap: usd(estimate.cap_micro_usd), limit: usd(estimate.limit_micro_usd) })}
+            </p>
+          ) : <span />}
+          {unknown ? (
+            <button className="admin-button" disabled={locked} type="button"
+              onClick={() => { newAttempt(); setEstimate(null); setUnknown(false); setError(null); }}>
+              {t("startOver")}
+            </button>
+          ) : estimate?.allowed ? (
+            <button className="admin-button admin-button--primary" disabled={locked} onClick={() => void ask()} type="button">
+              {busy === "run" ? t("asking") : t("ask", { cap: usd(estimate.cap_micro_usd) })}
+            </button>
+          ) : (
+            <button className="admin-button" disabled={locked} onClick={() => void seeCost()} type="button">
+              {busy === "estimate" ? t("estimating") : t("estimate")}
+            </button>
+          )}
+        </div>
+      ) : null}
+      {error ? <p className="brief-feedback brief-feedback--error" role="alert">{t(`errors.${error}`)}</p> : null}
+
+      {result && proposal ? (
+        <>
+          <p className="brief-feedback" role="status">
+            {t("spent", { cost: usd(result.cost_micro_usd), input: result.input_tokens, output: result.output_tokens })}
+            {result.replayed ? ` ${t("replayed")}` : ""}
+          </p>
+          {nothing ? <p className="brief-history__quiet">{t("empty")}</p> : null}
+
+          {proposal.brand.length > 0 ? (
+            <fieldset className="brief-proposal__group">
+              <legend>{t("brand")}</legend>
+              {proposal.brand.map((item) => (
+                <label className="brief-proposal__item" key={item.field}>
+                  <input checked={ticks.brand.includes(item.field)} disabled={!item.verified || disabled}
+                    onChange={() => toggle("brand", item.field)} type="checkbox" />
+                  <span><strong>{t(`brandFields.${item.field}`)}</strong><span className="brief-proposal__text">{shown(null, item.value)}</span>{source(item)}</span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+
+          {proposal.brief.length > 0 ? (
+            <fieldset className="brief-proposal__group">
+              <legend>{t("brief")}</legend>
+              {proposal.brief.map((item) => (
+                <label className="brief-proposal__item" key={item.field}>
+                  <input checked={ticks.brief.includes(item.field)} disabled={!item.verified || disabled}
+                    onChange={() => toggle("brief", item.field)} type="checkbox" />
+                  <span><strong>{briefLabel(item.field)}</strong><span className="brief-proposal__text">{shown(item.field, item.value)}</span>{source(item)}</span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
+
+          {nothing ? null : (
+            <div className="brief-proposal__bar">
+              <span aria-live="polite" className={passed ? "brief-feedback brief-feedback--success" : "brief-feedback"} role="status">
+                {passed ? t("passed", { brand: passed.brand, brief: passed.brief }) : ""}
+                {passed && passed.unplaced.length > 0
+                  ? ` ${t("unplaced", { fields: passed.unplaced.map((field) => t(`brandFields.${field}`)).join(", ") })}` : ""}
+              </span>
+              <button className="admin-button admin-button--primary" disabled={locked || ticks.brand.length + ticks.brief.length === 0}
+                onClick={pass} type="button">
+                {t("pass", { count: ticks.brand.length + ticks.brief.length })}
+              </button>
+            </div>
+          )}
+        </>
+      ) : null}
+    </section>
+  );
+}

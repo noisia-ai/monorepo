@@ -1,10 +1,13 @@
-import { BrandEngagementError, BrandIntakeAgentError, SignalLabelingError } from "@noisia/db";
+import { BrandCallTranscriptError, BrandEngagementError, BrandIntakeAgentError, SignalLabelingError } from "@noisia/db";
 
 import { AnthropicCallError } from "@/lib/anthropic/messages";
 import { forbidden, unauthorized } from "@/lib/api/responses";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { BrandOsProposalError } from "@/lib/engagements/brand-os-proposal-service";
 import { briefAnswerIssues, currentBriefTemplate } from "@/lib/engagements/brief";
+import { TranscriptIntakeError } from "@/lib/engagements/transcript-intake-service";
+import { TranscriptStorageError } from "@/lib/engagements/transcript-storage";
+import { TranscriptUploadError } from "@/lib/engagements/transcript-upload-service";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
@@ -22,6 +25,20 @@ export async function engagementActor(params: Promise<{ id: string; engagementId
   return { actor: { brand_id: id.toLowerCase(), actor_user_id: session.appUser.id }, engagementId: engagementId?.toLowerCase() } as const;
 }
 
+/**
+ * Who is calling a route of a call transcript. A transcript is uploaded before
+ * its brand exists, so there is no brand to check here: only the Noisia team
+ * gets through, and the database decides whose transcript it is.
+ */
+export async function transcriptActor(params?: Promise<{ transcriptId: string }>) {
+  const session = await getAuthenticatedAppUser();
+  if (!session) return { response: unauthorized("/brands") } as const;
+  if (appSessionAudience(session.appUser) !== "team") return { response: forbidden() } as const;
+  const transcriptId = params ? (await params).transcriptId : undefined;
+  if (transcriptId !== undefined && !UUID.test(transcriptId)) return { response: notFound() } as const;
+  return { actor: { actor_user_id: session.appUser.id }, transcriptId: transcriptId?.toLowerCase() } as const;
+}
+
 export function notFound() {
   return Response.json({ error: "not_found" }, { status: 404 });
 }
@@ -37,13 +54,14 @@ export function checkedBrief(kind: unknown, answers: unknown) {
   return { template } as const;
 }
 
-/** Runs the work; a refusal of the engagement, the receipts, the listening setup or the provider comes back as its response instead of the value. */
+/** Runs the work; a refusal of the engagement, the transcript, the receipts, the listening setup or the provider comes back as its response instead of the value. */
 export async function engagementValue<T>(work: () => Promise<T>) {
   try {
     return { value: await work() } as const;
   } catch (error) {
     if (error instanceof BrandEngagementError || error instanceof BrandIntakeAgentError || error instanceof SignalLabelingError
-      || error instanceof BrandOsProposalError) {
+      || error instanceof BrandOsProposalError || error instanceof BrandCallTranscriptError || error instanceof TranscriptIntakeError
+      || error instanceof TranscriptStorageError || error instanceof TranscriptUploadError) {
       return { response: Response.json({ error: error.code }, { status: error.status }) } as const;
     }
     if (error instanceof AnthropicCallError) {

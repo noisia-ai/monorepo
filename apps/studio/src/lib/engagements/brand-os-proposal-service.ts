@@ -3,6 +3,7 @@ import type {
 } from "@noisia/db";
 
 import { briefTemplateFor, currentBriefTemplate } from "@/lib/engagements/brief";
+import { makePaidAgentCall } from "@/lib/engagements/paid-agent-call";
 import {
   BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS, BRIEF_TO_BRAND_OS_MODEL, type BrandOsProposal, type BrandOsSelection, type BriefLabels,
   type BriefToBrandOsRequest, briefLines, briefToBrandOsRequest, briefToBrandOsRequestDigest, parseBrandOsProposal, selectFromBrandOsProposal
@@ -142,47 +143,20 @@ export async function runBrandOsProposal(
   if (prepared.revision !== scope.estimated_revision) fail("agent_estimate_stale");
   const input_tokens = await deps.countTokens(prepared.request);
   if (deps.costCap({ input_tokens, max_output_tokens: BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS }) > scope.accepted_cap_micro_usd) fail("agent_estimate_stale");
-  const reservation = await deps.reserveRun({
-    actor_user_id: scope.actor_user_id, brand_id: scope.brand_id, engagement_id: scope.engagement_id, idempotency_key: scope.idempotency_key,
-    request_digest: prepared.digest, model: BRIEF_TO_BRAND_OS_MODEL, estimated_input_tokens: input_tokens,
-    max_output_tokens: BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS, limit_micro_usd: scope.accepted_cap_micro_usd
+  const { run, replayed } = await makePaidAgentCall({
+    request: prepared.request,
+    refuse: fail,
+    reserve: () => deps.reserveRun({
+      actor_user_id: scope.actor_user_id, brand_id: scope.brand_id, engagement_id: scope.engagement_id, idempotency_key: scope.idempotency_key,
+      request_digest: prepared.digest, model: BRIEF_TO_BRAND_OS_MODEL, estimated_input_tokens: input_tokens,
+      max_output_tokens: BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS, limit_micro_usd: scope.accepted_cap_micro_usd
+    }),
+    call: (request) => deps.callTool(request),
+    result: (input) => ({ proposal: parseBrandOsProposal(input, prepared.lines), revision: prepared.revision }),
+    complete: (run_id, usage, result) => deps.completeRun({ actor_user_id: scope.actor_user_id, run_id, usage, result }),
+    fail: (run_id, error_code, charged) => deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code, charged })
   });
-  if (reservation.state === "replay") return stored(reservation.run, true);
-  if (reservation.state === "in_progress") fail("agent_run_in_progress");
-  if (reservation.state === "failed") fail("agent_run_failed");
-  // The same key again after a call nobody knows the end of: it was counted at its cap, and it is not made again.
-  if (reservation.state === "unknown") fail("agent_outcome_unknown");
-
-  const run_id = reservation.run.id;
-  let answer: Awaited<ReturnType<BrandOsProposalDeps["callTool"]>>;
-  try {
-    answer = await deps.callTool(prepared.request);
-  } catch (error) {
-    // Unless the provider helper says otherwise, a call that threw may have been served: it is not free.
-    const known = (error as { charged?: BrandIntakeAgentUsageV1 | "none" | "unknown" }).charged;
-    const charged = known ?? "unknown";
-    const code = (error as { code?: string }).code;
-    await deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code: typeof code === "string" ? code : "agent_call_failed", charged });
-    return fail(charged === "unknown" ? "agent_outcome_unknown" : "agent_call_failed", 502);
-  }
-  if (answer.input === null || answer.input === undefined) {
-    // It answered and was charged, but not with something usable: the charge is kept, the answer is not.
-    await deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code: "agent_answer_invalid", charged: answer.usage });
-    return fail("agent_answer_invalid", 502);
-  }
-  const proposal = parseBrandOsProposal(answer.input, prepared.lines);
-  let settled: BrandIntakeAgentRunV1;
-  try {
-    settled = await deps.completeRun({
-      actor_user_id: scope.actor_user_id, run_id, usage: answer.usage, result: { proposal, revision: prepared.revision }
-    });
-  } catch {
-    // The call was made and paid for, and the answer could not be stored. Its real cost is recorded
-    // if that is still possible; if not, the receipt stays open and is closed at its cap.
-    await deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code: "agent_settle_failed", charged: answer.usage }).catch(() => undefined);
-    return fail("agent_settle_failed", 500);
-  }
-  return stored(settled, false);
+  return stored(run, replayed);
 }
 
 export type BrandOsApplyResult = {

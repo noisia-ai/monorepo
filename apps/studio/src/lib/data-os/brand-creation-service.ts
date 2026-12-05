@@ -21,7 +21,7 @@ import {
   userBrandAccess,
   users
 } from "@noisia/db";
-import { db } from "@/lib/db";
+import { db, pool } from "@/lib/db";
 import { canCreateBrandOrTheme } from "@/lib/auth/roles";
 import { canonicalClientBrandCreateRequestV1, clientBrandCreationDecisionV1 } from "@/lib/auth/client-brand-self-service";
 import type { getAuthenticatedAppUser } from "@/lib/auth/session";
@@ -29,6 +29,9 @@ import { forbidden, validationError } from "@/lib/api/responses";
 import { buildBrandDataOsFieldSpecs, type BrandDataOsFieldSpecs } from "@/lib/data-os/field-specs";
 import { buildAutomaticBrandContextText } from "@/lib/data-os/brand-automatic-knowledge";
 import { brandCreationRequestDigestV1, storedBrandCreationRequestDigestV1 } from "@/lib/data-os/brand-creation-idempotency";
+import {
+  brandCreationIntakeErrorResponse, brandCreationIntakeV1, findBrandCreationIntakeV1, writeBrandCreationIntakeV1
+} from "@/lib/data-os/brand-creation-intake";
 import { signalBrandOsCanonicalSnapshotHashV1 } from "@/lib/data-os/signal-governance-control-plane";
 import { ensureBrandContextAfterCommittedMutationV1 } from "@/lib/data-os/signal-brand-context-preparation";
 import { provisionBrandContextPolicyAfterCreationV1 } from "@/lib/data-os/brand-context-policy-provisioning";
@@ -70,7 +73,11 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
     && process.env.NOISIA_MENTION_FACETS_ENABLED === "true")) {
     return Response.json({error:"mfp_opt_in_forbidden"},{status:403});
   }
+  // Optional: the brand's first engagement and the call it was read from. Without `intake` this is a no-op.
+  const prepared = await brandCreationIntakeV1({ actor, database: pool, raw: rawInput.intake });
+  if ("response" in prepared) return prepared.response;
 
+  let createdIntake: { engagement_id: string } | null = null;
   try {
     const created = await db.transaction(async (tx) => {
       if (clientCreation.allowed && !await lockClientBrandCreationAuthorityV1(tx, {
@@ -343,8 +350,18 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
         })
       });
 
+      // Last thing inside the transaction, and only on a first creation: a replay returned above adds nothing.
+      if (prepared.intake) {
+        createdIntake = await writeBrandCreationIntakeV1(tx, { actorUserId: actor.id, brandId: createdBrand.id, intake: prepared.intake });
+      }
+
       return { brand: createdBrand, signalWorkspace, replayed: false };
     });
+
+    // A replay writes nothing, but its answer still names the engagement the first creation made.
+    if (created.replayed && prepared.intake) {
+      createdIntake = await findBrandCreationIntakeV1(pool, { actorUserId: actor.id, brandId: created.brand.id, intake: prepared.intake });
+    }
 
     const processingPolicy = await provisionBrandContextPolicyAfterCreationV1({
       brandId: created.brand.id,
@@ -368,10 +385,13 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
       },
       brand_context_preparation: preparation,
       brand_context_policy: processingPolicy,
+      ...(createdIntake ? { intake: createdIntake } : {}),
       replayed: created.replayed
     }, { status: 201 });
   } catch (err) {
     if (err instanceof ClientBrandCreationAuthorityChanged) return clientBrandScopeForbidden();
+    const intakeRefusal = brandCreationIntakeErrorResponse(err);
+    if (intakeRefusal) return intakeRefusal;
     if (err instanceof BrandCreationIdempotencyConflict) {
       return Response.json({ error: "idempotency_conflict", message: "La clave idempotente ya corresponde a otra creación de marca." }, { status: 409 });
     }

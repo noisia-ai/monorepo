@@ -148,5 +148,7 @@ export * from "./signal-listening-configuration";
 export * from "./signal-listening-cycle";
 export * from "./signal-listening-edits";
 export * from "./signal-study";
+export * from "./brand-common";
 export * from "./brand-engagements";
 export * from "./brand-intake-agent-runs";
+export * from "./brand-call-transcripts";
