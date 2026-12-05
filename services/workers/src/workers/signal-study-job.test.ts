@@ -1,0 +1,43 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { SignalStudyV1 } from "@noisia/db";
+import { runSignalStudyPassV1 } from "./signal-study-job";
+
+type Call = { sql: string; params: unknown[] };
+const market_run = "00000000-0000-4000-8000-0000000000b1";
+const study = (): SignalStudyV1 => ({ id: "00000000-0000-4000-8000-000000000001", workspace_id: "00000000-0000-4000-8000-000000000002", base_map_id: "00000000-0000-4000-8000-000000000003",
+  configuration_id: "00000000-0000-4000-8000-000000000004", lexicon_revision: 7, name: "x", methodology: {} as never, cut: {} as never, subject: {} as never,
+  status: "running", step: "created", cap_micro_usd: 12_000_000, spent_micro_usd: 0, state: { runs: { "study_market_v1:1": market_run } }, output: null, error_code: null, receipt: {},
+  lease_token: "00000000-0000-4000-8000-0000000000aa", created_at: "", started_at: null, completed_at: null });
+/** A database where the pass of the market has finished at six dollars and is charged to the study when it is settled. */
+function fake() {
+  const calls: Call[] = [];
+  let spent = 0;
+  const query = async (sql: string, params: unknown[] = []) => {
+    calls.push({ sql, params });
+    if (sql.includes("FROM signal_listening_runs WHERE id=$1")) return { rows: [{ status: "completed", spent_micro_usd: 6_000_000, roots_done: 10, roots_failed: 0 }], rowCount: 1 };
+    if (sql.startsWith("UPDATE signal_studies SET spent_micro_usd=spent_micro_usd+$3")) { spent += Number(params[2]); return { rows: [], rowCount: 1 }; }
+    if (sql.includes("FOR UPDATE")) return { rows: [{ run_id: null }], rowCount: 1 };
+    if (sql.includes("FROM signal_studies WHERE id=$1")) return { rows: [{ ...study(), spent_micro_usd: spent }], rowCount: 1 };
+    return { rows: [], rowCount: 1 };
+  };
+  return { calls, database: { query, connect: async () => ({ query, release: () => undefined }) } as never };
+}
+
+test("a pass asked for right after another is given what is left once the first one was charged", async () => {
+  const { calls, database } = fake(), kept = study(), reserve = 4_000_000;
+  // The pass of the market is found finished: it is charged in the database, and the study in hand learns it.
+  assert.equal(await runSignalStudyPassV1(database, kept, "study_market_v1", 1, reserve), "done");
+  assert.equal(kept.spent_micro_usd, 6_000_000);
+  // The three questions are asked in the same step. Their pass may spend the cap less what is spent and the reserve
+  // of the agent: two dollars, not the eight a stale count would have given.
+  assert.equal(await runSignalStudyPassV1(database, kept, "study_axes_v1", 1, reserve), "waiting");
+  const queued = calls.find(call => call.sql.startsWith("INSERT INTO signal_listening_runs"))!;
+  assert.equal(queued.params[3], 2_000_000);
+  assert.equal(JSON.parse(queued.params[2] as string).planner, "study_axes_v1");
+  // With nothing left over the reserve, no pass is asked for.
+  const short = fake(), poor = { ...study(), cap_micro_usd: 10_000_000 };
+  assert.equal(await runSignalStudyPassV1(short.database, poor, "study_market_v1", 1, reserve), "done");
+  await assert.rejects(runSignalStudyPassV1(short.database, poor, "study_axes_v1", 1, reserve), /study_cap_reached/u);
+  assert.equal(short.calls.some(call => call.sql.startsWith("INSERT INTO signal_listening_runs")), false);
+});

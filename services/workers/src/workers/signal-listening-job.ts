@@ -73,7 +73,7 @@ export async function processSignalListeningRunV1(args: {
   const planner = (run.plan as { planner?: string }).planner;
   const source = planner === "listening_v1" ? await createSignalListeningSourceV1(database, run)
     : planner === "topics_round_v1" ? await createSignalListeningRoundSourceV1(database, run)
-    : planner === "study_axes_v1" || planner === "study_motives_v1" ? await createSignalStudySourceV1(database, run)
+    : planner === "study_market_v1" || planner === "study_axes_v1" || planner === "study_motives_v1" ? await createSignalStudySourceV1(database, run)
     : await createSignalListeningLegacySourceV1(database, run);
   let spent = run.spent_micro_usd, leaseLost = false, rawMs = 0, dbMs = 0, rawFailures = 0, pricedTokens = 0;
   const heartbeat = setInterval(() => {

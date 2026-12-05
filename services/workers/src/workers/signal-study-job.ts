@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
-  advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
-  listSignalStudyMotivesV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
+  advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
+  listSignalStudyMotivesV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
   signalStudyRulesOfV1,
@@ -11,7 +11,7 @@ import {
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
   decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
-  planSignalStudyGroupingV1, signalStudyCommonLineRulesV1, signalStudyPoolCanGroupV1, signalStudyCutIsScopedV1, signalStudyCutMarketV1, signalStudyMarketMismatchV1, signalStudyMarketStopsV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
+  planSignalStudyGroupingV1, signalStudyCommonLineRulesV1, signalStudyPoolCanGroupV1, signalStudyCutIsScopedV1, signalStudyBeforeAxesV1, signalStudyCutMarketV1, signalStudyMarketMismatchV1, signalStudyMarketStopsV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
   describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
@@ -54,8 +54,13 @@ async function agentStep(args: { database: Database; study: SignalStudyV1; agent
   return answer.output;
 }
 
-/** Runs one JEV pass of the study, or reports that it is still running. */
-async function jevPass(database: Database, study: SignalStudyV1, planner: "study_axes_v1" | "study_motives_v1", pass: number, reserve: number): Promise<"waiting" | "done"> {
+/**
+ * Runs one JEV pass of the study, or reports that it is still running. A finished pass is charged to the study in the
+ * database, so what the study has spent is read again here: a step that asks for one pass right after another (the
+ * market and then the three questions) gives the second one what is really left under the cap, not what was left
+ * before the first was charged.
+ */
+export async function runSignalStudyPassV1(database: Database, study: SignalStudyV1, planner: "study_market_v1" | "study_axes_v1" | "study_motives_v1", pass: number, reserve: number): Promise<"waiting" | "done"> {
   const run_id = (study.state.runs as Record<string, string> | undefined)?.[`${planner}:${pass}`];
   if (!run_id) {
     const budget = study.cap_micro_usd - study.spent_micro_usd - reserve;
@@ -66,8 +71,12 @@ async function jevPass(database: Database, study: SignalStudyV1, planner: "study
   const run = await settleSignalStudyRunV1(database, study, run_id);
   if (run.status === "queued" || run.status === "running") return "waiting";
   if (run.status !== "completed") throw new Error(`study_run_${run.status}`);
+  const charged = await getSignalStudyV1(database, study.id);
+  if (!charged) throw new Error("study_unavailable");
+  study.spent_micro_usd = charged.spent_micro_usd;
   return "done";
 }
+const jevPass = runSignalStudyPassV1;
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const count = <T extends string>(values: T[]) => values.reduce<Record<string, number>>((totals, value) => { totals[value] = (totals[value] ?? 0) + 1; return totals; }, {});
@@ -109,9 +118,9 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
         category_topics: topics.source && { ...topics.source, added: topics.matched - state.scope_lexicon } });
       return "continue";
     }
-    // With a market, the pages and accounts are placed once before anything is asked, and kept with the study. When most
-    // of the posts the provider places are in other countries the market is probably not the brand's: the study stops
-    // there, before the classifier is paid, and says so.
+    // With a market, the pages and accounts are placed once before anything is asked, and kept with the study. In a study
+    // made before r16b-v3.8 with the brand's countries, when most of the posts the provider places are in other countries
+    // the market is probably not the brand's: the study stops there, before the classifier is paid, and says so.
     const market = signalStudyCutMarketV1(study.cut);
     if (market && study.state.market_pages === undefined) {
       const provider = (await countSignalStudyMarketProviderV1(database, study))!;
@@ -125,7 +134,17 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       const placed = (await placeSignalStudyMarketPagesV1(database, study))!;
       // Countries the request named are not doubted: the study goes on, and its receipt says the market was confirmed.
       await advanceSignalStudyV1(database, study, "created", { market_pages: placed.pages, market_placement: placed.placement, market_provider: provider,
-        ...(signalStudyMarketMismatchV1(market, provider) ? { market_confirmed: true } : {}) });
+        ...(signalStudyMarketMismatchV1(market, provider) && market.source === "request" ? { market_confirmed: true } : {}) });
+      return "continue";
+    }
+    // When the request named the countries (r16b-v3.8 on), the posts nobody places are asked where their writer is in a
+    // pass of their own, before the three questions: what it finds decides who is asked them, and is worked out once
+    // and kept with the study. The pass is requested once and its id kept, so a study that restarts here asks nothing
+    // again. Where the country is only a label, that question rides with the three.
+    const next = (market_pass: boolean) => signalStudyBeforeAxesV1(market, { market_pass, local_placed: study.state.market_local !== undefined });
+    if (next(false) === "ask_market" && await jevPass(database, study, "study_market_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
+    if (next(true) === "place_local") {
+      await advanceSignalStudyV1(database, study, "created", { market_local: await placeSignalStudyMarketLocalV1(database, study, () => renewSignalStudyV1(database, study)) });
       return "continue";
     }
     if (await jevPass(database, study, "study_axes_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
@@ -471,6 +490,8 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     series: top(count(directed.filter(row => subjectRoots.has(row.root_id)).map(row => `${month(meta.get(row.root_id)?.published_at ?? null)}|${axes.get(row.root_id)!.direction}`)), 200)
       .map(item => ({ period: item.key.split("|")[0], direction: item.key.split("|")[1], mentions: item.mentions })).sort((a, b) => `${a.period}${a.direction}`.localeCompare(`${b.period}${b.direction}`)),
     spent_micro_usd: study.spent_micro_usd,
+    // What each pass of the classifier asked and cost: the market apart from the three questions and from the motives.
+    passes: await readSignalStudyPassesV1(database, study),
   };
 }
 

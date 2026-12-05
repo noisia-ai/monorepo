@@ -16,6 +16,8 @@
  *   cycle-status --cycle <uuid>                                          rounds, signals and spending of a loop
  *   cycle-local  --cycle <uuid> [--steps <n>]                            advance a loop in this process (no JEV pass)
  *   study    --workspace <uuid> --actor <uuid> --name <text> --subject-file <json> --cap-usd <n> [--lexicon-file <json>]   queue a study
+ *   study-recount --workspace <uuid> --actor <uuid> --study <uuid> --name <text> --cap-usd <n> [--template r16b-v3.7 | --default-template] [--direction-lines-file <json>]
+ *                                                                        count a finished study again without asking anything
  *   study-status --study <uuid>                                          steps, counts and spending of a study
  *   study-local  --study <uuid> [--steps <n>]                            advance a study in this process (no JEV pass)
  *   study-requeue --study <uuid>                                         put a failed study back in the queue; paid steps are kept
@@ -28,14 +30,14 @@ import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:
 import { once } from "node:events";
 import { join } from "node:path";
 import {
-  readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
+  readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
   claimSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
 } from "@noisia/db";
-import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } from "@noisia/query-engine";
+import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1 } from "../src/providers/jev-paced-client";
 import { createListeningRawStoreV1, processSignalListeningRunV1, readListeningJevSettingsV1 } from "../src/workers/signal-listening-job";
@@ -82,6 +84,12 @@ async function cycleStatus(cycle_id: string) {
 }
 
 /** Counts and decisions only: no post text, no brand name and no motive wording is printed. */
+/** The template a recount names by its version. Only those a finished study can be counted again with. */
+function recountTemplate(version: string) {
+  const known = [SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8].find(template => template.version === version);
+  if (!known) throw new Error(`unknown template ${version}: r16b-v3.6, r16b-v3.7 or r16b-v3.8`);
+  return known;
+}
 async function studyStatus(study_id: string) {
   const study = await getSignalStudyV1(pool, study_id);
   if (!study) throw new Error("study not found");
@@ -92,7 +100,8 @@ async function studyStatus(study_id: string) {
     layer_stability: state.layer_stability ? { ...state.layer_stability, decision_rules: undefined } : null, checks: state.checks ?? null,
     agent_costs_usd: Object.fromEntries(Object.entries(state.answers ?? {}).map(([key, value]: [string, any]) => [key, value.cost_micro_usd / 1e6])),
     motives: motives.length, layers: motives.reduce<Record<string, number>>((totals, motive) => { totals[motive.layer] = (totals[motive.layer] ?? 0) + 1; return totals; }, {}),
-    output: output ? { status: output.status, cut: { mentions: output.cut?.mentions, corpus_mentions: output.cut?.corpus_mentions, answered: output.cut?.answered },
+    output: output ? { status: output.status, cut: { mentions: output.cut?.mentions, corpus_mentions: output.cut?.corpus_mentions, answered: output.cut?.answered, market: output.cut?.market },
+      passes: output.passes,
       axes: output.axes, directed: output.directed, query_bias: output.query_bias,
       layers: output.layers, motives: (output.motives ?? []).map((motive: Record<string, any>) => ({ layer: motive.layer, permission: motive.permission, mentions: motive.mentions,
         trigger: motive.mentions_with_trigger_signal, barrier: motive.mentions_with_barrier_signal, tension: motive.mentions_with_tension, verbatims: motive.verbatims?.length })) } : null }, null, 1));
@@ -185,8 +194,11 @@ try {
     console.log(JSON.stringify(await recountSignalStudyV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"), source_study_id: required("study"),
       name: required("name"), cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6),
       ...(flag("direction-lines-file") ? { direction_lines: JSON.parse(readFileSync(flag("direction-lines-file")!, "utf8")) } : {}),
-      // With --default-template the count is made with the template new studies take, when only its line of membership is lower.
-      ...(rest.includes("--default-template") ? { template: SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } : {}), idempotency_key: flag("key") ?? randomUUID() })));
+      // With --template the count is made with that template instead of the study's own, when only its line of membership is
+      // lower: r16b-v3.7 for a study made with r16b-v3.6. --default-template names the one new studies take (r16b-v3.8),
+      // whose market rule differs from the earlier ones, so a study made before it is refused.
+      ...(flag("template") ? { template: recountTemplate(flag("template")!) } : rest.includes("--default-template") ? { template: SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } : {}),
+      idempotency_key: flag("key") ?? randomUUID() })));
   } else if (mode === "study-status") {
     await studyStatus(required("study"));
   } else if (mode === "study-local") {
@@ -234,6 +246,8 @@ try {
       if (!members.has(row.root_id)) members.set(row.root_id, []);
       members.get(row.root_id)!.push({ motive_key: row.motive_key, layer: layer.get(row.motive_key) ?? null });
     }
+    // Where each post of the cut before its market is, as far as it is known: the label a study with a market leaves.
+    const placed = new Map((study ? await readSignalStudyMarketLabelsV1(pool, study) : []).map(({ root_id, ...label }) => [root_id, label]));
     const file = createWriteStream(join(out, "menciones.jsonl"), { mode: 0o600 });
     let written = 0, after = "00000000-0000-0000-0000-000000000000";
     for (;;) {
@@ -247,6 +261,7 @@ try {
       for (const mention of page) {
         const answer = axes.get(mention.root_id);
         const record = { ...mention, topics: held.get(mention.root_id) ?? { confirmed: [], probable: [] },
+          ...(placed.has(mention.root_id) ? { market: placed.get(mention.root_id) } : {}),
           study: !study ? null : !answer ? { in_cut: false } : (() => {
             // As the study counts it: a direction under its line is none, and for an alternative subject a rejection
             // of the conventional category is a move toward the alternative. The classifier's own choice stays beside it.

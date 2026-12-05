@@ -38,9 +38,9 @@ test("r16b-v3.7 asks the questions of r16b-v3.6, so the answers already paid are
   assert.deepEqual(signalStudyMotiveQuestionV1(template, category, wording), signalStudyMotiveQuestionV1(before, category, wording));
 });
 
-test("a study is made with r16b-v3.7 when its request names no template, and r16b-v3.6 still loads for the studies made with it", () => {
-  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, template);
-  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1.version, "r16b-v3.7");
+test("r16b-v3.7 and r16b-v3.6 still load for the studies made with them, and the default template keeps the line of r16b-v3.7", () => {
+  assert.equal(template.version, "r16b-v3.7");
+  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1.rules.motive_approval_min, template.rules.motive_approval_min);
   assert.deepEqual(validateSignalStudyTemplateV1(JSON.parse(JSON.stringify(before))), before);
   assert.deepEqual(before, validateSignalStudyTemplateV1(seedV36));
   assert.equal(before.version, "r16b-v3.6");
