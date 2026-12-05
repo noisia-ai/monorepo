@@ -23,7 +23,7 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
     id, kind: "brief_to_brand_os" as const, brand_id: "brand", engagement_id: "engagement", transcript_id: null, model: "claude-sonnet-4-6",
     estimated_input_tokens: 900, max_output_tokens: 4096, cap_micro_usd: 64_140, status: runs.get(id)!.status as "reserved",
     input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_micro_usd: runs.get(id)!.cost, result: runs.get(id)!.result,
-    error_code: null, exceeded_cap: false, created_at: "2026-12-04T00:00:00.000Z", completed_at: null
+    error_code: null, exceeded_cap: false, web_searches: null, created_at: "2026-12-04T00:00:00.000Z", completed_at: null
   });
   const saved: { policy?: Parameters<BrandOsProposalDeps["savePolicy"]>[0]; listening?: Parameters<BrandOsProposalDeps["saveListening"]>[0] } = {};
   const deps: BrandOsProposalDeps = {
