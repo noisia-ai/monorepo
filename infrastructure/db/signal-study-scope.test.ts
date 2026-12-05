@@ -236,7 +236,8 @@ test("a study whose request names no template is made with the default one, r16b
 
 test("a study is counted again with a lower line of membership when nothing else differs, and its receipt says what moved", async () => {
   const source: SignalStudyV1 = { ...study({ ...brandCut, also_voices: { unknown: 0.7 }, or_category_topic: true, market }, SIGNAL_STUDY_TB_TEMPLATE_V3_6),
-    status: "completed", step: "published", state: { groups: [], market_provider: { placed: 40, elsewhere: 31 }, market_confirmed: true } };
+    status: "completed", step: "published", state: { groups: [], market_provider: { placed: 40, elsewhere: 31 }, market_confirmed: true,
+      motive_support: { kept: ["price"], too_small: [{ motive_key: "habit", mentions: 12, threshold: 21 }], merged: [{ motive_key: "cost", into: "price" }] } } };
   const answers = (call: Call) => call.sql.includes("brand_same_organization") ? [{ workspace_status: "active", brand_status: "active", organization_status: "active",
     brand_same_organization: true, actor_status: "active", user_type: "noisia_internal", primary_role: "noisia_admin", same_organization: true, brand_access_level: null }]
     : call.sql.includes("receipt->>'idempotency_key'") ? [] : call.sql.includes("status='completed'") ? [source] : undefined;
@@ -247,7 +248,9 @@ test("a study is counted again with a lower line of membership when nothing else
   assert.equal((await recountSignalStudyV1({ database, ...args, template: SIGNAL_STUDY_TB_TEMPLATE_V3_7 })).replayed, false);
   const insert = calls.find(call => call.sql.startsWith("INSERT INTO signal_studies"))!;
   assert.equal(JSON.parse(insert.params[6] as string).version, "r16b-v3.7");
-  const moved = { template_of_source: "r16b-v3.6", template: "r16b-v3.7", motive_approval_min_of_source: 0.85, motive_approval_min: 0.7 };
+  // A motive the source set aside for its size is not brought back, though the lower line might give it enough posts: the receipt names it.
+  const moved = { template_of_source: "r16b-v3.6", template: "r16b-v3.7", motive_approval_min_of_source: 0.85, motive_approval_min: 0.7,
+    set_aside_for_size_not_reconsidered: ["habit"] };
   assert.deepEqual(JSON.parse(insert.params.at(-1) as string), { idempotency_key: args.idempotency_key, recount_of: source.id, ...moved });
   const state = JSON.parse(insert.params[9] as string);
   assert.deepEqual([state.recount_of, state.recount, state.market_confirmed], [source.id, moved, true]);

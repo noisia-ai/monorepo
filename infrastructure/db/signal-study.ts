@@ -172,7 +172,12 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     if (["trigger", "barrier", "mixed"].some(direction => (signalStudyDirectionLineV1(asked, direction) ?? 0) < (signalStudyDirectionLineV1(ran, direction) ?? 0))
       || JSON.stringify(signalStudyGroupUsesV1(asked)) !== JSON.stringify(signalStudyGroupUsesV1(ran))) fail("study_recount_widens_the_count", 422);
     // What the count was made from and with: the template of the study it comes from and its own, and the line of each.
-    const recounted = { template_of_source: source.methodology.version, template: template.version, motive_approval_min_of_source: lineWas, motive_approval_min: lineIs };
+    // A count keeps the motives its source ended with. One the source set aside for holding too few posts might hold enough
+    // under a lower line, and the count does not bring it back: it is named here, so the count is not read as all a study
+    // made with this template would find.
+    const small = (source.state.motive_support as { too_small?: Array<{ motive_key?: unknown }> } | undefined)?.too_small ?? [];
+    const recounted = { template_of_source: source.methodology.version, template: template.version, motive_approval_min_of_source: lineWas, motive_approval_min: lineIs,
+      ...(lineIs < lineWas ? { set_aside_for_size_not_reconsidered: small.flatMap(item => typeof item?.motive_key === "string" ? [item.motive_key] : []) } : {}) };
     const { direction_lines: _earlier, ...kept } = source.cut;
     const cut: SignalStudyCutV1 = { ...kept, ...(lines ? { direction_lines: lines } : {}) }, id = randomUUID();
     // The scope travels with the posts it kept, so the count says what its cut was made of.
