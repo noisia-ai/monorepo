@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
-  signalStudyCutMarketV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
+  signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   type SignalListeningAskedQuestionV1, type SignalListeningConfigurationV1, type SignalListeningItemV1, type SignalStudyLayerV1,
   type SignalStudyPermissionV1, type SignalStudySubjectV1, type SignalStudyTemplateV1, type SignalStudyWordingV1,
@@ -73,10 +73,10 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
   if (!Number.isSafeInteger(args.cap_micro_usd) || args.cap_micro_usd < SIGNAL_STUDY_MIN_CAP_MICRO_USD_V1 || args.cap_micro_usd > 200_000_000) fail("study_cap_invalid", 422);
   if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("study_request_invalid", 422);
   if (typeof args.name !== "string" || !args.name.trim() || args.name.length > 200) fail("study_request_invalid", 422);
-  let subject: SignalStudySubjectV1, template: SignalStudyTemplateV1, lexicon: string[] | null, lines: SignalStudyDirectionLinesV1 | null, market: SignalStudyMarketV1 | null;
+  let subject: SignalStudySubjectV1, template: SignalStudyTemplateV1, lexicon: string[] | null, lines: SignalStudyDirectionLinesV1 | null, market: SignalStudyMarketV1 | null, requested: SignalStudyMarketV1 | null;
   try {
     subject = validateSignalStudySubjectV1(args.subject); template = validateSignalStudyTemplateV1(args.template ?? SIGNAL_STUDY_TB_TEMPLATE_V3_6);
-    market = args.countries === undefined || args.countries === null ? null : validateSignalStudyCountriesV1(args.countries);
+    market = requested = args.countries === undefined || args.countries === null ? null : validateSignalStudyCountriesV1(args.countries);
     if (market && !template.rules.cut.market) throw new Error("study_template_has_no_market");
     lexicon = args.lexicon_terms === undefined || args.lexicon_terms === null ? null : validateSignalStudyLexiconV1(args.lexicon_terms);
     lines = args.direction_lines === undefined || args.direction_lines === null ? null : validateSignalStudyDirectionLinesV1(args.direction_lines, template.rules);
@@ -102,7 +102,7 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
       try { market = validateSignalStudyCountriesV1(countries); } catch { fail("study_countries_invalid", 422); }
     }
     const cut: SignalStudyCutV1 = { ...signalStudyCutRulesV1(template.rules.cut, Boolean(lexicon)), start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}),
-      ...(template.rules.cut.market ? { market: { ...template.rules.cut.market, ...(market ?? { countries: [], names: [] }) } } : {}) };
+      ...(template.rules.cut.market ? { market: signalStudyCutMarketOfRequestV1(template.rules.cut.market, requested, market) } : {}) };
     // The cut is read from the base listening answers (who speaks, and whether it is promotion). Without them it would be
     // empty and the study would finish with nothing in it, so the brand is asked to listen first.
     const base = compileSignalListeningConfigurationV1(configuration).base;
@@ -166,7 +166,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     const cut: SignalStudyCutV1 = { ...kept, ...(lines ? { direction_lines: lines } : {}) }, id = randomUUID();
     // The scope travels with the posts it kept, so the count says what its cut was made of.
     const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done", "lexicon_matched", "scope_lexicon",
-      "category_topics", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
+      "category_topics", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement", "market_provider", "market_confirmed"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,jsonb_build_object('idempotency_key',$13::text,'recount_of',$14::text))`,
       [id, args.workspace_id, source.base_map_id, source.configuration_id, source.lexicon_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(source.subject),
@@ -579,7 +579,10 @@ export type SignalStudyMarketReceiptV1 = { countries: string[]; names: string[];
   /** The countries the provider or the page gave to the posts that left, most first, at most ten. */
   left_countries: Record<string, number>; pages: unknown;
   /** The posts the provider places, and how many of them are in other countries, read when the study started. */
-  provider: unknown };
+  provider: unknown;
+  /** Who named the countries, and whether the study went on because the request named them although most of the posts
+   * the provider places are elsewhere. */
+  source: "request" | "brand"; confirmed: boolean };
 export async function countSignalStudyMarketV1(database: Database, study: SignalStudyV1): Promise<SignalStudyMarketReceiptV1 | null> {
   const market = signalStudyCutMarketV1(study.cut);
   if (!market) return null;
@@ -596,7 +599,8 @@ export async function countSignalStudyMarketV1(database: Database, study: Signal
   const receipt: SignalStudyMarketReceiptV1 = { countries: market.countries, names: market.names, page_min_known: market.page_min_known, page_min_share: market.page_min_share,
     elsewhere_min: market.elsewhere_min, stayed: { provider: 0, page: 0, in_market: 0, no_signal: 0, elsewhere_unsure: 0, not_asked: 0 },
     left: { provider: 0, page: 0, elsewhere: 0 }, left_countries: {},
-    pages: study.state.market_placement ?? null, provider: study.state.market_provider ?? null };
+    pages: study.state.market_placement ?? null, provider: study.state.market_provider ?? null,
+    source: market.source === "request" ? "request" : "brand", confirmed: study.state.market_confirmed === true };
   const away = new Map<string, number>();
   for (const row of rows) {
     const country = row.provider ?? row.page_country, home = row.home === true;

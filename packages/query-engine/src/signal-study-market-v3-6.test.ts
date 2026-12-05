@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  compileSignalStudyAxesV1, signalStudyCutMarketV1, signalStudyMarketMismatchV1, signalStudyPageOfV1, signalStudyPageSqlV1, SIGNAL_STUDY_MARKET_CHOICES_V1,
+  compileSignalStudyAxesV1, signalStudyCutMarketOfRequestV1, signalStudyCutMarketV1, signalStudyMarketMismatchV1, signalStudyMarketStopsV1, signalStudyPageOfV1, signalStudyPageSqlV1, SIGNAL_STUDY_MARKET_CHOICES_V1,
   SIGNAL_STUDY_TB_TEMPLATE_V3_5,
   SIGNAL_STUDY_TB_TEMPLATE_V3_6 as template, validateSignalStudyCountriesV1, validateSignalStudyTemplateV1, type SignalStudySubjectV1,
 } from "./signal-study-v1";
@@ -50,6 +50,31 @@ test("a market most of whose provider-placed posts are elsewhere is not the stud
   assert.equal(signalStudyMarketMismatchV1(rule, { placed: 100, elsewhere: 50 }), false, "half is not more than half");
   assert.equal(signalStudyMarketMismatchV1(rule, { placed: 19, elsewhere: 19 }), false, "too few to tell");
   assert.equal(signalStudyMarketMismatchV1(rule, { placed: 0, elsewhere: 0 }), false);
+});
+
+test("a study stops for a market that is not its own when the brand gave the countries, and goes on when the request named them", () => {
+  const rule = template.rules.cut.market!, elsewhere = { placed: 100, elsewhere: 82 }, home = { placed: 100, elsewhere: 20 };
+  const brand = signalStudyCutMarketOfRequestV1(rule, null, market), request = signalStudyCutMarketOfRequestV1(rule, market, null);
+  assert.equal(brand.source, "brand");
+  assert.equal(request.source, "request");
+  assert.deepEqual([brand.countries, request.countries], [["NZ"], ["NZ"]]);
+  // The countries of the brand are doubted: most of the posts the provider places are elsewhere.
+  assert.equal(signalStudyMarketStopsV1(signalStudyCutMarketV1({ market: brand })!, elsewhere), true);
+  // The countries the request named were chosen by who asked: the study goes on, though the market still does not match.
+  assert.equal(signalStudyMarketStopsV1(signalStudyCutMarketV1({ market: request })!, elsewhere), false);
+  assert.equal(signalStudyMarketMismatchV1(signalStudyCutMarketV1({ market: request })!, elsewhere), true);
+  // A cut kept before the source was written down is the brand's: it stops.
+  const { source: _source, ...kept } = brand;
+  assert.equal(signalStudyMarketStopsV1(signalStudyCutMarketV1({ market: kept })!, elsewhere), true);
+  // Anything else written there is not the request.
+  assert.equal(signalStudyMarketStopsV1({ ...signalStudyCutMarketV1({ market: kept })!, source: "other" as never }, elsewhere), true);
+  for (const kind of [brand, request, kept]) assert.equal(signalStudyMarketStopsV1(signalStudyCutMarketV1({ market: kind })!, home), false);
+  // A request that names the countries of the brand, with no brand countries read, keeps the rule of the template untouched.
+  assert.deepEqual(signalStudyCutMarketOfRequestV1(rule, null, null), { ...rule, countries: [], names: [], source: "brand" });
+  // Who named the countries does not change the question: its answers are shared.
+  assert.equal(compileSignalStudyAxesV1(template, category, request).market!.question_digest, compileSignalStudyAxesV1(template, category, market).market!.question_digest);
+  // The line of the template is not moved by this.
+  assert.equal(rule.mismatch_max_share, 0.5);
 });
 
 test("a template asks where the speaker is exactly when its cut counts a market, with the three answers the cut reads", () => {
