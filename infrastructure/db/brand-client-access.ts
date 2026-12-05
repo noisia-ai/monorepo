@@ -328,20 +328,29 @@ export async function revokeBrandInvitationV1(args: Scope & { database: Database
  * before the brand's client changes: only then do the invitation and the
  * brand still share a client, which is what the guard of the table asks for
  * to let that row be touched. Who may move a brand is the caller's to check.
+ *
+ * An invitation sent at the very moment of an earlier move can have been left
+ * carrying the brand from a client the brand no longer has. Its row cannot be
+ * touched, so that invitation is closed whole, as `revokeBrandInvitationV1`
+ * does: otherwise the brand could never be moved again.
  */
 export async function withdrawInvitationsOfMovingBrandWithClientV1(client: Queryable, args: { actor_user_id: string; brand_id: string }) {
   if (!UUID.test(args.brand_id) || !UUID.test(args.actor_user_id)) fail("access_scope_invalid", 422);
-  const carried = (await client.query<{ access_level: string; email: string; invitation_id: string; primary_role: string }>(
-    `SELECT access.invitation_id::text, access.access_level, lower(invitation.email) AS email, invitation.primary_role
+  const carried = (await client.query<{ access_level: string; email: string; invitation_id: string; out_of_step: boolean; primary_role: string }>(
+    `SELECT access.invitation_id::text, access.access_level, lower(invitation.email) AS email, invitation.primary_role,
+       invitation.organization_id IS DISTINCT FROM (SELECT organization_id FROM brands WHERE id = access.brand_id) AS out_of_step
      FROM invitation_brand_grants access JOIN invitations invitation ON invitation.id = access.invitation_id
      WHERE access.brand_id=$1::uuid AND access.revoked_at IS NULL AND invitation.status='pending'
      ORDER BY access.invitation_id FOR UPDATE OF access, invitation`, [args.brand_id])).rows;
   for (const row of carried) {
-    await client.query(
-      "UPDATE invitation_brand_grants SET revoked_at=clock_timestamp(), revoked_by_user_id=$3::uuid WHERE invitation_id=$1::uuid AND brand_id=$2::uuid",
-      [row.invitation_id, args.brand_id, args.actor_user_id]);
-    const left = (await client.query("SELECT 1 FROM invitation_brand_grants WHERE invitation_id=$1::uuid AND revoked_at IS NULL LIMIT 1", [row.invitation_id])).rows[0];
-    if (!left) await client.query("UPDATE invitations SET status='revoked', updated_at=clock_timestamp() WHERE id=$1::uuid", [row.invitation_id]);
+    let closed = row.out_of_step;
+    if (!closed) {
+      await client.query(
+        "UPDATE invitation_brand_grants SET revoked_at=clock_timestamp(), revoked_by_user_id=$3::uuid WHERE invitation_id=$1::uuid AND brand_id=$2::uuid",
+        [row.invitation_id, args.brand_id, args.actor_user_id]);
+      closed = !(await client.query("SELECT 1 FROM invitation_brand_grants WHERE invitation_id=$1::uuid AND revoked_at IS NULL LIMIT 1", [row.invitation_id])).rows[0];
+    }
+    if (closed) await client.query("UPDATE invitations SET status='revoked', updated_at=clock_timestamp() WHERE id=$1::uuid", [row.invitation_id]);
     await record(client, {
       brand_id: args.brand_id, event: "invitation_revoked", subject_email: row.email, invitation_id: row.invitation_id,
       role: CLIENT_ROLE_NAMES[row.primary_role] ?? null, access_level: row.access_level, actor_user_id: args.actor_user_id

@@ -231,6 +231,21 @@ test("the team gives a client email a brand, takes it back, and every change is 
     await rejects(revokeBrandInvitationV1({ ...scope, brand_id: second, invitation_id: ambas.id }), "access_not_found", 404);
     assert.deepEqual(await withdrawInvitationsOfMovingBrandWithClientV1(scoped, { actor_user_id: admin, brand_id: second }), { withdrawn: 0 });
 
+    // An invitation that landed at the very moment of a move: the brand left without it being withdrawn, so it
+    // carries the brand from a client the brand no longer has, and its row can no longer be touched. The next
+    // move closes that invitation whole instead of failing, with its line in the log.
+    await inviteBrandClientV1({ ...scope, brand_id: second, email: "tarde@otra-casa.test", role: "client_viewer" });
+    const outOfStep = await invitationOf("tarde@otra-casa.test");
+    await scoped.query("UPDATE brands SET organization_id=$2 WHERE id=$1", [second, ids.first.organization_id]);
+    await scoped.query("UPDATE signal_workspaces SET organization_id=$2 WHERE brand_id=$1", [second, ids.first.organization_id]);
+    await refusedBySql("UPDATE invitation_brand_grants SET revoked_at=clock_timestamp(), revoked_by_user_id=$3 WHERE invitation_id=$1 AND brand_id=$2",
+      [outOfStep.id, second, admin], /invitation_brand_grant_scope_mismatch/u);
+    assert.deepEqual(await withdrawInvitationsOfMovingBrandWithClientV1(scoped, { actor_user_id: admin, brand_id: second }), { withdrawn: 1 });
+    assert.equal((await invitationOf("tarde@otra-casa.test")).status, "revoked");
+    assert.equal((await listBrandAccessAuditV1({ ...scope, brand_id: second })).some((row) => row.event === "invitation_revoked"
+      && row.subject_email === "tarde@otra-casa.test" && row.actor_email !== null), true);
+    assert.deepEqual(await withdrawInvitationsOfMovingBrandWithClientV1(scoped, { actor_user_id: admin, brand_id: second }), { withdrawn: 0 });
+
     // The log has every change of this brand, newest first, and cannot be changed.
     const log = await listBrandAccessAuditV1(scope);
     const of = (email: string) => log.filter((row) => row.subject_email === email).map((row) => row.event).reverse();
