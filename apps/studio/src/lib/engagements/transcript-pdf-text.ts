@@ -8,8 +8,12 @@ import { TranscriptUploadError, type TranscriptPdfReading } from "@/lib/engageme
  * The reader is loaded when the first PDF arrives, not when the app starts.
  */
 
-/** A call of an hour is some twenty pages. Past this, a file is not a call transcript, and reading it would only take time. */
-export const TRANSCRIPT_PDF_MAX_PAGES = 600;
+/**
+ * A call of an hour is some twenty pages, so this is about ten hours of talk.
+ * Past it a file is not a call transcript, and reading it would hold the
+ * server for seconds: the reader works on the same thread as everything else.
+ */
+export const TRANSCRIPT_PDF_MAX_PAGES = 200;
 
 export async function readTranscriptPdf(bytes: Uint8Array): Promise<TranscriptPdfReading> {
   const { extractText, getDocumentProxy } = await import("unpdf");
