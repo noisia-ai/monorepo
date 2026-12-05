@@ -5167,6 +5167,7 @@
         "knowledge-setup": "Topic setup",
         "deliverables": "Deliverables",
         "deliverables-manage": "Prepare & publish",
+        "access": "Access",
         "brand-settings": "Settings",
         "brand-context": "Brand context"
       }
@@ -5767,6 +5768,85 @@
         "freebie": "Freebie",
         "undecided": "To be defined"
       }
+    }
+  },
+  "BrandAccess": {
+    "eyebrow": "{brand} · Access",
+    "title": "Who of the client has access",
+    "subtitle": "The people of {organization} who can see this brand. They sign in with their email and a code sent to it; there are no passwords.",
+    "roles": {
+      "client_admin": "Client admin",
+      "client_viewer": "Client viewer",
+      "unknown": "No client role"
+    },
+    "roleHints": {
+      "client_viewer": "Client viewer: sees the brand and its deliverables. Changes nothing.",
+      "client_admin": "Client admin: sees the brand and can manage what is the client's to manage."
+    },
+    "members": {
+      "title": "People with access ({count})",
+      "subtitle": "Removing someone takes effect at once: at their next click they no longer see the brand.",
+      "emptyTitle": "Nobody of the client has access yet",
+      "emptyBody": "Invite the first person below.",
+      "lastLogin": "Last sign-in: {date}",
+      "neverLoggedIn": "Has never signed in",
+      "suspended": "Account suspended",
+      "remove": "Remove access"
+    },
+    "invitations": {
+      "title": "Pending invitations ({count})",
+      "subtitle": "People who were invited and have not signed in for the first time yet.",
+      "empty": "There are no pending invitations.",
+      "sent": "Invited on {date}",
+      "expires": "expires on {date}",
+      "expired": "Expired: invite again",
+      "remove": "Withdraw invitation"
+    },
+    "invite": {
+      "title": "Invite someone",
+      "subtitle": "The person joins {organization} and sees this brand. To change an email, invite the new one and remove the old one.",
+      "email": "Email",
+      "emailPlaceholder": "name@company.com",
+      "role": "Role",
+      "submit": "Invite",
+      "submitting": "Inviting…",
+      "adminOnly": "Only a Noisia administrator can invite or remove people.",
+      "sent": "Invitation sent to {email}. They will see the brand when they first sign in with that email.",
+      "notSent": "The invitation for {email} is ready, but the email was not sent. Copy the sign-in link and send it yourself: they must sign in with that same email.",
+      "granted": "{email} already had an account: they see the brand from now on. No email was sent; let them know.",
+      "already": "{email} already had access to this brand. Nothing changed.",
+      "roleKept": "They keep the role they already had: {role}. The role is changed in Team."
+    },
+    "copyLink": "Copy sign-in link",
+    "copied": "Link copied",
+    "confirmRemove": "Yes, remove",
+    "removing": "Removing…",
+    "cancel": "Cancel",
+    "log": {
+      "title": "Log",
+      "subtitle": "Every change to who can see this brand. It cannot be edited or deleted.",
+      "empty": "No changes recorded yet.",
+      "someone": "Someone on the team",
+      "events": {
+        "invited": "{actor} invited {email} as {role}.",
+        "invitation_revoked": "{actor} withdrew the invitation of {email}.",
+        "invitation_accepted": "{email} signed in for the first time and their invitation was accepted.",
+        "account_placed": "{actor} placed the account of {email} in this client as {role}. It had signed up alone and belonged to none.",
+        "access_granted": "{actor} gave access to {email} as {role}.",
+        "access_revoked": "{actor} removed the access of {email}."
+      }
+    },
+    "errors": {
+      "access_email_invalid": "That email is not valid.",
+      "access_role_invalid": "Choose a client role.",
+      "access_manage_forbidden": "Only a Noisia administrator can invite or remove people.",
+      "access_forbidden": "You are not allowed to see who has access to this brand.",
+      "access_internal_user": "That email belongs to the Noisia team, which already sees every brand.",
+      "access_user_suspended": "That account is suspended. Reactivate it in Team before giving it a brand.",
+      "access_other_organization": "That person belongs to another client. A person can only be in one client.",
+      "access_invitation_conflict": "That email already has a pending invitation for another client or for the team. Withdraw it in Team before inviting it here.",
+      "access_not_found": "That access no longer exists. The list was updated.",
+      "default": "It could not be done. Try again."
     }
   },
   "Engagements": {

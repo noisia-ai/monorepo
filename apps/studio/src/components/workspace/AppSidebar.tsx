@@ -14,6 +14,7 @@ import {
   Pulse,
   SlidersHorizontal,
   Tag,
+  UserCircle,
   UsersThree
 } from "@phosphor-icons/react";
 import type { ReactNode } from "react";
@@ -42,6 +43,7 @@ function brandIcon(key: AppBrandSectionKey): ReactNode {
   if (key === "sources") return <Database />;
   if (key === "knowledge") return <Pulse />;
   if (key === "deliverables") return <FileText />;
+  if (key === "access") return <UserCircle />;
   if (key === "brand-settings") return <SlidersHorizontal />;
   return undefined;
 }
