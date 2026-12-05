@@ -128,12 +128,27 @@ export const SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1: SignalCategoryFocusExclusionV1 
  * Whether a labelled mention leaves the universe: its kind of text has a line, its label is not «about», and the
  * probability of that label (`chosen_probability`: of the label the classifier chose, not the separate confidence it
  * also reports, which is another number) is at or over the line.
+ *
+ * The edge is exact: at or over the line, with no rounding. 0.9 leaves at a line of 0.9 and 0.8996 does not. The
+ * database applies the same rule when it counts (`signalCategoryFocusLeavesSqlV1`), and one test passes the same cases
+ * through both, so a count made here and a count made there are the same number.
  */
 export function signalCategoryFocusLeavesV1(args: { label: SignalCategoryFocusLabelV1 | null; chosen_probability: number | null | undefined; content_type: string | null | undefined;
   exclusion?: SignalCategoryFocusExclusionV1 }): boolean {
-  const line = args.content_type ? (args.exclusion ?? SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1)[args.content_type] : undefined;
-  return line !== undefined && (args.label === "passing" || args.label === "other_sense") && typeof args.chosen_probability === "number"
-    && Math.round((args.chosen_probability - line) * 1000) >= 0;
+  const lines = args.exclusion ?? SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1;
+  const line = args.content_type && Object.hasOwn(lines, args.content_type) ? lines[args.content_type] : undefined;
+  return typeof line === "number" && (args.label === "passing" || args.label === "other_sense") && typeof args.chosen_probability === "number"
+    && args.chosen_probability >= line;
+}
+/**
+ * The same rule, for a count made in the database: an expression that is true when the mention leaves and false, never
+ * null, when it stays. It takes the column of the chosen label, the stored probabilities of the answer, the content
+ * type of the mention and the lines as a JSON object. Both numbers are read as double precision, which is what a JSON
+ * number is to `signalCategoryFocusLeavesV1`; read as `real`, 0.89999999 would round up to a line of 0.9 and leave
+ * here while staying there.
+ */
+export function signalCategoryFocusLeavesSqlV1(columns: { choice: string; probabilities: string; content_type: string; exclusion: string }): string {
+  return `COALESCE(${columns.choice} IN('passing','other_sense') AND (${columns.probabilities}->>${columns.choice})::float8>=(${columns.exclusion}->>${columns.content_type})::float8,false)`;
 }
 /**
  * The universe a count was made on. `category`: every mention the lexicon put in the category, as every receipt before

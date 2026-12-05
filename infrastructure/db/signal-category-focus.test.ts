@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalListeningBaseConfigurationV1, SIGNAL_CATEGORY_FOCUS_RULE_V1 } from "@noisia/query-engine";
+import { signalCategoryFocusLeavesSqlV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalListeningBaseConfigurationV1, SIGNAL_CATEGORY_FOCUS_RULE_V1 } from "@noisia/query-engine";
 import { createSignalCategoryFocusSourceV1, readSignalCategoryFocusLabelsV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1 } from "./signal-category-focus";
 
 type Call = { sql: string; params: unknown[] };
@@ -103,10 +103,12 @@ test("the universe counts what each mention was labelled, and loses a mention on
   const counted = db.calls.find(call => call.sql.startsWith("WITH category AS"))!;
   assert.deepEqual(counted.params, [workspace, map, 3, 77, JSON.stringify({ article: 0.9 })]);
   // The line of a mention is the one of its kind of text; a kind without a line loses nothing.
-  assert.match(counted.sql, /\(\$5::jsonb->>mention\.content_type\)::real line/u);
-  assert.match(counted.sql, /choice IN\('passing','other_sense'\) AND line IS NOT NULL AND chosen_probability>=line leaves/u);
-  // The probability compared is the one of the label the classifier chose, not the confidence it reports beside it.
-  assert.match(counted.sql, /\(answer\.probabilities->>answer\.choice\)::real chosen_probability/u);
+  // Whether it leaves is the one rule the code that counts outside the database applies too, written once.
+  assert.ok(counted.sql.includes(`${signalCategoryFocusLeavesSqlV1({ choice: "answer.choice", probabilities: "answer.probabilities", content_type: "mention.content_type", exclusion: "$5::jsonb" })} leaves`));
+  // The probability compared is the one of the label the classifier chose, not the confidence it reports beside it;
+  // both it and the line are read as double precision, with no rounding at the edge.
+  assert.match(counted.sql, /\(answer\.probabilities->>answer\.choice\)::float8>=\(\$5::jsonb->>mention\.content_type\)::float8/u);
+  assert.doesNotMatch(counted.sql, /::real/u, "single precision would round a probability just under a line up to it");
   assert.doesNotMatch(counted.sql, /answer\.probability\b/u, "the confidence column is another number, and no line was measured on it");
   // It starts with no line for any kind: the universe is the whole category, and what was labelled is counted as staying.
   const off = store(sql => sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 520, passing_roots: 0, other_sense_roots: 0, unsure_roots: 430 }] : undefined);

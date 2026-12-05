@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  readSignalCategoryFocusV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalCategoryUniverseV1, SIGNAL_CATEGORY_FOCUS_RULE_V1, SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1, type SignalCategoryFocusExclusionV1,
+  readSignalCategoryFocusV1, signalCategoryFocusLeavesSqlV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalCategoryUniverseV1, SIGNAL_CATEGORY_FOCUS_RULE_V1, SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1, type SignalCategoryFocusExclusionV1,
   validateSignalListeningConfigurationV1, type SignalCategoryFocusLabelV1, type SignalCategoryFocusRuleV1, type SignalCategoryUniverseV1,
   type SignalListeningConfigurationV1, type SignalListeningItemV1,
 } from "@noisia/query-engine";
@@ -131,7 +131,12 @@ export async function createSignalCategoryFocusSourceV1(database: Database, run:
  *
  * The probability read is `chosen_probability`: the one the classifier gave to the label it chose, from the stored
  * probabilities of the answer. The answer also carries a confidence in another column; it is another number, and the
- * lines were measured against a judge on the probability of the chosen label.
+ * lines were measured against a judge on the probability of the chosen label. Whether a mention leaves is decided by
+ * `signalCategoryFocusLeavesSqlV1`, the same rule as `signalCategoryFocusLeavesV1`: exact, at or over the line.
+ *
+ * An answer is counted while it is the stored answer of its mention, even when it was given for a reading that is no
+ * longer the one the mention would be shown (after a change of lexicon or of the reading rule, say). The next pass
+ * asks that mention again and replaces it; until then the count holds some labels of the old reading.
  */
 export async function readSignalCategoryUniverseV1(database: Queryable, scope: SignalCategoryScopeV1,
   exclusion: SignalCategoryFocusExclusionV1 = SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1): Promise<SignalCategoryUniverseV1> {
@@ -142,10 +147,9 @@ export async function readSignalCategoryUniverseV1(database: Queryable, scope: S
       SELECT DISTINCT item.root_id FROM signal_mass_labeling_items item
       JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$3::int AND lexical.root_id=item.root_id AND lexical.matched
       WHERE item.workspace_id=$1 AND item.map_id=$2),
-    labelled AS (SELECT category.root_id,answer.choice,(answer.probabilities->>answer.choice)::real chosen_probability,($5::jsonb->>mention.content_type)::real line
+    decided AS (SELECT answer.choice,${signalCategoryFocusLeavesSqlV1({ choice: "answer.choice", probabilities: "answer.probabilities", content_type: "mention.content_type", exclusion: "$5::jsonb" })} leaves
       FROM category LEFT JOIN signal_listening_answers answer ON answer.question_id=$4::bigint AND answer.root_id=category.root_id AND answer.workspace_id=$1
-      LEFT JOIN mentions mention ON mention.id=category.root_id AND mention.workspace_id=$1),
-    decided AS (SELECT choice,choice IN('passing','other_sense') AND line IS NOT NULL AND chosen_probability>=line leaves FROM labelled)
+      LEFT JOIN mentions mention ON mention.id=category.root_id AND mention.workspace_id=$1)
     SELECT count(*)::int category_roots,(count(*) FILTER (WHERE choice='about'))::int about_roots,(count(*) FILTER (WHERE choice='passing' AND leaves))::int passing_roots,
       (count(*) FILTER (WHERE choice='other_sense' AND leaves))::int other_sense_roots,(count(*) FILTER (WHERE choice IN('passing','other_sense') AND NOT leaves))::int unsure_roots
     FROM decided`,

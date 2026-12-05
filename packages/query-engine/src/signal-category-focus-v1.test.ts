@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  readSignalCategoryFocusV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalCategoryFocusTermPositionsV1, signalCategoryUniverseV1, signalCategoryFocusLeavesV1, SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1,
+  readSignalCategoryFocusV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalCategoryFocusTermPositionsV1, signalCategoryUniverseV1, signalCategoryFocusLeavesV1, signalCategoryFocusLeavesSqlV1,
+  SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1,
   SIGNAL_CATEGORY_FOCUS_GAP_V1, SIGNAL_CATEGORY_FOCUS_RULE_V1 as rule,
 } from "./signal-category-focus-v1";
 
@@ -87,6 +88,24 @@ test("the question asks what the text as a whole is about, and its answer is one
   assert.notEqual(signalCategoryFocusQuestionV1("jev-preview", "sparkling water").question_digest, question.question_digest);
   assert.throws(() => signalCategoryFocusQuestionV1("jev-latest", "  "), /category_focus_invalid/u);
   assert.deepEqual(["about", "passing", "other_sense", "none", null, undefined].map(readSignalCategoryFocusV1), ["about", "passing", "other_sense", null, null, null]);
+});
+
+test("the wording of the question is the one the label was measured with against a judge", () => {
+  // A line of confidence is only worth what it was measured on. Another word in the question is another question: its
+  // answers start from nothing and no measured line holds for them. This test is here to make that change deliberate.
+  assert.equal(signalCategoryFocusQuestionV1("jev-latest", "sparkling water").question_digest, "sha256:8ac140529a8b82007ed9972008e315bf0d2eefc0bf7bcbf84ee0c7643a5c3e8f");
+});
+
+test("the edge of a line is exact: at or over it a mention leaves, a hair under it stays", () => {
+  const leaves = (chosen_probability: number) => signalCategoryFocusLeavesV1({ label: "passing", chosen_probability, content_type: "article", exclusion: { article: 0.9 } });
+  assert.deepEqual([0.8996, 0.9, 0.9004].map(leaves), [false, true, true]);
+  // No rounding on either side of it: neither to thousandths nor to single precision.
+  assert.deepEqual([0.8999, 0.89999999, 0.9000000000000001].map(leaves), [false, false, true]);
+  // A name that is not a kind of text is not a line.
+  assert.equal(signalCategoryFocusLeavesV1({ label: "passing", chosen_probability: 1, content_type: "toString", exclusion: { article: 0.9 } }), false);
+  // The database is told the same rule in one expression: double precision on both sides, and never null.
+  assert.equal(signalCategoryFocusLeavesSqlV1({ choice: "a.choice", probabilities: "a.probabilities", content_type: "m.content_type", exclusion: "$1::jsonb" }),
+    "COALESCE(a.choice IN('passing','other_sense') AND (a.probabilities->>a.choice)::float8>=($1::jsonb->>m.content_type)::float8,false)");
 });
 
 test("nothing leaves the universe until a kind of text has a line, and then only what the classifier is sure is not about the category", () => {
