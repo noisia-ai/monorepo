@@ -27,9 +27,12 @@ test("a name that is nowhere in the call is found, and one that was said is not"
   // The first word of a sentence has a capital anyway; a name in the middle of it does not need one to be found.
   assert.deepEqual(unsaidNames("Entregar a finales de abril con Sofía.", said), []);
   assert.deepEqual(unsaidNames("Sofía (Horno Azul) entrega a finales de abril.", said), ["Horno", "Azul"]);
-  // A run of capitals is a name even at the start; the list of participants counts as said.
+  // The word that opens a sentence is never looked at; the ones after it are, one by one. The list of participants counts as said.
   assert.deepEqual(unsaidNames("Lucía Ramos lo entrega. Mateo Gil lo revisa.", said), []);
-  assert.deepEqual(unsaidNames("Carla Ruiz lo entrega.", said), ["Carla", "Ruiz"]);
+  assert.deepEqual(unsaidNames("Carla Ruiz lo entrega.", said), ["Ruiz"]);
+  // A verb that opens a sentence right before a name is a verb, not part of the name.
+  assert.deepEqual(unsaidNames("Analizar Pan Dorado para entender la caída de ventas.", said), []);
+  assert.deepEqual(unsaidNames("- Analizar Pan Dorado\n- Revisar con Northwind", said), ["Northwind"]);
   // Singular or plural, with or without its accent, it is the same word; one or two letters are not looked at.
   assert.deepEqual(unsaidNames("Las Sucursales de Pan Dorado en EE. UU., según Sofia.", said), []);
   // A new line starts a sentence, with or without spaces before its first word; so does the mark of a list.
@@ -37,7 +40,7 @@ test("a name that is nowhere in the call is found, and one that was said is not"
   assert.deepEqual(unsaidNames("Entender las ventas\n   \tEntrega a finales de abril", said), []);
   assert.deepEqual(unsaidNames("• Entrega a finales de abril\n- Entrega con Sofía\n  * Entrega en Word", said), []);
   // A name is still a name at the start of a line, and a dash in the middle of one opens nothing.
-  assert.deepEqual(unsaidNames("Entender las ventas\nCarla Ruiz lo entrega.", said), ["Carla", "Ruiz"]);
+  assert.deepEqual(unsaidNames("Entender las ventas\nCarla Ruiz lo entrega.", said), ["Ruiz"]);
   assert.deepEqual(unsaidNames("Entender las ventas\nLucía Ramos lo entrega.", said), []);
   assert.deepEqual(unsaidNames("lo entrega Sofía - Northwind lo revisa", said), ["Northwind"]);
   // English gives a capital to languages, months and days whether or not anybody said them. An invented name stays a name.

@@ -46,9 +46,11 @@ const ENDING = /[.!?…\n/•]/u;
 
 /**
  * The names in a value that are nowhere in the call. A name is a word with a
- * capital letter that does not start a sentence, or a run of such words even
- * when it does: "Ana Torres" at the start is a name, "Entregar" is not. Words
- * of one or two letters are not looked at ("EE. UU.", "Co").
+ * capital letter that does not start a sentence or a line. The word that does
+ * is never looked at, because it has a capital anyway: of "Ana Torres" at the
+ * start, "Torres" is looked at and "Ana" is not, and so a name of one word
+ * that opens a sentence gets through. Words of one or two letters are not
+ * looked at either ("EE. UU.", "Co").
  *
  * With `everyWord`, for the items of a list, the first word counts too: a
  * competitor is a name wherever it stands.
@@ -60,18 +62,11 @@ export function unsaidNames(value: string, call: Set<string>, options: { everyWo
     while (before >= 0 && OPENING.test(value[before] ?? "") && !ENDING.test(value[before] ?? "")) before -= 1;
     // A dash or an asterisk that opens its line is the mark of a list, like a bullet.
     const listMark = before >= 0 && /[-–—*]/u.test(value[before] ?? "") && /(?:^|\n)[ \t]*$/u.test(value.slice(0, before));
-    return {
-      capital: /^\p{Lu}/u.test(match[0]), start: before < 0 || listMark || ENDING.test(value[before] ?? ""),
-      text: match[0], at: match.index, end: match.index + match[0].length
-    };
+    return { capital: /^\p{Lu}/u.test(match[0]), start: before < 0 || listMark || ENDING.test(value[before] ?? ""), text: match[0] };
   });
-  const names = found.filter((word, index) => {
-    if (!word.capital) return false;
-    if (options.everyWord || !word.start) return true;
-    // The first word of a sentence has a capital anyway. It is part of a name only when the next word has one too.
-    const next = found[index + 1];
-    return Boolean(next?.capital && /^\s+$/u.test(value.slice(word.end, next.at)));
-  });
+  // The first word of a sentence or of a line has a capital anyway, so it is never looked at: "Analizar" before a
+  // name is a verb. The words with a capital after it are looked at one by one, like any other word of the sentence.
+  const names = found.filter((word) => word.capital && (options.everyWord || !word.start));
   const missing = (part: string) => part.length >= 3 && !CAPITAL_BY_GRAMMAR.has(part) && !said(part, call);
   return [...new Set(names.filter((word) => wordsOf(word.text).some(missing)).map((word) => word.text))];
 }
