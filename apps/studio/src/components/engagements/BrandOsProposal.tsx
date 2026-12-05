@@ -119,9 +119,11 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   const ticked = (selection.category ? 1 : 0) + selection.lexicon_terms.length + selection.topics.length + selection.questions.length;
   const proposal = result?.proposal;
   const nothing = proposal && !proposal.category && proposal.lexicon_terms.length + proposal.topics.length + proposal.questions.length === 0;
-  // The brand has no category and the agent proposed none the person could accept: they write it here, where they apply,
-  // so what was paid for can always be applied without leaving this panel.
-  const writesCategory = brandHasCategory === false && Boolean(proposal) && !proposal?.category?.verified;
+  // The brand has no category and the person has not taken one from the agent, because it proposed none, proposed one that
+  // cannot be accepted, or proposed one they do not agree with: a quote that checks out says the words are in the brief, not
+  // that the category is right. They write it here, where they apply, so what was paid for can always be applied in this panel.
+  const agentCategoryOffered = Boolean(proposal?.category?.verified);
+  const writesCategory = brandHasCategory === false && Boolean(proposal) && !(agentCategoryOffered && selection.category);
 
   if (!approved) return <p className="brief-history__quiet">{t("needsApproval")}</p>;
 
@@ -176,7 +178,7 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
             <fieldset className="brief-proposal__group">
               <legend>{t("ownCategory")}</legend>
               <label className="new-study-field">
-                <span>{t("ownCategoryHint")}</span>
+                <span>{t(agentCategoryOffered ? "ownCategoryInstead" : "ownCategoryHint")}</span>
                 <input className="filter-input new-study-input" disabled={busy !== null} maxLength={160} value={ownCategory}
                   onChange={(event) => { setOwnCategory(event.target.value); setApplied(null); }} />
               </label>

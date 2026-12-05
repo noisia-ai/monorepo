@@ -5933,6 +5933,7 @@
       "noCategoryYet": "This brand has no category yet: the agent may propose one and, if it does not, you write it here before applying.",
       "ownCategory": "Category of the brand",
       "ownCategoryHint": "The brand has no category and the agent proposed none that can be accepted. Write it the way a consumer would say it; it is saved when you apply.",
+      "ownCategoryInstead": "You did not tick the category the agent proposed. Applying saves the one you write here; if you prefer the agent's, tick it above.",
       "asking": "The agent is reading the brief…",
       "spent": "This cost {cost} ({input} tokens in, {output} out).",
       "replayed": "This answer was already paid for; it was not asked again.",

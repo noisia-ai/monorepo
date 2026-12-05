@@ -5933,6 +5933,7 @@
       "noCategoryYet": "Esta marca todavía no tiene categoría: el agente puede proponerla y, si no, la escribes aquí antes de aplicar.",
       "ownCategory": "Categoría de la marca",
       "ownCategoryHint": "La marca no tiene categoría y el agente no propuso una que se pueda aceptar. Escríbela como la diría un consumidor; se guarda al aplicar.",
+      "ownCategoryInstead": "No marcaste la categoría que propuso el agente. Al aplicar se guarda la que escribas aquí; si prefieres la del agente, márcala arriba.",
       "asking": "El agente está leyendo el brief…",
       "spent": "Esto costó {cost} ({input} tokens de entrada, {output} de salida).",
       "replayed": "Esta respuesta ya estaba pagada; no se volvió a pedir.",
