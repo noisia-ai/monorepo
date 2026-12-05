@@ -1091,9 +1091,10 @@ export async function requestSignalListeningDefinitionPassV1(database: Database,
     return { run_id };
   });
 }
-/** Looks at a pass of the definition check. When it stops, what it spent is charged to the cycle, once. */
+/** Looks at a pass of the definition check. When it stops, what it spent is charged to the cycle, once; `charged_now`
+ * says this call did it, so the caller ends its step and reads what the cycle has left before it spends again. */
 export async function settleSignalListeningDefinitionPassV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
-  round: Pick<SignalListeningRoundV1, "id">, pass: 1 | 2, run_id: string): Promise<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number }> {
+  round: Pick<SignalListeningRoundV1, "id">, pass: 1 | 2, run_id: string): Promise<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number; charged_now?: boolean }> {
   return shared.transaction(database, async client => {
     const run = (await client.query<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number }>(
       "SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs WHERE id=$1", [run_id])).rows[0];
@@ -1107,7 +1108,7 @@ export async function settleSignalListeningDefinitionPassV1(database: Database, 
       WHERE id=$1 AND step='regrouped' AND NOT COALESCE(review#>'{definitions,charged}','{}'::jsonb) ? $2::text`, [round.id, String(pass)]);
     if (settled.rowCount === 1) await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1",
       [cycle.id, Math.ceil(run.spent_micro_usd)]);
-    return run;
+    return { ...run, charged_now: settled.rowCount === 1 };
   });
 }
 /** Stores the paid rewrite with the round and charges it, once, before anything is built on it. */

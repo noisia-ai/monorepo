@@ -79,6 +79,10 @@ export type SignalListeningCyclePolicyV1 = {
     min_sample: number;
     /** The share of a sample the classifier must accept for the definition to stand. */
     min_approval: number;
+    /** The share of the sample that decides (A, B, or the members of a redefined topic) the classifier must have
+     * answered for its answers to decide anything. A pass that stopped at its cap, or lost requests, leaves a sample
+     * answered in part: a rate over the few answers that came back says nothing of the rest. */
+    min_answered_share: number;
     /** The share of a sample of a topic's own confirmed members that a redefinition must keep to be applied. Under it
      * the topic keeps the wording it had. Absent: redefinitions are applied as the review wrote them. */
     redefinition_min_kept?: number;
@@ -138,7 +142,8 @@ export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePoli
   // Half of the closest posts of its own group: a definition that does not recognise them does not describe the group.
   // A redefinition narrows on purpose, so it may lose some of the topic's members; one that loses more than four in ten
   // of them is emptying the topic, and is not applied.
-  definition_check: { sample: 60, min_sample: 20, min_approval: 0.5, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000, rewrite_reserve_micro_usd: 500_000 },
+  definition_check: { sample: 60, min_sample: 20, min_approval: 0.5, min_answered_share: 0.8, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000,
+    rewrite_reserve_micro_usd: 500_000 },
   stop: { max_rounds: 4 as const, min_improvement: 0.01, improvement_on: "without_category_topic" as const },
 });
 /** How many examples an orphan group of this cohesion is shown with. */
@@ -1078,13 +1083,16 @@ export type SignalListeningDefinitionCheckV1 = { topic_key: string; domain: stri
 const rateOf = (side: { asked: number; approved: number } | null | undefined): SignalListeningDefinitionRateV1 | null =>
   side ? { asked: side.asked, approved: side.approved, rate: side.asked ? side.approved / side.asked : null } : null;
 const passes = (side: SignalListeningDefinitionRateV1 | null, min: number) => side !== null && side.rate !== null && Math.round((side.rate - min) * 1000) >= 0;
+/** Whether enough of a sample was answered for its answers to decide: at least one answer, and the share the rule asks of the sample. */
+const answeredEnough = (side: { asked: number } | null | undefined, sample: number, rule: Pick<NonNullable<SignalListeningCyclePolicyV1["definition_check"]>, "min_answered_share">) =>
+  Boolean(side && side.asked > 0 && side.asked >= Math.ceil(sample * rule.min_answered_share));
 /**
  * Which proposed topics have a definition that fails on sample A and must be rewritten: asked, and under the line. A
  * topic nobody could ask about (too small, or no answer came back) is not rewritten; it is decided as it stands.
  */
-export function signalListeningDefinitionsToRewriteV1(rule: Pick<NonNullable<SignalListeningCyclePolicyV1["definition_check"]>, "min_approval">,
-  first: Array<{ topic_key: string; a: { asked: number; approved: number } | null }>): string[] {
-  return first.filter(item => item.a !== null && item.a.asked > 0 && !passes(rateOf(item.a), rule.min_approval)).map(item => item.topic_key).sort();
+export function signalListeningDefinitionsToRewriteV1(rule: Pick<NonNullable<SignalListeningCyclePolicyV1["definition_check"]>, "min_approval" | "min_answered_share">,
+  first: Array<{ topic_key: string; sample: number; a: { asked: number; approved: number } | null }>): string[] {
+  return first.filter(item => answeredEnough(item.a, item.sample, rule) && !passes(rateOf(item.a), rule.min_approval)).map(item => item.topic_key).sort();
 }
 /**
  * Decides each proposed topic. One whose definition the classifier accepts on at least `min_approval` of sample A is
@@ -1100,8 +1108,10 @@ export function decideSignalListeningDefinitionsV1(args: { rule: NonNullable<Sig
     const base = { topic_key: topic.topic_key, domain: topic.domain, orphan_group_keys: topic.orphan_group_keys, roots: topic.roots, sample_a: topic.sample_a, sample_b: topic.sample_b,
       a_before, a_after, b, rewritten: topic.rewritten };
     if (topic.available < args.rule.min_sample) return { ...base, verdict: "too_small_to_validate" as const };
-    if (!a_before || a_before.rate === null) return { ...base, verdict: "not_answered" as const };
+    // A sample answered only in part decides nothing: its topic is not created, and says that it was not answered.
+    if (!answeredEnough(topic.a_before, topic.sample_a, args.rule)) return { ...base, verdict: "not_answered" as const };
     if (!topic.rewritten) return { ...base, verdict: passes(a_before, args.rule.min_approval) ? "passed" as const : "undescribable" as const };
+    if (!answeredEnough(topic.b, topic.sample_b, args.rule)) return { ...base, verdict: "not_answered" as const };
     return { ...base, verdict: passes(b, args.rule.min_approval) ? "passed_rewritten" as const : "undescribable" as const };
   });
 }
@@ -1224,7 +1234,7 @@ export function decideSignalListeningRedefinitionsV1(args: { rule: NonNullable<S
     const kept = rateOf(topic.answered), lost = topic.answered ? topic.answered.asked - topic.answered.approved : 0;
     const base = { topic_key: topic.topic_key, members: topic.members, sample: topic.sample, kept, lost, lost_with_another_topic: topic.answered?.lost_with_another_topic ?? 0 };
     if (topic.sample < args.rule.min_sample) return { ...base, verdict: "too_small_to_validate" as const };
-    if (!kept || kept.rate === null) return { ...base, verdict: "not_answered" as const };
+    if (!kept || !answeredEnough(topic.answered, topic.sample, args.rule)) return { ...base, verdict: "not_answered" as const };
     return { ...base, verdict: passes(kept, min) ? "applied" as const : "kept_previous" as const };
   });
 }

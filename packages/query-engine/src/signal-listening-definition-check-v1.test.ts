@@ -16,7 +16,8 @@ const topic = (topic_key: string, extra: Partial<SignalListeningCatalogTopicV1> 
   domain: "category", theme_key: null, origin: "agent", human_locked: false, source_topic_keys: [], orphan_group_keys: [], ...extra });
 
 test("the loop checks definitions with the rule the policy carries: half of sixty posts of the topic's own group", () => {
-  assert.deepEqual(rule, { sample: 60, min_sample: 20, min_approval: 0.5, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000, rewrite_reserve_micro_usd: 500_000 });
+  assert.deepEqual(rule, { sample: 60, min_sample: 20, min_approval: 0.5, min_answered_share: 0.8, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000,
+    rewrite_reserve_micro_usd: 500_000 });
   assert.equal(signalListeningChecksDefinitionsV1(policy), true);
   const { definition_check: _rule, ...without } = policy;
   assert.equal(signalListeningChecksDefinitionsV1(without), false, "a loop stored before the rule creates topics as the review wrote them");
@@ -65,7 +66,14 @@ test("a definition that stands on half of sample A creates its topic; a rewritte
   assert.equal(decide({ a_before: asked(2), a_after: asked(55), b: asked(31), rewritten: true }).verdict, "passed_rewritten");
   const fitted = decide({ a_before: asked(2), a_after: asked(58), b: asked(12), rewritten: true });
   assert.deepEqual([fitted.verdict, fitted.a_after!.rate, fitted.b!.rate], ["undescribable", 58 / 60, 0.2], "fitted to the posts it saw, it does not hold on the rest");
-  assert.equal(decide({ a_before: asked(2), a_after: asked(55), b: null, rewritten: true }).verdict, "undescribable", "nobody answered about B");
+  assert.equal(decide({ a_before: asked(2), a_after: asked(55), b: null, rewritten: true }).verdict, "not_answered", "nobody answered about B");
+  // A pass that stopped at its cap leaves a sample answered in part. One answer that happens to be yes is not a full
+  // rate: under four in five of the sample answered, nothing is decided and the topic is not created.
+  assert.equal(decide({ a_before: asked(1, 1) }).verdict, "not_answered");
+  assert.equal(decide({ a_before: asked(40, 47) }).verdict, "not_answered");
+  assert.equal(decide({ a_before: asked(40, 48) }).verdict, "passed", "48 of 60 answered is enough to tell");
+  assert.equal(decide({ a_before: asked(2), a_after: asked(55), b: asked(30, 30), rewritten: true }).verdict, "not_answered", "sample B answered by half decides nothing");
+  assert.equal(decide({ sample_a: 11, sample_b: 11, available: 22, a_before: asked(6, 9), b: null }).verdict, "passed", "a small sample is held to the same share");
   // Nothing to check on, or no answer: the topic is not created either, and says which of the two it was.
   assert.equal(decide({ available: 19, a_before: null, b: null }).verdict, "too_small_to_validate");
   assert.equal(decide({ a_before: null, b: null }).verdict, "not_answered");
@@ -73,8 +81,10 @@ test("a definition that stands on half of sample A creates its topic; a rewritte
 });
 
 test("only the definitions that were asked and failed go to the one rewrite", () => {
-  assert.deepEqual(signalListeningDefinitionsToRewriteV1(rule, [{ topic_key: "stood", a: asked(30) }, { topic_key: "failed", a: asked(8) }, { topic_key: "barely", a: asked(29) },
-    { topic_key: "silent", a: null }, { topic_key: "unasked", a: asked(0, 0) }]), ["barely", "failed"]);
+  assert.deepEqual(signalListeningDefinitionsToRewriteV1(rule, [{ topic_key: "stood", sample: 60, a: asked(30) }, { topic_key: "failed", sample: 60, a: asked(8) },
+    { topic_key: "barely", sample: 60, a: asked(29) }, { topic_key: "silent", sample: 60, a: null }, { topic_key: "unasked", sample: 60, a: asked(0, 0) },
+    // Answered on a few posts only: there is nothing yet to say it failed, so nothing to show a rewrite.
+    { topic_key: "cut_short", sample: 60, a: asked(0, 10) }]), ["barely", "failed"]);
 });
 
 test("a rewrite is asked with what the classifier accepted and rejected, and read tolerantly", () => {
@@ -166,6 +176,7 @@ test("a redefinition is applied when it keeps six in ten of the topic's own memb
   assert.equal(decide(null, 19).verdict, "too_small_to_validate");
   assert.equal(decide(null).verdict, "not_answered");
   assert.equal(decide({ asked: 0, approved: 0, lost_with_another_topic: 0 }).verdict, "not_answered");
+  assert.equal(decide({ asked: 10, approved: 10, lost_with_another_topic: 0 }).verdict, "not_answered", "ten of sixty members answered do not speak for the topic");
   // Each topic is decided on its own sample: one side of a contrasted pair may be applied and the other not.
   assert.deepEqual(decideSignalListeningRedefinitionsV1({ rule, topics: [{ topic_key: "taste", members: 300, sample: 60, answered: { asked: 60, approved: 50, lost_with_another_topic: 8 } },
     { topic_key: "bitter", members: 300, sample: 60, answered: { asked: 60, approved: 10, lost_with_another_topic: 5 } }] }).map(item => [item.topic_key, item.verdict]),

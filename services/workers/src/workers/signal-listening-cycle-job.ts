@@ -300,7 +300,7 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
       roots: args.groups.filter(group => topic.orphan_group_keys.includes(group.group_key)).reduce((sum, group) => sum + group.roots, 0) };
   });
   const checkable = topics.filter(item => item.checkable);
-  const pass = async (number: 1 | 2, asks: SignalListeningDefinitionAskV1[]): Promise<"waiting" | "ready" | "skipped"> => {
+  const pass = async (number: 1 | 2, asks: SignalListeningDefinitionAskV1[]): Promise<"waiting" | "again" | "ready" | "skipped"> => {
     if (!asks.length) return "ready";
     let run_id = state.runs?.[String(number)];
     if (!run_id) {
@@ -310,13 +310,16 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
       return "waiting";
     }
     const run = await settleSignalListeningDefinitionPassV1(database, cycle, round, number, run_id);
-    // A pass that stopped short is read as far as it got: what it did not answer counts as not answered.
-    return run.status === "queued" || run.status === "running" ? "waiting" : "ready";
+    if (run.status === "queued" || run.status === "running") return "waiting";
+    // The pass was charged just now: the step ends here, so whatever is spent next is checked against what is really left.
+    // A pass that stopped short is read as far as it got: a sample it answered only in part decides nothing.
+    return run.charged_now ? "again" : "ready";
   };
   const asks1 = checkable.map(item => ({ topic_key: item.topic.topic_key, wording: signalListeningTopicWordingV1(item.topic, language), roots: item.samples.a }));
-  if (await pass(1, [...asks1, ...asksRedefined]) === "waiting") return "waiting";
+  const firstPass = await pass(1, [...asks1, ...asksRedefined]);
+  if (firstPass === "waiting" || firstPass === "again") return firstPass;
   const first = await readSignalListeningDefinitionAnswersV1(database, cycle, asks1, rule.shown);
-  const failing = signalListeningDefinitionsToRewriteV1(rule, asks1.map(ask => ({ topic_key: ask.topic_key, a: first.get(ask.topic_key) ?? null })));
+  const failing = signalListeningDefinitionsToRewriteV1(rule, asks1.map(ask => ({ topic_key: ask.topic_key, sample: ask.roots.length, a: first.get(ask.topic_key) ?? null })));
   if (failing.length && !state.rewrite) {
     // One rewrite per review, in one call for every definition that failed. Without room for it they stay as they failed.
     if (args.remaining_micro_usd < rule.rewrite_reserve_micro_usd + 50_000) {
@@ -348,7 +351,7 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
     return failing.includes(key) || !item.samples.b.length ? [] : [{ topic_key: key, wording: signalListeningTopicWordingV1(item.topic, language), roots: item.samples.b }];
   });
   const second = await pass(2, asks2);
-  if (second === "waiting") return "waiting";
+  if (second === "waiting" || second === "again") return second;
   const over = async (side: "a" | "b") => readSignalListeningDefinitionAnswersV1(database, cycle, second === "skipped" ? [] : asks2.map(ask => ({ ...ask,
     roots: checkable.find(item => item.topic.topic_key === ask.topic_key)!.samples[side] })), 0);
   const afterA = await over("a"), overB = await over("b");

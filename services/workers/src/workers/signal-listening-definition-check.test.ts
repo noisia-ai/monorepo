@@ -36,7 +36,9 @@ const rewording = { key: "after_work", original_language: "en", original: { name
  */
 function store(accept: (definition: string, sample: "a" | "b") => number, runs: Record<string, string> = { completed: "completed" },
   /** How many confirmed members `price` gives as a sample, and how many of them its new wording keeps. */
-  members: { price: number; kept: number } = { price: 60, kept: 40 }) {
+  members: { price: number; kept: number } = { price: 60, kept: 40 },
+  /** The passes whose cost was already charged to the cycle before this call. */
+  charged: string[] = ["1", "2"]) {
   const sent: Array<{ sql: string; params: unknown[] }> = [], questions = new Map<string, { id: number; wire: string }>(), plans: Array<{ pass: number; cap: number; asks: Array<{ topic_key: string; wording: { definition: string }; roots: string[] }> }> = [];
   const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
   // The questions a loop registered before a restart are still there: every wording this file asks with is known.
@@ -60,6 +62,8 @@ function store(accept: (definition: string, sample: "a" | "b") => number, runs: 
     } else if (sql.startsWith("INSERT INTO signal_listening_runs")) {
       const plan = JSON.parse(params[2] as string) as { pass: number; asks: Array<{ topic_key: string; wording: { definition: string }; roots: string[] }> };
       plans.push({ pass: plan.pass, cap: params[3] as number, asks: plan.asks });
+    } else if (sql.startsWith("UPDATE signal_listening_rounds") && sql.includes("'{definitions,charged}'")) {
+      return { rows: [], rowCount: charged.includes(params[1] as string) ? 0 : 1 };
     } else if (sql.startsWith("SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs")) {
       rows = [{ status: runs[params[0] as string] ?? runs.completed ?? "completed", spent_micro_usd: 1_000, roots_done: 120 }];
     } else if (sql.startsWith("WITH valid AS MATERIALIZED") && sql.includes("ranked AS")) {
@@ -228,4 +232,23 @@ test("a redefinition is asked over members the topic already confirmed, in the s
   assert.equal(await checkRedefining(small.database, round({ runs: { "1": "run1", "2": "run2" }, rewrite })), "again");
   assert.deepEqual((JSON.parse(stored(small.sent, "'{definitions,result}'")[0]![1] as string) as { redefinitions: Array<Record<string, any>> }).redefinitions.map(item => [item.verdict, item.sample]),
     [["too_small_to_validate", 12]]);
+});
+
+test("a pass charged in this step ends the step, so what is spent next is checked against what the cycle really has left", async () => {
+  // The first pass has just finished and nobody charged it yet: settling it charges the cycle, and the step ends there.
+  const settling = store(firstAnswers, undefined, undefined, []), calls: unknown[] = [];
+  const reviewer: ListeningReviewerV1 = async request => { calls.push(request); return { model: "claude-sonnet-4-6", usage: { input_tokens: 1, output_tokens: 1 }, output: { topics: [rewording] } }; };
+  assert.equal(await check(settling.database, round({ runs: { "1": "run1" } }), reviewer), "again");
+  assert.ok(settling.sent.some(item => item.sql.startsWith("UPDATE signal_listening_cycles SET spent_micro_usd")), "charged to the cycle");
+  assert.deepEqual([calls.length, settling.plans.length, stored(settling.sent, "'{definitions,rewrite}'").length], [0, 0, 0], "no rewrite and no second pass on the budget of before");
+  // The same for the second pass: nothing is decided in the step that charges it.
+  const rewrite = { model: "claude-sonnet-4-6", cost_micro_usd: 90_000, output: { topics: [rewording] }, topics: ["after_work"] };
+  const second = store(firstAnswers, undefined, undefined, ["1"]);
+  assert.equal(await check(second.database, round({ runs: { "1": "run1", "2": "run2" }, rewrite })), "again");
+  assert.equal(stored(second.sent, "'{definitions,result}'").length, 0);
+  // Entered again with what is left: too little for a rewrite, so the definition stays as it failed and no call is made.
+  const short = store(firstAnswers);
+  assert.equal(await check(short.database, round({ runs: { "1": "run1" } }), reviewer, rule.rewrite_reserve_micro_usd), "again");
+  assert.equal(calls.length, 0);
+  assert.equal((JSON.parse(stored(short.sent, "'{definitions,rewrite}'")[0]![1] as string) as { error: string }).error, "listening_rewrite_no_budget");
 });
