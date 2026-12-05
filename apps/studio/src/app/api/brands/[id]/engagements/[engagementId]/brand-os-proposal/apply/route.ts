@@ -16,6 +16,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const selection = body.selection && typeof body.selection === "object" ? body.selection as Record<string, unknown> : {};
   return engagementResponse(async () => applyBrandOsProposal({
     ...access.actor, engagement_id: access.engagementId!, run_id: body.run_id as string,
+    category_value: typeof body.category_value === "string" ? body.category_value : null,
     selection: {
       category: selection.category === true, lexicon_terms: strings(selection.lexicon_terms),
       topics: strings(selection.topics), questions: strings(selection.questions)

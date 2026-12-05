@@ -31,6 +31,7 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
     costLimit: 500_000,
     costCap: ({ input_tokens, max_output_tokens }) => input_tokens * 3 + max_output_tokens * 15,
     brandName: async () => "Crisp",
+    brandCategoryHint: async () => "  Appliances ",
     workspaceId: async () => "workspace",
     listeningEnabled: () => true,
     listeningQuestionKeys: async () => [],
@@ -90,6 +91,56 @@ test("the estimate counts tokens, says the worst case, and spends nothing", asyn
   assert.equal(estimate.allowed, true);
   assert.equal(estimate.model, "claude-sonnet-4-6");
   assert.equal((await estimateBrandOsProposal(scope, harness({ costLimit: 1_000 }).deps)).allowed, false);
+});
+
+test("before paying, the person is told whether the brand has the category everything else hangs from", async () => {
+  // No category yet: it is said, with what the brand was filed under as a starting point for writing one.
+  const without = await estimateBrandOsProposal(scope, harness().deps);
+  assert.deepEqual([without.brand_has_category, without.category_hint], [false, "Appliances"]);
+  assert.equal((await estimateBrandOsProposal(scope, harness({ brandCategoryHint: async () => null }).deps)).category_hint, null);
+  // A brand that has one needs no starting point, and none is looked up.
+  const withCategory = harness({
+    brandCategoryHint: async () => { throw new Error("must not be asked"); },
+    loadPolicy: async () => ({ revision: 4, category: "Air fryers", candidate_language: "en", interest_threshold: 0.85, lexicon_terms: [], interests: [], topics: [] })
+  });
+  const has = await estimateBrandOsProposal(scope, withCategory.deps);
+  assert.deepEqual([has.brand_has_category, has.category_hint], [true, null]);
+  // A brand with nowhere to apply a proposal is told before the cost is even counted.
+  const homeless = harness({ workspaceId: async () => null });
+  await rejects(estimateBrandOsProposal(scope, homeless.deps), "engagement_workspace_missing");
+  assert.deepEqual(homeless.log, []);
+});
+
+test("a brand with no category takes the one the person writes, when the agent's was not accepted", async () => {
+  const { deps, log, saved } = harness();
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, deps);
+  log.length = 0;
+  // Written where the proposal is applied, it goes in with what was ticked, tidied.
+  const applied = await applyBrandOsProposal({ ...scope, run_id: "key-00001", category_value: "  Freidoras   de aire ", selection: { topics: ["recalls"] } }, deps);
+  assert.deepEqual([applied.category_applied, applied.topics_added], [true, ["recalls"]]);
+  assert.equal(saved.policy?.category, "Freidoras de aire");
+  // The agent's category, when the person ticks it, is the one that counts.
+  const ticked = harness();
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, ticked.deps);
+  await applyBrandOsProposal({ ...scope, run_id: "key-00001", category_value: "Something else", selection: { category: true, topics: ["recalls"] } }, ticked.deps);
+  assert.equal(ticked.saved.policy?.category, "Air fryers");
+  // A brand that already has a category keeps it: this is not where it is changed.
+  const settled = harness({ loadPolicy: async () => ({ revision: 4, category: "Small appliances", candidate_language: "en", interest_threshold: 0.85,
+    lexicon_terms: [], interests: [], topics: [] }) });
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, settled.deps);
+  const kept = await applyBrandOsProposal({ ...scope, run_id: "key-00001", category_value: "Freidoras de aire", selection: { topics: ["recalls"] } }, settled.deps);
+  assert.deepEqual([kept.category_applied, settled.saved.policy?.category], [false, "Small appliances"]);
+  // Empty, or only spaces, is no category: the person is told, as before, and nothing is written.
+  const none = harness();
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, none.deps);
+  none.log.length = 0;
+  for (const category_value of ["", "   ", null, undefined]) {
+    await rejects(applyBrandOsProposal({ ...scope, run_id: "key-00001", category_value, selection: { topics: ["recalls"] } }, none.deps), "engagement_category_required");
+  }
+  // One too long is refused whole, before the receipt is even read.
+  await rejects(applyBrandOsProposal({ ...scope, run_id: "missing", category_value: "x".repeat(161), selection: { topics: ["recalls"] } }, none.deps), "engagement_category_invalid");
+  assert.deepEqual(none.log, []);
+  assert.equal((await applyBrandOsProposal({ ...scope, run_id: "key-00001", category_value: "x".repeat(160), selection: {} }, none.deps)).category_applied, true);
 });
 
 test("the agent only reads a brief whose latest revision a person approved", async () => {
