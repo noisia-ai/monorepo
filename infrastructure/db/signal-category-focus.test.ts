@@ -96,18 +96,25 @@ test("each mention of the category is asked once, on its whole text, and skipped
 });
 
 test("the universe counts what each mention of the category was labelled, and what nobody labelled stays inside it", async () => {
-  const db = store(sql => sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 520, passing_roots: 380, other_sense_roots: 40 }] : undefined);
+  const db = store(sql => sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 520, passing_roots: 330, other_sense_roots: 30, unsure_roots: 70 }] : undefined);
   const universe = await readSignalCategoryUniverseV1(db.database, scope);
-  assert.deepEqual([universe.base, universe.base_roots, universe.unknown_roots, universe.unknown_flag], ["category_not_passing", 580, 60, true]);
+  assert.deepEqual([universe.base, universe.focus_threshold, universe.base_roots, universe.unsure_roots, universe.unknown_roots, universe.unknown_flag], ["category_not_passing", 0.9, 640, 70, 50, true]);
   const counted = db.calls.find(call => call.sql.startsWith("WITH category AS"))!;
-  assert.deepEqual(counted.params, [workspace, map, 3, 77]);
+  assert.deepEqual(counted.params, [workspace, map, 3, 77, 0.9]);
   assert.match(counted.sql, /LEFT JOIN signal_listening_answers answer ON answer\.question_id=\$4::bigint AND answer\.root_id=category\.root_id AND answer\.workspace_id=\$1/u);
+  // The confidence read is the probability the classifier gave to the label it chose; under the line the mention stays.
+  assert.match(counted.sql, /COALESCE\(\(answer\.probabilities->>answer\.choice\)::real,answer\.probability\)>=\$5::real sure/u);
+  assert.match(counted.sql, /choice='passing' AND sure.*choice='other_sense' AND sure.*choice IN\('passing','other_sense'\) AND NOT sure/u);
+  // Whoever counts may use another line: the count says which.
+  const other = store(sql => sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 520, passing_roots: 360, other_sense_roots: 40, unsure_roots: 30 }] : undefined);
+  assert.equal((await readSignalCategoryUniverseV1(other.database, scope, "category_not_passing", 0.8)).focus_threshold, 0.8);
+  assert.equal(other.calls.find(call => call.sql.startsWith("WITH category AS"))!.params[4], 0.8);
   // Before the question was ever asked, every mention is unknown and the universe is the whole category.
-  const fresh = store(sql => sql.startsWith("SELECT id::text,question_digest") ? [] : sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 0, passing_roots: 0, other_sense_roots: 0 }] : undefined);
+  const fresh = store(sql => sql.startsWith("SELECT id::text,question_digest") ? [] : sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 0, passing_roots: 0, other_sense_roots: 0, unsure_roots: 0 }] : undefined);
   const before = await readSignalCategoryUniverseV1(fresh.database, scope);
   assert.deepEqual([before.base_roots, before.unknown_roots, fresh.calls.find(call => call.sql.startsWith("WITH category AS"))!.params[3]], [1000, 1000, null]);
   // The labels of given mentions, for a comparison with a judge: an answer that is not a label is not listed.
-  const labels = store(sql => sql.startsWith("SELECT root_id::text root_id,choice,probability::float8 probability") ? [
+  const labels = store(sql => sql.startsWith("SELECT root_id::text root_id,choice, COALESCE((probabilities->>choice)::float8,probability::float8) probability") ? [
     { root_id: root(1), choice: "about", probability: 0.9 }, { root_id: root(2), choice: "passing", probability: 0.8 }, { root_id: root(3), choice: null, probability: 0.5 }] : undefined);
   assert.deepEqual(await readSignalCategoryFocusLabelsV1(labels.database, scope, [root(1), root(2), root(3)]),
     [{ root_id: root(1), label: "about", probability: 0.9 }, { root_id: root(2), label: "passing", probability: 0.8 }]);

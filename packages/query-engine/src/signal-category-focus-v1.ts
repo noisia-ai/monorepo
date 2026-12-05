@@ -110,23 +110,48 @@ export function readSignalCategoryFocusV1(choice: string | null | undefined): Si
 }
 
 /**
+ * How sure the classifier must be that a mention is in passing, or uses the word in another sense, for the mention to
+ * leave the universe by default. The label and its confidence are stored as the classifier gave them; this line lives
+ * with whoever counts, so changing it asks nothing of any provider. It does change the number, so every count says the
+ * line it was made with.
+ *
+ * Without a line the classifier left out one in four of the mentions a blind judge called about the category; its
+ * wrong «in passing» came with a mean confidence of 0.76 against 0.97 when it was right.
+ */
+export const SIGNAL_CATEGORY_FOCUS_THRESHOLD_V1 = 0.9;
+/** Whether a labelled mention leaves the universe: only a label that is not «about», at or over the line. */
+export function signalCategoryFocusLeavesV1(label: SignalCategoryFocusLabelV1 | null, probability: number | null | undefined, threshold = SIGNAL_CATEGORY_FOCUS_THRESHOLD_V1): boolean {
+  return (label === "passing" || label === "other_sense") && typeof probability === "number" && Math.round((probability - threshold) * 1000) >= 0;
+}
+/**
  * The universe a count was made on. `category`: every mention the lexicon put in the category, as every receipt before
- * this label counted. `category_not_passing`: those, without the ones labelled as a passing mention or as another sense
- * of the word. A mention nobody asked about, or that got no answer, is `unknown` and stays inside: a question without
- * an answer cannot make the universe smaller.
+ * this label counted. `category_not_passing`: those, without the ones the classifier labelled, at or over the line, as
+ * a passing mention or as another sense of the word. Two kinds of mention stay inside although they are not known to be
+ * about the category: `unsure` (labelled as not about it, under the line) and `unknown` (nobody asked, or no answer).
+ * A question without a sure answer cannot make the universe smaller.
  */
 export type SignalCategoryUniverseV1 = {
   base: "category" | "category_not_passing";
-  category_roots: number; about_roots: number; passing_roots: number; other_sense_roots: number; unknown_roots: number;
+  /** The line the count was made with. Null when the base is the whole category: no label was read. */
+  focus_threshold: number | null;
+  category_roots: number; about_roots: number;
+  /** Out of the base: a mention in passing, and a use of the word with another meaning. Said apart because they say
+   * different things: the second is a false match of the lexicon, not a mention of the category. */
+  passing_roots: number; other_sense_roots: number;
+  unsure_roots: number; unknown_roots: number;
   /** The mentions the count is made on, and the share of them nobody could label. */
   base_roots: number; unknown_share: number | null;
   /** More than this share of the base without a label is said aloud: the base is then mostly the old one. */
   unknown_flag: boolean };
 export const SIGNAL_CATEGORY_UNKNOWN_FLAG_SHARE_V1 = 0.02;
-export function signalCategoryUniverseV1(counts: { category_roots: number; about_roots: number; passing_roots: number; other_sense_roots: number },
-  base: SignalCategoryUniverseV1["base"] = "category_not_passing"): SignalCategoryUniverseV1 {
-  const unknown_roots = counts.category_roots - counts.about_roots - counts.passing_roots - counts.other_sense_roots;
-  const base_roots = base === "category" ? counts.category_roots : counts.about_roots + unknown_roots;
+/** `passing_roots` and `other_sense_roots` are the ones at or over the line; `unsure_roots`, the ones labelled so under it. */
+export function signalCategoryUniverseV1(counts: { category_roots: number; about_roots: number; passing_roots: number; other_sense_roots: number; unsure_roots?: number },
+  base: SignalCategoryUniverseV1["base"] = "category_not_passing", threshold = SIGNAL_CATEGORY_FOCUS_THRESHOLD_V1): SignalCategoryUniverseV1 {
+  const unsure_roots = counts.unsure_roots ?? 0;
+  const unknown_roots = counts.category_roots - counts.about_roots - counts.passing_roots - counts.other_sense_roots - unsure_roots;
+  const base_roots = base === "category" ? counts.category_roots : counts.about_roots + unsure_roots + unknown_roots;
   const unknown_share = base_roots ? unknown_roots / base_roots : null;
-  return { base, ...counts, unknown_roots, base_roots, unknown_share, unknown_flag: base !== "category" && unknown_share !== null && unknown_share > SIGNAL_CATEGORY_UNKNOWN_FLAG_SHARE_V1 };
+  return { base, focus_threshold: base === "category" ? null : threshold, category_roots: counts.category_roots, about_roots: counts.about_roots, passing_roots: counts.passing_roots,
+    other_sense_roots: counts.other_sense_roots, unsure_roots, unknown_roots, base_roots, unknown_share,
+    unknown_flag: base !== "category" && unknown_share !== null && unknown_share > SIGNAL_CATEGORY_UNKNOWN_FLAG_SHARE_V1 };
 }

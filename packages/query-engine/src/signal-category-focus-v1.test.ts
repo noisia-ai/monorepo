@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  readSignalCategoryFocusV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalCategoryFocusTermPositionsV1, signalCategoryUniverseV1,
+  readSignalCategoryFocusV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalCategoryFocusTermPositionsV1, signalCategoryUniverseV1, signalCategoryFocusLeavesV1, SIGNAL_CATEGORY_FOCUS_THRESHOLD_V1,
   SIGNAL_CATEGORY_FOCUS_GAP_V1, SIGNAL_CATEGORY_FOCUS_RULE_V1 as rule,
 } from "./signal-category-focus-v1";
 
@@ -89,17 +89,27 @@ test("the question asks what the text as a whole is about, and its answer is one
   assert.deepEqual(["about", "passing", "other_sense", "none", null, undefined].map(readSignalCategoryFocusV1), ["about", "passing", "other_sense", null, null, null]);
 });
 
-test("a mention nobody could label stays inside the universe, and the receipt says how many there are", () => {
-  // 1,000 mentions of the category: 520 about it, 380 in passing, 40 with another sense of the word, 60 nobody labelled.
-  const counted = signalCategoryUniverseV1({ category_roots: 1000, about_roots: 520, passing_roots: 380, other_sense_roots: 40 });
-  assert.deepEqual(counted, { base: "category_not_passing", category_roots: 1000, about_roots: 520, passing_roots: 380, other_sense_roots: 40, unknown_roots: 60,
-    base_roots: 580, unknown_share: 60 / 580, unknown_flag: true });
-  // Under two in a hundred without a label, nothing is flagged.
-  assert.equal(signalCategoryUniverseV1({ category_roots: 1000, about_roots: 600, passing_roots: 350, other_sense_roots: 40 }).unknown_flag, false);
+test("a mention leaves the universe only when the classifier is sure it is not about the category, and the count says the line it used", () => {
+  assert.equal(SIGNAL_CATEGORY_FOCUS_THRESHOLD_V1, 0.9);
+  // Only a label that is not «about», at or over the line, takes a mention out.
+  assert.deepEqual([["passing", 0.95], ["other_sense", 0.9], ["passing", 0.899], ["about", 0.99], [null, 0.99], ["passing", null]]
+    .map(([label, probability]) => signalCategoryFocusLeavesV1(label as never, probability as never)), [true, true, false, false, false, false]);
+  assert.equal(signalCategoryFocusLeavesV1("passing", 0.75, 0.7), true, "the line belongs to whoever counts");
+  // 1,000 mentions of the category: 520 about it; 330 in passing and 30 with another sense of the word, both surely;
+  // 70 labelled as not about it without enough confidence; 50 nobody labelled.
+  const counted = signalCategoryUniverseV1({ category_roots: 1000, about_roots: 520, passing_roots: 330, other_sense_roots: 30, unsure_roots: 70 });
+  assert.deepEqual(counted, { base: "category_not_passing", focus_threshold: 0.9, category_roots: 1000, about_roots: 520, passing_roots: 330, other_sense_roots: 30, unsure_roots: 70,
+    unknown_roots: 50, base_roots: 640, unknown_share: 50 / 640, unknown_flag: true });
+  // Another sense of the word is out of the base like a passing mention, and counted apart: it is a false match of the lexicon.
+  assert.equal(counted.base_roots, counted.category_roots - counted.passing_roots - counted.other_sense_roots);
+  // Under two in a hundred without a label, nothing is flagged; a mention that is only unsure is not unknown.
+  assert.equal(signalCategoryUniverseV1({ category_roots: 1000, about_roots: 600, passing_roots: 300, other_sense_roots: 40, unsure_roots: 50 }).unknown_flag, false);
   // Before anything is labelled the universe is the whole category, and it says that nothing in it is known.
-  assert.deepEqual(signalCategoryUniverseV1({ category_roots: 1000, about_roots: 0, passing_roots: 0, other_sense_roots: 0 }),
-    { base: "category_not_passing", category_roots: 1000, about_roots: 0, passing_roots: 0, other_sense_roots: 0, unknown_roots: 1000, base_roots: 1000, unknown_share: 1, unknown_flag: true });
-  // The universe every receipt had before the label: the whole category, never flagged.
-  const before = signalCategoryUniverseV1({ category_roots: 1000, about_roots: 520, passing_roots: 380, other_sense_roots: 40 }, "category");
-  assert.deepEqual([before.base, before.base_roots, before.unknown_flag], ["category", 1000, false]);
+  const fresh = signalCategoryUniverseV1({ category_roots: 1000, about_roots: 0, passing_roots: 0, other_sense_roots: 0 });
+  assert.deepEqual([fresh.base_roots, fresh.unknown_roots, fresh.unsure_roots, fresh.unknown_share, fresh.unknown_flag], [1000, 1000, 0, 1, true]);
+  // The universe every receipt had before the label: the whole category, no line, never flagged.
+  const before = signalCategoryUniverseV1({ category_roots: 1000, about_roots: 520, passing_roots: 330, other_sense_roots: 30, unsure_roots: 70 }, "category");
+  assert.deepEqual([before.base, before.base_roots, before.focus_threshold, before.unknown_flag], ["category", 1000, null, false]);
+  // Another line is another count, and says so.
+  assert.equal(signalCategoryUniverseV1({ category_roots: 1000, about_roots: 520, passing_roots: 360, other_sense_roots: 40, unsure_roots: 30 }, "category_not_passing", 0.8).focus_threshold, 0.8);
 });
