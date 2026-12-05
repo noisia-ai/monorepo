@@ -56,9 +56,12 @@ const ENDING = /[.!?…\n/•]/u;
 export function unsaidNames(value: string, call: Set<string>, options: { everyWord?: boolean } = {}) {
   const found = [...value.matchAll(/\p{L}[\p{L}\p{M}\p{N}'’-]*/gu)].map((match) => {
     let before = match.index - 1;
-    while (before >= 0 && OPENING.test(value[before] ?? "")) before -= 1;
+    // Spaces and opening marks are stepped over, but not the end of a line: a new line starts a sentence.
+    while (before >= 0 && OPENING.test(value[before] ?? "") && !ENDING.test(value[before] ?? "")) before -= 1;
+    // A dash or an asterisk that opens its line is the mark of a list, like a bullet.
+    const listMark = before >= 0 && /[-–—*]/u.test(value[before] ?? "") && /(?:^|\n)[ \t]*$/u.test(value.slice(0, before));
     return {
-      capital: /^\p{Lu}/u.test(match[0]), start: before < 0 || ENDING.test(value[before] ?? ""),
+      capital: /^\p{Lu}/u.test(match[0]), start: before < 0 || listMark || ENDING.test(value[before] ?? ""),
       text: match[0], at: match.index, end: match.index + match[0].length
     };
   });

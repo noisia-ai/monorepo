@@ -32,6 +32,14 @@ test("a name that is nowhere in the call is found, and one that was said is not"
   assert.deepEqual(unsaidNames("Carla Ruiz lo entrega.", said), ["Carla", "Ruiz"]);
   // Singular or plural, with or without its accent, it is the same word; one or two letters are not looked at.
   assert.deepEqual(unsaidNames("Las Sucursales de Pan Dorado en EE. UU., según Sofia.", said), []);
+  // A new line starts a sentence, with or without spaces before its first word; so does the mark of a list.
+  assert.deepEqual(unsaidNames("Entender las ventas\nEntrega a finales de abril", said), []);
+  assert.deepEqual(unsaidNames("Entender las ventas\n   \tEntrega a finales de abril", said), []);
+  assert.deepEqual(unsaidNames("• Entrega a finales de abril\n- Entrega con Sofía\n  * Entrega en Word", said), []);
+  // A name is still a name at the start of a line, and a dash in the middle of one opens nothing.
+  assert.deepEqual(unsaidNames("Entender las ventas\nCarla Ruiz lo entrega.", said), ["Carla", "Ruiz"]);
+  assert.deepEqual(unsaidNames("Entender las ventas\nLucía Ramos lo entrega.", said), []);
+  assert.deepEqual(unsaidNames("lo entrega Sofía - Northwind lo revisa", said), ["Northwind"]);
   // English gives a capital to languages, months and days whether or not anybody said them. An invented name stays a name.
   assert.deepEqual(unsaidNames("The report is in Spanish and is due in March, on a Friday.", said), []);
   assert.deepEqual(unsaidNames("The report is in Spanish, for Northwind, and is due in March.", said), ["Northwind"]);
