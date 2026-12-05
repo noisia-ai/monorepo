@@ -1198,11 +1198,29 @@ export function signalListeningReviewOutputAfterCheckV1(output: unknown, changes
 /**
  * After the map is built without the topics that failed their check: the groups that were written for them keep no
  * destination, and say why. They go nowhere: not to noise, not to an outside topic. Their posts stay orphans.
+ *
+ * A group is known to be one of them in two ways: the review named the uncreated topic as its destination, or the topic
+ * listed the group and the review named no destination at all (`written_for`, from the check's own record). The second
+ * matters because the map is rebuilt without the topic: a destination that was only implied by it is gone, and the
+ * group would read as one the review forgot. A group that found another destination keeps it.
  */
 export function markSignalListeningUncreatedGroupsV1(dispositions: SignalListeningDispositionReportV1 | undefined,
-  uncreated: Map<string, Exclude<SignalListeningDefinitionVerdictV1, "passed" | "passed_rewritten">>): SignalListeningDispositionReportV1 | undefined {
+  uncreated: Map<string, Exclude<SignalListeningDefinitionVerdictV1, "passed" | "passed_rewritten">>,
+  written_for: Map<string, string[]> = new Map()): SignalListeningDispositionReportV1 | undefined {
   if (!dispositions || !uncreated.size) return dispositions;
-  const groups = dispositions.groups.map(group => group.topic_key && uncreated.has(group.topic_key) ? { ...group, applied: false, reason: uncreated.get(group.topic_key)! } : group);
+  const topicOf = new Map<string, string>();
+  for (const [topic_key, group_keys] of [...written_for].sort(([x], [y]) => x.localeCompare(y))) {
+    if (uncreated.has(topic_key)) for (const group_key of group_keys) if (!topicOf.has(group_key)) topicOf.set(group_key, topic_key);
+  }
+  const groups = dispositions.groups.map(group => {
+    if (group.topic_key && uncreated.has(group.topic_key)) return { ...group, applied: false, reason: uncreated.get(group.topic_key)! };
+    const implied = topicOf.get(group.group_key);
+    // Listed by the uncreated topic and left with no destination of its own once the topic is gone.
+    if (implied && !group.applied && group.topic_key === null) {
+      return { ...group, disposition: group.disposition ?? "new" as const, topic_key: implied, applied: false, reason: uncreated.get(implied)!, implied: true as const };
+    }
+    return group;
+  });
   const applied = new Set(groups.filter(group => group.applied).map(group => group.group_key)), total = groups.reduce((sum, group) => sum + group.roots, 0);
   return { ...dispositions, groups, missing_required: dispositions.required.filter(key => !applied.has(key)),
     covered_share: total ? groups.reduce((sum, group) => sum + (group.applied ? group.roots : 0), 0) / total : null };

@@ -252,6 +252,8 @@ export type ListeningDefinitionCheckV1 = {
   output: unknown;
   /** Proposed topics that are not created, and why. Their groups keep no destination: the posts stay orphans. */
   uncreated: Map<string, Exclude<SignalListeningDefinitionVerdictV1, "passed" | "passed_rewritten">>;
+  /** The groups each of those topics was written for, as the check recorded them before the map was rebuilt without it. */
+  written_for: Map<string, string[]>;
   /** Stored with the round under `review.definitions.result`. Null when the loop does not check definitions. */
   receipt: Record<string, unknown> | null };
 /**
@@ -274,7 +276,7 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
   groups: SignalListeningStoredOrphanGroupV1[]; output: unknown; apply: (output: unknown) => SignalListeningReviewResultV1; reviewer: ListeningReviewerV1;
   remaining_micro_usd: number }): Promise<"waiting" | "again" | ListeningDefinitionCheckV1> {
   const { database, cycle, round } = args, rule = cycle.policy.definition_check;
-  if (!rule || !signalListeningChecksDefinitionsV1(cycle.policy)) return { output: args.output, uncreated: new Map(), receipt: null };
+  if (!rule || !signalListeningChecksDefinitionsV1(cycle.policy)) return { output: args.output, uncreated: new Map(), written_for: new Map(), receipt: null };
   const state = signalListeningDefinitionStateV1(round);
   type Stored = { checks: SignalListeningDefinitionCheckV1[]; reworded: Record<string, SignalListeningRewordingV1>; redefinitions?: SignalListeningRedefinitionCheckV1[] };
   const finish = (result: Stored): ListeningDefinitionCheckV1 => {
@@ -282,6 +284,7 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
     const reworded = new Map(result.checks.flatMap(check => check.verdict === "passed_rewritten" && result.reworded[check.topic_key] ? [[check.topic_key, result.reworded[check.topic_key]!] as const] : []));
     const kept_previous = new Set((result.redefinitions ?? []).filter(item => item.verdict !== "applied").map(item => item.topic_key));
     return { output: signalListeningReviewOutputAfterCheckV1(args.output, { reworded, dropped: new Set(uncreated.keys()), kept_previous }), uncreated,
+      written_for: new Map(result.checks.filter(check => uncreated.has(check.topic_key)).map(check => [check.topic_key, check.orphan_group_keys])),
       receipt: result as unknown as Record<string, unknown> };
   };
   if (state.result) return finish(state.result as unknown as Stored);
@@ -503,7 +506,7 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     const checked = await checkListeningDefinitionsV1({ database, cycle, round, groups, output: answer.output, apply, reviewer: args.reviewer, remaining_micro_usd: balance });
     if (checked === "waiting") return "waiting";
     if (checked === "again") return "continue";
-    const result = apply(checked.output), dispositions = markSignalListeningUncreatedGroupsV1(result.dispositions, checked.uncreated);
+    const result = apply(checked.output), dispositions = markSignalListeningUncreatedGroupsV1(result.dispositions, checked.uncreated, checked.written_for);
     // The review is decided: of who was in each group, the round keeps only what its receipt needs.
     if (cycle.policy.definition_check && groups.some(group => group.members)) {
       await trimSignalListeningOrphanGroupsV1(database, cycle, round, signalListeningGroupsAfterReviewV1(groups, signalListeningSetAsideGroupsV1(dispositions), cycle.policy.definition_check));

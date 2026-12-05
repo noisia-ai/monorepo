@@ -154,7 +154,13 @@ test("a rewritten definition is asked again over other posts of the group, and t
   const built = apply(read.output);
   assert.deepEqual(built.catalog.map(topic => [topic.topic_key, topic.localization.en.definition]), [["after_work", "Rewritten: a drink at the end of the day."], ["price", "About price."],
     ["refill", "Written for refill."]]);
-  assert.deepEqual([...read.uncreated], [["tiny", "too_small_to_validate"]]);
+  assert.deepEqual([[...read.uncreated], [...read.written_for]], [[["tiny", "too_small_to_validate"]], [["tiny", ["orphans_3"]]]]);
+  // A review that names no destination for the group, only the topic that lists it, ends the same way: the destination
+  // the dropped topic implied is recovered from the check's own record.
+  const implied = apply({ ...(read.output as Record<string, unknown>), orphan_groups: reviewed.orphan_groups.filter(item => item.key !== "orphans_3") });
+  assert.deepEqual(implied.dispositions!.groups.find(item => item.group_key === "orphans_3")!.reason, "missing");
+  assert.deepEqual(markSignalListeningUncreatedGroupsV1(implied.dispositions, read.uncreated, read.written_for)!.groups.filter(item => item.group_key === "orphans_3")
+    .map(item => [item.topic_key, item.applied, item.reason]), [["tiny", false, "too_small_to_validate"]]);
   // Its group has no destination: it goes neither to noise nor outside, and its posts stay orphans.
   assert.deepEqual(markSignalListeningUncreatedGroupsV1(built.dispositions, read.uncreated)!.groups.map(item => [item.group_key, item.disposition, item.applied, item.reason ?? null]),
     [["orphans_1", "new", true, null], ["orphans_2", "new", true, null], ["orphans_3", "new", false, "too_small_to_validate"]]);

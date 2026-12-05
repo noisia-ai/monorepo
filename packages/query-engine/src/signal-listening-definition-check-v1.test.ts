@@ -208,3 +208,20 @@ test("a redefinition that is not applied leaves the review as a kept topic, wher
     "its wording stays; its domain and theme are the review's");
   assert.deepEqual(signalListeningReviewOutputAfterCheckV1(output, { reworded: new Map(), dropped: new Set() }), { ...output, changed: output.changed });
 });
+
+test("a group whose destination was only implied by a topic that was not created is still marked as written for it", () => {
+  // The review listed the group in the new topic and named no destination for it. Rebuilt without the topic, the map
+  // carries no destination for the group: it reads as forgotten unless the check's own record says what it was for.
+  const rebuilt: SignalListeningDispositionReportV1 = { required: ["orphans_1"], missing_required: ["orphans_1"], covered_share: 0, joined: [], set_outside: [], groups: [
+    { group_key: "orphans_1", roots: 300, disposition: null, topic_key: null, applied: false, reason: "missing" },
+    { group_key: "orphans_2", roots: 200, disposition: "new", topic_key: "price", applied: true },
+    { group_key: "orphans_3", roots: 100, disposition: null, topic_key: null, applied: false, reason: "missing" }] };
+  const uncreated = new Map([["after_work", "undescribable" as const]]);
+  // The dropped topic listed orphans_1 and orphans_2; orphans_2 found another destination and keeps it.
+  const marked = markSignalListeningUncreatedGroupsV1(rebuilt, uncreated, new Map([["after_work", ["orphans_1", "orphans_2"]], ["created", ["orphans_3"]]]))!;
+  assert.deepEqual(marked.groups.map(group => [group.group_key, group.topic_key, group.applied, group.reason ?? null, group.implied ?? false]), [
+    ["orphans_1", "after_work", false, "undescribable", true], ["orphans_2", "price", true, null, false], ["orphans_3", null, false, "missing", false]]);
+  assert.deepEqual([...signalListeningSetAsideGroupsV1(marked)], ["orphans_1"], "so the round keeps who was in it and counts it as set aside");
+  // Without the record, the group stays as the rebuilt map read it.
+  assert.deepEqual(markSignalListeningUncreatedGroupsV1(rebuilt, uncreated)!.groups[0]!.reason, "missing");
+});
