@@ -11,7 +11,7 @@ import { normalizeTranscript, TRANSCRIPT_MAX_CHARS } from "@/lib/engagements/tra
  * apart by their bytes and never by their name: a PDF, and plain text.
  *
  * Nothing is sent to anyone here and nothing is spent. Reading a PDF needs a
- * reader; where none is installed a PDF is refused before anything is kept.
+ * reader; where none is given a PDF is refused before anything is kept.
  */
 
 export const TRANSCRIPT_TEXT_MAX_BYTES = 2 * 1024 * 1024;
@@ -36,7 +36,7 @@ export type TranscriptUploadDeps = {
   /** Told when a file was stored and could not be recorded: an object nothing points at. The key only, never the content. */
   orphaned(storage_key: string): void;
   put(args: { body: Uint8Array | string; contentType: "application/pdf" | "text/plain; charset=utf-8"; key: string }): Promise<void>;
-  /** The text of a PDF and its number of pages. Absent where no reader is installed. */
+  /** The text of a PDF and its number of pages. Absent where no reader is given. It must leave the bytes it is handed intact. */
   readPdf?: (bytes: Uint8Array) => Promise<TranscriptPdfReading>;
   recordText(args: { actor_user_id: string; page_count: number | null; text: { chars: number; storage_key: string } | null; transcript_id: string }): Promise<BrandCallTranscriptV1>;
   register(args: { actor_user_id: string; file_name: unknown; id: string; sha256: string; size_bytes: number; storage_key: string }): Promise<BrandCallTranscriptV1>;
@@ -125,12 +125,17 @@ export async function uploadTranscript(args: { actor_user_id: string; bytes: Uin
 
   const file = inspectTranscriptPdf(args.bytes);
   if (!deps.readPdf) return fail("transcript_pdf_unsupported", 415);
+  // The file is read before it is kept. One that cannot be read at all, or has no text, is a scan or a damaged
+  // file: it is kept and recorded as having no text. One that is too long is refused whole, like a text file.
+  const reading = await deps.readPdf(args.bytes).catch((error: unknown) => {
+    if (error instanceof TranscriptUploadError) throw error;
+    return null;
+  });
+  const text = reading ? normalizeTranscript(reading.text) : "";
+  if (text.length > TRANSCRIPT_MAX_CHARS) fail("transcript_too_long");
+  const page_count = reading && Number.isInteger(reading.page_count) && reading.page_count > 0 ? reading.page_count : null;
   await deps.put({ key: keys.pdf, body: args.bytes, contentType: "application/pdf" });
   await recorded(keys.pdf, deps, () => deps.register({ actor_user_id: args.actor_user_id, id, file_name: args.file_name, storage_key: keys.pdf, ...file }));
-  // A file that cannot be read is kept and recorded as having no text: a scan, or a damaged file.
-  const reading = await deps.readPdf(args.bytes).catch(() => null);
-  const text = reading ? normalizeTranscript(reading.text) : "";
-  const page_count = reading && Number.isInteger(reading.page_count) && reading.page_count > 0 ? reading.page_count : null;
   if (!text) return shown(await deps.recordText({ actor_user_id: args.actor_user_id, transcript_id: id, page_count, text: null }));
   await deps.put({ key: keys.text, body: text, contentType: "text/plain; charset=utf-8" });
   return shown(await deps.recordText({ actor_user_id: args.actor_user_id, transcript_id: id, page_count, text: { chars: text.length, storage_key: keys.text } }));

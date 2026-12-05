@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 
+import { readTranscriptPdf, TRANSCRIPT_PDF_MAX_PAGES } from "./transcript-pdf-text";
 import { TRANSCRIPT_MAX_CHARS } from "./transcript-to-intake";
 import {
   TRANSCRIPT_TEXT_MAX_BYTES, TRANSCRIPT_UPLOAD_MAX_BYTES, transcriptFileFromRequest, TranscriptUploadError, transcriptTextFromBytes, uploadTranscript,
@@ -92,14 +93,79 @@ test("what is not text is not kept as text", async () => {
   assert.deepEqual([log, stored.size], [["authorize"], 0]);
 });
 
-test("a PDF is refused, and nothing is kept, where no reader is installed", async () => {
+test("a PDF is refused, and nothing is kept, where no reader is given", async () => {
   const { deps, log, stored } = harness();
   await refuses(uploadTranscript({ actor_user_id: "actor", bytes: pdf, file_name: "call.pdf" }, deps), "transcript_pdf_unsupported", 415);
   assert.deepEqual([log, stored.size], [["authorize"], 0]);
-  // The real wiring has no reader yet. Installing one is the only change that lets a PDF in.
+  // The real wiring gives the reader, and the app leaves the reader's package unbundled on the server.
   const wiring = readFileSync(path.resolve(import.meta.dirname, "transcript-intake-deps.ts"), "utf8");
   const upload = wiring.slice(wiring.indexOf("export function transcriptUploadDeps"), wiring.indexOf("export async function transcriptIntakeDeps"));
-  assert.equal(upload.includes("readPdf"), false);
+  assert.match(upload, /readPdf: \(bytes\) => readTranscriptPdf\(bytes\),/u);
+  assert.match(readFileSync(path.resolve(import.meta.dirname, "../../../next.config.mjs"), "utf8"), /serverExternalPackages: \["unpdf"\],/u);
+  // The reader is one exact version, not a range.
+  const manifest = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../../../package.json"), "utf8"));
+  assert.equal(manifest.dependencies.unpdf, "1.7.0");
+});
+
+/** A PDF of one page per list of lines, written by hand: text only, no font file, every offset counted. */
+function writtenPdf(pages: string[][]) {
+  const objects: string[] = ["<< /Type /Catalog /Pages 2 0 R >>", "", "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"];
+  const kids: string[] = [];
+  for (const lines of pages) {
+    const stream = `BT /F1 12 Tf 72 720 Td 14 TL ${lines.map((line) => `(${line.replace(/[\\()]/gu, "\\$&")}) Tj T*`).join(" ")} ET`;
+    objects.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents ${objects.length + 2} 0 R /Resources << /Font << /F1 3 0 R >> >> >>`);
+    kids.push(`${objects.length} 0 R`);
+    objects.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  }
+  objects[1] = `<< /Type /Pages /Kids [${kids.join(" ")}] /Count ${pages.length} >>`;
+  let body = "%PDF-1.4\n";
+  const offsets = objects.map((object, index) => { const at = body.length; body += `${index + 1} 0 obj\n${object}\nendobj\n`; return at; });
+  const xref = body.length;
+  body += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map((offset) => `${String(offset).padStart(10, "0")} 00000 n \n`).join("")}`;
+  return new TextEncoder().encode(`${body}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+}
+
+test("the real reader gets the text of a PDF page by page and leaves the file it was handed whole", async () => {
+  // Two pages of the invented call. No company, brand or person in it is real.
+  const file = writtenPdf([["Cliente: Freidora Uno es nuestra freidora de aire.", "Noisia: Entendido, la marca es Freidora Uno."], ["Cliente: Competimos con Kitchen Co y Fry House."]]);
+  const before = file.slice();
+  const reading = await readTranscriptPdf(file);
+  assert.equal(reading.page_count, 2);
+  assert.equal(reading.text, "Cliente: Freidora Uno es nuestra freidora de aire.\nNoisia: Entendido, la marca es Freidora Uno.\n\nCliente: Competimos con Kitchen Co y Fry House.");
+  // The reader takes the bytes it is given for itself. The upload still has to store and hash the file afterwards.
+  assert.deepEqual(file, before);
+
+  // The whole upload with the real reader: read first, then the file, its record, its text.
+  const { deps, log, registered, stored } = harness({ readPdf: readTranscriptPdf });
+  const result = await uploadTranscript({ actor_user_id: "actor", bytes: file, file_name: "llamada.pdf" }, deps);
+  assert.deepEqual(log, ["authorize", `put:transcripts/${ID}/call.pdf`, "register", `put:transcripts/${ID}/call.txt`, "text"]);
+  assert.deepEqual(stored.get(`transcripts/${ID}/call.pdf`)!.body, before);
+  assert.equal(registered[0]!.sha256, `sha256:${createHash("sha256").update(before).digest("hex")}`);
+  assert.deepEqual([result.status, result.page_count, result.text_chars], ["text_ready", 2, reading.text.length]);
+});
+
+test("a PDF with no text, or one that is not really a PDF, is kept as having none; one too long is refused whole", async () => {
+  // A page with nothing written on it, as a scan is to the reader.
+  assert.equal((await readTranscriptPdf(writtenPdf([[]]))).text.trim(), "");
+  const scan = harness({ readPdf: readTranscriptPdf });
+  const kept = await uploadTranscript({ actor_user_id: "actor", bytes: writtenPdf([[]]), file_name: "escaneo.pdf" }, scan.deps);
+  assert.deepEqual(scan.log, ["authorize", `put:transcripts/${ID}/call.pdf`, "register", "no_text"]);
+  assert.deepEqual([kept.status, kept.page_count, kept.text_chars], ["no_text", 1, null]);
+  // Bytes that start like a PDF and are not one.
+  await assert.rejects(readTranscriptPdf(pdf));
+  const broken = harness({ readPdf: readTranscriptPdf });
+  assert.equal((await uploadTranscript({ actor_user_id: "actor", bytes: pdf, file_name: "roto.pdf" }, broken.deps)).status, "no_text");
+
+  // More pages than any call has: refused before a page is read, and nothing is stored.
+  const thick = writtenPdf(Array.from({ length: TRANSCRIPT_PDF_MAX_PAGES + 1 }, () => ["x"]));
+  await refuses(readTranscriptPdf(thick), "transcript_too_long", 422);
+  const long = harness({ readPdf: readTranscriptPdf });
+  await refuses(uploadTranscript({ actor_user_id: "actor", bytes: thick, file_name: "libro.pdf" }, long.deps), "transcript_too_long", 422);
+  assert.deepEqual([long.log, long.stored.size], [["authorize"], 0]);
+  // More text than the agent can be shown, in few pages: the same.
+  const dense = harness({ readPdf: async () => ({ page_count: 3, text: "palabra ".repeat(TRANSCRIPT_MAX_CHARS / 8 + 1) }) });
+  await refuses(uploadTranscript({ actor_user_id: "actor", bytes: pdf, file_name: "denso.pdf" }, dense.deps), "transcript_too_long", 422);
+  assert.deepEqual([dense.log, dense.stored.size], [["authorize"], 0]);
 });
 
 test("with a reader, a PDF is kept with its text beside it, and a scan is recorded as having none", async () => {

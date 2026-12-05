@@ -72,6 +72,7 @@
     "react-feather": "^2.0.10",
     "recharts": "^3.8.1",
     "tus-js-client": "^4.3.1",
+    "unpdf": "1.7.0",
     "xlsx": "^0.18.5",
     "zod": "^3.23.8"
   },

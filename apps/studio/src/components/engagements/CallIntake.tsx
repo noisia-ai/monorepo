@@ -103,7 +103,10 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
     const body = new FormData();
     body.append("file", file);
     const saved = await send<TranscriptUploadResult>("", { body });
-    if (saved) {
+    if (saved && saved.status !== "text_ready") {
+      // A scan, or a file that could not be read: it was kept, but there is nothing for the agent to read.
+      setError("transcript_no_text");
+    } else if (saved) {
       setCall(saved);
       setPasted("");
       startOver({ transcript_id: saved.id });
@@ -194,7 +197,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
         <div className="new-study-grid">
           <label className="new-study-field">
             <span>{t("file")}</span>
-            <input accept=".txt,.md,.vtt,.srt,text/plain" className="filter-input new-study-input" disabled={locked} type="file"
+            <input accept=".pdf,.txt,.md,.vtt,.srt,application/pdf,text/plain" className="filter-input new-study-input" disabled={locked} type="file"
               onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
             <small className="new-study-hint">{busy === "upload" ? t("uploading") : t("fileHint")}</small>
           </label>
