@@ -19,6 +19,16 @@ type Queryable = Pick<PoolClient, "query">;
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 const LEASE = "interval '5 minutes'";
 function fail(code: string, status = 409): never { throw new SignalLabelingError(code, status); }
+/**
+ * Whether two JSON values say the same, whatever the order of their keys. A study's template comes back from the
+ * database with its keys in the database's order, not the file's, so comparing the two as written text would call the
+ * same rules different.
+ */
+function sameJson(left: unknown, right: unknown): boolean {
+  const ordered = (value: unknown): unknown => Array.isArray(value) ? value.map(ordered)
+    : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(key => [key, ordered((value as Record<string, unknown>)[key])])) : value;
+  return JSON.stringify(ordered(left)) === JSON.stringify(ordered(right));
+}
 const vectorText = (values: ArrayLike<number>) => `[${Array.from(values).join(",")}]`;
 /** JSON for a jsonb column. Posts can carry half characters or NUL, which jsonb refuses: they are replaced, never the reason a paid step is lost. */
 const json = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => typeof item === "string"
@@ -152,9 +162,9 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     // Every question has to be the one already answered, read the same way, or the motives and their members would not be these.
     const before = compileSignalStudyAxesV1(source.methodology, source.subject, source.cut.market), now = compileSignalStudyAxesV1(template, source.subject, source.cut.market);
     const same = (["direction", "target", "use", "market"] as const).every(role => before[role]?.question_digest === now[role]?.question_digest)
-      && JSON.stringify(template.motive_question) === JSON.stringify(source.methodology.motive_question) && template.instructions === source.methodology.instructions
+      && sameJson(template.motive_question, source.methodology.motive_question) && template.instructions === source.methodology.instructions
       && template.rules.direction_probability_of === source.methodology.rules.direction_probability_of
-      && JSON.stringify(cutRulesLike(template.rules.cut, source.methodology.rules.cut)) === JSON.stringify(source.methodology.rules.cut);
+      && sameJson(cutRulesLike(template.rules.cut, source.methodology.rules.cut), source.methodology.rules.cut);
     if (!same) fail("study_recount_questions_differ", 422);
     // The line a post is a member of a motive from may come down, and only on its own. A post with a direction is asked
     // its closest motives whatever that line is, so a lower one reads more of the answers already paid and asks nothing.
@@ -164,7 +174,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     if (lineIs !== lineWas) {
       // The cut was compared just above.
       const { motive_approval_min: _is, cut: _cutIs, ...rulesAre } = template.rules, { motive_approval_min: _was, cut: _cutWas, ...rulesWere } = source.methodology.rules;
-      if (lineIs > lineWas || lines || JSON.stringify(rulesAre) !== JSON.stringify(rulesWere)) fail("study_recount_questions_differ", 422);
+      if (lineIs > lineWas || lines || !sameJson(rulesAre, rulesWere)) fail("study_recount_questions_differ", 422);
     }
     // A line of direction can only leave posts out. One lower than the study ran with would count posts that were
     // never asked their motives, so it is refused: that change needs a study of its own.
