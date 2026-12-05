@@ -171,6 +171,27 @@ test("the team gives a client email a brand, takes it back, and every change is 
       VALUES ('antigua@casa-ejemplo.test','brand_manager',$1,'pending','synthetic-legacy-token',$2, now() + interval '7 days')`, [ids.first.organization_id, admin]);
     await rejects(inviteBrandClientV1({ ...scope, email: "antigua@casa-ejemplo.test", role: "client_viewer" }), "access_invitation_conflict", 409);
 
+    // A brand moved to another client after someone was invited to it: the invitation and the brand no longer share
+    // a client. (Made here from the invitation's side, so the test does not depend on what moving a brand does to
+    // its workspace; the guard sees the same mismatch.) The guard of the table no longer lets that row be touched,
+    // so withdrawing closes the invitation itself; and the brand it can no longer open is never given to anyone.
+    await inviteBrandClientV1({ ...scope, brand_id: second, email: "mudanza@casa-ejemplo.test", role: "client_viewer" });
+    const moving = (await scoped.query<{ id: string }>("SELECT id::text FROM invitations WHERE email='mudanza@casa-ejemplo.test' AND status='pending'")).rows[0]!.id;
+    await scoped.query("UPDATE invitations SET organization_id=$2 WHERE id=$1", [moving, ids.foreign.organization_id]);
+    await refusedBySql("UPDATE invitation_brand_grants SET revoked_at=clock_timestamp(), revoked_by_user_id=$3 WHERE invitation_id=$1 AND brand_id=$2",
+      [moving, second, admin], /invitation_brand_grant_scope_mismatch/u);
+    const arrival = "00000000-0000-4000-8000-0000000000b4";
+    await scoped.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+      VALUES($1,'mudanza@casa-ejemplo.test','Synthetic early arrival','client','client_viewer',$2,'active')`, [arrival, ids.foreign.organization_id]);
+    assert.deepEqual(await acceptInvitationBrandGrantsV1({ database, invitation_id: moving, user_id: arrival }), { granted: 0 });
+    assert.equal((await listBrandClientAccessV1({ ...scope, brand_id: second })).invitations.some((row) => row.invitation_id === moving), true);
+    assert.deepEqual(await revokeBrandInvitationV1({ ...scope, brand_id: second, invitation_id: moving }),
+      { invitation_id: moving, email: "mudanza@casa-ejemplo.test", invitation_closed: true });
+    assert.equal((await scoped.query<{ status: string }>("SELECT status FROM invitations WHERE id=$1", [moving])).rows[0]!.status, "revoked");
+    assert.equal((await listBrandClientAccessV1({ ...scope, brand_id: second })).invitations.some((row) => row.invitation_id === moving), false);
+    await rejects(revokeBrandInvitationV1({ ...scope, brand_id: second, invitation_id: moving }), "access_not_found", 404);
+    assert.equal((await listBrandAccessAuditV1({ ...scope, brand_id: second })).some((row) => row.event === "invitation_revoked" && row.subject_email === "mudanza@casa-ejemplo.test"), true);
+
     // The log has every change of this brand, newest first, and cannot be changed.
     const log = await listBrandAccessAuditV1(scope);
     const of = (email: string) => log.filter((row) => row.subject_email === email).map((row) => row.event).reverse();

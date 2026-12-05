@@ -62,3 +62,14 @@ test("the module never deletes, and never asks anything of the identity provider
   // Every change writes its line in the log inside the same transaction.
   assert.equal(code.split("await record(client, {").length - 1, 7);
 });
+
+test("withdrawing an invitation whose brand moved to another client closes the invitation and touches no row the guard refuses", () => {
+  const source = readFileSync(new URL("./brand-client-access.ts", import.meta.url), "utf8");
+  const withdraw = source.slice(source.indexOf("export async function revokeBrandInvitationV1"), source.indexOf("export async function acceptInvitationBrandGrantsV1"));
+  assert.match(withdraw, /const moved = invitation\.organization_id !== scope\.organization_id;/u);
+  // The row of the grant is only updated when the invitation and the brand still share a client.
+  assert.ok(withdraw.indexOf("if (!moved) {") < withdraw.indexOf("UPDATE invitation_brand_grants SET revoked_at"));
+  assert.match(withdraw, /if \(closed\) await client\.query\("UPDATE invitations SET status='revoked'/u);
+  // Either way the change is written to the log.
+  assert.match(withdraw, /event: "invitation_revoked"/u);
+});

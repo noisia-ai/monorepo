@@ -281,26 +281,39 @@ export async function revokeBrandClientAccessV1(args: Scope & { database: Databa
  * Takes the brand back from a pending invitation. An invitation left with no
  * brand is closed: it would otherwise still place the person in the
  * organization at their first sign-in, with nothing to see.
+ *
+ * A brand can be moved to another client after someone was invited to it.
+ * The invitation then belongs to a client the brand no longer has, and the
+ * guard of the table refuses any change to that row. The invitation is closed
+ * instead, with every brand it carried: it was made for the former client,
+ * and withdrawing it is what the team is asking for.
  */
 export async function revokeBrandInvitationV1(args: Scope & { database: Database; invitation_id: string }) {
   if (!UUID.test(args.invitation_id)) fail("access_not_found", 404);
   return transaction(args.database, async client => {
-    await authorize(client, args, "manage");
-    const invitation = (await client.query<{ email: string; primary_role: string }>(
-      "SELECT lower(email) AS email, primary_role FROM invitations WHERE id=$1::uuid AND status='pending' FOR UPDATE", [args.invitation_id])).rows[0];
+    const scope = await authorize(client, args, "manage");
+    const invitation = (await client.query<{ email: string; organization_id: string | null; primary_role: string }>(
+      "SELECT lower(email) AS email, organization_id::text, primary_role FROM invitations WHERE id=$1::uuid AND status='pending' FOR UPDATE",
+      [args.invitation_id])).rows[0];
     if (!invitation) fail("access_not_found", 404);
-    const revoked = (await client.query<{ access_level: string }>(
-      `UPDATE invitation_brand_grants SET revoked_at=clock_timestamp(), revoked_by_user_id=$3::uuid
-       WHERE invitation_id=$1::uuid AND brand_id=$2::uuid AND revoked_at IS NULL RETURNING access_level`,
-      [args.invitation_id, args.brand_id, args.actor_user_id])).rows[0];
-    if (!revoked) fail("access_not_found", 404);
-    const left = (await client.query("SELECT 1 FROM invitation_brand_grants WHERE invitation_id=$1::uuid AND revoked_at IS NULL LIMIT 1", [args.invitation_id])).rows[0];
-    if (!left) await client.query("UPDATE invitations SET status='revoked', updated_at=clock_timestamp() WHERE id=$1::uuid", [args.invitation_id]);
+    const carried = (await client.query<{ access_level: string }>(
+      "SELECT access_level FROM invitation_brand_grants WHERE invitation_id=$1::uuid AND brand_id=$2::uuid AND revoked_at IS NULL FOR UPDATE",
+      [args.invitation_id, args.brand_id])).rows[0];
+    if (!carried) fail("access_not_found", 404);
+    const moved = invitation.organization_id !== scope.organization_id;
+    let closed = moved;
+    if (!moved) {
+      await client.query(
+        "UPDATE invitation_brand_grants SET revoked_at=clock_timestamp(), revoked_by_user_id=$3::uuid WHERE invitation_id=$1::uuid AND brand_id=$2::uuid",
+        [args.invitation_id, args.brand_id, args.actor_user_id]);
+      closed = !(await client.query("SELECT 1 FROM invitation_brand_grants WHERE invitation_id=$1::uuid AND revoked_at IS NULL LIMIT 1", [args.invitation_id])).rows[0];
+    }
+    if (closed) await client.query("UPDATE invitations SET status='revoked', updated_at=clock_timestamp() WHERE id=$1::uuid", [args.invitation_id]);
     await record(client, {
       brand_id: args.brand_id, event: "invitation_revoked", subject_email: invitation.email, invitation_id: args.invitation_id,
-      role: CLIENT_ROLE_NAMES[invitation.primary_role] ?? null, access_level: revoked.access_level, actor_user_id: args.actor_user_id
+      role: CLIENT_ROLE_NAMES[invitation.primary_role] ?? null, access_level: carried.access_level, actor_user_id: args.actor_user_id
     });
-    return { invitation_id: args.invitation_id, email: invitation.email, invitation_closed: !left };
+    return { invitation_id: args.invitation_id, email: invitation.email, invitation_closed: closed };
   });
 }
 
