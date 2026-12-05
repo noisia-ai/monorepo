@@ -21,7 +21,7 @@ import {
   buildSignalListeningRewritePayloadV1, decideSignalListeningDefinitionsV1, markSignalListeningUncreatedGroupsV1, readSignalListeningRewordingsV1,
   signalListeningChecksDefinitionsV1, signalListeningDefinitionSamplesV1, signalListeningDefinitionsToRewriteV1, signalListeningProposedTopicsV1,
   signalListeningReviewOutputAfterCheckV1, signalListeningGroupsAfterReviewV1, signalListeningSetAsideGroupsV1,
-  addSignalListeningTestedGroupsV1, markSignalListeningTestedGroupsV1, signalListeningOfferedGroupsV1, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
+  addSignalListeningTestedGroupsV1, markSignalListeningTestedGroupsV1, signalListeningOfferedGroupsV1, signalListeningControlCandidatesV1, signalListeningUnstableReadingsV1, type SignalListeningCatalogTopicV1, SIGNAL_LISTENING_REWRITE_SCHEMA_V1, SIGNAL_LISTENING_REWRITE_SYSTEM_V1,
   type SignalListeningDefinitionCheckV1, type SignalListeningDefinitionVerdictV1, type SignalListeningReviewResultV1, type SignalListeningRewordingV1,
   decideSignalListeningRedefinitionsV1, signalListeningRedefinedTopicsV1, type SignalListeningRedefinitionCheckV1,
 } from "@noisia/query-engine";
@@ -123,9 +123,42 @@ export async function regroupListeningOrphansV1(database: Database, cycle: Signa
 /** What the placement step of a round recorded with it. Its presence is the mark that the step is done. */
 export type ListeningPlacementRecordV1 = { placement: SignalListeningPlacementEvidenceV1; purity?: SignalListeningPurityEvidenceV1 };
 type StoredPurityAnswer = { model?: string; usage?: ListeningReviewUsageV1; cost_micro_usd: number; output?: unknown; error?: string;
+  /** What the call judged: the post, the topic and the side behind each id of the answer. Kept from the loops that
+   * mark unstable readings on, so a verdict can always be traced to its post; answers stored before carry none. */
+  items?: SignalListeningPurityItemV1[];
   /** No answer came back, so whether it was billed is unknown: its reserve stays charged. */
   outcome_unknown?: true };
 const sampleOrder = (root_id: string, topic_key: string) => createHash("sha256").update(`${topic_key}\0${root_id}`).digest("hex");
+type Fit = "yes" | "partial" | "no";
+/** The verdict of each control post, by topic: the first half of the control only, the one every round reads. */
+function controlVerdictsV1(items: SignalListeningPurityItemV1[], verdicts: Map<string, Fit>): Map<string, Map<string, Fit>> {
+  const byTopic = new Map<string, Map<string, Fit>>();
+  for (const item of items) {
+    if (item.side !== "control" || !verdicts.has(item.id)) continue;
+    if (!byTopic.has(item.topic_key)) byTopic.set(item.topic_key, new Map());
+    byTopic.get(item.topic_key)!.set(item.root_id, verdicts.get(item.id)!);
+  }
+  return byTopic;
+}
+/** The same, read from the answers the round before stored with the list of what each call judged. */
+function previousControlVerdictsV1(previous: Pick<SignalListeningRoundV1, "review"> | undefined, topics: Set<string>): Map<string, Map<string, Fit>> {
+  const items: SignalListeningPurityItemV1[] = [], verdicts = new Map<string, Fit>();
+  for (const [batch_key, answer] of Object.entries((previous?.review as { purity_answers?: Record<string, StoredPurityAnswer> } | null)?.purity_answers ?? {})) {
+    if (answer.error || !answer.items) continue;
+    const fits = readSignalListeningPurityVerdictsV1(answer.output, answer.items);
+    for (const item of answer.items) {
+      if (!topics.has(item.topic_key)) continue;
+      items.push({ ...item, id: `${batch_key}/${item.id}` });
+      if (fits.has(item.id)) verdicts.set(`${batch_key}/${item.id}`, fits.get(item.id)!);
+    }
+  }
+  return controlVerdictsV1(items, verdicts);
+}
+/** Whether a topic is asked now with the wording the round before asked it with. */
+function sameWordingV1(before: SignalListeningCatalogTopicV1[], topic: SignalListeningCatalogTopicV1, language: "en" | "original"): boolean {
+  const earlier = before.find(item => item.topic_key === topic.topic_key);
+  return Boolean(earlier) && JSON.stringify(signalListeningTopicWordingV1(earlier!, language)) === JSON.stringify(signalListeningTopicWordingV1(topic, language));
+}
 
 /**
  * Places the orphans of the previous round that were asked to choose a topic in this round, keeping only the batches a
@@ -195,7 +228,8 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
     const stored = { ...((round.review as { purity_answers?: Record<string, StoredPurityAnswer> } | null)?.purity_answers ?? {}) };
     const reserve = policy.call_reserve_micro_usd;
     let budget = args.budget_micro_usd;
-    for (const batch of batches) {
+    // Pays the calls nobody answered yet, within what the round has left. Each answer keeps the list of what it judged.
+    const pay = async (list: typeof batches) => { for (const batch of list) {
       if (stored[batch.batch_key] || budget < reserve) continue;
       // The reserve is charged with the attempt, before the provider is called; a batch out of attempts is not judged.
       if (await beginSignalListeningPurityCallV1(database, cycle, round, batch.batch_key, { max_attempts: MAX_PURITY_ATTEMPTS, reserve_micro_usd: reserve }) === null) continue;
@@ -213,25 +247,46 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
           : { cost_micro_usd: reserve, outcome_unknown: true,
             error: error instanceof ListeningReviewErrorV1 ? error.code : "listening_purity_call_failed" };
       }
+      if (policy.unstable_reading || policy.under_floor) answer = { ...answer, items: batch.items };
       // The answer is stored, and its charge settled from the reserve to its cost, before anything is decided on it.
       await recordSignalListeningPurityAnswerV1(database, cycle, round, batch.batch_key, answer, answer.cost_micro_usd, reserve);
       stored[batch.batch_key] = answer; budget += reserve - answer.cost_micro_usd;
       await args.heartbeat?.();
-    }
+    } };
     // Ids are per call: they are made unique across the calls before the verdicts are counted.
     const items: SignalListeningPurityItemV1[] = [], verdicts = new Map<string, "yes" | "partial" | "no">();
-    for (const batch of batches) {
-      const answer = stored[batch.batch_key], read = answer && !answer.error ? readSignalListeningPurityVerdictsV1(answer.output, batch.items) : new Map();
+    const read = (list: typeof batches) => { for (const batch of list) {
+      const answer = stored[batch.batch_key], fits = answer && !answer.error ? readSignalListeningPurityVerdictsV1(answer.output, batch.items) : new Map();
       for (const item of batch.items) {
         items.push({ ...item, id: `${batch.batch_key}/${item.id}` });
-        if (read.has(item.id)) verdicts.set(`${batch.batch_key}/${item.id}`, read.get(item.id)!);
+        if (fits.has(item.id)) verdicts.set(`${batch.batch_key}/${item.id}`, fits.get(item.id)!);
       }
-    }
+    } };
+    await pay(batches); read(batches);
     const isNew = new Set(created);
-    const decided = decideSignalListeningPurityV1({ policy, items, verdicts, round_no: round.round_no, topics: judged.map(topic_key => ({ topic_key,
+    const decide = () => decideSignalListeningPurityV1({ policy, items, verdicts, round_no: round.round_no, topics: judged.map(topic_key => ({ topic_key,
       kind: byTopic.has(topic_key) ? "placed" as const : "new" as const, created: isNew.has(topic_key),
       members: controls.get(topic_key)?.members ?? 0, placed: byTopic.get(topic_key)?.length ?? 0 })) });
-    const paid = batches.flatMap(batch => stored[batch.batch_key] ? [stored[batch.batch_key]!] : []);
+    let decided = decide(), asked = batches;
+    // A control that read under the floor is not believed on fifteen posts: the other half of it, which the base already
+    // gave, is judged in one more call shared by every such topic, and both halves together say whether the topic's own
+    // members fit it. What is left of the round pays for it; without room, the first reading stands and nothing is said.
+    const more = signalListeningControlCandidatesV1(policy, decided.topics).flatMap(topic_key => {
+      const posts = (controls.get(topic_key)?.posts ?? []).slice(policy.sample, policy.sample * 2);
+      return posts.length ? [{ topic_key, ...signalListeningTopicWordingV1(catalog.get(topic_key)!, configuration.candidate_language),
+        posts: posts.map(post => ({ ...post, side: "control_more" as const })), weight: controls.get(topic_key)?.members ?? 0 }] : [];
+    });
+    if (more.length) {
+      const extra = buildSignalListeningPurityBatchesV1({ posts_per_call: policy.posts_per_call, topics: more });
+      await pay(extra); read(extra);
+      decided = decide(); asked = [...batches, ...extra];
+    }
+    // The same control posts read very differently in the round before, with the same wording: said, never decided on.
+    const unstable = signalListeningUnstableReadingsV1({ rule: policy.unstable_reading, now: controlVerdictsV1(items, verdicts),
+      before: previousControlVerdictsV1(args.previous ?? undefined, new Set(judged.filter(topic_key => args.previous && sameWordingV1(args.previous.catalog, catalog.get(topic_key)!, configuration.candidate_language)))) });
+    if (unstable.size) decided = { ...decided, topics: decided.topics.map(topic => unstable.has(topic.topic_key)
+      ? { ...topic, unstable_reading: { against_round: args.previous!.round_no, ...unstable.get(topic.topic_key)! } } : topic) };
+    const paid = asked.flatMap(batch => stored[batch.batch_key] ? [stored[batch.batch_key]!] : []);
     purity = { calls: paid.length, failed_calls: paid.filter(answer => answer.error).length, cost_micro_usd: paid.reduce((sum, answer) => sum + answer.cost_micro_usd, 0), ...decided };
     kept = new Set(decided.topics.filter(topic => topic.kept).map(topic => topic.topic_key));
     for (const topic of decided.topics) reasons.set(topic.topic_key, topic.reason);
