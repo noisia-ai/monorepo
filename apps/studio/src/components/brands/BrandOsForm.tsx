@@ -15,6 +15,9 @@ import { COUNTRY_OPTIONS } from "@/lib/country-catalog";
 import { INDUSTRY_OPTIONS, INDUSTRY_SEARCH_ALIASES, subindustriesForIndustry } from "@/lib/industry-catalog";
 import { slugify } from "@/lib/slug";
 import { BRAND_KNOWLEDGE_NOTES_MAX_CHARS } from "@/lib/data-os/brand-automatic-knowledge";
+import {
+  acceptResearchedList, emptyResearchAcceptance, sameBrandName, withdrawResearchAcceptance, type ResearchAcceptance
+} from "@/lib/data-os/research-acceptance";
 
 export type ComboOption = {
   value: string;
@@ -79,6 +82,10 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
   // The most the research can cost, for exactly what would be sent. It is shown before the paid call and sent with it.
   const [aiEstimate, setAiEstimate] = useState<(BrandResearchEstimate & { refine: string; signature: string }) | null>(null);
   const [aiReceipt, setAiReceipt] = useState<BrandResearchReceipt | null>(null);
+  // What the form took from the paid research, and the brand that research was about.
+  const [research, setResearch] = useState<ResearchAcceptance | null>(null);
+  // The brand whose accepted research was just taken out of the form, to say so.
+  const [aiWithdrawnBrand, setAiWithdrawnBrand] = useState<string | null>(null);
   // The last research went out and nobody knows how it ended. It was counted at its cap.
   const [aiUnknown, setAiUnknown] = useState(false);
   const [aiRefineInstruction, setAiRefineInstruction] = useState("");
@@ -151,6 +158,9 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
         throw refusal(json?.error);
       }
       preparation.accepted("brand-research");
+      // A second research of the same brand adds to what the first one gave; one of another brand starts its own account.
+      setResearch((current) => (current && sameBrandName(current.brand, payload.brand) ? current : emptyResearchAcceptance(payload.brand)));
+      setAiWithdrawnBrand(null);
       setAiDraft(json.suggestions as BrandIntakeAiDraft);
       setAiReceipt((json.receipt ?? null) as BrandResearchReceipt | null);
       setAiEstimate(null);
@@ -192,7 +202,36 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
   }
 
   function acceptListSuggestions(current: string[], suggestions: string[], setter: (values: string[]) => void) {
-    setter(Array.from(new Set([...current, ...suggestions])).slice(0, 80));
+    setter(acceptResearchedList(current, suggestions).values);
+  }
+
+  /** Accepts a list the research suggested, and remembers which of its values came from it. */
+  function acceptResearchedSuggestions(field: "aliases" | "competitors", current: string[], suggestions: string[], setter: (values: string[]) => void) {
+    const { values, added } = acceptResearchedList(current, suggestions);
+    setter(values);
+    setResearch((accepted) => (accepted ? { ...accepted, [field]: Array.from(new Set([...accepted[field], ...added])) } : accepted));
+  }
+
+  /**
+   * The form now names another brand than the one that was researched. What
+   * was accepted from that research goes, with the suggestions still on
+   * screen: it was about another brand. Returns the lists as they are left,
+   * for whoever is about to add to them in the same step.
+   */
+  function leaveResearchedBrand(nextBrand: string) {
+    const kept = { aliases: aliasValues, competitors: competitorValues };
+    if (!research || !nextBrand.trim() || sameBrandName(research.brand, nextBrand)) return kept;
+    const cleaned = withdrawResearchAcceptance(
+      { aliases: aliasValues, competitors: competitorValues, description: descriptionValue, notes: knowledgeNotesValue }, research);
+    setAliasValues(cleaned.aliases);
+    setCompetitorValues(cleaned.competitors);
+    setDescriptionValue(cleaned.description);
+    setKnowledgeNotesValue(cleaned.notes);
+    if (cleaned.withdrawn > 0 || aiDraft) setAiWithdrawnBrand(research.brand);
+    setResearch(null);
+    setAiDraft(null);
+    setAiEstimate(null);
+    return { aliases: cleaned.aliases, competitors: cleaned.competitors };
   }
 
   function updateAiDraft(patch: Partial<BrandIntakeAiDraft>) {
@@ -204,6 +243,8 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
     const unplaced: IntakeBrandField[] = [];
     const text = (field: IntakeBrandField) => (typeof fields[field] === "string" ? (fields[field] as string).trim() : "");
     const items = (field: IntakeBrandField) => (Array.isArray(fields[field]) ? fields[field] as string[] : []);
+    // The call may name another brand than the one that was researched before it was read.
+    const lists = text("brand_name") ? leaveResearchedBrand(text("brand_name")) : { aliases: aliasValues, competitors: competitorValues };
     if (text("organization_name")) setOrganizationValue(text("organization_name"));
     if (text("brand_name")) setBrandValue(text("brand_name"));
     if (text("description")) setDescriptionValue(text("description"));
@@ -217,8 +258,8 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
       const countries = items("countries").filter((code) => COUNTRY_OPTIONS.some((option) => option.value === code));
       if (countries.length > 0) setCountryValues(countries); else unplaced.push("countries");
     }
-    if (items("aliases").length > 0) acceptListSuggestions(aliasValues, items("aliases"), setAliasValues);
-    if (items("competitors").length > 0) acceptListSuggestions(competitorValues, items("competitors"), setCompetitorValues);
+    if (items("aliases").length > 0) acceptListSuggestions(lists.aliases, items("aliases"), setAliasValues);
+    if (items("competitors").length > 0) acceptListSuggestions(lists.competitors, items("competitors"), setCompetitorValues);
     return unplaced;
   }
 
@@ -306,7 +347,8 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
         <div className="new-study-grid">
           <label className="new-study-field">
             <span>{t("brand")}</span>
-            <input className="filter-input new-study-input" name="name" required minLength={2} maxLength={160} value={brandValue} onChange={(event) => setBrandValue(event.target.value)} />
+            <input className="filter-input new-study-input" name="name" required minLength={2} maxLength={160} value={brandValue}
+              onBlur={() => { leaveResearchedBrand(brandValue); }} onChange={(event) => setBrandValue(event.target.value)} />
           </label>
           <label className="new-study-field">
             <span>{t("displayName")}</span>
@@ -389,6 +431,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
                 {t("aiSpent", { cost: usd(aiReceipt.cost_micro_usd), searches: aiReceipt.web_searches })}{aiReceipt.replayed ? ` ${t("aiReplayed")}` : ""}
               </small>
             ) : null}
+            {aiWithdrawnBrand ? <small role="status">{t("aiWithdrawn", { brand: aiWithdrawnBrand })}</small> : null}
             {aiStatus === "error" && (
               <span className="brand-ai-inline-error" role="alert">
                 <Icon name="alert" size={13} /> {aiError ?? t("aiError")}
@@ -427,7 +470,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
             suggestionValues={aiDraft?.aliases}
             suggestionLabels={{ accept: t("aiAccept"), discard: t("aiDiscard") }}
             onAcceptSuggestion={() => {
-              acceptListSuggestions(aliasValues, aiDraft?.aliases ?? [], setAliasValues);
+              acceptResearchedSuggestions("aliases", aliasValues, aiDraft?.aliases ?? [], setAliasValues);
               updateAiDraft({ aliases: [] });
             }}
             onDiscardSuggestion={() => updateAiDraft({ aliases: [] })}
@@ -443,7 +486,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
             suggestionValues={aiDraft?.competitors}
             suggestionLabels={{ accept: t("aiAccept"), discard: t("aiDiscard") }}
             onAcceptSuggestion={() => {
-              acceptListSuggestions(competitorValues, aiDraft?.competitors ?? [], setCompetitorValues);
+              acceptResearchedSuggestions("competitors", competitorValues, aiDraft?.competitors ?? [], setCompetitorValues);
               updateAiDraft({ competitors: [] });
             }}
             onDiscardSuggestion={() => updateAiDraft({ competitors: [] })}
@@ -462,6 +505,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
           value={descriptionValue}
           onAcceptSuggestion={() => {
             setDescriptionValue(aiDraft?.strategic_description ?? "");
+            setResearch((accepted) => (accepted ? { ...accepted, description: aiDraft?.strategic_description ?? null } : accepted));
             updateAiDraft({ strategic_description: "" });
           }}
           onDiscardSuggestion={() => updateAiDraft({ strategic_description: "" })}
@@ -484,6 +528,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
           value={knowledgeNotesValue}
           onAcceptSuggestion={() => {
             setKnowledgeNotesValue(aiDraft?.knowledge_base_notes ?? "");
+            setResearch((accepted) => (accepted ? { ...accepted, notes: aiDraft?.knowledge_base_notes ?? null } : accepted));
             updateAiDraft({ knowledge_base_notes: "", research_assumptions: [] });
           }}
           onDiscardSuggestion={() => updateAiDraft({ knowledge_base_notes: "", research_assumptions: [] })}
