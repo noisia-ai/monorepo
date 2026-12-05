@@ -49,6 +49,13 @@ export type SignalListeningCyclePolicyV1 = {
     max_drop: number;
     /** Used instead of the control when a topic has no confirmed member of its own. */
     floor: number;
+    /** The floor holds for every batch: one that fits its topic like the topic's own members still does not stay when
+     * fewer than `floor` of its posts fit. Members of a loose topic fit it poorly too, and being no worse than them let
+     * batches stay with a third of their posts fitting. Absent: only the control decides (the first loops of R19). */
+    absolute_floor?: true;
+    /** How much of each post the judge reads. Absent: the excerpt of the cycle, which cuts longer posts short and makes
+     * the judge call them partial. */
+    text_chars?: number;
     posts_per_call: number;
     /** Left free by the classifier pass of a round for the purity sample of that round. */
     round_reserve_micro_usd: number;
@@ -56,8 +63,13 @@ export type SignalListeningCyclePolicyV1 = {
      * A call the remaining budget cannot cover is not made. */
     call_reserve_micro_usd: number;
     /** From this round on, a topic the previous review created from orphans whose own members fit it less than `floor` is
-     * taken out of the round before it is measured, so it is never published. Absent: new topics are only measured. */
-    withdraw_new_from_round?: number };
+     * taken out of the round before it is measured, so it is never published. Absent: new topics are only measured. From
+     * round 2, the first one a new topic is in, no loop can end with a new topic under the floor, whatever stops it. */
+    withdraw_new_from_round?: number;
+    /** A new topic whose own members nobody judged (the budget of the round ended, the call failed, or the round had no
+     * room to judge at all) is taken out like one under the floor: a topic is not published on the classifier's word
+     * alone. Absent: unknown purity withdraws nothing (the first loops of R19). */
+    withdraw_unjudged_new?: true };
   stop: { max_rounds: 3 | 4; min_improvement: number;
     /** What stagnation is measured on. `orphans` (or absent): roots without any topic, as in cycles before R19.
      * `without_category_topic`: roots without a topic of domain category or adjacent, so a round that gives an
@@ -88,7 +100,15 @@ export const SIGNAL_LISTENING_ROUND_LIMIT_V1 = 4;
  * are asked to choose among their three most likely topics, and a topic keeps
  * the posts placed in it only if a blind sample fits it about as well as its own
  * members. And the loop has one more round and measures progress on the posts
- * without a category topic. */
+ * without a category topic.
+ *
+ * The first loop run with it barely moved the orphans, and its purity sample said why. Each call reserved six times what
+ * it cost, so the round's ceiling let only half the batches be judged and the rest were dropped unread; read blind
+ * afterwards, they fit as well as members. Batches stayed with a third of their posts fitting, because the members of
+ * their topic fit no better. And a new topic whose own members did not fit it was only measured. So: a call reserves
+ * about what it costs and the round leaves room for every batch; a batch stays only at the floor or above, and no worse
+ * than its control; a new topic under the floor, or one nobody could judge, leaves in the first round it is in; and
+ * the judge reads the post, not its first 240 characters. */
 export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePolicyV1> = Object.freeze({
   contract_version: "signal-listening-cycle-policy-v1", approval: 0.85, probable: 0.7, candidates_per_root: 4,
   twin: { min_jointly_asked: 20, min_jointly_approved: 10, jaccard: 0.2, coapproval: 0.4, overlap_of_smaller: 0.5, max_pairs: 80,
@@ -97,7 +117,8 @@ export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePoli
   orphan: { min_roots_to_regroup: 200, roots_per_group: 250, min_group: 25, max_groups: 40, examples: 8,
     loose_cohesion: 0.55, examples_loose: 16, disposition_coverage: 0.8 },
   placement: { min_probability: 0.5, options: 3 },
-  purity: { sample: 15, max_drop: 0.05, floor: 0.7, posts_per_call: 90, round_reserve_micro_usd: 500_000, call_reserve_micro_usd: 250_000, withdraw_new_from_round: 3 },
+  purity: { sample: 15, max_drop: 0.05, floor: 0.7, absolute_floor: true as const, text_chars: 700, posts_per_call: 90,
+    round_reserve_micro_usd: 1_500_000, call_reserve_micro_usd: 100_000, withdraw_new_from_round: 2, withdraw_unjudged_new: true as const },
   stop: { max_rounds: 4 as const, min_improvement: 0.01, improvement_on: "without_category_topic" as const },
 });
 /** How many examples an orphan group of this cohesion is shown with. */
@@ -178,11 +199,14 @@ export type SignalListeningPlacementEvidenceV1 = {
   /** Placements written as decisions of the loop, and those left as the loop had already decided them. */
   kept: number; dropped: number; already_decided?: number;
   topics: Array<{ topic_key: string; placed: number; kept: boolean; reason: SignalListeningPurityReasonV1 }>;
+  /** Batches the budget of the round left without a judge, and the posts in them: dropped unread. Zero when every
+   * batch was judged. Said apart so a round that judged half its batches is not read as one that rejected them. */
+  not_judged?: { topics: number; placed: number };
   /** New topics taken out of the round for failing their own purity, and those a person's edit kept in. */
   withdrawn?: string[]; withdrawal_refused?: string[];
 };
 export type SignalListeningPurityReasonV1 = "fits_like_control" | "fits_floor" | "below_control" | "below_floor" | "not_judged" | "unchecked" | "measured"
-  | "new_below_floor";
+  | "new_below_floor" | "new_not_judged";
 export type SignalListeningPurityTopicV1 = {
   topic_key: string;
   /** `placed`: a topic that received placed posts. `new`: a topic created from orphans in the review before this round. */
@@ -193,7 +217,8 @@ export type SignalListeningPurityTopicV1 = {
   sample_yes_rate: number | null; control_yes_rate: number | null;
   /** Whether the placed batch stays. Null for a new topic: it is measured, not decided. */
   kept: boolean | null; reason: SignalListeningPurityReasonV1;
-  /** A topic the previous review created whose own members fit it under the floor: taken out of the round, never published. */
+  /** A topic the previous review created whose own members fit it under the floor, or that nobody judged when the rule
+   * asks for a judge: taken out of the round, never published. */
   withdrawn?: true;
 };
 export type SignalListeningPurityEvidenceV1 = {
@@ -481,20 +506,22 @@ const shuffleKey = (value: string) => digest({ contract_version: "signal-listeni
  * The calls of a purity check. Posts of one topic stay in one call; a call holds about `posts_per_call` posts. The judge
  * sees only an id, the topic key and the text: whether a post was placed or is a member is kept here. The key of a batch
  * is the digest of what it asks, so an answer stored for it is found again after a restart and never paid twice.
+ * Topics go in order of `weight`, heaviest first (the posts placed in them): if the budget ends before the calls do,
+ * what goes unjudged is what placed the fewest posts, not the end of the alphabet.
  */
 export function buildSignalListeningPurityBatchesV1(args: { posts_per_call: number;
-  topics: Array<WordedTopic & { posts: Array<{ root_id: string; text: string; side: SignalListeningPuritySampleV1 }> }> }): SignalListeningPurityBatchV1[] {
-  const topics = [...args.topics].filter(topic => topic.posts.length).sort((a, b) => a.topic_key.localeCompare(b.topic_key));
+  topics: Array<WordedTopic & { weight?: number; posts: Array<{ root_id: string; text: string; side: SignalListeningPuritySampleV1 }> }> }): SignalListeningPurityBatchV1[] {
+  const topics = [...args.topics].filter(topic => topic.posts.length).sort((a, b) => (b.weight ?? 0) - (a.weight ?? 0) || a.topic_key.localeCompare(b.topic_key));
   const batches: Array<typeof topics> = [];
   for (const topic of topics) {
     const last = batches.at(-1), size = last?.reduce((sum, item) => sum + item.posts.length, 0) ?? Infinity;
     if (last && size + topic.posts.length <= Math.max(1, args.posts_per_call)) last.push(topic); else batches.push([topic]);
   }
   return batches.map(batch => {
-    const posts = batch.flatMap(topic => topic.posts.map(post => ({ ...post, topic_key: topic.topic_key })))
+    const posts = [...batch].sort((a, b) => a.topic_key.localeCompare(b.topic_key)).flatMap(topic => topic.posts.map(post => ({ ...post, topic_key: topic.topic_key })))
       .map(post => ({ post, order: shuffleKey(`${post.topic_key}\0${post.root_id}`) })).sort((a, b) => a.order.localeCompare(b.order)).map(entry => entry.post);
     const items = posts.map((post, index) => ({ id: `p${index + 1}`, topic_key: post.topic_key, root_id: post.root_id, side: post.side }));
-    const payload = JSON.stringify({ topics: batch.map(topic => ({ key: topic.topic_key, name: topic.name, definition: topic.definition })),
+    const payload = JSON.stringify({ topics: [...batch].sort((a, b) => a.topic_key.localeCompare(b.topic_key)).map(topic => ({ key: topic.topic_key, name: topic.name, definition: topic.definition })),
       posts: posts.map((post, index) => ({ id: items[index]!.id, topic: post.topic_key, text: post.text })) });
     return { batch_key: `purity_${digest({ contract_version: "signal-listening-purity-batch-v1", payload }).slice(7, 31)}`, payload, items };
   });
@@ -514,7 +541,8 @@ export function readSignalListeningPurityVerdictsV1(output: unknown, items: Sign
 /**
  * Decides which placed batches stay and measures the map. A batch stays when its yes-rate is at least the yes-rate of
  * the members its topic confirmed on its own minus `max_drop`; a topic without members of its own is held to `floor`
- * instead. A batch nobody judged does not stay. A new topic is measured, not decided: its classifier answers are its own.
+ * instead. With `absolute_floor` the floor holds for every batch as well: under it a batch does not stay, however its
+ * control reads. A batch nobody judged does not stay. A new topic is measured, not decided: its classifier answers are its own.
  * Map purity is the yes-rate weighted by members: before uses the members only, after adds the kept batches and the new topics.
  */
 export function decideSignalListeningPurityV1(args: { policy: NonNullable<SignalListeningCyclePolicyV1["purity"]>;
@@ -533,16 +561,20 @@ export function decideSignalListeningPurityV1(args: { policy: NonNullable<Signal
     const sample = tally(topic.topic_key, "sample"), control = tally(topic.topic_key, "control");
     const sample_yes_rate = rate(sample), control_yes_rate = rate(control);
     const base = { topic_key: topic.topic_key, kind: topic.kind, members: topic.members, placed: topic.placed, sample, control, sample_yes_rate, control_yes_rate };
-    // A topic that is only the category takes posts of every theme: its own members show it. Unknown purity withdraws nothing.
+    // A topic that is only the category takes posts of every theme: its own members show it. Unknown purity withdraws
+    // nothing unless the rule asks every new topic for a judge.
     const own = topic.kind === "new" ? sample_yes_rate : control_yes_rate, from = args.policy.withdraw_new_from_round;
-    if (topic.created && from !== undefined && (args.round_no ?? 0) >= from && own !== null && own < args.policy.floor) {
-      return { ...base, kept: false, reason: "new_below_floor", withdrawn: true };
+    if (topic.created && from !== undefined && (args.round_no ?? 0) >= from) {
+      if (own !== null && own < args.policy.floor) return { ...base, kept: false, reason: "new_below_floor", withdrawn: true };
+      if (own === null && args.policy.withdraw_unjudged_new) return { ...base, kept: false, reason: "new_not_judged", withdrawn: true };
     }
     if (topic.kind === "new") return { ...base, kept: null, reason: "measured" };
     if (sample_yes_rate === null) return { ...base, kept: false, reason: "not_judged" };
     if (control_yes_rate === null) return { ...base, kept: sample_yes_rate >= args.policy.floor, reason: sample_yes_rate >= args.policy.floor ? "fits_floor" : "below_floor" };
     // A rounding hair must not decide: rates are compared in whole tenths of a point.
     const kept = Math.round((sample_yes_rate - control_yes_rate + args.policy.max_drop) * 1000) >= 0;
+    // No worse than a control that is itself poor is not enough: the floor is absolute.
+    if (kept && args.policy.absolute_floor && sample_yes_rate < args.policy.floor) return { ...base, kept: false, reason: "below_floor" };
     return { ...base, kept, reason: kept ? "fits_like_control" : "below_control" };
   });
   let before = 0, beforeWeight = 0, after = 0, afterWeight = 0;

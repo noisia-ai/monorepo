@@ -434,6 +434,10 @@ test("purity calls keep a topic's posts together, hide which were placed, and ha
   assert.deepEqual(again.map(batch => batch.batch_key), batches.map(batch => batch.batch_key), "a restart finds the stored answer again");
   assert.match(batches[0]!.batch_key, /^purity_[0-9a-f]{24}$/u);
   assert.deepEqual(SIGNAL_LISTENING_PURITY_SCHEMA_V1.properties.verdicts.items.properties.fit.enum, ["yes", "partial", "no"]);
+  // The topics that placed the most posts are judged first: if the budget ends before the calls do, the least is lost.
+  const weighed = buildSignalListeningPurityBatchesV1({ posts_per_call: 30, topics: [{ ...judgedTopic("bitter", 15, 15), weight: 3 }, { ...judgedTopic("price", 15, 15), weight: 200 },
+    { ...judgedTopic("ritual", 15, 15), weight: 40 }, judgedTopic("zest", 15, 15)] });
+  assert.deepEqual(weighed.map(batch => batch.items[0]!.topic_key), ["price", "ritual", "bitter", "zest"]);
 });
 
 test("purity verdicts are read tolerantly and a batch stays only if it fits about as well as the topic's own members", () => {
@@ -460,6 +464,18 @@ test("purity verdicts are read tolerantly and a batch stays only if it fits abou
   // topic (50 × 0.9); the dropped bitter batch adds nothing.
   assert.equal(Math.round(decided.map_purity_before! * 10_000), Math.round((300 * 0.8 + 100 * 0.9) / 400 * 10_000));
   assert.equal(Math.round(decided.map_purity_after! * 10_000), Math.round((300 * 0.8 + 100 * 0.9 + 40 * 0.8 + 10 * 0.7 + 50 * 0.9) / 500 * 10_000));
+  // The floor is absolute. A batch with six in ten fitting does not stay because the members of its topic fit no better;
+  // the first loops of R19, without `absolute_floor`, kept it. At the floor exactly it stays.
+  const poor = (yes: number, purity = policy.purity!) => {
+    const own = [...Array.from({ length: 10 }, (_, index) => ({ id: `s${index}`, topic_key: "loose", root_id: `s${index}`, side: "sample" as const })),
+      ...Array.from({ length: 10 }, (_, index) => ({ id: `c${index}`, topic_key: "loose", root_id: `c${index}`, side: "control" as const }))];
+    return decideSignalListeningPurityV1({ policy: purity, items: own, topics: [{ topic_key: "loose", kind: "placed", members: 100, placed: 40 }],
+      verdicts: new Map(own.map(item => [item.id, Number(item.id.slice(1)) < (item.side === "sample" ? yes : 5) ? "yes" as const : "partial" as const])) }).topics[0]!;
+  };
+  assert.deepEqual([poor(6).kept, poor(6).reason, poor(6).control_yes_rate], [false, "below_floor", 0.5]);
+  assert.deepEqual([poor(7).kept, poor(7).reason], [true, "fits_like_control"]);
+  assert.deepEqual([poor(6, { ...policy.purity!, absolute_floor: undefined }).kept, poor(6, { ...policy.purity!, absolute_floor: undefined }).reason], [true, "fits_like_control"]);
+  assert.equal(policy.purity!.absolute_floor, true);
   // Exactly five points below the control is still kept: the comparison is not decided by a rounding hair.
   const edge = decideSignalListeningPurityV1({ policy: { ...policy.purity!, max_drop: 0.1 }, items, verdicts, topics: [{ topic_key: "price", kind: "placed", members: 10, placed: 10 }] });
   assert.equal(edge.topics[0]!.kept, true);
@@ -528,7 +544,7 @@ test("a new topic that only names the category or its lexicon is refused as a ca
   assert.equal(result.dispositions!.groups.find(group => group.group_key === "orphans_1")!.reason, "target_unknown");
 });
 
-test("from round three, a topic the last review created whose own members fit it under the floor is withdrawn", () => {
+test("a topic the last review created whose own members fit it under the floor is withdrawn in the first round it is in", () => {
   const items = [...Array.from({ length: 10 }, (_, index) => ({ id: `n${index}`, topic_key: "general_talk", root_id: `n${index}`, side: "sample" as const })),
     ...Array.from({ length: 10 }, (_, index) => ({ id: `c${index}`, topic_key: "refill", root_id: `c${index}`, side: "control" as const })),
     ...Array.from({ length: 10 }, (_, index) => ({ id: `s${index}`, topic_key: "refill", root_id: `s${index}`, side: "sample" as const }))];
@@ -537,16 +553,30 @@ test("from round three, a topic the last review created whose own members fit it
   const topics = [{ topic_key: "general_talk", kind: "new" as const, members: 200, placed: 0, created: true },
     { topic_key: "refill", kind: "placed" as const, members: 100, placed: 30, created: true }];
   const at = (round_no: number, purity = policy.purity!) => decideSignalListeningPurityV1({ policy: purity, items, verdicts, topics, round_no });
-  const third = at(3);
-  assert.deepEqual(third.topics.map(topic => [topic.topic_key, topic.kept, topic.reason, topic.withdrawn ?? false]),
-    [["general_talk", false, "new_below_floor", true], ["refill", false, "new_below_floor", true]]);
-  assert.equal(third.map_purity_after, null, "nothing withdrawn is counted after the round");
-  assert.deepEqual(at(2).topics.map(topic => [topic.topic_key, topic.kept, topic.reason, topic.withdrawn ?? false]),
+  // Round two is the first a new topic is in: withdrawn there, no loop ends with it whatever stops the loop.
+  for (const round_no of [2, 3, 4]) {
+    const decided = at(round_no);
+    assert.deepEqual(decided.topics.map(topic => [topic.topic_key, topic.kept, topic.reason, topic.withdrawn ?? false]),
+      [["general_talk", false, "new_below_floor", true], ["refill", false, "new_below_floor", true]], `round ${round_no}`);
+    assert.equal(decided.map_purity_after, null, "nothing withdrawn is counted after the round");
+  }
+  // The first loops of R19 only measured in round two, and kept a batch that fit like its poor control.
+  const first = { ...policy.purity!, withdraw_new_from_round: 3, absolute_floor: undefined };
+  assert.deepEqual(at(2, first).topics.map(topic => [topic.topic_key, topic.kept, topic.reason, topic.withdrawn ?? false]),
     [["general_talk", null, "measured", false], ["refill", true, "fits_like_control", false]], "round two only measures");
+  assert.equal(at(3, first).topics.every(topic => topic.withdrawn), true);
   const { withdraw_new_from_round: _from, ...older } = policy.purity!;
   assert.equal(at(4, older).topics.some(topic => topic.withdrawn), false, "a policy without the rule withdraws nothing");
-  // A topic that was not created by the last review, or whose purity nobody could read, stays.
-  const kept = decideSignalListeningPurityV1({ policy: policy.purity!, items, verdicts: new Map(), round_no: 3, topics: [{ ...topics[0]!, created: true }, { ...topics[1]!, created: false }] });
-  assert.equal(kept.topics.some(topic => topic.withdrawn), false);
-  assert.deepEqual([policy.purity!.call_reserve_micro_usd, policy.purity!.withdraw_new_from_round], [250_000, 3]);
+  // Without the rule the batch is decided on its own: six in ten fit, like its control, and that is under the floor.
+  assert.deepEqual(at(4, older).topics.map(topic => [topic.topic_key, topic.kept, topic.reason]), [["general_talk", null, "measured"], ["refill", false, "below_floor"]]);
+  // A new topic nobody could judge is not published on the classifier's word alone: it leaves too. A topic the last
+  // review did not create stays, judged or not.
+  const unread = (purity = policy.purity!) => decideSignalListeningPurityV1({ policy: purity, items, verdicts: new Map(), round_no: 2,
+    topics: [{ ...topics[0]!, created: true }, { ...topics[1]!, created: false }] });
+  assert.deepEqual(unread().topics.map(topic => [topic.topic_key, topic.kept, topic.reason, topic.withdrawn ?? false]),
+    [["general_talk", false, "new_not_judged", true], ["refill", false, "not_judged", false]]);
+  // The first loops of R19 kept a new topic whose purity nobody could read.
+  assert.equal(unread({ ...policy.purity!, withdraw_unjudged_new: undefined }).topics.some(topic => topic.withdrawn), false);
+  assert.equal(policy.purity!.withdraw_unjudged_new, true);
+  assert.deepEqual([policy.purity!.call_reserve_micro_usd, policy.purity!.round_reserve_micro_usd, policy.purity!.withdraw_new_from_round], [100_000, 1_500_000, 2]);
 });

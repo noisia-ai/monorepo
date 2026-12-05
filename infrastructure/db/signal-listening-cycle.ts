@@ -196,6 +196,44 @@ export async function finishSignalListeningCycleV1(database: Database, cycle: Pi
     completed_at=now(),updated_at=now() WHERE id=$1 AND lease_token=$2`,
     [cycle.id, cycle.lease_token, outcome.status, outcome.stop_reason ?? null, outcome.error_code ?? null, JSON.stringify(outcome.receipt ?? {})]);
 }
+/**
+ * Sets a finished loop aside: the map goes back to the one the loop before it left, as if this one had not run. For a
+ * loop whose result should not be built on. Nothing is deleted: the loop keeps its rounds, its answers and what it
+ * spent, and its receipt says who set it aside, when and why. The map, the studies and the next loop read the last loop
+ * that is `completed`, so a loop that is `canceled` is read by none of them: the map and its mentions, the export, a
+ * study's topics of the category and the catalog the next loop starts from all go through that one read, and nothing
+ * copies a loop's topics anywhere else. Only the last finished loop of the workspace can be set aside, and not once
+ * something was built on it: a study that took its topics or is in flight, or a correction a person made to its map.
+ */
+export async function setAsideSignalListeningCycleV1(args: { database: Database; workspace_id: string; actor_user_id: string; cycle_id: string; reason: string }) {
+  if (!uuid.test(args.cycle_id) || typeof args.reason !== "string" || args.reason.trim().length < 8 || args.reason.length > 500) fail("listening_request_invalid", 422);
+  return shared.transaction(args.database, async client => {
+    await shared.lock(client, args.workspace_id);
+    await shared.authorize(client, args, "process");
+    const cycle = (await client.query<{ id: string; status: string; stop_reason: string | null; completed_at: string | null; last: boolean }>(
+      `SELECT id,status,stop_reason,completed_at::text,
+         NOT EXISTS(SELECT 1 FROM signal_listening_cycles later WHERE later.workspace_id=cycle.workspace_id AND later.status='completed' AND later.completed_at>cycle.completed_at) last
+       FROM signal_listening_cycles cycle WHERE id=$1 AND workspace_id=$2 FOR UPDATE`, [args.cycle_id, args.workspace_id])).rows[0];
+    if (!cycle) fail("listening_cycle_not_found", 404);
+    if (cycle.status === "canceled") return { cycle_id: cycle.id, set_aside: false, already: true };
+    if (cycle.status !== "completed" || !cycle.last) fail("listening_cycle_not_the_last_finished");
+    if ((await client.query(`SELECT 1 FROM signal_listening_cycles WHERE workspace_id=$1 AND status IN('queued','running')
+      UNION ALL SELECT 1 FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running') LIMIT 1`, [args.workspace_id])).rows.length) fail("listening_run_active");
+    // A study takes the topics of the category from the last finished loop when it starts: one that already did, or one
+    // in flight that may be about to, was built on this loop.
+    if ((await client.query(`SELECT 1 FROM signal_studies WHERE workspace_id=$1 AND (state#>>'{category_topics,cycle_id}'=$2 OR status IN('queued','running')) LIMIT 1`,
+      [args.workspace_id, cycle.id])).rows.length) {
+      fail("listening_cycle_in_use");
+    }
+    if ((await client.query("SELECT 1 FROM signal_listening_human_edits WHERE workspace_id=$1 AND created_at>=$2::timestamptz LIMIT 1", [args.workspace_id, cycle.completed_at])).rows.length) {
+      fail("listening_cycle_edited");
+    }
+    await client.query(`UPDATE signal_listening_cycles SET status='canceled',receipt=receipt||jsonb_build_object('set_aside',
+        jsonb_build_object('by',$2::text,'at',now(),'reason',$3::text,'status_before','completed','stop_reason',stop_reason)),updated_at=now() WHERE id=$1`,
+      [cycle.id, args.actor_user_id, args.reason.trim()]);
+    return { cycle_id: cycle.id, set_aside: true, already: false };
+  });
+}
 /** The merges recorded with a round that still apply to a catalog: both topics are in it under their own keys. */
 export function signalListeningCarriedClosingMergesV1(review: unknown, catalog: Array<{ topic_key: string }>): Array<{ stays: string; folded: string }> {
   const known = new Set(catalog.map(topic => topic.topic_key)), listed = (review as { closing_merges?: unknown } | null)?.closing_merges;
@@ -759,7 +797,7 @@ export async function readSignalListeningPurityControlsV1(database: Database, cy
       JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=ranked.root_id
       WHERE ranked.position<=$8::int ORDER BY 1,ranked.position`,
       [cycle.workspace_id, cycle.base_map_id, topics.map(topic => topic.topic_key), topics.map(topic => topic.question_id), cycle.policy.approval, cycle.id,
-        cycle.policy.excerpt_chars, sample])).rows;
+        cycle.policy.purity?.text_chars ?? cycle.policy.excerpt_chars, sample])).rows;
     await client.query("COMMIT");
     for (const row of rows) {
       const entry = controls.get(row.topic_key) ?? controls.set(row.topic_key, { members: row.members, posts: [] }).get(row.topic_key)!;
@@ -769,12 +807,13 @@ export async function readSignalListeningPurityControlsV1(database: Database, cy
   } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
   finally { client.release(); }
 }
-/** The classified fragment of each given root, cut to the excerpt length of the cycle. */
+/** The classified fragment of each given root for the purity judge: cut to the length its rule gives, or to the excerpt
+ * length of the cycle when it gives none. */
 export async function readSignalListeningExcerptsV1(database: Database, cycle: SignalListeningCycleV1, root_ids: string[]): Promise<Map<string, string>> {
-  const excerpts = new Map<string, string>();
+  const excerpts = new Map<string, string>(), chars = cycle.policy.purity?.text_chars ?? cycle.policy.excerpt_chars;
   for (let from = 0; from < root_ids.length; from += 1000) {
     for (const row of (await database.query<{ root_id: string; text: string }>(`SELECT root_id::text root_id,left(text,$4::int) text FROM signal_mass_labeling_items
-      WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])`, [cycle.workspace_id, cycle.base_map_id, root_ids.slice(from, from + 1000), cycle.policy.excerpt_chars])).rows) {
+      WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])`, [cycle.workspace_id, cycle.base_map_id, root_ids.slice(from, from + 1000), chars])).rows) {
       excerpts.set(row.root_id, row.text);
     }
   }

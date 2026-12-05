@@ -124,7 +124,23 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
   const done = (round.review as { placement?: ListeningPlacementRecordV1 } | null)?.placement;
   if (done) return done;
   const scan = await scanSignalListeningPlacementsV1(database, cycle, round, args.heartbeat);
-  if (!scan) return null;
+  if (!scan) {
+    // A round that had no room to judge what it places judges nothing, and so cannot judge the topics the last review
+    // created either. When the rule asks every new topic for a judge they leave the round here, before it is measured,
+    // so a loop that ends on this round does not publish a topic nobody read.
+    const rule = cycle.policy.placement ? cycle.policy.purity : undefined, from = rule?.withdraw_new_from_round;
+    const known = new Set((args.previous?.catalog ?? []).map(topic => topic.topic_key));
+    const unread = rule?.withdraw_unjudged_new && from !== undefined && round.round_no >= from && args.previous
+      ? round.catalog.filter(topic => !known.has(topic.topic_key) && topic.orphan_group_keys.length && !topic.source_topic_keys.length).map(topic => topic.topic_key).sort() : [];
+    if (!unread.length) return null;
+    const applied = await applySignalListeningPlacementsV1(database, cycle, round, { kept: [], dropped: [], withdraw: unread, record: {
+      placement: { eligible: 0, chose_topic: 0, chose_none: 0, unanswered: 0, already_member: 0, kept: 0, dropped: 0, not_judged: { topics: 0, placed: 0 }, topics: [] },
+      purity: { calls: 0, failed_calls: 0, cost_micro_usd: 0, map_purity_before: null, map_purity_after: null, topics: unread.map(topic_key => ({ topic_key, kind: "new" as const,
+        members: 0, placed: 0, sample: { judged: 0, yes: 0, partial: 0 }, control: { judged: 0, yes: 0, partial: 0 }, sample_yes_rate: null, control_yes_rate: null,
+        kept: false, reason: "new_not_judged" as const, withdrawn: true as const })) } } });
+    if (applied.catalog) round.catalog = applied.catalog;
+    return applied.record;
+  }
   const byTopic = new Map<string, SignalListeningPlacementV1[]>();
   for (const placed of scan.placements) byTopic.set(placed.topic_key, [...(byTopic.get(placed.topic_key) ?? []), placed]);
   const counts = { eligible: scan.eligible, chose_topic: scan.chose_topic, chose_none: scan.chose_none, unanswered: scan.unanswered, already_member: scan.already_member };
@@ -154,7 +170,8 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
         ? [...(samples.get(topic_key) ?? []).flatMap(placed => excerpts.has(placed.root_id) ? [{ root_id: placed.root_id, text: excerpts.get(placed.root_id)!, side: "sample" as const }] : []),
           ...own.slice(0, policy.sample).map(post => ({ ...post, side: "control" as const }))]
         : own.map(post => ({ ...post, side: "sample" as const }));
-      return { topic_key, ...wording, posts };
+      // Judged first where the most posts were placed; a new topic that received none weighs its own members.
+      return { topic_key, ...wording, posts, weight: byTopic.get(topic_key)?.length ?? controls.get(topic_key)?.members ?? 0 };
     }) });
     const stored = { ...((round.review as { purity_answers?: Record<string, StoredPurityAnswer> } | null)?.purity_answers ?? {}) };
     const reserve = policy.call_reserve_micro_usd;
@@ -202,9 +219,13 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
   }
   const keep = scan.placements.filter(placed => kept.has(placed.topic_key)), drop = scan.placements.filter(placed => !kept.has(placed.topic_key));
   const withdraw = (purity?.topics ?? []).filter(topic => topic.withdrawn).map(topic => topic.topic_key);
+  const placedTopics = [...byTopic].sort(([a], [b]) => a.localeCompare(b))
+    .map(([topic_key, placed]) => ({ topic_key, placed: placed.length, kept: kept.has(topic_key), reason: reasons.get(topic_key) ?? "not_judged" as const }));
+  const unread = placedTopics.filter(topic => topic.reason === "not_judged");
   const record: ListeningPlacementRecordV1 = {
-    placement: { ...counts, kept: keep.length, dropped: drop.length, topics: [...byTopic].sort(([a], [b]) => a.localeCompare(b))
-      .map(([topic_key, placed]) => ({ topic_key, placed: placed.length, kept: kept.has(topic_key), reason: reasons.get(topic_key) ?? "not_judged" })) },
+    // What the budget of the round left without a judge is said first, apart from what a judge rejected.
+    placement: { ...counts, kept: keep.length, dropped: drop.length, ...(policy ? { not_judged: { topics: unread.length, placed: unread.reduce((sum, topic) => sum + topic.placed, 0) } } : {}),
+      topics: placedTopics },
     ...(purity ? { purity } : {}) };
   const applied = await applySignalListeningPlacementsV1(database, cycle, round, { kept: keep, dropped: drop, withdraw, record });
   // A topic taken out leaves the round before it is measured.
