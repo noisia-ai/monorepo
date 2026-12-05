@@ -73,8 +73,8 @@ function slice(text: string, from: number, to: number): string {
 /**
  * What the classifier reads of a mention for this question, and the digest that ties its answer to it.
  *
- * A text up to `read_chars` is read whole. Of a longer one: its first `read_chars` when a term of the category already
- * appears in them; otherwise its beginning, a mark, and a window around the first term further down. A last line says
+ * A text up to `read_chars` is read whole. Of a longer one: its first `read_chars` when a whole term of the category is
+ * in them as they are shown; otherwise its beginning, a mark, and a window around the first term further down. A last line says
  * how many times the terms of the category appear in the whole text and how long it is: a text of ten thousand
  * characters that names the category once is not the same as one that names it twenty times.
  */
@@ -84,8 +84,10 @@ export function signalCategoryFocusStateV1(args: { text: string; lexicon_terms: 
   let body: string, windowed = false;
   if (text.length <= rule.read_chars) body = text;
   else {
-    const further = positions.find(at => at >= rule.head_chars);
-    if (positions.some(at => at < rule.read_chars) || further === undefined) body = slice(text, 0, rule.read_chars);
+    // The opening is cut at a word, so a term that starts just before `read_chars` may not be in it: what counts is
+    // whether a whole term is in what would be shown, not where it starts.
+    const opening = slice(text, 0, rule.read_chars), further = positions.find(at => at >= rule.head_chars);
+    if (signalCategoryFocusTermPositionsV1(opening, args.lexicon_terms).length || further === undefined) body = opening;
     else {
       windowed = true;
       body = slice(text, 0, rule.head_chars) + SIGNAL_CATEGORY_FOCUS_GAP_V1 + slice(text, further - rule.window_before, further - rule.window_before + rule.window_chars);

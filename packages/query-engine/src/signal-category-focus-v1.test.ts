@@ -69,6 +69,18 @@ test("a long text that names the category only further down is read as its begin
   assert.ok(body.length <= rule.read_chars + SIGNAL_CATEGORY_FOCUS_GAP_V1.length);
 });
 
+test("a term cut off by the end of the opening is not read there: the text is read through a window around it", () => {
+  // The only term starts at character 1,395 and ends past 1,400: the opening, cut at a word, would not show it.
+  const text = "word ".repeat(279) + "seltzer " + "tail ".repeat(200);
+  assert.equal(text.indexOf("seltzer"), 1395);
+  const read = signalCategoryFocusStateV1({ text, lexicon_terms: lexicon });
+  const [head, window] = read.state.split("\n\n---\n")[0]!.split(SIGNAL_CATEGORY_FOCUS_GAP_V1) as [string, string];
+  assert.deepEqual([read.windowed, read.terms, head.includes("seltzer"), window.includes(" seltzer tail")], [true, 1, false, true]);
+  // Two characters earlier it ends at 1,400 and fits whole in the opening: the text is read from its beginning as before.
+  const fits = signalCategoryFocusStateV1({ text: "word ".repeat(278) + "wo seltzer " + "tail ".repeat(200), lexicon_terms: lexicon });
+  assert.deepEqual([fits.windowed, fits.state.split("\n\n---\n")[0]!.endsWith("wo seltzer")], [false, true]);
+});
+
 test("a long text in which no term is found as a whole word is read from its beginning", () => {
   const text = article(5000);
   const read = signalCategoryFocusStateV1({ text, lexicon_terms: lexicon });
