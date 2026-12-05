@@ -250,5 +250,15 @@ test("a pass charged in this step ends the step, so what is spent next is checke
   const short = store(firstAnswers);
   assert.equal(await check(short.database, round({ runs: { "1": "run1" } }), reviewer, rule.rewrite_reserve_micro_usd), "again");
   assert.equal(calls.length, 0);
-  assert.equal((JSON.parse(stored(short.sent, "'{definitions,rewrite}'")[0]![1] as string) as { error: string }).error, "listening_rewrite_no_budget");
+  const unpaid = JSON.parse(stored(short.sent, "'{definitions,rewrite}'")[0]![1] as string) as { error: string; topics: string[]; cost_micro_usd: number };
+  assert.equal(unpaid.error, "listening_rewrite_no_budget");
+  // And with too little for the second pass as well: the definition that stood on sample A still creates its topic,
+  // since sample B would only have been reported; the one that failed is undescribable and says no rewrite was tried.
+  const last = store(firstAnswers);
+  assert.equal(await check(last.database, round({ runs: { "1": "run1" }, rewrite: unpaid }), reviewer, rule.pass_cap_micro_usd), "again");
+  assert.equal(last.plans.length, 0, "no second pass is asked for");
+  const decided = JSON.parse(stored(last.sent, "'{definitions,result}'")[0]![1] as string) as { checks: Array<Record<string, any>>; rewrite_error: string };
+  assert.deepEqual(decided.checks.map(item => [item.topic_key, item.verdict, item.rewrite_failed ?? false, item.b]),
+    [["after_work", "undescribable", true, null], ["refill", "passed", false, null], ["tiny", "too_small_to_validate", false, null]]);
+  assert.equal(decided.rewrite_error, "listening_rewrite_no_budget");
 });

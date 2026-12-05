@@ -74,6 +74,21 @@ test("a definition that stands on half of sample A creates its topic; a rewritte
   assert.equal(decide({ a_before: asked(40, 48) }).verdict, "passed", "48 of 60 answered is enough to tell");
   assert.equal(decide({ a_before: asked(2), a_after: asked(55), b: asked(30, 30), rewritten: true }).verdict, "not_answered", "sample B answered by half decides nothing");
   assert.equal(decide({ sample_a: 11, sample_b: 11, available: 22, a_before: asked(6, 9), b: null }).verdict, "passed", "a small sample is held to the same share");
+});
+
+test("sample B decides only a rewritten definition: without a rewrite, sample A decides alone", () => {
+  // A definition that stood on sample A creates its topic although the second pass never ran, or came back short:
+  // for it sample B was a report, and a good topic is not lost to a measurement that decided nothing.
+  const unreported = decide({ a_before: asked(40), b: null });
+  assert.deepEqual([unreported.verdict, unreported.b, unreported.rewritten, unreported.rewrite_failed], ["passed", null, false, undefined]);
+  assert.equal(decide({ a_before: asked(40), b: asked(1, 3) }).verdict, "passed", "sample B answered on three posts");
+  // A definition that failed on sample A and was not rewritten (no room to pay for it, or the call failed) is never
+  // asked over sample B. It is undescribable, not unanswered, and says it was never tried again.
+  const untried = decide({ a_before: asked(8), b: null, rewritten: false, rewrite_failed: true });
+  assert.deepEqual([untried.verdict, untried.rewrite_failed, untried.a_before!.approved, untried.b], ["undescribable", true, 8, null]);
+  // A rewrite that was tried and did not hold on sample B fails for another reason, and does not carry the mark.
+  const tried = decide({ a_before: asked(8), a_after: asked(50), b: asked(10), rewritten: true, rewrite_failed: true });
+  assert.deepEqual([tried.verdict, tried.rewrite_failed], ["undescribable", undefined]);
   // Nothing to check on, or no answer: the topic is not created either, and says which of the two it was.
   assert.equal(decide({ available: 19, a_before: null, b: null }).verdict, "too_small_to_validate");
   assert.equal(decide({ a_before: null, b: null }).verdict, "not_answered");

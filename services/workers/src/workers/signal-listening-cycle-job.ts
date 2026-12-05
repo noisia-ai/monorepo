@@ -360,7 +360,7 @@ export async function checkListeningDefinitionsV1(args: { database: Database; cy
     const key = item.topic.topic_key, rewritten = rewordings.has(key);
     return { topic_key: key, domain: item.topic.domain, orphan_group_keys: item.topic.orphan_group_keys, roots: item.roots, available: item.samples.available,
       sample_a: item.samples.a.length, sample_b: item.samples.b.length, a_before: item.checkable ? count(first, key) : null,
-      a_after: rewritten ? count(afterA, key) : null, b: count(overB, key), rewritten };
+      a_after: rewritten ? count(afterA, key) : null, b: count(overB, key), rewritten, rewrite_failed: failing.includes(key) && !rewritten };
   }) });
   const kept = await readSignalListeningRedefinitionAnswersV1(database, cycle, round, asksRedefined);
   const redefinitions = decideSignalListeningRedefinitionsV1({ rule, topics: redefined.map(topic => ({ topic_key: topic.topic_key,

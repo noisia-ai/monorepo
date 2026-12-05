@@ -1079,7 +1079,12 @@ export type SignalListeningDefinitionCheckV1 = { topic_key: string; domain: stri
   a_after: SignalListeningDefinitionRateV1 | null;
   /** The final definition over sample B, which nobody saw. It decides a rewritten definition. */
   b: SignalListeningDefinitionRateV1 | null;
-  rewritten: boolean; verdict: SignalListeningDefinitionVerdictV1 };
+  rewritten: boolean;
+  /** The definition failed on sample A and no rewrite of it could be used: there was no room to pay for one, the call
+   * failed, or its answer left this topic out. It is `undescribable` because it was never tried again, which is not
+   * the same as a rewrite that was tried on sample B and failed there. */
+  rewrite_failed?: true;
+  verdict: SignalListeningDefinitionVerdictV1 };
 const rateOf = (side: { asked: number; approved: number } | null | undefined): SignalListeningDefinitionRateV1 | null =>
   side ? { asked: side.asked, approved: side.approved, rate: side.asked ? side.approved / side.asked : null } : null;
 const passes = (side: SignalListeningDefinitionRateV1 | null, min: number) => side !== null && side.rate !== null && Math.round((side.rate - min) * 1000) >= 0;
@@ -1102,15 +1107,18 @@ export function signalListeningDefinitionsToRewriteV1(rule: Pick<NonNullable<Sig
 export function decideSignalListeningDefinitionsV1(args: { rule: NonNullable<SignalListeningCyclePolicyV1["definition_check"]>;
   topics: Array<{ topic_key: string; domain: string; orphan_group_keys: string[]; roots: number; available: number; sample_a: number; sample_b: number;
     a_before: { asked: number; approved: number } | null; a_after: { asked: number; approved: number } | null; b: { asked: number; approved: number } | null;
-    rewritten: boolean }> }): SignalListeningDefinitionCheckV1[] {
+    rewritten: boolean; rewrite_failed?: boolean }> }): SignalListeningDefinitionCheckV1[] {
   return [...args.topics].sort((x, y) => x.topic_key.localeCompare(y.topic_key)).map(topic => {
     const a_before = rateOf(topic.a_before), a_after = rateOf(topic.a_after), b = rateOf(topic.b);
     const base = { topic_key: topic.topic_key, domain: topic.domain, orphan_group_keys: topic.orphan_group_keys, roots: topic.roots, sample_a: topic.sample_a, sample_b: topic.sample_b,
-      a_before, a_after, b, rewritten: topic.rewritten };
+      a_before, a_after, b, rewritten: topic.rewritten, ...(topic.rewrite_failed && !topic.rewritten ? { rewrite_failed: true as const } : {}) };
     if (topic.available < args.rule.min_sample) return { ...base, verdict: "too_small_to_validate" as const };
     // A sample answered only in part decides nothing: its topic is not created, and says that it was not answered.
     if (!answeredEnough(topic.a_before, topic.sample_a, args.rule)) return { ...base, verdict: "not_answered" as const };
+    // Without a rewrite, sample A decides alone. Sample B is then only a report: whether it was asked, answered in part or
+    // never reached does not change the verdict.
     if (!topic.rewritten) return { ...base, verdict: passes(a_before, args.rule.min_approval) ? "passed" as const : "undescribable" as const };
+    // Only a rewritten definition needs sample B, and needs it answered.
     if (!answeredEnough(topic.b, topic.sample_b, args.rule)) return { ...base, verdict: "not_answered" as const };
     return { ...base, verdict: passes(b, args.rule.min_approval) ? "passed_rewritten" as const : "undescribable" as const };
   });
