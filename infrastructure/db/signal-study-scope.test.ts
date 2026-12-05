@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { signalListeningBaseConfigurationV1, SIGNAL_STUDY_PAGE_PATTERN_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_5, SIGNAL_STUDY_TB_TEMPLATE_V3_6 } from "@noisia/query-engine";
+import { signalListeningBaseConfigurationV1, SIGNAL_STUDY_PAGE_PATTERN_V1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_5, SIGNAL_STUDY_TB_TEMPLATE_V3_6,
+  SIGNAL_STUDY_TB_TEMPLATE_V3_7 } from "@noisia/query-engine";
 import { countSignalStudyCutV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, placeSignalStudyMarketPagesV1, recountSignalStudyV1,
   setAsideSignalStudyMotivesV1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
 
@@ -222,4 +224,52 @@ test("a study made with r16b-v3.6 before it counted a market is counted again wi
   const again = fake(call => call.sql.includes("status='completed'") ? [withMarket] : answers(call));
   await assert.rejects(recountSignalStudyV1({ database: again.database, ...args, template: other }),
     (error: { code?: string }) => error.code === "study_recount_questions_differ");
+});
+
+test("a study whose request names no template is made with the default one, r16b-v3.7", () => {
+  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1.version, "r16b-v3.7");
+  // The request falls back to that constant and to no other template.
+  const source = readFileSync(new URL("./signal-study.ts", import.meta.url), "utf8");
+  assert.match(source, /validateSignalStudyTemplateV1\(args\.template \?\? SIGNAL_STUDY_DEFAULT_TEMPLATE_V1\)/u);
+  assert.doesNotMatch(source, /args\.template \?\? SIGNAL_STUDY_TB_TEMPLATE_/u);
+});
+
+test("a study is counted again with a lower line of membership when nothing else differs, and its receipt says what moved", async () => {
+  const source: SignalStudyV1 = { ...study({ ...brandCut, also_voices: { unknown: 0.7 }, or_category_topic: true, market }, SIGNAL_STUDY_TB_TEMPLATE_V3_6),
+    status: "completed", step: "published", state: { groups: [], market_provider: { placed: 40, elsewhere: 31 }, market_confirmed: true } };
+  const answers = (call: Call) => call.sql.includes("brand_same_organization") ? [{ workspace_status: "active", brand_status: "active", organization_status: "active",
+    brand_same_organization: true, actor_status: "active", user_type: "noisia_internal", primary_role: "noisia_admin", same_organization: true, brand_access_level: null }]
+    : call.sql.includes("receipt->>'idempotency_key'") ? [] : call.sql.includes("status='completed'") ? [source] : undefined;
+  const args = { workspace_id: source.workspace_id, actor_user_id: "00000000-0000-4000-8000-000000000009", source_study_id: source.id, name: "again",
+    cap_micro_usd: 2_000_000, idempotency_key: "recount-with-a-lower-line-of-membership" };
+  // r16b-v3.7 is r16b-v3.6 with that line at 0.70: the count is made, with the new template and the answers already paid.
+  const { calls, database } = fake(answers);
+  assert.equal((await recountSignalStudyV1({ database, ...args, template: SIGNAL_STUDY_TB_TEMPLATE_V3_7 })).replayed, false);
+  const insert = calls.find(call => call.sql.startsWith("INSERT INTO signal_studies"))!;
+  assert.equal(JSON.parse(insert.params[6] as string).version, "r16b-v3.7");
+  const moved = { template_of_source: "r16b-v3.6", template: "r16b-v3.7", motive_approval_min_of_source: 0.85, motive_approval_min: 0.7 };
+  assert.deepEqual(JSON.parse(insert.params.at(-1) as string), { idempotency_key: args.idempotency_key, recount_of: source.id, ...moved });
+  const state = JSON.parse(insert.params[9] as string);
+  assert.deepEqual([state.recount_of, state.recount, state.market_confirmed], [source.id, moved, true]);
+  assert.ok(calls.some(call => call.sql.startsWith("INSERT INTO signal_study_motives")), "with the motives of the study it comes from");
+  // A count with the study's own template says so too: nothing moved.
+  const own = fake(answers);
+  await recountSignalStudyV1({ database: own.database, ...args });
+  assert.deepEqual(JSON.parse(own.calls.find(call => call.sql.startsWith("INSERT INTO signal_studies"))!.params.at(-1) as string),
+    { idempotency_key: args.idempotency_key, recount_of: source.id, template_of_source: "r16b-v3.6", template: "r16b-v3.6", motive_approval_min_of_source: 0.85, motive_approval_min: 0.85 });
+  const refused = (template: unknown, extra: Record<string, unknown> = {}) => assert.rejects(recountSignalStudyV1({ database: fake(answers).database, ...args, template, ...extra }),
+    (error: { code?: string }) => error.code === "study_recount_questions_differ");
+  const other = (change: Record<string, unknown>) => ({ ...SIGNAL_STUDY_TB_TEMPLATE_V3_7, rules: { ...SIGNAL_STUDY_TB_TEMPLATE_V3_7.rules, ...change } });
+  // Another rule moved with it: refused.
+  await refused(other({ motive_min_mentions: 10 }));
+  await refused(other({ motive_merge_overlap: 0.8 }));
+  // A line of direction moved with it, lower or higher, in the template or raised for this count: refused.
+  await refused(other({ direction_min_probability: 0.6 }));
+  await refused(other({ direction_min_probability_by: { barrier: 0.5, mixed: 0.85, trigger: 0.6 } }));
+  await refused(other({ direction_min_probability_by: { barrier: 0.7, mixed: 0.85 } }));
+  await refused(SIGNAL_STUDY_TB_TEMPLATE_V3_7, { direction_lines: { barrier: { line: 0.7, precision_at_template_line: 0.6, blind_package_sha256: "0".repeat(64) } } });
+  // A higher line of membership: refused. Motives folded into another under the lower line would not come back.
+  await refused({ ...SIGNAL_STUDY_TB_TEMPLATE_V3_6, rules: { ...SIGNAL_STUDY_TB_TEMPLATE_V3_6.rules, motive_approval_min: 0.9 } });
+  // The same rules without that change are still counted, as before.
+  assert.equal((await recountSignalStudyV1({ database: fake(answers).database, ...args, template: SIGNAL_STUDY_TB_TEMPLATE_V3_6 })).replayed, false);
 });

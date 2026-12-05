@@ -35,7 +35,7 @@ import {
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
 } from "@noisia/db";
-import { resolveSignalStudyAxesV1 } from "@noisia/query-engine";
+import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1 } from "../src/providers/jev-paced-client";
 import { createListeningRawStoreV1, processSignalListeningRunV1, readListeningJevSettingsV1 } from "../src/workers/signal-listening-job";
@@ -184,7 +184,9 @@ try {
     // Counts a finished study again under today's template without asking anything. Lines raised for it come with their blind evidence.
     console.log(JSON.stringify(await recountSignalStudyV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"), source_study_id: required("study"),
       name: required("name"), cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6),
-      ...(flag("direction-lines-file") ? { direction_lines: JSON.parse(readFileSync(flag("direction-lines-file")!, "utf8")) } : {}), idempotency_key: flag("key") ?? randomUUID() })));
+      ...(flag("direction-lines-file") ? { direction_lines: JSON.parse(readFileSync(flag("direction-lines-file")!, "utf8")) } : {}),
+      // With --default-template the count is made with the template new studies take, when only its line of membership is lower.
+      ...(rest.includes("--default-template") ? { template: SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } : {}), idempotency_key: flag("key") ?? randomUUID() })));
   } else if (mode === "study-status") {
     await studyStatus(required("study"));
   } else if (mode === "study-local") {
