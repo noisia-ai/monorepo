@@ -1,4 +1,7 @@
+import type { SignalListeningStateV1 } from "@noisia/db";
 import { z } from "zod";
+
+import { appSessionAudience } from "@/lib/navigation/app-navigation";
 
 const key = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u);
 /** A question with options, as the Brand OS form sends it. The database layer validates the composed configuration again. */
@@ -33,4 +36,33 @@ export function listeningKeyFromLabelV1(label: string, taken: ReadonlySet<string
   let candidate = base;
   for (let suffix = 2; taken.has(candidate); suffix++) candidate = `${base}_${suffix}`;
   return candidate;
+}
+
+/**
+ * Whether the listening setup is answered in full. Only the Noisia team gets
+ * it whole: the category, the words, every defined topic, the options with
+ * their definitions, what a run spent and its cap. A role and a kind of user
+ * that do not agree are nobody's.
+ */
+export function readsWholeListeningSetup(user: { primaryRole: string; userType: string }) {
+  return appSessionAudience(user) === "team";
+}
+
+/**
+ * The listening state for a person of the client: what their screen paints
+ * and nothing else. That is the active questions, each with its text, its
+ * scope and the keys of its options, which are the columns of its tables.
+ * The rest of the setup is the brand's working context and stays with the
+ * team, whether or not the screen would have shown it.
+ */
+export function clientListeningStateV1(state: SignalListeningStateV1) {
+  return {
+    contract_version: state.contract_version,
+    configuration: {
+      questions: state.configuration.questions.filter((question) => question.active).map((question) => ({
+        key: question.key, text: question.text, scope: question.scope, active: true as const,
+        options: question.options.map((option) => ({ key: option.key }))
+      }))
+    }
+  };
 }

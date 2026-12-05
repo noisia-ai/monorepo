@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mfpIntent } from "./mfp-ui-state";
-import { isSignalListeningEnabled, listeningKeyFromLabelV1, listeningMapEditSchemaV1, listeningRunInputSchemaV1, listeningSaveInputSchemaV1 } from "./signal-listening-api";
+import type { SignalListeningStateV1 } from "@noisia/db";
+import { clientListeningStateV1, isSignalListeningEnabled, listeningKeyFromLabelV1, listeningMapEditSchemaV1, listeningRunInputSchemaV1, listeningSaveInputSchemaV1,
+  readsWholeListeningSetup } from "./signal-listening-api";
 import { studyCreateInputSchemaV1, studyNamesFromTextV1, studyPromotionInputSchemaV1 } from "./signal-study-api";
 
 test("keys come from the text, stay ASCII and never collide", () => {
@@ -59,4 +61,52 @@ test("a study is created with its subject and a cap that can pay for all its ste
   assert.deepEqual(studyNamesFromTextV1(" Brand Two\nBrand Three, Brand Two;\n\n"), ["Brand Two", "Brand Three"]);
   assert.equal(studyPromotionInputSchemaV1.safeParse(mfpIntent({ motive_keys: ["price"] }, "POST", key).body).success, true);
   assert.equal(studyPromotionInputSchemaV1.safeParse({ motive_keys: [] }).success, false);
+});
+
+// An invented brand: a bakery chain whose brief keeps a company's name to itself.
+const wholeState = {
+  contract_version: "signal-listening-state-v1", workspace_id: "00000000-0000-4000-8000-000000000001", revision: 3,
+  unsaved_settings: false, can_edit: false, can_run: false, population: { map_id: "00000000-0000-4000-8000-000000000002", roots: 1200 },
+  run: { id: "00000000-0000-4000-8000-000000000003", status: "completed", roots_done: 1200, roots_failed: 0, spent_micro_usd: 4_200_000,
+    cap_micro_usd: 9_000_000, created_at: "2026-12-01T00:00:00.000Z", completed_at: "2026-12-01T01:00:00.000Z", error_code: null },
+  configuration: {
+    contract_version: "signal-listening-config-v1", model: "jev-1.13.0", category: "Panaderías de barrio", candidate_language: "es",
+    lexicon_terms: ["pan dulce", "Horno Azul"], base: ["voice", "promotion"], discovered: { candidates_per_root: 4 },
+    defined_topics: [
+      { key: "price", name: "Precio", definition: "Menciones del precio del pan.", active: true, origin: "brand_os", human_locked: false },
+      { key: "leader", name: "El líder", definition: "Menciones que comparan a Horno Azul con las demás.", active: false, origin: "brand_os", human_locked: false }
+    ],
+    questions: [
+      { key: "stance", text: "¿A favor o en contra de comprar en panaderías de barrio?", scope: "all", active: true, origin: "agent", human_locked: false,
+        options: [{ key: "for", definition: "A favor." }, { key: "against", definition: "En contra, o prefiere a Horno Azul." }] },
+      { key: "preference", text: "¿Prefiere a Horno Azul?", scope: "consumer_category", active: false, origin: "agent", human_locked: false,
+        options: [{ key: "yes", definition: "Sí." }, { key: "no", definition: "No." }] }
+    ]
+  }
+} as unknown as SignalListeningStateV1;
+
+test("only the team reads the whole listening setup; a role and a kind of user that do not agree read nothing more than a client", () => {
+  assert.equal(readsWholeListeningSetup({ primaryRole: "noisia_admin", userType: "noisia_internal" }), true);
+  assert.equal(readsWholeListeningSetup({ primaryRole: "analyst", userType: "noisia_internal" }), true);
+  assert.equal(readsWholeListeningSetup({ primaryRole: "client_viewer", userType: "client" }), false);
+  assert.equal(readsWholeListeningSetup({ primaryRole: "client_admin", userType: "client" }), false);
+  assert.equal(readsWholeListeningSetup({ primaryRole: "noisia_admin", userType: "client" }), false);
+  assert.equal(readsWholeListeningSetup({ primaryRole: "client_admin", userType: "noisia_internal" }), false);
+});
+
+test("a person of the client is sent the active questions as their screen paints them, and nothing else of the setup", () => {
+  const sent = clientListeningStateV1(wholeState);
+  assert.deepEqual(sent, {
+    contract_version: "signal-listening-state-v1",
+    configuration: { questions: [{ key: "stance", text: "¿A favor o en contra de comprar en panaderías de barrio?", scope: "all", active: true,
+      options: [{ key: "for" }, { key: "against" }] }] }
+  });
+  // Nothing the brand's setup keeps is in what travels: not the category, the words, the topics, an inactive question,
+  // the definition of an option, what was spent or its cap. The name the brief keeps to itself was in four of those.
+  const travels = JSON.stringify(sent);
+  for (const kept of ["Horno Azul", "Panaderías de barrio\"", "lexicon_terms", "defined_topics", "definition", "spent_micro_usd", "cap_micro_usd", "preference", "population", "can_edit"]) {
+    assert.equal(travels.includes(kept), false, kept);
+  }
+  // The team's own answer is the state as it is.
+  assert.ok(JSON.stringify(wholeState).includes("Horno Azul"));
 });

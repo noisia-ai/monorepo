@@ -1,5 +1,5 @@
 import { estimateSignalListeningV1, getSignalListeningStateV1, requestSignalListeningV1, saveSignalListeningQuestionsV1 } from "@noisia/db";
-import { isSignalListeningEnabled, listeningRunInputSchemaV1, listeningSaveInputSchemaV1 } from "@/lib/data-os/signal-listening-api";
+import { clientListeningStateV1, isSignalListeningEnabled, listeningRunInputSchemaV1, listeningSaveInputSchemaV1, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../topics/_lib";
 
@@ -12,7 +12,10 @@ async function access(context: Context) {
   if (!isSignalListeningEnabled()) return { response: topicResponse({ error: "listening_not_enabled" }, 404) } as const;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return { response: loaded.response } as const;
-  return { access: { database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id } } as const;
+  return {
+    access: { database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id },
+    whole: readsWholeListeningSetup(loaded.session.appUser)
+  } as const;
 }
 
 /** The effective configuration and the last run. With `?view=estimate`, what a pass
@@ -22,8 +25,13 @@ export async function GET(request: Request, context: Context) {
   if ("response" in resolved) return resolved.response;
   const view = new URL(request.url).searchParams.get("view");
   if (view !== null && view !== "estimate") return topicResponse({ error: "listening_request_invalid" }, 422);
+  // What a pass would cost is the team's to see.
+  if (view === "estimate" && !resolved.whole) return topicResponse({ error: "listening_forbidden" }, 403);
   try {
-    return topicResponse(view === "estimate" ? await estimateSignalListeningV1(resolved.access) : await getSignalListeningStateV1(resolved.access));
+    if (view === "estimate") return topicResponse(await estimateSignalListeningV1(resolved.access));
+    const state = await getSignalListeningStateV1(resolved.access);
+    // A person of the client is sent what their screen paints, not the setup behind it.
+    return topicResponse(resolved.whole ? state : clientListeningStateV1(state));
   } catch (error) { return topicError(error, "listening_unavailable"); }
 }
 
