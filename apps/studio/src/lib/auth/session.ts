@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 
-import { invitations, users } from "@noisia/db";
-import { db } from "@/lib/db";
+import { acceptInvitationBrandGrantsV1, invitations, users } from "@noisia/db";
+import { db, pool } from "@/lib/db";
 import {
   bootstrapRoleForEmail,
   getUserType,
@@ -100,6 +100,11 @@ export async function resolveAuthenticatedAppSession() {
 
       // Marca la invitación como aceptada (best-effort; no bloquea el login).
       if (invitation?.id) {
+        // Las marcas que traía la invitación pasan a ser de la persona. Sólo ocurre en este
+        // primer ingreso y nunca lo bloquea: si falla, el equipo vuelve a dar la marca desde
+        // «Accesos», que para alguien con cuenta es inmediato.
+        await acceptInvitationBrandGrantsV1({ database: pool, invitation_id: invitation.id, user_id: appUser.id })
+          .catch((error: unknown) => console.error("[invitation-brand-grants]", error instanceof Error ? error.message : "failed"));
         await db
           .update(invitations)
           .set({
