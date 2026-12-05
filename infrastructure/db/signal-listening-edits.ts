@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
-import type { SignalListeningCatalogTopicV1, SignalListeningCyclePolicyV1, SignalListeningThemeV1 } from "@noisia/query-engine";
+import { signalListeningUnderFloorTopicsV1, type SignalListeningCatalogTopicV1, type SignalListeningCyclePolicyV1, type SignalListeningPurityTopicV1,
+  type SignalListeningThemeV1 } from "@noisia/query-engine";
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
 import { signalListeningCycleInternalsV1 as cycles, SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
@@ -120,8 +121,24 @@ export type SignalListeningMapV1 = {
       /** Probable members: below the confirmation line, kept and not counted in `mentions`. */
       probable_mentions: number;
       /** Topics a person folded into this one. */
-      merged_from: string[] }> }>;
+      merged_from: string[];
+      /** The loop found that the topic's own members clearly do not fit the wording it has: how many of its members were
+       * judged, how many fit, and in which round. It is a mark for the team, never a reason to hide the topic. */
+      under_floor?: { judged: number; yes: number; measured_in_round: number } }> }>;
 };
+/**
+ * The topics of a finished loop's map that are under the floor, by what its rounds read: the loop found that their own
+ * members clearly do not fit the wording they have now. The rounds are only read when one of them marked a topic: most
+ * maps have none, and a round carries its whole map.
+ */
+export async function readSignalListeningUnderFloorV1(client: Queryable, map: { cycle_id: string; catalog: SignalListeningCatalogTopicV1[] }) {
+  const readings = (await client.query<{ round_no: number; catalog: SignalListeningCatalogTopicV1[]; purity_topics: SignalListeningPurityTopicV1[] | null }>(
+    `SELECT round_no,catalog,evidence#>'{purity,topics}' purity_topics FROM signal_listening_rounds WHERE cycle_id=$1
+       AND EXISTS(SELECT 1 FROM signal_listening_rounds marked CROSS JOIN LATERAL jsonb_array_elements(COALESCE(marked.evidence#>'{purity,topics}','[]'::jsonb)) read
+         WHERE marked.cycle_id=$1 AND read ? 'under_floor') ORDER BY round_no`, [map.cycle_id])).rows;
+  // The English wording is the one every topic has, whatever language its classifier is asked in.
+  return new Map(signalListeningUnderFloorTopicsV1({ rounds: readings, catalog: map.catalog, language: "en" }).map(topic => [topic.topic_key, topic]));
+}
 /** The map of the last finished discovery cycle: themes, their topics and how many mentions each holds after people's corrections. */
 export async function readSignalListeningMapV1(access: Access & {
   /** Counts only mentions published in this period (dates of the given time zone). Without it, all of them. */
@@ -150,6 +167,7 @@ export async function readSignalListeningMapV1(access: Access & {
         AND NOT EXISTS(SELECT 1 FROM latest WHERE latest.root_id=member.root_id AND latest.topic_key IN(member.topic_key,COALESCE(merged.target,member.topic_key))) GROUP BY 1`,
       [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...pairs(map.merged), map.policy.probable, ...probablyCounted.params])).rows
       .map(row => [row.topic_key, row.mentions]));
+    const under = await readSignalListeningUnderFloorV1(client, map);
     const names = new Map(map.themes.map(item => [item.theme_key, item.name]));
     const grouped = new Map<string | null, SignalListeningMapV1["themes"][number]>();
     for (const topic of map.catalog) {
@@ -160,7 +178,9 @@ export async function readSignalListeningMapV1(access: Access & {
       grouped.get(theme_key)!.topics.push({ topic_key: topic.topic_key, name: { original: original.name, en: en.name, es: es.name },
         definition: { original: original.definition, en: en.definition, es: es.definition }, domain: topic.domain, mentions: volumes.get(topic.topic_key) ?? 0,
         probable_mentions: probable.get(topic.topic_key) ?? 0,
-        merged_from: [...map.merged].filter(([, target]) => target === topic.topic_key).map(([source]) => source).sort() });
+        merged_from: [...map.merged].filter(([, target]) => target === topic.topic_key).map(([source]) => source).sort(),
+        ...(under.has(topic.topic_key) ? { under_floor: { judged: under.get(topic.topic_key)!.judged, yes: under.get(topic.topic_key)!.yes,
+          measured_in_round: under.get(topic.topic_key)!.measured_in_round } } : {}) });
     }
     const total = (item: SignalListeningMapV1["themes"][number]) => item.topics.reduce((sum, topic) => sum + topic.mentions, 0);
     const themes = [...grouped.values()].map(item => ({ ...item, topics: item.topics.sort((a, b) => b.mentions - a.mentions || a.topic_key.localeCompare(b.topic_key)) }))
