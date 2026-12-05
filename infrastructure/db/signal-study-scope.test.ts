@@ -174,7 +174,13 @@ test("the receipt of the market counts every post of the cut before it, by where
     market_provider: { placed: 17, elsewhere: 5 } } });
   assert.deepEqual(receipt, { countries: ["NZ"], names: ["New Zealand"], page_min_known: 2, page_min_share: 0.8, elsewhere_min: 0.7,
     stayed: { provider: 10, page: 3, in_market: 6, no_signal: 7, elsewhere_unsure: 9, not_asked: 8 },
-    left: { provider: 5, page: 2, elsewhere: 5 }, left_countries: { PT: 6, AU: 1 }, pages: { placed_pages: 2 }, provider: { placed: 17, elsewhere: 5 } });
+    left: { provider: 5, page: 2, elsewhere: 5 }, left_countries: { PT: 6, AU: 1 }, pages: { placed_pages: 2 }, provider: { placed: 17, elsewhere: 5 },
+    source: "brand", confirmed: false });
+  // A study that went on because its request named the countries says so, with what the provider placed when it started.
+  const named = { ...placedStudy(), cut: { ...placedStudy().cut, market: { ...market, source: "request" as const } },
+    state: { ...placedStudy().state, market_provider: { placed: 40, elsewhere: 31 }, market_confirmed: true } };
+  const confirmed = (await countSignalStudyMarketV1(fake(call => call.sql.includes("SELECT place.provider,place.page_country,COALESCE") ? rows : undefined).database, named))!;
+  assert.deepEqual([confirmed.source, confirmed.confirmed, confirmed.provider], ["request", true, { placed: 40, elsewhere: 31 }]);
   const call = calls.find(item => item.sql.includes("SELECT place.provider,place.page_country,COALESCE"))!;
   assert.match(call.sql, /COALESCE\(place\.provider,place\.page_country\)=ANY\(\$11::text\[\]\) home/u);
   // Counted over the cut without its market: the cut's own statement has no market in it, and its parameters come first.

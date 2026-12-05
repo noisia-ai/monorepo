@@ -320,7 +320,15 @@ export function validateSignalStudyCountriesV1(value: unknown): SignalStudyMarke
 }
 /** The market of a study's cut when it counts one: the template asks for it and the study froze at least one country. */
 export type SignalStudyCutMarketV1 = SignalStudyMarketV1 & { page_min_known: number; page_min_share: number; elsewhere_min: number;
-  mismatch_max_share: number; mismatch_min_known: number };
+  mismatch_max_share: number; mismatch_min_known: number;
+  /** Who named the countries, frozen when the study is made: the request or the brand. A cut kept without it is the brand's. */
+  source?: "request" | "brand" };
+/** The market a new study keeps in its cut: the rule of its template, the countries the request named or else the brand's,
+ * and which of the two they are. */
+export function signalStudyCutMarketOfRequestV1(rule: NonNullable<SignalStudyTemplateV1["rules"]["cut"]["market"]>,
+  requested: SignalStudyMarketV1 | null, brand: SignalStudyMarketV1 | null): Partial<SignalStudyCutMarketV1> {
+  return { ...rule, ...(requested ?? brand ?? { countries: [], names: [] }), source: requested ? "request" : "brand" };
+}
 export function signalStudyCutMarketV1(cut: { market?: Partial<SignalStudyCutMarketV1> }): SignalStudyCutMarketV1 | null {
   const market = cut.market;
   return market && (["page_min_known", "page_min_share", "elsewhere_min", "mismatch_max_share", "mismatch_min_known"] as const).every(rule => typeof market[rule] === "number")
@@ -331,6 +339,12 @@ export function signalStudyCutMarketV1(cut: { market?: Partial<SignalStudyCutMar
 export function signalStudyMarketMismatchV1(market: Pick<SignalStudyCutMarketV1, "mismatch_max_share" | "mismatch_min_known">,
   provider: { placed: number; elsewhere: number }): boolean {
   return provider.placed >= market.mismatch_min_known && provider.elsewhere / provider.placed > market.mismatch_max_share;
+}
+/** Whether a study stops before it asks anything because its market does not look like its own. Countries the brand
+ * gave are doubted; countries the request named were chosen by who asked for the study, so it goes on and says so. */
+export function signalStudyMarketStopsV1(market: Pick<SignalStudyCutMarketV1, "mismatch_max_share" | "mismatch_min_known" | "source">,
+  provider: { placed: number; elsewhere: number }): boolean {
+  return market.source !== "request" && signalStudyMarketMismatchV1(market, provider);
 }
 /** The page or account a post was published on, from its link: the network and the first part of the path. Posts of
  * the same page or account tend to come from one country. Kept as a pattern that Postgres and JavaScript read alike. */
