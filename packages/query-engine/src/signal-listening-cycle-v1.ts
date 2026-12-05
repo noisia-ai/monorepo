@@ -205,8 +205,11 @@ export type SignalListeningCycleEvidenceV1 = {
   /** Orphans of the previous round placed in one of their most likely topics, and the blind sample that decided it. */
   /** From the loops that check definitions on. What each mechanism gained so far in the loop, in posts of the category
    * that hold a topic now: `by_placement`, only because the loop placed them (they chose a topic when read again);
-   * `by_new_topics`, only by their own answer to a topic the loop created. */
-  gained?: { by_placement: number; by_new_topics: number; new_topics: number };
+   * `by_new_topics`, only by their own answer to a topic the loop created. And the balance of the loop since its first
+   * round: `from_orphans`, posts that had no topic then and hold one now, by any mechanism; `lost`, posts that held one
+   * then and hold none now (a pair settled against them, or a topic redefined around them). The orphans moved by
+   * `lost - from_orphans`. */
+  gained?: { by_placement: number; by_new_topics: number; new_topics: number; from_orphans?: number; lost?: number };
   /** The posts a review set aside in this loop, and how many of them are still orphans: groups it sent to `noise`, and
    * groups written for a topic that was not created (its definition failed the check, or could not be checked). */
   set_aside?: { noise: { groups: number; roots: number; still_orphans: number }; uncreated: { groups: number; roots: number; still_orphans: number } };

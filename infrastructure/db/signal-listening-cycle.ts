@@ -425,9 +425,9 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
     // From the loops that check definitions on, the round also says what each mechanism of the loop gained, and what
     // became of the posts a review set aside: sent to noise, or written for a topic that was not created. Both keep
     // counting as orphans; the count without the noise is given beside the usual one, never instead of it.
-    const earlier = round.catalog && policy.definition_check ? (await client.query<{ round_no: number; keys: string[] | null;
+    const earlier = round.catalog && policy.definition_check ? (await client.query<{ id: string; round_no: number; keys: string[] | null;
       groups: Array<{ group_key: string; disposition: string | null; applied: boolean; reason?: string }> | null; members: Record<string, string[]> | null }>(
-      `SELECT round_no,(SELECT array_agg(topic->>'topic_key') FROM jsonb_array_elements(catalog) topic) keys,review#>'{dispositions,groups}' groups,
+      `SELECT id::text id,round_no,(SELECT array_agg(topic->>'topic_key') FROM jsonb_array_elements(catalog) topic) keys,review#>'{dispositions,groups}' groups,
          (SELECT jsonb_object_agg(listed->>'group_key',listed->'members') FROM jsonb_array_elements(COALESCE(orphan_groups,'[]'::jsonb)) listed WHERE listed ? 'members') members
        FROM signal_listening_rounds WHERE cycle_id=(SELECT cycle_id FROM signal_listening_rounds WHERE id=$1) AND round_no<=$2 ORDER BY round_no`, [round.id, round.round_no])).rows : null;
     const uncreatedReasons = new Set<string>(SIGNAL_LISTENING_UNCREATED_REASONS_V1);
@@ -438,14 +438,20 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
     const noise = earlier ? setAside(group => group.disposition === "noise" && group.applied) : null;
     const uncreated = earlier ? setAside(group => !group.applied && uncreatedReasons.has(group.reason ?? "")) : null;
     const started = new Set(earlier?.[0]?.keys ?? []), fresh = earlier ? catalog.map(topic => topic.topic_key).filter(key => !started.has(key)) : [];
-    const mechanisms = earlier ? (await client.query<{ by_placement: number; by_new_topics: number; noise_orphans: number; uncreated_orphans: number }>(`WITH ${VALID}, ${CATEGORY},
-      held AS (SELECT category.root_id,COALESCE(bool_or(valid.ok),false) placed,COALESCE(bool_or(valid.ok AND valid.own AND NOT valid.topic_key=ANY($6::text[])),false) own_before,
+    const mechanisms = earlier ? (await client.query<{ by_placement: number; by_new_topics: number; from_orphans: number; lost: number; noise_orphans: number; uncreated_orphans: number }>(`WITH ${VALID}, ${CATEGORY},
+      -- Who held a topic when the loop started: by the classifier's own answer to a topic of its first round.
+      started AS MATERIALIZED (SELECT DISTINCT answer.root_id FROM signal_listening_round_topics topic
+        JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1 AND answer.probability>=$4::real
+        JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
+        WHERE topic.round_id=$9::uuid),
+      held AS (SELECT category.root_id,EXISTS(SELECT 1 FROM started WHERE started.root_id=category.root_id) held_at_start,COALESCE(bool_or(valid.ok),false) placed,COALESCE(bool_or(valid.ok AND valid.own AND NOT valid.topic_key=ANY($6::text[])),false) own_before,
           COALESCE(bool_or(valid.ok AND valid.own AND valid.topic_key=ANY($6::text[])),false) own_new,COALESCE(bool_or(valid.ok AND NOT valid.own),false) by_decision
         FROM category LEFT JOIN valid USING(root_id) GROUP BY 1)
       -- by_placement: holds a topic only because the loop decided so, against no answer of its own that reaches the line.
       SELECT count(*) FILTER (WHERE by_decision AND NOT own_before AND NOT own_new)::int by_placement,count(*) FILTER (WHERE own_new AND NOT own_before)::int by_new_topics,
+        count(*) FILTER (WHERE placed AND NOT held_at_start)::int from_orphans,count(*) FILTER (WHERE NOT placed AND held_at_start)::int lost,
         count(*) FILTER (WHERE NOT placed AND root_id=ANY($7::uuid[]))::int noise_orphans,count(*) FILTER (WHERE NOT placed AND root_id=ANY($8::uuid[]))::int uncreated_orphans FROM held`,
-      [...base, cycle.lexicon_revision, fresh, noise!.roots, uncreated!.roots])).rows[0] ?? null : null;
+      [...base, cycle.lexicon_revision, fresh, noise!.roots, uncreated!.roots, earlier[0]?.id ?? round.id])).rows[0] ?? null : null;
     await client.query("COMMIT");
     const evidence: SignalListeningCycleEvidenceV1 = { round: round.round_no, roots: population.roots, category_roots: population.category_roots,
       orphan_roots: population.orphan_roots, orphan_rate: population.category_roots ? population.orphan_roots / population.category_roots : null,
@@ -465,7 +471,8 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
           without_category_topic_rate: share(population.category_roots - domains.placed_roots, population.category_roots),
           figurative_roots: domains.figurative_roots, literal_category_roots: literal, literal_orphan_rate: share(population.orphan_roots, literal) };
       })() : {}),
-      ...(mechanisms && noise && uncreated ? { gained: { by_placement: mechanisms.by_placement, by_new_topics: mechanisms.by_new_topics, new_topics: fresh.length },
+      ...(mechanisms && noise && uncreated ? { gained: { by_placement: mechanisms.by_placement, by_new_topics: mechanisms.by_new_topics, new_topics: fresh.length,
+        from_orphans: mechanisms.from_orphans, lost: mechanisms.lost },
         set_aside: { noise: { groups: noise.groups, roots: noise.roots.length, still_orphans: mechanisms.noise_orphans },
           uncreated: { groups: uncreated.groups, roots: uncreated.roots.length, still_orphans: mechanisms.uncreated_orphans } },
         orphan_roots_without_noise: population.orphan_roots - mechanisms.noise_orphans,
