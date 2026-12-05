@@ -40,7 +40,9 @@ function store(accept: (definition: string, sample: "a" | "b") => number, runs: 
   /** The passes whose cost was already charged to the cycle before this call. */
   charged: string[] = ["1", "2"],
   /** How many rewrite calls had begun before this call. */
-  began = 0) {
+  began = 0,
+  /** What the rounds of the loop recorded of the purity of their topics. */
+  readings: unknown[] = []) {
   const sent: Array<{ sql: string; params: unknown[] }> = [], questions = new Map<string, { id: number; wire: string }>(), plans: Array<{ pass: number; cap: number; asks: Array<{ topic_key: string; wording: { definition: string }; roots: string[] }> }> = [];
   const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
   // The questions a loop registered before a restart are still there: every wording this file asks with is known.
@@ -53,6 +55,7 @@ function store(accept: (definition: string, sample: "a" | "b") => number, runs: 
     const sql = text.replace(/\s+/gu, " ").trim(); sent.push({ sql, params });
     let rows: unknown[] = [];
     if (sql.startsWith("SELECT configuration FROM")) rows = [{ configuration }];
+    else if (sql.startsWith("SELECT round_no,catalog,evidence#>'{purity,topics}' purity_topics FROM signal_listening_rounds")) rows = readings;
     else if (sql.startsWith("SELECT 1 FROM signal_listening_cycles")) rows = [{ ok: 1 }];
     else if (sql.startsWith("SELECT review#>>ARRAY['definitions','runs'")) rows = [{ run_id: null }];
     else if (sql.startsWith("INSERT INTO signal_listening_questions")) {
@@ -317,4 +320,39 @@ test("a rewrite call marks its attempt and charges its reserve before the provid
   const result = JSON.parse(stored(decided.sent, "'{definitions,result}'")[0]![1] as string) as { checks: Array<Record<string, unknown>>; rewrite_error: string; rewrite_held_micro_usd: number };
   assert.deepEqual([result.checks.find(item => item.topic_key === "after_work")!.verdict, result.checks.find(item => item.topic_key === "after_work")!.rewrite_failed, result.rewrite_error, result.rewrite_held_micro_usd],
     ["undescribable", true, "listening_rewrite_interrupted", 2 * reserve]);
+});
+
+test("the redefinition of a topic under the floor is applied although it keeps few of its members, and the review lists every topic under the floor", async () => {
+  const rewrite = { model: "claude-sonnet-4-6", cost_micro_usd: 90_000, output: { topics: [rewording] }, topics: ["after_work"] };
+  // What the rounds of the loop read: both halves of the control of price, thirty posts, clearly under the floor.
+  const low = (topic_key: string) => ({ topic_key, kind: "placed", members: 300, placed: 40, sample: { judged: 15, yes: 9, partial: 0 }, control: { judged: 15, yes: 5, partial: 0 },
+    control_more: { judged: 15, yes: 5, partial: 0 }, sample_yes_rate: 0.6, control_yes_rate: 1 / 3, kept: false, reason: "below_floor", under_floor: { judged: 30, yes: 10, p_value: 0.0001 } });
+  const readings = [{ round_no: 1, catalog, purity_topics: [low("price")] }];
+  // The new wording keeps 15 of 60 members: under six in ten, over a fifth.
+  const kept = store(firstAnswers, undefined, { price: 60, kept: 15 }, undefined, 0, readings);
+  assert.equal(await checkRedefining(kept.database, round({ runs: { "1": "run1", "2": "run2" }, rewrite })), "again");
+  const result = JSON.parse(stored(kept.sent, "'{definitions,result}'")[0]![1] as string) as { redefinitions: Array<Record<string, any>>; under_floor: Array<Record<string, any>> };
+  assert.deepEqual(result.redefinitions.map(item => [item.topic_key, item.verdict, item.under_floor, item.kept.approved, item.lost]), [["price", "applied_under_floor", true, 15, 45]]);
+  assert.deepEqual(result.under_floor, [{ topic_key: "price", measured_in_round: 1, judged: 30, yes: 10, p_value: 0.0001, redefinition: "applied_under_floor" }]);
+  assert.deepEqual(kept.sent.find(item => item.sql.startsWith("SELECT round_no,catalog,evidence#>"))!.params, ["c1", 1], "the rounds of this loop up to the one under review");
+  // Read back, the review is applied with the new wording.
+  const read = await checkRedefining(store(firstAnswers, undefined, undefined, undefined, 0, readings).database, round({ runs: { "1": "run1", "2": "run2" }, rewrite, result }));
+  if (typeof read !== "object") return assert.fail("the stored decision is read back");
+  assert.equal(apply(read.output).catalog.find(topic => topic.topic_key === "price")!.localization.en.definition, "Only what it costs.");
+  // It keeps 7 of 60: it would empty the topic. The wording stays, and the topic is listed as under the floor.
+  const emptied = store(firstAnswers, undefined, { price: 60, kept: 7 }, undefined, 0, readings);
+  assert.equal(await checkRedefining(emptied.database, round({ runs: { "1": "run1", "2": "run2" }, rewrite })), "again");
+  const refused = JSON.parse(stored(emptied.sent, "'{definitions,result}'")[0]![1] as string) as { redefinitions: Array<Record<string, any>>; under_floor: Array<Record<string, any>> };
+  assert.deepEqual([refused.redefinitions.map(item => [item.verdict, item.under_floor]), refused.under_floor.map(item => [item.topic_key, item.redefinition])], [[["kept_previous", true]], [["price", "kept_previous"]]]);
+  // A review that redefines nothing and creates nothing still says which topics are under the floor, without asking anything.
+  const unchanged = { themes: reviewed.themes, kept: [{ key: "price", domain: "category", theme_key: "water" }], changed: [], orphan_groups: [] };
+  const quiet = store(firstAnswers, undefined, undefined, undefined, 0, readings);
+  const listed = await checkListeningDefinitionsV1({ database: quiet.database, cycle, round: round(), groups, output: unchanged, apply, reviewer: noReviewer, remaining_micro_usd: 5_000_000 });
+  if (typeof listed !== "object") return assert.fail("nothing to wait for");
+  assert.deepEqual([(listed.receipt as { under_floor: Array<Record<string, any>> }).under_floor.map(item => [item.topic_key, item.redefinition]), quiet.plans.length], [[["price", "none"]], 0]);
+  // With every control reading well, the same redefinition is held to six in ten and the receipt lists nothing.
+  const fine = store(firstAnswers, undefined, { price: 60, kept: 15 });
+  assert.equal(await checkRedefining(fine.database, round({ runs: { "1": "run1", "2": "run2" }, rewrite })), "again");
+  const usual = JSON.parse(stored(fine.sent, "'{definitions,result}'")[0]![1] as string) as { redefinitions: Array<Record<string, any>>; under_floor?: unknown };
+  assert.deepEqual([usual.redefinitions.map(item => [item.verdict, item.under_floor ?? false]), "under_floor" in usual], [[["kept_previous", false]], false]);
 });

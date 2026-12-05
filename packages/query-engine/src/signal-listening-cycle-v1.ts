@@ -106,6 +106,12 @@ export type SignalListeningCyclePolicyV1 = {
     /** The share of a sample of a topic's own confirmed members that a redefinition must keep to be applied. Under it
      * the topic keeps the wording it had. Absent: redefinitions are applied as the review wrote them. */
     redefinition_min_kept?: number;
+    /** For a topic under the floor (its own members clearly do not fit it) the rule above protects a topic that is
+     * wrong: a redefinition that keeps few of its members may be exactly the right one. Its redefinition is applied when
+     * it keeps at least this share of the sample instead; the members it lets go become orphans and are counted apart.
+     * Under this share it would empty the topic, which no loop does on its own: the topic keeps its wording and is listed
+     * as under the floor, for a person. Absent: a topic under the floor is held to `redefinition_min_kept` like any other. */
+    under_floor_min_kept?: number;
     /** Accepted and rejected posts of sample A a rewrite is shown, per topic and side. */
     shown: number;
     /** What each classifier pass of the check may spend, and what is kept free for the one rewrite of a review. */
@@ -180,7 +186,7 @@ export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePoli
   // A redefinition narrows on purpose, so it may lose some of the topic's members; one that loses more than four in ten
   // of them is emptying the topic, and is not applied.
   definition_check: { sample: 60, min_sample: 20, min_approval: 0.5, min_answered_share: 0.8, redefinition_min_kept: 0.6, shown: 8, pass_cap_micro_usd: 200_000,
-    rewrite_reserve_micro_usd: 500_000, tested_groups: { min_shared: 0.8 } },
+    rewrite_reserve_micro_usd: 500_000, tested_groups: { min_shared: 0.8 }, under_floor_min_kept: 0.2 },
   stop: { max_rounds: 4 as const, min_improvement: 0.01, improvement_on: "without_category_topic" as const },
 });
 /** How many examples an orphan group of this cohesion is shown with. */
@@ -259,7 +265,10 @@ export type SignalListeningCycleEvidenceV1 = {
   gained?: { by_placement: number; by_new_topics: number; new_topics: number; from_orphans?: number; lost?: number;
     /** Why the lost posts lost their topic: a pair settled against them, their answer fell under the line with the
      * topic's new wording, or their topic is no longer in the round. */
-    lost_by?: { pair_decision: number; redefinition: number; topic_gone: number } };
+    lost_by?: { pair_decision: number; redefinition: number; topic_gone: number;
+      /** Of those whose answer fell with a new wording: the ones let go by a redefinition applied because its topic was
+       * under the floor. Said apart from `redefinition`, which does not count them. From the loops with that rule on. */
+      under_floor?: number } };
   /** The posts a review set aside in this loop, and how many of them are still orphans: groups it sent to `noise`, and
    * groups written for a topic that was not created (its definition failed the check, or could not be checked). */
   set_aside?: { noise: { groups: number; roots: number; still_orphans: number }; uncreated: { groups: number; roots: number; still_orphans: number } };
@@ -1427,7 +1436,11 @@ export function signalListeningRedefinedTopicsV1(before: SignalListeningCatalogT
   return proposed.filter(topic => was.has(topic.topic_key) && topic.source_topic_keys.length === 1 && topic.source_topic_keys[0] === topic.topic_key
     && JSON.stringify(topic.localization) !== JSON.stringify(was.get(topic.topic_key)!.localization)).sort((x, y) => x.topic_key.localeCompare(y.topic_key));
 }
-export type SignalListeningRedefinitionVerdictV1 = "applied" | "kept_previous" | "too_small_to_validate" | "not_answered";
+export type SignalListeningRedefinitionVerdictV1 = "applied" | "kept_previous" | "too_small_to_validate" | "not_answered"
+  /** Applied although it keeps less than a redefinition must, because the topic's own members did not fit the wording it had. */
+  | "applied_under_floor";
+/** Whether a redefinition changes the wording of its topic. */
+export const signalListeningRedefinitionAppliesV1 = (verdict: SignalListeningRedefinitionVerdictV1) => verdict === "applied" || verdict === "applied_under_floor";
 export type SignalListeningRedefinitionCheckV1 = { topic_key: string;
   /** Members the topic confirmed under its wording before the review, and how many of them were asked the new one. */
   members: number; sample: number;
@@ -1436,20 +1449,54 @@ export type SignalListeningRedefinitionCheckV1 = { topic_key: string;
   /** Of the sample the new wording loses, how many hold another topic by the answers already stored. A narrowing sends
    * its posts to a neighbour; a wording that empties the topic leaves them with nothing. */
   lost: number; lost_with_another_topic: number;
+  /** The topic was under the floor when its redefinition was decided. */
+  under_floor?: true;
   verdict: SignalListeningRedefinitionVerdictV1 };
+/** A topic whose own members clearly do not fit it, as the last control read with its present wording says. */
+export type SignalListeningUnderFloorTopicV1 = { topic_key: string; measured_in_round: number; judged: number; yes: number; p_value: number;
+  /** What became of it in the review that lists it: the verdict of its redefinition, or `none` when the review proposed none. */
+  redefinition?: SignalListeningRedefinitionVerdictV1 | "none" };
+/**
+ * The topics of a map that are under the floor: the last round of the loop that read their control, with the wording
+ * they are asked with now, found both halves of it clearly under the floor. A later reading that did not, or a wording
+ * that changed since, takes the mark away: the mark is about what the topic says now.
+ */
+export function signalListeningUnderFloorTopicsV1(args: {
+  rounds: Array<{ round_no: number; catalog: SignalListeningCatalogTopicV1[]; purity_topics: SignalListeningPurityTopicV1[] | null | undefined }>;
+  catalog: SignalListeningCatalogTopicV1[]; language: "en" | "original" }): SignalListeningUnderFloorTopicV1[] {
+  const asked = (catalog: SignalListeningCatalogTopicV1[]) => new Map(catalog.map(topic => { const wording = signalListeningTopicWordingV1(topic, args.language);
+    return [topic.topic_key, JSON.stringify([wording.name, wording.definition])] as const; }));
+  const now = asked(args.catalog), under = new Map<string, SignalListeningUnderFloorTopicV1>();
+  for (const round of [...args.rounds].sort((a, b) => a.round_no - b.round_no)) {
+    const then = asked(round.catalog);
+    for (const topic of round.purity_topics ?? []) {
+      // Only a round that read the topic's control says anything of it.
+      if (topic.kind !== "placed" || !topic.control?.judged || !now.has(topic.topic_key) || now.get(topic.topic_key) !== then.get(topic.topic_key)) continue;
+      if (topic.under_floor) under.set(topic.topic_key, { topic_key: topic.topic_key, measured_in_round: round.round_no, ...topic.under_floor });
+      else under.delete(topic.topic_key);
+    }
+  }
+  return [...under.values()].sort((a, b) => a.topic_key.localeCompare(b.topic_key));
+}
 /**
  * Decides each redefinition on a sample of the topic's own confirmed members, none of them an example the review read.
  * The new wording is applied when it keeps at least `redefinition_min_kept` of the sample. Otherwise the topic keeps the
  * wording it had: it is not rewritten. With too few members to tell, or no answer, it keeps it too.
  */
 export function decideSignalListeningRedefinitionsV1(args: { rule: NonNullable<SignalListeningCyclePolicyV1["definition_check"]>;
-  topics: Array<{ topic_key: string; members: number; sample: number; answered: { asked: number; approved: number; lost_with_another_topic: number } | null }> }): SignalListeningRedefinitionCheckV1[] {
-  const min = args.rule.redefinition_min_kept ?? 0;
+  topics: Array<{ topic_key: string; members: number; sample: number; answered: { asked: number; approved: number; lost_with_another_topic: number } | null }>;
+  /** The topics under the floor: their redefinition is held to `under_floor_min_kept` instead. */
+  under_floor?: ReadonlySet<string> }): SignalListeningRedefinitionCheckV1[] {
+  const min = args.rule.redefinition_min_kept ?? 0, low = args.rule.under_floor_min_kept;
   return [...args.topics].sort((x, y) => x.topic_key.localeCompare(y.topic_key)).map(topic => {
     const kept = rateOf(topic.answered), lost = topic.answered ? topic.answered.asked - topic.answered.approved : 0;
-    const base = { topic_key: topic.topic_key, members: topic.members, sample: topic.sample, kept, lost, lost_with_another_topic: topic.answered?.lost_with_another_topic ?? 0 };
+    const under = low !== undefined && Boolean(args.under_floor?.has(topic.topic_key));
+    const base = { topic_key: topic.topic_key, members: topic.members, sample: topic.sample, kept, lost, lost_with_another_topic: topic.answered?.lost_with_another_topic ?? 0,
+      ...(under ? { under_floor: true as const } : {}) };
     if (topic.sample < args.rule.min_sample) return { ...base, verdict: "too_small_to_validate" as const };
     if (!kept || !answeredEnough(topic.answered, topic.sample, args.rule)) return { ...base, verdict: "not_answered" as const };
-    return { ...base, verdict: passes(kept, min) ? "applied" as const : "kept_previous" as const };
+    if (passes(kept, min)) return { ...base, verdict: "applied" as const };
+    // Under the floor the wording it has is the one that is wrong: the new one is applied unless it would empty the topic.
+    return { ...base, verdict: under && passes(kept, low!) ? "applied_under_floor" as const : "kept_previous" as const };
   });
 }
