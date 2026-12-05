@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { setAsideSignalListeningCycleV1, signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
+import { signalListeningBaseConfigurationV1 } from "@noisia/query-engine";
+import { createSignalListeningDefinitionSourceV1, setAsideSignalListeningCycleV1, signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
 
 const catalog = [{ topic_key: "bitter" }, { topic_key: "bitterness" }, { topic_key: "price" }];
 
@@ -73,4 +74,35 @@ test("a loop is not set aside when it is not the last finished one, or once some
   await no(finished, { edit: true }, "listening_cycle_edited");
   await no(finished, {}, "listening_request_invalid", { reason: "short" });
   await no(finished, {}, "listening_request_invalid", { cycle_id: "not-a-uuid" });
+});
+
+test("the pass that checks definitions asks each post of a sample only the definitions it is a sample of, and never one already answered", async () => {
+  const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
+  const root = (name: string) => `00000000-0000-4000-8000-${name.padStart(12, "0")}`, sha = (name: string) => name.padEnd(64, "0");
+  const asks = [{ topic_key: "after_work", wording: { name: "After work", definition: "A drink at the end of the day." }, roots: [root("1"), root("2")] },
+    { topic_key: "refill", wording: { name: "Refill", definition: "Filling the bottle again." }, roots: [root("2"), root("3")] }];
+  const run = (plan: Record<string, unknown>) => ({ id: "run", workspace_id: aside.workspace_id, plan: { planner: "topics_definition_v1", round_id: aside.cycle_id, pass: 1, input_usd_per_mtok: 0.05, asks, ...plan } }) as never;
+  const sent: Call[] = [];
+  let digests: string[] = [];
+  const query = async (sql: string, params: unknown[] = []) => {
+    sent.push({ sql, params });
+    const rows = sql.includes("FROM signal_listening_rounds round JOIN signal_listening_cycles cycle") ? [{ base_map_id: "m1", configuration_id: "cfg", workspace_id: aside.workspace_id }]
+      : sql.startsWith("SELECT configuration FROM") ? [{ configuration }]
+      : sql.includes("FROM signal_listening_questions") ? (digests = params[1] as string[]).map((question_digest, index) => ({ id: String(21 + index), question_digest }))
+      : sql.includes("FROM signal_mass_labeling_items") ? (params[2] as string[]).map(root_id => ({ root_id, input_digest: `sha256:${sha(root_id.slice(-1))}`, text: `text ${root_id.slice(-1)}` }))
+      // The first post already has its answer to the first definition, on the text as it is; the second has one on an older text.
+      : sql.includes("FROM signal_listening_answers") ? [{ root_id: root("1"), question_id: "21", input_sha: sha("1") }, { root_id: root("2"), question_id: "21", input_sha: sha("9") }] : [];
+    return { rows, rowCount: rows.length || 1 };
+  };
+  const source = await createSignalListeningDefinitionSourceV1({ query, connect: async () => ({ query, release: () => undefined }) } as never, run({}));
+  const items = await source.next(100);
+  assert.deepEqual(items.map(item => [item.root_id.slice(-1), item.questions.map(question => question.label), item.request.state]),
+    [["2", ["topic:after_work", "topic:refill"], "text 2"], ["3", ["topic:refill"], "text 3"]]);
+  assert.equal(digests.length, 2);
+  assert.deepEqual(Object.keys(items[0]!.request.questions), ["q0", "q1"]);
+  assert.deepEqual(await source.next(100), [], "every post once");
+  source.rewind();
+  assert.equal((await source.next(100)).length, 2);
+  await assert.rejects(createSignalListeningDefinitionSourceV1({ query } as never, run({ planner: "topics_round_v1" })), /listening_plan_invalid/u);
+  await assert.rejects(createSignalListeningDefinitionSourceV1({ query } as never, run({ asks: "all" })), /listening_plan_invalid/u);
 });
