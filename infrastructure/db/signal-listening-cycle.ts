@@ -200,9 +200,10 @@ export async function finishSignalListeningCycleV1(database: Database, cycle: Pi
  * Sets a finished loop aside: the map goes back to the one the loop before it left, as if this one had not run. For a
  * loop whose result should not be built on. Nothing is deleted: the loop keeps its rounds, its answers and what it
  * spent, and its receipt says who set it aside, when and why. The map, the studies and the next loop read the last loop
- * that is `completed`, so a loop that is `canceled` is read by none of them. Only the last finished loop of the
- * workspace can be set aside, and not once something was built on it: a study that took its topics, or a correction a
- * person made to its map.
+ * that is `completed`, so a loop that is `canceled` is read by none of them: the map and its mentions, the export, a
+ * study's topics of the category and the catalog the next loop starts from all go through that one read, and nothing
+ * copies a loop's topics anywhere else. Only the last finished loop of the workspace can be set aside, and not once
+ * something was built on it: a study that took its topics or is in flight, or a correction a person made to its map.
  */
 export async function setAsideSignalListeningCycleV1(args: { database: Database; workspace_id: string; actor_user_id: string; cycle_id: string; reason: string }) {
   if (!uuid.test(args.cycle_id) || typeof args.reason !== "string" || args.reason.trim().length < 8 || args.reason.length > 500) fail("listening_request_invalid", 422);
@@ -218,7 +219,10 @@ export async function setAsideSignalListeningCycleV1(args: { database: Database;
     if (cycle.status !== "completed" || !cycle.last) fail("listening_cycle_not_the_last_finished");
     if ((await client.query(`SELECT 1 FROM signal_listening_cycles WHERE workspace_id=$1 AND status IN('queued','running')
       UNION ALL SELECT 1 FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running') LIMIT 1`, [args.workspace_id])).rows.length) fail("listening_run_active");
-    if ((await client.query("SELECT 1 FROM signal_studies WHERE workspace_id=$1 AND state#>>'{category_topics,cycle_id}'=$2 LIMIT 1", [args.workspace_id, cycle.id])).rows.length) {
+    // A study takes the topics of the category from the last finished loop when it starts: one that already did, or one
+    // in flight that may be about to, was built on this loop.
+    if ((await client.query(`SELECT 1 FROM signal_studies WHERE workspace_id=$1 AND (state#>>'{category_topics,cycle_id}'=$2 OR status IN('queued','running')) LIMIT 1`,
+      [args.workspace_id, cycle.id])).rows.length) {
       fail("listening_cycle_in_use");
     }
     if ((await client.query("SELECT 1 FROM signal_listening_human_edits WHERE workspace_id=$1 AND created_at>=$2::timestamptz LIMIT 1", [args.workspace_id, cycle.completed_at])).rows.length) {

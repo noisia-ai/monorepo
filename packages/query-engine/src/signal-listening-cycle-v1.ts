@@ -65,7 +65,11 @@ export type SignalListeningCyclePolicyV1 = {
     /** From this round on, a topic the previous review created from orphans whose own members fit it less than `floor` is
      * taken out of the round before it is measured, so it is never published. Absent: new topics are only measured. From
      * round 2, the first one a new topic is in, no loop can end with a new topic under the floor, whatever stops it. */
-    withdraw_new_from_round?: number };
+    withdraw_new_from_round?: number;
+    /** A new topic whose own members nobody judged (the budget of the round ended, the call failed, or the round had no
+     * room to judge at all) is taken out like one under the floor: a topic is not published on the classifier's word
+     * alone. Absent: unknown purity withdraws nothing (the first loops of R19). */
+    withdraw_unjudged_new?: true };
   stop: { max_rounds: 3 | 4; min_improvement: number;
     /** What stagnation is measured on. `orphans` (or absent): roots without any topic, as in cycles before R19.
      * `without_category_topic`: roots without a topic of domain category or adjacent, so a round that gives an
@@ -103,8 +107,8 @@ export const SIGNAL_LISTENING_ROUND_LIMIT_V1 = 4;
  * afterwards, they fit as well as members. Batches stayed with a third of their posts fitting, because the members of
  * their topic fit no better. And a new topic whose own members did not fit it was only measured. So: a call reserves
  * about what it costs and the round leaves room for every batch; a batch stays only at the floor or above, and no worse
- * than its control; a new topic under the floor leaves in the first round it is in; and the judge reads the post, not
- * its first 240 characters. */
+ * than its control; a new topic under the floor, or one nobody could judge, leaves in the first round it is in; and
+ * the judge reads the post, not its first 240 characters. */
 export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePolicyV1> = Object.freeze({
   contract_version: "signal-listening-cycle-policy-v1", approval: 0.85, probable: 0.7, candidates_per_root: 4,
   twin: { min_jointly_asked: 20, min_jointly_approved: 10, jaccard: 0.2, coapproval: 0.4, overlap_of_smaller: 0.5, max_pairs: 80,
@@ -114,7 +118,7 @@ export const SIGNAL_LISTENING_CYCLE_POLICY_V1: Readonly<SignalListeningCyclePoli
     loose_cohesion: 0.55, examples_loose: 16, disposition_coverage: 0.8 },
   placement: { min_probability: 0.5, options: 3 },
   purity: { sample: 15, max_drop: 0.05, floor: 0.7, absolute_floor: true as const, text_chars: 700, posts_per_call: 90,
-    round_reserve_micro_usd: 1_500_000, call_reserve_micro_usd: 100_000, withdraw_new_from_round: 2 },
+    round_reserve_micro_usd: 1_500_000, call_reserve_micro_usd: 100_000, withdraw_new_from_round: 2, withdraw_unjudged_new: true as const },
   stop: { max_rounds: 4 as const, min_improvement: 0.01, improvement_on: "without_category_topic" as const },
 });
 /** How many examples an orphan group of this cohesion is shown with. */
@@ -202,7 +206,7 @@ export type SignalListeningPlacementEvidenceV1 = {
   withdrawn?: string[]; withdrawal_refused?: string[];
 };
 export type SignalListeningPurityReasonV1 = "fits_like_control" | "fits_floor" | "below_control" | "below_floor" | "not_judged" | "unchecked" | "measured"
-  | "new_below_floor";
+  | "new_below_floor" | "new_not_judged";
 export type SignalListeningPurityTopicV1 = {
   topic_key: string;
   /** `placed`: a topic that received placed posts. `new`: a topic created from orphans in the review before this round. */
@@ -213,7 +217,8 @@ export type SignalListeningPurityTopicV1 = {
   sample_yes_rate: number | null; control_yes_rate: number | null;
   /** Whether the placed batch stays. Null for a new topic: it is measured, not decided. */
   kept: boolean | null; reason: SignalListeningPurityReasonV1;
-  /** A topic the previous review created whose own members fit it under the floor: taken out of the round, never published. */
+  /** A topic the previous review created whose own members fit it under the floor, or that nobody judged when the rule
+   * asks for a judge: taken out of the round, never published. */
   withdrawn?: true;
 };
 export type SignalListeningPurityEvidenceV1 = {
@@ -556,10 +561,12 @@ export function decideSignalListeningPurityV1(args: { policy: NonNullable<Signal
     const sample = tally(topic.topic_key, "sample"), control = tally(topic.topic_key, "control");
     const sample_yes_rate = rate(sample), control_yes_rate = rate(control);
     const base = { topic_key: topic.topic_key, kind: topic.kind, members: topic.members, placed: topic.placed, sample, control, sample_yes_rate, control_yes_rate };
-    // A topic that is only the category takes posts of every theme: its own members show it. Unknown purity withdraws nothing.
+    // A topic that is only the category takes posts of every theme: its own members show it. Unknown purity withdraws
+    // nothing unless the rule asks every new topic for a judge.
     const own = topic.kind === "new" ? sample_yes_rate : control_yes_rate, from = args.policy.withdraw_new_from_round;
-    if (topic.created && from !== undefined && (args.round_no ?? 0) >= from && own !== null && own < args.policy.floor) {
-      return { ...base, kept: false, reason: "new_below_floor", withdrawn: true };
+    if (topic.created && from !== undefined && (args.round_no ?? 0) >= from) {
+      if (own !== null && own < args.policy.floor) return { ...base, kept: false, reason: "new_below_floor", withdrawn: true };
+      if (own === null && args.policy.withdraw_unjudged_new) return { ...base, kept: false, reason: "new_not_judged", withdrawn: true };
     }
     if (topic.kind === "new") return { ...base, kept: null, reason: "measured" };
     if (sample_yes_rate === null) return { ...base, kept: false, reason: "not_judged" };

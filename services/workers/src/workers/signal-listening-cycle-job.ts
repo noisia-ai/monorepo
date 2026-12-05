@@ -124,7 +124,23 @@ export async function placeListeningOrphansV1(args: { database: Database; cycle:
   const done = (round.review as { placement?: ListeningPlacementRecordV1 } | null)?.placement;
   if (done) return done;
   const scan = await scanSignalListeningPlacementsV1(database, cycle, round, args.heartbeat);
-  if (!scan) return null;
+  if (!scan) {
+    // A round that had no room to judge what it places judges nothing, and so cannot judge the topics the last review
+    // created either. When the rule asks every new topic for a judge they leave the round here, before it is measured,
+    // so a loop that ends on this round does not publish a topic nobody read.
+    const rule = cycle.policy.placement ? cycle.policy.purity : undefined, from = rule?.withdraw_new_from_round;
+    const known = new Set((args.previous?.catalog ?? []).map(topic => topic.topic_key));
+    const unread = rule?.withdraw_unjudged_new && from !== undefined && round.round_no >= from && args.previous
+      ? round.catalog.filter(topic => !known.has(topic.topic_key) && topic.orphan_group_keys.length && !topic.source_topic_keys.length).map(topic => topic.topic_key).sort() : [];
+    if (!unread.length) return null;
+    const applied = await applySignalListeningPlacementsV1(database, cycle, round, { kept: [], dropped: [], withdraw: unread, record: {
+      placement: { eligible: 0, chose_topic: 0, chose_none: 0, unanswered: 0, already_member: 0, kept: 0, dropped: 0, not_judged: { topics: 0, placed: 0 }, topics: [] },
+      purity: { calls: 0, failed_calls: 0, cost_micro_usd: 0, map_purity_before: null, map_purity_after: null, topics: unread.map(topic_key => ({ topic_key, kind: "new" as const,
+        members: 0, placed: 0, sample: { judged: 0, yes: 0, partial: 0 }, control: { judged: 0, yes: 0, partial: 0 }, sample_yes_rate: null, control_yes_rate: null,
+        kept: false, reason: "new_not_judged" as const, withdrawn: true as const })) } } });
+    if (applied.catalog) round.catalog = applied.catalog;
+    return applied.record;
+  }
   const byTopic = new Map<string, SignalListeningPlacementV1[]>();
   for (const placed of scan.placements) byTopic.set(placed.topic_key, [...(byTopic.get(placed.topic_key) ?? []), placed]);
   const counts = { eligible: scan.eligible, chose_topic: scan.chose_topic, chose_none: scan.chose_none, unanswered: scan.unanswered, already_member: scan.already_member };

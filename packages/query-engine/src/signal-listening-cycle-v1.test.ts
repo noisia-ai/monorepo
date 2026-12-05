@@ -569,8 +569,14 @@ test("a topic the last review created whose own members fit it under the floor i
   assert.equal(at(4, older).topics.some(topic => topic.withdrawn), false, "a policy without the rule withdraws nothing");
   // Without the rule the batch is decided on its own: six in ten fit, like its control, and that is under the floor.
   assert.deepEqual(at(4, older).topics.map(topic => [topic.topic_key, topic.kept, topic.reason]), [["general_talk", null, "measured"], ["refill", false, "below_floor"]]);
-  // A topic that was not created by the last review, or whose purity nobody could read, stays.
-  const kept = decideSignalListeningPurityV1({ policy: policy.purity!, items, verdicts: new Map(), round_no: 3, topics: [{ ...topics[0]!, created: true }, { ...topics[1]!, created: false }] });
-  assert.equal(kept.topics.some(topic => topic.withdrawn), false);
+  // A new topic nobody could judge is not published on the classifier's word alone: it leaves too. A topic the last
+  // review did not create stays, judged or not.
+  const unread = (purity = policy.purity!) => decideSignalListeningPurityV1({ policy: purity, items, verdicts: new Map(), round_no: 2,
+    topics: [{ ...topics[0]!, created: true }, { ...topics[1]!, created: false }] });
+  assert.deepEqual(unread().topics.map(topic => [topic.topic_key, topic.kept, topic.reason, topic.withdrawn ?? false]),
+    [["general_talk", false, "new_not_judged", true], ["refill", false, "not_judged", false]]);
+  // The first loops of R19 kept a new topic whose purity nobody could read.
+  assert.equal(unread({ ...policy.purity!, withdraw_unjudged_new: undefined }).topics.some(topic => topic.withdrawn), false);
+  assert.equal(policy.purity!.withdraw_unjudged_new, true);
   assert.deepEqual([policy.purity!.call_reserve_micro_usd, policy.purity!.round_reserve_micro_usd, policy.purity!.withdraw_new_from_round], [100_000, 1_500_000, 2]);
 });

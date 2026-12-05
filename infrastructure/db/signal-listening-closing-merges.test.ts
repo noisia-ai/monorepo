@@ -28,7 +28,7 @@ function store(found: Record<string, unknown> | null, has: { active?: boolean; s
   const query = async (sql: string, params: unknown[] = []) => {
     calls.push({ sql, params });
     const rows = sql.includes("brand_same_organization") ? [may] : sql.includes("FROM signal_listening_cycles cycle WHERE id=$1") ? (found ? [found] : [])
-      : sql.includes("status IN('queued','running')") ? (has.active ? [{ ok: 1 }] : []) : sql.includes("FROM signal_studies") ? (has.study ? [{ ok: 1 }] : [])
+      : sql.includes("FROM signal_studies") ? (has.study ? [{ ok: 1 }] : []) : sql.includes("status IN('queued','running')") ? (has.active ? [{ ok: 1 }] : [])
       : sql.includes("FROM signal_listening_human_edits") ? (has.edit ? [{ ok: 1 }] : []) : [];
     return { rows, rowCount: rows.length || 1 };
   };
@@ -66,6 +66,10 @@ test("a loop is not set aside when it is not the last finished one, or once some
   await no({ ...finished, status: "running" }, {}, "listening_cycle_not_the_last_finished");
   await no(finished, { active: true }, "listening_run_active");
   await no(finished, { study: true }, "listening_cycle_in_use");
+  // The same read finds a study in flight, which may be about to take the loop's topics.
+  const asked = store(finished);
+  await setAsideSignalListeningCycleV1({ database: asked.database, ...aside });
+  assert.match(asked.calls.find(call => call.sql.includes("FROM signal_studies"))!.sql, /state#>>'\{category_topics,cycle_id\}'=\$2 OR status IN\('queued','running'\)/u);
   await no(finished, { edit: true }, "listening_cycle_edited");
   await no(finished, {}, "listening_request_invalid", { reason: "short" });
   await no(finished, {}, "listening_request_invalid", { cycle_id: "not-a-uuid" });

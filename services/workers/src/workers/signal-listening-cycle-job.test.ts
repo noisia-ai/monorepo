@@ -53,11 +53,15 @@ const worded = (topic_key: string) => ({ topic_key, localization: { original_lan
   en: { name: topic_key, definition: `About ${topic_key}.` }, es: { name: topic_key, definition: `Sobre ${topic_key}.` } }, domain: "category" as const, theme_key: null,
   origin: "agent" as const, human_locked: false, source_topic_keys: [], orphan_group_keys: [] });
 const catalog = [worded("price"), worded("bitter")];
+/** The same map after a review that created `fresh` from an orphan group. */
+const withFresh = [...catalog, { ...worded("fresh"), orphan_group_keys: ["orphans_1"] }];
 const root = (name: string) => `00000000-0000-4000-8000-${Buffer.from(name).toString("hex").padStart(12, "0").slice(-12)}`, sha = (name: string) => Buffer.from(name.padEnd(32, "_")).toString("hex");
 const orphans = { price: ["a1", "a2", "a3"], bitter: ["b1", "b2"] } as Record<string, string[]>;
 const members = { price: ["m1", "m2", "m3"], bitter: ["n1", "n2", "n3"] } as Record<string, string[]>;
 
-function placementDatabase(options: { already_decided?: number; out_of_attempts?: boolean } = {}) {
+function placementDatabase(options: { already_decided?: number; out_of_attempts?: boolean;
+  /** Every orphan answers that none of its topics fits: the round places nothing. */ none?: boolean;
+  /** The round also holds `fresh`, a topic the last review created, with members of its own. */ fresh?: boolean } = {}) {
   const sent: Array<{ sql: string; params: unknown[] }> = [];
   const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
   const names = [...orphans.price!, ...orphans.bitter!];
@@ -65,16 +69,18 @@ function placementDatabase(options: { already_decided?: number; out_of_attempts?
   const route = (sql: string, params: unknown[]): unknown[] => {
     if (sql.startsWith("SELECT id FROM signal_listening_rounds")) return [{ id: "prev" }];
     if (sql.startsWith("SELECT configuration FROM")) return [{ configuration }];
-    if (sql.startsWith("SELECT topic_key,question_id::text FROM signal_listening_round_topics")) return [{ topic_key: "price", question_id: "11" }, { topic_key: "bitter", question_id: "12" }];
+    if (sql.startsWith("SELECT topic_key,question_id::text FROM signal_listening_round_topics")) return [{ topic_key: "price", question_id: "11" }, { topic_key: "bitter", question_id: "12" },
+      ...(options.fresh ? [{ topic_key: "fresh", question_id: "13" }] : [])];
+    if (sql.startsWith("SELECT catalog FROM signal_listening_rounds")) return [{ catalog: options.fresh ? withFresh : catalog }];
     if (sql.includes("FROM signal_mass_labeling_items item WHERE")) return pages++ ? [] : names.map((name, index) => ({ ordinal: index + 1, root_id: root(name), input_digest: `sha256:${sha(name)}` }));
     if (sql.includes("signal_mass_labeling_category_matches")) return (params[2] as string[]).map(root_id => ({ root_id }));
     if (sql.includes("FROM signal_listening_round_topics topic JOIN signal_listening_answers")) return names.flatMap(name => ["price", "bitter"].map(topic_key => ({
       round_id: (params[3] as string[])[0], root_id: root(name), topic_key, input_sha: sha(name), probability: topic_key === "price" ? 0.6 : 0.4, ok: false })));
     if (sql.startsWith("SELECT id::text,question_digest FROM signal_listening_questions")) return (params[1] as string[]).map(question_digest => ({ id: "500", question_digest }));
     if (sql.includes("choice,encode(input_sha,'hex') input_sha FROM signal_listening_answers")) return names.map(name => ({ root_id: root(name), question_id: "500",
-      choice: name.startsWith("a") ? "price" : "bitter", input_sha: sha(name) }));
-    if (sql.startsWith("WITH wanted AS")) return ["price", "bitter"].flatMap(topic_key => members[topic_key]!.map(name => ({ topic_key, members: topic_key === "price" ? 100 : 50,
-      root_id: root(name), text: `member ${name}` })));
+      choice: options.none ? "none" : name.startsWith("a") ? "price" : "bitter", input_sha: sha(name) }));
+    if (sql.startsWith("WITH wanted AS")) return (params[2] as string[]).flatMap(topic_key => (topic_key === "fresh" ? ["f1", "f2", "f3"] : members[topic_key] ?? []).map(name => ({ topic_key,
+      members: topic_key === "price" ? 100 : topic_key === "fresh" ? 40 : 50, root_id: root(name), text: `member ${name}` })));
     if (sql.startsWith("SELECT root_id::text root_id,left(text,$4::int) text")) return (params[2] as string[]).map(root_id => ({ root_id, text: `placed ${root_id}` }));
     if (sql.includes("purity_attempts") && sql.includes("RETURNING")) return options.out_of_attempts ? [] : [{ attempts: 1 }];
     if (sql.startsWith("SELECT 1 FROM signal_listening_cycles")) return [{ ok: 1 }];
@@ -94,14 +100,14 @@ const reserve = policy.purity!.call_reserve_micro_usd;
 const round = (review: Record<string, unknown> | null = null) => ({ id: "r2", cycle_id: "c1", workspace_id: "w1", round_no: 2, step: "asked", catalog, themes: [],
   evidence: null, orphan_groups: null, review, run_id: "run" }) as unknown as SignalListeningRoundV1;
 const previous = { ...round(), id: "prev", round_no: 1 } as unknown as SignalListeningRoundV1;
-/** A judge that says yes to members and to posts placed in price, and no to posts placed in bitter. */
+/** A judge that says yes to members and to posts placed in price, and no to posts placed in bitter and to everything in `fresh`. */
 function judge() {
   const calls: Array<{ system: string; payload: string }> = [];
   const reviewer: ListeningReviewerV1 = async request => {
     calls.push(request);
     const { posts } = JSON.parse(request.payload) as { posts: Array<{ id: string; topic: string; text: string }> };
     return { model: "claude-sonnet-4-6", usage: { input_tokens: 10_000, output_tokens: 1_000 },
-      output: { verdicts: posts.map(post => ({ id: post.id, fit: post.text.startsWith("placed") && post.topic === "bitter" ? "no" : "yes" })) } };
+      output: { verdicts: posts.map(post => ({ id: post.id, fit: post.topic === "fresh" || (post.text.startsWith("placed") && post.topic === "bitter") ? "no" : "yes" })) } };
   };
   return { calls, reviewer };
 }
@@ -231,4 +237,45 @@ test("a closing pass after an unchanged review is opened only if the balance lef
   assert.equal(short.result, "done");
   assert.ok(short.sent.some(sql => sql.startsWith("UPDATE signal_listening_rounds SET review=$2::jsonb") && sql.includes("step='reviewed'")), "the review is saved");
   assert.equal(short.sent.some(sql => sql.startsWith("INSERT INTO signal_listening_rounds")), false, "no settling round is opened");
+});
+
+// ---------- a new topic is judged before it is published, also when the round places nothing
+
+const freshRound = (review: Record<string, unknown> | null = null) => ({ ...round(review), catalog: withFresh }) as unknown as SignalListeningRoundV1;
+const withdrawn = (sent: Array<{ sql: string; params: unknown[] }>) => sent.find(item => item.sql.startsWith("DELETE FROM signal_listening_round_topics"))?.params[1];
+
+test("a round that places nothing still judges the topics the last review created, and takes out the one under the floor before it is measured", async () => {
+  const db = placementDatabase({ none: true, fresh: true }), { calls, reviewer } = judge();
+  const record = await placeListeningOrphansV1({ database: db.database, cycle, round: freshRound(), previous, reviewer, budget_micro_usd: 5_000_000 });
+  assert.deepEqual([record!.placement.chose_topic, record!.placement.chose_none, record!.placement.kept, record!.placement.topics], [0, 5, 0, []]);
+  assert.equal(calls.length, 1, "the new topic is judged on its own members although nothing was placed");
+  assert.deepEqual(JSON.parse(calls[0]!.payload).topics.map((topic: { key: string }) => topic.key), ["fresh"]);
+  assert.deepEqual(record!.purity!.topics.map(topic => [topic.topic_key, topic.kind, topic.reason, topic.withdrawn ?? false, topic.sample]),
+    [["fresh", "new", "new_below_floor", true, { judged: 3, yes: 0, partial: 0 }]]);
+  assert.deepEqual([withdrawn(db.sent), record!.placement.withdrawn], [["fresh"], ["fresh"]]);
+  // The catalog of the round is written without it: no read of the round, nor the published map, counts it.
+  const saved = db.sent.find(item => item.sql.startsWith("UPDATE signal_listening_rounds SET catalog="))!;
+  assert.deepEqual(JSON.parse(saved.params[1] as string).map((topic: { topic_key: string }) => topic.topic_key), ["price", "bitter"]);
+});
+
+test("a new topic nobody could judge is not published: without budget for its call, or in a round with no room to judge at all, it leaves", async () => {
+  // The budget of the round does not cover one call: nothing is judged, the batches are dropped unread and the new topic leaves.
+  const poor = placementDatabase({ fresh: true }), first = judge();
+  const unread = await placeListeningOrphansV1({ database: poor.database, cycle, round: freshRound(), previous, reviewer: first.reviewer, budget_micro_usd: reserve - 1 });
+  assert.equal(first.calls.length, 0);
+  assert.deepEqual(unread!.purity!.topics.filter(topic => topic.withdrawn).map(topic => [topic.topic_key, topic.reason]), [["fresh", "new_not_judged"]]);
+  assert.deepEqual([withdrawn(poor.sent), unread!.placement.not_judged], [["fresh"], { topics: 2, placed: 5 }]);
+  // The pass of the round ran without placing, because the budget had no room for the purity sample: no orphan was asked,
+  // nothing can be judged, and the topic the review created leaves without a call.
+  const off = placementDatabase({ fresh: true }), second = judge();
+  const closed = await placeListeningOrphansV1({ database: off.database, cycle, round: freshRound({ placement_off: "no_room_for_purity" }), previous, reviewer: second.reviewer, budget_micro_usd: 0 });
+  assert.equal(second.calls.length, 0);
+  assert.deepEqual(closed!.purity!.topics.map(topic => [topic.topic_key, topic.reason, topic.withdrawn ?? false]), [["fresh", "new_not_judged", true]]);
+  assert.deepEqual([withdrawn(off.sent), closed!.placement.withdrawn, closed!.placement.kept], [["fresh"], ["fresh"], 0]);
+  assert.equal(off.sent.some(item => isCharge(item.sql) || isBegin(item.sql)), false, "nothing is paid");
+  // A round like that with no new topic does nothing, as before; so does a loop without the rule.
+  assert.equal(await placeListeningOrphansV1({ database: placementDatabase().database, cycle, round: round({ placement_off: "no_room_for_purity" }), previous, reviewer: second.reviewer, budget_micro_usd: 0 }), null);
+  const older = { ...cycle, policy: { ...policy, purity: { ...policy.purity!, withdraw_unjudged_new: undefined } } } as unknown as SignalListeningCycleV1;
+  assert.equal(await placeListeningOrphansV1({ database: placementDatabase({ fresh: true }).database, cycle: older, round: freshRound({ placement_off: "no_room_for_purity" }), previous,
+    reviewer: second.reviewer, budget_micro_usd: 0 }), null);
 });
