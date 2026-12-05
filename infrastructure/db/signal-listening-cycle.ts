@@ -267,7 +267,8 @@ export async function chargeSignalListeningCycleV1(database: Database, cycle: Pi
  * was asked to choose between two topics for a post, that choice replaces the two separate answers. */
 const VALID = `valid AS MATERIALIZED (
   SELECT answer.root_id,topic.topic_key,COALESCE(decided.belongs,answer.probability>=$4::real) ok,
-    CASE WHEN decided.belongs IS NULL THEN answer.probability WHEN decided.belongs THEN 1::real ELSE 0::real END probability
+    CASE WHEN decided.belongs IS NULL THEN answer.probability WHEN decided.belongs THEN 1::real ELSE 0::real END probability,
+    answer.probability>=$4::real own
   FROM signal_listening_round_topics topic
   JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1
   JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.workspace_id=$1 AND item.root_id=answer.root_id
@@ -421,6 +422,30 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
         count(*) FILTER (WHERE in_figurative AND NOT in_category AND NOT in_adjacent)::int figurative_roots FROM held`,
       [...base, cycle.lexicon_revision, keysOf(topic => topic.domain === "category"), keysOf(topic => topic.domain === "adjacent"),
         keysOf(topic => topic.domain === "outside" && topic.from_outside_disposition === true)])).rows[0] ?? null : null;
+    // From the loops that check definitions on, the round also says what each mechanism of the loop gained, and what
+    // became of the posts a review set aside: sent to noise, or written for a topic that was not created. Both keep
+    // counting as orphans; the count without the noise is given beside the usual one, never instead of it.
+    const earlier = round.catalog && policy.definition_check ? (await client.query<{ round_no: number; keys: string[] | null;
+      groups: Array<{ group_key: string; disposition: string | null; applied: boolean; reason?: string }> | null; members: Record<string, string[]> | null }>(
+      `SELECT round_no,(SELECT array_agg(topic->>'topic_key') FROM jsonb_array_elements(catalog) topic) keys,review#>'{dispositions,groups}' groups,
+         (SELECT jsonb_object_agg(listed->>'group_key',listed->'members') FROM jsonb_array_elements(COALESCE(orphan_groups,'[]'::jsonb)) listed WHERE listed ? 'members') members
+       FROM signal_listening_rounds WHERE cycle_id=(SELECT cycle_id FROM signal_listening_rounds WHERE id=$1) AND round_no<=$2 ORDER BY round_no`, [round.id, round.round_no])).rows : null;
+    const uncreatedReasons = new Set(["undescribable", "too_small_to_validate", "not_answered"]);
+    const setAside = (test: (group: { disposition: string | null; applied: boolean; reason?: string }) => boolean) => {
+      const groups = (earlier ?? []).flatMap(row => (row.groups ?? []).filter(test).map(group => row.members?.[group.group_key] ?? []));
+      return { groups: groups.length, roots: [...new Set(groups.flat())] };
+    };
+    const noise = earlier ? setAside(group => group.disposition === "noise" && group.applied) : null;
+    const uncreated = earlier ? setAside(group => !group.applied && uncreatedReasons.has(group.reason ?? "")) : null;
+    const started = new Set(earlier?.[0]?.keys ?? []), fresh = earlier ? catalog.map(topic => topic.topic_key).filter(key => !started.has(key)) : [];
+    const mechanisms = earlier ? (await client.query<{ by_placement: number; by_new_topics: number; noise_orphans: number; uncreated_orphans: number }>(`WITH ${VALID}, ${CATEGORY},
+      held AS (SELECT category.root_id,COALESCE(bool_or(valid.ok),false) placed,COALESCE(bool_or(valid.ok AND valid.own AND NOT valid.topic_key=ANY($6::text[])),false) own_before,
+          COALESCE(bool_or(valid.ok AND valid.own AND valid.topic_key=ANY($6::text[])),false) own_new,COALESCE(bool_or(valid.ok AND NOT valid.own),false) by_decision
+        FROM category LEFT JOIN valid USING(root_id) GROUP BY 1)
+      -- by_placement: holds a topic only because the loop decided so, against no answer of its own that reaches the line.
+      SELECT count(*) FILTER (WHERE by_decision AND NOT own_before AND NOT own_new)::int by_placement,count(*) FILTER (WHERE own_new AND NOT own_before)::int by_new_topics,
+        count(*) FILTER (WHERE NOT placed AND root_id=ANY($7::uuid[]))::int noise_orphans,count(*) FILTER (WHERE NOT placed AND root_id=ANY($8::uuid[]))::int uncreated_orphans FROM held`,
+      [...base, cycle.lexicon_revision, fresh, noise!.roots, uncreated!.roots])).rows[0] ?? null : null;
     await client.query("COMMIT");
     const evidence: SignalListeningCycleEvidenceV1 = { round: round.round_no, roots: population.roots, category_roots: population.category_roots,
       orphan_roots: population.orphan_roots, orphan_rate: population.category_roots ? population.orphan_roots / population.category_roots : null,
@@ -440,6 +465,11 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
           without_category_topic_rate: share(population.category_roots - domains.placed_roots, population.category_roots),
           figurative_roots: domains.figurative_roots, literal_category_roots: literal, literal_orphan_rate: share(population.orphan_roots, literal) };
       })() : {}),
+      ...(mechanisms && noise && uncreated ? { gained: { by_placement: mechanisms.by_placement, by_new_topics: mechanisms.by_new_topics, new_topics: fresh.length },
+        set_aside: { noise: { groups: noise.groups, roots: noise.roots.length, still_orphans: mechanisms.noise_orphans },
+          uncreated: { groups: uncreated.groups, roots: uncreated.roots.length, still_orphans: mechanisms.uncreated_orphans } },
+        orphan_roots_without_noise: population.orphan_roots - mechanisms.noise_orphans,
+        orphan_rate_without_noise: population.category_roots ? (population.orphan_roots - mechanisms.noise_orphans) / population.category_roots : null } : {}),
       ...(placed?.placement ? { placement: placed.placement } : {}), ...(placed?.purity ? { purity: placed.purity } : {}) };
     await database.query("UPDATE signal_listening_rounds SET evidence=$2::jsonb,step='measured',updated_at=now() WHERE id=$1 AND step='asked'", [round.id, JSON.stringify(evidence)]);
     return evidence;
@@ -989,6 +1019,168 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
           if (!pending.length && !choosing.length && !placed.length) continue;
           const asked = [...pending.map(topic_key => questions.get(topic_key)!), ...choosing.map(pair => pair.question), ...placed]
             .map((question, index) => ({ ...question, request_key: `q${index}` }));
+          items.push({ root_id: row.root_id, input_digest: row.input_digest, questions: asked,
+            request: { model: configuration.model, state: row.text, questions: Object.fromEntries(asked.map(question => [question.request_key, question.wire])) } });
+        }
+        if (items.length) return items;
+      }
+    },
+  };
+}
+
+// ---------- checking the definition of a new topic against the classifier, before the topic is created
+
+/** One definition to ask: the topic it would create, its wording in the language questions are asked in, and the posts to ask. */
+export type SignalListeningDefinitionAskV1 = { topic_key: string; wording: { name: string; definition: string }; roots: string[] };
+export type SignalListeningDefinitionPlanV1 = { planner: "topics_definition_v1"; round_id: string; pass: 1 | 2; input_usd_per_mtok: number; asks: SignalListeningDefinitionAskV1[] };
+/** The question a definition is asked with: the one the topic will be asked with if it is created, so those answers are reused. */
+const definitionQuestion = (configuration: SignalListeningConfigurationV1, ask: Pick<SignalListeningDefinitionAskV1, "topic_key" | "wording">) =>
+  compileSignalListeningConfigurationV1(configuration).topic(ask.topic_key, ask.wording);
+/** What a round keeps of its definition check, under `review.definitions`. Each part is stored before the next begins. */
+export type SignalListeningDefinitionStateV1 = { runs?: Record<string, string>; charged?: Record<string, true>;
+  /** The paid rewrite, stored and charged before it is used. Absent when no definition failed, or none was rewritten yet. */
+  rewrite?: { model?: string; usage?: unknown; cost_micro_usd: number; output?: unknown; error?: string; topics: string[] };
+  /** Written last: the mark that the check is done. */
+  result?: Record<string, unknown> };
+export const signalListeningDefinitionStateV1 = (round: Pick<SignalListeningRoundV1, "review">): SignalListeningDefinitionStateV1 =>
+  ((round.review as { definitions?: SignalListeningDefinitionStateV1 } | null)?.definitions ?? {});
+/**
+ * Queues one classifier pass of the definition check of a round, once: its id is kept with the round, so a loop that
+ * restarts finds it and asks nothing again. The questions are registered here.
+ */
+export async function requestSignalListeningDefinitionPassV1(database: Database, cycle: SignalListeningCycleV1, round: Pick<SignalListeningRoundV1, "id">,
+  pass: 1 | 2, asks: SignalListeningDefinitionAskV1[], cap_micro_usd: number): Promise<{ run_id: string }> {
+  return shared.transaction(database, async client => {
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
+      throw new Error("listening_cycle_lease_lost");
+    }
+    const current = (await client.query<{ run_id: string | null }>("SELECT review#>>ARRAY['definitions','runs',$2::text] run_id FROM signal_listening_rounds WHERE id=$1 AND step='regrouped' FOR UPDATE",
+      [round.id, String(pass)])).rows[0];
+    if (!current) throw new Error("listening_round_unavailable");
+    if (current.run_id) return { run_id: current.run_id };
+    const configuration = await readSignalListeningCycleConfigurationV1(client, cycle);
+    await ensureSignalListeningQuestionsV1(client, cycle.workspace_id, configuration.model, asks.map(ask => definitionQuestion(configuration, ask)));
+    const plan: SignalListeningDefinitionPlanV1 = { planner: "topics_definition_v1", round_id: round.id, pass, input_usd_per_mtok: SIGNAL_LISTENING_DEFAULT_PRICE_V1, asks };
+    const run_id = randomUUID();
+    await client.query("INSERT INTO signal_listening_runs(id,workspace_id,kind,plan,cap_micro_usd) VALUES($1,$2,'topics_round',$3::jsonb,$4)",
+      [run_id, cycle.workspace_id, JSON.stringify(plan), Math.max(1, Math.floor(cap_micro_usd))]);
+    await client.query(`UPDATE signal_listening_rounds SET review=jsonb_set(jsonb_set(jsonb_set(COALESCE(review,'{}'::jsonb),'{definitions}',COALESCE(review->'definitions','{}'::jsonb),true),
+        '{definitions,runs}',COALESCE(review#>'{definitions,runs}','{}'::jsonb),true),ARRAY['definitions','runs',$2::text],to_jsonb($3::text),true),updated_at=now() WHERE id=$1`,
+      [round.id, String(pass), run_id]);
+    return { run_id };
+  });
+}
+/** Looks at a pass of the definition check. When it stops, what it spent is charged to the cycle, once. */
+export async function settleSignalListeningDefinitionPassV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
+  round: Pick<SignalListeningRoundV1, "id">, pass: 1 | 2, run_id: string): Promise<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number }> {
+  return shared.transaction(database, async client => {
+    const run = (await client.query<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number }>(
+      "SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done FROM signal_listening_runs WHERE id=$1", [run_id])).rows[0];
+    if (!run) throw new Error("listening_round_run_unavailable");
+    if (run.status === "queued" || run.status === "running") return run;
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
+      throw new Error("listening_cycle_lease_lost");
+    }
+    const settled = await client.query(`UPDATE signal_listening_rounds SET review=jsonb_set(jsonb_set(review,'{definitions,charged}',COALESCE(review#>'{definitions,charged}','{}'::jsonb),true),
+        ARRAY['definitions','charged',$2::text],'true'::jsonb,true),updated_at=now()
+      WHERE id=$1 AND step='regrouped' AND NOT COALESCE(review#>'{definitions,charged}','{}'::jsonb) ? $2::text`, [round.id, String(pass)]);
+    if (settled.rowCount === 1) await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1",
+      [cycle.id, Math.ceil(run.spent_micro_usd)]);
+    return run;
+  });
+}
+/** Stores the paid rewrite with the round and charges it, once, before anything is built on it. */
+export async function recordSignalListeningRewriteV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
+  round: Pick<SignalListeningRoundV1, "id">, rewrite: NonNullable<SignalListeningDefinitionStateV1["rewrite"]>) {
+  await shared.transaction(database, async client => {
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
+      throw new Error("listening_cycle_lease_lost");
+    }
+    const stored = await client.query(`UPDATE signal_listening_rounds SET review=jsonb_set(jsonb_set(COALESCE(review,'{}'::jsonb),'{definitions}',COALESCE(review->'definitions','{}'::jsonb),true),
+        '{definitions,rewrite}',$2::jsonb,true),updated_at=now() WHERE id=$1 AND step='regrouped' AND review#>'{definitions,rewrite}' IS NULL`, [round.id, JSON.stringify(rewrite)]);
+    if (stored.rowCount === 1) await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1",
+      [cycle.id, Math.ceil(rewrite.cost_micro_usd)]);
+  });
+}
+/** Stores what the definition check decided with the round: the mark that the check is done. */
+export async function recordSignalListeningDefinitionResultV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
+  round: Pick<SignalListeningRoundV1, "id">, result: Record<string, unknown>) {
+  await shared.transaction(database, async client => {
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
+      throw new Error("listening_cycle_lease_lost");
+    }
+    await client.query(`UPDATE signal_listening_rounds SET review=jsonb_set(jsonb_set(COALESCE(review,'{}'::jsonb),'{definitions}',COALESCE(review->'definitions','{}'::jsonb),true),
+        '{definitions,result}',$2::jsonb,true),updated_at=now() WHERE id=$1 AND step='regrouped'`, [round.id, JSON.stringify(result)]);
+  });
+}
+export type SignalListeningDefinitionAnswersV1 = { asked: number; approved: number; accepted: Array<{ text: string; probability: number }>;
+  rejected: Array<{ text: string; probability: number }> };
+/**
+ * How the classifier answered each definition over its posts: how many were answered on the text as it is, how many
+ * reached the approval line, and a few of each side with their probability, most telling first (the surest accepted,
+ * the closest rejected). Read only.
+ */
+export async function readSignalListeningDefinitionAnswersV1(database: Database, cycle: SignalListeningCycleV1, asks: SignalListeningDefinitionAskV1[], shown: number):
+  Promise<Map<string, SignalListeningDefinitionAnswersV1>> {
+  const found = new Map<string, SignalListeningDefinitionAnswersV1>();
+  if (!asks.length) return found;
+  const configuration = await readSignalListeningCycleConfigurationV1(database, cycle);
+  const digests = asks.map(ask => definitionQuestion(configuration, ask).question_digest), ids = await questionIdsOf(database, cycle.workspace_id, digests);
+  for (const [index, ask] of asks.entries()) {
+    const question_id = ids.get(digests[index]!);
+    if (question_id === undefined || !ask.roots.length) { found.set(ask.topic_key, { asked: 0, approved: 0, accepted: [], rejected: [] }); continue; }
+    const rows = (await database.query<{ probability: number; text: string }>(`SELECT answer.probability::float8 probability,left(item.text,$5::int) text
+      FROM signal_listening_answers answer
+      JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
+      WHERE answer.workspace_id=$1 AND answer.question_id=$3 AND answer.root_id=ANY($4::uuid[]) AND answer.probability IS NOT NULL ORDER BY answer.probability DESC,answer.root_id`,
+      [cycle.workspace_id, cycle.base_map_id, question_id, ask.roots, cycle.policy.purity?.text_chars ?? cycle.policy.excerpt_chars])).rows;
+    const accepted = rows.filter(row => row.probability >= cycle.policy.approval), rejected = rows.filter(row => row.probability < cycle.policy.approval);
+    found.set(ask.topic_key, { asked: rows.length, approved: accepted.length, accepted: accepted.slice(0, shown).map(row => ({ text: row.text, probability: row.probability })),
+      rejected: rejected.slice(0, shown).map(row => ({ text: row.text, probability: row.probability })) });
+  }
+  return found;
+}
+/** Source of a `topics_definition_v1` run: each post of a sample is asked the definitions it is a sample of. Cached answers on the same text are never asked again. */
+export async function createSignalListeningDefinitionSourceV1(database: Database, run: Pick<SignalListeningRunV1, "id" | "workspace_id" | "plan">) {
+  const plan = run.plan as unknown as SignalListeningDefinitionPlanV1;
+  if (plan.planner !== "topics_definition_v1" || !uuid.test(plan.round_id) || !Number.isFinite(plan.input_usd_per_mtok) || plan.input_usd_per_mtok <= 0 || !Array.isArray(plan.asks)) {
+    throw new Error("listening_plan_invalid");
+  }
+  const scope = (await database.query<{ base_map_id: string; configuration_id: string; workspace_id: string }>(
+    `SELECT cycle.base_map_id,cycle.configuration_id,cycle.workspace_id FROM signal_listening_rounds round JOIN signal_listening_cycles cycle ON cycle.id=round.cycle_id
+     WHERE round.id=$1 AND round.workspace_id=$2`, [plan.round_id, run.workspace_id])).rows[0];
+  if (!scope) throw new Error("listening_plan_unavailable");
+  const configuration = await readSignalListeningCycleConfigurationV1(database, scope);
+  const questions = plan.asks.map(ask => definitionQuestion(configuration, ask));
+  const ids = await questionIdsOf(database, run.workspace_id, questions.map(question => question.question_digest));
+  // Which definitions each post is a sample of, and every post once, in a stable order.
+  const wanted = new Map<string, number[]>();
+  plan.asks.forEach((ask, index) => { for (const root of ask.roots) { const list = wanted.get(root); if (list) list.push(index); else wanted.set(root, [index]); } });
+  const roots = [...wanted.keys()].sort();
+  let cursor = 0;
+  return {
+    model: configuration.model, input_usd_per_mtok: plan.input_usd_per_mtok,
+    rewind() { cursor = 0; },
+    async next(limit: number): Promise<SignalListeningItemV1[]> {
+      for (;;) {
+        const page = roots.slice(cursor, cursor + limit);
+        if (!page.length) return [];
+        cursor += page.length;
+        const rows = (await database.query<{ root_id: string; input_digest: string; text: string }>(`SELECT root_id::text root_id,input_digest,text FROM signal_mass_labeling_items
+          WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[]) ORDER BY root_id`, [run.workspace_id, scope.base_map_id, page])).rows;
+        const digests = new Map(rows.map(row => [row.root_id, row.input_digest])), answered = new Map<string, Set<number>>();
+        if (ids.size) for (const answer of (await database.query<{ root_id: string; question_id: string; input_sha: string }>(
+          `SELECT root_id::text root_id,question_id::text,encode(input_sha,'hex') input_sha FROM signal_listening_answers
+           WHERE workspace_id=$1 AND root_id=ANY($2::uuid[]) AND question_id=ANY($3::bigint[])`, [run.workspace_id, page, [...ids.values()]])).rows) {
+          if (`sha256:${answer.input_sha}` !== digests.get(answer.root_id)) continue;
+          const set = answered.get(answer.root_id); if (set) set.add(Number(answer.question_id)); else answered.set(answer.root_id, new Set([Number(answer.question_id)]));
+        }
+        const items: SignalListeningItemV1[] = [];
+        for (const row of rows) {
+          const done = answered.get(row.root_id);
+          const asked = (wanted.get(row.root_id) ?? []).map(index => questions[index]!).filter(question => !done?.has(ids.get(question.question_digest) ?? -1))
+            .map((question, index) => ({ ...question, request_key: `q${index}` }));
+          if (!asked.length) continue;
           items.push({ root_id: row.root_id, input_digest: row.input_digest, questions: asked,
             request: { model: configuration.model, state: row.text, questions: Object.fromEntries(asked.map(question => [question.request_key, question.wire])) } });
         }
