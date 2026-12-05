@@ -323,7 +323,7 @@ test("with countries the request named, a post stays with proof of the market, o
   assert.deepEqual(call.params.slice(10), [["NZ"], SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify(pagesKept), 13, 0.7, JSON.stringify({ "tiktok.com/@local": true }), ["seltzer"]]);
 });
 
-test("the pass of the market asks only the posts nobody places, only where they are; the three questions go to the cut the market leaves", async () => {
+test("a chosen market asks the posts nobody places where they are in a pass of its own; a market that labels asks it with the three questions", async () => {
   const row = (root_id: string, ask_market: boolean) => ({ root_id, input_digest: `sha256:${"0".repeat(64)}`, text: "text", ask_market });
   const source = (kept: SignalStudyV1, planner: string) => {
     const made = fake(call => call.sql.includes("FROM signal_studies WHERE id=$1") ? [kept] : call.sql.includes("FROM signal_study_motives") ? []
@@ -334,18 +334,19 @@ test("the pass of the market asks only the posts nobody places, only where they 
   };
   const labels = (items: Array<{ questions: Array<{ label: string }> }>) => items.map(item => item.questions.map(question => question.label.split(":").at(-1)!.replace(/^study_(?!market)/u, "")));
   const read = (calls: Call[]) => calls.find(call => call.sql.startsWith("SELECT item.root_id,item.input_digest,item.text"))!;
-  for (const who of ["brand", "request"] as const) {
-    // The pass of the market runs before anything was worked out: it reads every post of the cut before its market.
-    const market = source(study38(who), "study_market_v1"), items = await (await market.created).next(100);
-    assert.match(read(market.calls).sql, /true ask_market FROM \(SELECT consumer\.root_id,COALESCE\(place\.provider,place\.page_country\) IS NULL ask_market FROM/u, who);
-    assert.match(read(market.calls).sql, /WHERE included\.ask_market AND/u);
-    assert.doesNotMatch(read(market.calls).sql, /market\.choice/u);
-    assert.deepEqual(labels(items as never), [["study_market"], ["study_market"]], "one question, where the writer is");
-  }
-  // The country as a label: the three questions go to every post, and the market is not asked with them again.
+  // Countries the request named: the pass of the market runs before anything was worked out. It reads every post of the
+  // cut before its market and asks those nobody places one question.
+  const market = source(study38("request"), "study_market_v1"), items = await (await market.created).next(100);
+  assert.match(read(market.calls).sql, /true ask_market FROM \(SELECT consumer\.root_id,COALESCE\(place\.provider,place\.page_country\) IS NULL ask_market FROM/u);
+  assert.match(read(market.calls).sql, /WHERE included\.ask_market AND/u);
+  assert.doesNotMatch(read(market.calls).sql, /market\.choice/u);
+  assert.deepEqual(labels(items as never), [["study_market"], ["study_market"]], "one question, where the writer is");
+  // The country as a label: the answer decides nothing, so the question rides with the three and each text is sent once.
+  // Every post is asked the three; the one nobody places is asked where its writer is too. There is no pass of the market.
   const labelled = source(study38("brand"), "study_axes_v1");
-  assert.deepEqual(labels(await (await labelled.created).next(100) as never), [["direction", "target", "use"], ["direction", "target", "use"]]);
-  assert.doesNotMatch(read(labelled.calls).sql, /market\.choice/u);
+  assert.deepEqual(labels(await (await labelled.created).next(100) as never), [["direction", "target", "use", "study_market"], ["direction", "target", "use"]]);
+  assert.doesNotMatch(read(labelled.calls).sql, /market\.choice/u, "and nothing leaves the cut for the answer");
+  await assert.rejects(source(study38("brand"), "study_market_v1").created, /listening_plan_invalid/u);
   // Countries the request named: the three questions wait for what the pass of the market found, and go to the cut it leaves.
   await assert.rejects(source(study38("request"), "study_axes_v1").created, /study_market_not_placed/u);
   const chosen = source(study38("request", { market_local: local }), "study_axes_v1");
@@ -390,10 +391,10 @@ test("the receipt of a market that labels says where every post is and that none
   const spread = { in_market: { provider: 10, page: 3, answer: 6 }, elsewhere: { provider: 5, page: 2, answer: 5 }, no_signal: { answer: 7, elsewhere_unsure: 9, not_asked: 8 } };
   const head = { countries: ["NZ"], names: ["New Zealand"], page_min_known: 2, page_min_share: 0.8, elsewhere_min: 0.7, left_countries: { PT: 6, AU: 1 }, pages: null, provider: null, confirmed: false };
   const runs = { runs: { "study_market_v1:1": "00000000-0000-4000-8000-0000000000b1" } };
+  // Where the country is only a label the question of the market rode with the three: there is no pass of its own to report.
   const label = fake(answers(rows));
-  assert.deepEqual(await countSignalStudyMarketV1(label.database, study38("brand", runs)), { ...head, source: "brand", mode: "label", distribution: spread,
-    stayed: { provider: 10, page: 3, in_market: 6, no_signal: 7, elsewhere_unsure: 9, not_asked: 8, placed_elsewhere: 12 }, left: { provider: 0, page: 0, elsewhere: 0 },
-    pass: { posts: 35, spent_micro_usd: 1234 } });
+  assert.deepEqual(await countSignalStudyMarketV1(label.database, study38("brand")), { ...head, source: "brand", mode: "label", distribution: spread,
+    stayed: { provider: 10, page: 3, in_market: 6, no_signal: 7, elsewhere_unsure: 9, not_asked: 8, placed_elsewhere: 12 }, left: { provider: 0, page: 0, elsewhere: 0 } });
   const read = label.calls.find(call => call.sql.includes("SELECT place.provider,place.page_country,COALESCE"))!;
   assert.doesNotMatch(read.sql, /local_page|local_term/u);
   assert.equal(read.params.length, 15);

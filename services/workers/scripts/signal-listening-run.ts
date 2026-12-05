@@ -16,6 +16,8 @@
  *   cycle-status --cycle <uuid>                                          rounds, signals and spending of a loop
  *   cycle-local  --cycle <uuid> [--steps <n>]                            advance a loop in this process (no JEV pass)
  *   study    --workspace <uuid> --actor <uuid> --name <text> --subject-file <json> --cap-usd <n> [--lexicon-file <json>]   queue a study
+ *   study-recount --workspace <uuid> --actor <uuid> --study <uuid> --name <text> --cap-usd <n> [--template r16b-v3.7 | --default-template] [--direction-lines-file <json>]
+ *                                                                        count a finished study again without asking anything
  *   study-status --study <uuid>                                          steps, counts and spending of a study
  *   study-local  --study <uuid> [--steps <n>]                            advance a study in this process (no JEV pass)
  *   study-requeue --study <uuid>                                         put a failed study back in the queue; paid steps are kept
@@ -35,7 +37,7 @@ import {
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
 } from "@noisia/db";
-import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } from "@noisia/query-engine";
+import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1 } from "../src/providers/jev-paced-client";
 import { createListeningRawStoreV1, processSignalListeningRunV1, readListeningJevSettingsV1 } from "../src/workers/signal-listening-job";
@@ -82,6 +84,12 @@ async function cycleStatus(cycle_id: string) {
 }
 
 /** Counts and decisions only: no post text, no brand name and no motive wording is printed. */
+/** The template a recount names by its version. Only those a finished study can be counted again with. */
+function recountTemplate(version: string) {
+  const known = [SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8].find(template => template.version === version);
+  if (!known) throw new Error(`unknown template ${version}: r16b-v3.6, r16b-v3.7 or r16b-v3.8`);
+  return known;
+}
 async function studyStatus(study_id: string) {
   const study = await getSignalStudyV1(pool, study_id);
   if (!study) throw new Error("study not found");
@@ -186,8 +194,11 @@ try {
     console.log(JSON.stringify(await recountSignalStudyV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"), source_study_id: required("study"),
       name: required("name"), cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6),
       ...(flag("direction-lines-file") ? { direction_lines: JSON.parse(readFileSync(flag("direction-lines-file")!, "utf8")) } : {}),
-      // With --default-template the count is made with the template new studies take, when only its line of membership is lower.
-      ...(rest.includes("--default-template") ? { template: SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } : {}), idempotency_key: flag("key") ?? randomUUID() })));
+      // With --template the count is made with that template instead of the study's own, when only its line of membership is
+      // lower: r16b-v3.7 for a study made with r16b-v3.6. --default-template names the one new studies take (r16b-v3.8),
+      // whose market rule differs from the earlier ones, so a study made before it is refused.
+      ...(flag("template") ? { template: recountTemplate(flag("template")!) } : rest.includes("--default-template") ? { template: SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } : {}),
+      idempotency_key: flag("key") ?? randomUUID() })));
   } else if (mode === "study-status") {
     await studyStatus(required("study"));
   } else if (mode === "study-local") {

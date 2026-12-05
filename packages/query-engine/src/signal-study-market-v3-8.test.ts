@@ -64,10 +64,10 @@ test("nothing stops a study for its market from r16b-v3.8, whoever named the cou
   assert.equal(signalStudyMarketStopsV1(cutMarket(old, "request"), elsewhere), false);
 });
 
-test("the posts nobody places are asked where they are before the three questions, and a chosen market is worked out in between", () => {
+test("only a market the request chose is asked before the three questions, and worked out in between", () => {
   const rule = template.rules.cut.market!, label = cutMarket(rule, "brand"), chosen = cutMarket(rule, "request");
-  // The country as a label: the pass of the market, then the three questions.
-  assert.equal(signalStudyBeforeAxesV1(label, { market_pass: false, local_placed: false }), "ask_market");
+  // The country as a label: the answer decides nothing about who is asked, so there is no pass before the three questions.
+  assert.equal(signalStudyBeforeAxesV1(label, { market_pass: false, local_placed: false }), "ask_axes");
   assert.equal(signalStudyBeforeAxesV1(label, { market_pass: true, local_placed: false }), "ask_axes");
   // Countries the request named: the pass of the market, then what it found, and only then the three questions.
   assert.equal(signalStudyBeforeAxesV1(chosen, { market_pass: false, local_placed: false }), "ask_market");

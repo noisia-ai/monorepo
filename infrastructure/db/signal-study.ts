@@ -359,7 +359,8 @@ async function cutOf(database: Queryable, study: SignalStudyV1, read: "count" | 
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=consumer.root_id
     WHERE ${period}` };
   const n = base.length, country = "COALESCE(place.provider,place.page_country)", mode = signalStudyMarketModeV1(market);
-  // The country is a label: nothing leaves for it. Also whom to ask where they are, whatever the study does with it.
+  // The country is a label: nothing leaves for it, and the posts nobody places are asked where they are with the three
+  // questions. For a market the request chose, this is whom its own pass asks.
   if (mode === "label" || (mode === "chosen" && read === "ask")) return { market, params: [...base, SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify(study.state.market_pages ?? {})],
     sql: `SELECT consumer.root_id,${country} IS NULL ask_market FROM (${consumer}) consumer
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=consumer.root_id
@@ -579,8 +580,9 @@ export async function settleSignalStudyRunV1(database: Database, study: Pick<Sig
 
 type SourceRow = { root_id: string; input_digest: string; text: string; candidates?: string[] | null; ask_market?: boolean };
 /**
- * Source of the JEV passes of a study. `study_market_v1` (from r16b-v3.8) asks the
- * posts nobody places where their writer is, before anything else. `study_axes_v1` asks the three questions
+ * Source of the JEV passes of a study. `study_market_v1` (a study whose request named
+ * its countries, from r16b-v3.8) asks the posts nobody places where their writer
+ * is, before anything else. `study_axes_v1` asks the three questions
  * of the methodology on every root of the cut. `study_motives_v1` asks each
  * root that shows a direction its closest motives. Answers already in the cache
  * for the same text are never asked again.
@@ -594,9 +596,11 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
   if (!study || study.workspace_id !== run.workspace_id) throw new Error("listening_plan_unavailable");
   const template = validateSignalStudyTemplateV1(study.methodology), cut = await cutOf(database, study, plan.planner === "study_market_v1" ? "ask" : "count");
   const { axes, ids: axisIds } = await ensureSignalStudyAxesV1(database, study);
-  if (plan.planner === "study_market_v1" && (!cut.market || !axes.market || axisIds.market === undefined)) throw new Error("listening_plan_invalid");
-  // Before r16b-v3.8 the question of the market rides with the three of the study; from it on it has its own pass.
-  const marketRides = Boolean(cut.market && signalStudyMarketModeV1(cut.market) === "placed");
+  const mode = cut.market ? signalStudyMarketModeV1(cut.market) : null;
+  if (plan.planner === "study_market_v1" && (mode !== "chosen" || !axes.market || axisIds.market === undefined)) throw new Error("listening_plan_invalid");
+  // The question of the market rides with the three of the study, so the text of a post is sent once. Only a market the
+  // request chose has a pass of its own: there the answer decides who is asked the three questions.
+  const marketRides = Boolean(cut.market && mode !== "chosen");
   const motives = plan.planner === "study_motives_v1" ? await listSignalStudyMotivesV1(database, study.id) : [];
   const language = (await studyConfiguration(database, study)).candidate_language;
   const motiveQuestions = new Map(motives.map(motive => [motive.motive_key, signalStudyMotiveQuestionV1(template, study.subject, { key: motive.motive_key,
@@ -725,7 +729,8 @@ export type SignalStudyMarketReceiptV1 = { countries: string[]; names: string[];
   source: "request" | "brand"; confirmed: boolean;
   /** `chosen`: how many pages and terms of the lexicon are local, of how many could be told. */
   local?: { pages: number; terms: number; known: { pages: number; terms: number } };
-  /** From r16b-v3.8: the pass that asked where the writers are, apart from the pass of the three questions. */
+  /** `chosen`: the pass that asked where the writers are, apart from the pass of the three questions. Where the
+   * country is only a label that question rides with the three, so there is no pass to tell apart. */
   pass?: { posts: number; spent_micro_usd: number } };
 export async function countSignalStudyMarketV1(database: Database, study: SignalStudyV1): Promise<SignalStudyMarketReceiptV1 | null> {
   const market = signalStudyCutMarketV1(study.cut);

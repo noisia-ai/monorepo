@@ -234,10 +234,11 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_7: Readonly<SignalStudyTemplateV1> = va
  * The template new studies are made with (r16b-v3.8): r16b-v3.7 with the country as a label. Cutting by the brand's
  * countries took out posts a study wants: the country seldom comes with a post, and somebody abroad who talks about the
  * category of their own country still counts. So by default nothing leaves for its country. Every post nobody places
- * is asked where its writer is, in a pass of its own before the three questions, and the study says how its posts are
- * spread: in the market, elsewhere, no sign. The market cuts only when the request names the countries; then that pass
- * also decides who is asked the three questions: posts with proof of the market, and unplaced posts that name a local
- * term of the lexicon or sit on a page placed there by what is known of its posts. Nothing stops a study for its market.
+ * is asked where its writer is, with the three questions as before, and the study says how its posts are spread: in the
+ * market, elsewhere, no sign. The market cuts only when the request names the countries. Then the posts nobody places
+ * are asked where their writer is first, in a pass of its own, because the answer decides who is asked the three
+ * questions: posts with proof of the market, and unplaced posts that name a local term of the lexicon or sit on a page
+ * placed there by what is known of its posts. Nothing stops a study for its market.
  * The questions are the ones of r16b-v3.6, so their answers are shared.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_8: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV38);
@@ -371,17 +372,18 @@ export function signalStudyMarketModeV1(market: Pick<SignalStudyCutMarketV1, "fi
   return market.filter !== "when_chosen" ? "placed" : market.source === "request" ? "chosen" : "label";
 }
 /**
- * What a study does next, once its pages are placed and before it asks its three questions. From r16b-v3.8 the posts
- * nobody places are first asked where their writer is, in a pass of their own; when the request named the countries,
+ * What a study does next, once its pages are placed and before it asks its three questions. When the request named the
+ * countries (r16b-v3.8 on), the posts nobody places are first asked where their writer is, in a pass of their own;
  * what that pass found is then worked out and kept, and only after that are the three questions asked, of the posts
- * the market leaves. A study made before, or one without a market, goes straight to its three questions.
+ * the market leaves. Any other study goes straight to its three questions: where the country is only a label the
+ * answer decides nothing about who is asked, so the question of the market rides with the three and each post's text
+ * is sent once.
  */
 export function signalStudyBeforeAxesV1(market: Pick<SignalStudyCutMarketV1, "filter" | "source"> | null,
   done: { market_pass: boolean; local_placed: boolean }): "ask_market" | "place_local" | "ask_axes" {
-  const mode = market ? signalStudyMarketModeV1(market) : "placed";
-  if (mode === "placed") return "ask_axes";
+  if (!market || signalStudyMarketModeV1(market) !== "chosen") return "ask_axes";
   if (!done.market_pass) return "ask_market";
-  return mode === "chosen" && !done.local_placed ? "place_local" : "ask_axes";
+  return done.local_placed ? "ask_axes" : "place_local";
 }
 /** The terms of a lexicon that are local to a market: enough of the posts the provider places name them, and enough of
  * those are in the market. Sorted, so the same counts keep the same list. */

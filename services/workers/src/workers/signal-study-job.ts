@@ -137,10 +137,10 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
         ...(signalStudyMarketMismatchV1(market, provider) && market.source === "request" ? { market_confirmed: true } : {}) });
       return "continue";
     }
-    // From r16b-v3.8 the posts nobody places are asked where their writer is in a pass of their own, before the three
-    // questions. The pass is requested once and its id kept, so a study that restarts here asks nothing again. When the
-    // request named the countries, what that pass found decides who is asked the three questions: it is worked out
-    // once and kept with the study.
+    // When the request named the countries (r16b-v3.8 on), the posts nobody places are asked where their writer is in a
+    // pass of their own, before the three questions: what it finds decides who is asked them, and is worked out once
+    // and kept with the study. The pass is requested once and its id kept, so a study that restarts here asks nothing
+    // again. Where the country is only a label, that question rides with the three.
     const next = (market_pass: boolean) => signalStudyBeforeAxesV1(market, { market_pass, local_placed: study.state.market_local !== undefined });
     if (next(false) === "ask_market" && await jevPass(database, study, "study_market_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
     if (next(true) === "place_local") {
