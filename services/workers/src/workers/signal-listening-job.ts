@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { gzipSync } from "node:zlib";
 import type { Pool } from "pg";
 import {
-  claimSignalListeningRunV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
+  claimSignalListeningRunV1, createSignalListeningLegacySourceV1, createSignalListeningDefinitionSourceV1, createSignalCategoryFocusSourceV1, createSignalListeningRoundSourceV1, createSignalListeningSourceV1, createSignalStudySourceV1,
   finishSignalListeningRunV1, releaseSignalListeningRunV1,
   renewSignalListeningRunV1, SIGNAL_LISTENING_MAX_CLAIMS_V1, writeSignalListeningPageV1, type SignalListeningRunV1,
 } from "@noisia/db";
@@ -74,6 +74,7 @@ export async function processSignalListeningRunV1(args: {
   const source = planner === "listening_v1" ? await createSignalListeningSourceV1(database, run)
     : planner === "topics_round_v1" ? await createSignalListeningRoundSourceV1(database, run)
     : planner === "topics_definition_v1" ? await createSignalListeningDefinitionSourceV1(database, run)
+    : planner === "category_focus_v1" ? await createSignalCategoryFocusSourceV1(database, run)
     : planner === "study_market_v1" || planner === "study_axes_v1" || planner === "study_motives_v1" ? await createSignalStudySourceV1(database, run)
     : await createSignalListeningLegacySourceV1(database, run);
   let spent = run.spent_micro_usd, leaseLost = false, rawMs = 0, dbMs = 0, rawFailures = 0, pricedTokens = 0;

@@ -12,6 +12,9 @@
  *   question --workspace <uuid> --actor <uuid> --file <json>             add or replace one question with options
  *   listen   --workspace <uuid> --actor <uuid> --cap-usd <n>             queue a listening pass (asks only what is pending)
  *   metrics  --workspace <uuid> --actor <uuid> --question <key>          distribution of one question
+ *   focus    --workspace <uuid> --actor <uuid> --cap-usd <n> [--key <text>] [--roots-file <file>]   queue the pass that labels each mention of the category as about it or in passing
+ *   focus-universe --workspace <uuid>                                    how many mentions of the category carry each label, and the universe a count is made on
+ *   focus-labels --workspace <uuid> --roots-file <file> --out <file>     write the label of the given mentions to a private file
  *   cycle    --workspace <uuid> --actor <uuid> --cap-usd <n>             queue the automatic discovery loop
  *   cycle-status --cycle <uuid>                                          rounds, signals and spending of a loop
  *   cycle-set-aside --workspace <uuid> --actor <uuid> --cycle <uuid> --reason <text>   set the last finished loop aside: the map goes back to the loop before it
@@ -37,6 +40,7 @@ import {
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
+  readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
 } from "@noisia/db";
 import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
@@ -162,6 +166,24 @@ try {
     const metrics = await readSignalListeningQuestionMetricsV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
       question_key: required("question") });
     console.log(JSON.stringify({ ...metrics, by_topic: metrics.by_topic.slice(0, 12), trend: metrics.trend.slice(-12) }, null, 1));
+  } else if (mode === "focus") {
+    // One mention id a line, or a JSON list: only for a pilot. Without the file every mention of the category is asked.
+    const file = flag("roots-file"), listed = file ? readFileSync(file, "utf8").trim() : null;
+    const roots = listed === null ? undefined : listed.startsWith("[") ? JSON.parse(listed) as string[] : listed.split(/\s+/u).filter(Boolean);
+    console.log(JSON.stringify(await requestSignalCategoryFocusV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
+      cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6), idempotency_key: flag("key") ?? randomUUID(), ...(roots ? { roots } : {}) })));
+  } else if (mode === "focus-universe" || mode === "focus-labels") {
+    const scope = await readSignalCategoryScopeV1(pool, required("workspace"));
+    if (!scope) throw new Error("the brand has no finished loop: there is no population to label");
+    if (mode === "focus-universe") console.log(JSON.stringify(await readSignalCategoryUniverseV1(pool, scope)));
+    else {
+      const listed = readFileSync(required("roots-file"), "utf8").trim();
+      const roots = listed.startsWith("[") ? JSON.parse(listed) as string[] : listed.split(/\s+/u).filter(Boolean);
+      const labels = await readSignalCategoryFocusLabelsV1(pool, scope, roots);
+      writeFileSync(required("out"), JSON.stringify(labels), { mode: 0o600 });
+      // Only counts are printed: the file holds the ids.
+      console.log(JSON.stringify({ asked: roots.length, labelled: labels.length, by_label: labels.reduce((tally: Record<string, number>, item) => { tally[item.label] = (tally[item.label] ?? 0) + 1; return tally; }, {}) }));
+    }
   } else if (mode === "cycle") {
     console.log(JSON.stringify(await requestSignalListeningCycleV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
       cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6), idempotency_key: flag("key") ?? randomUUID() })));
