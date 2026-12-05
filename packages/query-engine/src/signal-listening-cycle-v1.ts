@@ -100,7 +100,8 @@ export type SignalListeningCyclePolicyV1 = {
     /** What each classifier pass of the check may spend, and what is kept free for the one rewrite of a review. */
     pass_cap_micro_usd: number; rewrite_reserve_micro_usd: number;
     /** A group of orphans is not proposed again when at least `min_shared` of its posts were already in a group whose
-     * definition a check found undescribable, in this loop or in an earlier one over the same corpus. The posts are
+     * definition a check found undescribable, in this loop or in an earlier one over the same corpus and with the same
+     * configuration (another configuration asks the classifier another way, and tests everything anew). The posts are
      * grouped again every round, so the same mass comes back under another key and another name, and was paid for
      * again. It is the share of the new group that counts, against every tested group together: a group that only
      * grew, or that two tested groups were merged into, is the same mass. A group whose posts really changed is

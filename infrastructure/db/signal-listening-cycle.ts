@@ -1216,18 +1216,23 @@ export async function recordSignalListeningRewriteV1(database: Database, cycle: 
 }
 /**
  * The posts of every orphan group a definition check found undescribable over this corpus: in the earlier rounds of this
- * loop and in every other loop of the workspace on the same map. One list per group. A round keeps who was in a group
- * that was set aside, so the posts are read from there. A loop on another map is another corpus, and is not read.
+ * loop and in every other loop of the workspace on the same map and with the same configuration. One list per group. A
+ * round keeps who was in a group that was set aside, so the posts are read from there.
+ *
+ * A loop on another map is another corpus, and is not read. Nor is a loop with another configuration: the configuration
+ * is how the classifier is asked (its model, the text it reads of each post and whatever context goes with it), so a
+ * definition that failed under one was not tested under another. Whatever changes how a post is asked about must be a
+ * new configuration, never a setting beside it: that is what opens these groups again.
  */
-export async function readSignalListeningTestedGroupsV1(database: Database, cycle: Pick<SignalListeningCycleV1, "workspace_id" | "base_map_id">,
+export async function readSignalListeningTestedGroupsV1(database: Database, cycle: Pick<SignalListeningCycleV1, "workspace_id" | "base_map_id" | "configuration_id">,
   round: Pick<SignalListeningRoundV1, "id">): Promise<string[][]> {
   return (await database.query<{ members: string[] }>(`SELECT listed->'members' members
     FROM signal_listening_cycles cycle JOIN signal_listening_rounds round ON round.cycle_id=cycle.id
     CROSS JOIN LATERAL jsonb_array_elements(COALESCE(round.review#>'{dispositions,groups}','[]'::jsonb)) decided
     CROSS JOIN LATERAL jsonb_array_elements(COALESCE(round.orphan_groups,'[]'::jsonb)) listed
-    WHERE cycle.workspace_id=$1 AND cycle.base_map_id=$2 AND round.id<>$3 AND decided->>'reason'='undescribable' AND decided->>'applied'='false'
+    WHERE cycle.workspace_id=$1 AND cycle.base_map_id=$2 AND cycle.configuration_id=$4 AND round.id<>$3 AND decided->>'reason'='undescribable' AND decided->>'applied'='false'
       AND listed->>'group_key'=decided->>'group_key' AND jsonb_typeof(listed->'members')='array'
-    ORDER BY cycle.created_at,round.round_no,listed->>'group_key'`, [cycle.workspace_id, cycle.base_map_id, round.id])).rows.map(row => row.members);
+    ORDER BY cycle.created_at,round.round_no,listed->>'group_key'`, [cycle.workspace_id, cycle.base_map_id, round.id, cycle.configuration_id])).rows.map(row => row.members);
 }
 /** Replaces the orphan groups of a round under review with a shorter copy: who was in each group is only kept where the
  * receipt of the round needs it. */
