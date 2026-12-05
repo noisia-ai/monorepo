@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  compileSignalListeningConfigurationV1, signalListeningPairQuestionV1, signalListeningTopicWordingV1, SIGNAL_LISTENING_CYCLE_POLICY_V1, validateSignalListeningCatalogV1,
-  validateSignalListeningConfigurationV1,
+  compileSignalListeningConfigurationV1, signalListeningPairQuestionV1, signalListeningPlacementOptionsV1, signalListeningPlacementQuestionV1, signalListeningTopicWordingV1,
+  SIGNAL_LISTENING_CYCLE_POLICY_V1, SIGNAL_LISTENING_PLACEMENT_NONE_V1, validateSignalListeningCatalogV1, validateSignalListeningConfigurationV1,
   type SignalListeningAskedQuestionV1, type SignalListeningCatalogTopicV1, type SignalListeningConfigurationV1, type SignalListeningCycleEvidenceV1,
-  type SignalListeningCyclePolicyV1, type SignalListeningItemV1, type SignalListeningOrphanGroupV1, type SignalListeningPairChoiceV1, type SignalListeningThemeV1,
-  type SignalTopicLocalizationV1,
+  type SignalListeningCyclePolicyV1, type SignalListeningItemV1, type SignalListeningOrphanGroupV1, type SignalListeningPairChoiceV1,
+  type SignalListeningPlacementEvidenceV1, type SignalListeningPurityEvidenceV1, type SignalListeningThemeV1, type SignalTopicLocalizationV1,
 } from "@noisia/query-engine";
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
@@ -322,9 +322,13 @@ const CATEGORY = `category AS MATERIALIZED (
 
 /** Measures a round without calling any provider: acceptance per topic, possible
  * twins, and roots about the category that no topic accepted. */
-export async function measureSignalListeningRoundV1(database: Database, cycle: SignalListeningCycleV1, round: Pick<SignalListeningRoundV1, "id" | "round_no">,
+export async function measureSignalListeningRoundV1(database: Database, cycle: SignalListeningCycleV1,
+  /** With its catalog, the round is also measured against the domains of its topics. */
+  round: Pick<SignalListeningRoundV1, "id" | "round_no"> & Partial<Pick<SignalListeningRoundV1, "catalog">>,
   /** How the classifier shared out the posts of the pairs it was asked to settle in this round. */
-  pair_choices: SignalListeningPairChoiceV1[] = []) {
+  pair_choices: SignalListeningPairChoiceV1[] = [],
+  /** The orphans placed in this round and the blind sample that decided which placements stay. */
+  placed?: { placement?: SignalListeningPlacementEvidenceV1; purity?: SignalListeningPurityEvidenceV1 } | null) {
   const policy = cycle.policy, base = [cycle.workspace_id, cycle.base_map_id, round.id, policy.approval];
   const client = await database.connect();
   try {
@@ -368,6 +372,17 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
         JOIN valid a ON a.topic_key=pair.left_key AND a.ok JOIN valid b ON b.topic_key=pair.right_key AND b.ok AND b.root_id=a.root_id)
       SELECT accepted_by_both.left_key,accepted_by_both.right_key,left(item.text,$5::int) excerpt FROM accepted_by_both
       JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.root_id=accepted_by_both.root_id WHERE accepted_by_both.position<=3`, [...base, policy.excerpt_chars, lefts, rights])).rows : [];
+    // Where the roots about the category sit by domain. The literal measure leaves out of the category the roots whose only
+    // topics are outside topics a review sent figurative use or another subject to; the orphan rate above keeps them.
+    const catalog = round.catalog ?? [], keysOf = (test: (topic: SignalListeningCatalogTopicV1) => boolean) => catalog.filter(test).map(topic => topic.topic_key);
+    const domains = round.catalog ? (await client.query<{ category_topic_roots: number; placed_roots: number; figurative_roots: number }>(`WITH ${VALID}, ${CATEGORY},
+      held AS (SELECT valid.root_id,bool_or(valid.topic_key=ANY($6::text[])) in_category,bool_or(valid.topic_key=ANY($7::text[])) in_adjacent,
+          bool_or(valid.topic_key=ANY($8::text[])) in_figurative
+        FROM valid JOIN category USING(root_id) WHERE valid.ok GROUP BY 1)
+      SELECT count(*) FILTER (WHERE in_category)::int category_topic_roots,count(*) FILTER (WHERE in_category OR in_adjacent)::int placed_roots,
+        count(*) FILTER (WHERE in_figurative AND NOT in_category AND NOT in_adjacent)::int figurative_roots FROM held`,
+      [...base, cycle.lexicon_revision, keysOf(topic => topic.domain === "category"), keysOf(topic => topic.domain === "adjacent"),
+        keysOf(topic => topic.domain === "outside" && topic.from_outside_disposition === true)])).rows[0] ?? null : null;
     await client.query("COMMIT");
     const evidence: SignalListeningCycleEvidenceV1 = { round: round.round_no, roots: population.roots, category_roots: population.category_roots,
       orphan_roots: population.orphan_roots, orphan_rate: population.category_roots ? population.orphan_roots / population.category_roots : null,
@@ -379,7 +394,15 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
         accepted_examples: examples.filter(row => row.topic_key === topic.topic_key && row.ok).map(row => row.excerpt),
         rejected_examples: examples.filter(row => row.topic_key === topic.topic_key && !row.ok).map(row => row.excerpt) })),
       twins: twins.map(({ overlap: _overlap, ...pair }) => ({ ...pair,
-        examples: twinExamples.filter(row => row.left_key === pair.left && row.right_key === pair.right).map(row => row.excerpt) })) };
+        examples: twinExamples.filter(row => row.left_key === pair.left && row.right_key === pair.right).map(row => row.excerpt) })),
+      ...(domains ? (() => {
+        const share = (count: number, of: number) => of ? count / of : null, literal = population.category_roots - domains.figurative_roots;
+        return { category_topic_roots: domains.category_topic_roots, category_topic_coverage: share(domains.category_topic_roots, population.category_roots),
+          without_category_topic_roots: population.category_roots - domains.placed_roots,
+          without_category_topic_rate: share(population.category_roots - domains.placed_roots, population.category_roots),
+          figurative_roots: domains.figurative_roots, literal_category_roots: literal, literal_orphan_rate: share(population.orphan_roots, literal) };
+      })() : {}),
+      ...(placed?.placement ? { placement: placed.placement } : {}), ...(placed?.purity ? { purity: placed.purity } : {}) };
     await database.query("UPDATE signal_listening_rounds SET evidence=$2::jsonb,step='measured',updated_at=now() WHERE id=$1 AND step='asked'", [round.id, JSON.stringify(evidence)]);
     return evidence;
   } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
@@ -457,6 +480,9 @@ export async function openSignalListeningNextRoundV1(args: { database: Database;
   confirmed: SignalListeningConfirmedCentroidsV1;
   /** A last round with no review: it only asks what the merges of the rule left pending. Opened right after measuring. */
   settling?: boolean;
+  /** The step the round is left from: after measuring for a settling round, after its review otherwise. A review that
+   * changed nothing can still open a settling round, to place its orphans. */
+  from_step?: "measured" | "regrouped";
   /** Pairs accepted together very often that are still two topics: the posts both hold are asked to choose. */
   pairs?: Array<{ left: string; right: string; jaccard?: number | null }> }): Promise<{ round_id: string }> {
   const { cycle, round, confirmed } = args, configuration = await readSignalListeningCycleConfigurationV1(args.database, cycle);
@@ -464,7 +490,7 @@ export async function openSignalListeningNextRoundV1(args: { database: Database;
     const owned = (await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length;
     if (!owned) throw new Error("listening_cycle_lease_lost");
     await client.query("UPDATE signal_listening_rounds SET review=$2::jsonb,step='reviewed',updated_at=now() WHERE id=$1 AND step=$3",
-      [round.id, JSON.stringify(args.review), args.settling ? "measured" : "regrouped"]);
+      [round.id, JSON.stringify(args.review), args.from_step ?? (args.settling ? "measured" : "regrouped")]);
     const existing = (await client.query<{ id: string }>("SELECT id FROM signal_listening_rounds WHERE cycle_id=$1 AND round_no=$2", [cycle.id, round.round_no + 1])).rows[0];
     if (existing) return { round_id: existing.id };
     const previous = new Map((await client.query<{ topic_key: string; centroid: string | null }>(
@@ -530,17 +556,22 @@ export async function recordSignalListeningReviewAnswerV1(database: Database, cy
   });
 }
 
-export type SignalListeningRoundPlanV1 = { planner: "topics_round_v1"; round_id: string; input_usd_per_mtok: number };
+export type SignalListeningRoundPlanV1 = { planner: "topics_round_v1"; round_id: string; input_usd_per_mtok: number;
+  /** False when the round asks no orphan to choose a topic: the budget left no room to judge what it would place. */
+  place?: false };
 /** Queues the JEV pass of a round: every root is asked its closest topics, and only those it was never asked. */
-export async function requestSignalListeningRoundRunV1(database: Database, cycle: SignalListeningCycleV1, round: Pick<SignalListeningRoundV1, "id">, cap_micro_usd: number) {
+export async function requestSignalListeningRoundRunV1(database: Database, cycle: SignalListeningCycleV1, round: Pick<SignalListeningRoundV1, "id">, cap_micro_usd: number,
+  options: { place?: boolean } = {}) {
   return shared.transaction(database, async client => {
     const current = (await client.query<{ run_id: string | null }>("SELECT run_id FROM signal_listening_rounds WHERE id=$1 FOR UPDATE", [round.id])).rows[0];
     if (current?.run_id) return { run_id: current.run_id };
-    const plan: SignalListeningRoundPlanV1 = { planner: "topics_round_v1", round_id: round.id, input_usd_per_mtok: SIGNAL_LISTENING_DEFAULT_PRICE_V1 };
+    const plan: SignalListeningRoundPlanV1 = { planner: "topics_round_v1", round_id: round.id, input_usd_per_mtok: SIGNAL_LISTENING_DEFAULT_PRICE_V1,
+      ...(options.place === false ? { place: false as const } : {}) };
     const run_id = randomUUID();
     await client.query(`INSERT INTO signal_listening_runs(id,workspace_id,kind,plan,cap_micro_usd) VALUES($1,$2,'topics_round',$3::jsonb,$4)`,
       [run_id, cycle.workspace_id, JSON.stringify(plan), Math.max(1, Math.floor(cap_micro_usd))]);
-    await client.query("UPDATE signal_listening_rounds SET run_id=$2,updated_at=now() WHERE id=$1", [round.id, run_id]);
+    await client.query(`UPDATE signal_listening_rounds SET run_id=$2,review=CASE WHEN $3::boolean THEN COALESCE(review,'{}'::jsonb)||'{"placement_off":"no_room_for_purity"}'::jsonb
+      ELSE review END,updated_at=now() WHERE id=$1`, [round.id, run_id, options.place === false]);
     return { run_id };
   });
 }
@@ -565,6 +596,274 @@ export async function settleSignalListeningRoundRunV1(database: Database, cycle:
   });
 }
 
+// ---------- placing the orphans just below the line
+
+type Standing = Array<{ topic_key: string; probability: number; ok: boolean }>;
+/** What some roots hold in some rounds of a cycle, read as `valid` reads it: per round and root, the answers on the text
+ * each root has now, with the decisions of the loop in place. Bounded by the roots given, so it is read page by page. */
+async function standingOf(database: Queryable, args: { workspace_id: string; cycle_id: string; round_ids: string[]; approval: number;
+  roots: Array<{ root_id: string; input_digest: string }>;
+  /** Decisions made by these questions are not read: what a later round decided does not change what an earlier one held. */
+  ignore_decided_by?: number[] }): Promise<Map<string, Map<string, Standing>>> {
+  const digests = new Map(args.roots.map(row => [row.root_id, row.input_digest])), standing = new Map<string, Map<string, Standing>>();
+  if (!args.roots.length || !args.round_ids.length) return standing;
+  for (const row of (await database.query<{ round_id: string; root_id: string; topic_key: string; input_sha: string; probability: number; ok: boolean }>(
+    `SELECT topic.round_id::text round_id,answer.root_id::text root_id,topic.topic_key,encode(answer.input_sha,'hex') input_sha,
+       (CASE WHEN decided.belongs IS NULL THEN answer.probability WHEN decided.belongs THEN 1 ELSE 0 END)::float8 probability,
+       COALESCE(decided.belongs,answer.probability>=$5::real) ok
+     FROM signal_listening_round_topics topic
+     JOIN signal_listening_answers answer ON answer.question_id=topic.question_id AND answer.workspace_id=$1 AND answer.root_id=ANY($2::uuid[])
+     LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=$3 AND decided.question_id=topic.question_id AND decided.root_id=answer.root_id
+       AND decided.input_sha=answer.input_sha AND decided.decided_by_question_id<>ALL($6::bigint[])
+     WHERE topic.round_id=ANY($4::uuid[])`, [args.workspace_id, args.roots.map(row => row.root_id), args.cycle_id, args.round_ids, args.approval,
+      args.ignore_decided_by ?? []])).rows) {
+    // An answer about another text of the root does not count, as in `valid`.
+    if (`sha256:${row.input_sha}` !== digests.get(row.root_id)) continue;
+    const round = standing.get(row.round_id) ?? standing.set(row.round_id, new Map()).get(row.round_id)!;
+    (round.get(row.root_id) ?? round.set(row.root_id, []).get(row.root_id)!).push({ topic_key: row.topic_key, probability: row.probability, ok: row.ok });
+  }
+  return standing;
+}
+async function questionIdsOf(database: Queryable, workspace_id: string, digests: string[]): Promise<Map<string, number>> {
+  if (!digests.length) return new Map();
+  return new Map((await database.query<{ id: string; question_digest: string }>(
+    "SELECT id::text,question_digest FROM signal_listening_questions WHERE workspace_id=$1 AND question_digest=ANY($2::text[])", [workspace_id, digests])).rows
+    .map(row => [row.question_digest, Number(row.id)]));
+}
+type PlacementPlan = { options: string[]; question: SignalListeningAskedQuestionV1 };
+/**
+ * Which roots of a page a round asks to choose a topic, and with which question. A root qualifies when the lexicon counts
+ * it as the category, it held no topic in the previous round of the cycle and its most likely topic there reached the
+ * line. Its options are the topics of this round that stand for its most likely ones. The pass that asks and the step
+ * that reads the answers use this same plan, so both see the same roots and the same questions.
+ */
+function placementPlanner(scope: { workspace_id: string; cycle_id: string; previous_round_id: string; lexicon_revision: number;
+  policy: SignalListeningCyclePolicyV1; catalog: SignalListeningCatalogTopicV1[]; configuration: SignalListeningConfigurationV1;
+  /** The pair questions of the round that places. Their decisions can rewrite answers of a topic both rounds share; read
+   * with them, a post that held two topics in the previous round would look like an orphan that was never asked. */
+  round_pair_question_ids: number[] }) {
+  const placement = scope.policy.placement!, byKey = new Map(scope.catalog.map(topic => [topic.topic_key, topic]));
+  const heirs = new Map<string, string[]>();
+  for (const topic of scope.catalog) for (const source of topic.source_topic_keys) heirs.set(source, [...(heirs.get(source) ?? []), topic.topic_key]);
+  const current = (topic_key: string) => byKey.has(topic_key) ? [topic_key] : heirs.get(topic_key) ?? [];
+  const questions = new Map<string, SignalListeningAskedQuestionV1>();
+  const questionFor = (options: string[]) => {
+    const key = options.join("+");
+    if (!questions.has(key)) questions.set(key, signalListeningPlacementQuestionV1(scope.configuration.model,
+      options.map(topic_key => ({ topic_key, ...signalListeningTopicWordingV1(byKey.get(topic_key)!, scope.configuration.candidate_language) }))));
+    return questions.get(key)!;
+  };
+  return {
+    async plan(database: Queryable, rows: Array<{ root_id: string; input_digest: string }>): Promise<Map<string, PlacementPlan>> {
+      const planned = new Map<string, PlacementPlan>();
+      if (!rows.length) return planned;
+      const category = new Set((await database.query<{ root_id: string }>(`SELECT root_id::text root_id FROM signal_mass_labeling_category_matches
+        WHERE workspace_id=$1 AND policy_revision=$2::int AND matched AND root_id=ANY($3::uuid[])`, [scope.workspace_id, scope.lexicon_revision, rows.map(row => row.root_id)])).rows
+        .map(row => row.root_id));
+      const candidates = rows.filter(row => category.has(row.root_id));
+      const before = (await standingOf(database, { workspace_id: scope.workspace_id, cycle_id: scope.cycle_id, round_ids: [scope.previous_round_id],
+        approval: scope.policy.approval, roots: candidates, ignore_decided_by: scope.round_pair_question_ids })).get(scope.previous_round_id);
+      for (const row of candidates) {
+        const options = signalListeningPlacementOptionsV1(placement, before?.get(row.root_id) ?? [], current);
+        if (options) planned.set(row.root_id, { options, question: questionFor(options) });
+      }
+      return planned;
+    },
+  };
+}
+
+/** A post placed in a topic: the topic question whose answer it overrides, the question that placed it, and the text it was placed on. */
+export type SignalListeningPlacementV1 = { root_id: string; topic_key: string; question_id: number; decided_by_question_id: number; input_sha: string };
+/**
+ * Reads what the classifier chose for the posts this round asked to place. Read only, page by page over the map. A post
+ * counts as placed when it chose one of its options, still holds no topic in this round by its own answers, and has the
+ * answer of the chosen topic on the same text: the placement is written as a decision on that answer, like a pair's.
+ * Null when the round has no previous round in its cycle, or the cycle does not place.
+ */
+export async function scanSignalListeningPlacementsV1(database: Database, cycle: SignalListeningCycleV1,
+  round: Pick<SignalListeningRoundV1, "id" | "round_no" | "catalog" | "review">, heartbeat: () => Promise<void> = async () => undefined, page_size = 1000) {
+  // A round whose budget left no room to judge what it places asked no one to choose a topic.
+  if (!cycle.policy.placement || round.round_no < 2 || (round.review as { placement_off?: unknown } | null)?.placement_off) return null;
+  const previous = (await database.query<{ id: string }>("SELECT id FROM signal_listening_rounds WHERE cycle_id=$1 AND round_no=$2", [cycle.id, round.round_no - 1])).rows[0];
+  if (!previous) return null;
+  const configuration = await readSignalListeningCycleConfigurationV1(database, cycle);
+  const planner = placementPlanner({ workspace_id: cycle.workspace_id, cycle_id: cycle.id, previous_round_id: previous.id, lexicon_revision: cycle.lexicon_revision,
+    policy: cycle.policy, catalog: round.catalog, configuration, round_pair_question_ids: roundPairs(round).map(pair => pair.question_id) });
+  const topics = new Map((await database.query<{ topic_key: string; question_id: string }>(
+    "SELECT topic_key,question_id::text FROM signal_listening_round_topics WHERE round_id=$1", [round.id])).rows.map(row => [row.topic_key, Number(row.question_id)]));
+  const placements: SignalListeningPlacementV1[] = [];
+  const counts = { eligible: 0, chose_topic: 0, chose_none: 0, unanswered: 0, already_member: 0 };
+  for (let cursor = -1; ;) {
+    const rows = (await database.query<{ ordinal: number; root_id: string; input_digest: string }>(`SELECT item.ordinal,item.root_id::text root_id,item.input_digest
+      FROM signal_mass_labeling_items item WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$3 ORDER BY item.ordinal LIMIT $4`,
+      [cycle.workspace_id, cycle.base_map_id, cursor, page_size])).rows;
+    if (!rows.length) break;
+    cursor = rows.at(-1)!.ordinal;
+    const planned = await planner.plan(database, rows);
+    if (planned.size) {
+      const digests = new Map(rows.map(row => [row.root_id, row.input_digest])), roots = [...planned.keys()];
+      const now = (await standingOf(database, { workspace_id: cycle.workspace_id, cycle_id: cycle.id, round_ids: [round.id], approval: cycle.policy.approval,
+        roots: roots.map(root_id => ({ root_id, input_digest: digests.get(root_id)! })) })).get(round.id);
+      const ids = await questionIdsOf(database, cycle.workspace_id, [...new Set([...planned.values()].map(plan => plan.question.question_digest))]);
+      const chosen = new Map<string, string | null>();
+      if (ids.size) for (const answer of (await database.query<{ root_id: string; question_id: string; choice: string | null; input_sha: string }>(
+        `SELECT root_id::text root_id,question_id::text question_id,choice,encode(input_sha,'hex') input_sha FROM signal_listening_answers
+         WHERE workspace_id=$1 AND root_id=ANY($2::uuid[]) AND question_id=ANY($3::bigint[])`, [cycle.workspace_id, roots, [...ids.values()]])).rows) {
+        const plan = planned.get(answer.root_id);
+        if (plan && ids.get(plan.question.question_digest) === Number(answer.question_id) && `sha256:${answer.input_sha}` === digests.get(answer.root_id)) {
+          chosen.set(answer.root_id, answer.choice);
+        }
+      }
+      for (const [root_id, plan] of planned) {
+        counts.eligible++;
+        const held = now?.get(root_id) ?? [], choice = chosen.get(root_id);
+        if (held.some(answer => answer.ok)) { counts.already_member++; continue; }
+        if (choice === SIGNAL_LISTENING_PLACEMENT_NONE_V1) { counts.chose_none++; continue; }
+        // The chosen topic must carry an answer of its own on this text: the decision replaces that answer.
+        if (!choice || !plan.options.includes(choice) || !topics.has(choice) || !held.some(answer => answer.topic_key === choice)) { counts.unanswered++; continue; }
+        counts.chose_topic++;
+        placements.push({ root_id, topic_key: choice, question_id: topics.get(choice)!, decided_by_question_id: ids.get(plan.question.question_digest)!,
+          input_sha: digests.get(root_id)!.slice(7) });
+      }
+    }
+    await heartbeat();
+  }
+  return { ...counts, placements, topic_ids: topics };
+}
+
+/**
+ * Members each topic confirmed on its own answer in the round (no decision of the loop in between), with a deterministic
+ * sample of them and their text: the control a placed batch is compared with. Read in one read-only transaction with
+ * nested loops discouraged, like every read that joins answers to the text they were given on.
+ */
+export async function readSignalListeningPurityControlsV1(database: Database, cycle: SignalListeningCycleV1, round: Pick<SignalListeningRoundV1, "id">,
+  topics: Array<{ topic_key: string; question_id: number }>, sample: number): Promise<Map<string, { members: number; posts: Array<{ root_id: string; text: string }> }>> {
+  const controls = new Map<string, { members: number; posts: Array<{ root_id: string; text: string }> }>();
+  if (!topics.length) return controls;
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN"); await client.query("SET TRANSACTION READ ONLY");
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    const rows = (await client.query<{ topic_key: string; members: number; root_id: string; text: string }>(`WITH wanted AS (
+        SELECT * FROM unnest($3::text[],$4::bigint[]) listed(topic_key,question_id)),
+      own AS MATERIALIZED (
+        SELECT wanted.topic_key,answer.root_id FROM wanted
+        JOIN signal_listening_answers answer ON answer.question_id=wanted.question_id AND answer.workspace_id=$1 AND answer.probability>=$5::real
+        JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=answer.root_id AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
+        LEFT JOIN signal_listening_answer_overrides decided ON decided.cycle_id=$6 AND decided.question_id=answer.question_id AND decided.root_id=answer.root_id
+          AND decided.input_sha=answer.input_sha
+        WHERE decided.belongs IS NULL),
+      ranked AS (SELECT topic_key,root_id,count(*) OVER (PARTITION BY topic_key)::int members,
+        row_number() OVER (PARTITION BY topic_key ORDER BY md5(root_id::text||topic_key)) position FROM own)
+      SELECT ranked.topic_key,ranked.members,ranked.root_id::text root_id,left(item.text,$7::int) text FROM ranked
+      JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=ranked.root_id
+      WHERE ranked.position<=$8::int ORDER BY 1,ranked.position`,
+      [cycle.workspace_id, cycle.base_map_id, topics.map(topic => topic.topic_key), topics.map(topic => topic.question_id), cycle.policy.approval, cycle.id,
+        cycle.policy.excerpt_chars, sample])).rows;
+    await client.query("COMMIT");
+    for (const row of rows) {
+      const entry = controls.get(row.topic_key) ?? controls.set(row.topic_key, { members: row.members, posts: [] }).get(row.topic_key)!;
+      entry.posts.push({ root_id: row.root_id, text: row.text });
+    }
+    return controls;
+  } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
+  finally { client.release(); }
+}
+/** The classified fragment of each given root, cut to the excerpt length of the cycle. */
+export async function readSignalListeningExcerptsV1(database: Database, cycle: SignalListeningCycleV1, root_ids: string[]): Promise<Map<string, string>> {
+  const excerpts = new Map<string, string>();
+  for (let from = 0; from < root_ids.length; from += 1000) {
+    for (const row of (await database.query<{ root_id: string; text: string }>(`SELECT root_id::text root_id,left(text,$4::int) text FROM signal_mass_labeling_items
+      WHERE workspace_id=$1 AND map_id=$2 AND root_id=ANY($3::uuid[])`, [cycle.workspace_id, cycle.base_map_id, root_ids.slice(from, from + 1000), cycle.policy.excerpt_chars])).rows) {
+      excerpts.set(row.root_id, row.text);
+    }
+  }
+  return excerpts;
+}
+/**
+ * Counts an attempt at a purity call and charges its reserve before the provider is called, in one transaction: a call
+ * that never answers has still been paid for at its reserve, and one that keeps dying cannot keep paying. Null when the
+ * batch already has an answer, has used its attempts, or the round is past placing.
+ */
+export async function beginSignalListeningPurityCallV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
+  round: Pick<SignalListeningRoundV1, "id">, batch_key: string, args: { max_attempts: number; reserve_micro_usd: number }): Promise<number | null> {
+  return shared.transaction(database, async client => {
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
+      throw new Error("listening_cycle_lease_lost");
+    }
+    const attempts = (await client.query<{ attempts: number }>(`UPDATE signal_listening_rounds SET review=COALESCE(review,'{}'::jsonb)||jsonb_build_object('purity_attempts',
+        COALESCE(review->'purity_attempts','{}'::jsonb)||jsonb_build_object($2::text,COALESCE((review->'purity_attempts'->>$2::text)::int,0)+1)),updated_at=now()
+      WHERE id=$1 AND step='asked' AND COALESCE((review->'purity_attempts'->>$2::text)::int,0)<$3::int AND NOT COALESCE(review->'purity_answers','{}'::jsonb) ? $2::text
+      RETURNING (review->'purity_attempts'->>$2::text)::int attempts`, [round.id, batch_key, args.max_attempts])).rows[0]?.attempts;
+    if (attempts === undefined) return null;
+    await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1", [cycle.id, Math.ceil(args.reserve_micro_usd)]);
+    return attempts;
+  });
+}
+/** Stores the answer of a purity call and settles its charge from the reserve taken when it began to its cost, in one small
+ * transaction, before anything is decided on it. A call that failed is stored the same way, with its error and the cost
+ * that stays charged, so it is never paid again and its batch is not judged. */
+export async function recordSignalListeningPurityAnswerV1(database: Database, cycle: Pick<SignalListeningCycleV1, "id" | "lease_token">,
+  round: Pick<SignalListeningRoundV1, "id">, batch_key: string, answer: Record<string, unknown>, cost_micro_usd: number, reserved_micro_usd = 0) {
+  await shared.transaction(database, async client => {
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
+      throw new Error("listening_cycle_lease_lost");
+    }
+    const stored = await client.query(`UPDATE signal_listening_rounds SET review=COALESCE(review,'{}'::jsonb)||jsonb_build_object('purity_answers',
+        COALESCE(review->'purity_answers','{}'::jsonb)||jsonb_build_object($2::text,$3::jsonb)),updated_at=now()
+      WHERE id=$1 AND step='asked' AND NOT COALESCE(review->'purity_answers','{}'::jsonb) ? $2::text`, [round.id, batch_key, JSON.stringify(answer)]);
+    if (stored.rowCount === 1) await client.query("UPDATE signal_listening_cycles SET spent_micro_usd=spent_micro_usd+$2,updated_at=now() WHERE id=$1",
+      [cycle.id, Math.ceil(cost_micro_usd) - Math.ceil(reserved_micro_usd)]);
+  });
+}
+/**
+ * Writes the placements that stay as decisions of the loop on the answer of the chosen topic, takes back any decision of
+ * a batch that does not stay, takes out of the round the new topics that failed their own purity, and records what was
+ * done with the round, all in one transaction. The record is the mark that the step is done: a restart reads it instead of
+ * placing again. Placements are counted as written: a post the loop had already decided on for that topic keeps that
+ * decision. A topic a person edited is never taken out.
+ */
+export async function applySignalListeningPlacementsV1<R extends { placement: object }>(database: Database,
+  cycle: Pick<SignalListeningCycleV1, "id" | "workspace_id" | "lease_token">, round: Pick<SignalListeningRoundV1, "id">,
+  args: { kept: SignalListeningPlacementV1[]; dropped: SignalListeningPlacementV1[]; withdraw?: string[]; record: R }): Promise<{
+    record: R & { placement: R["placement"] & { kept: number; already_decided: number; withdrawn?: string[]; withdrawal_refused?: string[] } };
+    catalog: SignalListeningCatalogTopicV1[] | null }> {
+  return shared.transaction(database, async client => {
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND lease_token=$2 FOR UPDATE", [cycle.id, cycle.lease_token])).rows.length) {
+      throw new Error("listening_cycle_lease_lost");
+    }
+    const columns = (rows: SignalListeningPlacementV1[]) => [rows.map(row => row.question_id), rows.map(row => row.root_id), rows.map(row => row.decided_by_question_id)];
+    const inserted = args.kept.length ? (await client.query(`INSERT INTO signal_listening_answer_overrides(workspace_id,cycle_id,question_id,root_id,belongs,decided_by_question_id,input_sha)
+      SELECT $1,$2::uuid,placed.question_id,placed.root_id,true,placed.decided_by,decode(placed.input_sha,'hex')
+      FROM unnest($3::bigint[],$4::uuid[],$5::bigint[],$6::text[]) placed(question_id,root_id,decided_by,input_sha)
+      ON CONFLICT(cycle_id,question_id,root_id) DO NOTHING`, [cycle.workspace_id, cycle.id, ...columns(args.kept), args.kept.map(row => row.input_sha)])).rowCount ?? 0 : 0;
+    if (args.dropped.length) await client.query(`DELETE FROM signal_listening_answer_overrides decided
+      USING unnest($2::bigint[],$3::uuid[],$4::bigint[]) dropped(question_id,root_id,decided_by)
+      WHERE decided.cycle_id=$1 AND decided.question_id=dropped.question_id AND decided.root_id=dropped.root_id AND decided.decided_by_question_id=dropped.decided_by`,
+      [cycle.id, ...columns(args.dropped)]);
+    let withdrawn: string[] = [], catalog: SignalListeningCatalogTopicV1[] | null = null;
+    if (args.withdraw?.length) {
+      const current = (await client.query<{ catalog: SignalListeningCatalogTopicV1[] }>("SELECT catalog FROM signal_listening_rounds WHERE id=$1 AND step='asked' FOR UPDATE",
+        [round.id])).rows[0]?.catalog ?? [];
+      const display = (await client.query<{ display_names: Record<string, unknown> }>(`SELECT display_names FROM signal_mass_labeling_study_policies
+        WHERE workspace_id=$1 ORDER BY revision DESC LIMIT 1`, [cycle.workspace_id])).rows[0]?.display_names ?? {};
+      const locked = await lockedTopicKeys(client, cycle.workspace_id, display);
+      withdrawn = [...new Set(args.withdraw)].filter(key => !locked.has(key) && current.some(topic => topic.topic_key === key && !topic.human_locked)).sort();
+      if (withdrawn.length) {
+        // Its answers stay stored; without its row in the round no read of the round, nor the published map, counts them.
+        catalog = validateSignalListeningCatalogV1(current.filter(topic => !withdrawn.includes(topic.topic_key)));
+        await client.query("DELETE FROM signal_listening_round_topics WHERE round_id=$1 AND topic_key=ANY($2::text[])", [round.id, withdrawn]);
+        await client.query("UPDATE signal_listening_rounds SET catalog=$2::jsonb,updated_at=now() WHERE id=$1", [round.id, JSON.stringify(catalog)]);
+      }
+    }
+    const record = { ...args.record, placement: { ...args.record.placement, kept: inserted, already_decided: args.kept.length - inserted,
+      ...(args.withdraw?.length ? { withdrawn, withdrawal_refused: [...new Set(args.withdraw)].filter(key => !withdrawn.includes(key)).sort() } : {}) } };
+    await client.query("UPDATE signal_listening_rounds SET review=COALESCE(review,'{}'::jsonb)||jsonb_build_object('placement',$2::jsonb),updated_at=now() WHERE id=$1 AND step='asked'",
+      [round.id, JSON.stringify(record)]);
+    return { record, catalog };
+  });
+}
+
 type RoundRow = { ordinal: number; root_id: string; input_digest: string; text: string; candidates: string[] | null };
 /** Source of a `topics_round_v1` run. Candidates are the closest topics of the
  * round by vector; cached answers for the same text are never asked again. */
@@ -574,8 +873,8 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
     throw new Error("listening_plan_invalid");
   }
   const scope = (await database.query<{ base_map_id: string; configuration_id: string; policy: SignalListeningCyclePolicyV1; catalog: SignalListeningCatalogTopicV1[]; workspace_id: string;
-    previous_round_id: string | null; review: Record<string, unknown> | null }>(
-    `SELECT cycle.base_map_id,cycle.configuration_id,cycle.policy,round.catalog,cycle.workspace_id,round.review,
+    previous_round_id: string | null; review: Record<string, unknown> | null; cycle_id: string; lexicon_revision: number }>(
+    `SELECT cycle.base_map_id,cycle.configuration_id,cycle.policy,round.catalog,cycle.workspace_id,round.review,cycle.id cycle_id,cycle.lexicon_revision,
        (SELECT earlier.id FROM signal_listening_rounds earlier WHERE earlier.cycle_id=round.cycle_id AND earlier.round_no=round.round_no-1) previous_round_id
      FROM signal_listening_rounds round
      JOIN signal_listening_cycles cycle ON cycle.id=round.cycle_id WHERE round.id=$1 AND round.workspace_id=$2`, [plan.round_id, run.workspace_id])).rows[0];
@@ -593,6 +892,10 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
   const pairs = roundPairs(scope).flatMap(pair => byKey.has(pair.left) && byKey.has(pair.right)
     ? [{ ...pair, question: pairQuestion(configuration, byKey.get(pair.left)!, byKey.get(pair.right)!) }] : []);
   const watched = [...new Set([...heirs.keys(), ...pairs.flatMap(pair => [pair.left, pair.right])])];
+  // Orphans of the previous round whose most likely topic reached the line are asked to choose among their likeliest topics.
+  const placer = plan.place !== false && scope.policy.placement && scope.previous_round_id ? placementPlanner({ workspace_id: scope.workspace_id, cycle_id: scope.cycle_id,
+    previous_round_id: scope.previous_round_id, lexicon_revision: scope.lexicon_revision, policy: scope.policy, catalog: validateSignalListeningCatalogV1(scope.catalog),
+    configuration, round_pair_question_ids: roundPairs(scope).map(pair => pair.question_id) }) : null;
   let cursor = 0;
   return {
     model: configuration.model, input_usd_per_mtok: plan.input_usd_per_mtok,
@@ -612,11 +915,14 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
         if (!rows.length) return [];
         cursor = rows.at(-1)!.ordinal;
         const digests = new Map(rows.map(row => [row.root_id, row.input_digest]));
+        const placements = placer ? await placer.plan(database, rows) : new Map<string, PlacementPlan>();
+        // A placement question already registered may already be answered for this text: it is never paid twice.
+        const placementIds = await questionIdsOf(database, run.workspace_id, [...new Set([...placements.values()].map(plan => plan.question.question_digest))]);
         const answered = new Map<string, Set<number>>();
         for (const answer of (await database.query<{ root_id: string; question_id: string; input_sha: string }>(
           `SELECT root_id,question_id::text,encode(input_sha,'hex') input_sha FROM signal_listening_answers
            WHERE workspace_id=$1 AND root_id=ANY($2::uuid[]) AND question_id=ANY($3::bigint[])`,
-          [run.workspace_id, rows.map(row => row.root_id), [...ids.values(), ...pairs.map(pair => pair.question_id)]])).rows) {
+          [run.workspace_id, rows.map(row => row.root_id), [...ids.values(), ...pairs.map(pair => pair.question_id), ...placementIds.values()]])).rows) {
           if (`sha256:${answer.input_sha}` !== digests.get(answer.root_id)) continue;
           const set = answered.get(answer.root_id); if (set) set.add(Number(answer.question_id)); else answered.set(answer.root_id, new Set([Number(answer.question_id)]));
         }
@@ -635,11 +941,15 @@ export async function createSignalListeningRoundSourceV1(database: Database, run
         for (const row of rows) {
           const before = held.get(row.root_id), done = answered.get(row.root_id);
           const inherited = [...(before ?? [])].flatMap(source => heirs.get(source) ?? []);
-          const pending = [...new Set([...(row.candidates ?? []), ...inherited])]
+          // A placement is a decision on the answer of the chosen topic, so every topic offered must be answered on its own too.
+          const plan = placements.get(row.root_id), placementId = plan ? placementIds.get(plan.question.question_digest) : undefined;
+          const pending = [...new Set([...(row.candidates ?? []), ...inherited, ...(plan?.options ?? [])])]
             .filter(topic_key => questions.has(topic_key) && ids.has(topic_key) && !done?.has(ids.get(topic_key)!));
           const choosing = pairs.filter(pair => before?.has(pair.left) && before.has(pair.right) && !done?.has(pair.question_id));
-          if (!pending.length && !choosing.length) continue;
-          const asked = [...pending.map(topic_key => questions.get(topic_key)!), ...choosing.map(pair => pair.question)].map((question, index) => ({ ...question, request_key: `q${index}` }));
+          const placed = plan && (placementId === undefined || !done?.has(placementId)) ? [plan.question] : [];
+          if (!pending.length && !choosing.length && !placed.length) continue;
+          const asked = [...pending.map(topic_key => questions.get(topic_key)!), ...choosing.map(pair => pair.question), ...placed]
+            .map((question, index) => ({ ...question, request_key: `q${index}` }));
           items.push({ root_id: row.root_id, input_digest: row.input_digest, questions: asked,
             request: { model: configuration.model, state: row.text, questions: Object.fromEntries(asked.map(question => [question.request_key, question.wire])) } });
         }
