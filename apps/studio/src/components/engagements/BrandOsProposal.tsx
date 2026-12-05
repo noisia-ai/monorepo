@@ -34,6 +34,9 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   // Whether the brand has a category, as the estimate found it, and the one the person writes here when it has none.
   const [brandHasCategory, setBrandHasCategory] = useState<boolean | null>(null);
   const [ownCategory, setOwnCategory] = useState("");
+  // What the brand was filed under, and whether the person has typed in the field: what they typed is never replaced.
+  const [categoryHint, setCategoryHint] = useState("");
+  const [wroteCategory, setWroteCategory] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // One key per attempt. The same key is sent again if the network fails, so a retry never pays twice.
   const [attempt, setAttempt] = useState(() => crypto.randomUUID());
@@ -76,8 +79,7 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
     setEstimate(found);
     if (found) {
       setBrandHasCategory(found.brand_has_category);
-      // What the brand was filed under is a starting point; what the person already wrote here stays.
-      setOwnCategory((current) => current || found.category_hint || "");
+      setCategoryHint(found.category_hint ?? "");
     }
     setBusy(null);
   }
@@ -94,6 +96,9 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
       // Nothing starts ticked. A verified quote says the passage is in the brief, not that the
       // proposal follows from it: the person reads each one and ticks what they agree with.
       setSelection({ category: false, lexicon_terms: [], topics: [], questions: [] });
+      // When the agent proposed a category that can be accepted, the field starts empty: leaving the agent's unticked must
+      // not save, unseen, a category nobody chose. Otherwise it starts from what the brand was filed under.
+      if (!wroteCategory) setOwnCategory(answer.proposal.category?.verified ? "" : categoryHint);
     }
     setBusy(null);
   }
@@ -180,7 +185,7 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
               <label className="new-study-field">
                 <span>{t(agentCategoryOffered ? "ownCategoryInstead" : "ownCategoryHint")}</span>
                 <input className="filter-input new-study-input" disabled={busy !== null} maxLength={160} value={ownCategory}
-                  onChange={(event) => { setOwnCategory(event.target.value); setApplied(null); }} />
+                  onChange={(event) => { setOwnCategory(event.target.value); setWroteCategory(true); setApplied(null); }} />
               </label>
             </fieldset>
           ) : null}

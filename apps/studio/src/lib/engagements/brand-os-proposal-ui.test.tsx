@@ -1,0 +1,99 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import React, { act } from "react";
+import { createRoot } from "react-dom/client";
+import { Window } from "happy-dom";
+import { NextIntlClientProvider } from "next-intl";
+
+import type { BrandOsProposalEstimate } from "./brand-os-proposal-service";
+import type { BrandOsProposal as Proposal } from "./brief-to-brand-os";
+
+const browser = new Window({ url: "https://studio.example.test/brands/synthetic/engagements/one" });
+Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
+  HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
+const { BrandOsProposal } = await import("../../components/engagements/BrandOsProposal");
+
+const source = { quote: "air fryers for small kitchens", source_field: "business_objective", verified: true };
+const topic = { ...source, definition: "How long the basket lasts.", key: "basket", name: "Basket" };
+const estimate: BrandOsProposalEstimate = {
+  allowed: true, brand_has_category: false, cap_micro_usd: 67_614, category_hint: "Appliances", input_tokens: 2_000,
+  limit_micro_usd: 500_000, max_output_tokens: 4_096, model: "claude-sonnet-4-6", revision: 1
+};
+
+type Sent = { body: { category_value?: string; selection?: { category: boolean; topics: string[] } }; path: string };
+
+/** Mounts the panel of a brand that has no category and takes it as far as the paid answer. */
+async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"]) {
+  const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+  const t = messages.Engagements.proposal;
+  const sent: Sent[] = [];
+  const proposal: Proposal = { category, lexicon_terms: [], questions: [], topics: [topic] };
+  globalThis.fetch = (async (url: string, init: { body: string }) => {
+    const path = url.split("/brand-os-proposal")[1] ?? "";
+    sent.push({ body: JSON.parse(init.body), path });
+    if (path === "/estimate") return Response.json({ data: estimate });
+    if (path === "") return Response.json({ data: { cost_micro_usd: 45_054, input_tokens: 2_058, output_tokens: 2_592, proposal, replayed: false, revision: 1, run_id: "run" } });
+    // The service refuses words, topics or questions for a brand that would still have no category.
+    return Response.json({ error: "engagement_category_required" }, { status: 422 });
+  }) as never;
+
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  // A text the screen asks for and the language does not have fails the test instead of showing a key.
+  await act(async () => root.render(
+    <NextIntlClientProvider locale={locale} messages={messages} onError={(error) => { throw error; }} timeZone="UTC">
+      <BrandOsProposal approved brandId="brand" engagementId="one" />
+    </NextIntlClientProvider>));
+  const press = async (found: Element | null | undefined) => {
+    assert.ok(found);
+    await act(async () => { found.dispatchEvent(new browser.MouseEvent("click", { bubbles: true, cancelable: true }) as unknown as Event); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
+  };
+  const button = (starts: string) => [...element.querySelectorAll("button")].find((item) => item.textContent?.startsWith(starts));
+  await press(button(t.estimate));
+  await press(button(t.ask.split("{")[0]));
+  return {
+    button, element, press, sent, t,
+    field: () => element.querySelector<HTMLInputElement>('input[maxlength="160"]'),
+    async close() { await act(async () => root.unmount()); element.remove(); }
+  };
+}
+
+for (const locale of ["es-MX", "en-US"] as const) {
+  test(`${locale}: with no category from the agent, the field starts from what the brand was filed under`, async () => {
+    const panel = await proposed(locale, null);
+    assert.equal(panel.field()?.value, "Appliances");
+    assert.ok(panel.element.textContent?.includes(panel.t.ownCategoryHint));
+    // The same when the agent's category cannot be accepted because its quote did not check out.
+    const unverified = await proposed(locale, { ...source, value: "air fryers", verified: false });
+    assert.equal(unverified.field()?.value, "Appliances");
+    assert.ok(unverified.element.textContent?.includes(unverified.t.ownCategoryHint));
+    await panel.close();
+    await unverified.close();
+  });
+
+  test(`${locale}: with a category from the agent left unticked, the field starts empty and nothing is saved unseen`, async () => {
+    const panel = await proposed(locale, { ...source, value: "air fryers" });
+    assert.equal(panel.field()?.value, "");
+    assert.ok(panel.element.textContent?.includes(panel.t.ownCategoryInstead));
+
+    // Ticking the agent's takes the field away; unticking brings it back, still empty.
+    const boxes = () => [...panel.element.querySelectorAll('input[type="checkbox"]')];
+    await panel.press(boxes()[0]);
+    assert.equal(panel.field(), null);
+    await panel.press(boxes()[0]);
+    assert.equal(panel.field()?.value, "");
+
+    // A topic with no category at all is sent as it is and refused, and the reason is said in this panel.
+    await panel.press(boxes()[1]);
+    await panel.press(panel.button(panel.t.apply.split("{")[0]));
+    const applied = panel.sent.at(-1);
+    assert.equal(applied?.path, "/apply");
+    assert.equal(applied?.body.category_value, "");
+    assert.deepEqual(applied?.body.selection, { category: false, lexicon_terms: [], questions: [], topics: ["basket"] });
+    assert.ok(panel.element.querySelector('[role="alert"]')?.textContent?.includes(panel.t.errors.engagement_category_required));
+    await panel.close();
+  });
+}
