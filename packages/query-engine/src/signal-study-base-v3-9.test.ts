@@ -15,8 +15,11 @@ test("r16b-v3.9 is r16b-v3.8 counted on the base of the category: only that rule
   assert.equal("base" in before.rules.cut, false);
   assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, template, "new studies are made with it");
   assert.deepEqual(template, validateSignalStudyTemplateV1(seedV39));
-  // A study with its own lexicon keeps the rule: its subject is its own, but an article that names it in passing is still one.
-  assert.equal(signalStudyCutRulesV1(template.rules.cut, true).base, "category_not_passing");
+  // A study of the brand's category takes the rule. A study with its own lexicon is about another subject: the base says
+  // what only names the brand's category in passing, and an article about the study's subject may do just that, so
+  // that study counts on everything its own lexicon names.
+  assert.equal(signalStudyCutRulesV1(template.rules.cut, false).base, "category_not_passing");
+  assert.equal("base" in signalStudyCutRulesV1(template.rules.cut, true), false);
   // The rule has one value: anything else is not a template.
   assert.throws(() => validateSignalStudyTemplateV1({ ...seedV39, rules: { ...seedV39.rules, cut: { ...seedV39.rules.cut, base: "category" } } }));
 });
