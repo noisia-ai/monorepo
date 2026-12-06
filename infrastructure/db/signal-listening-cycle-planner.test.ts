@@ -343,4 +343,6 @@ test("the base of a loop is fixed the first time it is asked for and is the same
   // If another step of the loop fixed it meanwhile, that one stays.
   const kept = { contract_version: "signal-category-base-v1", universe: { ...base.universe, category_roots: 99 }, leaving_roots: ["z"] };
   assert.deepEqual(await fixSignalListeningCycleBaseV1(scripted(route(kept)).database, running()), kept);
+  // A loop that carries a list that is not the one its universe was counted with is not counted on it.
+  await assert.rejects(fixSignalListeningCycleBaseV1(again.database, { ...loop, receipt: { base: { ...base, leaving_roots: ["z"] } } } as never), /listening_cycle_base_invalid/u);
 });

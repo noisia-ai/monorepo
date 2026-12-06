@@ -7,7 +7,7 @@ import {
   type SignalListeningAskedQuestionV1, type SignalListeningCatalogTopicV1, type SignalListeningConfigurationV1, type SignalListeningCycleEvidenceV1,
   type SignalListeningCyclePolicyV1, type SignalListeningItemV1, type SignalListeningOrphanGroupV1, type SignalListeningPairChoiceV1,
   type SignalListeningPlacementEvidenceV1, type SignalListeningPurityEvidenceV1, type SignalListeningThemeV1, type SignalTopicLocalizationV1,
-  type SignalCategoryBaseV1,
+  signalCategoryLeavingDigestV1, type SignalCategoryBaseV1,
 } from "@noisia/query-engine";
 import { resolveSignalCategoryBaseV1 } from "./signal-category-focus";
 import { SignalLabelingError } from "./signal-labeling-runs";
@@ -369,7 +369,11 @@ const CATEGORY = `category AS MATERIALIZED (
  */
 export async function fixSignalListeningCycleBaseV1(database: Database, cycle: SignalListeningCycleV1): Promise<SignalCategoryBaseV1> {
   const kept = cycle.receipt?.base as SignalCategoryBaseV1 | undefined;
-  if (kept?.contract_version === "signal-category-base-v1") return kept;
+  // The list kept with the loop must be the one its universe was counted with.
+  if (kept?.contract_version === "signal-category-base-v1") {
+    if (kept.universe.leaving_digest !== signalCategoryLeavingDigestV1(kept.leaving_roots)) throw new Error("listening_cycle_base_invalid");
+    return kept;
+  }
   const resolved = await resolveSignalCategoryBaseV1(database, { workspace_id: cycle.workspace_id, map_id: cycle.base_map_id, configuration_id: cycle.configuration_id,
     lexicon_revision: cycle.lexicon_revision });
   // Whoever writes first fixes it; a second writer reads what the first one kept.

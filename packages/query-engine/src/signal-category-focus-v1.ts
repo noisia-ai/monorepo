@@ -284,7 +284,14 @@ export type SignalCategoryUniverseV1 = {
   /** The mentions the count is made on, and the share of them nobody could label. */
   base_roots: number; unknown_share: number | null;
   /** More than this share of the base without a label is said aloud, once some line is applied. */
-  unknown_flag: boolean };
+  unknown_flag: boolean;
+  /** The digest of the list of mentions that left (`signalCategoryLeavingDigestV1`). A receipt that is read on a screen
+   * carries this and not the list: whoever holds a list can check it is the one this count was made with. */
+  leaving_digest: string };
+/** The identity of a list of mentions that left a base: the same mentions, in any order, are the same digest. */
+export function signalCategoryLeavingDigestV1(leaving_roots: readonly string[]): string {
+  return signalWorkspaceEmbeddingDigestV1({ contract_version: "signal-category-leaving-v1", roots: [...leaving_roots].sort() });
+}
 export const SIGNAL_CATEGORY_UNKNOWN_FLAG_SHARE_V1 = 0.02;
 export const SIGNAL_CATEGORY_NEAR_LINE_V1 = 0.05;
 /** Near a line: from `within` under it, included, to `within` over it, excluded. With a line of 0.9, from 0.85 to under
@@ -344,5 +351,6 @@ export function signalCategoryBaseV1(args: { lines: SignalCategoryFocusLinesV1; 
     universe: { base: on ? "category_not_passing" : "category", exclusion, exclusion_skipped: skipped, activation_digest: args.lines.activation_digest,
       category_roots: counts.category_roots, about_roots: counts.about_roots, passing_roots: counts.passing_roots, other_sense_roots: counts.other_sense_roots,
       unsure_roots: counts.unsure_roots, stale_roots: counts.stale_roots, unknown_roots, near_line: { within: SIGNAL_CATEGORY_NEAR_LINE_V1, roots: counts.near },
-      base_roots, unknown_share, unknown_flag: on && unknown_share !== null && unknown_share > SIGNAL_CATEGORY_UNKNOWN_FLAG_SHARE_V1 } };
+      base_roots, unknown_share, unknown_flag: on && unknown_share !== null && unknown_share > SIGNAL_CATEGORY_UNKNOWN_FLAG_SHARE_V1,
+      leaving_digest: signalCategoryLeavingDigestV1(leaving) } };
 }

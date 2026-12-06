@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   readSignalCategoryFocusV1, signalCategoryBaseV1, signalCategoryFocusActivationDigestV1, signalCategoryFocusEvidenceCompleteV1, signalCategoryFocusGovernedTypesV1, signalCategoryFocusLeavesV1,
-  signalCategoryFocusLinesV1, signalCategoryFocusLineV1, signalCategoryFocusNearLineV1, signalCategoryFocusQuestionV1, signalCategoryFocusReadingV1, signalCategoryFocusStateV1, signalCategoryFocusTermPositionsV1,
+  signalCategoryFocusLinesV1, signalCategoryFocusLineV1, signalCategoryFocusNearLineV1, signalCategoryLeavingDigestV1, signalCategoryFocusQuestionV1, signalCategoryFocusReadingV1, signalCategoryFocusStateV1, signalCategoryFocusTermPositionsV1,
   SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1, type SignalCategoryBaseMentionV1, type SignalCategoryFocusActivationV1, type SignalCategoryFocusEvidenceV1,
   SIGNAL_CATEGORY_FOCUS_GAP_V1, SIGNAL_CATEGORY_FOCUS_RULE_V1 as rule,
 } from "./signal-category-focus-v1";
@@ -208,7 +208,11 @@ test("the base of a count says what left, what stayed unsure and what nobody cou
   assert.deepEqual(base.leaving_roots, ["root-02", "root-03"]);
   assert.deepEqual(base.universe, { base: "category_not_passing", exclusion: { "article:long": 0.9 }, exclusion_skipped: {}, activation_digest: "sha256:activation",
     category_roots: 9, about_roots: 2, passing_roots: 1, other_sense_roots: 1, unsure_roots: 4, stale_roots: 0, unknown_roots: 1,
-    near_line: { within: 0.05, roots: 2 }, base_roots: 7, unknown_share: 1 / 7, unknown_flag: true });
+    near_line: { within: 0.05, roots: 2 }, base_roots: 7, unknown_share: 1 / 7, unknown_flag: true, leaving_digest: signalCategoryLeavingDigestV1(["root-03", "root-02"]) });
+  // The digest is of the mentions that left, in any order; another list is another digest, and an empty one has its own.
+  assert.match(base.universe.leaving_digest, /^sha256:[0-9a-f]{64}$/u);
+  assert.notEqual(signalCategoryLeavingDigestV1(["root-02"]), base.universe.leaving_digest);
+  assert.equal(signalCategoryBaseV1({ lines: { lines: {}, skipped: {}, activation_digest: null }, mentions: [] }).universe.leaving_digest, signalCategoryLeavingDigestV1([]));
   assert.equal(base.contract_version, "signal-category-base-v1");
   // Near the line: from 0.85, included, to under 0.95, whatever the last bit of the subtraction says.
   assert.deepEqual([0.8499, 0.85, 0.86, 0.9, 0.9499, 0.95, 0.97].map(p => signalCategoryFocusNearLineV1(p, 0.9)), [false, true, true, true, true, false, false]);
