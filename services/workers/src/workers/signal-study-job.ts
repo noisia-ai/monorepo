@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
-  advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
+  advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
   listSignalStudyMotivesV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
@@ -102,6 +102,9 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
   const state = study.state as { groups?: StoredGroup[]; motives?: StoredMotive[]; contrast_done?: boolean; directed_roots?: number; lexicon_matched?: number | null;
     scope_lexicon?: number; motive_support?: unknown };
   const system = (part: keyof typeof template.editorial) => `${template.editorial.base}\n\n${template.editorial[part]}`;
+
+  // A study that counts on the base of the category fixes it before anything reads its cut, and keeps it until it ends.
+  await fixSignalStudyBaseV1(database, study);
 
   if (study.step === "created") {
     // A scoped cut is worked out first and kept with the study; one that uses the brand's lexicon over private people
@@ -389,6 +392,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
 async function buildStudyOutput(database: Database, study: SignalStudyV1): Promise<Record<string, unknown>> {
   const template = study.methodology, rules = signalStudyRulesOfV1(study);
   const rows = await readSignalStudyAxesV1(database, study), sizes = await countSignalStudyCutV1(database, study);
+  const base = signalStudyBaseReceiptV1(study);
   const axes = new Map<string, SignalStudyAxesV1>(rows.map(row => [row.root_id, resolveSignalStudyAxesV1(study.subject, row, rules)]));
   const motives = await listSignalStudyMotivesV1(database, study.id), memberships = await readSignalStudyMembershipsV1(database, study);
   const members = new Map<string, string[]>();
@@ -450,6 +454,9 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     ...(study.cut.direction_lines ? { direction_lines: study.cut.direction_lines } : {}), ...(study.state.recount_of ? { recount_of: study.state.recount_of } : {}), ...(study.state.recount ? { recount: study.state.recount } : {}),
     cut: { ...study.cut, mentions: sizes.cut_roots, corpus_mentions: sizes.corpus_roots, share_of_corpus: sizes.corpus_roots ? sizes.cut_roots / sizes.corpus_roots : 0,
       answered: rows.length,
+      // The base the study counted on, beside what it would have counted on the whole category. The universe says what
+      // left and why, and carries the digest of the mentions that left; the list itself is never part of this receipt.
+      ...(base ? { category_base: { ...base, mentions_on_whole_category: sizes.whole_cut_roots ?? sizes.cut_roots, mentions_on_base: sizes.cut_roots } } : {}),
       // What a scoped cut kept when it started: the posts its lexicon named, and the topics of the category it added.
       ...(typeof study.state.scope_lexicon === "number" ? { scope: { from_lexicon: study.state.scope_lexicon, kept: study.state.lexicon_matched ?? null,
         category_topics: study.state.category_topics ?? null } } : {}),
