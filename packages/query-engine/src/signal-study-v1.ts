@@ -267,7 +267,10 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_9: Readonly<SignalStudyTemplateV1> = va
  * category loses the people who answer a publication about it without writing its name: in a hand-coded sample of one
  * market they were half of the people who spoke, and none of them reached the study. So a comment also enters the cut
  * when the publication it replies to names the category, and every comment is asked with that publication in front of
- * it: the classifier reads the comment in its light, and a comment that says nothing about the subject takes no stance.
+ * it: the classifier reads the comment in its light. A comment that reacts to what the publication reports about the
+ * subject speaks about the subject without naming it, and uses it literally; one that says nothing about the subject
+ * takes no stance. The wording was chosen on a hand-coded sample: without the sentence about the use, the comments that
+ * took a side were set aside for not using the subject literally.
  * Where the writer is can be read from that publication too. The instructions say so, which makes these questions
  * new ones: their answers are not shared with earlier templates, and a study made with one cannot be recounted with this.
  */
