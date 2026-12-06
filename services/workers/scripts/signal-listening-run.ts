@@ -36,7 +36,7 @@ import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:
 import { once } from "node:events";
 import { join } from "node:path";
 import {
-  readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
+  readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
   claimSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1, setAsideSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
@@ -287,6 +287,12 @@ try {
     }
     // Where each post of the cut before its market is, as far as it is known: the label a study with a market leaves.
     const placed = new Map((study ? await readSignalStudyMarketLabelsV1(pool, study) : []).map(({ root_id, ...label }) => [root_id, label]));
+    // What each post answered to the brand's own questions (who speaks, where…), for every post of the study's map and
+    // not only its cut: read from what the listening already has.
+    const brand = new Map<string, Record<string, string>>();
+    for (const row of study ? (await readSignalStudyBrandAnswersV1(pool, study, { whole_map: true })).rows : []) {
+      const own = brand.get(row.root_id); if (own) own[row.question_key] = row.choice; else brand.set(row.root_id, { [row.question_key]: row.choice });
+    }
     const file = createWriteStream(join(out, "menciones.jsonl"), { mode: 0o600 });
     let written = 0, after = "00000000-0000-0000-0000-000000000000";
     for (;;) {
@@ -301,6 +307,7 @@ try {
         const answer = axes.get(mention.root_id);
         const record = { ...mention, topics: held.get(mention.root_id) ?? { confirmed: [], probable: [] },
           ...(placed.has(mention.root_id) ? { market: placed.get(mention.root_id) } : {}),
+          ...(brand.has(mention.root_id) ? { brand_questions: brand.get(mention.root_id) } : {}),
           study: !study ? null : !answer ? { in_cut: false } : (() => {
             // As the study counts it: a direction under its line is none, and for an alternative subject a rejection
             // of the conventional category is a move toward the alternative. The classifier's own choice stays beside it.

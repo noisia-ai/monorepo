@@ -288,6 +288,42 @@ export function signalStudyAskedTextV1(text: string, parent?: string | null): st
   if (!publication) return text;
   return `Publication the comment replies to:\n${cutSignalStudyTextV1(publication, SIGNAL_STUDY_PARENT_CHARS_V1)}\n\nComment:\n${text}`;
 }
+/** A question of the brand with options, and the answer each post gave it. */
+export type SignalStudyBrandQuestionV1 = { key: string; options: string[] };
+export type SignalStudyBrandCrossV1 = Array<{ key: string;
+  /** Posts of the cut the listening has an answer for. A question asked only of part of the corpus answers fewer. */
+  answered: number;
+  options: Record<string, { mentions: number; about_the_subject: number; barrier: number; trigger: number; mixed: number }> }>;
+/**
+ * The study's counts by each answer of the brand's own questions: who speaks, where, or whatever the brand asks of
+ * every mention. For each option, the posts of the cut that gave it, those of them that take a side about the subject,
+ * and how that side splits. Nothing is asked: the answers are the ones the listening already has. An answer that is
+ * not one of the question's options today (the question was edited since) is counted in `answered` and in no option.
+ */
+export function signalStudyBrandCrossV1(args: { questions: SignalStudyBrandQuestionV1[]; answers: Array<{ root_id: string; question_key: string; choice: string }>;
+  posts: Array<{ root_id: string; about_the_subject: boolean; direction: string }> }): SignalStudyBrandCrossV1 {
+  const given = new Map<string, Map<string, string>>();
+  for (const answer of args.answers) {
+    const own = given.get(answer.question_key); if (own) own.set(answer.root_id, answer.choice); else given.set(answer.question_key, new Map([[answer.root_id, answer.choice]]));
+  }
+  return args.questions.map(question => {
+    const own = given.get(question.key) ?? new Map<string, string>();
+    const options = Object.fromEntries(question.options.map(option => [option, { mentions: 0, about_the_subject: 0, barrier: 0, trigger: 0, mixed: 0 }]));
+    let answered = 0;
+    for (const post of args.posts) {
+      const choice = own.get(post.root_id);
+      if (choice === undefined) continue;
+      answered++;
+      const cell = Object.hasOwn(options, choice) ? options[choice]! : null;
+      if (!cell) continue;
+      cell.mentions++;
+      if (!post.about_the_subject) continue;
+      cell.about_the_subject++;
+      if (post.direction === "barrier" || post.direction === "trigger" || post.direction === "mixed") cell[post.direction]++;
+    }
+    return { key: question.key, answered, options };
+  });
+}
 /**
  * The rules of a study's cut: the template's, except that a study with its own lexicon is about its own subject, not the
  * brand's category. So the category topics of the brand's map never widen it, and it does not count on the base of the

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
-  signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
+  signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, type SignalStudyBrandQuestionV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   signalCategoryLeavingDigestV1, type SignalCategoryBaseV1, type SignalCategoryUniverseV1,
   type SignalListeningAskedQuestionV1, type SignalListeningConfigurationV1, type SignalListeningItemV1, type SignalStudyLayerV1,
@@ -770,6 +770,29 @@ export async function readSignalStudyAxesV1(database: Database, study: SignalStu
     JOIN signal_listening_answers target ON target.question_id=$${n + 2} AND target.root_id=item.root_id AND target.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers use_ ON use_.question_id=$${n + 3} AND use_.root_id=item.root_id AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
     ORDER BY item.root_id`, [...cut.params, ids.direction, ids.target, ids.use])).rows;
+}
+/**
+ * The brand's own questions with options, as the configuration the study was made with has them, and the answer each
+ * post gave: the posts of the cut, or every post of the study's map. Read from what the listening already answered,
+ * for the same text; nothing is asked. A question the listening never asked gives no rows.
+ */
+export async function readSignalStudyBrandAnswersV1(database: Database, study: SignalStudyV1, options: { whole_map?: boolean } = {}):
+  Promise<{ questions: SignalStudyBrandQuestionV1[]; rows: Array<{ root_id: string; question_key: string; choice: string }> }> {
+  const choices = compileSignalListeningConfigurationV1(await studyConfiguration(database, study)).choices.map(question => ({
+    key: question.label.replace(/^question:/u, ""), digest: question.question_digest, options: Object.keys((question.wire as { criteria: Record<string, unknown> }).criteria) }));
+  const questions = choices.map(({ key, options: own }) => ({ key, options: own }));
+  if (!choices.length) return { questions, rows: [] };
+  const ids = await shared.questionIds(database, study.workspace_id, choices.map(choice => choice.digest));
+  const keyOf = new Map(choices.flatMap(choice => ids.has(choice.digest) ? [[Number(ids.get(choice.digest)), choice.key] as const] : []));
+  if (!keyOf.size) return { questions, rows: [] };
+  const cut = options.whole_map ? { sql: "SELECT root_id FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2", params: [study.workspace_id, study.base_map_id] as unknown[] }
+    : await cutOf(database, study);
+  const rows = (await database.query<{ root_id: string; question_id: number; choice: string }>(`SELECT item.root_id,answer.question_id::float8 question_id,answer.choice
+    FROM (${cut.sql}) included JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
+    JOIN signal_listening_answers answer ON answer.workspace_id=$1 AND answer.root_id=item.root_id AND answer.question_id=ANY($${cut.params.length + 1}::bigint[])
+      AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
+    ORDER BY item.root_id,answer.question_id`, [...cut.params, [...keyOf.keys()]])).rows;
+  return { questions, rows: rows.flatMap(row => keyOf.has(Number(row.question_id)) ? [{ root_id: row.root_id, question_key: keyOf.get(Number(row.question_id))!, choice: row.choice }] : []) };
 }
 /** How many mentions the cut holds. For a study that counts on the base, also how many it would hold on the whole
  * category (`whole_cut_roots`): the two figures go side by side in its receipt. */
