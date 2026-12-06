@@ -4950,6 +4950,7 @@
     "error": "Classification could not be confirmed. Refresh and check the study setup and your permissions.",
     "resume": "Resume saved classification",
     "paused": "Paused: it reached its automatic ceiling. It has spent {spent} and about {rest} is left. What was paid for is kept.",
+    "pausedDaily": "Paused: the organization's budget for the day was reached. It has spent {spent} and about {rest} is left. What was paid for is kept; continue once the day has room.",
     "continuePaused": "Continue",
     "receiptRecovery": "The provider response needs to be recovered before continuing. Ask an administrator to check the saved receipts."
   },
