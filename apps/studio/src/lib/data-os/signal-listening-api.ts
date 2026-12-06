@@ -7,8 +7,10 @@ const key = z.string().regex(/^[a-z][a-z0-9_]{0,63}$/u);
 /** A question with options, as the Brand OS form sends it. The database layer validates the composed configuration again. */
 export const listeningQuestionInputSchemaV1 = z.object({
   key, text: z.string().trim().min(1).max(600),
-  options: z.array(z.object({ key, definition: z.string().trim().min(1).max(600) }).strict()).min(2).max(12),
-  scope: z.enum(["all", "consumer_category"]), active: z.boolean(),
+  // `country` and `role` mark the brand's question of where a mention is from. The screen does not edit them: it sends
+  // back what it read, so saving any question keeps them. Their rules are the configuration's, checked when it is stored.
+  options: z.array(z.object({ key, definition: z.string().trim().min(1).max(600), country: z.string().regex(/^[A-Z]{2}$/u).optional() }).strict()).min(2).max(12),
+  scope: z.enum(["all", "consumer_category"]), active: z.boolean(), role: z.literal("market").optional(),
   origin: z.enum(["brand_os", "agent", "methodology"]).default("brand_os"), human_locked: z.boolean().default(false),
 }).strict();
 export const listeningSaveInputSchemaV1 = z.object({
