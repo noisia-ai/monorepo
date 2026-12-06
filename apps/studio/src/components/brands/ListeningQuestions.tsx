@@ -9,24 +9,29 @@ import { useMfpMutation, useMfpResource } from "./useMfpResource";
 type Estimate = { contract_version: "signal-listening-estimate-v1"; roots: number; requests: number; estimated_micro_usd: number;
   topics_without_wording: number; questions: Array<{ label: string; scope: string; roots: number; pending: number }> };
 type State = SignalListeningStateV1;
-type DraftOption = { id: string; key: string; name: string; definition: string };
-type DraftQuestion = { id: string; key: string; text: string; scope: "all" | "consumer_category"; active: boolean; options: DraftOption[] };
+// `role` and `country` are not edited here. They are carried from what was read to what is saved: a question that says
+// where a mention is from keeps saying it when somebody edits any question on this screen.
+type DraftOption = { id: string; key: string; name: string; definition: string; country?: string };
+type DraftQuestion = { id: string; key: string; text: string; scope: "all" | "consumer_category"; active: boolean; options: DraftOption[]; role?: "market" };
 
 const uid = () => crypto.randomUUID();
-const toDraft = (questions: State["configuration"]["questions"]): DraftQuestion[] => questions.map(question => ({ id: uid(), key: question.key,
-  text: question.text, scope: question.scope, active: question.active,
-  options: question.options.map(option => ({ id: uid(), key: option.key, name: option.key, definition: option.definition })) }));
+export const listeningDraftFromQuestionsV1 = (questions: State["configuration"]["questions"]): DraftQuestion[] => questions.map(question => ({ id: uid(), key: question.key,
+  text: question.text, scope: question.scope, active: question.active, ...(question.role ? { role: question.role } : {}),
+  options: question.options.map(option => ({ id: uid(), key: option.key, name: option.key, definition: option.definition,
+    ...(option.country ? { country: option.country } : {}) })) }));
+const toDraft = listeningDraftFromQuestionsV1;
 /** Keys of saved items never change, so their answers stay in the cache. New items get a key from their text. */
-function toInput(draft: DraftQuestion[], reserved: readonly string[]): ListeningQuestionInputV1[] | null {
+export function listeningInputFromDraftV1(draft: DraftQuestion[], reserved: readonly string[]): ListeningQuestionInputV1[] | null {
   if (draft.some(question => question.options.some(option => !option.name.trim()))) return null;
   const taken = new Set([...reserved, ...draft.map(question => question.key).filter(Boolean)]);
   const questions = draft.map(question => {
     const optionKeys = new Set(question.options.map(option => option.key).filter(Boolean));
     const key = question.key || listeningKeyFromLabelV1(question.text, taken); taken.add(key);
     return { key, text: question.text.trim(), scope: question.scope, active: question.active, origin: "brand_os" as const, human_locked: true,
+      ...(question.role ? { role: question.role } : {}),
       options: question.options.map(option => {
         const optionKey = option.key || listeningKeyFromLabelV1(option.name, optionKeys); optionKeys.add(optionKey);
-        return { key: optionKey, definition: option.definition.trim() };
+        return { key: optionKey, definition: option.definition.trim(), ...(option.country ? { country: option.country } : {}) };
       }) };
   });
   return questions.every(question => listeningQuestionInputSchemaV1.safeParse(question).success) ? questions : null;
@@ -49,7 +54,7 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
   const [draft, setDraft] = useState<DraftQuestion[]>([]);
   useEffect(() => { if (state) setDraft(toDraft(state.configuration.questions)); }, [state?.revision, state?.workspace_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const reserved = useMemo(() => ["voice", "promotion", "trigger_barrier", ...(state?.configuration.defined_topics.map(topic => topic.key) ?? [])], [state]);
-  const input = useMemo(() => toInput(draft, reserved), [draft, reserved]);
+  const input = useMemo(() => listeningInputFromDraftV1(draft, reserved), [draft, reserved]);
   if (!state) return resource.loading ? <p role="status">{t("loading")}</p>
     // The feature being off answers 404 and shows nothing; any other failure is said out loud.
     : resource.error && resource.error !== "forbidden" && resource.error !== "listening_not_enabled"

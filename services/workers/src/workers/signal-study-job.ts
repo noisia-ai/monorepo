@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
   advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
-  listSignalStudyMotivesV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
+  listSignalStudyMotivesV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyParentV1, readSignalStudyBrandAnswersV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
   signalStudyRulesOfV1,
@@ -11,7 +11,7 @@ import {
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
   decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
-  planSignalStudyGroupingV1, signalStudyCommonLineRulesV1, signalStudyPoolCanGroupV1, signalStudyCutIsScopedV1, signalStudyBeforeAxesV1, signalStudyCutMarketV1, signalStudyMarketMismatchV1, signalStudyMarketStopsV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
+  planSignalStudyGroupingV1, signalStudyBrandCrossV1, signalStudyCommonLineRulesV1, signalStudyPoolCanGroupV1, signalStudyCutIsScopedV1, signalStudyBeforeAxesV1, signalStudyCutMarketV1, signalStudyMarketMismatchV1, signalStudyMarketStopsV1, signalStudyMentionKappaV1, signalStudyMentionLayersSchemaV1,
   describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
@@ -100,7 +100,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
   if (!fresh) throw new Error("study_unavailable");
   const study: SignalStudyV1 = { ...fresh, lease_token: args.study.lease_token }, template = study.methodology, rules = signalStudyRulesOfV1(study);
   const state = study.state as { groups?: StoredGroup[]; motives?: StoredMotive[]; contrast_done?: boolean; directed_roots?: number; lexicon_matched?: number | null;
-    scope_lexicon?: number; motive_support?: unknown };
+    scope_lexicon?: number; scope_parent?: { added: number }; motive_support?: unknown };
   const system = (part: keyof typeof template.editorial) => `${template.editorial.base}\n\n${template.editorial[part]}`;
 
   // A study that counts on the base of the category fixes it before anything reads its cut, and keeps it until it ends.
@@ -108,17 +108,25 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
 
   if (study.step === "created") {
     // A scoped cut is worked out first and kept with the study; one that uses the brand's lexicon over private people
-    // already has it. Two parts, each kept when it ends, so a restart neither repeats the lexicon nor blurs what each added.
+    // already has it. In parts (the lexicon, the comments of the publications that name the category, the topics of the
+    // category), each kept when it ends, so a restart neither repeats the lexicon nor blurs what each added.
     if (signalStudyCutIsScopedV1(study.cut) && state.lexicon_matched === undefined) {
       const heartbeat = () => renewSignalStudyV1(database, study);
       if (state.scope_lexicon === undefined) {
         const scope_lexicon = await matchSignalStudyScopeLexiconV1(database, study, heartbeat);
-        await advanceSignalStudyV1(database, study, "created", study.cut.or_category_topic ? { scope_lexicon } : { scope_lexicon, lexicon_matched: scope_lexicon });
+        await advanceSignalStudyV1(database, study, "created", study.cut.or_category_topic || study.cut.or_parent_names_category
+          ? { scope_lexicon } : { scope_lexicon, lexicon_matched: scope_lexicon });
         return "continue";
       }
+      if (study.cut.or_parent_names_category && state.scope_parent === undefined) {
+        const scope_parent = { added: await matchSignalStudyParentV1(database, study, heartbeat) - state.scope_lexicon };
+        await advanceSignalStudyV1(database, study, "created", study.cut.or_category_topic ? { scope_parent } : { scope_parent, lexicon_matched: state.scope_lexicon + scope_parent.added });
+        return "continue";
+      }
+      const before = state.scope_lexicon + (state.scope_parent?.added ?? 0);
       const topics = await matchSignalStudyCategoryTopicsV1(database, study, heartbeat);
       await advanceSignalStudyV1(database, study, "created", { lexicon_matched: topics.matched,
-        category_topics: topics.source && { ...topics.source, added: topics.matched - state.scope_lexicon } });
+        category_topics: topics.source && { ...topics.source, added: topics.matched - before } });
       return "continue";
     }
     // With a market, the pages and accounts are placed once before anything is asked, and kept with the study. In a study
@@ -447,6 +455,10 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
   // The guard of the methodology: a direction that takes more than its share of the cut means the rules read too much.
   const directionShares = Object.fromEntries(Object.entries(count(directed.map(row => axes.get(row.root_id)!.direction))).map(([key, mentions]) => [key, mentions / rows.length]));
   const tooWide = rules.direction_share_max === undefined ? [] : Object.entries(directionShares).filter(([, share]) => share > rules.direction_share_max!).map(([key]) => key).sort();
+  // The brand's own questions, crossed with the study's counts. Read from the answers the listening already has.
+  const brand = await readSignalStudyBrandAnswersV1(database, study);
+  const brandCross = signalStudyBrandCrossV1({ questions: brand.questions, answers: brand.rows,
+    posts: rows.map(row => ({ root_id: row.root_id, about_the_subject: subjectRoots.has(row.root_id), direction: axes.get(row.root_id)!.direction })) });
   return {
     contract_version: "signal-study-output-v1", status: rules.output_status, generated_at: new Date().toISOString(),
     methodology: { key: template.key, version: template.version }, subject: study.subject,
@@ -459,13 +471,17 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       ...(base ? { category_base: { ...base, mentions_on_whole_category: sizes.whole_cut_roots ?? sizes.cut_roots, mentions_on_base: sizes.cut_roots } } : {}),
       // What a scoped cut kept when it started: the posts its lexicon named, and the topics of the category it added.
       ...(typeof study.state.scope_lexicon === "number" ? { scope: { from_lexicon: study.state.scope_lexicon, kept: study.state.lexicon_matched ?? null,
-        category_topics: study.state.category_topics ?? null } } : {}),
+        category_topics: study.state.category_topics ?? null,
+        // The comments that entered for the publication they reply to, in a study that counts the thread.
+        ...(study.state.scope_parent ? { from_parent_publication: (study.state.scope_parent as { added: number }).added } : {}) } } : {}),
       // The market: what stayed and what left for its country, and why. Without countries, nothing left for it.
       ...(study.cut.market ? { market: await countSignalStudyMarketV1(database, study) } : {}) },
     axes: { direction: count(rows.map(row => axes.get(row.root_id)!.direction)),
       // Directions the classifier gave below the line that makes them count: kept, read as none.
       direction_probable: count(rows.flatMap(row => axes.get(row.root_id)!.direction_probable ? [axes.get(row.root_id)!.direction_probable!] : [])), target: count(rows.map(row => row.target)), use: count(rows.map(row => row.use)),
       counted_as: count(directed.map(row => axes.get(row.root_id)!.aggregate)) },
+    // The counts by each answer of the brand's own questions (who speaks, where, whatever the brand asks of every mention).
+    ...(brandCross.length ? { brand_questions: brandCross } : {}),
     // Motives were discovered on more posts than are counted: those with a direction sure enough to group, below the line that counts.
     discovery: { grouped_mentions: Number(study.state.pool_roots ?? 0), of_them_counted: Number(study.state.pool_roots ?? 0) - Number(study.state.pool_discovery_only_roots ?? 0),
       of_them_only_for_discovery: Number(study.state.pool_discovery_only_roots ?? 0),

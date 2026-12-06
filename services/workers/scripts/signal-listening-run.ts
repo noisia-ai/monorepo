@@ -37,7 +37,7 @@ import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:
 import { once } from "node:events";
 import { join } from "node:path";
 import {
-  readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
+  readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
   claimSignalListeningCycleV1, continueSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1, setAsideSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
@@ -45,7 +45,7 @@ import {
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
   activateSignalCategoryFocusV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
 } from "@noisia/db";
-import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9 } from "@noisia/query-engine";
+import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1 } from "../src/providers/jev-paced-client";
 import { createListeningRawStoreV1, processSignalListeningRunV1, readListeningJevSettingsV1 } from "../src/workers/signal-listening-job";
@@ -99,8 +99,8 @@ async function cycleStatus(cycle_id: string) {
 /** Counts and decisions only: no post text, no brand name and no motive wording is printed. */
 /** The template a recount names by its version. Only those a finished study can be counted again with. */
 function recountTemplate(version: string) {
-  const known = [SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9].find(template => template.version === version);
-  if (!known) throw new Error(`unknown template ${version}: r16b-v3.6, r16b-v3.7, r16b-v3.8 or r16b-v3.9`);
+  const known = [SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11].find(template => template.version === version);
+  if (!known) throw new Error(`unknown template ${version}: r16b-v3.6, r16b-v3.7, r16b-v3.8, r16b-v3.9, r16b-v3.10 or r16b-v3.11`);
   return known;
 }
 async function studyStatus(study_id: string) {
@@ -292,6 +292,12 @@ try {
     }
     // Where each post of the cut before its market is, as far as it is known: the label a study with a market leaves.
     const placed = new Map((study ? await readSignalStudyMarketLabelsV1(pool, study) : []).map(({ root_id, ...label }) => [root_id, label]));
+    // What each post answered to the brand's own questions (who speaks, where…), for every post of the study's map and
+    // not only its cut: read from what the listening already has.
+    const brand = new Map<string, Record<string, string>>();
+    for (const row of study ? (await readSignalStudyBrandAnswersV1(pool, study, { whole_map: true })).rows : []) {
+      const own = brand.get(row.root_id); if (own) own[row.question_key] = row.choice; else brand.set(row.root_id, { [row.question_key]: row.choice });
+    }
     const file = createWriteStream(join(out, "menciones.jsonl"), { mode: 0o600 });
     let written = 0, after = "00000000-0000-0000-0000-000000000000";
     for (;;) {
@@ -306,6 +312,7 @@ try {
         const answer = axes.get(mention.root_id);
         const record = { ...mention, topics: held.get(mention.root_id) ?? { confirmed: [], probable: [] },
           ...(placed.has(mention.root_id) ? { market: placed.get(mention.root_id) } : {}),
+          ...(brand.has(mention.root_id) ? { brand_questions: brand.get(mention.root_id) } : {}),
           study: !study ? null : !answer ? { in_cut: false } : (() => {
             // As the study counts it: a direction under its line is none, and for an alternative subject a rejection
             // of the conventional category is a move toward the alternative. The classifier's own choice stays beside it.

@@ -11,6 +11,8 @@ import seedV36 from "./data/study-templates/triggers-barriers.r16b-v3.6.json";
 import seedV37 from "./data/study-templates/triggers-barriers.r16b-v3.7.json";
 import seedV38 from "./data/study-templates/triggers-barriers.r16b-v3.8.json";
 import seedV39 from "./data/study-templates/triggers-barriers.r16b-v3.9.json";
+import seedV310 from "./data/study-templates/triggers-barriers.r16b-v3.10.json";
+import seedV311 from "./data/study-templates/triggers-barriers.r16b-v3.11.json";
 import type { JevQuestionV1 } from "./signal-mention-facets-jev-v1";
 import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
 
@@ -55,6 +57,10 @@ const templateSchema = z.object({
       /** Also the posts the lexicon misses that the map places in a confirmed topic of the category: the lexicon is a list
        * of words, and people name the category through dishes, uses and slang no list foresees. */
       or_category_topic: z.literal(true).optional(),
+      /** Also the comments that do not name the category themselves, under a publication that does: most people answer a
+       * post about the category without writing its name. The comment is then asked with that publication in front of
+       * it, so the classifier knows what it answers, and so is every other comment of the study. */
+      or_parent_names_category: z.literal(true).optional(),
       /** The study counts the voice of its market: the brand's countries, frozen in the study. A post the provider places
        * in another country is left out; one without a country takes the country its page or account has in most of the
        * posts that do carry one, when there are enough of them; the rest are asked where the speaker is, and only a
@@ -75,7 +81,11 @@ const templateSchema = z.object({
         filter: z.literal("when_chosen").optional(),
         /** A term of the lexicon is local when at least `term_min_known` of the posts the provider places name it and
          * this share of them are in the market. */
-        term_min_known: z.number().int().min(1).optional(), term_min_share: z.number().gt(0).max(1).optional() }).strict()
+        term_min_known: z.number().int().min(1).optional(), term_min_share: z.number().gt(0).max(1).optional(),
+        /** `first` (r16b-v3.11 on): when the brand's listening has a question of where a mention is from, its answer
+         * places the mention before the provider's country does. The brand already paid for it, on every mention; the
+         * provider seldom gives a country, and the study then asks its own question only of what nobody places. */
+        brand_question: z.literal("first").optional() }).strict()
         .refine(market => (market.filter === undefined) === (market.term_min_known === undefined) && (market.filter === undefined) === (market.term_min_share === undefined))
         .optional() }).strict(),
     group_directions: z.array(z.string()).min(1), group_targets: z.array(z.string()).min(1), group_use: z.string(),
@@ -257,8 +267,77 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_8: Readonly<SignalStudyTemplateV1> = va
  * are the ones of r16b-v3.6, so their answers are shared.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_9: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV39);
+/**
+ * The template new studies are made with (r16b-v3.10): r16b-v3.9 with the thread. A cut that asks every post to name the
+ * category loses the people who answer a publication about it without writing its name: in a hand-coded sample of one
+ * market they were half of the people who spoke, and none of them reached the study. So a comment also enters the cut
+ * when the publication it replies to names the category, and every comment is asked with that publication in front of
+ * it: the classifier reads the comment in its light. A comment that reacts to what the publication reports about the
+ * subject speaks about the subject without naming it, and uses it literally; one that says nothing about the subject
+ * takes no stance. The wording was chosen on a hand-coded sample: without the sentence about the use, the comments that
+ * took a side were set aside for not using the subject literally.
+ * Where the writer is can be read from that publication too. The instructions say so, which makes these questions
+ * new ones: their answers are not shared with earlier templates, and a study made with one cannot be recounted with this.
+ */
+export const SIGNAL_STUDY_TB_TEMPLATE_V3_10: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV310);
+/**
+ * The template new studies are made with (r16b-v3.11): r16b-v3.10 with the brand's market question. Where a mention is
+ * from was read from the provider's country, which few mentions carry, then from its page, and the rest were asked. A
+ * brand whose listening already asks every mention where it is from had paid for the answer and the study did not read
+ * it. Now that answer comes first when it names a country; then the provider, the page, and the study's own question
+ * for what nobody places. A brand without such a question counts exactly what r16b-v3.10 counts. The questions are the
+ * ones of r16b-v3.10, so their answers are shared.
+ */
+export const SIGNAL_STUDY_TB_TEMPLATE_V3_11: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV311);
 /** The template a study is made with when its request names none. */
-export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_9;
+export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_11;
+/** How much of the publication a comment replies to is put in front of it. */
+export const SIGNAL_STUDY_PARENT_CHARS_V1 = 600;
+/**
+ * The text a question of a study is asked on: the post's own, or, for a comment of a study that counts the thread, the
+ * publication it replies to and then the comment, each under its label. Without a publication, the text alone.
+ */
+export function signalStudyAskedTextV1(text: string, parent?: string | null): string {
+  const publication = (parent ?? "").replace(/\s+/gu, " ").trim();
+  if (!publication) return text;
+  return `Publication the comment replies to:\n${cutSignalStudyTextV1(publication, SIGNAL_STUDY_PARENT_CHARS_V1)}\n\nComment:\n${text}`;
+}
+/** A question of the brand with options, and the answer each post gave it. */
+export type SignalStudyBrandQuestionV1 = { key: string; options: string[] };
+export type SignalStudyBrandCrossV1 = Array<{ key: string;
+  /** Posts of the cut the listening has an answer for. A question asked only of part of the corpus answers fewer. */
+  answered: number;
+  options: Record<string, { mentions: number; about_the_subject: number; barrier: number; trigger: number; mixed: number }> }>;
+/**
+ * The study's counts by each answer of the brand's own questions: who speaks, where, or whatever the brand asks of
+ * every mention. For each option, the posts of the cut that gave it, those of them that take a side about the subject,
+ * and how that side splits. Nothing is asked: the answers are the ones the listening already has. An answer that is
+ * not one of the question's options today (the question was edited since) is counted in `answered` and in no option.
+ */
+export function signalStudyBrandCrossV1(args: { questions: SignalStudyBrandQuestionV1[]; answers: Array<{ root_id: string; question_key: string; choice: string }>;
+  posts: Array<{ root_id: string; about_the_subject: boolean; direction: string }> }): SignalStudyBrandCrossV1 {
+  const given = new Map<string, Map<string, string>>();
+  for (const answer of args.answers) {
+    const own = given.get(answer.question_key); if (own) own.set(answer.root_id, answer.choice); else given.set(answer.question_key, new Map([[answer.root_id, answer.choice]]));
+  }
+  return args.questions.map(question => {
+    const own = given.get(question.key) ?? new Map<string, string>();
+    const options = Object.fromEntries(question.options.map(option => [option, { mentions: 0, about_the_subject: 0, barrier: 0, trigger: 0, mixed: 0 }]));
+    let answered = 0;
+    for (const post of args.posts) {
+      const choice = own.get(post.root_id);
+      if (choice === undefined) continue;
+      answered++;
+      const cell = Object.hasOwn(options, choice) ? options[choice]! : null;
+      if (!cell) continue;
+      cell.mentions++;
+      if (!post.about_the_subject) continue;
+      cell.about_the_subject++;
+      if (post.direction === "barrier" || post.direction === "trigger" || post.direction === "mixed") cell[post.direction]++;
+    }
+    return { key: question.key, answered, options };
+  });
+}
 /**
  * The rules of a study's cut: the template's, except that a study with its own lexicon is about its own subject, not the
  * brand's category. So the category topics of the brand's map never widen it, and it does not count on the base of the
@@ -271,9 +350,9 @@ export function signalStudyCutRulesV1(cut: SignalStudyTemplateV1["rules"]["cut"]
   return rest;
 }
 /** A cut that is not the brand's lexicon over private people: it is worked out once, when its study starts, and kept with
- * the study (its own lexicon, other voices or the topics of the category). */
-export function signalStudyCutIsScopedV1(cut: Partial<Pick<SignalStudyTemplateV1["rules"]["cut"], "also_voices" | "or_category_topic">> & { lexicon_terms?: string[] }): boolean {
-  return Boolean(cut.lexicon_terms?.length || cut.or_category_topic || Object.keys(cut.also_voices ?? {}).length);
+ * the study (its own lexicon, other voices, the topics of the category or the comments of its publications). */
+export function signalStudyCutIsScopedV1(cut: Partial<Pick<SignalStudyTemplateV1["rules"]["cut"], "also_voices" | "or_category_topic" | "or_parent_names_category">> & { lexicon_terms?: string[] }): boolean {
+  return Boolean(cut.lexicon_terms?.length || cut.or_category_topic || cut.or_parent_names_category || Object.keys(cut.also_voices ?? {}).length);
 }
 /** The topics of the category in a catalog of the listening loop: domain `category`. A topic folded into another one
  * holds no members of its own, so its domain does not matter. Read from stored JSON: anything malformed is skipped. */
@@ -377,7 +456,9 @@ export type SignalStudyCutMarketV1 = SignalStudyMarketV1 & { page_min_known: num
   /** Who named the countries, frozen when the study is made: the request or the brand. A cut kept without it is the brand's. */
   source?: "request" | "brand";
   /** From r16b-v3.8: the market leaves posts out only when the request named the countries. */
-  filter?: "when_chosen"; term_min_known?: number; term_min_share?: number };
+  filter?: "when_chosen"; term_min_known?: number; term_min_share?: number;
+  /** From r16b-v3.11: the brand's own market question places a mention before the provider does. */
+  brand_question?: "first" };
 /**
  * How a study's market reads its cut.
  * - `placed`: studies made before r16b-v3.8. A post placed in another country leaves, and so does one whose writer is

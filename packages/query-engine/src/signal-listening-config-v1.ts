@@ -16,10 +16,16 @@ const definedTopic = z.object({
 }).strict();
 const choiceQuestion = z.object({
   key, text: text(600),
-  options: z.array(z.object({ key, definition: text(600) }).strict()).min(2).max(12),
+  options: z.array(z.object({ key, definition: text(600),
+    /** In the brand's market question: the country this option places a mention in, as an ISO code. An option without
+     * one (another market, no sign) places nobody. It is not part of what the classifier is asked. */
+    country: z.string().regex(/^[A-Z]{2}$/u).optional() }).strict()).min(2).max(12),
   /** `all`: every root. `consumer_category`: consumer voice that talks about the category. */
   scope: z.enum(["all", "consumer_category"]),
   active: z.boolean(), origin: origin.default("brand_os"), human_locked: z.boolean().default(false),
+  /** `market`: this is the brand's question of where a mention is from. A study reads its answers to place a mention
+   * before it asks anything of its own. At most one active question has it. It changes nothing of what is asked. */
+  role: z.literal("market").optional(),
 }).strict();
 const schema = z.object({
   contract_version: z.literal("signal-listening-config-v1"),
@@ -47,13 +53,21 @@ export function validateSignalListeningConfigurationV1(value: unknown): SignalLi
   if (!parsed.success) throw new Error("listening_configuration_invalid");
   const config = parsed.data, keys = [...config.defined_topics.map(topic => topic.key), ...config.questions.map(question => question.key)];
   if (new Set(keys).size !== keys.length || keys.some(item => (SIGNAL_LISTENING_RESERVED_KEYS_V1 as readonly string[]).includes(item))
-    || config.questions.some(question => new Set(question.options.map(option => option.key)).size !== question.options.length)) {
+    || config.questions.some(question => new Set(question.options.map(option => option.key)).size !== question.options.length)
+    // One market question at most; it names at least one country, and no other question names any.
+    || config.questions.filter(question => question.active && question.role === "market").length > 1
+    || config.questions.some(question => question.options.some(option => option.country !== undefined) !== (question.role === "market"))) {
     throw new Error("listening_configuration_invalid");
   }
   return { ...config, lexicon_terms: [...new Set(config.lexicon_terms)].sort(),
     defined_topics: [...config.defined_topics].sort((a, b) => a.key.localeCompare(b.key)),
     questions: config.questions.map(question => ({ ...question, options: [...question.options].sort((a, b) => a.key.localeCompare(b.key)) }))
       .sort((a, b) => a.key.localeCompare(b.key)) };
+}
+/** The brand's question of where a mention is from, when it has one: its key and the country of each option that names one. */
+export function signalListeningMarketQuestionV1(value: SignalListeningConfigurationV1): { key: string; countries: Record<string, string> } | null {
+  const question = value.questions.find(item => item.active && item.role === "market");
+  return question ? { key: question.key, countries: Object.fromEntries(question.options.flatMap(option => option.country ? [[option.key, option.country]] : [])) } : null;
 }
 export function signalListeningConfigurationDigestV1(value: SignalListeningConfigurationV1): string {
   return digest(validateSignalListeningConfigurationV1(value));
