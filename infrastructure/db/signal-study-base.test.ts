@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { signalCategoryBaseV1, signalCategoryFocusActivationDigestV1, signalCategoryFocusQuestionV1, signalCategoryLeavingDigestV1, signalListeningBaseConfigurationV1,
   SIGNAL_CATEGORY_FOCUS_RULE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9 } from "@noisia/query-engine";
-import { countSignalStudyCutV1, fixSignalStudyBaseV1, readSignalStudiesV1, signalStudyBaseReceiptV1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
+import { countSignalStudyCutV1, fixSignalStudyBaseV1, readSignalStudiesV1, recountSignalStudyV1, signalStudyBaseReceiptV1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
 
 type Call = { sql: string; params: unknown[] };
 const workspace = "00000000-0000-4000-8000-000000000002", map = "00000000-0000-4000-8000-000000000003", config = "00000000-0000-4000-8000-000000000004";
@@ -144,4 +144,21 @@ test("a read of a study through the API never carries the mentions that left its
   const published = (await readSignalStudiesV1({ database: db.database, workspace_id: workspace, actor_user_id: actor, study_id: on.id })).studies[0]!.output as { cut: { category_base: Record<string, unknown> } };
   assert.deepEqual([published.cut.category_base.mentions_on_whole_category, published.cut.category_base.mentions_on_base, (published.cut.category_base.universe as { leaving_digest: string }).leaving_digest,
     published.cut.category_base.resolved_on], [43, 40, base.universe.leaving_digest, scope]);
+});
+
+test("a study counted again keeps the base it was counted on, whatever lines the brand has on today", async () => {
+  // A recount asks nothing: it must count the posts the finished study asked about.
+  const source: SignalStudyV1 = { ...study(SIGNAL_STUDY_TB_TEMPLATE_V3_9, { groups: [], category_base: { ...base, scope } }), status: "completed", step: "published" };
+  const db = fake(({ sql }) => sql.includes("receipt->>'idempotency_key'") ? [] : sql.includes("status='completed'") ? [source] : undefined);
+  const done = await recountSignalStudyV1({ database: db.database, workspace_id: workspace, actor_user_id: actor, source_study_id: source.id, name: "again", cap_micro_usd: 2_000_000,
+    idempotency_key: "recount-of-a-v3-9-study" });
+  assert.equal(done.replayed, false);
+  const insert = db.calls.find(call => call.sql.startsWith("INSERT INTO signal_studies"))!;
+  const state = JSON.parse(insert.params[9] as string) as { category_base: unknown; recount_of: string };
+  assert.deepEqual([state.category_base, state.recount_of, (JSON.parse(insert.params[8] as string) as SignalStudyCutV1).base], [{ ...base, scope }, source.id, "category_not_passing"]);
+  // So the recount has its base before it reads anything, and never resolves another: the lines of today are not read.
+  assert.equal(db.calls.some(call => call.sql.startsWith("SELECT metadata->'category_focus' activation")), false);
+  const recount = study(SIGNAL_STUDY_TB_TEMPLATE_V3_9, state as never), again = fake();
+  assert.deepEqual(await fixSignalStudyBaseV1(again.database, recount), base.universe);
+  assert.equal(again.calls.length, 0);
 });

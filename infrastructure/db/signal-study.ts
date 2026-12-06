@@ -194,9 +194,12 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
       ...(lineIs < lineWas ? { set_aside_for_size_not_reconsidered: small.flatMap(item => typeof item?.motive_key === "string" ? [item.motive_key] : []) } : {}) };
     const { direction_lines: _earlier, ...kept } = source.cut;
     const cut: SignalStudyCutV1 = { ...kept, ...(lines ? { direction_lines: lines } : {}) }, id = randomUUID();
-    // The scope travels with the posts it kept, so the count says what its cut was made of.
+    // The scope travels with the posts it kept, so the count says what its cut was made of. So does the base the study
+    // was counted on: a recount asks nothing, so it counts the posts the finished study asked about, not the ones the
+    // brand's lines would leave today.
     const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done", "lexicon_matched", "scope_lexicon",
-      "category_topics", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement", "market_provider", "market_confirmed", "market_local"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
+      "category_topics", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement", "market_provider", "market_confirmed", "market_local",
+      "category_base"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,$13::jsonb)`,
       [id, args.workspace_id, source.base_map_id, source.configuration_id, source.lexicon_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(source.subject),
