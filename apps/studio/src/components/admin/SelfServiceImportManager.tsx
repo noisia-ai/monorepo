@@ -70,11 +70,8 @@ function ScopedImportManager({ brandId, workspaceId, timezone, topicsHref, canPr
       provider: "sentione",
       source_name: String(form.get("source_name") ?? "").trim(),
       category_name: category.trim(),
-      rights: {
-        storage_and_analysis: form.get("storage_and_analysis") === "on",
-        external_ai_processing: form.get("external_ai_processing") === "on",
-        retention_until: retentionDate ? new Date(`${retentionDate}T23:59:59.999`).toISOString() : null
-      }
+      // The permissions are the organization's by default; only the date to keep the data until is asked, and it is optional.
+      rights: { retention_until: retentionDate ? new Date(`${retentionDate}T23:59:59.999`).toISOString() : null }
     });
     try {
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${workspaceId}:${body}`));
@@ -111,8 +108,6 @@ function ScopedImportManager({ brandId, workspaceId, timezone, topicsHref, canPr
         <fieldset disabled={busy} className="self-service-import-fields">
           <label className="workspace-field"><span>{t("source")}</span><input className="workspace-control" name="source_name" required minLength={2} maxLength={160} defaultValue={t("sourceDefault")} /><small>{t("sourceHelp")}</small></label>
           <label className="workspace-field"><span>{t("category")}</span><input className="workspace-control" name="category_name" required minLength={2} maxLength={160} value={category} onChange={(event) => setCategory(event.target.value)} /><small>{t("categoryHelp")}</small></label>
-          <label className="semantic-resolution-flight__confirmation"><input type="checkbox" required name="storage_and_analysis" /><span>{t("storageRights")}</span></label>
-          <label className="semantic-resolution-flight__confirmation"><input type="checkbox" name="external_ai_processing" /><span>{t("aiRights")}<small>{t("aiRightsHelp")}</small></span></label>
           <details><summary>{t("retention.title")}</summary><label className="workspace-field"><span>{t("retention.date")}</span><input type="date" className="workspace-control" name="retention_until" /><small>{t("retention.help")}</small></label></details>
         </fieldset>
         <div className="admin-workspace-actions"><button className="admin-button admin-button--primary" disabled={busy || !category.trim()} type="submit">{t(busy ? "saving" : "prepare")}</button>

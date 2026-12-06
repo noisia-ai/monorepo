@@ -22,8 +22,10 @@ for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: import-only client can supply a file and its scope without an internal query command`, () => {
     const html = render({ canRegisterQuery: false });
     assert.ok(!html.includes(messages.AdminWorkspace.data.acquisition.queryEvidence.registerExecuted));
-    for (const name of ["file", "source_key", "period_start", "period_end", "timezone", "query_evidence_class", "operator_confirmed"])
+    for (const name of ["file", "source_key", "period_start", "period_end", "timezone", "query_evidence_class"])
       assert.ok(html.includes(`name="${name}"`), name);
+    // Choosing how the file relates to its query is the statement: there is no box to tick on top of it.
+    assert.ok(!html.includes('name="operator_confirmed"'));
     assert.ok(render().includes(messages.AdminWorkspace.data.acquisition.queryEvidence.registerExecuted),
       "internal query registration remains available when its callback is supplied");
   });

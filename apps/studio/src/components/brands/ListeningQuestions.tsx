@@ -47,10 +47,7 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
   const estimates = useMfpResource<Estimate>(`${endpoint}?view=estimate`, "signal-listening-estimate-v1", undefined, false, estimateKey);
   const estimate = estimateKey ? estimates.data : null;
   const [draft, setDraft] = useState<DraftQuestion[]>([]);
-  const [cap, setCap] = useState("");
   useEffect(() => { if (state) setDraft(toDraft(state.configuration.questions)); }, [state?.revision, state?.workspace_id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const suggestedCap = estimate ? Math.max(0.1, Math.ceil(estimate.estimated_micro_usd / 1e6 * 2 * 100) / 100) : 0;
-  useEffect(() => { setCap(suggestedCap ? suggestedCap.toFixed(2) : ""); }, [suggestedCap]);
   const reserved = useMemo(() => ["voice", "promotion", "trigger_barrier", ...(state?.configuration.defined_topics.map(topic => topic.key) ?? [])], [state]);
   const input = useMemo(() => toInput(draft, reserved), [draft, reserved]);
   if (!state) return resource.loading ? <p role="status">{t("loading")}</p>
@@ -63,7 +60,9 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
   const active = ["queued", "running"].includes(state.run?.status ?? "");
   const disabled = !state.can_edit || save.busy || active;
   const pending = estimate?.questions.reduce((sum, question) => sum + question.pending, 0) ?? 0;
-  const capValue = Number(cap);
+  // Nobody types a ceiling. The server sets one (three times the estimate) and a pass that reaches it stops with what it answered:
+  // the same button then asks what is left.
+  const paused = state.run?.status === "cap_reached" && pending > 0;
   const edit = (id: string, change: Partial<DraftQuestion>) => setDraft(current => current.map(question => question.id === id ? { ...question, ...change } : question));
   const editOption = (questionId: string, optionId: string, change: Partial<DraftOption>) => setDraft(current => current.map(question => question.id !== questionId ? question
     : { ...question, options: question.options.map(option => option.id === optionId ? { ...option, ...change } : option) }));
@@ -116,16 +115,16 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
       {estimate?.topics_without_wording ? <p className="admin-drawer-form__hint">{t("topicsWithoutWording", { count: estimate.topics_without_wording })}</p> : null}
       {state.unsaved_settings ? <p className="admin-drawer-form__hint">{t("settingsChanged")}</p> : null}
       {state.can_run && state.population && estimate ? <div className="admin-form-actions">
-        <label>{t("cap")}<input type="number" min={0.01} max={200} step={0.01} value={cap} disabled={active || run.busy} onChange={event => setCap(event.target.value)} /></label>
         <button className="admin-button admin-button--primary" type="button"
-          disabled={active || run.busy || !run.pending && (dirty || pending === 0 || !Number.isFinite(capValue) || capValue < 0.01 || capValue > 200)}
-          onClick={() => void run.send(run.pending ? undefined : { cap_micro_usd: Math.round(capValue * 1e6) }).then(result => { if (result) void resource.read(); })}>
-          {t(active ? "running" : run.pending ? "retry" : "update", { cost: (estimate.estimated_micro_usd / 1e6).toFixed(2) })}</button>
+          disabled={active || run.busy || !run.pending && (dirty || pending === 0)}
+          onClick={() => void run.send(run.pending ? undefined : {}).then(result => { if (result) void resource.read(); })}>
+          {t(active ? "running" : run.pending ? "retry" : paused ? "continue" : "update", { cost: (estimate.estimated_micro_usd / 1e6).toFixed(2) })}</button>
       </div> : null}
+      {state.can_run && state.population && estimate && pending > 0 && !active ? <p className="admin-drawer-form__hint">{t("ceiling")}</p> : null}
       {estimate && pending === 0 && state.population ? <p role="status">{t("nothingPending")}</p> : null}
       {run.error ? <p className="team-msg team-msg--error" role="alert">{t("runError")}</p> : null}
       {state.run ? <p role="status">{t(`run.${state.run.status}`, { done: state.run.roots_done.toLocaleString(),
-        cost: (state.run.spent_micro_usd / 1e6).toFixed(2) })}</p> : null}
+        cost: (state.run.spent_micro_usd / 1e6).toFixed(2), rest: ((estimate?.estimated_micro_usd ?? 0) / 1e6).toFixed(2) })}</p> : null}
     </div>
   </section>;
 }

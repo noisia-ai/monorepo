@@ -192,7 +192,8 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: real controls distingu
   assert.match(html, /<details[^>]*data-incremental-editorial-details/);
   assert.doesNotMatch(html, /<details[^>]*open/);
   assert.match(html, /America\/Mexico_City/);
-  assert.match(html, /value="6.5"/);
+  // Nobody types a ceiling: the interpretation runs under what its policy grants, and the cost is worked out without asking.
+  assert.doesNotMatch(html, /<input /);
   assert.match(html, locale === "es-MX" ? /sin costo Claude/ : /no Claude cost/);
   assert.match(html, locale === "es-MX" ? /Revisa la estimación/ : /Review the estimate/);
   assert.match(html, locale === "es-MX" ? /análisis anterior/ : /earlier analysis/);
@@ -303,13 +304,12 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: renewal uses compact e
       onReplay={async () => { posts++; }} onSubmit={async () => { posts++; }} />
   </NextIntlClientProvider>);
   const html = render(withRenewal());
-  assert.match(html, /value="1.5"/); assert.doesNotMatch(html, /value="6.5"/);
   assert.match(html, locale === "es-MX" ? /2 grupos pendientes/ : /2 pending groups/);
   assert.match(html, locale === "es-MX" ? /Autorizar y continuar/ : /Authorize and continue/);
   assert.match(html, /America\/Mexico_City/);
   assert.match(html, /0[.,]12/); assert.match(html, /0[.,]04/); assert.match(html, /0[.,]01/);
   assert.doesNotMatch(html, /<details[^>]*open/);
-  assert.equal((html.match(/<input /g) ?? []).length, 1);
+  assert.equal((html.match(/<input /g) ?? []).length, 0, "no ceiling to type and no box to tick");
   const recovery = withRenewal({}, { can_retry: true, recorded_recovery_available: true });
   recovery.incremental_editorial!.admission!.provider_available = false;
   const saved = render(recovery);
@@ -356,12 +356,14 @@ test("incremental paid requests validate quote and confirmation together; free p
   assert.equal(validWorkspaceIncrementalEditorialRequest({ ...begin, quote_reference: reference, confirmed: false }), false);
   assert.equal(validWorkspaceIncrementalEditorialRequest({ ...prepare, quote_reference: reference, confirmed: true }), false);
 });
-for (const locale of ["es-MX", "en-US"]) test(`${locale}: incremental payment remains disabled before the visible forecast and checkbox`, async () => {
+for (const locale of ["es-MX", "en-US"]) test(`${locale}: incremental payment remains disabled until its cost is on screen, and asks for no box to be ticked`, async () => {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   const markup = renderToStaticMarkup(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
     <WorkspaceIncrementalEditorialControls status={withAdmission({ maximum_grant_micro_usd: null })} canSubmit canRevoke submitting={false}
       canReplay={false} onReplay={async () => { throw new Error("render must not replay"); }} onSubmit={async () => { throw new Error("render must not charge"); }} />
   </NextIntlClientProvider>);
-  assert.match(markup, locale === "es-MX" ? /Ver estimación de temas nuevos/ : /View new-topic estimate/);
+  // The cost is being worked out on its own: there is no button to ask for it and nothing to tick.
+  assert.doesNotMatch(markup, locale === "es-MX" ? /Ver estimación de temas nuevos/ : /View new-topic estimate/);
+  assert.doesNotMatch(markup, /type="checkbox"/);
   assert.match(markup, /disabled=""[^>]*>[^<]*(?:Autorizar e interpretar temas nuevos|Authorize and interpret new topics)/);
 });

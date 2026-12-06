@@ -3793,7 +3793,7 @@
           "semanticPending": "Con atribución pendiente"
         }
       },
-      "selfService": {"title":"Importar conversaciones","body":"Carga exportaciones CSV de SentiOne para marca, competencia y categoría. Primero identifica su origen y los permisos de uso.","loading":"Comprobando preparación para importar…","source":"Nombre de la fuente","sourceDefault":"Exportaciones de SentiOne","sourceHelp":"Identifica quién proporciona estos archivos. La misma fuente puede recibir nuevas cargas.","category":"Categoría a monitorizar","categoryHelp":"Usamos el contexto de la marca como sugerencia. Ajusta la categoría si necesitas mayor precisión.","storageRights":"Confirmo que tengo permiso para almacenar y analizar los datos de esta fuente y mostrar sus menciones y métricas a los usuarios autorizados de la marca.","aiRights":"Esta fuente permite procesar su contenido con proveedores de inteligencia artificial.","aiRightsHelp":"Necesario para interpretar evidencia con Claude. Esto declara un permiso de uso; no inicia un análisis ni autoriza un cargo.","retention":{"title":"Límite de conservación · Opcional","date":"Conservar hasta","help":"Si tu permiso vence, indica su último día de vigencia. Deja vacío si no tiene fecha de vencimiento."},"saving":"Preparando…","prepare":"Continuar a la carga","cancel":"Cancelar","retry":"Reintentar","ready":"Lista para cargar archivos","readyBody":"Elige abajo si cada archivo contiene conversación de marca, competencia o categoría. El ámbito de captura no determina por sí solo de quién habla cada mención.","addSource":"Agregar otra fuente","next":{"title":"Después de importar","body":"Consulta el resumen de Datos recibidos arriba. En Topics puedes editar tus intereses guardados.","action":"Ir a Topics"},"errors":{"load":"No pudimos comprobar la preparación de esta marca. Reintenta para consultar su estado.","save":"No se pudo confirmar la preparación. Reintenta con los mismos datos; la solicitud conservará su identidad.","forbidden":"Tu acceso no permite preparar esta fuente.","rights":"Revisa los permisos de uso de esta fuente.","category":"Revisa la categoría de la marca antes de continuar."},"format":"Formato admitido: exportación original de SentiOne con sus 47 columnas, separadas por coma, punto y coma o tabulación. Conserva los encabezados del archivo.","storageBlocked":{"title":"La fuente está guardada; la carga aún no está disponible","body":"El almacenamiento de archivos no está disponible en este entorno. Puedes conservar tus intereses y volver a comprobar la carga más tarde."},"contextChanged":{"title":"Los ámbitos de la marca necesitan actualizarse","body":"Tus fuentes, permisos y archivos se conservan. Actualiza los ámbitos para incorporar los cambios de Brand OS antes de cargar en ellos.","action":"Actualizar ámbitos"}},
+      "selfService": {"title":"Importar conversaciones","body":"Carga exportaciones CSV de SentiOne para marca, competencia y categoría. Primero identifica su origen y los permisos de uso.","loading":"Comprobando preparación para importar…","source":"Nombre de la fuente","sourceDefault":"Exportaciones de SentiOne","sourceHelp":"Identifica quién proporciona estos archivos. La misma fuente puede recibir nuevas cargas.","category":"Categoría a monitorizar","categoryHelp":"Usamos el contexto de la marca como sugerencia. Ajusta la categoría si necesitas mayor precisión.","retention":{"title":"Límite de conservación · Opcional","date":"Conservar hasta","help":"Si tu permiso vence, indica su último día de vigencia. Deja vacío si no tiene fecha de vencimiento."},"saving":"Preparando…","prepare":"Continuar a la carga","cancel":"Cancelar","retry":"Reintentar","ready":"Lista para cargar archivos","readyBody":"Elige abajo si cada archivo contiene conversación de marca, competencia o categoría. El ámbito de captura no determina por sí solo de quién habla cada mención.","addSource":"Agregar otra fuente","next":{"title":"Después de importar","body":"Consulta el resumen de Datos recibidos arriba. En Topics puedes editar tus intereses guardados.","action":"Ir a Topics"},"errors":{"load":"No pudimos comprobar la preparación de esta marca. Reintenta para consultar su estado.","save":"No se pudo confirmar la preparación. Reintenta con los mismos datos; la solicitud conservará su identidad.","forbidden":"Tu acceso no permite preparar esta fuente.","rights":"Revisa los permisos de uso de esta fuente.","category":"Revisa la categoría de la marca antes de continuar."},"format":"Formato admitido: exportación original de SentiOne con sus 47 columnas, separadas por coma, punto y coma o tabulación. Conserva los encabezados del archivo.","storageBlocked":{"title":"La fuente está guardada; la carga aún no está disponible","body":"El almacenamiento de archivos no está disponible en este entorno. Puedes conservar tus intereses y volver a comprobar la carga más tarde."},"contextChanged":{"title":"Los ámbitos de la marca necesitan actualizarse","body":"Tus fuentes, permisos y archivos se conservan. Actualiza los ámbitos para incorporar los cambios de Brand OS antes de cargar en ellos.","action":"Actualizar ámbitos"}},
       "eyebrow": "Datos y fuentes", "title": "Datos del workspace", "subtitle": "Registra fuentes e importa menciones directamente al workspace de marca.",
       "actions": { "addSource": "Agregar fuente", "create": "Crear fuente", "history": "Historial", "import": "Importar CSV", "openMentions": "Abrir menciones", "openReview": "Abrir revisión semántica" },
       "summary": { "sources": "Fuentes activas", "sourcesHint": "Fuentes propiedad del workspace", "mentions": "Menciones de marca clasificadas", "mentionsHint": "Después de preparar y clasificar los archivos", "coverage": "Cobertura de marca", "freshness": "Recepción de datos", "freshnessHint": "Últimos datos aceptados del workspace" },
@@ -4936,11 +4936,10 @@
     "prepareMap": "Prepara los datos y el mapa de tópicos del estudio y regresa aquí para clasificar sus raíces.",
     "population": "{roots, number} raíces · {topics, number} tópicos",
     "estimate": "Costo estimado de clasificación {amount}",
-    "cap": "Tope de presupuesto de clasificación (USD)",
     "start": "Iniciar clasificación",
-    "budgetHelp": "La clasificación usa la configuración vigente del estudio y comienza con 1,000 raíces dentro de este presupuesto.",
+    "budgetHelp": "Corre de principio a fin: prueba con 1,000 raíces y, si pasan sus comprobaciones, sigue sola con el resto. Si el gasto llega al triple del estimado se pausa, con lo pagado guardado, y la continúas con un clic.",
     "running": "La clasificación está en curso. Los resultados se actualizarán aquí.",
-    "smokeReady": "Las primeras 1,000 raíces completaron sus comprobaciones técnicas. Continúa dentro del mismo presupuesto para clasificar el resto.",
+    "smokeReady": "Las primeras 1,000 raíces completaron sus comprobaciones técnicas. La clasificación sigue sola con el resto; si no avanza, continúala aquí.",
     "smokeBlocked": "Las primeras raíces necesitan una revisión técnica antes de continuar.",
     "continue": "Continuar clasificación",
     "completed": "Clasificación completada.",
@@ -4950,6 +4949,8 @@
     "retry": "Reintentar la misma solicitud",
     "error": "No se pudo confirmar la clasificación. Actualiza y comprueba la preparación del estudio y tus permisos.",
     "resume": "Reanudar clasificación guardada",
+    "paused": "En pausa: llegó a su techo automático. Lleva gastado {spent} y falta cerca de {rest}. Lo pagado se conserva.",
+    "continuePaused": "Continuar",
     "receiptRecovery": "Es necesario recuperar la respuesta del proveedor antes de continuar. Pide a un administrador que revise los recibos guardados."
   },
   "Listening": {
@@ -4985,8 +4986,9 @@
     "colPending": "Pendientes",
     "noPopulation": "La escucha se podrá actualizar cuando el corpus tenga un mapa de tópicos vigente.",
     "settingsChanged": "La configuración de etiquetado cambió desde la última versión guardada; la actualización usará la vigente.",
-    "cap": "Tope de gasto (USD)",
     "update": "Preguntar lo pendiente (≈ USD {cost})",
+    "continue": "Continuar (≈ USD {cost})",
+    "ceiling": "Corre de principio a fin. Si el gasto llega al triple del estimado se pausa sola, con lo respondido guardado, y la continúas con un clic.",
     "running": "Actualizando…",
     "nothingPending": "No hay nada pendiente: todo está respondido.",
     "runError": "No se pudo iniciar la actualización. Actualiza e inténtalo de nuevo.",
@@ -5004,7 +5006,7 @@
       "running": "Actualizando: {done} menciones respondidas, USD {cost} gastados.",
       "completed": "Última actualización: {done} menciones respondidas, USD {cost}.",
       "failed": "La última actualización se detuvo con {done} menciones respondidas (USD {cost}). Lo respondido se conserva.",
-      "cap_reached": "La última actualización llegó a su tope con {done} menciones respondidas (USD {cost}). Sube el tope y vuelve a actualizar.",
+      "cap_reached": "En pausa: la última actualización llegó a su techo automático con {done} menciones respondidas (USD {cost} gastados). Lo respondido se conserva; falta cerca de USD {rest}.",
       "canceled": "La última actualización se canceló."
     },
     "map": {
@@ -5066,6 +5068,8 @@
     "empty": "Esta marca todavía no tiene estudios.",
     "open": "Ver resultado",
     "close": "Cerrar",
+    "continue": "Continuar",
+    "continuing": "Continuando…",
     "directional": "Resultado direccional: señala hacia dónde mirar. Todavía no está validado por muestreo.",
     "summary": "Corte de {cut} menciones de consumidores sobre la categoría (de {corpus}). {directed} hablan del sujeto con una dirección y {withMotive} tienen un motivo. Acuerdo entre las dos lecturas de capa: {kappa}.",
     "layersTitle": "Capas",
@@ -5096,6 +5100,7 @@
       "running": "Trabajando",
       "completed": "Terminado",
       "failed": "Falló",
+      "paused": "En pausa: llegó a su techo automático, con lo pagado guardado",
       "canceled": "Cancelado"
     },
     "step": {
@@ -5132,7 +5137,7 @@
       "brief": "Arranca de un encargo",
       "briefNone": "Sin encargo",
       "briefOption": "{title} · revisión {revision}",
-      "help": "El estudio corre solo de principio a fin, dentro del tope de gasto.",
+      "help": "El estudio corre solo de principio a fin. Uno como éste ha costado cerca de USD 2. Si el gasto llega a USD 20 se pausa solo, con lo pagado guardado, y lo continúas con un clic.",
       "name": "Nombre del estudio",
       "kind": "El sujeto es",
       "subject": "Sujeto exacto del estudio",
@@ -5143,7 +5148,7 @@
       "lexiconHelp": "Úsalo sólo si el estudio no es sobre la categoría que escucha la marca: el corte serán las menciones de consumidores que usen estos términos.",
       "competitors": "Competidores (uno por línea)",
       "alternatives": "Alternativas (una por línea)",
-      "cap": "Tope de gasto (USD)",
+      "required": "Para crearlo faltan: nombre, sujeto exacto, categoría y marca propia.",
       "create": "Crear estudio",
       "creating": "Creando…",
       "retry": "Reintentar",

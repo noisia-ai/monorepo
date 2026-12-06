@@ -11,6 +11,7 @@ import {
 } from "@noisia/query-engine";
 import { resolveSignalCategoryBaseV1 } from "./signal-category-focus";
 import { SignalLabelingError } from "./signal-labeling-runs";
+import { isSignalSpendCeilingV1, SIGNAL_LISTENING_CYCLE_CEILING_MICRO_USD_V1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1 } from "./signal-spend-ceiling";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
 
@@ -116,10 +117,11 @@ export async function setSignalListeningRoundPairsV1(database: Database, round_i
  * renamed there is still in front of the agent, locked. The thresholds, the stop
  * rule and the spending cap are fixed here.
  */
-export async function requestSignalListeningCycleV1(args: { database: Database; workspace_id: string; actor_user_id: string; cap_micro_usd: number;
-  idempotency_key: string; policy?: SignalListeningCyclePolicyV1 }) {
-  // A cycle needs room for at least one map review.
-  if (!Number.isSafeInteger(args.cap_micro_usd) || args.cap_micro_usd < 3_500_000 || args.cap_micro_usd > 200_000_000) fail("listening_cap_invalid", 422);
+export async function requestSignalListeningCycleV1(args: { database: Database; workspace_id: string; actor_user_id: string;
+  /** Nobody types it: without one the loop runs under its automatic ceiling. A loop that reaches it is paused, and goes on with `continueSignalListeningCycleV1`. */
+  cap_micro_usd?: number; idempotency_key: string; policy?: SignalListeningCyclePolicyV1 }) {
+  if (args.cap_micro_usd !== undefined && !isSignalSpendCeilingV1(args.cap_micro_usd)) fail("listening_cap_invalid", 422);
+  const cap_micro_usd = args.cap_micro_usd ?? SIGNAL_LISTENING_CYCLE_CEILING_MICRO_USD_V1;
   if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("listening_request_invalid", 422);
   const policy = args.policy ?? SIGNAL_LISTENING_CYCLE_POLICY_V1;
   return shared.transaction(args.database, async client => {
@@ -163,7 +165,7 @@ export async function requestSignalListeningCycleV1(args: { database: Database; 
     const cycle_id = randomUUID(), round_id = randomUUID();
     await client.query(`INSERT INTO signal_listening_cycles(id,workspace_id,base_map_id,configuration_id,lexicon_revision,policy,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6::jsonb,$7,$8,jsonb_build_object('idempotency_key',$9::text))`,
-      [cycle_id, args.workspace_id, target.map_id, revision.id, policy_revision, JSON.stringify(policy), args.cap_micro_usd, args.actor_user_id, args.idempotency_key]);
+      [cycle_id, args.workspace_id, target.map_id, revision.id, policy_revision, JSON.stringify(policy), cap_micro_usd, args.actor_user_id, args.idempotency_key]);
     // A merge the last pass of the previous loop asked for travels with the map: it keeps applying where the map is read
     // until a round of this loop folds the two topics itself. Without it the new loop would bring the folded topic back.
     const carried = previous ? signalListeningCarriedClosingMergesV1(previous.review, catalog) : [];
@@ -198,6 +200,31 @@ export async function finishSignalListeningCycleV1(database: Database, cycle: Pi
   await database.query(`UPDATE signal_listening_cycles SET status=$3,stop_reason=$4,error_code=$5,receipt=receipt||$6::jsonb,lease_token=NULL,lease_until=NULL,
     completed_at=now(),updated_at=now() WHERE id=$1 AND lease_token=$2`,
     [cycle.id, cycle.lease_token, outcome.status, outcome.stop_reason ?? null, outcome.error_code ?? null, JSON.stringify(outcome.receipt ?? {})]);
+}
+/** A loop that stopped because it reached its ceiling is paused, not lost. */
+export const SIGNAL_LISTENING_CYCLE_PAUSED_ERROR_V1 = "listening_cycle_cap_reached";
+/**
+ * Goes on with a loop that reached its ceiling. The ceiling moves to what it has spent plus another whole ceiling and
+ * the loop returns to the queue: its rounds, its answers and what it paid are where it left them, and the job takes it
+ * up at the step that had no room. It refuses while other work of the workspace is in the queue, and once a newer loop
+ * exists, because that one already started from the map this loop did not get to change.
+ */
+export async function continueSignalListeningCycleV1(database: Database, cycle_id: string): Promise<boolean> {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(cycle_id)) return false;
+  return shared.transaction(database, async client => {
+    const cycle = (await client.query<{ workspace_id: string; created_at: string }>(
+      "SELECT workspace_id,created_at::text FROM signal_listening_cycles WHERE id=$1 AND status='failed' AND error_code=$2 FOR UPDATE",
+      [cycle_id, SIGNAL_LISTENING_CYCLE_PAUSED_ERROR_V1])).rows[0];
+    if (!cycle) return false;
+    await shared.lock(client, cycle.workspace_id);
+    if ((await client.query(`SELECT 1 FROM signal_listening_cycles WHERE workspace_id=$1 AND id<>$2 AND (status IN('queued','running') OR created_at>$3::timestamptz)
+      UNION ALL SELECT 1 FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running') LIMIT 1`,
+      [cycle.workspace_id, cycle_id, cycle.created_at])).rows.length) fail("listening_run_active");
+    await client.query(`UPDATE signal_listening_cycles SET status='queued',error_code=NULL,completed_at=NULL,lease_token=NULL,lease_until=NULL,
+      cap_micro_usd=LEAST($2::bigint,spent_micro_usd+$3::bigint),updated_at=now() WHERE id=$1`,
+      [cycle_id, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_LISTENING_CYCLE_CEILING_MICRO_USD_V1]);
+    return true;
+  });
 }
 /**
  * Sets a finished loop aside: the map goes back to the one the loop before it left, as if this one had not run. For a

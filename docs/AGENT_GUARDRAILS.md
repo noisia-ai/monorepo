@@ -15,8 +15,11 @@
    code, configs or agent files. If a secret was exposed, rotate it.
 4. **Migrations are forward-only and hand-verified.** Drizzle metadata is
    drifted; generated SQL can silently include unrelated DDL.
-5. **Spending real money requires a visible budget cap first.** Engine, Signal
-   Pulse and enrichment jobs can call paid LLM APIs.
+5. **Spending real money shows its estimated cost first.** Engine, Signal
+   Pulse and enrichment jobs can call paid LLM APIs. The server sets an
+   automatic ceiling against a runaway; reaching it pauses the run, which
+   continues with one click. Nobody types a cap, and cost never decides whether
+   a step or a quality measurement runs (founder rule, 2026-12-06).
 
 ## What Is Enforced Where
 
@@ -165,7 +168,8 @@ Paths:
 
 Rules:
 
-- Surface a budget cap before queueing.
+- Show the estimated cost before queueing; keep the server's automatic runaway
+  ceiling (pause, never fail).
 - Use resilient retry/skip batches.
 - Run a single worker instance locally.
 - SQL calculates; Claude interprets.
@@ -203,5 +207,6 @@ Rules:
 - A guard/check is in your way? Do not delete it.
 - Editing a protected surface? Flag it in the PR template.
 - Generated a migration? Read every line.
-- About to run an LLM job? Confirm cost cap and worker state.
+- About to run an LLM job? Check the estimate and worker state. Do not skip a
+  step or a quality measurement to save money.
 - See a secret in diff or a tracked `.env`? Remove it, rotate it, tell the user.

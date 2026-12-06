@@ -9,6 +9,7 @@ import {
   type SignalStudyPermissionV1, type SignalStudySubjectV1, type SignalStudyTemplateV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
 import { SignalLabelingError } from "./signal-labeling-runs";
+import { isSignalSpendCeilingV1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1 } from "./signal-spend-ceiling";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
 import { resolveSignalCategoryBaseV1 } from "./signal-category-focus";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
@@ -35,8 +36,6 @@ const vectorText = (values: ArrayLike<number>) => `[${Array.from(values).join(",
 /** JSON for a jsonb column. Posts can carry half characters or NUL, which jsonb refuses: they are replaced, never the reason a paid step is lost. */
 const json = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => typeof item === "string"
   ? item.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD").replaceAll("\u0000", "") : item);
-/** The least a study can be created with: its first pass keeps room for the judgments that follow. */
-export const SIGNAL_STUDY_MIN_CAP_MICRO_USD_V1 = 6_000_000;
 
 export type SignalStudyCutV1 = { voice: "individual"; promotion_max: number; exclude_hashtag_only: true; require_category_lexicon: true;
   /** Other voices counted as people speaking, each with its ceiling of promotion (template r16b-v3.6 on). */
@@ -77,14 +76,16 @@ export type SignalStudyMotiveRowV1 = { study_id: string; motive_key: string; wor
  * or embedded again.
  */
 export async function requestSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; name: string; subject: unknown;
-  cap_micro_usd: number; idempotency_key: string; period?: { start_at: string; end_at: string } | null; template?: unknown;
+  /** Nobody types it: without one the study runs under its automatic ceiling, and goes on with one click if it reaches it. */
+  cap_micro_usd?: number; idempotency_key: string; period?: { start_at: string; end_at: string } | null; template?: unknown;
   /** The study's own lexicon for its cut, when it is not about the category the brand listens to. */
   lexicon_terms?: unknown;
   /** Lines of direction raised for this study, with their blind evidence. */
   direction_lines?: unknown;
   /** The countries of the study's market, when they are not the brand's. */
   countries?: unknown }) {
-  if (!Number.isSafeInteger(args.cap_micro_usd) || args.cap_micro_usd < SIGNAL_STUDY_MIN_CAP_MICRO_USD_V1 || args.cap_micro_usd > 200_000_000) fail("study_cap_invalid", 422);
+  if (args.cap_micro_usd !== undefined && !isSignalSpendCeilingV1(args.cap_micro_usd)) fail("study_cap_invalid", 422);
+  const cap_micro_usd = args.cap_micro_usd ?? SIGNAL_STUDY_CEILING_MICRO_USD_V1;
   if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("study_request_invalid", 422);
   if (typeof args.name !== "string" || !args.name.trim() || args.name.length > 200) fail("study_request_invalid", 422);
   let subject: SignalStudySubjectV1, template: SignalStudyTemplateV1, lexicon: string[] | null, lines: SignalStudyDirectionLinesV1 | null, market: SignalStudyMarketV1 | null, requested: SignalStudyMarketV1 | null;
@@ -134,7 +135,7 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,$10,$11,jsonb_build_object('idempotency_key',$12::text))`,
       [id, args.workspace_id, target.map_id, revision.id, policy_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(subject), JSON.stringify(cut),
-        args.cap_micro_usd, args.actor_user_id, args.idempotency_key]);
+        cap_micro_usd, args.actor_user_id, args.idempotency_key]);
     return { study_id: id, replayed: false };
   });
 }
@@ -146,8 +147,9 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
  * template unless another one is passed.
  */
 export async function recountSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; source_study_id: string; name: string;
-  cap_micro_usd: number; idempotency_key: string; direction_lines?: unknown; template?: unknown }) {
-  if (!Number.isSafeInteger(args.cap_micro_usd) || args.cap_micro_usd < 2_000_000 || args.cap_micro_usd > 200_000_000) fail("study_cap_invalid", 422);
+  cap_micro_usd?: number; idempotency_key: string; direction_lines?: unknown; template?: unknown }) {
+  if (args.cap_micro_usd !== undefined && !isSignalSpendCeilingV1(args.cap_micro_usd)) fail("study_cap_invalid", 422);
+  const cap_micro_usd = args.cap_micro_usd ?? SIGNAL_STUDY_CEILING_MICRO_USD_V1;
   if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("study_request_invalid", 422);
   if (typeof args.name !== "string" || !args.name.trim() || args.name.length > 200) fail("study_request_invalid", 422);
   return shared.transaction(args.database, async client => {
@@ -203,7 +205,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,$13::jsonb)`,
       [id, args.workspace_id, source.base_map_id, source.configuration_id, source.lexicon_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(source.subject),
-        JSON.stringify(cut), JSON.stringify({ ...carried, recount_of: source.id, recount: recounted }), args.cap_micro_usd, args.actor_user_id,
+        JSON.stringify(cut), JSON.stringify({ ...carried, recount_of: source.id, recount: recounted }), cap_micro_usd, args.actor_user_id,
         JSON.stringify({ idempotency_key: args.idempotency_key, recount_of: source.id, ...recounted })]);
     await client.query(`INSERT INTO signal_study_motives(study_id,motive_key,wording,layer,permission,layer_record,group_keys,centroid,question_id)
       SELECT $1,motive_key,wording,'unclear','no_permission','{}'::jsonb,group_keys,centroid,question_id FROM signal_study_motives WHERE study_id=$2`, [id, source.id]);
@@ -255,6 +257,28 @@ export async function requeueSignalStudyV1(database: Database, study_id: string)
       [study_id, JSON.stringify(Object.fromEntries(Object.entries(study.runs ?? {}).filter(([, id]) => usable.has(id))))]);
     return true;
   });
+}
+/** A study that stopped because it reached its ceiling is paused, not lost: every other failure is a failure. */
+export const SIGNAL_STUDY_PAUSED_ERROR_V1 = "study_cap_reached";
+/**
+ * Goes on with a study that reached its ceiling. The ceiling moves to what it
+ * has spent plus another whole ceiling, and the study returns to the queue with
+ * its finished steps and paid answers. Asked twice, it is the same: a study
+ * that is no longer paused is left as it is.
+ */
+export async function continueSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; study_id: string }) {
+  if (!uuid.test(args.study_id)) fail("study_request_invalid", 422);
+  const raised = await shared.transaction(args.database, async client => {
+    await shared.authorize(client, args, "process");
+    const study = (await client.query<{ status: string; error_code: string | null }>(
+      "SELECT status,error_code FROM signal_studies WHERE id=$1 AND workspace_id=$2 FOR UPDATE", [args.study_id, args.workspace_id])).rows[0];
+    if (!study) fail("study_unavailable", 404);
+    if (study.status !== "failed" || study.error_code !== SIGNAL_STUDY_PAUSED_ERROR_V1) return false;
+    await client.query("UPDATE signal_studies SET cap_micro_usd=LEAST($2::bigint,spent_micro_usd+$3::bigint),updated_at=now() WHERE id=$1",
+      [args.study_id, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1]);
+    return true;
+  });
+  return { study_id: args.study_id, continued: raised ? await requeueSignalStudyV1(args.database, args.study_id) : false };
 }
 export async function getSignalStudyV1(database: Queryable, study_id: string): Promise<SignalStudyV1 | null> {
   return (await database.query<SignalStudyV1>(`SELECT ${STUDY} FROM signal_studies WHERE id=$1`, [study_id])).rows[0] ?? null;

@@ -3793,7 +3793,7 @@
           "semanticPending": "With pending attribution"
         }
       },
-      "selfService": {"title":"Import conversations","body":"Upload SentiOne CSV exports for your brand, competitors and category. First identify their source and usage permissions.","loading":"Checking import readiness…","source":"Source name","sourceDefault":"SentiOne exports","sourceHelp":"Identify who provides these files. The same source can receive future uploads.","category":"Category to monitor","categoryHelp":"We suggest a category from your brand context. Adjust it if you need a more specific category.","storageRights":"I confirm permission to store and analyze this source’s data and show its mentions and metrics to authorized brand users.","aiRights":"This source allows its content to be processed by AI providers.","aiRightsHelp":"Required to interpret evidence with Claude. This declares a usage permission; it does not start analysis or authorize a charge.","retention":{"title":"Retention limit · Optional","date":"Retain until","help":"If your permission expires, enter its last valid day. Leave blank if it has no expiration date."},"saving":"Preparing…","prepare":"Continue to upload","cancel":"Cancel","retry":"Retry","ready":"Ready to upload files","readyBody":"Choose below whether each file contains brand, competitor or category conversations. Capture scope alone does not determine whom each mention discusses.","addSource":"Add another source","next":{"title":"After importing","body":"Check the Received data summary above. In Topics you can edit your saved interests.","action":"Go to Topics"},"errors":{"load":"We could not check this brand’s readiness. Retry to read its current state.","save":"Setup could not be confirmed. Retry with the same details; the request will keep its identity.","forbidden":"Your access does not allow preparing this source.","rights":"Review this source’s usage permissions.","category":"Review the brand category before continuing."},"format":"Supported format: the original 47-column SentiOne export, separated by commas, semicolons or tabs. Keep the file’s original headers.","storageBlocked":{"title":"The source is saved; upload is not available yet","body":"File storage is not available in this environment. You can keep your interests and check upload readiness again later."},"contextChanged":{"title":"The brand’s conversation scopes need updating","body":"Your sources, permissions and files are preserved. Update the scopes to include your Brand OS changes before uploading to them.","action":"Update scopes"}},
+      "selfService": {"title":"Import conversations","body":"Upload SentiOne CSV exports for your brand, competitors and category. First identify their source and usage permissions.","loading":"Checking import readiness…","source":"Source name","sourceDefault":"SentiOne exports","sourceHelp":"Identify who provides these files. The same source can receive future uploads.","category":"Category to monitor","categoryHelp":"We suggest a category from your brand context. Adjust it if you need a more specific category.","retention":{"title":"Retention limit · Optional","date":"Retain until","help":"If your permission expires, enter its last valid day. Leave blank if it has no expiration date."},"saving":"Preparing…","prepare":"Continue to upload","cancel":"Cancel","retry":"Retry","ready":"Ready to upload files","readyBody":"Choose below whether each file contains brand, competitor or category conversations. Capture scope alone does not determine whom each mention discusses.","addSource":"Add another source","next":{"title":"After importing","body":"Check the Received data summary above. In Topics you can edit your saved interests.","action":"Go to Topics"},"errors":{"load":"We could not check this brand’s readiness. Retry to read its current state.","save":"Setup could not be confirmed. Retry with the same details; the request will keep its identity.","forbidden":"Your access does not allow preparing this source.","rights":"Review this source’s usage permissions.","category":"Review the brand category before continuing."},"format":"Supported format: the original 47-column SentiOne export, separated by commas, semicolons or tabs. Keep the file’s original headers.","storageBlocked":{"title":"The source is saved; upload is not available yet","body":"File storage is not available in this environment. You can keep your interests and check upload readiness again later."},"contextChanged":{"title":"The brand’s conversation scopes need updating","body":"Your sources, permissions and files are preserved. Update the scopes to include your Brand OS changes before uploading to them.","action":"Update scopes"}},
       "eyebrow": "Data & sources", "title": "Workspace data", "subtitle": "Register sources and import mentions directly into the brand workspace.",
       "actions": { "addSource": "Add source", "create": "Create source", "history": "History", "import": "Import CSV", "openMentions": "Open mentions", "openReview": "Open semantic review" },
       "summary": { "sources": "Active sources", "sourcesHint": "Workspace-owned sources", "mentions": "Classified brand mentions", "mentionsHint": "After preparing and classifying uploaded files", "coverage": "Brand coverage", "freshness": "Data received", "freshnessHint": "Latest accepted workspace data" },
@@ -4936,11 +4936,10 @@
     "prepareMap": "Prepare the study data and topic map, then return here to classify its roots.",
     "population": "{roots, number} roots · {topics, number} topics",
     "estimate": "Estimated classification cost {amount}",
-    "cap": "Classification budget cap (USD)",
     "start": "Start classification",
-    "budgetHelp": "Classification uses the current study settings and starts with 1,000 roots within this budget.",
+    "budgetHelp": "It runs from start to finish: it tries 1,000 roots and, if they pass their checks, goes on with the rest on its own. If spending reaches three times the estimate it pauses, keeping what it paid for, and you continue it with one click.",
     "running": "Classification is running. Results will update here.",
-    "smokeReady": "The initial 1,000 roots completed their technical checks. Continue within the same budget to classify the remaining roots.",
+    "smokeReady": "The initial 1,000 roots completed their technical checks. Classification goes on with the rest on its own; if it does not move, continue it here.",
     "smokeBlocked": "The initial roots need a technical review before continuing.",
     "continue": "Continue classification",
     "completed": "Classification completed.",
@@ -4950,6 +4949,8 @@
     "retry": "Retry the same request",
     "error": "Classification could not be confirmed. Refresh and check the study setup and your permissions.",
     "resume": "Resume saved classification",
+    "paused": "Paused: it reached its automatic ceiling. It has spent {spent} and about {rest} is left. What was paid for is kept.",
+    "continuePaused": "Continue",
     "receiptRecovery": "The provider response needs to be recovered before continuing. Ask an administrator to check the saved receipts."
   },
   "Listening": {
@@ -4985,8 +4986,9 @@
     "colPending": "Pending",
     "noPopulation": "Listening can be updated once the corpus has a current topic map.",
     "settingsChanged": "The labeling settings changed since the last saved version; the update will use the current ones.",
-    "cap": "Spending cap (USD)",
     "update": "Ask what is pending (≈ USD {cost})",
+    "continue": "Continue (≈ USD {cost})",
+    "ceiling": "It runs from start to finish. If spending reaches three times the estimate it pauses on its own, keeping what was answered, and you continue it with one click.",
     "running": "Updating…",
     "nothingPending": "Nothing is pending: everything is answered.",
     "runError": "The update could not start. Refresh and try again.",
@@ -5004,7 +5006,7 @@
       "running": "Updating: {done} mentions answered, USD {cost} spent.",
       "completed": "Last update: {done} mentions answered, USD {cost}.",
       "failed": "The last update stopped with {done} mentions answered (USD {cost}). What was answered is kept.",
-      "cap_reached": "The last update reached its cap with {done} mentions answered (USD {cost}). Raise the cap and update again.",
+      "cap_reached": "Paused: the last update reached its automatic ceiling with {done} mentions answered (USD {cost} spent). What was answered is kept; about USD {rest} is left.",
       "canceled": "The last update was canceled."
     },
     "map": {
@@ -5066,6 +5068,8 @@
     "empty": "This brand has no studies yet.",
     "open": "See result",
     "close": "Close",
+    "continue": "Continue",
+    "continuing": "Continuing…",
     "directional": "Directional result: it points at where to look. It is not validated by sampling yet.",
     "summary": "Cut of {cut} consumer mentions about the category (out of {corpus}). {directed} talk about the subject with a direction and {withMotive} carry a motive. Agreement between the two layer readings: {kappa}.",
     "layersTitle": "Layers",
@@ -5096,6 +5100,7 @@
       "running": "Working",
       "completed": "Finished",
       "failed": "Failed",
+      "paused": "Paused: it reached its automatic ceiling, keeping what it paid for",
       "canceled": "Canceled"
     },
     "step": {
@@ -5132,7 +5137,7 @@
       "brief": "Starts from a brief",
       "briefNone": "No brief",
       "briefOption": "{title} · revision {revision}",
-      "help": "The study runs on its own from start to finish, within the spending cap.",
+      "help": "The study runs on its own from start to finish. One like this has cost about USD 2. If spending reaches USD 20 it pauses on its own, keeping what it paid for, and you continue it with one click.",
       "name": "Study name",
       "kind": "The subject is",
       "subject": "Exact subject of the study",
@@ -5143,7 +5148,7 @@
       "lexiconHelp": "Use it only when the study is not about the category the brand listens to: the cut will be the consumer mentions that use these terms.",
       "competitors": "Competitors (one per line)",
       "alternatives": "Alternatives (one per line)",
-      "cap": "Spending cap (USD)",
+      "required": "To create it, these are still missing: name, exact subject, category and own brand.",
       "create": "Create study",
       "creating": "Creating…",
       "retry": "Retry",

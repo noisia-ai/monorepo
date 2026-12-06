@@ -1,5 +1,5 @@
 import type { LabelingDatabaseV1 } from "./signal-mention-facets";
-import { measureMassLabelingSmokeV1 } from "./signal-mass-labeling";
+import { continueMassLabelingV1, measureMassLabelingSmokeV1 } from "./signal-mass-labeling";
 import { publishMassLabelingProductResultV2 } from "./signal-mass-labeling-product";
 
 /** Free completion work always uses the run's sealed actor and frozen inputs. */
@@ -16,7 +16,13 @@ export async function finalizeMassLabelingProductRunV2(args: { database: Labelin
   if (!run) return { finalized: false };
   if (run.smoke_root_limit !== null) {
     const measured = await measureMassLabelingSmokeV1({ ...args, ...run });
-    return { finalized: true, stage: "smoke" as const, metrics: measured.metrics };
+    // A first thousand that passed its checks goes on to the rest on its own, as the person who started it asked: nobody
+    // has to come back to press a button. One that did not pass waits for a person. If going on is refused, the run
+    // stays as it is and the screen still offers to continue it.
+    const continued = measured.metrics.technical_failure ? false
+      : await continueMassLabelingV1({ database: args.database, workspace_id: run.workspace_id, actor_user_id: run.actor_user_id, run_id: args.run_id })
+        .then(() => true, () => false);
+    return { finalized: true, stage: "smoke" as const, metrics: measured.metrics, continued };
   }
   const publication = await publishMassLabelingProductResultV2(args);
   return { finalized: true, stage: "publication" as const, published: publication.published };

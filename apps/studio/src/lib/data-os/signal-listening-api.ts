@@ -15,7 +15,8 @@ export const listeningSaveInputSchemaV1 = z.object({
   expected_revision: z.number().int().min(0), questions: z.array(listeningQuestionInputSchemaV1).max(16),
 }).strict();
 /** The Studio mutation hook adds `idempotency_key` to every POST, so a retried click cannot queue a second paid run. */
-export const listeningRunInputSchemaV1 = z.object({ cap_micro_usd: z.number().int().min(10_000).max(200_000_000),
+/** Starting a pass sends nothing but the key of the click: the server sets the ceiling. */
+export const listeningRunInputSchemaV1 = z.object({ cap_micro_usd: z.number().int().positive().max(200_000_000).optional(),
   idempotency_key: z.string().min(8).max(200) }).strict();
 export type ListeningQuestionInputV1 = z.infer<typeof listeningQuestionInputSchemaV1>;
 const topic = z.string().regex(/^[a-z][a-z0-9_]{0,119}$/u), retry = z.string().min(8).max(200).optional();
