@@ -4950,6 +4950,7 @@
     "error": "No se pudo confirmar la clasificación. Actualiza y comprueba la preparación del estudio y tus permisos.",
     "resume": "Reanudar clasificación guardada",
     "paused": "En pausa: llegó a su techo automático. Lleva gastado {spent} y falta cerca de {rest}. Lo pagado se conserva.",
+    "pausedDaily": "En pausa: se alcanzó el presupuesto del día de la organización. Lleva gastado {spent} y falta cerca de {rest}. Lo pagado se conserva; continúa cuando el día tenga margen.",
     "continuePaused": "Continuar",
     "receiptRecovery": "Es necesario recuperar la respuesta del proveedor antes de continuar. Pide a un administrador que revise los recibos guardados."
   },
