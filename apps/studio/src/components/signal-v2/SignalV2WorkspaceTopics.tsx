@@ -26,6 +26,11 @@ type ComputedTopics = SignalWorkspaceTopicsOverviewV1 | SignalWorkspaceDefinedIn
 
 /** Older workspace catalogues did not carry a kind. Treat them as Topics while
  * consolidated catalogues preserve the server-owned editorial kind. */
+/** Whether a reader is serving the last valid map while newer data waits to be processed. */
+export function signalNewDataPendingV1(data: { is_current: boolean; limitations?: readonly string[] | null }): boolean {
+  return data.is_current && (data.limitations ?? []).includes("new_data_not_processed");
+}
+
 export function workspaceTermsForSectionV1(data: ComputedTopics, section: "topics" | "narratives" | "interests") {
   if (section === "interests") return data.terms.filter(item => item.basis === "defined_interest");
   const kind = section === "narratives" ? "narrative" : "topic";
@@ -122,6 +127,8 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
   const termKey = term?.term_key ?? null;
   const massPopulation = Boolean(data.population_segments);
   const canReadTerm = Boolean(term && (termGeneration || term.basis === "concept_membership" || massPopulation));
+  // The last valid map is being served and newer data waits to be added to it: everything on screen still holds.
+  const newDataPending = signalNewDataPendingV1(data);
   const readBlocked = useRef(loading || refreshFailed || !data.is_current);
   readBlocked.current = loading || refreshFailed || !data.is_current;
   const inspectionSnapshot = massPopulation ? null : data.observed_at;
@@ -216,7 +223,7 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
   const select = (key: string) => selectWorkspaceTermV1(data, key, selectSection, setSelectedKey);
   if (surface === "consumers") return <div className="signal-v2-tn signal-v2-tn--workspace">
     <SignalV2ModuleHeader icon={<Quotes size={20} weight="fill" />} title={t("consumers.title")}
-      subtitle={t("consumers.scope")} status={t(data.is_current ? "current" : "stale")}
+      subtitle={t("consumers.scope")} status={t(data.is_current ? newDataPending ? "newData" : "current" : "stale")}
       controls={<>{filter ? <SignalAnalyticsFilter boundedToCoverage filter={filter} comparison={{ mode: "none", date_range: null }}
         coverage={{ date_from: data.available_dates.date_from, date_through: data.available_dates.date_to }} loading={loading}
         showComparison={false} onApply={selection => onApplyFilter({ ...selection, comparisonMode: "none", dimensions: {}, searchQuery: "" })} /> : null}
@@ -227,7 +234,7 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
   </div>;
   return <div className="signal-v2-tn signal-v2-tn--workspace">
     <SignalV2ModuleHeader icon={surface === "summary" ? <Gauge size={20} weight="fill" /> : <Quotes size={20} weight="fill" />} title={t(surface === "summary" ? "summaryTitle" : "title")} subtitle={t("scope")}
-      status={t(data.is_processing ? "updating" : data.is_current ? data.interpretation_coverage?.complete === false ? "partialCurrent" : "current" : "stale")}
+      status={t(data.is_processing ? "updating" : data.is_current ? newDataPending ? "newData" : data.interpretation_coverage?.complete === false ? "partialCurrent" : "current" : "stale")}
       aside={manageTopicsHref ? <Link className="signal-v2-filter" href={manageTopicsHref} prefetch={false}>{t("manage")}</Link> : null}
       controls={<>{data.population_segments && onConversationSegment ? <label className="signal-v2-filter">
         <span>{t("conversationSegment.label")}</span>
@@ -331,6 +338,7 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
     <section aria-label={t(mfp ? "mfp.source" : data.source === "workspace_defined_interest" ? "definedSource" : "computed")} className="signal-v2-tn__operations">
       <div className="signal-v2-tn__coverage-note" role="status"><div><strong>{t(mfp ? "mfp.source" : data.source === "workspace_defined_interest" ? "definedSource" : "computed")}</strong><p>{t(mfp ? "mfp.quality" : data.source === "workspace_defined_interest" ? "definedQuality" : "quality")}</p>
         {!data.is_current ? <p>{t("staleBody")}</p> : null}
+        {data.is_current && newDataPending ? <p role="status">{t("newDataBody")}</p> : null}
         {data.interpretation_coverage ? <p>{t(data.interpretation_coverage.complete ? "interpretationComplete" : "interpretationPartial", {
           done: data.interpretation_coverage.interpreted_unit_count, total: data.interpretation_coverage.expected_unit_count })}</p>
           : data.generation_id ? <p>{t("interpretationUnknown")}</p> : null}

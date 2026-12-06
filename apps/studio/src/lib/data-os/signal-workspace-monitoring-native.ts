@@ -98,6 +98,8 @@ export function buildNativeSignalMonitoringV1(
         observed_at: native.observed_at,
         generation_id: native.generation_id,
         unit: "canonical_mention",
+        // The last valid map is being served and newer data waits to be processed.
+        ...(native.is_current && native.limitations.includes("new_data_not_processed") ? { new_data_pending: true } : {}),
         ...(monitoring ? { source_coverage: monitoring.source_coverage, metadata_digest: monitoring.metadata_digest,
           scope_digest: monitoring.scope_digest, unknown_roles: monitoring.summary.unknown_roles } : {})
       },
