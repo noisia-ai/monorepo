@@ -348,9 +348,16 @@ export async function fixSignalStudyBaseV1(database: Database, study: SignalStud
   if (kept) return kept.universe;
   const scope = { map_id: study.base_map_id, configuration_id: study.configuration_id, lexicon_revision: study.lexicon_revision };
   const resolved = await resolveSignalCategoryBaseV1(database, { workspace_id: study.workspace_id, ...scope });
-  await advanceSignalStudyV1(database, study, study.step, { category_base: { ...resolved, scope } });
-  study.state = { ...study.state, category_base: { ...resolved, scope } };
-  return resolved.universe;
+  // Whoever writes first fixes it, and what is stored is what counts: a retry, or a step that read the study before the
+  // base was there, resolves its own and then takes the stored one. A fixed base is never written over.
+  const fixed = (await database.query<{ base: KeptBase | null }>(`UPDATE signal_studies SET state=state||jsonb_build_object('category_base',$3::jsonb),lease_until=now()+${LEASE},updated_at=now()
+    WHERE id=$1 AND lease_token=$2 AND status='running' AND NOT state ? 'category_base' RETURNING state->'category_base' base`,
+    [study.id, study.lease_token, json({ ...resolved, scope })])).rows[0]?.base
+    ?? (await database.query<{ base: KeptBase | null }>("SELECT state->'category_base' base FROM signal_studies WHERE id=$1", [study.id])).rows[0]?.base;
+  // Nothing written and nothing stored: this worker no longer owns the study.
+  if (!fixed) throw new Error("study_lease_lost");
+  study.state = { ...study.state, category_base: fixed };
+  return fixed.universe;
 }
 /** What a study publishes of its base: the universe, with the digest of the list, and what it was resolved on. */
 export function signalStudyBaseReceiptV1(study: Pick<SignalStudyV1, "state" | "cut">): { universe: SignalCategoryUniverseV1; resolved_on: SignalStudyBaseScopeV1 } | null {

@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { signalCategoryBaseV1, signalCategoryLeavingDigestV1, signalListeningBaseConfigurationV1, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9 } from "@noisia/query-engine";
+import { signalCategoryBaseV1, signalCategoryFocusActivationDigestV1, signalCategoryFocusQuestionV1, signalCategoryLeavingDigestV1, signalListeningBaseConfigurationV1,
+  SIGNAL_CATEGORY_FOCUS_RULE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9 } from "@noisia/query-engine";
 import { countSignalStudyCutV1, fixSignalStudyBaseV1, readSignalStudiesV1, signalStudyBaseReceiptV1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
 
 type Call = { sql: string; params: unknown[] };
@@ -44,20 +45,49 @@ test("a study that counts on the base fixes it when it starts, on its own map, c
   const older = fake();
   assert.equal(await fixSignalStudyBaseV1(older.database, study(SIGNAL_STUDY_TB_TEMPLATE_V3_8)), null);
   assert.equal(older.calls.length, 0);
-  const db = fake(({ sql }) => sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? [{ root_id: root(5), content_type: "comment", choice: "about", chosen_probability: 0.9, answered: null }]
-    : sql.startsWith("UPDATE signal_studies SET step=$3,state=state||$4::jsonb") ? [{}] : undefined);
+  const db = fake(({ sql, params }) => sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? [{ root_id: root(5), content_type: "comment", choice: "about", chosen_probability: 0.9, answered: null }]
+    : sql.startsWith("UPDATE signal_studies SET state=state||jsonb_build_object('category_base'") ? [{ base: JSON.parse(params[2] as string) }] : undefined);
   const fresh = study(), universe = await fixSignalStudyBaseV1(db.database, fresh);
   assert.deepEqual([universe!.base, universe!.category_roots, universe!.leaving_digest], ["category", 1, signalCategoryLeavingDigestV1([])]);
   // The population is the study's, not the one of the brand's last loop.
   assert.deepEqual(db.calls.find(call => call.sql.startsWith("SELECT DISTINCT ON (item.root_id)"))!.params.slice(0, 3), [workspace, map, 7]);
   assert.deepEqual(db.calls.find(call => call.sql.includes("FROM signal_listening_configurations"))!.params, [config, workspace]);
-  // It is kept in the working state of the study, at the step it was on, with what it was resolved on.
-  const kept = db.calls.find(call => call.sql.startsWith("UPDATE signal_studies SET step=$3,state=state||$4::jsonb"))!;
-  assert.deepEqual([kept.params[2], JSON.parse(kept.params[3] as string).category_base.scope, JSON.parse(kept.params[3] as string).category_base.universe], ["created", scope, universe]);
+  // It is kept in the working state of the study, with what it was resolved on, and only if the study has none yet.
+  const kept = db.calls.find(call => call.sql.startsWith("UPDATE signal_studies SET state=state||jsonb_build_object('category_base'"))!;
+  assert.match(kept.sql, /WHERE id=\$1 AND lease_token=\$2 AND status='running' AND NOT state \? 'category_base' RETURNING state->'category_base' base$/u);
+  assert.deepEqual([kept.params.slice(0, 2), JSON.parse(kept.params[2] as string).scope, JSON.parse(kept.params[2] as string).universe], [[fresh.id, "lease"], scope, universe]);
+  assert.doesNotMatch(kept.sql, /step=/u, "fixing the base does not move the study");
   // From then on the study carries it: asked again, nothing is resolved.
   const again = fake();
   assert.deepEqual(await fixSignalStudyBaseV1(again.database, fresh), universe);
   assert.equal(again.calls.length, 0);
+});
+
+test("a base that is fixed is never written over: a second call with other lines takes the one stored", async () => {
+  // The brand turned a line on after the study fixed its base. A step that still holds the study as it was before the
+  // base was there resolves again, with the new lines, and finds the study already has one.
+  const exclusion = { "article:long": { line: 0.9, evidence: { question_digest: signalCategoryFocusQuestionV1(configuration.model, configuration.category).question_digest, rule: { ...SIGNAL_CATEGORY_FOCUS_RULE_V1 },
+    model: configuration.model, measured_on: "2026-12-05", judged: 10, strata: { head: { judged: 10, weight: 1 } }, conservation: { value: 0.9, low: 0.8, high: 1 },
+    out_about: { value: 0.01, low: 0, high: 0.05 }, not_about_out: { value: 0.9, low: 0.8, high: 1 } } } };
+  const activation = { contract_version: "signal-category-focus-activation-v1", exclusion, activated_at: "2026-12-06T00:00:00.000Z", activated_by: actor, activation_digest: signalCategoryFocusActivationDigestV1(exclusion) };
+  let stored: unknown = null;
+  const database = (lines: unknown) => fake(({ sql, params }) => sql.startsWith("SELECT metadata->'category_focus' activation") ? [{ activation: lines }]
+    : sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? [{ root_id: root(5), content_type: "comment", choice: "about", chosen_probability: 0.9, answered: null }]
+    : sql.startsWith("UPDATE signal_studies SET state=state||jsonb_build_object('category_base'") ? stored === null ? [{ base: stored = JSON.parse(params[2] as string) }] : []
+    : sql.startsWith("SELECT state->'category_base' base FROM signal_studies") ? [{ base: stored }]
+    // With a line on, the texts of its kind are read page by page: the category here has no article.
+    : sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,COALESCE") ? [] : undefined);
+  const first = await fixSignalStudyBaseV1(database(null).database, study());
+  assert.deepEqual([first!.activation_digest, first!.exclusion], [null, {}]);
+  const late = study(), second = await fixSignalStudyBaseV1(database(activation).database, late);
+  // The second call did resolve with the line on, and it is the first base that stays, in the study and in what it returns.
+  assert.deepEqual(second, first);
+  assert.deepEqual((stored as { universe: unknown }).universe, first);
+  assert.deepEqual((late.state.category_base as { universe: unknown }).universe, first);
+  // A worker that no longer owns the study, and finds no base stored, fixes nothing.
+  const lost = fake(({ sql }) => sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? [] : sql.startsWith("UPDATE signal_studies SET state=state||jsonb_build_object('category_base'") ? []
+    : sql.startsWith("SELECT state->'category_base' base FROM signal_studies") ? [{ base: null }] : undefined);
+  await assert.rejects(fixSignalStudyBaseV1(lost.database, study()), /study_lease_lost/u);
 });
 
 test("the cut of a study on the base leaves out the mentions that left it, and its count says both figures", async () => {
