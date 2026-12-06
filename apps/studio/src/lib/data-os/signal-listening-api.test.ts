@@ -28,8 +28,9 @@ test("a run always carries a bounded spending cap and the feature is off by defa
   const idempotency_key = "00000000-0000-4000-8000-000000000001";
   assert.equal(listeningRunInputSchemaV1.safeParse({ cap_micro_usd: 500_000, idempotency_key }).success, true);
   assert.equal(listeningRunInputSchemaV1.safeParse({ cap_micro_usd: 500_000 }).success, false, "a run without a request key could be queued twice");
-  assert.equal(listeningRunInputSchemaV1.safeParse({ idempotency_key }).success, false);
-  assert.equal(listeningRunInputSchemaV1.safeParse({ cap_micro_usd: 1, idempotency_key }).success, false);
+  assert.equal(listeningRunInputSchemaV1.safeParse({ idempotency_key }).success, true, "nobody types a ceiling: the server sets it");
+  assert.equal(listeningRunInputSchemaV1.safeParse({ cap_micro_usd: 1, idempotency_key }).success, true, "no least amount");
+  assert.equal(listeningRunInputSchemaV1.safeParse({ cap_micro_usd: 0, idempotency_key }).success, false);
   assert.equal(listeningRunInputSchemaV1.safeParse({ cap_micro_usd: 900_000_000, idempotency_key }).success, false);
   // The same body the Studio mutation hook sends.
   assert.equal(listeningRunInputSchemaV1.safeParse(mfpIntent({ cap_micro_usd: 500_000 }, "POST", idempotency_key).body).success, true);

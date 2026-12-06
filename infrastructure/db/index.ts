@@ -144,6 +144,7 @@ export * from "./signal-mass-labeling-lexicon-suggestions";
 export * from "./signal-mass-labeling-jev-recovery";
 export * from './signal-monitoring-insights';
 export * from './signal-monitoring-insights-policy';
+export * from "./signal-spend-ceiling";
 export * from "./signal-listening";
 export * from "./signal-listening-configuration";
 export * from "./signal-listening-cycle";
