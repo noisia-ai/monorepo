@@ -44,6 +44,8 @@ export type SignalStudyCutV1 = { voice: "individual"; promotion_max: number; exc
   or_category_topic?: true;
   /** Also the comments under a publication that names the category (template r16b-v3.10 on), asked with it in front. */
   or_parent_names_category?: true;
+  /** Not the posts the reviewed map places only in topics outside the brand's subject (template r16b-v3.12 on). */
+  without_outside_topics?: true;
   /** The study counts on the base of the category (template r16b-v3.9 on): see `fixSignalStudyBaseV1`. */
   base?: "category_not_passing";
   /** Optional period, as ISO timestamps. Without it the whole corpus is the cut. */
@@ -202,7 +204,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     // was counted on: a recount asks nothing, so it counts the posts the finished study asked about, not the ones the
     // brand's lines would leave today.
     const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done", "lexicon_matched", "scope_lexicon",
-      "category_topics", "scope_parent", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement", "market_provider", "market_confirmed", "market_local",
+      "category_topics", "scope_parent", "scope_outside", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement", "market_provider", "market_confirmed", "market_local",
       "category_base"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,$13::jsonb)`,
@@ -647,7 +649,9 @@ export async function matchSignalStudyCategoryTopicsV1(database: Database, study
     await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
     const map = await edits.finalMap(client, study.workspace_id);
     if (!map || map.base_map_id !== study.base_map_id) return null;
-    const category = signalStudyCategoryTopicKeysV1(map.catalog);
+    // A topic of the category a person marked as outside the brand's subject widens nothing.
+    const marked = study.cut.without_outside_topics ? await edits.outOfSubject(client, study.workspace_id, map) : new Map<string, unknown>();
+    const category = signalStudyCategoryTopicKeysV1(map.catalog).filter(key => !marked.has(key));
     if (category.length) await client.query(`WITH ${edits.EFFECTIVE} INSERT INTO signal_study_lexicon_matches(study_id,root_id)
       SELECT DISTINCT $7::uuid,effective.root_id FROM effective WHERE effective.topic_key=ANY($8::text[]) ON CONFLICT DO NOTHING`,
       [study.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...edits.pairs(map.merged), study.id, category]);
@@ -978,6 +982,33 @@ export async function countSignalStudyMarketV1(database: Database, study: Signal
   }
   receipt.left_countries = Object.fromEntries([...away].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10));
   return receipt;
+}
+/** What the last part of a scoped cut did: how many topics of the reviewed map are outside the brand's subject, by the
+ * loop and by a person, and how many posts left the study for sitting only in them. */
+export type SignalStudyOutsideTopicsV1 = { cycle_id: string; round_id: string; topics: number; by_person: number; left: number };
+/**
+ * Last part of a scoped cut, when it asks for it (r16b-v3.12 on): the posts the reviewed map places only in topics that
+ * are outside the brand's subject are not kept with the study. The map is read as the Topics page shows it, with every
+ * correction and merge; a post with at least one confirmed topic of the subject stays, and so does one the map places
+ * nowhere. Only when the loop is on the study's map; otherwise nothing leaves and `source` is null, so the study can
+ * say so. What leaves is the study's own list of posts, worked out moments before: nothing of the map or the corpus.
+ */
+export async function leaveSignalStudyOutsideTopicsV1(database: Database, study: SignalStudyV1, heartbeat: () => Promise<unknown> = async () => undefined):
+  Promise<{ matched: number; source: SignalStudyOutsideTopicsV1 | null }> {
+  if (!study.cut.without_outside_topics || study.cut.lexicon_terms?.length) return { matched: await studyMatches(database, study.id), source: null };
+  const source = await shared.transaction(database, async client => {
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    const map = await edits.finalMap(client, study.workspace_id);
+    if (!map || map.base_map_id !== study.base_map_id) return null;
+    const outside = await edits.outOfSubject(client, study.workspace_id, map), keys = [...outside.keys()].sort();
+    const left = keys.length ? (await client.query(`WITH ${edits.EFFECTIVE} DELETE FROM signal_study_lexicon_matches kept USING (
+        SELECT effective.root_id FROM effective GROUP BY effective.root_id HAVING bool_and(effective.topic_key=ANY($8::text[]))) gone
+      WHERE kept.study_id=$7::uuid AND kept.root_id=gone.root_id`,
+      [study.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...edits.pairs(map.merged), study.id, keys])).rowCount ?? 0 : 0;
+    return { cycle_id: map.cycle_id, round_id: map.round_id, topics: keys.length, by_person: [...outside.values()].filter(item => item.by === "person").length, left };
+  });
+  await heartbeat();
+  return { matched: await studyMatches(database, study.id), source };
 }
 /** The classifier passes a study asked for, each with the posts it asked and what it cost: the pass of the market apart
  * from the pass of the three questions and from those of the motives. */

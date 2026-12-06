@@ -29,6 +29,7 @@
  *   study-requeue --study <uuid>                                         put a failed study back in the queue; paid steps are kept
  *   cycle-continue --cycle <uuid>                                        go on with a loop that reached its ceiling, under a new one
  *   promote  --workspace <uuid> --actor <uuid> --study <uuid> --motives <key,key>   carry motives to the defined topics
+ *   map-scope --workspace <uuid> --actor <uuid> (--topic <key> | --theme <key>) --outside true|false [--reason <text>]   mark a topic or a theme of the reviewed map as outside the brand's subject, or take the mark back
  *   export   --workspace <uuid> --actor <uuid> --out <dir> [--study <uuid>] [--with-quotes]   write the reviewed map, the study and one line per mention to private files
  */
 import pg from "pg";
@@ -37,7 +38,7 @@ import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:
 import { once } from "node:events";
 import { join } from "node:path";
 import {
-  readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
+  applySignalListeningHumanEditV1, readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
   claimSignalListeningCycleV1, continueSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1, setAsideSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
@@ -45,7 +46,7 @@ import {
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
   activateSignalCategoryFocusV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
 } from "@noisia/db";
-import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11 } from "@noisia/query-engine";
+import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11, SIGNAL_STUDY_TB_TEMPLATE_V3_12 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1 } from "../src/providers/jev-paced-client";
 import { createListeningRawStoreV1, processSignalListeningRunV1, readListeningJevSettingsV1 } from "../src/workers/signal-listening-job";
@@ -99,8 +100,8 @@ async function cycleStatus(cycle_id: string) {
 /** Counts and decisions only: no post text, no brand name and no motive wording is printed. */
 /** The template a recount names by its version. Only those a finished study can be counted again with. */
 function recountTemplate(version: string) {
-  const known = [SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11].find(template => template.version === version);
-  if (!known) throw new Error(`unknown template ${version}: r16b-v3.6, r16b-v3.7, r16b-v3.8, r16b-v3.9, r16b-v3.10 or r16b-v3.11`);
+  const known = [SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11, SIGNAL_STUDY_TB_TEMPLATE_V3_12].find(template => template.version === version);
+  if (!known) throw new Error(`unknown template ${version}: r16b-v3.6, r16b-v3.7, r16b-v3.8, r16b-v3.9, r16b-v3.10, r16b-v3.11 or r16b-v3.12`);
   return known;
 }
 async function studyStatus(study_id: string) {
@@ -263,6 +264,14 @@ try {
   } else if (mode === "promote") {
     console.log(JSON.stringify(await promoteSignalStudyMotivesV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
       study_id: required("study"), motive_keys: required("motives").split(",").map(item => item.trim()).filter(Boolean) })));
+  } else if (mode === "map-scope") {
+    // Marks a topic of the reviewed map, or every topic of a theme, as outside the brand's subject, or takes the mark back.
+    const outside = required("outside"), topic = flag("topic"), theme = flag("theme"), reason = flag("reason");
+    if (!["true", "false"].includes(outside) || Boolean(topic) === Boolean(theme)) throw new Error("map-scope needs --outside true|false and one of --topic <key> or --theme <key>");
+    const mark = { outside: outside === "true", ...(reason ? { reason } : {}) };
+    console.log(JSON.stringify(await applySignalListeningHumanEditV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
+      edit: topic ? { operation: "set_topic_scope", topic_key: topic, ...mark } : { operation: "set_theme_scope", theme_key: theme!, ...mark },
+      ...(flag("key") ? { intent_key: flag("key")! } : {}) })));
   } else if (mode === "export") {
     // Private files for an audit: identifiers, links and answers. No text of a mention is written unless the operator
     // asks for the study's quotes with --with-quotes. Only counts are printed.
@@ -276,6 +285,7 @@ try {
     const base_map_id = topics.base_map_id ?? study?.base_map_id;
     if (!base_map_id) throw new Error("nothing to export: the brand has no finished cycle and no study was given");
     const names = new Map(map.themes.flatMap(theme => theme.topics.map(topic => [topic.topic_key, topic.name.original] as const)));
+    const outside = new Set(map.themes.flatMap(theme => theme.topics.flatMap(topic => topic.out_of_subject ? [topic.topic_key] : [])));
     const held = new Map<string, { confirmed: unknown[]; probable: unknown[] }>();
     for (const row of topics.rows) {
       if (!held.has(row.root_id)) held.set(row.root_id, { confirmed: [], probable: [] });
@@ -313,6 +323,9 @@ try {
         const record = { ...mention, topics: held.get(mention.root_id) ?? { confirmed: [], probable: [] },
           ...(placed.has(mention.root_id) ? { market: placed.get(mention.root_id) } : {}),
           ...(brand.has(mention.root_id) ? { brand_questions: brand.get(mention.root_id) } : {}),
+          // Every confirmed topic of the mention is outside the brand's subject: a study that leaves those out does not count it.
+          ...((held.get(mention.root_id)?.confirmed.length ?? 0) > 0 && (held.get(mention.root_id)!.confirmed as Array<{ topic_key: string }>).every(topic => outside.has(topic.topic_key))
+            ? { out_of_subject: true } : {}),
           study: !study ? null : !answer ? { in_cut: false } : (() => {
             // As the study counts it: a direction under its line is none, and for an alternative subject a rejection
             // of the conventional category is a move toward the alternative. The classifier's own choice stays beside it.
@@ -339,5 +352,5 @@ try {
     console.log(JSON.stringify({ mentions: written, with_a_topic: held.size, cycle: topics.cycle_id !== null, topics: names.size,
       confirmed_rows: topics.rows.filter(row => row.level === "confirmed").length, probable_rows: topics.rows.filter(row => row.level === "probable").length,
       study: study ? { answered: axes.size, with_motive: members.size, motives: motives.length } : null }));
-  } else throw new Error("usage: signal-listening-run.ts request|status|local|requeue|import|estimate|question|listen|metrics|cycle|cycle-status|cycle-set-aside|cycle-local|study|study-recount|study-status|study-local|study-requeue|promote|export");
+  } else throw new Error("usage: signal-listening-run.ts request|status|local|requeue|import|estimate|question|listen|metrics|cycle|cycle-status|cycle-set-aside|cycle-local|study|study-recount|study-status|study-local|study-requeue|promote|map-scope|export");
 } finally { await pool.end(); }

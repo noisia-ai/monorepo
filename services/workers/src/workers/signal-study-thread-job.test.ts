@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SignalStudyCutV1, SignalStudyV1 } from "@noisia/db";
-import { signalListeningBaseConfigurationV1, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10 } from "@noisia/query-engine";
+import { signalListeningBaseConfigurationV1, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_12 } from "@noisia/query-engine";
 import { stepSignalStudyV1 } from "./signal-study-job";
 
 type Call = { sql: string; params: unknown[] };
@@ -71,4 +71,15 @@ test("a study made before r16b-v3.10 goes from its lexicon to the topics of the 
   const second = await step(study(cut, { scope_lexicon: 100 }, SIGNAL_STUDY_TB_TEMPLATE_V3_9 as never), 100);
   assert.deepEqual(second.patch, { lexicon_matched: 100, category_topics: null });
   assert.equal(second.inserts.length, 0);
+});
+
+test("a study that leaves out what is outside the brand's subject does it last, once, and says when no reviewed map could tell", async () => {
+  const cut = cutOf(SIGNAL_STUDY_TB_TEMPLATE_V3_12 as never);
+  // The three parts that add are done: the last one takes out. No loop has finished on this map, so nothing leaves.
+  const last = await step(study(cut, { scope_lexicon: 100, scope_parent: { added: 60 }, lexicon_matched: 160, category_topics: null }, SIGNAL_STUDY_TB_TEMPLATE_V3_12 as never), 160);
+  assert.deepEqual(last.patch, { scope_outside: null, lexicon_matched: 160 });
+  assert.equal(last.inserts.length, 0);
+  // It is not the first part: a study that has not worked out what it adds does that first.
+  const first = await step(study(cut, {}, SIGNAL_STUDY_TB_TEMPLATE_V3_12 as never), 100);
+  assert.deepEqual(first.patch, { scope_lexicon: 100 });
 });
