@@ -14,6 +14,23 @@ export type ListeningStreamReceiptV1 = {
   stop_reason: "exhausted" | "stopped" | "fatal"; fatal_code?: string;
 };
 
+/**
+ * What several passes over the same roots add up to. A root that fails stays pending and is asked again in the next
+ * pass, so two numbers tell two things: `roots_failed` is how many roots ended without an answer (those of the last
+ * pass), and `failed_attempts` is how many times a root failed in any pass. A root that failed once and was answered in
+ * the next pass is one failed attempt and no failed root. The run's own `roots_failed` column grows with every page
+ * written, so it is the second number, not the first.
+ */
+export function summarizeListeningPassesV1(passes: ReadonlyArray<Pick<ListeningStreamReceiptV1, "roots_done" | "roots_failed" | "input_tokens" | "pages" | "requests" | "throttled" | "wall_ms" | "load_ms" | "flush_ms">>) {
+  const totals = { roots_done: 0, roots_failed: 0, failed_attempts: 0, input_tokens: 0, pages: 0, requests: 0, throttled: 0, wall_ms: 0, load_ms: 0, flush_ms: 0 };
+  for (const pass of passes) {
+    for (const key of ["roots_done", "input_tokens", "pages", "requests", "throttled", "wall_ms", "load_ms", "flush_ms"] as const) totals[key] += pass[key];
+    totals.failed_attempts += pass.roots_failed;
+    totals.roots_failed = pass.roots_failed;
+  }
+  return totals;
+}
+
 const percentile = (sorted: number[], q: number) => sorted.length ? Math.round(sorted[Math.ceil(sorted.length * q) - 1]!) : null;
 
 /**

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  readSignalCategoryFocusV1, signalCategoryFocusLeavesSqlV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalCategoryUniverseV1, SIGNAL_CATEGORY_FOCUS_RULE_V1, SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1, type SignalCategoryFocusExclusionV1,
-  validateSignalListeningConfigurationV1, type SignalCategoryFocusLabelV1, type SignalCategoryFocusRuleV1, type SignalCategoryUniverseV1,
+  readSignalCategoryFocusV1, signalCategoryBaseV1, signalCategoryFocusActivationDigestV1, signalCategoryFocusEvidenceCompleteV1, signalCategoryFocusGovernedTypesV1, signalCategoryFocusLinesV1,
+  signalCategoryFocusQuestionV1, signalCategoryFocusReadingV1, signalCategoryFocusStateV1, SIGNAL_CATEGORY_FOCUS_RULE_V1, validateSignalListeningConfigurationV1,
+  type SignalCategoryBaseMentionV1, type SignalCategoryBaseV1, type SignalCategoryFocusActivationV1, type SignalCategoryFocusLabelV1, type SignalCategoryFocusRuleV1, type SignalCategoryUniverseV1,
   type SignalListeningConfigurationV1, type SignalListeningItemV1,
 } from "@noisia/query-engine";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
@@ -123,38 +124,86 @@ export async function createSignalCategoryFocusSourceV1(database: Database, run:
   };
 }
 
+/** The lines the brand turned on, as stored with its workspace. Null: none. It is read as it is; whether it may be applied is decided with the labels. */
+export async function readSignalCategoryFocusActivationV1(client: Queryable, workspace_id: string): Promise<SignalCategoryFocusActivationV1 | null> {
+  const stored = (await client.query<{ activation: SignalCategoryFocusActivationV1 | null }>(
+    "SELECT metadata->'category_focus' activation FROM signal_workspaces WHERE id=$1", [workspace_id])).rows[0];
+  return stored?.activation ?? null;
+}
 /**
- * How many mentions of the category carry each label, and the universe a count has. A mention leaves it only when its
- * kind of text (its content type) has a line in `exclusion` and the classifier labelled it as not about the category
- * with at least that probability. With no line for any kind, which is how it starts, nothing leaves and the universe is
- * the whole category; the labels are counted all the same, as mentions that stayed.
- *
- * The probability read is `chosen_probability`: the one the classifier gave to the label it chose, from the stored
- * probabilities of the answer. The answer also carries a confidence in another column; it is another number, and the
- * lines were measured against a judge on the probability of the chosen label. Whether a mention leaves is decided by
- * `signalCategoryFocusLeavesSqlV1`, the same rule as `signalCategoryFocusLeavesV1`: exact, at or over the line.
- *
- * An answer is counted while it is the stored answer of its mention, even when it was given for a reading that is no
- * longer the one the mention would be shown (after a change of lexicon or of the reading rule, say). The next pass
- * asks that mention again and replaces it; until then the count holds some labels of the old reading.
+ * Turns lines on for a brand, each with the evidence it rests on, or turns them all off with an empty set. A line
+ * without complete evidence is refused here, and again by every count. Who wrote it and when is stored with it, and its
+ * digest is what a count copies: the workspace keeps only the last activation, so the history is in the counts.
  */
-export async function readSignalCategoryUniverseV1(database: Queryable, scope: SignalCategoryScopeV1,
-  exclusion: SignalCategoryFocusExclusionV1 = SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1): Promise<SignalCategoryUniverseV1> {
+export async function activateSignalCategoryFocusV1(args: Access & { exclusion: SignalCategoryFocusActivationV1["exclusion"] }) {
+  const entries = args.exclusion && typeof args.exclusion === "object" ? Object.entries(args.exclusion) : null;
+  if (!entries || entries.length > 32 || entries.some(([kind, entry]) => !/^[a-z_]{1,40}(?::long)?$/u.test(kind) || typeof entry?.line !== "number" || !(entry.line > 0 && entry.line <= 1)
+    || !signalCategoryFocusEvidenceCompleteV1(entry.evidence))) fail("category_focus_activation_invalid", 422);
+  return shared.transaction(args.database, async client => {
+    await shared.lock(client, args.workspace_id);
+    await shared.authorize(client, args, "process");
+    const exclusion = Object.fromEntries(entries!.map(([kind, entry]) => [kind, { line: entry.line, evidence: entry.evidence }]));
+    const activation: SignalCategoryFocusActivationV1 | null = entries!.length ? { contract_version: "signal-category-focus-activation-v1", exclusion,
+      activated_at: new Date().toISOString(), activated_by: args.actor_user_id, activation_digest: signalCategoryFocusActivationDigestV1(exclusion) } : null;
+    const written = await client.query(`UPDATE signal_workspaces SET updated_at=clock_timestamp(),
+        metadata=CASE WHEN $2::jsonb IS NULL THEN metadata - 'category_focus' ELSE jsonb_set(metadata,'{category_focus}',$2::jsonb) END
+      WHERE id=$1 AND status='active'`, [args.workspace_id, activation ? JSON.stringify(activation) : null]);
+    if (!written.rowCount) fail("category_focus_unavailable", 404);
+    return { activation_digest: activation?.activation_digest ?? null, kinds: Object.keys(exclusion).sort() };
+  });
+}
+
+/**
+ * The base every count of the category is made on: which mentions left, and the universe that says why.
+ *
+ * It reads the label of every mention of the category, and the lines the brand turned on. A line is applied only when
+ * its evidence was measured with the question, the reading rule and the classifier of these labels, and when every
+ * mention of its kind has a label for what it reads today. To know that, and to know which texts are long, the text of
+ * the mentions of a content type some line speaks of is read here and passed through the function that builds what the
+ * classifier is shown: there is no second rule for «long» or for «the same reading». Mentions of other content types
+ * are counted by their stored label, whatever reading it was given for: no line can take them out.
+ *
+ * The probability read is that of the label the classifier chose (`chosen_probability`), from the stored
+ * probabilities of the answer; the answer also carries a confidence in another column, which is another number.
+ */
+export async function resolveSignalCategoryBaseV1(database: Queryable, scope: SignalCategoryScopeV1, rule: SignalCategoryFocusRuleV1 = SIGNAL_CATEGORY_FOCUS_RULE_V1): Promise<SignalCategoryBaseV1> {
   const configuration = await configurationOf(database, scope);
   const digest = signalCategoryFocusQuestionV1(configuration.model, configuration.category).question_digest;
   const id = (await shared.questionIds(database, scope.workspace_id, [digest])).get(digest) ?? null;
-  const counts = (await database.query<{ category_roots: number; about_roots: number; passing_roots: number; other_sense_roots: number; unsure_roots: number }>(`WITH category AS (
-      SELECT DISTINCT item.root_id FROM signal_mass_labeling_items item
+  const lines = signalCategoryFocusLinesV1({ activation: await readSignalCategoryFocusActivationV1(database, scope.workspace_id), question_digest: digest, rule, model: configuration.model });
+  const governed = signalCategoryFocusGovernedTypesV1(lines.lines);
+  const mentions = new Map<string, SignalCategoryBaseMentionV1>();
+  for (const row of (await database.query<{ root_id: string; content_type: string | null; choice: string | null; chosen_probability: number | null }>(`SELECT DISTINCT ON (item.root_id) item.root_id::text root_id,
+      mention.content_type,answer.choice,(answer.probabilities->>answer.choice)::float8 chosen_probability
+    FROM signal_mass_labeling_items item
+    JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$3::int AND lexical.root_id=item.root_id AND lexical.matched
+    LEFT JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
+    LEFT JOIN signal_listening_answers answer ON answer.question_id=$4::bigint AND answer.root_id=item.root_id AND answer.workspace_id=item.workspace_id
+    WHERE item.workspace_id=$1 AND item.map_id=$2 ORDER BY item.root_id`, [scope.workspace_id, scope.map_id, scope.lexicon_revision, id])).rows) {
+    mentions.set(row.root_id, { root_id: row.root_id, content_type: row.content_type, label: readSignalCategoryFocusV1(row.choice), chosen_probability: row.chosen_probability });
+  }
+  // The texts, only of the content types a line speaks of, page by page: an article can be long.
+  for (let cursor = 0; governed.length;) {
+    const rows = (await database.query<{ ordinal: number; root_id: string; text: string; answered: string | null }>(`SELECT item.ordinal,item.root_id::text root_id,
+        COALESCE(NULLIF(mention.text_clean,''),NULLIF(mention.text_raw,''),item.text) text,'sha256:'||encode(answer.input_sha,'hex') answered
+      FROM signal_mass_labeling_items item
       JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$3::int AND lexical.root_id=item.root_id AND lexical.matched
-      WHERE item.workspace_id=$1 AND item.map_id=$2),
-    decided AS (SELECT answer.choice,${signalCategoryFocusLeavesSqlV1({ choice: "answer.choice", probabilities: "answer.probabilities", content_type: "mention.content_type", exclusion: "$5::jsonb" })} leaves
-      FROM category LEFT JOIN signal_listening_answers answer ON answer.question_id=$4::bigint AND answer.root_id=category.root_id AND answer.workspace_id=$1
-      LEFT JOIN mentions mention ON mention.id=category.root_id AND mention.workspace_id=$1)
-    SELECT count(*)::int category_roots,(count(*) FILTER (WHERE choice='about'))::int about_roots,(count(*) FILTER (WHERE choice='passing' AND leaves))::int passing_roots,
-      (count(*) FILTER (WHERE choice='other_sense' AND leaves))::int other_sense_roots,(count(*) FILTER (WHERE choice IN('passing','other_sense') AND NOT leaves))::int unsure_roots
-    FROM decided`,
-    [scope.workspace_id, scope.map_id, scope.lexicon_revision, id, JSON.stringify(exclusion)])).rows[0]!;
-  return signalCategoryUniverseV1(counts, exclusion);
+      JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id AND mention.content_type=ANY($6::text[])
+      LEFT JOIN signal_listening_answers answer ON answer.question_id=$4::bigint AND answer.root_id=item.root_id AND answer.workspace_id=item.workspace_id
+      WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$5 ORDER BY item.ordinal LIMIT 1000`,
+      [scope.workspace_id, scope.map_id, scope.lexicon_revision, id, cursor, governed])).rows;
+    if (!rows.length) break;
+    cursor = rows.at(-1)!.ordinal;
+    for (const row of rows) {
+      const mention = mentions.get(row.root_id);
+      if (mention && !mention.reading) mention.reading = signalCategoryFocusReadingV1({ text: row.text, lexicon_terms: configuration.lexicon_terms, rule, answered_digest: row.answered });
+    }
+  }
+  return signalCategoryBaseV1({ lines, mentions: mentions.values() });
+}
+/** The universe a count of the category would be made on now: the receipt of its base, without the list of mentions. */
+export async function readSignalCategoryUniverseV1(database: Queryable, scope: SignalCategoryScopeV1): Promise<SignalCategoryUniverseV1> {
+  return (await resolveSignalCategoryBaseV1(database, scope)).universe;
 }
 
 /** The label of each of the given mentions, with how sure the classifier was. Mentions without an answer are not listed. */

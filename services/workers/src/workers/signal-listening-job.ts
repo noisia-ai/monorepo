@@ -9,7 +9,7 @@ import {
 import { mapSignalListeningAnswersV1, signalListeningCostMicroUsdV1, type SignalListeningItemV1 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter, type JevAccountRateLimiter } from "../providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1, type JevPacedClientV1 } from "../providers/jev-paced-client";
-import { runListeningStreamV1, type ListeningStreamPageV1, type ListeningStreamReceiptV1 } from "./signal-listening-runner";
+import { runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1, type ListeningStreamReceiptV1 } from "./signal-listening-runner";
 
 type Database = Pick<Pool, "connect" | "query">;
 export type ListeningRawStoreV1 = (args: { workspace_id: string; run_id: string; page_no: number; content: Buffer; sha256: string }) => Promise<string>;
@@ -132,21 +132,22 @@ export async function processSignalListeningRunV1(args: {
   };
   const needsRescan = () => (source as { needs_rescan?: () => boolean }).needs_rescan?.() ?? false;
   let receipt!: ListeningStreamReceiptV1;
-  const totals = { roots_done: 0, roots_failed: 0, input_tokens: 0, pages: 0, requests: 0, throttled: 0, wall_ms: 0, load_ms: 0, flush_ms: 0 };
+  const passes: ListeningStreamReceiptV1[] = [];
   try {
     // Roots that failed stay pending; two more passes give transient failures another chance.
     for (let pass = 0; pass < 3; pass++) {
       receipt = await runListeningStreamV1({ client: metered, max_in_flight: args.max_in_flight, page_size: args.page_size,
         next: nextSlice, flush, should_stop: () => leaseLost || overCap(), signal: args.signal });
       run.pages += receipt.pages;
-      for (const key of Object.keys(totals) as Array<keyof typeof totals>) totals[key] += receipt[key];
+      passes.push(receipt);
       // Another pass serves two cases: roots that failed, and questions that were
       // waiting for the base answers this pass just wrote. A pass that asked nothing ends the run.
       if (receipt.stop_reason !== "exhausted" || pass === 2 || !(receipt.roots_failed || needsRescan())) break;
-      totals.roots_failed -= receipt.roots_failed;
       source.rewind();
     }
   } finally { clearInterval(heartbeat); }
+  // `roots_failed`: roots that ended without an answer. `failed_attempts`: every failure of a root in any pass.
+  const totals = summarizeListeningPassesV1(passes);
   const summary = { ...receipt, ...totals, roots_per_second: totals.wall_ms ? Math.round(totals.roots_done / (totals.wall_ms / 1000) * 10) / 10 : 0 };
   const status = receipt.stop_reason === "fatal" ? "failed" : receipt.stop_reason === "exhausted" ? "completed"
     : leaseLost ? "running" : capped ? "cap_reached" : "running";

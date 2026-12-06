@@ -27,6 +27,8 @@ export type SignalListeningPlanV1 = SignalListeningLegacyPlanV1 | SignalListenin
 export type SignalListeningRunV1 = {
   id: string; workspace_id: string; kind: SignalListeningRunKindV1; plan: SignalListeningPlanV1;
   status: SignalListeningRunStatusV1; cap_micro_usd: number; spent_micro_usd: number; input_tokens: number;
+  /** `roots_failed` grows with every page written, in every pass: it counts failed attempts, and a root asked again and
+   * answered stays counted. How many roots ended without an answer is `receipt.stream.roots_failed`. */
   roots_done: number; roots_failed: number; pages: number; receipt: Record<string, unknown>;
   error_code: string | null; lease_token: string | null; created_at: string; started_at: string | null; completed_at: string | null;
 };

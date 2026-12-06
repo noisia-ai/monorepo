@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { signalCategoryFocusLeavesSqlV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalListeningBaseConfigurationV1, SIGNAL_CATEGORY_FOCUS_RULE_V1 } from "@noisia/query-engine";
-import { createSignalCategoryFocusSourceV1, readSignalCategoryFocusLabelsV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1 } from "./signal-category-focus";
+import { signalCategoryFocusActivationDigestV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalListeningBaseConfigurationV1, SIGNAL_CATEGORY_FOCUS_RULE_V1,
+  type SignalCategoryFocusActivationV1 } from "@noisia/query-engine";
+import { activateSignalCategoryFocusV1, createSignalCategoryFocusSourceV1, readSignalCategoryFocusLabelsV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1, resolveSignalCategoryBaseV1 } from "./signal-category-focus";
 
 type Call = { sql: string; params: unknown[] };
 const workspace = "00000000-0000-4000-8000-000000000002", actor = "00000000-0000-4000-8000-000000000009", map = "00000000-0000-4000-8000-0000000000a1", config = "00000000-0000-4000-8000-0000000000c0";
@@ -95,30 +96,96 @@ test("each mention of the category is asked once, on its whole text, and skipped
   await assert.rejects(createSignalCategoryFocusSourceV1(db.database, { id: "run-3", workspace_id: workspace, plan: { ...plan, planner: "listening_v1" } as never }), /listening_plan_invalid/u);
 });
 
-test("the universe counts what each mention was labelled, and loses a mention only for a kind of text that has a line", async () => {
-  const row = { category_roots: 1000, about_roots: 520, passing_roots: 330, other_sense_roots: 30, unsure_roots: 70 };
-  const db = store(sql => sql.startsWith("WITH category AS") ? [row] : undefined);
-  const universe = await readSignalCategoryUniverseV1(db.database, scope, { article: 0.9 });
-  assert.deepEqual([universe.base, universe.exclusion, universe.base_roots, universe.unsure_roots, universe.unknown_roots, universe.unknown_flag], ["category_not_passing", { article: 0.9 }, 640, 70, 50, true]);
-  const counted = db.calls.find(call => call.sql.startsWith("WITH category AS"))!;
-  assert.deepEqual(counted.params, [workspace, map, 3, 77, JSON.stringify({ article: 0.9 })]);
-  // The line of a mention is the one of its kind of text; a kind without a line loses nothing.
-  // Whether it leaves is the one rule the code that counts outside the database applies too, written once.
-  assert.ok(counted.sql.includes(`${signalCategoryFocusLeavesSqlV1({ choice: "answer.choice", probabilities: "answer.probabilities", content_type: "mention.content_type", exclusion: "$5::jsonb" })} leaves`));
-  // The probability compared is the one of the label the classifier chose, not the confidence it reports beside it;
-  // both it and the line are read as double precision, with no rounding at the edge.
-  assert.match(counted.sql, /\(answer\.probabilities->>answer\.choice\)::float8>=\(\$5::jsonb->>mention\.content_type\)::float8/u);
-  assert.doesNotMatch(counted.sql, /::real/u, "single precision would round a probability just under a line up to it");
-  assert.doesNotMatch(counted.sql, /answer\.probability\b/u, "the confidence column is another number, and no line was measured on it");
-  // It starts with no line for any kind: the universe is the whole category, and what was labelled is counted as staying.
-  const off = store(sql => sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 520, passing_roots: 0, other_sense_roots: 0, unsure_roots: 430 }] : undefined);
-  const whole = await readSignalCategoryUniverseV1(off.database, scope);
-  assert.deepEqual([whole.base, whole.exclusion, whole.base_roots, whole.unsure_roots, off.calls.find(call => call.sql.startsWith("WITH category AS"))!.params[4]], ["category", {}, 1000, 430, "{}"]);
-  // Before the question was ever asked, every mention is unknown.
-  const fresh = store(sql => sql.startsWith("SELECT id::text,question_digest") ? [] : sql.startsWith("WITH category AS") ? [{ category_roots: 1000, about_roots: 0, passing_roots: 0, other_sense_roots: 0, unsure_roots: 0 }] : undefined);
-  const before = await readSignalCategoryUniverseV1(fresh.database, scope);
-  assert.deepEqual([before.base_roots, before.unknown_roots, fresh.calls.find(call => call.sql.startsWith("WITH category AS"))!.params[3]], [1000, 1000, null]);
-  // The labels of given mentions, for a comparison with a judge, each with the probability of the label chosen.
+const evidence = { question_digest: question.question_digest, rule: { ...SIGNAL_CATEGORY_FOCUS_RULE_V1 }, model: configuration.model, measured_on: "2026-12-05", judged: 400,
+  strata: { head: { judged: 300, weight: 3845 }, window: { judged: 100, weight: 6723 } },
+  conservation: { value: 0.944, low: 0.881, high: 0.988 }, out_about: { value: 0.006, low: 0.002, high: 0.013 }, not_about_out: { value: 0.829, low: 0.775, high: 0.879 } };
+const exclusion = { "article:long": { line: 0.9, evidence } };
+const stored: SignalCategoryFocusActivationV1 = { contract_version: "signal-category-focus-activation-v1", exclusion, activated_at: "2026-12-06T00:00:00.000Z", activated_by: actor,
+  activation_digest: signalCategoryFocusActivationDigestV1(exclusion) };
+const long = (n: number) => `Article ${n} about something else that names seltzer once. ${"word ".repeat(400)}`.trim();
+const digestOf = (text: string) => signalCategoryFocusStateV1({ text, lexicon_terms: configuration.lexicon_terms }).input_digest;
+/** A category of five mentions: three long articles, a short one and a comment, each with its label. */
+function category(options: { activation?: unknown; texts?: Record<number, string>; answered?: Record<number, string | null> } = {}) {
+  const texts: Record<number, string> = { 1: long(1), 2: long(2), 3: long(3), 4: "A short article about seltzer.", ...options.texts };
+  const labels = [{ n: 1, content_type: "article", choice: "passing", chosen_probability: 0.97 }, { n: 2, content_type: "article", choice: "about", chosen_probability: 0.99 },
+    { n: 3, content_type: "article", choice: "passing", chosen_probability: 0.86 }, { n: 4, content_type: "article", choice: "passing", chosen_probability: 0.99 },
+    { n: 5, content_type: "comment", choice: "other_sense", chosen_probability: 0.99 }];
+  return store((sql, params) => sql.startsWith("SELECT metadata->'category_focus' activation FROM signal_workspaces") ? [{ activation: options.activation === undefined ? stored : options.activation }]
+    : sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? labels.map(({ n, ...row }) => ({ root_id: root(n), ...row }))
+    : sql.startsWith("SELECT item.ordinal,item.root_id::text root_id, COALESCE(NULLIF(mention.text_clean") ? (params[4] as number) > 0 ? []
+      : [1, 2, 3, 4].map(n => ({ ordinal: n, root_id: root(n), text: texts[n]!, answered: options.answered && n in options.answered ? options.answered[n] : digestOf(texts[n]!) }))
+    : undefined);
+}
+
+test("the base of a count takes out the long articles the classifier is sure are not about the category, and says why", async () => {
+  const db = category();
+  const base = await resolveSignalCategoryBaseV1(db.database, scope);
+  assert.deepEqual(base.leaving_roots, [root(1)]);
+  assert.deepEqual(base.universe, { base: "category_not_passing", exclusion: { "article:long": 0.9 }, exclusion_skipped: {}, activation_digest: stored.activation_digest,
+    category_roots: 5, about_roots: 1, passing_roots: 1, other_sense_roots: 0, unsure_roots: 3, stale_roots: 0, unknown_roots: 0, near_line: { within: 0.05, roots: 1 },
+    base_roots: 4, unknown_share: 0, unknown_flag: false });
+  // The labels are read with the probability of the label the classifier chose, not the confidence it reports beside it.
+  const labels = db.calls.find(call => call.sql.startsWith("SELECT DISTINCT ON (item.root_id)"))!;
+  assert.match(labels.sql, /\(answer\.probabilities->>answer\.choice\)::float8 chosen_probability/u);
+  assert.doesNotMatch(labels.sql, /answer\.probability\b/u);
+  assert.deepEqual(labels.params, [workspace, map, 3, 77]);
+  // Only the texts of the content types a line speaks of are read, with the digest each answer was given for.
+  const texts = db.calls.filter(call => call.sql.startsWith("SELECT item.ordinal,item.root_id::text root_id, COALESCE(NULLIF(mention.text_clean"));
+  assert.deepEqual(texts.map(call => [call.params[4], call.params[5]]), [[0, ["article"]], [4, ["article"]]]);
+  assert.match(texts[0]!.sql, /mention\.content_type=ANY\(\$6::text\[\]\)/u);
+  assert.deepEqual(await readSignalCategoryUniverseV1(category().database, scope), base.universe);
+});
+
+test("without a line turned on, the base is the whole category and no text is read", async () => {
+  const db = category({ activation: null });
+  const base = await resolveSignalCategoryBaseV1(db.database, scope);
+  assert.deepEqual([base.leaving_roots, base.universe.base, base.universe.base_roots, base.universe.about_roots, base.universe.unsure_roots, base.universe.activation_digest], [[], "category", 5, 1, 4, null]);
+  assert.equal(db.calls.some(call => call.sql.startsWith("SELECT item.ordinal,item.root_id::text root_id, COALESCE(NULLIF(mention.text_clean")), false);
+});
+
+test("a line is not applied over an article revised since its label, over evidence of another question, or over a missing label", async () => {
+  // The text of the first article changed after it was labelled: its answer is of another reading.
+  const revised = await resolveSignalCategoryBaseV1(category({ answered: { 1: digestOf(long(9)) } }).database, scope);
+  assert.deepEqual([revised.leaving_roots, revised.universe.base, revised.universe.exclusion_skipped, revised.universe.stale_roots],
+    [[], "category", { "article:long": { reason: "incomplete_coverage", missing: 1 } }, 1]);
+  // A long article nobody labelled.
+  const missing = await resolveSignalCategoryBaseV1(category({ answered: { 3: null } }).database, scope);
+  assert.deepEqual(missing.universe.exclusion_skipped, { "article:long": { reason: "incomplete_coverage", missing: 1 } });
+  // The short article is not of the kind the line is for: its label, of whatever reading, holds nothing back.
+  const short = await resolveSignalCategoryBaseV1(category({ answered: { 4: null } }).database, scope);
+  assert.deepEqual([short.leaving_roots, short.universe.exclusion], [[root(1)], { "article:long": 0.9 }]);
+  // Evidence measured with another classifier.
+  const other = { ...exclusion, "article:long": { line: 0.9, evidence: { ...evidence, model: "jev-next" } } };
+  const mismatch = await resolveSignalCategoryBaseV1(category({ activation: { ...stored, exclusion: other, activation_digest: signalCategoryFocusActivationDigestV1(other) } }).database, scope);
+  assert.deepEqual([mismatch.leaving_roots, mismatch.universe.exclusion_skipped], [[], { "article:long": { reason: "evidence_mismatch" } }]);
+});
+
+test("lines are turned on with their evidence by who may process the brand, and the workspace keeps who and when", async () => {
+  const db = store(sql => sql.startsWith("UPDATE signal_workspaces SET updated_at=clock_timestamp()") ? [{}] : undefined);
+  const done = await activateSignalCategoryFocusV1({ database: db.database, workspace_id: workspace, actor_user_id: actor, exclusion });
+  assert.deepEqual(done, { activation_digest: stored.activation_digest, kinds: ["article:long"] });
+  const written = db.calls.find(call => call.sql.startsWith("UPDATE signal_workspaces SET updated_at=clock_timestamp()"))!;
+  assert.match(written.sql, /jsonb_set\(metadata,'\{category_focus\}',\$2::jsonb\)/u);
+  const saved = JSON.parse(written.params[1] as string) as SignalCategoryFocusActivationV1;
+  assert.deepEqual([saved.contract_version, saved.exclusion, saved.activated_by, saved.activation_digest, /^\d{4}-\d{2}-\d{2}T/u.test(saved.activated_at)],
+    ["signal-category-focus-activation-v1", exclusion, actor, stored.activation_digest, true]);
+  // An empty set turns every line off.
+  const off = store(sql => sql.startsWith("UPDATE signal_workspaces SET updated_at=clock_timestamp()") ? [{}] : undefined);
+  assert.deepEqual(await activateSignalCategoryFocusV1({ database: off.database, workspace_id: workspace, actor_user_id: actor, exclusion: {} }), { activation_digest: null, kinds: [] });
+  assert.equal(off.calls.find(call => call.sql.startsWith("UPDATE signal_workspaces"))!.params[1], null);
+  // A line without complete evidence, or out of range, is refused before anything is read or written.
+  for (const invalid of [{ "article:long": { line: 0.9 } }, { "article:long": { line: 0.9, evidence: { ...evidence, judged: 399 } } }, { "article:long": { line: 1.2, evidence } }, { "Article Long": { line: 0.9, evidence } }]) {
+    const refused = store(() => undefined);
+    await assert.rejects(activateSignalCategoryFocusV1({ database: refused.database, workspace_id: workspace, actor_user_id: actor, exclusion: invalid as never }), /category_focus_activation_invalid/u);
+    assert.equal(refused.calls.length, 0);
+  }
+  // Someone who may not process the brand turns nothing on.
+  const denied = store(sql => sql.includes("brand_same_organization") ? [{ ...may, user_type: "client", primary_role: "client_viewer", brand_access_level: "viewer" }] : undefined);
+  await assert.rejects(activateSignalCategoryFocusV1({ database: denied.database, workspace_id: workspace, actor_user_id: actor, exclusion }));
+  assert.equal(denied.calls.some(call => call.sql.startsWith("UPDATE signal_workspaces")), false);
+});
+
+test("the labels of given mentions are read with the probability of the label chosen", async () => {
   const labels = store(sql => sql.startsWith("SELECT root_id::text root_id,choice, (probabilities->>choice)::float8 chosen_probability") ? [
     { root_id: root(1), choice: "about", chosen_probability: 0.9 }, { root_id: root(2), choice: "passing", chosen_probability: 0.8 }, { root_id: root(3), choice: null, chosen_probability: null }] : undefined);
   assert.deepEqual(await readSignalCategoryFocusLabelsV1(labels.database, scope, [root(1), root(2), root(3)]),

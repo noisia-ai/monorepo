@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
-  readSignalCategoryFocusV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalCategoryFocusTermPositionsV1, signalCategoryUniverseV1, signalCategoryFocusLeavesV1, signalCategoryFocusLeavesSqlV1,
-  SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1,
+  readSignalCategoryFocusV1, signalCategoryBaseV1, signalCategoryFocusActivationDigestV1, signalCategoryFocusEvidenceCompleteV1, signalCategoryFocusGovernedTypesV1, signalCategoryFocusLeavesV1,
+  signalCategoryFocusLinesV1, signalCategoryFocusLineV1, signalCategoryFocusNearLineV1, signalCategoryFocusQuestionV1, signalCategoryFocusReadingV1, signalCategoryFocusStateV1, signalCategoryFocusTermPositionsV1,
+  SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1, type SignalCategoryBaseMentionV1, type SignalCategoryFocusActivationV1, type SignalCategoryFocusEvidenceV1,
   SIGNAL_CATEGORY_FOCUS_GAP_V1, SIGNAL_CATEGORY_FOCUS_RULE_V1 as rule,
 } from "./signal-category-focus-v1";
 
@@ -121,33 +122,120 @@ test("the edge of a line is exact: at or over it a mention leaves, a hair under 
   assert.deepEqual([0.8999, 0.89999999, 0.9000000000000001].map(leaves), [false, false, true]);
   // A name that is not a kind of text is not a line.
   assert.equal(signalCategoryFocusLeavesV1({ label: "passing", chosen_probability: 1, content_type: "toString", exclusion: { article: 0.9 } }), false);
-  // The database is told the same rule in one expression: double precision on both sides, and never null.
-  assert.equal(signalCategoryFocusLeavesSqlV1({ choice: "a.choice", probabilities: "a.probabilities", content_type: "m.content_type", exclusion: "$1::jsonb" }),
-    "COALESCE(a.choice IN('passing','other_sense') AND (a.probabilities->>a.choice)::float8>=($1::jsonb->>m.content_type)::float8,false)");
 });
 
-test("nothing leaves the universe until a kind of text has a line, and then only what the classifier is sure is not about the category", () => {
+test("nothing leaves until a kind of text has a line, and then only what the classifier is sure is not about the category", () => {
   // It starts with no line for any kind: the label is stored, and no count loses a mention for it.
   assert.deepEqual(SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1, {});
   const leaves = (label: string | null, chosen_probability: number | null, content_type: string | null, exclusion?: Record<string, number>) =>
     signalCategoryFocusLeavesV1({ label: label as never, chosen_probability, content_type, ...(exclusion ? { exclusion } : {}) });
   assert.equal(leaves("passing", 0.99, "article"), false);
-  // With a line for articles: only a label that is not «about», at or over the line, of that kind of text.
   const articles = { article: 0.9 };
   assert.deepEqual([["passing", 0.95, "article"], ["other_sense", 0.9, "article"], ["passing", 0.899, "article"], ["about", 0.99, "article"], [null, 0.99, "article"],
     ["passing", null, "article"], ["passing", 0.99, "comment"], ["passing", 0.99, null]].map(([label, probability, kind]) => leaves(label as never, probability as never, kind as never, articles)),
   [true, true, false, false, false, false, false, false]);
-  // 1,000 mentions of the category: 520 about it; 330 in passing and 30 with another sense of the word left; 70 were
-  // labelled as not about it and stayed (under the line, or of a kind without one); 50 nobody labelled.
-  const counted = signalCategoryUniverseV1({ category_roots: 1000, about_roots: 520, passing_roots: 330, other_sense_roots: 30, unsure_roots: 70 }, articles);
-  assert.deepEqual(counted, { base: "category_not_passing", exclusion: { article: 0.9 }, category_roots: 1000, about_roots: 520, passing_roots: 330, other_sense_roots: 30, unsure_roots: 70,
-    unknown_roots: 50, base_roots: 640, unknown_share: 50 / 640, unknown_flag: true });
-  // Under two in a hundred without a label, nothing is flagged; a mention that is only unsure is not unknown.
-  assert.equal(signalCategoryUniverseV1({ category_roots: 1000, about_roots: 600, passing_roots: 300, other_sense_roots: 40, unsure_roots: 50 }, articles).unknown_flag, false);
-  // With no line the universe is the whole category, says that no kind loses anything, and still counts what was labelled.
-  const off = signalCategoryUniverseV1({ category_roots: 1000, about_roots: 520, passing_roots: 0, other_sense_roots: 0, unsure_roots: 430 });
-  assert.deepEqual([off.base, off.exclusion, off.base_roots, off.unsure_roots, off.unknown_roots, off.unknown_flag], ["category", {}, 1000, 430, 50, false]);
-  // Before anything is labelled, the same: the whole category, all of it unknown.
-  const fresh = signalCategoryUniverseV1({ category_roots: 1000, about_roots: 0, passing_roots: 0, other_sense_roots: 0 });
-  assert.deepEqual([fresh.base, fresh.base_roots, fresh.unknown_roots, fresh.unknown_share], ["category", 1000, 1000, 1]);
+});
+
+test("a line can be for the long texts of a content type only, and long is what the reading calls long", () => {
+  const long = { "article:long": 0.9 };
+  // The line of the long texts of a type does not reach its short ones, and a line for the type reaches both.
+  assert.deepEqual(signalCategoryFocusLineV1({ content_type: "article", long: true, exclusion: long }), { kind: "article:long", line: 0.9 });
+  assert.equal(signalCategoryFocusLineV1({ content_type: "article", long: false, exclusion: long }), null);
+  assert.equal(signalCategoryFocusLineV1({ content_type: "comment", long: true, exclusion: long }), null);
+  assert.deepEqual(signalCategoryFocusLineV1({ content_type: "article", long: false, exclusion: { article: 0.8 } }), { kind: "article", line: 0.8 });
+  assert.deepEqual(signalCategoryFocusLineV1({ content_type: "article", long: true, exclusion: { article: 0.8, "article:long": 0.9 } }), { kind: "article:long", line: 0.9 });
+  assert.deepEqual(signalCategoryFocusGovernedTypesV1({ "article:long": 0.9, article: 0.8, comment: 0.7 }), ["article", "comment"]);
+  // The edge of «long»: a text of exactly as many characters as are read whole is not long, and one more makes it long.
+  const exact = `seltzer ${"x".repeat(rule.read_chars - 8)}`, over = `${exact}y`;
+  assert.deepEqual([exact.length, over.length], [1400, 1401]);
+  const read = (text: string) => signalCategoryFocusReadingV1({ text, lexicon_terms: lexicon, answered_digest: signalCategoryFocusStateV1({ text, lexicon_terms: lexicon }).input_digest });
+  assert.deepEqual([read(exact), read(over)], [{ long: false, current: true }, { long: true, current: true }]);
+  const leaves = (text: string) => signalCategoryFocusLeavesV1({ label: "passing", chosen_probability: 0.99, content_type: "article", long: read(text).long, exclusion: long });
+  assert.deepEqual([leaves(exact), leaves(over)], [false, true]);
+  // White space around a text is not part of it: the length is that of what is read.
+  assert.equal(signalCategoryFocusReadingV1({ text: `  ${exact}\n`, lexicon_terms: lexicon }).long, false);
+  // An answer given for another reading of the text is not an answer for this one.
+  assert.equal(signalCategoryFocusReadingV1({ text: over, lexicon_terms: lexicon, answered_digest: read(exact) && signalCategoryFocusStateV1({ text: exact, lexicon_terms: lexicon }).input_digest }).current, false);
+  assert.equal(signalCategoryFocusReadingV1({ text: over, lexicon_terms: lexicon, answered_digest: null }).current, false);
+});
+
+const question = signalCategoryFocusQuestionV1("jev-latest", "sparkling water");
+const evidence = (over: Partial<SignalCategoryFocusEvidenceV1> = {}): SignalCategoryFocusEvidenceV1 => ({ question_digest: question.question_digest, rule: { ...rule }, model: "jev-latest", measured_on: "2026-12-05", judged: 400,
+  strata: { head: { judged: 300, weight: 3845 }, window: { judged: 100, weight: 6723 } },
+  conservation: { value: 0.944, low: 0.881, high: 0.988 }, out_about: { value: 0.006, low: 0.002, high: 0.013 }, not_about_out: { value: 0.829, low: 0.775, high: 0.879 }, ...over });
+const activation = (exclusion: SignalCategoryFocusActivationV1["exclusion"]): SignalCategoryFocusActivationV1 => ({ contract_version: "signal-category-focus-activation-v1", exclusion,
+  activated_at: "2026-12-06T00:00:00.000Z", activated_by: "someone", activation_digest: signalCategoryFocusActivationDigestV1(exclusion) });
+const asked = { question_digest: question.question_digest, rule, model: "jev-latest" };
+
+test("a line is applied only with complete evidence measured on the same question, reading rule and classifier", () => {
+  assert.equal(signalCategoryFocusEvidenceCompleteV1(evidence()), true);
+  // Anything missing or out of range, and it is not evidence: a result without its interval, strata that do not add up, no date.
+  for (const broken of [{ judged: 399 }, { strata: {} }, { conservation: { value: 0.9, low: 0.95, high: 0.99 } }, { out_about: undefined as never }, { measured_on: "yesterday" }, { model: " " },
+    { question_digest: "d8ce" }, { rule: { ...rule, contract_version: "other" as never } }]) assert.equal(signalCategoryFocusEvidenceCompleteV1(evidence(broken)), false, JSON.stringify(broken));
+  const stored = activation({ "article:long": { line: 0.9, evidence: evidence() } });
+  assert.deepEqual(signalCategoryFocusLinesV1({ activation: stored, ...asked }), { lines: { "article:long": 0.9 }, skipped: {}, activation_digest: stored.activation_digest });
+  // No activation, or nothing in it: no line and nothing to say.
+  for (const none of [null, undefined, {}, activation({})]) assert.deepEqual(signalCategoryFocusLinesV1({ activation: none, ...asked }).lines, {});
+  assert.equal(signalCategoryFocusLinesV1({ activation: null, ...asked }).activation_digest, null);
+  // Evidence measured with another question, another reading rule or another classifier is not evidence for these labels.
+  for (const other of [{ ...asked, question_digest: signalCategoryFocusQuestionV1("jev-latest", "cooking oil").question_digest }, { ...asked, model: "jev-next" }, { ...asked, rule: { ...rule, head_chars: 200 } }]) {
+    assert.deepEqual(signalCategoryFocusLinesV1({ activation: stored, ...other }), { lines: {}, skipped: { "article:long": { reason: "evidence_mismatch" } }, activation_digest: stored.activation_digest });
+  }
+  // A line without complete evidence is not applied, and the others still are.
+  const partial = activation({ "article:long": { line: 0.9, evidence: evidence() }, comment: { line: 0.9, evidence: evidence({ judged: 1 }) }, tweet: { line: 0.9, evidence: undefined as never } });
+  assert.deepEqual(signalCategoryFocusLinesV1({ activation: partial, ...asked }), { lines: { "article:long": 0.9 }, skipped: { comment: { reason: "no_evidence" }, tweet: { reason: "no_evidence" } }, activation_digest: partial.activation_digest });
+  // Lines changed by hand after they were written no longer carry their digest: none is applied.
+  const edited = { ...stored, exclusion: { "article:long": { line: 0.5, evidence: evidence() } } };
+  assert.deepEqual(signalCategoryFocusLinesV1({ activation: edited, ...asked }).skipped, { "article:long": { reason: "no_evidence" } });
+  // The digest is of the lines and their evidence, not of who wrote them or when.
+  assert.equal(signalCategoryFocusActivationDigestV1(stored.exclusion), signalCategoryFocusActivationDigestV1({ "article:long": { evidence: evidence(), line: 0.9 } }));
+  assert.notEqual(signalCategoryFocusActivationDigestV1(stored.exclusion), signalCategoryFocusActivationDigestV1({ "article:long": { line: 0.91, evidence: evidence() } }));
+});
+
+const lines = (set: Record<string, number>) => ({ lines: set, skipped: {}, activation_digest: "sha256:activation" });
+const mention = (n: number, content_type: string, label: string | null, chosen_probability: number | null, reading?: { long: boolean; current: boolean }): SignalCategoryBaseMentionV1 =>
+  ({ root_id: `root-${String(n).padStart(2, "0")}`, content_type, label: label as never, chosen_probability, ...(reading ? { reading } : {}) });
+const now = { long: true, current: true }, short = { long: false, current: true };
+
+test("the base of a count says what left, what stayed unsure and what nobody could label", () => {
+  const base = signalCategoryBaseV1({ lines: lines({ "article:long": 0.9 }), mentions: [
+    mention(1, "article", "about", 0.99, now), mention(2, "article", "passing", 0.97, now), mention(3, "article", "other_sense", 0.9, now),
+    mention(4, "article", "passing", 0.86, now),      // under the line, and near it
+    mention(5, "article", "passing", 0.5, now),       // under the line, far from it
+    mention(6, "article", "passing", 0.99, short),    // a short article: the line is for the long ones
+    mention(7, "comment", "passing", 0.99), mention(8, "comment", "about", 0.7), mention(9, "tweet", null, null),
+  ] });
+  assert.deepEqual(base.leaving_roots, ["root-02", "root-03"]);
+  assert.deepEqual(base.universe, { base: "category_not_passing", exclusion: { "article:long": 0.9 }, exclusion_skipped: {}, activation_digest: "sha256:activation",
+    category_roots: 9, about_roots: 2, passing_roots: 1, other_sense_roots: 1, unsure_roots: 4, stale_roots: 0, unknown_roots: 1,
+    near_line: { within: 0.05, roots: 2 }, base_roots: 7, unknown_share: 1 / 7, unknown_flag: true });
+  assert.equal(base.contract_version, "signal-category-base-v1");
+  // Near the line: from 0.85, included, to under 0.95, whatever the last bit of the subtraction says.
+  assert.deepEqual([0.8499, 0.85, 0.86, 0.9, 0.9499, 0.95, 0.97].map(p => signalCategoryFocusNearLineV1(p, 0.9)), [false, true, true, true, true, false, false]);
+  // With no line, the whole category: every label is counted as staying and no text had to be read.
+  const off = signalCategoryBaseV1({ lines: { lines: {}, skipped: {}, activation_digest: null }, mentions: [mention(1, "article", "passing", 0.99), mention(2, "article", "about", 0.9), mention(3, "comment", null, null)] });
+  assert.deepEqual([off.leaving_roots, off.universe.base, off.universe.base_roots, off.universe.unsure_roots, off.universe.unknown_roots, off.universe.unknown_flag, off.universe.activation_digest],
+    [[], "category", 3, 1, 1, false, null]);
+  // A mention of a content type a line speaks of cannot be counted without its reading.
+  assert.throws(() => signalCategoryBaseV1({ lines: lines({ "article:long": 0.9 }), mentions: [mention(1, "article", "passing", 0.99)] }), /category_base_reading_required/u);
+});
+
+test("a line is applied only when every mention of its kind is labelled for what it reads today", () => {
+  const labelled = [mention(1, "article", "passing", 0.99, now), mention(2, "article", "about", 0.99, now), mention(3, "article", "passing", 0.99, short)];
+  // One long article imported after the pass: the kind keeps all its mentions until it is labelled.
+  const added = signalCategoryBaseV1({ lines: lines({ "article:long": 0.9 }), mentions: [...labelled, mention(4, "article", null, null, { long: true, current: false })] });
+  assert.deepEqual([added.leaving_roots, added.universe.base, added.universe.exclusion, added.universe.exclusion_skipped, added.universe.base_roots, added.universe.unknown_roots],
+    [[], "category", {}, { "article:long": { reason: "incomplete_coverage", missing: 1 } }, 4, 1]);
+  // One whose text was revised after its label: its label is of another reading, it stays, and it is said apart.
+  const revised = signalCategoryBaseV1({ lines: lines({ "article:long": 0.9 }), mentions: [...labelled, mention(4, "article", "passing", 0.99, { long: true, current: false })] });
+  assert.deepEqual([revised.leaving_roots, revised.universe.exclusion_skipped, revised.universe.stale_roots, revised.universe.unknown_roots, revised.universe.unsure_roots],
+    [[], { "article:long": { reason: "incomplete_coverage", missing: 1 } }, 1, 0, 2]);
+  // A short article without a label does not hold the line of the long ones, nor does a comment.
+  const others = signalCategoryBaseV1({ lines: lines({ "article:long": 0.9 }), mentions: [...labelled, mention(4, "article", null, null, { long: false, current: false }), mention(5, "comment", null, null)] });
+  assert.deepEqual([others.leaving_roots, others.universe.exclusion, others.universe.unknown_roots], [["root-01"], { "article:long": 0.9 }, 2]);
+  // Two lines are decided each on its own kind, and what was skipped before the labels were read is still said.
+  const two = signalCategoryBaseV1({ lines: { lines: { "article:long": 0.9, comment: 0.8 }, skipped: { tweet: { reason: "no_evidence" } }, activation_digest: "sha256:activation" },
+    mentions: [...labelled, mention(5, "comment", "passing", 0.85, short), mention(6, "comment", null, null, { long: false, current: false })] });
+  assert.deepEqual([two.leaving_roots, two.universe.exclusion, two.universe.exclusion_skipped],
+    [["root-01"], { "article:long": 0.9 }, { tweet: { reason: "no_evidence" }, comment: { reason: "incomplete_coverage", missing: 1 } }]);
 });

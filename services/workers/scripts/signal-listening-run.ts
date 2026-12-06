@@ -15,6 +15,8 @@
  *   focus    --workspace <uuid> --actor <uuid> --cap-usd <n> [--key <text>] [--roots-file <file>]   queue the pass that labels each mention of the category as about it or in passing
  *   focus-universe --workspace <uuid>                                    how many mentions of the category carry each label, and the universe a count is made on
  *   focus-labels --workspace <uuid> --roots-file <file> --out <file>     write the label of the given mentions to a private file
+ *   focus-activation --workspace <uuid>                                  the lines the brand turned on, with their evidence
+ *   focus-activate --workspace <uuid> --actor <uuid> --file <json>       turn lines on, each with its evidence (`{"article:long":{"line":0.9,"evidence":{...}}}`); `{}` turns them all off
  *   cycle    --workspace <uuid> --actor <uuid> --cap-usd <n>             queue the automatic discovery loop
  *   cycle-status --cycle <uuid>                                          rounds, signals and spending of a loop
  *   cycle-set-aside --workspace <uuid> --actor <uuid> --cycle <uuid> --reason <text>   set the last finished loop aside: the map goes back to the loop before it
@@ -40,7 +42,7 @@ import {
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
-  readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
+  activateSignalCategoryFocusV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
 } from "@noisia/db";
 import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
@@ -172,6 +174,11 @@ try {
     const roots = listed === null ? undefined : listed.startsWith("[") ? JSON.parse(listed) as string[] : listed.split(/\s+/u).filter(Boolean);
     console.log(JSON.stringify(await requestSignalCategoryFocusV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
       cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6), idempotency_key: flag("key") ?? randomUUID(), ...(roots ? { roots } : {}) })));
+  } else if (mode === "focus-activation") {
+    console.log(JSON.stringify(await readSignalCategoryFocusActivationV1(pool, required("workspace")), null, 1));
+  } else if (mode === "focus-activate") {
+    console.log(JSON.stringify(await activateSignalCategoryFocusV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
+      exclusion: JSON.parse(readFileSync(required("file"), "utf8")) })));
   } else if (mode === "focus-universe" || mode === "focus-labels") {
     const scope = await readSignalCategoryScopeV1(pool, required("workspace"));
     if (!scope) throw new Error("the brand has no finished loop: there is no population to label");

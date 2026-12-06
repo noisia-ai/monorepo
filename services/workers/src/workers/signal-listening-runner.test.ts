@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { JevFatalErrorV1, type JevPacedClientV1, type JevPacedResultV1 } from "../providers/jev-paced-client";
-import { runListeningStreamV1, type ListeningStreamPageV1 } from "./signal-listening-runner";
+import { runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1 } from "./signal-listening-runner";
 
 type Item = { root_id: string; request: { model: string; state: string; questions: Record<string, never> } };
 const items = (count: number, from = 0): Item[] => Array.from({ length: count }, (_, index) => ({ root_id: `root-${from + index}`,
@@ -88,4 +88,16 @@ test("unwritten pages hold back new requests", async () => {
 test("invalid settings are rejected", async () => {
   const client: JevPacedClientV1 = { async evaluate() { return answer(); } };
   await assert.rejects(runListeningStreamV1({ client, max_in_flight: 0, page_size: 10, next: async () => [], flush: async () => undefined }), /listening_stream_configuration_invalid/);
+});
+
+test("over several passes, the roots that ended without an answer and the attempts that failed are two numbers", () => {
+  const pass = (roots_done: number, roots_failed: number) => ({ roots_done, roots_failed, input_tokens: roots_done * 100, pages: 1, requests: roots_done + roots_failed, throttled: 0, wall_ms: 10, load_ms: 1, flush_ms: 1 });
+  // Five roots fail in the first pass; asked again, three are answered; the last pass answers none of the two left.
+  const totals = summarizeListeningPassesV1([pass(95, 5), pass(3, 2), pass(0, 2)]);
+  assert.deepEqual([totals.roots_done, totals.roots_failed, totals.failed_attempts, totals.requests, totals.pages, totals.input_tokens], [98, 2, 9, 107, 3, 9800]);
+  // A root that failed once and was answered in the next pass is one failed attempt and no failed root.
+  assert.deepEqual((({ roots_failed, failed_attempts }) => [roots_failed, failed_attempts])(summarizeListeningPassesV1([pass(9, 1), pass(1, 0)])), [0, 1]);
+  // One pass: the two numbers are the same.
+  assert.deepEqual((({ roots_failed, failed_attempts }) => [roots_failed, failed_attempts])(summarizeListeningPassesV1([pass(9, 1)])), [1, 1]);
+  assert.deepEqual(summarizeListeningPassesV1([]), { roots_done: 0, roots_failed: 0, failed_attempts: 0, input_tokens: 0, pages: 0, requests: 0, throttled: 0, wall_ms: 0, load_ms: 0, flush_ms: 0 });
 });
