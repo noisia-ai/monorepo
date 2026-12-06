@@ -132,7 +132,7 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
       {authorization && !pendingRequest ? <>
         <p>{t(renewal ? "renewBody" : "confirmBody", { count: renewal ? remaining : admission?.target_units ?? 0, model: "Claude Sonnet 4.6" })}</p>
         <p>{t("expiry", { expiry: expiry(authorization.maximum_admission_not_after, authorization.budget_timezone), zone: authorization.budget_timezone })}</p>
-        {quoting ? <p role="status">{t("quoting")}</p> : null}
+        {quoting || !quote && !quoteError && validCap ? <p role="status">{t("quoting")}</p> : null}
         {quoteError ? <><p role="alert">{t("quoteError")}</p>
           <button type="button" className="admin-button" disabled={!canSubmit || submitting || quoting || !validCap} onClick={() => void requestQuote()}>{t("quote")}</button></> : null}
         {quote ? <>
