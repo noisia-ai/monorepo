@@ -4,11 +4,13 @@ import {
   compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
+  signalCategoryLeavingDigestV1, type SignalCategoryBaseV1, type SignalCategoryUniverseV1,
   type SignalListeningAskedQuestionV1, type SignalListeningConfigurationV1, type SignalListeningItemV1, type SignalStudyLayerV1,
   type SignalStudyPermissionV1, type SignalStudySubjectV1, type SignalStudyTemplateV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
+import { resolveSignalCategoryBaseV1 } from "./signal-category-focus";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
 import { SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
 import { signalListeningEditsInternalsV1 as edits } from "./signal-listening-edits";
@@ -41,6 +43,8 @@ export type SignalStudyCutV1 = { voice: "individual"; promotion_max: number; exc
   also_voices?: Partial<Record<string, number>>;
   /** Also the posts the map places in a confirmed topic of the category, worked out when the study starts. */
   or_category_topic?: true;
+  /** The study counts on the base of the category (template r16b-v3.9 on): see `fixSignalStudyBaseV1`. */
+  base?: "category_not_passing";
   /** Optional period, as ISO timestamps. Without it the whole corpus is the cut. */
   start_at: string | null; end_at: string | null;
   /** The study's own lexicon. With it the cut is the posts these terms match, not the ones the brand's lexicon matches. */
@@ -190,9 +194,12 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
       ...(lineIs < lineWas ? { set_aside_for_size_not_reconsidered: small.flatMap(item => typeof item?.motive_key === "string" ? [item.motive_key] : []) } : {}) };
     const { direction_lines: _earlier, ...kept } = source.cut;
     const cut: SignalStudyCutV1 = { ...kept, ...(lines ? { direction_lines: lines } : {}) }, id = randomUUID();
-    // The scope travels with the posts it kept, so the count says what its cut was made of.
+    // The scope travels with the posts it kept, so the count says what its cut was made of. So does the base the study
+    // was counted on: a recount asks nothing, so it counts the posts the finished study asked about, not the ones the
+    // brand's lines would leave today.
     const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done", "lexicon_matched", "scope_lexicon",
-      "category_topics", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement", "market_provider", "market_confirmed", "market_local"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
+      "category_topics", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement", "market_provider", "market_confirmed", "market_local",
+      "category_base"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,$13::jsonb)`,
       [id, args.workspace_id, source.base_map_id, source.configuration_id, source.lexicon_revision, args.name.trim(), JSON.stringify(template), JSON.stringify(source.subject),
@@ -324,12 +331,61 @@ const marketLocal = (study: SignalStudyV1): SignalStudyMarketLocalV1 | null => {
 const localParams = (local: SignalStudyMarketLocalV1) => [JSON.stringify(Object.fromEntries(local.pages.map(page => [page, true]))), local.terms];
 const localPageSql = (n: number) => `COALESCE($${n + 6}::jsonb ? ${signalStudyPageSqlV1("mention.url", `$${n + 2}`)},false)`;
 const localTermSql = (n: number) => `(cardinality($${n + 7}::text[])>0 AND signal_mass_labeling_category_matches_v1(mention.text_clean,$${n + 7}::text[]))`;
+/** The population a study's base was resolved on: the study's own, not the one of a loop. Named in its receipt. */
+export type SignalStudyBaseScopeV1 = { map_id: string; configuration_id: string; lexicon_revision: number };
+/** The base as a study keeps it, in its working state, which no screen reads: the list of mentions that left never
+ * leaves the workers. What the study publishes of it is the universe, with the digest of that list. */
+type KeptBase = SignalCategoryBaseV1 & { scope: SignalStudyBaseScopeV1 };
+const keptBase = (study: Pick<SignalStudyV1, "state">): KeptBase | null => {
+  const kept = study.state.category_base as KeptBase | undefined;
+  return kept?.contract_version === "signal-category-base-v1" ? kept : null;
+};
+/**
+ * The base a study counts on, fixed when the study starts and the same until it ends: the mentions that left the
+ * category for the lines the brand had on at that moment. It is resolved on the study's own map, configuration and
+ * lexicon. A study made with a template that does not count on the base has none and nothing is read.
+ */
+export async function fixSignalStudyBaseV1(database: Database, study: SignalStudyV1): Promise<SignalCategoryUniverseV1 | null> {
+  if (study.cut.base !== "category_not_passing") return null;
+  const kept = keptBase(study);
+  if (kept) return kept.universe;
+  const scope = { map_id: study.base_map_id, configuration_id: study.configuration_id, lexicon_revision: study.lexicon_revision };
+  const resolved = await resolveSignalCategoryBaseV1(database, { workspace_id: study.workspace_id, ...scope });
+  // Whoever writes first fixes it, and what is stored is what counts: a retry, or a step that read the study before the
+  // base was there, resolves its own and then takes the stored one. A fixed base is never written over.
+  const fixed = (await database.query<{ base: KeptBase | null }>(`UPDATE signal_studies SET state=state||jsonb_build_object('category_base',$3::jsonb),lease_until=now()+${LEASE},updated_at=now()
+    WHERE id=$1 AND lease_token=$2 AND status='running' AND NOT state ? 'category_base' RETURNING state->'category_base' base`,
+    [study.id, study.lease_token, json({ ...resolved, scope })])).rows[0]?.base
+    ?? (await database.query<{ base: KeptBase | null }>("SELECT state->'category_base' base FROM signal_studies WHERE id=$1", [study.id])).rows[0]?.base;
+  // Nothing written and nothing stored: this worker no longer owns the study.
+  if (!fixed) throw new Error("study_lease_lost");
+  study.state = { ...study.state, category_base: fixed };
+  return fixed.universe;
+}
+/** What a study publishes of its base: the universe, with the digest of the list, and what it was resolved on. */
+export function signalStudyBaseReceiptV1(study: Pick<SignalStudyV1, "state" | "cut">): { universe: SignalCategoryUniverseV1; resolved_on: SignalStudyBaseScopeV1 } | null {
+  const kept = study.cut.base === "category_not_passing" ? keptBase(study) : null;
+  return kept ? { universe: kept.universe, resolved_on: kept.scope } : null;
+}
 /**
  * The cut of a study. `read` matters only from r16b-v3.8, where the market no longer cuts by itself: `ask` is every
  * post of the cut before its market, to ask those nobody places where their writer is; `count` is the cut the study
  * counts, which in a study whose request named its countries needs what that pass found.
+ *
+ * From r16b-v3.9 the cut is taken on the base of the category: the mentions that left it are taken out here, in the one
+ * place every reader of the cut passes through. `whole` asks for the cut before that, only to say both figures.
  */
-async function cutOf(database: Queryable, study: SignalStudyV1, read: "count" | "ask" = "count"): Promise<Cut> {
+async function cutOf(database: Queryable, study: SignalStudyV1, read: "count" | "ask" = "count", whole = false): Promise<Cut> {
+  const cut = await wholeCutOf(database, study, read);
+  if (study.cut.base !== "category_not_passing" || whole) return cut;
+  const kept = keptBase(study);
+  // A study that counts on the base and has none fixed does not count on the whole category instead.
+  if (!kept) throw new Error("study_base_not_fixed");
+  if (kept.universe.leaving_digest !== signalCategoryLeavingDigestV1(kept.leaving_roots)) throw new Error("study_base_invalid");
+  return { ...cut, params: [...cut.params, [...kept.leaving_roots]],
+    sql: `SELECT on_whole.* FROM (${cut.sql}) on_whole WHERE NOT on_whole.root_id=ANY($${cut.params.length + 1}::uuid[])` };
+}
+async function wholeCutOf(database: Queryable, study: SignalStudyV1, read: "count" | "ask" = "count"): Promise<Cut> {
   const compiled = compileSignalListeningConfigurationV1(await studyConfiguration(database, study));
   const market = signalStudyCutMarketV1(study.cut), asked = market ? compileSignalStudyAxesV1(study.methodology, study.subject, market).market : undefined;
   const ids = await shared.questionIds(database, study.workspace_id, [compiled.base.voice.question_digest, compiled.base.promotion.question_digest,
@@ -682,12 +738,17 @@ export async function readSignalStudyAxesV1(database: Database, study: SignalStu
     JOIN signal_listening_answers use_ ON use_.question_id=$${n + 3} AND use_.root_id=item.root_id AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
     ORDER BY item.root_id`, [...cut.params, ids.direction, ids.target, ids.use])).rows;
 }
-export async function countSignalStudyCutV1(database: Database, study: SignalStudyV1): Promise<{ cut_roots: number; corpus_roots: number }> {
+/** How many mentions the cut holds. For a study that counts on the base, also how many it would hold on the whole
+ * category (`whole_cut_roots`): the two figures go side by side in its receipt. */
+export async function countSignalStudyCutV1(database: Database, study: SignalStudyV1): Promise<{ cut_roots: number; corpus_roots: number; whole_cut_roots?: number }> {
   const cut = await cutOf(database, study);
   const cut_roots = (await database.query<{ roots: number }>(`SELECT count(*)::int roots FROM (${cut.sql}) included`, cut.params)).rows[0]!.roots;
   const corpus_roots = (await database.query<{ roots: number }>("SELECT count(*)::int roots FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2",
     [study.workspace_id, study.base_map_id])).rows[0]!.roots;
-  return { cut_roots, corpus_roots };
+  if (study.cut.base !== "category_not_passing") return { cut_roots, corpus_roots };
+  const whole = await cutOf(database, study, "count", true);
+  const whole_cut_roots = (await database.query<{ roots: number }>(`SELECT count(*)::int roots FROM (${whole.sql}) included`, whole.params)).rows[0]!.roots;
+  return { cut_roots, corpus_roots, whole_cut_roots };
 }
 /** The posts of the cut, before its market, that the provider places in a country, and how many of those are in another
  * country than the study's. Read once when the study starts, before anything is asked. */

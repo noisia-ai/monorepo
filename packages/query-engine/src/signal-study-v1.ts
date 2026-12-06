@@ -10,6 +10,7 @@ import seedV35 from "./data/study-templates/triggers-barriers.r16b-v3.5.json";
 import seedV36 from "./data/study-templates/triggers-barriers.r16b-v3.6.json";
 import seedV37 from "./data/study-templates/triggers-barriers.r16b-v3.7.json";
 import seedV38 from "./data/study-templates/triggers-barriers.r16b-v3.8.json";
+import seedV39 from "./data/study-templates/triggers-barriers.r16b-v3.9.json";
 import type { JevQuestionV1 } from "./signal-mention-facets-jev-v1";
 import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
 
@@ -48,6 +49,9 @@ const templateSchema = z.object({
        * `unknown` for many short comments of private people: without it they never reach a study. */
       also_voices: z.record(z.enum(SIGNAL_STUDY_EXTRA_VOICES_V1), z.number().min(0).max(1)).optional(),
       exclude_hashtag_only: z.literal(true), require_category_lexicon: z.literal(true),
+      /** The study counts on the base of the category: without the mentions the classifier is sure only name it in
+       * passing, for the kinds of text the brand turned a line on. Without it, on the whole category, as before. */
+      base: z.literal("category_not_passing").optional(),
       /** Also the posts the lexicon misses that the map places in a confirmed topic of the category: the lexicon is a list
        * of words, and people name the category through dishes, uses and slang no list foresees. */
       or_category_topic: z.literal(true).optional(),
@@ -242,13 +246,28 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_7: Readonly<SignalStudyTemplateV1> = va
  * The questions are the ones of r16b-v3.6, so their answers are shared.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_8: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV38);
+/**
+ * The template new studies are made with (r16b-v3.9): r16b-v3.8 counted on the base of the category. A long article
+ * about something else that names the category once was in the category, and so in every study that reaches it. The
+ * study now leaves out the mentions the classifier is sure only name the category in passing, for the kinds of text
+ * the brand turned a line on; with no line on, it counts exactly what r16b-v3.8 counts. A study with its own lexicon is
+ * about another subject and does not take the base of the brand's category. The base is resolved when the
+ * study starts, on the study's own map, configuration and lexicon, and kept with it; its receipt says both figures, on
+ * the whole category and on the base, and the universe that says what left and why. Nothing else moves: the questions
+ * are the ones of r16b-v3.6, so their answers are shared.
+ */
+export const SIGNAL_STUDY_TB_TEMPLATE_V3_9: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV39);
 /** The template a study is made with when its request names none. */
-export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_8;
-/** The rules of a study's cut: the template's, except that a study with its own lexicon is about its own subject, not the
- * brand's category, so the category topics of the brand's map never widen it. */
+export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_9;
+/**
+ * The rules of a study's cut: the template's, except that a study with its own lexicon is about its own subject, not the
+ * brand's category. So the category topics of the brand's map never widen it, and it does not count on the base of the
+ * brand's category either: that base leaves out what only names the brand's category in passing, and an article that
+ * is about the study's subject may do just that. Such a study counts every post its own lexicon names.
+ */
 export function signalStudyCutRulesV1(cut: SignalStudyTemplateV1["rules"]["cut"], own_lexicon: boolean): SignalStudyTemplateV1["rules"]["cut"] {
   if (!own_lexicon) return cut;
-  const { or_category_topic: _topics, ...rest } = cut;
+  const { or_category_topic: _topics, base: _base, ...rest } = cut;
   return rest;
 }
 /** A cut that is not the brand's lexicon over private people: it is worked out once, when its study starts, and kept with

@@ -24,7 +24,6 @@ test("r16b-v3.8 is r16b-v3.7 with the country as a label: only the rule of the m
   // The answers of r16b-v3.6 are shared: the three questions and the question of the market are the ones already asked.
   const now = compileSignalStudyAxesV1(template, category, market), earlier = compileSignalStudyAxesV1(SIGNAL_STUDY_TB_TEMPLATE_V3_6, category, market);
   for (const role of ["direction", "target", "use", "market"] as const) assert.equal(now[role]!.question_digest, earlier[role]!.question_digest, role);
-  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, template, "new studies are made with it");
   assert.deepEqual(template, validateSignalStudyTemplateV1(seedV38));
 });
 
