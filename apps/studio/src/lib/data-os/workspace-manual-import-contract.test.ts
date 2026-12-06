@@ -13,8 +13,13 @@ const input = {
   rights: { storage_and_analysis: true, external_ai_processing: false, retention_until: null }
 };
 
-test("manual setup requires explicit rights and rejects unsupported authority fields", () => {
-  assert.throws(() => validateWorkspaceManualImportSetupInputV1({ ...input, rights: {} }));
+test("manual setup takes the permissions as given unless the request says otherwise, and rejects unsupported authority fields", () => {
+  const bare = { contract_version: input.contract_version, provider: input.provider, source_name: input.source_name, category_name: input.category_name };
+  for (const asked of [bare, { ...bare, rights: {} }]) {
+    assert.deepEqual(validateWorkspaceManualImportSetupInputV1(asked).rights, { storage_and_analysis: true, external_ai_processing: true, retention_until: null },
+      "nobody ticks a box on every upload");
+  }
+  assert.equal(validateWorkspaceManualImportSetupInputV1(input).rights.external_ai_processing, false, "a request can still forbid AI processing");
   assert.throws(() => validateWorkspaceManualImportSetupInputV1({ ...input,
     rights: { ...input.rights, storage_and_analysis: false } }));
   assert.throws(() => validateWorkspaceManualImportSetupInputV1({ ...input, access: "manual-import" }));

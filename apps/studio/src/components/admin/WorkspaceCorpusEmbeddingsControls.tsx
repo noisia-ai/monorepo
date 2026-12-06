@@ -22,8 +22,8 @@ function maximumCap(quote: Access, status: Access): number | null {
   return caps.length ? Math.min(...caps) : null;
 }
 function initialCap(quote: CorpusEmbeddingsQuote): string {
-  const value = quote.resume_run_id ? quote.required_cap_micro_usd : embeddingQuoteIsCacheOnly(quote) ? 0
-    : quote.optional_strict_cap ? quote.max_run_cost_micro_usd : quote.estimated_upper_micro_usd;
+  // Nobody types a limit. The quote is already the most the vectors can cost, counted by tokens: that is the ceiling.
+  const value = quote.resume_run_id ? quote.required_cap_micro_usd : embeddingQuoteIsCacheOnly(quote) ? 0 : quote.estimated_upper_micro_usd;
   return value === null ? "" : embeddingCapUsdInput(String(value));
 }
 export function embeddingQuoteCanExecute(quote: CorpusEmbeddingsQuote | null, status: CorpusEmbeddingsStatus | null,
@@ -289,6 +289,15 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
   const canStart = !reading && !quoting && !submitting && !pending && !error && !unknown
     && embeddingQuoteCanExecute(quote, data, preparationRunId, cap);
   const displayState = run?.status === "completed" && !current ? "stale" : run?.status;
+  // The cost is worked out as soon as the text is ready: nobody asks for a quote before being shown one. Once per
+  // preparation, so a failed quote is not asked again in a loop; the button asks for it again.
+  const quotable = Boolean(preparationRunId && data?.can_execute && !active && !pending && !current && !unknown && !blockedFailure && !quote && !quoting && !error);
+  const quoteKey = preparationRunId && data ? `${preparationRunId}:${data.request_scope}` : null;
+  const autoQuoted = useRef<string | null>(null);
+  useEffect(() => {
+    if (!quotable || !quoteKey || autoQuoted.current === quoteKey) return;
+    autoQuoted.current = quoteKey; void calculateQuote();
+  });
 
   return <div aria-busy={reading || quoting || submitting}>
     <p className="admin-drawer-form__intro"><strong>{t("title")}</strong>{displayState ? <> · <AdminStatus state={current && !error ? "good" : "not_available"}>
@@ -319,12 +328,7 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
       <p className="admin-drawer-form__intro"><strong>{t("estimate", { amount: money(quote.estimated_upper_micro_usd) })}</strong>
         {capMicro !== null && BigInt(capMicro) <= BigInt(Number.MAX_SAFE_INTEGER) ? <> · {t("cap", { amount: money(Number(capMicro)) })}</> : null}</p>
       {quoteExceedsLimit && availableCap !== null ? <p className="admin-drawer-form__hint" role="status">{t("quoteExceedsLimit", { amount: money(availableCap) })}</p> : null}
-      {quote.resume_run_id !== null ? <p className="admin-drawer-form__hint">{t(quote.required_cap_micro_usd === null ? "optionalCapHelp" : "resumeBudget")}</p> : <details><summary>{t("changeCap")}</summary>
-        <label className="workspace-form__field"><span>{t("capLabel")}</span>
-          <input inputMode="decimal" value={cap} onChange={(event) => { setCap(event.target.value); setError((previous) => previous === "cap" ? null : previous); }} disabled={submitting} />
-        </label>
-        <p className="admin-drawer-form__hint">{availableCap === null ? t("optionalCapHelp") : t("capHelp", { amount: money(availableCap) })}</p>
-      </details>}
+      {quote.resume_run_id !== null ? <p className="admin-drawer-form__hint">{t(quote.required_cap_micro_usd === null ? "optionalCapHelp" : "resumeBudget")}</p> : null}
       {!quoteExceedsLimit && (embeddingSelectedCap(quote, cap) === undefined || capMicro !== null && (BigInt(capMicro) < BigInt(quote.estimated_upper_micro_usd) || availableCap !== null && BigInt(capMicro) > BigInt(availableCap)))
         ? <p className="workspace-form__error" role="alert">{t("errors.cap")}</p> : null}
     </> : null}

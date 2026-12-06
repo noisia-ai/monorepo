@@ -7,11 +7,14 @@ const inputSchema = z.object({
   provider: z.literal("sentione"),
   source_name: z.string().trim().min(2).max(240),
   category_name: z.string().trim().min(2).max(240),
+  // What an organization uploads is its own to store, analyze and process: nobody ticks a box to say so on every
+  // upload. The permissions are allowed unless the request says otherwise, and the source keeps who set it up and when.
+  // A request can still forbid processing with AI providers, or set a date to keep the data until.
   rights: z.object({
-    storage_and_analysis: z.literal(true),
-    external_ai_processing: z.boolean(),
-    retention_until: z.string().datetime({ offset: true }).nullable()
-  }).strict()
+    storage_and_analysis: z.literal(true).default(true),
+    external_ai_processing: z.boolean().default(true),
+    retention_until: z.string().datetime({ offset: true }).nullable().default(null)
+  }).strict().default({ storage_and_analysis: true, external_ai_processing: true, retention_until: null })
 }).strict();
 
 export type WorkspaceManualImportSetupInputV1 = z.infer<typeof inputSchema>;

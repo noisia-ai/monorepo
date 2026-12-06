@@ -21,6 +21,14 @@ const KINDS = ["category", "own_brand", "alternative"] as const;
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
 /** Brand OS: the studies of this brand. A study applies a methodology to a cut of the same corpus the report listens to. */
+/** A study that reached its ceiling is paused: it kept what it paid for and goes on with one click. */
+const paused = (study: { status: string; error_code: string | null }) => study.status === "failed" && study.error_code === "study_cap_reached";
+function ContinueStudy({ endpoint, onAccessDenied, onDone }: { endpoint: string; onAccessDenied?: () => void; onDone: () => void }) {
+  const t = useTranslations("Studies");
+  const go = useMfpMutation(endpoint, onAccessDenied);
+  return <button className="admin-button" type="button" disabled={go.busy}
+    onClick={() => void go.send(go.pending ? undefined : { action: "continue" }).then(result => { if (result) onDone(); })}>{t(go.busy ? "continuing" : "continue")}</button>;
+}
 export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
   /** With it, the form offers the brand's approved briefs to start the study from. */
   brandId?: string; workspaceId: string; onAccessDenied?: () => void; onPromoted?: () => void;
@@ -30,7 +38,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
   const resource = useMfpResource<List>(endpoint, "signal-studies-v1", undefined, true);
   const create = useMfpMutation(endpoint, onAccessDenied);
   const [form, setForm] = useState({ name: "", kind: "category" as typeof KINDS[number], subject: "", category: "", own_brand: "", competitors: "", alternatives: "",
-    conventional_category: "", lexicon: "", cap: "6.00" });
+    conventional_category: "", lexicon: "" });
   const [open, setOpen] = useState<string | null>(null);
   const [briefs, setBriefs] = useState<Array<{ approved_revision: number; id: string; title: string }>>([]);
   const [brief, setBrief] = useState("");
@@ -53,7 +61,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
   const list = resource.data?.workspace_id === workspaceId ? resource.data : null;
   const chosenBrief = briefs.find(item => item.id === brief) ?? null;
   const input = useMemo(() => {
-    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name, cap_micro_usd: Math.round(Number(form.cap) * 1e6),
+    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
         alternatives: studyNamesFromTextV1(form.alternatives), ...(form.kind === "alternative" ? { conventional_category: form.conventional_category } : {}) },
       ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}),
@@ -76,7 +84,8 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
         <thead><tr><th>{t("col.name")}</th><th>{t("col.status")}</th><th>{t("col.cost")}</th><th>{t("col.created")}</th><th /></tr></thead>
         <tbody>{list.studies.map(study => <tr key={study.id}>
           <td>{study.name}</td>
-          <td>{t(`status.${study.status}`)}{study.status === "running" ? ` · ${t(`step.${study.step}`)}` : ""}</td>
+          <td>{t(`status.${paused(study) ? "paused" : study.status}`)}{study.status === "running" ? ` · ${t(`step.${study.step}`)}` : ""}
+            {paused(study) && list.can_run ? <>{" "}<ContinueStudy endpoint={`${endpoint}/${study.id}`} onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></> : null}</td>
           <td>{`USD ${(study.spent_micro_usd / 1e6).toFixed(2)} / ${(study.cap_micro_usd / 1e6).toFixed(2)}`}</td>
           <td>{study.created_at.slice(0, 10)}</td>
           <td><button className="admin-button" type="button" disabled={study.status !== "completed"} aria-expanded={open === study.id}
@@ -98,11 +107,11 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
         {names("competitors")}{names("alternatives")}{names("lexicon")}
         <p className="admin-drawer-form__hint">{t("form.lexiconHelp")}</p>
         <div className="admin-form-actions">
-          <label>{t("form.cap")}<input type="number" min={6} max={200} step={0.5} value={form.cap} onChange={event => setForm(current => ({ ...current, cap: event.target.value }))} /></label>
           <button className="admin-button admin-button--primary" type="button" disabled={create.busy || !create.pending && !input}
             onClick={() => void create.send(create.pending ? undefined : input ?? undefined).then(result => { if (result) void resource.read(); })}>
             {t(create.busy ? "form.creating" : create.pending ? "form.retry" : "form.create")}</button>
         </div>
+        {!input && !create.pending ? <p className="admin-drawer-form__hint">{t("form.required")}</p> : null}
         {create.error ? <p className="team-msg team-msg--error" role="alert">{t("form.error")}</p> : null}
       </fieldset> : null}
     </div>

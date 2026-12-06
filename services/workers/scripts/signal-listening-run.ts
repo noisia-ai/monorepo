@@ -17,7 +17,7 @@
  *   focus-labels --workspace <uuid> --roots-file <file> --out <file>     write the label of the given mentions to a private file
  *   focus-activation --workspace <uuid>                                  the lines the brand turned on, with their evidence
  *   focus-activate --workspace <uuid> --actor <uuid> --file <json>       turn lines on, each with its evidence (`{"article:long":{"line":0.9,"evidence":{...}}}`); `{}` turns them all off
- *   cycle    --workspace <uuid> --actor <uuid> --cap-usd <n>             queue the automatic discovery loop
+ *   cycle    --workspace <uuid> --actor <uuid> [--cap-usd <n>]           queue the automatic discovery loop
  *   cycle-status --cycle <uuid>                                          rounds, signals and spending of a loop
  *   cycle-set-aside --workspace <uuid> --actor <uuid> --cycle <uuid> --reason <text>   set the last finished loop aside: the map goes back to the loop before it
  *   cycle-local  --cycle <uuid> [--steps <n>]                            advance a loop in this process (no JEV pass)
@@ -27,6 +27,7 @@
  *   study-status --study <uuid>                                          steps, counts and spending of a study
  *   study-local  --study <uuid> [--steps <n>]                            advance a study in this process (no JEV pass)
  *   study-requeue --study <uuid>                                         put a failed study back in the queue; paid steps are kept
+ *   cycle-continue --cycle <uuid>                                        go on with a loop that reached its ceiling, under a new one
  *   promote  --workspace <uuid> --actor <uuid> --study <uuid> --motives <key,key>   carry motives to the defined topics
  *   export   --workspace <uuid> --actor <uuid> --out <dir> [--study <uuid>] [--with-quotes]   write the reviewed map, the study and one line per mention to private files
  */
@@ -38,7 +39,7 @@ import { join } from "node:path";
 import {
   readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
-  claimSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1, setAsideSignalListeningCycleV1,
+  claimSignalListeningCycleV1, continueSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1, setAsideSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
@@ -197,8 +198,12 @@ try {
       console.log(JSON.stringify({ asked: roots.length, labelled: labels.length, by_label: labels.reduce((tally: Record<string, number>, item) => { tally[item.label] = (tally[item.label] ?? 0) + 1; return tally; }, {}) }));
     }
   } else if (mode === "cycle") {
+    // Without --cap-usd the loop runs under its automatic ceiling.
+    const cap = flag("cap-usd");
     console.log(JSON.stringify(await requestSignalListeningCycleV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
-      cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6), idempotency_key: flag("key") ?? randomUUID() })));
+      ...(cap ? { cap_micro_usd: Math.round(Number(cap) * 1e6) } : {}), idempotency_key: flag("key") ?? randomUUID() })));
+  } else if (mode === "cycle-continue") {
+    console.log(JSON.stringify({ continued: await continueSignalListeningCycleV1(pool, required("cycle")) }));
   } else if (mode === "cycle-set-aside") {
     // Takes the map back to the loop before this one. Nothing is deleted; the loop's receipt says who, when and why.
     console.log(JSON.stringify(await setAsideSignalListeningCycleV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),

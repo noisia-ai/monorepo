@@ -9,6 +9,7 @@ import {
 } from "@noisia/query-engine";
 import type { JevQuestionV1 } from "@noisia/query-engine/src/signal-mention-facets-jev-v1";
 import { SignalLabelingError } from "./signal-labeling-runs";
+import { isSignalSpendCeilingV1, signalAutomaticCeilingMicroUsdV1 } from "./signal-spend-ceiling";
 import { loadMassLabelingStudyPolicyWithClientV1 } from "./signal-mass-labeling-study-policy";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, validateSignalListeningPlanV1,
@@ -205,9 +206,11 @@ async function questionIds(client: Queryable, workspace_id: string, digests: str
 }
 
 /** Queue a listening pass over the brand's current population. Only what the
- * cache does not hold will be asked. The cap is fixed here. */
-export async function requestSignalListeningV1(args: Access & { cap_micro_usd: number; idempotency_key: string }) {
-  if (!Number.isSafeInteger(args.cap_micro_usd) || args.cap_micro_usd < 10_000 || args.cap_micro_usd > 200_000_000) fail("listening_cap_invalid", 422);
+ * cache does not hold will be asked. Nobody types a ceiling: without one, the pass
+ * runs under three times what it is estimated to cost. A pass that reaches it stops with
+ * what it answered, and the next pass asks only what is left. */
+export async function requestSignalListeningV1(args: Access & { cap_micro_usd?: number; idempotency_key: string }) {
+  if (args.cap_micro_usd !== undefined && !isSignalSpendCeilingV1(args.cap_micro_usd)) fail("listening_cap_invalid", 422);
   if (typeof args.idempotency_key !== "string" || args.idempotency_key.length < 8 || args.idempotency_key.length > 200) fail("listening_request_invalid", 422);
   return transaction(args.database, async client => {
     await lock(client, args.workspace_id);
@@ -227,10 +230,12 @@ export async function requestSignalListeningV1(args: Access & { cap_micro_usd: n
       configuration_digest, provenance: "human", note: "study settings synchronized before a run" });
     const plan: SignalListeningListeningPlanV1 = { planner: "listening_v1", configuration_id: revision.id, map_id: target.map_id,
       input_usd_per_mtok: SIGNAL_LISTENING_DEFAULT_PRICE_V1, lexicon_revision: policy_revision };
+    const cap = args.cap_micro_usd ?? signalAutomaticCeilingMicroUsdV1(
+      (await estimateWithClient(client, args.workspace_id, target.map_id, configuration, policy_revision)).estimated_micro_usd);
     const id = (await client.query<{ id: string }>(`INSERT INTO signal_listening_runs(id,workspace_id,kind,plan,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,'listening',$3::jsonb,$4,$5,jsonb_build_object('idempotency_key',$6::text)) RETURNING id`,
-      [randomUUID(), args.workspace_id, JSON.stringify(plan), args.cap_micro_usd, args.actor_user_id, args.idempotency_key])).rows[0]!.id;
-    return { run_id: id, revision: revision.revision, replayed: false };
+      [randomUUID(), args.workspace_id, JSON.stringify(plan), cap, args.actor_user_id, args.idempotency_key])).rows[0]!.id;
+    return { run_id: id, revision: revision.revision, replayed: false, cap_micro_usd: cap };
   });
 }
 

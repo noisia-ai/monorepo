@@ -6,7 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { labelerDigestV1, massLabelingJevIdentityV2, massLabelingConfigurationV2,
   signalWorkspaceEmbeddingDigestV1 as digest, buildMassLabelingConsolidationRequestV1, parseMassLabelingConsolidationResponseV1,
   type MassLabelingSourceGroupV1, type MassLabelingCategoryContextV2, type SignalWorkspaceInterpretationConfigurationV1 } from "@noisia/query-engine";
-import { requestMentionFacetsV1, SignalLabelingError } from "./signal-labeling-runs";
+import { readSignalLabelingRunExposureV1, requestMentionFacetsV1, SignalLabelingError } from "./signal-labeling-runs";
 import type { LabelingDatabaseV1 } from "./signal-mention-facets";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
 import { mapCurrent, selectMassLabelingTopicsV1 } from "./signal-mass-labeling";
@@ -15,6 +15,8 @@ import { loadSignalWorkspaceMassLabelingSeedsV1 } from "./signal-workspace-mass-
 import { readClassicPolicyActiveWorkV1 } from "./signal-classic-policy-completion";
 import { loadMassLabelingStudyPolicyWithClientV1, proposeMassLabelingStudyLexiconV1 } from "./signal-mass-labeling-study-policy";
 
+/** The reasons a run stops that are a pause: it reached its ceiling. It keeps what it paid for and goes on under a new one. */
+export const MASS_LABELING_PAUSED_ERRORS_V2: ReadonlySet<string> = new Set(["labeling_cap_exhausted"]);
 const actionConfiguration = { contract_version: "mass-labeling-jev-v2", provider: "typesafe", model: "jev-1.13.0" };
 function fail(code: string, status = 409): never { throw new SignalLabelingError(code, status); }
 async function transaction<T>(database: LabelingDatabaseV1, work: (client: PoolClient) => Promise<T>) {
@@ -43,7 +45,10 @@ export async function enableMassLabelingProductV2(args: {
     const existing = (await client.query<{ provider: string; model: string; configuration: unknown; max_execution_micro_usd: string | null }>(`SELECT provider,model,configuration,max_execution_micro_usd::text
       FROM signal_processing_policy_actions WHERE policy_version_id=$1 AND action='mass_labeling_jev'`, [prior.id])).rows[0];
     let policyId = prior.id;
-    if (!existing || digest(existing.configuration) !== digest(actionConfiguration)) {
+    // A ceiling above the one the policy holds is a new version of the policy, like a change of its configuration:
+    // nobody is turned away because the last run was allowed less.
+    const raises = Boolean(existing) && existing!.max_execution_micro_usd !== null && Number(existing!.max_execution_micro_usd) < args.cap_micro_usd;
+    if (!existing || digest(existing.configuration) !== digest(actionConfiguration) || raises) {
       if (!(await client.query(`SELECT 1 FROM users WHERE id=$1 AND status='active' AND user_type='noisia_internal'
         AND primary_role IN('noisia_admin','founder','admin')`, [args.actor_user_id])).rows.length) fail("mass_labeling_policy_internal_only", 403);
       await client.query("SELECT signal_processing_lock_v1($1,(now() AT TIME ZONE $2)::date)", [scope.organization_id, prior.budget_timezone]);
@@ -60,8 +65,7 @@ export async function enableMassLabelingProductV2(args: {
         [policyId, JSON.stringify(actionConfiguration), digest(actionConfiguration), args.cap_micro_usd]);
       await client.query("UPDATE signal_processing_policy_versions SET status='revoked' WHERE id=$1", [prior.id]);
       await client.query("UPDATE signal_processing_policy_versions SET status='active' WHERE id=$1", [policyId]);
-    } else if (existing.provider !== "typesafe" || existing.model !== "jev-1.13.0"
-      || existing.max_execution_micro_usd !== null && Number(existing.max_execution_micro_usd) < args.cap_micro_usd) fail("mass_labeling_policy_cap_exceeded");
+    } else if (existing.provider !== "typesafe" || existing.model !== "jev-1.13.0") fail("mass_labeling_policy_cap_exceeded");
     await client.query(`INSERT INTO signal_workspace_features(workspace_id,feature,enabled_by) VALUES($1,'mass_labeling',$2)
       ON CONFLICT(workspace_id,feature) DO NOTHING`, [args.workspace_id, args.actor_user_id]);
     return { policy_id: policyId, request_version: "mass-labeling-jev-v2" as const };
@@ -111,8 +115,9 @@ export async function loadMassLabelingProductStatusV2(args: {
     const map = (await client.query<{ id: string; root_count: number; topic_count: number; source_engine_execution_id: string }>(`SELECT id,root_count,jsonb_array_length(catalog) topic_count,source_engine_execution_id
       FROM signal_mass_labeling_maps WHERE workspace_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1`, [args.workspace_id])).rows[0] ?? null;
     const run = map ? (await client.query<{ id: string; status: string; smoke_root_limit: number | null;
-      smoke_metrics: { technical_failure: boolean } | null; counts: Record<string, number>; estimated_micro_usd: string; cap_micro_usd: string | null }>(`SELECT run.id,run.status,mass.smoke_root_limit,mass.smoke_metrics,run.counts,
-      run.estimated_micro_usd::text,run.cap_micro_usd::text FROM signal_mass_labeling_runs mass
+      smoke_metrics: { technical_failure: boolean } | null; counts: Record<string, number>; estimated_micro_usd: string; cap_micro_usd: string | null;
+      error_code: string | null }>(`SELECT run.id,run.status,mass.smoke_root_limit,mass.smoke_metrics,run.counts,
+      run.estimated_micro_usd::text,run.cap_micro_usd::text,run.error_code FROM signal_mass_labeling_runs mass
       JOIN signal_labeling_runs run ON run.id=mass.run_id AND run.workspace_id=mass.workspace_id
       WHERE mass.workspace_id=$1 AND mass.map_id=$2`, [args.workspace_id, map.id])).rows[0] ?? null : null;
     const policy = (await client.query<{ max_execution_micro_usd: string | null }>(`SELECT action.max_execution_micro_usd::text
@@ -129,8 +134,13 @@ export async function loadMassLabelingProductStatusV2(args: {
         estimate=await loadMassLabelingProductEstimateWithClientV2(client,{workspace_id:args.workspace_id,map_id:map.id,configuration});
       }
     }
+    // A run that stopped at its ceiling is paused, not failed: it says what it has spent and what is estimated to be left.
+    const paused = run?.status === "failed" && MASS_LABELING_PAUSED_ERRORS_V2.has(run.error_code ?? "");
+    const spent = run && paused ? Number(await readSignalLabelingRunExposureV1(client, run.id)) : null;
     return { contract_version: "mass-labeling-product-status-v2" as const, workspace_id: args.workspace_id, enabled,
-      can_request_processing: caps.can_request_processing && caps.can_edit_topics, map, run,
+      can_request_processing: caps.can_request_processing && caps.can_edit_topics, map,
+      run: run ? { ...run, paused, spent_micro_usd: spent,
+        remaining_micro_usd: spent === null ? null : Math.max(0, Number(run.estimated_micro_usd) - spent) } : null,
       estimated_micro_usd:estimate,
       cap_micro_usd: policy?.max_execution_micro_usd === null ? null : policy ? Number(policy.max_execution_micro_usd) : null };
   });
@@ -219,7 +229,10 @@ export async function publishMassLabelingProductResultV2(args: { database: Label
  * ones that recovery searched storage for and found unanswered are given up first. */
 export async function retryMassLabelingProductV2(args: {
   database: LabelingDatabaseV1; workspace_id: string; actor_user_id: string; run_id: string;
+  /** The new ceiling of a run that reached its own. It only ever goes up. */
+  cap_micro_usd?: number;
 }) {
+  if (args.cap_micro_usd !== undefined && (!Number.isSafeInteger(args.cap_micro_usd) || args.cap_micro_usd <= 0)) fail("mass_labeling_cap_invalid", 422);
   return transaction(args.database, async client => {
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended('mfp-labeling:'||$1,0))", [args.workspace_id]);
     const caps = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client, ...args, lock_authority: true });
@@ -236,8 +249,9 @@ export async function retryMassLabelingProductV2(args: {
     const released = await releaseMassLabelingJevLostSendsWithClientV1(client, args);
     if ((await client.query(`SELECT 1 FROM signal_labeling_calls WHERE run_id=$1
       AND status IN('submitting','submitted','unknown') AND raw_storage_key IS NULL LIMIT 1`, [args.run_id])).rows.length) fail("mass_labeling_receipt_recovery_required");
-    await client.query(`UPDATE signal_labeling_runs SET status='queued',error_code=NULL,lease_token=NULL,lease_until=NULL,next_poll_at=now(),updated_at=now()
-      WHERE id=$1 AND status='failed'`, [args.run_id]);
+    await client.query(`UPDATE signal_labeling_runs SET status='queued',error_code=NULL,lease_token=NULL,lease_until=NULL,next_poll_at=now(),updated_at=now(),
+      cap_micro_usd=CASE WHEN $2::bigint IS NULL THEN cap_micro_usd ELSE GREATEST(COALESCE(cap_micro_usd,0),$2::bigint) END
+      WHERE id=$1 AND status='failed'`, [args.run_id, args.cap_micro_usd ?? null]);
     return { run_id: args.run_id, ...released };
   });
 }
