@@ -307,10 +307,10 @@ async function ingestWorkspaceAsyncImportJob(
       partCount: job.data.storagePartCount ?? existing.storage_part_count
     });
     // Short texts that name the brand's category are kept; a brand without a stored lexicon keeps none.
-    const shortTextTerms = await loadSentioneShortTextTermsV1(pool,ingestion.workspaceId);
+    const shortText = await loadSentioneShortTextTermsV1(pool,ingestion.workspaceId);
     const { stats,fileHash,metrics } = await ingestSentioneCsvStream({
       ...ingestion,
-      shortTextTerms,
+      shortText,
       importBatchId: job.data.importBatchId,
       supersedesImportBatchId: existing.supersedes_import_batch_id,
       contentRevisionMode: existing.content_revision_mode,

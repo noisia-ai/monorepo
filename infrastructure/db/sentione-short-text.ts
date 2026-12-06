@@ -32,11 +32,17 @@ export function sentioneShortTextAdmittedV1(text: string, terms: readonly string
 }
 
 /**
- * The terms an import of this brand checks short texts against: the lexicon of its category, as it is stored now. A
- * brand without a stored lexicon has none, and its short texts are excluded as before.
+ * What an import checks short texts against: the terms, and the revision of the lexicon they came from. The lexicon
+ * changes by revision and a short text is kept or excluded once, when it is imported; the revision in the import's
+ * metrics is what later explains why a short mention is in the corpus.
  */
-export async function loadSentioneShortTextTermsV1(queryable: Pick<Pool, "query">, workspace_id: string): Promise<string[]> {
-  const stored = (await queryable.query<{ lexicon_terms: string[] | null }>(
-    "SELECT lexicon_terms FROM signal_mass_labeling_study_policies WHERE workspace_id=$1 ORDER BY revision DESC LIMIT 1", [workspace_id])).rows[0];
-  return (stored?.lexicon_terms ?? []).map(term => term.trim()).filter(Boolean);
+export type SentioneShortTextTermsV1 = { terms: readonly string[]; policy_revision: number | null };
+/**
+ * The terms an import of this brand checks short texts against: the lexicon of its category, as it is stored now, with
+ * its revision. A brand without a stored lexicon has no terms and no revision, and its short texts are excluded as before.
+ */
+export async function loadSentioneShortTextTermsV1(queryable: Pick<Pool, "query">, workspace_id: string): Promise<SentioneShortTextTermsV1> {
+  const stored = (await queryable.query<{ revision: number; lexicon_terms: string[] | null }>(
+    "SELECT revision,lexicon_terms FROM signal_mass_labeling_study_policies WHERE workspace_id=$1 ORDER BY revision DESC LIMIT 1", [workspace_id])).rows[0];
+  return { terms: (stored?.lexicon_terms ?? []).map(term => term.trim()).filter(Boolean), policy_revision: stored ? Number(stored.revision) : null };
 }

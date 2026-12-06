@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import type { Pool } from "pg";
 import { signalWorkspaceFeatureEnabledV1 } from "./signal-workspace-features";
 import { createSentioneTimestampParser, SentioneTimestampError } from "./sentione-timestamps";
-import { sentioneShortTextAdmittedV1, SENTIONE_SHORT_TEXT_RULE_V1 } from "./sentione-short-text";
+import { sentioneShortTextAdmittedV1, SENTIONE_SHORT_TEXT_RULE_V1, type SentioneShortTextTermsV1 } from "./sentione-short-text";
 
 type CsvRow = Record<string, string>;
 type TimestampParser = ReturnType<typeof createSentioneTimestampParser>;
@@ -20,9 +20,10 @@ export type SentioneCsvIngestionParams = {
   supersedesImportBatchId?: string | null;
   contentRevisionMode?: "append_only" | "revise_existing";
   tuning?: { chunkSize?: number;insertConcurrency?: number };
-  /** Terms of the brand's category. A text of 15 to 29 characters that names one of them is kept
-   * (`sentioneShortTextAdmittedV1`). Without terms every text under 30 characters is excluded, as before. */
-  shortTextTerms?: readonly string[] | null;
+  /** Terms of the brand's category and the revision of the lexicon they came from (`loadSentioneShortTextTermsV1`).
+   * A text of 15 to 29 characters that names one of them is kept (`sentioneShortTextAdmittedV1`). Without it, or
+   * without terms, every text under 30 characters is excluded, as before. */
+  shortText?: SentioneShortTextTermsV1 | null;
   stream: ReadableStream<Uint8Array>;
   onProgress?: (stats: CsvImportStats,processedBytes: number) => void | Promise<void>;
 };
@@ -138,8 +139,11 @@ export type CsvImportPerformanceMetrics = {
   total_ms: number;
   persistence_ms: number;
   revised_count?: number;
-  /** Mentions under 30 characters kept because they name a term of the category. Present when the import had terms. */
+  /** Mentions under 30 characters kept because they name a term of the category, and the revision of the lexicon whose
+   * terms decided it (null: the brand had no stored lexicon, so nothing short was kept). Both are present when the
+   * import looked the lexicon up, and absent when it did not. */
   short_admitted?: number;
+  short_text_policy_revision?: number | null;
   classification: {
     inserted_this_attempt: number;
     resumed_before_attempt: number;
@@ -265,7 +269,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
         inserted_this_attempt: 0,resumed_before_attempt: 0,
         existing_from_other_import: 0,duplicate_inside_file: 0
       },
-      ...(ingestion?.shortTextTerms?.length ? { short_admitted: 0 } : {})
+      ...(ingestion?.shortText ? { short_admitted: 0,short_text_policy_revision: ingestion.shortText.policy_revision } : {})
     };
 
     let normalizedHeader: string[] | null = null;
@@ -340,7 +344,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
         }
         return;
       }
-      const mention = normalizeMention(rowObj, ingestion.sourceFileName,providerHeaderContract,timestamps!,ingestion.shortTextTerms);
+      const mention = normalizeMention(rowObj, ingestion.sourceFileName,providerHeaderContract,timestamps!,ingestion.shortText?.terms);
       if (ingestion.contentRevisionMode === "revise_existing") {
         const content = JSON.stringify([mention.textRaw,mention.textClean,mention.title,mention.platform,mention.contentType,mention.rawMetadata.author]);
         const prior = revisionContents.get(mention.externalId);
