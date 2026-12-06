@@ -11,6 +11,7 @@ import {
   competitors,
   dataSources,
   importBatches,
+  loadSentioneShortTextTermsV1,
   recordSignalDataAcceptance,
   recordSignalWorkspaceDataAcceptance,
   signalRefreshPolicies,
@@ -554,6 +555,8 @@ export async function ingestWorkspaceDataSourceCsv(args: {
   try {
     const { stats, fileHash } = await ingestSentioneCsvStream({
       workspaceId: args.workspace.id,
+      // Short texts that name the brand's category are kept; a brand without a stored lexicon keeps none.
+      shortTextTerms: await loadSentioneShortTextTermsV1(pool, args.workspace.id),
       dataSourceId: source.id,
       corpusId: args.contributedByStudyCorpusId,
       importBatchId: batch.id,

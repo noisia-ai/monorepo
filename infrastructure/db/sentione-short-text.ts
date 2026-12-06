@@ -1,0 +1,42 @@
+import type { Pool } from "pg";
+import { signalCategoryFocusTermPositionsV1 } from "@noisia/query-engine";
+
+/**
+ * Which short texts an import keeps.
+ *
+ * A text under `min_chars` is excluded when it is imported: most of them say nothing a reader could use. Some do. A
+ * reply of a few words that names the category («seltzer is overrated lol») carries an opinion, and read by hand most
+ * of those had a direction. So a text of `short_min_chars` or more is kept when it names a term of the brand's
+ * category. Under `short_min_chars` nothing is kept: a term and little else.
+ *
+ * What counts as naming a term:
+ * - a whole word, found the way the terms of the category are found everywhere else (case and accents apart, the words
+ *   of a term apart by anything that is not a letter or a digit);
+ * - outside a link: a term that only appears in an address says where the text points, not what it says;
+ * - a hashtag or a handle that is the term counts (`#seltzer`, `@seltzer`): the author chose to name it. A longer tag
+ *   that only contains the term (`#seltzerlovers`) is another word and does not.
+ *
+ * The length is that of the text as it came, with its links, emojis and tags, after collapsing white space: the same
+ * length the limit of `min_chars` has always been measured on.
+ *
+ * It applies when a mention is imported. Mentions already imported keep the status they have: nothing is imported again.
+ */
+export const SENTIONE_SHORT_TEXT_RULE_V1 = Object.freeze({ contract_version: "sentione-short-text-rule-v1", min_chars: 30, short_min_chars: 15 });
+const LINK = /(?:https?:\/\/|www\.)\S+/giu;
+
+/** Whether a text under the minimum is kept: long enough, and naming a term of the category outside a link. */
+export function sentioneShortTextAdmittedV1(text: string, terms: readonly string[] | null | undefined): boolean {
+  const rule = SENTIONE_SHORT_TEXT_RULE_V1;
+  if (!terms?.length || text.length < rule.short_min_chars || text.length >= rule.min_chars) return false;
+  return signalCategoryFocusTermPositionsV1(text.replace(LINK, " "), [...terms]).length > 0;
+}
+
+/**
+ * The terms an import of this brand checks short texts against: the lexicon of its category, as it is stored now. A
+ * brand without a stored lexicon has none, and its short texts are excluded as before.
+ */
+export async function loadSentioneShortTextTermsV1(queryable: Pick<Pool, "query">, workspace_id: string): Promise<string[]> {
+  const stored = (await queryable.query<{ lexicon_terms: string[] | null }>(
+    "SELECT lexicon_terms FROM signal_mass_labeling_study_policies WHERE workspace_id=$1 ORDER BY revision DESC LIMIT 1", [workspace_id])).rows[0];
+  return (stored?.lexicon_terms ?? []).map(term => term.trim()).filter(Boolean);
+}

@@ -5,6 +5,7 @@ import type { Job } from "bullmq";
 
 import {
   createSignalSentioneCsvIngester,
+  loadSentioneShortTextTermsV1,
   recordSignalDataAcceptance,
   recordSignalWorkspaceDataAcceptance,
   SentioneTimestampError
@@ -305,8 +306,11 @@ async function ingestWorkspaceAsyncImportJob(
       objectPrefix: job.data.storageObjectKey ?? existing.storage_object_key,
       partCount: job.data.storagePartCount ?? existing.storage_part_count
     });
+    // Short texts that name the brand's category are kept; a brand without a stored lexicon keeps none.
+    const shortTextTerms = await loadSentioneShortTextTermsV1(pool,ingestion.workspaceId);
     const { stats,fileHash,metrics } = await ingestSentioneCsvStream({
       ...ingestion,
+      shortTextTerms,
       importBatchId: job.data.importBatchId,
       supersedesImportBatchId: existing.supersedes_import_batch_id,
       contentRevisionMode: existing.content_revision_mode,
