@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { signalListeningHiddenTopicV1, signalListeningThemeScopeV1 } from "../../components/signal-v2/SignalListeningMap";
+import { signalListeningHiddenTopicV1, signalListeningMapShownV1, signalListeningThemeScopeV1 } from "../../components/signal-v2/SignalListeningMap";
 
 const inside = { out_of_subject: null };
 const person = { out_of_subject: { by: "person" as const } };
@@ -27,3 +27,13 @@ test("only what the loop read as outside is kept out of sight: a topic a person 
   assert.equal(signalListeningHiddenTopicV1(inside), false, "brought back by a person: the mark is gone and it shows with the rest");
   assert.equal(signalListeningHiddenTopicV1(person), false, "left outside by a person: in sight, with its mark, so it can be brought back");
 });
+
+test("a map is shown, and can be corrected, as soon as it has topics: it does not wait for a loop to review it", () => {
+  // Before any loop: one group with no theme, holding the topics of the chosen map.
+  assert.equal(signalListeningMapShownV1({ themes: [{ topics: [inside, inside] }] }), true);
+  assert.equal(signalListeningMapShownV1({ themes: [{ topics: [] }, { topics: [person] }] }), true);
+  // Nothing to show: no map chosen yet, or a map with no topics.
+  assert.equal(signalListeningMapShownV1({ themes: [] }), false);
+  assert.equal(signalListeningMapShownV1({ themes: [{ topics: [] }] }), false);
+});
+

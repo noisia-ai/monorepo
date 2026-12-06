@@ -5013,6 +5013,7 @@
     "map": {
       "title": "Theme map",
       "body": "{themes, plural, one {# theme} other {# themes}} and {topics, plural, one {# topic} other {# topics}}, reviewed after the last classification.",
+      "bodyUnreviewed": "{topics, plural, one {# topic} other {# topics}}, not reviewed yet. You can correct them now: the review of the map will keep what you fold together, move or leave out.",
       "showOutside": "Show {count, plural, one {# topic} other {# topics}} outside the category",
       "noTheme": "No theme",
       "topic": "Topic",
