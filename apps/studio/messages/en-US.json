@@ -5009,6 +5009,38 @@
       "cap_reached": "Paused: the last update reached its automatic ceiling with {done} mentions answered (USD {cost} spent). What was answered is kept; about USD {rest} is left.",
       "canceled": "The last update was canceled."
     },
+    "cycle": {
+      "title": "Review the topic map",
+      "body": "It reads what the listening answered, looks for topics in what no topic explains, checks each topic against its own mentions and leaves a reviewed map that you can then correct.",
+      "refresh": "Refresh",
+      "loading": "Loading the map review…",
+      "never": "This brand has no reviewed map yet.",
+      "start": "Review the map",
+      "startAgain": "Review the map again",
+      "running": "Reviewing…",
+      "continue": "Continue",
+      "retry": "Retry",
+      "cost": "It runs from start to finish, with no cost estimate before it starts. If spending reaches {ceiling} it pauses on its own, keeping what it paid for, and you continue it with one click.",
+      "openMap": "Open the map",
+      "error": "The review could not start. Refresh and try again.",
+      "state": {
+        "queued": "Review queued.",
+        "running": "Reviewing: round {rounds}, {spent} spent.",
+        "paused": "Paused: it reached its automatic ceiling of {ceiling} in round {rounds}, with {spent} spent. What was paid for is kept.",
+        "completed": "Last review: {date}, {rounds, plural, one {# round} other {# rounds}}, {spent}.",
+        "failed": "The last review stopped in round {rounds} ({spent} spent). The previous map still stands.",
+        "canceled": "The last review was set aside; the previous map stands."
+      },
+      "stop": {
+        "map_unchanged": "It ended because the map was no longer changing.",
+        "budget": "It ended when there was no room for another round.",
+        "other": "It ended its rounds."
+      },
+      "blocked": {
+        "population_required": "A topic map and the listening of its mentions are needed first.",
+        "run_active": "Another listening run is in progress. Wait for it to finish."
+      }
+    },
     "map": {
       "title": "Theme map",
       "body": "{themes, plural, one {# theme} other {# themes}} and {topics, plural, one {# topic} other {# topics}}, reviewed after the last classification.",
