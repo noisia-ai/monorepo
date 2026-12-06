@@ -36,6 +36,10 @@ export function signalListeningThemeScopeV1(topics: ReadonlyArray<{ out_of_subje
   return open.length === 0 ? null : open.every(topic => topic.out_of_subject?.by === "person") ? "inside" : "outside";
 }
 const themeScope = signalListeningThemeScopeV1;
+/** Whether a topic is kept out of sight until asked for: only the ones the loop read as outside the subject. */
+export function signalListeningHiddenTopicV1(topic: { out_of_subject: { by: "loop" | "person" } | null }): boolean {
+  return topic.out_of_subject?.by === "loop";
+}
 /**
  * Signal: the reviewed topic map in two levels. Topics outside the category stay
  * hidden until asked for. A person who may edit topics can open one, take a
@@ -110,8 +114,10 @@ export function SignalListeningMap({ workspaceId, period, segment, refreshKey, o
   // Until a discovery cycle finishes there is no reviewed map to show.
   if (!map?.cycle_id) return null;
 
-  const hidden = map.themes.reduce((sum, theme) => sum + theme.topics.filter(topic => topic.domain === "outside").length, 0);
-  const themes = map.themes.map(theme => ({ ...theme, topics: theme.topics.filter(topic => outside || topic.domain !== "outside") })).filter(theme => theme.topics.length);
+  // What stays hidden until asked for is what the loop read as outside and nobody brought back. A topic a person brought
+  // back to the subject is shown with the rest, whatever the loop read; one a person left outside stays in sight, marked.
+  const hidden = map.themes.reduce((sum, theme) => sum + theme.topics.filter(signalListeningHiddenTopicV1).length, 0);
+  const themes = map.themes.map(theme => ({ ...theme, topics: theme.topics.filter(topic => outside || !signalListeningHiddenTopicV1(topic)) })).filter(theme => theme.topics.length);
   const send = (body: Record<string, unknown>, merged = false) => void edit.send(edit.pending ? undefined : body).then(result => {
     if (!result) return;
     if (merged) setOpen(null); else if (open) void readMentions(open).catch(() => undefined);
