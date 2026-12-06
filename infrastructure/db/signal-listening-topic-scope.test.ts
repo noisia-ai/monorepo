@@ -12,13 +12,14 @@ const topic = (topic_key: string, domain: string, theme_key: string | null) => (
 const catalog = [topic("taste", "category", "drinking"), topic("price", "category", "drinking"), topic("share_price", "category", "markets"), topic("earnings", "category", "markets"),
   topic("football", "outside", null), topic("old_price", "category", "drinking")];
 /** A database with that map, where an internal administrator asks. `marks` are the last marks people left, one per topic. */
-function fake(options: { marks?: Array<{ topic_key: string; outside: boolean; reason: string | null; at: string }>; base_map_id?: string; deleted?: number; cycle?: boolean } = {}) {
+function fake(options: { marks?: Array<{ topic_key: string; outside: boolean; reason: string | null; at: string }>; base_map_id?: string; deleted?: number; cycle?: boolean; lease_lost?: boolean } = {}) {
   const calls: Call[] = [];
   const query = async (sql: string, params: unknown[] = []) => {
     calls.push({ sql, params });
     // The statements that read the map as people see it name its tables too: they are told apart first.
     if (sql.includes("DELETE FROM signal_study_lexicon_matches")) return { rows: [], rowCount: options.deleted ?? 0 };
     if (sql.includes("INSERT INTO signal_study_lexicon_matches")) return { rows: [], rowCount: 0 };
+    if (sql.startsWith("UPDATE signal_studies SET state=state||")) return { rows: [], rowCount: options.lease_lost ? 0 : 1 };
     if (sql.includes("grant_access.access_level brand_access_level")) return { rows: [{ workspace_status: "active", brand_status: "active", organization_status: "active",
       brand_same_organization: true, actor_status: "active", user_type: "noisia_internal", primary_role: "noisia_admin", same_organization: true, brand_access_level: "admin" }], rowCount: 1 };
     if (sql.includes("FROM signal_listening_cycles")) return { rows: options.cycle === false ? [] : [{ id: "00000000-0000-4000-8000-0000000000bb", base_map_id: options.base_map_id ?? map,
@@ -134,9 +135,22 @@ test("a study leaves out the posts the reviewed map places only in topics outsid
   // A post leaves only when every topic it holds on the map, as people see it, is outside: one topic of the subject keeps it.
   assert.match(gone.sql, /SELECT effective\.root_id FROM effective GROUP BY effective\.root_id HAVING bool_and\(effective\.topic_key=ANY\(\$8::text\[\]\)\)\) gone\s+WHERE kept\.study_id=\$7::uuid AND kept\.root_id=gone\.root_id$/u);
   assert.deepEqual(gone.params, [workspace, map, "00000000-0000-4000-8000-0000000000aa", 0.85, ["old_price"], ["price"], "00000000-0000-4000-8000-000000000001", ["football", "share_price"]]);
-  // Only the study's own list of posts loses rows: nothing of the map, the corrections or the corpus.
-  assert.deepEqual(calls.filter(call => /^(?:WITH[\s\S]*)?\b(DELETE|UPDATE|INSERT)\b/u.test(call.sql) && /\b(DELETE|UPDATE|INSERT)\b/u.test(call.sql)).map(call => /(DELETE FROM|UPDATE|INSERT INTO) (\w+)/u.exec(call.sql)![2]),
-    ["signal_study_lexicon_matches"]);
+  // Only the study's own list of posts loses rows, and only the study's own record is written: nothing of the map, the
+  // corrections or the corpus.
+  const written = calls.filter(call => /\b(DELETE FROM|UPDATE|INSERT INTO) \w+/u.test(call.sql));
+  assert.deepEqual(written.map(call => /(DELETE FROM|UPDATE|INSERT INTO) (\w+)/u.exec(call.sql)![2]), ["signal_study_lexicon_matches", "signal_studies"]);
+  // What left is kept with the study before the transaction that took it out ends: both or neither.
+  const kept = written[1]!, begin = calls.map(call => call.sql).lastIndexOf("BEGIN", at), commit = calls.findIndex((call, index) => call.sql === "COMMIT" && index > at);
+  assert.ok(begin < at && at < calls.indexOf(kept) && calls.indexOf(kept) < commit);
+  assert.deepEqual([kept.params[0], kept.params[1], JSON.parse(kept.params[2] as string)], ["00000000-0000-4000-8000-000000000001", null,
+    { scope_outside: { cycle_id: "00000000-0000-4000-8000-0000000000bb", round_id: "00000000-0000-4000-8000-0000000000aa", topics: 2, by_person: 1, left: 37 }, lexicon_matched: 42 }]);
+});
+
+test("a worker that lost the study takes nothing out: the leaving and its record are undone together", async () => {
+  const { calls, database } = fake({ marks, deleted: 37, lease_lost: true });
+  await assert.rejects(leaveSignalStudyOutsideTopicsV1(database, study(SIGNAL_STUDY_TB_TEMPLATE_V3_12)), /study_lease_lost/u);
+  assert.ok(calls.some(call => call.sql === "ROLLBACK"));
+  assert.equal(calls.some(call => call.sql === "COMMIT"), false);
 });
 
 test("without a reviewed map on the study's own map nothing leaves, and the study can say so", async () => {

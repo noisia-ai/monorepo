@@ -716,9 +716,9 @@ type SourceRow = { root_id: string; input_digest: string; text: string; parent?:
 /**
  * The publication a comment replies to, over a mention aliased `mention`. It is read from the row the provider gave,
  * where the importer keeps it: no column of the mention holds it yet. Only a comment has one: on a post the same field
- * repeats the post itself.
+ * repeats the post itself. A comment is any of the names the importer keeps for one, the ones the monitoring reads.
  */
-export const SIGNAL_STUDY_PARENT_TEXT_SQL_V1 = "CASE WHEN mention.content_type='comment' THEN NULLIF(btrim(mention.raw_metadata#>>'{row,context}'),'') END";
+export const SIGNAL_STUDY_PARENT_TEXT_SQL_V1 = "CASE WHEN mention.content_type IN('comment','comments','comentario','comentarios') THEN NULLIF(btrim(mention.raw_metadata#>>'{row,context}'),'') END";
 /**
  * Source of the JEV passes of a study. `study_market_v1` (a study whose request named
  * its countries, from r16b-v3.8) asks the posts nobody places where their writer
@@ -992,6 +992,7 @@ export type SignalStudyOutsideTopicsV1 = { cycle_id: string; round_id: string; t
  * correction and merge; a post with at least one confirmed topic of the subject stays, and so does one the map places
  * nowhere. Only when the loop is on the study's map; otherwise nothing leaves and `source` is null, so the study can
  * say so. What leaves is the study's own list of posts, worked out moments before: nothing of the map or the corpus.
+ * How many left is written to the study together with their leaving, so the part is done once whatever stops after it.
  */
 export async function leaveSignalStudyOutsideTopicsV1(database: Database, study: SignalStudyV1, heartbeat: () => Promise<unknown> = async () => undefined):
   Promise<{ matched: number; source: SignalStudyOutsideTopicsV1 | null }> {
@@ -1005,7 +1006,14 @@ export async function leaveSignalStudyOutsideTopicsV1(database: Database, study:
         SELECT effective.root_id FROM effective GROUP BY effective.root_id HAVING bool_and(effective.topic_key=ANY($8::text[]))) gone
       WHERE kept.study_id=$7::uuid AND kept.root_id=gone.root_id`,
       [study.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...edits.pairs(map.merged), study.id, keys])).rowCount ?? 0 : 0;
-    return { cycle_id: map.cycle_id, round_id: map.round_id, topics: keys.length, by_person: [...outside.values()].filter(item => item.by === "person").length, left };
+    const result = { cycle_id: map.cycle_id, round_id: map.round_id, topics: keys.length, by_person: [...outside.values()].filter(item => item.by === "person").length, left };
+    // What left is kept with the study in the transaction that takes it out. Kept a moment later, a worker that stopped
+    // in between would come back, find the list already cut, take nothing out and say that nothing had left.
+    const matched = (await client.query<{ matched: number }>("SELECT count(*)::int matched FROM signal_study_lexicon_matches WHERE study_id=$1", [study.id])).rows[0]!.matched;
+    const kept = await client.query("UPDATE signal_studies SET state=state||$3::jsonb,updated_at=now() WHERE id=$1 AND lease_token=$2 AND status='running'",
+      [study.id, study.lease_token, json({ scope_outside: result, lexicon_matched: matched })]);
+    if (kept.rowCount !== 1) throw new Error("study_lease_lost");
+    return result;
   });
   await heartbeat();
   return { matched: await studyMatches(database, study.id), source };

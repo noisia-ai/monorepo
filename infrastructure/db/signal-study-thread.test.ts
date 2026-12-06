@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { signalListeningBaseConfigurationV1, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10 } from "@noisia/query-engine";
@@ -33,7 +34,11 @@ const study = (template = SIGNAL_STUDY_TB_TEMPLATE_V3_10, extra: Partial<SignalS
   created_at: "", started_at: null, completed_at: null });
 
 test("the publication a comment replies to is read from the provider's row, and only for a comment", () => {
-  assert.equal(SIGNAL_STUDY_PARENT_TEXT_SQL_V1, "CASE WHEN mention.content_type='comment' THEN NULLIF(btrim(mention.raw_metadata#>>'{row,context}'),'') END");
+  // Every name the importer keeps for a comment, the same ones the monitoring reads as one.
+  assert.equal(SIGNAL_STUDY_PARENT_TEXT_SQL_V1,
+    "CASE WHEN mention.content_type IN('comment','comments','comentario','comentarios') THEN NULLIF(btrim(mention.raw_metadata#>>'{row,context}'),'') END");
+  const monitoring = readFileSync(new URL("./signal-workspace-monitoring-sql.ts", import.meta.url), "utf8");
+  assert.ok(monitoring.includes("content_type IN('comment','comments','comentario','comentarios')"), "the two lists are the same list");
 });
 
 test("the comments under a publication that names the category are kept with the study, in pages, with the brand's lexicon", async () => {
