@@ -56,13 +56,15 @@ const ENDING = /[.!?…\n/•]/u;
  * competitor is a name wherever it stands.
  */
 export function unsaidNames(value: string, call: Set<string>, options: { everyWord?: boolean } = {}) {
-  const found = [...value.matchAll(/\p{L}[\p{L}\p{M}\p{N}'’-]*/gu)].map((match) => {
+  // Digits right before a letter are part of the word ("7Eleven"), as they are in the words of the call: read without
+  // them, a name with a number in front would be found in a call that only said the rest of it.
+  const found = [...value.matchAll(/\p{N}*\p{L}[\p{L}\p{M}\p{N}'’-]*/gu)].map((match) => {
     let before = match.index - 1;
     // Spaces and opening marks are stepped over, but not the end of a line: a new line starts a sentence.
     while (before >= 0 && OPENING.test(value[before] ?? "") && !ENDING.test(value[before] ?? "")) before -= 1;
     // A dash or an asterisk that opens its line is the mark of a list, like a bullet.
     const listMark = before >= 0 && /[-–—*]/u.test(value[before] ?? "") && /(?:^|\n)[ \t]*$/u.test(value.slice(0, before));
-    return { capital: /^\p{Lu}/u.test(match[0]), start: before < 0 || listMark || ENDING.test(value[before] ?? ""), text: match[0] };
+    return { capital: /^\p{N}*\p{Lu}/u.test(match[0]), start: before < 0 || listMark || ENDING.test(value[before] ?? ""), text: match[0] };
   });
   // The first word of a sentence or of a line has a capital anyway, so it is never looked at: "Analizar" before a
   // name is a verb. The words with a capital after it are looked at one by one, like any other word of the sentence.

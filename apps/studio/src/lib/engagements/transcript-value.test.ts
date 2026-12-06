@@ -47,6 +47,12 @@ test("a name that is nowhere in the call is found, and one that was said is not"
   assert.deepEqual(unsaidNames("The report is in Spanish and is due in March, on a Friday.", said), []);
   assert.deepEqual(unsaidNames("The report is in Spanish, for Northwind, and is due in March.", said), ["Northwind"]);
   assert.deepEqual(unsaidNames("Entrega en Marzo, en Español y en Português.", said), []);
+  // A name that starts with a number is read whole, on the call and in the value.
+  const numbered = callWords("fuimos a 7Eleven y a 100Montaditos, y después a la tienda Eleven de la esquina, 30 minutos");
+  assert.deepEqual(unsaidNames("Compran en 7Eleven y en 100Montaditos.", numbered), []);
+  assert.deepEqual(unsaidNames("Compran en 7Eleven.", callWords("fuimos a la tienda Eleven de la esquina")), ["7Eleven"]);
+  // A number by itself is not a word, and a word with a number in front and no capital is not a name.
+  assert.deepEqual(unsaidNames("Entregan en 30 días con 7eleven.", said), []);
   // The item of a list is a name wherever it stands.
   assert.deepEqual(unsaidNames("Trigo", said), []);
   assert.deepEqual(unsaidNames("Trigo", said, { everyWord: true }), ["Trigo"]);
