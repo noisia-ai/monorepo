@@ -39,8 +39,12 @@ test("the answers of a mention follow it to the brand's new map when its text is
   }
   // Nothing is asked, added or removed: the only thing written is where an answer is filed.
   assert.equal(calls.some(call => /^(INSERT|DELETE)/u.test(call.sql)), false);
-  // It waits its turn behind any request of a pass or a loop, under their lock.
-  assert.ok(calls.findIndex(call => call.sql.includes("pg_advisory_xact_lock(hashtextextended('signal-listening:'")) < calls.findIndex(call => call.sql.startsWith("UPDATE")));
+  // Every page is a transaction of its own, under the lock the requests of a pass or a loop take. Who asks is checked
+  // once, in the first one, which ends before any answer moves: nobody's row is held while the answers are handed over.
+  const marks = calls.flatMap((call, index) => call.sql === "BEGIN" ? [["begin", index]] : call.sql === "COMMIT" ? [["commit", index]]
+    : call.sql.includes("pg_advisory_xact_lock(hashtextextended('signal-listening:'") ? [["lock", index]] : call.sql.startsWith("UPDATE") ? [["move", index]]
+    : call.sql.includes("grant_access.access_level brand_access_level") ? [["who", index]] : []).map(([name]) => name);
+  assert.deepEqual(marks, ["begin", "lock", "who", "commit", "begin", "lock", "move", "commit", "begin", "lock", "move", "commit", "begin", "lock", "move", "commit"]);
 });
 
 test("handing over twice changes nothing: the second time no answer is left under the old map's digest", async () => {
@@ -60,4 +64,17 @@ test("nothing is handed over while a pass or a loop is asking, without a map to 
   await refused({ last: null }, "listening_map_required");
   await refused({}, "listening_request_invalid", { from_map_id: "not-a-map" });
   await refused({}, "listening_request_invalid", { page: 0 });
+});
+
+test("a pass asked for while the answers are being handed over stops it there; what was handed over stays", async () => {
+  const made = fake({ moved: [700, 650, 40] });
+  // The second page finds a pass queued.
+  const database = made.database as unknown as { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[]; rowCount?: number }>; connect: () => Promise<unknown> };
+  let looks = 0;
+  const query = async (sql: string, params: unknown[] = []) => sql.includes("FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running')") && ++looks === 3
+    ? { rows: [{}] } : database.query(sql, params);
+  await assert.rejects(carrySignalListeningAnswersV1(args({ query, connect: async () => ({ query, release: () => undefined }) } as never)),
+    (error: { code?: string }) => error.code === "listening_run_active");
+  assert.equal(updates(made.calls).length, 1, "the first page was handed over and committed; the second never ran");
+  assert.equal(made.calls.filter(call => call.sql === "ROLLBACK").length, 1);
 });
