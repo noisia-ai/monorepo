@@ -111,9 +111,10 @@ function category(options: { activation?: unknown; texts?: Record<number, string
     { n: 3, content_type: "article", choice: "passing", chosen_probability: 0.86 }, { n: 4, content_type: "article", choice: "passing", chosen_probability: 0.99 },
     { n: 5, content_type: "comment", choice: "other_sense", chosen_probability: 0.99 }];
   return store((sql, params) => sql.startsWith("SELECT metadata->'category_focus' activation FROM signal_workspaces") ? [{ activation: options.activation === undefined ? stored : options.activation }]
-    : sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? labels.map(({ n, ...row }) => ({ root_id: root(n), ...row }))
-    : sql.startsWith("SELECT item.ordinal,item.root_id::text root_id, COALESCE(NULLIF(mention.text_clean") ? (params[4] as number) > 0 ? []
-      : [1, 2, 3, 4].map(n => ({ ordinal: n, root_id: root(n), text: texts[n]!, answered: options.answered && n in options.answered ? options.answered[n] : digestOf(texts[n]!) }))
+    : sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? labels.map(({ n, ...row }) => ({ root_id: root(n), ...row,
+      answered: options.answered && n in options.answered ? options.answered[n] : n in texts ? digestOf(texts[n]!) : digestOf("a comment") }))
+    : sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,COALESCE(NULLIF(mention.text_clean") ? (params[3] as number) > 0 ? []
+      : [1, 2, 3, 4].map(n => ({ ordinal: n, root_id: root(n), text: texts[n]! }))
     : undefined);
 }
 
@@ -129,10 +130,14 @@ test("the base of a count takes out the long articles the classifier is sure are
   assert.match(labels.sql, /\(answer\.probabilities->>answer\.choice\)::float8 chosen_probability/u);
   assert.doesNotMatch(labels.sql, /answer\.probability\b/u);
   assert.deepEqual(labels.params, [workspace, map, 3, 77]);
-  // Only the texts of the content types a line speaks of are read, with the digest each answer was given for.
-  const texts = db.calls.filter(call => call.sql.startsWith("SELECT item.ordinal,item.root_id::text root_id, COALESCE(NULLIF(mention.text_clean"));
-  assert.deepEqual(texts.map(call => [call.params[4], call.params[5]]), [[0, ["article"]], [4, ["article"]]]);
-  assert.match(texts[0]!.sql, /mention\.content_type=ANY\(\$6::text\[\]\)/u);
+  // The digest an answer was given for is read in the same row as its label: a pass that replaces an answer meanwhile
+  // cannot leave an old label beside the digest of the new one.
+  assert.match(labels.sql, /answer\.choice,\(answer\.probabilities->>answer\.choice\)::float8 chosen_probability,'sha256:'\|\|encode\(answer\.input_sha,'hex'\) answered/u);
+  // Only the texts of the content types a line speaks of are read, and that read touches no answer.
+  const texts = db.calls.filter(call => call.sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,COALESCE(NULLIF(mention.text_clean"));
+  assert.deepEqual(texts.map(call => [call.params[3], call.params[4]]), [[0, ["article"]], [4, ["article"]]]);
+  assert.match(texts[0]!.sql, /mention\.content_type=ANY\(\$5::text\[\]\)/u);
+  assert.doesNotMatch(texts[0]!.sql, /signal_listening_answers/u);
   // The base reads the same text of a mention the pass showed the classifier: one expression, written once.
   const read = `COALESCE(NULLIF(mention.text_clean,''),NULLIF(mention.text_raw,''),item.text) text`;
   const source = store(sql => sql.startsWith("SELECT item.ordinal,item.root_id::text root_id") ? [] : sql.startsWith("INSERT INTO signal_listening_questions") ? [{ id: "77", question_digest: question.question_digest }] : undefined);
@@ -146,7 +151,7 @@ test("without a line turned on, the base is the whole category and no text is re
   const db = category({ activation: null });
   const base = await resolveSignalCategoryBaseV1(db.database, scope);
   assert.deepEqual([base.leaving_roots, base.universe.base, base.universe.base_roots, base.universe.about_roots, base.universe.unsure_roots, base.universe.activation_digest], [[], "category", 5, 1, 4, null]);
-  assert.equal(db.calls.some(call => call.sql.startsWith("SELECT item.ordinal,item.root_id::text root_id, COALESCE(NULLIF(mention.text_clean")), false);
+  assert.equal(db.calls.some(call => call.sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,COALESCE(NULLIF(mention.text_clean")), false);
 });
 
 test("a line is not applied over an article revised since its label, over evidence of another question, or over a missing label", async () => {

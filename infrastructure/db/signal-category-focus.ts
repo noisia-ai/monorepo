@@ -180,31 +180,32 @@ export async function resolveSignalCategoryBaseV1(database: Queryable, scope: Si
   const id = (await shared.questionIds(database, scope.workspace_id, [digest])).get(digest) ?? null;
   const lines = signalCategoryFocusLinesV1({ activation: await readSignalCategoryFocusActivationV1(database, scope.workspace_id), question_digest: digest, rule, model: configuration.model });
   const governed = signalCategoryFocusGovernedTypesV1(lines.lines);
-  const mentions = new Map<string, SignalCategoryBaseMentionV1>();
-  for (const row of (await database.query<{ root_id: string; content_type: string | null; choice: string | null; chosen_probability: number | null }>(`SELECT DISTINCT ON (item.root_id) item.root_id::text root_id,
-      mention.content_type,answer.choice,(answer.probabilities->>answer.choice)::float8 chosen_probability
+  // The label, its probability and the digest of what it was given for are read together, from one row of one query:
+  // a pass that replaces an answer while this runs cannot leave an old label beside the digest of the new one.
+  const mentions = new Map<string, SignalCategoryBaseMentionV1>(), answered = new Map<string, string | null>();
+  for (const row of (await database.query<{ root_id: string; content_type: string | null; choice: string | null; chosen_probability: number | null; answered: string | null }>(`SELECT DISTINCT ON (item.root_id) item.root_id::text root_id,
+      mention.content_type,answer.choice,(answer.probabilities->>answer.choice)::float8 chosen_probability,'sha256:'||encode(answer.input_sha,'hex') answered
     FROM signal_mass_labeling_items item
     JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$3::int AND lexical.root_id=item.root_id AND lexical.matched
     LEFT JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
     LEFT JOIN signal_listening_answers answer ON answer.question_id=$4::bigint AND answer.root_id=item.root_id AND answer.workspace_id=item.workspace_id
     WHERE item.workspace_id=$1 AND item.map_id=$2 ORDER BY item.root_id`, [scope.workspace_id, scope.map_id, scope.lexicon_revision, id])).rows) {
     mentions.set(row.root_id, { root_id: row.root_id, content_type: row.content_type, label: readSignalCategoryFocusV1(row.choice), chosen_probability: row.chosen_probability });
+    answered.set(row.root_id, row.answered);
   }
   // The texts, only of the content types a line speaks of, page by page: an article can be long.
   for (let cursor = 0; governed.length;) {
-    const rows = (await database.query<{ ordinal: number; root_id: string; text: string; answered: string | null }>(`SELECT item.ordinal,item.root_id::text root_id,
-        ${FOCUS_TEXT_SQL} text,'sha256:'||encode(answer.input_sha,'hex') answered
+    const rows = (await database.query<{ ordinal: number; root_id: string; text: string }>(`SELECT item.ordinal,item.root_id::text root_id,${FOCUS_TEXT_SQL} text
       FROM signal_mass_labeling_items item
       JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$3::int AND lexical.root_id=item.root_id AND lexical.matched
-      JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id AND mention.content_type=ANY($6::text[])
-      LEFT JOIN signal_listening_answers answer ON answer.question_id=$4::bigint AND answer.root_id=item.root_id AND answer.workspace_id=item.workspace_id
-      WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$5 ORDER BY item.ordinal LIMIT 1000`,
-      [scope.workspace_id, scope.map_id, scope.lexicon_revision, id, cursor, governed])).rows;
+      JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id AND mention.content_type=ANY($5::text[])
+      WHERE item.workspace_id=$1 AND item.map_id=$2 AND item.ordinal>$4 ORDER BY item.ordinal LIMIT 1000`,
+      [scope.workspace_id, scope.map_id, scope.lexicon_revision, cursor, governed])).rows;
     if (!rows.length) break;
     cursor = rows.at(-1)!.ordinal;
     for (const row of rows) {
       const mention = mentions.get(row.root_id);
-      if (mention && !mention.reading) mention.reading = signalCategoryFocusReadingV1({ text: row.text, lexicon_terms: configuration.lexicon_terms, rule, answered_digest: row.answered });
+      if (mention && !mention.reading) mention.reading = signalCategoryFocusReadingV1({ text: row.text, lexicon_terms: configuration.lexicon_terms, rule, answered_digest: answered.get(row.root_id) ?? null });
     }
   }
   return signalCategoryBaseV1({ lines, mentions: mentions.values() });
