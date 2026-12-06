@@ -113,3 +113,27 @@ test("a person of the client is sent the active questions as their screen paints
   // The team's own answer is the state as it is.
   assert.ok(JSON.stringify(wholeState).includes("Horno Azul"));
 });
+
+test("leaving a topic or a theme outside the subject, and bringing it back, are corrections the API takes", () => {
+  const key = "00000000-0000-4000-8000-000000000001";
+  for (const edit of [
+    { operation: "set_topic_scope", topic_key: "price", outside: true },
+    { operation: "set_topic_scope", topic_key: "price", outside: false },
+    { operation: "set_topic_scope", topic_key: "price", outside: true, reason: "The brief leaves it out" },
+    { operation: "set_theme_scope", theme_key: "markets", outside: true, reason: "The brief leaves it out" },
+    { operation: "set_theme_scope", theme_key: "markets", outside: false },
+  ]) {
+    assert.equal(listeningMapEditSchemaV1.safeParse(edit).success, true, JSON.stringify(edit));
+    // The same body the Studio mutation hook sends, with its retry key.
+    assert.equal(listeningMapEditSchemaV1.safeParse(mfpIntent(edit, "POST", key).body).success, true);
+  }
+  for (const refused of [
+    { operation: "set_topic_scope", topic_key: "price" },
+    { operation: "set_topic_scope", topic_key: "price", outside: "true" },
+    { operation: "set_topic_scope", topic_key: "Price!", outside: true },
+    { operation: "set_topic_scope", theme_key: "markets", outside: true },
+    { operation: "set_theme_scope", theme_key: "markets", outside: true, reason: "   " },
+    { operation: "set_theme_scope", theme_key: "markets", outside: true, reason: "x".repeat(401) },
+    { operation: "set_theme_scope", theme_key: "markets", outside: true, workspace_id: "injected" },
+  ]) assert.equal(listeningMapEditSchemaV1.safeParse(refused).success, false, JSON.stringify(refused));
+});

@@ -26,6 +26,21 @@ export function SignalReviewedTopics({ enabled, workspaceId, period, segment, re
 }
 
 /**
+ * What the button of a theme offers. A theme is left outside, or brought back, through the topics a person can decide
+ * on: the ones the loop already read as outside are not touched by either. So the button offers to bring the theme
+ * back only when every such topic was left outside by a person, and offers nothing when the loop decided them all:
+ * those are brought back one by one.
+ */
+export function signalListeningThemeScopeV1(topics: ReadonlyArray<{ out_of_subject: { by: "loop" | "person" } | null }>): "outside" | "inside" | null {
+  const open = topics.filter(topic => topic.out_of_subject?.by !== "loop");
+  return open.length === 0 ? null : open.every(topic => topic.out_of_subject?.by === "person") ? "inside" : "outside";
+}
+const themeScope = signalListeningThemeScopeV1;
+/** Whether a topic is kept out of sight until asked for: only the ones the loop read as outside the subject. */
+export function signalListeningHiddenTopicV1(topic: { out_of_subject: { by: "loop" | "person" } | null }): boolean {
+  return topic.out_of_subject?.by === "loop";
+}
+/**
  * Signal: the reviewed topic map in two levels. Topics outside the category stay
  * hidden until asked for. A person who may edit topics can open one, take a
  * mention out of it or move it, and fold a topic into another. None of it is
@@ -41,6 +56,7 @@ export function SignalListeningMap({ workspaceId, period, segment, refreshKey, o
   const [open, setOpen] = useState<string | null>(null);
   const [mentions, setMentions] = useState<SignalListeningTopicMentionsV1 | null>(null);
   const [destination, setDestination] = useState("");
+  const [reason, setReason] = useState("");
   const edit = useMfpMutation(`${endpoint}/edits`);
 
   const start = period?.date_from ?? null, end = period?.date_to ?? null, timezone = period?.timezone ?? null;
@@ -98,14 +114,21 @@ export function SignalListeningMap({ workspaceId, period, segment, refreshKey, o
   // Until a discovery cycle finishes there is no reviewed map to show.
   if (!map?.cycle_id) return null;
 
-  const hidden = map.themes.reduce((sum, theme) => sum + theme.topics.filter(topic => topic.domain === "outside").length, 0);
-  const themes = map.themes.map(theme => ({ ...theme, topics: theme.topics.filter(topic => outside || topic.domain !== "outside") })).filter(theme => theme.topics.length);
+  // What stays hidden until asked for is what the loop read as outside and nobody brought back. A topic a person brought
+  // back to the subject is shown with the rest, whatever the loop read; one a person left outside stays in sight, marked.
+  const hidden = map.themes.reduce((sum, theme) => sum + theme.topics.filter(signalListeningHiddenTopicV1).length, 0);
+  const themes = map.themes.map(theme => ({ ...theme, topics: theme.topics.filter(topic => outside || !signalListeningHiddenTopicV1(topic)) })).filter(theme => theme.topics.length);
   const send = (body: Record<string, unknown>, merged = false) => void edit.send(edit.pending ? undefined : body).then(result => {
     if (!result) return;
     if (merged) setOpen(null); else if (open) void readMentions(open).catch(() => undefined);
     void readMap().catch(() => undefined);
   });
   const others = choices.filter(choice => choice.key !== open);
+  // Leaving a topic or a whole theme outside the subject, or bringing it back, is the same correction with the other value:
+  // it is undone the way it was done. The reason is sent only when one was written.
+  const scope = (target: { topic_key: string } | { theme_key: string }, isOutside: boolean) => send({
+    operation: "topic_key" in target ? "set_topic_scope" : "set_theme_scope", ...target, outside: isOutside,
+    ...(isOutside && reason.trim() ? { reason: reason.trim().slice(0, 400) } : {}) });
 
   return <section className="signal-v2-card signal-v2-card--full signal-v2-listening" aria-label={t("title")} aria-busy={edit.busy}>
     <header className="signal-v2-listening__head">
@@ -113,14 +136,23 @@ export function SignalListeningMap({ workspaceId, period, segment, refreshKey, o
       {hidden ? <label className="signal-v2-listening__toggle"><input type="checkbox" checked={outside} onChange={event => setOutside(event.target.checked)} />
         {t("showOutside", { count: hidden })}</label> : null}
     </header>
+    {map.can_edit ? <div className="signal-v2-listening__edit">
+      <p className="signal-v2-listening__note">{t("scopeHelp")}</p>
+      <label>{t("scopeReason")}<input maxLength={400} value={reason} placeholder={t("scopeReasonExample")} disabled={edit.busy}
+        onChange={event => setReason(event.target.value)} /></label>
+    </div> : null}
     {themes.map(theme => <table key={theme.theme_key ?? "none"}>
-      <caption>{theme.name ? theme.name[language] : t("noTheme")}</caption>
+      <caption>{theme.name ? theme.name[language] : t("noTheme")}
+        {map.can_edit && theme.theme_key !== null && themeScope(theme.topics) ? <>{" "}<button type="button" disabled={edit.busy}
+          onClick={() => scope({ theme_key: theme.theme_key! }, themeScope(theme.topics) === "outside")}>
+          {t(themeScope(theme.topics) === "outside" ? "themeOutside" : "themeInside")}</button></> : null}</caption>
       <thead><tr><th>{t("topic")}</th><th>{t("scope")}</th><th>{t("mentions")}</th></tr></thead>
       <tbody>{theme.topics.flatMap(topic => [<tr key={topic.topic_key}>
         <th scope="row" title={topic.definition[language]}>
           {map.can_edit ? <button type="button" className="signal-v2-listening__topic" aria-expanded={open === topic.topic_key}
             onClick={() => setOpen(current => current === topic.topic_key ? null : topic.topic_key)}>{topic.name[language]}</button> : topic.name[language]}
           {topic.merged_from.length ? <small> · {t("mergedFrom", { count: topic.merged_from.length })}</small> : null}
+          {topic.out_of_subject ? <small title={topic.out_of_subject.reason ?? undefined}> · {t(topic.out_of_subject.by === "person" ? "outByPerson" : "outByLoop")}</small> : null}
           {/* For the team only: the loop found that the topic's own members do not fit its definition. */}
           {map.can_edit && topic.under_floor ? <small title={t("underFloorHelp", { yes: topic.under_floor.yes, judged: topic.under_floor.judged })}> · {t("underFloor")}</small> : null}</th>
         <td>{t(`domain.${topic.domain}`)}</td>
@@ -130,7 +162,10 @@ export function SignalListeningMap({ workspaceId, period, segment, refreshKey, o
         <label>{t("destination")}<select value={destination} disabled={edit.busy} onChange={event => setDestination(event.target.value)}>
           <option value="">{t("choose")}</option>{others.map(choice => <option key={choice.key} value={choice.key}>{choice.name}</option>)}</select></label>
         <button type="button" disabled={edit.busy || !destination} onClick={() => send({ operation: "merge_topics", source_topic_key: topic.topic_key, target_topic_key: destination }, true)}>
-          {t("merge")}</button>
+          {t("merge")}</button>{" "}
+        <button type="button" disabled={edit.busy} onClick={() => scope({ topic_key: topic.topic_key }, !topic.out_of_subject)}>
+          {t(topic.out_of_subject ? "topicInside" : "topicOutside")}</button>
+        {topic.out_of_subject?.reason ? <p className="signal-v2-listening__note">{t("scopeWhy", { reason: topic.out_of_subject.reason })}</p> : null}
         {!mentions ? <p role="status">{t("loadingMentions")}</p> : mentions.mentions.length === 0 ? <p>{t("noMentions")}</p> : <ul>
           {mentions.mentions.map(mention => <li key={mention.root_id}>
             <span>{mention.text}</span>{" "}
