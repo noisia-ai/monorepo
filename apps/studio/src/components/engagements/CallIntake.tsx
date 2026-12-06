@@ -222,9 +222,13 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
     setPassed(null);
     setTicks((current) => ({ ...current, [list]: current[list].includes(field) ? current[list].filter((item) => item !== field) : [...current[list], field] }));
   };
-  const source = (item: { quote: string; verified: boolean }) => (
+  // A passage that is in the call is shown even when the value cannot be accepted: the person sees what was said and what was added to it.
+  const source = (field: string | null, item: { quote: string; unquoted?: string[]; unsaid?: string[]; verified: boolean }) => (
     <small className={item.verified ? "brief-proposal__source" : "brief-proposal__source brief-proposal__source--unverified"}>
-      {item.verified ? t("from", { quote: item.quote }) : t("unverified")}
+      {item.verified ? t("from", { quote: item.quote })
+        : item.unsaid?.length ? `${t("from", { quote: item.quote })} ${t("nameNotSaid", { count: item.unsaid.length, names: item.unsaid.join(", ") })}`
+          : item.unquoted?.length ? `${t("from", { quote: item.quote })} ${t("optionNotInQuote", { count: item.unquoted.length, options: shown(field, item.unquoted) })}`
+            : t("unverified")}
     </small>
   );
   const proposal = result?.proposal;
@@ -327,7 +331,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
                 <label className="brief-proposal__item" key={item.field}>
                   <input checked={ticks.brand.includes(item.field)} disabled={!item.verified || disabled}
                     onChange={() => toggle("brand", item.field)} type="checkbox" />
-                  <span><strong>{t(`brandFields.${item.field}`)}</strong><span className="brief-proposal__text">{shown(null, item.value)}</span>{source(item)}</span>
+                  <span><strong>{t(`brandFields.${item.field}`)}</strong><span className="brief-proposal__text">{shown(null, item.value)}</span>{source(null, item)}</span>
                 </label>
               ))}
             </fieldset>
@@ -340,7 +344,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
                 <label className="brief-proposal__item" key={item.field}>
                   <input checked={ticks.brief.includes(item.field)} disabled={!item.verified || disabled}
                     onChange={() => toggle("brief", item.field)} type="checkbox" />
-                  <span><strong>{briefLabel(item.field)}</strong><span className="brief-proposal__text">{shown(item.field, item.value)}</span>{source(item)}</span>
+                  <span><strong>{briefLabel(item.field)}</strong><span className="brief-proposal__text">{shown(item.field, item.value)}</span>{source(item.field, item)}</span>
                 </label>
               ))}
             </fieldset>
