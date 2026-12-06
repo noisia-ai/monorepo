@@ -11,6 +11,7 @@ import {
   competitors,
   dataSources,
   importBatches,
+  loadSentioneShortTextTermsV1,
   recordSignalDataAcceptance,
   recordSignalWorkspaceDataAcceptance,
   signalRefreshPolicies,
@@ -552,8 +553,11 @@ export async function ingestWorkspaceDataSourceCsv(args: {
   if (!batch) throw new Error("Workspace import batch could not be created.");
 
   try {
-    const { stats, fileHash } = await ingestSentioneCsvStream({
+    const { stats, fileHash, metrics } = await ingestSentioneCsvStream({
       workspaceId: args.workspace.id,
+      // Short texts that name the brand's category are kept; a brand without a stored lexicon keeps none. The lexicon
+      // is the one stored when this import was created.
+      shortText: await loadSentioneShortTextTermsV1(pool, args.workspace.id, batch.createdAt),
       dataSourceId: source.id,
       corpusId: args.contributedByStudyCorpusId,
       importBatchId: batch.id,
@@ -570,6 +574,12 @@ export async function ingestWorkspaceDataSourceCsv(args: {
         excludedCount: stats.excluded_count,
         duplicateCount: stats.duplicate_count,
         sourceFileHash: fileHash,
+        // How many short texts were kept, and under which revision of the lexicon: what later explains them.
+        processingMetrics: {
+          ...(timestampContext.processingMetrics as Record<string, unknown> | null | undefined ?? {}),
+          short_admitted: metrics.short_admitted ?? 0,
+          short_text_policy_revision: metrics.short_text_policy_revision ?? null
+        },
         status: "completed"
       })
       .where(and(
