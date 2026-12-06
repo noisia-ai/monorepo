@@ -16,6 +16,7 @@ import { reconcileListeningDataOs } from "./listening-data-os";
 import { completePreviouslyAcceptedWorkspaceImport } from "./workspace-import-duplicate";
 import { createWorkspaceImportDatabase } from "./workspace-import-database";
 import {completeWorkspaceImport,WorkspaceImportClosureReconciledError,WorkspaceImportClosureUnresolvedError} from "./workspace-import-completion";
+import {refreshWorkspaceImportStatisticsV1} from "./workspace-import-statistics";
 
 type IngestMentionsCsvJobData = {
   workspaceId?: string;
@@ -360,6 +361,9 @@ async function ingestWorkspaceAsyncImportJob(
       progressRecords: lastRecords,
       stats
     });
+    // The import is closed. What reads it next (the summary of what was received, the preparation of the text) should
+    // not plan by the statistics of before it. This never fails the import.
+    await refreshWorkspaceImportStatisticsV1(pool, job.data.importBatchId);
     if (completion.transactional) {
       const accepted = completion.rows[0]?.accepted === true;
       durableLargeResult = {

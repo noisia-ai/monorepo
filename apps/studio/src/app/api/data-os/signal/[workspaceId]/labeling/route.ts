@@ -45,7 +45,8 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
       // A run that reached its ceiling goes on under a new one: what it spent, plus the larger of three times what is
       // estimated to be left and the whole ceiling it started with.
       const run = (await loadMassLabelingProductStatusV2(access)).run;
-      const cap_micro_usd = run?.id === body.run_id && run.paused && run.spent_micro_usd !== null
+      // A run paused by the budget of the day goes on as it is: only its own ceiling is raised.
+      const cap_micro_usd = run?.id === body.run_id && run.paused_by === "ceiling" && run.spent_micro_usd !== null
         ? signalContinuedCeilingMicroUsdV1({ spent_micro_usd: run.spent_micro_usd, estimated_micro_usd: Number(run.estimated_micro_usd),
           remaining_micro_usd: run.remaining_micro_usd ?? 0 }) : undefined;
       if (cap_micro_usd !== undefined) await enableMassLabelingProductV2({ ...access, cap_micro_usd });
