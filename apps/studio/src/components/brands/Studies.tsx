@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyCreateInputSchemaV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefChoiceV1, studyCreateInputSchemaV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
 type Wording = { name: string; definition: string };
@@ -40,21 +40,25 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
   const [form, setForm] = useState({ name: "", kind: "category" as typeof KINDS[number], subject: "", category: "", own_brand: "", competitors: "", alternatives: "",
     conventional_category: "", lexicon: "" });
   const [open, setOpen] = useState<string | null>(null);
-  const [briefs, setBriefs] = useState<Array<{ approved_revision: number; id: string; title: string }>>([]);
+  const [briefs, setBriefs] = useState<Array<{ approved: boolean; id: string; revision: number; title: string }>>([]);
   const [brief, setBrief] = useState("");
   useEffect(() => {
     if (!brandId) return;
     let live = true;
     // Only the team may read briefs: for anyone else this answers 403 and the choice is simply not offered.
     void fetch(`/api/brands/${encodeURIComponent(brandId)}/engagements`).then(response => response.ok ? response.json() : null).then((json: {
-      data?: Array<{ approved_revision: number | null; id: string; status: string; title: string }> } | null) => {
+      data?: Array<{ approved_revision: number | null; id: string; revision: number; status: string; title: string }> } | null) => {
       if (!live) return;
-      const approved = (json?.data ?? []).flatMap(item => item.status === "approved" && item.approved_revision
-        ? [{ id: item.id, title: item.title, approved_revision: item.approved_revision }] : []);
-      setBriefs(approved);
+      // A study starts from the approved revision of a brief, or from its latest one when nobody approved it yet: the
+      // approval does not hold the study back. An archived brief is not offered.
+      const offered = (json?.data ?? []).flatMap(item => {
+        const from = studyBriefChoiceV1(item);
+        return from ? [{ id: item.id, title: item.title, ...from }] : [];
+      });
+      setBriefs(offered);
       // A link from a brief opens this form with that brief already chosen.
       const asked = new URLSearchParams(window.location.search).get("brief");
-      if (asked && approved.some(item => item.id === asked)) setBrief(asked);
+      if (asked && offered.some(item => item.id === asked)) setBrief(asked);
     }).catch(() => undefined);
     return () => { live = false; };
   }, [brandId]);
@@ -65,7 +69,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
         alternatives: studyNamesFromTextV1(form.alternatives), ...(form.kind === "alternative" ? { conventional_category: form.conventional_category } : {}) },
       ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}),
-      ...(chosenBrief ? { engagement: { id: chosenBrief.id, revision: chosenBrief.approved_revision } } : {}) });
+      ...(chosenBrief ? { engagement: { id: chosenBrief.id, revision: chosenBrief.revision } } : {}) });
     return parsed.success ? parsed.data : null;
   }, [form, chosenBrief]);
   if (!list) return resource.loading ? <p role="status">{t("loading")}</p>
@@ -98,7 +102,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
         <p className="admin-drawer-form__hint">{t("form.help")}</p>
         {briefs.length > 0 ? <label>{t("form.brief")}<select value={brief} onChange={event => setBrief(event.target.value)}>
           <option value="">{t("form.briefNone")}</option>
-          {briefs.map(item => <option key={item.id} value={item.id}>{t("form.briefOption", { title: item.title, revision: item.approved_revision })}</option>)}</select></label> : null}
+          {briefs.map(item => <option key={item.id} value={item.id}>{t(item.approved ? "form.briefOption" : "form.briefOptionDraft", { title: item.title, revision: item.revision })}</option>)}</select></label> : null}
         {field("name", 200)}
         <label>{t("form.kind")}<select value={form.kind} onChange={event => setForm(current => ({ ...current, kind: event.target.value as typeof KINDS[number] }))}>
           {KINDS.map(kind => <option key={kind} value={kind}>{t(`kind.${kind}`)}</option>)}</select></label>

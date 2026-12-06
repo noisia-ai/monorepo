@@ -5148,6 +5148,7 @@
       "brief": "Starts from a brief",
       "briefNone": "No brief",
       "briefOption": "{title} · revision {revision}",
+      "briefOptionDraft": "{title} · revision {revision} · not approved",
       "help": "The study runs on its own from start to finish. One like this has cost about USD 2. If spending reaches USD 20 it pauses on its own, keeping what it paid for, and you continue it with one click.",
       "name": "Study name",
       "kind": "The subject is",
