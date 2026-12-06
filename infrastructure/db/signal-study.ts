@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
+  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   signalCategoryLeavingDigestV1, type SignalCategoryBaseV1, type SignalCategoryUniverseV1,
@@ -43,6 +43,8 @@ export type SignalStudyCutV1 = { voice: "individual"; promotion_max: number; exc
   also_voices?: Partial<Record<string, number>>;
   /** Also the posts the map places in a confirmed topic of the category, worked out when the study starts. */
   or_category_topic?: true;
+  /** Also the comments under a publication that names the category (template r16b-v3.10 on), asked with it in front. */
+  or_parent_names_category?: true;
   /** The study counts on the base of the category (template r16b-v3.9 on): see `fixSignalStudyBaseV1`. */
   base?: "category_not_passing";
   /** Optional period, as ISO timestamps. Without it the whole corpus is the cut. */
@@ -198,7 +200,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     // was counted on: a recount asks nothing, so it counts the posts the finished study asked about, not the ones the
     // brand's lines would leave today.
     const carried = Object.fromEntries(["groups", "naming", "pool_roots", "pool_discovery_only_roots", "checks", "contrast_done", "lexicon_matched", "scope_lexicon",
-      "category_topics", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement", "market_provider", "market_confirmed", "market_local",
+      "category_topics", "scope_parent", "grouping", "motive_support", "motive_support_before_contrast", "market_pages", "market_placement", "market_provider", "market_confirmed", "market_local",
       "category_base"].flatMap(key => key in source.state ? [[key, source.state[key]]] : []));
     await client.query(`INSERT INTO signal_studies(id,workspace_id,base_map_id,configuration_id,lexicon_revision,name,methodology,subject,cut,step,state,cap_micro_usd,requested_by_user_id,receipt)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8::jsonb,$9::jsonb,'members_confirmed',$10::jsonb,$11,$12,$13::jsonb)`,
@@ -559,6 +561,26 @@ export async function matchSignalStudyScopeLexiconV1(database: Database, study: 
   return studyMatches(database, study.id);
 }
 /**
+ * Another part, when the cut asks for it (r16b-v3.10 on): the comments under a publication that names the category,
+ * added to the study's. The lexicon is the study's own when it has one, the brand's otherwise, and it is read against
+ * the publication the way it is read against a post. In pages, for the same reason as the lexicon. Returns how many
+ * posts the study holds.
+ */
+export async function matchSignalStudyParentV1(database: Database, study: SignalStudyV1, heartbeat: () => Promise<unknown> = async () => undefined, page = 4000): Promise<number> {
+  if (!study.cut.or_parent_names_category) return studyMatches(database, study.id);
+  const terms = [...new Set(study.cut.lexicon_terms?.length ? study.cut.lexicon_terms : (await studyConfiguration(database, study)).lexicon_terms)];
+  const last = terms.length ? await lastOrdinal(database, study) : 0;
+  for (let from = 0; from < last; from += page) {
+    await database.query(`INSERT INTO signal_study_lexicon_matches(study_id,root_id)
+      SELECT $1,item.root_id FROM signal_mass_labeling_items item JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id
+      WHERE item.workspace_id=$2 AND item.map_id=$3 AND item.ordinal>$4 AND item.ordinal<=$5
+        AND signal_mass_labeling_category_matches_v1(${SIGNAL_STUDY_PARENT_TEXT_SQL_V1},$6::text[]) ON CONFLICT DO NOTHING`,
+      [study.id, study.workspace_id, study.base_map_id, from, from + page, terms]);
+    await heartbeat();
+  }
+  return studyMatches(database, study.id);
+}
+/**
  * Second part, when the cut asks for it: the posts the reviewed map places in a topic of the category, added to the
  * study's. The map is read as people see it on the Topics page: the last round of the last finished listening loop,
  * members over its approval line or as the loop decided, with every correction and merge people made after it, which
@@ -634,7 +656,13 @@ export async function settleSignalStudyRunV1(database: Database, study: Pick<Sig
   });
 }
 
-type SourceRow = { root_id: string; input_digest: string; text: string; candidates?: string[] | null; ask_market?: boolean };
+type SourceRow = { root_id: string; input_digest: string; text: string; parent?: string | null; candidates?: string[] | null; ask_market?: boolean };
+/**
+ * The publication a comment replies to, over a mention aliased `mention`. It is read from the row the provider gave,
+ * where the importer keeps it: no column of the mention holds it yet. Only a comment has one: on a post the same field
+ * repeats the post itself.
+ */
+export const SIGNAL_STUDY_PARENT_TEXT_SQL_V1 = "CASE WHEN mention.content_type='comment' THEN NULLIF(btrim(mention.raw_metadata#>>'{row,context}'),'') END";
 /**
  * Source of the JEV passes of a study. `study_market_v1` (a study whose request named
  * its countries, from r16b-v3.8) asks the posts nobody places where their writer
@@ -651,6 +679,7 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
   const study = await getSignalStudyV1(database, plan.study_id);
   if (!study || study.workspace_id !== run.workspace_id) throw new Error("listening_plan_unavailable");
   const template = validateSignalStudyTemplateV1(study.methodology), cut = await cutOf(database, study, plan.planner === "study_market_v1" ? "ask" : "count");
+  const cut_rules = study.cut;
   const { axes, ids: axisIds } = await ensureSignalStudyAxesV1(database, study);
   const mode = cut.market ? signalStudyMarketModeV1(cut.market) : null;
   if (plan.planner === "study_market_v1" && (mode !== "chosen" || !axes.market || axisIds.market === undefined)) throw new Error("listening_plan_invalid");
@@ -663,6 +692,10 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
     ...(language === "en" ? motive.wording.en : motive.wording.original) })]));
   const motiveIds = new Map(motives.flatMap(motive => motive.question_id === null ? [] : [[motive.motive_key, motive.question_id] as const]));
   const fixed: SignalListeningAskedQuestionV1[] = [axes.direction, axes.target, axes.use];
+  // In a study that counts the thread every question is asked with the publication in front of the comment. Its
+  // questions say so, and so they are not the ones an earlier template asked: no answer of theirs is taken for these.
+  const parentSql = cut_rules.or_parent_names_category ? `,${SIGNAL_STUDY_PARENT_TEXT_SQL_V1} parent` : "";
+  const parentJoin = cut_rules.or_parent_names_category ? " JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id" : "";
   const fixedIds = new Map([[axes.direction.question_digest, axisIds.direction], [axes.target.question_digest, axisIds.target], [axes.use.question_digest, axisIds.use],
     ...(axes.market && axisIds.market !== undefined ? [[axes.market.question_digest, axisIds.market] as const] : [])]);
   const wanted = plan.planner === "study_market_v1" ? [axisIds.market!] : plan.planner === "study_axes_v1" ? [...fixedIds.values()] : [...motiveIds.values()];
@@ -674,21 +707,21 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
       for (;;) {
         const page = cut.params.length;
         const rows: SourceRow[] = plan.planner === "study_market_v1"
-          ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text,true ask_market FROM (${cut.sql}) included
-              JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
+          ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql},true ask_market FROM (${cut.sql}) included
+              JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
               WHERE included.ask_market AND ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`, [...cut.params, cursor, limit])).rows
           : plan.planner === "study_axes_v1"
-          ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${cut.market ? ",included.ask_market" : ""} FROM (${cut.sql}) included
-              JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
+          ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql}${cut.market ? ",included.ask_market" : ""} FROM (${cut.sql}) included
+              JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
               WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`, [...cut.params, cursor, limit])).rows
           // Motives are only asked where the first question found a direction.
-          : (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text,
+          : (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql},
               (SELECT array_agg(closest.motive_key ORDER BY closest.distance,closest.motive_key) FROM (
                 SELECT motive.motive_key,motive.centroid <=> embedding.embedding distance FROM signal_study_motives motive
                 WHERE motive.study_id=$${page + 3} AND motive.centroid IS NOT NULL AND motive.question_id IS NOT NULL AND embedding.embedding IS NOT NULL
                 ORDER BY 2,1 LIMIT $${page + 4}) closest) candidates
             FROM (${cut.sql}) included
-            JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
+            JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
             JOIN signal_listening_answers direction ON direction.question_id=$${page + 5} AND direction.root_id=item.root_id AND direction.workspace_id=$1
               AND direction.choice<>'none' AND ${signalStudyDirectionProbabilitySqlV1(template.rules)}>=COALESCE(($${page + 9}::jsonb->>direction.choice)::real,$${page + 8}::real) AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
             JOIN signal_listening_answers use_ ON use_.question_id=$${page + 6} AND use_.root_id=item.root_id AND use_.workspace_id=$1
@@ -719,7 +752,7 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
           if (!pending.length) continue;
           const questions = pending.map((question, index) => ({ ...question, request_key: `q${index}` }));
           items.push({ root_id: row.root_id, input_digest: row.input_digest, questions,
-            request: { model: template.model, state: row.text, questions: Object.fromEntries(questions.map(question => [question.request_key, question.wire])) } });
+            request: { model: template.model, state: signalStudyAskedTextV1(row.text, row.parent), questions: Object.fromEntries(questions.map(question => [question.request_key, question.wire])) } });
         }
         if (items.length) return items;
       }

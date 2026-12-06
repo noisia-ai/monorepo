@@ -227,8 +227,8 @@ test("a study made with r16b-v3.6 before it counted a market is counted again wi
     (error: { code?: string }) => error.code === "study_recount_questions_differ");
 });
 
-test("a study whose request names no template is made with the default one, r16b-v3.9", () => {
-  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1.version, "r16b-v3.9");
+test("a study whose request names no template is made with the default one, r16b-v3.10", () => {
+  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1.version, "r16b-v3.10");
   // The request falls back to that constant and to no other template.
   const source = readFileSync(new URL("./signal-study.ts", import.meta.url), "utf8");
   assert.match(source, /validateSignalStudyTemplateV1\(args\.template \?\? SIGNAL_STUDY_DEFAULT_TEMPLATE_V1\)/u);
