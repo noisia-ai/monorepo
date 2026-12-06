@@ -207,7 +207,7 @@ async function questionIds(client: Queryable, workspace_id: string, digests: str
 
 /** Queue a listening pass over the brand's current population. Only what the
  * cache does not hold will be asked. Nobody types a ceiling: without one, the pass
- * runs under twice what it is estimated to cost. A pass that reaches it stops with
+ * runs under three times what it is estimated to cost. A pass that reaches it stops with
  * what it answered, and the next pass asks only what is left. */
 export async function requestSignalListeningV1(args: Access & { cap_micro_usd?: number; idempotency_key: string }) {
   if (args.cap_micro_usd !== undefined && !isSignalSpendCeilingV1(args.cap_micro_usd)) fail("listening_cap_invalid", 422);

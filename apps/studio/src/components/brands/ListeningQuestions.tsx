@@ -60,7 +60,7 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
   const active = ["queued", "running"].includes(state.run?.status ?? "");
   const disabled = !state.can_edit || save.busy || active;
   const pending = estimate?.questions.reduce((sum, question) => sum + question.pending, 0) ?? 0;
-  // Nobody types a ceiling. The server sets one (twice the estimate) and a pass that reaches it stops with what it answered:
+  // Nobody types a ceiling. The server sets one (three times the estimate) and a pass that reaches it stops with what it answered:
   // the same button then asks what is left.
   const paused = state.run?.status === "cap_reached" && pending > 0;
   const edit = (id: string, change: Partial<DraftQuestion>) => setDraft(current => current.map(question => question.id === id ? { ...question, ...change } : question));

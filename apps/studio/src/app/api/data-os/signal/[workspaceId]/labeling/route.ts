@@ -1,5 +1,6 @@
 import { continueMassLabelingV1, enableMassLabelingProductV2, loadMassLabelingProductStatusV2, requestMassLabelingProductV2,
-  retryMassLabelingProductV2, signalAutomaticCeilingMicroUsdV1, signalWorkspaceFeatureEnabledV1 } from "@noisia/db";
+  retryMassLabelingProductV2, signalAutomaticCeilingMicroUsdV1, signalContinuedCeilingMicroUsdV1, signalWorkspaceFeatureEnabledV1,
+  SIGNAL_UNESTIMATED_CEILING_MICRO_USD_V1 } from "@noisia/db";
 import { pool } from "@/lib/db";
 import { studyLabelingProviderAvailableV2, studyLabelingRequestSchemaV2 } from "@/lib/data-os/signal-study-labeling-request";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../topics/_lib";
@@ -32,17 +33,21 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
       return topicResponse({ error: "mass_labeling_not_enabled" }, 409);
     if (body.action === "start") {
       if (!studyLabelingProviderAvailableV2()) return topicResponse({ error: "mass_labeling_provider_unavailable" }, 409);
-      // The person saw the estimate and started it. The ceiling is the server's: twice the estimate.
-      const cap_micro_usd = body.cap_micro_usd ?? signalAutomaticCeilingMicroUsdV1((await loadMassLabelingProductStatusV2(access)).estimated_micro_usd ?? 0);
+      // The person saw the estimate and started it. The ceiling is the server's: three times the estimate. A start that
+      // has no estimate to go by runs under a fixed ceiling with room, never under the least.
+      const estimated = body.cap_micro_usd === undefined ? (await loadMassLabelingProductStatusV2(access)).estimated_micro_usd : null;
+      const cap_micro_usd = body.cap_micro_usd ?? (estimated === null || estimated <= 0 ? SIGNAL_UNESTIMATED_CEILING_MICRO_USD_V1 : signalAutomaticCeilingMicroUsdV1(estimated));
       await enableMassLabelingProductV2({ ...access, cap_micro_usd });
       await requestMassLabelingProductV2({ ...access, map_id: body.map_id, idempotency_key: body.idempotency_key,
         cap_micro_usd, provider_available: studyLabelingProviderAvailableV2() });
     } else if (body.action === "continue") await continueMassLabelingV1({ ...access, run_id: body.run_id });
     else {
-      // A run that reached its ceiling goes on under a new one: what it spent, plus twice what is estimated to be left.
+      // A run that reached its ceiling goes on under a new one: what it spent, plus the larger of three times what is
+      // estimated to be left and the whole ceiling it started with.
       const run = (await loadMassLabelingProductStatusV2(access)).run;
       const cap_micro_usd = run?.id === body.run_id && run.paused && run.spent_micro_usd !== null
-        ? run.spent_micro_usd + signalAutomaticCeilingMicroUsdV1(run.remaining_micro_usd ?? 0) : undefined;
+        ? signalContinuedCeilingMicroUsdV1({ spent_micro_usd: run.spent_micro_usd, estimated_micro_usd: Number(run.estimated_micro_usd),
+          remaining_micro_usd: run.remaining_micro_usd ?? 0 }) : undefined;
       if (cap_micro_usd !== undefined) await enableMassLabelingProductV2({ ...access, cap_micro_usd });
       await retryMassLabelingProductV2({ ...access, run_id: body.run_id, ...(cap_micro_usd === undefined ? {} : { cap_micro_usd }) });
     }
