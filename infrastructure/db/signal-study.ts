@@ -716,9 +716,9 @@ type SourceRow = { root_id: string; input_digest: string; text: string; parent?:
 /**
  * The publication a comment replies to, over a mention aliased `mention`. It is read from the row the provider gave,
  * where the importer keeps it: no column of the mention holds it yet. Only a comment has one: on a post the same field
- * repeats the post itself.
+ * repeats the post itself. A comment is any of the names the importer keeps for one, the ones the monitoring reads.
  */
-export const SIGNAL_STUDY_PARENT_TEXT_SQL_V1 = "CASE WHEN mention.content_type='comment' THEN NULLIF(btrim(mention.raw_metadata#>>'{row,context}'),'') END";
+export const SIGNAL_STUDY_PARENT_TEXT_SQL_V1 = "CASE WHEN mention.content_type IN('comment','comments','comentario','comentarios') THEN NULLIF(btrim(mention.raw_metadata#>>'{row,context}'),'') END";
 /**
  * Source of the JEV passes of a study. `study_market_v1` (a study whose request named
  * its countries, from r16b-v3.8) asks the posts nobody places where their writer
