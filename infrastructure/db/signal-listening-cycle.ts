@@ -7,7 +7,9 @@ import {
   type SignalListeningAskedQuestionV1, type SignalListeningCatalogTopicV1, type SignalListeningConfigurationV1, type SignalListeningCycleEvidenceV1,
   type SignalListeningCyclePolicyV1, type SignalListeningItemV1, type SignalListeningOrphanGroupV1, type SignalListeningPairChoiceV1,
   type SignalListeningPlacementEvidenceV1, type SignalListeningPurityEvidenceV1, type SignalListeningThemeV1, type SignalTopicLocalizationV1,
+  type SignalCategoryBaseV1,
 } from "@noisia/query-engine";
+import { resolveSignalCategoryBaseV1 } from "./signal-category-focus";
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
@@ -360,11 +362,32 @@ const CATEGORY = `category AS MATERIALIZED (
     AND lexical.root_id=item.root_id AND lexical.matched
   WHERE item.workspace_id=$1 AND item.map_id=$2)`;
 
+/**
+ * The base a loop counts on, fixed the first time it is asked for and the same from then on: the mentions that left the
+ * category for the lines the brand had on at that moment, and the universe that says why. It is kept with the loop, so
+ * a line turned on or off while the loop runs does not change what its rounds are compared on.
+ */
+export async function fixSignalListeningCycleBaseV1(database: Database, cycle: SignalListeningCycleV1): Promise<SignalCategoryBaseV1> {
+  const kept = cycle.receipt?.base as SignalCategoryBaseV1 | undefined;
+  if (kept?.contract_version === "signal-category-base-v1") return kept;
+  const resolved = await resolveSignalCategoryBaseV1(database, { workspace_id: cycle.workspace_id, map_id: cycle.base_map_id, configuration_id: cycle.configuration_id,
+    lexicon_revision: cycle.lexicon_revision });
+  // Whoever writes first fixes it; a second writer reads what the first one kept.
+  const written = (await database.query<{ base: SignalCategoryBaseV1 }>(`UPDATE signal_listening_cycles SET receipt=receipt||jsonb_build_object('base',$2::jsonb),updated_at=now()
+    WHERE id=$1 AND NOT receipt ? 'base' RETURNING receipt->'base' base`, [cycle.id, JSON.stringify(resolved)])).rows[0]?.base
+    ?? (await database.query<{ base: SignalCategoryBaseV1 | null }>("SELECT receipt->'base' base FROM signal_listening_cycles WHERE id=$1", [cycle.id])).rows[0]?.base ?? resolved;
+  cycle.receipt = { ...cycle.receipt, base: written };
+  return written;
+}
+
 /** Measures a round without calling any provider: acceptance per topic, possible
  * twins, and roots about the category that no topic accepted. */
 export async function measureSignalListeningRoundV1(database: Database, cycle: SignalListeningCycleV1,
   /** With its catalog, the round is also measured against the domains of its topics. */
   round: Pick<SignalListeningRoundV1, "id" | "round_no"> & Partial<Pick<SignalListeningRoundV1, "catalog">>,
+  /** The base of the loop (`fixSignalListeningCycleBaseV1`). It is not optional: a round is never counted on the whole
+   * category only because nobody asked which mentions left it. */
+  categoryBase: SignalCategoryBaseV1,
   /** How the classifier shared out the posts of the pairs it was asked to settle in this round. */
   pair_choices: SignalListeningPairChoiceV1[] = [],
   /** The orphans placed in this round and the blind sample that decided which placements stay. */
@@ -475,6 +498,13 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
       SELECT (count(*) FILTER (WHERE decided_out))::int pair_decision,(count(*) FILTER (WHERE NOT decided_out AND answer_fell AND NOT under_floor))::int redefinition,
         (count(*) FILTER (WHERE NOT decided_out AND NOT answer_fell))::int topic_gone,(count(*) FILTER (WHERE NOT decided_out AND answer_fell AND under_floor))::int under_floor FROM why`,
       [...base, cycle.lexicon_revision, ...startedAt, underFloor])).rows[0] ?? null : null;
+    // The same count without the mentions that left the base of the loop.
+    const onBase = (await client.query<{ base_roots: number; orphan_roots: number; without_category_topic_roots: number; noise_orphans: number }>(`WITH ${VALID}, ${CATEGORY},
+      held AS (SELECT category.root_id,COALESCE(bool_or(valid.ok),false) placed,COALESCE(bool_or(valid.ok AND valid.topic_key=ANY($7::text[])),false) placed_in_category
+        FROM category LEFT JOIN valid USING(root_id) WHERE NOT category.root_id=ANY($6::uuid[]) GROUP BY 1)
+      SELECT count(*)::int base_roots,(count(*) FILTER (WHERE NOT placed))::int orphan_roots,(count(*) FILTER (WHERE NOT placed_in_category))::int without_category_topic_roots,
+        (count(*) FILTER (WHERE NOT placed AND root_id=ANY($8::uuid[])))::int noise_orphans FROM held`,
+      [...base, cycle.lexicon_revision, [...categoryBase.leaving_roots], keysOf(topic => topic.domain === "category" || topic.domain === "adjacent"), noise?.roots ?? []])).rows[0]!;
     await client.query("COMMIT");
     const evidence: SignalListeningCycleEvidenceV1 = { round: round.round_no, roots: population.roots, category_roots: population.category_roots,
       orphan_roots: population.orphan_roots, orphan_rate: population.category_roots ? population.orphan_roots / population.category_roots : null,
@@ -503,6 +533,12 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
           uncreated: { groups: uncreated.groups, roots: uncreated.roots.length, still_orphans: mechanisms.uncreated_orphans } },
         orphan_roots_without_noise: population.orphan_roots - mechanisms.noise_orphans,
         orphan_rate_without_noise: population.category_roots ? (population.orphan_roots - mechanisms.noise_orphans) / population.category_roots : null } : {}),
+      on_base: { universe: categoryBase.universe, base_roots: onBase.base_roots, orphan_roots: onBase.orphan_roots, orphan_rate: onBase.base_roots ? onBase.orphan_roots / onBase.base_roots : null,
+        ...(domains ? { without_category_topic_roots: onBase.without_category_topic_roots,
+          without_category_topic_rate: onBase.base_roots ? onBase.without_category_topic_roots / onBase.base_roots : null } : {}),
+        ...(mechanisms && noise ? { orphan_roots_without_noise: onBase.orphan_roots - onBase.noise_orphans,
+          orphan_rate_without_noise: onBase.base_roots ? (onBase.orphan_roots - onBase.noise_orphans) / onBase.base_roots : null } : {}) },
+      stop_base: categoryBase.universe.base,
       ...(placed?.placement ? { placement: placed.placement } : {}), ...(placed?.purity ? { purity: placed.purity } : {}) };
     await database.query("UPDATE signal_listening_rounds SET evidence=$2::jsonb,step='measured',updated_at=now() WHERE id=$1 AND step='asked'", [round.id, JSON.stringify(evidence)]);
     return evidence;
@@ -530,7 +566,9 @@ export async function listSignalListeningOrphanRootsV1(database: Database, cycle
  * does, no round follows: this counts them into the evidence of the round the loop ends on, without asking anything.
  * Only the counts of what was set aside and the orphans without noise change; the rest of the evidence stays as measured.
  */
-export async function refreshSignalListeningSetAsideV1(database: Database, cycle: SignalListeningCycleV1, round: Pick<SignalListeningRoundV1, "id" | "round_no">) {
+export async function refreshSignalListeningSetAsideV1(database: Database, cycle: SignalListeningCycleV1, round: Pick<SignalListeningRoundV1, "id" | "round_no">,
+  /** The base of the loop: the count without noise is refreshed on it too. */
+  categoryBase: SignalCategoryBaseV1) {
   if (!cycle.policy.definition_check) return null;
   const client = await database.connect();
   try {
@@ -549,19 +587,25 @@ export async function refreshSignalListeningSetAsideV1(database: Database, cycle
       return { groups: groups.length, roots: [...new Set(groups.flat())] };
     };
     const noise = setAside(group => group.disposition === "noise" && group.applied), uncreated = setAside(group => !group.applied && reasons.has(group.reason ?? ""));
-    const counted = (await client.query<{ category_roots: number; orphan_roots: number; noise_orphans: number; uncreated_orphans: number }>(`WITH ${VALID}, ${CATEGORY},
-      held AS (SELECT category.root_id,EXISTS(SELECT 1 FROM valid WHERE valid.root_id=category.root_id AND valid.ok) placed FROM category)
+    const counted = (await client.query<{ category_roots: number; orphan_roots: number; noise_orphans: number; uncreated_orphans: number; base_roots: number; base_orphans: number; base_noise_orphans: number }>(`WITH ${VALID}, ${CATEGORY},
+      held AS (SELECT category.root_id,EXISTS(SELECT 1 FROM valid WHERE valid.root_id=category.root_id AND valid.ok) placed,NOT category.root_id=ANY($8::uuid[]) in_base FROM category)
       SELECT count(*)::int category_roots,(count(*) FILTER (WHERE NOT placed))::int orphan_roots,(count(*) FILTER (WHERE NOT placed AND root_id=ANY($6::uuid[])))::int noise_orphans,
-        (count(*) FILTER (WHERE NOT placed AND root_id=ANY($7::uuid[])))::int uncreated_orphans FROM held`,
-      [cycle.workspace_id, cycle.base_map_id, round.id, cycle.policy.approval, cycle.lexicon_revision, noise.roots, uncreated.roots])).rows[0];
+        (count(*) FILTER (WHERE NOT placed AND root_id=ANY($7::uuid[])))::int uncreated_orphans,(count(*) FILTER (WHERE in_base))::int base_roots,
+        (count(*) FILTER (WHERE in_base AND NOT placed))::int base_orphans,(count(*) FILTER (WHERE in_base AND NOT placed AND root_id=ANY($6::uuid[])))::int base_noise_orphans FROM held`,
+      [cycle.workspace_id, cycle.base_map_id, round.id, cycle.policy.approval, cycle.lexicon_revision, noise.roots, uncreated.roots, [...categoryBase.leaving_roots]])).rows[0];
     if (!counted) { await client.query("ROLLBACK"); return null; }
     const patch = { set_aside: { noise: { groups: noise.groups, roots: noise.roots.length, still_orphans: counted.noise_orphans },
         uncreated: { groups: uncreated.groups, roots: uncreated.roots.length, still_orphans: counted.uncreated_orphans } },
       orphan_roots_without_noise: counted.orphan_roots - counted.noise_orphans,
       orphan_rate_without_noise: counted.category_roots ? (counted.orphan_roots - counted.noise_orphans) / counted.category_roots : null, set_aside_counted_after_review: true };
-    await client.query("UPDATE signal_listening_rounds SET evidence=COALESCE(evidence,'{}'::jsonb)||$2::jsonb,updated_at=now() WHERE id=$1", [round.id, JSON.stringify(patch)]);
+    // On the base, only what the review changed: the count without noise. The rest of that count stays as measured.
+    const onBase = { orphan_roots_without_noise: counted.base_orphans - counted.base_noise_orphans,
+      orphan_rate_without_noise: counted.base_roots ? (counted.base_orphans - counted.base_noise_orphans) / counted.base_roots : null };
+    await client.query(`UPDATE signal_listening_rounds SET evidence=COALESCE(evidence,'{}'::jsonb)||$2::jsonb
+        ||CASE WHEN evidence ? 'on_base' THEN jsonb_build_object('on_base',(evidence->'on_base')||$3::jsonb) ELSE '{}'::jsonb END,updated_at=now() WHERE id=$1`,
+      [round.id, JSON.stringify(patch), JSON.stringify(onBase)]);
     await client.query("COMMIT");
-    return patch;
+    return { ...patch, on_base: onBase };
   } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
   finally { client.release(); }
 }

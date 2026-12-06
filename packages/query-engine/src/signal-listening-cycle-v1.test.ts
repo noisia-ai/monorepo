@@ -696,3 +696,22 @@ test("a control that reads very differently on the same posts in two rounds is m
   assert.deepEqual([...marked], [["support", { shared: 15, yes_before: 14, yes_now: 4 }]]);
   assert.equal(signalListeningUnstableReadingsV1({ rule: undefined, now: new Map([["support", reading(4)]]), before: new Map([["support", reading(14)]]) }).size, 0);
 });
+
+test("where a line is applied, stagnation is read on the base of the loop, and only when both rounds carry it", () => {
+  const universe = { base: "category_not_passing" as const } as never;
+  const onBase = (round: number, whole: number, base: number, stop_base: "category" | "category_not_passing" = "category_not_passing") => ({ ...evidence(round, whole, 0.05), without_category_topic_rate: whole,
+    on_base: { universe, base_roots: 100, orphan_roots: Math.round(base * 100), orphan_rate: base, without_category_topic_roots: Math.round(base * 100), without_category_topic_rate: base }, stop_base });
+  const reason = (current: SignalListeningCycleEvidenceV1, previous: SignalListeningCycleEvidenceV1) => decideSignalListeningCycleStopV1({ policy, current, previous, map_changed: true }).reason;
+  // The whole category moved by ten points because articles that only name it found a topic; the base did not move: that is stagnation.
+  assert.equal(reason(onBase(2, 0.4, 0.5), onBase(1, 0.5, 0.502)), "stagnation");
+  // The whole category did not move and the base did: the loop goes on.
+  assert.equal(reason(onBase(2, 0.5, 0.4), onBase(1, 0.502, 0.5)), "continue");
+  // A loop whose base is the whole category is read on the whole category, as before, whatever its count on the base says.
+  assert.equal(reason(onBase(2, 0.4, 0.5, "category"), onBase(1, 0.5, 0.502, "category")), "continue");
+  // A round without the count on the base cannot be compared on it: the whole category is compared.
+  const { on_base: _none, stop_base: _base, ...before } = onBase(1, 0.5, 0.502);
+  assert.equal(reason(onBase(2, 0.4, 0.5), before as never), "continue");
+  // A loop that compares orphans, not posts without a category topic, reads the orphans of the base.
+  const { improvement_on: _on, ...stop } = policy.stop;
+  assert.equal(decideSignalListeningCycleStopV1({ policy: { ...policy, stop }, current: onBase(2, 0.4, 0.5), previous: onBase(1, 0.5, 0.502), map_changed: true }).reason, "stagnation");
+});

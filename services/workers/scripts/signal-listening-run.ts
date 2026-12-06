@@ -77,6 +77,11 @@ async function cycleStatus(cycle_id: string) {
         orphan_rate: round.evidence.orphan_rate, orphan_roots_probable: round.evidence.orphan_roots_probable ?? null,
         orphan_rate_probable: round.evidence.orphan_rate_probable ?? null, twin_pairs: round.evidence.twins.length, twin_roots: round.evidence.twin_roots,
         twin_root_rate: round.evidence.twin_root_rate,
+        // The same count on the base of the loop, and the base the decision to stop was made on.
+        on_base: round.evidence.on_base ? { base: round.evidence.on_base.universe.base, exclusion: round.evidence.on_base.universe.exclusion, skipped: round.evidence.on_base.universe.exclusion_skipped,
+          base_roots: round.evidence.on_base.base_roots, orphan_roots: round.evidence.on_base.orphan_roots, orphan_rate: round.evidence.on_base.orphan_rate,
+          without_category_topic_rate: round.evidence.on_base.without_category_topic_rate ?? null, orphan_rate_without_noise: round.evidence.on_base.orphan_rate_without_noise ?? null } : null,
+        stop_base: round.evidence.stop_base ?? null,
         pairs_for_the_classifier: state.cycle.policy.twin.choice_coapproval === undefined ? null
           : round.evidence.twins.filter(pair => pair.coapproval >= state.cycle.policy.twin.choice_coapproval!).length,
         // Topic keys are generic English slugs; no post text is printed.

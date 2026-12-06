@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { markSignalListeningTestedGroupsV1, signalListeningBaseConfigurationV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
+import { markSignalListeningTestedGroupsV1, signalCategoryBaseV1, signalListeningBaseConfigurationV1, SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
 import { readSignalListeningUnderFloorV1 } from "./signal-listening-edits";
 import { beginSignalListeningRewriteV1, createSignalListeningDefinitionSourceV1, readSignalListeningTestedGroupsV1, recordSignalListeningRewriteV1, refreshSignalListeningSetAsideV1, setAsideSignalListeningCycleV1,
   signalListeningCarriedClosingMergesV1 } from "./signal-listening-cycle";
@@ -120,22 +120,29 @@ test("what the last review of a loop set aside is counted into the round it ends
         { groups: [{ group_key: "orphans_1", disposition: "noise", applied: true }, { group_key: "orphans_2", disposition: "new", applied: true }], members: { orphans_1: ["n1", "n2", "n3"] } },
         { groups: [{ group_key: "orphans_1", disposition: "new", applied: false, reason: "undescribable" }, { group_key: "orphans_2", disposition: "outside", applied: false, reason: "too_small_to_validate" },
           { group_key: "orphans_3", disposition: "new", applied: false, reason: "target_unknown" }], members: { orphans_1: ["u1", "u2"], orphans_2: ["u3"], orphans_3: ["x1"] } }]
-      : sql.includes("FROM held") ? [{ category_roots: 1000, orphan_roots: 600, noise_orphans: 2, uncreated_orphans: 3 }] : [];
+      : sql.includes("FROM held") ? [{ category_roots: 1000, orphan_roots: 600, noise_orphans: 2, uncreated_orphans: 3, base_roots: 800, base_orphans: 450, base_noise_orphans: 1 }] : [];
     return { rows, rowCount: rows.length || 1 };
   };
   const database = { query, connect: async () => ({ query, release: () => undefined }) } as never;
-  const patch = await refreshSignalListeningSetAsideV1(database, cycle, { id: "r2", round_no: 2 });
+  // The base of the loop: two long articles left the category.
+  const base = signalCategoryBaseV1({ lines: { lines: { "article:long": 0.9 }, skipped: {}, activation_digest: "sha256:activation" }, mentions: ["x1", "x2"].map(root_id =>
+    ({ root_id, content_type: "article", label: "passing" as const, chosen_probability: 0.99, reading: { long: true, current: true } })) });
+  const { on_base, ...patch } = (await refreshSignalListeningSetAsideV1(database, cycle, { id: "r2", round_no: 2 }, base))!;
   assert.deepEqual(patch, { set_aside: { noise: { groups: 1, roots: 3, still_orphans: 2 }, uncreated: { groups: 2, roots: 3, still_orphans: 3 } },
     orphan_roots_without_noise: 598, orphan_rate_without_noise: 0.598, set_aside_counted_after_review: true });
+  // On the base, the same count: its orphans without the ones sent to noise, over the mentions of the base.
+  assert.deepEqual(on_base, { orphan_roots_without_noise: 449, orphan_rate_without_noise: 449 / 800 });
   const counted = sent.find(call => call.sql.includes("FROM held"))!;
-  assert.deepEqual(counted.params.slice(5), [["n1", "n2", "n3"], ["u1", "u2", "u3"]], "a group without a destination for another reason is not counted as uncreated");
+  assert.deepEqual(counted.params.slice(5), [["n1", "n2", "n3"], ["u1", "u2", "u3"], ["x1", "x2"]], "a group without a destination for another reason is not counted as uncreated");
   // Only those counts are added to the evidence of the round: the rest stays as it was measured, and nothing is asked.
   const update = sent.find(call => call.sql.startsWith("UPDATE signal_listening_rounds SET evidence=COALESCE(evidence,'{}'::jsonb)||"))!;
-  assert.deepEqual([update.params[0], JSON.parse(update.params[1] as string)], ["r2", patch]);
+  assert.deepEqual([update.params[0], JSON.parse(update.params[1] as string), JSON.parse(update.params[2] as string)], ["r2", patch, on_base]);
+  // The count on the base is merged into the one the round measured, not written over it; a round measured before there was one gets none.
+  assert.match(update.sql, /CASE WHEN evidence \? 'on_base' THEN jsonb_build_object\('on_base',\(evidence->'on_base'\)\|\|\$3::jsonb\) ELSE '\{\}'::jsonb END/u);
   assert.equal(sent.some(call => /signal_listening_runs/u.test(call.sql)), false);
   // A loop stored before the rule keeps the evidence it measured.
   const { definition_check: _rule, ...older } = SIGNAL_LISTENING_CYCLE_POLICY_V1;
-  assert.equal(await refreshSignalListeningSetAsideV1(database, { ...(cycle as object), policy: older } as never, { id: "r2", round_no: 2 }), null);
+  assert.equal(await refreshSignalListeningSetAsideV1(database, { ...(cycle as object), policy: older } as never, { id: "r2", round_no: 2 }, base), null);
 });
 
 test("a rewrite charges its reserve with the mark of its attempt, and its storing settles the reserve to what it cost", async () => {

@@ -3,6 +3,7 @@ import type { JevQuestionV1 } from "./signal-mention-facets-jev-v1";
 import { MASS_LABELING_JEV_WIRES_V2 } from "./signal-mass-labeling-jev-v2";
 import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
 import { signalWorkspaceEmbeddingDigestV1 as digest } from "./signal-workspace-embeddings-v1";
+import type { SignalCategoryUniverseV1 } from "./signal-category-focus-v1";
 
 /**
  * Closed discovery loop: after JEV answers, the map is measured without any
@@ -275,6 +276,18 @@ export type SignalListeningCycleEvidenceV1 = {
   /** The orphans without the ones a review sent to noise. `orphan_roots` counts them, as it always did: this is given
    * beside it so that sending posts to noise can never lower the figure unseen. */
   orphan_roots_without_noise?: number; orphan_rate_without_noise?: number | null;
+  /**
+   * The same count on the base of the loop: the category without the mentions the classifier is sure only name it in
+   * passing, for the kinds of text the brand turned a line on. Every figure above is on the whole category, as it always
+   * was; these are given beside them, with the universe that says what left and why. The base is fixed when the loop
+   * starts and is the same in every round, also if the brand's lines change meanwhile. With no line applied the base is
+   * the whole category and the two counts are the same.
+   */
+  on_base?: { universe: SignalCategoryUniverseV1; base_roots: number; orphan_roots: number; orphan_rate: number | null;
+    without_category_topic_roots?: number; without_category_topic_rate?: number | null;
+    orphan_roots_without_noise?: number; orphan_rate_without_noise?: number | null };
+  /** The base the decision to go on or stop was made on in this round: `category_not_passing` when a line is applied. */
+  stop_base?: SignalCategoryUniverseV1["base"];
   placement?: SignalListeningPlacementEvidenceV1;
   purity?: SignalListeningPurityEvidenceV1;
 };
@@ -365,8 +378,16 @@ export function decideSignalListeningCycleStopV1(args: { policy: SignalListening
   // rounds must carry it; otherwise the orphans are compared, as in loops before it existed.
   const onCategory = policy.stop.improvement_on === "without_category_topic" && typeof current.without_category_topic_rate === "number"
     && typeof previous?.without_category_topic_rate === "number";
-  const before = onCategory ? previous!.without_category_topic_rate! : previous?.orphan_rate ?? null;
-  const now = onCategory ? current.without_category_topic_rate! : current.orphan_rate;
+  // Where a line is applied, progress is read on the base, which is what the goal for mentions without a topic is set
+  // on: a mention the classifier is sure only names the category in passing is not one the map is missing a topic for.
+  // Both rounds must carry the count on the same base; otherwise the whole category is compared, as before.
+  const onBase = current.stop_base === "category_not_passing" && previous?.stop_base === "category_not_passing" && current.on_base && previous.on_base
+    && (onCategory ? typeof current.on_base.without_category_topic_rate === "number" && typeof previous.on_base.without_category_topic_rate === "number"
+      : current.on_base.orphan_rate !== null && previous.on_base.orphan_rate !== null) ? { current: current.on_base, previous: previous.on_base } : null;
+  const before = onBase ? (onCategory ? onBase.previous.without_category_topic_rate! : onBase.previous.orphan_rate!)
+    : onCategory ? previous!.without_category_topic_rate! : previous?.orphan_rate ?? null;
+  const now = onBase ? (onCategory ? onBase.current.without_category_topic_rate! : onBase.current.orphan_rate!)
+    : onCategory ? current.without_category_topic_rate! : current.orphan_rate;
   if (previous && before !== null && previous.twin_root_rate !== null
     && before - now < policy.stop.min_improvement
     && previous.twin_root_rate - current.twin_root_rate < policy.stop.min_improvement) return { stop: true, reason: "stagnation" };
