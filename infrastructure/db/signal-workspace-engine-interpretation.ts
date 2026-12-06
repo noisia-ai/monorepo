@@ -105,6 +105,25 @@ async function lockedCall(c:PoolClient,id:string,token:string){
  const row=(await c.query<Row>(`${rowSQL} AND id=$1::uuid FOR UPDATE`,[id])).rows[0]!;
  if(row.attempt_token!==token)return fail('workspace_engine_interpretation_attempt_conflict');return row;
 }
+/**
+ * What a change of day does to a call that was reserved before it and is sent after it.
+ *
+ * A run of the product (discovery, or a brand labeled in bulk) that already began is not stopped by midnight: it goes on,
+ * and what it is about to send is counted against the budget of the day it is sent on. The budget of a day decides what
+ * that day can pay for; it does not take away the authority of a run that started the day before. The classic engine
+ * keeps its daily authority: there a call that crosses the day still stops.
+ */
+export function signalInterpretationDayChangeV1(args:{today:string;budget_date:string;product_run:boolean}):'same_day'|'carries_over'|'authority_expired'{
+ return args.today===args.budget_date?'same_day':args.product_run?'carries_over':'authority_expired';
+}
+/**
+ * Whether the budget of the day has no room for what is about to be sent. The spend of the day already counts the
+ * reserve of a call reserved today; the reserve of a call carried over from the day before is added to it. A day that is
+ * full pauses the run: it keeps what it paid for and goes on when a day has room.
+ */
+export function signalInterpretationDayIsFullV1(args:{day_spent:number;carried_reserve:number;daily_cap:number}):boolean{
+ return args.day_spent+args.carried_reserve>args.daily_cap;
+}
 // A sealed editorial grant expires independently of the lease. Diagnose only a
 // DB-clock-proven expiry; malformed or unrelated DB failures remain failures.
 // Call after idempotent receipt lookup, only before a new reservation or send.
@@ -262,13 +281,15 @@ export async function markSignalWorkspaceEngineInterpretationSentV1(args:{databa
   const admission=await assertSignalWorkspaceInterpretationAdmissionWithClientV1(c,{execution_id:row.catalog_execution_id,admission_operation_id:row.admission?.operation_id});
   if(!admission)await assertEditorialAdmission(c,run.interpretation_revision);
   const today=(await c.query<{date:string}>("SELECT to_char(clock_timestamp() AT TIME ZONE $1,'YYYY-MM-DD') date",[row.budget_timezone])).rows[0]!.date;
-  if(today!==row.budget_date&&(!('discovery_population' in run.input_snapshot || 'mass_labeling_product' in run.input_snapshot)||row.budget_daily_cap_micro_usd!==null))return fail('workspace_engine_interpretation_daily_authority_expired');
+  const dayChange=signalInterpretationDayChangeV1({today,budget_date:row.budget_date,product_run:'discovery_population' in run.input_snapshot || 'mass_labeling_product' in run.input_snapshot});
+  if(dayChange==='authority_expired')return fail('workspace_engine_interpretation_daily_authority_expired');
   const spent=(await c.query<{run_spent:string;day_spent:string}>(`SELECT
    COALESCE(sum(${exposureSQL}) FILTER(WHERE catalog_execution_id=$1::uuid),0)::text run_spent,
    COALESCE(sum(${exposureSQL}) FILTER(WHERE budget_date=$3::date),0)::text day_spent
    FROM engine_cost_events WHERE workspace_contract='workspace-engine-interpretation-v1' AND actor_user_id=$2::uuid`,[row.catalog_execution_id,row.actor_user_id,today])).rows[0]!;
   if(run.input_snapshot.claude_cap_micro_usd!==null&&natural(spent.run_spent)>natural(run.input_snapshot.claude_cap_micro_usd))return fail('workspace_engine_interpretation_run_cap_exceeded');
-  if(row.budget_daily_cap_micro_usd!==null&&natural(spent.day_spent)>natural(row.budget_daily_cap_micro_usd))return fail('workspace_engine_interpretation_daily_cap_exceeded');
+  if(row.budget_daily_cap_micro_usd!==null&&signalInterpretationDayIsFullV1({day_spent:natural(spent.day_spent),carried_reserve:dayChange==='carries_over'?natural(row.reserved_micro_usd):0,
+   daily_cap:natural(row.budget_daily_cap_micro_usd)}))return fail('workspace_engine_interpretation_daily_cap_exceeded');
   await c.query("UPDATE engine_cost_events SET call_state='in_flight',sent_at=clock_timestamp() WHERE id=$1::uuid",[row.id]);
   return{call:view({...row,call_state:'in_flight'}),send_authorized:true};
  });
