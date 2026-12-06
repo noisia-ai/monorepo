@@ -370,9 +370,21 @@ export async function loadBrandEngagementV1(args: Scope & { engagement_id: strin
 }
 
 /**
- * Records that a study started from this brief, at the revision it read. The
- * brief must be approved at that revision, and the study must belong to a
- * workspace of the same brand. A study is linked once.
+ * Which revision of a brief a study may start from. A brief is shared for the client to approve, or the work goes on
+ * without the approval: a study is not held back by it. What a study does need is to say which text it read, so it
+ * starts from the revision that was approved, or from the one on screen now, and not from one in between that
+ * nobody is looking at. An archived brief starts nothing.
+ */
+export function brandBriefRevisionForStudyV1(engagement: Pick<BrandEngagementV1, "status" | "approved_revision" | "revision">, revision: number):
+  "ok" | "engagement_archived" | "engagement_revision_conflict" {
+  if (engagement.status === "archived") return "engagement_archived";
+  return Number.isInteger(revision) && revision >= 1 && (revision === engagement.approved_revision || revision === engagement.revision)
+    ? "ok" : "engagement_revision_conflict";
+}
+/**
+ * Records that a study started from this brief, at the revision it read: the
+ * approved one or the latest. The study must belong to a workspace of the same
+ * brand. A study is linked once.
  */
 export async function linkStudyToBrandEngagementV1(args: Scope & { engagement_id: string; study_id: string; brief_revision: number }) {
   return transaction(args.database, async client => {
@@ -386,8 +398,9 @@ export async function linkStudyToBrandEngagementV1(args: Scope & { engagement_id
     const revision = (await client.query(
       "SELECT 1 FROM brand_engagement_brief_revisions WHERE engagement_id=$1::uuid AND revision=$2", [row.id, args.brief_revision])).rows[0];
     if (!revision) fail("engagement_revision_conflict");
-    // A study starts from what a person signed off: the approved revision of an approved brief.
-    if (row.status !== "approved" || row.approved_revision !== args.brief_revision) fail("engagement_not_approved");
+    // The approval of the brief does not hold a study back; the revision has to be the approved one or the latest.
+    const allowed = brandBriefRevisionForStudyV1({ status: row.status, approved_revision: row.approved_revision, revision: row.revision ?? 0 }, args.brief_revision);
+    if (allowed !== "ok") fail(allowed);
     const inserted = await client.query(
       `INSERT INTO brand_engagement_studies (study_id, engagement_id, brief_revision, created_by_user_id)
        VALUES ($1::uuid,$2::uuid,$3,$4::uuid) ON CONFLICT (study_id) DO NOTHING`,

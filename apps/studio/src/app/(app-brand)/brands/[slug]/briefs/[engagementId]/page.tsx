@@ -116,7 +116,9 @@ export default async function BrandBriefPage({ params }: { params: Promise<{ slu
       </AdminResourceSection>
 
       <AdminResourceSection
-        actions={engagement.status === "approved" ? (
+        // A study can start from a brief nobody approved yet: the approval does not hold the work back. Only an archived
+        // brief, or one with nothing written, offers no study.
+        actions={engagement.status !== "archived" && engagement.revision >= 1 ? (
           <Link className="admin-button" href={`${appBrandPath(brand.slug, "knowledge-setup")}?brief=${engagement.id}`} prefetch={false}>
             {t("studies.start")}<ArrowRight aria-hidden size={14} />
           </Link>

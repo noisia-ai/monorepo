@@ -5147,6 +5147,7 @@
       "brief": "Arranca de un encargo",
       "briefNone": "Sin encargo",
       "briefOption": "{title} · revisión {revision}",
+      "briefOptionDraft": "{title} · revisión {revision} · sin aprobar",
       "help": "El estudio corre solo de principio a fin. Uno como éste ha costado cerca de USD 2. Si el gasto llega a USD 20 se pausa solo, con lo pagado guardado, y lo continúas con un clic.",
       "name": "Nombre del estudio",
       "kind": "El sujeto es",
