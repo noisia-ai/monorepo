@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { formatEmbeddingMicroUsd } from "@/lib/data-os/workspace-corpus-embeddings-ui";

@@ -22,4 +22,6 @@ test("classification requests preserve one request identity and reject client-su
   for (const cap_micro_usd of [0, -1, NaN, Infinity, 0.1]) {
     assert.equal(studyLabelingRequestSchemaV2.safeParse({ ...input, cap_micro_usd }).success, false);
   }
+  // Nobody types a ceiling: the screen sends the start without one and the server sets it.
+  assert.equal(studyLabelingRequestSchemaV2.safeParse({ action: "start", map_id: id, idempotency_key: id }).success, true);
 });

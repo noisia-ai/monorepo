@@ -678,8 +678,7 @@ export function AcquisitionPlanManager({
     }
     const sourceKey=String(form.get("source_key")??"");
     const evidenceClass=String(form.get("query_evidence_class")??"");
-    const operatorConfirmed=form.get("operator_confirmed")==="on";
-    if(!operatorConfirmed){setError(t("errors.evidenceConfirmation"));return;}
+    // Choosing how the file relates to its query is the statement: no box is ticked on top of it.
     const queryRef=String(form.get("query_ref")??"");
     const [querySourceKey,queryVersionRaw]=queryRef.split(":");
     const queryVersion=Number(queryVersionRaw);
@@ -1041,7 +1040,6 @@ export function ImportForm({allowContentRevisions=false,canCancelUpload,onCancel
       <label className="semantic-resolution-flight__confirmation"><input checked={evidenceClass==="unavailable"} name="query_evidence_class" onChange={()=>setEvidenceClass("unavailable")} type="radio" value="unavailable"/><span><strong>{t("queryEvidence.unavailable")}</strong><small>{t("queryEvidence.unavailableHelp")}</small></span></label>
       {evidenceClass==="unavailable"?<label className="workspace-field"><span>{t("queryEvidence.reason")}</span><select className="workspace-control" defaultValue={simple ? "source_context_unavailable" : "provider_did_not_embed_query"} name="unavailable_reason" required><option value="historical_export">{t("queryEvidence.reasons.historical_export")}</option><option value="provider_did_not_embed_query">{t("queryEvidence.reasons.provider_did_not_embed_query")}</option><option value="source_context_unavailable">{t("queryEvidence.reasons.source_context_unavailable")}</option><option value="other">{t("queryEvidence.reasons.other")}</option></select></label>:null}
     </fieldset></details>
-    <label className="semantic-resolution-flight__confirmation"><input name="operator_confirmed" required type="checkbox"/><span>{evidenceClass==="unavailable"?t(simple ? "manualImport.confirmUnavailable" : "queryEvidence.confirmUnavailable"):t("queryEvidence.confirmAttested")}</span></label>
     {!readyForImport?<div className="admin-acquisition__blockers" role="status"><WarningCircle aria-hidden size={17}/><div><strong>{t("importReadiness.blockedTitle")}</strong><p>{t("importReadiness.blockedBody")}</p></div></div>:null}
     <label className="workspace-field"><span>{t("fields.file")}</span><input accept=".csv,text/csv" className="workspace-control workspace-control--file" disabled={!readyForImport} name="file" required type="file"/><small>{t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}</small></label>
     <div className="admin-acquisition__period-grid"><label className="workspace-field"><span>{t("fields.captureStart")}</span><input className="workspace-control" defaultValue={defaults?.start??""} name="period_start" required type="date"/></label><label className="workspace-field"><span>{t("fields.captureEnd")}</span><input className="workspace-control" defaultValue={defaults?.end??""} name="period_end" required type="date"/></label></div>

@@ -49,12 +49,14 @@ test("a correction of the map is one of three operations, with or without the re
   assert.equal(listeningMapEditSchemaV1.safeParse({ operation: "remove_label", topic_key: "price", root_id, extra: 1 }).success, false);
 });
 
-test("a study is created with its subject and a cap that can pay for all its steps", () => {
+test("a study is created with its subject; its ceiling is the server's to set", () => {
   const subject = { kind: "category", name: "sparkling water", category: "sparkling water", own_brand: "Brand One", competitors: ["Brand Two"], alternatives: [] };
   const key = "00000000-0000-4000-8000-000000000001";
   assert.equal(studyCreateInputSchemaV1.safeParse(mfpIntent({ name: "T&B", subject, cap_micro_usd: 6_000_000 }, "POST", key).body).success, true);
   assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject, cap_micro_usd: 6_000_000 }).success, false, "a study without a request key could be created twice");
-  assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject, cap_micro_usd: 5_999_999, idempotency_key: key }).success, false);
+  // The form sends no ceiling, and there is no least amount for a caller that names one.
+  assert.equal(studyCreateInputSchemaV1.safeParse(mfpIntent({ name: "T&B", subject }, "POST", key).body).success, true);
+  assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject, cap_micro_usd: 5_999_999, idempotency_key: key }).success, true);
   assert.equal(studyCreateInputSchemaV1.safeParse({ name: "T&B", subject: { ...subject, kind: "other" }, cap_micro_usd: 6_000_000, idempotency_key: key }).success, false);
   // Studio does not name the countries of a study: they are the brand's, so a market that is not the brand's still stops it.
   // Naming them is an operator's choice; a form that filled the field would switch that stop off without anyone choosing it.

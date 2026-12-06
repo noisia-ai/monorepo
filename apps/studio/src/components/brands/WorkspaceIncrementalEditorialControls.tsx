@@ -15,16 +15,18 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
   onSubmit: (body: WorkspaceIncrementalEditorialRequest) => Promise<unknown>;
 }) {
   const t = useTranslations("AdminWorkspace.topics.analysis.incrementalEditorial"), locale = useLocale();
-  const [edited, setEdited] = useState<{ identity: string; value: string } | null>(null);
   const [quoted, setQuoted] = useState<{ identity: string; quote: IncrementalEditorialQuote } | null>(null);
-  const [confirmed, setConfirmed] = useState<string | null>(null);
   const [quoting, setQuoting] = useState(false), [quoteError, setQuoteError] = useState(false);
   const quoteSequence = useRef(0);
   const quoteController = useRef<AbortController | null>(null);
   useEffect(() => () => { quoteController.current?.abort(); }, []);
+  // What to do after a render when a quote is wanted. It is set further down, where what is needed to ask for one is known,
+  // and it is called here because every hook has to come before the first return.
+  const autoQuote = useRef<(() => void) | null>(null);
+  useEffect(() => { autoQuote.current?.(); });
   useEffect(() => {
     if (!quoted) return;
-    const timer = setTimeout(() => { setQuoted(null); setConfirmed(null); }, Math.max(0, Date.parse(quoted.quote.expires_at) - Date.now()));
+    const timer = setTimeout(() => { setQuoted(null); }, Math.max(0, Date.parse(quoted.quote.expires_at) - Date.now()));
     return () => clearTimeout(timer);
   }, [quoted]);
   const state = status.incremental_editorial;
@@ -39,7 +41,8 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
     admission?.evidence_plan_artifact_id, admission?.history_cut_digest, admission?.target_unit_digest,
     authorization?.maximum_grant_micro_usd, authorization?.maximum_admission_not_after,
     renewal?.execution_id, renewal?.expected_admission_operation_id]);
-  const cap = edited?.identity === identity ? edited.value : (authorization?.maximum_grant_micro_usd===null?"":embeddingCapUsdInput(String(authorization?.maximum_grant_micro_usd ?? 0)));
+  // Nobody types a ceiling: the interpretation runs under the most its policy grants.
+  const cap = authorization?.maximum_grant_micro_usd===null?"":embeddingCapUsdInput(String(authorization?.maximum_grant_micro_usd ?? 0));
   const parsed = parseEmbeddingCapMicroUsd(cap), amount = parsed !== null && BigInt(parsed) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(parsed) : null;
   const optionalCap=authorization?.maximum_grant_micro_usd===null && cap.trim()==="";
   const validCap=optionalCap || amount!==null && amount>0 && (authorization?.maximum_grant_micro_usd==null || amount<=authorization.maximum_grant_micro_usd);
@@ -58,13 +61,14 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
   } : begin;
   const quoteIdentity = `${identity}:${cap}`;
   const quote = quoted?.identity === quoteIdentity && Date.parse(quoted.quote.expires_at) > Date.now() ? quoted.quote : null;
-  const paidConfirmed = Boolean(quote && confirmed === quoteIdentity);
+  // Seeing the cost and pressing the button is the request: no box is ticked on top of it.
+  const paidConfirmed = Boolean(quote);
   const requestQuote = async () => {
     if (!confirmation || !authorization) return;
     quoteController.current?.abort();
     const controller = new AbortController(); quoteController.current = controller;
     const sequence = ++quoteSequence.current;
-    setQuoting(true); setQuoteError(false); setQuoted(null); setConfirmed(null);
+    setQuoting(true); setQuoteError(false); setQuoted(null);
     try {
       const params = new URLSearchParams({ action: confirmation.action, run_id: confirmation.run_id });
       const response = await fetch(`/api/data-os/signal/${encodeURIComponent(status.workspace_id)}/topics/analysis/incremental-quote?${params}`, { cache: "no-store", signal: controller.signal });
@@ -78,6 +82,10 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
     } catch { if (!controller.signal.aborted && sequence === quoteSequence.current) setQuoteError(true); }
     finally { if (!controller.signal.aborted && sequence === quoteSequence.current) setQuoting(false); }
   };
+  // The cost is worked out as soon as there is something to interpret, and again when a quote runs out: nobody asks for
+  // it. A quote that failed is not asked again in a loop; its button asks for it.
+  autoQuote.current = confirmation && authorization && canSubmit && !submitting && !pendingRequest && !quote && !quoting && !quoteError
+    ? () => void requestQuote() : null;
   const preparationRequest: WorkspaceIncrementalEditorialRequest | null = prep ? {
     action: "prepare_incremental_editorial", run_id: prep.numeric_execution_id, expected_source_digest: prep.source_digest
   } : null;
@@ -123,16 +131,13 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
     </div> : null}
       {authorization && !pendingRequest ? <>
         <p>{t(renewal ? "renewBody" : "confirmBody", { count: renewal ? remaining : admission?.target_units ?? 0, model: "Claude Sonnet 4.6" })}</p>
-        <label className="admin-field" style={{ maxWidth: 360 }}><span>{t(authorization.maximum_grant_micro_usd===null?"optionalCap":renewal ? "renewCap" : "cap", { amount: money(authorization.maximum_grant_micro_usd) })}</span>
-          <input inputMode="decimal" value={cap} disabled={!canSubmit || submitting} onChange={event => setEdited({ identity, value: event.target.value })} /></label>
         <p>{t("expiry", { expiry: expiry(authorization.maximum_admission_not_after, authorization.budget_timezone), zone: authorization.budget_timezone })}</p>
-        <button type="button" className="admin-button" disabled={!canSubmit || submitting || quoting || !validCap} onClick={() => void requestQuote()}>{t(quoting ? "quoting" : "quote")}</button>
-        {quoteError ? <p role="alert">{t("quoteError")}</p> : null}
+        {quoting ? <p role="status">{t("quoting")}</p> : null}
+        {quoteError ? <><p role="alert">{t("quoteError")}</p>
+          <button type="button" className="admin-button" disabled={!canSubmit || submitting || quoting || !validCap} onClick={() => void requestQuote()}>{t("quote")}</button></> : null}
         {quote ? <>
           <p>{t("quoteEstimate", { amount: money(quote.estimated_micro_usd), count: quote.target_units, model: "Claude Sonnet 4.6" })}</p>
           <p className="admin-drawer-form__hint">{t("quoteHelp", { expiry: formatWorkspaceAdmissionExpiry(quote.expires_at, authorization.budget_timezone, locale) })}</p>
-          <label className="admin-field"><span><input type="checkbox" checked={confirmed === quoteIdentity} disabled={submitting}
-            onChange={event => setConfirmed(event.target.checked ? quoteIdentity : null)} /> {t("quoteConfirm")}</span></label>
         </> : null}
         {!admission?.provider_available || !admission.adapter_available ? <p role="status">{t("providerUnavailable")}</p> : null}
         {!validCap ? <p role="alert" className="workspace-form__error">{t("invalidCap")}</p> : null}
