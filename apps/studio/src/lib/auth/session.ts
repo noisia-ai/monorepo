@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth/roles";
 import { isLocalAuthOverrideEnabled } from "@/lib/auth/local-auth";
 import { resolveKindeSessionSnapshot } from "@/lib/auth/session-lifecycle";
+import { sessionUserNeedsWriteV1 } from "@/lib/auth/session-user-write";
 
 export async function getAuthenticatedAppUser() {
   return (await resolveAuthenticatedAppSession()).session;
@@ -41,11 +42,9 @@ export async function resolveAuthenticatedAppSession() {
       }
 
       const email = kindeUser.email;
+      // La fila completa: si esta visita no cambia nada, es la que se usa y no se escribe.
       const [existingUser] = await db
-        .select({
-          primaryRole: users.primaryRole,
-          organizationId: users.organizationId
-        })
+        .select()
         .from(users)
         .where(eq(users.email, email))
         .limit(1);
@@ -70,7 +69,11 @@ export async function resolveAuthenticatedAppSession() {
         ? null
         : existingUser?.organizationId ?? invitation?.organizationId ?? null;
 
-      const [appUser] = await db
+      // Escribir la fila espera a cualquier candado sobre ella, y un paso largo que autoriza a la
+      // persona la sostiene con candado compartido hasta terminar: con una escritura en cada visita,
+      // todas sus pantallas fallaban mientras ese paso corría. Leer no espera. Sólo se escribe cuando
+      // la escritura cambia algo (ver `sessionUserNeedsWriteV1`).
+      const [appUser] = existingUser && !sessionUserNeedsWriteV1(existingUser, fullName) ? [existingUser] : await db
         .insert(users)
         .values({
           email,
