@@ -22,6 +22,14 @@ type Queryable = Pick<PoolClient, "query">;
 type Access = { database: Database; workspace_id: string; actor_user_id: string };
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 function fail(code: string, status = 409): never { throw Object.assign(new Error(code), { status }); }
+/**
+ * The text of a mention this question is about: the whole text as it is stored, and only when there is none the
+ * fragment of the map. It is written once because two readers must see the same text: the pass, which shows it to the
+ * classifier and stores the digest of what it showed, and the base of a count, which checks that digest against what
+ * the mention reads today. If they read different texts every label would look like one of another reading, and every
+ * line would be turned off without anything saying why. Both take `mention` and `item` as the names of the two rows.
+ */
+const FOCUS_TEXT_SQL = "COALESCE(NULLIF(mention.text_clean,''),NULLIF(mention.text_raw,''),item.text)";
 
 export type SignalCategoryFocusPlanV1 = { planner: "category_focus_v1"; configuration_id: string; map_id: string; lexicon_revision: number; input_usd_per_mtok: number;
   rule: SignalCategoryFocusRuleV1;
@@ -97,7 +105,7 @@ export async function createSignalCategoryFocusSourceV1(database: Database, run:
     async next(limit: number): Promise<SignalListeningItemV1[]> {
       for (;;) {
         const rows = (await database.query<{ ordinal: number; root_id: string; text: string }>(`SELECT item.ordinal,item.root_id::text root_id,
-            COALESCE(NULLIF(mention.text_clean,''),NULLIF(mention.text_raw,''),item.text) text
+            ${FOCUS_TEXT_SQL} text
           FROM signal_mass_labeling_items item
           JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$5::int AND lexical.root_id=item.root_id AND lexical.matched
           LEFT JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
@@ -185,7 +193,7 @@ export async function resolveSignalCategoryBaseV1(database: Queryable, scope: Si
   // The texts, only of the content types a line speaks of, page by page: an article can be long.
   for (let cursor = 0; governed.length;) {
     const rows = (await database.query<{ ordinal: number; root_id: string; text: string; answered: string | null }>(`SELECT item.ordinal,item.root_id::text root_id,
-        COALESCE(NULLIF(mention.text_clean,''),NULLIF(mention.text_raw,''),item.text) text,'sha256:'||encode(answer.input_sha,'hex') answered
+        ${FOCUS_TEXT_SQL} text,'sha256:'||encode(answer.input_sha,'hex') answered
       FROM signal_mass_labeling_items item
       JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=item.workspace_id AND lexical.policy_revision=$3::int AND lexical.root_id=item.root_id AND lexical.matched
       JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id AND mention.content_type=ANY($6::text[])

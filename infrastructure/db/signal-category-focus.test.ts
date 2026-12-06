@@ -133,6 +133,12 @@ test("the base of a count takes out the long articles the classifier is sure are
   const texts = db.calls.filter(call => call.sql.startsWith("SELECT item.ordinal,item.root_id::text root_id, COALESCE(NULLIF(mention.text_clean"));
   assert.deepEqual(texts.map(call => [call.params[4], call.params[5]]), [[0, ["article"]], [4, ["article"]]]);
   assert.match(texts[0]!.sql, /mention\.content_type=ANY\(\$6::text\[\]\)/u);
+  // The base reads the same text of a mention the pass showed the classifier: one expression, written once.
+  const read = `COALESCE(NULLIF(mention.text_clean,''),NULLIF(mention.text_raw,''),item.text) text`;
+  const source = store(sql => sql.startsWith("SELECT item.ordinal,item.root_id::text root_id") ? [] : sql.startsWith("INSERT INTO signal_listening_questions") ? [{ id: "77", question_digest: question.question_digest }] : undefined);
+  await (await createSignalCategoryFocusSourceV1(source.database, { id: "run-1", workspace_id: workspace, plan: { planner: "category_focus_v1", configuration_id: config, map_id: map, lexicon_revision: 3,
+    input_usd_per_mtok: 0.042, rule: SIGNAL_CATEGORY_FOCUS_RULE_V1 } as never })).next(10);
+  assert.ok(source.calls.some(call => call.sql.includes(read)) && texts[0]!.sql.includes(read));
   assert.deepEqual(await readSignalCategoryUniverseV1(category().database, scope), base.universe);
 });
 
