@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { signalCategoryFocusActivationDigestV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalListeningBaseConfigurationV1, SIGNAL_CATEGORY_FOCUS_RULE_V1,
+import { signalCategoryFocusActivationDigestV1, signalCategoryLeavingDigestV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalListeningBaseConfigurationV1, SIGNAL_CATEGORY_FOCUS_RULE_V1,
   type SignalCategoryFocusActivationV1 } from "@noisia/query-engine";
 import { activateSignalCategoryFocusV1, createSignalCategoryFocusSourceV1, readSignalCategoryFocusLabelsV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1, resolveSignalCategoryBaseV1 } from "./signal-category-focus";
 
@@ -124,7 +124,7 @@ test("the base of a count takes out the long articles the classifier is sure are
   assert.deepEqual(base.leaving_roots, [root(1)]);
   assert.deepEqual(base.universe, { base: "category_not_passing", exclusion: { "article:long": 0.9 }, exclusion_skipped: {}, activation_digest: stored.activation_digest,
     category_roots: 5, about_roots: 1, passing_roots: 1, other_sense_roots: 0, unsure_roots: 3, stale_roots: 0, unknown_roots: 0, near_line: { within: 0.05, roots: 1 },
-    base_roots: 4, unknown_share: 0, unknown_flag: false });
+    base_roots: 4, unknown_share: 0, unknown_flag: false, leaving_digest: signalCategoryLeavingDigestV1([root(1)]) });
   // The labels are read with the probability of the label the classifier chose, not the confidence it reports beside it.
   const labels = db.calls.find(call => call.sql.startsWith("SELECT DISTINCT ON (item.root_id)"))!;
   assert.match(labels.sql, /\(answer\.probabilities->>answer\.choice\)::float8 chosen_probability/u);

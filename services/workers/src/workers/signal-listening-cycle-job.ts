@@ -4,7 +4,7 @@ import type { Pool } from "pg";
 import {
   applySignalListeningPlacementsV1, beginSignalListeningPurityCallV1, readSignalListeningExcerptsV1, readSignalListeningPurityControlsV1, recordSignalListeningPurityAnswerV1,
   scanSignalListeningPlacementsV1, type SignalListeningPlacementV1,
-  beginSignalListeningReviewV1, chargeSignalListeningCycleV1, claimSignalListeningCycleV1, finishSignalListeningCycleV1, recordSignalListeningReviewAnswerV1, recordSignalListeningClosingMergesV1, lockSignalListeningEditedTopicsV1, signalListeningCarriedClosingMergesV1, getSignalListeningCycleV1, measureSignalListeningRoundV1, openSignalListeningNextRoundV1, readSignalListeningConfirmedCentroidsV1, settleSignalListeningPairChoicesV1,
+  beginSignalListeningReviewV1, chargeSignalListeningCycleV1, claimSignalListeningCycleV1, finishSignalListeningCycleV1, fixSignalListeningCycleBaseV1, recordSignalListeningReviewAnswerV1, recordSignalListeningClosingMergesV1, lockSignalListeningEditedTopicsV1, signalListeningCarriedClosingMergesV1, getSignalListeningCycleV1, measureSignalListeningRoundV1, openSignalListeningNextRoundV1, readSignalListeningConfirmedCentroidsV1, settleSignalListeningPairChoicesV1,
   listSignalListeningOrphanRootsV1, readSignalListeningCycleConfigurationV1, readSignalListeningRootVectorsV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1,
   requestSignalListeningRoundRunV1, saveSignalListeningOrphanGroupsV1, saveSignalListeningReviewV1, settleSignalListeningRoundRunV1,
   beginSignalListeningRewriteV1, readSignalListeningTestedGroupsV1, readSignalListeningPurityReadingsV1, readSignalListeningDefinitionAnswersV1, recordSignalListeningDefinitionResultV1, recordSignalListeningRewriteV1, requestSignalListeningDefinitionPassV1,
@@ -501,7 +501,7 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
     // The purity sample spends at most its round reserve: the rest of the budget is for the rounds still to come.
     const placed = cycle.policy.placement ? await placeListeningOrphansV1({ database, cycle, round, previous, reviewer: args.reviewer, heartbeat: args.heartbeat,
       budget_micro_usd: Math.min(remaining - reviewReserve, purityReserve || Infinity) }) : null;
-    await measureSignalListeningRoundV1(database, cycle, round, choices, placed);
+    await measureSignalListeningRoundV1(database, cycle, round, await fixSignalListeningCycleBaseV1(database, cycle), choices, placed);
     return "continue";
   }
   // What people corrected while the loop ran is locked before the rules or the review decide on this round.
@@ -618,7 +618,7 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
       }
       await saveSignalListeningReviewV1(database, cycle, round, review, { catalog: result.catalog, themes: result.themes });
       // No round follows to measure what this review set aside: it is counted into this round's evidence now.
-      await refreshSignalListeningSetAsideV1(database, cycle, round);
+      await refreshSignalListeningSetAsideV1(database, cycle, round, await fixSignalListeningCycleBaseV1(database, cycle));
       await finishSignalListeningCycleV1(database, cycle, { status: "completed", stop_reason: "map_unchanged" });
       return "done";
     }
@@ -630,7 +630,7 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
   }
   // `reviewed` on the last round means the review changed nothing and the cycle only needs closing. A restart between
   // saving that review and closing lands here: what the review set aside is counted again, which changes nothing.
-  await refreshSignalListeningSetAsideV1(database, cycle, round);
+  await refreshSignalListeningSetAsideV1(database, cycle, round, await fixSignalListeningCycleBaseV1(database, cycle));
   await finishSignalListeningCycleV1(database, cycle, { status: "completed", stop_reason: "map_unchanged" });
   return "done";
 }

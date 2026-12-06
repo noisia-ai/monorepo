@@ -1,13 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SIGNAL_LISTENING_CYCLE_POLICY_V1, signalListeningBaseConfigurationV1, signalListeningPlacementQuestionV1, signalListeningTopicWordingV1 } from "@noisia/query-engine";
+import { SIGNAL_LISTENING_CYCLE_POLICY_V1, signalCategoryBaseV1, signalListeningBaseConfigurationV1, signalListeningPlacementQuestionV1, signalListeningTopicWordingV1 } from "@noisia/query-engine";
 import {
-  applySignalListeningPlacementsV1, beginSignalListeningPurityCallV1, listSignalListeningOrphanRootsV1, measureSignalListeningRoundV1, recordSignalListeningPurityAnswerV1,
+  applySignalListeningPlacementsV1, beginSignalListeningPurityCallV1, fixSignalListeningCycleBaseV1, listSignalListeningOrphanRootsV1, measureSignalListeningRoundV1, recordSignalListeningPurityAnswerV1,
   requestSignalListeningRoundRunV1, scanSignalListeningPlacementsV1,
   SIGNAL_LISTENING_VALID_JOIN_SETTING_V1, type SignalListeningCycleV1,
 } from "./signal-listening-cycle";
 
 const cycle = { id: "c1", workspace_id: "w1", base_map_id: "m1", lexicon_revision: 1, policy: SIGNAL_LISTENING_CYCLE_POLICY_V1 } as unknown as SignalListeningCycleV1;
+/** The base of a loop of a brand with no line on: the whole category, nothing left. */
+const whole = signalCategoryBaseV1({ lines: { lines: {}, skipped: {}, activation_digest: null }, mentions: [] });
 
 /** A database that records what it is sent, in order, and answers each read of `valid` with the given rows. */
 function recorder(answer: (sql: string) => unknown[] = () => []) {
@@ -19,8 +21,8 @@ function recorder(answer: (sql: string) => unknown[] = () => []) {
 const reads = (sent: string[]) => sent.flatMap((sql, index) => sql.startsWith("WITH valid") ? [index] : []);
 
 test("a round is measured with nested loops discouraged, so the joins of the answers do not depend on a row estimate", async () => {
-  const db = recorder(sql => sql.includes("category_roots") ? [{ roots: 4, category_roots: 2, orphan_roots: 1, orphan_roots_probable: 1 }] : []);
-  const evidence = await measureSignalListeningRoundV1(db.database, cycle, { id: "r1", round_no: 1 });
+  const db = recorder(sql => sql.includes("placed_in_category") ? [{ base_roots: 2, orphan_roots: 1, without_category_topic_roots: 1, noise_orphans: 0 }] : sql.includes("category_roots") ? [{ roots: 4, category_roots: 2, orphan_roots: 1, orphan_roots_probable: 1 }] : []);
+  const evidence = await measureSignalListeningRoundV1(db.database, cycle, { id: "r1", round_no: 1 }, whole);
   assert.equal(evidence.category_roots, 2);
   const setting = db.sent.indexOf(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1), first = reads(db.sent)[0]!;
   assert.deepEqual(db.sent.slice(0, 2), ["BEGIN", "SET TRANSACTION READ ONLY"]);
@@ -61,10 +63,10 @@ const worded = (topic_key: string, domain: "category" | "adjacent" | "outside", 
   orphan_group_keys: [], ...extra });
 
 test("a round measured with its catalog reports coverage of the category, the posts without a category topic and the literal orphan rate", async () => {
-  const db = scripted(sql => sql.includes("category_roots") && !sql.includes("in_figurative") ? [{ roots: 20, category_roots: 10, orphan_roots: 4, orphan_roots_probable: 3 }]
+  const db = scripted(sql => sql.includes("placed_in_category") ? [{ base_roots: 2, orphan_roots: 1, without_category_topic_roots: 1, noise_orphans: 0 }] : sql.includes("category_roots") && !sql.includes("in_figurative") ? [{ roots: 20, category_roots: 10, orphan_roots: 4, orphan_roots_probable: 3 }]
     : sql.includes("in_figurative") ? [{ category_topic_roots: 3, placed_roots: 5, figurative_roots: 2 }] : []);
   const catalog = [worded("price", "category"), worded("refills", "adjacent"), worded("nickname_use", "outside", { from_outside_disposition: true }), worded("games", "outside")];
-  const evidence = await measureSignalListeningRoundV1(db.database, cycle, { id: "r1", round_no: 1, catalog: catalog as never });
+  const evidence = await measureSignalListeningRoundV1(db.database, cycle, { id: "r1", round_no: 1, catalog: catalog as never }, whole);
   assert.deepEqual([evidence.orphan_rate, evidence.category_topic_coverage, evidence.without_category_topic_rate, evidence.literal_category_roots, evidence.literal_orphan_rate],
     [0.4, 0.3, 0.5, 8, 0.5], "the lexicon rate is kept as it was, the literal one leaves the figurative posts out of the category");
   const domains = db.sent.find(item => item.sql.includes("in_figurative"))!;
@@ -73,8 +75,8 @@ test("a round measured with its catalog reports coverage of the category, the po
   const setting = db.sent.findIndex(item => item.sql === SIGNAL_LISTENING_VALID_JOIN_SETTING_V1), commit = db.sent.findIndex(item => item.sql === "COMMIT");
   assert.ok(setting < db.sent.indexOf(domains) && db.sent.indexOf(domains) < commit, "inside the same read-only transaction, with nested loops discouraged");
   // Without the catalog a round is measured exactly as before.
-  const plain = await measureSignalListeningRoundV1(scripted(sql => sql.includes("category_roots") ? [{ roots: 20, category_roots: 10, orphan_roots: 4, orphan_roots_probable: 3 }] : []).database,
-    cycle, { id: "r1", round_no: 1 });
+  const plain = await measureSignalListeningRoundV1(scripted(sql => sql.includes("placed_in_category") ? [{ base_roots: 2, orphan_roots: 1, without_category_topic_roots: 1, noise_orphans: 0 }] : sql.includes("category_roots") ? [{ roots: 20, category_roots: 10, orphan_roots: 4, orphan_roots_probable: 3 }] : []).database,
+    cycle, { id: "r1", round_no: 1 }, whole);
   assert.equal("literal_orphan_rate" in plain || "category_topic_coverage" in plain, false);
 });
 
@@ -268,7 +270,7 @@ test("a topic an earlier round dropped for purity is left out of what a post is 
 
 test("the posts a redefinition under the floor let go are counted apart from the other redefinitions", async () => {
   const catalog = [worded("price", "category"), worded("nutrition", "category")];
-  const script = () => scripted(sql => sql.includes("category_roots") && !sql.includes("in_figurative") && !sql.includes("held_at_start") ? [{ roots: 20, category_roots: 10, orphan_roots: 6, orphan_roots_probable: 5 }]
+  const script = () => scripted(sql => sql.includes("placed_in_category") ? [{ base_roots: 2, orphan_roots: 1, without_category_topic_roots: 1, noise_orphans: 0 }] : sql.includes("category_roots") && !sql.includes("in_figurative") && !sql.includes("held_at_start") ? [{ roots: 20, category_roots: 10, orphan_roots: 6, orphan_roots_probable: 5 }]
     : sql.includes("in_figurative") ? [{ category_topic_roots: 3, placed_roots: 4, figurative_roots: 0 }]
     // Round 2's review reworded nutrition because its own members did not fit it; round 1 decided nothing.
     : sql.includes("under_floor_redefined") ? [{ id: "r1", round_no: 1, created_at: "2026-12-05 10:00:00+00", keys: ["price", "nutrition"], groups: null, members: null, under_floor_redefined: null },
@@ -277,7 +279,7 @@ test("the posts a redefinition under the floor let go are counted apart from the
     : sql.includes("held_at_start") ? [{ by_placement: 1, by_new_topics: 0, from_orphans: 1, lost: 9, noise_orphans: 0, uncreated_orphans: 0 }]
     : sql.includes("answer_fell") ? [{ pair_decision: 1, redefinition: 2, topic_gone: 0, under_floor: 6 }] : []);
   const db = script();
-  const evidence = await measureSignalListeningRoundV1(db.database, cycle, { id: "r3", round_no: 3, catalog: catalog as never });
+  const evidence = await measureSignalListeningRoundV1(db.database, cycle, { id: "r3", round_no: 3, catalog: catalog as never }, whole);
   assert.deepEqual(evidence.gained!.lost_by, { pair_decision: 1, redefinition: 2, topic_gone: 0, under_floor: 6 });
   const causes = db.sent.find(item => item.sql.includes("answer_fell"))!;
   assert.deepEqual(causes.params.at(-1), ["nutrition"], "the topics a review of this loop reworded under the floor");
@@ -285,6 +287,62 @@ test("the posts a redefinition under the floor let go are counted apart from the
   assert.match(causes.sql, /NOT decided_out AND answer_fell AND NOT under_floor\)\)::int redefinition/u, "and it is not counted with the other redefinitions");
   // A loop stored before the rule keeps the three causes it always gave, with every reworded topic in `redefinition`.
   const { under_floor_min_kept: _low, ...check } = cycle.policy.definition_check!;
-  const older = await measureSignalListeningRoundV1(script().database, { ...cycle, policy: { ...cycle.policy, definition_check: check } } as never, { id: "r3", round_no: 3, catalog: catalog as never });
+  const older = await measureSignalListeningRoundV1(script().database, { ...cycle, policy: { ...cycle.policy, definition_check: check } } as never, { id: "r3", round_no: 3, catalog: catalog as never }, whole);
   assert.deepEqual(older.gained!.lost_by, { pair_decision: 1, redefinition: 8, topic_gone: 0 });
+});
+
+test("a round is also counted on the base of the loop, beside the whole category, and says which base decides", async () => {
+  // Ten mentions of the category; two long articles the classifier is sure only name it in passing left the base.
+  const base = signalCategoryBaseV1({ lines: { lines: { "article:long": 0.9 }, skipped: {}, activation_digest: "sha256:activation" }, mentions: [
+    { root_id: "x1", content_type: "article", label: "passing", chosen_probability: 0.99, reading: { long: true, current: true } },
+    { root_id: "x2", content_type: "article", label: "other_sense", chosen_probability: 0.95, reading: { long: true, current: true } },
+    { root_id: "a1", content_type: "comment", label: "about", chosen_probability: 0.9 }] });
+  const db = scripted(sql => sql.includes("placed_in_category") ? [{ base_roots: 8, orphan_roots: 2, without_category_topic_roots: 3, noise_orphans: 0 }]
+    : sql.includes("category_roots") && !sql.includes("in_figurative") ? [{ roots: 20, category_roots: 10, orphan_roots: 4, orphan_roots_probable: 3 }]
+    : sql.includes("in_figurative") ? [{ category_topic_roots: 3, placed_roots: 5, figurative_roots: 2 }] : []);
+  const catalog = [worded("price", "category"), worded("refills", "adjacent"), worded("games", "outside")];
+  const evidence = await measureSignalListeningRoundV1(db.database, cycle, { id: "r1", round_no: 1, catalog: catalog as never }, base);
+  // The figures of the whole category are the ones a round always gave.
+  assert.deepEqual([evidence.category_roots, evidence.orphan_roots, evidence.orphan_rate, evidence.without_category_topic_rate], [10, 4, 0.4, 0.5]);
+  // Beside them, the same count on the base, with the universe that says what left and why.
+  assert.deepEqual(evidence.on_base, { universe: base.universe, base_roots: 8, orphan_roots: 2, orphan_rate: 0.25, without_category_topic_roots: 3, without_category_topic_rate: 0.375 });
+  assert.deepEqual([evidence.stop_base, evidence.on_base!.universe.exclusion, evidence.on_base!.universe.activation_digest], ["category_not_passing", { "article:long": 0.9 }, "sha256:activation"]);
+  const counted = db.sent.find(item => item.sql.includes("placed_in_category"))!;
+  // The mentions that left are taken out of the category before anything is counted; a topic of the category or next to it is a category topic.
+  assert.match(counted.sql, /FROM category LEFT JOIN valid USING\(root_id\) WHERE NOT category\.root_id=ANY\(\$6::uuid\[\]\) GROUP BY 1/u);
+  assert.deepEqual(counted.params.slice(5), [["x1", "x2"], ["price", "refills"], []]);
+  const commit = db.sent.findIndex(item => item.sql === "COMMIT");
+  assert.ok(db.sent.indexOf(counted) < commit, "inside the same read-only transaction as the rest of the round");
+  // With no line on, the base is the whole category: the round says so, and its count on the base is the same one.
+  const off = await measureSignalListeningRoundV1(scripted(sql => sql.includes("placed_in_category") ? [{ base_roots: 10, orphan_roots: 4, without_category_topic_roots: 5, noise_orphans: 0 }]
+    : sql.includes("category_roots") ? [{ roots: 20, category_roots: 10, orphan_roots: 4, orphan_roots_probable: 3 }] : []).database, cycle, { id: "r1", round_no: 1 }, whole);
+  assert.deepEqual([off.stop_base, off.on_base!.base_roots, off.on_base!.orphan_rate, off.on_base!.universe.base], ["category", 10, 0.4, "category"]);
+});
+
+test("the base of a loop is fixed the first time it is asked for and is the same from then on", async () => {
+  const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
+  const route = (stored: unknown) => (sql: string, params: unknown[]) => sql.startsWith("SELECT configuration FROM") ? [{ configuration }]
+    : sql.startsWith("SELECT metadata->'category_focus' activation") ? [{ activation: null }]
+    : sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? [{ root_id: "a", content_type: "comment", choice: "about", chosen_probability: 0.9, answered: null }, { root_id: "b", content_type: "article", choice: null, chosen_probability: null, answered: null }]
+    : sql.startsWith("UPDATE signal_listening_cycles SET receipt=receipt||jsonb_build_object('base'") ? stored === undefined ? [{ base: JSON.parse(params[1] as string) }] : []
+    : sql.startsWith("SELECT receipt->'base' base FROM signal_listening_cycles") ? [{ base: stored }] : [];
+  const running = () => ({ ...cycle, configuration_id: "cfg-1", receipt: { idempotency_key: "k" } }) as SignalListeningCycleV1;
+  const first = scripted(route(undefined)), loop = running();
+  const base = await fixSignalListeningCycleBaseV1(first.database, loop);
+  assert.deepEqual([base.contract_version, base.universe.base, base.universe.category_roots, base.universe.about_roots, base.universe.unknown_roots, base.leaving_roots], ["signal-category-base-v1", "category", 2, 1, 1, []]);
+  // It is resolved on the loop's own map, configuration and lexicon, and written only if the loop has none yet.
+  assert.deepEqual(first.sent.find(item => item.sql.startsWith("SELECT DISTINCT ON (item.root_id)"))!.params.slice(0, 3), ["w1", "m1", 1]);
+  const written = first.sent.find(item => item.sql.startsWith("UPDATE signal_listening_cycles SET receipt=receipt||jsonb_build_object('base'"))!;
+  assert.match(written.sql, /WHERE id=\$1 AND NOT receipt \? 'base' RETURNING receipt->'base' base/u);
+  assert.deepEqual([written.params[0], JSON.parse(written.params[1] as string)], ["c1", base]);
+  // From then on the loop carries it: asked again, nothing is read and nothing is resolved.
+  assert.deepEqual((loop.receipt as { base: unknown }).base, base);
+  const again = scripted(() => []);
+  assert.deepEqual(await fixSignalListeningCycleBaseV1(again.database, loop), base);
+  assert.equal(again.sent.length, 0);
+  // If another step of the loop fixed it meanwhile, that one stays.
+  const kept = { contract_version: "signal-category-base-v1", universe: { ...base.universe, category_roots: 99 }, leaving_roots: ["z"] };
+  assert.deepEqual(await fixSignalListeningCycleBaseV1(scripted(route(kept)).database, running()), kept);
+  // A loop that carries a list that is not the one its universe was counted with is not counted on it.
+  await assert.rejects(fixSignalListeningCycleBaseV1(again.database, { ...loop, receipt: { base: { ...base, leaving_roots: ["z"] } } } as never), /listening_cycle_base_invalid/u);
 });
