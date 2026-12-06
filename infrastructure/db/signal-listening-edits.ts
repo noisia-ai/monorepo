@@ -376,9 +376,14 @@ export async function applySignalListeningHumanEditV1(access: Access & { edit: S
       const reason = edit.reason === undefined ? null : typeof edit.reason === "string" && edit.reason.trim().length > 0 && edit.reason.length <= 400 ? edit.reason.trim() : fail("listening_edit_invalid", 422);
       if (typeof edit.outside !== "boolean") fail("listening_edit_invalid", 422);
       // A theme is marked topic by topic: the mark lives on the topic, so it follows the topic to another theme.
-      const keys = edit.operation === "set_topic_scope" ? (shown(edit.topic_key) ? [edit.topic_key] : [])
+      const under = edit.operation === "set_topic_scope" ? (shown(edit.topic_key) ? [edit.topic_key] : [])
         : topicKey.test(edit.theme_key) ? map.catalog.filter(topic => topic.theme_key === edit.theme_key && shown(topic.topic_key)).map(topic => topic.topic_key).sort() : [];
-      if (!keys.length) fail("listening_edit_invalid", 422);
+      if (!under.length) fail("listening_edit_invalid", 422);
+      // On a theme the mark touches only what it changes, so taking it back leaves the theme as it was: marking skips
+      // the topics already outside, and taking the mark back only undoes what a person marked. A topic the loop read as
+      // outside stays so; bringing that one back is said of the topic itself.
+      const now = edit.operation === "set_theme_scope" ? await outOfSubject(client, access.workspace_id, map) : null;
+      const keys = !now ? under : under.filter(key => edit.outside ? !now.has(key) : now.get(key)?.by === "person");
       for (const key of keys) await insert("set_topic_scope", key, null, { outside: edit.outside, ...(reason ? { reason } : {}), ...(edit.operation === "set_theme_scope" ? { theme_key: edit.theme_key } : {}) });
       return { applied: edit.operation, topics: keys.length };
     }

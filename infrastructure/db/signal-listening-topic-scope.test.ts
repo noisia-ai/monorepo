@@ -77,6 +77,32 @@ test("a mark on a topic or a theme the map does not show, or with a reason that 
     (error: { code?: string }) => error.code === "listening_map_required");
 });
 
+test("marking a theme touches only what it changes, so taking the mark back leaves the theme as it was", async () => {
+  const themed = [...catalog, topic("share_tips", "outside", "markets")];
+  const withTheme = (marks: Array<{ topic_key: string; outside: boolean; reason: string | null; at: string }>) => {
+    const made = fake({ marks });
+    const query = (made.database as unknown as { query: (sql: string, params?: unknown[]) => Promise<{ rows: unknown[] }> }).query;
+    const wrapped = async (sql: string, params: unknown[] = []) => sql.includes("FROM signal_listening_rounds")
+      ? { rows: [{ id: "00000000-0000-4000-8000-0000000000aa", round_no: 4, themes: [], closing: null, catalog: themed }] } : query(sql, params);
+    return { calls: made.calls, database: { query: wrapped, connect: async () => ({ query: wrapped, release: () => undefined }) } as never };
+  };
+  // The loop read one topic of the theme as outside. Marking the theme marks the other two, not that one.
+  const marking = withTheme([]);
+  assert.deepEqual(await applySignalListeningHumanEditV1({ ...access(marking.database), edit: { operation: "set_theme_scope", theme_key: "markets", outside: true } }),
+    { applied: "set_theme_scope", topics: 2 });
+  assert.deepEqual(inserts(marking.calls).map(row => row.topic_key), ["earnings", "share_price"]);
+  // Taking the mark back undoes what a person marked and leaves what the loop read.
+  const at = "2026-12-06 17:00:00+00", undoing = withTheme([{ topic_key: "earnings", outside: true, reason: null, at }, { topic_key: "share_price", outside: true, reason: null, at }]);
+  assert.deepEqual(await applySignalListeningHumanEditV1({ ...access(undoing.database), edit: { operation: "set_theme_scope", theme_key: "markets", outside: false } }),
+    { applied: "set_theme_scope", topics: 2 });
+  assert.deepEqual(inserts(undoing.calls).map(row => [row.topic_key, row.payload.outside]), [["earnings", false], ["share_price", false]]);
+  // A theme with nothing left to change records nothing and says so; it is not an error.
+  const again = withTheme([{ topic_key: "earnings", outside: true, reason: null, at }, { topic_key: "share_price", outside: true, reason: null, at }]);
+  assert.deepEqual(await applySignalListeningHumanEditV1({ ...access(again.database), edit: { operation: "set_theme_scope", theme_key: "markets", outside: true } }),
+    { applied: "set_theme_scope", topics: 0 });
+  assert.equal(inserts(again.calls).length, 0);
+});
+
 const reviewed = { catalog: catalog as never, merged: new Map([["old_price", "price"]]) };
 
 test("outside the subject: what the loop read as outside unless a person says it is not, and what a person marked", async () => {
