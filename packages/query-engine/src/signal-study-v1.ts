@@ -13,6 +13,7 @@ import seedV38 from "./data/study-templates/triggers-barriers.r16b-v3.8.json";
 import seedV39 from "./data/study-templates/triggers-barriers.r16b-v3.9.json";
 import seedV310 from "./data/study-templates/triggers-barriers.r16b-v3.10.json";
 import seedV311 from "./data/study-templates/triggers-barriers.r16b-v3.11.json";
+import seedV312 from "./data/study-templates/triggers-barriers.r16b-v3.12.json";
 import type { JevQuestionV1 } from "./signal-mention-facets-jev-v1";
 import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
 
@@ -61,6 +62,10 @@ const templateSchema = z.object({
        * post about the category without writing its name. The comment is then asked with that publication in front of
        * it, so the classifier knows what it answers, and so is every other comment of the study. */
       or_parent_names_category: z.literal(true).optional(),
+      /** Not the posts the reviewed map places only in topics that are outside the brand's subject: those the loop
+       * found to be about something else, and those a person marked so (what the brief leaves out). A post that also
+       * sits in a topic of the subject stays. Nothing leaves the map: this is what the study counts. */
+      without_outside_topics: z.literal(true).optional(),
       /** The study counts the voice of its market: the brand's countries, frozen in the study. A post the provider places
        * in another country is left out; one without a country takes the country its page or account has in most of the
        * posts that do carry one, when there are enough of them; the rest are asked where the speaker is, and only a
@@ -289,8 +294,17 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_10: Readonly<SignalStudyTemplateV1> = v
  * ones of r16b-v3.10, so their answers are shared.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_11: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV311);
+/**
+ * The template new studies are made with (r16b-v3.12): r16b-v3.11 without what is outside the brand's subject. A post
+ * that names the category in a conversation about something else (a share price, a phone company's service) was in the
+ * cut for naming it. The reviewed map already knows: the loop marks the topics that are about something else, and a
+ * person can mark a topic or a whole theme the brief leaves out. The study now leaves out the posts the map places
+ * only in such topics, says how many, and counts the rest. The map keeps everything. Without a reviewed map on the
+ * study's own map nothing leaves, and the study says so. The questions are the ones of r16b-v3.10.
+ */
+export const SIGNAL_STUDY_TB_TEMPLATE_V3_12: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV312);
 /** The template a study is made with when its request names none. */
-export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_11;
+export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_12;
 /** How much of the publication a comment replies to is put in front of it. */
 export const SIGNAL_STUDY_PARENT_CHARS_V1 = 600;
 /**
@@ -346,13 +360,14 @@ export function signalStudyBrandCrossV1(args: { questions: SignalStudyBrandQuest
  */
 export function signalStudyCutRulesV1(cut: SignalStudyTemplateV1["rules"]["cut"], own_lexicon: boolean): SignalStudyTemplateV1["rules"]["cut"] {
   if (!own_lexicon) return cut;
-  const { or_category_topic: _topics, base: _base, ...rest } = cut;
+  // Nor does it leave out what is outside the brand's subject: its own subject is another one.
+  const { or_category_topic: _topics, base: _base, without_outside_topics: _outside, ...rest } = cut;
   return rest;
 }
 /** A cut that is not the brand's lexicon over private people: it is worked out once, when its study starts, and kept with
  * the study (its own lexicon, other voices, the topics of the category or the comments of its publications). */
-export function signalStudyCutIsScopedV1(cut: Partial<Pick<SignalStudyTemplateV1["rules"]["cut"], "also_voices" | "or_category_topic" | "or_parent_names_category">> & { lexicon_terms?: string[] }): boolean {
-  return Boolean(cut.lexicon_terms?.length || cut.or_category_topic || cut.or_parent_names_category || Object.keys(cut.also_voices ?? {}).length);
+export function signalStudyCutIsScopedV1(cut: Partial<Pick<SignalStudyTemplateV1["rules"]["cut"], "also_voices" | "or_category_topic" | "or_parent_names_category" | "without_outside_topics">> & { lexicon_terms?: string[] }): boolean {
+  return Boolean(cut.lexicon_terms?.length || cut.or_category_topic || cut.or_parent_names_category || cut.without_outside_topics || Object.keys(cut.also_voices ?? {}).length);
 }
 /** The topics of the category in a catalog of the listening loop: domain `category`. A topic folded into another one
  * holds no members of its own, so its domain does not matter. Read from stored JSON: anything malformed is skipped. */

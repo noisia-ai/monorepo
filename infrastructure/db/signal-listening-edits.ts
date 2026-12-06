@@ -56,6 +56,26 @@ async function finalMap(client: Queryable, workspace_id: string): Promise<FinalM
     catalog: round.catalog, themes: round.themes, merged };
 }
 const pairs = (merged: Map<string, string>) => [[...merged.keys()], [...merged.values()]] as const;
+/** Why a topic is outside the brand's subject: the loop read it so, or a person marked it, with the reason they gave. */
+export type SignalListeningOutOfSubjectV1 = { by: "loop" | "person"; reason: string | null; at: string | null };
+/**
+ * The topics of the map that are outside the brand's subject. A topic the loop gave the domain `outside` is, unless a
+ * person said it is not; any topic a person marked is. The last mark a person left on a topic is the one that counts,
+ * so marking is undone by marking again. The mark is kept by topic key, across loops. Nothing is removed from the map.
+ */
+async function outOfSubject(client: Queryable, workspace_id: string, map: Pick<FinalMap, "catalog" | "merged">): Promise<Map<string, SignalListeningOutOfSubjectV1>> {
+  const marks = new Map((await client.query<{ topic_key: string; outside: boolean | null; reason: string | null; at: string }>(
+    `SELECT DISTINCT ON (topic_key) topic_key,(payload->>'outside')::boolean outside,payload->>'reason' reason,created_at::text at
+     FROM signal_listening_human_edits WHERE workspace_id=$1 AND operation='set_topic_scope' ORDER BY topic_key,created_at DESC,id DESC`, [workspace_id])).rows
+    .map(row => [row.topic_key, row]));
+  const out = new Map<string, SignalListeningOutOfSubjectV1>();
+  for (const topic of map.catalog) {
+    if (map.merged.has(topic.topic_key)) continue;
+    const mark = marks.get(topic.topic_key);
+    if (mark ? mark.outside === true : topic.domain === "outside") out.set(topic.topic_key, mark ? { by: "person", reason: mark.reason, at: mark.at } : { by: "loop", reason: null, at: null });
+  }
+  return out;
+}
 /**
  * Who belongs to which topic once corrections are applied. Parameters: $1 the
  * workspace, $2 the map, $3 the round, $4 the approval threshold, $5 and $6 the
@@ -109,7 +129,7 @@ function periodFilter(value: Period | undefined, first: number, segment: Segment
 
 /** For a study that widens its cut with the topics of the category: the reviewed map, and who belongs where in it once
  * people's corrections and merges are applied, read exactly as this page reads them. */
-export const signalListeningEditsInternalsV1 = { finalMap, EFFECTIVE, pairs };
+export const signalListeningEditsInternalsV1 = { finalMap, EFFECTIVE, pairs, outOfSubject };
 
 export type SignalListeningMapV1 = {
   contract_version: "signal-listening-map-v1"; workspace_id: string; cycle_id: string | null; round: number | null; completed_at: string | null;
@@ -118,6 +138,9 @@ export type SignalListeningMapV1 = {
   themes: Array<{ theme_key: string | null; name: { original: string; en: string; es: string } | null;
     topics: Array<{ topic_key: string; name: { original: string; en: string; es: string }; definition: { original: string; en: string; es: string };
       domain: "category" | "adjacent" | "outside"; mentions: number;
+      /** Outside the brand's subject, and who says so: a study leaves out the mentions the map places only in such
+       * topics. Null when the topic is of the subject. The topic and its mentions stay on the map either way. */
+      out_of_subject: SignalListeningOutOfSubjectV1 | null;
       /** Probable members: below the confirmation line, kept and not counted in `mentions`. */
       probable_mentions: number;
       /** Topics a person folded into this one. */
@@ -174,7 +197,7 @@ export async function readSignalListeningMapV1(access: Access & {
         AND NOT EXISTS(SELECT 1 FROM latest WHERE latest.root_id=member.root_id AND latest.topic_key IN(member.topic_key,COALESCE(merged.target,member.topic_key))) GROUP BY 1`,
       [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...pairs(map.merged), map.policy.probable, ...probablyCounted.params])).rows
       .map(row => [row.topic_key, row.mentions]));
-    const under = await readSignalListeningUnderFloorV1(client, map, caps);
+    const under = await readSignalListeningUnderFloorV1(client, map, caps), outside = await outOfSubject(client, access.workspace_id, map);
     const names = new Map(map.themes.map(item => [item.theme_key, item.name]));
     const grouped = new Map<string | null, SignalListeningMapV1["themes"][number]>();
     for (const topic of map.catalog) {
@@ -184,6 +207,7 @@ export async function readSignalListeningMapV1(access: Access & {
       const { original, en, es } = topic.localization;
       grouped.get(theme_key)!.topics.push({ topic_key: topic.topic_key, name: { original: original.name, en: en.name, es: es.name },
         definition: { original: original.definition, en: en.definition, es: es.definition }, domain: topic.domain, mentions: volumes.get(topic.topic_key) ?? 0,
+        out_of_subject: outside.get(topic.topic_key) ?? null,
         probable_mentions: probable.get(topic.topic_key) ?? 0,
         merged_from: [...map.merged].filter(([, target]) => target === topic.topic_key).map(([source]) => source).sort(),
         ...(under.has(topic.topic_key) ? { under_floor: { judged: under.get(topic.topic_key)!.judged, yes: under.get(topic.topic_key)!.yes,
@@ -312,7 +336,13 @@ export async function readSignalListeningTopicMentionsV1(access: Access & { topi
 
 export type SignalListeningHumanEditV1 = { operation: "remove_label"; topic_key: string; root_id: string }
   | { operation: "move_label"; root_id: string; from_topic_key: string; to_topic_key: string }
-  | { operation: "merge_topics"; source_topic_key: string; target_topic_key: string };
+  | { operation: "merge_topics"; source_topic_key: string; target_topic_key: string }
+  /** Marks a topic as outside the brand's subject, or takes the mark back (`outside: false`, which also brings back a
+   * topic the loop read as outside). With a reason, for instance that the brief leaves it out. */
+  | { operation: "set_topic_scope"; topic_key: string; outside: boolean; reason?: string }
+  /** The same for every topic the map shows under a theme. */
+  | { operation: "set_theme_scope"; theme_key: string; outside: boolean; reason?: string };
+type Applied = SignalListeningHumanEditV1["operation"];
 /**
  * Records a correction by a person: take a mention out of a topic, move it to
  * another one, or fold a topic into another. Corrections are appended; the map
@@ -332,7 +362,7 @@ export async function applySignalListeningHumanEditV1(access: Access & { edit: S
     if (intent) {
       const made = (await client.query<{ applied: string | null }>(`SELECT payload->>'applied' applied FROM signal_listening_human_edits
         WHERE workspace_id=$1 AND created_by_user_id=$2 AND payload->>'intent_key'=$3 ORDER BY created_at,id LIMIT 1`, [access.workspace_id, access.actor_user_id, intent])).rows[0];
-      if (made?.applied) return { applied: made.applied as "remove_label" | "move_label" | "merge_topics" };
+      if (made?.applied) return { applied: made.applied as Applied };
     }
     const map = await finalMap(client, access.workspace_id);
     if (!map) fail("listening_map_required");
@@ -342,6 +372,16 @@ export async function applySignalListeningHumanEditV1(access: Access & { edit: S
       "INSERT INTO signal_listening_human_edits(workspace_id,operation,topic_key,root_id,payload,created_by_user_id) VALUES($1,$2,$3,$4,$5::jsonb,$6)",
       [access.workspace_id, operation, topic_key, root_id, JSON.stringify({ ...payload, cycle_id: map.cycle_id, applied: edit.operation, ...(intent ? { intent_key: intent } : {}) }),
         access.actor_user_id]);
+    if (edit.operation === "set_topic_scope" || edit.operation === "set_theme_scope") {
+      const reason = edit.reason === undefined ? null : typeof edit.reason === "string" && edit.reason.trim().length > 0 && edit.reason.length <= 400 ? edit.reason.trim() : fail("listening_edit_invalid", 422);
+      if (typeof edit.outside !== "boolean") fail("listening_edit_invalid", 422);
+      // A theme is marked topic by topic: the mark lives on the topic, so it follows the topic to another theme.
+      const keys = edit.operation === "set_topic_scope" ? (shown(edit.topic_key) ? [edit.topic_key] : [])
+        : topicKey.test(edit.theme_key) ? map.catalog.filter(topic => topic.theme_key === edit.theme_key && shown(topic.topic_key)).map(topic => topic.topic_key).sort() : [];
+      if (!keys.length) fail("listening_edit_invalid", 422);
+      for (const key of keys) await insert("set_topic_scope", key, null, { outside: edit.outside, ...(reason ? { reason } : {}), ...(edit.operation === "set_theme_scope" ? { theme_key: edit.theme_key } : {}) });
+      return { applied: edit.operation, topics: keys.length };
+    }
     if (edit.operation === "merge_topics") {
       // A retried click after a lost answer finds the merge done: that is a success, not an error.
       if (map.merged.get(edit.source_topic_key) === edit.target_topic_key) return { applied: "merge_topics" as const };
