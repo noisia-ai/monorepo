@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import seedV311 from "./data/study-templates/triggers-barriers.r16b-v3.11.json";
 import { compileSignalListeningConfigurationV1, signalListeningBaseConfigurationV1, signalListeningMarketQuestionV1, validateSignalListeningConfigurationV1 } from "./signal-listening-config-v1";
-import { compileSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_10 as before, SIGNAL_STUDY_TB_TEMPLATE_V3_11 as template,
+import { compileSignalStudyAxesV1, SIGNAL_STUDY_TB_TEMPLATE_V3_10 as before, SIGNAL_STUDY_TB_TEMPLATE_V3_11 as template,
   signalStudyCutMarketOfRequestV1, signalStudyMotiveQuestionV1, validateSignalStudyTemplateV1 } from "./signal-study-v1";
 
 const subject = { kind: "category" as const, name: "sparkling water", category: "sparkling water", own_brand: "Brand One", competitors: [], alternatives: [] };
@@ -10,7 +10,6 @@ const subject = { kind: "category" as const, name: "sparkling water", category: 
 test("r16b-v3.11 is r16b-v3.10 with the brand's market question read first: one rule of the market is added", () => {
   assert.equal(template.version, "r16b-v3.11");
   assert.deepEqual(template, validateSignalStudyTemplateV1(seedV311));
-  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, template, "new studies are made with it");
   const { brand_question, ...marketRest } = template.rules.cut.market!;
   assert.deepEqual([brand_question, marketRest], ["first", before.rules.cut.market]);
   assert.deepEqual({ ...template, version: "", rules: { ...template.rules, cut: { ...template.rules.cut, market: null } } },

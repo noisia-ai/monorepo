@@ -1,0 +1,29 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { signalListeningHiddenTopicV1, signalListeningThemeScopeV1 } from "../../components/signal-v2/SignalListeningMap";
+
+const inside = { out_of_subject: null };
+const person = { out_of_subject: { by: "person" as const } };
+const loop = { out_of_subject: { by: "loop" as const } };
+
+test("the button of a theme offers to leave it outside while a person can still leave one of its topics outside", () => {
+  assert.equal(signalListeningThemeScopeV1([inside, inside]), "outside");
+  assert.equal(signalListeningThemeScopeV1([inside, person]), "outside", "half marked: the rest can still be left outside");
+  assert.equal(signalListeningThemeScopeV1([inside, loop]), "outside");
+});
+
+test("it offers to bring the theme back only when a person left outside every topic the loop did not", () => {
+  assert.equal(signalListeningThemeScopeV1([person, person]), "inside");
+  assert.equal(signalListeningThemeScopeV1([person, loop]), "inside", "the one the loop read as outside is not counted, and is not brought back");
+});
+
+test("a theme the loop read as outside whole, or with no topics on screen, offers nothing: those come back one by one", () => {
+  assert.equal(signalListeningThemeScopeV1([loop, loop]), null);
+  assert.equal(signalListeningThemeScopeV1([]), null);
+});
+
+test("only what the loop read as outside is kept out of sight: a topic a person brought back, or left outside, is shown", () => {
+  assert.equal(signalListeningHiddenTopicV1(loop), true);
+  assert.equal(signalListeningHiddenTopicV1(inside), false, "brought back by a person: the mark is gone and it shows with the rest");
+  assert.equal(signalListeningHiddenTopicV1(person), false, "left outside by a person: in sight, with its mark, so it can be brought back");
+});

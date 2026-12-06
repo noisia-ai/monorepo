@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
   advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
-  listSignalStudyMotivesV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyParentV1, readSignalStudyBrandAnswersV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
+  listSignalStudyMotivesV1, leaveSignalStudyOutsideTopicsV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyParentV1, readSignalStudyBrandAnswersV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
   signalStudyRulesOfV1,
@@ -100,7 +100,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
   if (!fresh) throw new Error("study_unavailable");
   const study: SignalStudyV1 = { ...fresh, lease_token: args.study.lease_token }, template = study.methodology, rules = signalStudyRulesOfV1(study);
   const state = study.state as { groups?: StoredGroup[]; motives?: StoredMotive[]; contrast_done?: boolean; directed_roots?: number; lexicon_matched?: number | null;
-    scope_lexicon?: number; scope_parent?: { added: number }; motive_support?: unknown };
+    scope_lexicon?: number; scope_parent?: { added: number }; scope_outside?: unknown; motive_support?: unknown };
   const system = (part: keyof typeof template.editorial) => `${template.editorial.base}\n\n${template.editorial[part]}`;
 
   // A study that counts on the base of the category fixes it before anything reads its cut, and keeps it until it ends.
@@ -127,6 +127,13 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       const topics = await matchSignalStudyCategoryTopicsV1(database, study, heartbeat);
       await advanceSignalStudyV1(database, study, "created", { lexicon_matched: topics.matched,
         category_topics: topics.source && { ...topics.source, added: topics.matched - before } });
+      return "continue";
+    }
+    // Last, what the reviewed map places only in topics outside the brand's subject leaves the study's list. Once: a
+    // restart finds it done and takes nothing more out.
+    if (study.cut.without_outside_topics && state.scope_outside === undefined) {
+      const outside = await leaveSignalStudyOutsideTopicsV1(database, study, () => renewSignalStudyV1(database, study));
+      await advanceSignalStudyV1(database, study, "created", { scope_outside: outside.source, lexicon_matched: outside.matched });
       return "continue";
     }
     // With a market, the pages and accounts are placed once before anything is asked, and kept with the study. In a study
@@ -473,7 +480,10 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
       ...(typeof study.state.scope_lexicon === "number" ? { scope: { from_lexicon: study.state.scope_lexicon, kept: study.state.lexicon_matched ?? null,
         category_topics: study.state.category_topics ?? null,
         // The comments that entered for the publication they reply to, in a study that counts the thread.
-        ...(study.state.scope_parent ? { from_parent_publication: (study.state.scope_parent as { added: number }).added } : {}) } } : {}),
+        ...(study.state.scope_parent ? { from_parent_publication: (study.state.scope_parent as { added: number }).added } : {}),
+        // What left for sitting only in topics outside the brand's subject, in a study that leaves them out: null when no
+        // reviewed map on the study's own map could say.
+        ...("scope_outside" in study.state ? { outside_topics: study.state.scope_outside ?? null } : {}) } } : {}),
       // The market: what stayed and what left for its country, and why. Without countries, nothing left for it.
       ...(study.cut.market ? { market: await countSignalStudyMarketV1(database, study) } : {}) },
     axes: { direction: count(rows.map(row => axes.get(row.root_id)!.direction)),
