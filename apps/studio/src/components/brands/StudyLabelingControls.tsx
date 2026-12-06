@@ -10,7 +10,7 @@ type Status = {
   map: { id: string; root_count: number; topic_count: number } | null;
   run: { id: string; status: string; smoke_root_limit: number | null; smoke_metrics: { technical_failure: boolean } | null;
     counts: Record<string, number>; estimated_micro_usd: string; cap_micro_usd: string | null;
-    paused: boolean; spent_micro_usd: number | null; remaining_micro_usd: number | null } | null;
+    paused: boolean; paused_by: "ceiling" | "daily" | null; spent_micro_usd: number | null; remaining_micro_usd: number | null } | null;
   estimated_micro_usd: number | null; cap_micro_usd: number | null;
 };
 
@@ -53,7 +53,7 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
         </> : null}
         {ready ? <p role="status">{t("completed")} <Link href={signalHref} prefetch={false}>{t("openSignal")}</Link></p> : null}
         {data.run?.status === "failed" ? <>{data.run.paused
-          ? <p role="status">{t("paused", { spent: formatEmbeddingMicroUsd(String(data.run.spent_micro_usd ?? 0), locale),
+          ? <p role="status">{t(data.run.paused_by === "daily" ? "pausedDaily" : "paused", { spent: formatEmbeddingMicroUsd(String(data.run.spent_micro_usd ?? 0), locale),
             rest: formatEmbeddingMicroUsd(String(data.run.remaining_micro_usd ?? 0), locale) })}</p>
           : <p role="alert">{t("failed")}</p>}
           <button className={data.run.paused ? "admin-button admin-button--primary" : "admin-button"} type="button" disabled={blocked || mutation.pending}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { BrandEngagementError, brandBriefContentDigestV1, normalizeBrandBriefContentV1 } from "./brand-engagements";
+import { BrandEngagementError, brandBriefContentDigestV1, brandBriefRevisionForStudyV1, normalizeBrandBriefContentV1 } from "./brand-engagements";
 
 const invalid = (work: () => unknown) => assert.throws(work, (error: unknown) =>
   error instanceof BrandEngagementError && error.code === "engagement_brief_invalid" && error.status === 422);
@@ -57,3 +57,16 @@ test("the digest does not depend on key order and changes with the content", () 
   assert.notEqual(one, brandBriefContentDigestV1({ ...base, template_version: 2, answers: { a: "1", b: ["x", "y"] }, field_sources: { a: { by: "human" } } }));
   assert.notEqual(one, brandBriefContentDigestV1({ ...base, answers: { a: "1", b: ["x", "y"] }, field_sources: { a: { by: "agent" } } }));
 });
+
+test("a study starts from the approved revision of a brief or from its latest one, approved or not; never from one in between or from an archived brief", () => {
+  const approved = { status: "approved" as const, approved_revision: 2, revision: 4 };
+  assert.equal(brandBriefRevisionForStudyV1(approved, 2), "ok");
+  assert.equal(brandBriefRevisionForStudyV1(approved, 4), "ok", "the latest revision, not yet approved");
+  assert.equal(brandBriefRevisionForStudyV1(approved, 3), "engagement_revision_conflict", "a revision nobody is looking at");
+  assert.equal(brandBriefRevisionForStudyV1(approved, 5), "engagement_revision_conflict");
+  const draft = { status: "draft" as const, approved_revision: null, revision: 1 };
+  assert.equal(brandBriefRevisionForStudyV1(draft, 1), "ok", "the approval does not hold a study back");
+  for (const revision of [0, -1, 1.5, Number.NaN]) assert.equal(brandBriefRevisionForStudyV1(draft, revision), "engagement_revision_conflict");
+  assert.equal(brandBriefRevisionForStudyV1({ status: "archived" as const, approved_revision: 2, revision: 2 }, 2), "engagement_archived");
+});
+

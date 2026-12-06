@@ -134,9 +134,12 @@ test("an engagement keeps every revision of its brief and stays inside its brand
     assert.deepEqual(await linkStudyToBrandEngagementV1({ ...link, brief_revision: 2 }),
       { study_id: study, engagement_id: created.id, brief_revision: 2 });
     await linkStudyToBrandEngagementV1({ ...link, brief_revision: 2 });
-    // Only the approved revision of an approved brief starts a study: not a newer unapproved one, not a draft.
-    await rejects(linkStudyToBrandEngagementV1({ ...link, brief_revision: 3 }), "engagement_not_approved", 409);
-    await rejects(linkStudyToBrandEngagementV1({ ...link, engagement_id: second.id, brief_revision: 1 }), "engagement_not_approved", 409);
+    // The approval of a brief does not hold a study back: the latest revision and a draft are accepted too. Here they are
+    // turned away only because this study is already tied to revision 2. A revision in between, which is neither the
+    // approved one nor the latest, is not one a study starts from.
+    await rejects(linkStudyToBrandEngagementV1({ ...link, brief_revision: 3 }), "engagement_study_already_linked", 409);
+    await rejects(linkStudyToBrandEngagementV1({ ...link, engagement_id: second.id, brief_revision: 1 }), "engagement_study_already_linked", 409);
+    await rejects(linkStudyToBrandEngagementV1({ ...link, brief_revision: 1 }), "engagement_revision_conflict", 409);
     // And a study that is already tied to one brief is not tied to another.
     const other = await createBrandEngagementV1({ ...team, kind: "brand_study", title: "Another approved brief", ...template });
     await approveBrandEngagementBriefV1({ ...team, engagement_id: other.id, revision: 1 });
@@ -152,6 +155,8 @@ test("an engagement keeps every revision of its brief and stays inside its brand
     assert.equal(listed.at(-1), second.id, "the archived one is listed last");
     await rejects(saveBrandEngagementBriefV1({ ...team, engagement_id: second.id, expected_revision: 1, expected_title: "Monthly report",
       template_key: "brand_report", template_version: 1, answers: { cadence: ["monthly"] } }), "engagement_archived", 409);
+    // And it starts no study.
+    await rejects(linkStudyToBrandEngagementV1({ ...link, engagement_id: second.id, brief_revision: 1 }), "engagement_archived", 409);
 
     // The database itself refuses what the code should never try.
     const refused = async (sql: string, values: unknown[], message: RegExp) => {

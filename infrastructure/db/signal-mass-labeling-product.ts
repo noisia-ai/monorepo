@@ -15,8 +15,13 @@ import { loadSignalWorkspaceMassLabelingSeedsV1 } from "./signal-workspace-mass-
 import { readClassicPolicyActiveWorkV1 } from "./signal-classic-policy-completion";
 import { loadMassLabelingStudyPolicyWithClientV1, proposeMassLabelingStudyLexiconV1 } from "./signal-mass-labeling-study-policy";
 
-/** The reasons a run stops that are a pause: it reached its ceiling. It keeps what it paid for and goes on under a new one. */
-export const MASS_LABELING_PAUSED_ERRORS_V2: ReadonlySet<string> = new Set(["labeling_cap_exhausted"]);
+/**
+ * The reasons a run stops that are a pause, not a failure. It keeps what it paid for.
+ * - Its own ceiling: it goes on under a new one.
+ * - The organization's budget of the day: it goes on as it is once the day has room, with nothing to raise.
+ */
+export const MASS_LABELING_PAUSED_ERRORS_V2: ReadonlyMap<string, "ceiling" | "daily"> = new Map([
+  ["labeling_cap_exhausted", "ceiling"], ["labeling_daily_cap_exhausted", "daily"]]);
 const actionConfiguration = { contract_version: "mass-labeling-jev-v2", provider: "typesafe", model: "jev-1.13.0" };
 function fail(code: string, status = 409): never { throw new SignalLabelingError(code, status); }
 async function transaction<T>(database: LabelingDatabaseV1, work: (client: PoolClient) => Promise<T>) {
@@ -61,8 +66,11 @@ export async function enableMassLabelingProductV2(args: {
         SELECT $1,action,kind,provider,model,configuration,configuration_digest,max_execution_micro_usd,automatic_allowed
         FROM signal_processing_policy_actions WHERE policy_version_id=$2 AND action<>'mass_labeling_jev'`, [policyId, prior.id]);
       await client.query(`INSERT INTO signal_processing_policy_actions(policy_version_id,action,kind,provider,model,configuration,configuration_digest,max_execution_micro_usd,automatic_allowed)
-        VALUES($1,'mass_labeling_jev','provider','typesafe','jev-1.13.0',$2::jsonb,$3,$4,false)`,
-        [policyId, JSON.stringify(actionConfiguration), digest(actionConfiguration), args.cap_micro_usd]);
+        VALUES($1,'mass_labeling_jev','provider','typesafe','jev-1.13.0',$2::jsonb,$3,NULL,false)`,
+        // The policy leaves its own ceiling open: each run carries the ceiling the server set for it, and that is the one
+        // that pauses it. With a number here, going on with a paused run needed a new version of the policy, which only
+        // the team may write, so a person of the client could start a classification and not continue it.
+        [policyId, JSON.stringify(actionConfiguration), digest(actionConfiguration)]);
       await client.query("UPDATE signal_processing_policy_versions SET status='revoked' WHERE id=$1", [prior.id]);
       await client.query("UPDATE signal_processing_policy_versions SET status='active' WHERE id=$1", [policyId]);
     } else if (existing.provider !== "typesafe" || existing.model !== "jev-1.13.0") fail("mass_labeling_policy_cap_exceeded");
@@ -135,11 +143,11 @@ export async function loadMassLabelingProductStatusV2(args: {
       }
     }
     // A run that stopped at its ceiling is paused, not failed: it says what it has spent and what is estimated to be left.
-    const paused = run?.status === "failed" && MASS_LABELING_PAUSED_ERRORS_V2.has(run.error_code ?? "");
+    const pausedBy = run?.status === "failed" ? MASS_LABELING_PAUSED_ERRORS_V2.get(run.error_code ?? "") ?? null : null, paused = pausedBy !== null;
     const spent = run && paused ? Number(await readSignalLabelingRunExposureV1(client, run.id)) : null;
     return { contract_version: "mass-labeling-product-status-v2" as const, workspace_id: args.workspace_id, enabled,
       can_request_processing: caps.can_request_processing && caps.can_edit_topics, map,
-      run: run ? { ...run, paused, spent_micro_usd: spent,
+      run: run ? { ...run, paused, paused_by: pausedBy, spent_micro_usd: spent,
         remaining_micro_usd: spent === null ? null : Math.max(0, Number(run.estimated_micro_usd) - spent) } : null,
       estimated_micro_usd:estimate,
       cap_micro_usd: policy?.max_execution_micro_usd === null ? null : policy ? Number(policy.max_execution_micro_usd) : null };
