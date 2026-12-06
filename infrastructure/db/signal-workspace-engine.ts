@@ -27,7 +27,9 @@ import { requestSignalWorkspaceTopicProjectionWithClientV1 } from "./signal-work
 export const SIGNAL_WORKSPACE_ENGINE_RETRYABLE_ERRORS_V1 = [
   "workspace_engine_worker_failed", "workspace_engine_process_failed", "workspace_engine_queue_unavailable",
   "workspace_engine_interpretation_receipt_recovery_required",
-  "workspace_engine_storage_transport_failed", "workspace_engine_storage_unavailable", "topic_queue_unavailable"
+  "workspace_engine_storage_transport_failed", "workspace_engine_storage_unavailable", "topic_queue_unavailable",
+  // The budget of the day had no room: a pause. The run keeps what it paid for and is resumed when a day has room.
+  "workspace_engine_interpretation_daily_cap_exceeded"
 ] as const;
 export const isSignalWorkspaceEngineRetryableErrorV1 = (code: string | null,
   evidence?: { storage_recovery_eligible?: boolean; interpretation_evidence_recovery_eligible?: boolean; editorial_repair_recovery_eligible?: boolean;
