@@ -4936,11 +4936,10 @@
     "prepareMap": "Prepare the study data and topic map, then return here to classify its roots.",
     "population": "{roots, number} roots · {topics, number} topics",
     "estimate": "Estimated classification cost {amount}",
-    "cap": "Classification budget cap (USD)",
     "start": "Start classification",
-    "budgetHelp": "Classification uses the current study settings and starts with 1,000 roots within this budget.",
+    "budgetHelp": "It runs from start to finish: it tries 1,000 roots and, if they pass their checks, goes on with the rest on its own. If spending reaches twice the estimate it pauses, keeping what it paid for, and you continue it with one click.",
     "running": "Classification is running. Results will update here.",
-    "smokeReady": "The initial 1,000 roots completed their technical checks. Continue within the same budget to classify the remaining roots.",
+    "smokeReady": "The initial 1,000 roots completed their technical checks. Classification goes on with the rest on its own; if it does not move, continue it here.",
     "smokeBlocked": "The initial roots need a technical review before continuing.",
     "continue": "Continue classification",
     "completed": "Classification completed.",
@@ -4950,6 +4949,8 @@
     "retry": "Retry the same request",
     "error": "Classification could not be confirmed. Refresh and check the study setup and your permissions.",
     "resume": "Resume saved classification",
+    "paused": "Paused: it reached its automatic ceiling. It has spent {spent} and about {rest} is left. What was paid for is kept.",
+    "continuePaused": "Continue",
     "receiptRecovery": "The provider response needs to be recovered before continuing. Ask an administrator to check the saved receipts."
   },
   "Listening": {

@@ -4936,11 +4936,10 @@
     "prepareMap": "Prepara los datos y el mapa de tópicos del estudio y regresa aquí para clasificar sus raíces.",
     "population": "{roots, number} raíces · {topics, number} tópicos",
     "estimate": "Costo estimado de clasificación {amount}",
-    "cap": "Tope de presupuesto de clasificación (USD)",
     "start": "Iniciar clasificación",
-    "budgetHelp": "La clasificación usa la configuración vigente del estudio y comienza con 1,000 raíces dentro de este presupuesto.",
+    "budgetHelp": "Corre de principio a fin: prueba con 1,000 raíces y, si pasan sus comprobaciones, sigue sola con el resto. Si el gasto llega al doble del estimado se pausa, con lo pagado guardado, y la continúas con un clic.",
     "running": "La clasificación está en curso. Los resultados se actualizarán aquí.",
-    "smokeReady": "Las primeras 1,000 raíces completaron sus comprobaciones técnicas. Continúa dentro del mismo presupuesto para clasificar el resto.",
+    "smokeReady": "Las primeras 1,000 raíces completaron sus comprobaciones técnicas. La clasificación sigue sola con el resto; si no avanza, continúala aquí.",
     "smokeBlocked": "Las primeras raíces necesitan una revisión técnica antes de continuar.",
     "continue": "Continuar clasificación",
     "completed": "Clasificación completada.",
@@ -4950,6 +4949,8 @@
     "retry": "Reintentar la misma solicitud",
     "error": "No se pudo confirmar la clasificación. Actualiza y comprueba la preparación del estudio y tus permisos.",
     "resume": "Reanudar clasificación guardada",
+    "paused": "En pausa: llegó a su techo automático. Lleva gastado {spent} y falta cerca de {rest}. Lo pagado se conserva.",
+    "continuePaused": "Continuar",
     "receiptRecovery": "Es necesario recuperar la respuesta del proveedor antes de continuar. Pide a un administrador que revise los recibos guardados."
   },
   "Listening": {
