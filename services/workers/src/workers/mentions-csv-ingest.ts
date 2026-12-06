@@ -61,6 +61,7 @@ export async function ingestMentionsCsvJob(job: Job<IngestMentionsCsvJobData>) {
     storage_content_hash: string | null;
     capture_timezone: string | null;
     processing_metrics: unknown;
+    created_at: string;
   }>(
     `
       SELECT workspace_id, data_source_id, study_corpus_id,
@@ -68,7 +69,7 @@ export async function ingestMentionsCsvJob(job: Job<IngestMentionsCsvJobData>) {
         ingestion_phase,storage_bucket,storage_object_key,expected_file_size_bytes,
         storage_part_count,storage_part_size_bytes,processed_bytes,worker_job_id,
         supersedes_import_batch_id,content_revision_mode,storage_source_import_batch_id,storage_content_hash,
-        capture_timezone,processing_metrics
+        capture_timezone,processing_metrics,created_at::text created_at
       FROM import_batches
       WHERE id = $1::uuid
       LIMIT 1
@@ -247,6 +248,7 @@ async function ingestWorkspaceAsyncImportJob(
     storage_source_import_batch_id: string | null;
     storage_content_hash: string | null;
     capture_timezone: string | null;
+    created_at: string;
   },
   ingestion: { workspaceId: string;dataSourceId: string;corpusId: string | null }
 ) {
@@ -306,8 +308,9 @@ async function ingestWorkspaceAsyncImportJob(
       objectPrefix: job.data.storageObjectKey ?? existing.storage_object_key,
       partCount: job.data.storagePartCount ?? existing.storage_part_count
     });
-    // Short texts that name the brand's category are kept; a brand without a stored lexicon keeps none.
-    const shortText = await loadSentioneShortTextTermsV1(pool,ingestion.workspaceId);
+    // Short texts that name the brand's category are kept; a brand without a stored lexicon keeps none. The lexicon
+    // is the one stored when this import was created, so a retry after an edit of the lexicon reads the same terms.
+    const shortText = await loadSentioneShortTextTermsV1(pool,ingestion.workspaceId,existing.created_at);
     const { stats,fileHash,metrics } = await ingestSentioneCsvStream({
       ...ingestion,
       shortText,

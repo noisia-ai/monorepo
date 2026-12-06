@@ -38,11 +38,17 @@ export function sentioneShortTextAdmittedV1(text: string, terms: readonly string
  */
 export type SentioneShortTextTermsV1 = { terms: readonly string[]; policy_revision: number | null };
 /**
- * The terms an import of this brand checks short texts against: the lexicon of its category, as it is stored now, with
- * its revision. A brand without a stored lexicon has no terms and no revision, and its short texts are excluded as before.
+ * The terms an import of this brand checks short texts against: the lexicon of its category, with its revision. A
+ * brand without a stored lexicon has no terms and no revision, and its short texts are excluded as before.
+ *
+ * The lexicon is the one that was stored when the import was created (`as_of`), not the one stored when this is
+ * asked. An import that stops half way and is taken up again after the lexicon was edited must check the rows that
+ * are left against the same terms as the rows it already kept: one import, one revision, and that is the revision its
+ * metrics say. Revisions are only ever added, so the answer for a given moment never changes.
  */
-export async function loadSentioneShortTextTermsV1(queryable: Pick<Pool, "query">, workspace_id: string): Promise<SentioneShortTextTermsV1> {
+export async function loadSentioneShortTextTermsV1(queryable: Pick<Pool, "query">, workspace_id: string, as_of: Date | string): Promise<SentioneShortTextTermsV1> {
   const stored = (await queryable.query<{ revision: number; lexicon_terms: string[] | null }>(
-    "SELECT revision,lexicon_terms FROM signal_mass_labeling_study_policies WHERE workspace_id=$1 ORDER BY revision DESC LIMIT 1", [workspace_id])).rows[0];
+    "SELECT revision,lexicon_terms FROM signal_mass_labeling_study_policies WHERE workspace_id=$1 AND created_at<=$2::timestamptz ORDER BY revision DESC LIMIT 1",
+    [workspace_id, as_of instanceof Date ? as_of.toISOString() : as_of])).rows[0];
   return { terms: (stored?.lexicon_terms ?? []).map(term => term.trim()).filter(Boolean), policy_revision: stored ? Number(stored.revision) : null };
 }

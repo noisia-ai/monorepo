@@ -54,13 +54,18 @@ test("without terms nothing short is kept", () => {
 test("the terms are the stored lexicon of the brand's category with its revision, and a brand without one has neither", async () => {
   const asked: Array<{ sql: string; params: unknown[] }> = [];
   const store = (rows: unknown[]) => ({ query: async (sql: string, params: unknown[]) => { asked.push({ sql, params }); return { rows }; } }) as never;
-  assert.deepEqual(await loadSentioneShortTextTermsV1(store([{ revision: 4, lexicon_terms: [" seltzer ", "", "sparkling water"] }]), "w-1"),
+  const created = new Date("2026-12-05T10:00:00.000Z");
+  assert.deepEqual(await loadSentioneShortTextTermsV1(store([{ revision: 4, lexicon_terms: [" seltzer ", "", "sparkling water"] }]), "w-1", created),
     { terms: ["seltzer", "sparkling water"], policy_revision: 4 });
-  assert.match(asked[0]!.sql, /^SELECT revision,lexicon_terms FROM signal_mass_labeling_study_policies WHERE workspace_id=\$1 ORDER BY revision DESC LIMIT 1$/u);
-  assert.deepEqual(asked[0]!.params, ["w-1"]);
-  assert.deepEqual(await loadSentioneShortTextTermsV1(store([]), "w-1"), { terms: [], policy_revision: null });
+  // The lexicon is the one stored when the import was created: an import taken up again after an edit of the lexicon
+  // reads the same revision as its first attempt, so one import never keeps short texts under two lexicons.
+  assert.match(asked[0]!.sql, /^SELECT revision,lexicon_terms FROM signal_mass_labeling_study_policies WHERE workspace_id=\$1 AND created_at<=\$2::timestamptz ORDER BY revision DESC LIMIT 1$/u);
+  assert.deepEqual(asked[0]!.params, ["w-1", "2026-12-05T10:00:00.000Z"]);
+  await loadSentioneShortTextTermsV1(store([]), "w-1", "2026-12-05 10:00:00+00");
+  assert.deepEqual(asked[1]!.params, ["w-1", "2026-12-05 10:00:00+00"]);
+  assert.deepEqual(await loadSentioneShortTextTermsV1(store([]), "w-1", created), { terms: [], policy_revision: null });
   // A stored lexicon with no terms is still a revision: the import says which lexicon kept nothing.
-  assert.deepEqual(await loadSentioneShortTextTermsV1(store([{ revision: "2", lexicon_terms: [] }]), "w-1"), { terms: [], policy_revision: 2 });
+  assert.deepEqual(await loadSentioneShortTextTermsV1(store([{ revision: "2", lexicon_terms: [] }]), "w-1", created), { terms: [], policy_revision: 2 });
 });
 
 type SavedRow = Record<string, unknown>;
