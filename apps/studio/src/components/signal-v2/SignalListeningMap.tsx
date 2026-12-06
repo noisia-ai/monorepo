@@ -36,6 +36,10 @@ export function signalListeningThemeScopeV1(topics: ReadonlyArray<{ out_of_subje
   return open.length === 0 ? null : open.every(topic => topic.out_of_subject?.by === "person") ? "inside" : "outside";
 }
 const themeScope = signalListeningThemeScopeV1;
+/** Whether there is a map to show: one with at least one topic, whether or not a loop has reviewed it. */
+export function signalListeningMapShownV1(map: { themes: ReadonlyArray<{ topics: ReadonlyArray<unknown> }> }): boolean {
+  return map.themes.some(theme => theme.topics.length > 0);
+}
 /** Whether a topic is kept out of sight until asked for: only the ones the loop read as outside the subject. */
 export function signalListeningHiddenTopicV1(topic: { out_of_subject: { by: "loop" | "person" } | null }): boolean {
   return topic.out_of_subject?.by === "loop";
@@ -111,8 +115,10 @@ export function SignalListeningMap({ workspaceId, period, segment, refreshKey, o
   }, [open, readMentions]);
   const choices = useMemo(() => (map?.themes ?? []).flatMap(theme => theme.topics).map(topic => ({ key: topic.topic_key, name: topic.name[language] }))
     .sort((a, b) => a.name.localeCompare(b.name)), [map, language]);
-  // Until a discovery cycle finishes there is no reviewed map to show.
-  if (!map?.cycle_id) return null;
+  // A map can be corrected before any loop has reviewed it: it is shown as soon as it has topics, and says that nobody
+  // reviewed it yet. With no topics there is nothing to show.
+  if (!map || !signalListeningMapShownV1(map)) return null;
+  const reviewed = map.cycle_id !== null;
 
   // What stays hidden until asked for is what the loop read as outside and nobody brought back. A topic a person brought
   // back to the subject is shown with the rest, whatever the loop read; one a person left outside stays in sight, marked.
@@ -132,7 +138,7 @@ export function SignalListeningMap({ workspaceId, period, segment, refreshKey, o
 
   return <section className="signal-v2-card signal-v2-card--full signal-v2-listening" aria-label={t("title")} aria-busy={edit.busy}>
     <header className="signal-v2-listening__head">
-      <div><h3>{t("title")}</h3><p>{t("body", { themes: themes.filter(theme => theme.theme_key !== null).length, topics: themes.reduce((sum, theme) => sum + theme.topics.length, 0) })}</p></div>
+      <div><h3>{t("title")}</h3><p>{t(reviewed ? "body" : "bodyUnreviewed", { themes: themes.filter(theme => theme.theme_key !== null).length, topics: themes.reduce((sum, theme) => sum + theme.topics.length, 0) })}</p></div>
       {hidden ? <label className="signal-v2-listening__toggle"><input type="checkbox" checked={outside} onChange={event => setOutside(event.target.checked)} />
         {t("showOutside", { count: hidden })}</label> : null}
     </header>

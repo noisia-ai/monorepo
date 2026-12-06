@@ -5012,6 +5012,7 @@
     "map": {
       "title": "Mapa de temas",
       "body": "{themes, plural, one {# tema} other {# temas}} y {topics, plural, one {# tópico} other {# tópicos}}, revisados después de la última clasificación.",
+      "bodyUnreviewed": "{topics, plural, one {# tópico} other {# tópicos}}, todavía sin revisar. Puedes corregirlos desde ahora: la revisión del mapa respetará lo que juntes, muevas o dejes fuera.",
       "showOutside": "Mostrar {count, plural, one {# tópico} other {# tópicos}} fuera de la categoría",
       "noTheme": "Sin tema",
       "topic": "Tópico",
