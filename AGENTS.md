@@ -172,7 +172,10 @@ Non-negotiable, enforced by `.github/` + `.gitignore`:
   every route (`canManage*` helpers + ownership scoping) — if a guard blocks you, that's usually correct.
 - **No secrets in git** (only `.env.example`). CI runs a secret scan; `.gitignore` covers all `.env*` + env backups.
 - **Migrations are forward-only & hand-verified** (drizzle meta is drifted).
-- **LLM runs cost real money** — surface a budget cap before queueing.
+- **LLM runs cost real money** — show the estimated cost before queueing. The server sets an automatic
+  ceiling against a runaway; a run that reaches it pauses and continues with one click. No typed caps, no
+  minimum amounts, no confirmation boxes, and cost never decides whether quality is measured (founder
+  rule, 2026-12-06).
 
 `docs/AGENT_GUARDRAILS.md` lists the **protected Studio surfaces** (auth, team/roles, DB,
 public API, money pipelines, destructive/external routes, deploy) — the things to **never touch
@@ -190,5 +193,5 @@ casually**. `.github/CODEOWNERS` routes PRs on those paths to mandatory review.
 - **Drizzle migration snapshots in `infrastructure/db/migrations/meta` are drifted** from the live DB. Running `drizzle-kit generate` spills pre-existing tables into the diff. **Always hand-verify generated SQL** and keep only the DDL you intend.
 - **Do NOT re-add Kinde middleware** to `apps/studio`, and **do NOT enable `<Link>` prefetch** on protected routes — both reintroduce a prod login loop (Kinde refresh-token reuse detection). See `apps/studio/AGENTS.md` + ADR / `docs/HISTORY.md`.
 - **Workers must be running** for New Study / Engine / Signal Pulse flows or the wizard hangs. See `services/workers/AGENTS.md`.
-- **Money traps:** engine/pulse runs cost real Anthropic $. Show a budget cap before queueing, use resilient batches, and `ANALYZE` Postgres after big materializations. Details in Issue #2 and the engine AGENTS.md.
+- **Money traps:** engine/pulse runs cost real Anthropic $. Show the estimated cost before queueing (the automatic ceiling pauses, never fails), use resilient batches, and `ANALYZE` Postgres after big materializations. Details in Issue #2 and the engine AGENTS.md.
 - Secrets pasted into chat historically should be rotated; never commit them.
