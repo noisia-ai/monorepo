@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import seedV310 from "./data/study-templates/triggers-barriers.r16b-v3.10.json";
-import { compileSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_PARENT_CHARS_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_9 as before, SIGNAL_STUDY_TB_TEMPLATE_V3_10 as template,
+import { compileSignalStudyAxesV1, SIGNAL_STUDY_PARENT_CHARS_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_9 as before, SIGNAL_STUDY_TB_TEMPLATE_V3_10 as template,
   signalStudyAskedTextV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, signalStudyMotiveQuestionV1, validateSignalStudyTemplateV1 } from "./signal-study-v1";
 
 const subject = { kind: "category" as const, name: "sparkling water", category: "sparkling water", own_brand: "Brand One", competitors: [], alternatives: [] };
@@ -9,7 +9,6 @@ const subject = { kind: "category" as const, name: "sparkling water", category: 
 test("r16b-v3.10 is r16b-v3.9 with the thread: one rule of the cut, and instructions that say how a comment is read", () => {
   assert.equal(template.version, "r16b-v3.10");
   assert.deepEqual(template, validateSignalStudyTemplateV1(seedV310));
-  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, template, "new studies are made with it");
   // The cut gains one rule and loses none.
   const { or_parent_names_category, ...cutRest } = template.rules.cut;
   assert.deepEqual([or_parent_names_category, cutRest], [true, before.rules.cut]);

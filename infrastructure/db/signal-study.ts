@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
+  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, type SignalStudyBrandQuestionV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   signalCategoryLeavingDigestV1, type SignalCategoryBaseV1, type SignalCategoryUniverseV1,
@@ -305,13 +305,40 @@ function cutRulesLike(cut: SignalStudyTemplateV1["rules"]["cut"], source: Signal
 }
 /** With a market, the cut also returns `ask_market`: true where neither the provider nor the page places the post. */
 type Cut = { sql: string; params: unknown[]; market: SignalStudyCutMarketV1 | null };
+/** The brand's market question in a statement: the numbers of the parameters that hold its id and the country of each option. */
+type BrandPlace = { question: number; countries: number };
+/**
+ * The country the brand's own market question gives a mention (`place.brand`), over a joined `mention`: the option its
+ * answer chose, when that option names a country. Only an answer given for the text the mention has today. Nothing
+ * when the study does not read that question: the statement is then the one it always was.
+ */
+const brandSql = (brand?: BrandPlace) => !brand ? "" : `($${brand.countries}::jsonb->>(SELECT answer.choice FROM signal_listening_answers answer
+      JOIN signal_mass_labeling_items own ON own.workspace_id=$1 AND own.map_id=$2 AND own.root_id=mention.id
+      WHERE answer.question_id=$${brand.question} AND answer.root_id=mention.id AND answer.workspace_id=$1 AND answer.input_sha=decode(substr(own.input_digest,8),'hex'))) brand,`;
+/** The country a mention is placed in: the brand's question first when the study reads it, then the provider, then the page. */
+const countrySql = (brand: unknown) => brand ? "COALESCE(place.brand,place.provider,place.page_country)" : "COALESCE(place.provider,place.page_country)";
+/**
+ * The brand's market question as a study reads it: its id among the workspace's questions and the country of each
+ * option. Null when the template does not read it, when the configuration the study was made with has no such question,
+ * or when the listening never asked it: the study then places its mentions as it did before.
+ */
+export async function readSignalStudyBrandMarketV1(database: Queryable, study: Pick<SignalStudyV1, "cut" | "configuration_id" | "workspace_id">):
+  Promise<{ key: string; question_id: number; countries: Record<string, string> } | null> {
+  if (study.cut.market?.brand_question !== "first") return null;
+  const configuration = await studyConfiguration(database, study), market = signalListeningMarketQuestionV1(configuration);
+  if (!market || !Object.keys(market.countries).length) return null;
+  const asked = compileSignalListeningConfigurationV1(configuration).choices.find(choice => choice.label === `question:${market.key}`);
+  const id = asked ? (await shared.questionIds(database, study.workspace_id, [asked.question_digest])).get(asked.question_digest) : undefined;
+  return id === undefined ? null : { key: market.key, question_id: Number(id), countries: market.countries };
+}
+const brandParams = (brand: { question_id: number; countries: Record<string, string> } | null) => brand ? [brand.question_id, JSON.stringify(brand.countries)] : [];
 /**
  * Where each post of the cut is placed, over a joined `mention`: the country the provider gives (`place.provider`), the
  * country its page or account took when the study started (`place.page_country`), and the answer to where its speaker
  * is (`market`). Its parameters follow the cut's own, from `n + 1`: countries, page pattern, pages, market question, and
  * the line an answer that the speaker is elsewhere must reach to leave a post out.
  */
-const placeSql = (n: number, root: string) => `CROSS JOIN LATERAL (SELECT NULLIF(upper(btrim(mention.country)),'') provider,
+const placeSql = (n: number, root: string, brand?: BrandPlace) => `CROSS JOIN LATERAL (SELECT ${brandSql(brand)}NULLIF(upper(btrim(mention.country)),'') provider,
     $${n + 3}::jsonb->>${signalStudyPageSqlV1("mention.url", `$${n + 2}`)} page_country) place
   JOIN signal_mass_labeling_items placed ON placed.workspace_id=$1 AND placed.map_id=$2 AND placed.root_id=${root}
   LEFT JOIN signal_listening_answers market ON market.question_id=$${n + 4} AND market.root_id=${root} AND market.workspace_id=$1
@@ -321,7 +348,7 @@ const marketParams = (study: SignalStudyV1, market: SignalStudyCutMarketV1, ques
 /** The cut as SQL: consumer voice that talks about the category, inside the period. Its first two parameters are the workspace and the map. */
 /** The same placing for a cut whose market only labels: the provider's country and the page's. `pattern` and `pages` are
  * the numbers of their parameters. */
-const placedSql = (pattern: number, pages: number) => `CROSS JOIN LATERAL (SELECT NULLIF(upper(btrim(mention.country)),'') provider,
+const placedSql = (pattern: number, pages: number, brand?: BrandPlace) => `CROSS JOIN LATERAL (SELECT ${brandSql(brand)}NULLIF(upper(btrim(mention.country)),'') provider,
     $${pages}::jsonb->>${signalStudyPageSqlV1("mention.url", `$${pattern}`)} page_country) place`;
 /** What speaks for the market among the posts nobody places, kept with a study whose request named its countries. */
 export type SignalStudyMarketLocalV1 = { pages: string[]; terms: string[]; known: { pages: number; terms: number } };
@@ -416,13 +443,14 @@ async function wholeCutOf(database: Queryable, study: SignalStudyV1, read: "coun
   if (!market) return { market, params: base, sql: `SELECT consumer.root_id FROM (${consumer}) consumer
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=consumer.root_id
     WHERE ${period}` };
-  const n = base.length, country = "COALESCE(place.provider,place.page_country)", mode = signalStudyMarketModeV1(market);
+  const n = base.length, mode = signalStudyMarketModeV1(market);
+  const brand = await readSignalStudyBrandMarketV1(database, study), country = countrySql(brand);
   // The country is a label: nothing leaves for it, and the posts nobody places are asked where they are with the three
   // questions. For a market the request chose, this is whom its own pass asks.
-  if (mode === "label" || (mode === "chosen" && read === "ask")) return { market, params: [...base, SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify(study.state.market_pages ?? {})],
+  if (mode === "label" || (mode === "chosen" && read === "ask")) return { market, params: [...base, SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify(study.state.market_pages ?? {}), ...brandParams(brand)],
     sql: `SELECT consumer.root_id,${country} IS NULL ask_market FROM (${consumer}) consumer
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=consumer.root_id
-    ${placedSql(n + 1, n + 2)}
+    ${placedSql(n + 1, n + 2, brand ? { question: n + 3, countries: n + 4 } : undefined)}
     WHERE ${period}` };
   // The request named the countries. A post placed in the market stays and one placed elsewhere leaves. One nobody
   // places stays when its writer says they are in the market, or when it names a local term of the lexicon or sits on a
@@ -430,10 +458,10 @@ async function wholeCutOf(database: Queryable, study: SignalStudyV1, read: "coun
   if (mode === "chosen") {
     const local = marketLocal(study);
     if (!local) throw new Error("study_market_not_placed");
-    return { market, params: [...base, ...marketParams(study, market, asked && ids.get(asked.question_digest)), ...localParams(local)],
+    return { market, params: [...base, ...marketParams(study, market, asked && ids.get(asked.question_digest)), ...localParams(local), ...brandParams(brand)],
       sql: `SELECT consumer.root_id,false ask_market FROM (${consumer}) consumer
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=consumer.root_id
-    ${placeSql(n, "consumer.root_id")}
+    ${placeSql(n, "consumer.root_id", brand ? { question: n + 8, countries: n + 9 } : undefined)}
     WHERE ${period} AND (${country}=ANY($${n + 1}::text[]) OR (${country} IS NULL
       AND (market.choice IS DISTINCT FROM 'elsewhere' OR market.probability<$${n + 5}::real)
       AND (market.choice IS NOT DISTINCT FROM 'in_market' OR ${localPageSql(n)} OR ${localTermSql(n)})))` };
@@ -846,6 +874,9 @@ export type SignalStudyMarketReceiptV1 = { countries: string[]; names: string[];
   source: "request" | "brand"; confirmed: boolean;
   /** `chosen`: how many pages and terms of the lexicon are local, of how many could be told. */
   local?: { pages: number; terms: number; known: { pages: number; terms: number } };
+  /** From r16b-v3.11, when the brand's listening has a market question: the posts its answer placed. They are counted
+   * under `provider` in what stayed and what left: this says how many of those came from the brand's question. */
+  brand_question?: { key: string; in_market: number; elsewhere: number };
   /** `chosen`: the pass that asked where the writers are, apart from the pass of the three questions. Where the
    * country is only a label that question rides with the three, so there is no pass to tell apart. */
   pass?: { posts: number; spent_micro_usd: number } };
@@ -857,25 +888,32 @@ export async function countSignalStudyMarketV1(database: Database, study: Signal
   const id = (await shared.questionIds(database, study.workspace_id, [asked.question_digest])).get(asked.question_digest);
   const mode = signalStudyMarketModeV1(market), local = mode === "chosen" ? marketLocal(study) : null;
   if (mode === "chosen" && !local) throw new Error("study_market_not_placed");
-  const rows = (await database.query<{ provider: string | null; page_country: string | null; home: boolean | null; choice: string | null; sure: boolean | null;
+  const brand = await readSignalStudyBrandMarketV1(database, study), brandAt = n + 5 + (local ? 2 : 0);
+  // With the brand's question the same read carries one more column in front, the country that question gives.
+  const rows = (await database.query<{ brand?: string | null; provider: string | null; page_country: string | null; home: boolean | null; choice: string | null; sure: boolean | null;
     local_page?: boolean; local_term?: boolean; roots: number }>(
-    `SELECT place.provider,place.page_country,COALESCE(place.provider,place.page_country)=ANY($${n + 1}::text[]) home,market.choice,
+    `SELECT ${brand ? "place.brand," : ""}place.provider,place.page_country,${countrySql(brand)}=ANY($${n + 1}::text[]) home,market.choice,
        market.probability>=$${n + 5}::real sure,${local ? `${localPageSql(n)} local_page,${localTermSql(n)} local_term,` : ""}count(*)::int roots
      FROM (${before.sql}) included
      JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=included.root_id
-     ${placeSql(n, "included.root_id")}
-     GROUP BY ${local ? "1,2,3,4,5,6,7" : "1,2,3,4,5"}`, [...before.params, ...marketParams(study, market, id), ...(local ? localParams(local) : [])])).rows;
+     ${placeSql(n, "included.root_id", brand ? { question: brandAt + 1, countries: brandAt + 2 } : undefined)}
+     GROUP BY ${(local ? "1,2,3,4,5,6,7" : "1,2,3,4,5") + (brand ? (local ? ",8" : ",6") : "")}`,
+    [...before.params, ...marketParams(study, market, id), ...(local ? localParams(local) : []), ...brandParams(brand)])).rows;
   const receipt: SignalStudyMarketReceiptV1 = { countries: market.countries, names: market.names, page_min_known: market.page_min_known, page_min_share: market.page_min_share,
     elsewhere_min: market.elsewhere_min, stayed: { provider: 0, page: 0, in_market: 0, no_signal: 0, elsewhere_unsure: 0, not_asked: 0 },
     left: { provider: 0, page: 0, elsewhere: 0 }, left_countries: {},
     pages: study.state.market_placement ?? null, provider: study.state.market_provider ?? null,
     source: market.source === "request" ? "request" : "brand", confirmed: study.state.market_confirmed === true };
+  // How many posts the brand's own question placed, in the market and elsewhere: they are counted with the provider's
+  // in what stayed and what left, and told apart here.
+  if (brand) receipt.brand_question = { key: brand.key, in_market: 0, elsewhere: 0 };
+  for (const row of rows) if (brand && row.brand) receipt.brand_question![row.home === true ? "in_market" : "elsewhere"] += row.roots;
   const away = new Map<string, number>();
   if (mode === "placed") {
     for (const row of rows) {
-      const country = row.provider ?? row.page_country, home = row.home === true;
+      const country = row.brand ?? row.provider ?? row.page_country, home = row.home === true;
       if (country !== null) {
-        receipt[home ? "stayed" : "left"][row.provider !== null ? "provider" : "page"] += row.roots;
+        receipt[home ? "stayed" : "left"][(row.brand ?? row.provider) !== null ? "provider" : "page"] += row.roots;
         if (!home) away.set(country, (away.get(country) ?? 0) + row.roots);
       } else if (row.choice === "elsewhere" && row.sure) receipt.left.elsewhere += row.roots;
       else if (row.choice === "elsewhere") receipt.stayed.elsewhere_unsure += row.roots;
@@ -888,7 +926,7 @@ export async function countSignalStudyMarketV1(database: Database, study: Signal
     receipt.mode = mode; receipt.distribution = spread;
     if (mode === "label") stayed.placed_elsewhere = 0; else { stayed.local_page = 0; stayed.local_term = 0; left.no_signal = 0; }
     for (const row of rows) {
-      const country = row.provider ?? row.page_country, home = row.home === true, by = row.provider !== null ? "provider" : "page";
+      const country = row.brand ?? row.provider ?? row.page_country, home = row.home === true, by = (row.brand ?? row.provider) !== null ? "provider" : "page";
       // Where the post is, as far as it is known: the same in both modes.
       const unsure = row.choice === "elsewhere" ? "elsewhere_unsure" : row.choice === "no_signal" ? "answer" : "not_asked";
       if (country !== null) { spread[home ? "in_market" : "elsewhere"][by] += row.roots; if (!home) away.set(country, (away.get(country) ?? 0) + row.roots); }
@@ -927,7 +965,9 @@ export async function readSignalStudyPassesV1(database: Database, study: Pick<Si
   const byId = new Map(rows.map(row => [row.id, row]));
   return Object.fromEntries(runs.flatMap(([key, id]) => byId.has(id) ? [[key, { posts: Number(byId.get(id)!.posts), spent_micro_usd: Number(byId.get(id)!.spent_micro_usd) }]] : []).sort(([a], [b]) => String(a).localeCompare(String(b))));
 }
-export type SignalStudyMarketLabelV1 = { root_id: string; provider: string | null; page: string | null;
+export type SignalStudyMarketLabelV1 = { root_id: string;
+  /** The country the brand's own market question gives, in a study that reads it. */
+  brand?: string | null; provider: string | null; page: string | null;
   /** Whether the provider or the page places the post in the market; null when neither places it. */
   placed_in_market: boolean | null; answer: string | null; probability: number | null;
   /** Whether an answer of elsewhere is sure enough to count. */
@@ -940,12 +980,13 @@ export async function readSignalStudyMarketLabelsV1(database: Database, study: S
   const { market: _market, ...without } = study.cut, before = await cutOf(database, { ...study, cut: without }), n = before.params.length;
   const asked = compileSignalStudyAxesV1(study.methodology, study.subject, market).market!;
   const id = (await shared.questionIds(database, study.workspace_id, [asked.question_digest])).get(asked.question_digest);
-  return (await database.query<SignalStudyMarketLabelV1>(`SELECT included.root_id,place.provider,place.page_country page,
-      COALESCE(place.provider,place.page_country)=ANY($${n + 1}::text[]) placed_in_market,market.choice answer,market.probability::float8 probability,
+  const brand = await readSignalStudyBrandMarketV1(database, study);
+  return (await database.query<SignalStudyMarketLabelV1>(`SELECT included.root_id,${brand ? "place.brand," : ""}place.provider,place.page_country page,
+      ${countrySql(brand)}=ANY($${n + 1}::text[]) placed_in_market,market.choice answer,market.probability::float8 probability,
       (market.choice='elsewhere' AND market.probability>=$${n + 5}::real) elsewhere_sure
     FROM (${before.sql}) included
     JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=included.root_id
-    ${placeSql(n, "included.root_id")}`, [...before.params, ...marketParams(study, market, id)])).rows;
+    ${placeSql(n, "included.root_id", brand ? { question: n + 6, countries: n + 7 } : undefined)}`, [...before.params, ...marketParams(study, market, id), ...brandParams(brand)])).rows;
 }
 /** The classified text of the given roots, their vector and what is needed to show a verbatim. */
 export async function readSignalStudyRootsV1(database: Database, study: Pick<SignalStudyV1, "workspace_id" | "base_map_id">, root_ids: string[], options: { vectors: boolean }) {

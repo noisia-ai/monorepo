@@ -12,6 +12,7 @@ import seedV37 from "./data/study-templates/triggers-barriers.r16b-v3.7.json";
 import seedV38 from "./data/study-templates/triggers-barriers.r16b-v3.8.json";
 import seedV39 from "./data/study-templates/triggers-barriers.r16b-v3.9.json";
 import seedV310 from "./data/study-templates/triggers-barriers.r16b-v3.10.json";
+import seedV311 from "./data/study-templates/triggers-barriers.r16b-v3.11.json";
 import type { JevQuestionV1 } from "./signal-mention-facets-jev-v1";
 import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
 
@@ -80,7 +81,11 @@ const templateSchema = z.object({
         filter: z.literal("when_chosen").optional(),
         /** A term of the lexicon is local when at least `term_min_known` of the posts the provider places name it and
          * this share of them are in the market. */
-        term_min_known: z.number().int().min(1).optional(), term_min_share: z.number().gt(0).max(1).optional() }).strict()
+        term_min_known: z.number().int().min(1).optional(), term_min_share: z.number().gt(0).max(1).optional(),
+        /** `first` (r16b-v3.11 on): when the brand's listening has a question of where a mention is from, its answer
+         * places the mention before the provider's country does. The brand already paid for it, on every mention; the
+         * provider seldom gives a country, and the study then asks its own question only of what nobody places. */
+        brand_question: z.literal("first").optional() }).strict()
         .refine(market => (market.filter === undefined) === (market.term_min_known === undefined) && (market.filter === undefined) === (market.term_min_share === undefined))
         .optional() }).strict(),
     group_directions: z.array(z.string()).min(1), group_targets: z.array(z.string()).min(1), group_use: z.string(),
@@ -275,8 +280,17 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_9: Readonly<SignalStudyTemplateV1> = va
  * new ones: their answers are not shared with earlier templates, and a study made with one cannot be recounted with this.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_10: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV310);
+/**
+ * The template new studies are made with (r16b-v3.11): r16b-v3.10 with the brand's market question. Where a mention is
+ * from was read from the provider's country, which few mentions carry, then from its page, and the rest were asked. A
+ * brand whose listening already asks every mention where it is from had paid for the answer and the study did not read
+ * it. Now that answer comes first when it names a country; then the provider, the page, and the study's own question
+ * for what nobody places. A brand without such a question counts exactly what r16b-v3.10 counts. The questions are the
+ * ones of r16b-v3.10, so their answers are shared.
+ */
+export const SIGNAL_STUDY_TB_TEMPLATE_V3_11: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV311);
 /** The template a study is made with when its request names none. */
-export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_10;
+export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_11;
 /** How much of the publication a comment replies to is put in front of it. */
 export const SIGNAL_STUDY_PARENT_CHARS_V1 = 600;
 /**
@@ -442,7 +456,9 @@ export type SignalStudyCutMarketV1 = SignalStudyMarketV1 & { page_min_known: num
   /** Who named the countries, frozen when the study is made: the request or the brand. A cut kept without it is the brand's. */
   source?: "request" | "brand";
   /** From r16b-v3.8: the market leaves posts out only when the request named the countries. */
-  filter?: "when_chosen"; term_min_known?: number; term_min_share?: number };
+  filter?: "when_chosen"; term_min_known?: number; term_min_share?: number;
+  /** From r16b-v3.11: the brand's own market question places a mention before the provider does. */
+  brand_question?: "first" };
 /**
  * How a study's market reads its cut.
  * - `placed`: studies made before r16b-v3.8. A post placed in another country leaves, and so does one whose writer is
