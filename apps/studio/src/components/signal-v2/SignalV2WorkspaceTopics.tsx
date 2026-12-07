@@ -24,13 +24,13 @@ type NativeTopicSection = typeof baseSections[number] | "interests";
 type ConversationSegment = "all" | "conversation" | "advertising" | "hashtags";
 type ComputedTopics = SignalWorkspaceTopicsOverviewV1 | SignalWorkspaceDefinedInterestOverviewV1;
 
-/** Older workspace catalogues did not carry a kind. Treat them as Topics while
- * consolidated catalogues preserve the server-owned editorial kind. */
 /** Whether a reader is serving the last valid map while newer data waits to be processed. */
 export function signalNewDataPendingV1(data: { is_current: boolean; limitations?: readonly string[] | null }): boolean {
   return data.is_current && (data.limitations ?? []).includes("new_data_not_processed");
 }
 
+/** Older workspace catalogues did not carry a kind. Treat them as Topics while
+ * consolidated catalogues preserve the server-owned editorial kind. */
 export function workspaceTermsForSectionV1(data: ComputedTopics, section: "topics" | "narratives" | "interests") {
   if (section === "interests") return data.terms.filter(item => item.basis === "defined_interest");
   const kind = section === "narratives" ? "narrative" : "topic";
