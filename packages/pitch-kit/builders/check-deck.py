@@ -22,8 +22,10 @@ Lee el HTML, sin Chrome. Dos revisiones:
    comparan contra los fragmentos de `slides/` de su tipo (`catalog.json`, `provenance`): la slide
    tiene que llevar al menos el 60% de las clases del fragmento (las variantes aprobadas, como la
    portada con `cover-fade` o el cierre claro, quedan arriba de 60%). Una portada hecha a mano, con
-   sus propias clases, falla; las clases propias que no son del engine ni de un fragmento se avisan. El índice y las subportadas se revisan igual en cuanto `slides/` tenga
-   su fragmento; mientras no lo tenga, se avisa sin fallar.
+   sus propias clases, falla; las clases propias que no son del engine ni de un fragmento se avisan.
+   El índice (`data-kind="index"`, o la slide que se llama Índice/Contents) y las subportadas
+   (`data-kind="subcover"`) se revisan igual contra slides/index y slides/subcover. El cierre puede
+   salir de closing, closing-light, conclusions o next-phase.
 
 Salidas de emergencia, con motivo en el changelog: `--allow-handmade` recibe los `data-label` de las
 slides de plantilla hechas a propósito a mano; `--allow-refs` un archivo con frases que no son
@@ -37,12 +39,12 @@ SLIDES = os.path.join(KIT, "slides")
 # Template kinds and the catalog categories/ids a slide of that kind may come from.
 KINDS = {
     "cover": {"ids": ["cover", "cover-study"]},
-    "closing": {"ids": ["closing", "next-phase"]},
-    "index": {"ids": []},
-    "subcover": {"ids": []},
+    "closing": {"ids": ["closing", "closing-light", "conclusions", "next-phase"]},
+    "index": {"ids": ["index"]},
+    "subcover": {"ids": ["subcover"]},
 }
 LABELS = {
-    "closing": re.compile(r"^(cierre|closing|fechamento|encerramento|contraportada)\b", re.I),
+    "closing": re.compile(r"^(cierre|closing|fechamento|encerramento|contraportada|conclusiones|conclusions|conclusões)\b", re.I),
     "index": re.compile(r"^(índice|indice|contents|sumário|sumario|agenda|index)\b", re.I),
     "subcover": re.compile(r"subportada|sub-cover|subcover|chapter cover|capa de capítulo", re.I),
 }
@@ -134,7 +136,7 @@ def fragments(catalog_path=os.path.join(SLIDES, "catalog.json")):
             continue
         path = os.path.join(KIT, s["file"])
         if os.path.exists(path):
-            frag = read(path)
+            frag = re.sub(r"<!--.*?-->", " ", read(path), flags=re.S)   # usage notes are not classes
             secs = sections(frag)
             body = secs[0][1] if secs else frag
             out[kind].append((s["id"], classes((secs[0][0] if secs else "") + body)))
@@ -169,7 +171,8 @@ def provenance(src, allow=(), frags=None, threshold=0.6, engine=None):
             continue
         cands = frags.get(kind) or []
         if not cands:
-            notes.append((label, f"{kind}: todavía no hay fragmento en slides/; no se compara"))
+            fails.append((label, f"{kind}: no hay fragmento de su tipo en slides/catalog.json (provenance); "
+                                 "la slide de plantilla sale de un fragmento"))
             continue
         mine = classes(attrs + body)
         best = max(((len(c & mine) / max(1, len(c)), fid) for fid, c in cands), default=(0, ""))

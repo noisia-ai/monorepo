@@ -402,8 +402,13 @@
 /* --- three readings (slides/three-readings) ---------------------------------- */
 /* A reading is a figure with its base, the finding, what it means, its layer with icon and two
    short literal quotes. Three side by side, stretched to the same height. */
-.read3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:16px; align-items:stretch; flex:1; min-height:0; }
-.reading { background:var(--canvas); border:1px solid var(--border-subtle); border-radius:18px; padding:18px 22px; display:flex; flex-direction:column; gap:10px; min-height:0; }
+/* Sibling readings share one grid (subgrid): figure, title, text, layer and quotes line up row by
+   row, and the spare height spreads over the five rows instead of opening one hole above the quotes
+   (the old `margin-top:auto`). `.read4` takes four readings. Every reading carries the same number of
+   quotes (LAYOUTS.md, composition rules). */
+.read3 { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); grid-template-rows:repeat(5, auto); column-gap:16px; row-gap:0; flex:1; min-height:0; }
+.read3.read4 { grid-template-columns:repeat(4, minmax(0,1fr)); }
+.reading { background:var(--canvas); border:1px solid var(--border-subtle); border-radius:18px; padding:18px 22px; display:grid; grid-row:span 5; grid-template-rows:subgrid; row-gap:10px; align-items:start; min-height:0; }
 .reading-top { display:flex; gap:12px; align-items:baseline; }
 .reading-fig { font-size:44px; font-weight:800; line-height:1; color:var(--teal); white-space:nowrap; }
 .reading-base { font-size:14.5px; line-height:1.3; color:var(--fg-secondary); }
@@ -413,7 +418,7 @@
 .reading-layer { display:flex; gap:8px; align-items:center; font-size:16px; color:var(--fg-secondary); }
 /* Inline icon at cap height (ICONS.md rule 9): 16px Google Sans has a cap of about 11.5px; 17px was 1.48x. */
 .reading-layer .ic { width:13px; height:13px; flex:none; color:var(--teal); }
-.reading-quotes { margin-top:auto; display:flex; flex-direction:column; gap:8px; }
+.reading-quotes { display:flex; flex-direction:column; gap:8px; }
 .qmini { background:var(--surface-01); border-radius:12px; padding:10px 14px; display:flex; flex-direction:column; gap:6px; }
 .qmini .qt { font-size:16.5px; line-height:1.4; font-style:italic; color:var(--ink); }
 .qmini .mt { display:flex; gap:7px; align-items:center; font-size:13.5px; color:var(--fg-secondary); }
@@ -440,12 +445,15 @@
 /* The chapter close: a teal panel with one white line illustration (assets/illu/) and the
    chapter's question, then three recommendation cards. Each card opens with the real precedent's
    thumbnail and its views, or with a figure of the study when there is no precedent to show. */
-.camp { display:grid; grid-template-columns:330px repeat(3, 1fr); gap:20px; align-items:stretch; }
-.camp-panel { border-radius:22px; background:var(--teal); color:#fff; padding:34px 28px 30px; display:flex; flex-direction:column; }
-.camp-panel img { width:100%; max-width:270px; height:auto; display:block; margin:4px auto 0; }
-.camp-kicker { margin-top:auto; font-size:15px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; opacity:.85; }
+/* The three cards share one grid (subgrid): media, head, how and proof line up across them and the
+   spare height spreads over the rows (no `margin-top:auto` on the proof). The teal panel spans them. */
+.camp { display:grid; grid-template-columns:330px repeat(3, minmax(0,1fr)); grid-template-rows:repeat(4, auto); column-gap:20px; row-gap:0; align-items:stretch; flex:1; min-height:0; }
+.camp-panel { grid-row:span 4; border-radius:22px; background:var(--teal); color:#fff; padding:34px 28px 30px; display:flex; flex-direction:column; }
+/* The illustration takes the panel's spare height (centred, never cropped): no hole above the kicker. */
+.camp-panel img { flex:1 1 0; min-height:160px; width:100%; height:auto; object-fit:contain; display:block; margin:4px 0 18px; }
+.camp-kicker { font-size:15px; font-weight:700; letter-spacing:.08em; text-transform:uppercase; opacity:.85; }
 .camp-q { font-size:31px; line-height:1.15; font-weight:700; margin-top:10px; }
-.rec { background:var(--canvas); border:1px solid var(--border-subtle); border-radius:18px; padding:18px 20px 22px; display:flex; flex-direction:column; gap:12px; }
+.rec { background:var(--canvas); border:1px solid var(--border-subtle); border-radius:18px; padding:18px 20px 22px; display:grid; grid-row:span 4; grid-template-rows:subgrid; row-gap:12px; align-items:start; }
 .rec-media { position:relative; display:block; height:232px; border-radius:14px; overflow:hidden; background:var(--surface-02); }
 .rec-media img { width:100%; height:100%; object-fit:cover; object-position:center 30%; display:block; }
 .rec-pill { position:absolute; left:10px; bottom:10px; display:inline-flex; align-items:center; gap:7px; background:#fff; border-radius:99px; padding:4px 11px 4px 5px; font-size:14px; font-weight:700; color:var(--ink); }
@@ -456,7 +464,7 @@
 .rec-n { flex:none; width:34px; height:34px; border-radius:50%; background:var(--teal); color:#fff; font-weight:800; font-size:17px; display:flex; align-items:center; justify-content:center; }
 .rec h4 { font-size:24px; line-height:1.18; margin:0; color:var(--ink); }
 .rec > p { font-size:18px; line-height:1.45; margin:0; color:var(--fg-primary); }
-.rec-proof { margin-top:auto; display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--border-subtle); padding-top:10px; }
+.rec-proof { display:flex; flex-direction:column; gap:8px; border-top:1px solid var(--border-subtle); padding-top:10px; }
 .rec-proof div { font-size:16px; line-height:1.42; color:var(--fg-secondary); }
 .rec-proof b { color:var(--ink); } .rec-proof .from b { color:var(--teal); }
 
@@ -508,3 +516,113 @@
 .rband::before { content:""; position:absolute; left:var(--lo); width:calc(var(--hi) - var(--lo)); top:-4px; height:22px; border-radius:99px; background:var(--c, var(--teal)); opacity:.2; }
 .rband::after { content:""; position:absolute; left:0; top:1px; height:12px; width:var(--est); border-radius:0 99px 99px 0; background:var(--c, var(--teal)); }
 
+
+/* ============================================================================
+   Study kit components (Dec 2026). Each has a fragment in slides/ and was approved in a
+   shipped study before it landed here (LAYOUTS.md says which). Builders in builders/snippets.py
+   write the generated parts (the journey curve, the lockup, the term chips, the page links).
+   ============================================================================ */
+
+/* --- header logo as a link, and the co-branding lockup (CANON.md §5.8) ------- */
+/* With an index, the header logo links to it on every slide (snippets.homelink / lockup). The lockup
+   is Partner × noisia, the partner's height set for equal ink area (snippets.logo_height); on a dark
+   slide both marks go white. */
+a.homelink { display:inline-flex; align-items:center; color:inherit; text-decoration:none; }
+.lockup { display:inline-flex; align-items:center; gap:14px; }
+.lockup img { display:block; width:auto; }
+.lockup-x { font-size:17px; font-weight:300; line-height:1; color:var(--fg-secondary); }
+.slide.dark .lockup-x { color:rgba(255,255,255,.55); }
+.slide.dark .lockup .logo-partner { filter:brightness(0) invert(1); }
+
+/* --- the study's index (slides/index) --------------------------------------- */
+/* `.idx` cards as links, one per chapter: the chapter's image (its sub-cover), number, page, name and
+   its question. Each card links to its sub-cover; the PDF keeps the link (builders/pdf-nav.py). */
+.idx.toc { grid-template-columns:repeat(var(--cols, 4), minmax(0,1fr)); grid-auto-rows:1fr; gap:16px; flex:1; min-height:0; }
+.toc a.idxc { color:inherit; text-decoration:none; padding:14px 14px 18px; min-height:0; }
+.toc .idximg { flex:1 1 0; min-height:0; width:100%; object-fit:cover; object-position:75% 40%; border-radius:10px; margin-bottom:6px; }
+.toc .idxtop, .toc .idxc h4, .toc .idxc p { padding:0 6px; }
+.toc:not(:has(.idximg)) { flex:0 0 auto; grid-auto-rows:auto; }
+.idxtop { display:flex; justify-content:space-between; align-items:baseline; }
+.idxtop .pg { font-size:14px; font-weight:700; color:var(--fg-secondary); }
+
+/* --- chapter sub-cover (slides/subcover) ------------------------------------- */
+/* The chapter's image full bleed with the fade baked in (builders/cover-fade.py, focus right), and
+   the copy on the white side: the number in outline, the chapter's name, its question, up to two
+   figures and the links to the chapter's slides. No box behind the copy, no "Chapter" chip. */
+.subcover-copy { max-width:760px; }
+.sc-num { font-size:150px; font-weight:800; line-height:.84; color:transparent; -webkit-text-stroke:2px var(--teal); margin-bottom:14px; }
+.subcover-copy .title { font-size:82px; line-height:1.02; }
+.subcover-copy .sub { font-size:26px; margin-top:14px; }
+.scfigs { display:flex; gap:44px; margin-top:26px; }
+.scfig { display:flex; flex-direction:column; gap:4px; max-width:340px; }
+.scfig b { font-size:42px; font-weight:800; line-height:1; color:var(--ink); }
+.scfig span { font-size:15px; line-height:1.35; color:var(--fg-secondary); }
+.sctoc { margin-top:24px; display:grid; grid-template-columns:1fr 1fr; column-gap:28px; }
+.sctoc a { display:flex; justify-content:space-between; gap:14px; font-size:16px; padding:6px 0; border-bottom:1px solid var(--border-subtle); color:var(--ink); text-decoration:none; }
+.sctoc a b { color:var(--teal); }
+
+/* --- the light closing of a paid study (slides/closing/closing-light.html) --- */
+/* With .cover-copy: a bookend like the cover, so qa-layout reads its air as intended. */
+.closing-copy { flex:1; display:flex; flex-direction:column; justify-content:center; gap:var(--gap-title); max-width:1500px; }
+.closing-copy .title { font-size:84px; max-width:1400px; }
+.closing-copy .sub { font-size:26px; max-width:1100px; margin:0; }
+.closing-contact { font-size:34px; font-weight:500; color:var(--ink); }
+
+/* --- the freebie's closing: conclusions (slides/conclusions) ------------------ */
+/* One dark slide, 6 to 8 translucent cards (never black) on one grid: the source, the finding with
+   its figure and subject, what to do, and the link to the page that proves it (snippets.cta, page). */
+.concl { display:grid; grid-template-columns:repeat(var(--cols, 4), minmax(0,1fr)); grid-auto-rows:auto auto auto; gap:18px; margin-top:8px; }
+.concl-card { grid-row:span 3; display:grid; grid-template-rows:subgrid; row-gap:12px; align-items:start; background:rgba(255,255,255,.07); border:1px solid rgba(255,255,255,.14); border-radius:18px; padding:18px 20px 20px; }
+.concl-top { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.concl-src { display:inline-flex; align-items:center; gap:7px; font-size:14px; font-weight:800; color:var(--c, var(--signal)); }
+.concl-src .ic { width:11px; height:11px; }
+.concl-find { font-size:19px; line-height:1.36; margin:0; color:#fff; }
+.concl-find b { color:var(--signal); font-weight:700; }
+.concl-do { display:flex; gap:8px; align-items:flex-start; padding-top:12px; border-top:1px solid rgba(255,255,255,.14); font-size:16px; line-height:1.35; font-weight:600; color:var(--signal); }
+.concl-do .ic { width:12px; height:12px; flex:none; margin-top:4px; }
+.concl .qcta { color:rgba(255,255,255,.72); }
+.concl-top .qcta { font-size:13px; }
+
+/* --- journey (slides/journey; snippets.journey and journey_mini) ------------- */
+/* The `.jm` frame above, full width: legend and the insight card on top, the curve with its value on
+   each point and a short real mention above each stage, the stage cells under it (share, never n). */
+.jm-wrap { display:flex; flex-direction:column; gap:8px; flex:1; min-height:0; justify-content:space-between; }
+.jm-top { display:flex; justify-content:space-between; align-items:flex-start; gap:40px; }
+.jm-legend { display:flex; flex-direction:column; gap:10px; }
+.jm-notes { display:flex; gap:26px; flex-wrap:wrap; }
+.jm-card { max-width:560px; padding:16px 20px; }
+.jm-card-h { display:flex; align-items:center; gap:11px; margin-bottom:8px; }
+.jm-card-h .icobox { width:38px; height:38px; border-radius:11px; }
+.jm-card h4 { font-size:19px; line-height:1.2; margin:0; color:var(--ink); }
+.jm-card p { font-size:16px; line-height:1.45; margin:0; color:var(--fg-primary); }
+.jmcell .sc span { font-size:14px; font-weight:600; color:var(--fg-secondary); }
+.jmcell .jmn { margin-top:5px; color:var(--neutral-09); }
+
+/* --- brand cards by group (slides/brand-cards) -------------------------------- */
+/* Two to four brands per slide on one grid (subgrid), so logo, figure, chart, rows and quotes line up
+   card by card; the cards keep a max width and centre (LAYOUTS.md). Every card carries the same
+   number of quotes. Logos at the same optical size, or every brand as its name (ICONS.md, rule 5). */
+.bcards { display:grid; grid-template-columns:repeat(var(--n, 3), minmax(0, 540px)); grid-template-rows:repeat(6, auto); justify-content:center; column-gap:20px; row-gap:0; flex:1; min-height:0; }
+.bcard { grid-row:span 6; display:grid; grid-template-rows:subgrid; row-gap:12px; align-items:start; padding:20px 22px; }
+.bcard-head { display:flex; align-items:center; justify-content:space-between; gap:14px; min-height:52px; }
+.bcard-logo { display:flex; align-items:center; gap:10px; }
+.bcard-logo img { display:block; width:auto; }
+.bname { font-size:24px; font-weight:800; line-height:1; }
+.bcard-tot { display:flex; flex-direction:column; align-items:flex-end; }
+.bcard-tot b { font-size:30px; font-weight:800; line-height:1; color:var(--ink); }
+.bcard-tot span { font-size:14.5px; color:var(--fg-secondary); white-space:nowrap; }
+.bcard .ph { margin-bottom:0; }
+.bcard-chart svg { display:block; width:100%; height:auto; }
+.bcard-row { display:flex; flex-direction:column; gap:4px; font-size:16px; line-height:1.4; color:var(--ink); }
+.bcard-k { font-size:14.5px; color:var(--fg-secondary); }
+.bcard-quotes { display:flex; flex-direction:column; gap:8px; }
+
+/* --- a term with its icon and colour (snippets.TermMap) ---------------------- */
+.term { display:inline-flex; align-items:center; gap:6px; font-weight:700; color:var(--c, var(--teal)); }
+.term .ic { width:.72em; height:.72em; flex:none; }
+.terms { display:flex; flex-wrap:wrap; gap:6px 16px; }
+
+/* --- Mexico by state (snippets.mx_map) ---------------------------------------- */
+.mxmap svg { display:block; width:100%; height:auto; }
+.mxmap-legend { display:flex; align-items:center; gap:4px; font-size:14px; color:var(--fg-secondary); }
+.mxmap-legend i { display:inline-block; width:28px; height:12px; border-radius:3px; }

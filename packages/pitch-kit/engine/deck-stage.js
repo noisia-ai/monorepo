@@ -550,6 +550,21 @@
         if (this._menu && e.composedPath && e.composedPath().includes(this._menu)) return;
         this._closeMenu();
       };
+      // Internal links (the index cards, a subcover's list, the logo, a "Ver página N" link):
+      // `href="#id"` goes to the slide that is or holds that id. The PDF keeps them as GoTo links
+      // (builders/pdf-nav.py); here the stage only reads `#N` from the hash, so it routes them itself.
+      this._onLinkClick = (e) => {
+        if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        const a = e.target && e.target.closest ? e.target.closest('a[href^="#"]') : null;
+        if (!a || !this.contains(a)) return;
+        const id = decodeURIComponent(a.getAttribute('href').slice(1));
+        if (!id) return;
+        const target = document.getElementById(id);
+        const i = target ? this._slides.findIndex((s) => s === target || s.contains(target)) : -1;
+        if (i < 0) return;
+        e.preventDefault();
+        this._go(i, 'link');
+      };
     }
 
     get designWidth() {
@@ -572,6 +587,7 @@
       window.addEventListener('mousemove', this._onMouseMove, { passive: true });
       window.addEventListener('message', this._onMessage);
       window.addEventListener('click', this._onDocClick, true);
+      this.addEventListener('click', this._onLinkClick);
       // Rail is off until the host posts __omelette_rail_enabled (feature-
       // flagged during soft-launch). Observers and thumbnail DOM are not
       // created until then, so flag-off decks pay only the parse cost of
@@ -716,6 +732,7 @@
       window.removeEventListener('mousemove', this._onMouseMove);
       window.removeEventListener('message', this._onMessage);
       window.removeEventListener('click', this._onDocClick, true);
+      this.removeEventListener('click', this._onLinkClick);
       if (this._hideTimer) clearTimeout(this._hideTimer);
       if (this._mouseIdleTimer) clearTimeout(this._mouseIdleTimer);
       if (this._liveTimer) clearTimeout(this._liveTimer);
