@@ -18,8 +18,9 @@ gave it in the chat, so the agent checks those by hand.
 PDF: LibreOffice when it exists (the claude.ai sandbox has it; call it through the
 `soffice.py` wrapper there if a direct call hangs), Keynote on a Mac if asked with
 NOISIA_PDF=keynote (it needs Google Sans installed in the system, and it may refuse to open a
-PPTX by script). The exact PDF is always Google Slides: open the PPTX there, File > Download >
-PDF.
+PPTX by script). With neither, the preview PDF is built from preview.py's images
+(`<deck>_vista-previa.pdf`): pictures of the slides, good for a review round, not for sending.
+The exact PDF is always Google Slides: open the PPTX there, File > Download > PDF.
 """
 import json, os, re, shutil, subprocess, sys
 
@@ -37,8 +38,14 @@ FORBIDDEN = {
     "en": ["not just", "it's not about", "more than just", "land & expand", "land and expand",
            "backbone", "prove value before", "internal note", "todo:", "lorem", "supercharge",
            "unlock", "world-class", "cutting-edge", "game-chang", "revolutioniz", "synergy",
-           "in today's landscape", "unprecedented", "sentione", "talkwalker", "brandwatch"],
+           "in today's landscape", "unprecedented", "sentione", "talkwalker", "brandwatch", "youscan"],
 }
+
+
+# Vendor and tool names. They are forbidden like the phrases above, but a brief may allow one by
+# name in `client_tools` when it is the client's own tool or licence (COMMERCIAL.md §4.6). The
+# AI-copy phrases can never be allowed.
+TOOLS = ("sentione", "talkwalker", "brandwatch", "youscan")
 
 
 # "No es X: es Y" and "X, no en Y" are the contrast tic the team flagged as AI copy. Warned, not
@@ -77,9 +84,16 @@ def contrasts(spec):
     return out
 
 
+def allowed(spec):
+    """The forbidden entries this deck may use: tool names the brief declared as the client's."""
+    own = [t.lower() for t in spec.get("client_tools", [])]
+    return {f for f in TOOLS if any(f in t for t in own)}
+
+
 def gates(spec):
     lang = spec.get("lang", "es")
     errors = []
+    ok = allowed(spec)
     for n, sl in enumerate(spec["slides"], 1):
         if sl.get("type") not in SLIDES:
             errors.append(f"slide {n}: tipo '{sl.get('type')}' no existe en la librería")
@@ -90,6 +104,8 @@ def gates(spec):
             if "{{" in t or "}}" in t:
                 errors.append(f"slide {n}{p}: quedó un placeholder")
             for f in FORBIDDEN.get(lang, []):
+                if f in ok:
+                    continue
                 if re.search(r"(?<!\w)" + re.escape(f), low):
                     errors.append(f"slide {n}{p}: frase prohibida «{f}»")
     return errors
@@ -116,7 +132,8 @@ def to_pdf(pptx, pdf):
         end tell'''
         subprocess.run(["osascript", "-e", script], check=True, timeout=300)
         return pdf
-    return None
+    import preview
+    return preview.pdf_from_pptx(pptx, os.path.splitext(pdf)[0] + "_vista-previa.pdf")
 
 
 def build(spec, out, pdf=False):
@@ -130,7 +147,7 @@ def build(spec, out, pdf=False):
                 header_right=spec.get("header_right", "noisia.ai"), portrait=spec.get("portrait", False),
                 variant=int(spec.get("variant", 1)))
     for sl in spec["slides"]:
-        SLIDES[sl["type"]](deck, sl)
+        deck.render(sl)
     deck.save(out)
     raw = json.dumps(spec, ensure_ascii=False)
     xxx = raw.count("XXX")
@@ -139,12 +156,19 @@ def build(spec, out, pdf=False):
         print(f"  {xxx} precio(s) en XXX: se llenan en el editable antes de mandarlo")
     for w in deck.warnings + contrasts(spec):
         print("  aviso:", w)
+    for t in spec.get("client_tools", []):
+        print(f"  aviso: «{t}» se permite porque el brief dice que es herramienta del cliente."
+              " Confirma que es suya y no un proveedor de Noisia.")
     if pdf:
         p = os.path.splitext(out)[0] + ".pdf"
         slides_hint = "Abre el PPTX en Google Slides > Archivo > Descargar > PDF, que es el PDF exacto."
         try:
             r = to_pdf(out, p)
-            print(f"  pdf: {r}" if r else f"  pdf: no hay exportador aquí. {slides_hint}")
+            if r and r.endswith("_vista-previa.pdf"):
+                print(f"  pdf: {r} (vista previa armada con las imágenes de preview.py; sin LibreOffice"
+                      f" ni Keynote aquí). {slides_hint}")
+            else:
+                print(f"  pdf: {r}" if r else f"  pdf: no hay exportador aquí. {slides_hint}")
         except Exception as e:  # LibreOffice can hang or fail in a sandbox; the PPTX is still good
             print(f"  pdf: el exportador falló ({e.__class__.__name__}). {slides_hint}")
     return deck

@@ -176,7 +176,8 @@ Lo que sí se rompió: **casi ningún deck enlaza `deck-components.css`** y en s
 - **Footer izquierdo:** donde la slide tiene dato, es la acotación de dónde sale
   (`.slide-footer.with-note` con su `.fnote`, `LAYOUTS.md`): una línea, la base en palabras, nunca el
   método ni un conteo. `noisia · social intelligence architects`, exactamente así, va solo donde no
-  hay referencia que dar: portada, subportadas, cierre, y los decks comerciales.
+  hay referencia que dar: portada, subportadas, cierre, y en lo comercial casi todas las slides
+  (la que muestra una cifra con fuente lleva la fuente, `commercial/COMMERCIAL.md` §1).
 - **Firma:** los fundadores firman por omisión.
 - **Header derecho:** la marca `noisia.ai`, o una etiqueta corta de sección, o el mercado y el
   año. Nunca el propósito de la slide ni la misma frase del eyebrow o del título. Una sola

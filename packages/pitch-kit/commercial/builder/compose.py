@@ -10,7 +10,7 @@ the point: the commercial team's approved copy is reused word for word, and the 
 writes what is genuinely about this client.
 
     {
-      "deliverable": "opener | outbound | overview | offer | proposal | onepager",
+      "deliverable": "opener | outbound | overview | offer | proposal | proposal_pilot | onepager",
       "lang": "es | en",
       "mode": "present | send",
       "vars": {"CLIENTE": "...", "MERCADO": "México", "FECHA": "Octubre 2026",
@@ -20,8 +20,16 @@ writes what is genuinely about this client.
       "include": ["sample", "engine"],      # optional modules to switch on
       "exclude": ["coverage"],              # recipe modules to drop
       "slides": {"questions_client": {...}, "statement_punch": {...}},
-      "extra": [{"after": "understood", "slide": {"type": "factor_pricing", ...}}]
+      "extra": [{"after": "understood", "slide": {"type": "factor_pricing", ...}}],
+      "client_tools": ["..."]               # the client's OWN tools or licences, allowed by name
     }
+
+`vars` FIRMA/SIGNATURE and EMAIL default to the founders (CANON.md §5.2); give them only when
+someone else signs.
+
+`client_tools` is a per-case allowlist for the forbidden-phrase gate. Our vendors are never
+named on a slide; a tool or licence the client already owns is theirs, and a proposal that
+includes it can say so. Only tool names can be allowed, never the AI-copy phrases.
 
 `slides.<module>` is merged over the canonical module: keys you give replace the canonical
 ones, keys you leave out keep the canonical copy, and lists of cards merge card by card. A module marked client:true in the copy file
@@ -41,9 +49,26 @@ sys.path.insert(0, HERE)
 import build_deck  # noqa: E402
 
 
+# Keys that belong to one canonical card and say something about it ("Gratis" on the workshop).
+# When the brief renames the card in that position it is another card, and these do not travel
+# to it: a case's own steps came out tagged "Gratis" because they sat where the workshop was.
+CARD_ONLY = ("tag",)
+
+# The founders sign by default (CANON.md §5.2). A brief changes it only when someone else signs.
+SIGNATURE = {"es": {"FIRMA": "Ferdinand Meister y David Alfaro · Fundadores", "EMAIL": "hola@noisia.ai"},
+             "en": {"SIGNATURE": "Ferdinand Meister & David Alfaro · Founders", "EMAIL": "hola@noisia.ai"}}
+
+
+def merge_card(base, over):
+    if "name" in over and over["name"] != base.get("name"):
+        base = {k: v for k, v in base.items() if k not in CARD_ONLY}
+    return merge(base, over)
+
+
 def merge(base, over):
     """Dicts merge by key. Lists of objects merge by position and the brief decides the
-    length, so a brief can rewrite the text of a format card and keep its canonical name."""
+    length, so a brief can rewrite the text of a format card and keep its canonical name. A
+    card the brief renames keeps the canonical layout keys but not its CARD_ONLY ones."""
     if isinstance(base, dict) and isinstance(over, dict):
         out = dict(base)
         for k, v in over.items():
@@ -51,7 +76,7 @@ def merge(base, over):
         return out
     if isinstance(base, list) and isinstance(over, list) and over and all(isinstance(o, dict) for o in over) \
             and base and all(isinstance(b, dict) for b in base):
-        return [merge(base[i], o) if i < len(base) else copy.deepcopy(o) for i, o in enumerate(over)]
+        return [merge_card(base[i], o) if i < len(base) else copy.deepcopy(o) for i, o in enumerate(over)]
     return copy.deepcopy(over)
 
 
@@ -115,7 +140,7 @@ def compose(brief):
         for m in missing:
             print("  ·", m)
         sys.exit(1)
-    vars_ = dict(brief.get("vars", {}))
+    vars_ = {**SIGNATURE.get(lang, {}), **brief.get("vars", {})}
     # Each deck gets one of the six cover/closing pairs, chosen from the client's name so the same
     # client always gets the same one and two clients rarely share it. `cover_variant` fixes it.
     import zlib
@@ -124,6 +149,7 @@ def compose(brief):
     spec = {"lang": lang, "mode": brief.get("mode", "send"), "variant": variant,
             "header_right": brief.get("header_right", "noisia.ai"),
             "portrait": deliv == "onepager",
+            "client_tools": list(brief.get("client_tools", [])),
             "slides": substitute(slides, vars_)}
     return spec
 

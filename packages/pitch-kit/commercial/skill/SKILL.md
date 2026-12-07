@@ -19,7 +19,7 @@ marca, confirmas lo que encontraste y escribes solo las slides que son del clien
 
 - `reference/COMMERCIAL.md` · las reglas. **Léelo completo antes de la primera slide.**
 - `reference/INDUSTRIES.md` · preguntas que Noisia puede responder, por industria.
-- `recipes.json` · los seis entregables y sus slides.
+- `recipes.json` · los entregables y sus slides, propuesta con piloto incluida.
 - `copy/es.json`, `copy/en.json` · el copy aprobado. Se usa tal cual.
 - `examples/brief-*.json` · briefs completos de cada entregable, con una marca ficticia.
 - `scripts/compose.py` · brief a PPTX (y PDF). `scripts/preview.py` · dibuja las slides y marca
@@ -46,7 +46,16 @@ léelo completo y sigue el paso 0b de `COMMERCIAL.md` §3: mapeo lámina por lá
 que choca con las reglas, antes de construir. Las láminas sin módulo van en `extra` (§5).
 
 Pide el **logo del cliente**: que lo baje del sitio del cliente y lo suba aquí como imagen. No lo
-busques tú; si no lo sube, el deck sale con un recuadro para reemplazarlo en Slides.
+busques tú; si no lo sube, el deck sale con un recuadro para reemplazarlo en Slides. Nunca
+escribas el nombre del cliente como si fuera su logo.
+
+No preguntes quién firma: firman los fundadores y el builder ya los pone. Cambia la firma solo si
+te dicen que firma otra persona.
+
+Si es una **propuesta con piloto** (`proposal_pilot`), pregunta también lo de `COMMERCIAL.md` §3,
+punto 9: etapas y fechas orientativas, duración del piloto, tope de entregables, qué va sin costo,
+accesos del cliente, licencia de datos y quién la paga, y cómo llama comercial a cada formato. Se
+vende la solución completa por etapas, nunca recortada a lo que existe hoy (§4.5).
 
 ### 3. Investiga la marca y confírmalo antes de construir
 
@@ -73,6 +82,12 @@ canónico. **Sin eyebrows**, y las slides interiores con título descriptivo o s
 (`COMMERCIAL.md` §6, "Títulos y eyebrows"). Precios: siempre `XXX`, salvo que la persona te dé el
 monto en este chat. Si subió el logo, pon su ruta en `client_logo`.
 
+Tono de venta y beneficios: ningún nombre de modelo, proveedor ni arquitectura, y frases cortas
+que no vuelvan a explicar lo que el cliente ya escuchó en la reunión (§6). Nada interno en una
+slide (§4.6). Si la propuesta incluye una herramienta o licencia que **el cliente ya tiene**, ponla
+en `client_tools` para que el filtro la deje pasar; nunca un proveedor de Noisia. Una slide que
+muestra una cifra con fuente lleva `"source"`: ese texto va en el pie.
+
 ### 5. Construye y revisa
 
 ```bash
@@ -84,6 +99,7 @@ python3 scripts/preview.py Noisia_<Cliente>_<Entregable>_<ES|EN>_v1.pptx revisio
   placeholder, slide de cliente faltante) y vuelve a correrlo. Si avisa de un contraste
   ("no es X: es Y"), reescríbelo salvo que sea copy aprobado que la persona quiso conservar.
 - Si `preview.py` marca un desborde, acorta ese texto. No entregues con desbordes.
+- Si corriges una palabra, búscala en todo el brief, notas incluidas.
 - **Mira las hojas de contacto** (`revision/hoja-*.png`) antes de entregar. Pasa la lista de
   `COMMERCIAL.md` §6 slide por slide.
 
@@ -102,4 +118,12 @@ Después di en el chat, corto:
 5. El PDF que se manda sale de Google Slides: Archivo, Descargar, PDF, después de llenar los
    precios. El de aquí es una vista previa.
 
-Si la persona pide cambios, edita el brief y vuelve a construir; sube la versión (`_v2`).
+Cada ronda de cambios es una versión nueva (`_v2`, `_v3`), nunca encima de la anterior. Con cada
+versión entrega también, en el chat:
+
+- el changelog de las decisiones de esa ronda;
+- si el editable ya está en Drive y alguien lo editó ahí, la lista de cambios slide por slide para
+  copiarla a mano en ese editable (Drive manda; no lo reemplaces);
+- un mensaje corto de WhatsApp para el equipo: qué cambió y qué falta.
+
+Derivados (one-pager, otro idioma, versión para presentar) solo si los piden.

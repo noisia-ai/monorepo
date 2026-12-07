@@ -17,7 +17,7 @@ El cliente ve **solo su mensaje**. Nunca dejes en la slide:
 - **Header derecho y footer, resueltos.** Donde la slide tiene dato, el footer izquierdo es la
   acotación de dónde sale ese dato (`.slide-footer.with-note`): una línea, la base en palabras, nunca
   el método ni un conteo. La línea `noisia · social intelligence architects` va solo donde no hay
-  referencia que dar: la portada, una subportada, lo comercial. El derecho lleva `NN / TOTAL`. El header
+  referencia que dar: la portada, una subportada, lo comercial salvo la slide con una cifra y su fuente. El derecho lleva `NN / TOTAL`. El header
   derecho lleva la marca `noisia.ai`, o bien, en un deck con secciones, una etiqueta corta de
   sección o el mercado y el año. Lo que nunca lleva es el propósito de la slide, ni la misma
   frase del eyebrow o del título. Una sola convención por deck, elegida en la portada y sostenida

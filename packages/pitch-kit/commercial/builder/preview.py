@@ -3,7 +3,12 @@
 preview.py — render the PPTX this builder makes to PNGs, with real font metrics, and flag
 text that does not fit its box.
 
-    python3 preview.py deck.pptx outdir [--fonts <dir>] [--sheet]
+    python3 preview.py deck.pptx outdir [--fonts <dir>] [--sheet] [--pdf]
+
+`--pdf` also writes `<outdir>/<deck>_vista-previa.pdf`, one page per rendered slide. It is the
+review PDF where there is no LibreOffice (a Mac): pictures of the slides, not text. The PDF that
+is sent always comes from Google Slides (File > Download > PDF). build_deck.py `--pdf` falls
+back to it when it finds no exporter.
 
 It is not a general PowerPoint renderer. It draws the vocabulary noisia_pptx.py uses (slide
 background picture, pictures, rounded rectangles, ovals, lines, text boxes with runs and the
@@ -236,19 +241,43 @@ def contact_sheet(pngs, path, cols=2, tw=960):
     return path
 
 
+def pdf_from_pngs(pngs, path):
+    """One page per slide at 144 dpi, so a 1920px slide is a 13.33in page, the 16:9 size."""
+    ims = [Image.open(p).convert("RGB") for p in pngs]
+    ims[0].save(path, "PDF", resolution=144.0, save_all=True, append_images=ims[1:])
+    return path
+
+
+def render_all(pptx, outdir, fonts):
+    os.makedirs(outdir, exist_ok=True)
+    prs = Presentation(pptx)
+    issues, pngs = [], []
+    for n, s in enumerate(prs.slides, 1):
+        p = os.path.join(outdir, f"slide-{n:02d}.png")
+        render_slide(prs, s, fonts, n, issues).save(p)
+        pngs.append(p)
+    return pngs, issues
+
+
+def pdf_from_pptx(pptx, path, fonts_dir=None):
+    """The preview PDF straight from a PPTX: render to a temporary folder, then one page each."""
+    import contextlib, tempfile
+    with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(io.StringIO()):
+        pngs, _ = render_all(pptx, tmp, Fonts(*find_fonts(fonts_dir)))
+        return pdf_from_pngs(pngs, path)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("pptx"); ap.add_argument("outdir")
     ap.add_argument("--fonts"); ap.add_argument("--sheet", action="store_true")
+    ap.add_argument("--pdf", action="store_true", help="also write the preview PDF from the images")
     a = ap.parse_args()
-    os.makedirs(a.outdir, exist_ok=True)
-    fonts = Fonts(*find_fonts(a.fonts))
-    prs = Presentation(a.pptx)
-    issues, pngs = [], []
-    for n, s in enumerate(prs.slides, 1):
-        p = os.path.join(a.outdir, f"slide-{n:02d}.png")
-        render_slide(prs, s, fonts, n, issues).save(p)
-        pngs.append(p)
+    pngs, issues = render_all(a.pptx, a.outdir, Fonts(*find_fonts(a.fonts)))
+    if a.pdf:
+        base = os.path.splitext(os.path.basename(a.pptx))[0]
+        print("pdf:", pdf_from_pngs(pngs, os.path.join(a.outdir, f"{base}_vista-previa.pdf")),
+              "(vista previa; el PDF que se manda sale de Google Slides)")
     if a.sheet:
         for i in range(0, len(pngs), 4):
             contact_sheet(pngs[i:i + 4], os.path.join(a.outdir, f"hoja-{i // 4 + 1}.png"))
