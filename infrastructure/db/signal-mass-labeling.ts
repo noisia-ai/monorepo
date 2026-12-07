@@ -29,6 +29,8 @@ export type MassLabelingMapV1 = {
   input_revision: string; embedding_config_digest: string; map_digest: string; entity_context_digest: string;
   consolidation_artifact_id: string; consolidation_digest: string; assignments_artifact_id: string; assignments_digest: string; catalog: MassLabelingTopicV1[];
   root_count: number; created_at: string;
+  /** For the next map of a family: the map it extends, the map that began the family, and what the extension did. */
+  extends_map_id?: string | null; family_map_id?: string | null; extension?: Record<string, unknown> | null;
 };
 function fail(code: string, status = 409): never {throw new SignalLabelingError(code, status);}
 const sha = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
@@ -60,7 +62,7 @@ export async function mapCurrent(client: Pick<PoolClient, "query">, workspace: s
     JOIN signal_corpus_preparation_runs prep ON prep.workspace_id=map.workspace_id AND prep.id=map.preparation_run_id
       AND prep.status='completed' AND (prep.policy_valid_until IS NULL OR prep.policy_valid_until>now())
     JOIN signal_topic_catalog_executions engine ON engine.workspace_id=map.workspace_id AND engine.id=map.source_engine_execution_id
-      AND engine.status='ready' AND engine.preparation_run_id=map.preparation_run_id
+      AND engine.status='ready' AND (engine.preparation_run_id=map.preparation_run_id OR map.extends_map_id IS NOT NULL)
     WHERE map.workspace_id=$1 AND map.id=$2`, [workspace, mapId])).rows[0];
   if (!row) fail("mass_labeling_map_stale");
   const change = await inspectFacetContextChangeV1(client, workspace);

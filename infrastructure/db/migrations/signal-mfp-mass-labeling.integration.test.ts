@@ -5,6 +5,7 @@ import {assertMassLabelingOverviewProvenanceV1} from "./signal-mass-labeling-ove
 import {assertMassLabelingServingProjectionV1,assertMassLabelingProjectionBackfillV1} from "./signal-mass-labeling-serving-projection.assertions";
 import {assertMassLabelingProductNativeV2} from "./signal-mass-labeling-product.synthetic.fixture";
 import {assertMassLabelingStudyPolicyV1} from "./signal-mass-labeling-study-policy.assertions";
+import {assertMassLabelingMapExtensionV1} from "./signal-mass-labeling-extension.assertions";
 import assert from "node:assert/strict";
 import {randomUUID,createHash} from "node:crypto";
 import test from "node:test";
@@ -984,6 +985,8 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
     }
     if(siblingFixture&&sibling)assert.deepEqual(await siblingFixture.snapshotMassLabelingSiblingAuthorityV1({query,...sibling}),siblingBefore,
       "scoped authority, smoke and continuation preserve every sibling row and base action");
+    // Two loads after the map was classified and chosen: each extends the map before it. Rolled back when it ends.
+    await assertMassLabelingMapExtensionV1({...access,scoped,query,map_id:map.map_id});
     await query("UPDATE users SET status='suspended' WHERE id=$1", [access.actor_user_id]);
     await assert.rejects(loadSignalWorkspaceTopicsOverviewV1(access), /workspace_topics_forbidden/);
   } finally {

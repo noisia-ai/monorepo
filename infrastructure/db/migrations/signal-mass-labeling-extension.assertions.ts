@@ -1,0 +1,166 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import type { Pool, PoolClient } from "pg";
+import { SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1 as profile } from "@noisia/query-engine";
+import { extendMassLabelingMapV1 } from "../signal-mass-labeling-extension";
+import { mapCurrent } from "../signal-mass-labeling";
+import { requestSignalWorkspaceCorpusPreparationStoreV1 } from "../signal-workspace-corpus-preparation-management";
+import { quoteSignalWorkspaceEmbeddingsStoreV1, requestSignalWorkspaceEmbeddingsStoreV1 } from "../signal-workspace-embeddings-management";
+import { signalWorkspaceCorpusPreparationJobV1 } from "../../../services/workers/src/workers/signal-workspace-corpus-preparation";
+import { embedSyntheticRunV1 } from "./signal-client-workspace-entry.synthetic.fixture";
+import { fixtureSha } from "./signal-workspace-topic-projection.fixture";
+
+type Query = (sql: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
+type Fixture = { database: Pool; scoped: PoolClient; query: Query; workspace_id: string; actor_user_id: string;
+  /** A map classified in full, the one the brand listens on. */
+  map_id: string };
+
+/** A new load: one invented mention more, and the corpus prepared and embedded again, as an import leaves it. */
+async function load(fixture: Fixture, text: string) {
+  const { query, workspace_id, actor_user_id } = fixture;
+  const source = (await query("SELECT id FROM data_sources WHERE workspace_id=$1 LIMIT 1", [workspace_id])).rows[0]!.id as string;
+  const batch = randomUUID(), root = randomUUID();
+  await query(`INSERT INTO import_batches(id,workspace_id,data_source_id,source_system,source_file_name,source_file_hash,status,
+    record_count,included_count,excluded_count,duplicate_count,imported_by_user_id)
+    VALUES($1,$2,$3,'synthetic','invented-synthetic-second-load.txt',$4,'completed',1,1,0,0,$5)`, [batch, workspace_id, source, fixtureSha(`${batch}:${text}`), actor_user_id]);
+  await query(`INSERT INTO mentions(id,workspace_id,data_source_id,canonical_mention_id,provider_record_id,external_id,source_system,
+    source_file_id,text_hash,text_raw,text_clean,text_length,published_at,platform,resolved_platform,language,inclusion_status)
+    VALUES($1,$2,$3,$1,$4,$4,'synthetic',$5,$6,$7,$7,$8,'2026-10-01T12:00:00Z','synthetic','synthetic','en','included')`,
+    [root, workspace_id, source, `second-load-${root}`, batch, fixtureSha(text), text, text.length]);
+  await query(`INSERT INTO signal_mention_import_memberships(workspace_id,mention_id,import_batch_id,data_source_id,ingestion_disposition)
+    VALUES($1,$2,$3,$4,'included')`, [workspace_id, root, batch, source]);
+  await prepare(fixture);
+  return root;
+}
+async function prepare(fixture: Fixture) {
+  const { database, query, workspace_id, actor_user_id } = fixture, access = { database, workspace_id, actor_user_id };
+  const requested = await requestSignalWorkspaceCorpusPreparationStoreV1({ ...access, idempotency_key: randomUUID() });
+  const job = (await query("SELECT worker_job_id FROM signal_corpus_preparation_runs WHERE id=$1", [requested.run_id])).rows[0]!.worker_job_id;
+  await signalWorkspaceCorpusPreparationJobV1({ id: job, data: { run_id: requested.run_id }, updateProgress: async () => {} } as never, { database, page_size: 3 } as never);
+  const quoted = await quoteSignalWorkspaceEmbeddingsStoreV1({ ...access, profile });
+  const embedded = await requestSignalWorkspaceEmbeddingsStoreV1({ ...access, profile, preparation_run_id: quoted.preparation_run_id,
+    quote_digest: quoted.quote_digest, idempotency_key: randomUUID(), hard_cap_micro_usd: 1_000_000, provider_available: true });
+  await embedSyntheticRunV1({ database, query: query as never }, embedded.run_id);
+}
+const RESULT = "root_id,run_id,call_id,status,probabilities,error_code,created_at";
+const INTEREST = "interest_key,definition_digest,root_id,input_digest,probability,request_digest,response_digest,usage,created_by_user_id,created_at";
+/** Rows of `columns` that the two maps do not hold alike, among the mentions in `roots`. */
+async function differences(query: Query, table: string, columns: string, from: string, to: string, roots: string[]) {
+  return (await query(`WITH a AS (SELECT ${columns} FROM ${table} WHERE map_id=$1 AND root_id=ANY($3::uuid[])),
+      b AS (SELECT ${columns} FROM ${table} WHERE map_id=$2 AND root_id=ANY($3::uuid[]))
+    SELECT (SELECT count(*) FROM (SELECT * FROM a EXCEPT ALL SELECT * FROM b) x)::int+(SELECT count(*) FROM (SELECT * FROM b EXCEPT ALL SELECT * FROM a) y)::int n,
+      (SELECT count(*) FROM a)::int held`, [from, to, roots])).rows[0] as { n: number; held: number };
+}
+const items = async (query: Query, map: string) => (await query(
+  "SELECT root_id,ordinal,input_digest,root_fingerprint,chunk_sha256,candidates FROM signal_mass_labeling_items WHERE map_id=$1 ORDER BY ordinal", [map])).rows as
+  Array<{ root_id: string; ordinal: number; input_digest: string; root_fingerprint: string; chunk_sha256: string; candidates: unknown[] }>;
+
+/**
+ * Two loads, one after the other, each extending the map before it, on the migrated schema and with its own guards:
+ * the classification of a mention follows it down the family, a new mention keeps the digest the family gave it, and
+ * the guard of a result still refuses everything it refused. Runs inside the caller's rollback-only fixture and leaves
+ * nothing behind.
+ */
+export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
+  const { database, scoped, query, workspace_id, actor_user_id, map_id: first } = fixture, access = { database, workspace_id, actor_user_id };
+  await query("SAVEPOINT map_extension");
+  try {
+    // The call of a result is the only one of its map, not the only one of all.
+    const indexes = (await query("SELECT indexrelid::regclass::text name,indisunique unique FROM pg_index WHERE indrelid='signal_mass_labeling_results'::regclass")).rows;
+    assert.ok(indexes.some(index => index.name === "signal_mass_labeling_results_map_call" && index.unique));
+    assert.equal(indexes.some(index => index.name === "signal_mass_labeling_results_call_id_key"), false);
+
+    const selected = async () => (await query("SELECT map_id FROM signal_mass_labeling_selections WHERE workspace_id=$1", [workspace_id])).rows[0]!.map_id as string;
+    assert.equal(await selected(), first);
+    const root = (await query("SELECT map_digest,root_count FROM signal_mass_labeling_maps WHERE id=$1", [first])).rows[0] as { map_digest: string; root_count: number };
+    const original = await items(query, first), kept = original.map(item => item.root_id);
+    const firstResults = (await query(`SELECT ${RESULT} FROM signal_mass_labeling_results WHERE map_id=$1 ORDER BY root_id`, [first])).rows;
+    assert.equal(firstResults.length, original.length, "the fixture's map is classified in full");
+    assert.ok(firstResults.every(result => result.status !== "error"));
+    // Nothing to extend to while the corpus is the one the map was made on.
+    await assert.rejects(extendMassLabelingMapV1(access), /mass_labeling_extension_not_needed/);
+
+    // First load.
+    const newcomer = await load(fixture, "Synthetic fixture D: a customer describes a new red bicycle and a quick repair appointment.");
+    // A carried result that is not the one its call stored is refused, and the whole extension with it.
+    const tampered = Object.assign(Object.create(database), { connect: async () => Object.assign(Object.create(scoped), { release() {},
+      query: (sql: string, values?: unknown[]) => query(sql.startsWith("INSERT INTO signal_mass_labeling_results")
+        ? sql.replace("result.status,result.probabilities", "result.status,'{}'::jsonb") : sql, values) }) }) as Pool;
+    await assert.rejects(extendMassLabelingMapV1({ ...access, database: tampered }), /mass_labeling_result_lineage_invalid/);
+    assert.equal((await query("SELECT count(*)::int n FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND extends_map_id IS NOT NULL", [workspace_id])).rows[0]!.n, 0);
+
+    const one = await extendMassLabelingMapV1({ ...access, copy_page: 2 });
+    assert.deepEqual([one.extends_map_id, one.family_map_id, one.replayed, one.root_count], [first, first, false, original.length + 1]);
+    assert.deepEqual({ copied: one.extension.copied, new: one.extension.new, changed: one.extension.changed, retired: one.extension.retired },
+      { copied: original.length, new: 1, changed: 0, retired: 0 });
+    assert.deepEqual(one.extension.classification, { carried: original.length, interests_carried: one.extension.classification.interests_carried, pending: 1 });
+    assert.equal(await selected(), first, "the brand keeps listening on the map it listened on until the extension is classified");
+    assert.equal((await extendMassLabelingMapV1(access)).map_id, one.map_id, "asking again finds the extension");
+    const extended = await items(query, one.map_id);
+    // The new mention takes the first place, with a digest that carries the family's and not this map's.
+    assert.deepEqual([extended[0]!.root_id, extended[0]!.ordinal], [newcomer, 1]);
+    assert.equal(extended[0]!.input_digest, (await query(`SELECT signal_labeling_digest_v1(jsonb_build_object('root_fingerprint',$1::text,'chunk_sha256',$2::text,'map_digest',$3::text)) digest`,
+      [extended[0]!.root_fingerprint, extended[0]!.chunk_sha256, root.map_digest])).rows[0]!.digest);
+    assert.ok(extended[0]!.candidates.length > 0, "with its closest topics, worked out against the centres the family keeps");
+    // The mentions the map held are there as they were, after it.
+    assert.deepEqual(extended.slice(1).map(item => ({ ...item, ordinal: 0 })), original.map(item => ({ ...item, ordinal: 0 })));
+    assert.deepEqual(extended.map(item => item.ordinal), extended.map((_, index) => index + 1));
+    // Their classification came with them: the same call and pass, the same answers, and what the screens read from it.
+    assert.deepEqual(await differences(query, "signal_mass_labeling_results", RESULT, first, one.map_id, kept), { n: 0, held: original.length });
+    const interests = await differences(query, "signal_mass_labeling_study_interest_results", INTEREST, first, one.map_id, kept);
+    assert.deepEqual([interests.n, interests.held], [0, one.extension.classification.interests_carried]);
+    assert.equal((await differences(query, "signal_mass_labeling_memberships_v1", "root_id,concept_key,definition_digest,candidate_ordinal,belongs,probability,(override_id IS NOT NULL)", first, one.map_id, kept)).n, 0,
+      "every membership a copied mention had, with its probability and what a person corrected");
+    assert.equal((await differences(query, "signal_mass_labeling_root_segments", "root_id,hashtag_only,promotion_probability,conversation_segment", first, one.map_id, kept)).n, 0);
+    assert.equal((await query(`SELECT count(*)::int n FROM (SELECT topic_key,localization FROM signal_mass_labeling_localizations WHERE map_id=$1
+      EXCEPT SELECT topic_key,localization FROM signal_mass_labeling_localizations WHERE map_id=$2) missing`, [first, one.map_id])).rows[0]!.n, 0);
+    // The new mention has no result: it is the one left to classify.
+    assert.equal((await query("SELECT count(*)::int n FROM signal_mass_labeling_results WHERE map_id=$1 AND root_id=$2", [one.map_id, newcomer])).rows[0]!.n, 0);
+    // The extension is the map of today's corpus; the one it extends no longer is.
+    assert.equal((await mapCurrent(scoped, workspace_id, one.map_id)).id, one.map_id);
+    await assert.rejects(mapCurrent(scoped, workspace_id, first), /mass_labeling_map_stale/);
+    // The guard still ties a result to its own mention: another mention's call cannot back the new one's result.
+    const foreign = firstResults[0]!;
+    await query("SAVEPOINT foreign_call");
+    await assert.rejects(query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code)
+      VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)`, [workspace_id, one.map_id, newcomer, foreign.run_id, foreign.call_id, foreign.status, JSON.stringify(foreign.probabilities), foreign.error_code]),
+      /mass_labeling_result_lineage_invalid/);
+    await query("ROLLBACK TO SAVEPOINT foreign_call"); await query("RELEASE SAVEPOINT foreign_call");
+    // Nothing of the map it extends was touched.
+    assert.deepEqual(await items(query, first), original);
+    assert.deepEqual((await query(`SELECT ${RESULT} FROM signal_mass_labeling_results WHERE map_id=$1 ORDER BY root_id`, [first])).rows, firstResults);
+
+    // The extension becomes the brand's map (what the end of its own classification does), and a second load arrives:
+    // one mention more, and one of the first ones leaves the corpus.
+    await query("UPDATE signal_mass_labeling_selections SET map_id=$2,revision=revision+1 WHERE workspace_id=$1", [workspace_id, one.map_id]);
+    const leaving = kept[0]!, staying = kept.slice(1);
+    await query("UPDATE mentions SET inclusion_status='excluded' WHERE workspace_id=$1 AND id=$2", [workspace_id, leaving]);
+    const second = await load(fixture, "Synthetic fixture E: a customer describes a folding yellow bicycle and a missed repair appointment.");
+    const two = await extendMassLabelingMapV1({ ...access, copy_page: 2 });
+    assert.deepEqual([two.extends_map_id, two.family_map_id, two.replayed, two.root_count], [one.map_id, first, false, original.length + 1]);
+    assert.deepEqual({ copied: two.extension.copied, new: two.extension.new, changed: two.extension.changed, retired: two.extension.retired },
+      { copied: original.length, new: 1, changed: 0, retired: 1 });
+    // The first ones still bring their classification, now from a map that held it carried; the mention of the first
+    // load, which was never classified, is still left to classify, with the one of the second.
+    assert.deepEqual([two.extension.classification.carried, two.extension.classification.pending], [staying.length, 2]);
+    assert.deepEqual(await differences(query, "signal_mass_labeling_results", RESULT, first, two.map_id, staying), { n: 0, held: staying.length });
+    assert.equal((await differences(query, "signal_mass_labeling_study_interest_results", INTEREST, first, two.map_id, staying)).n, 0);
+    assert.equal((await differences(query, "signal_mass_labeling_memberships_v1", "root_id,concept_key,definition_digest,candidate_ordinal,belongs,probability,(override_id IS NOT NULL)", first, two.map_id, staying)).n, 0);
+    assert.equal((await query("SELECT count(*)::int n FROM signal_mass_labeling_results WHERE map_id=$1", [two.map_id])).rows[0]!.n, staying.length);
+    const chained = await items(query, two.map_id);
+    assert.deepEqual([chained[0]!.root_id, chained.some(item => item.root_id === leaving)], [second, false]);
+    // Both loads' mentions carry the digest of the map that began the family: the mention of the first load kept its own.
+    assert.equal(chained.find(item => item.root_id === newcomer)!.input_digest, extended[0]!.input_digest);
+    assert.equal(chained[0]!.input_digest, (await query(`SELECT signal_labeling_digest_v1(jsonb_build_object('root_fingerprint',$1::text,'chunk_sha256',$2::text,'map_digest',$3::text)) digest`,
+      [chained[0]!.root_fingerprint, chained[0]!.chunk_sha256, root.map_digest])).rows[0]!.digest);
+    assert.equal((await mapCurrent(scoped, workspace_id, two.map_id)).id, two.map_id);
+    // A mention the map does not hold is given no result, carried or not.
+    await query("SAVEPOINT stranger_call");
+    await assert.rejects(query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code)
+      SELECT workspace_id,$2,root_id,run_id,call_id,status,probabilities,error_code FROM signal_mass_labeling_results WHERE map_id=$1 AND root_id=$3`, [first, two.map_id, leaving]),
+      /violates foreign key|mass_labeling_result_lineage_invalid/);
+    await query("ROLLBACK TO SAVEPOINT stranger_call"); await query("RELEASE SAVEPOINT stranger_call");
+  } finally {
+    await query("ROLLBACK TO SAVEPOINT map_extension"); await query("RELEASE SAVEPOINT map_extension");
+  }
+}
