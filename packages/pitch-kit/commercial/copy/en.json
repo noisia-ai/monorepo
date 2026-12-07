@@ -1004,9 +1004,6 @@
     "text": "{{WHAT_HAPPENS}}"
    }
   ],
-  "highlight": [
-   3
-  ],
   "band": "{{WHO_REVIEWS_AND_HOW_LONG}}",
   "band_icon": "shield-check",
   "_client": true

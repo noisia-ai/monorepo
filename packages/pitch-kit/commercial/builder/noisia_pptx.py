@@ -1179,7 +1179,7 @@ class Deck:
         block = size + 30 + nl * 28 * 1.15 + 16 + th + (56 + 108 if band else 0)
         cy = y + max(0, (960 - y - block) / 2)
         centers = [PADX + cw * i + cw / 2 for i in range(n)]
-        hl = d.get("highlight", [])
+        hl = d.get("highlight", [n - 1])   # the delivery, unless the spec says otherwise
         self.rule(s, centers[0], cy + size / 2, centers[-1] - centers[0], BORDER2, 2)
         for i, nd in enumerate(nodes):
             cx, on = centers[i], i in hl

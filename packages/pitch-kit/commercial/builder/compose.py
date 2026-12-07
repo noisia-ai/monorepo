@@ -10,7 +10,7 @@ the point: the commercial team's approved copy is reused word for word, and the 
 writes what is genuinely about this client.
 
     {
-      "deliverable": "opener | outbound | overview | offer | proposal | onepager",
+      "deliverable": "opener | outbound | overview | offer | proposal | proposal_pilot | onepager",
       "lang": "es | en",
       "mode": "present | send",
       "vars": {"CLIENTE": "...", "MERCADO": "México", "FECHA": "Octubre 2026",

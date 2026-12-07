@@ -1004,9 +1004,6 @@
     "text": "{{QUE_PASA}}"
    }
   ],
-  "highlight": [
-   3
-  ],
   "band": "{{QUIEN_REVISA_Y_EN_CUANTO_TIEMPO}}",
   "band_icon": "shield-check",
   "_client": true
