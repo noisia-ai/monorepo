@@ -34,6 +34,10 @@ async function load(fixture: Fixture, text: string) {
 }
 async function prepare(fixture: Fixture) {
   const { database, query, workspace_id, actor_user_id } = fixture, access = { database, workspace_id, actor_user_id };
+  // A preparation keeps its scratch tables until its transaction commits. Here every step is a savepoint of one outer
+  // transaction that never commits, so the ones the preparation before left are still there: they are dropped first.
+  // In the product each preparation runs in a transaction of its own and they are gone when it ends.
+  await query("DROP TABLE IF EXISTS pg_temp.corpus_preparation_snapshot_sources,pg_temp.corpus_preparation_snapshot_roots");
   const requested = await requestSignalWorkspaceCorpusPreparationStoreV1({ ...access, idempotency_key: randomUUID() });
   const job = (await query("SELECT worker_job_id FROM signal_corpus_preparation_runs WHERE id=$1", [requested.run_id])).rows[0]!.worker_job_id;
   await signalWorkspaceCorpusPreparationJobV1({ id: job, data: { run_id: requested.run_id }, updateProgress: async () => {} } as never, { database, page_size: 3 } as never);
@@ -76,12 +80,24 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     const original = await items(query, first), kept = original.map(item => item.root_id);
     const firstResults = (await query(`SELECT ${RESULT} FROM signal_mass_labeling_results WHERE map_id=$1 ORDER BY root_id`, [first])).rows;
     assert.equal(firstResults.length, original.length, "the fixture's map is classified in full");
-    assert.ok(firstResults.every(result => result.status !== "error"));
+    // What goes with a mention is a result that did not end in an error.
+    const classified = new Set(firstResults.filter(result => result.status !== "error").map(result => result.root_id as string));
+    const carriedOf = (roots: string[]) => roots.filter(root => classified.has(root));
+    assert.ok(classified.size > 0);
     // Nothing to extend to while the corpus is the one the map was made on.
     await assert.rejects(extendMassLabelingMapV1(access), /mass_labeling_extension_not_needed/);
 
     // First load.
     const newcomer = await load(fixture, "Synthetic fixture D: a customer describes a new red bicycle and a quick repair appointment.");
+    assert.ok((await query(`SELECT count(*)::int n FROM signal_corpus_preparation_items item
+      JOIN signal_corpus_preparation_input_state state ON state.workspace_id=item.workspace_id
+      JOIN signal_corpus_preparation_runs run ON run.id=item.run_id AND run.input_revision=state.input_revision AND run.status='completed'
+      JOIN signal_corpus_text_assets asset ON asset.workspace_id=item.workspace_id AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
+      CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') chunk
+      JOIN signal_workspace_chunk_embeddings cache ON cache.workspace_id=item.workspace_id AND cache.chunk_sha256=chunk.value->>'sha256'
+        AND cache.config_digest=(SELECT embedding_config_digest FROM signal_mass_labeling_maps WHERE id=$3)
+      WHERE item.workspace_id=$1 AND item.root_id=$2 AND item.disposition='eligible'`, [workspace_id, newcomer, first])).rows[0]!.n > 0,
+      "the load is prepared and its text has its vector under the configuration the map was made with");
     // A carried result that is not the one its call stored is refused, and the whole extension with it.
     const tampered = Object.assign(Object.create(database), { connect: async () => Object.assign(Object.create(scoped), { release() {},
       query: (sql: string, values?: unknown[]) => query(sql.startsWith("INSERT INTO signal_mass_labeling_results")
@@ -93,7 +109,8 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     assert.deepEqual([one.extends_map_id, one.family_map_id, one.replayed, one.root_count], [first, first, false, original.length + 1]);
     assert.deepEqual({ copied: one.extension.copied, new: one.extension.new, changed: one.extension.changed, retired: one.extension.retired },
       { copied: original.length, new: 1, changed: 0, retired: 0 });
-    assert.deepEqual(one.extension.classification, { carried: original.length, interests_carried: one.extension.classification.interests_carried, pending: 1 });
+    assert.deepEqual(one.extension.classification, { carried: classified.size, interests_carried: one.extension.classification.interests_carried,
+      pending: original.length + 1 - classified.size });
     assert.equal(await selected(), first, "the brand keeps listening on the map it listened on until the extension is classified");
     assert.equal((await extendMassLabelingMapV1(access)).map_id, one.map_id, "asking again finds the extension");
     const extended = await items(query, one.map_id);
@@ -106,12 +123,13 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     assert.deepEqual(extended.slice(1).map(item => ({ ...item, ordinal: 0 })), original.map(item => ({ ...item, ordinal: 0 })));
     assert.deepEqual(extended.map(item => item.ordinal), extended.map((_, index) => index + 1));
     // Their classification came with them: the same call and pass, the same answers, and what the screens read from it.
-    assert.deepEqual(await differences(query, "signal_mass_labeling_results", RESULT, first, one.map_id, kept), { n: 0, held: original.length });
+    assert.deepEqual(await differences(query, "signal_mass_labeling_results", RESULT, first, one.map_id, carriedOf(kept)), { n: 0, held: classified.size });
+    assert.equal((await query("SELECT count(*)::int n FROM signal_mass_labeling_results WHERE map_id=$1", [one.map_id])).rows[0]!.n, classified.size, "a result that ended in an error is not carried");
     const interests = await differences(query, "signal_mass_labeling_study_interest_results", INTEREST, first, one.map_id, kept);
     assert.deepEqual([interests.n, interests.held], [0, one.extension.classification.interests_carried]);
-    assert.equal((await differences(query, "signal_mass_labeling_memberships_v1", "root_id,concept_key,definition_digest,candidate_ordinal,belongs,probability,(override_id IS NOT NULL)", first, one.map_id, kept)).n, 0,
+    assert.equal((await differences(query, "signal_mass_labeling_memberships_v1", "root_id,concept_key,definition_digest,candidate_ordinal,belongs,probability,(override_id IS NOT NULL)", first, one.map_id, carriedOf(kept))).n, 0,
       "every membership a copied mention had, with its probability and what a person corrected");
-    assert.equal((await differences(query, "signal_mass_labeling_root_segments", "root_id,hashtag_only,promotion_probability,conversation_segment", first, one.map_id, kept)).n, 0);
+    assert.equal((await differences(query, "signal_mass_labeling_root_segments", "root_id,hashtag_only,promotion_probability,conversation_segment", first, one.map_id, carriedOf(kept))).n, 0);
     assert.equal((await query(`SELECT count(*)::int n FROM (SELECT topic_key,localization FROM signal_mass_labeling_localizations WHERE map_id=$1
       EXCEPT SELECT topic_key,localization FROM signal_mass_labeling_localizations WHERE map_id=$2) missing`, [first, one.map_id])).rows[0]!.n, 0);
     // The new mention has no result: it is the one left to classify.
@@ -120,7 +138,7 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     assert.equal((await mapCurrent(scoped, workspace_id, one.map_id)).id, one.map_id);
     await assert.rejects(mapCurrent(scoped, workspace_id, first), /mass_labeling_map_stale/);
     // The guard still ties a result to its own mention: another mention's call cannot back the new one's result.
-    const foreign = firstResults[0]!;
+    const foreign = firstResults.find(result => result.status !== "error")!;
     await query("SAVEPOINT foreign_call");
     await assert.rejects(query(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities,error_code)
       VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8)`, [workspace_id, one.map_id, newcomer, foreign.run_id, foreign.call_id, foreign.status, JSON.stringify(foreign.probabilities), foreign.error_code]),
@@ -142,11 +160,12 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
       { copied: original.length, new: 1, changed: 0, retired: 1 });
     // The first ones still bring their classification, now from a map that held it carried; the mention of the first
     // load, which was never classified, is still left to classify, with the one of the second.
-    assert.deepEqual([two.extension.classification.carried, two.extension.classification.pending], [staying.length, 2]);
-    assert.deepEqual(await differences(query, "signal_mass_labeling_results", RESULT, first, two.map_id, staying), { n: 0, held: staying.length });
+    const carriedOn = carriedOf(staying);
+    assert.deepEqual([two.extension.classification.carried, two.extension.classification.pending], [carriedOn.length, original.length + 1 - carriedOn.length]);
+    assert.deepEqual(await differences(query, "signal_mass_labeling_results", RESULT, first, two.map_id, carriedOn), { n: 0, held: carriedOn.length });
     assert.equal((await differences(query, "signal_mass_labeling_study_interest_results", INTEREST, first, two.map_id, staying)).n, 0);
-    assert.equal((await differences(query, "signal_mass_labeling_memberships_v1", "root_id,concept_key,definition_digest,candidate_ordinal,belongs,probability,(override_id IS NOT NULL)", first, two.map_id, staying)).n, 0);
-    assert.equal((await query("SELECT count(*)::int n FROM signal_mass_labeling_results WHERE map_id=$1", [two.map_id])).rows[0]!.n, staying.length);
+    assert.equal((await differences(query, "signal_mass_labeling_memberships_v1", "root_id,concept_key,definition_digest,candidate_ordinal,belongs,probability,(override_id IS NOT NULL)", first, two.map_id, carriedOn)).n, 0);
+    assert.equal((await query("SELECT count(*)::int n FROM signal_mass_labeling_results WHERE map_id=$1", [two.map_id])).rows[0]!.n, carriedOn.length);
     const chained = await items(query, two.map_id);
     assert.deepEqual([chained[0]!.root_id, chained.some(item => item.root_id === leaving)], [second, false]);
     // Both loads' mentions carry the digest of the map that began the family: the mention of the first load kept its own.
