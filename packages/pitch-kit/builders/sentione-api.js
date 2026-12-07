@@ -12,10 +12,66 @@
 //    parámetro mal escrito no da error, devuelve el total sin filtrar.
 // 5. __sentione.download('archivo.csv', texto) para sacar resultados largos: la salida de
 //    javascript_tool se corta a unos 1,200 caracteres.
+// 6. La lectura fechada que pide check-corpus (DATA.md §25, `total_source: "api"`), en un paso:
+//      await __sentione.read({file: 'lectura_2026-12-07.json', from: MS_UTC, to: MS_UTC,
+//        queries: {categoria: {topicId: 123}, marcas: {topicId: 124, language: ['es', 'es-mx']}}})
+//    Lee source/total de cada búsqueda, mide si cada filtro movió el total, baja el JSON y devuelve
+//    solo ids y totales. El JSON va a inputs/sentione_totals/ y corpus.json lo cita en `api_reading`.
 //
-// Los valores de los encabezados viven solo en esta página. Nada aquí los imprime ni los devuelve:
-// no agregues un return que los exponga.
+// Los valores de los encabezados viven solo en esta página. Nada aquí los imprime ni los devuelve,
+// tampoco la lectura: no agregues un return que los exponga.
 (() => {
+  // ---- Parte pura: arma la lectura. Sin red ni DOM; la prueban builders/tests con fixtures. ----
+  const sum = (j) => (j && j.result && typeof j.result === 'object')
+    ? Object.values(j.result).reduce((a, b) => a + (Number(b) || 0), 0) : null;
+
+  const networks = (j) => {
+    const out = {};
+    if (!(j && j.result && typeof j.result === 'object')) return out;
+    for (const [k, v] of Object.entries(j.result)) out[String(k).toLowerCase()] = Number(v) || 0;
+    return out;
+  };
+
+  const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
+  const FILTERS = ['language', 'sentiment', 'group', 'mentionType', 'tags', 'textFilter', 'influenceScores'];
+  const NOTE = 'Analítica del tablero (source/total): no cuenta comentarios de YouTube; YouTube va '
+    + 'aparte, por texto propio (SENTIONE.md §4, DATA.md §25). El fin de la ventana es exclusivo.';
+
+  // spec: {from, to, queries: {id: {topicId, ...filtros}}}; raw: {id: {filtered, unfiltered?}}
+  // (respuestas de source/total). Devuelve el JSON fechado que lee check-corpus.
+  const reading = (spec, raw, now) => {
+    const out = {
+      read_at: iso(now === undefined ? Date.now() : now),
+      source: 'sentione dashboard API, source/total',
+      note: NOTE,
+      window: { from: iso(spec.from), to: iso(spec.to), from_ms: spec.from, to_ms: spec.to },
+      queries: {},
+    };
+    for (const [id, q] of Object.entries(spec.queries || {})) {
+      const r = raw[id] || {};
+      const filters = {};
+      for (const k of FILTERS) {
+        const v = q[k];
+        if (v !== undefined && v !== null && !(Array.isArray(v) && !v.length)) filters[k] = v;
+      }
+      const e = { total: sum(r.filtered), by_network: networks(r.filtered), topic_id: q.topicId };
+      if (Object.keys(filters).length) {
+        e.filters = filters;
+        if (r.unfiltered !== undefined) {
+          e.unfiltered_total = sum(r.unfiltered);
+          e.filter_moved = e.total !== null && e.total !== e.unfiltered_total;
+        }
+      }
+      if (e.total === null) e.error = (r.filtered && r.filtered.error) || 'sin resultado';
+      out.queries[id] = e;
+    }
+    return out;
+  };
+
+  const core = { sum, networks, reading };
+  if (typeof window === 'undefined') { module.exports = core; return 'modulo'; }
+
+  // ---- Parte de la página ----
   if (window.__sentione) return 'ya estaba instalado';
   const hdr = {};          // nombre -> valor, solo en memoria de la página
   const tpl = {};          // ruta -> último cuerpo que mandó la app
@@ -62,25 +118,44 @@
     return { error: 'timeout' };
   };
 
-  // Suma de source/total: el resultado viene por grupo de fuente.
-  const total = (j) => (j && j.result && typeof j.result === 'object')
-    ? Object.values(j.result).reduce((a, b) => a + (Number(b) || 0), 0) : null;
-
   // La línea base pone el filtro en su valor vacío ([] o null), no lo borra: call() mezcla el cuerpo
   // sobre la plantilla capturada, y si el panel ya traía ese filtro, borrarlo lo dejaría puesto.
+  const empty = (v) => (Array.isArray(v) ? [] : null);
   const moved = async (path, body, filterKey, unfiltered) => {
-    const withF = total(await poll(path, body));
-    const empty = unfiltered !== undefined ? unfiltered : (Array.isArray(body[filterKey]) ? [] : null);
-    const without = Object.assign({}, body, { [filterKey]: empty });
-    const sinF = total(await poll(path, without));
+    const withF = sum(await poll(path, body));
+    const without = Object.assign({}, body, { [filterKey]: unfiltered !== undefined ? unfiltered : empty(body[filterKey]) });
+    const sinF = sum(await poll(path, without));
     return { con_filtro: withF, sin_filtro: sinF, se_movio: withF !== null && withF !== sinF };
   };
 
-  const download = (name, text) => {
+  const download = (name, text, type = 'text/csv') => {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
+    a.href = URL.createObjectURL(new Blob([text], { type }));
     a.download = name; document.body.appendChild(a); a.click(); a.remove();
     return 'descargado: ' + name;
+  };
+
+  const read = async (spec) => {
+    const raw = {};
+    for (const [id, q] of Object.entries(spec.queries || {})) {
+      const body = Object.assign({}, q, { from: spec.from, to: spec.to });
+      raw[id] = { filtered: await poll('source/total', body) };
+      const keys = FILTERS.filter((k) => q[k] !== undefined && q[k] !== null && !(Array.isArray(q[k]) && !q[k].length));
+      if (keys.length) {
+        const bare = Object.assign({}, body);
+        for (const k of keys) bare[k] = empty(q[k]);
+        raw[id].unfiltered = await poll('source/total', bare);
+      }
+    }
+    const r = reading(spec, raw);
+    const file = spec.file || ('lectura_' + r.read_at.slice(0, 10) + '.json');
+    download(file, JSON.stringify(r, null, 2), 'application/json');
+    const short = {};
+    for (const [id, e] of Object.entries(r.queries)) {
+      short[id] = e.error ? 'ERROR ' + e.error
+        : e.filter_moved === false ? e.total + ' (el filtro NO movió el total)' : e.total;
+    }
+    return { archivo: file, read_at: r.read_at, totales: short };
   };
 
   const ready = () => ({
@@ -88,6 +163,6 @@
     plantillas: Object.keys(tpl),
   });
 
-  window.__sentione = { call, poll, total, moved, download, ready };
+  window.__sentione = { call, poll, total: sum, moved, download, read, reading, ready };
   return 'instalado';
 })();

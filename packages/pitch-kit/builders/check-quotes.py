@@ -28,6 +28,9 @@ Revisa el texto visible del deck (sin <script>, <style> ni comentarios):
    descripciones de creador pasaron el filtro del ETL con un Instagram personal y un correo.
 4. **Mojibake en todo el texto visible:** `Ã¡`, `Ã£`, `Ã§`, `Ãª`, `Ã­`, `â€`, `ðŸ` y su familia.
    La fuente traía el mismo mojibake, así que la cita "estaba literal" y pasó.
+5. **La fuente, antes que la cita.** Una --source con mojibake falla: se repara en el ETL con
+   `builders/textfix.py` (texto, título y contexto), nunca en la cita. --allow-source-mojibake lo
+   apaga para una fuente ajena que no se puede regenerar; el mojibake visible del deck sigue fallando.
 
 Un término entre comillas que no es cita (el nombre de una búsqueda, una etiqueta) va en --allow,
 una frase por línea. Una @cuenta legítima va en --handles (archivo, una por renglón, con o sin @).
@@ -147,12 +150,21 @@ def personal(text, handles=()):
     return out
 
 
-def check(index, sources, allow=(), min_words=3, handles=(), check_personal=True):
+def check(index, sources, allow=(), min_words=3, handles=(), check_personal=True, source_mojibake=False):
     with open(index, encoding="utf-8") as fh:
         src = visible(fh.read())
-    corpus = norm("\n".join(read_source(s) for s in sources))
-    allowed = {norm(a) for a in allow if a.strip()}
+    texts = [(s, read_source(s)) for s in sources]
     fails = []
+    if not source_mojibake:
+        for path, text in texts:
+            hits = list(MOJIBAKE.finditer(text))
+            if hits:
+                m = hits[0]
+                fails.append(("fuente", f"{os.path.basename(path)} trae {len(hits)} tramo(s) con mojibake "
+                                        f"(«{text[max(0, m.start() - 20):m.end() + 20].strip()}»): repáralo en el ETL "
+                                        f"con builders/textfix.py, no en la cita"))
+    corpus = norm("\n".join(t for _, t in texts))
+    allowed = {norm(a) for a in allow if a.strip()}
     for label, frag in slides(src):
         where = f"slide {label}" if label else "deck"
         shown = " ".join(text_of(frag).split())
@@ -198,6 +210,8 @@ def main(argv=None):
     ap.add_argument("--min-words", type=int, default=3)
     ap.add_argument("--handles", help="@cuentas de las marcas del estudio que sí pueden salir, una por renglón")
     ap.add_argument("--no-personal", action="store_true", help="no revisa correos, teléfonos, @ ni marcas de creador")
+    ap.add_argument("--allow-source-mojibake", action="store_true",
+                    help="no falla por mojibake en una fuente ajena que no se puede regenerar")
     a = ap.parse_args(argv)
     allow = []
     if a.allow:
@@ -207,7 +221,7 @@ def main(argv=None):
     if a.handles:
         with open(a.handles, encoding="utf-8") as fh:
             handles = [l.strip() for l in fh if l.strip() and not l.startswith("#")]
-    fails = check(a.index, a.source, allow, a.min_words, handles, not a.no_personal)
+    fails = check(a.index, a.source, allow, a.min_words, handles, not a.no_personal, a.allow_source_mojibake)
     for where, msg in fails:
         print(f"{where}: {msg}")
     print(f"check-quotes: {len(fails)} problema(s)" if fails else "check-quotes: limpio")

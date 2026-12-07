@@ -177,6 +177,12 @@ su permiso:
    Reddit.
 8. Los CSV de widgets **también se mueven** a `inputs/sentione_totals/`, con su manifiesto, como
    los exports (sección 5). En un caso treinta se quedaron en `~/Downloads`.
+9. **La lectura que sostiene el total** cuando no hay export de la versión total (`DATA.md` §25,
+   `total_source: "api"`) sale en una llamada:
+   `await __sentione.read({file: 'lectura_<fecha>.json', from, to, queries: {categoria: {topicId: 123}, marcas: {topicId: 124, language: [...]}}})`.
+   Lee `source/total` de cada búsqueda, con y sin cada filtro (`filter_moved`), baja un JSON fechado
+   con el reparto por red y devuelve solo ids y totales. Va a `inputs/sentione_totals/` y
+   `corpus.json` lo cita en `api_reading`, o en una parte de `total_parts` con su `key`.
 
 La app es de una sola página: después de guardar otra query, las funciones siguen vivas. Si la
 página se recarga, se repite el paso 2. Nunca se levanta un receptor en localhost ni se inyecta código

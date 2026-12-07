@@ -208,6 +208,12 @@ máxima, conteos por fuente, tipo, sentimiento y mes, campos faltantes, identifi
 sus colisiones, hilos y ligas únicas, anclas de pertinencia, indicadores de ruido, los registros
 de mayor interacción y una muestra aleatoria reproducible. Se fija la semilla y se registra.
 
+**El mojibake se repara en la fuente.** Una red puede traer UTF-8 leído como cp1252 (`vocÃªs`,
+`â€”`, `ðŸ˜€`): en un estudio, cerca de 0.75% de las menciones únicas. El ETL pasa texto, título y
+contexto por `fix()` de `builders/textfix.py` antes de todo lo demás, como campos derivados (§10); la
+muestra que sale del ETL hereda la reparación. Nunca se corrige en la cita. `textfix.py export.csv`
+cuenta las filas afectadas por columna, y `check-quotes.py` falla si una fuente todavía lo trae.
+
 **`python3 -I` solo para lo que lee descargas.** El modo aislado ignora los paquetes instalados
 para el usuario, numpy incluido. Los scripts que leen un archivo recién descargado corren con `-I`;
 los de análisis que necesitan esos paquetes corren sin él, desde su propia carpeta de scripts y con
@@ -839,7 +845,9 @@ recolectadas no son la suma de los totales, si el embudo no baja, si falta la l�
 deck no muestra el total recolectado o si muestra la cifra de la muestra. Sin `corpus.json`, el revisor
 de cifras de `builders/leak-check.py` caza lo mismo en el texto del deck y en las notas: el vocabulario
 de muestra y de análisis con su conteo, y, con `--collected`, cualquier conteo de menciones muy por
-debajo del total. Esta sección ya pedía todo
+debajo del total. Si la versión total se lee por la API y no se exporta, la lectura fechada sale de
+`__sentione.read()` (`SENTIONE.md` §4B). En un estudio de varios mercados cada búsqueda lleva
+`market`, y el deck de cada mercado se revisa con `--market <código>` contra la suma de ese mercado. Esta sección ya pedía todo
 eso y un V01 salió igual con 434 voces: el país se filtró en el texto propio y solo se exportó la versión con `rawText:`, contra
 31.566 menciones en la total. Se rechazó; con la versión total y el país por la cuenta o el post padre
 (§8), el V02 llegó a 2.695 voces.
