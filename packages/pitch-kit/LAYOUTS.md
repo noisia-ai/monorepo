@@ -336,6 +336,15 @@ chart or more evidence. `builders/qa-layout.py` measures it on every build: vert
 on the slide and inside each panel, ink below the footer line or outside the frame, and charts
 under 85% of their `.cslot` (`CHARTS.md` §12). A V01 rejected for gaps and small charts came back
 as a V02 at zero on this script. Each slide is still looked at, at 1280px and on the contact sheet.
+The same run fails on broken images, overlaps, a title over two lines (`--title-lines 1` in an XL),
+sibling pieces more than 3 px apart, sizes off the type scale, a line repeated in cards of more
+than three slides, inline icons over 1.2× the cap height and one label with two figures. Escape
+hatches, each with its reason in the changelog: `data-qa="skip|decor|overlay|free|repeat|icon-free|fig-local"`
+and `--skip`. `builders/qa-study.py` runs it with every other gate.
+
+**The link of a quote is a call to action, never the URL:** `snippets.cta(href, kind, lang)` writes
+`<a class="qcta">Ver reseña →</a>` (also Ver vacante, Ver publicación; EN and PT), one line, no wrap.
+`check-quotes.py` fails a verbatim that shows its URL and `check-pdf.py` a link that died in the PDF.
 
 **Titles are audited against the chart under them, not only against their number.** Three titles
 of the approved version passed their assert and still said more than the slide showed: one named a
