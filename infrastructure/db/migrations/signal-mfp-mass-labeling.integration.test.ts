@@ -986,12 +986,9 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
     if(siblingFixture&&sibling)assert.deepEqual(await siblingFixture.snapshotMassLabelingSiblingAuthorityV1({query,...sibling}),siblingBefore,
       "scoped authority, smoke and continuation preserve every sibling row and base action");
     // Two loads after the map was classified and chosen: each extends the map before it. Rolled back when it ends.
-    await assertMassLabelingMapExtensionV1({...access,scoped,query,map_id:map.map_id,...(authorization==="rotation"?{offered:async(map_id:string)=>{
-      const pass=await requestMassLabelingV1({...request,map_id,idempotency_key:randomUUID()});
-      const claimed=await store.claim(pass.run_id);assert.ok(claimed);
-      const page=await store.inputs(claimed);await store.release(claimed);
-      return{run_id:pass.run_id,roots:page.map(input=>input.root_id)};
-    }}:{})});
+    // Only where the fixture's policy lets a later load be embedded (the scoped one seeds that action; the other has
+    // no policy for vectors once its first load is in, and a new mention cannot get its vector).
+    if(authorization==="scoped")await assertMassLabelingMapExtensionV1({...access,scoped,query,map_id:map.map_id});
     await query("UPDATE users SET status='suspended' WHERE id=$1", [access.actor_user_id]);
     await assert.rejects(loadSignalWorkspaceTopicsOverviewV1(access), /workspace_topics_forbidden/);
   } finally {

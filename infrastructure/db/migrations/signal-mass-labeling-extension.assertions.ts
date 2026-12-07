@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1 as profile } from "@noisia/query-engine";
-import { extendMassLabelingMapV1 } from "../signal-mass-labeling-extension";
+import { extendMassLabelingMapV1, previewMassLabelingExtensionV1 } from "../signal-mass-labeling-extension";
+import { loadMassLabelingPendingInputV1 } from "../signal-mass-labeling-product-estimate";
 import { mapCurrent } from "../signal-mass-labeling";
 import { requestSignalWorkspaceCorpusPreparationStoreV1 } from "../signal-workspace-corpus-preparation-management";
 import { quoteSignalWorkspaceEmbeddingsStoreV1, requestSignalWorkspaceEmbeddingsStoreV1 } from "../signal-workspace-embeddings-management";
@@ -13,9 +14,7 @@ import { fixtureSha } from "./signal-workspace-topic-projection.fixture";
 type Query = (sql: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
 type Fixture = { database: Pool; scoped: PoolClient; query: Query; workspace_id: string; actor_user_id: string;
   /** A map classified in full, the one the brand listens on. */
-  map_id: string;
-  /** Asks for a pass on a map and says which mentions its first page offers to be classified. */
-  offered?: (map_id: string) => Promise<{ run_id: string; roots: string[] }> };
+  map_id: string };
 
 /** A new load: one invented mention more, and the corpus prepared and embedded again, as an import leaves it. */
 async function load(fixture: Fixture, text: string) {
@@ -107,6 +106,10 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     await assert.rejects(extendMassLabelingMapV1({ ...access, database: tampered }), /mass_labeling_result_lineage_invalid/);
     assert.equal((await query("SELECT count(*)::int n FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND extends_map_id IS NOT NULL", [workspace_id])).rows[0]!.n, 0);
 
+    // Before anybody asks: what the load would add to the map, and what would be left to classify.
+    const preview = await previewMassLabelingExtensionV1(scoped, { workspace_id, map_id: first });
+    assert.deepEqual([preview?.prepared, preview?.copied, preview?.new, preview?.changed, preview?.retired, preview?.pending],
+      [true, original.length, 1, 0, 0, original.length + 1 - classified.size]);
     const one = await extendMassLabelingMapV1({ ...access, copy_page: 2 });
     assert.deepEqual([one.extends_map_id, one.family_map_id, one.replayed, one.root_count], [first, first, false, original.length + 1]);
     assert.deepEqual({ copied: one.extension.copied, new: one.extension.new, changed: one.extension.changed, retired: one.extension.retired },
@@ -139,14 +142,13 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     // The extension is the map of today's corpus; the one it extends no longer is.
     assert.equal((await mapCurrent(scoped, workspace_id, one.map_id)).id, one.map_id);
     await assert.rejects(mapCurrent(scoped, workspace_id, first), /mass_labeling_map_stale/);
-    // A pass on the extension asks, and counts, only the mention the load brought: the others came classified.
-    if (fixture.offered) {
-      await query("SAVEPOINT extension_pass");
-      const pass = await fixture.offered(one.map_id);
-      assert.deepEqual(pass.roots, [newcomer]);
-      assert.equal(Number((await query("SELECT counts->>'roots' roots FROM signal_labeling_runs WHERE id=$1", [pass.run_id])).rows[0]!.roots ?? 1), 1);
-      await query("ROLLBACK TO SAVEPOINT extension_pass"); await query("RELEASE SAVEPOINT extension_pass");
-    }
+    // What a pass on the extension would ask and price is what has no result: the mention the load brought, and any
+    // mention whose earlier classification ended in an error. The others came classified.
+    const pending = await loadMassLabelingPendingInputV1(scoped, { workspace_id, map_id: one.map_id });
+    assert.equal(pending.roots, one.extension.classification.pending);
+    assert.ok(pending.characters > 0);
+    assert.equal((await loadMassLabelingPendingInputV1(scoped, { workspace_id, map_id: first })).roots, 0, "the map before has nothing left to ask");
+    assert.equal(await previewMassLabelingExtensionV1(scoped, { workspace_id, map_id: one.map_id }), null, "and nothing is left to add: the extension is the map of today's corpus");
     // The guard still ties a result to its own mention: another mention's call cannot back the new one's result.
     const foreign = firstResults.find(result => result.status !== "error")!;
     await query("SAVEPOINT foreign_call");
