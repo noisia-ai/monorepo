@@ -1,6 +1,7 @@
 import {verifySignalWorkspaceMassLabelingGlobalReceiptRecoveryWithClientV1,type SignalWorkspaceMassLabelingOperatorReceiptRecoveryV1} from "./signal-mass-labeling-global-recovery";
 import {verifyMassLabelingPlacementRepairWithClientV1,type MassLabelingPlacementRepairArtifactV1} from "./signal-mass-labeling-placement-repair";
-import {loadMassLabelingProductEstimateWithClientV2} from "./signal-mass-labeling-product-estimate";
+import { previewMassLabelingExtensionV1 } from "./signal-mass-labeling-extension";
+import {estimateMassLabelingProductV2,loadMassLabelingPendingInputV1,loadMassLabelingProductEstimateWithClientV2} from "./signal-mass-labeling-product-estimate";
 import type { PoolClient } from "pg";
 import { createHash, randomUUID } from "node:crypto";
 import { labelerDigestV1, massLabelingJevIdentityV2, massLabelingConfigurationV2,
@@ -104,7 +105,10 @@ export async function requestMassLabelingProductV2(args: {
       const map = await mapCurrent(client, workspace, args.map_id);
       if ((await client.query("SELECT 1 FROM signal_mass_labeling_runs WHERE map_id=$1", [args.map_id])).rows.length) fail("mass_labeling_map_already_admitted");
       const estimated=await loadMassLabelingProductEstimateWithClientV2(client,{workspace_id:workspace,map_id:map.id,configuration:config});
-      return { roots: map.root_count, estimated_micro_usd:estimated,
+      // On a map that extends another, only the mentions without a result are asked: the rest came classified.
+      const roots = map.extends_map_id ? (await loadMassLabelingPendingInputV1(client, { workspace_id: workspace, map_id: map.id })).roots : map.root_count;
+      if (roots < 1) fail("mass_labeling_nothing_pending");
+      return { roots, estimated_micro_usd:estimated,
         concept_set_digest: map.map_digest, snapshot: { map_id: map.id, map_digest: map.map_digest, configuration: config } };
     },
     persist: async (client, runId, prepared) => {
@@ -120,8 +124,11 @@ export async function loadMassLabelingProductStatusV2(args: {
   return transaction(args.database, async client => {
     const caps = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client, ...args });
     if (!caps.can_view) fail("mass_labeling_forbidden", 403);
-    const map = (await client.query<{ id: string; root_count: number; topic_count: number; source_engine_execution_id: string }>(`SELECT id,root_count,jsonb_array_length(catalog) topic_count,source_engine_execution_id
+    const map = (await client.query<{ id: string; root_count: number; topic_count: number; source_engine_execution_id: string;
+      extends_map_id: string | null; extension: Record<string, unknown> | null }>(`SELECT id,root_count,jsonb_array_length(catalog) topic_count,source_engine_execution_id,extends_map_id,extension
       FROM signal_mass_labeling_maps WHERE workspace_id=$1 ORDER BY created_at DESC,id DESC LIMIT 1`, [args.workspace_id])).rows[0] ?? null;
+    // The map the brand is served from. While a map that extends it is being classified, it is still the one before.
+    const selected_map_id = (await client.query<{ map_id: string }>("SELECT map_id FROM signal_mass_labeling_selections WHERE workspace_id=$1", [args.workspace_id])).rows[0]?.map_id ?? null;
     const run = map ? (await client.query<{ id: string; status: string; smoke_root_limit: number | null;
       smoke_metrics: { technical_failure: boolean } | null; counts: Record<string, number>; estimated_micro_usd: string; cap_micro_usd: string | null;
       error_code: string | null }>(`SELECT run.id,run.status,mass.smoke_root_limit,mass.smoke_metrics,run.counts,
@@ -135,18 +142,20 @@ export async function loadMassLabelingProductStatusV2(args: {
     const enabled = (await client.query<{ enabled: boolean }>(`SELECT EXISTS(SELECT 1 FROM signal_workspace_features
       WHERE workspace_id=$1 AND feature='mass_labeling') enabled`, [args.workspace_id])).rows[0]?.enabled === true;
     let estimate=run?Number(run.estimated_micro_usd):null;
-    if(map&&!run){
-      const settings=await loadMassLabelingStudyPolicyWithClientV1(client,args.workspace_id);
-      if(settings.category.trim()&&settings.lexicon_terms.length){
-        const configuration=massLabelingConfigurationV2({...settings,interests:settings.interests.filter(i=>i.active)});
-        estimate=await loadMassLabelingProductEstimateWithClientV2(client,{workspace_id:args.workspace_id,map_id:map.id,configuration});
-      }
-    }
+    const settings=map?await loadMassLabelingStudyPolicyWithClientV1(client,args.workspace_id):null;
+    const configuration=settings&&settings.category.trim()&&settings.lexicon_terms.length
+      ?massLabelingConfigurationV2({...settings,interests:settings.interests.filter(i=>i.active)}):null;
+    if(map&&!run&&configuration)estimate=await loadMassLabelingProductEstimateWithClientV2(client,{workspace_id:args.workspace_id,map_id:map.id,configuration});
+    // A load arrived after the map the brand is served from was made, and no map holds it yet: what adding it would
+    // do, and what classifying the new mentions is estimated to cost. Shown before anybody asks for it.
+    const preview = map && selected_map_id === map.id ? await previewMassLabelingExtensionV1(client, { workspace_id: args.workspace_id, map_id: map.id }) : null;
+    const new_data = preview ? { ...preview, estimated_micro_usd: preview.pending !== null && preview.pending_characters !== null && configuration
+      ? estimateMassLabelingProductV2({ roots: preview.pending, characters: preview.pending_characters }, configuration) : null } : null;
     // A run that stopped at its ceiling is paused, not failed: it says what it has spent and what is estimated to be left.
     const pausedBy = run?.status === "failed" ? MASS_LABELING_PAUSED_ERRORS_V2.get(run.error_code ?? "") ?? null : null, paused = pausedBy !== null;
     const spent = run && paused ? Number(await readSignalLabelingRunExposureV1(client, run.id)) : null;
     return { contract_version: "mass-labeling-product-status-v2" as const, workspace_id: args.workspace_id, enabled,
-      can_request_processing: caps.can_request_processing && caps.can_edit_topics, map,
+      can_request_processing: caps.can_request_processing && caps.can_edit_topics, map, selected_map_id, new_data,
       run: run ? { ...run, paused, paused_by: pausedBy, spent_micro_usd: spent,
         remaining_micro_usd: spent === null ? null : Math.max(0, Number(run.estimated_micro_usd) - spent) } : null,
       estimated_micro_usd:estimate,
@@ -214,22 +223,37 @@ export async function applyMassLabelingEditorialLexiconV1(args: {
     category: verified.lexical.category, lexicon_terms: verified.lexical.terms, source_digest: sha });
 }
 
-/** Publish the first completed product map. Later analyst selections own revision changes. */
+/**
+ * Publish a completed product map. The first one of a brand becomes its map with every topic chosen; later analyst
+ * selections own revision changes. A map that extends the brand's map takes its place when its classification is
+ * complete, with the topics the brand had chosen: until then the brand is served from the map before, and from then on
+ * from the one that holds the new load. Any other completed map is left for a person to choose.
+ */
 export async function publishMassLabelingProductResultV2(args: { database: LabelingDatabaseV1; run_id: string }) {
   const publication = await transaction(args.database, async client => {
-    const run = (await client.query<{ workspace_id: string; actor_user_id: string; map_id: string; topic_keys: string[] }>(`SELECT run.workspace_id,run.actor_user_id,mass.map_id,
-      ARRAY(SELECT value->>'topic_key' FROM jsonb_array_elements(map.catalog) value ORDER BY value->>'topic_key') topic_keys
+    const run = (await client.query<{ workspace_id: string; actor_user_id: string; map_id: string; extends_map_id: string | null; topic_keys: string[];
+      selected_map_id: string | null; selected_revision: number | null; selected_topic_keys: string[] | null }>(`SELECT run.workspace_id,run.actor_user_id,mass.map_id,map.extends_map_id,
+      ARRAY(SELECT value->>'topic_key' FROM jsonb_array_elements(map.catalog) value ORDER BY value->>'topic_key') topic_keys,
+      selection.map_id selected_map_id,selection.revision selected_revision,selection.selected_topic_keys
       FROM signal_labeling_runs run JOIN signal_labeler_versions labeler ON labeler.id=run.labeler_version_id
       JOIN signal_mass_labeling_runs mass ON mass.run_id=run.id AND mass.workspace_id=run.workspace_id
       JOIN signal_mass_labeling_maps map ON map.id=mass.map_id AND map.workspace_id=run.workspace_id
+      LEFT JOIN signal_mass_labeling_selections selection ON selection.workspace_id=run.workspace_id
       WHERE run.id=$1 AND run.status='completed' AND mass.smoke_root_limit IS NULL
-        AND labeler.identity#>>'{params,request_version}'='mass-labeling-jev-v2'
-        AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_selections WHERE workspace_id=run.workspace_id)`, [args.run_id])).rows[0];
+        AND labeler.identity#>>'{params,request_version}'='mass-labeling-jev-v2'`, [args.run_id])).rows[0];
     return run ?? null;
   });
   if (!publication) return { published: false };
-  await selectMassLabelingTopicsV1({ database: args.database, ...publication, expected_revision: 0 });
-  return { published: true };
+  const access = { database: args.database, workspace_id: publication.workspace_id, actor_user_id: publication.actor_user_id, map_id: publication.map_id };
+  if (publication.selected_map_id === null) {
+    await selectMassLabelingTopicsV1({ ...access, topic_keys: publication.topic_keys, expected_revision: 0 });
+    return { published: true };
+  }
+  if (publication.extends_map_id !== null && publication.selected_map_id === publication.extends_map_id) {
+    await selectMassLabelingTopicsV1({ ...access, topic_keys: publication.selected_topic_keys ?? [], expected_revision: publication.selected_revision ?? 0 });
+    return { published: true, extended: true };
+  }
+  return { published: false };
 }
 
 /** Retry the same frozen run after a recoverable interruption. Uncertain sends

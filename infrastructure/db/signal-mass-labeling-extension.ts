@@ -77,6 +77,57 @@ const MAP = `id,source_engine_execution_id,input_revision::text,embedding_config
   consolidation_artifact_id,consolidation_digest,catalog,root_count,extends_map_id,family_map_id,extension`;
 const ITEM_COLUMNS = "workspace_id,map_id,root_id,ordinal,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates";
 
+/** What the corpus holds today ($2, its preparation) against what a map holds ($3): kept as they are, changed, gone, new. */
+const COUNTS = `WITH now AS (
+    SELECT root_id,fingerprint FROM signal_corpus_preparation_items WHERE workspace_id=$1 AND run_id=$2 AND disposition='eligible'),
+  old AS (SELECT root_id,root_fingerprint FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$3)
+  SELECT (count(*) FILTER (WHERE old.root_id IS NOT NULL AND now.root_id IS NOT NULL AND now.fingerprint=old.root_fingerprint))::int copied,
+    (count(*) FILTER (WHERE old.root_id IS NOT NULL AND now.root_id IS NOT NULL AND now.fingerprint<>old.root_fingerprint))::int changed,
+    (count(*) FILTER (WHERE now.root_id IS NULL))::int retired,(count(*) FILTER (WHERE old.root_id IS NULL))::int fresh
+  FROM now FULL JOIN old USING(root_id)`;
+/** What the mentions that are kept bring with them from that map: results that did not end in an error, and answers about an interest. */
+const CARRY = `WITH kept AS (
+    SELECT old.root_id FROM signal_mass_labeling_items old
+    JOIN signal_corpus_preparation_items now ON now.workspace_id=old.workspace_id AND now.run_id=$2 AND now.root_id=old.root_id
+      AND now.disposition='eligible' AND now.fingerprint=old.root_fingerprint
+    WHERE old.workspace_id=$1 AND old.map_id=$3)
+  SELECT (SELECT count(*) FROM kept JOIN signal_mass_labeling_results result ON result.map_id=$3 AND result.root_id=kept.root_id
+      AND result.status<>'error')::int results,
+    (SELECT count(*) FROM kept JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=$1 AND stored.map_id=$3
+      AND stored.root_id=kept.root_id)::int interests`;
+
+/** What extending a map would do, before it is done: nothing is written. */
+export type MassLabelingExtensionPreviewV1 = {
+  /** The revision the corpus has today, later than the map's. */
+  input_revision: string;
+  /** Whether the load is prepared (its texts cut and counted). Until it is, nothing can be said of it. */
+  prepared: boolean;
+  copied: number | null; new: number | null; changed: number | null; retired: number | null;
+  /** Mentions that would be left to classify: the new ones, the changed ones and the kept ones without a result. */
+  pending: number | null;
+  /** The size of what a pass would send for them, worked out from the average of the map's own mentions: an estimate. */
+  pending_characters: number | null };
+/**
+ * For the map a brand is served from: what a new load would add to it. Null when the map is the one of today's corpus.
+ * Read only. The caller has checked who asks.
+ */
+export async function previewMassLabelingExtensionV1(client: Client, args: { workspace_id: string; map_id: string }): Promise<MassLabelingExtensionPreviewV1 | null> {
+  const row = (await client.query<{ input_revision: string; map_revision: string; preparation_id: string | null }>(`SELECT state.input_revision::text,map.input_revision::text map_revision,
+      (SELECT run.id FROM signal_corpus_preparation_runs run WHERE run.workspace_id=state.workspace_id AND run.input_revision=state.input_revision AND run.status='completed'
+        AND (run.policy_valid_until IS NULL OR run.policy_valid_until>now()) ORDER BY run.completed_at DESC NULLS LAST,run.id LIMIT 1) preparation_id
+    FROM signal_corpus_preparation_input_state state JOIN signal_mass_labeling_maps map ON map.workspace_id=state.workspace_id AND map.id=$2
+    WHERE state.workspace_id=$1`, [args.workspace_id, args.map_id])).rows[0];
+  if (!row || BigInt(row.input_revision) <= BigInt(row.map_revision)) return null;
+  if (!row.preparation_id) return { input_revision: row.input_revision, prepared: false, copied: null, new: null, changed: null, retired: null, pending: null, pending_characters: null };
+  const counts = (await client.query<{ copied: number; changed: number; retired: number; fresh: number }>(COUNTS, [args.workspace_id, row.preparation_id, args.map_id])).rows[0]!;
+  const carry = (await client.query<{ results: number }>(CARRY, [args.workspace_id, row.preparation_id, args.map_id])).rows[0]!;
+  const size = (await client.query<{ average: number | null }>(`SELECT avg(length(text)+length(candidates::text))::float8 average FROM (
+      SELECT text,candidates FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2 ORDER BY ordinal LIMIT 2000) sample`, [args.workspace_id, args.map_id])).rows[0]?.average ?? 0;
+  const pending = counts.fresh + counts.changed + (counts.copied - carry.results);
+  return { input_revision: row.input_revision, prepared: true, copied: counts.copied, new: counts.fresh, changed: counts.changed, retired: counts.retired,
+    pending, pending_characters: Math.ceil(pending * size) };
+}
+
 /**
  * Extends the map the brand listens on to the revision its corpus has today. Asking again for the same revision finds
  * the extension already made. Refused while a pass or a loop of the listening is asking: they read the map they began on.
@@ -128,25 +179,11 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
       : (await client.query<MapRow>(`SELECT ${MAP} FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2`, [args.workspace_id, family_map_id])).rows[0];
     if (!family) fail("mass_labeling_extension_family_invalid");
     // What the corpus holds today against what the map it extends holds.
-    const counts = (await client.query<{ copied: number; changed: number; retired: number; fresh: number }>(`WITH now AS (
-        SELECT root_id,fingerprint FROM signal_corpus_preparation_items WHERE workspace_id=$1 AND run_id=$2 AND disposition='eligible'),
-      old AS (SELECT root_id,root_fingerprint FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$3)
-      SELECT (count(*) FILTER (WHERE old.root_id IS NOT NULL AND now.root_id IS NOT NULL AND now.fingerprint=old.root_fingerprint))::int copied,
-        (count(*) FILTER (WHERE old.root_id IS NOT NULL AND now.root_id IS NOT NULL AND now.fingerprint<>old.root_fingerprint))::int changed,
-        (count(*) FILTER (WHERE now.root_id IS NULL))::int retired,(count(*) FILTER (WHERE old.root_id IS NULL))::int fresh
-      FROM now FULL JOIN old USING(root_id)`, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
+    const counts = (await client.query<{ copied: number; changed: number; retired: number; fresh: number }>(COUNTS, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
     const asked = counts.fresh + counts.changed, root_count = counts.copied + asked;
     if (root_count < 1) fail("mass_labeling_extension_corpus_required");
     // What the mentions that are kept bring with them from the map it extends.
-    const carry = (await client.query<{ results: number; interests: number }>(`WITH kept AS (
-        SELECT old.root_id FROM signal_mass_labeling_items old
-        JOIN signal_corpus_preparation_items now ON now.workspace_id=old.workspace_id AND now.run_id=$2 AND now.root_id=old.root_id
-          AND now.disposition='eligible' AND now.fingerprint=old.root_fingerprint
-        WHERE old.workspace_id=$1 AND old.map_id=$3)
-      SELECT (SELECT count(*) FROM kept JOIN signal_mass_labeling_results result ON result.map_id=$3 AND result.root_id=kept.root_id
-          AND result.status<>'error')::int results,
-        (SELECT count(*) FROM kept JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=$1 AND stored.map_id=$3
-          AND stored.root_id=kept.root_id)::int interests`, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
+    const carry = (await client.query<{ results: number; interests: number }>(CARRY, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
     // What the brand says of itself and of the others it is told apart from (names, aliases, how to tell them apart) is
     // what its mentions were classified under. A map made under other words is not the map of today, and its
     // classification is not carried as if it were: the map is made again, as it is without a new load.
