@@ -108,6 +108,11 @@
 .vq .mt .cc { width:22px; height:22px; border-radius:6px; } .vq .mt .cc svg { width:12px; height:12px; }
 .vq .mt a { color:var(--teal); text-decoration:none; }
 .vq .mt .tag { margin-left:auto; }
+/* The link of a quote: a call to action with no URL shown, one line, the arrow at cap height
+   (ICONS.md rule 9). builders/snippets.py cta() writes it; check-pdf.py checks it survives in the PDF.
+   <a class="qcta" href="https://…">Ver publicación<svg class="ic" …></svg></a> */
+.qcta { display:inline-flex; align-items:center; gap:4px; white-space:nowrap; color:var(--teal); font-weight:700; text-decoration:none; }
+.qcta .ic { width:0.72em; height:0.72em; flex:none; display:inline-block; }
 .sq { width:24px; height:24px; border-radius:7px; display:inline-flex; align-items:center; justify-content:center; flex:none; }
 .sq .ic, .sq > svg { width:14px; height:14px; }
 /* A Simple Icons glyph carries no .ic class, so `.sq .ic` alone left it unsized and it spilled
