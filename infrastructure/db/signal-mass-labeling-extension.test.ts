@@ -8,7 +8,7 @@ const workspace = "00000000-0000-4000-8000-000000000002", actor = "00000000-0000
 const first = "00000000-0000-4000-8000-000000000003", second = "00000000-0000-4000-8000-000000000033", preparation = "00000000-0000-4000-8000-0000000000d1";
 const catalog = [{ topic_key: "taste", name: "Taste", definition: "How it tastes.", definition_digest: `sha256:${"1".repeat(64)}`, group_ids: ["g1"] }];
 const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, source_engine_execution_id: "00000000-0000-4000-8000-0000000000e1", input_revision: "10",
-  embedding_config_digest: `sha256:${"e".repeat(64)}`, map_digest: `sha256:${id.slice(-2).repeat(32)}`, assignments_artifact_id: "00000000-0000-4000-8000-0000000000a1",
+  embedding_config_digest: `sha256:${"e".repeat(64)}`, map_digest: `sha256:${id.slice(-2).repeat(32)}`, entity_context_digest: `sha256:${"7".repeat(64)}`, assignments_artifact_id: "00000000-0000-4000-8000-0000000000a1",
   assignments_digest: `sha256:${"a".repeat(64)}`, consolidation_artifact_id: "00000000-0000-4000-8000-0000000000a2", consolidation_digest: `sha256:${"c".repeat(64)}`,
   catalog, root_count: 12_000, extends_map_id: null, family_map_id: null, extension: null, ...extra });
 type Options = { selected?: string | null; maps?: Record<string, ReturnType<typeof row>>; done?: ReturnType<typeof row> | null; revision?: string; busy?: boolean; prepared?: boolean;
@@ -189,6 +189,11 @@ test("the map is not extended without a map the brand listens on, a corpus that 
   await refused({ role: "client_viewer" }, "mass_labeling_forbidden");
 });
 
+test("a map made under another context of the brand is not extended: its classification is not carried as if it were today's", async () => {
+  // The brand's names, aliases or the way it is told apart changed since the map was made.
+  await refused({ maps: { [first]: row(first, { entity_context_digest: `sha256:${"8".repeat(64)}` }) } }, "mass_labeling_context_changed");
+});
+
 test("a new mention without all its vectors, or a count that does not close (of mentions or of what they bring), undoes the whole extension", async () => {
   for (const options of [{ chunks: { expected: 3300, held: 3299, roots: 3006 } }, { chunks: { expected: 3300, held: 3300, roots: 3005 } }, { copies: [5000, 5000, 1989] },
     { written: { items: 14_995, last: 14_996 } }, { results: [5000, 5000, 1979] }, { interests: [10_000, 10_000, 3959] }] as Options[]) {
@@ -201,5 +206,7 @@ test("a new mention without all its vectors, or a count that does not close (of 
 
 test("an extended map counts as the map of today's corpus although its topics came from an earlier analysis", () => {
   const source = readFileSync(new URL("./signal-mass-labeling.ts", import.meta.url), "utf8");
-  assert.ok(source.includes("AND engine.status='ready' AND (engine.preparation_run_id=map.preparation_run_id OR map.extends_map_id IS NOT NULL)"));
+  assert.ok(source.includes(`MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1 = "engine.status='ready' AND (engine.preparation_run_id=map.preparation_run_id OR map.extends_map_id IS NOT NULL)"`));
+  // Said once, and read by every place that asks whether a map can still be used.
+  assert.ok(source.split("${MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1}").length >= 2);
 });

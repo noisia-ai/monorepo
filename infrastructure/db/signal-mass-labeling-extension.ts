@@ -30,6 +30,9 @@ import { signalWorkspaceFeatureEnabledV1 } from "./signal-workspace-features";
  *
  * The brand keeps listening on the map it listened on. The extension becomes its map when its own classification
  * finishes, the way every map does: what clients see is read from a map that is classified in full.
+ *
+ * Only while the brand's own context (its names, aliases and how it is told apart from others) is the one the map was
+ * made under. If it changed, the map is not extended: it has to be made again, exactly as without a new load.
  */
 
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
@@ -67,10 +70,10 @@ export type MassLabelingMapExtensionV1 = { contract_version: "mass-labeling-map-
 export type MassLabelingMapExtensionResultV1 = { map_id: string; extends_map_id: string; family_map_id: string; root_count: number; replayed: boolean;
   extension: MassLabelingMapExtensionV1 };
 
-type MapRow = { id: string; source_engine_execution_id: string; input_revision: string; embedding_config_digest: string; map_digest: string;
+type MapRow = { id: string; source_engine_execution_id: string; input_revision: string; embedding_config_digest: string; map_digest: string; entity_context_digest: string;
   assignments_artifact_id: string; assignments_digest: string; consolidation_artifact_id: string; consolidation_digest: string; catalog: unknown[];
   root_count: number; extends_map_id: string | null; family_map_id: string | null; extension: MassLabelingMapExtensionV1 | null };
-const MAP = `id,source_engine_execution_id,input_revision::text,embedding_config_digest,map_digest,assignments_artifact_id,assignments_digest,
+const MAP = `id,source_engine_execution_id,input_revision::text,embedding_config_digest,map_digest,entity_context_digest,assignments_artifact_id,assignments_digest,
   consolidation_artifact_id,consolidation_digest,catalog,root_count,extends_map_id,family_map_id,extension`;
 const ITEM_COLUMNS = "workspace_id,map_id,root_id,ordinal,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates";
 
@@ -144,7 +147,11 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
           AND result.status<>'error')::int results,
         (SELECT count(*) FROM kept JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=$1 AND stored.map_id=$3
           AND stored.root_id=kept.root_id)::int interests`, [args.workspace_id, preparation.id, parent.id])).rows[0]!;
+    // What the brand says of itself and of the others it is told apart from (names, aliases, how to tell them apart) is
+    // what its mentions were classified under. A map made under other words is not the map of today, and its
+    // classification is not carried as if it were: the map is made again, as it is without a new load.
     const context = await readContext(client, args.workspace_id);
+    if (context.digest !== parent.entity_context_digest) fail("mass_labeling_context_changed");
     const extension: MassLabelingMapExtensionV1 = { contract_version: "mass-labeling-map-extension-v1", from_input_revision: parent.input_revision,
       input_revision: state.input_revision, copied: counts.copied, new: counts.fresh, changed: counts.changed, retired: counts.retired,
       classification: { carried: carry.results, interests_carried: carry.interests, pending: root_count - carry.results },
