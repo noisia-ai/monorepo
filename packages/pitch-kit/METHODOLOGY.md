@@ -284,8 +284,9 @@ absolute path in its brief**, and have the merge validate ids, order and allowed
 values batch by batch before anything is added up; that check is what caught it the second time. Agents also return truncated or positional ids in their
 summaries, so **quotes are always resolved against the file, never against the summary**. Quotes in
 the original language are picked from the unfiltered exports (so local voice is not lost), verified
-as a literal substring of the text, and, for X, against their source. Quotes or pieces carrying the
-names of private people are trimmed or dropped.
+as a literal substring of the text, and, for X, against their source. In a study that goes public,
+quotes or pieces carrying the names of private people are trimmed or dropped; in a study delivered
+to the client, public material goes as it is (`LAYOUTS.md`, the gallery).
 
 ## 4.5 Before any count goes on a slide
 

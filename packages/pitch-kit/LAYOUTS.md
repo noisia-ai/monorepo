@@ -56,8 +56,8 @@ that will not fit on one line gets caught while writing rather than after export
 | `.frame` usable width | 1700px, x=110 to x=1810 |
 | `.mid` usable height | about 745px, y ≈ 180 to y ≈ 925 |
 | Eyebrow | 34px |
-| `.hl` at 54px, one line | 58px, plus 22 margin |
-| Each extra title line | 58px |
+| `.hl`, one line | 58px at 54px (pitch scale); 49px at 46px in a study (`.deck-dense`); plus 22 margin |
+| Each extra title line | 58px, or 49px in a study |
 | `.note`, two lines | about 90px |
 | `.foot`, one line | 24px |
 | `.mtx` row | about 50px |
@@ -69,8 +69,7 @@ two and fixing the bottom leaves the top broken.
 
 **An eyebrow plus a two-line title costs the content about 10%.** On those slides, scale the
 content block down about 10% before rendering; a compact deck whose galleries met an eyebrow and a
-two-line title overflowed until it did. A compact deck that carries the question as eyebrow on every
-chapter slide is therefore `.deck-dense` even under thirty slides (see "Dense decks" below).
+two-line title overflowed until it did. Every study runs `.deck-dense` anyway (see "Type scale" below).
 
 ## Backgrounds: one composition per slide
 
@@ -222,8 +221,14 @@ block per chapter (the chapter's dashboard, its data, its reads, real life with 
 close: `slides/chapter-dashboard`, `slides/three-readings`, `slides/campaign-panel`), so it is never padded toward a slide count and never cut to reach one. One XL rejected for
 its empty slides came back approved and much shorter, with no finding lost, once each chapter ran
 the same block.
-**When an XL passes 40 slides, a compact deck of 25 to 40 ships with it**, plus the three-slide
-summary below.
+**Derivatives only on request** (`CANON.md` §6): the compact deck of 25 to 40, the three-slide
+summary, the presenter script and the PPTX are built when the user asks for them, never by default.
+The recipes below stay.
+
+**How each closes.** A paid study closes with the light `closing`. A freebie closes with **one dark
+slide of conclusions**: 6 to 8 translucent cards, never black, each with its source, the finding with
+its figure and its subject, what to do, and a link to the page that proves it; no chip and no
+eyebrow. One slide, not two.
 
 **The "all at once" layer is the floor of every study, freebie included.** Right after the answers
 and the frame: the panorama (the funnel, channel share and month by month per network), **all** the
@@ -294,9 +299,9 @@ In a three-market study the structure was the client's five themes, and each cha
 (monthly bars, subthemes, tone) → subtheme cards → the gallery → voices and "for the brand". Forcing
 the T&B frame on it would have got in the way.
 
-**A three-slide summary ships with every paid study.** The client's strategist asked for "three or
-four top line observations" the next day, every time: three things to know, the markets or
-questions side by side, the main bet.
+**The three-slide summary, when asked for.** A client's strategist asked for "three or four top line
+observations" the next day: three things to know, the markets or questions side by side, the main
+bet. It is built on request, not shipped by default.
 
 **Slide 4 of a paid study is mentions over time by channel**, with the total conversation as a strip
 of figures above it (total, period, channels, sources; never the sample); that is the convention clients expect. No text-only slide outside the cover, the chapter
@@ -350,14 +355,16 @@ in words and gives the media team nothing to use was rejected.
 
 ### Before the sequence: the three sentences
 
-Before choosing a single slide, the agent writes in the chat, and waits for a yes:
+Before choosing a single slide, the agent writes these in the chat **as a notice, and keeps going**:
+the run stops only for spend over budget, publishing or uploading, or a change to the deliverable
+that was asked for (`CANON.md` §6).
 
 1. **The three sentences the client will repeat** in their next meeting, each one tied to the
    decision the study enables. Not three topics: three claims with their number.
 2. **The obvious test for each** (`COPY_RULES.md` §2.9): could the client have written it before
    the study? If so, it is context and a fourth candidate takes its place. **And the title assert
-   for each, before the yes** (`COPY_RULES.md` §2.4), with the pair-by-pair overlap test for any
-   "leading group" or ranking. The yes does not exempt a sentence from its assert.
+   for each, before posting them** (`COPY_RULES.md` §2.4), with the pair-by-pair overlap test for any
+   "leading group" or ranking. A yes, if one comes, does not exempt a sentence from its assert.
 3. **What the data does not give**, said before the deck exists, not on the method slide after.
 
 The deck is then built from those sentences: the first one opens right after the frame, each one
@@ -576,14 +583,16 @@ slides. Patching only the new slide leaves the deck arguing with itself.
   title with its definition for this market, a trend line, the channels and a literal quote. The
   card links to its gallery with `#N`.
 - **Day of the week**: a heatmap of theme × day (`CHARTS.md`).
-- **A three-slide summary across markets**: three things to know, with evidence per country; the
-  markets side by side; the main bet per country.
-- **The presenter script for several decks at once** is an internal HTML table, one row per slide and
-  one column per deck. It reads the slide numbers from the decks so it never drifts.
+- **A three-slide summary across markets**, when asked for: three things to know, with evidence per
+  country; the markets side by side; the main bet per country.
+- **The presenter script for several decks at once**, when asked for, is an internal HTML table, one
+  row per slide and one column per deck. It reads the slide numbers from the decks so it never drifts.
 
 ### Slides that came out of a multi-brand seasonal study
 
-From an approved paid study of many brands across one holiday season, by function:
+How to scope, query, compare and lay out a study with several brands (the three types, who the
+client is, bad practices) lives in `MULTIBRAND.md`. What follows is the slide inventory of one
+approved paid study of many brands across one holiday season, by function:
 
 - **The answers first.** Three cards, each with a big figure, the finding in one line and the page
   that proves it.
@@ -632,6 +641,10 @@ creatives that also serves measurement and awards entries.
 4. **Human review before publishing.** A violent meme, a political image, a post about a player's
    death and a campaign repeated across two networks came out. A gallery ships with seven pieces
    rather than with a doubtful one, and it reflects what exists: it is never padded.
+   **Who sees it decides what is blurred.** A study that goes public (the website, social) anonymises
+   everyone: no names, handles or faces of private people. A study delivered to the client, about 90%
+   of them, censors nothing that is public: screenshots of WhatsApp chains, photos and whatever the
+   tools return publicly go as they are.
 5. **Thumbnails downloaded and recompressed** (640px, JPEG 82) into `assets/img/`. That is a file
    download: ask the user first, with the source and the size.
 6. **The tile**: a fixed-height image with `object-fit:cover`; a pill with the network and the reach
@@ -656,7 +669,8 @@ taken from the export. The last resort is a text tile with the poster's literal 
 **Brand logos at the same optical size, not the same height.** At equal height a wide logo looks
 bigger than a thin one and a list stops reading as a list. Trim each logo to its ink on a
 transparent background and size it for equal visual area (height proportional to
-`1/sqrt(aspect ratio)`), with a nudge up for thin strokes. The real logo, never the name in text.
+`1/sqrt(aspect ratio)`), with a nudge up for thin strokes. Where each logo comes from, and what to
+do when one is missing, is the ladder in `ICONS.md`: all logos or none on a slide.
 
 ### Composition rules from the same case
 
@@ -679,6 +693,11 @@ transparent background and size it for equal visual area (height proportional to
   content edge to edge.
 - **Titles stay within two lines** at the deck's scale. Shortening a title means rendering again:
   one shortened after review shipped broken, three lines over a matrix.
+- **Sibling cards share one grid** (CSS `subgrid`, no `margin-top:auto` to fake the alignment), so
+  their figures, texts and quotes line up row by row. **Every card carries the same number of
+  quotes**: if one lacks one, all drop to that number, and a quote from another moment never fills
+  the gap. **A block with no data is not painted.** This is the gap `campaign-panel` and
+  `three-readings` leave when quotes do not come; `qa-layout.py` still measures it.
 
 ### Slides that came out of a state-level political study
 
@@ -691,19 +710,28 @@ Built with deck classes; they go to the engine if a second study needs them:
 - **The subtheme card without a monthly curve**, when only time windows were read: three mini bars,
   one per window, instead of inventing months that were not read.
 
-### Dense decks: `.deck-dense`
+### Type scale: `.deck-dense` for every study
 
-Past about thirty slides the default scale overflows. Put `class="deck-dense"` on `<deck-stage>`:
-title 54 → 46px, eyebrow 21 → 18px, top and bottom padding 90 → 68 and 60px, title gap 52 → 34px.
-These are the values one long deck settled on after overriding them by hand. A compact deck with the
-question as eyebrow on its slides takes it too, whatever its length (see "The height budget").
+Decided on 7 Dec 2026. **Every study, XL, compact or freebie, runs `class="deck-dense"` on
+`<deck-stage>`, whatever its length**: title 54 → 46px, eyebrow 21 → 18px, padding 90 → 68 and
+60px, title gap 52 → 34px, with the components' own body sizes (about 14 to 18 px). The engine's
+30/24 body and 76px title are for pitch and commercial presentation decks only.
+
+- **Content titles are small and never giant.** Big type belongs to the cover and the chapter
+  sub-covers, the space designed for it.
+- **No `zoom`, and no `font-size` or `background` override on an engine class** in the deck's own
+  CSS. Mixed sizes and per-deck sizes were rejected outright. `check-styles.py` fails on both and on
+  a content title above the scale.
+- **Text blocks are elastic, type is not.** Spare space is filled with a bigger chart or one more
+  piece of evidence, never with bigger type, and never left as white.
 
 ## Muestra — the study, cut short
 
 Same spine as the study, with the back half collapsed. Keep: cover, brief, the framework slide,
 the noise filter, the channels slide, the map, the top pull and the top barrier with their
 anatomies, the answer, the method slide, glossary. Collapse opportunities, action plan and what to
-watch into a single teaser block plus a closing slide with a concrete next step.
+watch into a single teaser block, and close with the freebie's conclusions slide (see "How each
+closes" above) and a concrete next step.
 
 A sample that gives away the full action plan is not a sample.
 
@@ -740,11 +768,11 @@ months, what was there before, why didn't I see it. In a report the de-noising i
   body slides it is off by default (see "Rhythm" above). Commercial decks carry none at all.
 - **Icons everywhere**, and real (see `ICONS.md`).
 - **`data-label` is navigation metadata**, never rendered copy.
-- **Footer left is `noisia · social intelligence architects`**, footer right is `NN / TOTAL`. A slide
-  with a source, a base or a limit to state puts it there instead of the brand line, in italics with
-  its icon: `.slide-footer.with-note` with a `.fnote` (`engine/deck.css`). The client side asked for
-  it in two studies in a row. Never both lines, and never the note as a loose `.foot` above the footer
-  when the footer has room.
+- **Footer left, where the slide has data, is its source note**: `.slide-footer.with-note` with a
+  `.fnote` (`engine/deck.css`), one line, the base in words, never the method and never a count. The
+  brand line `noisia · social intelligence architects` goes only where there is nothing to reference
+  (cover, sub-covers, closing, commercial decks). Footer right is `NN / TOTAL`. Never both lines, and
+  never the note as a loose `.foot` above the footer when the footer has room.
 - **The closing pages are titled literally.** Glosario. Método y alcance. Alcance y límites. The
   body of the deck carries titles that state a finding; a sentence-shaped title on a reference page
   reads as filler. See `COPY_RULES.md`.

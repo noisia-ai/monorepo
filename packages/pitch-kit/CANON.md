@@ -89,6 +89,7 @@ caro.
 | **Muestra** | Qué tan buena es la lectura de Noisia, con alcance recortado | Una pregunta corta y un corpus acotado | 12 a 16 slides, con la capa "todo a la vez" | `LAYOUTS.md`, variante de Estudio |
 | **Comercial** | Qué es Noisia para este cliente, qué proponemos, qué cuesta y qué no incluye | Un lead o un workshop | 1 a 11 slides | `commercial/COMMERCIAL.md` |
 | **Interno** | Qué existe, cómo funciona y qué falta | Una necesidad del equipo | Las que haga falta | `INTERNAL.md` |
+| **Docente** | Cómo se hace: una clase o un taller sobre el oficio | Un temario y su grupo | Las que pida la clase | Abajo, "Docente no es estudio" |
 | **Data** | Los datos mismos, en el formato que el cliente o el socio ingiere | Un archivo de referencia del cliente, o el template de importación del socio | No es un deck: archivos, mapeo, LEEME, manifiesto y mail técnico; o un feed continuo | `DATA_DELIVERY.md`, `CONNECTORS.md` |
 
 Dos fronteras que no se cruzan:
@@ -108,6 +109,10 @@ Dos fronteras que no se cruzan:
   el equipo. Varias de las reglas más fuertes del kit, el título que afirma el hallazgo, la portada
   con ilustración y el cuestionario del prompt de arranque, en un deck interno son justo lo que no
   se hace. `INTERNAL.md` dice cuáles cambian y cuáles se quedan.
+- **Docente no es estudio.** El título es descriptivo y corto, porque orienta al expositor y al
+  grupo. Los logos de herramientas se permiten en contexto académico, y solo ahí. En todo lo que se
+  reparte, los clientes van anonimizados por categoría ("una marca de pan empacado"). El PPTX es
+  siempre editable, nunca una imagen por slide, y cada ejercicio lleva un ejemplo resuelto.
 
 Cada familia **se delimita a sí misma en sus glosarios**, con el vocabulario del cliente y no con
 el nuestro. Ahí se declara qué se midió, contra qué se compara y hasta dónde llega la lectura. No
@@ -128,6 +133,7 @@ Lee solo lo que tu entregable necesita:
 | Gráficas | `CHARTS.md` | Barras, líneas, ejes, color por plataforma y la regla de sin gradientes |
 | Criterio | `METHODOLOGY.md` | Qué se puede afirmar y con qué fuerza |
 | Ejecución de datos | `DATA.md` | Inventario, ETL, gates de calidad, contratos de salida |
+| Varias marcas | `MULTIBRAND.md` | Estudios de industria y multimarca: los tres tipos, queries, comparación, forma y quién es el cliente |
 | Notificaciones | `NOTIFICATIONS.md` | Los correos automáticos del Data API: los cuatro tipos, el sistema visual, las reglas |
 | Comercial | `commercial/COMMERCIAL.md` | Openers, overview, oferta, propuesta y one-pager; entrevista, copy y precios en XXX. §15: outbound SDR, conciliación Drive–Instantly, HTML/firma, QA y prompt para agentes |
 | Interno | `INTERNAL.md` | Decks para el equipo: status, operación, producto y su estado |
@@ -167,9 +173,11 @@ Lo que sí se rompió: **casi ningún deck enlaza `deck-components.css`** y en s
 - **Cero em dash.** No es una preferencia estilística, es una huella de IA que el lector detecta.
   Se verifica antes de entregar, incluido el `<title>`:
   `grep -c '—' index.html` tiene que dar `0`.
-- **Footer izquierdo:** `noisia · social intelligence architects`, exactamente así, o la acotación
-  de esa slide (su fuente, su base o su límite) con su ícono, en lugar de la línea de marca:
-  `.slide-footer.with-note` (`LAYOUTS.md`). El cliente la pidió en dos estudios seguidos.
+- **Footer izquierdo:** donde la slide tiene dato, es la acotación de dónde sale
+  (`.slide-footer.with-note` con su `.fnote`, `LAYOUTS.md`): una línea, la base en palabras, nunca el
+  método ni un conteo. `noisia · social intelligence architects`, exactamente así, va solo donde no
+  hay referencia que dar: portada, subportadas, cierre, y los decks comerciales.
+- **Firma:** los fundadores firman por omisión.
 - **Header derecho:** la marca `noisia.ai`, o una etiqueta corta de sección, o el mercado y el
   año. Nunca el propósito de la slide ni la misma frase del eyebrow o del título. Una sola
   convención por deck, elegida en la portada y sostenida hasta el cierre.
@@ -182,7 +190,7 @@ Los conteos crudos y los porcentajes no son intercambiables, y la elección depe
 | Audiencia | Qué se muestra |
 |---|---|
 | Cliente final, C-level, freebie o muestra | Participación sobre la conversación depurada. Nada de conteos crudos de menciones del archivo |
-| Estudio pagado, en su panorama y sus drill-downs | Conteos depurados y participación juntos: cuántas menciones tiene un hallazgo, su pico mensual, su canal. Cada conteo dice qué es y sobre qué base, y lo no validado va como direccional. Un pagado aprobado mostró 9,538 menciones, un pico de 145 y las 52 de un hallazgo; su primer corte, que los había quitado por "client safe", se rechazó |
+| Estudio pagado, en su panorama y sus drill-downs | La conversación recolectada en conteos con sus cortes (por mes, por canal, el pico) y las lecturas en participación. Lo que sale de la base analizada va en proporción, nunca como conteo ni como n (`DATA.md` §25), y lo no validado va como direccional. Un primer corte que quitó la serie y el pico por "client safe" se rechazó |
 | Agencia, partner o equipo que ya trabaja el marco | Conteos y participación, con el denominador visible |
 | Slide de método y anexo, en cualquier audiencia | El volumen total sí se dice, porque ahí se está explicando el alcance |
 
@@ -223,15 +231,30 @@ puede verificar en su fuente, no entra. Sin excepción y en cualquier familia.
 
 El tamaño de la conversación es lo que se vende, así que todo deck de estudio para cliente lleva
 **la conversación total arriba, con su etiqueta literal**, y sus lecturas en proporciones con la base
-dicha en palabras. No lleva embudo de conteos ni la cifra de la muestra en ninguna slide (`DATA.md`
-§25, decidido el 29 nov 2026). La primera búsqueda es la de la categoría completa (`DATA.md` §2.6), y
+dicha en palabras. No lleva embudo de conteos, ni la cifra de menciones analizadas aunque vaya con
+su etiqueta, ni la muestra ni su tamaño, en ninguna slide ni nota (`DATA.md` §25, decidido el 29 nov
+y endurecido el 7 dic 2026). La primera búsqueda es la de la categoría completa (`DATA.md` §2.6), y
 un mercado chico se lee con todas las fuentes desde el plan (`DATA.md` §2.8). Lo que nunca se muestra es la mecánica de lectura: ni "muestra aleatoria",
 ni "leídos uno por uno", ni "codificado a mano", ni cuántos posts se leyeron por tema, ni cuántas
 búsquedas se corrieron. Un deck que dijo "4 posts leídos" en un tema invitó a que se lo cobraran de
-vuelta. Esa mecánica vive en el changelog del caso, y `leak-check.py` ya la busca.
+vuelta. Esa mecánica vive en el changelog del caso, y el revisor de cifras de `leak-check.py` la
+busca: las palabras de muestra y de análisis junto a un conteo, y con `--collected` los conteos muy
+por debajo del total.
 
 Los límites propios no se mueven por eso: no se afirma lectura manual de todo y no se inventa una
 distribución. Si un mercado es chico, se lee completo, y entonces cada porcentaje es real.
+
+### 5.8 Co-branding y marca blanca
+
+Dos modos, y en los dos el cliente final confidencial se trata como un actor más: va en el
+`names.txt` del caso y pasa `leak-check.py`.
+
+- **Co-branding (Partner × noisia).** El lockup va en el header de cada slide, con los dos logos
+  igualados por área de tinta, no por alto. El logo del partner va en la portada. El pie dice
+  "Partner × noisia". Todo lo demás es Noisia.
+- **Marca blanca.** Cambian el logo, el pie y el tono de color de los fondos, y nada más: se quedan
+  las plantillas, las portadas, la escala, los componentes y la forma del kit. El método va con su
+  nombre genérico y la siguiente fase no dice "con Noisia".
 
 ## 6. Ciclo de vida de un entregable
 
@@ -241,7 +264,8 @@ brief y alcance  →  desk research  →  datos (DATA.md)  →  hallazgos y verb
       →  procedencia y changelog  →  PDF a Drive, en Leads/<Cliente>
 ```
 
-**Al terminar, el PDF vigente sube a la carpeta del cliente en Drive**, `Leads/<Cliente>`. Si hay más
+**Al terminar, el PDF vigente sube a la carpeta del cliente en Drive**, `Leads/<Cliente>`, con el sí
+del usuario: subir es una de las tres paradas (abajo, "De inicio a fin"). Si hay más
 de una carpeta con ese nombre, se pregunta cuál; si no hay ninguna, se pregunta antes de crearla. Se
 sube con su nombre versionado y la liga se anota en `VERSIONS.md`. El conector de Drive manda el
 archivo dentro de la llamada, en base64, que crece un tercio: el payload no pasa de 10 MB, así que por
@@ -321,8 +345,23 @@ entregado en tres líneas encima de una matriz.
 **El feedback trae más pedidos de los que enumera.** Antes de responder a una ronda se lee completa
 y se listan todos los pedidos, aunque quien la manda diga "son tres".
 
-**Una versión nunca pisa a la anterior.** Cada ronda grande va a su propia carpeta y su propio PDF,
-y el anterior se conserva. Ver la convención de nombres en `LEARNINGS.md`, Versiones y entrega.
+**De inicio a fin.** Las pausas del flujo (las tres frases, la tabla de densidad, una lista de
+títulos, la elección de portada) son avisos en el chat, no paradas: se escriben y se sigue. La
+corrida solo se detiene por tres cosas: un gasto fuera del presupuesto aprobado, publicar o subir
+algo, o tener que cambiar el entregable que se pidió. Comprimir un PDF para esquivar un límite de
+subida es cambiar el entregable: ahí se pregunta.
+
+**Se produce solo lo que se pidió.** El entregable es el estudio completo pedido. La versión
+compacta, el resumen, el guion por slide, el PPTX, la copia de revisión y cualquier otro derivado se
+hacen solo si el usuario los pide: gastan tokens y no siempre se usan. Sus recetas siguen en el kit.
+
+**Una carpeta por versión** (`v1/`, `v2/`…), y una versión nunca pisa a la anterior. *Propuesta,
+pendiente de validar:* al cerrar una versión se quedan su PDF, su PPTX si se pidió y su feedback; se
+borran sus renders, capturas y builds intermedios. Solo la versión vigente conserva renders.
+
+**Al cerrar una versión**, las anteriores se archivan siempre y va un mensaje corto para el equipo,
+de los que se mandan por WhatsApp: qué es, qué versión, qué cambió y dónde está. La convención de
+nombres está en `LEARNINGS.md`, Versiones y entrega.
 
 ## 7. Dónde vive cada cosa
 
@@ -349,15 +388,15 @@ Estructura de una carpeta de trabajo:
 ├── index.html         la fuente maestra
 ├── noisia-tokens.css  deck.css  deck-components.css  deck-stage.js  logo_norm.svg
 ├── assets/            tb-map.png, cover-illustration.png
-├── GUION_POR_SLIDE.md
 ├── PROVENANCE_AND_CHANGELOG.md
-└── <Nombre>.pdf       <Nombre>.html       <Nombre>.pptx
+├── GUION_POR_SLIDE.md   solo si se pidió
+└── <Nombre>.pdf       y, si se pidieron, <Nombre>.html  <Nombre>.pptx
 ```
 
 `index.html` es la fuente. El PDF, el HTML portátil y el PPTX son salidas y no se editan como
 fuente.
 
-**El PPTX es una salida admitida de un estudio**, cuando el cliente lo pide, y tiene su límite: se
+**El PPTX es una salida admitida de un estudio**, solo cuando se pide (§6), y tiene su límite: se
 ve igual que el PDF y su texto se edita, pero no sobrevive un rediseño. Un cambio de estructura o de
 layout se hace en `index.html` y el PPTX se vuelve a sacar. El builder compartido de estudio HTML a
 PPTX está pendiente: `builders/build-pptx.py` arma un spec propio (`deck.json`) y no convierte un
@@ -380,10 +419,12 @@ Y la revisión técnica pasa:
 
 - [ ] `grep -c '—' index.html` da `0`.
 - [ ] No quedan `{{PLACEHOLDER}}`, comentarios ni TODO visibles.
-- [ ] El footer dice `noisia · social intelligence architects`, o la acotación de la slide con su
-      ícono, y la numeración `NN / TOTAL` es correcta.
+- [ ] Donde hay dato, el footer es la acotación de la slide en una línea; la línea de marca va solo
+      donde no hay referencia. La numeración `NN / TOTAL` es correcta.
 - [ ] Se enlaza `deck-components.css` y el `<style>` del deck no redefine sus clases
-      (`check-styles.py` avisa cuando una regla propia es una clase del engine sin acotar).
+      (`check-styles.py` avisa cuando una regla propia es una clase del engine sin acotar, y falla
+      con `zoom`, con `font-size` o `background` sobre una clase del engine, y con un título de
+      slide de contenido por encima de la escala).
 - [ ] `builders/check-styles.py`, `builders/qa-layout.py` y `builders/check-quotes.py` pasaron
       limpios sobre el `index.html` final.
 - [ ] `builders/check-corpus.py work/corpus.json --deck index.html` pasó: cada búsqueda con su
@@ -391,13 +432,14 @@ Y la revisión técnica pasa:
       ninguna cifra de la muestra.
 - [ ] Cada slide se renderizó a 1920 × 1080 y se vio, no solo se leyó en código.
 - [ ] El PDF se revisó página por página, y después del último cambio se volvió a renderizar.
-- [ ] `builders/leak-check.py` pasó limpio sobre slides y notas del orador.
+- [ ] `builders/leak-check.py --collected <total>` pasó limpio sobre slides y notas del orador:
+      sin nombres del brief, sin vocabulario de proceso y sin cifras de análisis o de muestra.
 - [ ] Cada verbatim tiene liga, plataforma y fecha, y está literal en su fuente (`check-quotes.py`).
 - [ ] Hay imágenes reales en el deck: posts, videos o anuncios con su pie, que pasaron el Quality
       Gate y el Size Gate (`LAYOUTS.md`). En todo estudio y toda muestra, no solo en un pagado.
 - [ ] Cada marca nombrada lleva su logo real, y cada hallazgo principal su serie en el tiempo y su
       corte por canal.
-- [ ] Antes del builder se aprobó `DENSIDAD_VS_REFERENCIAS.md` en la carpeta del caso: la tabla de
+- [ ] Antes del builder se escribió, y se avisó en el chat, `DENSIDAD_VS_REFERENCIAS.md` en la carpeta del caso: la tabla de
       densidad contra los dos estudios aprobados más recientes del índice, sea pagado o freebie, con
       la ruta y el sha256 del índice y de las dos referencias. El estudio abre con la capa "todo a la
       vez": panorama, todos los temas con su curva y un mapa de calor (`LAYOUTS.md`).

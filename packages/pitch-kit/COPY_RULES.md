@@ -13,9 +13,11 @@ El cliente ve **solo su mensaje**. Nunca dejes en la slide:
 - **Propósito / navegación de la slide.** Ej. el header decía "cómo crecemos juntos" — eso describía la función de la slide, no es copy. ❌ "Slide de cierre", "Aquí explicamos…", "como veremos a continuación", "en la siguiente slide".
 - **Etiquetas internas / meta.** ❌ `{{PLACEHOLDER}}` sin rellenar, `[slide: …]`, comentarios `<!-- … -->`, `data-label` describiendo el tema (es metadata de navegación; no se renderiza, pero no lo uses como copy), nombres de tier como adorno ("FOUNDATION TIER").
 - **Notas del proceso/IA.** ❌ "Entregables: (ver KB)", "TODO", "ejemplo:", "nota interna", "confianza del modelo", instrucciones a ti mismo.
-- **Emojis** y signos decorativos.
-- **Header derecho y footer, resueltos.** El footer izquierdo dice siempre
-  `noisia · social intelligence architects` y el derecho la numeración `NN / TOTAL`. El header
+- **Emojis** y signos decorativos en nuestro copy. Una cita real con emoji se deja tal cual (§2.7).
+- **Header derecho y footer, resueltos.** Donde la slide tiene dato, el footer izquierdo es la
+  acotación de dónde sale ese dato (`.slide-footer.with-note`): una línea, la base en palabras, nunca
+  el método ni un conteo. La línea `noisia · social intelligence architects` va solo donde no hay
+  referencia que dar: la portada, una subportada, lo comercial. El derecho lleva `NN / TOTAL`. El header
   derecho lleva la marca `noisia.ai`, o bien, en un deck con secciones, una etiqueta corta de
   sección o el mercado y el año. Lo que nunca lleva es el propósito de la slide, ni la misma
   frase del eyebrow o del título. Una sola convención por deck, elegida en la portada y sostenida
@@ -72,8 +74,9 @@ Tres reglas que vienen de feedback de cliente y que cambian el sentido de la sli
 - **No somos social listening.** El foco es la **voz del público**, o del consumidor, o del
   electorado según el caso. El monitoreo de redes es el medio, no lo que se vende. Por eso el
   verbo de Noisia es **analizamos** o **procesamos**, nunca "escuchamos": vamos después de la escucha,
-  y tiene que sentirse que las vimos todas. Las menciones de una base son "analizadas", no "escuchadas"
-  ni "leídas" (salvo una muestra que sí se leyó a mano, y eso va en el método).
+  y tiene que sentirse que las vimos todas. Como verbo y en prosa, "analizadas", no "escuchadas" ni
+  "leídas". **Como cifra, nunca**: el conteo de menciones analizadas y el de la muestra no van en
+  ninguna slide, tampoco en el método (`DATA.md` §25).
 - **Nunca "jugadas".** No se dice así en México. Usa estrategias, decisiones o movimientos.
 - **Las slides de proceso explican cómo trabajamos con el cliente**, no el método interno. Y
   "lectura" como sustantivo no se entiende: di reporte o diagnóstico.
@@ -118,25 +121,39 @@ Regla: usa el término como lo usa **el cliente y su categoría**. Ante la duda,
 
 **Lo que sí queremos:** frases de largo variado, una opinión/postura clara, lenguaje concreto y específico, y la voz directa de Noisia (sin vender de más). Citas literales sin maquillar (la imperfección es información — regla de `kb/03-process/delivery-format.md`).
 
-## 2.4 El título dice el hallazgo, nunca describe la slide
+## 2.4 El título dice lo que la slide prueba
 
-Es la regla que más cambia un deck y la que más tarde llegó al kit. Salió de ocho títulos que un
-cliente rechazó uno por uno.
+Dos clases de slide, dos clases de título (decidido el 7 dic 2026):
 
-Un título que describe la slide le informa al cliente de algo que ya está viendo. Si abajo hay una
-tabla de temas, ya sabe que va a leer temas: decírselo en 76 píxeles de altura es gastar el lugar
-más caro del deck en una etiqueta.
+- **Slide transaccional**, pura data cuantitativa (el panorama, el reparto por red, una tabla de
+  volumen): **título descriptivo**, que dice qué se mide y sobre qué. En una slide de navegación el
+  título dice dónde estás: "Resumen ejecutivo", "Los temas de la conversación".
+- **Slide con insight: título de insight**, el hallazgo que la slide prueba.
+
+**La slide se escribe primero y el título al final.** El título sale de lo que la slide muestra y
+se tiene que poder probar mirándola, sin buscar. Escribirlo antes y llenar la slide después es lo
+que deja una slide confusa, donde el lector busca por qué el título dice eso.
+
+**Voz de reporte, no de billboard**, en español y en inglés: una cláusula, unos 78 caracteres, sin
+antítesis ("no es X, es Y"), sin remate ni juego de palabras. **Cada cifra lleva su sujeto dentro**:
+"4 de cada 10 reseñas de empleados hablan del turno", nunca "4 de cada 10 hablan del turno". El
+título de una slide de contenido va a la escala chica del deck (`LAYOUTS.md`, "Type scale"); el
+tamaño grande es de la portada y las subportadas.
+
+En una slide con insight, un título que describe la slide le informa al cliente de algo que ya está
+viendo. Si abajo hay una tabla de temas, ya sabe que va a leer temas.
 
 > ¿Pagarías por un reporte cuyo título describe de qué es la slide?
 
 **Prueba operativa.** Tapa el cuerpo y lee solo el título. Si con eso ya sabes algo nuevo del
-negocio, sirve. Si solo sabes qué vas a ver, es una etiqueta.
+negocio, sirve. Si solo sabes qué vas a ver, es una etiqueta. Y al revés: tapa el título y mira la
+slide; si no lo puedes probar con lo que ves, el título sobra o la slide falta.
 
-Los cinco modos de falla, todos de decks reales:
+Los cinco modos de falla de un título de insight, todos de decks reales:
 
 | Falla | Antes | Después |
 |---|---|---|
-| Nombra el contenido | Once meses de conversación, y el canal donde de verdad vive | El mes más ruidoso no fue el más crítico, y el canal más grande tampoco |
+| Nombra el contenido | Once meses de conversación, y el canal donde de verdad vive | La queja más dura llegó en el mes de menos volumen |
 | Enumera las columnas | Lo que se mueve con operación, lo que necesita a un tercero y lo que solo se comunica | La posventa va primero porque cambia el recuerdo de todo lo anterior |
 | Le habla al equipo | Lo que la gente escribió, sin corregir | El reclamo llega con sucursal, hora y número de pedido |
 | Filtra la conversación interna | Los cuatro temas del tablero, y los dos que el año agregó | Servicio en mostrador es el tema más grande y el más crítico a la vez |
@@ -150,10 +167,10 @@ Dos generalizaciones que valen por sí solas:
 - **Ninguna palabra del deck debe requerir haber estado en la conversación previa.** Brief, tablero,
   alcance acordado, lo que pediste, la conversación que tuvimos. Todo eso es vocabulario interno.
 
-**Tres excepciones declaradas**, donde el título descriptivo es el correcto: la portada de un
-estudio, donde el título es la pregunta de investigación; la slide de brief; y las páginas de
-referencia (glosario, método y alcance, índice), que se nombran por lo que son. "Las respuestas" no
-es una de ellas: lleva el hallazgo en el título, como cualquier slide del cuerpo.
+**También llevan título descriptivo**, además de las transaccionales: la portada de un estudio,
+donde el título es la pregunta de investigación; la slide de brief; y las páginas de referencia
+(glosario, método y alcance, índice), que se nombran por lo que son. "Las respuestas" no es una de
+ellas: lleva el hallazgo en el título.
 
 **Y una familia entera donde la regla se invierte: los decks internos.** Un status update o una
 explicación del producto para el equipo no vende ninguna conclusión. Ahí el título nombra el tema,
@@ -194,9 +211,9 @@ no dice cuál; "diciembre de 2025" sí.
 frase, igual que con el em dash: un primer corte llegó con doce.
 
 **El vocabulario de proceso no sale de la slide de método.** "Codificado", "ponderado", "base",
-"muestra", "coded", "weighted": nada de eso va en títulos, cuerpos ni notas de las slides del
-cuerpo. Donde un conteo necesita su límite, va en el pie, en palabras llanas, y el pie puede decir
-"direccional" (`METHODOLOGY.md` §4.5).
+"coded", "weighted": nada de eso va en títulos, cuerpos ni notas de las slides del cuerpo, y la
+muestra no va ni en el método. Donde un conteo necesita su límite, va en el pie, en palabras llanas,
+y el pie puede decir "direccional" (`METHODOLOGY.md` §4.5).
 
 ### La categoría se nombra como la nombra la gente
 
@@ -280,7 +297,7 @@ ese idioma en el mercado que justifica por qué se escuchó así.
 El término se queda, porque es como la gente habla; la glosa evita que el lector se pierda.
 
 **El fragmento de una cita es literal.** Se quitan las @menciones del inicio y las ligas, y nada
-más. Si se recorta, el recorte tiene que existir tal cual en el original: quien arma el deck lo
+más. Un emoji dentro de la cita se queda: la regla de sin emojis es para nuestro copy. Si se recorta, el recorte tiene que existir tal cual en el original: quien arma el deck lo
 comprueba con algo como `assert fragmento in texto_original`, no a ojo.
 
 **Solo una cita verificada va entre comillas.** Una hipótesis, una paráfrasis o el nombre de un tema
@@ -414,7 +431,8 @@ conteo y una lectura cualitativa, no un porcentaje (`DATA.md` §25).
 - [ ] Header derecho = `noisia.ai`. Sin emojis.
 - [ ] Anglicismos técnicos intactos (Dashboard, insight, brief…), nada sobre-traducido.
 - [ ] Sin muletillas de IA ni significancia inflada; frases de largo variado.
-- [ ] Por cada título: tapé el cuerpo y el título solo ya dice algo del negocio.
+- [ ] Cada título se escribió después de su slide y se prueba mirándola: descriptivo si la slide es transaccional, el hallazgo si trae insight.
+- [ ] Voz de reporte: una cláusula, sin antítesis ni remate, y cada cifra con su sujeto dentro.
 - [ ] Cada título se contrastó contra la cifra que lo sostiene, ni más grande ni más chica.
 - [ ] Ninguna cifra está pegada al nombre de un motivo: son menciones con señal, no motivos.
 - [ ] Un solo par de términos del método en todo el deck, con su color por lado.
@@ -424,7 +442,8 @@ conteo y una lectura cualitativa, no un porcentaje (`DATA.md` §25).
 - [ ] Ninguna palabra necesita haber estado en la conversación interna para entenderse.
 - [ ] Ninguna slide ni nota describe la mecánica de lectura (muestra, lectura manual, posts leídos, búsquedas).
 - [ ] `grep -c '—' index.html` da `0`.
-- [ ] Footer izquierdo `noisia · social intelligence architects`, footer derecho `NN / TOTAL`.
+- [ ] Donde hay dato, el footer izquierdo es su acotación en una línea; la línea de marca solo donde no hay referencia. Footer derecho `NN / TOTAL`.
+- [ ] Ninguna slide ni nota trae la cifra de analizadas, la muestra ni su tamaño (`leak-check.py`).
 - [ ] Una sola convención de header derecho en todo el deck.
 - [ ] Los números respetan la regla de audiencia y declaran su denominador.
 - [ ] Lo leí como cliente: cada palabra es para él.

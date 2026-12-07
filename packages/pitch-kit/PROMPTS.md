@@ -10,8 +10,10 @@
 2. Pega debajo lo que tengas: el brief, la transcripción de la llamada, todos los correos del hilo
    y el contexto que dictes. Si ya sabes la familia, el bloque que corresponda.
 3. El chat lee, investiga y te hace una sola ronda de preguntas con los permisos que necesita. Desde
-   tu sí trabaja en automático: opera SentiOne, baja y verifica, y solo te detiene en las tres frases,
-   en la tabla de densidad, en el primer corte y si algo cambia el universo.
+   tu sí trabaja de inicio a fin: opera SentiOne, baja y verifica. Las tres frases, la tabla de
+   densidad y el primer corte te llegan como avisos en el chat, no como paradas. Solo se detiene por
+   un gasto fuera del presupuesto, por publicar o subir algo, o por tener que cambiar el entregable
+   (`CANON.md` §6).
 4. Si hay un caso anterior del mismo terreno, pasa su `PROVENANCE_AND_CHANGELOG.md` **solo como
    registro**, para heredar decisiones de alcance y caveats. Nunca para reusar su contenido.
 
@@ -73,7 +75,8 @@ blanco: investiga y propónme la respuesta para que solo la confirme.
    densidad (LAYOUTS.md, "Paid or freebie").
 2. ¿En qué idiomas? Si son dos, se construyen juntos desde una sola fuente de contenido.
 3. ¿Qué método uso? Las seis del KB, o uno de los dos en validación: tendencias (Cultural
-   Momentum Mapping) o generacional (Historia de influencias). Se nombra en inglés en la slide del marco. Si el deck va en español, ¿qué
+   Momentum Mapping) o generacional (Historia de influencias). Si es de reputación, el bloque de
+   reputación de PROMPTS.md, no T&B. Se nombra en inglés en la slide del marco. Si el deck va en español, ¿qué
    par de verbos acompaña a los términos? Por ejemplo Motiva / Desmotiva, o Empuja / Detiene si
    la pregunta es por qué compran o no.
 4. La pregunta de investigación en una frase, si es estudio. Un reporte no lleva.
@@ -154,7 +157,7 @@ advisor para cerrar el alcance
     por codificador en los temas frontera: si la diferencia pasa de unos 15 puntos, escribe la regla
     de esos casos y recodifícalos a ciegas (METHODOLOGY.md §4.6)
   → mapa de hallazgos con verbatims reales ligados
-  → LAS TRES FRASES, escritas completas en el chat, y esperas mi sí: las tres cosas que el cliente va a repetir en su siguiente
+  → LAS TRES FRASES, escritas completas en el chat como aviso, y sigues: las tres cosas que el cliente va a repetir en su siguiente
     junta, cada una con su cifra; la prueba de lo obvio para cada una (¿la pudo escribir antes
     del estudio?); y lo que esta base no da. Cada pregunta del brief tiene su campo codificado con
     datos; la que no lo tiene se declara vacía en las tres frases y en la slide de método, nunca se
@@ -163,8 +166,8 @@ advisor para cerrar el alcance
     qué lleva cada slide de los dos estudios aprobados más recientes del índice (serie, canal,
     imágenes, logos, citas, implicación), y el primer corte se mide contra ella. Antes de escribirla
     pega en el chat la ruta y el sha256 de examples/_local/INDEX.md y de las dos referencias: un
-    registro dijo que el índice no estaba y sí estaba. Te detienes y esperas mi sí, como en las tres
-    frases: sin ese archivo aprobado no corre el builder. Todo estudio, también freebie, abre con la
+    registro dijo que el índice no estaba y sí estaba. Sin ese archivo escrito no corre el builder;
+    me avisas y sigues, como con las tres frases. Todo estudio, también freebie, abre con la
     capa "todo a la vez": panorama, todos los temas con su curva y un mapa de calor (LAYOUTS.md)
   → slides sobre el engine, con los fragmentos de slides/ y un fondo propio por slide
     con builders/gen-backgrounds.py. Si falta Pillow, instálalo; no portes los builders
@@ -176,8 +179,13 @@ advisor para cerrar el alcance
     junto a la referencia y cuenta paneles de datos por slide, no solo slides
   → PDF, y lo revisas página por página
   → antes de entregar, relees el hilo de correos completo contra PEDIDOS_DEL_CLIENTE.md
-  → PROVENANCE_AND_CHANGELOG.md y GUION_POR_SLIDE.md desde templates/
-  → el PDF vigente a Drive, en Leads/<Cliente>, preguntándome si hay duda de carpeta
+  → PROVENANCE_AND_CHANGELOG.md desde templates/. Produce solo el estudio completo que pedí: la
+    compacta, el resumen, el guion por slide, el PPTX y cualquier otro derivado, solo si te los pido
+    (CANON.md §6)
+  → al cerrar la versión, archiva las anteriores y escríbeme un mensaje corto para el equipo, de
+    los que se mandan por WhatsApp
+  → el PDF vigente a Drive, en Leads/<Cliente>, con mi sí antes de subir: subir es una de las tres
+    paradas
 
 EL MÉTODO, sea cual sea:
 El patrón es el mismo en las seis metodologías. Cada expresión se clasifica en DOS EJES
@@ -190,13 +198,21 @@ mover.
 
 NO NEGOCIABLES:
 - Cero em dash en todo el HTML, incluido el title. Se verifica con grep antes de entregar.
-- Footer izquierdo: noisia · social intelligence architects, o la acotación de la slide con su
-  ícono en su lugar (.slide-footer.with-note)
+- Footer izquierdo: donde hay dato, la acotación de la slide en una línea, con la base en palabras
+  y sin conteos (.slide-footer.with-note); noisia · social intelligence architects solo donde no hay
+  referencia (portada, subportadas, cierre)
+- Escala de estudio: class="deck-dense" en todo estudio, cuerpo de 14 a 18 px, títulos de contenido
+  chicos; lo grande solo en portada y subportadas. Sin zoom ni font-size o background sobre clases
+  del engine. El espacio que sobra se llena con una gráfica más grande o una pieza más, nunca con
+  letra más grande (LAYOUTS.md, "Type scale")
 - Se enlazan los cuatro archivos del engine y se usan sus clases. Si una clase tuya ya existe en
   el engine, bórrala. El style del deck es solo para lo específico de ese deck.
 - La portada y cualquier slide con fondo o ilustración a sangre llevan class="atmos plain".
 - Sin gradientes en nada que codifique un valor. Las líneas van curvadas, nunca en segmentos.
-- El título dice el hallazgo, nunca describe la slide, y no afirma ni más ni menos que su cifra.
+- La slide se escribe primero y el título al final, y se prueba mirándola: descriptivo en una
+  slide transaccional, el hallazgo en una slide con insight. Voz de reporte, una cláusula, sin
+  antítesis ni remate, cada cifra con su sujeto, ni más ni menos de lo que dice la cifra
+  (COPY_RULES.md §2.4).
 - Ninguna cifra se teclea: se calcula de la tabla codificada al construir.
 - La marca tiene que aparecer en el texto propio, no en el contexto heredado.
 - Un conteo sin validación se llama direccional, con esa palabra.
@@ -222,9 +238,10 @@ NO NEGOCIABLES:
 - Toda participación por capa se calcula por mención única, con su assert (DATA.md §7).
 - El vocabulario de proceso (codificado, ponderado, base, muestra) vive solo en la slide de método.
   Donde un conteo necesita su límite, va en el pie, en palabras llanas.
-- Arriba va la conversación total con su etiqueta literal; las lecturas van en proporciones y su
-  base en palabras. Ni embudo de conteos ni la cifra de la muestra en ninguna slide, ni κ
-  (DATA.md §25).
+- Arriba va la conversación recolectada con su etiqueta literal; las lecturas van en proporciones y
+  su base en palabras. Ni la cifra de analizadas (aunque lleve etiqueta), ni la muestra ni su
+  tamaño, ni embudo de conteos, ni κ, en ninguna slide ni nota (DATA.md §25).
+  builders/leak-check.py --collected <total> lo revisa.
 - En un pagado, la slide 4 son las menciones en el tiempo por canal, con la conversación total como
   tira de cifras arriba, y ninguna slide es solo texto fuera de portada, subportadas y respuesta.
 - En un tema sensible (violencia, salud, seguridad), las slides oscuras van sin rojo.
@@ -239,7 +256,10 @@ NO NEGOCIABLES:
 - Ningún dato de cliente entra al repo. El deck vive en una carpeta local.
 
 Avísame en cuanto una decisión cambie el universo o la interpretación, y si los datos no dan para
-lo que pedí, dímelo antes de construir, no después. Al final dime qué puede afirmarse, qué solo es
+lo que pedí, dímelo antes de construir, no después. Avisar no es detenerse: solo paras por un gasto
+fuera del presupuesto, por publicar o subir algo, o por tener que cambiar el entregable que pedí.
+Si falta una fuente, sigue el orden de DATA.md §2.8: lo que tenemos, luego los planes gratis de
+RapidAPI sin volver a preguntarme, y un plan pagado solo con su costo y mi sí. Al final dime qué puede afirmarse, qué solo es
 direccional y qué no permite concluir esta base.
 
 APRENDIZAJES, con el permiso que te di al principio:
@@ -556,7 +576,29 @@ dice de X".
 
 Obligatorias de esta familia: el método con una influencia recorrida de punta a punta, el journey
 de vida, el mapa de vigencia, el espacio en blanco y quién lo ocupa, el bloque de categoría y la
-slide de método. Se entregan dos versiones: un ejecutivo de 12 a 15 slides y el completo.
+slide de método. Se entrega el completo; el ejecutivo de 12 a 15 slides, solo si te lo pido.
+```
+
+## Bloque · Estudio de reputación
+
+```text
+FAMILIA: estudio de reputación, de una marca, una institución o una figura pública. Freebie: 15 a
+20 slides; pagado: 25 a 40. No es un T&B: lee packages/kb/04-cases/use-cases.md §9 (decodificación
+de crisis) y packages/kb/01-methodologies/influence-architecture.md y cultural-codes-decoding.md
+antes de proponer nada. El tipo de crisis importa más que su tamaño.
+
+El método, que se nombra en inglés en la slide del marco (Crisis Decoding):
+- Ejes cerrados en el plan; por omisión dirección, postura, atributo de reputación y patrón de la
+  conversación. Se codifica después de ingerir, nunca en la query.
+- El episodio se mide contra toda la conversación del sujeto: cuánto pesa, qué desplazó y si ya
+  bajó. El marco va en una rejilla de 2 x 2 tarjetas (LAYOUTS.md, frame that is not layered).
+- La conversación se ordena por la publicación de la que cuelgan los comentarios antes de leerla:
+  ahí suele estar el hallazgo no obvio (de quién se habla en realidad).
+- Quién sostiene el frame y qué lo alimenta, por rol, no por nombre de persona privada.
+
+Obligatorias de esta familia: el panorama con todos los temas y su curva, el marco, el episodio
+contra la conversación total, los atributos que se movieron, quién sostiene el frame, qué lo
+desactiva y la slide de método. Si es freebie, cierra con la slide de conclusiones.
 ```
 
 ## Bloque · Muestra o freebie
@@ -570,7 +612,9 @@ slides de oportunidades, plan de acción y qué vigilar se colapsan en un solo b
 cierre con siguiente paso.
 
 Ante cliente final se muestra participación sobre la conversación depurada, no conteos crudos.
-Ver CANON.md, sección 5.3.
+Ver CANON.md, sección 5.3. Cierra con una sola slide oscura de conclusiones: de 6 a 8 tarjetas
+translúcidas, cada una con su fuente, el hallazgo con su cifra y su sujeto, qué hacer y la liga a la
+página que lo prueba; sin chip ni eyebrow (LAYOUTS.md, "How each closes").
 ```
 
 ## Bloque · Video
@@ -647,10 +691,12 @@ no traen (mensajería privada, grupos de Facebook, comentarios de Instagram) def
 afirmar: el estudio describe la capa pública, no la organización. Si el cliente pide alcance, se
 lee como concentración y junto a las interacciones, nunca sumado entre queries.
 
-SUJETO DE CATEGORÍA, SIN MARCA:
-El estudio es agnóstico. Ninguna marca es protagonista, y el silencio de una marca en su propio
-mercado es un hallazgo, no un vacío. Cada competidor se escucha con su propio universo, nunca
-mezclado en un mismo query.
+ESTUDIO DE INDUSTRIA O CON VARIAS MARCAS:
+Lee MULTIBRAND.md completo y elige en el plan uno de sus tres tipos: industria sin marca cliente,
+marca cliente dentro de un set, o comparativo sin protagonista. El tipo decide la estructura de
+queries, el color, quién protagoniza y qué no se hace. En una industria sin marca cliente ninguna
+marca es protagonista, y el silencio de una marca en su propio mercado es un hallazgo, no un vacío.
+Cada marca se escucha con su propia query, nunca mezclada con otra.
 
 AUDIENCIA DE AGENCIA O PARTNER:
 El vocabulario del marco es válido y hasta esperado en eyebrows y etiquetas de sección. No entra

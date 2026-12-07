@@ -602,6 +602,12 @@ debería decir el hallazgo.
   personas, rostro, emoción, cámara, luz, adentro/afuera) y se varían emoción, número de personas,
   adentro y afuera, hora y cámara. Después se miran juntas en una hoja de contactos, al lado de los
   estudios ya publicados.
+- **El lugar es el de verdad, y casi siempre urbano.** Antes de escribir el prompt se miran fotos
+  reales del lugar (la ciudad, el tipo de oficina, la sucursal) y la escena sale de ahí. Se evitan
+  los estereotipos rurales: una escena "como si viviéramos en un rancho" se rechazó.
+- **En la portada se ve la imagen completa** y el fundido va solo hacia el lado del texto, nunca
+  alrededor. **Cada subportada lleva su imagen y se revisa contra su frase**: tapando el título, la
+  foto tiene que decir lo mismo.
 - **Dos formatos de la misma escena:** vertical 2:3 (la página del estudio y la portada del deck) y
   horizontal 3:2 (la tarjeta 16:9, el banner del correo y la atmósfera de video en 16:9).
 - **La fuente de verdad del prompt** es `apps/website-next/content-db/STUDY_IMAGES.md` y `STYLE` en

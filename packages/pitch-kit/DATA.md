@@ -134,6 +134,16 @@ cuántas fuentes se leyó, no solo social listening. La conversación social sig
 codifica; las demás no se suman a su cifra ni se codifican en T&B, pero son fuentes del estudio y se
 cuentan como tales.
 
+**Si falta una fuente, se busca en este orden** (decidido el 7 dic 2026):
+1. Lo que ya tenemos: SentiOne, Searchbuzz, desk research y registros públicos.
+2. Los planes gratis de RapidAPI, sin volver a pedir permiso. La llave vive en el `.env.local` de la
+   copia de desarrollo del repo y nunca se imprime ni se pega.
+3. Un plan pagado, solo con su costo a la vista y el sí del usuario.
+
+En el deck se nombra el portal de donde sale el dato (un sitio de reseñas de empleo, una tienda de
+apps), nunca el scraper. Lo que se baja por scraper no va en una entrega de datos crudos: su
+redistribución no está verificada (`DATA_DELIVERY.md` §2.3).
+
 ## 3. Contrato de entrada
 
 ### Por archivo se registra
@@ -783,8 +793,12 @@ volver a ejecutar el proceso sin reconstruir decisiones de memoria.
 ## 25. El corpus que se cobra, y cómo se presenta
 
 Regla comercial: el estudio se cobra por el tamaño de la conversación que mide. **El cliente ve una
-cifra, la conversación total**, arriba y con su etiqueta literal. La muestra que se lee no se muestra
-(decidido el 29 nov 2026).
+sola cifra, la conversación recolectada**, arriba y con su etiqueta literal. **La cifra de menciones
+analizadas no va, ni siquiera con su etiqueta**, y tampoco la muestra, su tamaño, las únicas, el
+embudo, κ ni la n por tema: ni en el cuerpo, ni en el método, ni en un pie, ni en las notas del
+orador. Los clientes leen esa cifra como debilidad y genera más dudas que respuestas (decidido el
+29 nov 2026; el 7 dic 2026 se revocó la excepción de "dos cifras" del 4 dic). Se revisará cuando el
+software analice todo el corpus.
 
 **Cómo se calcula la conversación total:** la suma de menciones únicas de cada búsqueda, **desde la
 versión sin `rawText:` de cada query** (los totales de la interfaz). La versión con `rawText:` es la
@@ -807,6 +821,8 @@ conversación no lo sea.
 - **No hay embudo de conteos en el deck, ni la cifra de la muestra en ninguna slide**, tampoco en el
   método ni en un pie. Un embudo que bajaba de 104 mil a 2 mil "genera más desconfianza que
   confianza". El método explica la limpieza en palabras.
+- **Los límites de cobertura se dicen como límites de la plataforma, en una línea**, nunca como una
+  debilidad del estudio: "la plataforma no da los comentarios de grupos cerrados".
 - **La diferencia entre las dos versiones por red se calcula siempre** y queda en el registro. Entra
   al deck solo cuando explica un hallazgo, en palabras: "en TikTok, la gente comenta el video sin
   nombrar el tema", nunca con las dos cifras.
@@ -820,7 +836,10 @@ pregunta cuántas se leyeron, se contesta en la llamada.
 las exportaciones con su versión, el embudo y la línea de la diferencia por red. `builders/check-corpus.py
 work/corpus.json --deck index.html` falla si a una búsqueda le falta su versión total exportada, si las
 recolectadas no son la suma de los totales, si el embudo no baja, si falta la línea por red, si el
-deck no muestra el total recolectado o si muestra la cifra de la muestra. Esta sección ya pedía todo
+deck no muestra el total recolectado o si muestra la cifra de la muestra. Sin `corpus.json`, el revisor
+de cifras de `builders/leak-check.py` caza lo mismo en el texto del deck y en las notas: el vocabulario
+de muestra y de análisis con su conteo, y, con `--collected`, cualquier conteo de menciones muy por
+debajo del total. Esta sección ya pedía todo
 eso y un V01 salió igual con 434 voces: el país se filtró en el texto propio y solo se exportó la versión con `rawText:`, contra
 31.566 menciones en la total. Se rechazó; con la versión total y el país por la cuenta o el post padre
 (§8), el V02 llegó a 2.695 voces.
