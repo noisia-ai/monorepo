@@ -40,6 +40,15 @@ test("the estimate of an extended map is of what is left to classify, and of a f
   }
 });
 
+test("the first thousand of a pass on an extended map are measured over what the pass asked, not over what came classified", () => {
+  const source = readFileSync(new URL("./signal-mass-labeling.ts", import.meta.url), "utf8");
+  // Ten new mentions that all fail, beside 990 carried ones that are fine, are a pass that failed: 10 of 10, not 10 of 1000.
+  assert.ok(source.includes("const rows = map.extends_map_id ? window.filter(row => row.status === null || row.run_id === args.run_id) : window;"));
+  assert.ok(source.includes("const expected = map.extends_map_id ? rows.length : Math.min(1000, map.root_count);"));
+  assert.ok(source.includes("technical_failure:errors/over>0.02 || intermediate/over>0.4 || nearHalf>=0.95"));
+  assert.match(source, /SELECT item\.root_id,item\.candidates,result\.status,result\.run_id,result\.probabilities FROM signal_mass_labeling_items item/u);
+});
+
 const published = async (row: Record<string, unknown> | null) => {
   const made = client(sql => sql.includes("LEFT JOIN signal_mass_labeling_selections selection") ? (row ? [row] : [])
     : sql.includes("grant_access.access_level brand_access_level") ? [{ workspace_status: "active", brand_status: "active", organization_status: "active", brand_same_organization: true,
