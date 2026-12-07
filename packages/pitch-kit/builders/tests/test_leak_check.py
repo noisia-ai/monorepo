@@ -103,6 +103,10 @@ class CountsBelowTheTotal(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("muy por debajo", out)
 
+    def test_whitelist_never_excuses_an_analysed_or_sample_count(self):
+        for t in ("2.000 menciones analizadas", "Muestra de 2.000"):
+            self.assertTrue(rules(t, collected=32000, allow_counts=["2000"]), t)
+
     def test_years_and_small_numbers_are_not_counts(self):
         self.assertEqual(rules("En 2026 comentarios y quejas subieron; 12 menciones de prensa", collected=32000), [])
 

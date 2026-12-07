@@ -22,7 +22,10 @@ def run(html, extra_css=None):
         return code, out.getvalue()
 
 
-def deck(style="", body="<p>hola</p>", head=""):
+ENGINE_LINKS = '<link rel="stylesheet" href="deck.css"><link rel="stylesheet" href="deck-components.css">'
+
+
+def deck(style="", body="<p>hola</p>", head=ENGINE_LINKS):
     return f"<!doctype html><html><head>{head}<style>{style}</style></head><body>{body}</body></html>"
 
 
@@ -59,7 +62,7 @@ class PseudoClassSelectors(unittest.TestCase):
         self.assertEqual(code, 0, out)
 
     def test_own_css_file(self):
-        code, out = run(deck(head='<link rel="stylesheet" href="propio.css">'),
+        code, out = run(deck(head=ENGINE_LINKS + '<link rel="stylesheet" href="propio.css">'),
                         extra_css="li:last-child{border-top:2px solid #e85d4a}\n")
         self.assertEqual(code, 1, out)
         self.assertIn("propio.css:1", out)
@@ -143,7 +146,7 @@ class TypeScale(unittest.TestCase):
         self.assertEqual(code, 0, out)
 
     def test_engine_override_in_own_css_file(self):
-        code, out = run(deck(head='<link rel="stylesheet" href="propio.css">'), extra_css=".qmini .qt{font-size:22px}\n")
+        code, out = run(deck(head=ENGINE_LINKS + '<link rel="stylesheet" href="propio.css">'), extra_css=".qmini .qt{font-size:22px}\n")
         self.assertEqual(code, 1, out)
         self.assertIn("propio.css:1", out)
 
@@ -173,6 +176,12 @@ class TypeScale(unittest.TestCase):
         self.assertEqual(code, 1, out)
         self.assertIn("64px", out)
         self.assertNotIn("88px", out)
+
+    def test_commercial_credentials_own_their_classes(self):
+        """Rule 10 of AGENTS.md: credentials link the tokens only and define .card/.chip/.foot themselves."""
+        code, out = run(deck(".card{background:#fff;font-size:18px} .foot{font-size:14px}",
+                             head='<link rel="stylesheet" href="noisia-tokens.css">'))
+        self.assertEqual(code, 0, out)
 
     def test_study_scale_read_from_engine(self):
         self.assertEqual(cs.study_title_px(), 46.0)

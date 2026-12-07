@@ -21,7 +21,9 @@ del deck (no las cuatro del engine):
   la escala la pone el engine (`LAYOUTS.md`, "Type scale"). El `background` solo falla cuando
   repinta la clase del engine (`.card`, `.panel .card`); una variante propia (`.hc.trama`, una celda
   rayada por base chica) la extiende y pasa. Un `style=""` en línea no entra aquí: los fragmentos
-  del kit pintan el color de cada marca así.
+  del kit pintan el color de cada marca así. Un deck que no enlaza `deck.css` ni
+  `deck-components.css` (las credenciales comerciales, regla 10 de `AGENTS.md`) no tiene clases del
+  engine que pisar.
 - un título de slide de contenido por encima de la escala de estudio (el `.deck-dense .hl` del
   engine, 46 px): una regla propia o un `style=""` con font-size sobre `.hl`, `.title`, `h1`, `h2` o
   una clase con "title" en el nombre, fuera de portada, subportada, capítulo o cierre. En un deck con
@@ -302,6 +304,11 @@ def main(argv=None):
     reserved = engine_classes()
     eng_sels, title_px = engine_selectors(), study_title_px()
     dense = re.search(r"<deck-stage\b[^>]*class=\"[^\"]*\bdeck-dense\b", src, flags=re.I) is not None
+    # Only a deck that links the study engine can override it. Commercial credentials link the tokens
+    # alone and own `.card`, `.chip` and `.foot` in their base.css (AGENTS.md, rule 10).
+    links = [os.path.basename(h) for h in re.findall(r'<link\b[^>]*href="([^"]+\.css)"', src, flags=re.I)]
+    if not {"deck.css", "deck-components.css"} & set(links):
+        reserved, eng_sels = {}, set()
     hits, warns = [], []
 
     for n, line in enumerate(src.splitlines(), 1):

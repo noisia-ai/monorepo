@@ -188,7 +188,8 @@ def figure_hits(label, texts, collected=None, ratio=0.25, allow_counts=(), allow
                     continue
                 if counted and m.groups():
                     v = to_number(m.group(1))
-                    if is_year(m.group(1)) or is_total(v, collected) or (v is not None and near(v)):
+                    # --allow-counts never excuses a count the phrase itself calls analysed or sampled
+                    if is_year(m.group(1)) or is_total(v, collected):
                         continue
                 a, b = max(0, m.start() - 45), min(len(t), m.end() + 45)
                 hits.append((label, i, f"cifra: {rule}", "…" + t[a:b] + "…", m.span()))
