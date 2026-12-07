@@ -25,3 +25,31 @@ test("classification requests preserve one request identity and reject client-su
   // Nobody types a ceiling: the screen sends the start without one and the server sets it.
   assert.equal(studyLabelingRequestSchemaV2.safeParse({ action: "start", map_id: id, idempotency_key: id }).success, true);
 });
+
+test("adding a load to the map names no map and no ceiling: only the key of the click", () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  assert.equal(studyLabelingRequestSchemaV2.safeParse({ action: "add_load", idempotency_key: id }).success, true);
+  for (const refused of [{ action: "add_load" }, { action: "add_load", idempotency_key: id, map_id: id }, { action: "add_load", idempotency_key: id, cap_micro_usd: 5_000_000 },
+    { action: "add_load", idempotency_key: id, workspace_id: "injected" }]) {
+    assert.equal(studyLabelingRequestSchemaV2.safeParse(refused).success, false, JSON.stringify(refused));
+  }
+});
+
+test("the screen knows whether a load is being prepared, can be added, is being classified, or brought nothing new", async () => {
+  const { studyLabelingLoadStateV2 } = await import("../../components/brands/StudyLabelingControls");
+  const map = { id: "map-1", root_count: 10, topic_count: 3, extends_map_id: null }, run = { id: "run-1" } as never;
+  const fresh = { input_revision: "11", prepared: true, copied: 8, new: 5, changed: 1, retired: 0, pending: 6, pending_characters: 900, estimated_micro_usd: 120_000 };
+  assert.equal(studyLabelingLoadStateV2({ map, selected_map_id: "map-1", new_data: null, run }), "none");
+  assert.equal(studyLabelingLoadStateV2({ map, selected_map_id: "map-1", new_data: { ...fresh, prepared: false, copied: null, new: null, changed: null, retired: null,
+    pending: null, pending_characters: null, estimated_micro_usd: null }, run }), "preparing");
+  assert.equal(studyLabelingLoadStateV2({ map, selected_map_id: "map-1", new_data: fresh, run }), "offer");
+  // After the click the newest map is the extended one, and the brand is still served from the one it extends.
+  const extended = { id: "map-2", root_count: 15, topic_count: 3, extends_map_id: "map-1" };
+  assert.equal(studyLabelingLoadStateV2({ map: extended, selected_map_id: "map-1", new_data: null, run }), "adding");
+  assert.equal(studyLabelingLoadStateV2({ map: extended, selected_map_id: "map-1", new_data: null, run: null }), "nothing_new");
+  // Once its classification ends the extended map is the brand's own, and there is nothing left to say.
+  assert.equal(studyLabelingLoadStateV2({ map: extended, selected_map_id: "map-2", new_data: null, run }), "none");
+  // A status from before these fields existed reads as nothing to add.
+  assert.equal(studyLabelingLoadStateV2({ map: { id: "map-1", root_count: 10, topic_count: 3 }, run }), "none");
+});
+
