@@ -33,8 +33,9 @@ Se rechazó. Una regla en prosa se pierde con la prisa; esta corre en cada build
      `api_reading` apunta a un JSON fechado (ruta relativa a corpus.json, o el objeto mismo)
      `{"read_at": "2026-12-01", "queries": {"categoria": 30000}}`; el total de la lectura tiene que
      coincidir con el contador (±1%) y la lectura tiene que traer fecha. La escribe
-     `__sentione.read()` de `builders/sentione-api.js` (`SENTIONE.md` §4B); si una entrada dice
-     `"filter_moved": false`, el filtro no movió el total y la lectura no vale.
+     `__sentione.read()` de `builders/sentione-api.js` (`SENTIONE.md` §4B). La lectura no vale si
+     una entrada trae `error`, si declara `filters` sin `filter_moved`, si dice `"filter_moved":
+     false` (el filtro no movió el total) o si trae `unknown_params` que la API ignora.
    - **YouTube aparte:** si la exportación no trae YouTube completo, `"youtube_rows": n` en la
      exportación hace que se comparen sin YouTube los dos lados: filas − n contra total − YouTube
      de `by_network`.
@@ -125,6 +126,10 @@ def check_reading(ref, base, qid, expect, what, key=None):
                    + (f" (`{key}`)" if key and key != qid else ""))
     elif count(expect) and off(got, expect):
         out.append(f"{qid}: {what}: la lectura dice {got} y el corpus {expect}")
+    if entry.get("error"):
+        out.append(f"{qid}: {what}: la lectura trae un error ({entry['error']})")
+    elif entry.get("filters") and entry.get("filter_moved") is not True and entry.get("filter_moved") is not False:
+        out.append(f"{qid}: {what}: la lectura declara filtros sin probar que movieron el total (`filter_moved`)")
     if entry.get("unknown_params"):
         out.append(f"{qid}: {what}: la lectura pasó parámetros que la API no conoce {entry['unknown_params']}; "
                    f"la API los ignora sin error")

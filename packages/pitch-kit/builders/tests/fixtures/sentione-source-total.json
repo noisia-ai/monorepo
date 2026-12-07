@@ -4,20 +4,88 @@
     "from": 1761955200000,
     "to": 1793491200000,
     "queries": {
-      "categoria": {"topicId": 101},
-      "marcas": {"topicId": 102, "language": ["es", "es-mx"]},
-      "mal_escrita": {"topicId": 103, "languages": ["es"], "language": ["xx"]}
+      "categoria": {
+        "topicId": 101
+      },
+      "marcas": {
+        "topicId": 102,
+        "language": [
+          "es",
+          "es-mx"
+        ]
+      },
+      "mal_escrita": {
+        "topicId": 103,
+        "languages": [
+          "es"
+        ],
+        "language": [
+          "xx"
+        ]
+      },
+      "linea_base_caida": {
+        "topicId": 104,
+        "language": [
+          "pt"
+        ]
+      }
     }
   },
   "raw": {
-    "categoria": {"filtered": {"success": true, "result": {"FACEBOOK": 11000, "tiktok": 8000, "news": 7500, "twitter": 2000, "instagram": 1500}}},
+    "categoria": {
+      "filtered": {
+        "success": true,
+        "result": {
+          "FACEBOOK": 11000,
+          "tiktok": 8000,
+          "news": 7500,
+          "twitter": 2000,
+          "instagram": 1500
+        }
+      }
+    },
     "marcas": {
-      "filtered": {"success": true, "result": {"tiktok": 1200, "news": 400, "instagram": 400}},
-      "unfiltered": {"success": true, "result": {"tiktok": 1900, "news": 700, "instagram": 600}}
+      "filtered": {
+        "success": true,
+        "result": {
+          "tiktok": 1200,
+          "news": 400,
+          "instagram": 400
+        }
+      },
+      "unfiltered": {
+        "success": true,
+        "result": {
+          "tiktok": 1900,
+          "news": 700,
+          "instagram": 600
+        }
+      }
     },
     "mal_escrita": {
-      "filtered": {"success": true, "result": {"news": 900}},
-      "unfiltered": {"success": true, "result": {"news": 900}}
+      "filtered": {
+        "success": true,
+        "result": {
+          "news": 900
+        }
+      },
+      "unfiltered": {
+        "success": true,
+        "result": {
+          "news": 900
+        }
+      }
+    },
+    "linea_base_caida": {
+      "filtered": {
+        "success": true,
+        "result": {
+          "news": 500
+        }
+      },
+      "unfiltered": {
+        "error": "timeout"
+      }
     }
   }
 }

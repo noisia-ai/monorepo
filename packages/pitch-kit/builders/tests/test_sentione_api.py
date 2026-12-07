@@ -23,7 +23,7 @@ const [js, fixture, secret] = process.argv.slice(1);
 const fx = JSON.parse(fs.readFileSync(fixture, 'utf8'));
 const byTopic = {};
 for (const [id, q] of Object.entries(fx.spec.queries)) byTopic[q.topicId] = id;
-const seen = [], downloads = [];
+const seen = [], bodies = {}, downloads = [];
 let pending = 0;
 class XHR {
   open(m, url) { this.url = url; this.h = {}; }
@@ -32,6 +32,7 @@ class XHR {
     if (!this.__own) return;
     seen.push(this.h);
     const b = JSON.parse(body), id = byTopic[b.topicId];
+    (bodies[id] = bodies[id] || []).push(b);
     const empty = !b.language || !b.language.length;
     const r = fx.raw[id][empty && fx.raw[id].unfiltered ? 'unfiltered' : 'filtered'];
     pending = (pending + 1) % 2;
@@ -54,11 +55,12 @@ const installed = vm.runInContext(fs.readFileSync(js, 'utf8'), sandbox);
 // The app makes its own call, with its headers: that is what the script captures.
 const app = new XHR(); app.open('POST', '/api/source/total');
 app.setRequestHeader('X-API-KEY', secret); app.setRequestHeader('X-API-DEVICE-ID', secret);
-sandbox.XMLHttpRequest.prototype.send.call(app, JSON.stringify({ topicId: 0, type: 'all' }));
+// The panel had a language filter on: read() must not inherit it.
+sandbox.XMLHttpRequest.prototype.send.call(app, JSON.stringify({ topicId: 0, type: 'all', language: ['pt'], sourceId: 7 }));
 (async () => {
   const ret = await sandbox.__sentione.read(Object.assign({ file: 'lectura.json' }, fx.spec));
   const text = await downloads[0].href.text();
-  console.log(JSON.stringify({ installed, ret, file: downloads[0].download, text,
+  console.log(JSON.stringify({ installed, ret, file: downloads[0].download, text, bodies,
     sentKey: seen.length > 0 && seen.every((h) => h['X-API-KEY'] === secret) }));
 })();
 """
@@ -89,6 +91,9 @@ class SentioneApi(unittest.TestCase):
         self.assertEqual((marcas["total"], marcas["unfiltered_total"], marcas["filter_moved"]), (2000, 3200, True))
         self.assertEqual(marcas["filters"], {"language": ["es", "es-mx"]})
         self.assertIs(r["queries"]["mal_escrita"]["filter_moved"], False)
+        caida = r["queries"]["linea_base_caida"]
+        self.assertNotIn("filter_moved", caida)
+        self.assertIn("línea base", caida["error"])
         self.assertEqual(r["queries"]["mal_escrita"]["unknown_params"], ["languages"])
         self.assertNotIn("unknown_params", marcas)
 
@@ -98,8 +103,15 @@ class SentioneApi(unittest.TestCase):
         r = self.reading()
         corpus.update(total_source="api", api_reading=r, exports=[])
         self.assertEqual(cc.check(corpus), [])
+        del r["queries"]["linea_base_caida"]          # an extra search the example corpus does not have
+        del r["queries"]["mal_escrita"]
+        self.assertEqual(cc.check(corpus), [])
         r["queries"]["marcas"]["filter_moved"] = False
         self.assertTrue(any("no movió" in f for f in cc.check(corpus)))
+        del r["queries"]["marcas"]["filter_moved"]
+        self.assertTrue(any("sin probar" in f for f in cc.check(corpus)))
+        r["queries"]["marcas"]["error"] = "la línea base sin filtro falló: timeout"
+        self.assertTrue(any("trae un error" in f for f in cc.check(corpus)))
 
     def test_page_reads_downloads_and_never_exposes_headers(self):
         out = self.node(PAGE, os.path.abspath(JS), os.path.abspath(FIXTURE), SECRET)
@@ -109,6 +121,9 @@ class SentioneApi(unittest.TestCase):
         self.assertEqual(out["ret"]["totales"]["categoria"], 30000)
         self.assertIn("NO movió", out["ret"]["totales"]["mal_escrita"])
         self.assertIn("languages", out["ret"]["totales"]["mal_escrita"])
+        self.assertIn("ERROR", out["ret"]["totales"]["linea_base_caida"])
+        cat = out["bodies"]["categoria"][-1]
+        self.assertEqual((cat["language"], cat["sourceId"]), ([], None), "heredó el filtro del panel")
         written = json.loads(out["text"])
         self.assertEqual(written["queries"]["marcas"]["unfiltered_total"], 3200)
         self.assertNotIn(SECRET, out["text"])

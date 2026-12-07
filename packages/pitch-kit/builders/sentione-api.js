@@ -33,10 +33,17 @@
   };
 
   const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
-  const FILTERS = ['language', 'sentiment', 'group', 'mentionType', 'tags', 'textFilter', 'influenceScores'];
+  // Cada filtro con su valor vacío. read() parte de aquí en cada búsqueda: la plantilla capturada del
+  // panel puede traer un filtro activo (un idioma, una fuente) que, heredado en silencio, haría pasar
+  // un subtotal por el total.
+  const RESET = {
+    language: [], sentiment: [], group: [], mentionType: [], tags: [], influenceScores: [],
+    textFilter: null, sourceId: null,
+  };
+  const FILTERS = Object.keys(RESET);
   // Lo que la API conoce además de los filtros. Una llave fuera de las dos listas es casi siempre un
   // parámetro mal escrito (`languages`), que la API ignora sin error.
-  const KNOWN = new Set(FILTERS.concat(['topicId', 'topicIds', 'type', 'sourceId', 'timezone', 'granulation', 'preciseIds']));
+  const KNOWN = new Set(FILTERS.concat(['topicId', 'topicIds', 'type', 'timezone', 'granulation', 'preciseIds']));
   const NOTE = 'Analítica del tablero (source/total): no cuenta comentarios de YouTube; YouTube va '
     + 'aparte, por texto propio (SENTIONE.md §4, DATA.md §25). El fin de la ventana es exclusivo.';
 
@@ -64,10 +71,12 @@
         e.filters = filters;
         if (r.unfiltered !== undefined) {
           e.unfiltered_total = sum(r.unfiltered);
-          e.filter_moved = e.total !== null && e.total !== e.unfiltered_total;
+          // Solo con las dos cifras se sabe si el filtro movió algo; una línea base caída no prueba nada.
+          if (e.total !== null && e.unfiltered_total !== null) e.filter_moved = e.total !== e.unfiltered_total;
+          else e.error = 'la línea base sin filtro falló: ' + ((r.unfiltered && r.unfiltered.error) || 'sin resultado');
         }
       }
-      if (e.total === null) e.error = (r.filtered && r.filtered.error) || 'sin resultado';
+      if (e.total === null) e.error = String((r.filtered && r.filtered.error) || 'sin resultado');
       out.queries[id] = e;
     }
     return out;
@@ -143,12 +152,12 @@
   const read = async (spec) => {
     const raw = {};
     for (const [id, q] of Object.entries(spec.queries || {})) {
-      const body = Object.assign({}, q, { from: spec.from, to: spec.to });
+      const body = Object.assign({}, RESET, q, { from: spec.from, to: spec.to, preciseIds: null });
       raw[id] = { filtered: await poll('source/total', body) };
       const keys = FILTERS.filter((k) => q[k] !== undefined && q[k] !== null && !(Array.isArray(q[k]) && !q[k].length));
       if (keys.length) {
         const bare = Object.assign({}, body);
-        for (const k of keys) bare[k] = empty(q[k]);
+        for (const k of keys) bare[k] = RESET[k];
         raw[id].unfiltered = await poll('source/total', bare);
       }
     }

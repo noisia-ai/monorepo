@@ -204,7 +204,8 @@ su permiso:
 9. **La lectura que sostiene el total** cuando no hay export de la versión total (`DATA.md` §25,
    `total_source: "api"`) sale en una llamada:
    `await __sentione.read({file: 'lectura_<fecha>.json', from, to, queries: {categoria: {topicId: 123}, marcas: {topicId: 124, language: [...]}}})`.
-   Lee `source/total` de cada búsqueda, con y sin cada filtro (`filter_moved`), baja un JSON fechado
+   Cada búsqueda arranca con todos los filtros vacíos (no hereda los del panel) y se lee con y sin
+   los suyos (`filter_moved`; si la línea base falla, la entrada sale con error). Baja un JSON fechado
    con el reparto por red y devuelve solo ids y totales. Va a `inputs/sentione_totals/` y
    `corpus.json` lo cita en `api_reading`, o en una parte de `total_parts` con su `key`.
 
