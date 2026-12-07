@@ -50,7 +50,8 @@
    figure (ICONS.md), and the base goes under it in small type. Asked for in an approved paid study.
    <div class="kpi"><div class="kn">34%</div><div class="kl"><svg class="ic">…</svg><span>label</span></div><div class="kbase">379 de 1,103 voces</div></div> */
 .kpi .kl:has(> .ic) { display:flex; align-items:flex-start; gap:8px; line-height:1.35; }
-.kpi .kl > .ic { width:18px; height:18px; flex:none; margin-top:2px; color:var(--teal); }
+/* Inline icon at cap height (ICONS.md rule 9): 17px label, cap about 12.2px. */
+.kpi .kl > .ic { width:13px; height:13px; flex:none; margin-top:5px; color:var(--teal); }
 .kpi .kbase { font-size:14px; color:var(--fg-secondary); }
 
 /* --- horizontal bars (share of voice, channels) — SOFT gradient ------------ */
@@ -138,7 +139,8 @@
    weight of a finding. Use `.foot` for scope notes, axis explanations and honest limits. */
 .foot { display:flex; align-items:flex-start; gap:10px; font-size:15px; font-style:italic;
         line-height:1.45; color:var(--fg-secondary); }
-.foot .ic { width:17px; height:17px; flex:none; margin-top:2px; opacity:.7; }
+/* Inline icon at cap height (ICONS.md rule 9): 15px text, cap about 10.7px. */
+.foot .ic { width:11px; height:11px; flex:none; margin-top:6px; opacity:.7; }
 .foot p { margin:0; max-width:none; }
 
 /* --- insight marker -------------------------------------------------------- */
@@ -388,7 +390,8 @@
 .dash-sig p { font-size:15.5px; line-height:1.45; color:var(--ink); margin:0; }
 .dash-camp { display:flex; flex-direction:column; gap:8px; }
 .dash-row { display:flex; gap:10px; align-items:flex-start; font-size:14.5px; line-height:1.38; color:var(--ink); }
-.dash-row > .ic { width:18px; height:18px; flex:none; margin-top:1px; color:var(--teal); }
+/* Inline icon at cap height (ICONS.md rule 9): 14.5px text, cap about 10.4px. */
+.dash-row > .ic { width:11px; height:11px; flex:none; margin-top:5px; color:var(--teal); }
 .dash-row.care > .ic { color:var(--coral); }
 
 /* --- three readings (slides/three-readings) ---------------------------------- */

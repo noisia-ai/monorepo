@@ -119,7 +119,8 @@ html, body { margin: 0; padding: 0; background: #061218; }
 .slide-footer.with-note { opacity: 1; padding-top: 14px; align-items: flex-end; gap: 40px; }
 .slide-footer .fnote { display: flex; align-items: flex-start; gap: 10px; font-size: 15px; line-height: 1.35;
   font-style: italic; color: var(--fg-secondary); max-width: 1560px; }
-.slide-footer .fnote .ic { width: 17px; height: 17px; flex: none; margin-top: 1px; opacity: .7; }
+/* Inline icon at cap height (ICONS.md rule 9): 15px Google Sans has a cap of about 10.7px; 17px was 1.58x. */
+.slide-footer .fnote .ic { width: 11px; height: 11px; flex: none; margin-top: 5px; opacity: .7; }
 .slide-footer.with-note > span:last-child { opacity: var(--edge-opacity); white-space: nowrap; }
 
 .cover-grid { display: grid; grid-template-columns: 1.4fr 1fr; gap: 80px; flex: 1; align-items: end; }

@@ -56,7 +56,8 @@ there as `iconoir-react`; its raw SVGs still come from `npm i iconoir` in a scra
    to the left of the figure's label, or inside the row it belongs to (`impeccable.style/slop`).
 9. **An inline icon is as tall as the capital letters of its text**, with a tolerance of 1.2×. In
    Google Sans the cap height is about 0.72 of the font size, so 16px text takes a 13px icon. Card
-   header icons and logos are outside this rule.
+   header icons and logos are outside this rule. `qa-layout.py` measures it on every build (`data-qa="icon-free"`
+   for a deliberate exception).
 
 ## Bulk replace (porting a deck)
 
