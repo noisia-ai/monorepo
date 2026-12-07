@@ -98,6 +98,34 @@ Hard rules, learned the hard way:
 - **The whole category first, then the questions** (`DATA.md` §2.6), and **local vocabulary before
   accepting a small figure** (`DATA.md` §2.7): read the first mentions, add the local ways of naming
   the product, count again; with vocabulary of its own the country filter can come off.
+- **Measure how people name the category before closing the query.** Many give an opinion without
+  the term: in an industry study, a large share of people's voices named the effect (the water, the
+  power bill, the jobs) and never the category; they came in only because they commented on a post
+  that named it. Three families widen the query:
+  - **institutional vocabulary**, the names the industry and the government use;
+  - **effect + place searches**: the effect's conversation by place, and what share of it already
+    names the category, which also compares the category against other industries. They count words
+    that appear together and are not read: size and trend only, never posture;
+  - **names of projects and collectives**.
+
+  A big city name contaminates a place search (a state capital next to "water" brought in football):
+  cut by the state's name, not its capital's.
+- **Job and labour queries: first-person anchors work, condition words do not.** "Job", "contract",
+  "schedule" or "training" as context brought business news and homonyms (a job title that is a
+  judge in another country, a uniform that is clothing); an anchor in the first person inside
+  `rawText:` ("I work at", "when I worked as") brought the people. First-person anchors built from
+  complaints tilt the query toward barriers: balance them with positive ones and declare it. Trades
+  that share the conversation (hotel and restaurant) get separate anchors, kept as a flag, so the
+  study can cut one out.
+- **Estimate the people's voice with the strict criterion before the plan promises it.** A plan
+  sized the voice with the lax criterion (the parent thread is about the subject) and the pilot,
+  with the strict one (the person speaks from their own experience), found several times less. Read a sample with the strict criterion first, and promise that.
+- **Cross the sources the scope sheet promises against what listening brings today** before it goes
+  out. One promised Facebook groups, which the tool no longer collects (see "What each source does
+  not bring" below).
+- **Press that mentions the industry only in passing is tagged, never deleted.** Each mention is
+  tagged "about" or "in passing"; by default only what is about the topic shows, and "in passing" is
+  a filter like the country, so nothing is lost (`MULTIBRAND.md` §2).
 - **Every query in two versions:** without `rawText:` for the total volume, with it for the analysis.
   One query brought 1,019,192 mentions in the first and 173,214 in the second, with the subject in the
   post's own text in over 99%. The client needed to see the total; the analysis needed the clean one.
@@ -338,7 +366,9 @@ set what brands promise against what people ask for. What each library keeps, ve
 | TikTok Ad Library | does not cover Mexico |
 
 If the study period is over, Meta's paid media is a snapshot of the day of the query, and it is
-said that way. Creatives are downloaded from the public DOM (the image URL or the video poster of the
+said that way. In Meta Ad Library, facebook.com clears `localStorage` between searches and Chrome
+blocks repeated Blob downloads: return each page's summary through `javascript_tool` as you go.
+Creatives are downloaded from the public DOM (the image URL or the video poster of the
 chosen cards, from the CDN, with download permission), with each one's Library ID recorded. They
 pass the same Quality Gate as the gallery (`LAYOUTS.md`): in one study, three of six fell out.
 
@@ -397,6 +427,9 @@ it was named and left it out of all six general answers, where the category lead
   the brand by name, the category with no brand ("what is the best X", "which X should I buy"), the
   brand against the leader, and one per research question that a person would actually type.
 - **Three assistants at least** (ChatGPT, Gemini, Claude), each with web search on when it has it.
+  If one cannot be run (a consent wall for connected apps, a login the user has not done), it is
+  written as a limit on its rows and the others run: in one freebie two of three answered, and the
+  study did not wait.
 - **One new chat per question**, never a thread: an earlier answer steers the next.
 - **Each app's default model, with memory and personalisation off.** In one study the account's
   memory pulled two answers toward another country. If a setting cannot be changed, it is written as

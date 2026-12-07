@@ -16,15 +16,16 @@
 ## 2. Alcance y queries
 
 - **Antes de cerrar la query se mide cómo nombra la gente la categoría.** Una parte grande opina sin
-  escribir el término de la industria; la query la tiene que alcanzar (`DATA.md` §2.7).
+  escribir el término de la industria; la query la tiene que alcanzar (`DATA.md` §2.7,
+  `METHODOLOGY.md` §1).
 - **La estructura:** una query por marca, una de categoría, y las marcas de referencia aparte. Las de
   referencia nunca entran a los totales del estudio.
 - **Homónimos:** se lee la versión total antes de leer los totales. Cada `NOT` queda en
   `PROVENANCE_AND_CHANGELOG.md` con su conteo antes y después.
 - **La presencia de una empresa se mide buscando por la empresa**, nunca con una muestra por puesto
   o por lugar (`DATA.md` §2.8).
-- **La prensa que menciona la industria de paso** se etiqueta y se filtra; por omisión se muestra
-  solo lo que trata del tema (la relevancia es un filtro, como el país).
+- **La prensa que menciona la industria de paso** se etiqueta y se filtra, nunca se borra; por
+  omisión se muestra solo lo que trata del tema (la relevancia es un filtro, como el país).
 - **La conversación de servicio al cliente** (comentarios bajo los propios posts de una marca) se lee
   aparte: es otra cosa que la reputación de la marca (`DATA.md` §12).
 
