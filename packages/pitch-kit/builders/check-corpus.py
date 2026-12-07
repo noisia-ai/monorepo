@@ -27,7 +27,19 @@ Se rechazó. Una regla en prosa se pierde con la prisa; esta corre en cada build
 1. una búsqueda no trae `total`, `analysis` o su reparto por red, o el análisis supera al total
    (más de 2% o de 5 menciones, que ya no es ruido del contador);
 2. una búsqueda no tiene exportación en versión total, o sus filas se apartan más de 1% del
-   contador (el ETL tiene que partir de la versión total, nunca solo de la de análisis);
+   contador (el ETL tiene que partir de la versión total, nunca solo de la de análisis). Tres
+   formas más de sostener el total:
+   - **Lectura por API** (`"total_source": "api"`, en la búsqueda o arriba): en vez de exportación,
+     `api_reading` apunta a un JSON fechado (ruta relativa a corpus.json, o el objeto mismo)
+     `{"read_at": "2026-12-01", "queries": {"categoria": 30000}}`; el total de la lectura tiene que
+     coincidir con el contador (±1%) y la lectura tiene que traer fecha.
+   - **YouTube aparte:** si la exportación no trae YouTube completo, `"youtube_rows": n` en la
+     exportación hace que se comparen sin YouTube los dos lados: filas − n contra total − YouTube
+     de `by_network`.
+   - **Total compuesto** (`total_parts`, en la búsqueda): `[{"source": "export", "network":
+     "facebook", "count": 11000, "file": "…"}, {"source": "api", "count": 19000, "reading":
+     "…"}]`. Las partes suman el total (±1%) y cada una se sostiene: una de exportación con `file`
+     o con una exportación de su red; una de API con una lectura fechada que dé su cifra (±1%);
 3. `funnel.collected` no es la suma de los totales (±2%), o el embudo no baja: recolectadas ≥ únicas
    ≥ analizadas;
 4. falta `network_note`, la línea que explica la diferencia por red;
@@ -37,7 +49,7 @@ Se rechazó. Una regla en prosa se pierde con la prisa; esta corre en cada build
 
 Sale con 1 si algo falla. Solo biblioteca estándar.
 """
-import argparse, html, json, re, sys
+import argparse, html, json, os, re, sys
 
 
 def count(v):
@@ -63,7 +75,98 @@ def forms(n):
     return out
 
 
-def check(corpus, deck_text=None):
+def off(a, b, share=0.01):
+    return abs(a - b) > share * max(b, 1)
+
+
+def load_reading(ref, base):
+    """An API reading: an inline object or a path to a JSON file, relative to corpus.json."""
+    if isinstance(ref, dict):
+        return ref, None
+    if not isinstance(ref, str) or not ref:
+        return None, "falta `api_reading`, la lectura fechada del contador"
+    path = ref if os.path.isabs(ref) or base is None else os.path.join(base, ref)
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return json.load(fh), None
+    except (OSError, ValueError) as e:
+        return None, f"no se pudo leer la lectura {ref} ({e.__class__.__name__})"
+
+
+def reading_total(reading, qid):
+    v = (reading.get("queries") or {}).get(qid)
+    if isinstance(v, dict):
+        v = v.get("total")
+    return v if count(v) else None
+
+
+DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
+
+
+def check_reading(ref, base, qid, expect, what):
+    reading, err = load_reading(ref, base)
+    if err:
+        return [f"{qid}: {what}: {err}"]
+    out = []
+    if not DATE.match(str(reading.get("read_at", ""))):
+        out.append(f"{qid}: {what}: la lectura no trae fecha (`read_at`, AAAA-MM-DD)")
+    got = reading_total(reading, qid) if reading.get("queries") else (reading.get("total") if count(reading.get("total")) else None)
+    if got is None:
+        out.append(f"{qid}: {what}: la lectura no trae la cifra de esta búsqueda")
+    elif count(expect) and off(got, expect):
+        out.append(f"{qid}: {what}: la lectura dice {got} y el corpus {expect}")
+    return out
+
+
+def supported_total(q, corpus, exports, base):
+    """Rule 2: the total rests on an export in total version, an API reading, or declared parts."""
+    qid, total = q.get("id", "?"), q.get("total")
+    parts = q.get("total_parts")
+    if parts:
+        out = []
+        if not isinstance(parts, list) or not all(isinstance(p, dict) and count(p.get("count")) for p in parts):
+            return [f"{qid}: `total_parts` es una lista de partes con `count` entero"]
+        s = sum(p["count"] for p in parts)
+        if count(total) and off(s, total):
+            out.append(f"{qid}: las partes del total suman {s} y el contador dice {total}")
+        for i, p in enumerate(parts, 1):
+            name = f"parte {i} ({p.get('source', '?')}{', ' + p['network'] if p.get('network') else ''})"
+            if p.get("source") == "api":
+                out += check_reading(p.get("reading"), base, qid, p["count"], name)
+            elif p.get("source") == "export":
+                match = [e for e in exports if e.get("query") == qid and e.get("version") == "total"
+                         and (not p.get("network") or e.get("network") == p.get("network"))]
+                if not p.get("file") and not match:
+                    out.append(f"{qid}: {name}: no dice de qué exportación sale (`file`)")
+                elif match and count(match[0].get("rows")) and off(match[0]["rows"], p["count"]):
+                    out.append(f"{qid}: {name}: la exportación trae {match[0]['rows']} filas y la parte dice {p['count']}")
+            else:
+                out.append(f"{qid}: {name}: `source` es api o export")
+        return out
+    if (q.get("total_source") or corpus.get("total_source")) == "api":
+        return check_reading(q.get("api_reading") or corpus.get("api_reading"), base, qid, total, "lectura por API")
+    tot = [e for e in exports if e.get("query") == qid and e.get("version") == "total"]
+    if not tot:
+        return [f"{qid}: no hay exportación en versión total; el ETL no puede partir solo de la de análisis "
+                f"(o declara `total_source: \"api\"` con su lectura, o `total_parts`)"]
+    rows = tot[0].get("rows")
+    if not count(rows):
+        return [f"{qid}: la exportación total no dice cuántas filas trae (`rows`, un entero)"]
+    if not (count(total) and total):
+        return []
+    yt = tot[0].get("youtube_rows")
+    if count(yt):
+        pair = (q.get("by_network") or {}).get("youtube")
+        yt_total = pair[0] if isinstance(pair, list) and pair and count(pair[0]) else 0
+        if off(rows - yt, total - yt_total):
+            return [f"{qid}: sin YouTube, la exportación total trae {rows - yt} filas y el contador {total - yt_total}"]
+        return []
+    if off(rows, total):
+        return [f"{qid}: la exportación total trae {rows} filas y el contador {total}"]
+    return []
+
+
+def check(corpus, deck_text=None, base=None):
     fails = []
     queries = corpus.get("queries") or []
     if not queries:
@@ -87,14 +190,7 @@ def check(corpus, deck_text=None):
 
     exports = corpus.get("exports") or []
     for q in queries:
-        qid = q.get("id", "?")
-        tot = [e for e in exports if e.get("query") == qid and e.get("version") == "total"]
-        if not tot:
-            fails.append(f"{qid}: no hay exportación en versión total; el ETL no puede partir solo de la de análisis")
-        elif not count(tot[0].get("rows")):
-            fails.append(f"{qid}: la exportación total no dice cuántas filas trae (`rows`, un entero)")
-        elif count(q.get("total")) and q["total"] and abs(tot[0]["rows"] - q["total"]) > 0.01 * q["total"]:
-            fails.append(f"{qid}: la exportación total trae {tot[0]['rows']} filas y el contador {q['total']}")
+        fails += supported_total(q, corpus, exports, base)
 
     f = corpus.get("funnel") or {}
     c, u, a = f.get("collected"), f.get("unique"), f.get("analysed")
@@ -145,9 +241,52 @@ def same_abbr(n, v, scale):
     return round(x) == v or round(x, 1) == v
 
 
+TOKEN = re.compile(r"(?<![\w.,])(\d+(?:[.,]\d+)*)(?:\s?(mil|k|K|M|millones))?(?![\w.,])")
+
+
+def tick_value(num, unit):
+    if not re.fullmatch(r"\d+(?:[.,]\d+)?|\d{1,3}(?:[.,]\d{3})+", num):
+        return None
+    if unit:
+        return float(num.replace(",", ".")) * (1_000_000 if unit in ("M", "millones") else 1_000)
+    if re.fullmatch(r"\d{1,3}(?:[.,]\d{3})+", num):
+        return float(re.sub(r"\D", "", num))
+    return float(num.replace(",", "."))
+
+
+def drop_axes(text):
+    """A chart axis prints evenly spaced ticks (0 1.5 mil 3.0 mil 4.5 mil): a tick is not a figure.
+    Three or more numbers in a row, separated by spaces only, with the same step, are blanked."""
+    toks = [(m.start(), m.end(), tick_value(m.group(1), m.group(2))) for m in TOKEN.finditer(text)]
+    toks = [t for t in toks if t[2] is not None]
+    cut, i = [], 0
+    while i < len(toks):
+        j = i
+        while j + 1 < len(toks) and not text[toks[j][1]:toks[j + 1][0]].strip():
+            j += 1
+        run = toks[i:j + 1]
+        k = 0
+        while k + 2 < len(run):
+            step = run[k + 1][2] - run[k][2]
+            e = k + 1
+            while e + 1 < len(run) and step > 0 and abs((run[e + 1][2] - run[e][2]) - step) <= 0.01 * step:
+                e += 1
+            if step > 0 and e - k >= 2:
+                cut.append((run[k][0], run[e][1]))
+                k = e + 1
+            else:
+                k += 1
+        i = j + 1
+    for a, b in reversed(cut):
+        text = text[:a] + " " + text[b:]
+    return text
+
+
 def shows(text, n, total=None):
     """True when the deck prints n, exactly (with any thousands separator) or abbreviated
-    (29 mil, 2,7 mil, 12k, 1.4 M). An abbreviation that also fits the total is the total's."""
+    (29 mil, 2,7 mil, 12k, 1.4 M). An abbreviation that also fits the total is the total's.
+    Chart axes (evenly spaced ticks) are not figures."""
+    text = drop_axes(text)
     if any(x == n for x in numbers(text)):
         return True
     return any(same_abbr(n, v, sc) and not (total and same_abbr(total, v, sc)) for v, sc in abbreviated(text))
@@ -167,7 +306,7 @@ def main(argv=None):
     a = ap.parse_args(argv)
     with open(a.corpus, encoding="utf-8") as fh:
         corpus = json.load(fh)
-    fails = check(corpus, deck_visible_text(a.deck) if a.deck else None)
+    fails = check(corpus, deck_visible_text(a.deck) if a.deck else None, os.path.dirname(os.path.abspath(a.corpus)))
     for msg in fails:
         print(f"check-corpus: {msg}")
     if not fails:

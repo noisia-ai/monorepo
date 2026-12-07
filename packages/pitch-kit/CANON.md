@@ -292,8 +292,12 @@ iconos rotos y texto cortado. Hay herramienta para eso, no hace falta hacerlo a 
 `builders/qa-render.py` renderiza todas las slides, marca las que tienen tinta pegada al borde y
 arma hojas de contacto de cuatro para revisarlas en bloque. `builders/qa-layout.py` mide lo que el
 render no ve: huecos de más de 80 px en la slide o dentro de un panel, tinta que baja al footer o
-sale del marco, y gráficas que ocupan menos del 85% de su `.cslot`. Sale con 1 si encuentra algo;
-un V01 se rechazó por huecos y gráficas chicas, y su V02 salió con este script en cero.
+sale del marco, y gráficas que ocupan menos del 85% de su `.cslot`; y desde dic 2026 también
+imágenes y fondos rotos, solapes, títulos de más de dos líneas (una en una XL), tarjetas hermanas
+desalineadas, tamaños fuera de la escala, relleno, íconos más altos que la mayúscula y una misma
+etiqueta con dos cifras. Sale con 1 si encuentra algo; un V01 se rechazó por huecos y gráficas
+chicas, y su V02 salió con este script en cero. `builders/qa-study.py` corre todas las compuertas
+de un estudio en un comando.
 
 **Las cifras no se teclean.** Todo número que aparece en una slide se calcula de la tabla codificada
 al momento de construir el deck. En un estudio pagado, una sola fuente de datos alimenta el deck: un
@@ -338,9 +342,10 @@ exportado, no el HTML.** `build-pdf.mjs` borra el PDF anterior antes de exportar
 páginas contra las slides del deck: una exportación falló una vez sin error, dejó el PDF viejo en su
 lugar y ese fue el que se mandó. Las hojas de contacto finales se arman desde el PDF, no desde el
 HTML (en macOS sin poppler, PyMuPDF o un script de PDFKit sirven). `qa-render.py` marca tinta pegada al borde; los huecos, lo que baja al
-footer o sale del marco y las gráficas que no llenan su caja los marca `qa-layout.py`. El texto
-encimado todavía solo lo ve alguien mirando. Un título acortado después del último render salió
-entregado en tres líneas encima de una matriz.
+footer o sale del marco y las gráficas que no llenan su caja los marca `qa-layout.py`, y también el texto
+encimado y el título que pasa de dos líneas: uno acortado después del último render salió
+entregado en tres líneas encima de una matriz. `check-pdf.py` revisa el PDF contra el HTML: cada
+liga viva, cada fondo en su página y la portada a resolución.
 
 **El feedback trae más pedidos de los que enumera.** Antes de responder a una ronda se lee completa
 y se listan todos los pedidos, aunque quien la manda diga "son tres".
@@ -425,8 +430,10 @@ Y la revisión técnica pasa:
       (`check-styles.py` avisa cuando una regla propia es una clase del engine sin acotar, y falla
       con `zoom`, con `font-size` o `background` sobre una clase del engine, y con un título de
       slide de contenido por encima de la escala).
-- [ ] `builders/check-styles.py`, `builders/qa-layout.py` y `builders/check-quotes.py` pasaron
-      limpios sobre el `index.html` final.
+- [ ] `builders/qa-study.py index.html --pdf <pdf>` pasó: check-styles, check-plan, check-corpus,
+      leak-check, check-quotes, check-deck, qa-layout y check-pdf limpios sobre el `index.html`
+      final y su PDF (en una XL, `qa-layout` con `--title-lines 1` en `work/qa.json`). Cada salida
+      de emergencia usada lleva su motivo en el changelog.
 - [ ] `builders/check-corpus.py work/corpus.json --deck index.html` pasó: cada búsqueda con su
       versión total exportada, la diferencia por red en el registro, el total recolectado en el deck y
       ninguna cifra de la muestra.
@@ -472,6 +479,7 @@ cada componente:
 | `justify-content: safe center` en `.mid` y `.hero-stack`: lo que no cabe ya no sube encima del título | `engine/deck-components.css`, `engine/deck.css` |
 | El glosario, `.gloss.big` y su fragmento con ícono por término | `engine/deck-components.css`, `slides/glossary` |
 | Los asserts de cada caso: citas literales, corpus con su versión total, huecos y llenado | `builders/check-quotes.py`, `builders/check-corpus.py`, `builders/qa-layout.py` |
+| Las compuertas de forma, datos y PDF (dic 2026): solapes, título por alto real, hermanas alineadas, un tamaño por rol, relleno, íconos, cifras cruzadas, referencias y procedencia, capa en un T&B, ligas y fondos del PDF | `builders/qa-layout.py`, `check-deck.py`, `check-plan.py`, `check-pdf.py`, `qa-study.py` |
 | El bloque del capítulo de una XL: tablero, tres lecturas y el cierre "para la campaña" con su ilustración | `slides/chapter-dashboard`, `slides/three-readings`, `slides/campaign-panel`, `assets/illu/` |
 | Dónde actuar como tabla por capa, la siguiente fase con Noisia y el método en anillos | `slides/where-to-act`, `slides/next-phase`, `slides/method-rings` |
 | El KPI con ícono y base, el mapa de calor por marca con su guía de lectura y la banda de rango | `.kpi .kbase`, `slides/brand-heatmap`, `.readguide`, `.rband` |
@@ -488,7 +496,6 @@ Lo que sigue pendiente:
 | Declarar en un solo lugar la jerarquía de fases de un journey | Tres documentos dan tres respuestas: emergen del corpus, set canónico de siete, o default de cinco. Dos de ellos viven en el repo de website | Media |
 | Migrar los decks entregados al engine enlazado | Siguen cargando su bloque inline. No urge, pero el siguiente que se toque debería migrarse | Baja |
 | Fragmentos para hipótesis, mapa, espejo y kanban | Los componentes ya están en el engine, falta el fragmento con placeholders | Baja |
-| Texto encimado dentro de la slide | Una galería se encimó con el título y el pie y el script dijo "sin desborde". `qa-layout.py` ya marca lo que baja al footer o sale del marco; falta comparar la caja del título contra la del contenido. Mientras tanto, la revisión visual sigue siendo obligatoria | Media |
 | La composición título · bloque · pie en el engine | Tres casos la construyeron con clases propias (`.mid.lay` con `.cblock` y `.pie`, o `flex:1` en línea) para no dejar el contenido arriba con media lámina vacía | Alta |
 | Helpers de gráficas analíticas en el engine | Series (`lines`), barras verticales, calor, sparkline, logo a tamaño óptico, tarjeta de video con Size Gate y cita con assert literal. Un pagado los hizo todos a mano en SVG dentro de su builder | Alta |
 | Un helper de logos a tamaño óptico | Recortar cada logo a su tinta y dibujarlo con la misma área visual (`LAYOUTS.md`, galería). Hoy cada caso lo resuelve a mano | Media |

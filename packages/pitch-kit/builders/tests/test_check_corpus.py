@@ -80,10 +80,65 @@ class Corpus(unittest.TestCase):
         # The total's own abbreviation is not a sample figure.
         self.assertEqual(cc.check(EXAMPLE, "32 mil menciones recolectadas sobre la categoría"), [])
 
+    def test_chart_axis_ticks_are_not_the_sample(self):
+        deck = "32,000 menciones recolectadas. Menciones al mes 0 0.9 mil 1.8 mil 2.7 mil 3.6 mil 2024 2025"
+        self.assertEqual(cc.check(EXAMPLE, deck), [])
+        self.assertTrue(cc.check(EXAMPLE, "32,000 menciones recolectadas; 2,700 voces 1 2 3"))
+
     def test_deck_must_show_collected(self):
         self.assertEqual(cc.check(EXAMPLE, "Conversación recolectada: 32.000 menciones"), [])
         self.assertEqual(cc.check(EXAMPLE, "32 mil menciones sobre la categoría"), [])
         self.assertTrue(cc.check(EXAMPLE, "2.700 voces analizadas"))
+
+
+class TotalSources(unittest.TestCase):
+    """Rule 2 also accepts an API reading, an export without YouTube and a total declared by parts."""
+
+    def api(self, reading):
+        return variant(total_source="api", api_reading=reading,
+                       exports=[{"query": "marcas", "version": "analysis", "rows": 500}])
+
+    def test_api_reading_with_date_passes(self):
+        r = {"read_at": "2026-12-01", "queries": {"categoria": 30000, "marcas": {"total": 2000}}}
+        self.assertEqual(cc.check(self.api(r)), [])
+
+    def test_api_reading_without_date_or_query_fails(self):
+        fails = cc.check(self.api({"queries": {"categoria": 30000}}))
+        self.assertTrue(any("read_at" in f for f in fails))
+        self.assertTrue(any("marcas" in f and "no trae la cifra" in f for f in fails))
+
+    def test_api_reading_far_from_counter_fails(self):
+        r = {"read_at": "2026-12-01", "queries": {"categoria": 25000, "marcas": 2000}}
+        self.assertTrue(any("lectura dice 25000" in f for f in cc.check(self.api(r))))
+
+    def test_api_reading_from_file(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "lectura.json"), "w", encoding="utf-8") as fh:
+                json.dump({"read_at": "2026-12-01", "queries": {"categoria": 30000, "marcas": 2000}}, fh)
+            self.assertEqual(cc.check(self.api("lectura.json"), base=d), [])
+            self.assertTrue(any("no se pudo leer" in f for f in cc.check(self.api("falta.json"), base=d)))
+
+    def test_youtube_counted_apart(self):
+        c = variant(queries__0__by_network__youtube=[4000, 0], queries__0__total=34000, funnel__collected=36000)
+        c["exports"][0]["rows"] = 30000           # the export carries no YouTube
+        self.assertTrue(any("filas" in f for f in cc.check(c)))
+        c["exports"][0]["youtube_rows"] = 0
+        self.assertEqual(cc.check(c), [])
+        c["exports"][0]["rows"] = 26000
+        self.assertTrue(any("sin YouTube" in f for f in cc.check(c)))
+
+    def test_composite_total(self):
+        parts = [{"source": "export", "network": "facebook", "count": 11000, "file": "inputs/fb.csv"},
+                 {"source": "api", "count": 19000, "reading": {"read_at": "2026-12-01", "total": 19000}}]
+        c = variant(queries__0__total_parts=parts)
+        c["exports"] = [e for e in c["exports"] if e["query"] != "categoria"]
+        self.assertEqual(cc.check(c), [])
+        c["queries"][0]["total_parts"][1]["count"] = 15000
+        self.assertTrue(any("suman 26000" in f for f in cc.check(c)))
+        c["queries"][0]["total_parts"][1]["count"] = 19000
+        c["queries"][0]["total_parts"][0].pop("file")
+        self.assertTrue(any("de qué exportación" in f for f in cc.check(c)))
 
 
 if __name__ == "__main__":
