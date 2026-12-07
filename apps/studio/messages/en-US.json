@@ -4943,7 +4943,8 @@
         "mass_labeling_context_changed": "The brand's context changed since the map was made. This load cannot be added: the map has to be redone.",
         "mass_labeling_vectors_incomplete": "The vectors of the new load are missing. Create them in Data and sources and try again.",
         "mass_labeling_extension_preparation_required": "The text of the new load is not prepared yet. Wait for it to end and try again.",
-        "listening_run_active": "Another listening run is in progress. Wait for it to finish.",
+        "mass_labeling_run_active": "The previous load is still being classified. Try again in a few minutes.",
+      "listening_run_active": "Another listening run is in progress. Wait for it to finish.",
         "mass_labeling_extension_not_needed": "The map already includes everything that arrived. Refresh to see the state."
       }
     },

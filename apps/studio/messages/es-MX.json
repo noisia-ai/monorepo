@@ -4943,7 +4943,8 @@
         "mass_labeling_context_changed": "El contexto de la marca cambió desde que se hizo el mapa. Esta carga no se puede sumar: hay que rehacer el mapa.",
         "mass_labeling_vectors_incomplete": "Faltan los vectores de la carga nueva. Créalos en Datos y fuentes y vuelve a intentarlo.",
         "mass_labeling_extension_preparation_required": "El texto de la carga nueva todavía no está preparado. Espera a que termine y vuelve a intentarlo.",
-        "listening_run_active": "Hay otra corrida de la escucha en curso. Espera a que termine.",
+        "mass_labeling_run_active": "Se está clasificando la carga anterior. Vuelve a intentarlo en unos minutos.",
+      "listening_run_active": "Hay otra corrida de la escucha en curso. Espera a que termine.",
         "mass_labeling_extension_not_needed": "El mapa ya incluye todo lo que llegó. Actualiza para ver el estado."
       }
     },

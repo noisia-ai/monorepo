@@ -34,7 +34,7 @@ export function studyLabelingLoadStateV2(data: Pick<Status, "map" | "selected_ma
 }
 /** The errors of adding a load that have words of their own; any other is said as a general failure. */
 const LOAD_ERRORS = ["mass_labeling_context_changed", "mass_labeling_vectors_incomplete", "mass_labeling_extension_preparation_required",
-  "listening_run_active", "mass_labeling_extension_not_needed"] as const;
+  "listening_run_active", "mass_labeling_run_active", "mass_labeling_extension_not_needed"] as const;
 
 export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, onAccessDenied, disabled = false }: {
   workspaceId: string; signalHref: string; refreshSignal?: string; onAccessDenied?: () => void; disabled?: boolean;
