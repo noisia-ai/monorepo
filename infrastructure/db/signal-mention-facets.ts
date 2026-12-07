@@ -92,12 +92,44 @@ export async function inspectFacetContextChangeV1(
   return { context, digest: contextDigest, previous, diff, changed, affected };
 }
 /** Caller holds the workspace labeling lock; CE transition and run commit together. */
+/** How many mentions a full change of context reaches in the workspace $1: the eligible ones of its current preparation. */
+export const SIGNAL_FACET_CONTEXT_FULL_COUNT_SQL_V1 = `SELECT count(*)::int roots FROM signal_corpus_preparation_items item
+  WHERE item.workspace_id=$1 AND item.disposition='eligible' AND item.run_id=(
+    SELECT run.id FROM signal_corpus_preparation_input_state state JOIN signal_corpus_preparation_runs run
+      ON run.workspace_id=state.workspace_id AND run.input_revision=state.input_revision AND run.status='completed'
+      AND (run.policy_valid_until IS NULL OR run.policy_valid_until>now())
+    WHERE state.workspace_id=$1 ORDER BY run.completed_at DESC,run.id DESC LIMIT 1)`;
+/**
+ * The mentions a full change of the brand's context reaches. Listed for a pass that reads them; only counted, on the
+ * index of the preparation and without opening a text, for a pass that asks a population of its own.
+ */
+export async function readFacetContextFullReachV1(client: Pick<PoolClient, "query">, workspaceId: string, count_only: boolean): Promise<{ affected: string[]; count: number }> {
+  if (count_only) {
+    return { affected: [], count: (await client.query<{ roots: number }>(SIGNAL_FACET_CONTEXT_FULL_COUNT_SQL_V1, [workspaceId])).rows[0]?.roots ?? 0 };
+  }
+  // The workspace reader returns the same rows as the view and starts from this
+  // workspace's own preparation. Filtering the view crossed every eligible item
+  // with every workspace's input state and passed the statement limit on a
+  // workspace with 200 thousand prepared items.
+  const affected = (
+    await client.query<{ root_id: string }>(
+      "SELECT root_id FROM signal_workspace_mention_facets_read_v1($1::uuid)",
+      [workspaceId],
+    )
+  ).rows.map((row) => row.root_id);
+  return { affected, count: affected.length };
+}
 export async function registerFacetContextV1(
   client: Pick<PoolClient, "query">,
   workspaceId: string,
   forceFull = false,
+  /** `count_only`: the caller asks its own population and never reads the mentions this context reaches, so they
+   * are counted and not listed. Listing them reads the text of every mention of the workspace, which with 91 thousand
+   * mentions did not fit in the statement limit and no pass could be asked for at all. */
+  options: { count_only?: boolean } = {},
 ) {
   const change = await inspectFacetContextChangeV1(client, workspaceId);
+  let counted: number | null = null;
   if (forceFull) {
     change.changed = true;
     change.diff = {
@@ -105,16 +137,9 @@ export async function registerFacetContextV1(
       lexical_terms: [],
       labeled_entity_ids: [],
     };
-    // The workspace reader returns the same rows as the view and starts from this
-    // workspace's own preparation. Filtering the view crossed every eligible item
-    // with every workspace's input state and passed the statement limit on a
-    // workspace with 200 thousand prepared items.
-    change.affected = (
-      await client.query<{ root_id: string }>(
-        "SELECT root_id FROM signal_workspace_mention_facets_read_v1($1::uuid)",
-        [workspaceId],
-      )
-    ).rows.map((row) => row.root_id);
+    const reach = await readFacetContextFullReachV1(client, workspaceId, options.count_only === true);
+    change.affected = reach.affected;
+    counted = reach.count;
   }
   if (change.changed) {
     const version = (change.previous?.version_no ?? 0) + 1;
@@ -129,7 +154,7 @@ export async function registerFacetContextV1(
         JSON.stringify(change.context),
         JSON.stringify(change.diff),
         change.diff.affected_mode,
-        change.affected.length,
+        counted ?? change.affected.length,
       ],
     );
     if (change.diff.affected_mode === "targeted" && change.affected.length)

@@ -300,6 +300,9 @@ export async function requestMentionFacetsV1(args: {
       prepared: { snapshot: unknown; concept_set_digest: string },
     ) => Promise<void>;
     select_labeler?: boolean;
+    /** The pass asks a population of its own (the mentions of a map) and never reads which mentions the brand's
+     * context reaches. A full change of context is then recorded with their count, without listing them. */
+    own_population?: boolean;
   };
 }) {
   if (!/^[A-Za-z0-9._:-]{8,200}$/u.test(args.idempotency_key))
@@ -409,6 +412,9 @@ export async function requestMentionFacetsV1(args: {
       c,
       args.workspace_id,
       (args.full_recalculation ?? false) || supersededFull,
+      // A pass that asks a population of its own (the mass labeling asks the mentions of its map) never reads the
+      // list of mentions the context reaches: it is counted, not read.
+      { count_only: args.adapter?.own_population === true },
     );
     if (args.adapter) args.adapter.validateIdentity(identity);
     else if (identity.provider === "anthropic")

@@ -33,7 +33,24 @@ export async function assertMassLabelingProductNativeV2(args: {
   assert.equal(activation.request_version, "mass-labeling-jev-v2");
   const request = { ...args, idempotency_key: randomUUID(), cap_micro_usd: 1_000_000, provider_available: true };
   const preview=await loadMassLabelingProductStatusV2(args);
-  const admitted = await requestMassLabelingProductV2(request);
+  // Asking for the pass must not list the mentions of the workspace: with a real load that read alone passed the
+  // statement limit and no pass could be asked for. The request is watched statement by statement.
+  const listings: string[] = [];
+  const watched = Object.assign(Object.create(args.database), { connect: async () => {
+    const client = await args.database.connect();
+    return Object.assign(Object.create(client), { release: () => client.release(), query: (...input: unknown[]) => {
+      if (typeof input[0] === "string" && input[0].includes("signal_workspace_mention_facets_read_v1")) listings.push(input[0]);
+      return Reflect.apply(client.query as (...values: unknown[]) => unknown, client, input);
+    } });
+  } }) as LabelingDatabaseV1;
+  const admitted = await requestMassLabelingProductV2({ ...request, database: watched });
+  assert.deepEqual(listings, [], "the request of the mass labeling does not read every mention of the workspace");
+  // What it records of the brand's context is how many mentions a full change reaches: the eligible ones of today's
+  // preparation, which on a first map are the mentions of the map.
+  const reached = (await args.query(`SELECT version.affected_mode,version.affected_count,map.root_count FROM signal_entity_context_versions version
+    JOIN signal_mass_labeling_maps map ON map.workspace_id=version.workspace_id AND map.id=$2
+    WHERE version.workspace_id=$1 ORDER BY version.version_no DESC LIMIT 1`, [args.workspace_id, args.map_id])).rows[0]!;
+  assert.deepEqual([reached.affected_mode, reached.affected_count], ["full", reached.root_count]);
   assert.equal((await requestMassLabelingProductV2(request)).run_id, admitted.run_id);
   const recorded = (await args.query(`SELECT run.processing_admission_id,run.membership_snapshot,labeler.identity
     FROM signal_labeling_runs run JOIN signal_labeler_versions labeler ON labeler.id=run.labeler_version_id WHERE run.id=$1`, [admitted.run_id])).rows[0]!;

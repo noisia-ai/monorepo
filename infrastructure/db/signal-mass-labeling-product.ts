@@ -1,7 +1,7 @@
 import {verifySignalWorkspaceMassLabelingGlobalReceiptRecoveryWithClientV1,type SignalWorkspaceMassLabelingOperatorReceiptRecoveryV1} from "./signal-mass-labeling-global-recovery";
 import {verifyMassLabelingPlacementRepairWithClientV1,type MassLabelingPlacementRepairArtifactV1} from "./signal-mass-labeling-placement-repair";
 import { latestMassLabelingFamilyMapIdV1, previewMassLabelingExtensionV1 } from "./signal-mass-labeling-extension";
-import {estimateMassLabelingProductV2,loadMassLabelingPendingInputV1,loadMassLabelingProductEstimateWithClientV2} from "./signal-mass-labeling-product-estimate";
+import {countMassLabelingPendingV1,estimateMassLabelingProductV2,loadMassLabelingProductEstimateWithClientV2} from "./signal-mass-labeling-product-estimate";
 import type { PoolClient } from "pg";
 import { createHash, randomUUID } from "node:crypto";
 import { labelerDigestV1, massLabelingJevIdentityV2, massLabelingConfigurationV2,
@@ -95,7 +95,7 @@ export async function requestMassLabelingProductV2(args: {
   const identity = massLabelingJevIdentityV2(config);
   return requestMentionFacetsV1({ ...args, identity, full_recalculation: true, adapter: {
     request_identity: { version: "mass-labeling-jev-v2", map_id: args.map_id, smoke: true },
-    policy_action: "mass_labeling_jev", feature: "mass_labeling", select_labeler: false,
+    policy_action: "mass_labeling_jev", feature: "mass_labeling", select_labeler: false, own_population: true,
     validateIdentity: candidate => { if (labelerDigestV1(candidate) !== labelerDigestV1(identity)) fail("mass_labeling_identity_changed"); },
     prepare: async (client, workspace) => {
       const currentPolicy = await loadMassLabelingStudyPolicyWithClientV1(client, workspace);
@@ -106,7 +106,7 @@ export async function requestMassLabelingProductV2(args: {
       if ((await client.query("SELECT 1 FROM signal_mass_labeling_runs WHERE map_id=$1", [args.map_id])).rows.length) fail("mass_labeling_map_already_admitted");
       const estimated=await loadMassLabelingProductEstimateWithClientV2(client,{workspace_id:workspace,map_id:map.id,configuration:config});
       // On a map that extends another, only the mentions without a result are asked: the rest came classified.
-      const roots = map.extends_map_id ? (await loadMassLabelingPendingInputV1(client, { workspace_id: workspace, map_id: map.id })).roots : map.root_count;
+      const roots = map.extends_map_id ? await countMassLabelingPendingV1(client, { workspace_id: workspace, map_id: map.id }) : map.root_count;
       if (roots < 1) fail("mass_labeling_nothing_pending");
       return { roots, estimated_micro_usd:estimated,
         concept_set_digest: map.map_digest, snapshot: { map_id: map.id, map_digest: map.map_digest, configuration: config } };

@@ -255,7 +255,7 @@ export async function requestMassLabelingV1(args: {
     request_identity: {version: MASS_LABELING_REQUEST_VERSION_V1, map_id: args.map_id, smoke: true},
     policy: client=>massLabelingRequestPolicyWithClientV1(client,args),
     admit: (client,request)=>admitMassLabelingScopedWithClientV1(client,{...request,map_id:args.map_id}),
-    policy_action: "mass_labeling_jev", feature: "mass_labeling", select_labeler: false,
+    policy_action: "mass_labeling_jev", feature: "mass_labeling", select_labeler: false, own_population: true,
     validateIdentity: candidate => {if (labelerDigestV1(candidate) !== labelerDigestV1(args.identity)) fail("mass_labeling_identity_changed");},
     prepare: async (client, workspace) => {
       const map = await mapCurrent(client, workspace, args.map_id);

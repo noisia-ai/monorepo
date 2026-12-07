@@ -81,5 +81,28 @@ test("a full recalculation reads exactly the view's current roots of its own wor
     [[twice.workspace_id, once.workspace_id, unprepared.workspace_id]])).rows;
     assert.deepEqual(Object.fromEntries(recorded.map(row => [row.workspace_id, [row.affected_mode, row.affected_count]])),
       { [twice.workspace_id]: ["full", 7], [once.workspace_id]: ["full", 4], [unprepared.workspace_id]: ["full", 0] });
+
+    // A pass that asks a population of its own (the mass labeling) does not need the list: the mentions are counted
+    // on the index of the preparation. It records the very number the list gave, and the reader is not called.
+    const watch = () => {
+      const sent: string[] = [];
+      const client = Object.assign(Object.create(scoped), { query: (sql: string, values?: unknown[]) => { sent.push(sql); return scoped.query(sql, values); } }) as typeof scoped;
+      return { sent, client, listed: () => sent.some(sql => sql.includes("signal_workspace_mention_facets_read_v1")) };
+    };
+    const latest = async (workspace: string) => (await database.query<{ affected_mode: string; affected_count: number }>(
+      "SELECT affected_mode,affected_count FROM signal_entity_context_versions WHERE workspace_id=$1 ORDER BY version_no DESC LIMIT 1", [workspace])).rows[0]!;
+    for (const [fixture, roots] of [[twice, 7], [once, 4], [unprepared, 0]] as const) {
+      const counting = watch();
+      const counted = await registerFacetContextV1(counting.client, fixture.workspace_id, true, { count_only: true });
+      assert.deepEqual([counted.diff.affected_mode, counted.affected], ["full", []]);
+      assert.equal(counting.listed(), false, "counted without reading the mentions");
+      assert.deepEqual(await latest(fixture.workspace_id), { affected_mode: "full", affected_count: roots }, "the same number the list gives");
+      // Every other pass still reads the list, exactly as before.
+      const listing = watch();
+      const listed = await registerFacetContextV1(listing.client, fixture.workspace_id, true);
+      assert.equal(listing.listed(), true);
+      assert.deepEqual([...listed.affected].sort(), await viewRoots(fixture.workspace_id));
+      assert.deepEqual(await latest(fixture.workspace_id), { affected_mode: "full", affected_count: roots });
+    }
   } finally { scoped.release(); await cleanup(); }
 });

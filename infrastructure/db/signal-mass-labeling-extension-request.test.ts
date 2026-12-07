@@ -6,7 +6,8 @@ import { previewMassLabelingExtensionV1 } from "./signal-mass-labeling-extension
 import { requestMassLabelingExtensionV2 } from "./signal-mass-labeling-extension-request";
 import { massLabelingItemPageSqlV1 } from "./signal-mass-labeling";
 import { publishMassLabelingProductResultV2 } from "./signal-mass-labeling-product";
-import { estimateMassLabelingProductV2, loadMassLabelingPendingInputV1, loadMassLabelingProductEstimateWithClientV2 } from "./signal-mass-labeling-product-estimate";
+import { countMassLabelingPendingV1, estimateMassLabelingProductV2, loadMassLabelingPendingInputV1, loadMassLabelingProductEstimateWithClientV2 } from "./signal-mass-labeling-product-estimate";
+import { readFacetContextFullReachV1, SIGNAL_FACET_CONTEXT_FULL_COUNT_SQL_V1 } from "./signal-mention-facets";
 import { SIGNAL_UNESTIMATED_CEILING_MICRO_USD_V1, signalAutomaticCeilingMicroUsdV1 } from "./signal-spend-ceiling";
 
 const workspace = "00000000-0000-4000-8000-000000000002", actor = "00000000-0000-4000-8000-0000000000c1";
@@ -25,13 +26,26 @@ test("a pass asks only the mentions that have no result: on an extended map, the
 });
 
 test("the estimate of an extended map is of what is left to classify, and of a first map, of all of it", async () => {
-  const extended = client(sql => sql.includes("(map.extends_map_id IS NOT NULL) extended") ? [{ extended: true, roots: 3000, characters: "9" }]
-    : sql.includes("NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results") ? [{ roots: 3000, characters: "4500000" }] : undefined);
+  const COUNT = "SELECT count(*)::int roots FROM signal_mass_labeling_items item", KEPT = "FROM signal_mass_labeling_product_estimates WHERE workspace_id=$1 AND map_id=$2",
+    MEASURE = "sum(length(item.text)+length(item.candidates::text))";
+  // The size of what a load brought is kept when its mentions are written. While they are the ones without a result,
+  // that is their size: nothing is measured again.
+  const extended = client(sql => sql.includes("(map.extends_map_id IS NOT NULL) extended") ? [{ extended: true, roots: 3000, characters: "4500000" }]
+    : sql.startsWith(COUNT) ? [{ roots: 3000 }] : sql.includes(KEPT) ? [{ roots: 3000, characters: "4500000" }] : undefined);
   assert.deepEqual(await loadMassLabelingPendingInputV1(extended as never, { workspace_id: workspace, map_id: second }), { roots: 3000, characters: 4_500_000 });
   assert.equal(await loadMassLabelingProductEstimateWithClientV2(extended as never, { workspace_id: workspace, map_id: second, configuration }),
     estimateMassLabelingProductV2({ roots: 3000, characters: 4_500_000 }, configuration));
-  // Read live from what is pending, whatever size is kept for the map (here the kept one says 9 characters).
-  assert.equal(extended.calls.filter(call => call.sql.includes("NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results")).length, 2);
+  assert.equal(extended.calls.some(call => call.sql.includes(MEASURE)), false, "the candidates of every pending mention are not read for an estimate");
+  assert.match(extended.calls.find(call => call.sql.startsWith(COUNT))!.sql, /NOT EXISTS\(SELECT 1 FROM signal_mass_labeling_results result WHERE result\.map_id=item\.map_id AND result\.root_id=item\.root_id\)/u);
+  assert.equal(await countMassLabelingPendingV1(extended as never, { workspace_id: workspace, map_id: second }), 3000);
+  // Part of the load is classified already (a pass that paused): what is left is fewer than what was kept, and is measured.
+  const partial = client(sql => sql.startsWith(COUNT) ? [{ roots: 1200 }] : sql.includes(KEPT) ? [{ roots: 3000, characters: "4500000" }]
+    : sql.includes(MEASURE) ? [{ characters: "1800000" }] : undefined);
+  assert.deepEqual(await loadMassLabelingPendingInputV1(partial as never, { workspace_id: workspace, map_id: second }), { roots: 1200, characters: 1_800_000 });
+  // Nothing pending: nothing to measure.
+  const done = client(sql => sql.startsWith(COUNT) ? [{ roots: 0 }] : sql.includes(KEPT) ? [{ roots: 3000, characters: "4500000" }] : undefined);
+  assert.deepEqual(await loadMassLabelingPendingInputV1(done as never, { workspace_id: workspace, map_id: second }), { roots: 0, characters: 0 });
+  assert.equal(done.calls.some(call => call.sql.includes(MEASURE)), false);
   const whole = client(sql => sql.includes("(map.extends_map_id IS NOT NULL) extended") ? [{ extended: false, roots: 12_000, characters: "18000000" }] : undefined);
   assert.equal(await loadMassLabelingProductEstimateWithClientV2(whole as never, { workspace_id: workspace, map_id: first, configuration }),
     estimateMassLabelingProductV2({ roots: 12_000, characters: 18_000_000 }, configuration));
@@ -46,9 +60,9 @@ test("the estimate of an extended map is of what is left to classify, and of a f
   // A map that does not exist is not quoted.
   await assert.rejects(loadMassLabelingProductEstimateWithClientV2(client(() => undefined) as never, { workspace_id: workspace, map_id: first, configuration }), (error: { code?: string }) => error.code === "mass_labeling_map_unavailable");
   // Both requests of a pass count what is pending, and refuse when nothing is.
-  for (const file of ["./signal-mass-labeling.ts", "./signal-mass-labeling-product.ts"]) {
+  for (const [file, read] of [["./signal-mass-labeling.ts", "loadMassLabelingPendingInputV1(client,"], ["./signal-mass-labeling-product.ts", "countMassLabelingPendingV1(client,"]] as const) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
-    assert.ok(source.includes("loadMassLabelingPendingInputV1(client,") && source.includes('fail("mass_labeling_nothing_pending")'), file);
+    assert.ok(source.includes(read) && source.includes('fail("mass_labeling_nothing_pending")'), file);
   }
 });
 
@@ -59,6 +73,26 @@ test("the first thousand of a pass on an extended map are measured over what the
   assert.ok(source.includes("const expected = map.extends_map_id ? rows.length : Math.min(1000, map.root_count);"));
   assert.ok(source.includes("technical_failure:errors/over>0.02 || intermediate/over>0.4 || nearHalf>=0.95"));
   assert.match(source, /SELECT item\.root_id,item\.candidates,result\.status,result\.run_id,result\.probabilities FROM signal_mass_labeling_items item/u);
+});
+
+test("asking for a pass of the mass labeling does not read every mention of the workspace: the ones its context reaches are counted", async () => {
+  // With its own population (the mentions of a map): one count on the index of the preparation, and no list.
+  const counted = client(sql => sql === SIGNAL_FACET_CONTEXT_FULL_COUNT_SQL_V1 ? [{ roots: 91_399 }] : undefined);
+  assert.deepEqual(await readFacetContextFullReachV1(counted as never, workspace, true), { affected: [], count: 91_399 });
+  assert.deepEqual(counted.calls.map(call => call.params), [[workspace]]);
+  assert.equal(counted.calls.some(call => call.sql.includes("signal_workspace_mention_facets_read_v1")), false, "the reader that opens every text is not called");
+  assert.match(SIGNAL_FACET_CONTEXT_FULL_COUNT_SQL_V1, /item\.disposition='eligible' AND item\.run_id=\(\s+SELECT run\.id FROM signal_corpus_preparation_input_state state JOIN signal_corpus_preparation_runs run\s+ON run\.workspace_id=state\.workspace_id AND run\.input_revision=state\.input_revision AND run\.status='completed'/u);
+  // Any other pass still gets the list, as before.
+  const listed = client(sql => sql.includes("signal_workspace_mention_facets_read_v1") ? [{ root_id: "r1" }, { root_id: "r2" }] : undefined);
+  assert.deepEqual(await readFacetContextFullReachV1(listed as never, workspace, false), { affected: ["r1", "r2"], count: 2 });
+  // The version of the context is recorded with how many it reaches, listed or counted.
+  const facets = readFileSync(new URL("./signal-mention-facets.ts", import.meta.url), "utf8");
+  assert.ok(facets.includes("const reach = await readFacetContextFullReachV1(client, workspaceId, options.count_only === true);"));
+  assert.ok(facets.includes("counted ?? change.affected.length,"));
+  // Only the two requests of the mass labeling say they bring their own population.
+  const runs = readFileSync(new URL("./signal-labeling-runs.ts", import.meta.url), "utf8");
+  assert.ok(runs.includes("{ count_only: args.adapter?.own_population === true }"));
+  for (const file of ["./signal-mass-labeling.ts", "./signal-mass-labeling-product.ts"]) assert.ok(readFileSync(new URL(file, import.meta.url), "utf8").includes("own_population: true"), file);
 });
 
 const published = async (row: Record<string, unknown> | null, stale = false) => {
