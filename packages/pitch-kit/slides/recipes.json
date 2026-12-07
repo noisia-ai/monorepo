@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "updated": "2026-07-30",
+  "version": 2,
+  "updated": "2026-12-07",
   "note": "Deck blueprints for common commercial scenarios. Each recipe tells the agent what to ASK, what KB context to LOAD, and which slides to assemble. Add a recipe when a new pitch type recurs (see ../AGENTS.md → contribution loop).",
   "recipes": [
     {
@@ -159,6 +159,65 @@
         "Todo el copy pasa por COPY_RULES.md antes de renderizar."
       ],
       "notes": "Estructura base de una creds: portada → quiénes somos → qué vendemos → cómo lo hacemos (pipeline + método) → para qué/para quién (applications, industries) → cierre. Si el usuario quiere casos, intercala 'finding' o 'signal-insight' antes del cierre."
+    },
+    {
+      "id": "study-freebie",
+      "name": "Estudio de muestra (freebie): pocas slides que prueban el método",
+      "use_when": "Un estudio corto que se regala para abrir la conversación: una categoría, un mercado, dos o tres capítulos. Cierra con conclusiones que llevan a la siguiente fase.",
+      "ask_first": [
+        "¿Qué categoría y qué mercado? ¿Hay marca cliente o es de categoría?",
+        "¿Qué pregunta abre el estudio? (va en la portada)",
+        "¿Cuántos capítulos? (dos o tres; cada uno con su subportada)"
+      ],
+      "load_kb": [
+        "packages/kb/00-overview/principles.md",
+        "packages/kb/01-methodologies/triggers-barriers.md"
+      ],
+      "slides": [
+        "cover-study",
+        "index",
+        "subcover",
+        "chapter-dashboard",
+        "journey",
+        "three-readings",
+        "subcover",
+        "brand-cards",
+        "where-to-act",
+        "conclusions"
+      ],
+      "notes": "El orden de LAYOUTS.md (secuencia de estudio). Una subportada por capítulo, con su lista de slides; el índice liga a cada subportada y el logo del header al índice (snippets.homelink). Cierra con conclusions (oscura, 6 a 8 tarjetas, cada una liga a la página que lo prueba con snippets.cta(kind='page')); sin cierre con botón. Muestra completa en examples/study-demo."
+    },
+    {
+      "id": "study-xl",
+      "name": "Estudio XL pagado (multimarca, por capítulos)",
+      "use_when": "El estudio pagado completo: varios capítulos, cada uno con tablero, lecturas y recomendaciones, fichas de marca por grupo y el cierre claro.",
+      "ask_first": [
+        "¿Qué marcas y en qué grupos? (2 a 4 fichas por slide)",
+        "¿Lleva co-branding con un partner? (lockup en el header, CANON.md §5.8)",
+        "¿Qué capítulos? Cada uno abre con su subportada."
+      ],
+      "load_kb": [
+        "packages/kb/00-overview/principles.md",
+        "packages/kb/01-methodologies/<slug>.md"
+      ],
+      "slides": [
+        "cover-study",
+        "index",
+        "subcover",
+        "chapter-dashboard",
+        "journey",
+        "three-readings",
+        "three-readings",
+        "campaign-panel",
+        "subcover",
+        "brand-cards",
+        "brand-heatmap",
+        "subcover",
+        "where-to-act",
+        "next-phase",
+        "closing-light"
+      ],
+      "notes": "Cada capítulo repite subcover → chapter-dashboard (con snippets.journey_mini en la ranura de la curva) → journey → dos three-readings (read4 si son cuatro) → campaign-panel ('Recomendaciones'). Las marcas: brand-cards por grupo con el mismo número de citas y 'direccional' si la base es chica. Cierra con closing-light, sin botón; el PDF pasa por pdf-nav.py (lo corre build-pdf.mjs) y qa-study.py --pdf."
     }
   ]
 }
