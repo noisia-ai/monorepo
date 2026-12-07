@@ -1,6 +1,7 @@
 # Comercial · presentaciones y propuestas de venta
 
-> La familia comercial del kit: openers, overview, oferta con precios, propuesta y one-pager.
+> La familia comercial del kit: openers, overview, oferta con precios, propuesta, propuesta con
+> piloto y one-pager.
 > **Sobrescribe todo lo comercial del Pitch Kit.** `PROPOSALS.md` queda como puntero a este
 > archivo. Reportes y estudios no cambian: siguen en el engine HTML con `LAYOUTS.md`.
 >
@@ -51,6 +52,10 @@ los mismos del sistema de diseño.
   progresivo adentro: dice "No se ha podido abrir el archivo". Pasó con los demos de octubre.
 - **El texto de las orillas** (`noisia.ai`, el pie y el número) cambia solo según lo que tiene
   detrás: gris sobre blanco, tinta sobre un tono medio, blanco sobre el núcleo oscuro.
+- **El pie** lleva `noisia · social intelligence architects` donde la slide no tiene una
+  referencia que dar, que en lo comercial son casi todas. Donde la slide muestra una cifra con
+  fuente (un hecho público de §4.2, por ejemplo), el pie es esa fuente: la slide la da en
+  `"source"`, en una línea, y reemplaza a la línea de marca (`CANON.md` §5.2).
 - **UI:** cards `#fafafa` con borde `#eeeeee` y radio 16; íconos reales; sin sombras, sin bordes
   laterales, sin gradientes en un valor, sin eyebrows (§6).
 
@@ -64,6 +69,7 @@ los mismos del sistema de diseño.
 | **Credenciales** | Primera reunión con un prospecto que todavía no nos compra. Pocas slides sobre Noisia y casi todo casos de uso animados con sus preguntas. Se presenta desde el HTML (§2.1) | 8 a 12 |
 | **Oferta comercial** | Piden precios. El catálogo con las slides de precio, en XXX | 10 a 11 |
 | **Propuesta** | Después del workshop. Lo que entendimos, qué proponemos, cuánto cuesta y qué no incluye | 7 a 9 |
+| **Propuesta con piloto** | Un servicio que se vende completo y se entrega por etapas, muchas veces a la medida: arranca con un piloto pagado (§4.5) | 10 a 11 |
 | **One-pager** | Una página A4 para correo o WhatsApp: oferta o piloto | 1 |
 
 Las secuencias exactas están en `recipes.json`. Cada entregable sale en **español o inglés**, en
@@ -192,23 +198,28 @@ cada respuesta cambia el deck.
    - **Los comentarios pueden venir como cajas dentro de las slides**, no en el panel (otro idioma,
      otro color, tono de nota). Se listan aparte y nunca se tratan como copy; una imagen de
      referencia pegada junto a un comentario no entra a la slide.
-1. **¿Qué necesitas?** Los seis entregables de §2, con su "cuándo" en una línea. Si no sabe,
+1. **¿Qué necesitas?** Los entregables de §2, con su "cuándo" en una línea. Si no sabe,
    lo ayuda a elegir con esa columna.
 2. **¿En qué idioma?** Español o inglés.
 3. **¿Para presentar o para mandar?** Presentar: poco texto, el guion en las notas. Mandar: cada
    slide se entiende sola.
 4. **¿En qué formato?** PPTX editable para Google Slides, PDF, o los dos.
 5. **¿Para quién?** Marca, industria y mercado. El agente investiga la marca (§4.2).
-6. **¿Quién firma?** El nombre y el correo que van en el cierre.
-7. **Precios** (solo oferta, propuesta y one-pager, o si el opener lleva "desde"): ¿en qué moneda,
-   con qué impuestos? El agente avisa que las slides de precio salen en XXX para llenarlas en el
-   editable. Si la persona da los montos en el chat, se usan esos y nada más.
+6. **Firma.** Firman los fundadores por omisión (`CANON.md` §5.2), y el builder ya los pone. Solo
+   se pregunta si firma otra persona.
+7. **Precios** (solo oferta, propuestas y one-pager, o si el opener lleva "desde"): ¿en qué
+   moneda, con qué impuestos? Las slides de precio salen en XXX hasta que Brandhon da el monto en
+   el chat; entonces se usa ese y nada más (§8).
 8. **Logo del cliente.** El agente le pide a la persona que lo baje del sitio del cliente y lo suba
    al chat como imagen. La skill no lo busca sola: el sandbox de Claude no tiene internet abierto.
    Si no lo sube, sale el recuadro para reemplazarlo en Slides.
-9. **Solo para propuesta y overview:** lo que se habló con el cliente. Qué necesita decidir, para
+9. **Solo para propuestas y overview:** lo que se habló con el cliente. Qué necesita decidir, para
    cuándo, qué formatos le interesan, mercados, competidores, qué queda fuera. Si no hay notas de
-   la reunión, el agente lo dice y propone un overview en lugar de una propuesta.
+   la reunión, el agente lo dice y propone un overview en lugar de una propuesta. En una propuesta
+   con piloto, además: las etapas y sus fechas orientativas, cuánto dura el piloto
+   (implementación y prueba), su tope de entregables, qué va sin costo, qué accesos tiene que dar
+   el cliente, si hay una licencia de datos y quién la paga, y cómo llama comercial a cada formato
+   en el mercado del cliente.
 10. **Opcionales:** estudio de muestra (con el link real del Drive), el slide de cómo funciona el
     engine, quitar alguna slide de la receta.
 
@@ -267,14 +278,54 @@ que…".
 | `statement_punch` | La frase de entrada del opener, sobre el sector o la marca | Provoca sin afirmar datos. Una sola idea |
 | `question_hook` | La pregunta trampa del outbound | Una pregunta que el cliente no sabe responder con sus números |
 | `questions_client` | 3 a 5 preguntas aterrizadas, y el contexto público de la marca | §4.1 a §4.3 |
-| `understood` | El titular del contexto, la pregunta de negocio y 2 a 4 decisiones | Sale de las notas de la reunión. Si no hay, no hay propuesta |
-| `formats` | Qué responde cada formato para este cliente, con entregables y tiempos | Tiempos aprobados: 3 a 5 días hábiles después del workshop por estudio, salvo que se diga otra cosa |
+| `understood` | El titular del contexto, la pregunta de negocio y 2 a 4 decisiones | Sale de las notas de la reunión. Si no hay, no hay propuesta. La pregunta es la slide: va grande y su card mide lo que ella |
+| `formats` | Qué responde cada formato para este cliente, con entregables y tiempos | Tiempos aprobados: 3 a 5 días hábiles después del workshop por estudio, salvo que se diga otra cosa. El nombre de un formato es el término del mercado del cliente que da comercial, no el nuestro |
 | `blocks` | Los bloques de preguntas del estudio, de la A a la H | Preguntas, nunca respuestas |
-| `investment` | Cada formato con lo que incluye y su precio en XXX | El "qué no incluye" siempre va |
+| `investment` | Cada formato con lo que incluye y su precio en XXX | El "qué no incluye" siempre va, en tinta y gris: es un límite, no una advertencia |
+| `connect_receive` | Lo que conectamos, lo que hace Noisia y lo que recibe el cliente | Beneficios, no arquitectura (§6) |
+| `team_flow` | Cómo lo usa su equipo, de 3 a 6 pasos, y una banda con quién revisa y en cuánto tiempo | Pedir toma minutos; el entregable llega en el plazo acordado y lo revisa un analista. Nunca "en minutos" junto a la revisión |
+| `screens` | Hasta tres pantallas ilustrativas, con nombre y para qué sirve cada una | Wireframes sin datos, rotulados "Ilustrativo" por el builder. Ninguna captura, ningún punto o número que parezca dato |
+| `tech_goal` | La meta técnica como espectro con una meta a confirmar | Opcional. Nunca una proporción prometida: "acierto objetivo XX %, a confirmar en el piloto" |
+| `roadmap` | Las etapas (piloto, crecimiento, servicio completo) con fecha orientativa, qué trae cada una y la condición de los accesos | Lo que está en desarrollo se promete aquí, por etapa |
+| `investment_pilot` | El piloto, el formato nuevo de reporte y el servicio continuo | §8. El piloto dice duración, tope, qué va sin costo y la licencia |
+| `steps_pilot` | Cómo arranca el piloto | Sin etiquetas "Gratis": no son el workshop |
 | `sample` | El estudio de muestra real de su categoría, con su link | Solo estudios que existen en el Drive. Si no hay link, el módulo no va |
 | `onepager` | Reto, decisiones, propuesta, cómo y con qué, precio, siguiente paso | Cabe en una página o se recorta |
 
 Todo lo demás es copy canónico (§6) y no se reescribe.
+
+### 4.5 La propuesta con piloto
+
+**Se vende la solución completa, entregada por etapas.** Una propuesta nunca recorta la oferta a lo
+que existe hoy: el trabajo no es decirle a comercial que no, es decirle que sí, cómo y cuándo. Lo
+que está en desarrollo se promete por etapa (piloto, crecimiento, servicio completo) con fechas
+orientativas y la condición de la que dependen, casi siempre los accesos del cliente.
+
+La secuencia (`proposal_pilot` en `recipes.json`): la pregunta de negocio, los formatos, qué
+conectamos y qué recibe, cómo lo usa su equipo, las pantallas ilustrativas, la meta técnica como
+objetivo a confirmar (un espectro, nunca una proporción prometida), el calendario por etapas, la
+inversión, cómo empezamos y el cierre.
+
+- **El piloto tiene límites escritos:** duración (implementación más prueba), un tope de
+  entregables y lo que incluye sin costo. Así la renovación no se negocia desde "ilimitado".
+- **Licencia de datos.** Si el servicio depende de una, la propuesta dice quién la paga y si va
+  dentro del precio del piloto. Nunca "con lo que ya pagan" si eso no está confirmado.
+- **Dos tiempos distintos:** pedir toma minutos; el entregable llega en el plazo acordado, revisado
+  por un analista.
+- Si comercial trae un borrador propio, sus pendientes internos se vuelven pasos hacia el cliente
+  (`steps_pilot`) o se quedan internos (§4.6).
+
+### 4.6 Lo interno no va en una slide
+
+Debates internos, pendientes internos, la cobertura con proveedores de datos y lo que se le
+preguntó al asesor técnico viven en la carpeta del caso, nunca en una slide ni en las notas. Un
+pendiente interno que le toca al cliente se escribe como un paso suyo ("Tu equipo nos da los
+accesos"); el resto se queda adentro.
+
+**Herramientas del cliente.** La regla de no nombrar herramientas es sobre nuestros proveedores y
+nuestro stack. La herramienta o licencia que el cliente ya tiene es suya, y si la propuesta la
+incluye se puede nombrar: el brief la declara en `client_tools` y el filtro la deja pasar solo a
+ella, solo en ese deck, avisando en cada build (§14). Las frases de IA nunca se pueden permitir.
 
 ## 5. El brief y la construcción
 
@@ -287,13 +338,15 @@ de cliente. Ejemplos completos en `examples/`.
   "lang": "es",
   "mode": "send",
   "vars": {"CLIENTE": "…", "MERCADO": "México", "FECHA": "Octubre 2026",
-           "MONEDA": "USD", "IMPUESTOS": "más impuestos",
-           "FIRMA": "Ferdinand Meister y David Alfaro · Fundadores", "EMAIL": "hola@noisia.ai"},
+           "MONEDA": "USD", "IMPUESTOS": "más impuestos"},
   "client_logo": "logo-cliente.png",
   "include": ["sample"],
   "slides": {"cover_client": {…}, "questions_client": {…}, "formats": {…}}
 }
 ```
+
+`FIRMA` y `EMAIL` (en inglés `SIGNATURE`) salen de los fundadores si el brief no los trae.
+`client_tools` (§4.6) es opcional. Una slide puede llevar `"source"` para su pie (§1).
 
 ```bash
 python3 builder/compose.py brief.json Noisia_<Cliente>_<Entregable>_ES.pptx --pdf
@@ -305,16 +358,22 @@ receta no usa, `compose.py` avisa. Para sumar slides, el brief lleva `extra`: ca
 de slide con su `type` del builder, colocada después de un módulo de la receta (o `start`, `end`).
 Los tipos que existen alcanzan para casi todo: `factor_pricing` sirve para cualquier tabla de
 precios de tres columnas, `questions` para listas de preguntas con su momento de decisión,
-`formats` para condiciones comerciales, `coverage` para datos y fuentes.
+`formats` para condiciones comerciales, `coverage` para datos y fuentes, `flow` para cualquier
+recorrido de entrada a entrega, `screens` para wireframes ilustrativos (`list`, `chat`, `chart`),
+`spectrum` para una clasificación probabilística sin venderla como KPI y `roadmap` para etapas con
+fecha.
 
 ```json
 "extra": [{"after": "cover_client", "slide": {"type": "factor_pricing", "title": "…", …}}]
 ```
 
 **El fondo de una slide.** Cada slide de contenido lleva un fragmento del bloom, en otra esquina
-que la anterior; las de precios, inversión y catálogo nunca lo reciben por la derecha, donde
-taparía la columna de texto. Una slide puede fijar el suyo con `"bg": "frag-3.jpg"` (1 y 4 entran
-por la derecha, 2 y 5 por abajo, 3 y 6 por la izquierda).
+que la anterior. El grano bajo texto sin card se lee mal, así que el builder salta los bordes
+donde cada tipo tiene texto suelto: los tipos con texto hasta el borde derecho (preguntas,
+`understood`, catálogo, precios, inversión, cobertura, plan anual, `flow`, `screens`, `spectrum`)
+nunca lo reciben por la derecha, y una slide con línea al pie (`foot`, `terms`, `punchline`) nunca
+por abajo. Una slide puede fijar el suyo con `"bg": "frag-3.jpg"` (1 y 4 entran por la derecha, 2
+y 5 por abajo, 3 y 6 por la izquierda).
 
 `compose.py` toma la receta, pone el copy canónico, encima las slides del cliente y las variables,
 y pasa los filtros antes de guardar: sin em dash, sin `{{ }}` sin llenar, sin frases prohibidas.
@@ -325,6 +384,10 @@ los revisa a mano contra su fuente. Con Google Sans instalada (la skill la trae)
 mide cada texto con la fuente real para acomodar títulos y bloques. `preview.py` dibuja cada slide
 con esa misma fuente y marca todo texto que no cabe en su caja. **El deck no se entrega con un desborde marcado, y no se
 entrega sin mirar las hojas de contacto.**
+
+**Una corrección se busca en todo el brief.** Cuando una palabra cambia ("certeza" pasó a
+"acierto" en un caso), se busca en todos los campos, notas incluidas, no solo en el que se vio: en
+ese caso quedó una en una nota hasta la segunda versión.
 
 ## 6. El copy
 
@@ -343,6 +406,11 @@ corto no cambia cómo se hacen los estudios: las metodologías siguen siendo las
 `packages/kb/01-methodologies/`. Para no contradecirlas, el copy comercial no dice cuántas
 metodologías hay.
 
+**Tono: venta y beneficios, no stack.** Una propuesta dice qué gana el cliente y cómo lo va a
+usar, no cómo está construido: ningún nombre de modelo, proveedor o arquitectura. Y frases
+cortas: la frase larga que vuelve a explicar lo que se habló en la reunión le escribe al cliente
+como a otro modelo, y se lee como IA. El cliente estuvo en la llamada.
+
 **Antes de entregar, el agente lee cada slide contra esta lista** (adaptada de
 impeccable.style/slop y de `COPY_RULES.md`):
 
@@ -352,7 +420,9 @@ impeccable.style/slop y de `COPY_RULES.md`):
 - [ ] Ninguna afirmación sobre lo que dice la gente (§4.1).
 - [ ] Ningún número que no sea del copy canónico, de una fuente pública citada o del usuario.
 - [ ] Ningún eyebrow: ninguna etiqueta encima de un título (ver abajo).
-- [ ] Ningún nombre de herramienta (SentiOne, Brandwatch…) ni palabra de proceso interno.
+- [ ] Ningún nombre de herramienta (SentiOne, Brandwatch…), de modelo ni de arquitectura, ni
+  palabra de proceso interno. La excepción es la herramienta propia del cliente (§4.6).
+- [ ] Nada interno: debates, pendientes, proveedores de datos (§4.6).
 - [ ] Un solo idioma por deck. En español, los anglicismos técnicos se quedan: dashboard, insight,
   share of voice, Social Listening, Scope of Work.
 - [ ] Ningún nombre de otro cliente.
@@ -386,14 +456,25 @@ Las dos versiones salen del mismo brief:
 
 - Las slides de precio son: `cooperations` (desde), `report_pricing`, `studies_pricing`,
   `year_plan`, `investment` y el one-pager. **En ninguna otra slide hay un monto.**
-- Salen en **XXX** y se llenan en el editable. El agente no completa precios de memoria, de un
-  deck anterior ni de otro cliente. Si la persona da los montos en el chat para ese deck, se usan.
+- Salen en **XXX** hasta que Brandhon da el monto en el chat para ese deck; entonces se usa ese.
+  El agente no completa precios de memoria, de un deck anterior ni de otro cliente.
 - Moneda e impuestos por mercado: México en MXN + IVA, el resto en USD más impuestos, salvo que se
-  pida otra cosa.
+  pida otra cosa. En México el piloto se paga completo por adelantado.
+- **Se cobra por formato nuevo de reporte** (su diseño), no por reporte. El servicio continuo
+  puede ir "por definir tras el piloto".
 - Los montos vigentes viven en el Drive comercial (*Sales · Pricing*). Nunca en este repo, que es
   público.
 
 ## 9. La entrega
+
+**Qué se entrega en cada ronda.** El PPTX editable y un PDF de vista previa, en una versión nueva
+por ronda (`_v2`, `_v3`: nunca se pisa la anterior), un changelog de las decisiones de esa ronda,
+y un mensaje corto de WhatsApp para el equipo con qué cambió y qué falta. Derivados (one-pager,
+versión en inglés, versión para presentar) solo si se piden, igual que en los estudios.
+
+**Cuando el editable ya vive en Drive, Drive manda.** Si alguien lo editó ahí, la máquina no lo
+reemplaza: genera su versión y entrega una lista de cambios por slide ("slide 4: el título pasa a
+…") para copiarla a mano en el editable de Drive.
 
 **A Drive, a la carpeta del lead.** Si la persona tiene conectado Google Drive en Claude, el
 agente sube el PPTX (y el PDF) a la carpeta del cliente dentro de *Leads* en el Drive comercial: la
@@ -440,10 +521,11 @@ El agente entrega el PPTX y, si se pidió, el PDF, con tres cosas dichas en el c
 
 **PDF.** El PDF exacto sale de Google Slides: Archivo, Descargar, PDF. Es el camino por defecto, y
 después de llenar los XXX es el PDF que se manda. En el sandbox de Claude, `--pdf` exporta con
-LibreOffice como vista previa. En una Mac no hay exportador automático: Keynote solo se intenta con
-`NOISIA_PDF=keynote`, necesita Google Sans instalada en el sistema (la trae el kit, no la Mac) y en
-un caso no abrió ningún PPTX por script. Si un exportador falla, el build dice cuál falló, no que
-no existe.
+LibreOffice como vista previa. En una Mac no hay LibreOffice: ahí `--pdf` arma
+`<deck>_vista-previa.pdf` con las imágenes de `preview.py` (también `preview.py deck.pptx revision
+--pdf`). Es una foto de cada slide, buena para revisar una ronda, no para mandar. Keynote solo se
+intenta con `NOISIA_PDF=keynote`, necesita Google Sans instalada en el sistema y en un caso no abrió
+ningún PPTX por script. Si un exportador falla, el build dice cuál falló, no que no existe.
 
 **Nombre del archivo:** `Noisia_<Cliente>_<Entregable>_<ES|EN>_v1.pptx`. Una versión nueva no pisa
 la anterior: sube el número.
@@ -453,7 +535,9 @@ la anterior: sube el número.
 Lo que se puede tocar sin romper la marca:
 
 - Cualquier texto, duplicar y reordenar slides (los números se ajustan solos).
-- El logo del cliente: clic derecho sobre el recuadro, Reemplazar imagen.
+- El logo del cliente: clic derecho sobre el recuadro, Reemplazar imagen. Hasta entonces es un
+  recuadro que dice "Logo del cliente", nunca el nombre escrito como si fuera su logo ni un logo
+  bajado sin permiso.
 - Los precios XXX.
 
 Lo que rompe la marca:
@@ -491,9 +575,9 @@ conversación no es controlable por el cliente, y ya se descartó una vez (`DATA
   nada va suelto: el builder recorta cada ícono del sprite al usarlo.
 - **Formas:** `builder/make_shapes.py` genera la familia y las composiciones de portada, cierre,
   statement, fragmentos y one-pager (`--sheet` para verla, `--build` para escribirlas).
-- **La skill:** `python3 build_skill.py` arma `dist/noisia-comercial.zip`. Se sube en claude.ai, en
-  Organization settings, Skills (Team) o en Customize, Skills (cuenta personal). Cada cambio al
-  kit comercial se vuelve a empaquetar y a subir.
+- **La skill:** `python3 build_skill.py` arma `dist/noisia-comercial-v<versión>.zip` (`dist/` no se
+  versiona). Cuándo y cómo sale una release, en `skill/RELEASES.md`.
+- **Pruebas del builder:** `python3 -m unittest discover packages/pitch-kit/commercial/builder/tests`.
 - **Lo que aprende un deck comercial** va al caso, no al kit, igual que en el resto del kit
   (`AGENTS.md`, cuando una sesión aprende algo).
 
@@ -541,6 +625,7 @@ la derecha.
 | Tiempo de entrega de un estudio en Credenciales | **Decidido (nov 2026): 72 horas** en los dos modos. Los reportes conservan su cadencia (mensual, alertas en 24 h) |
 | Cuántos países e idiomas se dicen en Credenciales | El deck dice "especialistas locales" sin número hasta que haya una cifra aprobada |
 | ¿Un índice diseñado y acordado con el cliente puede ir en su propuesta? Se pidió para un cliente con NPS y el equipo dice que va a pasar seguido | Excepción del caso, autorizada en el chat. §11 sigue igual: ningún índice de escucha como indicador genérico de Noisia, ni en decks de otros clientes |
+| ¿Nombrar la herramienta o licencia propia del cliente cuenta como "nombrar herramientas"? | **A validar por Brandhon.** Hoy se permite por caso: el brief la declara en `client_tools` (§4.6) y el build avisa. Nuestros proveedores nunca |
 | ¿Los resultados de un piloto ya entregado al mismo cliente pueden abrir su propuesta? La razón de §4.1, "no los hemos leído", no aplica | Excepción del caso, autorizada en el chat, con el entregable y la fecha en las notas. Nunca en el deck de otro cliente |
 
 ## 15. Outbound SDR: Drive → mensajes por lead → Instantly
