@@ -59,6 +59,22 @@ there as `iconoir-react`; its raw SVGs still come from `npm i iconoir` in a scra
    header icons and logos are outside this rule. `qa-layout.py` measures it on every build (`data-qa="icon-free"`
    for a deliberate exception).
 
+## One icon and one colour per term (`snippets.TermMap`)
+
+A term that recurs across slides (a moment, a cause, a source) keeps the same Iconoir icon and the
+same colour on every slide of the deck. Declare the map once per deck and save it with the deck's
+data; the next build reads it back:
+
+```python
+tm = sn.TermMap.load("work/terms.json")         # empty the first time
+tm.add("precio", icon="coins", family="neg")    # family: pos (teal), neg (coral), or none
+tm.chip("precio")    # <span class="term" style="--c:…"><svg class="ic">…</svg><span>precio</span></span>
+tm.save("work/terms.json")
+```
+
+A term without an icon gets the first free one; the map refuses a repeated term, an icon and colour
+already taken, and an icon that is not in `assets/icons.json`. `.terms` lays the chips in a row.
+
 ## Bulk replace (porting a deck)
 
 Match each icon by a distinctive substring of its path, keep the original `<svg …>` opening (it owns size/color), swap only the inner. Leave charts and already-real brand logos untouched. A tested per-inner replace script lives in the deck build notes; the point is: **preserve the wrapper, replace the glyph, verify slide-by-slide.**

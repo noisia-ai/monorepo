@@ -1,0 +1,64 @@
+<!-- slide: conclusions · Conclusiones, el cierre de un freebie · variants: dark
+     El cierre por omisión de un freebie y de una muestra (LAYOUTS.md, "How each closes"): una sola
+     slide oscura, de seis a ocho tarjetas translúcidas (nunca negras) en una rejilla compartida
+     (--cols 3 para seis, 4 para ocho). Cada tarjeta: la fuente (Iconoir + su color del TermMap del
+     deck, en --c), el hallazgo con su cifra y su sujeto, qué hacer y la liga a la página que lo prueba
+     (snippets.cta("#p07", kind="page")). El título dice la respuesta en dos líneas como máximo, sin
+     eyebrow ni chip. El fondo, uno oscuro de gen-backgrounds.py (--dark). Un estudio pagado cierra con
+     closing-light. -->
+<section class="slide dark" id="{{SLIDE_ID}}" data-kind="closing" data-label="Conclusiones">
+  <div class="atmos plain"></div>
+  <img class="bg" src="assets/{{BG}}" alt="">
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <h2 class="hl">{{TITLE}}</h2>
+      <div class="concl" style="--cols:4;">
+        <div class="concl-card">
+          <div class="concl-top"><span class="concl-src" style="--c:{{C1_COLOR}};"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{C1_SOURCE}}</span>{{C1_LINK}}</div>
+          <p class="concl-find">{{C1_FINDING}}</p>
+          <div class="concl-do"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{C1_DO}}</span></div>
+        </div>
+        <div class="concl-card">
+          <div class="concl-top"><span class="concl-src" style="--c:{{C2_COLOR}};"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{C2_SOURCE}}</span>{{C2_LINK}}</div>
+          <p class="concl-find">{{C2_FINDING}}</p>
+          <div class="concl-do"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{C2_DO}}</span></div>
+        </div>
+        <div class="concl-card">
+          <div class="concl-top"><span class="concl-src" style="--c:{{C3_COLOR}};"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{C3_SOURCE}}</span>{{C3_LINK}}</div>
+          <p class="concl-find">{{C3_FINDING}}</p>
+          <div class="concl-do"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{C3_DO}}</span></div>
+        </div>
+        <div class="concl-card">
+          <div class="concl-top"><span class="concl-src" style="--c:{{C4_COLOR}};"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{C4_SOURCE}}</span>{{C4_LINK}}</div>
+          <p class="concl-find">{{C4_FINDING}}</p>
+          <div class="concl-do"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{C4_DO}}</span></div>
+        </div>
+        <div class="concl-card">
+          <div class="concl-top"><span class="concl-src" style="--c:{{C5_COLOR}};"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{C5_SOURCE}}</span>{{C5_LINK}}</div>
+          <p class="concl-find">{{C5_FINDING}}</p>
+          <div class="concl-do"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{C5_DO}}</span></div>
+        </div>
+        <div class="concl-card">
+          <div class="concl-top"><span class="concl-src" style="--c:{{C6_COLOR}};"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{C6_SOURCE}}</span>{{C6_LINK}}</div>
+          <p class="concl-find">{{C6_FINDING}}</p>
+          <div class="concl-do"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{C6_DO}}</span></div>
+        </div>
+        <div class="concl-card">
+          <div class="concl-top"><span class="concl-src" style="--c:{{C7_COLOR}};"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{C7_SOURCE}}</span>{{C7_LINK}}</div>
+          <p class="concl-find">{{C7_FINDING}}</p>
+          <div class="concl-do"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{C7_DO}}</span></div>
+        </div>
+        <div class="concl-card">
+          <div class="concl-top"><span class="concl-src" style="--c:{{C8_COLOR}};"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg>{{C8_SOURCE}}</span>{{C8_LINK}}</div>
+          <p class="concl-find">{{C8_FINDING}}</p>
+          <div class="concl-do"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{C8_DO}}</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer"><span>noisia · social intelligence architects</span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>

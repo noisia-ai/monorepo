@@ -225,10 +225,41 @@ the same block.
 summary, the presenter script and the PPTX are built when the user asks for them, never by default.
 The recipes below stay.
 
-**How each closes.** A paid study closes with the light `closing`. A freebie closes with **one dark
-slide of conclusions**: 6 to 8 translucent cards, never black, each with its source, the finding with
-its figure and its subject, what to do, and a link to the page that proves it; no chip and no
-eyebrow. One slide, not two.
+**How each closes.** A paid study closes with `slides/closing/closing-light.html`: the answer in one
+sentence, what comes next and the contact, no button. A freebie closes with **one dark slide of
+conclusions** (`slides/conclusions`): 6 to 8 translucent cards in one grid, never black, each with
+its source, the finding with its figure and its subject, what to do, and `snippets.cta("#pNN",
+kind="page", page=N)` to the page that proves it; no chip and no eyebrow, a title of two lines at
+most. One slide, not two. The dark `closing` stays for pitch and commercial decks.
+
+### The study fragments (Dec 2026)
+
+Each comes from an approved XL multi-brand study, as a fragment with `{{PLACEHOLDERS}}`;
+`examples/study-demo/build.py` assembles all of them with sample data, and the recipes
+`study-freebie` and `study-xl` give the order.
+
+- **Index** (`slides/index`): one card per chapter (its sub-cover image, number, page, name and
+  question), each card a link to its sub-cover. Every header logo links here (`snippets.homelink`).
+- **Sub-cover** (`slides/subcover`): the chapter's image full bleed with the fade baked in
+  (`cover-fade.py --from 0.46 --to 0.78`, focus right), the outlined number, the name with its
+  accent word, the question, two figures and the chapter's slides as links. No box, no "Capítulo" chip.
+  `check-deck.py` fails an index or sub-cover that does not come from these fragments.
+- **Journey** (`slides/journey`): the `.jm` curve at full width from `snippets.journey(stages)`, the
+  stage cells under it (share and description, never n), the legend and one card with the reading.
+- **Readings** (`slides/three-readings`): three, or four with `read3 read4`. The readings share one
+  grid (subgrid): figure, title, text, layer and quotes start at the same height in every card, and
+  what is left of the height spreads over the rows, no `margin-top:auto` hole above the quotes. If
+  `qa-layout.py` still marks air in a card, the text is too short: one more sentence, not a spacer.
+- **Recommendations** (`slides/campaign-panel`): the teal panel stays, its illustration takes the
+  spare height, and the kicker is "Recomendaciones" unless the study is for a campaign. The three
+  cards share one grid like the readings.
+- **Brand cards** (`slides/brand-cards`): 2 to 4 per slide in one grid: logo (or every brand as its
+  name in text, `ICONS.md` rule 5), collected mentions, `snippets.mini_bars` in the brand's colour,
+  where it weighs, the cause as term chips (`snippets.TermMap`) and the same number of quotes in
+  every card; "direccional" beside the name when the base is small.
+- **PDF navigation:** slides carry `id="pNN"`; index cards, a sub-cover's list, the header logo and a
+  "Ver página N" link are `<a href="#pNN">`. `deck-stage.js` follows them on screen and
+  `builders/pdf-nav.py` (run by `build-pdf.mjs`) writes them as GoTo links in the PDF.
 
 **The "all at once" layer is the floor of every study, freebie included.** Right after the answers
 and the frame: the panorama (the funnel, channel share and month by month per network), **all** the

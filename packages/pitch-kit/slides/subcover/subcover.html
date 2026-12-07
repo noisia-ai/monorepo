@@ -1,0 +1,37 @@
+<!-- slide: subcover · Subportada de capítulo · variants: light
+     Una por capítulo en una XL (LAYOUTS.md, "What a paid study carries", punto 5). La imagen del
+     capítulo va a sangre con el fundido horneado (builders/cover-fade.py, la escena a la derecha,
+     --copy sobre la caja del texto): nunca en una caja, nunca un fondo oscuro. Encima, del lado
+     blanco: el número en contorno, el nombre del capítulo con su acento, la pregunta que responde,
+     hasta dos cifras con su etiqueta literal y las ligas a las slides del capítulo (la primera es la
+     de "su primera slide" en el PDF). Sin chip de "Capítulo" ni eyebrow. Las cifras salen de la tabla
+     del caso; si el capítulo no tiene dos que valgan, se quita el bloque .scfigs entero. El índice
+     liga aquí; check-deck.py revisa que la subportada salga de este fragmento. -->
+<section class="slide" id="{{SLIDE_ID}}" data-kind="subcover" data-label="{{CHAPTER_NUMBER}} · {{CHAPTER_NAME}}">
+  <div class="atmos plain"></div>
+  <img class="bg" src="assets/{{CHAPTER_IMAGE}}" alt="">
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <div class="cover-copy subcover-copy">
+        <div class="sc-num">{{CHAPTER_NUMBER}}</div>
+        <h1 class="title display">{{NAME_LEAD}} <span class="accent">{{NAME_ACCENT}}</span></h1>
+        <p class="sub">{{CHAPTER_QUESTION}}</p>
+        <div class="scfigs">
+          <div class="scfig"><b>{{FIG_1}}</b><span>{{FIG_1_LABEL}}</span></div>
+          <div class="scfig"><b>{{FIG_2}}</b><span>{{FIG_2_LABEL}}</span></div>
+        </div>
+        <div class="sctoc">
+          <a href="#{{S1_ID}}"><span>{{S1_NAME}}</span><b>{{S1_PAGE}}</b></a>
+          <a href="#{{S2_ID}}"><span>{{S2_NAME}}</span><b>{{S2_PAGE}}</b></a>
+          <a href="#{{S3_ID}}"><span>{{S3_NAME}}</span><b>{{S3_PAGE}}</b></a>
+          <a href="#{{S4_ID}}"><span>{{S4_NAME}}</span><b>{{S4_PAGE}}</b></a>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer"><span>noisia · social intelligence architects</span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>

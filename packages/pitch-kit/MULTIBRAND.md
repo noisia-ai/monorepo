@@ -50,8 +50,9 @@
 - **Si el brief pide comparar, la comparación es un capítulo propio**, temprano y visible en el
   índice.
 - **Cada capítulo lleva el mismo bloque:** subportada, tablero, datos, lecturas y recomendaciones
-  (`LAYOUTS.md`, "Paid or freebie").
-- **Las fichas van por grupo**, de 2 a 4 tarjetas por slide, no una slide por marca con base pobre.
+  (`LAYOUTS.md`, "Paid or freebie" y "The study fragments"; la receta `study-xl`).
+- **Las fichas van por grupo**, de 2 a 4 tarjetas por slide (`slides/brand-cards`), no una slide por
+  marca con base pobre.
 - **Ningún bloque se pinta vacío** (`LAYOUTS.md`, composition rules).
 
 ## 5. Quién es el cliente

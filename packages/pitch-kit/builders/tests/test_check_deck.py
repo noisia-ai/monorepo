@@ -75,11 +75,42 @@ class Provenance(unittest.TestCase):
         src = deck(sec(COVER, "Portada"), sec('<div class="otra"></div>', "Gracias", kind="closing"), *BODY)
         self.assertTrue(cd.provenance(src, frags=FRAGS)[0])
 
-    def test_index_without_fragment_is_a_note(self):
+    def test_template_kind_without_fragment_fails(self):
         src = deck(sec(COVER, "Portada"), sec("<ol></ol>", "Índice"), *BODY)
-        fails, notes = cd.provenance(src, frags=FRAGS)
-        self.assertEqual(fails, [])
-        self.assertTrue(any("index" in n[1] for n in notes))
+        fails, _ = cd.provenance(src, frags=FRAGS)
+        self.assertEqual(len(fails), 1)
+        self.assertIn("index", fails[0][1])
+
+    def test_real_index_subcover_and_closings_pass(self):
+        frags = cd.fragments()
+        real_cover = cd.read(os.path.join(cd.SLIDES, "cover", "cover.html"))
+        for kind in ("index", "subcover", "closing"):
+            self.assertTrue(frags[kind], f"catalog.json lists a {kind} fragment")
+        for name in ("index/index.html", "subcover/subcover.html"):
+            src = deck(real_cover, cd.read(os.path.join(cd.SLIDES, name)), *BODY)
+            self.assertEqual(cd.provenance(src, frags=frags)[0], [], name)
+        for name in ("conclusions/conclusions.html", "closing/closing-light.html", "closing/closing.html"):
+            src = deck(real_cover, *BODY, cd.read(os.path.join(cd.SLIDES, name)))
+            self.assertEqual(cd.provenance(src, frags=frags)[0], [], name)
+
+    def test_handmade_index_and_subcover_fail(self):
+        frags = cd.fragments()
+        real_cover = cd.read(os.path.join(cd.SLIDES, "cover", "cover.html"))
+        src = deck(real_cover, sec('<ol class="mi-indice"><li>Uno</li></ol>', "Índice"),
+                   sec('<div class="capitulo"><h2>Dos</h2></div>', "Dos", kind="subcover"), *BODY)
+        fails = cd.provenance(src, frags=frags)[0]
+        self.assertEqual(sorted(f[0] for f in fails), ["Dos", "Índice"])
+
+    def test_usage_comments_are_not_fragment_classes(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, "slides"))
+            frag = os.path.join(d, "slides", "x.html")
+            with open(frag, "w", encoding="utf-8") as fh:
+                fh.write('<!-- usa <div class="nota-de-uso"> --><section class="slide" data-kind="index"><div class="idx"></div></section>')
+            cat = os.path.join(d, "catalog.json")
+            with open(cat, "w", encoding="utf-8") as fh:
+                json.dump({"slides": [{"id": "x", "file": frag, "provenance": "index"}]}, fh)
+            self.assertNotIn("nota-de-uso", dict(cd.fragments(cat)["index"])["x"])
 
     def test_real_catalog_cover_fragment_passes(self):
         frags = cd.fragments()

@@ -1,0 +1,40 @@
+<!-- slide: journey · El recorrido, momento por momento · variants: light
+     Lo cualitativo que pasa en el tiempo (LAYOUTS.md, composition rules). El marco .jm a todo el
+     ancho, nunca una curva chica en una tarjeta lateral. {{JOURNEY}} lo escribe
+     snippets.journey(stages): la curva con su valor en cada punto (con halo blanco), la mención real
+     corta arriba de cada etapa (literal, pasa check-quotes.py; si no cabe en tres líneas se elige otra,
+     nunca se corta) y debajo cada etapa con su parte de la conversación y qué pasa ahí, nunca su n. La
+     etapa con base chica va punteada y "direccional". El peor punto firme lleva el "!" (CHARTS.md §6).
+     Arriba la leyenda con los estados en humano, "Cómo leer" y la tarjeta con el hallazgo; si la
+     tarjeta tapara el tramo que importa, baja (CHARTS.md §7). El fondo, uno muy tenue o ninguno. -->
+<section class="slide" data-label="El recorrido">
+  <div class="atmos plain"></div>
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <h2 class="hl">{{TITLE}}</h2>
+      <div class="jm-wrap">
+        <div class="jm-top">
+          <div class="jm-legend">
+            <div class="jm-notes">
+              <div class="jmnote"><span class="sw" style="background:#e2543c;"></span>{{LEGEND_CURVE}}</div>
+              <div class="jmnote"><span class="sw" style="background:#008a8a;border-radius:50%;width:14px;height:14px;"></span>{{LEGEND_POSITIVE}}</div>
+              <div class="jmnote"><span class="sw" style="background:#e2543c;border-radius:50%;width:14px;height:14px;"></span>{{LEGEND_LOWEST}}</div>
+              <div class="jmnote"><span class="sw" style="background:#8a8a8a;border-radius:50%;width:14px;height:14px;"></span>{{LEGEND_DIRECTIONAL}}</div>
+            </div>
+            <div class="readguide"><b>{{HOW_TO_READ_LABEL}}</b><span>{{HOW_TO_READ}}</span></div>
+          </div>
+          <div class="card jm-card">
+            <div class="jm-card-h"><span class="icobox t-coral"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg></span><h4>{{CARD_TITLE}}</h4></div>
+            <p>{{CARD_TEXT}}</p>
+          </div>
+        </div>
+        {{JOURNEY}}
+      </div>
+    </div>
+    <div class="slide-footer with-note"><span class="fnote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{FOOTNOTE}}</span></span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>

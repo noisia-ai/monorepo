@@ -1,7 +1,7 @@
 {
   "$schema": "./catalog.schema.json",
-  "version": 4,
-  "updated": "2026-11-29",
+  "version": 5,
+  "updated": "2026-12-07",
   "note": "Machine-readable index of reusable Noisia slide templates. Agents read this to know what slides exist. When you add a slide, ADD ITS ENTRY HERE (see ../AGENTS.md → contribution loop). El contrato del sistema es ../CANON.md; las secuencias, ../LAYOUTS.md. Cada entrada declara su capacidad: 'height' es lo que ocupa y 'fits_with' es qué más cabe en la slide con ella, para no descubrirlo renderizando.",
   "engine": {
     "canvas": "1920x1080",
@@ -292,7 +292,7 @@
       "name": "Cierre / CTA",
       "file": "slides/closing/closing.html",
       "category": "closing",
-      "when": "Última slide. Llamado a la acción + contacto.",
+      "when": "Última slide de un deck de pitch o comercial: llamado a la acción + contacto, oscura. Un estudio pagado cierra con 'closing-light'; un freebie, con 'conclusions'.",
       "variants": [
         "dark"
       ],
@@ -302,7 +302,8 @@
         "CTA_LABEL",
         "FOOTER_NN",
         "FOOTER_TOTAL"
-      ]
+      ],
+      "provenance": "closing"
     },
     {
       "id": "about-noisia",
@@ -543,7 +544,7 @@
       "name": "Tablero del capítulo",
       "file": "slides/chapter-dashboard/chapter-dashboard.html",
       "category": "study",
-      "when": "Abre cada capítulo de una XL, después de su subportada: cuatro KPIs con ícono y base, la curva del capítulo, qué significa, para la campaña (palanca, tono, cuidado) y red, capa y emoción en barras. El título dice el hallazgo del capítulo.",
+      "when": "Abre cada capítulo de una XL, después de su subportada: cuatro KPIs con ícono y base, la curva del capítulo, qué significa, para la campaña (palanca, tono, cuidado) y red, capa y emoción en barras. El título dice el hallazgo del capítulo. En un estudio por momentos, la curva es snippets.journey_mini(stages, highlight) con la etapa del capítulo resaltada.",
       "variants": [
         "light"
       ],
@@ -564,23 +565,24 @@
     },
     {
       "id": "three-readings",
-      "name": "Tres lecturas",
+      "name": "Tres o cuatro lecturas",
       "file": "slides/three-readings/three-readings.html",
       "category": "study",
-      "when": "Dos por capítulo en una XL, después del tablero y los datos: cifra con base, hallazgo, qué significa, capa con ícono y dos citas literales por lectura. Marca 'direccional' cuando la base es chica.",
+      "when": "Dos por capítulo en una XL, después del tablero y los datos: cifra con base, hallazgo, qué significa, capa con ícono y dos citas literales por lectura. Marca 'direccional' cuando la base es chica. Cuatro lecturas con `read3 read4`. Las lecturas comparten rejilla (subgrid): cada pieza a la misma altura y todas con el mismo número de citas.",
       "variants": [
-        "light"
+        "light",
+        "read4"
       ],
       "placeholders": [
         "HEADER_RIGHT",
         "TITLE",
-        "R1..3_FIGURE/BASE/TITLE/MEANS/LAYER/LAYER_DESC",
-        "R1..3_QUOTE_1..2/DATE/LINK",
+        "R1..4_FIGURE/BASE/TITLE/MEANS/LAYER/LAYER_DESC",
+        "R1..4_QUOTE_1..2/DATE/LINK",
         "FOOTNOTE",
         "FOOTER_NN",
         "FOOTER_TOTAL"
       ],
-      "height": "Las tres cards llenan la altura; las citas se pegan abajo.",
+      "height": "Las tarjetas llenan la altura; lo que sobra se reparte entre las cinco filas, sin hueco arriba de las citas.",
       "fits_with": "Nada más. Si queda aire a media card, una cita más o un texto más completo; qa-layout.py lo marca."
     },
     {
@@ -612,10 +614,10 @@
     },
     {
       "id": "campaign-panel",
-      "name": "Para la campaña",
+      "name": "Recomendaciones",
       "file": "slides/campaign-panel/campaign-panel.html",
       "category": "study",
-      "when": "Cierre de cada capítulo: panel teal con una ilustración de línea de assets/illu/ y la pregunta del capítulo, más tres recomendaciones con la miniatura real del precedente y sus vistas, o una cifra del estudio.",
+      "when": "Cierre de cada capítulo: panel teal con una ilustración de línea de assets/illu/, el rótulo (KICKER, 'Recomendaciones' por omisión; 'Para la campaña' solo en un estudio de campaña) y la pregunta del capítulo, más tres recomendaciones con la miniatura real del precedente y sus vistas, o una cifra del estudio. Las tres comparten rejilla (subgrid).",
       "variants": [
         "light"
       ],
@@ -623,6 +625,7 @@
         "HEADER_RIGHT",
         "TITLE",
         "ILLUSTRATION",
+        "KICKER",
         "CHAPTER_QUESTION",
         "REC_1..3_ACTION/HOW/FROM_STUDY/PRECEDENT",
         "REC_1..3_BIG/BIG_LABEL o REC_1..3_THUMB/VIEWS/LINK",
@@ -699,6 +702,153 @@
       ],
       "height": "31px por fila en .tmx.compact; hasta 17 filas.",
       "fits_with": "Con pocas filas, sube la altura de fila antes de agregar otro bloque."
+    },
+    {
+      "id": "index",
+      "name": "Índice del estudio",
+      "file": "slides/index/index.html",
+      "category": "study",
+      "provenance": "index",
+      "when": "Después de 'Las respuestas' en todo estudio con capítulos: una tarjeta por capítulo (4 a 8) que liga a su subportada, con la imagen del capítulo, número, página calculada, nombre y la pregunta. Título literal 'Índice'. El logo de cada slide liga aquí (snippets.homelink).",
+      "variants": [
+        "light",
+        "sin imagen (deck sin subportadas)"
+      ],
+      "placeholders": [
+        "SLIDE_ID",
+        "BG",
+        "HEADER_RIGHT",
+        "TITLE",
+        "CH1..8_ID/IMG/PAGE/NAME/QUESTION",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "La rejilla llena la slide; ocho capítulos en 4 × 2.",
+      "fits_with": "Nada más."
+    },
+    {
+      "id": "subcover",
+      "name": "Subportada de capítulo",
+      "file": "slides/subcover/subcover.html",
+      "category": "study",
+      "provenance": "subcover",
+      "when": "Abre cada capítulo de una XL. La imagen del capítulo a sangre con el fundido horneado (cover-fade.py --from 0.46 --to 0.78, la escena a la derecha), sin caja: número en contorno, nombre con acento, la pregunta, hasta dos cifras y las ligas a las slides del capítulo. Sin chip de 'Capítulo'.",
+      "variants": [
+        "light"
+      ],
+      "placeholders": [
+        "SLIDE_ID",
+        "CHAPTER_NUMBER",
+        "CHAPTER_NAME",
+        "CHAPTER_IMAGE",
+        "HEADER_RIGHT",
+        "NAME_LEAD",
+        "NAME_ACCENT",
+        "CHAPTER_QUESTION",
+        "FIG_1..2/_LABEL",
+        "S1..N_ID/NAME/PAGE",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "Ocupa la slide completa.",
+      "fits_with": "Nada más. Es una portada."
+    },
+    {
+      "id": "conclusions",
+      "name": "Conclusiones (cierre de freebie)",
+      "file": "slides/conclusions/conclusions.html",
+      "category": "closing",
+      "provenance": "closing",
+      "when": "Cierre de un freebie o una muestra: una slide oscura con 6 a 8 tarjetas translúcidas en una rejilla, cada una con su fuente, el hallazgo con cifra y sujeto, qué hacer y la liga a la página que lo prueba (snippets.cta kind='page'). Título en dos líneas como máximo, sin eyebrow ni chip.",
+      "variants": [
+        "dark"
+      ],
+      "placeholders": [
+        "SLIDE_ID",
+        "BG",
+        "HEADER_RIGHT",
+        "TITLE",
+        "C1..8_COLOR/SOURCE/LINK/FINDING/DO",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "Dos filas de tarjetas, unos 600px con ocho.",
+      "fits_with": "Nada más."
+    },
+    {
+      "id": "closing-light",
+      "name": "Cierre claro (estudio pagado)",
+      "file": "slides/closing/closing-light.html",
+      "category": "closing",
+      "provenance": "closing",
+      "when": "Última slide de un estudio pagado: la respuesta en una frase, qué sigue y el contacto. Sin botón. En co-branding el contacto y el pie dicen 'Partner × noisia'.",
+      "variants": [
+        "light"
+      ],
+      "placeholders": [
+        "SLIDE_ID",
+        "BG",
+        "STATEMENT",
+        "NEXT",
+        "CONTACT",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "Ocupa la slide completa.",
+      "fits_with": "Nada más."
+    },
+    {
+      "id": "journey",
+      "name": "El recorrido (journey)",
+      "file": "slides/journey/journey.html",
+      "category": "study",
+      "when": "Algo cualitativo que pasa en el tiempo o por momentos: el .jm a todo el ancho, con la curva de snippets.journey(stages) (valor en cada punto, mención real corta arriba de cada etapa) y debajo cada etapa con su parte de la conversación y qué pasa, nunca su n. Leyenda, 'Cómo leer' y la tarjeta del hallazgo arriba.",
+      "variants": [
+        "light",
+        "mini (snippets.journey_mini en el tablero del capítulo)"
+      ],
+      "placeholders": [
+        "HEADER_RIGHT",
+        "TITLE",
+        "LEGEND_CURVE/POSITIVE/LOWEST/DIRECTIONAL",
+        "HOW_TO_READ_LABEL",
+        "HOW_TO_READ",
+        "CARD_TITLE",
+        "CARD_TEXT",
+        "JOURNEY",
+        "FOOTNOTE",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "Arriba unos 110px; la curva 420px a 1700 de ancho; las celdas unos 110px.",
+      "fits_with": "Nada más. Si sobra alto, la curva crece (height de journey())."
+    },
+    {
+      "id": "brand-cards",
+      "name": "Fichas de marca por grupo",
+      "file": "slides/brand-cards/brand-cards.html",
+      "category": "data",
+      "when": "Perfiles de marca por grupo, 2 a 4 tarjetas por slide en una rejilla compartida: logo (o todas como nombre en texto), menciones recolectadas, mini gráfica en el color de la marca (snippets.mini_bars), dónde pesa, la causa (TermMap) y el mismo número de citas en todas. 'direccional' con base chica.",
+      "variants": [
+        "light",
+        "2, 3 o 4 tarjetas (--n)"
+      ],
+      "placeholders": [
+        "GROUP",
+        "HEADER_RIGHT",
+        "TITLE",
+        "TOTAL_LABEL",
+        "CHART_LABEL",
+        "WHERE_LABEL",
+        "CAUSE_LABEL",
+        "B1..4_LOGO/NAME/LOGO_H/TOTAL/CHART/WHERE/CAUSE",
+        "B1..4_QUOTE_1/DATE_1/CTA_1",
+        "FOOTNOTE",
+        "FOOTER_NN",
+        "FOOTER_TOTAL"
+      ],
+      "height": "Las tarjetas llenan la altura; lo que sobra se reparte entre las seis filas.",
+      "fits_with": "Nada más."
     }
   ]
 }

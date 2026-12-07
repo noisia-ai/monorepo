@@ -35,6 +35,10 @@ its background goes behind the frame:
                    z-index:0; pointer-events:none; }
 
 A dark slide takes much higher alphas, so pass its number with --dark.
+
+WHITE LABEL. `--tone "#1d4ed8,#f59e0b"` paints the two blobs in the partner's colours instead of
+cyan and coral (CANON.md §5.8); set the same pair as `--blob-cyan`/`--blob-red` in the deck's
+tokens so the engine's own atmosphere matches.
 """
 import argparse, json, os, random
 from PIL import Image, ImageDraw, ImageFilter
@@ -70,11 +74,27 @@ def grain_tile(size=128, seed=20260915, clump=0.45):
     return img
 
 
-def blob_bg(spec, w=480, h=270, blur=52):
+def hex_rgb(value):
+    v = value.strip().lstrip("#")
+    if len(v) != 6:
+        raise ValueError(f"tono {value!r}: usa #rrggbb")
+    return tuple(int(v[k:k + 2], 16) for k in (0, 2, 4))
+
+
+def tone(value):
+    """'#rrggbb,#rrggbb' → a palette with those colours in place of cyan and red (white label)."""
+    parts = [x for x in value.split(",") if x.strip()]
+    if len(parts) != 2:
+        raise ValueError("--tone lleva dos colores: el principal y el de contrapeso")
+    return {"cyan": hex_rgb(parts[0]), "red": hex_rgb(parts[1])}
+
+
+def blob_bg(spec, w=480, h=270, blur=52, palette=None):
     """spec: list of (cx, cy, r, colour-name, alpha), coordinates as 0..1 fractions."""
+    palette = palette or PALETTE
     img = Image.new("RGBA", (w, h), (255, 255, 255, 0))
     for cx, cy, r, colour, alpha in spec:
-        rgb = PALETTE[colour] if isinstance(colour, str) else tuple(colour)
+        rgb = palette[colour] if isinstance(colour, str) else tuple(colour)
         layer = Image.new("RGBA", (w, h), (255, 255, 255, 0))
         rx, ry = r * w, r * w * 0.78
         x, y = cx * w, cy * h
@@ -114,7 +134,9 @@ def main():
     ap.add_argument("--dark", default="", help="comma-separated slide numbers that are .slide.dark")
     ap.add_argument("--grain", action="store_true", help="also write assets/grain.png")
     ap.add_argument("--seed", type=int, default=20260915)
+    ap.add_argument("--tone", help="white label: '#principal,#contrapeso' in place of cyan and coral")
     a = ap.parse_args()
+    palette = tone(a.tone) if a.tone else PALETTE
 
     out = os.path.join(os.path.abspath(a.deck), "assets")
     os.makedirs(out, exist_ok=True)
@@ -130,7 +152,7 @@ def main():
     total = 0
     for n, spec in sorted(spec_set.items()):
         path = os.path.join(out, f"bg-{n:02d}.png")
-        blob_bg(spec).save(path, optimize=True)
+        blob_bg(spec, palette=palette).save(path, optimize=True)
         total += os.path.getsize(path)
     print(f"{len(spec_set)} fondos en {out}, {total/1024:.0f} KB en total")
 

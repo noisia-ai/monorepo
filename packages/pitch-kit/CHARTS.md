@@ -246,3 +246,19 @@ gráficas no llenaban sus paneles.
 `{"<data-label>:<data-slot>": [ancho, alto]}`. El builder del caso hace una segunda pasada que lee ese
 archivo y dibuja cada SVG con su `viewBox` igual a la caja. El mismo script falla si un SVG ocupa
 menos del 85% del ancho o del alto de su `.cslot`.
+
+## 13. El recorrido y el mapa por estado
+
+`snippets.journey(stages)` dibuja la curva del recorrido a todo el ancho (`LAYOUTS.md`, journey):
+el valor en cada punto con halo blanco, el punto más bajo con base firme marcado, la etapa de base
+chica punteada y "direccional", y una mención real corta arriba de la etapa (si no cabe en tres
+renglones, falla: se elige otra, nunca se corta). Debajo, una celda por etapa con su parte de la
+conversación y su descripción, nunca un conteo de menciones. `snippets.journey_mini(stages,
+highlight=i)` es la misma curva para la `.cslot` del tablero de un capítulo, con su etapa en una
+banda teal suave; se dibuja al tamaño de la caja (§12).
+
+`snippets.mx_map(valores)` pinta México por estado (Natural Earth, dominio público,
+`assets/geo/mx-states.json`) en una escala secuencial teal: un estado sin dato queda gris claro,
+porque sin dato no es cero, y un nombre que no está en el mapa falla. `labels` imprime la cifra de
+los estados que se nombran en el título.
+

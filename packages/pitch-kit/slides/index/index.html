@@ -1,0 +1,28 @@
+<!-- slide: index · Índice del estudio · variants: light
+     Va después de "Las respuestas" en todo estudio con capítulos. Una tarjeta por capítulo (de cuatro a
+     ocho; --cols 4 para ocho, 3 para seis), cada una es una liga a la subportada de su capítulo
+     (`href="#pNN"`, la página calculada en el build, nunca tecleada): la imagen del capítulo (la de su
+     subportada), número, página, nombre y la pregunta que responde. Sin subportadas (deck regular o
+     compacto) la tarjeta va sin imagen y liga a la primera slide del capítulo. El título dice
+     literalmente "Índice" ("Contents"). Cada slide del deck lleva id="pNN" y el logo del header liga
+     aquí (snippets.homelink). check-deck.py revisa que el índice salga de este fragmento. -->
+<section class="slide" id="{{SLIDE_ID}}" data-kind="index" data-label="Índice">
+  <div class="atmos plain"></div>
+  <img class="bg" src="assets/{{BG}}" alt="">
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <h2 class="hl">{{TITLE}}</h2>
+      <div class="idx toc" style="--cols:4;">
+        <a class="idxc" href="#{{CH1_ID}}"><img class="idximg" src="assets/{{CH1_IMG}}" alt=""><div class="idxtop"><span class="n">01</span><span class="pg">p. {{CH1_PAGE}}</span></div><h4>{{CH1_NAME}}</h4><p>{{CH1_QUESTION}}</p></a>
+        <a class="idxc" href="#{{CH2_ID}}"><img class="idximg" src="assets/{{CH2_IMG}}" alt=""><div class="idxtop"><span class="n">02</span><span class="pg">p. {{CH2_PAGE}}</span></div><h4>{{CH2_NAME}}</h4><p>{{CH2_QUESTION}}</p></a>
+        <a class="idxc" href="#{{CH3_ID}}"><img class="idximg" src="assets/{{CH3_IMG}}" alt=""><div class="idxtop"><span class="n">03</span><span class="pg">p. {{CH3_PAGE}}</span></div><h4>{{CH3_NAME}}</h4><p>{{CH3_QUESTION}}</p></a>
+        <a class="idxc" href="#{{CH4_ID}}"><img class="idximg" src="assets/{{CH4_IMG}}" alt=""><div class="idxtop"><span class="n">04</span><span class="pg">p. {{CH4_PAGE}}</span></div><h4>{{CH4_NAME}}</h4><p>{{CH4_QUESTION}}</p></a>
+      </div>
+    </div>
+    <div class="slide-footer"><span>noisia · social intelligence architects</span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>
