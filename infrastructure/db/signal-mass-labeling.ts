@@ -585,18 +585,41 @@ export async function loadMassLabelingServingContextV1(client: Pick<PoolClient,"
     WHERE selection.workspace_id=$1 AND mass.smoke_root_limit IS NULL`, [workspace])).rows[0];
   if (!selected) return null;
   const map = (await client.query<MassLabelingMapV1>("SELECT * FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", [workspace, selected.map_id])).rows[0]!;
-  let current = true;
+  let current = true, newDataPending = false;
   try {await mapCurrent(client, workspace, selected.map_id);}
   catch (error) {
-    if (error instanceof SignalLabelingError && ["mass_labeling_map_stale","mass_labeling_context_changed"].includes(error.code)) current = false;
-    else throw error;
+    if (!(error instanceof SignalLabelingError) || !["mass_labeling_map_stale","mass_labeling_context_changed"].includes(error.code)) throw error;
+    // New data arrived after this map was made. The map still says the truth about the mentions it was made from, and
+    // those are the ones every reader of it counts: it keeps being served, with the notice that there is new data not
+    // processed yet. Anything else that makes it stale (its preparation, its analysis, the brand's context) still does.
+    newDataPending = error.code === "mass_labeling_map_stale" && await massLabelingMapOnlyBehindV1(client, workspace, selected.map_id);
+    current = newDataPending;
   }
   const state = (await client.query<{value: string}>(`SELECT signal_labeling_digest_v1(jsonb_build_object(
     'map',$1::uuid::text,'revision',$2::int,'results',(SELECT count(*) FROM signal_mass_labeling_results WHERE map_id=$1::uuid),
     'overrides',COALESCE((SELECT jsonb_agg(jsonb_build_array(id,root_id,topic_key,belongs) ORDER BY created_at,id)
       FROM signal_mass_labeling_overrides WHERE map_id=$1::uuid),'[]'::jsonb))) value`, [map.id, selected.revision])).rows[0]!.value;
   return {map, revision: selected.revision, selected_topic_keys: selected.selected_topic_keys,
-    run_id: selected.run_id, is_current: current, state_digest: state};
+    run_id: selected.run_id, is_current: current, new_data_pending: newDataPending, state_digest: state};
+}
+/**
+ * Whether a map is behind for one reason only: the corpus moved on after it was made. Its preparation is complete and
+ * its policy is in force, its analysis is ready and is the one of that preparation, and the brand's context is the one
+ * it was made with. Only the revision of the corpus is newer than the map's.
+ */
+export async function massLabelingMapOnlyBehindV1(client: Pick<PoolClient, "query">, workspace: string, mapId: string,
+  /** How the digest of the brand's context is read; a test passes its own. */
+  contextDigest: () => Promise<string> = async () => (await inspectFacetContextChangeV1(client, workspace)).digest): Promise<boolean> {
+  const row = (await client.query<{entity_context_digest: string; behind: boolean}>(`SELECT map.entity_context_digest,
+      (state.input_revision>map.input_revision) behind FROM signal_mass_labeling_maps map
+    JOIN signal_corpus_preparation_input_state state ON state.workspace_id=map.workspace_id
+    JOIN signal_corpus_preparation_runs prep ON prep.workspace_id=map.workspace_id AND prep.id=map.preparation_run_id
+      AND prep.status='completed' AND (prep.policy_valid_until IS NULL OR prep.policy_valid_until>now())
+    JOIN signal_topic_catalog_executions engine ON engine.workspace_id=map.workspace_id AND engine.id=map.source_engine_execution_id
+      AND ${MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1}
+    WHERE map.workspace_id=$1 AND map.id=$2`, [workspace, mapId])).rows[0];
+  if (!row || row.behind !== true) return false;
+  return await contextDigest() === row.entity_context_digest;
 }
 
 /** Freeze the smoke observation before the operator explicitly expands this same run. */

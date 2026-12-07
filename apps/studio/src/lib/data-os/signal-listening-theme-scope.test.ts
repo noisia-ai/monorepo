@@ -37,3 +37,11 @@ test("a map is shown, and can be corrected, as soon as it has topics: it does no
   assert.equal(signalListeningMapShownV1({ themes: [{ topics: [] }] }), false);
 });
 
+test("a topics page serving the last valid map says that newer data waits, and only then", async () => {
+  const { signalNewDataPendingV1 } = await import("../../components/signal-v2/SignalV2WorkspaceTopics");
+  assert.equal(signalNewDataPendingV1({ is_current: true, limitations: ["multilabel_counts_are_not_additive", "new_data_not_processed"] }), true);
+  assert.equal(signalNewDataPendingV1({ is_current: true, limitations: ["multilabel_counts_are_not_additive"] }), false);
+  assert.equal(signalNewDataPendingV1({ is_current: false, limitations: ["new_data_not_processed"] }), false, "a map that is really stale is shown as stale");
+  assert.equal(signalNewDataPendingV1({ is_current: true }), false);
+});
+
