@@ -25,14 +25,26 @@ test("a pass asks only the mentions that have no result: on an extended map, the
 });
 
 test("the estimate of an extended map is of what is left to classify, and of a first map, of all of it", async () => {
-  const extended = client(sql => sql.includes("extends_map_id IS NOT NULL") ? [{}] : sql.includes("NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results") ? [{ roots: 3000, characters: "4500000" }] : undefined);
+  const extended = client(sql => sql.includes("(map.extends_map_id IS NOT NULL) extended") ? [{ extended: true, roots: 3000, characters: "9" }]
+    : sql.includes("NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results") ? [{ roots: 3000, characters: "4500000" }] : undefined);
   assert.deepEqual(await loadMassLabelingPendingInputV1(extended as never, { workspace_id: workspace, map_id: second }), { roots: 3000, characters: 4_500_000 });
   assert.equal(await loadMassLabelingProductEstimateWithClientV2(extended as never, { workspace_id: workspace, map_id: second, configuration }),
     estimateMassLabelingProductV2({ roots: 3000, characters: 4_500_000 }, configuration));
-  assert.equal(extended.calls.some(call => call.sql.includes("signal_mass_labeling_product_estimates")), false, "not the figure kept for the whole map");
-  const whole = client(sql => sql.includes("FROM signal_mass_labeling_product_estimates") ? [{ roots: 12_000, characters: "18000000" }] : undefined);
+  // Read live from what is pending, whatever size is kept for the map (here the kept one says 9 characters).
+  assert.equal(extended.calls.filter(call => call.sql.includes("NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results")).length, 2);
+  const whole = client(sql => sql.includes("(map.extends_map_id IS NOT NULL) extended") ? [{ extended: false, roots: 12_000, characters: "18000000" }] : undefined);
   assert.equal(await loadMassLabelingProductEstimateWithClientV2(whole as never, { workspace_id: workspace, map_id: first, configuration }),
     estimateMassLabelingProductV2({ roots: 12_000, characters: 18_000_000 }, configuration));
+  assert.equal(whole.calls.length, 1, "a first map whose size is kept is quoted with one statement");
+  assert.equal(whole.calls.some(call => call.sql.includes("length(item.candidates::text)")), false, "and without reading its mentions again");
+  // A first map nobody measured yet: its size is worked out once, kept, and read back.
+  let measured = false;
+  const fresh = client(sql => sql.includes("(map.extends_map_id IS NOT NULL) extended") ? [measured ? { extended: false, roots: 5, characters: "700" } : { extended: false, roots: null, characters: null }]
+    : sql.startsWith("INSERT INTO signal_mass_labeling_product_estimates") ? (measured = true, []) : undefined);
+  assert.equal(await loadMassLabelingProductEstimateWithClientV2(fresh as never, { workspace_id: workspace, map_id: first, configuration }), estimateMassLabelingProductV2({ roots: 5, characters: 700 }, configuration));
+  assert.equal(fresh.calls.length, 3);
+  // A map that does not exist is not quoted.
+  await assert.rejects(loadMassLabelingProductEstimateWithClientV2(client(() => undefined) as never, { workspace_id: workspace, map_id: first, configuration }), (error: { code?: string }) => error.code === "mass_labeling_map_unavailable");
   // Both requests of a pass count what is pending, and refuse when nothing is.
   for (const file of ["./signal-mass-labeling.ts", "./signal-mass-labeling-product.ts"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
@@ -40,34 +52,48 @@ test("the estimate of an extended map is of what is left to classify, and of a f
   }
 });
 
-const published = async (row: Record<string, unknown> | null) => {
+test("the first thousand of a pass on an extended map are measured over what the pass asked, not over what came classified", () => {
+  const source = readFileSync(new URL("./signal-mass-labeling.ts", import.meta.url), "utf8");
+  // Ten new mentions that all fail, beside 990 carried ones that are fine, are a pass that failed: 10 of 10, not 10 of 1000.
+  assert.ok(source.includes("const rows = map.extends_map_id ? window.filter(row => row.status === null || row.run_id === args.run_id) : window;"));
+  assert.ok(source.includes("const expected = map.extends_map_id ? rows.length : Math.min(1000, map.root_count);"));
+  assert.ok(source.includes("technical_failure:errors/over>0.02 || intermediate/over>0.4 || nearHalf>=0.95"));
+  assert.match(source, /SELECT item\.root_id,item\.candidates,result\.status,result\.run_id,result\.probabilities FROM signal_mass_labeling_items item/u);
+});
+
+const published = async (row: Record<string, unknown> | null, stale = false) => {
   const made = client(sql => sql.includes("LEFT JOIN signal_mass_labeling_selections selection") ? (row ? [row] : [])
     : sql.includes("grant_access.access_level brand_access_level") ? [{ workspace_status: "active", brand_status: "active", organization_status: "active", brand_same_organization: true,
       actor_status: "active", user_type: "noisia_internal", primary_role: "noisia_admin", same_organization: true, brand_access_level: "admin" }]
     : sql.includes("FROM signal_workspace_features") ? [{ enabled: true }]
-    : sql.startsWith("SELECT map.* FROM signal_mass_labeling_maps map") ? [{ id: second, catalog: [{ topic_key: "taste" }, { topic_key: "price" }], root_count: 10, entity_context_digest: "same" }]
+    : sql.startsWith("SELECT map.* FROM signal_mass_labeling_maps map") ? stale ? [] : [{ id: second, catalog: [{ topic_key: "taste" }, { topic_key: "price" }], root_count: 10, entity_context_digest: "same" }]
     : sql.includes("FROM signal_entity_context_versions") ? [{ context: { version: "entity-context-v1", brand: null, entities: [] }, digest: "same", version_no: 1 }]
     : sql.includes("FROM signal_mass_labeling_runs mass JOIN signal_labeling_runs run ON run.id=mass.run_id") ? [{}]
     : sql.includes("FROM signal_mass_labeling_selections WHERE workspace_id=$1 FOR UPDATE") ? [{ revision: row?.selected_revision ?? 0 }] : undefined);
   const result = await publishMassLabelingProductResultV2({ database: made.database, run_id: run }).catch((error: { code?: string }) => ({ error: error.code }));
   return { result, write: made.calls.find(call => call.sql.startsWith("INSERT INTO signal_mass_labeling_selections")) };
 };
-const finished = { workspace_id: workspace, actor_user_id: actor, map_id: second, extends_map_id: first, topic_keys: ["price", "taste"],
+const finished = { workspace_id: workspace, actor_user_id: actor, map_id: second, takes_over: true, topic_keys: ["price", "taste"],
   selected_map_id: first, selected_revision: 4, selected_topic_keys: ["taste"] };
 
 test("a classified map that extends the brand's map takes its place, with the topics the brand had chosen", async () => {
   const source = readFileSync(new URL("./signal-mass-labeling-product.ts", import.meta.url), "utf8");
-  assert.ok(source.includes("publication.extends_map_id !== null && publication.selected_map_id === publication.extends_map_id"));
+  // It takes over when the map the brand is served from is an earlier map of its family: the one it extends, or one before.
+  assert.match(source, /\(map\.extends_map_id IS NOT NULL AND chosen\.id IS NOT NULL AND COALESCE\(chosen\.family_map_id,chosen\.id\)=COALESCE\(map\.family_map_id,map\.id\)\s+AND chosen\.input_revision<map\.input_revision\) takes_over/u);
+  assert.ok(source.includes("if (publication.takes_over) {"));
   assert.ok(source.includes("topic_keys: publication.selected_topic_keys ?? [], expected_revision: publication.selected_revision ?? 0"));
   // Nothing is published for a pass that is not complete, or for a map that neither is the first nor extends the brand's.
   assert.deepEqual((await published(null)).result, { published: false });
-  const stranger = await published({ ...finished, extends_map_id: null });
+  const stranger = await published({ ...finished, takes_over: false });
   assert.deepEqual([stranger.result, stranger.write], [{ published: false }, undefined]);
-  const elsewhere = await published({ ...finished, selected_map_id: "00000000-0000-4000-8000-000000000099" });
-  assert.deepEqual([elsewhere.result, elsewhere.write], [{ published: false }, undefined]);
+  // An extension that another load left behind is not published, and is not an error to try again.
+  const behind = await published(finished, true);
+  assert.deepEqual([behind.result, behind.write], [{ published: false, behind: true }, undefined]);
   // And the worker that closes finished passes looks for it.
   const drain = readFileSync(new URL("./signal-mass-labeling-product-finalization.ts", import.meta.url), "utf8");
-  assert.match(drain, /OR mass\.smoke_root_limit IS NULL AND EXISTS\(SELECT 1 FROM signal_mass_labeling_maps map\s+JOIN signal_mass_labeling_selections selection ON selection\.workspace_id=map\.workspace_id AND selection\.map_id=map\.extends_map_id\s+WHERE map\.workspace_id=run\.workspace_id AND map\.id=mass\.map_id\)/u);
+  assert.match(drain, /OR mass\.smoke_root_limit IS NULL AND EXISTS\(SELECT 1 FROM signal_mass_labeling_maps map\s+JOIN signal_mass_labeling_selections selection ON selection\.workspace_id=map\.workspace_id\s+JOIN signal_mass_labeling_maps chosen ON chosen\.workspace_id=selection\.workspace_id AND chosen\.id=selection\.map_id\s+WHERE map\.workspace_id=run\.workspace_id AND map\.id=mass\.map_id AND map\.extends_map_id IS NOT NULL\s+AND COALESCE\(chosen\.family_map_id,chosen\.id\)=COALESCE\(map\.family_map_id,map\.id\) AND chosen\.input_revision<map\.input_revision\)/u);
+  // And it stops looking for an extension another load left behind, at the measure of its first thousand or at its end.
+  assert.match(drain, /AND NOT EXISTS\(SELECT 1 FROM signal_mass_labeling_maps behind\s+JOIN signal_corpus_preparation_input_state state ON state\.workspace_id=behind\.workspace_id\s+WHERE behind\.workspace_id=run\.workspace_id AND behind\.id=mass\.map_id AND behind\.extends_map_id IS NOT NULL\s+AND state\.input_revision>behind\.input_revision\)/u);
 });
 
 const extension = (pending: number) => ({ map_id: second, extends_map_id: first, family_map_id: first, root_count: 15_000, replayed: false,

@@ -585,18 +585,41 @@ export async function loadMassLabelingServingContextV1(client: Pick<PoolClient,"
     WHERE selection.workspace_id=$1 AND mass.smoke_root_limit IS NULL`, [workspace])).rows[0];
   if (!selected) return null;
   const map = (await client.query<MassLabelingMapV1>("SELECT * FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", [workspace, selected.map_id])).rows[0]!;
-  let current = true;
+  let current = true, newDataPending = false;
   try {await mapCurrent(client, workspace, selected.map_id);}
   catch (error) {
-    if (error instanceof SignalLabelingError && ["mass_labeling_map_stale","mass_labeling_context_changed"].includes(error.code)) current = false;
-    else throw error;
+    if (!(error instanceof SignalLabelingError) || !["mass_labeling_map_stale","mass_labeling_context_changed"].includes(error.code)) throw error;
+    // New data arrived after this map was made. The map still says the truth about the mentions it was made from, and
+    // those are the ones every reader of it counts: it keeps being served, with the notice that there is new data not
+    // processed yet. Anything else that makes it stale (its preparation, its analysis, the brand's context) still does.
+    newDataPending = error.code === "mass_labeling_map_stale" && await massLabelingMapOnlyBehindV1(client, workspace, selected.map_id);
+    current = newDataPending;
   }
   const state = (await client.query<{value: string}>(`SELECT signal_labeling_digest_v1(jsonb_build_object(
     'map',$1::uuid::text,'revision',$2::int,'results',(SELECT count(*) FROM signal_mass_labeling_results WHERE map_id=$1::uuid),
     'overrides',COALESCE((SELECT jsonb_agg(jsonb_build_array(id,root_id,topic_key,belongs) ORDER BY created_at,id)
       FROM signal_mass_labeling_overrides WHERE map_id=$1::uuid),'[]'::jsonb))) value`, [map.id, selected.revision])).rows[0]!.value;
   return {map, revision: selected.revision, selected_topic_keys: selected.selected_topic_keys,
-    run_id: selected.run_id, is_current: current, state_digest: state};
+    run_id: selected.run_id, is_current: current, new_data_pending: newDataPending, state_digest: state};
+}
+/**
+ * Whether a map is behind for one reason only: the corpus moved on after it was made. Its preparation is complete and
+ * its policy is in force, its analysis is ready and is the one of that preparation, and the brand's context is the one
+ * it was made with. Only the revision of the corpus is newer than the map's.
+ */
+export async function massLabelingMapOnlyBehindV1(client: Pick<PoolClient, "query">, workspace: string, mapId: string,
+  /** How the digest of the brand's context is read; a test passes its own. */
+  contextDigest: () => Promise<string> = async () => (await inspectFacetContextChangeV1(client, workspace)).digest): Promise<boolean> {
+  const row = (await client.query<{entity_context_digest: string; behind: boolean}>(`SELECT map.entity_context_digest,
+      (state.input_revision>map.input_revision) behind FROM signal_mass_labeling_maps map
+    JOIN signal_corpus_preparation_input_state state ON state.workspace_id=map.workspace_id
+    JOIN signal_corpus_preparation_runs prep ON prep.workspace_id=map.workspace_id AND prep.id=map.preparation_run_id
+      AND prep.status='completed' AND (prep.policy_valid_until IS NULL OR prep.policy_valid_until>now())
+    JOIN signal_topic_catalog_executions engine ON engine.workspace_id=map.workspace_id AND engine.id=map.source_engine_execution_id
+      AND ${MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1}
+    WHERE map.workspace_id=$1 AND map.id=$2`, [workspace, mapId])).rows[0];
+  if (!row || row.behind !== true) return false;
+  return await contextDigest() === row.entity_context_digest;
 }
 
 /** Freeze the smoke observation before the operator explicitly expands this same run. */
@@ -611,13 +634,19 @@ export async function measureMassLabelingSmokeV1(args: {
     if (run.smoke_metrics) return {metrics: run.smoke_metrics, metrics_digest: run.smoke_metrics_digest, replayed: true};
     if (run.smoke_root_limit === null) fail("mass_labeling_smoke_not_configured");
     const map = await mapCurrent(client, args.workspace_id, run.map_id);
-    const rows = (await client.query<{root_id: string; status: string | null; candidates:Array<{topic_key:string}>;
+    const window = (await client.query<{root_id: string; status: string | null; run_id: string | null; candidates:Array<{topic_key:string}>;
       probabilities: Record<string,{type:string;noul?:number;probabilities?:Record<string,number>}> | null}>(
-      `SELECT item.root_id,item.candidates,result.status,result.probabilities FROM signal_mass_labeling_items item
+      `SELECT item.root_id,item.candidates,result.status,result.run_id,result.probabilities FROM signal_mass_labeling_items item
        LEFT JOIN signal_mass_labeling_results result ON result.map_id=item.map_id AND result.root_id=item.root_id
        WHERE item.map_id=$1 AND item.ordinal<=$2 ORDER BY item.ordinal`, [run.map_id, run.smoke_root_limit])).rows;
-    const expected = Math.min(1000, map.root_count);
+    // The measure is of what this pass asked. On a map that extends another, the first places can hold mentions that
+    // came classified (when the load brought fewer than a thousand): their results are another pass's, and counting
+    // them would thin out the failures of this one, so they are left out and the measure is over what is left.
+    const rows = map.extends_map_id ? window.filter(row => row.status === null || row.run_id === args.run_id) : window;
+    const expected = map.extends_map_id ? rows.length : Math.min(1000, map.root_count);
     if (rows.length !== expected || rows.some(row => row.status === null)) fail("mass_labeling_smoke_incomplete");
+    // Nothing of this pass in the first places: nothing failed there. The fractions are over one, never over none.
+    const over = Math.max(1, expected);
     const byQuestion = new Map<string,number[]>(), byTopic = new Map<string,number[]>();
     let errors = 0, positive = 0, intermediate = 0, noTopic = 0;
     for (const row of rows) {
@@ -652,9 +681,9 @@ export async function measureMassLabelingSmokeV1(args: {
     const nearHalf = topicProbabilities.length ? topicProbabilities.filter(p=>p>=0.49&&p<=0.51).length/topicProbabilities.length : 0;
     const metrics = {contract_version:"mass-labeling-smoke-metrics-v1",root_count:expected,error_roots:errors,
       positive_roots:positive,intermediate_roots:intermediate,no_topic_roots:noTopic,
-      error_fraction:errors/expected,intermediate_fraction:intermediate/expected,
+      error_fraction:errors/over,intermediate_fraction:intermediate/over,
       near_half_topic_probability_fraction:nearHalf,questions:distributions(byQuestion),topics:distributions(byTopic),
-      technical_failure:errors/expected>0.02 || intermediate/expected>0.4 || nearHalf>=0.95};
+      technical_failure:errors/over>0.02 || intermediate/over>0.4 || nearHalf>=0.95};
     const metricsDigest = digest(metrics);
     await client.query("UPDATE signal_mass_labeling_runs SET smoke_metrics=$2::jsonb,smoke_metrics_digest=$3 WHERE run_id=$1",
       [args.run_id, JSON.stringify(metrics), metricsDigest]);

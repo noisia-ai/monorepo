@@ -1,6 +1,6 @@
 import {verifySignalWorkspaceMassLabelingGlobalReceiptRecoveryWithClientV1,type SignalWorkspaceMassLabelingOperatorReceiptRecoveryV1} from "./signal-mass-labeling-global-recovery";
 import {verifyMassLabelingPlacementRepairWithClientV1,type MassLabelingPlacementRepairArtifactV1} from "./signal-mass-labeling-placement-repair";
-import { previewMassLabelingExtensionV1 } from "./signal-mass-labeling-extension";
+import { latestMassLabelingFamilyMapIdV1, previewMassLabelingExtensionV1 } from "./signal-mass-labeling-extension";
 import {estimateMassLabelingProductV2,loadMassLabelingPendingInputV1,loadMassLabelingProductEstimateWithClientV2} from "./signal-mass-labeling-product-estimate";
 import type { PoolClient } from "pg";
 import { createHash, randomUUID } from "node:crypto";
@@ -148,7 +148,10 @@ export async function loadMassLabelingProductStatusV2(args: {
     if(map&&!run&&configuration)estimate=await loadMassLabelingProductEstimateWithClientV2(client,{workspace_id:args.workspace_id,map_id:map.id,configuration});
     // A load arrived after the map the brand is served from was made, and no map holds it yet: what adding it would
     // do, and what classifying the new mentions is estimated to cost. Shown before anybody asks for it.
-    const preview = map && selected_map_id === map.id ? await previewMassLabelingExtensionV1(client, { workspace_id: args.workspace_id, map_id: map.id }) : null;
+    // It is said of the last map of the family, the one a load would extend: usually the map the brand is served from,
+    // and the extension still being classified when a second load arrives before that is done.
+    const preview = selected_map_id ? await previewMassLabelingExtensionV1(client, { workspace_id: args.workspace_id,
+      map_id: await latestMassLabelingFamilyMapIdV1(client, { workspace_id: args.workspace_id, map_id: selected_map_id }) }) : null;
     const new_data = preview ? { ...preview, estimated_micro_usd: preview.pending !== null && preview.pending_characters !== null && configuration
       ? estimateMassLabelingProductV2({ roots: preview.pending, characters: preview.pending_characters }, configuration) : null } : null;
     // A run that stopped at its ceiling is paused, not failed: it says what it has spent and what is estimated to be left.
@@ -225,20 +228,25 @@ export async function applyMassLabelingEditorialLexiconV1(args: {
 
 /**
  * Publish a completed product map. The first one of a brand becomes its map with every topic chosen; later analyst
- * selections own revision changes. A map that extends the brand's map takes its place when its classification is
+ * selections own revision changes. A map that extends the brand's map (or an extension of it) takes its place when its classification is
  * complete, with the topics the brand had chosen: until then the brand is served from the map before, and from then on
  * from the one that holds the new load. Any other completed map is left for a person to choose.
  */
 export async function publishMassLabelingProductResultV2(args: { database: LabelingDatabaseV1; run_id: string }) {
   const publication = await transaction(args.database, async client => {
-    const run = (await client.query<{ workspace_id: string; actor_user_id: string; map_id: string; extends_map_id: string | null; topic_keys: string[];
-      selected_map_id: string | null; selected_revision: number | null; selected_topic_keys: string[] | null }>(`SELECT run.workspace_id,run.actor_user_id,mass.map_id,map.extends_map_id,
+    const run = (await client.query<{ workspace_id: string; actor_user_id: string; map_id: string; takes_over: boolean; topic_keys: string[];
+      selected_map_id: string | null; selected_revision: number | null; selected_topic_keys: string[] | null }>(`SELECT run.workspace_id,run.actor_user_id,mass.map_id,
+      -- The map extends another, and the map the brand is served from is an earlier one of its family: the one it
+      -- extends, or one before it when a load arrived while the extension of the load before was being classified.
+      (map.extends_map_id IS NOT NULL AND chosen.id IS NOT NULL AND COALESCE(chosen.family_map_id,chosen.id)=COALESCE(map.family_map_id,map.id)
+        AND chosen.input_revision<map.input_revision) takes_over,
       ARRAY(SELECT value->>'topic_key' FROM jsonb_array_elements(map.catalog) value ORDER BY value->>'topic_key') topic_keys,
       selection.map_id selected_map_id,selection.revision selected_revision,selection.selected_topic_keys
       FROM signal_labeling_runs run JOIN signal_labeler_versions labeler ON labeler.id=run.labeler_version_id
       JOIN signal_mass_labeling_runs mass ON mass.run_id=run.id AND mass.workspace_id=run.workspace_id
       JOIN signal_mass_labeling_maps map ON map.id=mass.map_id AND map.workspace_id=run.workspace_id
       LEFT JOIN signal_mass_labeling_selections selection ON selection.workspace_id=run.workspace_id
+      LEFT JOIN signal_mass_labeling_maps chosen ON chosen.workspace_id=selection.workspace_id AND chosen.id=selection.map_id
       WHERE run.id=$1 AND run.status='completed' AND mass.smoke_root_limit IS NULL
         AND labeler.identity#>>'{params,request_version}'='mass-labeling-jev-v2'`, [args.run_id])).rows[0];
     return run ?? null;
@@ -249,8 +257,14 @@ export async function publishMassLabelingProductResultV2(args: { database: Label
     await selectMassLabelingTopicsV1({ ...access, topic_keys: publication.topic_keys, expected_revision: 0 });
     return { published: true };
   }
-  if (publication.extends_map_id !== null && publication.selected_map_id === publication.extends_map_id) {
-    await selectMassLabelingTopicsV1({ ...access, topic_keys: publication.selected_topic_keys ?? [], expected_revision: publication.selected_revision ?? 0 });
+  if (publication.takes_over) {
+    try { await selectMassLabelingTopicsV1({ ...access, topic_keys: publication.selected_topic_keys ?? [], expected_revision: publication.selected_revision ?? 0 }); }
+    catch (error) {
+      // Another load arrived before this one was done: this map is no longer the one of today's corpus and will never
+      // be the brand's. The next extension starts from it and takes over what it holds; there is nothing to try again.
+      if (error instanceof SignalLabelingError && error.code === "mass_labeling_map_stale") return { published: false, behind: true };
+      throw error;
+    }
     return { published: true, extended: true };
   }
   return { published: false };

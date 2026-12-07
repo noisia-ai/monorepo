@@ -11,7 +11,7 @@ const row = (id: string, extra: Record<string, unknown> = {}) => ({ id, source_e
   embedding_config_digest: `sha256:${"e".repeat(64)}`, map_digest: `sha256:${id.slice(-2).repeat(32)}`, entity_context_digest: `sha256:${"7".repeat(64)}`, assignments_artifact_id: "00000000-0000-4000-8000-0000000000a1",
   assignments_digest: `sha256:${"a".repeat(64)}`, consolidation_artifact_id: "00000000-0000-4000-8000-0000000000a2", consolidation_digest: `sha256:${"c".repeat(64)}`,
   catalog, root_count: 12_000, extends_map_id: null, family_map_id: null, extension: null, ...extra });
-type Options = { selected?: string | null; maps?: Record<string, ReturnType<typeof row>>; done?: ReturnType<typeof row> | null; revision?: string; busy?: boolean; prepared?: boolean;
+type Options = { selected?: string | null; maps?: Record<string, ReturnType<typeof row>>; latest?: string; classifying?: boolean; revision?: string; busy?: boolean; prepared?: boolean;
   counts?: { copied: number; changed: number; retired: number; fresh: number }; chunks?: { expected: number; held: number; roots: number }; copies?: number[];
   written?: { items: number; last: number }; carry?: { results: number; interests: number }; results?: number[]; interests?: number[]; role?: string };
 /** A database where an internal administrator asks, the brand listens on `selected`, and the corpus is at `revision`. */
@@ -27,7 +27,9 @@ function fake(options: Options = {}) {
     if (sql.includes("FROM signal_workspace_features")) return { rows: [{ enabled: true }] };
     if (sql.includes("FROM signal_mass_labeling_selections WHERE workspace_id=$1")) return { rows: options.selected === null ? [] : [{ map_id: options.selected ?? first }] };
     if (sql.includes("FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2")) return { rows: maps[params[1] as string] ? [maps[params[1] as string]] : [] };
-    if (sql.includes("FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND extends_map_id=$2")) return { rows: options.done ? [options.done] : [] };
+    // The last map of the family: the chosen one unless a test says a later one exists.
+    if (sql.includes("FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND (id=$2 OR family_map_id=$2)")) return { rows: [maps[options.latest ?? options.selected ?? first]] };
+    if (sql.includes("FROM signal_mass_labeling_runs mass JOIN signal_labeling_runs run ON run.id=mass.run_id AND run.workspace_id=mass.workspace_id")) return { rows: options.classifying ? [{}] : [] };
     if (sql.includes("FROM signal_corpus_preparation_input_state")) return { rows: [{ input_revision: options.revision ?? "11" }] };
     if (sql.includes("FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running')")) return { rows: options.busy ? [{}] : [] };
     if (sql.includes("FROM signal_corpus_preparation_runs")) return { rows: options.prepared === false ? [] : [{ id: preparation }] };
@@ -167,10 +169,25 @@ test("a family goes on: the next load extends the extension, and the new mention
 });
 
 test("asking again for the same revision finds the extension already made and changes nothing", async () => {
+  // The brand is still served from the first map; its extension for today's corpus exists and is being classified.
   const done = row(second, { input_revision: "11", extends_map_id: first, family_map_id: first, root_count: 14_996, extension: { copied: 11_990 } });
-  const made = fake({ done }), result = await extendMassLabelingMapV1(made.args);
-  assert.deepEqual([result.map_id, result.replayed, result.root_count, result.extension], [second, true, 14_996, { copied: 11_990 }]);
+  const made = fake({ maps: { [first]: row(first), [second]: done }, latest: second }), result = await extendMassLabelingMapV1(made.args);
+  assert.deepEqual([result.map_id, result.extends_map_id, result.family_map_id, result.replayed, result.root_count, result.extension], [second, first, first, true, 14_996, { copied: 11_990 }]);
   assert.equal(made.calls.some(call => /^(INSERT|UPDATE|DELETE|CREATE)/u.test(call.sql)), false);
+});
+
+test("a load that arrives while the extension of the load before is still being classified extends that extension", async () => {
+  // Served from the first map (revision 10); its extension holds the load of revision 11; the corpus is at 12.
+  const pending = row(second, { input_revision: "11", extends_map_id: first, family_map_id: first, root_count: 14_996, extension: {} });
+  const made = fake({ maps: { [first]: row(first), [second]: pending }, latest: second, revision: "12" }), result = await extendMassLabelingMapV1(made.args);
+  // So what the earlier load brought, and whatever of it was classified, is copied instead of being paid for again.
+  assert.deepEqual([result.extends_map_id, result.family_map_id, result.replayed, result.extension.from_input_revision, result.extension.input_revision], [second, first, false, "11", "12"]);
+  assert.deepEqual(made.calls.find(call => call.sql.includes("(id=$2 OR family_map_id=$2)"))!.params, [workspace, first]);
+  assert.match(made.calls.find(call => call.sql.includes("(id=$2 OR family_map_id=$2)"))!.sql, /ORDER BY input_revision DESC,created_at DESC,id DESC LIMIT 1/u);
+  assert.equal(find(made.calls, "CREATE TEMP TABLE mass_chunks")!.params[3], second, "new against the extension, not against the map the brand is served from");
+  assert.deepEqual(made.calls.filter(call => call.sql.startsWith("INSERT INTO signal_mass_labeling_results")).map(call => call.params[1]), [second, second, second]);
+  // While a pass is still writing on that extension the load waits: its results would be left behind.
+  await refused({ maps: { [first]: row(first), [second]: pending }, latest: second, revision: "12", classifying: true }, "mass_labeling_run_active");
 });
 
 test("a load with nothing new still gives the corpus of today its map: every mention is copied and none is scored", async () => {
@@ -208,5 +225,6 @@ test("an extended map counts as the map of today's corpus although its topics ca
   const source = readFileSync(new URL("./signal-mass-labeling.ts", import.meta.url), "utf8");
   assert.ok(source.includes(`MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1 = "engine.status='ready' AND (engine.preparation_run_id=map.preparation_run_id OR map.extends_map_id IS NOT NULL)"`));
   // Said once, and read by every place that asks whether a map can still be used.
-  assert.ok(source.split("${MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1}").length >= 2);
+  // `mapCurrent`, and the read that tells a map that is only behind the corpus from one that is out of date.
+  assert.equal(source.split("${MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1}").length, 3);
 });

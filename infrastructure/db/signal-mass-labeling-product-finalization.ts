@@ -44,8 +44,16 @@ export async function drainMassLabelingProductFinalizationV2(args: { database: L
         AND (mass.smoke_root_limit IS NOT NULL AND mass.smoke_metrics IS NULL
           OR mass.smoke_root_limit IS NULL AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_selections selection WHERE selection.workspace_id=run.workspace_id)
           OR mass.smoke_root_limit IS NULL AND EXISTS(SELECT 1 FROM signal_mass_labeling_maps map
-            JOIN signal_mass_labeling_selections selection ON selection.workspace_id=map.workspace_id AND selection.map_id=map.extends_map_id
-            WHERE map.workspace_id=run.workspace_id AND map.id=mass.map_id))
+            JOIN signal_mass_labeling_selections selection ON selection.workspace_id=map.workspace_id
+            JOIN signal_mass_labeling_maps chosen ON chosen.workspace_id=selection.workspace_id AND chosen.id=selection.map_id
+            WHERE map.workspace_id=run.workspace_id AND map.id=mass.map_id AND map.extends_map_id IS NOT NULL
+              AND COALESCE(chosen.family_map_id,chosen.id)=COALESCE(map.family_map_id,map.id) AND chosen.input_revision<map.input_revision))
+        -- An extension that another load left behind is never measured or published: the next extension took over
+        -- what it holds. Trying again every five minutes would go on for ever.
+        AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_maps behind
+          JOIN signal_corpus_preparation_input_state state ON state.workspace_id=behind.workspace_id
+          WHERE behind.workspace_id=run.workspace_id AND behind.id=mass.map_id AND behind.extends_map_id IS NOT NULL
+            AND state.input_revision>behind.input_revision)
       ORDER BY run.next_poll_at,run.created_at,run.id LIMIT 1 FOR UPDATE OF run SKIP LOCKED
     ) UPDATE signal_labeling_runs run SET next_poll_at=clock_timestamp()+interval '5 minutes',updated_at=clock_timestamp()
       FROM candidate WHERE run.id=candidate.id RETURNING run.id`)).rows[0]?.id;

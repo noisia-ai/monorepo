@@ -22,10 +22,26 @@ type FinalMap = { cycle_id: string; base_map_id: string; policy: SignalListening
   catalog: SignalListeningCatalogTopicV1[]; themes: SignalListeningThemeV1[];
   /** Topics folded into another one, by a person or by the last pass of the loop: source → the topic that holds its mentions now. */
   merged: Map<string, string> };
-/** The last finished discovery cycle of the brand, the merges its last pass asked for and the merges people made on its map. */
-async function finalMap(client: Queryable, workspace_id: string): Promise<FinalMap | null> {
-  const cycle = (await client.query<{ id: string; base_map_id: string; policy: SignalListeningCyclePolicyV1; completed_at: string }>(`SELECT id,base_map_id,policy,completed_at::text
-    FROM signal_listening_cycles WHERE workspace_id=$1 AND status='completed' ORDER BY completed_at DESC LIMIT 1`, [workspace_id])).rows[0];
+/**
+ * The last finished discovery cycle of the brand, the merges its last pass asked for and the merges people made on its map.
+ *
+ * The reviewed map is read over the mentions of one map of mentions (`base_map_id`). A new load extends that map, and
+ * the topics, their keys and the answers of every mention it already held are the same on the extension: the family
+ * shares its reviewed map. So it is read over the map the brand listens on today when that one is of the family of the
+ * map the loop ran on (the mentions the load brought are there, without a topic until they are asked), and over
+ * `on_map_id` when the caller names a map of that family (a study counts on the map it was made on). A map of another
+ * family is never read with this loop: then it is read over the map the loop ran on, as before.
+ */
+async function finalMap(client: Queryable, workspace_id: string, on_map_id: string | null = null): Promise<FinalMap | null> {
+  const cycle = (await client.query<{ id: string; base_map_id: string; policy: SignalListeningCyclePolicyV1; completed_at: string }>(`SELECT cycle.id,cycle.policy,cycle.completed_at::text,
+      CASE WHEN $2::uuid IS NULL THEN COALESCE((SELECT chosen.id FROM signal_mass_labeling_selections selection
+            JOIN signal_mass_labeling_maps chosen ON chosen.workspace_id=selection.workspace_id AND chosen.id=selection.map_id
+            WHERE selection.workspace_id=cycle.workspace_id AND COALESCE(chosen.family_map_id,chosen.id)=COALESCE(base.family_map_id,base.id)),cycle.base_map_id)
+        WHEN EXISTS(SELECT 1 FROM signal_mass_labeling_maps asked WHERE asked.workspace_id=cycle.workspace_id AND asked.id=$2::uuid
+            AND COALESCE(asked.family_map_id,asked.id)=COALESCE(base.family_map_id,base.id)) THEN $2::uuid
+        ELSE cycle.base_map_id END base_map_id
+    FROM signal_listening_cycles cycle JOIN signal_mass_labeling_maps base ON base.workspace_id=cycle.workspace_id AND base.id=cycle.base_map_id
+    WHERE cycle.workspace_id=$1 AND cycle.status='completed' ORDER BY cycle.completed_at DESC LIMIT 1`, [workspace_id, on_map_id])).rows[0];
   if (!cycle) return null;
   const round = (await client.query<{ id: string; round_no: number; catalog: SignalListeningCatalogTopicV1[]; themes: SignalListeningThemeV1[];
     closing: Array<{ stays?: unknown; folded?: unknown }> | null }>(
