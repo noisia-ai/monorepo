@@ -19,7 +19,7 @@ def misread(s, enc="cp1252"):
     return "".join(out)
 
 
-GOOD = ["vocês estão no patrocínio", "una canción del ñandú", "AliExpress — Lava-louças",
+GOOD = ["vocês estão no patrocínio", "una canción del ñandú", "Una tienda — Lava-louças",
         "😀 lo encontré", "привет мир", "ADIÓS, “amigo”", "€ 20 por la entrega"]
 
 
