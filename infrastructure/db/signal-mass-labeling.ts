@@ -611,13 +611,19 @@ export async function measureMassLabelingSmokeV1(args: {
     if (run.smoke_metrics) return {metrics: run.smoke_metrics, metrics_digest: run.smoke_metrics_digest, replayed: true};
     if (run.smoke_root_limit === null) fail("mass_labeling_smoke_not_configured");
     const map = await mapCurrent(client, args.workspace_id, run.map_id);
-    const rows = (await client.query<{root_id: string; status: string | null; candidates:Array<{topic_key:string}>;
+    const window = (await client.query<{root_id: string; status: string | null; run_id: string | null; candidates:Array<{topic_key:string}>;
       probabilities: Record<string,{type:string;noul?:number;probabilities?:Record<string,number>}> | null}>(
-      `SELECT item.root_id,item.candidates,result.status,result.probabilities FROM signal_mass_labeling_items item
+      `SELECT item.root_id,item.candidates,result.status,result.run_id,result.probabilities FROM signal_mass_labeling_items item
        LEFT JOIN signal_mass_labeling_results result ON result.map_id=item.map_id AND result.root_id=item.root_id
        WHERE item.map_id=$1 AND item.ordinal<=$2 ORDER BY item.ordinal`, [run.map_id, run.smoke_root_limit])).rows;
-    const expected = Math.min(1000, map.root_count);
+    // The measure is of what this pass asked. On a map that extends another, the first places can hold mentions that
+    // came classified (when the load brought fewer than a thousand): their results are another pass's, and counting
+    // them would thin out the failures of this one, so they are left out and the measure is over what is left.
+    const rows = map.extends_map_id ? window.filter(row => row.status === null || row.run_id === args.run_id) : window;
+    const expected = map.extends_map_id ? rows.length : Math.min(1000, map.root_count);
     if (rows.length !== expected || rows.some(row => row.status === null)) fail("mass_labeling_smoke_incomplete");
+    // Nothing of this pass in the first places: nothing failed there. The fractions are over one, never over none.
+    const over = Math.max(1, expected);
     const byQuestion = new Map<string,number[]>(), byTopic = new Map<string,number[]>();
     let errors = 0, positive = 0, intermediate = 0, noTopic = 0;
     for (const row of rows) {
@@ -652,9 +658,9 @@ export async function measureMassLabelingSmokeV1(args: {
     const nearHalf = topicProbabilities.length ? topicProbabilities.filter(p=>p>=0.49&&p<=0.51).length/topicProbabilities.length : 0;
     const metrics = {contract_version:"mass-labeling-smoke-metrics-v1",root_count:expected,error_roots:errors,
       positive_roots:positive,intermediate_roots:intermediate,no_topic_roots:noTopic,
-      error_fraction:errors/expected,intermediate_fraction:intermediate/expected,
+      error_fraction:errors/over,intermediate_fraction:intermediate/over,
       near_half_topic_probability_fraction:nearHalf,questions:distributions(byQuestion),topics:distributions(byTopic),
-      technical_failure:errors/expected>0.02 || intermediate/expected>0.4 || nearHalf>=0.95};
+      technical_failure:errors/over>0.02 || intermediate/over>0.4 || nearHalf>=0.95};
     const metricsDigest = digest(metrics);
     await client.query("UPDATE signal_mass_labeling_runs SET smoke_metrics=$2::jsonb,smoke_metrics_digest=$3 WHERE run_id=$1",
       [args.run_id, JSON.stringify(metrics), metricsDigest]);
