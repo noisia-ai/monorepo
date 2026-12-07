@@ -25,14 +25,26 @@ test("a pass asks only the mentions that have no result: on an extended map, the
 });
 
 test("the estimate of an extended map is of what is left to classify, and of a first map, of all of it", async () => {
-  const extended = client(sql => sql.includes("extends_map_id IS NOT NULL") ? [{}] : sql.includes("NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results") ? [{ roots: 3000, characters: "4500000" }] : undefined);
+  const extended = client(sql => sql.includes("(map.extends_map_id IS NOT NULL) extended") ? [{ extended: true, roots: 3000, characters: "9" }]
+    : sql.includes("NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results") ? [{ roots: 3000, characters: "4500000" }] : undefined);
   assert.deepEqual(await loadMassLabelingPendingInputV1(extended as never, { workspace_id: workspace, map_id: second }), { roots: 3000, characters: 4_500_000 });
   assert.equal(await loadMassLabelingProductEstimateWithClientV2(extended as never, { workspace_id: workspace, map_id: second, configuration }),
     estimateMassLabelingProductV2({ roots: 3000, characters: 4_500_000 }, configuration));
-  assert.equal(extended.calls.some(call => call.sql.includes("signal_mass_labeling_product_estimates")), false, "not the figure kept for the whole map");
-  const whole = client(sql => sql.includes("FROM signal_mass_labeling_product_estimates") ? [{ roots: 12_000, characters: "18000000" }] : undefined);
+  // Read live from what is pending, whatever size is kept for the map (here the kept one says 9 characters).
+  assert.equal(extended.calls.filter(call => call.sql.includes("NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results")).length, 2);
+  const whole = client(sql => sql.includes("(map.extends_map_id IS NOT NULL) extended") ? [{ extended: false, roots: 12_000, characters: "18000000" }] : undefined);
   assert.equal(await loadMassLabelingProductEstimateWithClientV2(whole as never, { workspace_id: workspace, map_id: first, configuration }),
     estimateMassLabelingProductV2({ roots: 12_000, characters: 18_000_000 }, configuration));
+  assert.equal(whole.calls.length, 1, "a first map whose size is kept is quoted with one statement");
+  assert.equal(whole.calls.some(call => call.sql.includes("length(item.candidates::text)")), false, "and without reading its mentions again");
+  // A first map nobody measured yet: its size is worked out once, kept, and read back.
+  let measured = false;
+  const fresh = client(sql => sql.includes("(map.extends_map_id IS NOT NULL) extended") ? [measured ? { extended: false, roots: 5, characters: "700" } : { extended: false, roots: null, characters: null }]
+    : sql.startsWith("INSERT INTO signal_mass_labeling_product_estimates") ? (measured = true, []) : undefined);
+  assert.equal(await loadMassLabelingProductEstimateWithClientV2(fresh as never, { workspace_id: workspace, map_id: first, configuration }), estimateMassLabelingProductV2({ roots: 5, characters: 700 }, configuration));
+  assert.equal(fresh.calls.length, 3);
+  // A map that does not exist is not quoted.
+  await assert.rejects(loadMassLabelingProductEstimateWithClientV2(client(() => undefined) as never, { workspace_id: workspace, map_id: first, configuration }), (error: { code?: string }) => error.code === "mass_labeling_map_unavailable");
   // Both requests of a pass count what is pending, and refuse when nothing is.
   for (const file of ["./signal-mass-labeling.ts", "./signal-mass-labeling-product.ts"]) {
     const source = readFileSync(new URL(file, import.meta.url), "utf8");
