@@ -118,7 +118,8 @@ def main(argv=None):
     if os.path.exists(cfg_path):
         with open(cfg_path, encoding="utf-8") as fh:
             cfg = json.load(fh)
-    out = a.out or tempfile.mkdtemp(prefix="qa-study-")
+    # The gates run with cwd=case: a relative --out has to mean the caller's folder for them too.
+    out = os.path.abspath(a.out) if a.out else tempfile.mkdtemp(prefix="qa-study-")
     os.makedirs(out, exist_ok=True)
     only = {x.strip() for x in a.only.split(",") if x.strip()}
     skip = cfg.get("skip", {})

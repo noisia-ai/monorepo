@@ -59,6 +59,20 @@ class Plan(unittest.TestCase):
         self.assertIn("FALTA", out.getvalue())
         self.assertIn("SALTA", out.getvalue())
 
+    def test_relative_out_is_the_callers_folder(self):
+        touch(os.path.join(self.case, "work", "qa.json"), json.dumps({"skip": {g: "prueba" for g in qs.GATES if g != "check-deck"}}))
+        with tempfile.TemporaryDirectory() as caller:
+            here = os.getcwd()
+            os.chdir(caller)
+            try:
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out):
+                    qs.main([self.index, "--out", "reports", "-q"])
+            finally:
+                os.chdir(here)
+            self.assertTrue(os.path.isdir(os.path.join(caller, "reports")))
+            self.assertIn(os.path.realpath(os.path.join(caller, "reports")), os.path.realpath(out.getvalue().split("medición en ")[-1].strip()))
+
     def test_verdict_line(self):
         self.assertEqual(qs.last_line("a\ncheck-x: 2 problema(s)\nQuita cada una."), "check-x: 2 problema(s)")
 
