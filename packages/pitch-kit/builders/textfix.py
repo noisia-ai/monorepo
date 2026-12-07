@@ -9,7 +9,7 @@ textfix.py: repara el mojibake de un export, UTF-8 leído como cp1252 o latin-1 
     python3 builders/textfix.py export.csv                  # cuenta filas con mojibake por columna
     python3 builders/textfix.py export.csv --fix limpio.csv [--cols Text,Title,Context]
 
-Una red trajo texto doblemente codificado en cerca de 0.75% de las menciones únicas de un estudio, y
+Una red trajo texto doblemente codificado en una fracción chica de las menciones de un estudio, y
 `check-quotes.py` no lo vio porque la fuente traía el mismo mojibake: la cita "estaba literal". Se
 repara en la fuente, nunca en la cita, y el export crudo no se toca: `--fix` escribe otro archivo, y
 en el ETL la versión reparada es un campo derivado (DATA.md §10).

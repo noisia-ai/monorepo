@@ -22,22 +22,22 @@
 - **Homónimos:** se lee la versión total antes de leer los totales. Cada `NOT` queda en
   `PROVENANCE_AND_CHANGELOG.md` con su conteo antes y después.
 - **La presencia de una empresa se mide buscando por la empresa**, nunca con una muestra por puesto
-  o por lugar.
+  o por lugar (`DATA.md` §2.8).
 - **La prensa que menciona la industria de paso** se etiqueta y se filtra; por omisión se muestra
   solo lo que trata del tema (la relevancia es un filtro, como el país).
 - **La conversación de servicio al cliente** (comentarios bajo los propios posts de una marca) se lee
-  aparte: es otra cosa que la reputación de la marca.
+  aparte: es otra cosa que la reputación de la marca (`DATA.md` §12).
 
 ## 3. Comparación
 
 - **Se dice qué se mide: presencia o reputación.** No son lo mismo y el título no las mezcla.
 - **El índice contra la media del set** marca "tema propio" cuando un tema es de una sola marca.
 - **Por grupo o modelo de negocio**, se calculan dos ponderaciones: el universo y una marca, un voto.
-  Al deck va solo lo que se sostiene con las dos.
-- **Solo se compara lo comparable**: el mismo portal, el mismo mercado, búsquedas por millón de
-  habitantes.
-- **Un porcentaje va con n efectiva de 20 o más**; lo que no llega va como "direccional" o como
-  lectura cualitativa (`DATA.md` §25). La n se usa para decidir, no se escribe en la slide.
+  Al deck va solo lo que se sostiene con las dos (`DATA.md` §18.6).
+- **Solo se compara lo comparable**: el mismo portal (`DATA.md` §2.8), el mismo mercado, búsquedas
+  por millón de habitantes.
+- **Un porcentaje va con n y n efectiva de Kish de 20 o más**, y sin una mención que pese más de 10%;
+  lo que no llega va como "direccional" o como lectura cualitativa (`DATA.md` §18.6). La n se usa para decidir, no se escribe en la slide.
 - **Un solo orden de marcas en todo el deck.**
 - **La comparación se nombra**: cada marca con su cifra, nunca "el resto" agregado.
 
