@@ -941,6 +941,235 @@
   "terms": "Precios en {{MONEDA}}, {{IMPUESTOS}}. Cada estudio incluye presentación en vivo, documento listo para decidir y rondas de Q&A.",
   "_client": true
  },
+ "connect_receive": {
+  "type": "engine",
+  "title": "Qué conectamos y qué recibes",
+  "sources_label": "Lo que conectamos",
+  "sources": [
+   {
+    "name": "{{FUENTE}}",
+    "icon": "database"
+   },
+   {
+    "name": "{{FUENTE}}",
+    "icon": "globe"
+   },
+   {
+    "name": "{{FUENTE}}",
+    "icon": "chat-lines"
+   }
+  ],
+  "brain_title": "Lo que hace Noisia",
+  "brain_text": "{{QUE_HACE_NOISIA_CON_ESO}}",
+  "methods": [],
+  "impact_label": "Lo que recibes",
+  "impacts": [
+   {
+    "icon": "reports",
+    "text": "{{ENTREGABLE}}"
+   },
+   {
+    "icon": "bell-notification",
+    "text": "{{ENTREGABLE}}"
+   },
+   {
+    "icon": "presentation",
+    "text": "{{ENTREGABLE}}"
+   }
+  ],
+  "_client": true
+ },
+ "team_flow": {
+  "type": "flow",
+  "title": "Cómo lo usa tu equipo",
+  "nodes": [
+   {
+    "icon": "send",
+    "name": "{{PASO}}",
+    "text": "{{QUE_PASA}}"
+   },
+   {
+    "icon": "chat-lines",
+    "name": "{{PASO}}",
+    "text": "{{QUE_PASA}}"
+   },
+   {
+    "icon": "user-badge-check",
+    "name": "{{PASO}}",
+    "text": "{{QUE_PASA}}"
+   },
+   {
+    "icon": "reports",
+    "name": "{{PASO}}",
+    "text": "{{QUE_PASA}}"
+   }
+  ],
+  "highlight": [
+   3
+  ],
+  "band": "{{QUIEN_REVISA_Y_EN_CUANTO_TIEMPO}}",
+  "band_icon": "shield-check",
+  "_client": true
+ },
+ "screens": {
+  "type": "screens",
+  "title": "Cómo se ve",
+  "panels": [
+   {
+    "kind": "list",
+    "name": "{{PANTALLA}}",
+    "text": "{{PARA_QUE_SIRVE}}",
+    "rows": [
+     "En curso",
+     "En revisión",
+     "Entregado"
+    ]
+   },
+   {
+    "kind": "chat",
+    "name": "{{PANTALLA}}",
+    "text": "{{PARA_QUE_SIRVE}}",
+    "questions": [
+     "¿Qué decisión vas a tomar?",
+     "¿Para cuándo lo necesitas?",
+     "¿Qué marcas comparamos?"
+    ]
+   },
+   {
+    "kind": "chart",
+    "name": "{{PANTALLA}}",
+    "text": "{{PARA_QUE_SIRVE}}"
+   }
+  ],
+  "_client": true
+ },
+ "tech_goal": {
+  "type": "spectrum",
+  "title": "La meta técnica",
+  "lead": "{{QUE_SE_CLASIFICA_Y_PARA_QUE}}",
+  "list": [
+   "{{QUE_RECIBES}}",
+   "{{QUE_RECIBES}}"
+  ],
+  "bands": [
+   {
+    "name": "{{BANDA}}",
+    "text": "{{QUE_SIGNIFICA}}"
+   },
+   {
+    "name": "{{BANDA}}",
+    "text": "{{QUE_SIGNIFICA}}"
+   },
+   {
+    "name": "{{BANDA}}",
+    "text": "{{QUE_SIGNIFICA}}"
+   }
+  ],
+  "goal": {
+   "label": "Meta a confirmar en el piloto",
+   "value": "Acierto objetivo: XX %",
+   "text": "El piloto mide el acierto real con tus datos. La meta del servicio se fija con ese resultado."
+  },
+  "_client": true
+ },
+ "roadmap": {
+  "type": "roadmap",
+  "title": "Calendario por etapas",
+  "stages": [
+   {
+    "when": "{{FECHA}}",
+    "name": "Piloto",
+    "lead": "{{QUE_SE_PRUEBA}}",
+    "items": [
+     "{{INCLUYE}}",
+     "{{INCLUYE}}"
+    ]
+   },
+   {
+    "when": "{{FECHA}}",
+    "name": "Crecimiento",
+    "lead": "{{QUE_SE_SUMA}}",
+    "items": [
+     "{{INCLUYE}}",
+     "{{INCLUYE}}"
+    ]
+   },
+   {
+    "when": "{{FECHA}}",
+    "name": "Servicio completo",
+    "lead": "{{COMO_QUEDA}}",
+    "items": [
+     "{{INCLUYE}}",
+     "{{INCLUYE}}"
+    ]
+   }
+  ],
+  "note": "Fechas orientativas. Corren desde que tengamos los accesos de tu equipo: {{ACCESOS}}.",
+  "_client": true
+ },
+ "investment_pilot": {
+  "type": "investment",
+  "title": "Inversión",
+  "rows": [
+   {
+    "name": "Piloto",
+    "text": "{{IMPLEMENTACION}} de implementación y {{PRUEBA}} de prueba. Hasta {{TOPE}} entregables. Sin costo: {{SIN_COSTO}}. Licencia de datos: {{LICENCIA}}.",
+    "price": "XXX",
+    "unit": "{{MONEDA}} + impuestos · pago completo al arrancar"
+   },
+   {
+    "name": "Formato nuevo de reporte",
+    "text": "El diseño de cada formato nuevo. Los reportes de ese formato no se cobran uno por uno.",
+    "price": "XXX",
+    "unit": "{{MONEDA}} + impuestos · por formato"
+   },
+   {
+    "name": "Servicio continuo",
+    "text": "Lo que sigue al piloto, con lo que el piloto enseñe.",
+    "price": "Por definir",
+    "unit": "tras el piloto"
+   }
+  ],
+  "excluded_label": "Qué no incluye",
+  "excluded": [
+   "Entregables por encima del tope del piloto",
+   "Formatos de reporte que no estén arriba",
+   "La operación de canales y la publicación de contenido"
+  ],
+  "terms": "Precios en {{MONEDA}}, {{IMPUESTOS}}. El piloto se paga completo al arrancar.",
+  "_client": true
+ },
+ "steps_pilot": {
+  "type": "steps",
+  "title": "Cómo empezamos",
+  "steps": [
+   {
+    "name": "Arranque",
+    "text": "Confirmamos el alcance y el calendario del piloto."
+   },
+   {
+    "name": "Accesos",
+    "text": "Tu equipo nos da {{ACCESOS}}. Las fechas corren desde aquí."
+   },
+   {
+    "name": "Implementación",
+    "text": "{{IMPLEMENTACION}} para dejar todo conectado y probado."
+   },
+   {
+    "name": "Piloto",
+    "text": "{{PRUEBA}} de uso real, con una revisión a la mitad y otra al cierre."
+   }
+  ],
+  "note": "Al cierre del piloto revisamos juntos los resultados y definimos el servicio continuo.",
+  "_client": true
+ },
+ "closing_pilot": {
+  "type": "closing",
+  "title": "Empecemos por el **piloto**.",
+  "subtitle": "Lo probamos con tu equipo y crecemos con lo que funcione.",
+  "cta": "Confirmemos el arranque",
+  "contact": "{{FIRMA}} · {{EMAIL}} · www.noisia.ai"
+ },
  "sample": {
   "type": "sample",
   "eyebrow_icon": "open-book",

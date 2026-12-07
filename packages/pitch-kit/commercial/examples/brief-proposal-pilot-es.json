@@ -1,0 +1,275 @@
+{
+ "deliverable": "proposal_pilot",
+ "lang": "es",
+ "mode": "send",
+ "vars": {
+  "CLIENTE": "Café Aurora",
+  "MERCADO": "México",
+  "FECHA": "Diciembre 2026",
+  "MONEDA": "MXN",
+  "IMPUESTOS": "más IVA"
+ },
+ "include": [
+  "tech_goal"
+ ],
+ "slides": {
+  "cover_client": {
+   "title": "Cada lanzamiento con su **lectura** a tiempo",
+   "subtitle": "Un servicio de reportes a pedido para el equipo de marketing de Café Aurora, que arranca con un piloto."
+  },
+  "understood": {
+   "question": "¿Cómo sabe el equipo, en días y no en meses, si un lanzamiento está funcionando?",
+   "decisions": [
+    {
+     "name": "Qué corregir en la campaña",
+     "text": "Mientras todavía hay presupuesto para moverla."
+    },
+    {
+     "name": "Qué bebida pasa a menú fijo",
+     "text": "Con la lectura de las primeras semanas, ciudad por ciudad."
+    },
+    {
+     "name": "Qué contarle a dirección",
+     "text": "Un reporte que se presenta tal cual o se exporta a PDF."
+    }
+   ]
+  },
+  "formats": {
+   "title": "Formatos para Café Aurora",
+   "items": [
+    {
+     "kicker": "A pedido",
+     "name": "Pulso de lanzamiento",
+     "text": "Qué se dice de la bebida nueva en sus primeras semanas, dónde y qué ajustar.",
+     "meta": [
+      {
+       "label": "Entregable",
+       "value": "Reporte interactivo · PDF"
+      },
+      {
+       "label": "Tiempo de entrega",
+       "value": "3 a 5 días hábiles por pedido"
+      }
+     ]
+    },
+    {
+     "kicker": "A pedido",
+     "name": "Lectura de campaña",
+     "text": "Cómo se recibió una campaña: qué mensaje pegó, cuál no y en qué canal.",
+     "meta": [
+      {
+       "label": "Entregable",
+       "value": "Reporte interactivo · PDF"
+      },
+      {
+       "label": "Tiempo de entrega",
+       "value": "3 a 5 días hábiles por pedido"
+      }
+     ]
+    },
+    {
+     "kicker": "Mensual",
+     "name": "Radar de temporada",
+     "text": "Qué se viene en bebidas frías y calientes antes de planear la siguiente temporada.",
+     "meta": [
+      {
+       "label": "Entregable",
+       "value": "Radar de tendencias"
+      },
+      {
+       "label": "Frecuencia",
+       "value": "Mensual"
+      }
+     ]
+    }
+   ]
+  },
+  "connect_receive": {
+   "sources": [
+    {
+     "name": "Redes sociales y videos",
+     "brands": [
+      "instagram",
+      "tiktok",
+      "facebook",
+      "youtube"
+     ]
+    },
+    {
+     "name": "Reseñas de sucursales",
+     "brands": [
+      "googlemaps"
+     ]
+    },
+    {
+     "name": "Las encuestas de tu equipo, cuando las compartes",
+     "icon": "database"
+    }
+   ],
+   "brain_text": "Lee la conversación de cada lanzamiento, la ordena con tus preguntas y un analista la revisa antes de entregarla.",
+   "impacts": [
+    {
+     "icon": "reports",
+     "text": "Un reporte interactivo por pedido, exportable a PDF"
+    },
+    {
+     "icon": "bell-notification",
+     "text": "Un aviso cuando algo crece fuera de lo normal"
+    },
+    {
+     "icon": "presentation",
+     "text": "Una presentación en vivo al cierre de cada lanzamiento"
+    }
+   ]
+  },
+  "team_flow": {
+   "nodes": [
+    {
+     "icon": "send",
+     "name": "Pide",
+     "text": "Abre una solicitud desde su tablero en un par de minutos."
+    },
+    {
+     "icon": "chat-lines",
+     "name": "Responde el brief",
+     "text": "Un asistente le pregunta lo que hace falta: decisión, fecha y marcas."
+    },
+    {
+     "icon": "user-badge-check",
+     "name": "Revisamos",
+     "text": "Un analista arma la lectura y la revisa antes de entregarla."
+    },
+    {
+     "icon": "reports",
+     "name": "Recibe",
+     "text": "El reporte llega en el plazo acordado, listo para presentar."
+    }
+   ],
+   "band": "Pedir toma minutos. El reporte llega en el plazo acordado, siempre revisado por un analista."
+  },
+  "screens": {
+   "panels": [
+    {
+     "kind": "list",
+     "name": "Tablero de solicitudes",
+     "text": "Cada pedido con su estado, a la vista de todo el equipo."
+    },
+    {
+     "kind": "chat",
+     "name": "Asistente de brief",
+     "text": "Pregunta lo necesario para que el pedido salga bien a la primera."
+    },
+    {
+     "kind": "chart",
+     "name": "Reporte interactivo",
+     "text": "Se explora en pantalla y se exporta a PDF.",
+     "brands": [
+      "instagram",
+      "tiktok",
+      "youtube"
+     ]
+    }
+   ]
+  },
+  "tech_goal": {
+   "lead": "Cada mención se clasifica según si habla del lanzamiento o de otra cosa, para que el reporte lea solo lo que importa.",
+   "list": [
+    "Lo que habla del lanzamiento entra al reporte",
+    "Lo ambiguo lo revisa un analista antes de decidir"
+   ],
+   "bands": [
+    {
+     "name": "Habla del lanzamiento",
+     "text": "Entra al reporte"
+    },
+    {
+     "name": "Ambigua",
+     "text": "La revisa un analista"
+    },
+    {
+     "name": "Otra cosa",
+     "text": "Queda fuera"
+    }
+   ],
+   "band_icons": [
+    "check-circle",
+    "help-circle",
+    "xmark-circle"
+   ]
+  },
+  "roadmap": {
+   "stages": [
+    {
+     "when": "Enero a marzo",
+     "name": "Piloto",
+     "lead": "El servicio completo con un lanzamiento real.",
+     "items": [
+      "Tablero de solicitudes",
+      "Pulso de lanzamiento",
+      "Hasta 4 reportes"
+     ]
+    },
+    {
+     "when": "Abril a junio",
+     "name": "Crecimiento",
+     "lead": "Más formatos y más equipos pidiendo.",
+     "items": [
+      "Asistente de brief",
+      "Lectura de campaña",
+      "Avisos"
+     ]
+    },
+    {
+     "when": "Desde julio",
+     "name": "Servicio completo",
+     "lead": "Todo el calendario de lanzamientos.",
+     "items": [
+      "Reporte interactivo con PDF",
+      "Radar de temporada",
+      "Formatos nuevos a pedido"
+     ]
+    }
+   ],
+   "note": "Fechas orientativas. Corren desde que tengamos los accesos de tu equipo: las cuentas de la marca y las encuestas que quieras sumar."
+  },
+  "investment_pilot": {
+   "rows": [
+    {
+     "name": "Piloto",
+     "text": "3 semanas de implementación y 2 meses de prueba. Hasta 4 reportes. Sin costo: el tablero y el asistente. Licencia de datos: incluida.",
+     "price": "XXX",
+     "unit": "MXN + IVA · pago completo al arrancar"
+    },
+    {
+     "name": "Formato nuevo de reporte",
+     "text": "El diseño de cada formato nuevo. Los reportes de ese formato no se cobran uno por uno.",
+     "price": "XXX",
+     "unit": "MXN + IVA · por formato"
+    },
+    {
+     "name": "Servicio continuo"
+    }
+   ]
+  },
+  "steps_pilot": {
+   "steps": [
+    {
+     "name": "Arranque",
+     "text": "Confirmamos el alcance y el calendario del piloto."
+    },
+    {
+     "name": "Accesos",
+     "text": "Tu equipo nos da las cuentas de la marca. Las fechas corren desde aquí."
+    },
+    {
+     "name": "Implementación",
+     "text": "3 semanas para dejar todo conectado y probado."
+    },
+    {
+     "name": "Piloto",
+     "text": "2 meses de uso real, con una revisión a la mitad y otra al cierre."
+    }
+   ]
+  }
+ }
+}

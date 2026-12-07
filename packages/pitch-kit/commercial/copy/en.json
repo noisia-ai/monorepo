@@ -941,6 +941,235 @@
   "terms": "Prices in {{CURRENCY}}, {{TAXES}}. Every study includes a live presentation, a decision-ready document and Q&A rounds.",
   "_client": true
  },
+ "connect_receive": {
+  "type": "engine",
+  "title": "What we connect and what you receive",
+  "sources_label": "What we connect",
+  "sources": [
+   {
+    "name": "{{SOURCE}}",
+    "icon": "database"
+   },
+   {
+    "name": "{{SOURCE}}",
+    "icon": "globe"
+   },
+   {
+    "name": "{{SOURCE}}",
+    "icon": "chat-lines"
+   }
+  ],
+  "brain_title": "What Noisia does",
+  "brain_text": "{{WHAT_NOISIA_DOES_WITH_IT}}",
+  "methods": [],
+  "impact_label": "What you receive",
+  "impacts": [
+   {
+    "icon": "reports",
+    "text": "{{DELIVERABLE}}"
+   },
+   {
+    "icon": "bell-notification",
+    "text": "{{DELIVERABLE}}"
+   },
+   {
+    "icon": "presentation",
+    "text": "{{DELIVERABLE}}"
+   }
+  ],
+  "_client": true
+ },
+ "team_flow": {
+  "type": "flow",
+  "title": "How your team uses it",
+  "nodes": [
+   {
+    "icon": "send",
+    "name": "{{STEP}}",
+    "text": "{{WHAT_HAPPENS}}"
+   },
+   {
+    "icon": "chat-lines",
+    "name": "{{STEP}}",
+    "text": "{{WHAT_HAPPENS}}"
+   },
+   {
+    "icon": "user-badge-check",
+    "name": "{{STEP}}",
+    "text": "{{WHAT_HAPPENS}}"
+   },
+   {
+    "icon": "reports",
+    "name": "{{STEP}}",
+    "text": "{{WHAT_HAPPENS}}"
+   }
+  ],
+  "highlight": [
+   3
+  ],
+  "band": "{{WHO_REVIEWS_AND_HOW_LONG}}",
+  "band_icon": "shield-check",
+  "_client": true
+ },
+ "screens": {
+  "type": "screens",
+  "title": "What it looks like",
+  "panels": [
+   {
+    "kind": "list",
+    "name": "{{SCREEN}}",
+    "text": "{{WHAT_IT_IS_FOR}}",
+    "rows": [
+     "In progress",
+     "In review",
+     "Delivered"
+    ]
+   },
+   {
+    "kind": "chat",
+    "name": "{{SCREEN}}",
+    "text": "{{WHAT_IT_IS_FOR}}",
+    "questions": [
+     "What decision will you make?",
+     "When do you need it?",
+     "Which brands do we compare?"
+    ]
+   },
+   {
+    "kind": "chart",
+    "name": "{{SCREEN}}",
+    "text": "{{WHAT_IT_IS_FOR}}"
+   }
+  ],
+  "_client": true
+ },
+ "tech_goal": {
+  "type": "spectrum",
+  "title": "The technical goal",
+  "lead": "{{WHAT_IS_CLASSIFIED_AND_WHY}}",
+  "list": [
+   "{{WHAT_YOU_GET}}",
+   "{{WHAT_YOU_GET}}"
+  ],
+  "bands": [
+   {
+    "name": "{{BAND}}",
+    "text": "{{WHAT_IT_MEANS}}"
+   },
+   {
+    "name": "{{BAND}}",
+    "text": "{{WHAT_IT_MEANS}}"
+   },
+   {
+    "name": "{{BAND}}",
+    "text": "{{WHAT_IT_MEANS}}"
+   }
+  ],
+  "goal": {
+   "label": "Goal to confirm in the pilot",
+   "value": "Target accuracy: XX %",
+   "text": "The pilot measures the real accuracy on your data. The service goal is set with that result."
+  },
+  "_client": true
+ },
+ "roadmap": {
+  "type": "roadmap",
+  "title": "Timeline by stage",
+  "stages": [
+   {
+    "when": "{{DATE}}",
+    "name": "Pilot",
+    "lead": "{{WHAT_WE_TEST}}",
+    "items": [
+     "{{INCLUDES}}",
+     "{{INCLUDES}}"
+    ]
+   },
+   {
+    "when": "{{DATE}}",
+    "name": "Growth",
+    "lead": "{{WHAT_WE_ADD}}",
+    "items": [
+     "{{INCLUDES}}",
+     "{{INCLUDES}}"
+    ]
+   },
+   {
+    "when": "{{DATE}}",
+    "name": "Full service",
+    "lead": "{{HOW_IT_ENDS_UP}}",
+    "items": [
+     "{{INCLUDES}}",
+     "{{INCLUDES}}"
+    ]
+   }
+  ],
+  "note": "Indicative dates. They start when we have your team's access: {{ACCESS}}.",
+  "_client": true
+ },
+ "investment_pilot": {
+  "type": "investment",
+  "title": "Investment",
+  "rows": [
+   {
+    "name": "Pilot",
+    "text": "{{SETUP}} of implementation and {{TRIAL}} of trial. Up to {{CAP}} deliverables. At no cost: {{NO_COST}}. Data licence: {{LICENCE}}.",
+    "price": "XXX",
+    "unit": "{{CURRENCY}} + taxes · paid in full at kickoff"
+   },
+   {
+    "name": "New report format",
+    "text": "The design of each new format. Reports in that format are not charged one by one.",
+    "price": "XXX",
+    "unit": "{{CURRENCY}} + taxes · per format"
+   },
+   {
+    "name": "Ongoing service",
+    "text": "What follows the pilot, shaped by what the pilot teaches us.",
+    "price": "To be defined",
+    "unit": "after the pilot"
+   }
+  ],
+  "excluded_label": "Not included",
+  "excluded": [
+   "Deliverables above the pilot cap",
+   "Report formats not listed here",
+   "Channel management and content publishing"
+  ],
+  "terms": "Prices in {{CURRENCY}}, {{TAXES}}. The pilot is paid in full at kickoff.",
+  "_client": true
+ },
+ "steps_pilot": {
+  "type": "steps",
+  "title": "How we get started",
+  "steps": [
+   {
+    "name": "Kickoff",
+    "text": "We confirm the pilot's scope and timeline."
+   },
+   {
+    "name": "Access",
+    "text": "Your team gives us {{ACCESS}}. Dates run from here."
+   },
+   {
+    "name": "Implementation",
+    "text": "{{SETUP}} to leave everything connected and tested."
+   },
+   {
+    "name": "Pilot",
+    "text": "{{TRIAL}} of real use, with a review halfway and another at the end."
+   }
+  ],
+  "note": "When the pilot ends we review the results together and define the ongoing service.",
+  "_client": true
+ },
+ "closing_pilot": {
+  "type": "closing",
+  "title": "Let's start with the **pilot**.",
+  "subtitle": "We test it with your team and grow with what works.",
+  "cta": "Let's confirm the kickoff",
+  "contact": "{{SIGNATURE}} · {{EMAIL}} · www.noisia.ai"
+ },
  "sample": {
   "type": "sample",
   "eyebrow_icon": "open-book",

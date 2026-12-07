@@ -716,6 +716,12 @@ class Deck:
         self.chrome(s)
         y = self.head(s, d)
         hh = 960 - y
+        if not d.get("methods"):
+            # no method chips (a proposal never names methods): three cards as tall as what they
+            # hold, centred, so the middle one is not two thirds empty
+            rows = max(len(d["sources"][:5]), len(d["impacts"][:4]))
+            hh = min(hh, max(440, 110 + rows * 130))
+            y += (960 - y - hh) / 2
         lw, mw, gap = 470, 640, 60
         rw = CONTENT_W - lw - mw - 2 * gap
         # sources
@@ -973,29 +979,56 @@ class Deck:
         return s
 
     def understood(self, d):
+        """The business question in a card sized to it, and the decisions it has to resolve.
+        The question is the slide: it runs at 56px and the card wraps it, so a short question
+        no longer leaves half a card empty. Card and decisions sit as one block, centred in the
+        space under the title. The decisions are plain text that reaches the right edge, so the
+        slide never takes a fragment that enters from there."""
         s = self.new(bg=self.content_bg(d), notes=d.get("notes"))
         self.chrome(s)
         y = self.head(s, d)
         lw = 820
-        self.box(s, PADX, y, lw, 960 - y, fill=TEAL_SOFT, line=None, radius=22)
-        self.text(s, PADX + 44, y + 40, lw - 88, 28, d.get("question_label", ""), 19, TEAL, bold=True, fit_box=False)
-        self.text(s, PADX + 44, y + 96, lw - 88, 960 - y - 140, d["question"], 46, INK, lh=1.16)
         rx = PADX + lw + 50
         rw = CONTENT_W - lw - 50
-        self.text(s, rx, y, rw, 28, d.get("decisions_label", ""), 19, TEAL, bold=True, fit_box=False)
-        decs = d["decisions"][:4]
-        dh = (960 - y - 50) / len(decs)
-        for i, dec in enumerate(decs):
-            dy = y + 50 + i * dh
+        q = d["question"]
+        qsize, _ = fit(q, lw - 88, 960 - y - 160, d.get("question_size", 56), 1.14, min_ratio=0.7)
+        qh = _lines(q, lw - 88, qsize) * qsize * 1.14
+        card_h = 96 + qh + 56
+        # each decision takes the height its text needs, with a floor so few decisions still breathe
+        rows = []
+        for dec in d["decisions"][:4]:
+            if isinstance(dec, dict):
+                det = self.detail(s, dec.get("text"))
+                nh = _lines(dec["name"], rw - 80, 24) * 24 * 1.25
+                th = _lines(det, rw - 80, 19) * 19 * 1.3 if det else 0
+                rows.append({"name": dec["name"], "det": det, "bold": True, "nh": nh, "th": th,
+                             "h": max(104, 22 + nh + (10 + th if th else 0) + 26)})
+            else:
+                nh = _lines(dec, rw - 80, 24) * 24 * 1.3
+                rows.append({"name": dec, "det": None, "bold": False, "nh": nh, "th": 0, "h": max(104, 18 + nh + 26)})
+        need = sum(r["h"] for r in rows)
+        if 50 + need > 960 - y:   # too many or too long: share the height that there is
+            for r in rows:
+                r["h"] *= (960 - y - 50) / need
+        dec_h = 50 + sum(r["h"] for r in rows)
+        card_h = min(max(card_h, 300), 960 - y)
+        top = y + max(0, (960 - y - max(card_h, dec_h)) / 2)
+        self.box(s, PADX, top, lw, card_h, fill=TEAL_SOFT, line=None, radius=22)
+        self.text(s, PADX + 44, top + 40, lw - 88, 28, d.get("question_label", ""), 19, TEAL, bold=True, fit_box=False)
+        self.text(s, PADX + 44, top + 96, lw - 88, card_h - 130, q, qsize, INK, lh=1.14, fit_box=False)
+        self.text(s, rx, top, rw, 28, d.get("decisions_label", ""), 19, TEAL, bold=True, fit_box=False)
+        dy = top + 50
+        for i, r in enumerate(rows):
             self.rule(s, rx, dy, rw)
             self.text(s, rx, dy + 18, 70, 50, f"{i+1:02d}", 34, TEAL, bold=True, fit_box=False)
-            if isinstance(dec, dict):
-                self.text(s, rx + 80, dy + 20, rw - 80, 36, dec["name"], 24, INK, bold=True)
-                det = self.detail(s, dec.get("text"))
-                if det:
-                    self.text(s, rx + 80, dy + 60, rw - 80, dh - 70, det, 19, FG2, lh=1.3)
+            if r["bold"]:
+                self.text(s, rx + 80, dy + 22, rw - 80, r["nh"] + 6, r["name"], 24, INK, bold=True, lh=1.25)
+                if r["det"]:
+                    self.text(s, rx + 80, dy + 32 + r["nh"], rw - 80, max(r["th"] + 6, r["h"] - r["nh"] - 58),
+                              r["det"], 19, FG2, lh=1.3)
             else:
-                self.text(s, rx + 80, dy + 16, rw - 80, dh - 30, dec, 24, INK, lh=1.3)
+                self.text(s, rx + 80, dy + 18, rw - 80, max(r["nh"] + 6, r["h"] - 36), r["name"], 24, INK, lh=1.3)
+            dy += r["h"]
         return s
 
     def formats(self, d):
@@ -1111,6 +1144,263 @@ class Deck:
             self.text(s, rx, 200, rw, rw * 9 / 16, {"es": "Portada del estudio de muestra",
                                                     "en": "Sample study cover"}[self.lang],
                       20, EDGE, align="c", anchor="m", fit_box=False)
+        return s
+
+    # ------------------------------------------------------------ a proposal with a pilot
+    # Four slides for a proposal that sells a service in stages (COMMERCIAL.md §4.5): how the
+    # client's team uses it, illustrative screens, the technical goal as a range, and the
+    # roadmap. They draw only with the primitives above, so they edit like every other slide.
+
+    def illustrative(self, s, right, y):
+        """The "Ilustrativo" label on a wireframe or diagram that shows no real data."""
+        lab = {"es": "Ilustrativo", "en": "Illustrative"}[self.lang]
+        w = len(lab) * 15 * 0.56 + 28
+        self.pill(s, right - w, y, lab, fill=WHITE, color=EDGE, size=15, padx=14, h=32)
+
+    def skeleton(self, s, x, y, w, h=14, fill=SKELETON):
+        """A grey bar that stands for text in a wireframe. Never a number, never a word."""
+        self.box(s, x, y, w, h, fill=fill, line=None, radius=h / 2)
+
+    def flow(self, d):
+        """How the service works, as a journey: round icon nodes on one line, name and a short
+        text under each, and an optional band under the whole flow (who reviews, how long).
+        The line runs centre to centre behind the nodes, so the flow never shows a gap."""
+        s = self.new(bg=self.content_bg(d), notes=d.get("notes"))
+        self.chrome(s)
+        y = self.head(s, d)
+        nodes = d["nodes"][:6]
+        n = len(nodes)
+        cw = CONTENT_W / n
+        size = 108 if n <= 5 else 92
+        texts = [self.detail(s, nd.get("text")) for nd in nodes]
+        nl = max(_lines(nd["name"], cw - 28, 28, True) for nd in nodes)
+        th = max(_lines(t or "", cw - 36, 20) for t in texts) * 20 * 1.4
+        band = d.get("band")
+        block = size + 30 + nl * 28 * 1.15 + 16 + th + (56 + 108 if band else 0)
+        cy = y + max(0, (960 - y - block) / 2)
+        centers = [PADX + cw * i + cw / 2 for i in range(n)]
+        hl = d.get("highlight", [])
+        self.rule(s, centers[0], cy + size / 2, centers[-1] - centers[0], BORDER2, 2)
+        for i, nd in enumerate(nodes):
+            cx, on = centers[i], i in hl
+            self.box(s, cx - size / 2, cy, size, size, fill=TEAL if on else TEAL_SOFT, line=None, shape="oval")
+            g = size * 0.48
+            self.icon(s, nd.get("icon", "sparks"), cx - g / 2, cy + size / 2 - g / 2, g, "white" if on else "teal")
+            if i < n - 1:
+                mx = (cx + centers[i + 1]) / 2
+                self.box(s, mx - 22, cy + size / 2 - 22, 44, 44, fill=WHITE, line=None, shape="oval")
+                self.icon(s, "nav-arrow-right", mx - 14, cy + size / 2 - 14, 28, "grey")
+            ty = cy + size + 30
+            self.text(s, cx - cw / 2 + 14, ty, cw - 28, nl * 28 * 1.15 + 6, nd["name"], 28, INK, bold=True,
+                      align="c", lh=1.15)
+            txt = texts[i]
+            if txt:
+                self.text(s, cx - cw / 2 + 18, ty + nl * 28 * 1.15 + 16, cw - 36, th + 10, txt, 20, FG2,
+                          align="c", lh=1.4)
+        if band:
+            by = cy + block - 108
+            self.box(s, PADX, by, CONTENT_W, 108, fill=TEAL_SOFT, line=None, radius=16)
+            self.icon(s, d.get("band_icon", "shield-check"), PADX + 34, by + 38, 32)
+            self.text(s, PADX + 90, by, CONTENT_W - 130, 108, band, 23, INK, anchor="m", lh=1.35)
+        return s
+
+    # the three wireframes a pilot usually needs to show: a board of requests, an assistant
+    # that asks for the brief, and the report or dashboard that comes out
+    def _screen_list(self, s, x, y, w, h, p):
+        btn = p.get("button") or {"es": "Nueva solicitud", "en": "New request"}[self.lang]
+        self.pill(s, x, y, btn, fill=TEAL, color=WHITE, size=17, padx=18, h=40)
+        rows = p.get("rows") or ["", "", ""]
+        ry = y + 64
+        rh = min(78, (h - 70) / len(rows))
+        for i, st in enumerate(rows):
+            self.box(s, x, ry, w, rh - 12, fill=WHITE, line=BORDER2, radius=12)
+            mid = ry + (rh - 12) / 2
+            self.icon(s, p.get("icon", "reports"), x + 18, mid - 12, 24, "grey")
+            self.skeleton(s, x + 56, mid - 14, w * 0.40, 12)
+            self.skeleton(s, x + 56, mid + 6, w * 0.24, 10, SKELETON_SOFT)
+            if st:
+                pw = len(st) * 15 * 0.56 + 24
+                self.pill(s, x + w - pw - 16, mid - 15, st, fill=TEAL_SOFT if i == 0 else SURFACE,
+                          color=TEAL if i == 0 else FG2, size=15, padx=12, h=30)
+            ry += rh
+
+    def _screen_chat(self, s, x, y, w, h, p):
+        qs = (p.get("questions") or ["", "", ""])[:4]
+        bh = (h - 10) / len(qs)
+        for i, q in enumerate(qs):
+            by = y + i * bh
+            qw = min(w * 0.84, len(q) * 17 * 0.53 + 40) if q else w * 0.6
+            self.box(s, x, by, qw, 48, fill=SURFACE, line=BORDER2, radius=16)
+            if q:
+                self.text(s, x + 18, by, qw - 30, 48, q, 17, FG, anchor="m", fit_box=False)
+            else:
+                self.skeleton(s, x + 18, by + 18, qw - 60, 12)
+            aw = w * (0.38 + 0.1 * (i % 2))
+            self.box(s, x + w - aw, by + 56, aw, 38, fill=TEAL_SOFT, line=None, radius=14)
+            self.skeleton(s, x + w - aw + 16, by + 69, aw - 60, 12, "bfe6e6")
+
+    def _screen_chart(self, s, x, y, w, h, p):
+        self.skeleton(s, x, y + 4, w * 0.55, 16)
+        bx = x
+        for slug in p.get("brands", [])[:5]:
+            self.brand_chip(s, slug, bx, y + 36, 34)
+            bx += 42
+        base, top = y + h - 56, y + (100 if p.get("brands") else 60)
+        heights = p.get("bars") or [0.55, 0.8, 0.45, 0.95, 0.6, 0.35]
+        gap = 14
+        bw = (w - gap * (len(heights) - 1)) / len(heights)
+        self.rule(s, x, base, w, BORDER2)
+        acc = p.get("accent", heights.index(max(heights)))
+        for i, hv in enumerate(heights):
+            bh = (base - top - 30) * hv
+            bx = x + i * (bw + gap)
+            self.box(s, bx, base - bh, bw, bh, fill=TEAL if i == acc else "d9eded", line=None, radius=6)
+            self.text(s, bx, base - bh - 26, bw, 22, "XX", 14, EDGE, bold=True, align="c", fit_box=False)
+        lab = p.get("export") or {"es": "Exportar a PDF", "en": "Export to PDF"}[self.lang]
+        pw = len(lab) * 15 * 0.56 + 60
+        self.box(s, x + w - pw, base + 16, pw, 34, fill=WHITE, line=BORDER2, radius=17)
+        self.icon(s, "download", x + w - pw + 12, base + 23, 20, "grey")
+        self.text(s, x + w - pw + 38, base + 16, pw - 44, 34, lab, 15, FG2, bold=True, anchor="m", fit_box=False)
+
+    SCREENS = {"list": _screen_list, "chat": _screen_chat, "chart": _screen_chart}
+
+    def screens(self, d):
+        """Up to three illustrative wireframes of what the client will use: skeleton UI, no
+        data, figures as XX, each labelled "Ilustrativo", with a name and a line under it. For a
+        service built to measure, where there is nothing real to screenshot yet."""
+        s = self.new(bg=self.content_bg(d), notes=d.get("notes"))
+        self.chrome(s)
+        y = self.head(s, d)
+        panels = d["panels"][:3]
+        gap = 30
+        cw = (CONTENT_W - gap * (len(panels) - 1)) / len(panels)
+        texts = [self.detail(s, p.get("text")) for p in panels]
+        tl = max(_lines(t or "", cw - 12, 19) for t in texts)
+        ch = 960 - y - 66 - tl * 19 * 1.35 - 14
+        for i, p in enumerate(panels):
+            x = PADX + i * (cw + gap)
+            self.box(s, x, y, cw, ch, fill=WHITE, line=BORDER2, radius=20)
+            for k in range(3):
+                self.box(s, x + 24 + k * 20, y + 24, 11, 11, fill="dddddd", line=None, shape="oval")
+            self.illustrative(s, x + cw - 18, y + 14)
+            kind = p.get("kind", "list")
+            if kind not in self.SCREENS:
+                self.warnings.append(f"slide {self.n}: pantalla '{kind}' no existe (list, chat, chart)")
+                kind = "list"
+            self.SCREENS[kind](self, s, x + 30, y + 70, cw - 60, ch - 96, p)
+            self.text(s, x + 6, y + ch + 22, cw - 12, 38, p["name"], 26, INK, bold=True)
+            txt = texts[i]
+            if txt:
+                self.text(s, x + 6, y + ch + 64, cw - 12, tl * 19 * 1.35 + 6, txt, 19, FG2, lh=1.35)
+        return s
+
+    def spectrum(self, d):
+        """A technical goal said as a target to confirm, never as a promised ratio: an
+        illustrative spectrum in three bands with its cuts as XX %, the goal in a box under it,
+        and what the client gets on the left. Fits any probabilistic classification."""
+        s = self.new(bg=self.content_bg(d), notes=d.get("notes"))
+        self.chrome(s)
+        y = self.head(s, d, w=760)
+        lw = 720
+        lead = d.get("lead")
+        if lead:
+            n = min(5, _lines(lead, lw, 24))
+            self.text(s, PADX, y - 6, lw, 24 * 1.4 * n + 10, lead, 24, FG, lh=1.4)
+            y += 24 * 1.4 * n + 28
+        for it in d.get("list", [])[:4]:
+            self.icon(s, "check-circle", PADX, y + 3, 26)
+            n = min(3, _lines(it, lw - 46, 21))
+            self.text(s, PADX + 42, y, lw - 46, 21 * 1.32 * n + 6, it, 21, FG, lh=1.32)
+            y += 21 * 1.32 * n + 22
+        rx = PADX + lw + 70
+        rw = CONTENT_W - lw - 70
+        top = TITLE_Y + 40
+        ch = 520 if d.get("goal") else 960 - top
+        self.box(s, rx, top, rw, ch, fill=WHITE, line=BORDER2, radius=22)
+        self.illustrative(s, rx + rw - 20, top + 18)
+        bands = d["bands"][:3]
+        cuts = d.get("cuts", [0.5, 0.78])
+        edges = [0] + cuts + [1]
+        bx, bw = rx + 44, rw - 88
+        by = top + ch - 190
+        soft, solid = [TEAL_SOFT, "eeeeee", CORAL_SOFT], [TEAL, "b5b5b5", CORAL]
+        icons = d.get("band_icons", ["group", "help-circle", "cpu"])
+        tones = ["teal", "grey", "coral"]
+        zh = by - top - 100
+        for k in range(len(bands)):
+            x0, x1 = bx + bw * edges[k], bx + bw * edges[k + 1]
+            self.box(s, x0, top + 80, x1 - x0, zh, fill=soft[k], line=None, shape="rect")
+            self.icon(s, icons[k], (x0 + x1) / 2 - 32, top + 80 + zh / 2 - 32, 64, tones[k])
+            self.box(s, x0, by, x1 - x0, 20, fill=solid[k], line=None, shape="rect")
+            self.text(s, x0 + 4, by + 40, x1 - x0 - 8, 50, bands[k]["name"], 18, INK, bold=True, lh=1.2)
+            if bands[k].get("text"):
+                self.text(s, x0 + 4, by + 96, x1 - x0 - 8, 54, bands[k]["text"], 15, FG2, lh=1.25)
+        for c in cuts[:len(bands) - 1]:
+            cx = bx + bw * c
+            self.box(s, cx - 1, by - 10, 3, 40, fill=INK, line=None, shape="rect")
+            self.text(s, cx - 40, by - 40, 80, 24, "XX %", 15, INK, bold=True, align="c", fit_box=False)
+        g = d.get("goal")
+        if g:
+            gy = top + ch + 30
+            self.box(s, rx, gy, rw, 960 - gy, fill=TEAL_SOFT, line=None, radius=20)
+            self.text(s, rx + 40, gy + 30, rw - 80, 28, g.get("label", ""), 19, TEAL, bold=True, fit_box=False)
+            self.text(s, rx + 40, gy + 66, rw - 80, 46, g["value"], 34, INK, bold=True)
+            if g.get("text"):
+                self.text(s, rx + 40, gy + 118, rw - 80, 960 - gy - 130, g["text"], 19, FG2, lh=1.35)
+        return s
+
+    def roadmap(self, d):
+        """What is promised by stage: pilot, growth, full service. A timeline with each
+        stage's indicative date, and under it a card with the name, a lead and what it brings.
+        The note carries the conditions (the client's accesses, what moves the dates)."""
+        s = self.new(bg=self.content_bg(d), notes=d.get("notes"))
+        self.chrome(s)
+        y = self.head(s, d)
+        stages = d["stages"][:4]
+        gap = 26
+        cw = (CONTENT_W - gap * (len(stages) - 1)) / len(stages)
+        note = d.get("note")
+        leads = [self.detail(s, st.get("lead")) for st in stages]
+
+        def need(st, lead):   # the card is as tall as its longest stage, never half empty
+            h = 84 + (19 * 1.35 * min(3, _lines(lead, cw - 68, 19)) + 22 if lead else 0) + 22
+            h += sum(19 * 1.3 * min(3, _lines(it, cw - 100, 19)) + 14 for it in st.get("items", [])[:7])
+            return h + 26
+        room = 960 - y - 44 - (126 if note else 0)
+        hh = min(room, max(300, max(need(st, ld) for st, ld in zip(stages, leads))))
+        if hh == room and max(need(st, ld) for st, ld in zip(stages, leads)) > room:
+            self.warnings.append(f"slide {self.n}: las etapas no caben; recorta las listas")
+        ty = y + 14 + max(0, (room - hh) / 2)
+        self.rule(s, PADX, ty, CONTENT_W, BORDER2, 2)
+        for i, st in enumerate(stages):
+            x = PADX + i * (cw + gap)
+            on = i == d.get("highlight", 0)
+            self.box(s, x, ty - 9, 18, 18, fill=TEAL if on else WHITE, line=None if on else TEAL, line_w=2,
+                     shape="oval")
+            self.text(s, x + 30, ty - 16, cw - 40, 30, st.get("when", ""), 19, TEAL, bold=True, fit_box=False)
+        cy = ty + 44
+        for i, st in enumerate(stages):
+            x = PADX + i * (cw + gap)
+            on = i == d.get("highlight", 0)
+            self.box(s, x, cy, cw, hh, fill=TEAL_SOFT if on else SURFACE, line=None if on else BORDER, radius=20)
+            self.text(s, x + 34, cy + 30, cw - 68, 44, st["name"], 32, INK, bold=True)
+            yy = cy + 84
+            if leads[i]:
+                nl = min(3, _lines(leads[i], cw - 68, 19))
+                self.text(s, x + 34, yy, cw - 68, 19 * 1.35 * nl + 6, leads[i], 19, FG2, lh=1.35)
+                yy += 19 * 1.35 * nl + 22
+            self.rule(s, x + 34, yy, cw - 68, "bfe6e6" if on else BORDER2)
+            yy += 22
+            for it in st.get("items", [])[:7]:
+                self.icon(s, "check-circle", x + 34, yy + 2, 22)
+                nl = min(3, _lines(it, cw - 100, 19))
+                self.text(s, x + 66, yy, cw - 100, 19 * 1.3 * nl + 6, it, 19, FG, lh=1.3)
+                yy += 19 * 1.3 * nl + 14
+        if note:
+            ny = cy + hh + 30
+            self.box(s, PADX, ny, CONTENT_W, 96, fill=WHITE, line=BORDER2, radius=16)
+            self.icon(s, d.get("note_icon", "calendar"), PADX + 32, ny + 33, 30)
+            self.text(s, PADX + 84, ny, CONTENT_W - 120, 96, note, 21, FG, anchor="m", lh=1.35)
         return s
 
     def closing(self, d):
@@ -1231,4 +1521,5 @@ SLIDES = {
     "build_vs_buy": Deck.build_vs_buy, "year_plan": Deck.year_plan, "understood": Deck.understood,
     "formats": Deck.formats, "blocks": Deck.blocks, "investment": Deck.investment,
     "sample": Deck.sample, "closing": Deck.closing, "onepager": Deck.onepager,
+    "flow": Deck.flow, "screens": Deck.screens, "spectrum": Deck.spectrum, "roadmap": Deck.roadmap,
 }
