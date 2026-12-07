@@ -4940,6 +4940,11 @@
       "adding": "Adding…",
       "help": "One step: the load is added to the map and only what is new is sent to classify. Meanwhile the brand keeps showing the map it had. If spending reaches three times the estimate it pauses, keeping what it paid for, and you continue it with one click.",
       "inProgress": "The load was added to the map and what is new is being classified. The brand keeps showing the previous map until it ends.",
+      "unclassified": "The load is already added to the map, but what is new has not been sent to classify yet. To classify: {pending, plural, one {# mention} other {# mentions}}. Estimated cost: {amount}.",
+      "unclassifiedNoEstimate": "The load is already added to the map, but what is new has not been sent to classify yet. To classify: {pending, plural, one {# mention} other {# mentions}}. There is no estimated cost because the study's category or lexicon is missing.",
+      "classify": "Classify what is new",
+      "classifying": "Sending…",
+      "classifyHelp": "The load is not added again: only what is missing is sent to classify. The brand keeps showing the map it had until it ends. If the spend reaches three times the estimate it pauses, with what was paid kept, and you continue it with one click.",
       "nothingNew": "The load was added to the map and brought nothing new to classify. The brand stays on the map it had.",
       "errors": {
         "mass_labeling_context_changed": "The brand's context changed since the map was made. This load cannot be added: the map has to be redone.",
