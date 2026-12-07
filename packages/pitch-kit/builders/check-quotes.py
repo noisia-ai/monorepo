@@ -50,7 +50,9 @@ PHONE = re.compile(r"(?<![\w.,])(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,3}\)[\s.-]?|\d{2,
 HANDLE = re.compile(r"(?<![\w.@])@([A-Za-z0-9_](?:[A-Za-z0-9_.]{0,28}[A-Za-z0-9_])?)")
 CREATOR = re.compile(r"link\s+(?:na|in|en|no)\s+(?:bio|perfil)|\bcupo[mn]\s*:|\bcupón\s*:|\bpubli\b|#publi\b|\binscreva|"
                      r"\bcontato\.|\be-?mail\s*:|\brespondendo a\b|\bsiga\s+@|\bfollow\s+@", re.I)
-MOJIBAKE = re.compile(r"Ã[\u0080-\u00bf]|â€|ðŸ|Â[\u00a0-\u00bf]")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import textfix  # noqa: E402  same signatures as the ETL repair (cp1252 and latin-1, upper case, emoji)
+MOJIBAKE = textfix.SIGN
 URL_TEXT = re.compile(r"https?://|www\.\w", re.I)
 
 

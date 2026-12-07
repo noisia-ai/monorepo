@@ -135,6 +135,18 @@ class PersonalData(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("mojibake", out)
 
+    def test_uppercase_portuguese_mojibake_in_the_source(self):
+        """SÃO read as cp1252 leaves Ã followed by ƒ (outside U+0080-U+00BF)."""
+        global CORPUS
+        bad = "SÃO PAULO".encode("utf-8").decode("cp1252")
+        old, CORPUS = CORPUS, CORPUS + f'6,"{bad} cresce"\n'
+        try:
+            code, out = run(slide("<p>Nada citado</p>"))
+            self.assertEqual(code, 1, out)
+            self.assertIn("textfix", out)
+        finally:
+            CORPUS = old
+
     def test_mojibake_in_the_source_fails_before_the_quote(self):
         """The source carried the same mojibake as the quote, so the quote "was literal"."""
         global CORPUS
