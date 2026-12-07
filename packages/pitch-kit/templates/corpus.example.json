@@ -1,5 +1,5 @@
 {
-  "_nota": "Forma de work/corpus.json que lee builders/check-corpus.py (DATA.md §25). Cifras inventadas. total = contador de la versión sin rawText:, analysis = con rawText:, by_network = [total, análisis] por red. Sin exportación total: \"total_source\": \"api\" con \"api_reading\" (JSON fechado), o \"total_parts\" por fuente; \"youtube_rows\" en una exportación sin YouTube completo (check-corpus.py, regla 2).",
+  "_nota": "Forma de work/corpus.json que lee builders/check-corpus.py (DATA.md §25). Cifras inventadas. total = contador de la versión sin rawText:, analysis = con rawText:, by_network = [total, análisis] por red. Sin exportación total: \"total_source\": \"api\" con \"api_reading\" (JSON fechado), o \"total_parts\" por fuente; \"youtube_rows\" en una exportación sin YouTube completo (check-corpus.py, regla 2). La lectura por API la escribe __sentione.read() (SENTIONE.md §4B). Varios mercados: \"market\" por búsqueda y check-corpus --market.",
   "window": "2025-11-01..2026-10-31",
   "queries": [
     {

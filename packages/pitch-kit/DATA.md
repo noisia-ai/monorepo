@@ -127,6 +127,7 @@ fuentes que ya tenemos, **declaradas desde el plan y no al final**. Todo estudio
 | Asistentes de IA (GEO) | Qué responde la IA a las preguntas del estudio | `METHODOLOGY.md` §4.10 |
 | Anuncios | Qué prometen las marcas | Bibliotecas de anuncios, `METHODOLOGY.md` §4.7 |
 | Desk | Prensa, datos oficiales, precios | Con fuente y fecha por afirmación |
+| Portales de empleo | Reseñas (lo que se vive al trabajar ahí) y vacantes (lo que se promete) | Por empresa, cada uno en su base (abajo) |
 
 **Las fuentes conviven.** Cada pregunta se responde con la combinación, en la misma slide o el mismo
 capítulo, no con una slide por fuente al final. La portada y el método dicen desde el inicio con
@@ -139,6 +140,18 @@ cuentan como tales.
 2. Los planes gratis de RapidAPI, sin volver a pedir permiso. La llave vive en el `.env.local` de la
    copia de desarrollo del repo y nunca se imprime ni se pega.
 3. Un plan pagado, solo con su costo a la vista y el sí del usuario.
+
+**Portales de empleo, en un estudio de empleador o de talento.** Son una fuente aparte: se codifican
+con el mismo libro, en su propia base, y **nunca se suman a la conversación total** ni se mezclan con
+sus porcentajes. Las citas van sin autor ni puesto. Además:
+- **La presencia de un empleador se mide buscando por la empresa**, nunca con una muestra por puesto
+  y lugar. En un caso, por puesto y destino salía un puñado de vacantes y "casi no publica"; por
+  empresa, el portal anunciaba decenas de veces más, además de su bolsa propia y otros portales.
+- **Las reseñas se comparan solo dentro del mismo portal**: cada portal empuja distinto (uno pide
+  pros y contras y lleva a lo mixto). Las estrellas no son dirección: la dirección sale del texto.
+- **Una tendencia de varios años** se pondera por la mezcla de portales de cada año; si la mezcla
+  cambia, la tendencia va como pregunta, no como hallazgo.
+- Google Reviews es voz de cliente, no de empleado (`SENTIONE.md` §2).
 
 En el deck se nombra el portal de donde sale el dato (un sitio de reseñas de empleo, una tienda de
 apps), nunca el scraper. Lo que se baja por scraper no va en una entrega de datos crudos: su
@@ -208,6 +221,12 @@ máxima, conteos por fuente, tipo, sentimiento y mes, campos faltantes, identifi
 sus colisiones, hilos y ligas únicas, anclas de pertinencia, indicadores de ruido, los registros
 de mayor interacción y una muestra aleatoria reproducible. Se fija la semilla y se registra.
 
+**El mojibake se repara en la fuente.** Una red puede traer UTF-8 leído como cp1252 (`vocÃªs`,
+`â€”`, `ðŸ˜€`), en una fracción chica de las menciones y sin aviso. El ETL pasa texto, título y
+contexto por `fix()` de `builders/textfix.py` antes de todo lo demás, como campos derivados (§10); la
+muestra que sale del ETL hereda la reparación. Nunca se corrige en la cita. `textfix.py export.csv`
+cuenta las filas afectadas por columna, y `check-quotes.py` falla si una fuente todavía lo trae.
+
 **`python3 -I` solo para lo que lee descargas.** El modo aislado ignora los paquetes instalados
 para el usuario, numpy incluido. Los scripts que leen un archivo recién descargado corren con `-I`;
 los de análisis que necesitan esos paquetes corren sin él, desde su propia carpeta de scripts y con
@@ -238,6 +257,11 @@ lleva un día de colchón en cada extremo, el corte exacto se hace en el ETL en 
 de cada herramienta va en el manifiesto. Si no está declarada, se deriva del valle de actividad: en
 un caso, el valle de 9 a 11 h solo tenía sentido como 2 a 4 de la mañana locales.
 
+**Si el caso no cabe en la ventana del estudio, van dos ventanas, declaradas.** En una reputación,
+el episodio había empezado un año antes del periodo pedido: el caso se escuchó en su ventana larga y
+la conversación total se quedó en la del estudio. Cada cifra dice de qué ventana es, y
+`corpus.json` declara la que abarca las dos.
+
 **En sitios web, la fecha es de captura, no de publicación.** Un mismo id con otra fecha es la misma
 nota recapturada: se conserva la fecha más antigua por id.
 
@@ -256,7 +280,8 @@ Cada archivo produce un perfil con cuatro bloques:
 El perfilado es un diagnóstico del corpus. Todavía no es un hallazgo sobre la audiencia.
 
 **Y declara lo que la base no trae, con esa palabra.** No solo los campos presentes: los ausentes.
-Es lo que protege al analista cuando alguien en la sala pide una lectura que la base no sostiene.
+Es lo que protege al analista cuando alguien en la sala pide una lectura que la base no sostiene. En
+el deck, un límite de cobertura se dice como límite de la plataforma, en una línea (§25).
 
 Caso típico: el cliente pide leer los canales como generaciones, que una red son los de más de 40 y
 otra los que vienen. La lectura puede ser razonable y hasta usarse, pero **el corpus no trae edad**.
@@ -382,6 +407,15 @@ menciones eran un meme que usa el nombre de una planta medicinal para hablar del
 y futbol. No son voz de consumidor, pero dicen que el ingrediente es parte del habla cotidiana, y
 eso alimenta la lectura cultural. Se cuenta como clase propia y se decide después de leerla.
 
+**Datos de donación en descripciones de YouTube.** En bancos y fintech, la versión sin `rawText:`
+de una marca puede llegar a millones porque los comentarios heredan la descripción del video, con
+el bloque de cuenta para donativos. En un caso, una marca bajó de millones a decenas de miles con
+`rawText:`. El ETL marca ese bloque con una regex genérica, revisa una muestra y lo cuenta como
+ruido:
+`(?i)\b(chave\s+pix|pix|ag[eê]ncia|conta(?:\s+corrente|\s+poupan[cç]a)?|clabe|cbu|cvu|iban|swift|n[uú]mero\s+de\s+cuenta|cuenta\s+bancaria)\s*[:#]?\s*(\d[\d .\/-]{3,}|[\w.+-]+@[\w.-]+|[A-Z]{2}\d{2}(?: ?\d{4}){2,})`,
+con dos llaves distintas o más en el mismo texto. La conversación total de YouTube ya va por texto
+propio (§25).
+
 Si un archivo falla pertinencia: se conserva la versión anterior como evidencia de control, se
 corrige el query, se exporta de nuevo, se comparan volumen y anclas, se mide cuánto del archivo
 corregido ya estaba en el universo principal y se declara cuál versión queda vigente. **No se
@@ -449,9 +483,9 @@ esas palabras.
 **Una marca heredada cuenta para presencia, no para tono** (decidido el 29 nov 2026). Un comentario
 que no nombra una marca pero responde a un post que sí la nombra ("yo ya no compro eso" bajo una nota
 sobre la marca X) hereda la marca del padre. Cuenta en la presencia de la marca, porque la marca
-estuvo en esa conversación, y se guarda en su propio campo (`marca_heredada`), nunca mezclado con
-las marcas del texto propio. No cuenta para su tono ni su dirección: no se sabe si "eso" es la marca
-o la categoría. En un caso, ocho codificadores chocaron igual en estos comentarios hasta que se separó
+estuvo en esa conversación, y en sus temas; se guarda en su propio campo (`marca_heredada`), nunca
+mezclado con las marcas del texto propio. No cuenta para su tono ni su dirección: no se sabe si
+"eso" es la marca o la categoría. En un caso, ocho codificadores chocaron igual en estos comentarios hasta que se separó
 en la agregación.
 
 **La voz institucional se separa de la ciudadana antes de codificar dirección.** Es el gate C
@@ -479,7 +513,10 @@ separa la voz del público de lo que emiten medios, clubes y marcas, y de lo que
 (bares, tiendas, revendedores). El análisis cuantitativo es solo voz; la galería puede mezclarlas a
 propósito. **En un ranking de marcas, la precisión se mide por actor**, no solo por pertinencia: en
 la voz de temporada de una marca masiva, vendedores y afiliados pueden ser casi todo, y esa parte
-sale del ranking de dominio (`METHODOLOGY.md` §4.9). **Cuando las capas tienen largos distintos, el
+sale del ranking de dominio (`METHODOLOGY.md` §4.9). **La conversación de servicio al cliente**
+(comentarios bajo los posts propios de una marca, respuestas de su cuenta de soporte) se lee aparte:
+dice cómo atiende la marca, no su reputación, y una marca con mucha atención en sus posts se vería
+peor que las demás (`MULTIBRAND.md` §2). **Cuando las capas tienen largos distintos, el
 vocabulario se compara por cada 10,000 palabras, no por cada 1,000 menciones**: un artículo es
 mucho más largo que un comentario, y por mención los medios parecían decir todo más que la gente. Por palabras, la voz decía un término de la
 protesta 5 veces más que los medios. Comparar el vocabulario de cada capa dio el insight más fuerte de un
@@ -518,6 +555,16 @@ del que se aleja. En un corpus de terreno, donde conviven varios actores, una qu
 contra otro, y contarla como barrier del sujeto mide otra cosa. Se exige que el blanco esté
 nombrado en el texto propio para asignar dirección; si no lo está, la mención queda sin dirección,
 no se reparte por defecto. Vale para las seis metodologías.
+
+**Cuatro aclaraciones que todo libro de códigos hereda** (de un piloto doble a ciegas):
+- **La dirección sale de razones evaluadas, no solo de la emoción.** Un hecho evaluado ("el sueldo es
+  bajo", "no pagan las horas extra") es razón suficiente; el tema solo ("habla de propinas") nunca.
+- **Una denuncia cuenta si nombra al responsable** (el empleador, la marca, el sindicato). Sin
+  responsable, queda sin dirección con su tema.
+- **Una queja contra los clientes o contra otros usuarios queda sin dirección**, salvo que diga que
+  eso vuelve indeseable el trabajo o el producto.
+- **Persona contra otra voz, por experiencia propia reclamada:** "los que trabajamos ahí", "yo fui
+  mesero" es persona; quien habla de ellos en tercera persona, sin experiencia propia, es otra voz.
 
 El patrón es agnóstico a la metodología: **cada expresión se clasifica en dos ejes independientes,
 los ejes no se suman entre sí, y se etiqueta después de ingerir, nunca dentro del query.** En
@@ -576,6 +623,14 @@ versión, prompt y fecha, se valida que regresó exactamente una respuesta por f
 muestra humana por etiqueta, y las menciones sin clasificar se quedan sin clasificar en lugar de
 inventarles categoría. Los conteos salen de la tabla resultante, nunca del texto de síntesis.
 
+**Si un modelo barato tamiza dentro/fuera antes de codificar, se mide su recall.** Unas 150
+menciones que el tamizado dejó fuera, repartidas por marca o estrato, se codifican a ciegas con el
+modelo de la codificación. El criterio se fija antes de medir (menos de 5% de "dentro" escondido en
+"fuera") y no se mueve al ver el dato. Si falla, el prompt del tamizado suma como ejemplos los casos
+que se le escaparon, se retamiza solo lo de fuera y se mide un recall nuevo con menciones que no se
+repiten. En un caso la primera vuelta no pasó y la segunda sí, y lo rescatado cambió el reparto por
+momento.
+
 **Sin llave de API, con agentes.** Un estudio etiquetó 5,046 menciones con 36 agentes, en olas de 8
 y lotes de 150, más un piloto doble a ciegas de 300. Lo que funcionó y lo que falló:
 - Cada agente trabaja en su propia carpeta temporal. Dos lotes compartieron un ayudante temporal y uno
@@ -621,6 +676,10 @@ generó.
 
 Un pico no se nombra por palabras frecuentes. Puede ser una publicación replicada o una
 coincidencia territorial.
+
+**Antes de leer un pico o un valle, se descarta un hueco de recolección:** la serie diaria por red se
+compara con la de otro proyecto de la cuenta en las mismas fechas. En un caso, una red dejó de
+recolectar varios días antes de una fecha comercial, y el valle no era de la conversación.
 
 ## 18. Rol de los canales
 
@@ -695,6 +754,23 @@ autores. Y lo que la conversación no mide bien se dice en la slide: en ese caso
 llamadas se reclamaban como “sin señal” y quedaban subrepresentados, así que para esos dos drivers
 la referencia era la encuesta. **No se afirma que la conversación predice el indicador.** Lo que sí
 se puede mostrar es el evento en el mismo mes y el porqué.
+
+## 18.6 Pesos y base por celda
+
+Cuando la muestra lleva pesos de diseño (por marca, por red, por estrato), la n cruda engaña.
+
+- **Cada celda lleva su n efectiva de Kish**, `n_eff = (Σw)² / Σw²`, y el peso de su mención más
+  pesada. Un porcentaje se muestra solo si la n cruda y la n_eff llegan a 20 (§25); si no, va como
+  lectura cualitativa o direccional. Una celda donde una sola mención pesa más de 10% se marca, y no
+  sostiene un titular.
+- **Por grupo de marcas** (modelo de negocio, segmento), dos ponderaciones: el universo, donde cada
+  marca pesa por su voz ("lo que dice la conversación"), y una marca, un voto ("lo que hace el
+  modelo"). Si el contraste se sostiene con las dos, es estructural y va al deck; si se invierte, no
+  hay hallazgo de grupo, solo de marcas. Las dos van al registro, y cada gráfica usa una sola.
+- Nunca se cambia de ponderación para que una celda pase la base.
+
+La n decide qué se muestra; no se escribe en la slide (§25). Lo propio de un multimarca, en
+`MULTIBRAND.md` §3.
 
 ## 19. Contratos de salida
 
@@ -839,7 +915,9 @@ recolectadas no son la suma de los totales, si el embudo no baja, si falta la l�
 deck no muestra el total recolectado o si muestra la cifra de la muestra. Sin `corpus.json`, el revisor
 de cifras de `builders/leak-check.py` caza lo mismo en el texto del deck y en las notas: el vocabulario
 de muestra y de análisis con su conteo, y, con `--collected`, cualquier conteo de menciones muy por
-debajo del total. Esta sección ya pedía todo
+debajo del total. Si la versión total se lee por la API y no se exporta, la lectura fechada sale de
+`__sentione.read()` (`SENTIONE.md` §4B). En un estudio de varios mercados cada búsqueda lleva
+`market`, y el deck de cada mercado se revisa con `--market <código>` contra la suma de ese mercado. Esta sección ya pedía todo
 eso y un V01 salió igual con 434 voces: el país se filtró en el texto propio y solo se exportó la versión con `rawText:`, contra
 31.566 menciones en la total. Se rechazó; con la versión total y el país por la cuenta o el post padre
 (§8), el V02 llegó a 2.695 voces.
@@ -852,8 +930,9 @@ país: la herramienta no da totales por país para redes. En un caso, 4.0 millon
 
 Límites, que no se negocian:
 - Nunca se afirma que cada post fue leído a mano, ni se escribe un número que no salga de los datos.
-- Un porcentaje calculado sobre muy pocos casos (menos de 20) no se muestra como porcentaje: el tema
-  va como lectura cualitativa, con los subtemas en orden y sus citas.
+- Un porcentaje calculado sobre muy pocos casos (menos de 20, o n efectiva de Kish bajo 20 si la
+  muestra lleva pesos, §18.6) no se muestra como porcentaje: el tema va como lectura cualitativa, con
+  los subtemas en orden y sus citas.
 - La mecánica completa (muestras, n, precisión) queda en el changelog interno del caso.
 
 ## 26. Varios mercados en un estudio

@@ -135,6 +135,32 @@ class PersonalData(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("mojibake", out)
 
+    def test_uppercase_portuguese_mojibake_in_the_source(self):
+        """SÃO read as cp1252 leaves Ã followed by ƒ (outside U+0080-U+00BF)."""
+        global CORPUS
+        bad = "SÃO PAULO".encode("utf-8").decode("cp1252")
+        old, CORPUS = CORPUS, CORPUS + f'6,"{bad} cresce"\n'
+        try:
+            code, out = run(slide("<p>Nada citado</p>"))
+            self.assertEqual(code, 1, out)
+            self.assertIn("textfix", out)
+        finally:
+            CORPUS = old
+
+    def test_mojibake_in_the_source_fails_before_the_quote(self):
+        """The source carried the same mojibake as the quote, so the quote "was literal"."""
+        global CORPUS
+        old, CORPUS = CORPUS, CORPUS + '5,"la conversaciÃ³n sigue"\n'
+        try:
+            code, out = run(slide("<p>Nada citado</p>"))
+            self.assertEqual(code, 1)
+            self.assertIn("textfix", out)
+            self.assertIn("corpus.csv trae 1 tramo", out)
+            code, out = run(slide("<p>Nada citado</p>"), extra=("--allow-source-mojibake",))
+            self.assertEqual(code, 0, out)
+        finally:
+            CORPUS = old
+
     def test_repeated_quote_on_a_slide_is_reported_once(self):
         corpus = "@uno @dos en la fila desde temprano"
         global CORPUS

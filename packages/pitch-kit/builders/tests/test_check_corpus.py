@@ -140,6 +140,53 @@ class TotalSources(unittest.TestCase):
         c["queries"][0]["total_parts"][0].pop("file")
         self.assertTrue(any("de qué exportación" in f for f in cc.check(c)))
 
+    def test_reading_where_the_filter_did_not_move_fails(self):
+        r = {"read_at": "2026-12-01", "queries": {
+            "categoria": {"total": 30000, "filters": {"language": ["es"]}, "unfiltered_total": 30000, "filter_moved": False},
+            "marcas": 2000}}
+        fails = cc.check(self.api(r))
+        self.assertTrue(any("categoria" in f and "no movió" in f for f in fails))
+        r["queries"]["categoria"] = {"total": 30000, "unknown_params": ["languages"]}
+        self.assertTrue(any("languages" in f for f in cc.check(self.api(r))))
+
+    def test_part_read_under_its_own_key(self):
+        reading = {"read_at": "2026-12-01", "queries": {"categoria_br": 19000, "categoria_mx": 11000}}
+        parts = [{"source": "api", "market": "MX", "count": 11000, "reading": reading, "key": "categoria_mx"},
+                 {"source": "api", "market": "BR", "count": 19000, "reading": reading, "key": "categoria_br"}]
+        c = variant(queries__0__total_parts=parts)
+        c["exports"] = [e for e in c["exports"] if e["query"] != "categoria"]
+        self.assertEqual(cc.check(c), [])
+        c["queries"][0]["total_parts"][1]["key"] = "categoria_ar"
+        self.assertTrue(any("categoria_ar" in f for f in cc.check(c)))
+
+
+class Markets(unittest.TestCase):
+    """A market's deck shows that market's searches, not the whole study's collected figure."""
+
+    def corpus(self):
+        c = variant(queries__0__market="MX", queries__1__market="CL")
+        return c
+
+    def test_market_deck_shows_its_own_sum(self):
+        c = self.corpus()
+        self.assertEqual(cc.check(c, "30,000 menciones recolectadas en México", market="MX"), [])
+        fails = cc.check(c, "32,000 menciones recolectadas", market="MX")
+        self.assertTrue(any("recolectadas de MX (30,000)" in f for f in fails))
+
+    def test_unknown_market_fails(self):
+        self.assertTrue(any("market: AR" in f for f in cc.check(self.corpus(), "30,000", market="AR")))
+
+    def test_market_from_composite_parts(self):
+        parts = [{"source": "export", "market": "MX", "network": "facebook", "count": 11000, "file": "inputs/fb.csv"},
+                 {"source": "api", "market": "BR", "count": 19000, "reading": {"read_at": "2026-12-01", "total": 19000}}]
+        c = variant(queries__0__total_parts=parts)
+        c["exports"] = [e for e in c["exports"] if e["query"] != "categoria"]
+        self.assertEqual(cc.market_total(c, "BR"), 19000)
+        self.assertEqual(cc.check(c, "19 mil menciones recolectadas en Brasil", market="BR"), [])
+
+    def test_sample_still_cannot_show_in_a_market_deck(self):
+        self.assertTrue(any("analizadas" in f for f in cc.check(self.corpus(), "30,000 y 2,700 voces", market="MX")))
+
 
 if __name__ == "__main__":
     unittest.main()

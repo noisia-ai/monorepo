@@ -134,8 +134,11 @@ advisor para cerrar el alcance
     bibliotecas de anuncios, calendario (DATA.md §2). Las fuentes del estudio se declaran en el plan
     y conviven en cada pregunta, no en un anexo (DATA.md §2.8): conversación social, búsquedas
     (Searchbuzz junto a Google Trends, porque Trends descarta los términos chicos), asistentes de IA
-    (GEO, METHODOLOGY.md §4.10), anuncios activos y desk. Van siempre, pagado o freebie, y más en
-    un mercado chico. Si es pagado, también el plan de pauta (METHODOLOGY.md §4.7)
+    (GEO, METHODOLOGY.md §4.10), anuncios activos y desk; en un estudio de empleador, también los
+    portales de empleo (DATA.md §2.8). Van siempre, pagado o freebie, y más en un mercado chico. Antes
+    de mandar la hoja de alcance, cruza las fuentes que promete contra lo que la escucha trae hoy, y
+    estima la voz de personas con el criterio estricto antes de prometerla (METHODOLOGY.md §1). Si
+    es pagado, también el plan de pauta (METHODOLOGY.md §4.7)
   → UNA sola aprobación del plan completo (queries, exportaciones, capas, construcción, y el costo
     estimado de la codificación en tokens y dinero), con la lista de todas las descargas que vas a
     necesitar (fuentes, dominios, tamaños) para que las apruebe de una vez y no una por una a media

@@ -32,19 +32,25 @@ Se rechazó. Una regla en prosa se pierde con la prisa; esta corre en cada build
    - **Lectura por API** (`"total_source": "api"`, en la búsqueda o arriba): en vez de exportación,
      `api_reading` apunta a un JSON fechado (ruta relativa a corpus.json, o el objeto mismo)
      `{"read_at": "2026-12-01", "queries": {"categoria": 30000}}`; el total de la lectura tiene que
-     coincidir con el contador (±1%) y la lectura tiene que traer fecha.
+     coincidir con el contador (±1%) y la lectura tiene que traer fecha. La escribe
+     `__sentione.read()` de `builders/sentione-api.js` (`SENTIONE.md` §4B). La lectura no vale si
+     una entrada trae `error`, si declara `filters` sin `filter_moved`, si dice `"filter_moved":
+     false` (el filtro no movió el total) o si trae `unknown_params` que la API ignora.
    - **YouTube aparte:** si la exportación no trae YouTube completo, `"youtube_rows": n` en la
      exportación hace que se comparen sin YouTube los dos lados: filas − n contra total − YouTube
      de `by_network`.
    - **Total compuesto** (`total_parts`, en la búsqueda): `[{"source": "export", "network":
      "facebook", "count": 11000, "file": "…"}, {"source": "api", "count": 19000, "reading":
      "…"}]`. Las partes suman el total (±1%) y cada una se sostiene: una de exportación con `file`
-     o con una exportación de su red; una de API con una lectura fechada que dé su cifra (±1%);
+     o con una exportación de su red; una de API con una lectura fechada que dé su cifra (±1%),
+     bajo el id de la búsqueda o bajo `key` (una lectura con varios mercados: `"key": "categoria_br"`);
 3. `funnel.collected` no es la suma de los totales (±2%), o el embudo no baja: recolectadas ≥ únicas
    ≥ analizadas;
 4. falta `network_note`, la línea que explica la diferencia por red;
 5. con --deck, la cifra de recolectadas no aparece en el texto del deck, o aparece la de únicas o la
-   de analizadas. El total va arriba con su etiqueta literal; la muestra no se muestra en ninguna
+   de analizadas. **Varios mercados:** cada búsqueda (o cada parte de `total_parts`) lleva `market`,
+   y el deck de un mercado se revisa con `--market BR`: tiene que mostrar la suma de lo de ese
+   mercado, no las recolectadas de todo el estudio. El total va arriba con su etiqueta literal; la muestra no se muestra en ninguna
    slide y vive en el registro (`DATA.md` §25, decidido el 29 nov 2026).
 
 Sale con 1 si algo falla. Solo biblioteca estándar.
@@ -93,28 +99,43 @@ def load_reading(ref, base):
         return None, f"no se pudo leer la lectura {ref} ({e.__class__.__name__})"
 
 
-def reading_total(reading, qid):
-    v = (reading.get("queries") or {}).get(qid)
-    if isinstance(v, dict):
-        v = v.get("total")
-    return v if count(v) else None
+def reading_entry(reading, key):
+    """(total, entry) of one search in a reading; the entry is a dict when the reading carries more
+    than the figure (by_network, filters, filter_moved)."""
+    e = (reading.get("queries") or {}).get(key)
+    v = e.get("total") if isinstance(e, dict) else e
+    return (v if count(v) else None), (e if isinstance(e, dict) else {})
 
 
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
 
-def check_reading(ref, base, qid, expect, what):
+def check_reading(ref, base, qid, expect, what, key=None):
     reading, err = load_reading(ref, base)
     if err:
         return [f"{qid}: {what}: {err}"]
     out = []
     if not DATE.match(str(reading.get("read_at", ""))):
         out.append(f"{qid}: {what}: la lectura no trae fecha (`read_at`, AAAA-MM-DD)")
-    got = reading_total(reading, qid) if reading.get("queries") else (reading.get("total") if count(reading.get("total")) else None)
+    if reading.get("queries"):
+        got, entry = reading_entry(reading, key or qid)
+    else:
+        got, entry = (reading.get("total") if count(reading.get("total")) else None), reading
     if got is None:
-        out.append(f"{qid}: {what}: la lectura no trae la cifra de esta búsqueda")
+        out.append(f"{qid}: {what}: la lectura no trae la cifra de esta búsqueda"
+                   + (f" (`{key}`)" if key and key != qid else ""))
     elif count(expect) and off(got, expect):
         out.append(f"{qid}: {what}: la lectura dice {got} y el corpus {expect}")
+    if entry.get("error"):
+        out.append(f"{qid}: {what}: la lectura trae un error ({entry['error']})")
+    elif entry.get("filters") and entry.get("filter_moved") is not True and entry.get("filter_moved") is not False:
+        out.append(f"{qid}: {what}: la lectura declara filtros sin probar que movieron el total (`filter_moved`)")
+    if entry.get("unknown_params"):
+        out.append(f"{qid}: {what}: la lectura pasó parámetros que la API no conoce {entry['unknown_params']}; "
+                   f"la API los ignora sin error")
+    if entry.get("filter_moved") is False:
+        out.append(f"{qid}: {what}: el filtro {sorted((entry.get('filters') or {}).keys()) or ''} no movió el total; "
+                   f"un parámetro mal escrito devuelve el total sin filtrar (SENTIONE.md §4B)")
     return out
 
 
@@ -132,7 +153,7 @@ def supported_total(q, corpus, exports, base):
         for i, p in enumerate(parts, 1):
             name = f"parte {i} ({p.get('source', '?')}{', ' + p['network'] if p.get('network') else ''})"
             if p.get("source") == "api":
-                out += check_reading(p.get("reading"), base, qid, p["count"], name)
+                out += check_reading(p.get("reading"), base, qid, p["count"], name, p.get("key"))
             elif p.get("source") == "export":
                 match = [e for e in exports if e.get("query") == qid and e.get("version") == "total"
                          and (not p.get("network") or e.get("network") == p.get("network"))]
@@ -166,7 +187,20 @@ def supported_total(q, corpus, exports, base):
     return []
 
 
-def check(corpus, deck_text=None, base=None):
+def market_total(corpus, market):
+    """What a market's deck shows: its searches' totals plus its parts of composite totals."""
+    n, found = 0, False
+    for q in corpus.get("queries") or []:
+        if q.get("market") == market and count(q.get("total")):
+            n, found = n + q["total"], True
+        elif q.get("market") is None:
+            for p in q.get("total_parts") or []:
+                if isinstance(p, dict) and p.get("market") == market and count(p.get("count")):
+                    n, found = n + p["count"], True
+    return n if found else None
+
+
+def check(corpus, deck_text=None, base=None, market=None):
     fails = []
     queries = corpus.get("queries") or []
     if not queries:
@@ -206,12 +240,17 @@ def check(corpus, deck_text=None, base=None):
     if len(note) < 40:
         fails.append("falta `network_note`: una línea que explique la diferencia por red entre las dos versiones")
 
-    if deck_text is not None and count(c):
-        if not any(form in deck_text for form in forms(c)):
-            fails.append(f"el deck no muestra las recolectadas ({c:,}); el total va arriba con su etiqueta literal")
+    shown, what = c, "las recolectadas"
+    if market is not None:
+        shown, what = market_total(corpus, market), f"las recolectadas de {market}"
+        if shown is None:
+            fails.append(f"ninguna búsqueda ni parte de `total_parts` lleva `market: {market}`")
+    if deck_text is not None and count(shown):
+        if not any(form in deck_text for form in forms(shown)):
+            fails.append(f"el deck no muestra {what} ({shown:,}); el total va arriba con su etiqueta literal")
         # Since 29 Nov 2026 the deck shows the total only: no funnel, no sample figure (DATA.md §25).
         for name, n in (("únicas", u), ("analizadas", a)):
-            if count(n) and n >= 100 and n != c and shows(deck_text, n, c):
+            if count(n) and n >= 100 and n not in (c, shown) and shows(deck_text, n, shown):
                 fails.append(f"el deck muestra las {name} ({n:,}); solo va la conversación total, la muestra vive en el registro")
     return fails
 
@@ -303,10 +342,11 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("corpus")
     ap.add_argument("--deck")
+    ap.add_argument("--market", help="el deck es de un mercado: muestra la suma de las búsquedas con ese `market`")
     a = ap.parse_args(argv)
     with open(a.corpus, encoding="utf-8") as fh:
         corpus = json.load(fh)
-    fails = check(corpus, deck_visible_text(a.deck) if a.deck else None, os.path.dirname(os.path.abspath(a.corpus)))
+    fails = check(corpus, deck_visible_text(a.deck) if a.deck else None, os.path.dirname(os.path.abspath(a.corpus)), a.market)
     for msg in fails:
         print(f"check-corpus: {msg}")
     if not fails:

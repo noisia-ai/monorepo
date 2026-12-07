@@ -43,8 +43,11 @@ El chat no borra ni archiva proyectos. Si no hay lugar, lo pide.
 
 ## 2. Proyectos y reglas
 
-- **La cuenta está llena** (300 de 300 proyectos, 30 de 30 hashtags de Instagram): "Create project"
-  sale apagado. Se reutiliza el proyecto que el usuario diga.
+- **La cuenta se llena sin avisar** (300 de 300 proyectos, 30 de 30 hashtags de Instagram). A veces
+  "Create project" sale apagado; otras, el Save del proyecto nuevo no guarda y la página se queda en
+  `#/topics/advanced`, sin error. Se lee "Projects (N)" antes de crear: si hay lugar, se crea uno
+  propio antes de reescribir uno ajeno; si no, se reutiliza el que el usuario diga. Dos queries
+  chicas pueden compartir proyecto si el ETL asigna la entidad por ancla.
 - **Un proyecto puede pasar a otro caso entre sesiones.** Al volver, abre el proyecto y confirma
   nombre y reglas antes de tocar nada. Si cambiaron, no se toca y se pregunta.
 - **Otra persona puede estar usando la cuenta en ese momento**, y la vista de menciones puede abrir
@@ -66,6 +69,9 @@ El chat no borra ni archiva proyectos. Si no hay lugar, lo pide.
 - **La regla Language se autollena** con decenas de idiomas al agregarla. Se revisa y se deja solo lo
   que va (es un react-select: `mousedown`, `mouseup` y `click` sobre el ícono de quitar; un
   `TouchEvent` falla).
+- **Google Reviews** (regla de fuente) guarda solo 30 días, por política de Google, y pide la liga
+  de Maps de cada sede: la liga larga se parte en las comas, así que va la corta. Es voz de cliente o
+  huésped, no de empleado: no sirve para un estudio de empleador (`DATA.md` §2.8).
 - **"Ignore special characters"** (Options) se deja encendida. No está probado qué hace con acentos.
 - **TikTok keywords recolecta hacia adelante** desde que se guarda: no da historia. Una palabra por
   regla; varias palabras se vuelven AND. El TikTok histórico llega por la Advanced query.
@@ -75,10 +81,14 @@ El chat no borra ni archiva proyectos. Si no hay lugar, lo pide.
   menciones para traer solo lo que publica la cuenta. La regla de X igual trae terceros: se separan
   por autor en el ETL.
 - **Guardar.**
+  - **Save es un clic real del mouse** (`computer`, por referencia: con una query larga el botón y
+    el campo de nombre se salen de la pantalla). Un `.click()` por JS no guarda la query editada, y
+    la API siguió leyendo la versión anterior: parecía que el proyecto "no recolectaba".
   - Cada Save va en su propia llamada, sin navegar en el mismo lote; navegar justo después de un
     Save se bloqueó una vez. Se espera y se lee la página.
-  - Se verifica: recargar y comparar la longitud del textarea y sus últimos 30 caracteres con el
-    archivo. Una sesión vencida pierde el cambio sin avisar.
+  - Se verifica recargando el editor (ir a `#/topics` y volver): el inicio del campo, su longitud y
+    sus últimos 30 caracteres contra el archivo. Si Save queda inactivo después del cambio, la query
+    guardada ya es esa. Una sesión vencida pierde el cambio sin avisar.
   - Si hiciste pruebas después de guardar, sal del editor con Cancel.
 
 ## 3. Queries
@@ -97,14 +107,21 @@ Lo propio de operar la herramienta:
   campo, `cmd+a`, **Supr**, `cmd+v`, y comparar la longitud con `javascript_tool`. Escribir sobre una
   selección hace que el editor borre el `("` inicial, y eso da "Invalid query format".
 - **El portapapeles falla en silencio y es compartido.** `pbcopy` dejó una vez el portapapeles vacío,
-  sin error, después de cambiar de directorio de trabajo, y se pegaron 0 caracteres; otra vez, otra
-  sesión copió entre el `pbcopy` y el pegado. `pbcopy` y pegado van en la misma ronda de
-  herramientas, sin otra llamada entre ellas, con `pbpaste | head -c 200` antes y la longitud del
-  campo después. **Con varias sesiones activas, la vía preferida no usa portapapeles:** el setter
-  nativo del textarea (`Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,
-  'value').set`) más un evento `input`, y luego teclear un espacio y borrarlo para que el editor
-  registre el cambio (sin ese tecleo la vista previa queda en 0). Se verifican longitud y vista
-  previa antes de Save.
+  sin error, y se pegaron 0 caracteres; otra vez, otra sesión copió entre el `pbcopy` y el pegado.
+  Si se usa, `pbcopy` y pegado van en la misma ronda, con `pbpaste | head -c 200` antes y la longitud
+  del campo después.
+- **La vía preferida no usa portapapeles** (cuatro casos):
+  1. clic real dentro del textarea, para que tenga el foco;
+  2. en un mismo `javascript_tool`: el setter nativo
+     (`Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set`), un evento
+     `input` y `textarea.setSelectionRange(len, len)`;
+  3. teclear un espacio y Backspace, para que el editor registre el cambio (sin eso la vista previa
+     se queda en "Fill at least one rule" o en 0), y clic en blanco fuera del campo;
+  4. antes de Save, `textarea.value === query` contra el archivo.
+
+  `End` y `cmd+End` no sirven: van al final de la línea visual, no del texto, y el espacio y el
+  Backspace se comieron un espacio real. Un proyecto se guardó con dos palabras pegadas
+  (`OR` y la marca siguiente) y nadie lo vio hasta leer la API.
 - **Clic en blanco fuera del campo** para que la vista previa se actualice. Si la vista previa se
   queda con el error de la query anterior, el guardado es la prueba.
 - **Idioma:** la evidencia es mixta. En un caso el filtro aplicó con Advanced query (un tópico bajó
@@ -117,6 +134,9 @@ Lo propio de operar la herramienta:
   México en la vista de menciones, TikTok, Reddit y video quedan en cero. El mercado se resuelve en
   la query (anclas) y en el ETL (columna `Country` más señales del texto), y el total se reporta por
   idioma, nunca como total de un país.
+- **Facebook: solo `rawText:` corta el ruido del post padre.** Una lista de `NOT` no alcanza porque el
+  hilo que trae el ruido cambia cada semana: con `NOT` el total casi no se movió; con el ancla en
+  `rawText:`, Facebook quedó en una fracción (`DATA.md` §25 sigue pidiendo las dos versiones).
 - **Diacríticos:** se vio que SentiOne iguala `ă` con `a`. Igual cada término acentuado va con su
   gemelo sin acento (`METHODOLOGY.md` §1).
 
@@ -135,11 +155,15 @@ propio (`DATA.md` §25). Se elige **una vista por estudio**, se dice en el méto
 1. Vista de menciones del proyecto (`#/results`), con su nombre comprobado en la página → **Reset
    filters**. La vista arrastra filtros y ventana de usos anteriores (país, "este año", fuentes
    desmarcadas, un tramo viejo): se resetean antes de cada lectura y de cada export. Después de un
-   Save conserva el "Created at: Customize" de la sesión anterior: el filtro de fecha se resetea
-   también.
-2. Selector de fechas → Custom. `triple_click` en el campo, fecha en `dd/mm/aaaa`, Enter, Apply, y
-   esperar 8 a 10 segundos. **El fin es exclusivo a las 00:00:** para cubrir hasta el 9 se escribe
-   el 10. Un día de colchón en cada extremo; el corte exacto lo hace el ETL en hora local.
+   Save abre con otro rango y otra fuente y puede mostrar 0 hasta Reset filters, que también limpia
+   la fecha.
+2. Selector de fechas → **Customize** (el de la derecha) antes de escribir: si queda un preset
+   resaltado, Apply lo aplica sin avisar, y **al cambiar de proyecto vuelve a "Last 3 months"**.
+   `triple_click` en el campo, fecha en `dd/mm/aaaa`, Enter, Apply en el mismo lote, y esperar 8 a
+   10 segundos. **El fin es exclusivo a las 00:00:** para cubrir hasta el 9 se escribe el 10. La
+   hora final quedó en 0:00 en un caso y en 23:59 en otro: los `<select>` de hora se fijan por JS y
+   se confirma el `_to` del nombre del export. Un día de colchón en cada extremo; el corte exacto lo
+   hace el ETL en hora local.
 3. Leer "Browse mentions (N)" con `find`, **dos veces con 5 s entre lecturas**: después de un Save
    el contador muestra unos segundos un número viejo antes del real. El separador de miles es un
    espacio.
@@ -177,6 +201,13 @@ su permiso:
    Reddit.
 8. Los CSV de widgets **también se mueven** a `inputs/sentione_totals/`, con su manifiesto, como
    los exports (sección 5). En un caso treinta se quedaron en `~/Downloads`.
+9. **La lectura que sostiene el total** cuando no hay export de la versión total (`DATA.md` §25,
+   `total_source: "api"`) sale en una llamada:
+   `await __sentione.read({file: 'lectura_<fecha>.json', from, to, queries: {categoria: {topicId: 123}, marcas: {topicId: 124, language: [...]}}})`.
+   Cada búsqueda arranca con todos los filtros vacíos (no hereda los del panel) y se lee con y sin
+   los suyos (`filter_moved`; si la línea base falla, la entrada sale con error). Baja un JSON fechado
+   con el reparto por red y devuelve solo ids y totales. Va a `inputs/sentione_totals/` y
+   `corpus.json` lo cita en `api_reading`, o en una parte de `total_parts` con su `key`.
 
 La app es de una sola página: después de guardar otra query, las funciones siguen vivas. Si la
 página se recarga, se repite el paso 2. Nunca se levanta un receptor en localhost ni se inyecta código
@@ -241,7 +272,10 @@ aparece.
 | Síntoma | Qué es | Qué se hace |
 |---|---|---|
 | Página de error al entrar | URL equivocada | `sentione.com/login/listen` o `sentione.com/app` |
-| "Create project" apagado | Cuenta en 300 de 300 | Reutilizar con permiso y respaldo |
+| "Create project" apagado, o el Save de un proyecto nuevo no guarda | Cuenta en 300 de 300 | Leer "Projects (N)" antes; reutilizar con permiso y respaldo |
+| La API lee la versión anterior de la query | Save por `.click()` de JS | Clic real y recargar el editor (sección 2) |
+| Query guardada con un espacio de menos | `End` o `cmd+End` para ir al final | `setSelectionRange(len, len)` y comparar antes de Save (sección 3) |
+| La vista de menciones en 0 después de Save | Abre con otro rango y otra fuente | Reset filters (sección 4A) |
 | Save bloqueado por el clasificador | Falta la autorización escrita | Pedirla; cada Save en su propia llamada |
 | "Invalid query format" | El editor borró el `("` inicial, o un `NEAR` o un operador de campo | Supr y pegar; si sigue, partir en mitades |
 | Un total que no se mueve con el filtro | Parámetro mal escrito, o país en redes | Comprobar con otro valor; cortar por idioma |
