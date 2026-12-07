@@ -86,8 +86,8 @@ ejemplo y el resto del deck explicando el servicio. Lo que se corrigió en dos r
 
 ## Versiones y entrega
 - **Una versión nunca pisa a la anterior.** El deck vigente se llama
-  `<Cliente>_<tema>_V0X_<AAAA-MM-DD>.pdf`; al reemplazarlo, el PDF y su fuente pasan a `_archive/`
-  con prefijo de fecha. Hubo un caso con nueve archivos de versiones sueltos en dos carpetas y
+  `<Cliente>_<tema>_V0X_<AAAA-MM-DD>.pdf` y vive en la carpeta de su versión; al cerrarla se archiva
+  con lo que dice `CANON.md` §6. Hubo un caso con nueve archivos de versiones sueltos en dos carpetas y
   costó encontrar el bueno.
 - **`VERSIONS.md` en la carpeta del deck**: cuál es el vigente, cómo se reconstruye, y qué cambió
   entre versiones, con los números base de cada una.
@@ -96,11 +96,11 @@ ejemplo y el resto del deck explicando el servicio. Lo que se corrigió en dos r
 - **Si el análisis cambia, el análisis es reproducible**: scripts de pipeline, métricas y gráficos
   en una carpeta del caso, y las correcciones de la revisión manual en un archivo `id · campo ·
   valor` que el pipeline aplica.
-- **Con el deck va un guion por slide**: qué decir, la cifra que se dice en voz alta, el paso a la
-  siguiente y las preguntas probables con su respuesta.
-- **Una versión nueva por cada ronda grande, con una copia de revisión.** La copia lleva en cada slide
-  que cambió un chip con la hora y el porqué, para que el usuario revise solo lo nuevo. Se hace sin
-  que haya que pedirlo; la versión vigente nunca se edita en su lugar.
+- **Si se pide un guion por slide** (`CANON.md` §6: los derivados van solo a pedido): qué decir, la
+  cifra que se dice en voz alta, el paso a la siguiente y las preguntas probables con su respuesta.
+- **Una versión nueva por cada ronda grande.** Si el usuario pide una copia de revisión, lleva en cada
+  slide que cambió un chip con la hora y el porqué, para que revise solo lo nuevo. La versión vigente
+  nunca se edita en su lugar.
 - **Si la audiencia ya vio una versión anterior**, el guion abre con una tabla de qué cambió y la
   frase que explica por qué cambiaron los números. El crédito a quien pidió el cambio se da de
   palabra, nunca en la slide.

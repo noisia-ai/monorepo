@@ -215,7 +215,8 @@ acordó) y **todas las demás en gris**. El rojo o coral es solo para freno, ale
 que poner atención: nunca para una marca ni para un pico neutro. En un caso, la marca cliente salió
 en rojo en una gráfica informativa y el usuario lo leyó como que algo estaba mal: "me haces que me
 espante". Cuando cada marca necesita su color (varias líneas que se cruzan), se usa la paleta del
-brand book de cada una, con el logo junto a la línea, nunca el nombre en texto.
+brand book de cada una, con el logo junto a la línea. De dónde sale cada logo, y qué hacer si falta, es
+la escalera de `ICONS.md` (regla 5): todos los logos o ninguno en la misma gráfica.
 
 **Cuando la marca cliente no está en el chart** (un benchmark de marcas ajenas), cada marca va en el
 color de su logo, en barras, mapas de calor, sparklines y dispersión, con el logo junto a la fila o

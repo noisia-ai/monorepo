@@ -79,6 +79,8 @@ Antes de exportar, por red:
 **Que el contrato con la herramienta de origen permita redistribuir sus datos, por escrito.** En el
 túnel no se verificó antes de arrancar y es su riesgo número uno. Ninguna entrega a un tercero sale
 sin eso.
+Lo bajado por un scraper de terceros (RapidAPI y similares) nunca entra a una entrega de datos
+crudos: ese permiso no existe por escrito (`DATA.md` §2.8).
 
 ### 2.4 La cifra que se puede decir
 

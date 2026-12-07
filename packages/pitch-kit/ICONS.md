@@ -37,17 +37,26 @@ there as `iconoir-react`; its raw SVGs still come from `npm i iconoir` in a scra
 ## Hard rules
 
 1. **No hand-drawn icons.** If it's not from Iconoir, Simple Icons or a brand's real logo file, it doesn't ship.
-2. **Platform and network marks are Simple Icons, filled white on the brand color.** A studied or compared brand carries its real logo, trimmed to its ink at the same optical size (`LAYOUTS.md`); Simple Icons white on colour is only its fallback when no real logo exists. Semantic icons are Iconoir, stroked, tinted (teal / coral / green) inside an `.icobox`.
+2. **Platform and network marks are Simple Icons, filled white on the brand color.** A studied or compared brand carries its real logo, trimmed to its ink at the same optical size (`LAYOUTS.md`), found through the ladder in rule 5. Semantic icons are Iconoir, stroked, tinted (teal / coral / green) inside an `.icobox`.
 3. **`currentColor` gotcha (contrast bug).** Iconoir children hard-code `stroke="currentColor"`, which **overrides** a `stroke="#fff"` on the parent `<svg>`. A white-on-color marker (e.g. the Web/globe on grey) then renders dark and loses contrast. Fix: in those markers, replace the children's `stroke="currentColor"` with `stroke="#fff"`.
 4. **Amazon isn't in Simple Icons** (removed for trademark) — and decks are brand-agnostic anyway. For "retailer reviews" use a generic **star**, not the Amazon smile:
    `<polygon points="12 2 15 9 22 9.3 16.5 14 18.5 21 12 17 5.5 21 7.5 14 2 9.3 9 9"/>` (fill white).
-5. **Competitor rows** carry the real brand logo, trimmed to its ink (rule 2). Where there is none, the Simple Icons glyph (`apple`, `sonos`, `googlehome`, …), white on the brand color. If a brand has neither (Amazon/Alexa), use a neutral Iconoir device glyph (`sound-high`) instead of faking one.
+5. **The logo ladder, always in this order** (decided 7 Dec 2026), for the client, every competitor and every benchmark:
+   1. the official logo: the brand's site, its press room or Wikimedia Commons;
+   2. Simple Icons (`apple`, `sonos`, `googlehome`, …), white on the brand color;
+   3. the parent brand's logo with the sub-brand's name beside it, as a marketplace inside a platform carries the platform's logo plus its own word;
+   4. if there is nothing: **every brand on that slide** goes as its name in text, in its own colour.
+
+   **All or none per slide**: one slide never mixes logos with names in text. Never draw or invent a logo. If the logo already contains the name, the name is not repeated under it. Before using a tool's or brand's logo, check that it still exists and that the logo is the current one: acquisitions and redesigns retire marks.
    **Simple Icons has almost no consumer-goods brands.** In a study of packaged-goods or retail brands, settle in the plan where each logo comes from: a list of logos the user approves, or the user's yes to download them from Wikimedia Commons (a file download: ask with the source). Not at the end of the build.
 6. **Never change a brand glyph across a deck** — a viewer finds a platform by its mark.
 7. **Platform marks inside a card run at about 16px.** Bigger, they compete with the content they
    label.
 8. **No icon tile stacked above a heading, a figure or a KPI.** The icon goes beside the heading,
    to the left of the figure's label, or inside the row it belongs to (`impeccable.style/slop`).
+9. **An inline icon is as tall as the capital letters of its text**, with a tolerance of 1.2×. In
+   Google Sans the cap height is about 0.72 of the font size, so 16px text takes a 13px icon. Card
+   header icons and logos are outside this rule.
 
 ## Bulk replace (porting a deck)
 
