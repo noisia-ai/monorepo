@@ -140,9 +140,9 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     assert.deepEqual(await items(query, first), original);
     assert.deepEqual((await query(`SELECT ${RESULT} FROM signal_mass_labeling_results WHERE map_id=$1 ORDER BY root_id`, [first])).rows, firstResults);
 
-    // The extension becomes the brand's map (what the end of its own classification does), and a second load arrives:
-    // one mention more, and one of the first ones leaves the corpus.
-    await query("UPDATE signal_mass_labeling_selections SET map_id=$2,revision=revision+1 WHERE workspace_id=$1", [workspace_id, one.map_id]);
+    // A second load arrives before the extension was classified, so the brand is still served from the first map: one
+    // mention more, and one of the first ones leaves the corpus. The load extends the extension, the last of the family.
+    assert.equal(await selected(), first);
     const leaving = kept[0]!, staying = kept.slice(1);
     await query("UPDATE mentions SET inclusion_status='excluded' WHERE workspace_id=$1 AND id=$2", [workspace_id, leaving]);
     const second = await load(fixture, "Synthetic fixture E: a customer describes a folding yellow bicycle and a missed repair appointment.");
