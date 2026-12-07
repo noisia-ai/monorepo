@@ -250,11 +250,18 @@ Dos modos, y en los dos el cliente final confidencial se trata como un actor má
 `names.txt` del caso y pasa `leak-check.py`.
 
 - **Co-branding (Partner × noisia).** El lockup va en el header de cada slide, con los dos logos
-  igualados por área de tinta, no por alto. El logo del partner va en la portada. El pie dice
-  "Partner × noisia". Todo lo demás es Noisia.
+  igualados por área de tinta, no por alto: `snippets.lockup()` da al del partner
+  `h = 26 px × √(aspecto de noisia / aspecto del partner)`, acotado entre 0,6 y 1,6 × 26 px, con el
+  aspecto medido sobre la tinta (`snippets.ink_aspect`: el viewBox del SVG recortado, o el recuadro
+  de los píxeles con tinta de un PNG). En una slide oscura los dos logos van en blanco. El logo del
+  partner va en la portada. El pie dice "Partner × noisia" (`snippets.footer_brand`). Todo lo demás
+  es Noisia.
 - **Marca blanca.** Cambian el logo, el pie y el tono de color de los fondos, y nada más: se quedan
-  las plantillas, las portadas, la escala, los componentes y la forma del kit. El método va con su
-  nombre genérico y la siguiente fase no dice "con Noisia".
+  las plantillas, las portadas, la escala, los componentes y la forma del kit. Es un cambio de
+  tokens: el logo del header (`logo_norm.svg` por el del cliente, con el alto de `logo_height`), la
+  línea del pie y el tono, que son `--blob-cyan` y `--blob-red` en los tokens del deck más
+  `gen-backgrounds.py --tone "#principal,#contrapeso"` para los fondos. El método va con su nombre
+  genérico y la siguiente fase no dice "con Noisia".
 
 ## 6. Ciclo de vida de un entregable
 
@@ -274,7 +281,9 @@ Por el navegador acepta hasta 10 MB. Se aligera siempre antes de subir, así que
 (las que tienen transparencia, PNG o con máscara, se saltan: recomprimirlas convirtió el mapa T&B en
 un rectángulo negro) y guardando con `garbage=4, deflate=True` en PyMuPDF, que llevó un PDF de
 17.8 MB a 8.3 MB sin tocar nada, y
-revisándolo página por página. Al final se confirma con el conector que el archivo está y que su
+revisándolo página por página. `builders/pdf-nav.py` hace eso solo (lo corre `build-pdf.mjs`):
+guarda con `garbage=4`, recomprime las opacas solo arriba de 7 MB, nunca por debajo de 1,5 × su
+tamaño en la slide, y no toca la portada ni las subportadas. Al final se confirma con el conector que el archivo está y que su
 tamaño coincide.
 
 **Un video de más de 10 MB** (un estudio pesa unos 16 MB) no se recomprime: el usuario pidió no
