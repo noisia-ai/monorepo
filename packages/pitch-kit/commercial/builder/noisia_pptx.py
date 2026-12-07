@@ -1021,13 +1021,15 @@ class Deck:
         for i, r in enumerate(rows):
             self.rule(s, rx, dy, rw)
             self.text(s, rx, dy + 18, 70, 50, f"{i+1:02d}", 34, TEAL, bold=True, fit_box=False)
+            # every box stays inside its row: when the rows were compressed the text is fitted to
+            # what is left (and warned about if it still does not fit), never let run into the next
             if r["bold"]:
                 self.text(s, rx + 80, dy + 22, rw - 80, r["nh"] + 6, r["name"], 24, INK, bold=True, lh=1.25)
                 if r["det"]:
-                    self.text(s, rx + 80, dy + 32 + r["nh"], rw - 80, max(r["th"] + 6, r["h"] - r["nh"] - 58),
+                    self.text(s, rx + 80, dy + 32 + r["nh"], rw - 80, max(19, r["h"] - r["nh"] - 58),
                               r["det"], 19, FG2, lh=1.3)
             else:
-                self.text(s, rx + 80, dy + 18, rw - 80, max(r["nh"] + 6, r["h"] - 36), r["name"], 24, INK, lh=1.3)
+                self.text(s, rx + 80, dy + 18, rw - 80, max(24, r["h"] - 36), r["name"], 24, INK, lh=1.3)
             dy += r["h"]
         return s
 

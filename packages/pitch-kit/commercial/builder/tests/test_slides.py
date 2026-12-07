@@ -133,6 +133,22 @@ class Understood(unittest.TestCase):
         self.assertLess(card.height / EMU_PER_PX, 420)
         self.assertEqual(q.text_frame.paragraphs[0].runs[0].font.size.pt, 28)   # 56px
 
+    def test_long_decisions_stay_inside_their_rows(self):
+        d = Deck()
+        det = "Una descripción larga que ocupa varias líneas en la columna de decisiones. " * 4
+        s = d.render({"type": "understood", "title": "Lo que entendimos de la reunión con el equipo",
+                      "question_label": "La pregunta", "question": "¿Qué cambia?",
+                      "decisions_label": "Decisiones",
+                      "decisions": [{"name": f"Decisión {i}", "text": det} for i in range(4)]})
+        rules = sorted(sh.top for sh in s.shapes if sh.__class__.__name__ == "Connector")
+        dets = sorted((sh.top, sh.top + sh.height) for sh in s.shapes
+                      if sh.has_text_frame and sh.text_frame.text == det)
+        self.assertEqual(len(dets), 4)
+        for (top, bottom), nxt in zip(dets, rules[1:]):
+            self.assertLessEqual(bottom, nxt)
+        # the text was shrunk to its row, or the build says it does not fit
+        self.assertTrue(any("no cabe" in w for w in d.warnings) or overflow(d) == [])
+
     def test_long_question_shrinks_and_fits(self):
         long = "¿" + "Qué empuja a probar y repetir, qué lo frena y dónde se puede ganar " * 3 + "?"
         d, card, q = self.card(long)
