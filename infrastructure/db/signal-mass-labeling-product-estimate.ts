@@ -30,19 +30,22 @@ export async function loadMassLabelingPendingInputV1(client:Pick<PoolClient,"que
 export async function loadMassLabelingProductEstimateWithClientV2(client:Pick<PoolClient,"query">,args:{
   workspace_id:string;map_id:string;configuration:MassLabelingConfigurationV2;
 }){
-  if((await client.query("SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2 AND extends_map_id IS NOT NULL",
-    [args.workspace_id,args.map_id])).rows.length)
-    return estimateMassLabelingProductV2(await loadMassLabelingPendingInputV1(client,args),args.configuration);
-  let cached=(await client.query<{roots:number;characters:string}>(`SELECT root_count roots,input_characters::text characters
-    FROM signal_mass_labeling_product_estimates WHERE workspace_id=$1 AND map_id=$2`,[args.workspace_id,args.map_id])).rows[0];
-  if(!cached){
+  // One read says both things: whether the map extends another, and the size kept for it. A quote of a first map that
+  // has its size kept stays one statement.
+  const read=`SELECT (map.extends_map_id IS NOT NULL) extended,cached.root_count roots,cached.input_characters::text characters
+    FROM signal_mass_labeling_maps map LEFT JOIN signal_mass_labeling_product_estimates cached ON cached.workspace_id=map.workspace_id AND cached.map_id=map.id
+    WHERE map.workspace_id=$1 AND map.id=$2`;
+  type Kept={extended:boolean;roots:number|null;characters:string|null};
+  let kept=(await client.query<Kept>(read,[args.workspace_id,args.map_id])).rows[0];
+  if(!kept)throw new SignalLabelingError("mass_labeling_map_unavailable",404);
+  if(kept.extended)return estimateMassLabelingProductV2(await loadMassLabelingPendingInputV1(client,args),args.configuration);
+  if(kept.roots===null||kept.characters===null){
     await client.query(`INSERT INTO signal_mass_labeling_product_estimates(workspace_id,map_id,root_count,input_characters)
       SELECT map.workspace_id,map.id,map.root_count,COALESCE(sum(length(item.text)+length(item.candidates::text)),0)::bigint
       FROM signal_mass_labeling_maps map JOIN signal_mass_labeling_items item ON item.workspace_id=map.workspace_id AND item.map_id=map.id
       WHERE map.workspace_id=$1 AND map.id=$2 GROUP BY map.workspace_id,map.id,map.root_count ON CONFLICT DO NOTHING`,[args.workspace_id,args.map_id]);
-    cached=(await client.query<{roots:number;characters:string}>(`SELECT root_count roots,input_characters::text characters
-      FROM signal_mass_labeling_product_estimates WHERE workspace_id=$1 AND map_id=$2`,[args.workspace_id,args.map_id])).rows[0];
+    kept=(await client.query<Kept>(read,[args.workspace_id,args.map_id])).rows[0];
   }
-  if(!cached)throw new SignalLabelingError("mass_labeling_map_unavailable",404);
-  return estimateMassLabelingProductV2({roots:cached.roots,characters:Number(cached.characters)},args.configuration);
+  if(!kept||kept.roots===null||kept.characters===null)throw new SignalLabelingError("mass_labeling_map_unavailable",404);
+  return estimateMassLabelingProductV2({roots:kept.roots,characters:Number(kept.characters)},args.configuration);
 }
