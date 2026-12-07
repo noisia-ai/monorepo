@@ -5012,6 +5012,38 @@
       "cap_reached": "En pausa: la última actualización llegó a su techo automático con {done} menciones respondidas (USD {cost} gastados). Lo respondido se conserva; falta cerca de USD {rest}.",
       "canceled": "La última actualización se canceló."
     },
+    "cycle": {
+      "title": "Revisar el mapa de tópicos",
+      "body": "Lee lo que respondió la escucha, busca tópicos en lo que ningún tópico explica, comprueba cada tópico contra sus propias menciones y deja un mapa revisado que después puedes corregir.",
+      "refresh": "Actualizar",
+      "loading": "Cargando la revisión del mapa…",
+      "never": "Esta marca todavía no tiene un mapa revisado.",
+      "start": "Revisar el mapa",
+      "startAgain": "Revisar el mapa otra vez",
+      "running": "Revisando…",
+      "continue": "Continuar",
+      "retry": "Reintentar",
+      "cost": "Corre de principio a fin, sin costo estimado antes de empezar. Si el gasto llega a {ceiling} se pausa sola, con lo pagado guardado, y la continúas con un clic.",
+      "openMap": "Abrir el mapa",
+      "error": "No se pudo iniciar la revisión. Actualiza e inténtalo de nuevo.",
+      "state": {
+        "queued": "Revisión en fila.",
+        "running": "Revisando: ronda {rounds}, {spent} gastados.",
+        "paused": "En pausa: llegó a su techo automático de {ceiling} en la ronda {rounds}, con {spent} gastados. Lo pagado se conserva.",
+        "completed": "Última revisión: {date}, {rounds, plural, one {# ronda} other {# rondas}}, {spent}.",
+        "failed": "La última revisión se detuvo en la ronda {rounds} ({spent} gastados). El mapa anterior sigue vigente.",
+        "canceled": "La última revisión se dejó a un lado; vale el mapa anterior."
+      },
+      "stop": {
+        "map_unchanged": "Terminó porque el mapa ya no cambiaba.",
+        "budget": "Terminó al quedarse sin margen para otra ronda.",
+        "other": "Terminó sus rondas."
+      },
+      "blocked": {
+        "population_required": "Primero hace falta un mapa de tópicos y la escucha de sus menciones.",
+        "run_active": "Hay otra corrida de la escucha en curso. Espera a que termine."
+      }
+    },
     "map": {
       "title": "Mapa de temas",
       "body": "{themes, plural, one {# tema} other {# temas}} y {topics, plural, one {# tópico} other {# tópicos}}, revisados después de la última clasificación.",

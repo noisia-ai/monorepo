@@ -18,6 +18,7 @@ import { MfpMembershipControls } from "./MfpMembershipControls";
 import { MfpDiscoveryAdoption } from "./MfpDiscoveryAdoption";
 import { ClientProcessingJourney } from "./ClientProcessingJourney";
 import { LabelingStudySettings } from "./LabelingStudySettings";
+import { ListeningCycle } from "./ListeningCycle";
 import { ListeningQuestions } from "./ListeningQuestions";
 import { Studies } from "./Studies";
 import { StudyLabelingControls } from "./StudyLabelingControls";
@@ -350,6 +351,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
     <StudyLabelingControls workspaceId={workspaceId} signalHref={signalHref}
       disabled={!labelingSettingsReady} refreshSignal={String(labelingRefresh)} onAccessDenied={clearAccess} />
     <ListeningQuestions key={`listening-${labelingRefresh}`} workspaceId={workspaceId} onAccessDenied={clearAccess} />
+    <ListeningCycle workspaceId={workspaceId} onAccessDenied={clearAccess} />
     <Studies brandId={brandId} workspaceId={workspaceId} onAccessDenied={clearAccess} />
   </div>;
   return <div className="topics-manager">
