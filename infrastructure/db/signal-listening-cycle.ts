@@ -34,6 +34,13 @@ export type SignalListeningRoundV1 = {
   catalog: SignalListeningCatalogTopicV1[]; themes: SignalListeningThemeV1[]; evidence: SignalListeningCycleEvidenceV1 | null;
   orphan_groups: SignalListeningStoredOrphanGroupV1[] | null; review: Record<string, unknown> | null; run_id: string | null;
 };
+/**
+ * `cycle` ran on the map $2 or on another map of its family (the map it extends, the ones before it, the one that
+ * began it). With $1 the workspace. A map that extends nothing is its own family.
+ */
+export const SIGNAL_LISTENING_CYCLE_OF_FAMILY_SQL_V1 = `cycle.base_map_id IN (SELECT member.id FROM signal_mass_labeling_maps member
+    JOIN signal_mass_labeling_maps asked ON asked.workspace_id=member.workspace_id AND asked.id=$2
+    WHERE member.workspace_id=$1 AND COALESCE(member.family_map_id,member.id)=COALESCE(asked.family_map_id,asked.id))`;
 const CYCLE = `id,workspace_id,base_map_id,configuration_id,lexicon_revision,policy,status,cap_micro_usd::float8 cap_micro_usd,
   spent_micro_usd::float8 spent_micro_usd,stop_reason,error_code,receipt,lease_token,created_at::text,started_at::text,completed_at::text`;
 const ROUND = "id,cycle_id,workspace_id,round_no,step,catalog,themes,evidence,orphan_groups,review,run_id";
@@ -150,8 +157,10 @@ export async function requestSignalListeningCycleV1(args: { database: Database; 
       WHERE workspace_id=$1 ORDER BY revision DESC LIMIT 1`, [args.workspace_id])).rows[0]?.display_names ?? {};
     const locked = await lockedTopicKeys(client, args.workspace_id, display);
     const previous = (await client.query<{ round_id: string; catalog: SignalListeningCatalogTopicV1[]; themes: SignalListeningThemeV1[]; review: unknown }>(
+      // The loop goes on from the last one of the family: after a new load extended the map, the reviewed map, its
+      // topics and their keys are the ones the brand already had, and only what is new is left to discover.
       `SELECT round.id round_id,round.catalog,round.themes,round.review FROM signal_listening_cycles cycle JOIN signal_listening_rounds round ON round.cycle_id=cycle.id
-       WHERE cycle.workspace_id=$1 AND cycle.base_map_id=$2 AND cycle.status='completed' ORDER BY cycle.completed_at DESC,round.round_no DESC LIMIT 1`,
+       WHERE cycle.workspace_id=$1 AND ${SIGNAL_LISTENING_CYCLE_OF_FAMILY_SQL_V1} AND cycle.status='completed' ORDER BY cycle.completed_at DESC,round.round_no DESC LIMIT 1`,
       [args.workspace_id, target.map_id])).rows[0];
     const catalog = validateSignalListeningCatalogV1(previous
       ? previous.catalog.map(topic => ({ ...topic, human_locked: locked.has(topic.topic_key), source_topic_keys: [], orphan_group_keys: [] }))
@@ -1363,7 +1372,7 @@ export async function readSignalListeningTestedGroupsV1(database: Database, cycl
     FROM signal_listening_cycles cycle JOIN signal_listening_rounds round ON round.cycle_id=cycle.id
     CROSS JOIN LATERAL jsonb_array_elements(COALESCE(round.review#>'{dispositions,groups}','[]'::jsonb)) decided
     CROSS JOIN LATERAL jsonb_array_elements(COALESCE(round.orphan_groups,'[]'::jsonb)) listed
-    WHERE cycle.workspace_id=$1 AND cycle.base_map_id=$2 AND cycle.configuration_id=$4 AND round.id<>$3 AND decided->>'reason'='undescribable' AND decided->>'applied'='false'
+    WHERE cycle.workspace_id=$1 AND ${SIGNAL_LISTENING_CYCLE_OF_FAMILY_SQL_V1} AND cycle.configuration_id=$4 AND round.id<>$3 AND decided->>'reason'='undescribable' AND decided->>'applied'='false'
       AND listed->>'group_key'=decided->>'group_key' AND jsonb_typeof(listed->'members')='array'
     ORDER BY cycle.created_at,round.round_no,listed->>'group_key'`, [cycle.workspace_id, cycle.base_map_id, round.id, cycle.configuration_id])).rows.map(row => row.members);
 }

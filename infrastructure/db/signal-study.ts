@@ -647,7 +647,8 @@ export async function matchSignalStudyCategoryTopicsV1(database: Database, study
   if (study.cut.lexicon_terms?.length || !study.cut.or_category_topic) return { matched: await studyMatches(database, study.id), source: null };
   const source = await shared.transaction(database, async client => {
     await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
-    const map = await edits.finalMap(client, study.workspace_id);
+    // The reviewed map of the family, read over the map this study was made on.
+    const map = await edits.finalMap(client, study.workspace_id, study.base_map_id);
     if (!map || map.base_map_id !== study.base_map_id) return null;
     // A topic of the category a person marked as outside the brand's subject widens nothing.
     const marked = study.cut.without_outside_topics ? await edits.outOfSubject(client, study.workspace_id, map) : new Map<string, unknown>();
@@ -999,7 +1000,8 @@ export async function leaveSignalStudyOutsideTopicsV1(database: Database, study:
   if (!study.cut.without_outside_topics || study.cut.lexicon_terms?.length) return { matched: await studyMatches(database, study.id), source: null };
   const source = await shared.transaction(database, async client => {
     await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
-    const map = await edits.finalMap(client, study.workspace_id);
+    // The reviewed map of the family, read over the map this study was made on.
+    const map = await edits.finalMap(client, study.workspace_id, study.base_map_id);
     if (!map || map.base_map_id !== study.base_map_id) return null;
     const outside = await edits.outOfSubject(client, study.workspace_id, map), keys = [...outside.keys()].sort();
     const left = keys.length ? (await client.query(`WITH ${edits.EFFECTIVE} DELETE FROM signal_study_lexicon_matches kept USING (

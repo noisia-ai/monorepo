@@ -185,7 +185,9 @@ test("the groups a check found undescribable are read for the whole corpus: the 
   assert.deepEqual(await readSignalListeningTestedGroupsV1(database, { workspace_id: "w1", base_map_id: "m1", configuration_id: "cfg1" }, { id: "round-now" }), [["r1", "r2"], ["r3"]]);
   const [read] = sent;
   assert.deepEqual(read!.params, ["w1", "m1", "round-now", "cfg1"]);
-  assert.match(read!.sql, /cycle\.workspace_id=\$1 AND cycle\.base_map_id=\$2 AND cycle\.configuration_id=\$4/u, "another map is another corpus, and another configuration another way of asking");
+  // The loops on the same map, and on the other maps of its family: a load that extended the map did not change the
+  // mentions it already held. A map of another family is another corpus, and another configuration another way of asking.
+  assert.match(read!.sql, /cycle\.workspace_id=\$1 AND cycle\.base_map_id IN \(SELECT member\.id FROM signal_mass_labeling_maps member JOIN signal_mass_labeling_maps asked ON asked\.workspace_id=member\.workspace_id AND asked\.id=\$2 WHERE member\.workspace_id=\$1 AND COALESCE\(member\.family_map_id,member\.id\)=COALESCE\(asked\.family_map_id,asked\.id\)\) AND cycle\.configuration_id=\$4/u);
   assert.match(read!.sql, /round\.id<>\$3/u, "the round being grouped has decided nothing yet");
   assert.match(read!.sql, /decided->>'reason'='undescribable' AND decided->>'applied'='false'/u, "only a definition that was tested and failed; a group nobody could check is proposed again");
   assert.match(read!.sql, /listed->>'group_key'=decided->>'group_key' AND jsonb_typeof\(listed->'members'\)='array'/u);
