@@ -69,7 +69,7 @@ class EngineClassClash(unittest.TestCase):
     """A deck's own `.mini` inherited the engine's 120 x 9 px bar and cut every note to 9 px."""
 
     def test_own_mini_warns_without_failing(self):
-        code, out = run(deck(".mini{font-size:14px}"))
+        code, out = run(deck(".mini{color:#333}"))
         self.assertEqual(code, 0, out)
         self.assertIn("aviso", out)
         self.assertIn(".mini", out)
@@ -97,6 +97,85 @@ class EngineClassClash(unittest.TestCase):
 
     def test_engine_list_has_mini(self):
         self.assertIn("mini", cs.engine_classes())
+
+
+class TypeScale(unittest.TestCase):
+    """Zoom, per-deck sizes and giant content titles were rejected on 7 Dec 2026 (LAYOUTS.md, Type scale)."""
+
+    def test_zoom_in_style_block(self):
+        code, out = run(deck(".slide .frame{zoom:.9}"))
+        self.assertEqual(code, 1, out)
+        self.assertIn("zoom", out)
+
+    def test_zoom_inline(self):
+        code, out = run(deck(body='<div class="frame" style="zoom:0.85">x</div>'))
+        self.assertEqual(code, 1, out)
+
+    def test_zoom_one_passes(self):
+        code, out = run(deck(".x{zoom:1}"))
+        self.assertEqual(code, 0, out)
+
+    def test_font_size_on_engine_class_fails(self):
+        for css in (".mini{font-size:14px}", ".panel .reading p{font-size:20px}", ".card.mia{font-size:19px}",
+                    ".hl{font-size:40px}"):
+            code, out = run(deck(css))
+            self.assertEqual(code, 1, css + "\n" + out)
+            self.assertIn("clase del engine", out)
+
+    def test_background_on_engine_class_fails(self):
+        for css in (".card{background:#0b1f2a}", ".panel .card{background-color:#0b1f2a}"):
+            code, out = run(deck(css))
+            self.assertEqual(code, 1, css + "\n" + out)
+            self.assertIn("background", out)
+
+    def test_background_on_own_variant_passes(self):
+        code, out = run(deck(".hc.hatch{background:repeating-linear-gradient(45deg,#f1f2f5,#f1f2f5 5px,#e3e5ea 5px,#e3e5ea 10px)}"))
+        self.assertEqual(code, 0, out)
+
+    def test_closing_slide_title_is_free(self):
+        body = ('<deck-stage class="deck-dense"><section class="slide" data-kind="closing">'
+                '<h2 class="title" style="font-size:84px">Gracias</h2></section></deck-stage>')
+        code, out = run(deck(body=body))
+        self.assertEqual(code, 0, out)
+
+    def test_own_class_size_passes(self):
+        code, out = run(deck(".mi-nota{font-size:15px} .mi-caja{background:#fafafa}"))
+        self.assertEqual(code, 0, out)
+
+    def test_engine_override_in_own_css_file(self):
+        code, out = run(deck(head='<link rel="stylesheet" href="propio.css">'), extra_css=".qmini .qt{font-size:22px}\n")
+        self.assertEqual(code, 1, out)
+        self.assertIn("propio.css:1", out)
+
+    def test_allow_comment_on_override(self):
+        code, out = run(deck(".card{background:#fafafa} /* check-styles: allow tarjeta principal */"))
+        self.assertEqual(code, 0, out)
+
+    def test_giant_own_title_fails_in_study(self):
+        code, out = run(deck(".mi-title{font-size:60px}", body='<deck-stage class="deck-dense"></deck-stage>'))
+        self.assertEqual(code, 1, out)
+        self.assertIn("título de contenido a 60px", out)
+
+    def test_giant_own_title_warns_in_pitch(self):
+        code, out = run(deck(".mi-title{font-size:60px}", body="<deck-stage></deck-stage>"))
+        self.assertEqual(code, 0, out)
+        self.assertIn("aviso: título de contenido", out)
+
+    def test_cover_title_is_free(self):
+        code, out = run(deck(".cover-title{font-size:84px} .subportada h2{font-size:72px}",
+                             body='<deck-stage class="deck-dense"></deck-stage>'))
+        self.assertEqual(code, 0, out)
+
+    def test_inline_title_on_content_slide(self):
+        body = ('<deck-stage class="deck-dense"><section class="slide"><h2 class="hl" style="font-size:64px">T</h2>'
+                '</section><section class="slide cover"><h1 class="title" style="font-size:88px">P</h1></section></deck-stage>')
+        code, out = run(deck(body=body))
+        self.assertEqual(code, 1, out)
+        self.assertIn("64px", out)
+        self.assertNotIn("88px", out)
+
+    def test_study_scale_read_from_engine(self):
+        self.assertEqual(cs.study_title_px(), 46.0)
 
 
 class EmDash(unittest.TestCase):

@@ -13,6 +13,19 @@ del deck (no las cuatro del engine):
   fina neutra (1px con --border-subtle, --border-medium o un gris) pasa.
 - box-shadow, filter y mask-image, que no se imprimen igual (los no negociables del prompt maestro).
 - em dash en cualquier parte del HTML, incluido el <title>.
+- `zoom`, en cualquier parte. Escalar una slide o un bloque con zoom fue la forma de esconder que no
+  cabía, y sus títulos se rechazaron ("esos títulos no van").
+- `font-size` o `background` sobre una clase del engine en el CSS propio del deck: una regla cuyo
+  sujeto lleva la clase (`.hl`, `.panel .mini`, `.card.mia`) o que termina en un selector del
+  engine (`.x .reading h4`). Los tamaños por deck se rechazaron ("tamaños que no van con nosotros");
+  la escala la pone el engine (`LAYOUTS.md`, "Type scale"). El `background` solo falla cuando
+  repinta la clase del engine (`.card`, `.panel .card`); una variante propia (`.hc.trama`, una celda
+  rayada por base chica) la extiende y pasa. Un `style=""` en línea no entra aquí: los fragmentos
+  del kit pintan el color de cada marca así.
+- un título de slide de contenido por encima de la escala de estudio (el `.deck-dense .hl` del
+  engine, 46 px): una regla propia o un `style=""` con font-size sobre `.hl`, `.title`, `h1`, `h2` o
+  una clase con "title" en el nombre, fuera de portada, subportada, capítulo o cierre. En un deck con
+  `deck-dense` (todo estudio) falla; en un pitch, donde manda la escala 30/24, solo avisa.
 
 Además avisa, sin fallar, cuando el CSS propio del deck define una regla cuyo sujeto es una clase
 del engine sin acotarla (`.mini { … }`, `.mini:hover { … }`). En un caso, una `.mini` propia heredó la barra de
@@ -107,6 +120,8 @@ def scan_css(text, where, raw=None):
                 hits.append((where, n, f"{p}: {val.strip()}"))
             elif p in ("mask-image", "-webkit-mask-image", "mask", "-webkit-mask") and val.strip().lower() != "none":
                 hits.append((where, n, f"{p}: {val.strip()}"))
+            elif p == "zoom" and val.strip().lower() not in ("1", "normal", "100%", "reset"):
+                hits.append((where, n, f"zoom: {val.strip()}  (la escala la pone el engine)"))
     return hits
 
 
@@ -144,6 +159,120 @@ def engine_classes(engine_dir=ENGINE_DIR):
     return out
 
 
+SIZE_PROPS = {"font-size", "font", "background", "background-color", "background-image"}
+TITLE_CLASS = re.compile(r"^(?:hl|title)$|title|titulo|headline", re.I)
+NOT_CONTENT = re.compile(r"cover|portada|subportada|chapter|capitulo|capítulo|display|divider|statement|"
+                         r"closing|cierre|fechamento|contraportada", re.I)
+
+
+def compounds(sel):
+    """A selector split into its compound parts: `.a > .b c:hover` -> ['.a', '.b', 'c']."""
+    sel = re.sub(r"::?[\w-]+(\([^)]*\))?", "", sel)
+    return [c for c in re.split(r"\s*[>+~]\s*|\s+", sel.strip()) if c]
+
+
+def engine_selectors(engine_dir=ENGINE_DIR):
+    """Every engine selector that carries a class, as its tuple of compounds."""
+    out = set()
+    for name in ("deck.css", "deck-components.css"):
+        path = os.path.join(engine_dir, name)
+        if os.path.exists(path):
+            for _, sel in selectors(strip_comments(read(path))):
+                if "." in sel:
+                    out.add(tuple(compounds(sel)))
+    return out
+
+
+def study_title_px(engine_dir=ENGINE_DIR):
+    """The study scale's content title, read from the engine (`.deck-dense .hl`), 46 if absent."""
+    path = os.path.join(engine_dir, "deck-components.css")
+    if os.path.exists(path):
+        m = re.search(r"\.deck-dense\s+\.hl\s*\{[^}]*font-size:\s*(\d+(?:\.\d+)?)px", read(path))
+        if m:
+            return float(m.group(1))
+    return 46.0
+
+
+def px(value):
+    m = re.search(r"(\d+(?:\.\d+)?)px", value)
+    return float(m.group(1)) if m else None
+
+
+def rules(text):
+    """(line, selector, body) for every rule of a CSS text whose comments are blanked."""
+    for m in re.finditer(r"([^{}]+)\{([^{}]*)\}", text):
+        sel = m.group(1).strip()
+        if not sel or sel.startswith("@"):
+            continue
+        line = text.count("\n", 0, m.start(2)) + 1
+        for one in sel.split(","):
+            yield line, " ".join(one.split()), m.group(2)
+
+
+def overrides(text, where, reserved, eng_sels, dense, title_px, raw=None, line_offset=0):
+    """Fails for font-size/background on an engine class, and for content titles above the scale.
+    Returns (hits, warns)."""
+    hits, warns = [], []
+    raw_lines = (raw if raw is not None else text).splitlines()
+    for line, sel, body in rules(strip_comments(text)):
+        if line <= len(raw_lines) and ALLOW in raw_lines[line - 1]:
+            continue
+        decl = {p.lower(): v.strip() for p, v in re.findall(r"(?<![\w-])([a-z-]+)\s*:\s*([^;]+)", body, flags=re.I)}
+        parts = compounds(sel)
+        if not parts:
+            continue
+        subject = set(re.findall(r"\.([\w-]+)", parts[-1]))
+        suffix = [" ".join(e) for e in eng_sels if len(e) <= len(parts) and tuple(parts[-len(e):]) == e]
+        engine_hit = sorted(subject & set(reserved)) or suffix
+        # A background on a variant the deck adds (`.hc.hatch`, a hatched heat cell) extends the engine;
+        # on the engine's own class (`.card`, `.panel .card`) it repaints it.
+        repaint = suffix or (subject and subject <= set(reserved))
+        for prop in SIZE_PROPS & set(decl):
+            if prop == "font" and not px(decl[prop]):
+                continue
+            if prop.startswith("background") and not repaint:
+                continue
+            if engine_hit:
+                hits.append((where, line + line_offset,
+                             f"{prop}: {decl[prop]} sobre una clase del engine ({engine_hit[0]}) en `{sel}`;"
+                             " la escala y los fondos los pone el engine"))
+        size = px(decl.get("font-size", "")) or (px(decl["font"]) if "font" in decl else None)
+        is_title = re.fullmatch(r"h[12]", re.sub(r"[.#\[].*", "", parts[-1]) or "") or any(
+            TITLE_CLASS.search(c) for c in subject)
+        if size and is_title and size > title_px and not NOT_CONTENT.search(sel) and not engine_hit:
+            msg = (f"título de contenido a {size:g}px en `{sel}`; la escala de estudio es {title_px:g}px"
+                   " (LAYOUTS.md, Type scale). Lo grande va solo en portada y subportadas")
+            (hits if dense else warns).append((where, line + line_offset, msg if dense else "aviso: " + msg))
+    return hits, warns
+
+
+def inline_titles(src, dense, title_px):
+    """style="font-size:…" on a title of a content slide."""
+    out = []
+    for sec in re.finditer(r"<section\b([^>]*)>(.*?)(?=<section\b|</deck-stage>|\Z)", src, flags=re.S | re.I):
+        kind = " ".join(re.findall(r'(?:class|data-kind|data-label)="([^"]*)"', sec.group(1)))
+        if NOT_CONTENT.search(kind):
+            continue
+        for tag in re.finditer(r"<(h[1-6]|\w+)\b([^>]*)>", sec.group(2)):
+            attrs = tag.group(2)
+            st = re.search(r'style\s*=\s*"([^"]*)"', attrs)
+            if not st or ALLOW in attrs:
+                continue
+            c = re.search(r'class="([^"]*)"', attrs)
+            classes = c.group(1).split() if c else []
+            if NOT_CONTENT.search(" ".join(classes)):
+                continue
+            if not (tag.group(1).lower() in ("h1", "h2") or any(TITLE_CLASS.search(k) for k in classes)):
+                continue
+            m = re.search(r"font-size\s*:\s*(\d+(?:\.\d+)?)px", st.group(1))
+            if m and float(m.group(1)) > title_px:
+                line = src.count("\n", 0, sec.start(2) + tag.start()) + 1
+                msg = (f"título de contenido a {m.group(1)}px en un style en línea; la escala de estudio es"
+                       f" {title_px:g}px (LAYOUTS.md, Type scale)")
+                out.append((dense, line, msg))
+    return out
+
+
 def clash(text, where, reserved, raw=None, line_offset=0):
     """Warnings for rules in the deck's own CSS whose subject is an engine class."""
     warns = []
@@ -171,6 +300,8 @@ def main(argv=None):
     deck = os.path.dirname(os.path.abspath(path))
     src = read(path)
     reserved = engine_classes()
+    eng_sels, title_px = engine_selectors(), study_title_px()
+    dense = re.search(r"<deck-stage\b[^>]*class=\"[^\"]*\bdeck-dense\b", src, flags=re.I) is not None
     hits, warns = [], []
 
     for n, line in enumerate(src.splitlines(), 1):
@@ -184,6 +315,9 @@ def main(argv=None):
         for where, n, msg in scan_css(strip_comments(css), os.path.basename(path), raw=css):
             hits.append((where, n + base, msg))
         warns += clash(css, os.path.basename(path), reserved, line_offset=base)
+        h, w = overrides(css, os.path.basename(path), reserved, eng_sels, dense, title_px, line_offset=base)
+        hits += h
+        warns += w
     for m in re.finditer(r'style\s*=\s*"([^"]*)"', src, flags=re.I):
         line_no = src.count("\n", 0, m.start()) + 1
         line = src.splitlines()[line_no - 1]
@@ -201,11 +335,17 @@ def main(argv=None):
             rel = os.path.relpath(css, deck)
             hits += scan_css(strip_comments(text), rel, raw=text)
             warns += clash(text, rel, reserved)
+            h, w = overrides(text, rel, reserved, eng_sels, dense, title_px)
+            hits += h
+            warns += w
+
+    for is_dense, line, msg in inline_titles(src, dense, title_px):
+        (hits if is_dense else warns).append((os.path.basename(path), line, msg if is_dense else "aviso: " + msg))
 
     for where, n, msg in hits + warns:
         print(f"{where}:{n}: {msg}")
     if warns:
-        print(f"check-styles: {len(warns)} aviso(s) de clase del engine; si la clase es tuya, renómbrala")
+        print(f"check-styles: {len(warns)} aviso(s); una clase del engine redefinida se renombra si es tuya")
     print(f"check-styles: {len(hits)} problema(s)" if hits else "check-styles: limpio")
     return 1 if hits else 0
 
