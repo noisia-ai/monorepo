@@ -1,4 +1,5 @@
 import { prepareMassLabelingMapScoresV1, insertMassLabelingMapItemsV1 } from "./signal-mass-labeling-map-sql";
+import { loadMassLabelingPendingInputV1 } from "./signal-mass-labeling-product-estimate";
 import {loadMassLabelingStudyPolicyWithClientV1,massLabelingStudyInterestDigestV1} from "./signal-mass-labeling-study-policy";
 import {massLabelingConfigurationV2} from "@noisia/query-engine";
 import {MASS_LABELING_FUNDING_RECEIPT_SELECT_V1,type MassLabelingFundingReceiptV1} from "./signal-mass-labeling-funding";
@@ -260,11 +261,12 @@ export async function requestMassLabelingV1(args: {
       const map = await mapCurrent(client, workspace, args.map_id);
       if ((await client.query("SELECT 1 FROM signal_mass_labeling_runs WHERE map_id=$1", [args.map_id])).rows.length)
         fail("mass_labeling_map_already_admitted");
-      const input = (await client.query<{characters: string}>(`SELECT sum(length(text)+length(candidates::text))::text characters
-        FROM signal_mass_labeling_items WHERE map_id=$1`, [args.map_id])).rows[0]!;
+      // What is asked and paid for is what has no result yet: all of a first map, the new mentions of an extended one.
+      const input = await loadMassLabelingPendingInputV1(client, {workspace_id: workspace, map_id: args.map_id});
+      if (input.roots < 1) fail("mass_labeling_nothing_pending");
       const rate = Number(args.identity.params.input_usd_per_mtok);
       if (!Number.isFinite(rate) || rate <= 0) fail("mass_labeling_price_invalid");
-      return {roots: map.root_count, estimated_micro_usd: Math.ceil((Number(input.characters)/3.5+map.root_count*600)*rate),
+      return {roots: input.roots, estimated_micro_usd: Math.ceil((input.characters/3.5+input.roots*600)*rate),
         concept_set_digest: map.map_digest, snapshot: {map_id: map.id, map_digest: map.map_digest}};
     },
     persist: async (client, runId, prepared) => {
@@ -300,7 +302,10 @@ export async function continueMassLabelingV1(args: {
   });
 }
 
-/** The next 200 roots of the run's map that have no call yet, in root order.
+/** The next 200 roots of the run's map that have no call yet and no result, in root order.
+ * On a first map the two say the same: a result is written by a call of the run.
+ * On a map that extends another, a mention the family already classified came
+ * with its result and is not asked again: only the new ones are paid for.
  * The page is cut on the items alone, walking their (workspace, map, root)
  * index beside the run's call roots, and the mention is joined to those 200
  * rows afterwards; every item has its mention and its map by foreign key, so
@@ -318,6 +323,7 @@ export const massLabelingItemPageSqlV1 = `WITH scope AS MATERIALIZED (
     WHERE item.workspace_id=$2::uuid AND item.map_id=(SELECT map_id FROM scope)
       AND ((SELECT smoke_root_limit FROM scope) IS NULL OR item.ordinal<=(SELECT smoke_root_limit FROM scope))
       AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_call_roots call WHERE call.run_id=$1::uuid AND call.root_id=item.root_id)
+      AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results result WHERE result.map_id=item.map_id AND result.root_id=item.root_id)
     ORDER BY item.root_id LIMIT 200
   )
   SELECT page.root_id,page.input_digest,page.text,NULL::text title,mention.platform,
