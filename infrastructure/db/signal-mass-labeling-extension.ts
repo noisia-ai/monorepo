@@ -77,6 +77,16 @@ const MAP = `id,source_engine_execution_id,input_revision::text,embedding_config
   consolidation_artifact_id,consolidation_digest,catalog,root_count,extends_map_id,family_map_id,extension`;
 const ITEM_COLUMNS = "workspace_id,map_id,root_id,ordinal,input_digest,root_fingerprint,chunk_index,chunk_sha256,text,candidates";
 
+/** The last map of a family ($2, the map that began it), in the workspace $1: the one a new load extends. */
+const LATEST_OF_FAMILY = `SELECT ${MAP} FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND (id=$2 OR family_map_id=$2)
+  ORDER BY input_revision DESC,created_at DESC,id DESC LIMIT 1`;
+/** For the map a brand is served from, the id of the last map of its family. */
+export async function latestMassLabelingFamilyMapIdV1(client: Client, args: { workspace_id: string; map_id: string }): Promise<string> {
+  return (await client.query<{ id: string }>(`SELECT latest.id FROM signal_mass_labeling_maps chosen JOIN signal_mass_labeling_maps latest
+      ON latest.workspace_id=chosen.workspace_id AND COALESCE(latest.family_map_id,latest.id)=COALESCE(chosen.family_map_id,chosen.id)
+    WHERE chosen.workspace_id=$1 AND chosen.id=$2 ORDER BY latest.input_revision DESC,latest.created_at DESC,latest.id DESC LIMIT 1`,
+    [args.workspace_id, args.map_id])).rows[0]?.id ?? args.map_id;
+}
 /** What the corpus holds today ($2, its preparation) against what a map holds ($3): kept as they are, changed, gone, new. */
 const COUNTS = `WITH now AS (
     SELECT root_id,fingerprint FROM signal_corpus_preparation_items WHERE workspace_id=$1 AND run_id=$2 AND disposition='eligible'),
@@ -129,8 +139,8 @@ export async function previewMassLabelingExtensionV1(client: Client, args: { wor
 }
 
 /**
- * Extends the map the brand listens on to the revision its corpus has today. Asking again for the same revision finds
- * the extension already made. Refused while a pass or a loop of the listening is asking: they read the map they began on.
+ * Extends the brand's map (the last one of the family of the map it listens on) to the revision its corpus has today.
+ * Asking again for the same revision finds the extension already made. Refused while a pass or a loop of the listening is asking: they read the map they began on.
  */
 export async function extendMassLabelingMapV1(args: { database: LabelingDatabaseV1; workspace_id: string; actor_user_id: string; copy_page?: number;
   /** The parts that read the brand's context and that give each new mention its closest topics. They are the first
@@ -158,19 +168,27 @@ export async function extendMassLabelingMapV1(args: { database: LabelingDatabase
     const selection = (await client.query<{ map_id: string }>(
       "SELECT map_id FROM signal_mass_labeling_selections WHERE workspace_id=$1", [args.workspace_id])).rows[0];
     if (!selection) fail("mass_labeling_extension_selection_required");
-    const parent = (await client.query<MapRow>(`SELECT ${MAP} FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2`, [args.workspace_id, selection.map_id])).rows[0];
-    if (!parent) fail("mass_labeling_extension_selection_required");
+    const chosen = (await client.query<MapRow>(`SELECT ${MAP} FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2`, [args.workspace_id, selection.map_id])).rows[0];
+    if (!chosen) fail("mass_labeling_extension_selection_required");
+    // The map that is extended is the last one of the family, which is not always the one the brand is served from: a
+    // load that arrives while the extension of the load before is still being classified extends that extension. So
+    // what the earlier load brought, and whatever of it was already classified, is copied and not paid for again.
+    const parent = (await client.query<MapRow>(`${LATEST_OF_FAMILY}`, [args.workspace_id, chosen.family_map_id ?? chosen.id])).rows[0] ?? chosen;
     const state = (await client.query<{ input_revision: string }>("SELECT input_revision::text FROM signal_corpus_preparation_input_state WHERE workspace_id=$1",
       [args.workspace_id])).rows[0];
     if (!state) fail("mass_labeling_extension_corpus_required");
     const family_map_id = parent.family_map_id ?? parent.id;
-    const done = (await client.query<MapRow>(`SELECT ${MAP} FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND extends_map_id=$2 AND input_revision=$3`,
-      [args.workspace_id, parent.id, state.input_revision])).rows[0];
-    if (done) return { map_id: done.id, extends_map_id: parent.id, family_map_id, root_count: done.root_count, replayed: true, extension: done.extension! };
+    // Asked again for a load that already has its extension (and the brand is not on it yet): that one is the answer.
+    if (parent.id !== chosen.id && parent.extends_map_id && parent.extension && BigInt(parent.input_revision) === BigInt(state.input_revision))
+      return { map_id: parent.id, extends_map_id: parent.extends_map_id, family_map_id, root_count: parent.root_count, replayed: true, extension: parent.extension };
     // Nothing to extend to: the map is already the one of today's corpus.
     if (BigInt(state.input_revision) <= BigInt(parent.input_revision)) fail("mass_labeling_extension_not_needed");
     if ((await client.query(`SELECT 1 FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running')
       UNION ALL SELECT 1 FROM signal_listening_cycles WHERE workspace_id=$1 AND status IN('queued','running') LIMIT 1`, [args.workspace_id])).rows.length) fail("listening_run_active");
+    // A pass still writing on the map that is extended would leave results behind that nobody carries. It stops by
+    // itself once the corpus moved (its map is no longer today's); until it has, the load waits.
+    if ((await client.query(`SELECT 1 FROM signal_mass_labeling_runs mass JOIN signal_labeling_runs run ON run.id=mass.run_id AND run.workspace_id=mass.workspace_id
+      WHERE mass.workspace_id=$1 AND mass.map_id=$2 AND run.status IN('queued','running') LIMIT 1`, [args.workspace_id, parent.id])).rows.length) fail("mass_labeling_run_active");
     const preparation = (await client.query<{ id: string }>(`SELECT id FROM signal_corpus_preparation_runs
       WHERE workspace_id=$1 AND input_revision=$2 AND status='completed' AND (policy_valid_until IS NULL OR policy_valid_until>now())
       ORDER BY completed_at DESC NULLS LAST,id LIMIT 1`, [args.workspace_id, state.input_revision])).rows[0];

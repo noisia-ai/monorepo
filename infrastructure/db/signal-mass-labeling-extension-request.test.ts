@@ -61,34 +61,39 @@ test("the first thousand of a pass on an extended map are measured over what the
   assert.match(source, /SELECT item\.root_id,item\.candidates,result\.status,result\.run_id,result\.probabilities FROM signal_mass_labeling_items item/u);
 });
 
-const published = async (row: Record<string, unknown> | null) => {
+const published = async (row: Record<string, unknown> | null, stale = false) => {
   const made = client(sql => sql.includes("LEFT JOIN signal_mass_labeling_selections selection") ? (row ? [row] : [])
     : sql.includes("grant_access.access_level brand_access_level") ? [{ workspace_status: "active", brand_status: "active", organization_status: "active", brand_same_organization: true,
       actor_status: "active", user_type: "noisia_internal", primary_role: "noisia_admin", same_organization: true, brand_access_level: "admin" }]
     : sql.includes("FROM signal_workspace_features") ? [{ enabled: true }]
-    : sql.startsWith("SELECT map.* FROM signal_mass_labeling_maps map") ? [{ id: second, catalog: [{ topic_key: "taste" }, { topic_key: "price" }], root_count: 10, entity_context_digest: "same" }]
+    : sql.startsWith("SELECT map.* FROM signal_mass_labeling_maps map") ? stale ? [] : [{ id: second, catalog: [{ topic_key: "taste" }, { topic_key: "price" }], root_count: 10, entity_context_digest: "same" }]
     : sql.includes("FROM signal_entity_context_versions") ? [{ context: { version: "entity-context-v1", brand: null, entities: [] }, digest: "same", version_no: 1 }]
     : sql.includes("FROM signal_mass_labeling_runs mass JOIN signal_labeling_runs run ON run.id=mass.run_id") ? [{}]
     : sql.includes("FROM signal_mass_labeling_selections WHERE workspace_id=$1 FOR UPDATE") ? [{ revision: row?.selected_revision ?? 0 }] : undefined);
   const result = await publishMassLabelingProductResultV2({ database: made.database, run_id: run }).catch((error: { code?: string }) => ({ error: error.code }));
   return { result, write: made.calls.find(call => call.sql.startsWith("INSERT INTO signal_mass_labeling_selections")) };
 };
-const finished = { workspace_id: workspace, actor_user_id: actor, map_id: second, extends_map_id: first, topic_keys: ["price", "taste"],
+const finished = { workspace_id: workspace, actor_user_id: actor, map_id: second, takes_over: true, topic_keys: ["price", "taste"],
   selected_map_id: first, selected_revision: 4, selected_topic_keys: ["taste"] };
 
 test("a classified map that extends the brand's map takes its place, with the topics the brand had chosen", async () => {
   const source = readFileSync(new URL("./signal-mass-labeling-product.ts", import.meta.url), "utf8");
-  assert.ok(source.includes("publication.extends_map_id !== null && publication.selected_map_id === publication.extends_map_id"));
+  // It takes over when the map the brand is served from is an earlier map of its family: the one it extends, or one before.
+  assert.match(source, /\(map\.extends_map_id IS NOT NULL AND chosen\.id IS NOT NULL AND COALESCE\(chosen\.family_map_id,chosen\.id\)=COALESCE\(map\.family_map_id,map\.id\)\s+AND chosen\.input_revision<map\.input_revision\) takes_over/u);
+  assert.ok(source.includes("if (publication.takes_over) {"));
   assert.ok(source.includes("topic_keys: publication.selected_topic_keys ?? [], expected_revision: publication.selected_revision ?? 0"));
   // Nothing is published for a pass that is not complete, or for a map that neither is the first nor extends the brand's.
   assert.deepEqual((await published(null)).result, { published: false });
-  const stranger = await published({ ...finished, extends_map_id: null });
+  const stranger = await published({ ...finished, takes_over: false });
   assert.deepEqual([stranger.result, stranger.write], [{ published: false }, undefined]);
-  const elsewhere = await published({ ...finished, selected_map_id: "00000000-0000-4000-8000-000000000099" });
-  assert.deepEqual([elsewhere.result, elsewhere.write], [{ published: false }, undefined]);
+  // An extension that another load left behind is not published, and is not an error to try again.
+  const behind = await published(finished, true);
+  assert.deepEqual([behind.result, behind.write], [{ published: false, behind: true }, undefined]);
   // And the worker that closes finished passes looks for it.
   const drain = readFileSync(new URL("./signal-mass-labeling-product-finalization.ts", import.meta.url), "utf8");
-  assert.match(drain, /OR mass\.smoke_root_limit IS NULL AND EXISTS\(SELECT 1 FROM signal_mass_labeling_maps map\s+JOIN signal_mass_labeling_selections selection ON selection\.workspace_id=map\.workspace_id AND selection\.map_id=map\.extends_map_id\s+WHERE map\.workspace_id=run\.workspace_id AND map\.id=mass\.map_id\)/u);
+  assert.match(drain, /OR mass\.smoke_root_limit IS NULL AND EXISTS\(SELECT 1 FROM signal_mass_labeling_maps map\s+JOIN signal_mass_labeling_selections selection ON selection\.workspace_id=map\.workspace_id\s+JOIN signal_mass_labeling_maps chosen ON chosen\.workspace_id=selection\.workspace_id AND chosen\.id=selection\.map_id\s+WHERE map\.workspace_id=run\.workspace_id AND map\.id=mass\.map_id AND map\.extends_map_id IS NOT NULL\s+AND COALESCE\(chosen\.family_map_id,chosen\.id\)=COALESCE\(map\.family_map_id,map\.id\) AND chosen\.input_revision<map\.input_revision\)/u);
+  // And it stops looking for an extension another load left behind, at the measure of its first thousand or at its end.
+  assert.match(drain, /AND NOT EXISTS\(SELECT 1 FROM signal_mass_labeling_maps behind\s+JOIN signal_corpus_preparation_input_state state ON state\.workspace_id=behind\.workspace_id\s+WHERE behind\.workspace_id=run\.workspace_id AND behind\.id=mass\.map_id AND behind\.extends_map_id IS NOT NULL\s+AND state\.input_revision>behind\.input_revision\)/u);
 });
 
 const extension = (pending: number) => ({ map_id: second, extends_map_id: first, family_map_id: first, root_count: 15_000, replayed: false,
