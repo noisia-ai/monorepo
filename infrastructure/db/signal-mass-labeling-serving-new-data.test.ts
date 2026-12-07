@@ -21,7 +21,9 @@ test("a map whose corpus moved on is asked about with every condition of a valid
   const read = calls.find(isMapRead)!;
   assert.deepEqual(read.params, [workspace, map]);
   assert.match(read.sql, /prep\.status='completed' AND \(prep\.policy_valid_until IS NULL OR prep\.policy_valid_until>now\(\)\)/u);
-  assert.match(read.sql, /engine\.status='ready' AND engine\.preparation_run_id=map\.preparation_run_id/u);
+  // The same words `mapCurrent` says it with: the analysis is the map's own, or the map extends another one (its topics
+  // are the family's). So an extended map that a later load leaves behind is "new data pending" too, not "out of date".
+  assert.match(read.sql, /engine\.status='ready' AND \(engine\.preparation_run_id=map\.preparation_run_id OR map\.extends_map_id IS NOT NULL\)/u);
   assert.match(read.sql, /\(state\.input_revision>map\.input_revision\) behind/u);
   assert.doesNotMatch(read.sql, /state\.input_revision=map\.input_revision/u, "the revision is what is allowed to differ");
   // With nothing valid to serve, the brand's context is not even read.

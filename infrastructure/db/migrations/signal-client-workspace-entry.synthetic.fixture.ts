@@ -113,7 +113,7 @@ export async function syntheticClientWorkspaceFixtureV1(tx:SyntheticTransactionV
  // existing projection body uses real guards/receipts with explicit numerical data.
  return workspaceProjectionFixtureBodyV1({...tx,workspace_id,actor_user_id,embedding_run_id:embedded.run_id},options.projection);
 }
-async function embedSyntheticRunV1(tx:SyntheticTransactionV1,run_id:string){
+export async function embedSyntheticRunV1(tx:Pick<SyntheticTransactionV1,"database"|"query">,run_id:string){
  const {database,query}=tx;
  const worker_job_id=(await query('SELECT worker_job_id FROM signal_workspace_embedding_runs WHERE id=$1',[run_id])).rows[0]!.worker_job_id;
  let lease=await embeddings.claimSignalWorkspaceEmbeddingRunV1({database,run_id,worker_job_id});assert.ok(lease);
