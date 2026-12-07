@@ -105,6 +105,17 @@ test("the narration says analizamos, never escuchamos, and has no reveal colon",
   }
 });
 
+test("the total is the collected conversation, never analyzed or read mentions", () => {
+  for (const vo of ["Son 40 mil menciones analizadas en un año", "40,000 mentions analyzed", "40 mil menções analisadas", "Leímos 40 mil voces leídas"]) {
+    const study = ex("study.json");
+    study.scenes[1].vo = vo;
+    assert.throws(() => studySchema.parse(study), /menciones recolectadas/, vo);
+  }
+  const ok = ex("study.json");
+  ok.scenes[1].vo = "Analizamos 40 mil menciones recolectadas en un año";
+  assert.doesNotThrow(() => studySchema.parse(ok));
+});
+
 test("an official figure carries its source instead of mentions", () => {
   const study = ex("study.json");
   study.scenes[1].note = { period: "2021", source: "cómputo oficial 2021" };

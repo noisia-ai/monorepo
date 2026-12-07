@@ -235,7 +235,7 @@ function ChannelStory({ sc, t, base, locale }: { sc: Extract<StudyScene, { type:
           ))}
         </div>
         <p style={text(26, 400, { color: color.muted, marginTop: 24, lineHeight: 1.35, ...rise(f, 30, footAt) })}>
-          {mentionsLabel(base.mentions, locale, base.plus)} {locale === "en" ? "mentions analyzed" : "menciones analizadas"} · {[base.period, base.market, base.method].filter(Boolean).join(" · ")}
+          {mentionsLabel(base.mentions, locale, base.plus)} {locale === "en" ? "mentions collected" : "menciones recolectadas"} · {[base.period, base.market, base.method].filter(Boolean).join(" · ")}
         </p>
       </Top>
     </>

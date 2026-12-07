@@ -57,20 +57,21 @@ dentro de una slide 16:9.
     (menciones distintas del tópico en el periodo), nunca una estimación ponderada como "voces
     pertinentes". Una cifra oficial (un censo, un cómputo electoral) no tiene menciones: su nota lleva
     `source`.
-  - **Con menos de 5,000 menciones analizadas, la cifra va en porcentaje** o en "de cada 100", y la nota
+  - **Con menos de 5,000 menciones detrás de la cifra, va en porcentaje** o en "de cada 100", y la nota
     dice el universo del que salió (en una muestra al azar, el universo muestreado). "126 menciones"
     bajo un 65% se leyó como estudio superficial aunque el corpus fuera de 332 mil. El conteo leído no
-    desaparece: queda en el método del deck. El builder rechaza una nota por debajo de 5,000.
-  - **Cada pieza lleva una escena de base.** En una pieza social: el total de menciones analizadas, el
+    desaparece: queda en el registro del caso (DATA.md §25). El builder rechaza una nota por debajo de 5,000.
+  - **Cada pieza lleva una escena de base.** En una pieza social: el total de menciones recolectadas, el
     periodo, el mercado y los canales, rankeados con barras si hay desglose y con sus logos si no. Va
     antes del cierre o justo después del gancho, nunca antes: el gancho abre. En el estudio, como el
     total ya se dijo al abrir, la base **no lo repite: cuenta los canales** (`head` y `channelTopics`):
     el reparto de todos y, en los dos o tres que nombra la voz, de qué se habla ahí. El total queda en
     una línea chica al pie. El builder rechaza una pieza sin escena de base.
 - **El verbo es "analizamos" o "procesamos", nunca "escuchamos".** "Escuchamos" es lenguaje de social
-  listening y Noisia trabaja después de la escucha: tiene que sentirse que las vimos todas. El total se
-  llama "menciones analizadas", no "leídas", porque no se leyeron a mano. El builder rechaza "escuch"
-  en la voz, los títulos y el Spark (`COPY_RULES.md` §0.5).
+  listening y Noisia trabaja después de la escucha: tiene que sentirse que las vimos todas. El total es la
+  conversación recolectada y se llama "menciones recolectadas" (DATA.md §25), nunca "analizadas" ni
+  "leídas": la muestra no se muestra. El builder rechaza "escuch" y esas dos etiquetas en la voz, los
+  títulos y el Spark (`COPY_RULES.md` §0.5), y la escena de base las dice solas.
 - **En video un sustantivo necesita su apellido.** "Quien no vota culpa a la oferta" no se entendió; dice
   "la oferta política". En el deck la slide da contexto; en 140 s no. Se revisa con el guion.
 - **Las citas son literales y verificadas:** `assert fragmento in texto_verificado` antes de entrar, con
@@ -398,7 +399,7 @@ GIF arrancando en el cuadro completo, con paleta fija, blanco exacto y gifsicle:
 
 | Patrón | Qué muestra | En el builder |
 |---|---|---|
-| Contador encadenado | Un número que se transforma en otro y cambia de etiqueta (recolectadas, únicas, analizadas) | `counter` |
+| Contador encadenado | Un número que se transforma en otro y cambia de etiqueta (recolectadas en total, en un mercado, en una red) | `counter` |
 | Stepper | Pasos con barra de progreso y paso activo | `stepper` |
 | Hub de fuentes | Nodos en anillo con partículas hacia el centro | `hub` |
 | Ciclo | Etapas en un círculo con un indicador que lo recorre | `cycle` |

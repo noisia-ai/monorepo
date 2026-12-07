@@ -185,6 +185,8 @@ const common = {
 // ---------------------------------------------------------------- copy rules on what is said and shown
 // Noisia works after the listening: the verb is "analizamos", never "escuchamos" (COPY_RULES §0.5).
 // No reveal colons in the narration ("La base:"), they read as a slide, not as speech.
+// The total is the collected conversation (DATA.md §25): never "menciones analizadas" or "leídas".
+const SAMPLE_LABEL = /(?:menciones|voces|conversaciones)\s+(?:analizadas|le[ií]das)|mentions\s+(?:analy[sz]ed|read)|men[cç][oõ]es\s+(?:analisadas|lidas)/i;
 const SAID = ["vo", "vo2", "title", "head", "text"] as const;
 function copyRules(scenes: Record<string, unknown>[], ctx: z.RefinementCtx) {
   scenes.forEach((s, i) => {
@@ -195,12 +197,13 @@ function copyRules(scenes: Record<string, unknown>[], ctx: z.RefinementCtx) {
     for (const [k, v] of fields) {
       if (typeof v !== "string") continue;
       if (/escuch|listen/i.test(v)) ctx.addIssue({ code: "custom", path: ["scenes", i, k], message: `scene ${i + 1} ${k}: say "analizamos" (we analyze), never "escuchamos" (we listen)` });
+      if (SAMPLE_LABEL.test(v)) ctx.addIssue({ code: "custom", path: ["scenes", i, k], message: `scene ${i + 1} ${k}: the total is "menciones recolectadas" (mentions collected), never analizadas or leídas (DATA §25)` });
       if ((k === "vo" || k === "vo2") && /:/.test(v)) ctx.addIssue({ code: "custom", path: ["scenes", i, k], message: `scene ${i + 1} ${k}: no reveal colon in the narration` });
     }
   });
 }
 
-/** Under 5,000 analyzed mentions the absolute count reads as a thin study: the figure goes in %. */
+/** Under 5,000 mentions behind a figure the absolute count reads as a thin study: the figure goes in %. */
 const THIN = 5000;
 function thinNote(note: { mentions?: number } | undefined, i: number, ctx: z.RefinementCtx) {
   if (note?.mentions != null && note.mentions < THIN)

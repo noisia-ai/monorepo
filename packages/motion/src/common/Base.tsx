@@ -74,7 +74,7 @@ export function BaseCard({ base, locale, delay = 4 }: { base: BaseView; locale: 
         {base.mentions != null ? (
           <>
             <p style={text(170, 500, { color: color.teal, lineHeight: 0.95, fontVariantNumeric: "tabular-nums" })}>{mentionsLabel(Math.round(shown), locale, base.plus)}</p>
-            <p style={text(54, 500, { marginTop: 10 })}>{en ? "mentions analyzed" : "menciones analizadas"}</p>
+            <p style={text(54, 500, { marginTop: 10 })}>{en ? "mentions collected" : "menciones recolectadas"}</p>
           </>
         ) : null}
         <p style={text(base.mentions != null ? 40 : 64, base.mentions != null ? 400 : 500, { color: base.mentions != null ? color.muted : color.ink, marginTop: 10 })}>{meta}</p>

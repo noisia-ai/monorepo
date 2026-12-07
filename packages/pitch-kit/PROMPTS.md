@@ -638,9 +638,9 @@ ANTES DE CONSTRUIR, escribe en el chat el guion con Human Signals y espera mi s�
 negocio y su reformulación humana, el hallazgo con su cifra, el insight, la tensión, la intención
 emocional en sus tres niveles y el momento humano que abre. Debajo, escena por escena: qué se ve, qué
 se dice, qué cifra y qué cita, y de qué fondo y tarjeta de VIDEO.md §4 sale cada una, con su porqué.
-Incluye la base (VIDEO.md §2): el total de menciones, el periodo, el mercado y las menciones por canal
+Incluye la base (VIDEO.md §2): el total de menciones recolectadas, el periodo, el mercado y las menciones por canal
 del corpus, y la frase con la que el narrador la dice una sola vez (en un estudio, al abrir). Si una cifra
-está parada sobre menos de 5,000 menciones analizadas, va en % con su universo. En un estudio, la escena
+está parada sobre menos de 5,000 menciones, va en % con su universo. En un estudio, la escena
 de base cuenta los canales: de qué se habla en los que nombra la voz. Sin base no hay video.
 
 AL CONSTRUIR: con el builder de packages/motion (lee su README). El guion aprobado se vuelve una pieza
