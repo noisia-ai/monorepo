@@ -35,6 +35,12 @@ export const listeningMapEditSchemaV1 = z.discriminatedUnion("operation", [
   z.object({ operation: z.literal("set_theme_scope"), theme_key: topic, outside: z.boolean(), reason: scopeReason, idempotency_key: retry }).strict(),
 ]);
 
+/** Starting the topic loop, or going on with one that reached its ceiling. Nobody sends a ceiling: the server sets it. */
+export const listeningCycleInputSchemaV1 = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("start"), idempotency_key: z.string().min(8).max(200) }).strict(),
+  z.object({ action: z.literal("continue"), cycle_id: z.string().uuid(), idempotency_key: z.string().min(8).max(200) }).strict(),
+]);
+
 export function isSignalListeningEnabled(env: Record<string, string | undefined> = process.env) {
   return env.NOISIA_SIGNAL_LISTENING_ENABLED === "true";
 }

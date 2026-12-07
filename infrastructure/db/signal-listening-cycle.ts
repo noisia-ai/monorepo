@@ -226,6 +226,47 @@ export async function continueSignalListeningCycleV1(database: Database, cycle_i
     return true;
   });
 }
+/** What the screen of the topic loop shows: whether one can start now, and the last one with what it spent. */
+export type SignalListeningCycleStateV1 = {
+  contract_version: "signal-listening-cycle-state-v1"; workspace_id: string; can_run: boolean;
+  /** Why a loop cannot start now, when the person may start one. */
+  blocked: "population_required" | "run_active" | null;
+  /** The ceiling a new loop runs under. Nobody types it. */
+  ceiling_micro_usd: number;
+  /** The last loop of the workspace. `paused`: it reached its ceiling, keeps what it paid for and goes on with one click. */
+  latest: { id: string; status: SignalListeningCycleStatusV1; paused: boolean; rounds: number; spent_micro_usd: number; cap_micro_usd: number;
+    stop_reason: string | null; error_code: string | null; created_at: string; completed_at: string | null } | null;
+};
+export async function getSignalListeningCycleStateV1(args: { database: Database; workspace_id: string; actor_user_id: string }): Promise<SignalListeningCycleStateV1> {
+  return shared.transaction(args.database, async client => {
+    const caps = await shared.authorize(client, args, "view");
+    const can_run = caps.can_edit_topics && caps.can_request_processing;
+    const target = await shared.population(client, args.workspace_id);
+    const active = (await client.query(`SELECT 1 FROM signal_listening_cycles WHERE workspace_id=$1 AND status IN('queued','running')
+      UNION ALL SELECT 1 FROM signal_listening_runs WHERE workspace_id=$1 AND status IN('queued','running') LIMIT 1`, [args.workspace_id])).rows.length > 0;
+    const latest = (await client.query<NonNullable<SignalListeningCycleStateV1["latest"]>>(`SELECT cycle.id,cycle.status,
+        (cycle.status='failed' AND cycle.error_code=$2) paused,
+        (SELECT count(*)::int FROM signal_listening_rounds round WHERE round.cycle_id=cycle.id) rounds,
+        cycle.spent_micro_usd::float8 spent_micro_usd,cycle.cap_micro_usd::float8 cap_micro_usd,cycle.stop_reason,cycle.error_code,
+        cycle.created_at::text,cycle.completed_at::text
+      FROM signal_listening_cycles cycle WHERE cycle.workspace_id=$1 ORDER BY cycle.created_at DESC,cycle.id DESC LIMIT 1`,
+      [args.workspace_id, SIGNAL_LISTENING_CYCLE_PAUSED_ERROR_V1])).rows[0] ?? null;
+    return { contract_version: "signal-listening-cycle-state-v1", workspace_id: args.workspace_id, can_run,
+      blocked: !target ? "population_required" : active ? "run_active" : null,
+      ceiling_micro_usd: SIGNAL_LISTENING_CYCLE_CEILING_MICRO_USD_V1, latest };
+  });
+}
+/** Goes on with a paused loop of this workspace, for a person who may request processing. A loop of another workspace does not exist here. */
+export async function continueSignalListeningCycleForWorkspaceV1(args: { database: Database; workspace_id: string; actor_user_id: string; cycle_id: string }) {
+  if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(args.cycle_id)) fail("listening_request_invalid", 422);
+  await shared.transaction(args.database, async client => {
+    await shared.authorize(client, args, "process");
+    if (!(await client.query("SELECT 1 FROM signal_listening_cycles WHERE id=$1 AND workspace_id=$2", [args.cycle_id, args.workspace_id])).rows.length) {
+      fail("listening_cycle_unavailable", 404);
+    }
+  });
+  return { cycle_id: args.cycle_id, continued: await continueSignalListeningCycleV1(args.database, args.cycle_id) };
+}
 /**
  * Sets a finished loop aside: the map goes back to the one the loop before it left, as if this one had not run. For a
  * loop whose result should not be built on. Nothing is deleted: the loop keeps its rounds, its answers and what it
