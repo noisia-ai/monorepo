@@ -4929,6 +4929,24 @@
   },
   "StudyLabeling": {
     "providerUnavailable": "Classification is not available in this environment. Ask an administrator to check the processing service.",
+    "load": {
+      "preparing": "A new load arrived and its text is still being prepared. Once that ends you can add it to the map.",
+      "arrived": "A new load arrived: {fresh, plural, one {# new mention} other {# new mentions}}, {changed, plural, one {# changed} other {# changed}}, {retired, plural, one {# leaves} other {# leave}} and {kept, plural, one {# is kept as it is} other {# are kept as they are}}.",
+      "pending": "To classify: {pending, plural, one {# mention} other {# mentions}}. Estimated cost: {amount}. What is already classified is not paid for again.",
+      "pendingNoEstimate": "To classify: {pending, plural, one {# mention} other {# mentions}}. There is no estimate because the study's category or lexicon is missing.",
+      "add": "Add the load to the map",
+      "adding": "Adding…",
+      "help": "One step: the load is added to the map and only what is new is sent to classify. Meanwhile the brand keeps showing the map it had. If spending reaches three times the estimate it pauses, keeping what it paid for, and you continue it with one click.",
+      "inProgress": "The load was added to the map and what is new is being classified. The brand keeps showing the previous map until it ends.",
+      "nothingNew": "The load was added to the map and brought nothing new to classify. The brand stays on the map it had.",
+      "errors": {
+        "mass_labeling_context_changed": "The brand's context changed since the map was made. This load cannot be added: the map has to be redone.",
+        "mass_labeling_vectors_incomplete": "The vectors of the new load are missing. Create them in Data and sources and try again.",
+        "mass_labeling_extension_preparation_required": "The text of the new load is not prepared yet. Wait for it to end and try again.",
+        "listening_run_active": "Another listening run is in progress. Wait for it to finish.",
+        "mass_labeling_extension_not_needed": "The map already includes everything that arrived. Refresh to see the state."
+      }
+    },
     "title": "Classify study mentions",
     "body": "Classify each root once with the study category, its nearest topics and active interests.",
     "refresh": "Refresh classification",

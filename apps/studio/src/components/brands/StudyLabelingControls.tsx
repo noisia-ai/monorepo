@@ -7,12 +7,34 @@ import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
 type Status = {
   contract_version: "mass-labeling-product-status-v2"; workspace_id: string; enabled: boolean; can_request_processing: boolean; provider_available: boolean;
-  map: { id: string; root_count: number; topic_count: number } | null;
+  /** The most recent map. After a load is added it is the extended one, while the brand is still served from `selected_map_id`. */
+  map: { id: string; root_count: number; topic_count: number; extends_map_id?: string | null } | null;
+  selected_map_id?: string | null;
+  /** A load that arrived after the map and nobody has added to it yet. The counts are null while it is not prepared. */
+  new_data?: { input_revision: string; prepared: boolean; copied: number | null; new: number | null; changed: number | null; retired: number | null;
+    pending: number | null; pending_characters: number | null; estimated_micro_usd: number | null } | null;
   run: { id: string; status: string; smoke_root_limit: number | null; smoke_metrics: { technical_failure: boolean } | null;
     counts: Record<string, number>; estimated_micro_usd: string; cap_micro_usd: string | null;
     paused: boolean; paused_by: "ceiling" | "daily" | null; spent_micro_usd: number | null; remaining_micro_usd: number | null } | null;
   estimated_micro_usd: number | null; cap_micro_usd: number | null;
 };
+
+/**
+ * What the screen says about a load that arrived after the brand's map.
+ * - `preparing`: it arrived and its text is not prepared yet; nothing to offer.
+ * - `offer`: it can be added to the map with one button, with what it would bring and cost.
+ * - `adding`: it was added; what is new is being classified and the brand is still served from the map it had.
+ * - `nothing_new`: it was added and brought nothing to classify; the brand stays on the map it had.
+ * - `none`: the map is the one of today's corpus.
+ */
+export function studyLabelingLoadStateV2(data: Pick<Status, "map" | "selected_map_id" | "new_data" | "run">): "none" | "preparing" | "offer" | "adding" | "nothing_new" {
+  if (data.new_data) return data.new_data.prepared ? "offer" : "preparing";
+  if (data.map?.extends_map_id && data.selected_map_id && data.map.id !== data.selected_map_id) return data.run ? "adding" : "nothing_new";
+  return "none";
+}
+/** The errors of adding a load that have words of their own; any other is said as a general failure. */
+const LOAD_ERRORS = ["mass_labeling_context_changed", "mass_labeling_vectors_incomplete", "mass_labeling_extension_preparation_required",
+  "listening_run_active", "mass_labeling_extension_not_needed"] as const;
 
 export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, onAccessDenied, disabled = false }: {
   workspaceId: string; signalHref: string; refreshSignal?: string; onAccessDenied?: () => void; disabled?: boolean;
@@ -27,6 +49,8 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
   const ready = data?.run?.status === "completed" && data.run.smoke_root_limit === null;
   const blocked = disabled || !data?.enabled || !data.can_request_processing || !data.provider_available || mutation.busy || resource.loading || Boolean(resource.error);
   const send = async (body?: Record<string, unknown>) => { if (await mutation.send(body)) await resource.read(); };
+  const load = data ? studyLabelingLoadStateV2(data) : "none", fresh = data?.new_data ?? null;
+  const money = (micro: number | null | undefined) => formatEmbeddingMicroUsd(String(micro ?? 0), locale);
   return <section className="admin-section" aria-label={t("title")} aria-busy={resource.loading || mutation.busy}>
     <header className="admin-section__head"><div><h2>{t("title")}</h2><p>{t("body")}</p></div>
       <button className="admin-button" type="button" disabled={resource.loading || mutation.busy}
@@ -38,7 +62,18 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
       {data?.map ? <>
         <p>{t("population", { roots: data.map.root_count, topics: data.map.topic_count })}</p>
         {data.estimated_micro_usd !== null ? <p>{t("estimate", { amount: formatEmbeddingMicroUsd(String(data.estimated_micro_usd), locale) })}</p> : null}
-        {!data.run ? <>
+        {load === "preparing" ? <p role="status">{t("load.preparing")}</p> : null}
+        {load === "offer" && fresh ? <>
+          <p role="status">{t("load.arrived", { fresh: fresh.new ?? 0, changed: fresh.changed ?? 0, retired: fresh.retired ?? 0, kept: fresh.copied ?? 0 })}</p>
+          <p>{fresh.estimated_micro_usd === null ? t("load.pendingNoEstimate", { pending: fresh.pending ?? 0 })
+            : t("load.pending", { pending: fresh.pending ?? 0, amount: money(fresh.estimated_micro_usd) })}</p>
+          <button className="admin-button admin-button--primary" type="button" disabled={blocked || mutation.pending}
+            onClick={() => void send({ action: "add_load" })}>{t(mutation.busy ? "load.adding" : "load.add")}</button>
+          <p className="admin-drawer-form__hint">{t("load.help")}</p>
+        </> : null}
+        {load === "adding" ? <p role="status">{t("load.inProgress")}</p> : null}
+        {load === "nothing_new" ? <p role="status">{t("load.nothingNew")}</p> : null}
+        {!data.run && !data.map.extends_map_id ? <>
           <button className="admin-button admin-button--primary" type="button"
             disabled={blocked || mutation.pending || data.estimated_micro_usd === null}
             onClick={() => void send({ action: "start", map_id: data.map!.id })}>{t("start")}</button>
@@ -62,7 +97,8 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
       {mutation.pending ? <><p role="status">{t("pending")}</p><button className="admin-button" type="button"
         disabled={mutation.busy} onClick={() => void send()}>{t("retry")}</button></> : null}
       {resource.error || mutation.error ? <p className="team-msg team-msg--error" role="alert">
-        {t(mutation.error === "mass_labeling_receipt_recovery_required" ? "receiptRecovery" : "error")}</p> : null}
+        {t(mutation.error === "mass_labeling_receipt_recovery_required" ? "receiptRecovery"
+          : (LOAD_ERRORS as readonly string[]).includes(mutation.error ?? "") ? `load.errors.${mutation.error}` : "error")}</p> : null}
     </div>
   </section>;
 }
