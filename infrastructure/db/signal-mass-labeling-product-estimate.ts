@@ -11,16 +11,34 @@ export function estimateMassLabelingProductV2(input:{roots:number;characters:num
   return Math.ceil((input.characters/3.5+input.roots*(600+interestsSize/3.5))*.042);
 }
 
+/** How many mentions of the map have no result: what a pass would ask. Counted on the indexes, without opening a text. */
+export async function countMassLabelingPendingV1(client:Pick<PoolClient,"query">,args:{workspace_id:string;map_id:string}){
+  return (await client.query<{roots:number}>(`SELECT count(*)::int roots FROM signal_mass_labeling_items item
+    WHERE item.workspace_id=$1 AND item.map_id=$2
+      AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results result WHERE result.map_id=item.map_id AND result.root_id=item.root_id)`,
+    [args.workspace_id,args.map_id])).rows[0]!.roots;
+}
+
 /** What a pass would ask on this map today: the mentions that have no result, and the size of what is sent for them.
  * On a first map that nobody classified it is every mention. On a map that extends another it is what the load
- * brought, plus any mention whose earlier classification ended in an error. */
+ * brought, plus any mention whose earlier classification ended in an error.
+ *
+ * The size of a map's mentions is kept when they are written (of all of them on a first map, of the ones a load brought
+ * on an extended one). While the mentions without a result are as many as that, it is their size, and it is read from
+ * there: measuring it again opens the candidates of every one of them, more than a gigabyte for a real load, on every
+ * read of the screen that shows the estimate. Only when the two differ (part of the map is classified, or a kept
+ * mention is asked again) is it measured. */
 export async function loadMassLabelingPendingInputV1(client:Pick<PoolClient,"query">,args:{workspace_id:string;map_id:string}){
-  const row=(await client.query<{roots:number;characters:string}>(`SELECT count(*)::int roots,
-      COALESCE(sum(length(item.text)+length(item.candidates::text)),0)::text characters
+  const roots=await countMassLabelingPendingV1(client,args);
+  const kept=(await client.query<{roots:number;characters:string}>(`SELECT root_count roots,input_characters::text characters
+    FROM signal_mass_labeling_product_estimates WHERE workspace_id=$1 AND map_id=$2`,[args.workspace_id,args.map_id])).rows[0];
+  if(kept&&kept.roots===roots)return {roots,characters:Number(kept.characters)};
+  if(roots===0)return {roots,characters:0};
+  const row=(await client.query<{characters:string}>(`SELECT COALESCE(sum(length(item.text)+length(item.candidates::text)),0)::text characters
     FROM signal_mass_labeling_items item WHERE item.workspace_id=$1 AND item.map_id=$2
       AND NOT EXISTS(SELECT 1 FROM signal_mass_labeling_results result WHERE result.map_id=item.map_id AND result.root_id=item.root_id)`,
     [args.workspace_id,args.map_id])).rows[0]!;
-  return {roots:row.roots,characters:Number(row.characters)};
+  return {roots,characters:Number(row.characters)};
 }
 
 /** Inputs and candidate packets are immutable, so only their aggregate size is cached.
