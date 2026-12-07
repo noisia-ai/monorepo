@@ -90,5 +90,77 @@ class VerbatimCard(unittest.TestCase):
         self.assertIn("sin fecha", out)
 
 
+class PersonalData(unittest.TestCase):
+    """A quote carries no personal or creator data; the deck carries no mojibake."""
+
+    def check(self, text, extra=()):
+        corpus_line = text.replace("“", "").replace("”", "")
+        global CORPUS
+        old = CORPUS
+        CORPUS = old + f'3,"{corpus_line}"\n'
+        try:
+            return run(slide(f"<p>“{text}”</p>"), extra=extra)
+        finally:
+            CORPUS = old
+
+    def test_email_phone_and_creator_marks_fail(self):
+        for text, why in (("escríbeme a ventas@ejemplo.com para el pedido", "correo"),
+                          ("pedidos al 55 1234 5678 todo el día", "teléfono"),
+                          ("todo lo que uso está en el link en bio de siempre", "creador"),
+                          ("usa mi cupón: ABC10 en tu compra", "creador")):
+            code, out = self.check(text)
+            self.assertEqual(code, 1, text)
+            self.assertIn(why, out)
+
+    def test_a_thousands_figure_is_not_a_phone(self):
+        code, out = self.check("ya van 12,345 personas en la fila de hoy")
+        self.assertEqual(code, 0, out)
+
+    def test_handles_fail_unless_allowed(self):
+        code, out = self.check("le escribí a @marcaejemplo y nunca contestó")
+        self.assertEqual(code, 1)
+        self.assertIn("@marcaejemplo", out)
+        with tempfile.TemporaryDirectory() as d:
+            h = os.path.join(d, "handles.txt")
+            write(h, "@MarcaEjemplo\n")
+            code, out = self.check("le escribí a @marcaejemplo y nunca contestó", extra=("--handles", h))
+        self.assertEqual(code, 0, out)
+
+    def test_no_personal_switch(self):
+        code, out = self.check("escríbeme a ventas@ejemplo.com para el pedido", extra=("--no-personal",))
+        self.assertEqual(code, 0, out)
+
+    def test_mojibake_fails_anywhere_on_the_slide(self):
+        code, out = run(slide("<h2>La conversaciÃ³n sobre el precio</h2>"))
+        self.assertEqual(code, 1)
+        self.assertIn("mojibake", out)
+
+    def test_repeated_quote_on_a_slide_is_reported_once(self):
+        corpus = "@uno @dos en la fila desde temprano"
+        global CORPUS
+        old, CORPUS = CORPUS, CORPUS + f'4,"{corpus}"\n'
+        try:
+            code, out = run(slide(f"<p>“{corpus}”</p><p>“{corpus}”</p>"))
+        finally:
+            CORPUS = old
+        self.assertEqual(out.count("cita con"), 1)
+        self.assertIn("@uno", out)
+        self.assertIn("@dos", out)
+
+
+class VerbatimLinks(unittest.TestCase):
+    def test_portuguese_abbreviated_month_is_a_date(self):
+        for month in ("fev", "mai", "out", "dez"):
+            card = f'<div class="vq"><div class="qt">“Yo solo compro la azul”</div><div class="mt"><a class="qcta" href="https://x.com/1">Ver publicação</a> 12 {month} 2026</div></div>'
+            code, out = run(slide(card))
+            self.assertEqual(code, 0, (month, out))
+
+    def test_visible_url_in_a_card_fails(self):
+        card = '<div class="vq"><div class="qt">“Yo solo compro la azul”</div><div class="mt"><a href="https://x.com/1">https://x.com/1</a> 12 jun 2026</div></div>'
+        code, out = run(slide(card))
+        self.assertEqual(code, 1)
+        self.assertIn("URL a la vista", out)
+
+
 if __name__ == "__main__":
     unittest.main()
