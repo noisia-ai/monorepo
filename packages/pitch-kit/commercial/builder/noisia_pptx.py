@@ -31,8 +31,13 @@ INK = "0a0a0a"; FG = "2b2b2b"; FG2 = "6d6d6d"; EDGE = "8f8f8f"
 TEAL = "008a8a"; TEAL_SOFT = "e6f7f7"; CORAL = "e2543c"; CORAL_SOFT = "fdece8"
 SURFACE = "fafafa"; BORDER = "eeeeee"; BORDER2 = "e6e6e6"; WHITE = "ffffff"
 CYAN = "00eeee"; DARK = "061218"; POS = "008f66"; POS_SOFT = "eaf8f2"
+SKELETON = "e9e9e9"; SKELETON_SOFT = "f1f1f1"   # wireframe bars that stand for text
 
 W, H = 1920, 1080
+# CANON.md §5.2: the brand line goes where the slide has no data reference, which in a commercial
+# deck is almost every slide. A slide that shows a figure with a source gives `"source"` and
+# its footer becomes that note instead.
+BRAND_LINE = "noisia · social intelligence architects"
 PADX, TOP = 110, 90
 TITLE_Y = 160
 CONTENT_W = W - 2 * PADX
@@ -156,6 +161,7 @@ class Deck:
         self.warnings = []
         self.n = 0
         self._bg_cycle = 0
+        self.current = None   # the spec of the slide being drawn (render() sets it)
 
     # ------------------------------------------------------------ plumbing
     def _theme_font(self):
@@ -190,17 +196,31 @@ class Deck:
         s.shapes._spTree.getparent().insert(0, bg)
 
     # frag-1 and frag-4 enter from the right edge, 2 and 5 from the bottom, 3 and 6 from the left
-    RIGHT_FRAGS = (1, 4)
+    FRAG_EDGE = {1: "right", 4: "right", 2: "bottom", 5: "bottom", 3: "left", 6: "left"}
+    # Slide types with text straight on the canvas, no card under it, up to the right edge: the
+    # grain of a fragment entering from there sat under that text and made it hard to read
+    # (price tables, the decisions of `understood`, the last node of a flow).
+    TEXT_TO_RIGHT = {"questions", "understood", "year_plan", "catalog", "factor_pricing", "investment",
+                     "coverage", "flow", "screens", "spectrum"}
+    # The line some types write under their content, on the canvas: it sits on the fragments that
+    # enter from the bottom, so a slide that carries one skips them.
+    FOOT_LINE = {"investment": "terms", "formats": "foot", "catalog": "foot", "coverage": "foot",
+                 "build_vs_buy": "foot", "portfolio": "punchline"}
 
     def content_bg(self, d=None, avoid_right=False):
-        """A faint fragment of the bloom, in a different corner on every slide. A slide spec can
-        fix its own with `"bg": "frag-3.jpg"`. Slides whose text runs to the right edge (price
-        tables, investment, the catalogue) skip the fragments that enter from the right, where
-        the grain sat under 18px text and made it hard to read."""
-        if d and d.get("bg"):
+        """A faint fragment of the bloom, in a different corner on every slide, skipping the
+        edges where the slide type has bare text (TEXT_TO_RIGHT, FOOT_LINE). A slide spec can
+        fix its own with `"bg": "frag-3.jpg"`."""
+        d = d or {}
+        if d.get("bg"):
             return d["bg"]
+        avoid = set()
+        if avoid_right or d.get("type") in self.TEXT_TO_RIGHT:
+            avoid.add("right")
+        if d.get(self.FOOT_LINE.get(d.get("type"), "")):
+            avoid.add("bottom")
         self._bg_cycle = self._bg_cycle % 6 + 1
-        while avoid_right and self._bg_cycle in self.RIGHT_FRAGS:
+        while self.FRAG_EDGE[self._bg_cycle] in avoid:
             self._bg_cycle = self._bg_cycle % 6 + 1
         return f"frag-{self._bg_cycle}.jpg"
 
@@ -381,9 +401,13 @@ class Deck:
             col, _ = edge_for((W - PADX - 160, 60, W - PADX, 96))
             self.text(s, W - PADX - 600, 66, 600, 24, hr, 15.5, col, align="r", fit_box=False)
         if footer:
-            col, _ = edge_for((PADX, H - 72, PADX + 380, H - 40))
-            self.text(s, PADX, H - 66, 700, 22, "noisia · social intelligence architects", 15.5, col,
-                      fit_box=False)
+            src = (self.current or {}).get("source")
+            line = src or BRAND_LINE
+            col, _ = edge_for((PADX, H - 72, PADX + (900 if src else 380), H - 40))
+            fw = W - 2 * PADX - 240
+            if src and _lines(src, fw, 15.5) > 1:
+                self.warnings.append(f"slide {self.n}: la fuente del pie no cabe en una línea ({src[:50]}…)")
+            self.text(s, PADX, H - 66, fw, 22, line, 15.5, col, fit_box=False)
             col, white = edge_for((W - PADX - 40, H - 72, W - PADX, H - 40))
             self.slide_number(s, W - PADX - 200, H - 66, 200, 22, white, color=None if white else col)
 
@@ -440,9 +464,10 @@ class Deck:
                 self.image_contain(s, logo, PADX + 18, y + 54, 224, 64, name="Logo del cliente")
             else:
                 slot = os.path.join(ASSETS, "art", f"client-logo-slot-{self.lang}.png")
+                # the slot says what it is, never the client's name set as if it were their logo
                 self.image(s, slot, PADX, y + 44, w=260, h=92, name="Logo del cliente (reemplazar)")
-                self.text(s, PADX, y + 44, 260, 92, d["client"], 22, FG2, bold=True, align="c",
-                          anchor="m", fit_box=False)
+                self.text(s, PADX, y + 44, 260, 92, {"es": "Logo del cliente", "en": "Client logo"}[self.lang],
+                          18, EDGE, align="c", anchor="m", fit_box=False)
                 self.note(s, {"es": "Logo del cliente: clic derecho sobre el recuadro > Reemplazar imagen.",
                               "en": "Client logo: right click the box > Replace image."}[self.lang])
         return s
@@ -770,7 +795,7 @@ class Deck:
 
     def catalog(self, d):
         """Study catalogue. With prices: a table (name | what you get | price). Without: a grid."""
-        s = self.new(bg=self.content_bg(d, avoid_right=True), notes=d.get("notes"))
+        s = self.new(bg=self.content_bg(d), notes=d.get("notes"))
         self.chrome(s)
         y = self.head(s, d)
         items = d["items"]
@@ -857,7 +882,7 @@ class Deck:
         return s
 
     def factor_pricing(self, d):
-        s = self.new(bg=self.content_bg(d, avoid_right=True), notes=d.get("notes"))
+        s = self.new(bg=self.content_bg(d), notes=d.get("notes"))
         self.chrome(s)
         y = self.head(s, d)
         lw = 820
@@ -1026,7 +1051,7 @@ class Deck:
         return s
 
     def investment(self, d):
-        s = self.new(bg=self.content_bg(d, avoid_right=True), notes=d.get("notes"))
+        s = self.new(bg=self.content_bg(d), notes=d.get("notes"))
         self.chrome(s)
         y = self.head(s, d)
         lw = 1060
@@ -1046,10 +1071,12 @@ class Deck:
         rx = PADX + lw + 40
         rw = CONTENT_W - lw - 40
         self.box(s, rx, y + 6, rw, bottom - y - 12, radius=18)
-        self.text(s, rx + 34, y + 34, rw - 68, 28, d.get("excluded_label", ""), 19, CORAL, bold=True, fit_box=False)
+        # "Not included" is a boundary, not a warning: neutral ink and grey, never coral, which is
+        # the colour of a barrier and read as an alert in a proposal.
+        self.text(s, rx + 34, y + 34, rw - 68, 28, d.get("excluded_label", ""), 19, FG, bold=True, fit_box=False)
         ey = y + 84
         for e in d.get("excluded", [])[:7]:
-            self.icon(s, "minus", rx + 34, ey + 3, 22, "coral")
+            self.icon(s, "minus", rx + 34, ey + 3, 22, "grey")
             self.text(s, rx + 68, ey, rw - 100, 90, e, 21, FG, lh=1.3)
             ey += 21 * 1.3 * min(3, _lines(e, rw - 100, 21)) + 18
         if d.get("terms"):
@@ -1181,6 +1208,14 @@ class Deck:
         return s
 
     # ---------------------------------------------------------------- output
+    def render(self, d):
+        """Draw one slide spec. Keeps the spec at hand for what the chrome reads from it."""
+        self.current = d
+        try:
+            return SLIDES[d["type"]](self, d)
+        finally:
+            self.current = None
+
     def save(self, path):
         self.finish_notes()
         self.prs.save(path)
