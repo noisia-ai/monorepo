@@ -208,8 +208,8 @@ cada respuesta cambia el deck.
 6. **Firma.** Firman los fundadores por omisión (`CANON.md` §5.2), y el builder ya los pone. Solo
    se pregunta si firma otra persona.
 7. **Precios** (solo oferta, propuestas y one-pager, o si el opener lleva "desde"): ¿en qué
-   moneda, con qué impuestos? Las slides de precio salen en XXX hasta que Brandhon da el monto en
-   el chat; entonces se usa ese y nada más (§8).
+   moneda, con qué impuestos? Las slides de precio salen en XXX hasta que un fundador da el monto
+   en el chat; entonces se usa ese y nada más (§8).
 8. **Logo del cliente.** El agente le pide a la persona que lo baje del sitio del cliente y lo suba
    al chat como imagen. La skill no lo busca sola: el sandbox de Claude no tiene internet abierto.
    Si no lo sube, sale el recuadro para reemplazarlo en Slides.
@@ -456,7 +456,8 @@ Las dos versiones salen del mismo brief:
 
 - Las slides de precio son: `cooperations` (desde), `report_pricing`, `studies_pricing`,
   `year_plan`, `investment` y el one-pager. **En ninguna otra slide hay un monto.**
-- Salen en **XXX** hasta que Brandhon da el monto en el chat para ese deck; entonces se usa ese.
+- Salen en **XXX** hasta que un fundador da el monto en el chat para ese deck; entonces se usa
+  ese.
   El agente no completa precios de memoria, de un deck anterior ni de otro cliente.
 - Moneda e impuestos por mercado: México en MXN + IVA, el resto en USD más impuestos, salvo que se
   pida otra cosa. En México el piloto se paga completo por adelantado.
@@ -625,7 +626,7 @@ la derecha.
 | Tiempo de entrega de un estudio en Credenciales | **Decidido (nov 2026): 72 horas** en los dos modos. Los reportes conservan su cadencia (mensual, alertas en 24 h) |
 | Cuántos países e idiomas se dicen en Credenciales | El deck dice "especialistas locales" sin número hasta que haya una cifra aprobada |
 | ¿Un índice diseñado y acordado con el cliente puede ir en su propuesta? Se pidió para un cliente con NPS y el equipo dice que va a pasar seguido | Excepción del caso, autorizada en el chat. §11 sigue igual: ningún índice de escucha como indicador genérico de Noisia, ni en decks de otros clientes |
-| ¿Nombrar la herramienta o licencia propia del cliente cuenta como "nombrar herramientas"? | **A validar por Brandhon.** Hoy se permite por caso: el brief la declara en `client_tools` (§4.6) y el build avisa. Nuestros proveedores nunca |
+| ¿Nombrar la herramienta o licencia propia del cliente cuenta como "nombrar herramientas"? | **A validar por los fundadores.** Hoy se permite por caso: el brief la declara en `client_tools` (§4.6) y el build avisa. Nuestros proveedores nunca |
 | ¿Los resultados de un piloto ya entregado al mismo cliente pueden abrir su propuesta? La razón de §4.1, "no los hemos leído", no aplica | Excepción del caso, autorizada en el chat, con el entregable y la fecha en las notas. Nunca en el deck de otro cliente |
 
 ## 15. Outbound SDR: Drive → mensajes por lead → Instantly
