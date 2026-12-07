@@ -28,7 +28,7 @@ async function load(fixture: Fixture, text: string) {
     VALUES($1,$2,$3,$1,$4,$4,'synthetic',$5,$6,$7,$7,$8,'2026-10-01T12:00:00Z','synthetic','synthetic','en','included')`,
     [root, workspace_id, source, `second-load-${root}`, batch, fixtureSha(text), text, text.length]);
   await query(`INSERT INTO signal_mention_import_memberships(workspace_id,mention_id,import_batch_id,data_source_id,ingestion_disposition)
-    VALUES($1,$2,$3,$4,'included')`, [workspace_id, root, batch, source]);
+    VALUES($1,$2,$3,$4,'included') ON CONFLICT(mention_id,import_batch_id) DO NOTHING`, [workspace_id, root, batch, source]);
   await prepare(fixture);
   return root;
 }
