@@ -34,6 +34,9 @@
 
   const iso = (ms) => new Date(ms).toISOString().replace('.000Z', 'Z');
   const FILTERS = ['language', 'sentiment', 'group', 'mentionType', 'tags', 'textFilter', 'influenceScores'];
+  // Lo que la API conoce además de los filtros. Una llave fuera de las dos listas es casi siempre un
+  // parámetro mal escrito (`languages`), que la API ignora sin error.
+  const KNOWN = new Set(FILTERS.concat(['topicId', 'topicIds', 'type', 'sourceId', 'timezone', 'granulation', 'preciseIds']));
   const NOTE = 'Analítica del tablero (source/total): no cuenta comentarios de YouTube; YouTube va '
     + 'aparte, por texto propio (SENTIONE.md §4, DATA.md §25). El fin de la ventana es exclusivo.';
 
@@ -55,6 +58,8 @@
         if (v !== undefined && v !== null && !(Array.isArray(v) && !v.length)) filters[k] = v;
       }
       const e = { total: sum(r.filtered), by_network: networks(r.filtered), topic_id: q.topicId };
+      const unknown = Object.keys(q).filter((k) => !KNOWN.has(k));
+      if (unknown.length) e.unknown_params = unknown;
       if (Object.keys(filters).length) {
         e.filters = filters;
         if (r.unfiltered !== undefined) {
@@ -152,8 +157,9 @@
     download(file, JSON.stringify(r, null, 2), 'application/json');
     const short = {};
     for (const [id, e] of Object.entries(r.queries)) {
-      short[id] = e.error ? 'ERROR ' + e.error
-        : e.filter_moved === false ? e.total + ' (el filtro NO movió el total)' : e.total;
+      const warn = (e.filter_moved === false ? ' (el filtro NO movió el total)' : '')
+        + (e.unknown_params ? ' (parámetros que la API ignora: ' + e.unknown_params.join(', ') + ')' : '');
+      short[id] = e.error ? 'ERROR ' + e.error : warn ? e.total + warn : e.total;
     }
     return { archivo: file, read_at: r.read_at, totales: short };
   };

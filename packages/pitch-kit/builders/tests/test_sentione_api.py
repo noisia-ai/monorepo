@@ -89,6 +89,8 @@ class SentioneApi(unittest.TestCase):
         self.assertEqual((marcas["total"], marcas["unfiltered_total"], marcas["filter_moved"]), (2000, 3200, True))
         self.assertEqual(marcas["filters"], {"language": ["es", "es-mx"]})
         self.assertIs(r["queries"]["mal_escrita"]["filter_moved"], False)
+        self.assertEqual(r["queries"]["mal_escrita"]["unknown_params"], ["languages"])
+        self.assertNotIn("unknown_params", marcas)
 
     def test_check_corpus_accepts_the_reading_and_catches_a_filter_that_did_not_move(self):
         with open(os.path.join(HERE, "..", "..", "templates", "corpus.example.json"), encoding="utf-8") as fh:
@@ -106,6 +108,7 @@ class SentioneApi(unittest.TestCase):
         self.assertEqual(out["file"], "lectura.json")
         self.assertEqual(out["ret"]["totales"]["categoria"], 30000)
         self.assertIn("NO movió", out["ret"]["totales"]["mal_escrita"])
+        self.assertIn("languages", out["ret"]["totales"]["mal_escrita"])
         written = json.loads(out["text"])
         self.assertEqual(written["queries"]["marcas"]["unfiltered_total"], 3200)
         self.assertNotIn(SECRET, out["text"])

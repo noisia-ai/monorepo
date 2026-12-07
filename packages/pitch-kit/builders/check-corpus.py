@@ -125,6 +125,9 @@ def check_reading(ref, base, qid, expect, what, key=None):
                    + (f" (`{key}`)" if key and key != qid else ""))
     elif count(expect) and off(got, expect):
         out.append(f"{qid}: {what}: la lectura dice {got} y el corpus {expect}")
+    if entry.get("unknown_params"):
+        out.append(f"{qid}: {what}: la lectura pasó parámetros que la API no conoce {entry['unknown_params']}; "
+                   f"la API los ignora sin error")
     if entry.get("filter_moved") is False:
         out.append(f"{qid}: {what}: el filtro {sorted((entry.get('filters') or {}).keys()) or ''} no movió el total; "
                    f"un parámetro mal escrito devuelve el total sin filtrar (SENTIONE.md §4B)")

@@ -146,6 +146,8 @@ class TotalSources(unittest.TestCase):
             "marcas": 2000}}
         fails = cc.check(self.api(r))
         self.assertTrue(any("categoria" in f and "no movió" in f for f in fails))
+        r["queries"]["categoria"] = {"total": 30000, "unknown_params": ["languages"]}
+        self.assertTrue(any("languages" in f for f in cc.check(self.api(r))))
 
     def test_part_read_under_its_own_key(self):
         reading = {"read_at": "2026-12-01", "queries": {"categoria_br": 19000, "categoria_mx": 11000}}
