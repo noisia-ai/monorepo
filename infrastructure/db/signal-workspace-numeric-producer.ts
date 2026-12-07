@@ -142,10 +142,19 @@ export async function admitSignalWorkspaceNumericUpdateV1(args: { database: Sign
   }
 }
 
+/** How long a workspace whose admission was blocked or failed is left alone before it is planned again. */
+export const SIGNAL_WORKSPACE_NUMERIC_ADMISSION_REST_MS_V1 = 5 * 60_000;
+
 /** Bounded metadata scan; cursor fairness prevents a blocked workspace starving later ones. */
 export async function scheduleSignalWorkspaceNumericUpdatesV1(args: {
   database: SignalWorkspaceEngineDatabaseV1; after_workspace_id?: string | null; limit?: number;
   admit?: typeof admitSignalWorkspaceNumericUpdateV1;
+  /**
+   * Until when each workspace is left alone, kept by the caller between ticks. A workspace whose admission came back
+   * blocked, or failed, stays a candidate: without this it is planned again on every tick, and planning reads the
+   * whole corpus. With it the next try waits `rest_ms`. Nothing is lost: what blocks it is read again then.
+   */
+  resting?: Map<string, number>; rest_ms?: number; now?: () => number;
 }) {
   const limit = args.limit ?? 8;
   if (!Number.isInteger(limit) || limit < 1 || limit > 128) fail('workspace_numeric_page_invalid', 422);
@@ -164,15 +173,24 @@ export async function scheduleSignalWorkspaceNumericUpdatesV1(args: {
   const page = candidates.slice(0, limit);
   const results = [];
   const failures: Array<{workspace_id:string;error_code:'workspace_numeric_admission_unavailable'}> = [];
+  const now = args.now ?? Date.now, rest = args.rest_ms ?? SIGNAL_WORKSPACE_NUMERIC_ADMISSION_REST_MS_V1;
+  let rested = 0;
   for (const candidate of page) {
-    try { results.push(await (args.admit ?? admitSignalWorkspaceNumericUpdateV1)({ database: args.database, ...candidate })); }
+    if ((args.resting?.get(candidate.workspace_id) ?? 0) > now()) { rested++; continue; }
+    try {
+      const result = await (args.admit ?? admitSignalWorkspaceNumericUpdateV1)({ database: args.database, ...candidate });
+      results.push(result);
+      if (result.state === 'blocked' && !result.admitted) args.resting?.set(candidate.workspace_id, now() + rest);
+      else args.resting?.delete(candidate.workspace_id);
+    }
     catch {
       // A compiler fault or ambiguous COMMIT belongs to this candidate. Keep the
       // durable request untouched and advance so it cannot starve other queues.
       failures.push({...candidate,error_code:'workspace_numeric_admission_unavailable'});
+      args.resting?.set(candidate.workspace_id, now() + rest);
     }
   }
-  return { inspected: page.length, admitted: results.filter(row => row.admitted).length, results,
+  return { inspected: page.length, rested, admitted: results.filter(row => row.admitted).length, results,
     failures,
     next_cursor: candidates.length > limit ? page[page.length - 1]!.workspace_id : null };
 }

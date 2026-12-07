@@ -21,6 +21,8 @@ type QueueLike = {
 type Options = { database?: Pick<Pool, "query" | "connect">; queue?: QueueLike; interval_ms?: number;
   run_immediately?: boolean; batch_size?: number; lease_seconds?: number; max_attempts?: number;
   numeric_cursor?: { after_workspace_id: string | null };
+  /** Workspaces whose numeric admission was blocked or failed, and until when they are left alone. */
+  numeric_resting?: Map<string, number>;
   schedule?: typeof scheduleSignalWorkspaceTopicComputationsV1 };
 
 // Shared with the isolated PostgreSQL expiration fixture: the financial
@@ -102,7 +104,7 @@ export async function drainSignalTopicClassificationOutboxV1(options: Options = 
     // Operational rollout gate; this producer admits only zero-cost numeric work.
     if (process.env.NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED === 'true') {
       const numeric = await scheduleSignalWorkspaceNumericUpdatesV1({database,
-        after_workspace_id: options.numeric_cursor?.after_workspace_id});
+        after_workspace_id: options.numeric_cursor?.after_workspace_id, resting: options.numeric_resting});
       if (options.numeric_cursor) options.numeric_cursor.after_workspace_id = numeric.next_cursor;
       if (numeric.failures.length) console.warn("Workspace numeric admissions deferred", { failures: numeric.failures });
     }
@@ -247,7 +249,8 @@ export function topicExecutionJobNameV1(inputContract: string, sourceProjection 
 }
 
 export function startSignalTopicClassificationOutboxDrainerV1(options: Options = {}) {
-  options = {...options, numeric_cursor: options.numeric_cursor ?? {after_workspace_id:null}};
+  options = {...options, numeric_cursor: options.numeric_cursor ?? {after_workspace_id:null},
+    numeric_resting: options.numeric_resting ?? new Map<string, number>()};
   let closed = false;
   let inFlight: Promise<unknown> | null = null;
   const drainNow = () => {
