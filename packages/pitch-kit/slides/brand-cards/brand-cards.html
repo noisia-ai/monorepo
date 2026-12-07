@@ -1,0 +1,54 @@
+<!-- slide: brand-cards · Fichas de marca por grupo · variants: light
+     Las fichas van por grupo, de dos a cuatro tarjetas por slide (--n), nunca una slide por marca con
+     base pobre (MULTIBRAND.md §4). Una rejilla compartida: logo, cifra, gráfica, filas y citas a la
+     misma altura en todas. Cada tarjeta: el logo (escalera de ICONS.md regla 5, alto con
+     snippets.logo_height para el mismo tamaño óptico; si una marca no tiene logo, todas las de la
+     slide van como su nombre en texto en su color: <span class="bname" style="color:#…">Marca</span>),
+     las menciones recolectadas como la cifra de la marca, la mini gráfica en el color de la marca
+     (snippets.mini_bars), dónde pesa, la causa (términos del TermMap del deck, snippets.TermMap.chip) y
+     el mismo número de citas en todas. Base chica: <span class="tag met">direccional</span> junto al
+     logo, y la causa se dice o se calla, nunca se rellena. -->
+<section class="slide" data-label="Fichas · {{GROUP}}">
+  <div class="frame">
+    <div class="slide-header">
+      <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
+      <div class="right"><span>{{HEADER_RIGHT}}</span></div>
+    </div>
+    <div class="mid">
+      <h2 class="hl">{{TITLE}}</h2>
+      <div class="bcards" style="--n:3;">
+        <div class="card bcard">
+          <div class="bcard-head"><span class="bcard-logo"><img src="assets/logos/{{B1_LOGO}}" alt="{{B1_NAME}}" style="height:{{B1_LOGO_H}}px;"></span><div class="bcard-tot"><b>{{B1_TOTAL}}</b><span>{{TOTAL_LABEL}}</span></div></div>
+          <div class="ph">{{CHART_LABEL}}</div>
+          <div class="bcard-chart">{{B1_CHART}}</div>
+          <div class="bcard-row"><span class="bcard-k">{{WHERE_LABEL}}</span><b>{{B1_WHERE}}</b></div>
+          <div class="bcard-row"><span class="bcard-k">{{CAUSE_LABEL}}</span><span class="terms">{{B1_CAUSE}}</span></div>
+          <div class="bcard-quotes">
+            <div class="qmini"><div class="qt">“{{B1_QUOTE_1}}”</div><div class="mt"><!-- marca de la red --><span>{{B1_DATE_1}}</span>{{B1_CTA_1}}</div></div>
+          </div>
+        </div>
+        <div class="card bcard">
+          <div class="bcard-head"><span class="bcard-logo"><img src="assets/logos/{{B2_LOGO}}" alt="{{B2_NAME}}" style="height:{{B2_LOGO_H}}px;"></span><div class="bcard-tot"><b>{{B2_TOTAL}}</b><span>{{TOTAL_LABEL}}</span></div></div>
+          <div class="ph">{{CHART_LABEL}}</div>
+          <div class="bcard-chart">{{B2_CHART}}</div>
+          <div class="bcard-row"><span class="bcard-k">{{WHERE_LABEL}}</span><b>{{B2_WHERE}}</b></div>
+          <div class="bcard-row"><span class="bcard-k">{{CAUSE_LABEL}}</span><span class="terms">{{B2_CAUSE}}</span></div>
+          <div class="bcard-quotes">
+            <div class="qmini"><div class="qt">“{{B2_QUOTE_1}}”</div><div class="mt"><!-- marca de la red --><span>{{B2_DATE_1}}</span>{{B2_CTA_1}}</div></div>
+          </div>
+        </div>
+        <div class="card bcard">
+          <div class="bcard-head"><span class="bcard-logo"><img src="assets/logos/{{B3_LOGO}}" alt="{{B3_NAME}}" style="height:{{B3_LOGO_H}}px;"></span><div class="bcard-tot"><b>{{B3_TOTAL}}</b><span>{{TOTAL_LABEL}}</span></div></div>
+          <div class="ph">{{CHART_LABEL}}</div>
+          <div class="bcard-chart">{{B3_CHART}}</div>
+          <div class="bcard-row"><span class="bcard-k">{{WHERE_LABEL}}</span><b>{{B3_WHERE}}</b></div>
+          <div class="bcard-row"><span class="bcard-k">{{CAUSE_LABEL}}</span><span class="terms">{{B3_CAUSE}}</span></div>
+          <div class="bcard-quotes">
+            <div class="qmini"><div class="qt">“{{B3_QUOTE_1}}”</div><div class="mt"><!-- marca de la red --><span>{{B3_DATE_1}}</span>{{B3_CTA_1}}</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="slide-footer with-note"><span class="fnote"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><!-- iconoir inner paths, see ICONS.md --></svg><span>{{FOOTNOTE}}</span></span><span>{{FOOTER_NN}} / {{FOOTER_TOTAL}}</span></div>
+  </div>
+</section>

@@ -1,10 +1,13 @@
-<!-- slide: campaign-panel · Para la campaña, cierre del capítulo · variants: light
+<!-- slide: campaign-panel · Recomendaciones, cierre del capítulo · variants: light
      El panel teal lleva una ilustración de línea blanca de assets/illu/ (una por capítulo, sin texto ni
      logos; nada generado) y la pregunta del capítulo. Las tres tarjetas: la acción, cómo, "Del estudio"
      con su cifra y "Quién lo ha hecho" con el precedente real. La tarjeta abre con la miniatura real
      del precedente con sus vistas, o con una cifra del estudio si no hay precedente que mostrar
-     (LAYOUTS.md, recomendaciones). Un ícono de foco en lugar de la ilustración se leyó "muy AI". -->
-<section class="slide" data-label="Para la campaña">
+     (LAYOUTS.md, recomendaciones). Un ícono de foco en lugar de la ilustración se leyó "muy AI".
+     {{KICKER}} es "Recomendaciones" por omisión; "Para la campaña" solo si el estudio es para una
+     campaña. Las tres tarjetas comparten rejilla (subgrid): cada pieza a la misma altura, sin huecos
+     de margin-top:auto. -->
+<section class="slide" data-label="Recomendaciones">
   <div class="frame">
     <div class="slide-header">
       <div class="left"><img class="logo" src="logo_norm.svg" alt="Noisia"></div>
@@ -15,7 +18,7 @@
       <div class="camp">
         <div class="camp-panel">
           <img src="assets/illu/{{ILLUSTRATION}}.svg" alt="">
-          <div class="camp-kicker">Para la campaña</div>
+          <div class="camp-kicker">{{KICKER}}</div>
           <div class="camp-q">{{CHAPTER_QUESTION}}</div>
         </div>
         <div class="rec">
