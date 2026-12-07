@@ -47,6 +47,10 @@ test("the screen knows whether a load is being prepared, can be added, is being 
   const extended = { id: "map-2", root_count: 15, topic_count: 3, extends_map_id: "map-1" };
   assert.equal(studyLabelingLoadStateV2({ map: extended, selected_map_id: "map-1", new_data: null, run }), "adding");
   assert.equal(studyLabelingLoadStateV2({ map: extended, selected_map_id: "map-1", new_data: null, run: null }), "nothing_new");
+  assert.equal(studyLabelingLoadStateV2({ map: { ...extended, extension: { classification: { pending: 0 } } }, selected_map_id: "map-1", new_data: null, run: null }), "nothing_new");
+  // The request that added the load was cut before it asked for the classification: there is still something to send.
+  assert.equal(studyLabelingLoadStateV2({ map: { ...extended, extension: { classification: { pending: 5 } } }, selected_map_id: "map-1", new_data: null, run: null }), "unclassified");
+  assert.equal(studyLabelingLoadStateV2({ map: { ...extended, extension: { classification: { pending: 5 } } }, selected_map_id: "map-1", new_data: null, run }), "adding");
   // Once its classification ends the extended map is the brand's own, and there is nothing left to say.
   assert.equal(studyLabelingLoadStateV2({ map: extended, selected_map_id: "map-2", new_data: null, run }), "none");
   // A status from before these fields existed reads as nothing to add.

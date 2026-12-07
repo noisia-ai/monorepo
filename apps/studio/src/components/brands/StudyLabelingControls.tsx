@@ -8,7 +8,9 @@ import { useMfpMutation, useMfpResource } from "./useMfpResource";
 type Status = {
   contract_version: "mass-labeling-product-status-v2"; workspace_id: string; enabled: boolean; can_request_processing: boolean; provider_available: boolean;
   /** The most recent map. After a load is added it is the extended one, while the brand is still served from `selected_map_id`. */
-  map: { id: string; root_count: number; topic_count: number; extends_map_id?: string | null } | null;
+  map: { id: string; root_count: number; topic_count: number; extends_map_id?: string | null;
+    /** What adding the load left: how many mentions of the extended map still have no result. */
+    extension?: { classification?: { pending?: number | null } | null } | null } | null;
   selected_map_id?: string | null;
   /** A load that arrived after the map and nobody has added to it yet. The counts are null while it is not prepared. */
   new_data?: { input_revision: string; prepared: boolean; copied: number | null; new: number | null; changed: number | null; retired: number | null;
@@ -24,12 +26,17 @@ type Status = {
  * - `preparing`: it arrived and its text is not prepared yet; nothing to offer.
  * - `offer`: it can be added to the map with one button, with what it would bring and cost.
  * - `adding`: it was added; what is new is being classified and the brand is still served from the map it had.
+ * - `unclassified`: it was added and what is new was never sent to classify (the request that added it was cut before
+ *   it got there). The same button asks again: the load is found added and only the classification is requested.
  * - `nothing_new`: it was added and brought nothing to classify; the brand stays on the map it had.
  * - `none`: the map is the one of today's corpus.
  */
-export function studyLabelingLoadStateV2(data: Pick<Status, "map" | "selected_map_id" | "new_data" | "run">): "none" | "preparing" | "offer" | "adding" | "nothing_new" {
+export function studyLabelingLoadStateV2(data: Pick<Status, "map" | "selected_map_id" | "new_data" | "run">): "none" | "preparing" | "offer" | "adding" | "unclassified" | "nothing_new" {
   if (data.new_data) return data.new_data.prepared ? "offer" : "preparing";
-  if (data.map?.extends_map_id && data.selected_map_id && data.map.id !== data.selected_map_id) return data.run ? "adding" : "nothing_new";
+  if (data.map?.extends_map_id && data.selected_map_id && data.map.id !== data.selected_map_id) {
+    if (data.run) return "adding";
+    return (data.map.extension?.classification?.pending ?? 0) > 0 ? "unclassified" : "nothing_new";
+  }
   return "none";
 }
 /** The errors of adding a load that have words of their own; any other is said as a general failure. */
@@ -72,6 +79,13 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
           <p className="admin-drawer-form__hint">{t("load.help")}</p>
         </> : null}
         {load === "adding" ? <p role="status">{t("load.inProgress")}</p> : null}
+        {load === "unclassified" ? <>
+          <p role="status">{data.estimated_micro_usd === null ? t("load.unclassifiedNoEstimate", { pending: data.map.extension?.classification?.pending ?? 0 })
+            : t("load.unclassified", { pending: data.map.extension?.classification?.pending ?? 0, amount: money(data.estimated_micro_usd) })}</p>
+          <button className="admin-button admin-button--primary" type="button" disabled={blocked || mutation.pending}
+            onClick={() => void send({ action: "add_load" })}>{t(mutation.busy ? "load.classifying" : "load.classify")}</button>
+          <p className="admin-drawer-form__hint">{t("load.classifyHelp")}</p>
+        </> : null}
         {load === "nothing_new" ? <p role="status">{t("load.nothingNew")}</p> : null}
         {!data.run && !data.map.extends_map_id ? <>
           <button className="admin-button admin-button--primary" type="button"
