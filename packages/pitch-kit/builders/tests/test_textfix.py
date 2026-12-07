@@ -44,6 +44,11 @@ class Fix(unittest.TestCase):
     def test_c1_control_from_undefined_cp1252_byte(self):
         self.assertEqual(tf.fix("Ã\u0081rea"), "Área")
 
+    def test_latin1_emoji(self):
+        bad = "hola " + "\U0001F600".encode("utf-8").decode("latin-1")
+        self.assertEqual(tf.count(bad), 1)
+        self.assertEqual(tf.fix(bad), "hola \U0001F600")
+
     def test_non_strings_pass_through(self):
         self.assertIsNone(tf.fix(None))
         self.assertEqual(tf.fix(12), 12)

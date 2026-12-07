@@ -23,7 +23,7 @@ import argparse, csv, os, re, sys
 
 CP1252 = "€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ"
 CONT = "\u0080-\u00bf" + CP1252          # what a UTF-8 continuation byte looks like once misread
-SIGN = re.compile(f"[\u00c2\u00c3\u00e2][{CONT}]|\u00f0\u0178|\u00d0[\u00a0-\u00bf]|\u00d1[{CONT}]")  # Ã© â€ ðŸ Ð¿ Ñ€
+SIGN = re.compile(f"[\u00c2\u00c3\u00e2][{CONT}]|\u00f0\u0178|\u00f0[\u0080-\u009f]|\u00d0[\u00a0-\u00bf]|\u00d1[{CONT}]")  # Ã© â€ ðŸ ð+C1 (emoji leído como latin-1) Ð¿ Ñ€
 RUN = re.compile(f"[\u0080-\u00ff{CP1252}]{{2,}}")
 
 
