@@ -30,6 +30,8 @@
  *   cycle-continue --cycle <uuid>                                        go on with a loop that reached its ceiling, under a new one
  *   promote  --workspace <uuid> --actor <uuid> --study <uuid> --motives <key,key>   carry motives to the defined topics
  *   map-extend --workspace <uuid> --actor <uuid>                          after a new load, extend the map the brand listens on to today's corpus: same topics, old mentions kept as they are, new ones added
+ *   map-add-load --workspace <uuid> --actor <uuid> [--key <text>] [--cap-usd <n>]   the same, and its new mentions are sent to be classified; the extended map becomes the brand's when that finishes
+ *   map-status --workspace <uuid> --actor <uuid>                          the latest map, its classification, the map the brand is served from, and what a load not yet added would bring
  *   carry-answers --workspace <uuid> --actor <uuid> --from-map <uuid>     hand over to the map the brand listens on today the answers its mentions have on an earlier map, where their text is the same
  *   map-scope --workspace <uuid> --actor <uuid> (--topic <key> | --theme <key>) --outside true|false [--reason <text>]   mark a topic or a theme of the reviewed map as outside the brand's subject, or take the mark back
  *   export   --workspace <uuid> --actor <uuid> --out <dir> [--study <uuid>] [--with-quotes]   write the reviewed map, the study and one line per mention to private files
@@ -40,7 +42,7 @@ import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:
 import { once } from "node:events";
 import { join } from "node:path";
 import {
-  applySignalListeningHumanEditV1, carrySignalListeningAnswersV1, extendMassLabelingMapV1, readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
+  applySignalListeningHumanEditV1, carrySignalListeningAnswersV1, extendMassLabelingMapV1, loadMassLabelingProductStatusV2, requestMassLabelingExtensionV2, readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
   claimSignalListeningCycleV1, continueSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1, setAsideSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
@@ -270,6 +272,13 @@ try {
     // After a new load: the map the brand listens on is extended to the corpus it has today. The mentions it held keep
     // their digest and their answers; the new ones get their closest topics. Nothing is asked.
     console.log(JSON.stringify(await extendMassLabelingMapV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor") })));
+  } else if (mode === "map-add-load") {
+    // One step, as the screen does it: extend, and send what is new to be classified under the server's ceiling.
+    const asked = flag("cap-usd"), cap = asked === undefined ? undefined : Math.round(Number(asked) * 1_000_000);
+    console.log(JSON.stringify(await requestMassLabelingExtensionV2({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
+      idempotency_key: flag("key") ?? randomUUID(), provider_available: true, ...(cap === undefined ? {} : { cap_micro_usd: cap }) })));
+  } else if (mode === "map-status") {
+    console.log(JSON.stringify(await loadMassLabelingProductStatusV2({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor") })));
   } else if (mode === "carry-answers") {
     // After a new load made a new map: the answers the brand's mentions already have follow them to the map it listens on
     // today, where their text is the same. Nothing is asked.
@@ -363,5 +372,5 @@ try {
     console.log(JSON.stringify({ mentions: written, with_a_topic: held.size, cycle: topics.cycle_id !== null, topics: names.size,
       confirmed_rows: topics.rows.filter(row => row.level === "confirmed").length, probable_rows: topics.rows.filter(row => row.level === "probable").length,
       study: study ? { answered: axes.size, with_motive: members.size, motives: motives.length } : null }));
-  } else throw new Error("usage: signal-listening-run.ts request|status|local|requeue|import|estimate|question|listen|metrics|cycle|cycle-status|cycle-set-aside|cycle-local|study|study-recount|study-status|study-local|study-requeue|promote|map-extend|carry-answers|map-scope|export");
+  } else throw new Error("usage: signal-listening-run.ts request|status|local|requeue|import|estimate|question|listen|metrics|cycle|cycle-status|cycle-set-aside|cycle-local|study|study-recount|study-status|study-local|study-requeue|promote|map-extend|map-add-load|map-status|carry-answers|map-scope|export");
 } finally { await pool.end(); }

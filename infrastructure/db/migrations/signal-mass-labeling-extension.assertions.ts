@@ -13,7 +13,9 @@ import { fixtureSha } from "./signal-workspace-topic-projection.fixture";
 type Query = (sql: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
 type Fixture = { database: Pool; scoped: PoolClient; query: Query; workspace_id: string; actor_user_id: string;
   /** A map classified in full, the one the brand listens on. */
-  map_id: string };
+  map_id: string;
+  /** Asks for a pass on a map and says which mentions its first page offers to be classified. */
+  offered?: (map_id: string) => Promise<{ run_id: string; roots: string[] }> };
 
 /** A new load: one invented mention more, and the corpus prepared and embedded again, as an import leaves it. */
 async function load(fixture: Fixture, text: string) {
@@ -119,6 +121,14 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     // The extension is the map of today's corpus; the one it extends no longer is.
     assert.equal((await mapCurrent(scoped, workspace_id, one.map_id)).id, one.map_id);
     await assert.rejects(mapCurrent(scoped, workspace_id, first), /mass_labeling_map_stale/);
+    // A pass on the extension asks, and counts, only the mention the load brought: the others came classified.
+    if (fixture.offered) {
+      await query("SAVEPOINT extension_pass");
+      const pass = await fixture.offered(one.map_id);
+      assert.deepEqual(pass.roots, [newcomer]);
+      assert.equal(Number((await query("SELECT counts->>'roots' roots FROM signal_labeling_runs WHERE id=$1", [pass.run_id])).rows[0]!.roots ?? 1), 1);
+      await query("ROLLBACK TO SAVEPOINT extension_pass"); await query("RELEASE SAVEPOINT extension_pass");
+    }
     // The guard still ties a result to its own mention: another mention's call cannot back the new one's result.
     const foreign = firstResults[0]!;
     await query("SAVEPOINT foreign_call");
