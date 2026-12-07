@@ -8,13 +8,16 @@
  * --print-to-pdf. The deck engine (deck-stage.js) already ships an @media print
  * block that lays out one 1920x1080 slide per page, so the output is a clean deck.
  *
+ * After the export it runs pdf-nav.py (internal links as GoTo, compression only above 7 MB,
+ * cover and subcovers untouched); PDF_NAV=0 skips it.
+ *
  * If you prefer the in-browser path, just open index.html and use Chrome →
- * Print → Save as PDF (same result).
+ * Print → Save as PDF, then run pdf-nav.py on it.
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { resolve, dirname, join } from "node:path";
-import { pathToFileURL } from "node:url";
+import { pathToFileURL, fileURLToPath } from "node:url";
 
 const input = process.argv[2];
 if (!input || !existsSync(input)) {
@@ -62,3 +65,18 @@ if (slides && pages !== slides) {
   process.exit(4);
 }
 console.log(`Done. ${pages} pages.`);
+
+// Internal links as GoTo and the weight under Drive's limit, cover and subcovers untouched
+// (pdf-nav.py). PDF_NAV=0 skips it; without Python/PyMuPDF the PDF stays as Chrome wrote it.
+if (process.env.PDF_NAV !== "0") {
+  try {
+    execFileSync("python3", [join(dirname(fileURLToPath(import.meta.url)), "pdf-nav.py"), outPath, "--html", htmlPath],
+      { stdio: "inherit" });
+  } catch (e) {
+    if (e.status === 1) {
+      console.error("pdf-nav: internal links were lost; the PDF is not ready to send.");
+      process.exit(5);
+    }
+    console.warn("pdf-nav did not run (python3 + pymupdf + pillow); internal links stay as Chrome wrote them.");
+  }
+}
