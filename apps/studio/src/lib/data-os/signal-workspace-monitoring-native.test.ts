@@ -87,6 +87,16 @@ test("stale native generations remain visibly stale in the shared dashboard", ()
 });
 
 
+test("the last valid map with newer data waiting stays fresh in the shared dashboard, and says that data is waiting", () => {
+  const result = buildNativeSignalMonitoringV1(base, { ...native, limitations: [...native.limitations, "new_data_not_processed"] });
+  assert.equal(result.freshness.state, "fresh", "what is on screen still holds: it is not shown as stale");
+  assert.equal((result.freshness.data as { new_data_pending?: boolean }).new_data_pending, true);
+  // Without newer data, or once the map is really stale, there is no such notice.
+  assert.equal("new_data_pending" in buildNativeSignalMonitoringV1(base, native).freshness.data, false);
+  const stale = buildNativeSignalMonitoringV1(base, { ...native, is_current: false, limitations: [...native.limitations, "new_data_not_processed"] });
+  assert.equal(stale.freshness.state, "stale"); assert.equal("new_data_pending" in stale.freshness.data, false);
+});
+
 test("accepted import supplies shared volume before Engine without invented classification or sentiment", () => {
   const imported: SignalWorkspaceImportedOverviewV1 = { ...native, source: "workspace_imported",
     classification_state: "pending", generation_id: null, source_engine_execution_id: null,

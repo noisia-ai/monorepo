@@ -1541,6 +1541,8 @@ export function SignalV2BrandMonitoring({
             <span />
             {freshnessLabel(data.freshness.state, t)}
           </span>
+          {(data.freshness.data as { new_data_pending?: boolean }).new_data_pending === true ? <span className="signal-v2-freshness signal-v2-freshness--pending"
+            title={t("freshness.newDataBody")}><span />{t("freshness.newData")}</span> : null}
           </>}
           icon={<Megaphone size={20} weight="fill" />}
           status={t(topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"

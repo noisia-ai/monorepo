@@ -225,5 +225,6 @@ test("an extended map counts as the map of today's corpus although its topics ca
   const source = readFileSync(new URL("./signal-mass-labeling.ts", import.meta.url), "utf8");
   assert.ok(source.includes(`MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1 = "engine.status='ready' AND (engine.preparation_run_id=map.preparation_run_id OR map.extends_map_id IS NOT NULL)"`));
   // Said once, and read by every place that asks whether a map can still be used.
-  assert.ok(source.split("${MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1}").length >= 2);
+  // `mapCurrent`, and the read that tells a map that is only behind the corpus from one that is out of date.
+  assert.equal(source.split("${MASS_LABELING_MAP_ANALYSIS_STANDS_SQL_V1}").length, 3);
 });

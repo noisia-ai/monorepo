@@ -73,8 +73,12 @@ type Generation = { id: string; taxonomy_profile_id: string | null; preparation_
 type CatalogTerm = SignalTopicDefinitionV1 & { kind: "topic" | "narrative"; localization?: SignalTopicLocalizationV1 };
 type DefinedInterest = { selection: SignalWorkspaceDefinedInterestOverlayV1; topic: CatalogTerm;
   generation_id: string; preparation_run_id: string; finalized_digest: string };
+/** The limitation a reader carries when it serves the last valid map and newer data waits to be processed. */
+export const SIGNAL_WORKSPACE_NEW_DATA_PENDING_LIMITATION_V1 = "new_data_not_processed" as const;
 type Context = { generation: Generation | null; topics: CatalogTerm[]; selection: Selection;
   is_current: boolean; is_processing: boolean; filters: CivilFilters;
+  /** The map being served is the last valid one and data arrived after it that is not processed yet. */
+  new_data_pending?: boolean;
   native: boolean; consolidated: boolean; consolidation_revision_id?: string; imported?: ImportedPopulation;
   facet_enabled?: boolean;
   mass_product?:boolean; mass_consumer_category_current?:boolean; mass_interest_keys?: Set<string>; mass_r13_state?: unknown; mass_study_policy?: MassLabelingStudyPolicyV1;
@@ -373,7 +377,7 @@ async function context(client: PoolClient, args: Args): Promise<Context> {
     }),kind:"topic" as const,...(localizations.has(topic.topic_key)?{localization:localizations.get(topic.topic_key)}:{})}));
     return {generation:null,topics,selection:{revision:mass.revision,items:Object.fromEntries(topics.map(topic =>
       [topic.term_key,{selected:mass.selected_topic_keys.includes(topic.term_key)||interests.some(i=>i.interest_key===topic.term_key),definition_digest:topic.definition_digest,
-        definition_revision:1,generation_id:null}]))},is_current:mass.is_current&&lexicalCurrent,is_processing:false,filters,
+        definition_revision:1,generation_id:null}]))},is_current:mass.is_current&&lexicalCurrent,new_data_pending:mass.new_data_pending,is_processing:false,filters,
       native:true,consolidated:false,concept_membership:true,membership_concept_keys:new Set(topics.map(topic=>topic.term_key)),
       membership_run_id:mass.run_id,membership_state_digest:mass.state_digest,mass_labeling:mass.map,
       mass_interest_keys:new Set(interests.map(i=>i.interest_key)),mass_r13_state:{...r13State,study_interests:studyInterestState},mass_study_policy:studyPolicy,mass_product:productRun?.product??false,mass_consumer_category_current:sourceCategory===studyPolicy.category,
@@ -915,6 +919,8 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
     limitations: ["computed_memberships_not_semantic_precision", "multilabel_counts_are_not_additive",
       ...(ctx.mass_labeling ? ["jev_probabilities_not_calibrated","candidate_topics_only","mass_labeling_frozen_population"] : []),
       ...(!ctx.generation && !ctx.concept_membership ? ["classification_required"] : !ctx.is_current ? ["last_complete_generation_stale"] : []),
+      // The last valid map is being served, and there is data that arrived after it.
+      ...(ctx.is_current && ctx.new_data_pending ? [SIGNAL_WORKSPACE_NEW_DATA_PENDING_LIMITATION_V1] : []),
       ...(summary.withheld ? ["current_rights_withhold_mentions"] : [])] };
   if (summary.monitoring && ctx.mass_labeling) {
     if (summary.monitoring.denominator !== computed.denominator) return fail("workspace_monitoring_population_mismatch", 503);
