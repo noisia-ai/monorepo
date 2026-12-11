@@ -5227,6 +5227,7 @@
     }
   },
   "App": {
+    "loading": "Cargando. Si hay muchos datos puede tardar hasta un minuto.",
     "a11y": { "skip": "Saltar al contenido" },
     "signOut": "Cerrar sesión",
     "audience": { "team": "Equipo Noisia", "client": "Cliente" },
