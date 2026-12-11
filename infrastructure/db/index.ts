@@ -126,6 +126,7 @@ export * from "./signal-mass-labeling";
 export * from "./signal-mass-labeling-source";
 export * from "./signal-mass-labeling-extension";
 export * from "./signal-mass-labeling-extension-request";
+export * from "./signal-mass-labeling-extension-queue";
 
 export * from "./signal-workspace-engine-recovery";
 

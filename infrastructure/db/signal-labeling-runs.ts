@@ -519,6 +519,11 @@ export async function readSignalLabelingRunExposureV1(client: PoolClient, runId:
   return row?.total??"0";
 }
 
+/** How long a run rests between pages: what its consumer says, within 0 and 30 s, and 30 s when it says nothing. */
+export function labelingPageRestSecondsV1(asked?: number) {
+  return asked !== undefined && Number.isSafeInteger(asked) && asked >= 0 && asked <= 30 ? asked : 30;
+}
+
 export function createSignalLabelingStoreV1<
   Input extends FacetInput = FacetInput,
   Result = FacetResult,
@@ -529,6 +534,10 @@ export function createSignalLabelingStoreV1<
     hybrid_stage?: "jev" | "claude" | "citation";
     feature?: SignalWorkspaceFeatureV1;
     pending_calls_only?: boolean;
+    /** Seconds a run that is still running rests after a page before the next one may start. The default (30) is the
+     * pace of polling a provider that answers later. A consumer whose calls are answered at once has nothing to wait
+     * for and says 0. A run the page left complete, paused or failed keeps the 30 s: the work that closes it counts on them. */
+    page_rest_seconds?: number;
     policy_action?: "concept_membership_jev" | "concept_membership_claude" | "mass_labeling_jev";
     /** H1 verifies each decision against this call's results in the same transaction. */
     persist_results_before_write?: boolean;
@@ -718,8 +727,9 @@ export function createSignalLabelingStoreV1<
       await db.query(
         `UPDATE signal_labeling_runs SET lease_token=NULL,lease_until=NULL,
          next_poll_at=CASE WHEN EXISTS(SELECT 1 FROM signal_labeling_calls WHERE run_id=$1 AND status='unknown')
-           THEN now()+interval '1 hour' ELSE now()+interval '30 seconds' END WHERE id=$1 AND lease_token=$2`,
-        [run.id, run.lease_token],
+           THEN now()+interval '1 hour' WHEN status='running' THEN now()+make_interval(secs=>$3::int)
+           ELSE now()+interval '30 seconds' END WHERE id=$1 AND lease_token=$2`,
+        [run.id, run.lease_token, labelingPageRestSecondsV1(options.adapter?.page_rest_seconds)],
       );
     },
     async inputs(run: LabelingRunV1) {

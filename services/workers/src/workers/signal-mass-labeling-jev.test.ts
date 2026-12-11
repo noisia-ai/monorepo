@@ -15,7 +15,7 @@ import {
   type MassLabelingResultV1,
 } from "@noisia/query-engine";
 import type { LabelingRunV1, LabelingCallV1 } from "@noisia/db";
-import { processMassLabelingJevV1, signalMassLabelingJevJobV1 } from "./signal-mass-labeling-jev";
+import { massLabelingPageGoesOnV1, processMassLabelingJevV1, signalMassLabelingJevJobV1 } from "./signal-mass-labeling-jev";
 import { createTypesafeJevClientV1, type JevProviderV1, type JevRequestV1 } from "../providers/typesafe-jev";
 
 type Store = Parameters<typeof processMassLabelingJevV1>[0]["store"];
@@ -452,4 +452,11 @@ test("product lease loss keeps in-flight receipts and cancels unsent roots under
   await processMassLabelingJevV1({ run_id: f.run.id, store: f.store, provider, recovery_only: true });
   assert.equal(httpSends, 8);
   assert.equal(f.results.length, 8);
+});
+
+test("pages follow one another only while the run is running and the page did work", () => {
+  assert.equal(massLabelingPageGoesOnV1({ status: "running", roots: 200 }), true);
+  assert.equal(massLabelingPageGoesOnV1({ status: "running", roots: 0 }), false, "a page with nothing to send waits for the next turn");
+  for (const status of ["completed", "failed", "not_claimed", "outcome_unknown", "recovery_unavailable"]) assert.equal(massLabelingPageGoesOnV1({ status, roots: 200 }), false);
+  assert.equal(massLabelingPageGoesOnV1({ status: "running" }), false);
 });

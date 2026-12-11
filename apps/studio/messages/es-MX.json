@@ -4938,6 +4938,8 @@
       "pendingNoEstimate": "Por clasificar: {pending, plural, one {# mención} other {# menciones}}. No hay costo estimado porque falta la categoría o el léxico del estudio.",
       "add": "Sumar la carga al mapa",
       "adding": "Sumando…",
+      "queued": "La carga se está sumando al mapa. Con una carga grande puede tardar más de una hora; puedes cerrar esta pantalla. Mientras tanto la marca sigue mostrando el mapa que tenía.",
+      "failed": "No se pudo sumar la carga al mapa. Vuelve a intentarlo.",
       "help": "Un solo paso: la carga se suma al mapa y sólo lo nuevo se manda a clasificar. Mientras tanto la marca sigue mostrando el mapa que tenía. Si el gasto llega al triple del estimado se pausa, con lo pagado guardado, y la continúas con un clic.",
       "inProgress": "La carga ya se sumó al mapa y lo nuevo se está clasificando. La marca sigue mostrando el mapa anterior hasta que termine.",
       "unclassified": "La carga ya está sumada al mapa, pero lo nuevo todavía no se mandó a clasificar. Por clasificar: {pending, plural, one {# mención} other {# menciones}}. Costo estimado: {amount}.",

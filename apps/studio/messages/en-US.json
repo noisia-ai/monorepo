@@ -4938,6 +4938,8 @@
       "pendingNoEstimate": "To classify: {pending, plural, one {# mention} other {# mentions}}. There is no estimate because the study's category or lexicon is missing.",
       "add": "Add the load to the map",
       "adding": "Adding…",
+      "queued": "The load is being added to the map. A large load can take over an hour; you can close this screen. Meanwhile the brand keeps showing the map it had.",
+      "failed": "The load could not be added to the map. Try again.",
       "help": "One step: the load is added to the map and only what is new is sent to classify. Meanwhile the brand keeps showing the map it had. If spending reaches three times the estimate it pauses, keeping what it paid for, and you continue it with one click.",
       "inProgress": "The load was added to the map and what is new is being classified. The brand keeps showing the previous map until it ends.",
       "unclassified": "The load is already added to the map, but what is new has not been sent to classify yet. To classify: {pending, plural, one {# mention} other {# mentions}}. Estimated cost: {amount}.",
