@@ -135,6 +135,20 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     const one = await extendMassLabelingMapV1({ ...access, copy_page: 2 });
     assert.equal(one.map_id, stored.map_id);
     assert.deepEqual([one.extends_map_id, one.family_map_id, one.replayed, one.root_count], [first, first, true, original.length + 1]);
+    // The worker died after the extension was written and before it closed the request: the row is still held, and the
+    // lease ran out. The worker that takes it finds the map extended and its pass asked for, and does neither again.
+    await query(`UPDATE signal_mass_labeling_extension_requests SET status='running',lease_token=gen_random_uuid(),lease_until=now()-interval '1 minute',
+      completed_at=NULL,map_id=NULL,classification=NULL WHERE id=$1`, [asked.request_id]);
+    let extendedAgain = 0;
+    const never = (async () => assert.fail("nothing is asked for twice")) as never;
+    const retaken = await runMassLabelingExtensionRequestV2({ database, provider_available: true, parts: { request: step => requestMassLabelingExtensionV2({ ...step,
+      parts: { extend: async part => { const made = await extendMassLabelingMapV1({ ...part, copy_page: 2 }); if (!made.replayed) extendedAgain++; return made; },
+        // The pass asked for before the worker died (this fixture cannot ask for a real one): the status shows it on the extension.
+        status: (async () => ({ map: { id: one.map_id }, run: { id: randomUUID() }, estimated_micro_usd: null })) as never, enable: never, request: never } }) } });
+    assert.deepEqual([retaken.status, "error_code" in retaken ? retaken.error_code : "idle"], ["completed", null]);
+    const again = (await query("SELECT status,map_id::text,classification,attempts,lease_token FROM signal_mass_labeling_extension_requests WHERE id=$1", [asked.request_id])).rows[0]!;
+    assert.deepEqual([again.status, again.map_id, again.classification, again.attempts, again.lease_token], ["completed", one.map_id, "already_requested", 2, null]);
+    assert.deepEqual([extendedAgain, await extensions()], [0, 1], "the map is extended once, however many times its request is taken");
     // What is new was never sent to classify (the step was left out): the load can be asked for again, on the same row.
     const more = await enqueueMassLabelingExtensionV2({ ...access, idempotency_key: randomUUID() });
     assert.deepEqual([more.request_id, more.status, more.replayed], [asked.request_id, "queued", false]);

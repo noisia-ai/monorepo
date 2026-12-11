@@ -3,6 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { loadMassLabelingLoadRequestV2 } from "./signal-mass-labeling-extension";
+import { requestMassLabelingExtensionV2 } from "./signal-mass-labeling-extension-request";
 import { enqueueMassLabelingExtensionV2, MASS_LABELING_EXTENSION_CLAIM_SQL_V2, MASS_LABELING_EXTENSION_MAX_ATTEMPTS_V2,
   MASS_LABELING_EXTENSION_NEEDED_SQL_V2, runMassLabelingExtensionRequestV2 } from "./signal-mass-labeling-extension-queue";
 
@@ -136,6 +137,18 @@ test("what refuses a load is kept on the request with its code, and anything els
   const broken = worker(taken);
   assert.deepEqual(await runMassLabelingExtensionRequestV2({ database: broken.database, provider_available: true,
     parts: { request: async () => { throw new Error("connection terminated"); } } }), { status: "failed", request_id: request, error_code: "mass_labeling_extension_failed" });
+});
+
+test("a request taken again after its worker died finds the map extended and its pass asked for, and does neither twice", async () => {
+  const db = worker({ ...taken, attempts: 2 });
+  const never = (async () => assert.fail("nothing is asked for twice")) as never;
+  assert.deepEqual(await runMassLabelingExtensionRequestV2({ database: db.database, provider_available: true, parts: { request: step => requestMassLabelingExtensionV2({ ...step, parts: {
+    // The extension is there: asking for it again answers with it, replayed.
+    extend: (async () => ({ map_id: second, extends_map_id: first, family_map_id: first, root_count: 15, replayed: true, extension: { classification: { pending: 5 } } })) as never,
+    // And a pass was asked for on it before the worker died.
+    status: (async () => ({ map: { id: second }, run: { id: request }, estimated_micro_usd: null })) as never, enable: never, request: never } }) } }),
+    { status: "completed", request_id: request, error_code: null });
+  assert.deepEqual(db.ends().map(call => call.params), [[request, again, "completed", null, second, "already_requested"]]);
 });
 
 test("a request whose worker dies on it every time is given up, without trying once more", async () => {
