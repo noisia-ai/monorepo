@@ -6,6 +6,7 @@ import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
 import ts from "typescript";
 import {localizedSignalTopic} from "../../components/signal-v2/signal-topic-localization";
+import * as attributeChoice from "../../components/signal-v2/signal-mention-attribute-choice";
 import {validNativeTopicDetail} from "../../components/signal-v2/SignalWorkspaceTopicDetail";
 import type { SignalWorkspaceTopicReadBundleV1 } from "@noisia/db";
 import type { SignalWorkspaceTopicsOverviewV1, SignalWorkspaceOverviewV1, SignalWorkspaceImportedOverviewV1,
@@ -543,11 +544,12 @@ async function initialInspectionFixture(payload: SignalWorkspaceTopicsOverviewV1
   };
   const presentation = new Set(["next/link", "@phosphor-icons/react", "./SignalV2ModuleHeader", "./SignalAnalyticsFilter",
     "./SignalDataScopeFilter", "./SignalEChart", "./SignalSourceIcon", "./SignalEvidenceDrawer", "./SignalConsumerEvidence",
-    "./SignalTopicsPrimitives", "./SignalTopicChartOptions", "./SignalListeningMap", "./SignalFinishedStudies"]);
+    "./SignalTopicsPrimitives", "./SignalTopicChartOptions", "./SignalListeningMap", "./SignalFinishedStudies", "./SignalMentionAttributeFilters"]);
   const dependencies: Record<string, unknown> = {
     "react": hooks, "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
     "next-intl": { useLocale: () => "en-US", useTranslations: () => (key: string) => key },
-    "./signal-topic-localization": { localizedSignalTopic }, "./SignalWorkspaceTopicDetail": { validNativeTopicDetail }
+    "./signal-topic-localization": { localizedSignalTopic }, "./SignalWorkspaceTopicDetail": { validNativeTopicDetail },
+    "./signal-mention-attribute-choice": attributeChoice
   };
   const exports: Record<string, unknown> = {};
   const source = await readFile(new URL(`../../components/signal-v2/${consumer ? "SignalConsumerEvidence" : "SignalV2WorkspaceTopics"}.tsx`, import.meta.url), "utf8");

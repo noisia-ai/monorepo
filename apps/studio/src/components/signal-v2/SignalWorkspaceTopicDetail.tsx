@@ -1,5 +1,6 @@
 "use client";
 
+import { setSignalMentionAttributeParamsV1 } from "./signal-mention-attribute-choice";
 import { useEffect, useMemo, useState } from "react";
 import { localizedSignalTopic } from "./signal-topic-localization";
 import { useLocale, useTranslations } from "next-intl";
@@ -44,6 +45,7 @@ export function SignalWorkspaceTopicDetail({ data, termKey, kind = "topic", onSe
     if (!data.is_current || (!generationId && !membership)) return () => controller.abort();
     const params = new URLSearchParams({ view: "all_conversations", scope_digest: data.scope_digest });
     if (data.filters.conversation_segment) params.set("conversation_segment", data.filters.conversation_segment);
+    setSignalMentionAttributeParamsV1(params, { countries: data.filters.countries, category_focus: data.filters.category_focus });
     if (data.filters.date_from) params.set("date_from", data.filters.date_from);
     if (data.filters.date_to) params.set("date_to", data.filters.date_to);
     void fetch(`/api/data-os/signal/${data.workspace_id}/topics-narratives/${kind}/${encodeURIComponent(termKey)}?${params}`,
@@ -54,7 +56,7 @@ export function SignalWorkspaceTopicDetail({ data, termKey, kind = "topic", onSe
       if (!controller.signal.aborted) setDetail(value);
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [data.workspace_id, generationId, membership, data.scope_digest, data.is_current, data.filters.conversation_segment, data.filters.date_from, data.filters.date_to, kind, termKey, attempt]);
+  }, [data.workspace_id, generationId, membership, data.scope_digest, data.is_current, data.filters.conversation_segment, data.filters.date_from, data.filters.date_to, data.filters.countries, data.filters.category_focus, kind, termKey, attempt]);
   const current = data.is_current && detail && validNativeTopicDetail(detail, {
     workspace_id: data.workspace_id, generation_id: generationId, scope_digest: data.scope_digest, kind, term_key: termKey }) ? detail : null;
   return <>{failed ? <p role="alert">{t("error")} <button className="signal-v2-filter" type="button" onClick={() => setAttempt(value => value + 1)}>{t("retry")}</button></p> : null}

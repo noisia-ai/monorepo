@@ -1,5 +1,6 @@
 "use client";
 
+import { setSignalMentionAttributeParamsV1 } from "./signal-mention-attribute-choice";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { SignalWorkspaceTopicsOverviewV1 } from "@noisia/query-engine";
@@ -43,6 +44,7 @@ export function SignalConsumerEvidence({ data, loading, workspaceTimezone, onOpe
     if (data.filters.date_from) params.set("date_from", data.filters.date_from);
     if (data.filters.date_to) params.set("date_to", data.filters.date_to);
     if (data.filters.conversation_segment) params.set("conversation_segment", data.filters.conversation_segment);
+    setSignalMentionAttributeParamsV1(params, { countries: data.filters.countries, category_focus: data.filters.category_focus });
     if (cursor) params.set("cursor", cursor);
     try {
       const response = await fetch(`/api/data-os/signal/${encodeURIComponent(data.workspace_id)}/topics-narratives/consumers/evidence?${params}`,
@@ -60,7 +62,7 @@ export function SignalConsumerEvidence({ data, loading, workspaceTimezone, onOpe
     } catch {
       if (!controller.signal.aborted && ticket === sequence.current) setError(true);
     } finally { if (!controller.signal.aborted && ticket === sequence.current) setReading(false); }
-  }, [data.filters.conversation_segment, data.filters.date_from, data.filters.date_to, data.is_current, data.scope_digest, data.workspace_id, workspaceTimezone]);
+  }, [data.filters.conversation_segment, data.filters.date_from, data.filters.date_to, data.filters.countries, data.filters.category_focus, data.is_current, data.scope_digest, data.workspace_id, workspaceTimezone]);
   if (!data.consumer_indicators) return null;
   const close = () => { request.current?.abort(); sequence.current++; setChoice(null); setReading(false); };
   return <>

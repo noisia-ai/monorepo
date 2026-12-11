@@ -15,7 +15,9 @@ export type SignalWorkspaceTopicsOverviewV1 = {
   is_current: boolean;
   is_processing: boolean;
   selection_revision: number;
-  filters: { date_from: string | null; date_to: string | null; timezone?: string; conversation_segment?: SignalConversationSegmentV1 };
+  filters: { date_from: string | null; date_to: string | null; timezone?: string; conversation_segment?: SignalConversationSegmentV1;
+    /** Present only when the page was read for some countries (codes; the empty string is «no country») or some labels of «about the category». */
+    countries?: string[]; category_focus?: Array<"about" | "passing" | "other_sense" | "undetermined"> };
   available_dates: { date_from: string | null; date_to: string | null };
   scope_digest: string;
   observed_at: string;

@@ -1,49 +1,76 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { signalMentionAttributeParamsV1, type SignalMentionAttributeSourcesV1 } from "./signal-mention-attributes";
-import { signalMentionAttributeFiltersV1, signalMentionsStatementPartsV1 } from "./signal-workspace-topics-serving";
+import { signalMentionAttributeConditionSqlV1, signalMentionAttributeFilterValuesV1, signalMentionsPopulationSqlV1,
+  signalWorkspacePopulationSqlV1 } from "./signal-workspace-topics-serving";
 
-const sources: SignalMentionAttributeSourcesV1 = { workspace_id: "00000000-0000-4000-8000-000000000002", map_id: "00000000-0000-4000-8000-000000000003",
-  market: { key: "market", question_id: 41, countries: { mexico: "MX" } }, pages: {}, pages_study_id: null, focus_question_id: 52 };
-const flags = { imported: false, facet_enabled: false, search: false, segment: "all" as const, mass_labeling: true };
+const map = "00000000-0000-4000-8000-000000000003";
+const flags = { imported: true, facet_enabled: false, search: false, segment: "all" as const, mass_labeling: true };
+const columns = { country: "attribute_country", category_focus: "category_focus" };
 /** The numbers of the parameters a statement names, in order and without repeats. */
 const named = (sql: string) => [...new Set([...sql.matchAll(/\$(\d+)/gu)].map(match => Number(match[1])))].sort((a, b) => a - b);
 
-test("a brand that is not served from a map has no per-mention filter to apply", () => {
-  assert.deepEqual(signalMentionAttributeFiltersV1({ countries: ["MX"], category_focus: ["about"] }, null), {});
-  assert.deepEqual(signalMentionAttributeFiltersV1({}, sources), {});
+test("the two filters are read as codes and labels, and anything else is not a filter", () => {
+  assert.deepEqual(signalMentionAttributeFilterValuesV1({}), {});
+  assert.deepEqual(signalMentionAttributeFilterValuesV1({ countries: [], category_focus: [] }), {}, "an empty filter is no filter");
+  assert.deepEqual(signalMentionAttributeFilterValuesV1({ countries: [" mx ", "", "MX", "cl"], category_focus: ["undetermined", "about", "about"] }),
+    { countries: ["", "CL", "MX"], category_focus: ["about", "undetermined"] });
+  for (const bad of [{ countries: "MX" }, { countries: ["MEXICO"] }, { countries: ["M1"] }, { countries: ["MX'"] }, { countries: [1] },
+    { countries: Array.from({ length: 61 }, () => "MX") }, { category_focus: "about" }, { category_focus: ["maybe"] }, { category_focus: ["about", "x"] },
+    { category_focus: ["about", "about", "about", "about", "about"] }]) assert.equal(signalMentionAttributeFilterValuesV1(bad), null, JSON.stringify(bad));
 });
 
-test("before the pass has run, a filter that keeps the undetermined keeps everything and is dropped", () => {
-  const unasked = { focus_question_id: null };
-  assert.deepEqual(signalMentionAttributeFiltersV1({ category_focus: ["about", "undetermined"] }, unasked), {});
-  assert.deepEqual(signalMentionAttributeFiltersV1({ countries: ["", "MX"], category_focus: ["about", "undetermined"] }, unasked), { countries: ["", "MX"] });
-  // A filter that leaves the undetermined out still filters: it is the person's choice, and it finds nothing yet.
-  assert.deepEqual(signalMentionAttributeFiltersV1({ category_focus: ["about"] }, unasked), { category_focus: ["about"] });
-  // Once the pass has stored answers the same default filters.
-  assert.deepEqual(signalMentionAttributeFiltersV1({ category_focus: ["about", "undetermined"] }, sources), { category_focus: ["about", "undetermined"] });
+test("the condition is written from a closed set and stops at anything else", () => {
+  assert.equal(signalMentionAttributeConditionSqlV1(columns, {}), null);
+  assert.equal(signalMentionAttributeConditionSqlV1(columns, { countries: ["", "MX"] }), "COALESCE(attribute_country,'') IN ('','MX')");
+  assert.equal(signalMentionAttributeConditionSqlV1(columns, { category_focus: ["about", "undetermined"] }), "category_focus IN ('about','undetermined')");
+  assert.equal(signalMentionAttributeConditionSqlV1(columns, { countries: ["MX"], category_focus: ["passing"] }),
+    "COALESCE(attribute_country,'') IN ('MX') AND category_focus IN ('passing')");
+  for (const unsafe of [{ countries: ["MX' OR '1'='1"] }, { countries: ["mx"] }, { countries: ["M;"] }, { category_focus: ["about') OR ('1'='1" as never] }])
+    assert.throws(() => signalMentionAttributeConditionSqlV1(columns, unsafe), /mention_attribute_filter_invalid/u, JSON.stringify(unsafe));
 });
 
-test("the list without a filter sends the statement and the parameters it always sent", () => {
-  for (const applied of [{}, { countries: undefined }]) {
-    const parts = signalMentionsStatementPartsV1(flags, sources, applied);
-    assert.deepEqual(parts.params, []);
-    assert.doesNotMatch(parts.population, /mention_attributes/u);
-    assert.ok(Math.max(...named(parts.population)) <= 8, "the population names nothing past the list's own eight parameters");
+test("the list joins what is kept for the map only when there is a filter, and names no new parameter", () => {
+  const plain = signalMentionsPopulationSqlV1(flags, map, {});
+  assert.equal(plain, signalMentionsPopulationSqlV1(flags, null, { countries: ["MX"] }), "without a map there is nothing to filter by");
+  assert.doesNotMatch(plain, /LEFT JOIN signal_mass_labeling_root_attributes kept/u);
+  const filtered = signalMentionsPopulationSqlV1(flags, map.toUpperCase(), { countries: ["", "MX"], category_focus: ["about", "undetermined"] });
+  assert.match(filtered, new RegExp(`LEFT JOIN signal_mass_labeling_root_attributes kept ON kept\\.map_id='${map}'::uuid AND kept\\.root_id=root\\.root_id`, "u"));
+  assert.match(filtered, /AND COALESCE\(kept\.country,''\) IN \('','MX'\) AND COALESCE\(kept\.category_focus,'undetermined'\) IN \('about','undetermined'\)\n\)$/u);
+  assert.deepEqual(named(filtered), named(plain), "the filter is written into the statement: no parameter is added, so none can be misnumbered");
+  assert.ok(Math.max(...named(filtered)) <= 8);
+  // The join sits in the list the page, its total and its cursor are read from.
+  assert.ok(filtered.indexOf("filtered_mentions AS") < filtered.indexOf("signal_mass_labeling_root_attributes kept"));
+  assert.throws(() => signalMentionsPopulationSqlV1(flags, "not-a-map", { countries: ["MX"] }), /mention_attribute_map_invalid/u);
+});
+
+test("every statement of a page reads the same filtered population, with the parameters it always had", () => {
+  const condition = signalMentionAttributeConditionSqlV1(columns, { countries: ["MX"], category_focus: ["about", "undetermined"] })!;
+  // The argument lists of the statements that read a page's population for a brand served from a map.
+  const statements: Array<[string, (scope: unknown) => string]> = [
+    ["overview", scope => signalWorkspacePopulationSqlV1(true, false, false, false, false, true, true, scope as never, true, true, false, false)],
+    ["overview for monitoring", scope => signalWorkspacePopulationSqlV1(true, false, false, false, false, true, true, scope as never, true, true, false, true)],
+    ["monitoring windows", scope => signalWorkspacePopulationSqlV1(true, false, false, false, false, undefined, true, scope as never, false, false, false, true)],
+    ["topic detail", scope => signalWorkspacePopulationSqlV1(true, false, false, false, false, true, true, scope as never)],
+    ["consumer evidence", scope => signalWorkspacePopulationSqlV1(true, false, false, true, false, undefined, true, scope as never)],
+    ["membership evidence", scope => signalWorkspacePopulationSqlV1(true, false, false, true, false, true, true, scope as never)],
+    ["interest evidence", scope => signalWorkspacePopulationSqlV1(true, true, false, false, false, true, true, scope as never)],
+    ["consumer indicators", scope => signalWorkspacePopulationSqlV1(true, false, false, false, false, undefined, true, scope as never, false)]
+  ];
+  for (const [name, build] of statements) {
+    const plain = build({ segment: "conversation", attributes: null }), filtered = build({ segment: "conversation", attributes: condition });
+    assert.equal(build("conversation"), plain, `${name}: a bare segment reads what a scope without a filter reads`);
+    assert.match(plain, /LEFT JOIN signal_mass_labeling_root_attributes attributes ON attributes\.map_id=frozen\.map_id AND attributes\.root_id=frozen\.root_id/u, name);
+    assert.match(plain, /attributes\.country attribute_country,COALESCE\(attributes\.category_focus,'undetermined'\) category_focus,/u, name);
+    assert.equal(filtered.split(condition).length - 1, 1, `${name}: the filter is applied once`);
+    // It is applied where the period is, before the segment: what a page counts by segment adds up to what it shows.
+    const at = filtered.indexOf(condition);
+    assert.ok(at > filtered.indexOf("period_all_roots AS") && at < filtered.indexOf("period_roots AS"), name);
+    assert.equal(filtered.replace(`\n    AND ${condition}`, ""), plain, `${name}: nothing else changes`);
+    assert.deepEqual(named(filtered), named(plain), `${name}: no parameter is added`);
+    assert.ok(Math.max(...named(filtered)) <= 6, `${name}: the population names its own six parameters and no more`);
   }
-  // Nothing to read the attributes from: asking for a filter changes nothing either.
-  assert.deepEqual(signalMentionsStatementPartsV1(flags, null, { countries: ["MX"] }).params, []);
-});
-
-test("with a filter the reader takes parameters 13 to 19 and the two filters 20 and 21, with no gap", () => {
-  const parts = signalMentionsStatementPartsV1(flags, sources, { countries: ["", "MX"] });
-  assert.deepEqual(parts.params, [...signalMentionAttributeParamsV1(sources), ["", "MX"], null]);
-  assert.equal(parts.params.length, 9);
-  assert.deepEqual(named(parts.population).filter(n => n > 12), [13, 14, 15, 16, 17, 18, 19, 20, 21]);
-  assert.match(parts.population, /\), mention_attributes AS MATERIALIZED \(\s+SELECT item\.root_id,/u);
-  assert.match(parts.population, /AND root\.root_id IN \(SELECT root_id FROM mention_attributes WHERE \(\$20::text\[\] IS NULL OR COALESCE\(country,''\)=ANY\(\$20::text\[\]\)\)\s+AND \(\$21::text\[\] IS NULL OR category_focus=ANY\(\$21::text\[\]\)\)\)/u);
-  // The filter sits in the same list the page, its total and its cursor are read from.
-  assert.ok(parts.population.indexOf("mention_attributes AS") < parts.population.indexOf("filtered_mentions AS"));
-  const both = signalMentionsStatementPartsV1(flags, sources, { category_focus: ["about", "undetermined"] });
-  assert.deepEqual(both.params.slice(7), [null, ["about", "undetermined"]]);
+  // A brand that is not served from a map has no kept attributes: the statement is the one it always was.
+  const legacy = signalWorkspacePopulationSqlV1(false, false, false, false, false, true, false, { segment: "all", attributes: condition } as never);
+  assert.doesNotMatch(legacy, /signal_mass_labeling_root_attributes|attribute_country/u);
+  assert.equal(legacy, signalWorkspacePopulationSqlV1(false, false, false, false, false, true, false, "all"));
 });

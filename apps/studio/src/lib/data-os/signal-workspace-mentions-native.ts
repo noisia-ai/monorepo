@@ -74,6 +74,8 @@ export function nativeMentionsQueryV1(params: URLSearchParams): Query {
   const category_focus: SignalWorkspaceMentionsArgsV1["category_focus"] = focus === "all" ? undefined
     : focus ? [focus as CategoryFocus] : focus_mention_id ? undefined : ["about", "undetermined"];
   return { ...(date_from ? { date_from } : {}), ...(date_to ? { date_to } : {}),
+    // The list always asks for what is kept per mention, so it can offer the two filters even when none is applied.
+    with_attributes: true as const,
     ...(country ? { countries: [country === "none" ? "" : country.toUpperCase()] } : {}), ...(category_focus ? { category_focus } : {}),
     ...(conversation_segment ? { conversation_segment } : {}),
     ...(search_query ? { search_query } : {}), platforms, sort_direction, limit,

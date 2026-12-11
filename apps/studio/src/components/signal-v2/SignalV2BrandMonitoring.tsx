@@ -1,6 +1,8 @@
 "use client";
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
 import { signalDisplayTextV1 } from "./signal-display-text";
+import { SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
+import { setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1 } from "./signal-mention-attribute-choice";
 import { localizedSignalTopic } from "./signal-topic-localization";
 import type { SignalWorkspaceTopicReadBundleV1 } from "@noisia/db";
 
@@ -119,6 +121,7 @@ export function nativeWorkspaceNavigationQueryV1(filters: {
   date_from?: string | null;
   date_to?: string | null;
   conversation_segment?: "all" | "conversation" | "advertising" | "hashtags";
+  countries?: string[]; category_focus?: string[];
 } | undefined, target: SignalStandardModule): URLSearchParams {
   const query = new URLSearchParams();
   if (filters?.date_from) query.set("date_from", filters.date_from);
@@ -126,6 +129,8 @@ export function nativeWorkspaceNavigationQueryV1(filters: {
   if ((target === "monitoring" || target === "topics" || target === "mentions") && filters?.conversation_segment) {
     query.set("conversation_segment", filters.conversation_segment);
   }
+  // The country and the relevance a page was read with go with the person to the next module that can filter by them.
+  if (filters && (target === "monitoring" || target === "topics" || target === "mentions")) setSignalMentionAttributeParamsV1(query, filters);
   return query;
 }
 
@@ -416,7 +421,8 @@ export function SignalV2BrandMonitoring({
     return () => window.removeEventListener("pagehide", clear);
   }, [viewKey, hasNativeMentions, invalidateNativeTopicEvidence]);
 
-  const readNativeTopics = useCallback(async (selection?: SignalAnalyticsFilterSelection, segment?: "all" | "conversation" | "advertising" | "hashtags") => {
+  const readNativeTopics = useCallback(async (selection?: SignalAnalyticsFilterSelection, segment?: "all" | "conversation" | "advertising" | "hashtags",
+    attributeChoice?: { country?: string; focus?: string }) => {
     if (topicsNarrativesData?.contract_version !== "signal-workspace-topics-serving-v1"
       || !["monitoring", "topics", "study"].includes(currentModule) || pendingModule) return false;
     filterRequestRef.current?.abort(); const controller = new AbortController(); filterRequestRef.current = controller;
@@ -424,6 +430,7 @@ export function SignalV2BrandMonitoring({
     const params = new URLSearchParams({ view: "all_conversations", timezone: data.workspace.timezone, granularity: "day", compare: "none" });
     const conversationSegment = segment ?? topicsNarrativesData.filters.conversation_segment;
     if (conversationSegment) params.set("conversation_segment", conversationSegment);
+    setSignalMentionAttributeParamsV1(params, topicsNarrativesData.filters, attributeChoice);
     const from = selection?.start ?? topicsNarrativesData.filters.date_from;
     const to = selection?.end ?? topicsNarrativesData.filters.date_to;
     if (from) params.set("date_from", from); if (to) params.set("date_to", to);
@@ -1420,7 +1427,8 @@ export function SignalV2BrandMonitoring({
           <SignalV2WorkspaceTopics initialBundle={nativeTopicBundle} brandName={brandName} data={topicsNarrativesData} loading={loading || Boolean(pendingModule)}
             surface="topics" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView}
             workspaceTimezone={data.workspace.timezone}
-            onApplyFilter={loadFilter} onRefresh={readNativeTopics} onConversationSegment={segment => readNativeTopics(undefined, segment)} onOpenTopics={() => void navigateToModule("topics")}
+            onApplyFilter={loadFilter} onRefresh={readNativeTopics} onConversationSegment={segment => readNativeTopics(undefined, segment)}
+            onAttributeChoice={choice => readNativeTopics(undefined, undefined, choice)} onOpenTopics={() => void navigateToModule("topics")}
             onOpenMentions={() => void navigateToModule("mentions")}
             onOpenMention={mentionId => {
               const params = new URLSearchParams({ view: "all_conversations", mention: mentionId });
@@ -1505,6 +1513,11 @@ export function SignalV2BrandMonitoring({
             loading={loading}
             onApply={loadFilter}
           />
+          {/* Monitoring of a brand served from a map can be read for one country and one relevance, as Topics and Mentions. */}
+          {nativePopulation && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" && topicsNarrativesData.population_segments
+            ? <SignalMentionAttributeFilters workspaceId={data.workspace.id} disabled={loading}
+              country={signalCountryChoiceV1(topicsNarrativesData.filters)} focus={signalFocusChoiceV1(topicsNarrativesData.filters)}
+              onChange={choice => void readNativeTopics(undefined, undefined, choice)} /> : null}
 
           <SignalDataScopeFilter
             brandName={brandName}
