@@ -667,6 +667,7 @@
       "attention": "Las métricas de interacción todavía no están disponibles para estas conversaciones.",
       "highlights": "Todavía no hay conversaciones destacadas para este periodo. Puedes explorar las menciones."
     },
+    "finishedStudies": { "title": "Estudios", "help": "Abre un estudio para leer sus motivos, con su definición y las citas que los sostienen.", "empty": "Todavía no hay estudios terminados para esta marca.", "loading": "Cargando los estudios…", "loadingStudy": "Cargando el estudio…", "unavailable": "No se pudo abrir. Vuelve a intentarlo en un momento.", "directional": "Lectura direccional: señala hacia dónde mirar.", "lean": { "trigger": "Más impulso que freno", "barrier": "Más freno que impulso" } },
     "workspaceTopics": {
       "selectedInterests": "Intereses seleccionados",
       "corpusOriginal": "Original del corpus ({language})",
@@ -679,7 +680,7 @@
       },
       "consumers": {
         "pending": "La revisión de consumidores está pendiente.",
-        "title": "Motivadores y barreras de consumidores",
+        "title": "Motivadores y barreras de consumidores", "clientTitle": "Estudios de tu marca", "clientScope": "Lo que encontró cada estudio terminado: sus motivos, con la definición y las citas que los sostienen.",
         "scope": "Consumidores individuales, excluyendo publicidad y publicaciones de sólo hashtags.",
         "triggerExamples": "Ver ejemplos de motivadores",
         "barrierExamples": "Ver ejemplos de barreras",

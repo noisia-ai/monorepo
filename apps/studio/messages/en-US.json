@@ -669,6 +669,7 @@
       "attention": "Interaction metrics are not yet available for these conversations.",
       "highlights": "There are no highlighted conversations for this period yet. You can explore the mentions."
     },
+    "finishedStudies": { "title": "Studies", "help": "Open a study to read its motives, with their definition and the quotes that hold them.", "empty": "There are no finished studies for this brand yet.", "loading": "Loading the studies…", "loadingStudy": "Loading the study…", "unavailable": "It could not be opened. Try again in a moment.", "directional": "Directional reading: it points to where to look.", "lean": { "trigger": "More trigger than barrier", "barrier": "More barrier than trigger" } },
     "workspaceTopics": {
       "selectedInterests": "Selected interests",
       "corpusOriginal": "Corpus original ({language})",
@@ -681,7 +682,7 @@
       },
       "consumers": {
         "pending": "Consumer review is pending.",
-        "title": "Consumer motivators and barriers",
+        "title": "Consumer motivators and barriers", "clientTitle": "Your brand’s studies", "clientScope": "What each finished study found: its motives, with the definition and the quotes that hold them.",
         "scope": "Individual consumers, excluding advertising and hashtag-only posts.",
         "triggerExamples": "View motivator examples",
         "barrierExamples": "View barrier examples",

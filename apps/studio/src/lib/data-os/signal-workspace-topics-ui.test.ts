@@ -430,6 +430,31 @@ test("the native consumer report renders corrected indicators and keeps legacy r
   assert.match(shell, /currentModule === "study" && currentStudy && triggersBarriersData/);
 });
 
+for (const locale of ["es-MX", "en-US"]) test(`${locale}: a client reads the finished studies first and never the per-mention signal box`, async () => {
+  const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+  const html = (teamView: boolean | undefined) => renderToStaticMarkup(createElement(NextIntlClientProvider,
+    { locale, messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+    createElement(SignalV2WorkspaceTopics, { brandName: "QA", data: localizedPilot, loading: false, surface: "consumers",
+      onOpenMentions() {}, onApplyFilter: async () => true, manageTopicsHref: null, workspaceTimezone: "UTC",
+      ...(teamView === undefined ? {} : { teamView }) })));
+  const es = locale === "es-MX";
+  const client = html(false);
+  assert.ok(client.includes(es ? "Estudios de tu marca" : "Your brand’s studies"));
+  assert.ok(client.includes(es ? "Cargando los estudios" : "Loading the studies"));
+  assert.ok(!client.includes(es ? "Ver ejemplos de motivadores" : "View motivator examples"));
+  assert.ok(!client.includes(es ? "Motivadores y barreras de consumidores" : "Consumer motivators and barriers"));
+  assert.doesNotMatch(client, /signal-v2-tn__term-metrics/);
+  // The team, and every reader outside the single app, keeps the box, under the studies.
+  for (const team of [html(true), html(undefined)]) {
+    assert.ok(team.includes(es ? "Ver ejemplos de motivadores" : "View motivator examples"));
+    assert.match(team, /signal-v2-tn__term-metrics/);
+    assert.ok(team.indexOf(es ? "Cargando los estudios" : "Loading the studies") < team.indexOf("signal-v2-tn__term-metrics"));
+  }
+  const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
+  assert.match(shell, /const teamView = !appShell \|\| appShell\.navigation\.audience === "team";/);
+  assert.match(shell, /surface="consumers"[^>]*teamView=\{teamView\}/);
+});
+
 test("relationship selection changes section before selecting an interest or topic key", () => {
   const payload: SignalWorkspaceTopicsOverviewV1 = { ...data,
     population_segments: { all: 10, conversation: 7, advertising: 2, hashtags: 1 },
@@ -518,7 +543,7 @@ async function initialInspectionFixture(payload: SignalWorkspaceTopicsOverviewV1
   };
   const presentation = new Set(["next/link", "@phosphor-icons/react", "./SignalV2ModuleHeader", "./SignalAnalyticsFilter",
     "./SignalDataScopeFilter", "./SignalEChart", "./SignalSourceIcon", "./SignalEvidenceDrawer", "./SignalConsumerEvidence",
-    "./SignalTopicsPrimitives", "./SignalTopicChartOptions", "./SignalListeningMap"]);
+    "./SignalTopicsPrimitives", "./SignalTopicChartOptions", "./SignalListeningMap", "./SignalFinishedStudies"]);
   const dependencies: Record<string, unknown> = {
     "react": hooks, "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
     "next-intl": { useLocale: () => "en-US", useTranslations: () => (key: string) => key },
