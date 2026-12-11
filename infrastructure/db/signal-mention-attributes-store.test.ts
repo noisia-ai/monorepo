@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { signalMentionAttributeParamsV1, signalMentionAttributesSqlV1, type SignalMentionAttributeSourcesV1 } from "./signal-mention-attributes";
 import { findSignalMentionAttributesBehindV1, loadSignalMentionAttributeStateV1, refreshSignalMentionAttributesV1, SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1,
-  SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1, signalMentionAttributesBehindSqlV1, signalMentionAttributeSourcesDigestV1 } from "./signal-mention-attributes-store";
+  SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, signalMentionAttributesBehindSqlV1, signalMentionAttributeSourcesDigestV1,
+  signalMentionKeptFilterJoinSqlV1 } from "./signal-mention-attributes-store";
 
 const workspace = "00000000-0000-4000-8000-000000000002", map = "00000000-0000-4000-8000-000000000003", study = "00000000-0000-4000-8000-000000000009";
 const sources: SignalMentionAttributeSourcesV1 = { workspace_id: workspace, map_id: map, market: { key: "market", question_id: 41, countries: { mexico: "MX" } },
@@ -113,3 +114,35 @@ test("the two tables are new and alone, closed to the public roles", () => {
   assert.match(sql, /^SET lock_timeout='5s';$/mu); assert.match(sql, /^RESET lock_timeout;$/mu);
   assert.equal(/^\s*(ALTER TABLE (?!signal_mass_labeling_(root_attributes|attribute_states))|DROP |UPDATE |DELETE |CREATE OR REPLACE |CREATE (UNIQUE )?INDEX )/mu.test(sql), false, "nothing that exists is touched");
 });
+
+test("by default a page leaves out what names the category in passing or in another sense, and shows what has no label yet", () => {
+  assert.deepEqual([...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1], ["about", "undetermined"]);
+  const at = { map: "$2", root: "member.root_id" };
+  const byDefault = signalMentionKeptFilterJoinSqlV1(at);
+  assert.match(byDefault, /^JOIN LATERAL \(SELECT 1 FROM \(SELECT 1\) one LEFT JOIN signal_mass_labeling_root_attributes kept ON kept\.map_id=\$2 AND kept\.root_id=member\.root_id\s+WHERE COALESCE\(kept\.category_focus,'undetermined'\) IN \('about','undetermined'\)\) kept_filter ON true$/u);
+  assert.equal(signalMentionKeptFilterJoinSqlV1(at, {}), byDefault);
+  // A mention with nothing kept (a map not refreshed yet) is one without a label and without a country: it is shown.
+  assert.match(byDefault, /LEFT JOIN signal_mass_labeling_root_attributes kept/u);
+  // Every label asked for: nothing is left out, and nothing is joined.
+  assert.equal(signalMentionKeptFilterJoinSqlV1(at, { category_focus: ["about", "passing", "other_sense", "undetermined"] }), "");
+  // Countries, with the empty string for «no country», beside the labels asked for.
+  assert.match(signalMentionKeptFilterJoinSqlV1(at, { countries: ["MX", "", "CL", "MX"], category_focus: ["passing"] }),
+    /WHERE COALESCE\(kept\.country,''\) IN \('','CL','MX'\) AND COALESCE\(kept\.category_focus,'undetermined'\) IN \('passing'\)\) kept_filter ON true$/u);
+  assert.match(signalMentionKeptFilterJoinSqlV1(at, { countries: ["MX"], category_focus: ["about", "passing", "other_sense", "undetermined"] }),
+    /WHERE COALESCE\(kept\.country,''\) IN \('MX'\)\) kept_filter ON true$/u);
+  // The values are written into the statement, so only codes and labels of the closed set get there.
+  for (const bad of [{ countries: ["mx"] }, { countries: ["M'X"] }, { countries: ["MEXICO"] }, { countries: Array.from({ length: 61 }, () => "MX") },
+    { category_focus: [] }, { category_focus: ["maybe"] }, { category_focus: ["about'; --"] }]) {
+    assert.throws(() => signalMentionKeptFilterJoinSqlV1(at, bad as never), /mention_attribute_filter_invalid/u);
+  }
+  assert.equal(/\$[13-9]/u.test(byDefault), false, "it takes no parameter of the statement it joins");
+});
+
+test("the map of themes and the mentions of its topics are read through that filter, and an audit's export through none", () => {
+  const edits = readFileSync(new URL("./signal-listening-edits.ts", import.meta.url), "utf8");
+  assert.match(edits, /kept = signalMentionKeptFilterJoinSqlV1\(\{ map: "\$2", root: "member\.root_id" \}, attributes\);/u);
+  assert.equal((edits.match(/periodFilter\(access\.period, \d, access\.segment, access\.attributes\)/gu) ?? []).length, 3, "the confirmed count, the probable count and the list of a topic");
+  const script = readFileSync(new URL("../../services/workers/scripts/signal-listening-run.ts", import.meta.url), "utf8");
+  assert.match(script, /readSignalListeningMapV1\(\{ \.\.\.access, attributes: \{ category_focus: \[\.\.\.SIGNAL_MENTION_CATEGORY_FOCUS_V1\] \} \}\)/u);
+});
+
