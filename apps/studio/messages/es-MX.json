@@ -5019,6 +5019,7 @@
     "settingsChanged": "La configuración de etiquetado cambió desde la última versión guardada; la actualización usará la vigente.",
     "update": "Preguntar lo pendiente (≈ USD {cost})",
     "continue": "Continuar (≈ USD {cost})",
+    "retryPending": "Reintentar (≈ USD {cost})",
     "ceiling": "Corre de principio a fin. Si el gasto llega al triple del estimado se pausa sola, con lo respondido guardado, y la continúas con un clic.",
     "running": "Actualizando…",
     "nothingPending": "No hay nada pendiente: todo está respondido.",
@@ -5036,7 +5037,15 @@
       "queued": "Actualización en fila.",
       "running": "Actualizando: {done} menciones respondidas, USD {cost} gastados.",
       "completed": "Última actualización: {done} menciones respondidas, USD {cost}.",
-      "failed": "La última actualización se detuvo con {done} menciones respondidas (USD {cost}). Lo respondido se conserva.",
+      "stopped": {
+        "provider_balance": "La última actualización se detuvo por falta de saldo con el proveedor, con {done} menciones respondidas (USD {cost}). Lo respondido se conserva; cuando haya saldo, continúa con lo pendiente.",
+        "provider_access": "La última actualización se detuvo porque el proveedor rechazó el acceso, con {done} menciones respondidas (USD {cost}). Lo respondido se conserva; avisa al equipo técnico antes de reintentar.",
+        "provider_error": "La última actualización falló porque el proveedor no atendió el pedido, con {done} menciones respondidas (USD {cost}). Lo respondido se conserva; reintenta en unos minutos.",
+        "database": "La última actualización falló porque el sistema se quedó sin conexión a la base, con {done} menciones respondidas (USD {cost}). Lo respondido se conserva; puedes reintentar.",
+        "statement_timeout": "La última actualización falló porque una consulta a la base se quedó sin tiempo, con {done} menciones respondidas (USD {cost}). Lo respondido se conserva; reintenta y, si vuelve a pasar, avisa al equipo técnico.",
+        "round_run": "La última actualización falló por un error del sistema, con {done} menciones respondidas (USD {cost}). Lo respondido se conserva; puedes reintentar.",
+        "system": "La última actualización falló por un error del sistema, con {done} menciones respondidas (USD {cost}). Lo respondido se conserva; puedes reintentar."
+      },
       "cap_reached": "En pausa: la última actualización llegó a su techo automático con {done} menciones respondidas (USD {cost} gastados). Lo respondido se conserva; falta cerca de USD {rest}.",
       "canceled": "La última actualización se canceló."
     },
@@ -5059,8 +5068,16 @@
         "running": "Revisando: ronda {rounds}, {spent} gastados.",
         "paused": "En pausa: llegó a su techo automático de {ceiling} en la ronda {rounds}, con {spent} gastados. Lo pagado se conserva.",
         "completed": "Última revisión: {date}, {rounds, plural, one {# ronda} other {# rondas}}, {spent}.",
-        "failed": "La última revisión se detuvo en la ronda {rounds} ({spent} gastados). El mapa anterior sigue vigente.",
         "canceled": "La última revisión se dejó a un lado; vale el mapa anterior."
+      },
+      "stopped": {
+        "provider_balance": "La última revisión se detuvo en la ronda {rounds} por falta de saldo con el proveedor ({spent} gastados). El mapa anterior sigue vigente; cuando haya saldo, reintenta.",
+        "provider_access": "La última revisión se detuvo en la ronda {rounds} porque el proveedor rechazó el acceso ({spent} gastados). El mapa anterior sigue vigente; avisa al equipo técnico antes de reintentar.",
+        "provider_error": "La última revisión falló en la ronda {rounds} porque el proveedor no atendió el pedido ({spent} gastados). El mapa anterior sigue vigente; reintenta en unos minutos.",
+        "database": "La última revisión falló en la ronda {rounds} porque el sistema se quedó sin conexión a la base ({spent} gastados). El mapa anterior sigue vigente; puedes reintentar.",
+        "statement_timeout": "La última revisión falló en la ronda {rounds} porque una consulta a la base se quedó sin tiempo ({spent} gastados). El mapa anterior sigue vigente; reintenta y, si vuelve a pasar, avisa al equipo técnico.",
+        "round_run": "La última revisión se detuvo en la ronda {rounds} porque la escucha de esa ronda no terminó ({spent} gastados). El mapa anterior sigue vigente; revisa arriba la escucha y reintenta.",
+        "system": "La última revisión falló en la ronda {rounds} por un error del sistema ({spent} gastados). El mapa anterior sigue vigente; puedes reintentar."
       },
       "stop": {
         "map_unchanged": "Terminó porque el mapa ya no cambiaba.",
