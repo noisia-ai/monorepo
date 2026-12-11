@@ -5,7 +5,9 @@ import { useTranslations } from "next-intl";
 import type { SignalListeningStateV1 } from "@noisia/db";
 import { listeningKeyFromLabelV1, listeningQuestionInputSchemaV1, type ListeningQuestionInputV1 } from "@/lib/data-os/signal-listening-api";
 import { listeningRunButtonKeyV1, listeningRunStatusKeyV1 } from "@/lib/data-os/signal-listening-stop-reason";
-import { useMfpMutation, useMfpResource } from "./useMfpResource";
+import { createOnDemandReadsV1 } from "@/lib/data-os/on-demand-reads";
+import { readMfpResource } from "@/lib/data-os/mfp-resource-read";
+import { useMfpMutation, useMfpResource, useOnDemandRead } from "./useMfpResource";
 
 type Estimate = { contract_version: "signal-listening-estimate-v1"; roots: number; requests: number; estimated_micro_usd: number;
   topics_without_wording: number; questions: Array<{ label: string; scope: string; roots: number; pending: number }> };
@@ -41,6 +43,16 @@ const comparable = (questions: ListeningQuestionInputV1[] | null) => JSON.string
   scope: question.scope, active: question.active, options: [...question.options].sort((a, b) => a.key.localeCompare(b.key)) }))
   .sort((a, b) => a.key.localeCompare(b.key)) ?? null);
 
+/** What an estimate is of: the saved questions, the map and its mentions, and the last run. A change in any makes it stale. */
+export const listeningEstimateKeyV1 = (state: Pick<State, "revision" | "unsaved_settings" | "population" | "run">) =>
+  [state.revision, state.unsaved_settings, state.population?.map_id ?? "", state.population?.roots ?? "", state.run?.id ?? "", state.run?.status ?? ""].join(":");
+
+const estimateReads = createOnDemandReadsV1<Estimate>(async endpoint => {
+  const response = await readMfpResource(endpoint), body = await response.json().catch(() => null) as (Estimate & { error?: string }) | null;
+  if (!response.ok || body?.contract_version !== "signal-listening-estimate-v1") throw new Error(body?.error ?? "request");
+  return body;
+});
+
 /** Brand OS: the questions with options this brand asks of its listening, and the button that asks what is pending. */
 export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceId: string; onAccessDenied?: () => void }) {
   const t = useTranslations("Listening");
@@ -50,10 +62,11 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
   const state = resource.data?.workspace_id === workspaceId ? resource.data : null;
   // The estimate scans the answer cache, and with a large corpus that takes most of a minute and holds a connection the
   // rest of the screen needs. It is worked out when the person asks for it, never by opening the screen; a saved version
-  // or a change in the last run makes it stale, and it is asked for again.
-  const estimateKey = state ? `${state.revision}:${state.unsaved_settings}:${state.run?.id ?? ""}:${state.run?.status ?? ""}` : null;
-  const estimates = useMfpResource<Estimate>(`${endpoint}?view=estimate`, "signal-listening-estimate-v1", undefined, false, estimateKey, true);
-  const estimate = estimateKey ? estimates.data : null;
+  // or a change in the last run makes it stale, and it is asked for again. The topic screen mounts this section again
+  // whenever its catalog refreshes, so what was asked is kept outside it and is neither lost nor asked twice.
+  const estimateKey = state ? listeningEstimateKeyV1(state) : null;
+  const estimates = useOnDemandRead(estimateReads, `${endpoint}?view=estimate`, estimateKey);
+  const estimate = estimates.data;
   const [draft, setDraft] = useState<DraftQuestion[]>([]);
   useEffect(() => { if (state) setDraft(toDraft(state.configuration.questions)); }, [state?.revision, state?.workspace_id]); // eslint-disable-line react-hooks/exhaustive-deps
   const reserved = useMemo(() => ["voice", "promotion", "trigger_barrier", ...(state?.configuration.defined_topics.map(topic => topic.key) ?? [])], [state]);

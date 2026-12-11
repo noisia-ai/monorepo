@@ -1,9 +1,9 @@
 "use client";
 import {readMfpResource} from "@/lib/data-os/mfp-resource-read";
-import {useCallback,useEffect,useRef,useState} from "react";
+import {useCallback,useEffect,useReducer,useRef,useState} from "react";
+import type {createOnDemandReadsV1} from "@/lib/data-os/on-demand-reads";
 import {executeMfpIntent,mfpIntent,type MfpIntent} from "@/lib/data-os/mfp-ui-state";
-/** `onDemand`: nothing is read until `read` is called; a change of `refreshSignal` forgets what was read, and it is asked for again. */
-export function useMfpResource<T>(endpoint:string,contract:string,onDenied?:()=>void,poll=false,refreshSignal?:string|null,onDemand=false) {
+export function useMfpResource<T>(endpoint:string,contract:string,onDenied?:()=>void,poll=false,refreshSignal?:string|null) {
   const [data,setData]=useState<T|null>(null),[error,setError]=useState<string|null>(null),[loading,setLoading]=useState(false);
   const live=useRef(true),controller=useRef<AbortController|null>(null),denied=useRef(onDenied);denied.current=onDenied;
   const read=useCallback(async()=>{
@@ -16,13 +16,22 @@ export function useMfpResource<T>(endpoint:string,contract:string,onDenied?:()=>
     }catch(cause){if(!next.signal.aborted&&live.current)setError(cause instanceof Error?cause.message:"request");}
     finally{if(!next.signal.aborted&&live.current)setLoading(false);}
   },[endpoint,contract]);
-  useEffect(()=>{live.current=true;setData(null);if(onDemand){setError(null);setLoading(false);}else void read();
-    return()=>{live.current=false;controller.current?.abort();};},[read,refreshSignal,onDemand]);
+  useEffect(()=>{live.current=true;setData(null);void read();return()=>{live.current=false;controller.current?.abort();};},[read,refreshSignal]);
   // A run in flight is read every 5 s. A load being added to the map takes much longer and changes once: every 30 s.
   useEffect(()=>{const value=data as {latest?:{status:string}|null;run?:{status:string};load_request?:{status:string}|null}|null;
     const going=(status?:string)=>["queued","running"].includes(status??""),active=going(value?.latest?.status??value?.run?.status);
     if(!poll||loading||!(active||going(value?.load_request?.status)))return;const timer=setTimeout(()=>void read(),active?5000:30000);return()=>clearTimeout(timer);},[read,poll,data,loading]);
   return {data,error,loading,read};
+}
+/**
+ * A long read that starts when the person asks. What was asked lives in `reads`, outside the component, so a section that
+ * is mounted again mid-read still shows it going and then its answer. A change of `key` makes the answer stale.
+ */
+export function useOnDemandRead<T>(reads:ReturnType<typeof createOnDemandReadsV1<T>>,endpoint:string,key:string|null) {
+  const [,settled]=useReducer((count:number)=>count+1,0),known=reads.peek(endpoint,key);
+  useEffect(()=>{if(!known.pending)return;let live=true;void known.pending.then(()=>{if(live)settled();});return()=>{live=false;};},[known.pending]);
+  const read=useCallback(()=>{if(key===null)return;void reads.request(endpoint,key);settled();},[reads,endpoint,key]);
+  return {data:known.data,error:known.error,loading:known.pending!==null,read};
 }
 /** Keep an unresolved command's body/key intact so retry cannot duplicate a paid run. */
 export function useMfpMutation(endpoint:string,onDenied?:()=>void) {

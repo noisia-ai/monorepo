@@ -97,13 +97,19 @@ async function population(client: Queryable, workspace_id: string) {
     WHERE selection.workspace_id=$1`, [workspace_id])).rows[0];
   return row ?? null;
 }
+/**
+ * The last listening pass of the brand, the one "ask what is pending" starts. The relevance pass and the rounds of the map
+ * review write runs too; they are not the brand's listening and are never shown as its last update. The planner of the
+ * plan says which is which. Whether a run is active is asked elsewhere and looks at every run: two cannot run at once.
+ */
+export const SIGNAL_LISTENING_LAST_RUN_SQL_V1 = `SELECT id,status,roots_done,roots_failed,spent_micro_usd::float8 spent_micro_usd,
+  cap_micro_usd::float8 cap_micro_usd,created_at::text,completed_at::text,error_code FROM signal_listening_runs
+  WHERE workspace_id=$1 AND kind='listening' AND COALESCE(plan->>'planner','listening_v1')='listening_v1' ORDER BY created_at DESC LIMIT 1`;
 export async function getSignalListeningStateV1(access: Access): Promise<SignalListeningStateV1> {
   return transaction(access.database, async client => {
     const caps = await authorize(client, access, "view");
     const { stored, configuration, configuration_digest } = await compose(client, access.workspace_id);
-    const run = (await client.query<NonNullable<SignalListeningStateV1["run"]>>(`SELECT id,status,roots_done,roots_failed,spent_micro_usd::float8 spent_micro_usd,
-      cap_micro_usd::float8 cap_micro_usd,created_at::text,completed_at::text,error_code FROM signal_listening_runs
-      WHERE workspace_id=$1 AND kind='listening' ORDER BY created_at DESC LIMIT 1`, [access.workspace_id])).rows[0] ?? null;
+    const run = (await client.query<NonNullable<SignalListeningStateV1["run"]>>(SIGNAL_LISTENING_LAST_RUN_SQL_V1, [access.workspace_id])).rows[0] ?? null;
     return { contract_version: "signal-listening-state-v1", workspace_id: access.workspace_id, revision: stored?.revision ?? 0, configuration,
       unsaved_settings: stored !== null && stored.configuration_digest !== configuration_digest, can_edit: caps.can_edit_topics,
       can_run: caps.can_edit_topics && caps.can_request_processing, population: await population(client, access.workspace_id), run };

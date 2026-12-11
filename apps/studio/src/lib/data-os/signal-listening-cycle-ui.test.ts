@@ -3,6 +3,8 @@ import test from "node:test";
 import { listeningCycleStateKeyV1, listeningCycleStopKeyV1 } from "../../components/brands/ListeningCycle";
 import { listeningCycleInputSchemaV1 } from "./signal-listening-api";
 import { mfpIntent } from "./mfp-ui-state";
+import { createOnDemandReadsV1 } from "./on-demand-reads";
+import { listeningEstimateKeyV1 } from "../../components/brands/ListeningQuestions";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { listeningCycleButtonKeyV1, listeningRunButtonKeyV1, listeningRunStatusKeyV1, signalListeningStopReasonV1 } from "./signal-listening-stop-reason";
@@ -105,9 +107,10 @@ test("both languages have words for every cause, for the listening and for the m
 test("what is pending is worked out when the person asks, never by opening the screen, and a pause without it does not invent how much is left", () => {
   const source = (file: string) => readFileSync(path.resolve(import.meta.dirname, "../../components/brands", file), "utf8");
   const hook = source("useMfpResource.ts"), screen = source("ListeningQuestions.tsx"), cycle = source("ListeningCycle.tsx");
-  // On demand, mounting or a stale key forgets what was read and reads nothing.
-  assert.match(hook, /if\(onDemand\)\{setError\(null\);setLoading\(false\);\}else void read\(\);/u);
-  assert.match(screen, /"signal-listening-estimate-v1", undefined, false, estimateKey, true\)/u);
+  // The estimate is read through the on-demand store, which reads nothing until asked.
+  assert.match(screen, /const estimates = useOnDemandRead\(estimateReads, `\$\{endpoint\}\?view=estimate`, estimateKey\);/u);
+  assert.equal(/useMfpResource<Estimate>/u.test(screen), false);
+  assert.match(hook, /const read=useCallback\(\(\)=>\{if\(key===null\)return;void reads\.request\(endpoint,key\);settled\(\);\}/u);
   assert.match(screen, /onClick=\{\(\) => void estimates\.read\(\)\}>\{t\(estimates\.error \? "retry" : "estimate"\)\}/u);
   // The paid button still appears only with the estimate, so the cost is in sight before anything is queued.
   assert.match(screen, /state\.can_run && state\.population && estimate \? <div className="admin-form-actions">/u);
@@ -121,5 +124,52 @@ test("what is pending is worked out when the person asks, never by opening the s
     assert.equal(/\{rest\}/u.test(messages.Listening.run.cap_reached_unestimated), false);
     assert.match(messages.Listening.run.cap_reached, /\{rest\}/u);
     for (const key of ["estimate", "estimateOnDemand", "estimating", "estimateError"] as const) assert.equal(typeof messages.Listening[key], "string");
+  }
+});
+
+test("a read asked for with a button outlives the section that asked: mounted again it is still going, then answered, and it is asked once", async () => {
+  const calls: Array<{ endpoint: string; resolve: (value: string) => void; reject: (cause: Error) => void }> = [];
+  const reads = createOnDemandReadsV1<string>(endpoint => new Promise((resolve, reject) => { calls.push({ endpoint, resolve, reject }); }));
+  // Nothing is read by looking.
+  assert.deepEqual(reads.peek("/estimate", "k1"), { data: null, pending: null, error: null });
+  assert.equal(calls.length, 0);
+  const first = reads.request("/estimate", "k1");
+  // The section is mounted again mid-read: it sees the read going and, asking again, follows the same one.
+  assert.notEqual(reads.peek("/estimate", "k1").pending, null);
+  assert.equal(reads.request("/estimate", "k1"), first);
+  assert.equal(calls.length, 1);
+  calls[0]!.resolve("answer"); await first;
+  assert.deepEqual(reads.peek("/estimate", "k1"), { key: "k1", data: "answer", pending: null, error: null });
+  // An answer already here is not asked for again.
+  await reads.request("/estimate", "k1");
+  assert.equal(calls.length, 1);
+  // Under another key it is stale: nothing is shown until it is asked for again.
+  assert.deepEqual(reads.peek("/estimate", "k2"), { data: null, pending: null, error: null });
+  assert.deepEqual(reads.peek("/estimate", null), { data: null, pending: null, error: null });
+  const second = reads.request("/estimate", "k2");
+  assert.equal(calls.length, 2);
+  // A failure is said, and asking again reads again.
+  calls[1]!.reject(new Error("request")); await second;
+  assert.equal(reads.peek("/estimate", "k2").error, "request");
+  const third = reads.request("/estimate", "k2");
+  assert.equal(calls.length, 3);
+  // The key changes while a read is in flight: its late answer belongs to nobody and is dropped.
+  const fourth = reads.request("/estimate", "k3");
+  calls[2]!.resolve("late"); await third;
+  assert.equal(reads.peek("/estimate", "k3").data, null);
+  assert.notEqual(reads.peek("/estimate", "k3").pending, null);
+  calls[3]!.resolve("fresh"); await fourth;
+  assert.equal(reads.peek("/estimate", "k3").data, "fresh");
+  // Another endpoint, such as another workspace, never sees it.
+  assert.deepEqual(reads.peek("/other", "k3"), { data: null, pending: null, error: null });
+});
+
+test("an estimate is stale when the saved questions, the map, its mentions or the last run change", () => {
+  const state = { revision: 3, unsaved_settings: false, population: { map_id: "m1", roots: 100 }, run: { id: "r1", status: "completed" } } as Parameters<typeof listeningEstimateKeyV1>[0];
+  const key = listeningEstimateKeyV1(state);
+  assert.equal(listeningEstimateKeyV1({ ...state }), key);
+  for (const change of [{ revision: 4 }, { unsaved_settings: true }, { population: { map_id: "m2", roots: 100 } }, { population: { map_id: "m1", roots: 101 } },
+    { population: null }, { run: { ...state.run!, id: "r2" } }, { run: { ...state.run!, status: "failed" } }, { run: null }]) {
+    assert.notEqual(listeningEstimateKeyV1({ ...state, ...change } as typeof state), key, JSON.stringify(change));
   }
 });

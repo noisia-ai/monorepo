@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { continueSignalListeningCycleForWorkspaceV1, getSignalListeningCycleStateV1 } from "./signal-listening-cycle";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { SIGNAL_LISTENING_LAST_RUN_SQL_V1 } from "./signal-listening-configuration";
 import { SIGNAL_LISTENING_CYCLE_CEILING_MICRO_USD_V1 } from "./signal-spend-ceiling";
 
 type Call = { sql: string; params: unknown[] };
@@ -60,4 +63,18 @@ test("going on with a paused loop asks for the right to request processing and o
     : call.sql.includes("status='failed' AND error_code=$2") ? [{ workspace_id, created_at: "2026-01-01 00:00:00+00" }] : undefined);
   assert.deepEqual(await continueSignalListeningCycleForWorkspaceV1({ database: own.database, workspace_id, actor_user_id, cycle_id }), { cycle_id, continued: true });
   assert.ok(own.calls.some(call => call.sql.includes("UPDATE signal_listening_cycles SET status='queued'")));
+});
+
+test("the last update of the listening is the brand's own pass, never the relevance pass nor a round of the map review", () => {
+  // The planner of the plan says what a run is. A run older than that mark counts as the brand's listening.
+  assert.match(SIGNAL_LISTENING_LAST_RUN_SQL_V1, /WHERE workspace_id=\$1 AND kind='listening' AND COALESCE\(plan->>'planner','listening_v1'\)='listening_v1' ORDER BY created_at DESC LIMIT 1/u);
+  const source = (file: string) => readFileSync(path.resolve(import.meta.dirname, file), "utf8");
+  const configuration = source("signal-listening-configuration.ts"), focus = source("signal-category-focus.ts");
+  // The state reads its run with that statement and with no other.
+  assert.match(configuration, /client\.query<NonNullable<SignalListeningStateV1\["run"\]>>\(SIGNAL_LISTENING_LAST_RUN_SQL_V1, \[access\.workspace_id\]\)/u);
+  // The marks it tells apart are the ones the two passes write.
+  assert.match(configuration, /const plan: SignalListeningListeningPlanV1 = \{ planner: "listening_v1",/u);
+  assert.match(focus, /const plan: SignalCategoryFocusPlanV1 = \{ planner: "category_focus_v1",/u);
+  // Whether a run is active still looks at every run of the workspace, the relevance pass included: two cannot run at once.
+  assert.match(configuration, /SELECT 1 FROM signal_listening_runs WHERE workspace_id=\$1 AND status IN\('queued','running'\) LIMIT 1/u);
 });
