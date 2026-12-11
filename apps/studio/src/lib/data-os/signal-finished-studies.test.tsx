@@ -35,6 +35,9 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: before the studies arr
 test("the section shows what a study found and none of the counts of the cut it was read from", async () => {
   const source = await readFile(new URL("../../components/signal-v2/SignalFinishedStudies.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(source, /kappa|corpus_mentions|share_of_directed|about_the_subject|with_a_motive|cap_micro_usd|spent_micro_usd/);
+  // A quote is read as a person reads it: the entities a provider left in the post become their characters.
+  assert.match(source, /\{signalDisplayTextV1\(item\.quote\)\}/);
+  assert.doesNotMatch(source, /\{item\.quote\} </);
   for (const locale of ["es-MX", "en-US"]) {
     const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
     assert.deepEqual(Object.keys(messages.SignalV2.finishedStudies).sort(),
