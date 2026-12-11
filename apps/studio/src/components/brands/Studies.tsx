@@ -101,6 +101,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
           <td><button className="admin-button" type="button" disabled={study.status !== "completed"} aria-expanded={open === study.id}
             onClick={() => setOpen(current => current === study.id ? null : study.id)}>{t(open === study.id ? "close" : "open")}</button></td>
         </tr>)}</tbody></table>}
+      {list.can_run && list.studies.some(study => study.status === "failed" && !paused(study)) ? <p className="admin-drawer-form__hint">{t("failedHint")}</p> : null}
       {open ? <StudyReport key={open} endpoint={`${endpoint}/${open}`} canPromote={list.can_edit} onAccessDenied={onAccessDenied} onPromoted={onPromoted} /> : null}
 
       {list.can_run ? <fieldset disabled={create.busy}>

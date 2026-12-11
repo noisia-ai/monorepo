@@ -202,6 +202,11 @@ test("a study that failed says why in its row, in both languages, and a paused o
     // "Failed" alone is no longer what a row says: every failure goes through its cause.
     for (const reason of reasons) assert.notEqual(messages.Studies.stopped[reason], messages.Studies.status.failed);
   }
+  assert.equal(signalStudyStopReasonV1("study_run_canceled"), "run");
+  // The server only goes on with a study that reached its ceiling, so the screen says how a failed one is repeated.
+  assert.match(es.Studies.failedHint, /créalo de nuevo/u);
+  assert.match(en.Studies.failedHint, /create it again/u);
+  assert.match(readFileSync(path.resolve(import.meta.dirname, "../../components/brands/Studies.tsx"), "utf8"), /status === "failed" && !paused\(study\)\) \? <p[^>]*>\{t\("failedHint"\)\}/u);
   assert.match(es.Studies.stopped.database, /sin conexión a la base/u);
   assert.match(es.Studies.stopped.run, /una de sus pasadas de preguntas no terminó/u);
   assert.match(readFileSync(path.resolve(import.meta.dirname, "../../components/brands/Studies.tsx"), "utf8"), /t\(studyStatusKeyV1\(study\)\)/u);

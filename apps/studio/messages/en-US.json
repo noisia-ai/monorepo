@@ -5197,6 +5197,7 @@
       "paused": "Paused: it reached its automatic ceiling, keeping what it paid for",
       "canceled": "Canceled"
     },
+    "failedHint": "A study that failed is not resumed from here: to repeat it, create it again with the form below.",
     "stopped": {
       "provider_balance": "Stopped because the provider account ran out of balance",
       "provider_access": "Stopped because the provider refused access; tell the technical team",

@@ -5197,6 +5197,7 @@
       "paused": "En pausa: llegó a su techo automático, con lo pagado guardado",
       "canceled": "Cancelado"
     },
+    "failedHint": "Un estudio que falló no se retoma desde aquí: para repetirlo, créalo de nuevo con el formulario de abajo.",
     "stopped": {
       "provider_balance": "Se detuvo por falta de saldo con el proveedor",
       "provider_access": "Se detuvo porque el proveedor rechazó el acceso; avisa al equipo técnico",
