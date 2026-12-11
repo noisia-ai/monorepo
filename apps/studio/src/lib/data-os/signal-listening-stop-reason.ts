@@ -22,6 +22,22 @@ export function signalListeningStopReasonV1(error_code: string | null | undefine
   return "system";
 }
 
+/** Why a study stopped. It has the causes of a listening pass, since its questions are asked by one, and two of its own. */
+export type SignalStudyStopReasonV1 = Exclude<SignalListeningStopReasonV1, "round_run"> | "run" | "market_mismatch";
+
+/**
+ * A study stores `study_run_<what happened to its pass>`. When the pass says why it stopped the study says the same;
+ * when it only says that it failed, the study says that one of its passes did not finish, which is what is known.
+ */
+export function signalStudyStopReasonV1(error_code: string | null | undefined): SignalStudyStopReasonV1 {
+  const code = error_code ?? "";
+  // The study stopped itself before paying: the posts the provider places are mostly outside the brand's countries.
+  if (code === "study_market_mismatch") return "market_mismatch";
+  const reason = signalListeningStopReasonV1(code);
+  if (reason !== "system" && reason !== "round_run") return reason;
+  return code.startsWith("study_run_") ? "run" : "system";
+}
+
 /**
  * What the button of the listening says. A pass that stopped for lack of balance goes on with what is pending once the
  * provider is paid; one that failed is tried again. Both ask only what is not answered, and both say what it costs.

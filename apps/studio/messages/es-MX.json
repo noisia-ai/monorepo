@@ -5197,6 +5197,17 @@
       "paused": "En pausa: llegó a su techo automático, con lo pagado guardado",
       "canceled": "Cancelado"
     },
+    "failedHint": "Un estudio que falló no se retoma desde aquí: para repetirlo, créalo de nuevo con el formulario de abajo.",
+    "stopped": {
+      "provider_balance": "Se detuvo por falta de saldo con el proveedor",
+      "provider_access": "Se detuvo porque el proveedor rechazó el acceso; avisa al equipo técnico",
+      "provider_error": "Falló porque el proveedor no atendió el pedido",
+      "database": "Falló porque el sistema se quedó sin conexión a la base",
+      "statement_timeout": "Falló porque una consulta a la base se quedó sin tiempo",
+      "run": "Falló porque una de sus pasadas de preguntas no terminó",
+      "market_mismatch": "Se detuvo antes de preguntar: la mayoría de las menciones con país están fuera de los países de la marca",
+      "system": "Falló por un error del sistema"
+    },
     "step": {
       "created": "preguntando dirección, objeto y uso",
       "axes_asked": "agrupando menciones",
