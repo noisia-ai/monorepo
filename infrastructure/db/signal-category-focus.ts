@@ -175,7 +175,15 @@ export async function activateSignalCategoryFocusV1(args: Access & { exclusion: 
  * probabilities of the answer; the answer also carries a confidence in another column, which is another number.
  */
 export async function resolveSignalCategoryBaseV1(database: Queryable, scope: SignalCategoryScopeV1, rule: SignalCategoryFocusRuleV1 = SIGNAL_CATEGORY_FOCUS_RULE_V1): Promise<SignalCategoryBaseV1> {
-  const configuration = await configurationOf(database, scope);
+  return resolveSignalCategoryBaseOfV1(database, scope, await configurationOf(database, scope), rule);
+}
+/**
+ * The same base, for a listening that is already in hand: a screen reads the brand's listening as it is today, a loop
+ * the one it was started with. Nothing else differs: the lines, their evidence, the coverage and the readings are
+ * decided by the one function above and below.
+ */
+export async function resolveSignalCategoryBaseOfV1(database: Queryable, scope: Pick<SignalCategoryScopeV1, "workspace_id" | "map_id" | "lexicon_revision">,
+  configuration: Pick<SignalListeningConfigurationV1, "model" | "category" | "lexicon_terms">, rule: SignalCategoryFocusRuleV1 = SIGNAL_CATEGORY_FOCUS_RULE_V1): Promise<SignalCategoryBaseV1> {
   const digest = signalCategoryFocusQuestionV1(configuration.model, configuration.category).question_digest;
   const id = (await shared.questionIds(database, scope.workspace_id, [digest])).get(digest) ?? null;
   const lines = signalCategoryFocusLinesV1({ activation: await readSignalCategoryFocusActivationV1(database, scope.workspace_id), question_digest: digest, rule, model: configuration.model });

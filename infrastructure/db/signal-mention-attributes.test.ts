@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { SIGNAL_STUDY_PAGE_PATTERN_V1 } from "@noisia/query-engine";
+import { signalCategoryFocusQuestionV1, SIGNAL_STUDY_PAGE_PATTERN_V1 } from "@noisia/query-engine";
 import { countSignalMentionAttributesV1, readSignalMentionAttributesV1, resolveSignalMentionAttributeSourcesV1, signalMentionAttributeFilterSqlV1,
   signalMentionAttributeParamsV1, signalMentionAttributesSqlV1, type SignalMentionAttributeSourcesV1 } from "./signal-mention-attributes";
 import { SIGNAL_MENTION_COUNTRY_SOURCE_SQL_V1, SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1, signalMentionBrandCountrySqlV1, signalMentionCountrySqlV1,
@@ -10,7 +10,7 @@ import { SIGNAL_MENTION_COUNTRY_SOURCE_SQL_V1, SIGNAL_MENTION_PROVIDER_COUNTRY_S
 const workspace = "00000000-0000-4000-8000-000000000002", map = "00000000-0000-4000-8000-000000000003", study = "00000000-0000-4000-8000-000000000009";
 const one = "00000000-0000-4000-8000-0000000000a1", two = "00000000-0000-4000-8000-0000000000a2";
 const sources: SignalMentionAttributeSourcesV1 = { workspace_id: workspace, map_id: map, market: { key: "market", question_id: 41, countries: { mexico: "MX", chile: "CL" } },
-  pages: { "x.com/somebody": "MX" }, pages_study_id: study, focus_question_id: 52 };
+  pages: { "x.com/somebody": "MX" }, pages_study_id: study, focus_question_id: 52, focus_leaving: [], focus_lines: null };
 type Call = { sql: string; params: unknown[] };
 const client = (answer: (sql: string) => unknown[] | Error | undefined) => {
   const calls: Call[] = [];
@@ -48,7 +48,9 @@ test("a study places its mentions with the same pieces: there is no second rule"
 test("one row per mention of the map, with its country, the step that gave it, and whether it is about the category", () => {
   const sql = signalMentionAttributesSqlV1();
   assert.match(sql, /^SELECT item\.root_id,COALESCE\(place\.brand,place\.provider,place\.page_country\) country,/u);
-  assert.match(sql, /COALESCE\(focus\.choice,'undetermined'\) category_focus,focus\.probability category_focus_probability/u);
+  // «In passing» and «another sense» are said only of a mention that leaves by a line of the brand; the rest is undetermined.
+  assert.match(sql, /CASE WHEN focus\.choice='about' THEN 'about' WHEN focus\.choice IS NOT NULL AND leaving\.root_id IS NOT NULL THEN focus\.choice ELSE 'undetermined' END category_focus,\s+focus\.probability category_focus_probability/u);
+  assert.match(sql, /LEFT JOIN \(SELECT DISTINCT listed\.root_id FROM unnest\(\$8::uuid\[\]\) listed\(root_id\)\) leaving ON leaving\.root_id=item\.root_id/u);
   assert.match(sql, /answer\.question_id=\$3::bigint AND answer\.root_id=mention\.id AND answer\.workspace_id=\$1::uuid/u, "the brand's market question");
   assert.match(sql, /\$6::jsonb->>regexp_replace\(lower\(array_to_string\(regexp_match\(mention\.url,\$5::text,'i'\)/u, "the pages");
   assert.match(sql, /WHERE answer\.question_id=\$7::bigint AND answer\.root_id=item\.root_id AND answer\.workspace_id=item\.workspace_id\s+AND answer\.choice IN\('about','passing','other_sense'\) LIMIT 1\) focus ON true/u);
@@ -56,11 +58,13 @@ test("one row per mention of the map, with its country, the step that gave it, a
   // Joined to a statement that already has parameters, its own follow theirs.
   assert.match(signalMentionAttributesSqlV1(9), /WHERE item\.workspace_id=\$9::uuid AND item\.map_id=\$10::uuid$/u);
   assert.match(signalMentionAttributesSqlV1(9), /answer\.question_id=\$15::bigint AND answer\.root_id=item\.root_id/u);
-  assert.deepEqual(signalMentionAttributeParamsV1(sources), [workspace, map, 41, JSON.stringify({ mexico: "MX", chile: "CL" }), SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify({ "x.com/somebody": "MX" }), 52]);
+  assert.match(signalMentionAttributesSqlV1(9), /unnest\(\$16::uuid\[\]\) listed/u);
+  assert.deepEqual(signalMentionAttributeParamsV1(sources), [workspace, map, 41, JSON.stringify({ mexico: "MX", chile: "CL" }), SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify({ "x.com/somebody": "MX" }), 52, []]);
+  assert.deepEqual(signalMentionAttributeParamsV1({ ...sources, focus_leaving: [one] }).at(-1), [one]);
   // A brand with no market question, no study that placed pages and no pass about the category: no question matches,
   // so the provider's country is all there is and every mention is undetermined.
-  assert.deepEqual(signalMentionAttributeParamsV1({ workspace_id: workspace, map_id: map, market: null, pages: {}, pages_study_id: null, focus_question_id: null }),
-    [workspace, map, -1, "{}", SIGNAL_STUDY_PAGE_PATTERN_V1, "{}", -1]);
+  assert.deepEqual(signalMentionAttributeParamsV1({ workspace_id: workspace, map_id: map, market: null, pages: {}, pages_study_id: null, focus_question_id: null, focus_leaving: [], focus_lines: null }),
+    [workspace, map, -1, "{}", SIGNAL_STUDY_PAGE_PATTERN_V1, "{}", -1, []]);
 });
 
 test("a screen filters by country and by label with one condition, and a null filter keeps everything", () => {
@@ -75,7 +79,7 @@ test("the attributes of some mentions are read with the same statement", async (
   const db = client(() => rows);
   assert.deepEqual(await readSignalMentionAttributesV1(db.database, sources, [one, two]), rows);
   assert.ok(db.calls[0]!.sql.includes(signalMentionAttributesSqlV1()));
-  assert.match(db.calls[0]!.sql, /WHERE root_id=ANY\(\$8::uuid\[\]\) ORDER BY root_id$/u);
+  assert.match(db.calls[0]!.sql, /WHERE root_id=ANY\(\$9::uuid\[\]\) ORDER BY root_id$/u);
   assert.deepEqual(db.calls[0]!.params, [...signalMentionAttributeParamsV1(sources), [one, two]]);
   const none = client(() => assert.fail("nothing to read"));
   assert.deepEqual(await readSignalMentionAttributesV1(none.database, sources, []), []);
@@ -100,11 +104,32 @@ test("a brand with no listening set up still has the provider's country and the 
   // The listening cannot be composed (no category yet): neither question exists. The pages a study kept are still read.
   const db = client(sql => sql.includes("FROM signal_studies") ? [{ id: study, pages: { "x.com/somebody": "MX" } }] : new Error("listening_category_required"));
   assert.deepEqual(await resolveSignalMentionAttributeSourcesV1(db.database, { workspace_id: workspace, map_id: map }),
-    { workspace_id: workspace, map_id: map, market: null, pages: { "x.com/somebody": "MX" }, pages_study_id: study, focus_question_id: null });
+    { workspace_id: workspace, map_id: map, market: null, pages: { "x.com/somebody": "MX" }, pages_study_id: study, focus_question_id: null, focus_leaving: [], focus_lines: null });
   const pages = db.calls.find(call => call.sql.includes("FROM signal_studies"))!;
   assert.match(pages.sql, /WHERE workspace_id=\$1 AND jsonb_typeof\(state->'market_pages'\)='object' ORDER BY created_at DESC,id DESC LIMIT 1/u);
   // And with no study either, nothing is placed by page.
   const bare = client(sql => sql.includes("FROM signal_studies") ? [] : new Error("listening_category_required"));
   assert.deepEqual(await resolveSignalMentionAttributeSourcesV1(bare.database, { workspace_id: workspace, map_id: map }),
-    { workspace_id: workspace, map_id: map, market: null, pages: {}, pages_study_id: null, focus_question_id: null });
+    { workspace_id: workspace, map_id: map, market: null, pages: {}, pages_study_id: null, focus_question_id: null, focus_leaving: [], focus_lines: null });
+});
+
+test("a mention is shown as in passing only when it leaves the base a loop and a study count on: one rule, read from one place", async () => {
+  const configuration = { model: "jev-1.13.0", category: "Soda", lexicon_terms: ["soda"], questions: [] };
+  const focus = signalCategoryFocusQuestionV1(configuration.model, configuration.category).question_digest;
+  const compose = (async () => ({ configuration, policy_revision: 3 })) as never;
+  const asked = () => client(sql => sql.includes("FROM signal_listening_questions") ? [{ id: "52", question_digest: focus }] : []);
+  const universe = { exclusion: { tweet: 0.9 }, exclusion_skipped: { comment: { reason: "incomplete_coverage", missing: 2 } }, activation_digest: "sha256:a", leaving_digest: "sha256:l" };
+  const bases: unknown[][] = [];
+  const base = (async (...given: unknown[]) => { bases.push(given.slice(1)); return { contract_version: "signal-category-base-v1", leaving_roots: [one], universe }; }) as never;
+  // The brand turned a line on: what leaves is what the shared base says, for this map, this lexicon and this listening.
+  const on = await resolveSignalMentionAttributeSourcesV1(asked().database, { workspace_id: workspace, map_id: map }, { compose, activation: (async () => ({ exclusion: {} })) as never, base });
+  assert.deepEqual([on.focus_question_id, on.focus_leaving, on.focus_lines], [52, [one], universe]);
+  assert.deepEqual(bases, [[{ workspace_id: workspace, map_id: map, lexicon_revision: 3 }, configuration]]);
+  // No line turned on: nothing leaves, and the mentions of the category are not read to find that out.
+  const off = await resolveSignalMentionAttributeSourcesV1(asked().database, { workspace_id: workspace, map_id: map }, { compose, activation: (async () => null) as never, base });
+  assert.deepEqual([off.focus_question_id, off.focus_leaving, off.focus_lines, bases.length], [52, [], null, 1]);
+  // The category was never asked about: there is no label to show, and the lines are not even looked for.
+  const never = await resolveSignalMentionAttributeSourcesV1(client(() => []).database, { workspace_id: workspace, map_id: map },
+    { compose, activation: (async () => assert.fail("no label to apply a line to")) as never, base });
+  assert.deepEqual([never.focus_question_id, never.focus_leaving, never.focus_lines, bases.length], [null, [], null, 1]);
 });

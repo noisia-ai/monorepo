@@ -18,7 +18,9 @@ import { resolveSignalMentionAttributeSourcesV1, SIGNAL_MENTION_CATEGORY_FOCUS_V
  * - a pass of the listening ended after they were written (the answers of the brand's market question, or of the
  *   question about the category, may be others);
  * - the brand's listening was saved again after they were written (the countries of the market question's options);
- * - the last study that placed pages is not the one they were written with.
+ * - the last study that placed pages is not the one they were written with;
+ * - the brand's workspace was written after them: that is where a line of the label about the category is turned on or
+ *   off, and a mention is shown as «in passing» only when it leaves by one. A workspace is seldom written.
  */
 type Queryable = Pick<PoolClient, "query">;
 /** What a screen reads of the kept attributes of a map: what the controls offer, when they were written, and whether
@@ -32,7 +34,8 @@ export type SignalMentionAttributeRefreshV1 = { map_id: string; mentions: number
 /** What the attributes are read from, as one value: it changes when any of it does. */
 export const signalMentionAttributeSourcesDigestV1 = (sources: SignalMentionAttributeSourcesV1) => digest({ contract_version: "mention-attributes-sources-v1",
   market: sources.market ? { question_id: sources.market.question_id, countries: sources.market.countries } : null,
-  pages_study_id: sources.pages_study_id, focus_question_id: sources.focus_question_id });
+  pages_study_id: sources.pages_study_id, focus_question_id: sources.focus_question_id,
+  focus_lines: sources.focus_lines ? { exclusion: sources.focus_lines.exclusion, activation_digest: sources.focus_lines.activation_digest, leaving_digest: sources.focus_lines.leaving_digest } : null });
 
 /**
  * Whether the attributes kept for a map are behind what they are read from, over a `state` row that may not exist
@@ -43,7 +46,8 @@ export const signalMentionAttributesBehindSqlV1 = (workspace: string) => `(state
   OR state.refreshed_at<COALESCE((SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=${workspace}),'-infinity')
   OR state.refreshed_at<COALESCE((SELECT max(configuration.created_at) FROM signal_listening_configurations configuration WHERE configuration.workspace_id=${workspace}),'-infinity')
   OR state.pages_study_id IS DISTINCT FROM (SELECT study.id FROM signal_studies study WHERE study.workspace_id=${workspace}
-    AND jsonb_typeof(study.state->'market_pages')='object' ORDER BY study.created_at DESC,study.id DESC LIMIT 1))`;
+    AND jsonb_typeof(study.state->'market_pages')='object' ORDER BY study.created_at DESC,study.id DESC LIMIT 1)
+  OR state.refreshed_at<COALESCE((SELECT brand.updated_at FROM signal_workspaces brand WHERE brand.id=${workspace}),'-infinity'))`;
 /** The maps a brand is served from, and the extension of one that is still being classified (it will be served next),
  * whose kept attributes are behind. The one never written, or written longest ago, first. */
 export const SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1 = `WITH served AS (
