@@ -106,6 +106,17 @@ const CARRY = `WITH kept AS (
     (SELECT count(*) FROM kept JOIN signal_mass_labeling_study_interest_results stored ON stored.workspace_id=$1 AND stored.map_id=$3
       AND stored.root_id=kept.root_id)::int interests`;
 
+/** What the screen reads of a load that was asked to be added and is not on a map yet. */
+export type MassLabelingLoadRequestV2 = { status: "queued" | "running" | "failed"; error_code: string | null; requested_at: string; started_at: string | null };
+/** The load that was asked to be added to today's corpus and is not done: waiting, being added, or failed. Null
+ * otherwise (nothing asked, done, or asked for a corpus that has moved on since). */
+export async function loadMassLabelingLoadRequestV2(client: Client, args: { workspace_id: string }): Promise<MassLabelingLoadRequestV2 | null> {
+  return (await client.query<MassLabelingLoadRequestV2>(`SELECT request.status,request.error_code,request.created_at requested_at,request.started_at
+    FROM signal_mass_labeling_extension_requests request
+    JOIN signal_corpus_preparation_input_state state ON state.workspace_id=request.workspace_id AND state.input_revision=request.input_revision
+    WHERE request.workspace_id=$1 AND request.status IN('queued','running','failed')`, [args.workspace_id])).rows[0] ?? null;
+}
+
 /** What extending a map would do, before it is done: nothing is written. */
 export type MassLabelingExtensionPreviewV1 = {
   /** The revision the corpus has today, later than the map's. */

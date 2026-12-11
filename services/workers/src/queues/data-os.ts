@@ -1,4 +1,5 @@
 import { SIGNAL_MASS_LABELING_JEV_JOB_V1, signalMassLabelingJevJobV1, startMassLabelingJevDrainerV1 } from "../workers/signal-mass-labeling-jev";
+import { startMassLabelingExtensionDrainerV2 } from "../workers/signal-mass-labeling-extension-job";
 import { startSignalListeningDrainerV1 } from "../workers/signal-listening-job";
 import { startSignalListeningCycleDrainerV1 } from "../workers/signal-listening-cycle-job";
 import { startSignalStudyDrainerV1 } from "../workers/signal-study-job";
@@ -157,6 +158,7 @@ export function startDataOsWorker() {
   const facetsDrainer = startMentionFacetsDrainerV1();
   const facetsJevDrainer = startMentionFacetsJevDrainerV1();
   const massLabelingDrainer = startMassLabelingJevDrainerV1();
+  const massLabelingExtensionDrainer = startMassLabelingExtensionDrainerV2();
   const listeningDrainer = startSignalListeningDrainerV1();
   const listeningCycleDrainer = startSignalListeningCycleDrainerV1();
   const studyDrainer = startSignalStudyDrainerV1();
@@ -173,6 +175,7 @@ export function startDataOsWorker() {
     void facetsDrainer.close();
     void facetsJevDrainer.close();
     void massLabelingDrainer.close();
+    void massLabelingExtensionDrainer.close();
     void listeningDrainer.close();
     void listeningCycleDrainer.close();
     void studyDrainer.close();
