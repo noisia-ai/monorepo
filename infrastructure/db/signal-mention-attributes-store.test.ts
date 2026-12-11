@@ -79,7 +79,8 @@ test("what the attributes are read from is one value, which changes when any of 
 test("kept attributes are behind when the map has none, a pass of the listening ended since, the listening was saved since, or another study placed the pages", () => {
   const behind = signalMentionAttributesBehindSqlV1("served.workspace_id");
   assert.match(behind, /^\(state\.map_id IS NULL/u);
-  assert.match(behind, /OR state\.refreshed_at<COALESCE\(\(SELECT max\(run\.completed_at\) FROM signal_listening_runs run WHERE run\.workspace_id=served\.workspace_id\),'-infinity'\)/u);
+  assert.match(behind, /OR state\.refreshed_at<COALESCE\(\(SELECT max\(run\.completed_at\) FROM signal_listening_runs run WHERE run\.workspace_id=served\.workspace_id AND run\.kind='listening'\),'-infinity'\)/u,
+    "only the passes that can change a country or a label: not the rounds of a loop, nor the passes of a study");
   assert.match(behind, /OR state\.refreshed_at<COALESCE\(\(SELECT max\(configuration\.created_at\) FROM signal_listening_configurations configuration WHERE configuration\.workspace_id=served\.workspace_id\),'-infinity'\)/u);
   assert.match(behind, /OR state\.pages_study_id IS DISTINCT FROM \(SELECT study\.id FROM signal_studies study WHERE study\.workspace_id=served\.workspace_id\s+AND jsonb_typeof\(study\.state->'market_pages'\)='object' ORDER BY study\.created_at DESC,study\.id DESC LIMIT 1\)\s+OR /u);
   // A line of the label about the category is turned on or off in the brand's workspace: written after them, they are behind.

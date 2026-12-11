@@ -16,7 +16,9 @@ import { resolveSignalMentionAttributeSourcesV1, SIGNAL_MENTION_CATEGORY_FOCUS_V
  *
  * - the map has none yet (it was just made, extended or chosen);
  * - a pass of the listening ended after they were written (the answers of the brand's market question, or of the
- *   question about the category, may be others);
+ *   question about the category, may be others). Only those two passes count, the ones of kind `listening`: a round of
+ *   a loop or a pass of a study answers other questions, and a brand in the middle of a loop or a study would have
+ *   every mention of its map read again after each of them, for nothing;
  * - the brand's listening was saved again after they were written (the countries of the market question's options);
  * - the last study that placed pages is not the one they were written with;
  * - the brand's workspace was written after them: that is where a line of the label about the category is turned on or
@@ -43,7 +45,7 @@ export const signalMentionAttributeSourcesDigestV1 = (sources: SignalMentionAttr
  * that says whether they are up to date: one definition.
  */
 export const signalMentionAttributesBehindSqlV1 = (workspace: string) => `(state.map_id IS NULL
-  OR state.refreshed_at<COALESCE((SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=${workspace}),'-infinity')
+  OR state.refreshed_at<COALESCE((SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=${workspace} AND run.kind='listening'),'-infinity')
   OR state.refreshed_at<COALESCE((SELECT max(configuration.created_at) FROM signal_listening_configurations configuration WHERE configuration.workspace_id=${workspace}),'-infinity')
   OR state.pages_study_id IS DISTINCT FROM (SELECT study.id FROM signal_studies study WHERE study.workspace_id=${workspace}
     AND jsonb_typeof(study.state->'market_pages')='object' ORDER BY study.created_at DESC,study.id DESC LIMIT 1)

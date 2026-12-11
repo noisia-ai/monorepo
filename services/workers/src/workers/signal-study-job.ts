@@ -55,6 +55,16 @@ async function agentStep(args: { database: Database; study: SignalStudyV1; agent
 }
 
 /**
+ * The code a study ends with when one of its passes did not finish. It carries why the pass stopped when the pass says
+ * so: the database (`study_run_database_unavailable`, `study_run_statement_timeout`) or the classifier's provider
+ * (`study_run_jev_http_402`: out of balance). Otherwise how the pass ended, as before (`study_run_failed`).
+ */
+export function signalStudyRunStopCodeV1(run: { status: string; error_code?: string | null }) {
+  const cause = /^listening_run_(database_unavailable|statement_timeout)$/u.exec(run.error_code ?? "")?.[1] ?? /^jev_http_\d{3}$/u.exec(run.error_code ?? "")?.[0];
+  return `study_run_${cause ?? run.status}`;
+}
+
+/**
  * Runs one JEV pass of the study, or reports that it is still running. A finished pass is charged to the study in the
  * database, so what the study has spent is read again here: a step that asks for one pass right after another (the
  * market and then the three questions) gives the second one what is really left under the cap, not what was left
@@ -70,7 +80,7 @@ export async function runSignalStudyPassV1(database: Database, study: SignalStud
   }
   const run = await settleSignalStudyRunV1(database, study, run_id);
   if (run.status === "queued" || run.status === "running") return "waiting";
-  if (run.status !== "completed") throw new Error(`study_run_${run.status}`);
+  if (run.status !== "completed") throw new Error(signalStudyRunStopCodeV1(run));
   const charged = await getSignalStudyV1(database, study.id);
   if (!charged) throw new Error("study_unavailable");
   study.spent_micro_usd = charged.spent_micro_usd;

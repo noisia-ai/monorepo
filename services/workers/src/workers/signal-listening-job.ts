@@ -9,6 +9,7 @@ import {
 import { mapSignalListeningAnswersV1, signalListeningCostMicroUsdV1, type SignalListeningItemV1 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter, type JevAccountRateLimiter } from "../providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1, type JevPacedClientV1 } from "../providers/jev-paced-client";
+import { signalListeningCycleErrorCodeV1, signalListeningCycleErrorDetailV1, signalListeningCycleWaitsForConnectionV1 } from "./signal-listening-cycle-job";
 import { runListeningStreamV1, summarizeListeningPassesV1, type ListeningStreamPageV1, type ListeningStreamReceiptV1 } from "./signal-listening-runner";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -159,6 +160,12 @@ export async function processSignalListeningRunV1(args: {
   return { ...summary, status, spent_micro_usd: spent };
 }
 
+/** The code a pass that ends on an error is kept with: its own when it raised one, the cause when the database gave
+ * it (a statement out of time, a database that could not be reached), and the general one for anything else. */
+export function signalListeningRunErrorCodeV1(error: unknown) {
+  return signalListeningCycleErrorCodeV1(error).replace(/^listening_cycle_(failed|statement_timeout|database_unavailable)$/u, "listening_run_$1");
+}
+
 /** Polls for queued runs. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
 export function startSignalListeningDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number } = {}) {
   const env = options.env ?? process.env;
@@ -191,8 +198,16 @@ export function startSignalListeningDrainerV1(options: { database?: Database; en
         console.log(`[listening] run ${run.id} ${outcome.status}: ${outcome.roots_done} roots, ${outcome.roots_per_second}/s, ${outcome.spent_micro_usd} micro USD`);
         if (outcome.status === "running") return;
       } catch (error) {
-        const code = error instanceof Error && /^[a-z0-9_]{1,80}$/u.test(error.message) ? error.message : "listening_run_failed";
-        console.warn(`[listening] run ${run.id} failed: ${code}`);
+        // No connection came free in time: nothing about the pass went wrong. What it already wrote is kept and never
+        // asked again, so the pass is let go and a later tick goes on with it. Each time it is taken is counted, and a
+        // pass that keeps being let go ends on its own (`listening_run_claims_exhausted`).
+        if (signalListeningCycleWaitsForConnectionV1(error)) {
+          console.warn(`[listening] run ${run.id} waits: no database connection`);
+          await releaseSignalListeningRunV1(database, run).catch(() => undefined);
+          return;
+        }
+        const code = signalListeningRunErrorCodeV1(error);
+        console.warn(`[listening] run ${run.id} failed: ${code} (${signalListeningCycleErrorDetailV1(error)})`);
         await finishSignalListeningRunV1(database, run, { status: "failed", receipt: {}, error_code: code }).catch(() => undefined);
       }
     }
