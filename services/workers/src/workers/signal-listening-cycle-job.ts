@@ -643,12 +643,17 @@ export function signalListeningCycleWaitsForConnectionV1(error: unknown) {
 
 /**
  * The code a loop that ends on an error is kept with. An error the loop raised itself carries its own code. One that came
- * from the database says so: the statement ran out of time, or the database could not be reached. Only what is neither
- * keeps the general code.
+ * from the model's provider carries the HTTP status it answered with, as a classifier run does (`jev_http_402`): a key
+ * the provider refuses is `listening_review_http_401`. One that came from the database says so: the statement ran out of
+ * time, or the database could not be reached. Only what is none of these keeps the general code.
  */
 export function signalListeningCycleErrorCodeV1(error: unknown) {
   if (!(error instanceof Error)) return "listening_cycle_failed";
   if (/^[a-z0-9_]{1,80}$/u.test(error.message)) return error.message;
+  if (error instanceof Anthropic.APIError) {
+    // Without a status the provider was never reached: the request did not leave, or its answer did not arrive.
+    return Number.isInteger(error.status) ? `listening_review_http_${error.status}` : "listening_review_unreachable";
+  }
   // Postgres gives a five-character state; the socket gives an errno name; node-postgres only words the rest.
   const state = (error as { code?: unknown }).code, kind = typeof state === "string" ? state : "";
   if (kind === "57014") return "listening_cycle_statement_timeout";
@@ -656,6 +661,26 @@ export function signalListeningCycleErrorCodeV1(error: unknown) {
     || /^(Connection terminated|Client has encountered a connection error|timeout exceeded when trying to connect)/u.test(error.message)
     || /max clients reached/iu.test(error.message)) return "listening_cycle_database_unavailable";
   return "listening_cycle_failed";
+}
+
+/**
+ * What the worker's log says of an error beside its code, so that the cause is read in one line. The provider, the
+ * database and the socket word their own errors and none of them repeats what was sent, so their message is kept. Any
+ * other error could carry text of the mentions it was working on: of those only the kind and the place are kept.
+ */
+export function signalListeningCycleErrorDetailV1(error: unknown) {
+  if (!(error instanceof Error)) return typeof error;
+  const short = (text: string) => text.replace(/\s+/gu, " ").trim().slice(0, 300);
+  if (/^[a-z0-9_]{1,80}$/u.test(error.message)) return error.name;
+  if (error instanceof Anthropic.APIError) return short(`${error.name}: ${error.message}`);
+  const state = (error as { code?: unknown }).code;
+  if (typeof state === "string" && /^([0-9A-Z]{5}|E[A-Z_]+)$/u.test(state)) return short(`${error.name} ${state}: ${error.message}`);
+  if (/^(Connection terminated|Client has encountered a connection error|timeout exceeded when trying to connect)/u.test(error.message) || /max clients reached/iu.test(error.message)) {
+    return short(`${error.name}: ${error.message}`);
+  }
+  // Where it was raised, without the folders of the machine it ran on.
+  const frame = error.stack?.split("\n").find(line => /^\s+at /u.test(line))?.trim().replace(/\(?(?:file:\/\/)?[^\s()]*[\\/]([^\\/\s()]+:\d+):\d+\)?$/u, "$1");
+  return frame ? `${error.name} ${frame}` : error.name;
 }
 
 /** Runs queued discovery cycles. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
@@ -692,7 +717,7 @@ export function startSignalListeningCycleDrainerV1(options: { database?: Databas
         return;
       }
       const code = signalListeningCycleErrorCodeV1(error);
-      console.warn(`[listening-cycle] ${cycle.id} failed: ${code}`);
+      console.warn(`[listening-cycle] ${cycle.id} failed: ${code} (${signalListeningCycleErrorDetailV1(error)})`);
       await finishSignalListeningCycleV1(database, cycle, { status: "failed", error_code: code }).catch(() => undefined);
     } finally { clearInterval(beat); }
   };
