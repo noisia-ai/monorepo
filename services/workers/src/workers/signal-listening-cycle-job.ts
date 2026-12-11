@@ -641,6 +641,23 @@ export function signalListeningCycleWaitsForConnectionV1(error: unknown) {
   return error instanceof Error && error.message === "timeout exceeded when trying to connect";
 }
 
+/**
+ * The code a loop that ends on an error is kept with. An error the loop raised itself carries its own code. One that came
+ * from the database says so: the statement ran out of time, or the database could not be reached. Only what is neither
+ * keeps the general code.
+ */
+export function signalListeningCycleErrorCodeV1(error: unknown) {
+  if (!(error instanceof Error)) return "listening_cycle_failed";
+  if (/^[a-z0-9_]{1,80}$/u.test(error.message)) return error.message;
+  // Postgres gives a five-character state; the socket gives an errno name; node-postgres only words the rest.
+  const state = (error as { code?: unknown }).code, kind = typeof state === "string" ? state : "";
+  if (kind === "57014") return "listening_cycle_statement_timeout";
+  if (/^08/u.test(kind) || ["57P01", "57P02", "57P03", "53300", "ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EPIPE", "ENOTFOUND", "EAI_AGAIN"].includes(kind)
+    || /^(Connection terminated|Client has encountered a connection error|timeout exceeded when trying to connect)/u.test(error.message)
+    || /max clients reached/iu.test(error.message)) return "listening_cycle_database_unavailable";
+  return "listening_cycle_failed";
+}
+
 /** Runs queued discovery cycles. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
 export function startSignalListeningCycleDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number; reviewer?: ListeningReviewerV1 } = {}) {
   const env = options.env ?? process.env;
@@ -674,7 +691,7 @@ export function startSignalListeningCycleDrainerV1(options: { database?: Databas
         await releaseSignalListeningCycleV1(database, cycle).catch(() => undefined);
         return;
       }
-      const code = error instanceof Error && /^[a-z0-9_]{1,80}$/u.test(error.message) ? error.message : "listening_cycle_failed";
+      const code = signalListeningCycleErrorCodeV1(error);
       console.warn(`[listening-cycle] ${cycle.id} failed: ${code}`);
       await finishSignalListeningCycleV1(database, cycle, { status: "failed", error_code: code }).catch(() => undefined);
     } finally { clearInterval(beat); }
