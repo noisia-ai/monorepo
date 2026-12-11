@@ -16,3 +16,14 @@ CREATE TABLE IF NOT EXISTS signal_study_stances (
  set_by_user_id uuid NOT NULL REFERENCES users(id),
  updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+-- Closed like every table of the product: read and written only by the server, never through the public API.
+ALTER TABLE signal_study_stances ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE signal_study_stances FROM PUBLIC;
+DO $$ DECLARE role_name text;BEGIN
+ FOREACH role_name IN ARRAY ARRAY['anon','authenticated'] LOOP
+  IF EXISTS(SELECT 1 FROM pg_roles WHERE rolname=role_name) THEN
+   EXECUTE format('REVOKE ALL ON TABLE signal_study_stances FROM %I',role_name);
+  END IF;
+ END LOOP;
+END $$;
+RESET lock_timeout;

@@ -27,5 +27,10 @@ test("what a person set is not replaced by an agent, and only the two stances ex
   assert.match(table, /workspace_id uuid PRIMARY KEY REFERENCES signal_workspaces\(id\)/u);
   assert.match(table, /stance_kind text NOT NULL CHECK\(stance_kind IN\('consumption','position'\)\)/u);
   assert.match(table, /provenance text NOT NULL CHECK\(provenance IN\('agent','human'\)\)/u);
-  assert.equal(/DROP|ALTER|DELETE|UPDATE /u.test(table.replace(/--.*$/gmu, "")), false, "additive: one new table and nothing else");
+  const statements = table.replace(/--.*$/gmu, "");
+  assert.equal(/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/u.test(statements), false, "additive: one new table and nothing else");
+  assert.deepEqual(statements.match(/ALTER TABLE[^;]*;/gu), ["ALTER TABLE signal_study_stances ENABLE ROW LEVEL SECURITY;"], "the only change to a table is closing the new one");
+  // Closed: nobody reads or writes it through the public API.
+  assert.match(statements, /REVOKE ALL ON TABLE signal_study_stances FROM PUBLIC;/u);
+  assert.match(statements, /ARRAY\['anon','authenticated'\][\s\S]*REVOKE ALL ON TABLE signal_study_stances FROM %I/u);
 });
