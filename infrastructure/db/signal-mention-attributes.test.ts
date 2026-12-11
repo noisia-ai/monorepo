@@ -49,7 +49,11 @@ test("one row per mention of the map, with its country, the step that gave it, a
   const sql = signalMentionAttributesSqlV1();
   assert.match(sql, /^SELECT item\.root_id,COALESCE\(place\.brand,place\.provider,place\.page_country\) country,/u);
   // «In passing» and «another sense» are said only of a mention that leaves by a line of the brand; the rest is undetermined.
-  assert.match(sql, /CASE WHEN focus\.choice='about' THEN 'about' WHEN focus\.choice IS NOT NULL AND leaving\.root_id IS NOT NULL THEN focus\.choice ELSE 'undetermined' END category_focus,\s+focus\.probability category_focus_probability/u);
+  assert.match(sql, /CASE WHEN focus\.choice='about' THEN 'about' WHEN focus\.choice IS NOT NULL AND leaving\.root_id IS NOT NULL THEN focus\.choice ELSE 'undetermined' END category_focus,\s+CASE WHEN focus\.choice='about' OR leaving\.root_id IS NOT NULL THEN focus\.probability END category_focus_probability/u);
+  // A mention shown as undetermined carries no probability: the table refuses one (migration 0307), and a refresh that
+  // kept it failed whole on the first brand with a label under its line.
+  const table = readFileSync(new URL("./migrations/0307_signal_mass_labeling_root_attributes.sql", import.meta.url), "utf8");
+  assert.match(table, /CHECK\(category_focus<>'undetermined' OR category_focus_probability IS NULL\)/u);
   assert.match(sql, /LEFT JOIN \(SELECT DISTINCT listed\.root_id FROM unnest\(\$8::uuid\[\]\) listed\(root_id\)\) leaving ON leaving\.root_id=item\.root_id/u);
   assert.match(sql, /answer\.question_id=\$3::bigint AND answer\.root_id=mention\.id AND answer\.workspace_id=\$1::uuid/u, "the brand's market question");
   assert.match(sql, /\$6::jsonb->>regexp_replace\(lower\(array_to_string\(regexp_match\(mention\.url,\$5::text,'i'\)/u, "the pages");
