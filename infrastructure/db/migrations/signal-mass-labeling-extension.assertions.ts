@@ -12,6 +12,7 @@ import { quoteSignalWorkspaceEmbeddingsStoreV1, requestSignalWorkspaceEmbeddings
 import { signalWorkspaceCorpusPreparationJobV1 } from "../../../services/workers/src/workers/signal-workspace-corpus-preparation";
 import { embedSyntheticRunV1 } from "./signal-client-workspace-entry.synthetic.fixture";
 import { fixtureSha } from "./signal-workspace-topic-projection.fixture";
+import { assertSignalMentionAttributesKeptV1 } from "./signal-mention-attributes.assertions";
 
 type Query = (sql: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount?: number | null }>;
 type Fixture = { database: Pool; scoped: PoolClient; query: Query; workspace_id: string; actor_user_id: string;
@@ -158,6 +159,8 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     assert.deepEqual(one.extension.classification, { carried: classified.size, interests_carried: one.extension.classification.interests_carried,
       pending: original.length + 1 - classified.size });
     assert.equal(await selected(), first, "the brand keeps listening on the map it listened on until the extension is classified");
+    // The country and the label kept for each mention, of the served map and of the extension that will be served next.
+    await assertSignalMentionAttributesKeptV1({ database, scoped, query, workspace_id, served_map_id: first, extension_map_id: one.map_id });
     assert.equal((await extendMassLabelingMapV1(access)).map_id, one.map_id, "asking again finds the extension");
     const extended = await items(query, one.map_id);
     // The new mention takes the first place, with a digest that carries the family's and not this map's.
