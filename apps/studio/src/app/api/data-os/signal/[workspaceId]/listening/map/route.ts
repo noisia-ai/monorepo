@@ -1,5 +1,6 @@
 import { readSignalListeningMapV1 } from "@noisia/db";
-import { isSignalListeningEnabled, signalListeningAttributesV1 } from "@/lib/data-os/signal-listening-api";
+import { isSignalListeningEnabled, listeningMapForReaderV1, signalListeningAttributesV1 } from "@/lib/data-os/signal-listening-api";
+import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../topics/_lib";
 
@@ -18,7 +19,8 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const segment = segmentOf(query.get("segment")), attributes = signalListeningAttributesV1(query);
   if (!segment || !attributes || [...query.keys()].some(name => !["start", "end", "tz", "segment", "country", "focus"].includes(name))) return topicResponse({ error: "listening_request_invalid" }, 422);
   try {
-    return topicResponse(await readSignalListeningMapV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id,
-      period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes }));
+    // Only the team reads the map's own quality marks; the reader's cut is made here, where who asks is known.
+    return topicResponse(listeningMapForReaderV1(await readSignalListeningMapV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id,
+      period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes }), readsConsumerSignalV1(loaded.session.appUser)));
   } catch (error) { return topicError(error, "listening_map_unavailable"); }
 }

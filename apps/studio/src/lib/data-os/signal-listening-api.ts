@@ -98,3 +98,17 @@ export function signalListeningAttributesV1(query: URLSearchParams): { countries
   return { ...(country === undefined ? {} : { countries: [country === "none" ? "" : country.toUpperCase()] }),
     ...(focus === undefined ? {} : { category_focus: focus === "all" ? [...LISTENING_CATEGORY_FOCUS] : [focus as typeof LISTENING_CATEGORY_FOCUS[number]] }) };
 }
+
+/**
+ * The topic map as its reader may have it. The marks of the map's own quality — the mentions the classifier sees as
+ * probable but does not confirm, and the topics whose members do not fit their definition — are the team's working
+ * notes: for anyone else they do not leave the server.
+ */
+export function listeningMapForReaderV1<T extends { themes: Array<{ topics: Array<{ probable_mentions: number; under_floor?: unknown }> }> }>(map: T, team: boolean): T {
+  if (team) return map;
+  return { ...map, themes: map.themes.map(theme => ({ ...theme, topics: theme.topics.map(topic => {
+    const plain = { ...topic, probable_mentions: 0 };
+    delete plain.under_floor;
+    return plain;
+  }) })) };
+}

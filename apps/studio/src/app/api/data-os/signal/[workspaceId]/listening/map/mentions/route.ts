@@ -1,5 +1,6 @@
 import { readSignalListeningTopicMentionsV1 } from "@noisia/db";
 import { isSignalListeningEnabled, signalListeningAttributesV1 } from "@/lib/data-os/signal-listening-api";
+import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../../topics/_lib";
 
@@ -16,6 +17,8 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   if ("response" in loaded) return loaded.response;
   const query = new URL(request.url).searchParams, topic = query.get("topic"), level = query.get("level") ?? "confirmed", segment = segmentOf(query.get("segment"));
   const attributes = signalListeningAttributesV1(query);
+  // The mentions a topic does not confirm are the team's working notes.
+  if (level === "probable" && !readsConsumerSignalV1(loaded.session.appUser)) return topicResponse({ error: "listening_mentions_unavailable" }, 404);
   if (!topic || !segment || !attributes || (level !== "confirmed" && level !== "probable") || [...query.keys()].some(name => !["topic", "level", "start", "end", "tz", "segment", "country", "focus"].includes(name))) {
     return topicResponse({ error: "listening_request_invalid" }, 422);
   }

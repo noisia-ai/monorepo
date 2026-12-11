@@ -65,6 +65,8 @@ export type SignalWorkspaceMentionsPageV1 = {
     /** Present only when the filter was applied. */
     countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[] };
   mention_attributes?: SignalWorkspaceMentionAttributeStateV1;
+  /** True when the brand is served from a map: its mentions are classified, and Monitoring and Topics read that map. */
+  served_from_map?: boolean;
   sort: { field: "published"; direction: "asc" | "desc" };
   available_dates: { date_from: string | null; date_to: string | null };
   available_platforms: string[];
@@ -1645,6 +1647,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
       generation_id: ctx.generation?.id ?? null, source_engine_execution_id: ctx.generation?.source_engine_execution_id ?? null, is_current: true as const, is_processing: ctx.is_processing,
       scope_digest: scope, filters: request.filters, sort: { field: "published" as const, direction: request.direction },
       mention_attributes: kept ? { category_focus_asked: kept.focus_asked, current: kept.current } : null,
+      ...(wantsAttributes ? { served_from_map: Boolean(attributeMapId) } : {}),
       available_dates: { date_from: summary.date_from, date_to: summary.date_to }, available_platforms: summary.available_platforms,
       metric_denominator: summary.metric_denominator,
       evidence_visible_total: summary.evidence_visible_total, total_count: summary.total_count,

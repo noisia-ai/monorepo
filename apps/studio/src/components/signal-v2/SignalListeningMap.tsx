@@ -15,20 +15,44 @@ type Period = { date_from: string | null; date_to: string | null; timezone: stri
  * shown as it always was. The page's header and period controls stay outside,
  * and the page itself keeps no state for this.
  */
-export function SignalReviewedTopics({ enabled, workspaceId, period, segment, filters, refreshKey, children }: { enabled: boolean; workspaceId: string; period: Period;
+export function SignalReviewedTopics({ enabled, workspaceId, period, segment, filters, refreshKey, clientView = false, servedFromMap = false, children }: { enabled: boolean; workspaceId: string; period: Period;
+  /** A client never reads the earlier list of a brand served from a map: it is the team's history. */
+  clientView?: boolean; servedFromMap?: boolean;
   /** The country and the relevance the page was read with, so the map counts the mentions the rest of the page counts. */
   filters?: SignalMentionAttributeFilters;
   /** The segment of the conversation the page shows, and a value that changes each time the page is refreshed. */
   segment?: string; refreshKey?: string; children: ReactNode }) {
   const t = useTranslations("Listening.map");
   const [reviewed, setReviewed] = useState(false);
+  const [state, setState] = useState<SignalListeningMapStateV1>("loading");
   if (!enabled) return <>{children}</>;
+  // Only a brand served from a map is waiting for one: any other shows its list at once, as it always did.
+  const below = signalReviewedTopicsBelowV1({ state: !servedFromMap && state === "loading" ? "absent" : state, reviewed, clientView, servedFromMap });
   return <>
-    <SignalListeningMap workspaceId={workspaceId} period={period} segment={segment} filters={filters} refreshKey={refreshKey} onAvailable={setReviewed} />
-    {reviewed ? <details className="signal-v2-listening__previous"><summary>{t("previousMap")}</summary>{children}</details> : children}
+    <SignalListeningMap workspaceId={workspaceId} period={period} segment={segment} filters={filters} refreshKey={refreshKey} onAvailable={setReviewed} onState={setState} />
+    {below === "loading" || below === "loadingFolded" ? <p className="signal-v2-listening__note" role="status">{t("loadingMap")}</p> : null}
+    {below === "loading" ? null
+      : below === "notReady" ? <p className="signal-v2-listening__note">{t("mapNotReady")}</p>
+      : below === "folded" || below === "loadingFolded" ? <details className="signal-v2-listening__previous"><summary>{t("previousMap")}</summary>{children}</details>
+      : below === "open" ? children : null}
   </>;
 }
 
+/** Whether the map of a page is still being read, is on screen, or is not there (no topics yet, or it could not be read). */
+export type SignalListeningMapStateV1 = "loading" | "shown" | "absent";
+/**
+ * What goes under the map: the earlier list of the page. While the map is being read a line says so and the earlier
+ * list is not on screen, so it is never taken for the map: the team has it folded from the start, a client has only the
+ * line. A client of a brand served from a map never reads it: under a map on screen there is nothing, and without one a
+ * line says the map is not ready. The team reads it folded under a reviewed map, and open when the map was not reviewed
+ * or is not there. A brand that is not served from a map keeps its list.
+ */
+export function signalReviewedTopicsBelowV1(p: { state: SignalListeningMapStateV1; reviewed: boolean; clientView: boolean; servedFromMap: boolean }):
+  "loading" | "loadingFolded" | "notReady" | "folded" | "open" | "none" {
+  if (p.state === "loading") return p.clientView ? "loading" : "loadingFolded";
+  if (p.clientView && (p.servedFromMap || p.state === "shown")) return p.state === "shown" ? "none" : "notReady";
+  return p.state === "shown" && p.reviewed ? "folded" : "open";
+}
 /**
  * What the button of a theme offers. A theme is left outside, or brought back, through the topics a person can decide
  * on: the ones the loop already read as outside are not touched by either. So the button offers to bring the theme
@@ -54,9 +78,9 @@ export function signalListeningHiddenTopicV1(topic: { out_of_subject: { by: "loo
  * mention out of it or move it, and fold a topic into another. None of it is
  * needed for the report to work.
  */
-export function SignalListeningMap({ workspaceId, period, segment, filters, refreshKey, onAvailable }: { workspaceId: string; period?: Period; segment?: string; refreshKey?: string;
+export function SignalListeningMap({ workspaceId, period, segment, filters, refreshKey, onAvailable, onState }: { workspaceId: string; period?: Period; segment?: string; refreshKey?: string;
   filters?: SignalMentionAttributeFilters;
-  onAvailable?: (available: boolean) => void }) {
+  onAvailable?: (available: boolean) => void; onState?: (state: SignalListeningMapStateV1) => void }) {
   const t = useTranslations("Listening.map");
   const language = useLocale().toLowerCase().startsWith("es") ? "es" : "en";
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/listening/map`;
@@ -89,6 +113,9 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   }, [endpoint, when]);
   const available = Boolean(map?.cycle_id);
   useEffect(() => { onAvailable?.(available); }, [available, onAvailable]);
+  const [settled, setSettled] = useState(false);
+  const state: SignalListeningMapStateV1 = !settled ? "loading" : map && signalListeningMapShownV1(map) ? "shown" : "absent";
+  useEffect(() => { onState?.(state); }, [state, onState]);
   // The topic whose mentions are on screen. A reading that comes back for another topic is dropped: its mentions under
   // this topic's buttons would send a correction to the wrong topic.
   const shown = useRef(open);
@@ -101,8 +128,9 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   }, [endpoint, when]);
   useEffect(() => {
     const controller = new AbortController();
-    setMap(null); setOpen(null);
-    void readMap(controller.signal).catch(() => undefined);
+    setMap(null); setOpen(null); setSettled(false);
+    // Read or failed, the page is told: it must not wait for a map that is not coming.
+    void readMap(controller.signal).catch(() => undefined).finally(() => { if (!controller.signal.aborted) setSettled(true); });
     return () => controller.abort();
   }, [readMap]);
   // Refreshing the page reads the map again, so a correction by someone else or a cycle that just finished shows up.
