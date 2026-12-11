@@ -13,6 +13,7 @@ import { isSignalSpendCeilingV1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_S
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
 import { resolveSignalCategoryBaseV1 } from "./signal-category-focus";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
+import { SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1, signalMentionBrandCountrySqlV1, signalMentionCountrySqlV1, signalMentionPageCountrySqlV1 } from "./signal-mention-country";
 import { SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
 import { signalListeningEditsInternalsV1 as edits } from "./signal-listening-edits";
 import { getMassLabelingStudyPolicyV1, updateMassLabelingStudyPolicyV1 } from "./signal-mass-labeling-study-policy";
@@ -338,11 +339,11 @@ type BrandPlace = { question: number; countries: number };
  * answer chose, when that option names a country. Only an answer given for the text the mention has today. Nothing
  * when the study does not read that question: the statement is then the one it always was.
  */
-const brandSql = (brand?: BrandPlace) => !brand ? "" : `($${brand.countries}::jsonb->>(SELECT answer.choice FROM signal_listening_answers answer
-      JOIN signal_mass_labeling_items own ON own.workspace_id=$1 AND own.map_id=$2 AND own.root_id=mention.id
-      WHERE answer.question_id=$${brand.question} AND answer.root_id=mention.id AND answer.workspace_id=$1 AND answer.input_sha=decode(substr(own.input_digest,8),'hex'))) brand,`;
-/** The country a mention is placed in: the brand's question first when the study reads it, then the provider, then the page. */
-const countrySql = (brand: unknown) => brand ? "COALESCE(place.brand,place.provider,place.page_country)" : "COALESCE(place.provider,place.page_country)";
+const brandSql = (brand?: BrandPlace) => !brand ? ""
+  : `${signalMentionBrandCountrySqlV1({ workspace: "$1", map: "$2", question: `$${brand.question}`, countries: `$${brand.countries}` })} brand,`;
+/** The country a mention is placed in: the brand's question first when the study reads it, then the provider, then the
+ * page. The rule is the one every reader of a mention's country shares (`signalMentionCountrySqlV1`). */
+const countrySql = (brand: unknown) => signalMentionCountrySqlV1({ brand: brand ? "place.brand" : null, provider: "place.provider", page: "place.page_country" });
 /**
  * The brand's market question as a study reads it: its id among the workspace's questions and the country of each
  * option. Null when the template does not read it, when the configuration the study was made with has no such question,
@@ -364,8 +365,8 @@ const brandParams = (brand: { question_id: number; countries: Record<string, str
  * is (`market`). Its parameters follow the cut's own, from `n + 1`: countries, page pattern, pages, market question, and
  * the line an answer that the speaker is elsewhere must reach to leave a post out.
  */
-const placeSql = (n: number, root: string, brand?: BrandPlace) => `CROSS JOIN LATERAL (SELECT ${brandSql(brand)}NULLIF(upper(btrim(mention.country)),'') provider,
-    $${n + 3}::jsonb->>${signalStudyPageSqlV1("mention.url", `$${n + 2}`)} page_country) place
+const placeSql = (n: number, root: string, brand?: BrandPlace) => `CROSS JOIN LATERAL (SELECT ${brandSql(brand)}${SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1} provider,
+    ${signalMentionPageCountrySqlV1({ pattern: `$${n + 2}`, pages: `$${n + 3}` })} page_country) place
   JOIN signal_mass_labeling_items placed ON placed.workspace_id=$1 AND placed.map_id=$2 AND placed.root_id=${root}
   LEFT JOIN signal_listening_answers market ON market.question_id=$${n + 4} AND market.root_id=${root} AND market.workspace_id=$1
     AND market.input_sha=decode(substr(placed.input_digest,8),'hex')`;
@@ -374,8 +375,8 @@ const marketParams = (study: SignalStudyV1, market: SignalStudyCutMarketV1, ques
 /** The cut as SQL: consumer voice that talks about the category, inside the period. Its first two parameters are the workspace and the map. */
 /** The same placing for a cut whose market only labels: the provider's country and the page's. `pattern` and `pages` are
  * the numbers of their parameters. */
-const placedSql = (pattern: number, pages: number, brand?: BrandPlace) => `CROSS JOIN LATERAL (SELECT ${brandSql(brand)}NULLIF(upper(btrim(mention.country)),'') provider,
-    $${pages}::jsonb->>${signalStudyPageSqlV1("mention.url", `$${pattern}`)} page_country) place`;
+const placedSql = (pattern: number, pages: number, brand?: BrandPlace) => `CROSS JOIN LATERAL (SELECT ${brandSql(brand)}${SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1} provider,
+    ${signalMentionPageCountrySqlV1({ pattern: `$${pattern}`, pages: `$${pages}` })} page_country) place`;
 /** What speaks for the market among the posts nobody places, kept with a study whose request named its countries. */
 export type SignalStudyMarketLocalV1 = { pages: string[]; terms: string[]; known: { pages: number; terms: number } };
 const marketLocal = (study: SignalStudyV1): SignalStudyMarketLocalV1 | null => {
@@ -870,7 +871,7 @@ export async function countSignalStudyMarketProviderV1(database: Database, study
   if (!market) return null;
   const { market: _market, ...without } = study.cut, before = await cutOf(database, { ...study, cut: without }), n = before.params.length;
   const row = (await database.query<{ placed: number; elsewhere: number }>(`SELECT count(*)::int placed,count(*) FILTER (WHERE NOT provider=ANY($${n + 1}::text[]))::int elsewhere
-    FROM (SELECT NULLIF(upper(btrim(mention.country)),'') provider FROM (${before.sql}) included
+    FROM (SELECT ${SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1} provider FROM (${before.sql}) included
       JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=included.root_id) placed WHERE provider IS NOT NULL`,
     [...before.params, market.countries])).rows[0];
   return { placed: row?.placed ?? 0, elsewhere: row?.elsewhere ?? 0 };
