@@ -314,7 +314,7 @@ try {
     const access = { database: pool, workspace_id: required("workspace"), actor_user_id: required("actor") }, out = required("out");
     mkdirSync(out, { recursive: true, mode: 0o700 });
     // Every mention, whatever its label: an audit counts the whole map, not what a page shows by default.
-    const map = await readSignalListeningMapV1({ ...access, attributes: { category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_V1] } }), topics = await readSignalListeningMentionTopicsV1(access);
+    const map = await readSignalListeningMapV1({ ...access, attributes: { category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_V1] }, outside_category: "show" }), topics = await readSignalListeningMentionTopicsV1(access);
     const study = flag("study") ? await getSignalStudyV1(pool, required("study")) : null;
     if (flag("study") && (!study || study.workspace_id !== access.workspace_id)) throw new Error("study not found in this workspace");
     // Only a finished study: in one still asking, a mention without its three answers would read as outside the cut.
