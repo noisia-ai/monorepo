@@ -35,6 +35,16 @@ export function listeningRunButtonKeyV1(args: { active: boolean; resend: boolean
   return "update";
 }
 
+/**
+ * What the screen says of the last pass. A failed one is said by its cause. One paused at its ceiling says how much is
+ * left only when that has been worked out: what is pending is no longer computed by opening the screen.
+ */
+export function listeningRunStatusKeyV1(args: { status: string; error_code: string | null; estimated: boolean }): string {
+  if (args.status === "failed") return `run.stopped.${signalListeningStopReasonV1(args.error_code)}`;
+  if (args.status === "cap_reached" && !args.estimated) return "run.cap_reached_unestimated";
+  return `run.${args.status}`;
+}
+
 /** What the button of the map review says: a review that failed is tried again; one that never ran, or ended, starts. */
 export function listeningCycleButtonKeyV1(args: { active: boolean; resend: boolean; state: string | null }): "running" | "retry" | "startAgain" | "start" {
   if (args.active) return "running";

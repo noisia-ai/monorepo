@@ -5027,8 +5027,10 @@
     "retry": "Retry",
     "unavailable": "Listening could not be loaded. Refresh and try again.",
     "categoryRequired": "Set the study category in the labeling settings first.",
-    "estimating": "Working out what is pending…",
-    "estimateError": "What is pending could not be worked out. Refresh and try again.",
+    "estimate": "Work out what is pending",
+    "estimateOnDemand": "Work out what is pending to see how much is left to ask and what it would cost. With many mentions it takes about a minute.",
+    "estimating": "Working out what is pending… With many mentions it takes about a minute.",
+    "estimateError": "What is pending could not be worked out. Try again.",
     "topicsWithoutWording": "{count, plural, one {# discovered topic has no wording in the question language and is not asked.} other {# discovered topics have no wording in the question language and are not asked.}}",
     "discoveredTopics": "Discovered topics (4 candidates per mention)",
     "baseVoice": "Who is speaking (base)",
@@ -5047,6 +5049,7 @@
         "system": "The last update failed on a system error, with {done} mentions answered (USD {cost}). What was answered is kept; you can retry."
       },
       "cap_reached": "Paused: the last update reached its automatic ceiling with {done} mentions answered (USD {cost} spent). What was answered is kept; about USD {rest} is left.",
+      "cap_reached_unestimated": "Paused: the last update reached its automatic ceiling with {done} mentions answered (USD {cost} spent). What was answered is kept; work out what is pending to see how much is left.",
       "canceled": "The last update was canceled."
     },
     "cycle": {

@@ -3,7 +3,9 @@ import test from "node:test";
 import { listeningCycleStateKeyV1, listeningCycleStopKeyV1 } from "../../components/brands/ListeningCycle";
 import { listeningCycleInputSchemaV1 } from "./signal-listening-api";
 import { mfpIntent } from "./mfp-ui-state";
-import { listeningCycleButtonKeyV1, listeningRunButtonKeyV1, signalListeningStopReasonV1 } from "./signal-listening-stop-reason";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { listeningCycleButtonKeyV1, listeningRunButtonKeyV1, listeningRunStatusKeyV1, signalListeningStopReasonV1 } from "./signal-listening-stop-reason";
 import es from "../../../messages/es-MX.json";
 import en from "../../../messages/en-US.json";
 
@@ -98,4 +100,26 @@ test("both languages have words for every cause, for the listening and for the m
   assert.match(es.Listening.cycle.stopped.database, /sin conexión a la base/u);
   assert.match(es.Listening.run.cap_reached, /techo automático/u);
   assert.match(es.Listening.cycle.state.paused, /techo automático/u);
+});
+
+test("what is pending is worked out when the person asks, never by opening the screen, and a pause without it does not invent how much is left", () => {
+  const source = (file: string) => readFileSync(path.resolve(import.meta.dirname, "../../components/brands", file), "utf8");
+  const hook = source("useMfpResource.ts"), screen = source("ListeningQuestions.tsx"), cycle = source("ListeningCycle.tsx");
+  // On demand, mounting or a stale key forgets what was read and reads nothing.
+  assert.match(hook, /if\(onDemand\)\{setError\(null\);setLoading\(false\);\}else void read\(\);/u);
+  assert.match(screen, /"signal-listening-estimate-v1", undefined, false, estimateKey, true\)/u);
+  assert.match(screen, /onClick=\{\(\) => void estimates\.read\(\)\}>\{t\(estimates\.error \? "retry" : "estimate"\)\}/u);
+  // The paid button still appears only with the estimate, so the cost is in sight before anything is queued.
+  assert.match(screen, /state\.can_run && state\.population && estimate \? <div className="admin-form-actions">/u);
+  // Starting the map review reads no estimate.
+  assert.equal(/estimate/u.test(cycle), false);
+  assert.equal(listeningRunStatusKeyV1({ status: "cap_reached", error_code: null, estimated: false }), "run.cap_reached_unestimated");
+  assert.equal(listeningRunStatusKeyV1({ status: "cap_reached", error_code: null, estimated: true }), "run.cap_reached");
+  assert.equal(listeningRunStatusKeyV1({ status: "failed", error_code: "jev_http_402", estimated: false }), "run.stopped.provider_balance");
+  assert.equal(listeningRunStatusKeyV1({ status: "completed", error_code: null, estimated: false }), "run.completed");
+  for (const messages of [es, en]) {
+    assert.equal(/\{rest\}/u.test(messages.Listening.run.cap_reached_unestimated), false);
+    assert.match(messages.Listening.run.cap_reached, /\{rest\}/u);
+    for (const key of ["estimate", "estimateOnDemand", "estimating", "estimateError"] as const) assert.equal(typeof messages.Listening[key], "string");
+  }
 });

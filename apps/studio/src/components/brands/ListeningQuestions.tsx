@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { SignalListeningStateV1 } from "@noisia/db";
 import { listeningKeyFromLabelV1, listeningQuestionInputSchemaV1, type ListeningQuestionInputV1 } from "@/lib/data-os/signal-listening-api";
-import { listeningRunButtonKeyV1, signalListeningStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
+import { listeningRunButtonKeyV1, listeningRunStatusKeyV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
 type Estimate = { contract_version: "signal-listening-estimate-v1"; roots: number; requests: number; estimated_micro_usd: number;
@@ -48,9 +48,11 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
   const resource = useMfpResource<State>(endpoint, "signal-listening-state-v1", undefined, true);
   const save = useMfpMutation(endpoint, onAccessDenied), run = useMfpMutation(endpoint, onAccessDenied);
   const state = resource.data?.workspace_id === workspaceId ? resource.data : null;
-  // The estimate scans the answer cache: it is read when the saved version or the last run changes, not on every poll.
+  // The estimate scans the answer cache, and with a large corpus that takes most of a minute and holds a connection the
+  // rest of the screen needs. It is worked out when the person asks for it, never by opening the screen; a saved version
+  // or a change in the last run makes it stale, and it is asked for again.
   const estimateKey = state ? `${state.revision}:${state.unsaved_settings}:${state.run?.id ?? ""}:${state.run?.status ?? ""}` : null;
-  const estimates = useMfpResource<Estimate>(`${endpoint}?view=estimate`, "signal-listening-estimate-v1", undefined, false, estimateKey);
+  const estimates = useMfpResource<Estimate>(`${endpoint}?view=estimate`, "signal-listening-estimate-v1", undefined, false, estimateKey, true);
   const estimate = estimateKey ? estimates.data : null;
   const [draft, setDraft] = useState<DraftQuestion[]>([]);
   useEffect(() => { if (state) setDraft(toDraft(state.configuration.questions)); }, [state?.revision, state?.workspace_id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -112,7 +114,10 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
 
       <h3>{t("updateTitle")}</h3>
       <p className="admin-drawer-form__hint">{t("updateHelp")}</p>
-      {!state.population ? <p>{t("noPopulation")}</p> : !estimate ? <p role={estimates.error ? "alert" : "status"}>{t(estimates.error ? "estimateError" : "estimating")}</p>
+      {!state.population ? <p>{t("noPopulation")}</p> : !estimate ? estimates.loading ? <p role="status">{t("estimating")}</p> : <>
+          {estimates.error ? <p className="team-msg team-msg--error" role="alert">{t("estimateError")}</p> : <p className="admin-drawer-form__hint">{t("estimateOnDemand")}</p>}
+          <div className="admin-form-actions"><button className="admin-button" type="button" disabled={active}
+            onClick={() => void estimates.read()}>{t(estimates.error ? "retry" : "estimate")}</button></div></>
         : <table><thead><tr><th>{t("colQuestion")}</th><th>{t("colScope")}</th><th>{t("colRoots")}</th><th>{t("colPending")}</th></tr></thead>
         <tbody>{estimate.questions.map(question => <tr key={question.label}><td>{label(question.label)}</td>
           <td>{t(question.scope === "all" ? "scopeAllShort" : "scopeConsumerShort")}</td><td>{question.roots.toLocaleString()}</td>
@@ -129,7 +134,7 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
       {state.can_run && state.population && estimate && pending > 0 && !active ? <p className="admin-drawer-form__hint">{t("ceiling")}</p> : null}
       {estimate && pending === 0 && state.population ? <p role="status">{t("nothingPending")}</p> : null}
       {run.error ? <p className="team-msg team-msg--error" role="alert">{t("runError")}</p> : null}
-      {state.run ? <p role="status">{t(state.run.status === "failed" ? `run.stopped.${signalListeningStopReasonV1(state.run.error_code)}` : `run.${state.run.status}`, { done: state.run.roots_done.toLocaleString(),
+      {state.run ? <p role="status">{t(listeningRunStatusKeyV1({ status: state.run.status, error_code: state.run.error_code, estimated: estimate !== null }), { done: state.run.roots_done.toLocaleString(),
         cost: (state.run.spent_micro_usd / 1e6).toFixed(2), rest: ((estimate?.estimated_micro_usd ?? 0) / 1e6).toFixed(2) })}</p> : null}
     </div>
   </section>;

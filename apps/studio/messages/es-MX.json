@@ -5027,8 +5027,10 @@
     "retry": "Reintentar",
     "unavailable": "No se pudo cargar la escucha. Actualiza e inténtalo de nuevo.",
     "categoryRequired": "Define primero la categoría del estudio en la configuración de etiquetado.",
-    "estimating": "Calculando lo pendiente…",
-    "estimateError": "No se pudo calcular lo pendiente. Actualiza e inténtalo de nuevo.",
+    "estimate": "Calcular lo pendiente",
+    "estimateOnDemand": "Calcula lo pendiente para ver cuánto falta por preguntar y lo que costaría. Con muchas menciones tarda cerca de un minuto.",
+    "estimating": "Calculando lo pendiente… Con muchas menciones tarda cerca de un minuto.",
+    "estimateError": "No se pudo calcular lo pendiente. Inténtalo de nuevo.",
     "topicsWithoutWording": "{count, plural, one {# tópico descubierto no tiene texto en el idioma de las preguntas y no se pregunta.} other {# tópicos descubiertos no tienen texto en el idioma de las preguntas y no se preguntan.}}",
     "discoveredTopics": "Tópicos descubiertos (4 candidatos por mención)",
     "baseVoice": "Quién habla (base)",
@@ -5047,6 +5049,7 @@
         "system": "La última actualización falló por un error del sistema, con {done} menciones respondidas (USD {cost}). Lo respondido se conserva; puedes reintentar."
       },
       "cap_reached": "En pausa: la última actualización llegó a su techo automático con {done} menciones respondidas (USD {cost} gastados). Lo respondido se conserva; falta cerca de USD {rest}.",
+      "cap_reached_unestimated": "En pausa: la última actualización llegó a su techo automático con {done} menciones respondidas (USD {cost} gastados). Lo respondido se conserva; calcula lo pendiente para ver cuánto falta.",
       "canceled": "La última actualización se canceló."
     },
     "cycle": {
