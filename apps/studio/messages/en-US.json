@@ -685,6 +685,7 @@
         "pending": "Consumer review is pending.",
         "title": "Consumer motivators and barriers", "clientTitle": "Your brand’s studies", "clientScope": "What each finished study found: its motives, with the definition and the quotes that hold them.",
         "scope": "Individual consumers, excluding advertising and hashtag-only posts.",
+        "teamBase": "Per-mention signal of the classifier, not of a study: {processed, number} consumer mentions reviewed, of {eligible, number} eligible in the classification map. Only the team sees it; the client does not receive this box.",
         "triggerExamples": "View motivator examples",
         "barrierExamples": "View barrier examples",
         "lexiconScope": "Individual consumers with a category term in their text, excluding advertising and hashtag-only posts.",

@@ -445,10 +445,19 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: a client reads the fin
   assert.ok(!client.includes(es ? "Ver ejemplos de motivadores" : "View motivator examples"));
   assert.ok(!client.includes(es ? "Motivadores y barreras de consumidores" : "Consumer motivators and barriers"));
   assert.doesNotMatch(client, /signal-v2-tn__term-metrics/);
+  // A client is shown the collected conversation and what a study found, never a count of an analysed subset: not the
+  // four numbers of the box, not what they are counted over, and not their names.
+  assert.doesNotMatch(client, /signal-v2-tn__consumers-base/);
+  for (const word of es ? ["Motivadores", "Barreras", "Ninguno", "Intermedios", "revisadas", "elegibles"] : ["Motivators", "Barriers", "Neither", "Intermediate", "reviewed", "eligible"])
+    assert.ok(!client.includes(word), `${word} reached the client`);
   // The team, and every reader outside the single app, keeps the box, under the studies.
   for (const team of [html(true), html(undefined)]) {
     assert.ok(team.includes(es ? "Ver ejemplos de motivadores" : "View motivator examples"));
     assert.match(team, /signal-v2-tn__term-metrics/);
+    // The team reads the four numbers with what they are counted over and with whose signal it is.
+    assert.match(team, /signal-v2-tn__consumers-base/);
+    assert.ok(team.includes(es ? "Señal por mención del clasificador, no de un estudio: 4 menciones de consumidores revisadas, de 4 elegibles"
+      : "Per-mention signal of the classifier, not of a study: 4 consumer mentions reviewed, of 4 eligible"));
     assert.ok(team.indexOf(es ? "Cargando los estudios" : "Loading the studies") < team.indexOf("signal-v2-tn__term-metrics"));
   }
   const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");

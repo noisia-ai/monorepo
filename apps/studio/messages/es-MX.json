@@ -683,6 +683,7 @@
         "pending": "La revisión de consumidores está pendiente.",
         "title": "Motivadores y barreras de consumidores", "clientTitle": "Estudios de tu marca", "clientScope": "Lo que encontró cada estudio terminado: sus motivos, con la definición y las citas que los sostienen.",
         "scope": "Consumidores individuales, excluyendo publicidad y publicaciones de sólo hashtags.",
+        "teamBase": "Señal por mención del clasificador, no de un estudio: {processed, number} menciones de consumidores revisadas, de {eligible, number} elegibles en el mapa de clasificación. Sólo la ve el equipo; el cliente no recibe este cuadro.",
         "triggerExamples": "Ver ejemplos de motivadores",
         "barrierExamples": "Ver ejemplos de barreras",
         "lexiconScope": "Consumidores individuales con un término de categoría en su texto, excluyendo publicidad y publicaciones de sólo hashtags.",
