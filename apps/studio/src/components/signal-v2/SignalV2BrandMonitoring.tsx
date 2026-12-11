@@ -308,7 +308,10 @@ export function SignalV2BrandMonitoring({
   }, [workspaceMenuOpen]);
 
   useEffect(() => {
-    setCurrentModule(activeStudy ? "study" : signalWorkspaceModuleFromPathname(window.location.pathname));
+    // Deliverables is the study page without a study chosen: its address is not one of the three modules, so it is
+    // recognised here. Read as «monitoring», the page drew Monitoring over data that was read for the studies.
+    setCurrentModule(activeStudy || activeModule === "study" && isSignalWorkspaceStudyPathname(window.location.pathname)
+      ? "study" : signalWorkspaceModuleFromPathname(window.location.pathname));
     setCurrentStudy(activeStudy);
     setTriggersBarriersData(initialTriggersBarriers);
     setPendingModule(null);

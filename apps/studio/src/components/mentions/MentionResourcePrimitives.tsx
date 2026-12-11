@@ -1,5 +1,6 @@
 "use client";
 
+import { signalDisplayTextV1 } from "@/components/signal-v2/signal-display-text";
 import {
   ArrowLeft,
   ArrowRight,
@@ -477,8 +478,9 @@ export function MentionRecordCell({
           <div>
             <SignalSourceIcon platform={record.platform} size={14} />
             <span>
-              <strong>{record.title || truncate(record.text_snippet, 92)}</strong>
-              {record.title ? <small>{truncate(record.text_snippet, 116)}</small> : null}
+              {/* Read the provider's entities first: cut before, a mention could end in half of one. */}
+              <strong>{record.title ? signalDisplayTextV1(record.title) : truncate(signalDisplayTextV1(record.text_snippet), 92)}</strong>
+              {record.title ? <small>{truncate(signalDisplayTextV1(record.text_snippet), 116)}</small> : null}
             </span>
           </div>
         </td>

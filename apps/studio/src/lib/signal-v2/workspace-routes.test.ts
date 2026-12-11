@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -43,4 +44,23 @@ test("a module is read back from either address", () => {
   }
   assert.equal(signalWorkspaceModuleFromPathname("/signal/air-fryer/settings"), "settings");
   assert.equal(signalWorkspaceModuleFromPathname("/brands/air-fryer/settings"), "monitoring");
+});
+
+test("Deliverables stays the study page after it loads, and is never read as Monitoring", async () => {
+  // The address of Deliverables is not one of the three modules: read by the module rule alone it is «monitoring».
+  for (const path of ["/brands/acme/deliverables", "/signal/acme/reports/triggers-barriers"]) {
+    assert.equal(isSignalWorkspaceStudyPathname(path), true, path);
+    assert.equal(signalWorkspaceModuleFromPathname(path), "monitoring", path);
+  }
+  const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
+  // So the page that mounts as the study page keeps it when it settles on its address.
+  assert.match(shell, /setCurrentModule\(activeStudy \|\| activeModule === "study" && isSignalWorkspaceStudyPathname\(window\.location\.pathname\)\s+\? "study" : signalWorkspaceModuleFromPathname\(window\.location\.pathname\)\);/);
+  assert.doesNotMatch(shell, /setCurrentModule\(activeStudy \? "study" : signalWorkspaceModuleFromPathname/);
+});
+
+test("the mention table reads a provider's entities before it cuts the text", async () => {
+  const table = await readFile(new URL("../../components/mentions/MentionResourcePrimitives.tsx", import.meta.url), "utf8");
+  assert.match(table, /truncate\(signalDisplayTextV1\(record\.text_snippet\), 92\)/);
+  assert.match(table, /truncate\(signalDisplayTextV1\(record\.text_snippet\), 116\)/);
+  assert.doesNotMatch(table, /\{record\.title \|\| truncate\(record\.text_snippet/);
 });
