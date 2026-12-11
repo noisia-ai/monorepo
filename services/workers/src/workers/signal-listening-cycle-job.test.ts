@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import Anthropic from "@anthropic-ai/sdk";
 import type { SignalListeningCycleV1, SignalListeningRoundV1 } from "@noisia/db";
 import { signalListeningBaseConfigurationV1, signalListeningReviewCostMicroUsdV1, signalListeningReviewPromptV1, signalListeningUnderFloorTopicsV1,
   SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
-import { createSonnetListeningReviewerV1, ListeningReviewErrorV1, placeListeningOrphansV1, signalListeningCycleErrorCodeV1, signalListeningCycleWaitsForConnectionV1,
+import { createSonnetListeningReviewerV1, ListeningReviewErrorV1, placeListeningOrphansV1, signalListeningCycleErrorCodeV1, signalListeningCycleErrorDetailV1,
+  signalListeningCycleWaitsForConnectionV1,
   startSignalListeningCycleDrainerV1,
   stepSignalListeningCycleV1, type ListeningReviewerV1 } from "./signal-listening-cycle-job";
 
@@ -460,7 +462,7 @@ test("a loop that finds no free database connection is let go and taken again la
   assert.deepEqual(waiting.warned, ["[listening-cycle] c1 waits: no database connection"]);
   const broken = await drainOnce(new Error("Connection terminated unexpectedly"));
   assert.deepEqual({ released: broken.released, finished: broken.finished }, { released: 0, finished: 1 });
-  assert.deepEqual(broken.warned, ["[listening-cycle] c1 failed: listening_cycle_database_unavailable"]);
+  assert.deepEqual(broken.warned, ["[listening-cycle] c1 failed: listening_cycle_database_unavailable (Error: Connection terminated unexpectedly)"]);
   assert.equal(broken.code, "listening_cycle_database_unavailable");
 });
 
@@ -479,4 +481,37 @@ test("a loop that ends on an error of the database is kept with a code that says
   assert.equal(from("duplicate key value violates unique constraint", "23505"), "listening_cycle_failed");
   assert.equal(from("Cannot read properties of undefined"), "listening_cycle_failed");
   assert.equal(signalListeningCycleErrorCodeV1("listening_cycle_lease_lost"), "listening_cycle_failed");
+});
+
+const refused = (status: number, type: string, message: string) => Anthropic.APIError.generate(status, { type: "error", error: { type, message } }, undefined, new Headers());
+
+test("a loop the model's provider refused is kept with the status it answered, and the log says what the provider said", async () => {
+  for (const [status, type] of [[400, "invalid_request_error"], [401, "authentication_error"], [403, "permission_error"], [429, "rate_limit_error"], [529, "overloaded_error"]] as Array<[number, string]>) {
+    assert.equal(signalListeningCycleErrorCodeV1(refused(status, type, "no")), `listening_review_http_${status}`);
+  }
+  // A request that never reached the provider has no status to name.
+  assert.equal(signalListeningCycleErrorCodeV1(new Anthropic.APIConnectionError({ message: "Connection error." })), "listening_review_unreachable");
+  // What the review raised itself keeps its own code.
+  assert.equal(signalListeningCycleErrorCodeV1(new ListeningReviewErrorV1("listening_review_truncated")), "listening_review_truncated");
+  const ended = await drainOnce(refused(401, "authentication_error", "invalid x-api-key"));
+  assert.deepEqual({ released: ended.released, finished: ended.finished, code: ended.code }, { released: 0, finished: 1, code: "listening_review_http_401" });
+  assert.equal(ended.warned.length, 1);
+  assert.match(ended.warned[0]!, /^\[listening-cycle\] c1 failed: listening_review_http_401 \(AuthenticationError: 401 .*authentication_error.*invalid x-api-key/u);
+});
+
+test("the log names the cause of an error without repeating text the loop was working on", () => {
+  assert.equal(signalListeningCycleErrorDetailV1(Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" })),
+    "Error 57014: canceling statement due to statement timeout");
+  assert.equal(signalListeningCycleErrorDetailV1(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" })), "Error ECONNRESET: read ECONNRESET");
+  assert.equal(signalListeningCycleErrorDetailV1(new Error("timeout exceeded when trying to connect")), "Error: timeout exceeded when trying to connect");
+  assert.equal(signalListeningCycleErrorDetailV1(new Error("listening_cycle_lease_lost")), "Error");
+  // An error of the code itself may quote what it was reading: only its kind and where it was raised are logged.
+  const quoted = signalListeningCycleErrorDetailV1(new SyntaxError('Unexpected token in "a mention somebody wrote about the brand"'));
+  assert.match(quoted, /^SyntaxError .*signal-listening-cycle-job\.test\.ts:\d+$/u);
+  assert.equal(quoted.includes("somebody"), false);
+  assert.equal(quoted.includes("/"), false, "no folder of the machine");
+  // A long answer of the provider is cut, on one line.
+  const long = signalListeningCycleErrorDetailV1(refused(400, "invalid_request_error", `prompt is too long\n${"x".repeat(900)}`));
+  assert.ok(long.length <= 300 && !long.includes("\n") && long.startsWith("BadRequestError: 400 "));
+  assert.equal(signalListeningCycleErrorDetailV1("text"), "string");
 });
