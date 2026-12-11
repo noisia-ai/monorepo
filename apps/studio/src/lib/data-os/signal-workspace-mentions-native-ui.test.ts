@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
 import { signalMentionCountryChoicesV1 } from "../../components/signal-v2/signal-mention-attribute-choice";
-import { SignalV2Mentions, nativeMentionQueryParams, type SignalMentionsViewData } from "../../components/signal-v2/SignalV2Mentions";
+import { SignalV2Mentions, nativeMentionQueryParams, signalMentionsTotalNoteV1, type SignalMentionsViewData } from "../../components/signal-v2/SignalV2Mentions";
 import { splitNativeMentionsFocusQuery } from "../../components/signal-v2/native-mentions-navigation";
 
 Object.assign(globalThis, { React });
@@ -145,4 +145,21 @@ test("the country filter lists the countries of the map, then «no country», an
   assert.deepEqual(signalMentionCountryChoicesV1([], "CL"), ["CL"]);
   assert.deepEqual(signalMentionCountryChoicesV1(["MX"], "none"), ["MX", "none"]);
   assert.deepEqual(signalMentionCountryChoicesV1(["MX", "CL"], "CL"), ["MX", "CL"]);
+});
+
+test("the list says why its total differs from the other pages, and never calls a classified brand pending", async () => {
+  const filters = data.native!.filters;
+  // A brand served from a map is classified: read for all its content the list also holds advertising and hashtag-only posts.
+  assert.equal(signalMentionsTotalNoteV1({ served_from_map: true, filters, classification_state: "pending" }), "allContent");
+  assert.equal(signalMentionsTotalNoteV1({ served_from_map: true, filters: { ...filters, conversation_segment: "all" }, classification_state: "pending" }), "allContent");
+  // Read for one segment it counts what the other pages count: there is nothing to explain.
+  assert.equal(signalMentionsTotalNoteV1({ served_from_map: true, filters: { ...filters, conversation_segment: "conversation" } }), null);
+  // Any other brand keeps the line it had.
+  assert.equal(signalMentionsTotalNoteV1({ filters, classification_state: "pending" }), "pendingTopics");
+  assert.equal(signalMentionsTotalNoteV1({ served_from_map: false, filters }), "unassigned");
+  for (const locale of ["es-MX", "en-US"]) {
+    const html = await render(locale, { ...data, native: { ...data.native!, source: "workspace_imported", classification_state: "pending", served_from_map: true } as never });
+    assert.ok(html.includes(locale === "es-MX" ? "también la publicidad y las publicaciones de sólo hashtags" : "advertising and hashtag-only posts too"));
+    assert.ok(!html.includes(locale === "es-MX" ? "todavía no tienen tópico" : "have no topic yet"));
+  }
 });

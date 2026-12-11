@@ -1,7 +1,8 @@
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { signalListeningHiddenTopicV1, signalListeningMapShownV1, signalListeningThemeScopeV1 } from "../../components/signal-v2/SignalListeningMap";
+import { signalListeningHiddenTopicV1, signalListeningMapShownV1, signalListeningThemeScopeV1, signalReviewedTopicsBelowV1 } from "../../components/signal-v2/SignalListeningMap";
+import { listeningMapForReaderV1 } from "./signal-listening-api";
 
 const inside = { out_of_subject: null };
 const person = { out_of_subject: { by: "person" as const } };
@@ -73,7 +74,43 @@ test("the map and the mentions of a topic are read for the country and the relev
     const source = await readFile(new URL(`../../app/api/data-os/signal/[workspaceId]/listening/map/${route}`, import.meta.url), "utf8");
     assert.match(source, /signalListeningAttributesV1\(query\)/, route);
     assert.match(source, /"country", "focus"\]\.includes\(name\)/, route);
-    assert.match(source, /segment, attributes \}\)\)/, route);
+    assert.match(source, /segment, attributes \}\)/, route);
     assert.match(source, /!attributes/, route);
   }
+});
+
+test("the earlier list is never taken for the map, and a client of a brand served from a map never reads it", () => {
+  const below = (state: "loading" | "shown" | "absent", reviewed: boolean, clientView: boolean, servedFromMap: boolean) =>
+    signalReviewedTopicsBelowV1({ state, reviewed, clientView, servedFromMap });
+  // While the map is being read a line says so and the earlier list is not on screen: folded for the team, absent for a client.
+  for (const served of [true, false]) {
+    assert.equal(below("loading", false, false, served), "loadingFolded");
+    assert.equal(below("loading", false, true, served), "loading");
+  }
+  // The team: folded under a reviewed map, open when the map was not reviewed or is not there.
+  assert.equal(below("shown", true, false, true), "folded");
+  assert.equal(below("shown", false, false, true), "open");
+  assert.equal(below("absent", false, false, true), "open");
+  // A client of a brand served from a map: nothing under the map, and a plain line when there is no map yet.
+  assert.equal(below("shown", true, true, true), "none");
+  assert.equal(below("shown", false, true, true), "none");
+  assert.equal(below("absent", false, true, true), "notReady");
+  // A brand that is not served from a map keeps the list it always had, for a client too.
+  assert.equal(below("absent", false, true, false), "open");
+  assert.equal(below("shown", true, true, false), "none");
+});
+
+test("the map's own quality marks leave the server only for the team", async () => {
+  const map = { cycle_id: "c", themes: [{ theme_key: "t", topics: [
+    { topic_key: "a", mentions: 10, probable_mentions: 4, under_floor: { judged: 5, yes: 1, measured_in_round: 2 } },
+    { topic_key: "b", mentions: 3, probable_mentions: 0 }] }] };
+  assert.equal(listeningMapForReaderV1(map, true), map, "the team reads it as it came");
+  const reader = listeningMapForReaderV1(map, false);
+  assert.deepEqual(reader.themes[0]!.topics, [{ topic_key: "a", mentions: 10, probable_mentions: 0 }, { topic_key: "b", mentions: 3, probable_mentions: 0 }]);
+  assert.equal(reader.cycle_id, "c");
+  assert.equal(map.themes[0]!.topics[0]!.probable_mentions, 4, "what was read is not changed");
+  const root = "../../app/api/data-os/signal/[workspaceId]/listening/map";
+  assert.ok((await readFile(new URL(`${root}/route.ts`, import.meta.url), "utf8")).includes("readsConsumerSignalV1(loaded.session.appUser)));"));
+  assert.ok((await readFile(new URL(`${root}/mentions/route.ts`, import.meta.url), "utf8"))
+    .includes(`if (level === "probable" && !readsConsumerSignalV1(loaded.session.appUser)) return topicResponse({ error: "listening_mentions_unavailable" }, 404);`));
 });

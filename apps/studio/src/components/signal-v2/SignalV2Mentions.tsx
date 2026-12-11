@@ -78,6 +78,8 @@ export type SignalNativeMentionsMetadata = {
     country_choice?: string; focus_choice?: string };
   /** Set when the brand has a map the two per-mention filters can be read from. */
   mention_attributes?: { category_focus_asked: boolean; current: boolean } | null;
+  /** True when the brand is served from a map: its mentions are classified, and the other pages read that map. */
+  served_from_map?: boolean;
   sort_direction: "asc" | "desc";
   metric_denominator: number;
   evidence_visible_total: number;
@@ -437,7 +439,9 @@ export function SignalV2Mentions({
 
       {native ? <div className="signal-v2-mentions-native-summary" role="status">
         <p>{t("mentions.native.counts", { metrics: native.metric_denominator })}</p>
-        <p>{t(native.classification_state === "pending" ? "mentions.native.pendingTopics" : "mentions.native.unassigned")}</p>
+        {/* Why this total can differ from the other pages. A brand served from a map has its mentions classified: the
+            difference is that this list holds every kind of content, and the other pages show the conversation only. */}
+        {signalMentionsTotalNoteV1(native) ? <p>{t(`mentions.native.${signalMentionsTotalNoteV1(native)}`)}</p> : null}
         {native.withheld_evidence_count > 0 ? <p>{t("mentions.native.withheld", { count: native.withheld_evidence_count })}</p> : null}
         {native.integrity_withheld_count > 0 ? <p>{t("mentions.native.integrity", { count: native.integrity_withheld_count })}</p> : null}
         {native.is_processing ? <p>{t("mentions.native.processing")}</p> : null}
@@ -1053,6 +1057,17 @@ function selectionFromData(data: SignalMentionsViewData, searchQuery: string): S
     dimensions: data.filter.dimensions,
     searchQuery
   };
+}
+
+/**
+ * The line that says why the list's total can differ from Monitoring and Topics, or null when it does not. A brand
+ * served from a map is classified, so nothing is «pending»: read for all its content the list also holds advertising
+ * and hashtag-only posts; read for one segment it counts what the other pages count. Any other brand keeps its line.
+ */
+export function signalMentionsTotalNoteV1(native: Pick<SignalNativeMentionsMetadata, "served_from_map" | "filters"> & { classification_state?: string }):
+  "allContent" | "pendingTopics" | "unassigned" | null {
+  if (native.served_from_map) return !native.filters.conversation_segment || native.filters.conversation_segment === "all" ? "allContent" : null;
+  return native.classification_state === "pending" ? "pendingTopics" : "unassigned";
 }
 
 export function nativeMentionQueryParams(data: SignalMentionsViewData, overrides?: Partial<SignalNativeMentionsMetadata["filters"]>) {
