@@ -207,7 +207,7 @@ test("the base of a count says what left, what stayed unsure and what nobody cou
   ] });
   assert.deepEqual(base.leaving_roots, ["root-02", "root-03"]);
   assert.deepEqual(base.universe, { base: "category_not_passing", exclusion: { "article:long": 0.9 }, exclusion_skipped: {}, activation_digest: "sha256:activation",
-    category_roots: 9, about_roots: 2, passing_roots: 1, other_sense_roots: 1, unsure_roots: 4, stale_roots: 0, unknown_roots: 1,
+    category_roots: 9, about_roots: 2, passing_roots: 1, other_sense_roots: 1, unsure_roots: 4, stale_roots: 0, unknown_roots: 1, unanswered_roots: 0,
     near_line: { within: 0.05, roots: 2 }, base_roots: 7, unknown_share: 1 / 7, unknown_flag: true, leaving_digest: signalCategoryLeavingDigestV1(["root-03", "root-02"]) });
   // The digest is of the mentions that left, in any order; another list is another digest, and an empty one has its own.
   assert.match(base.universe.leaving_digest, /^sha256:[0-9a-f]{64}$/u);
@@ -242,4 +242,30 @@ test("a line is applied only when every mention of its kind is labelled for what
     mentions: [...labelled, mention(5, "comment", "passing", 0.85, short), mention(6, "comment", null, null, { long: false, current: false })] });
   assert.deepEqual([two.leaving_roots, two.universe.exclusion, two.universe.exclusion_skipped],
     [["root-01"], { "article:long": 0.9 }, { tweet: { reason: "no_evidence" }, comment: { reason: "incomplete_coverage", missing: 1 } }]);
+});
+
+test("a mention the classifier could not answer stays in sight and does not hold back the line of its kind", () => {
+  // Tweets with their line: one about the category, two in passing over the line, one under it, and three long ones the
+  // classifier failed on every attempt, so they have no label at all.
+  const tweets = [mention(1, "tweet", "about", 0.98, short), mention(2, "tweet", "passing", 0.97, short), mention(3, "tweet", "passing", 0.93, now), mention(4, "tweet", "passing", 0.7, short),
+    mention(5, "tweet", null, null, { long: true, current: false }), mention(6, "tweet", null, null, { long: true, current: false }), mention(7, "tweet", null, null, { long: true, current: false })];
+  // Before any pass over the whole category finished, nobody knows whether they were asked: the kind waits, as it did.
+  const waiting = signalCategoryBaseV1({ lines: lines({ tweet: 0.9 }), mentions: tweets });
+  assert.deepEqual([waiting.leaving_roots, waiting.universe.exclusion, waiting.universe.exclusion_skipped, waiting.universe.unanswered_roots],
+    [[], {}, { tweet: { reason: "incomplete_coverage", missing: 3 } }, 0]);
+  // After one, they are what the classifier could not answer: the line is applied, and they stay in the base, counted.
+  const asked = signalCategoryBaseV1({ lines: lines({ tweet: 0.9 }), mentions: tweets, asked_whole: true });
+  assert.deepEqual([asked.leaving_roots, asked.universe.exclusion, asked.universe.exclusion_skipped], [["root-02", "root-03"], { tweet: 0.9 }, {}]);
+  assert.deepEqual([asked.universe.base, asked.universe.category_roots, asked.universe.base_roots, asked.universe.unknown_roots, asked.universe.unanswered_roots, asked.universe.unsure_roots],
+    ["category_not_passing", 7, 5, 3, 3, 1]);
+  assert.equal(["root-05", "root-06", "root-07"].some(root => asked.leaving_roots.includes(root)), false, "none of them leaves");
+  // More than two in a hundred of the base without a label is still said aloud.
+  assert.equal(asked.universe.unknown_flag, true);
+  // A label given for another reading is not «could not answer»: its text changed, and the next pass will ask it again.
+  const revised = signalCategoryBaseV1({ lines: lines({ tweet: 0.9 }), mentions: [...tweets.slice(0, 4), mention(5, "tweet", "passing", 0.99, { long: true, current: false })], asked_whole: true });
+  assert.deepEqual([revised.leaving_roots, revised.universe.exclusion_skipped, revised.universe.stale_roots, revised.universe.unanswered_roots],
+    [[], { tweet: { reason: "incomplete_coverage", missing: 1 } }, 1, 0]);
+  // With no line turned on the count still says how many the classifier could not answer.
+  const off = signalCategoryBaseV1({ lines: { lines: {}, skipped: {}, activation_digest: null }, mentions: [mention(1, "tweet", "about", 0.9), mention(2, "tweet", null, null)], asked_whole: true });
+  assert.deepEqual([off.universe.base, off.universe.unknown_roots, off.universe.unanswered_roots, off.leaving_roots], ["category", 1, 1, []]);
 });
