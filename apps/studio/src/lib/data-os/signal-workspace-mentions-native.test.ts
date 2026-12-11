@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { SignalWorkspaceMentionsPageV1, SignalWorkspaceImportedMentionsPageV1 } from "@noisia/db";
 import { loadNativeSignalMentionsV1, nativeMentionsErrorResponseV1,
-  nativeMentionsQueryV1, nativeMentionsViewDataV1 } from "./signal-workspace-mentions-native";
+  nativeMentionAttributeChoiceV1, nativeMentionsQueryV1, nativeMentionsViewDataV1 } from "./signal-workspace-mentions-native";
 
 const workspace = "10000000-0000-0000-0000-000000000001", actor = "10000000-0000-0000-0000-000000000002";
 const mention = "10000000-0000-0000-0000-000000000003", digest = `sha256:${"a".repeat(64)}`;
@@ -21,12 +21,44 @@ function page(): SignalWorkspaceMentionsPageV1 {
 
 test("native dates, literal search and repeated platforms preserve their exact meaning", () => {
   assert.deepEqual(nativeMentionsQueryV1(new URLSearchParams("start=2026-01-01&end=2026-09-01&q=50%25_off&platform=web&platform=x&platform=web&direction=asc")), {
-    date_from: "2026-01-01", date_to: "2026-09-01", search_query: "50%_off", platforms: ["web", "x"],
+    date_from: "2026-01-01", date_to: "2026-09-01", with_attributes: true, category_focus: ["about", "undetermined"], search_query: "50%_off", platforms: ["web", "x"],
     sort_direction: "asc", limit: 50
   });
-  assert.deepEqual(nativeMentionsQueryV1(new URLSearchParams()), { platforms: [], sort_direction: "desc", limit: 50 });
+  assert.deepEqual(nativeMentionsQueryV1(new URLSearchParams()), { with_attributes: true, category_focus: ["about", "undetermined"], platforms: [], sort_direction: "desc", limit: 50 });
   assert.deepEqual(nativeMentionsQueryV1(new URLSearchParams("timezone=America/Mexico_City")),
-    { platforms: [], sort_direction: "desc", limit: 50 });
+    { with_attributes: true, category_focus: ["about", "undetermined"], platforms: [], sort_direction: "desc", limit: 50 });
+});
+
+test("the list leaves out what is in passing or in another sense by default, and a person can ask for anything else", () => {
+  const query = (text: string) => nativeMentionsQueryV1(new URLSearchParams(text));
+  // What has no label yet stays in the default, so a brand whose pass has not run still shows every mention.
+  assert.deepEqual(query("").category_focus, ["about", "undetermined"]);
+  assert.equal(query("focus=all").category_focus, undefined);
+  for (const label of ["about", "passing", "other_sense", "undetermined"]) assert.deepEqual(query(`focus=${label}`).category_focus, [label]);
+  // A mention opened by its id is shown whatever its label.
+  assert.equal(query(`mention=${mention}`).category_focus, undefined);
+  assert.deepEqual(query(`mention=${mention}&focus=passing`).category_focus, ["passing"]);
+  // The country is one code, read in upper case, or «no country».
+  assert.equal(query("").countries, undefined);
+  assert.deepEqual(query("country=mx").countries, ["MX"]);
+  assert.deepEqual(query("country=none").countries, [""]);
+  for (const bad of ["country=", "country=M", "country=MEXICO", "country=M1", "country=MX&country=CL", "focus=", "focus=todo", "focus=about&focus=passing"])
+    assert.throws(() => query(bad), { status: 422 }, bad);
+  assert.deepEqual(nativeMentionAttributeChoiceV1(new URLSearchParams("")), { country_choice: "", focus_choice: "default" });
+  assert.deepEqual(nativeMentionAttributeChoiceV1(new URLSearchParams("country=mx&focus=all")), { country_choice: "MX", focus_choice: "all" });
+  assert.deepEqual(nativeMentionAttributeChoiceV1(new URLSearchParams("country=none&focus=passing")), { country_choice: "none", focus_choice: "passing" });
+});
+
+test("the view keeps what the person chose and says whether the brand can filter by mention", () => {
+  const plain = nativeMentionsViewDataV1(page(), 50);
+  assert.equal(plain.native.filters.country_choice, "");
+  assert.equal(plain.native.filters.focus_choice, "default");
+  assert.equal(plain.native.mention_attributes, null);
+  const chosen = nativeMentionsViewDataV1({ ...page(), mention_attributes: { category_focus_asked: false, current: true } }, 50, undefined, null, "UTC",
+    { country_choice: "MX", focus_choice: "all" });
+  assert.equal(chosen.native.filters.country_choice, "MX");
+  assert.equal(chosen.native.filters.focus_choice, "all");
+  assert.deepEqual(chosen.native.mention_attributes, { category_focus_asked: false, current: true });
 });
 test("mention entry preserves the exact conversation segment without broadening old all-content requests", () => {
   for (const segment of ["all", "conversation", "advertising", "hashtags"]) {
@@ -56,7 +88,7 @@ test("paging and focus pass only the server-authorized caller with the exact nat
   const read = async (args: unknown) => { seen = args; return page(); };
   const result = await loadNativeSignalMentionsV1(scope,
     new URLSearchParams(`mention=${mention}&scope_digest=${digest}&view=all_conversations&limit=25`), { read });
-  assert.deepEqual(seen, { ...scope, timezone: "UTC", platforms: [], sort_direction: "desc", limit: 25,
+  assert.deepEqual(seen, { ...scope, timezone: "UTC", with_attributes: true, platforms: [], sort_direction: "desc", limit: 25,
     expected_scope_digest: digest, focus_mention_id: mention });
   assert.equal(result?.record?.subject_id, mention);
   assert.equal(result?.native.generation_id, "generation");

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mfpIntent } from "./mfp-ui-state";
 import type { SignalListeningStateV1 } from "@noisia/db";
+import { signalListeningAttributesV1 } from "./signal-listening-api";
 import { clientListeningStateV1, isSignalListeningEnabled, listeningKeyFromLabelV1, listeningMapEditSchemaV1, listeningRunInputSchemaV1, listeningSaveInputSchemaV1,
   readsWholeListeningSetup } from "./signal-listening-api";
 import { studyCreateInputSchemaV1, studyNamesFromTextV1, studyPromotionInputSchemaV1 } from "./signal-study-api";
@@ -136,4 +137,18 @@ test("leaving a topic or a theme outside the subject, and bringing it back, are 
     { operation: "set_theme_scope", theme_key: "markets", outside: true, reason: "x".repeat(401) },
     { operation: "set_theme_scope", theme_key: "markets", outside: true, workspace_id: "injected" },
   ]) assert.equal(listeningMapEditSchemaV1.safeParse(refused).success, false, JSON.stringify(refused));
+});
+
+test("the topic map takes the country and the relevance a page's control writes, and by default passes nothing", () => {
+  const read = (text: string) => signalListeningAttributesV1(new URLSearchParams(text));
+  // Without `focus` the readers apply their own default: everything but what is in passing or in another sense.
+  assert.deepEqual(read(""), {});
+  assert.deepEqual(read("start=2026-09-01&segment=conversation"), {});
+  // «Everything» names the four labels, which hides nothing.
+  assert.deepEqual(read("focus=all"), { category_focus: ["about", "passing", "other_sense", "undetermined"] });
+  assert.deepEqual(read("focus=passing"), { category_focus: ["passing"] });
+  assert.deepEqual(read("country=mx"), { countries: ["MX"] });
+  assert.deepEqual(read("country=none&focus=undetermined"), { countries: [""], category_focus: ["undetermined"] });
+  for (const bad of ["country=", "country=M", "country=MEXICO", "country=M1", "country=MX&country=CL", "focus=", "focus=todo", "focus=about&focus=passing"])
+    assert.equal(read(bad), null, bad);
 });

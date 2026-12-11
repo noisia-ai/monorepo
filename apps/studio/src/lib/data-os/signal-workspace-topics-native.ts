@@ -9,8 +9,11 @@ import type { TopicSignalSelectionV1 } from "./signal-topic-selection-ui";
 import type { SignalConversationSegmentV1 } from "@noisia/query-engine";
 
 type ActorScope = { workspace_id: string; actor_user_id: string; timezone?: string };
+const NATIVE_CATEGORY_FOCUS = ["about", "passing", "other_sense", "undetermined"] as const;
+type NativeCategoryFocus = typeof NATIVE_CATEGORY_FOCUS[number];
 export function nativeTopicsQueryV1(params: URLSearchParams) {
-  const allowed = new Set(["conversation_segment", "view", "date_from", "date_to", "start", "end", "timezone", "granularity", "compare", "cursor", "scope_digest", "limit"]);
+  const allowed = new Set(["conversation_segment", "view", "date_from", "date_to", "start", "end", "timezone", "granularity", "compare", "cursor", "scope_digest", "limit",
+    "country", "focus"]);
   if ([...params.keys()].some(key => !allowed.has(key))
     || (params.has("granularity") && params.get("granularity") !== "day") || (params.has("compare") && params.get("compare") !== "none")) {
     throw Object.assign(new Error("Only the supported date filters can be applied to native Topics"), { code: "workspace_topic_filter_unsupported", status: 422 });
@@ -31,8 +34,17 @@ export function nativeTopicsQueryV1(params: URLSearchParams) {
   const segment = params.get("conversation_segment");
   if (segment !== null && !["all","conversation","advertising","hashtags"].includes(segment))
     throw Object.assign(new Error("Invalid conversation segment"), {code:"workspace_topic_filter_invalid",status:422});
+  const country = params.get("country"), focus = params.get("focus");
+  if (country !== null && country !== "none" && !/^[A-Za-z]{2,3}$/u.test(country)
+    || focus !== null && focus !== "all" && !(NATIVE_CATEGORY_FOCUS as readonly string[]).includes(focus))
+    throw Object.assign(new Error("Invalid mention filter"), { code: "workspace_topic_filter_invalid", status: 422 });
+  // By default a page leaves out what only names the category in passing or in another sense, and keeps what has no
+  // label yet; `focus=all` asks for everything. Every reading of the same page sends the same two filters, so the
+  // overview, a topic's detail and its evidence count the same mentions. A brand that is not served from a map ignores them.
+  const category_focus: NativeCategoryFocus[] | undefined = focus === "all" ? undefined : focus ? [focus as NativeCategoryFocus] : ["about", "undetermined"];
   return { ...(date_from ? { date_from } : {}), ...(date_to ? { date_to } : {}),
-    ...(segment ? {conversation_segment:segment as SignalConversationSegmentV1} : {}) };
+    ...(segment ? {conversation_segment:segment as SignalConversationSegmentV1} : {}),
+    ...(country ? { countries: [country === "none" ? "" : country.toUpperCase()] } : {}), ...(category_focus ? { category_focus } : {}) };
 }
 export const nativeTopicsViewV1 = (params: URLSearchParams) => !params.has("view") || params.get("view") === "all_conversations";
 export async function loadNativeSignalTopicsV1(scope: ActorScope & { imported_fallback?: boolean }, params = new URLSearchParams()) {

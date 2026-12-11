@@ -1,0 +1,51 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+
+import { SIGNAL_FOCUS_CHOICES_V1, signalMentionCountryChoicesV1 } from "./signal-mention-attribute-choice";
+
+type Options = { countries: string[]; category_focus_asked: boolean; current: boolean };
+
+function countryName(code: string, locale: string) {
+  try { return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code; } catch { return code; }
+}
+
+/**
+ * The two per-mention filters of a page: the country a mention is placed in and whether it is about the category.
+ * What they can offer is read once, apart from the page, from what is kept for the map the brand is served from. A
+ * brand with nothing kept gets no control. The page decides what a choice reloads; nothing is filtered here.
+ */
+export function SignalMentionAttributeFilters({ workspaceId, country, focus, disabled = false, onChange }: {
+  workspaceId: string;
+  /** What the page was read with: a country code, `none` or nothing; and one of the relevance choices. */
+  country: string; focus: string; disabled?: boolean;
+  onChange: (choice: { country?: string; focus?: string }) => void;
+}) {
+  const t = useTranslations("SignalV2.attributeFilters"), locale = useLocale();
+  const [options, setOptions] = useState<Options | null>(null);
+  useEffect(() => {
+    setOptions(null);
+    const controller = new AbortController();
+    void fetch(`/api/data-os/signal/${encodeURIComponent(workspaceId)}/mentions/attributes`, { cache: "no-store", signal: controller.signal }).then(async response => {
+      const body = response.ok ? await response.json() as { options: Options | null } : null;
+      if (body?.options) setOptions(body.options);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [workspaceId]);
+  // Until the options arrive the controls show only what was already chosen; with nothing chosen and nothing kept, nothing.
+  if (!options && !country && (focus === "default" || focus === "all")) return null;
+  return <div className="signal-v2-attribute-filters">
+    <label className="signal-v2-filter"><span>{t("countryLabel")}</span>
+      <select aria-label={t("countryLabel")} value={country} disabled={disabled} onChange={event => onChange({ country: event.target.value })}>
+        <option value="">{t("allCountries")}</option>
+        {signalMentionCountryChoicesV1(options?.countries ?? [], country).map(value =>
+          <option key={value} value={value}>{value === "none" ? t("noCountry") : countryName(value, locale)}</option>)}
+      </select></label>
+    <label className="signal-v2-filter"><span>{t("focusLabel")}</span>
+      <select aria-label={t("focusLabel")} value={focus} disabled={disabled} onChange={event => onChange({ focus: event.target.value })}>
+        {SIGNAL_FOCUS_CHOICES_V1.map(value => <option key={value} value={value}>{t(`focus.${value}`)}</option>)}
+      </select></label>
+    {options ? <small role="note">{t(!options.category_focus_asked ? "focusNotAsked" : !options.current ? "behind" : "focusDefaultHelp")}</small> : null}
+  </div>;
+}

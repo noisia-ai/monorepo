@@ -4,6 +4,7 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
+import { signalMentionCountryChoicesV1 } from "../../components/signal-v2/signal-mention-attribute-choice";
 import { SignalV2Mentions, nativeMentionQueryParams, type SignalMentionsViewData } from "../../components/signal-v2/SignalV2Mentions";
 import { splitNativeMentionsFocusQuery } from "../../components/signal-v2/native-mentions-navigation";
 
@@ -109,3 +110,39 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.doesNotMatch(html, /Noise|1970|signal-v2-mentions-table__sentiment/);
   });
 }
+
+for (const locale of ["es-MX", "en-US"]) test(`${locale}: country and relevance are offered only to a brand that has a map to read them from`, async () => {
+  const es = locale === "es-MX";
+  const chosen = { ...data.native!.filters, country_choice: "MX", focus_choice: "passing" };
+  // Without anything kept for a map the list has no such control, whatever the address says.
+  const without = await render(locale, { ...data, native: { ...data.native!, filters: chosen } });
+  assert.doesNotMatch(without, /signal-v2-attribute-filters/);
+  const offered = await render(locale, { ...data, native: { ...data.native!, mention_attributes: { category_focus_asked: false, current: true }, filters: chosen } });
+  assert.match(offered, /signal-v2-attribute-filters/);
+  assert.match(offered, new RegExp(`<select aria-label="${es ? "País" : "Country"}">`));
+  assert.match(offered, new RegExp(`<select aria-label="${es ? "Relevancia" : "Relevance"}">`));
+  // What was chosen stays in its control before the options arrive: the country by its name in the page's language.
+  assert.match(offered, /<option value="MX" selected="">M[ée]xico<\/option>/);
+  assert.match(offered, new RegExp(`<option value="passing" selected="">${es ? "Sólo lo de paso" : "Only in passing"}</option>`));
+  assert.ok(offered.includes(es ? "Lo que trata de la categoría" : "About the category"));
+});
+
+test("the person's choice travels in the address of every page of the list", () => {
+  const chosen = { ...data, native: { ...data.native!, filters: { ...data.native!.filters, country_choice: "none", focus_choice: "passing" } } };
+  const params = nativeMentionQueryParams(chosen);
+  assert.equal(params.get("country"), "none"); assert.equal(params.get("focus"), "passing");
+  // The default is the absence of the parameter, and a new choice replaces the old one.
+  const plain = nativeMentionQueryParams(data);
+  assert.equal(plain.has("country"), false); assert.equal(plain.has("focus"), false);
+  const changed = nativeMentionQueryParams(chosen, { country_choice: "", focus_choice: "default" });
+  assert.equal(changed.has("country"), false); assert.equal(changed.has("focus"), false);
+  assert.equal(nativeMentionQueryParams(data, { country_choice: "CL", focus_choice: "all" }).toString().includes("country=CL&focus=all"), true);
+});
+
+test("the country filter lists the countries of the map, then «no country», and never loses the one chosen", () => {
+  assert.deepEqual(signalMentionCountryChoicesV1(["MX", "", "ES"], ""), ["MX", "ES", "none"]);
+  assert.deepEqual(signalMentionCountryChoicesV1(["MX"], ""), ["MX"]);
+  assert.deepEqual(signalMentionCountryChoicesV1([], "CL"), ["CL"]);
+  assert.deepEqual(signalMentionCountryChoicesV1(["MX"], "none"), ["MX", "none"]);
+  assert.deepEqual(signalMentionCountryChoicesV1(["MX", "CL"], "CL"), ["MX", "CL"]);
+});

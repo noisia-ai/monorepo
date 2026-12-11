@@ -9,6 +9,8 @@ import type { SignalFilterV1, SignalWorkspaceOverviewV1, SignalWorkspaceImported
 import { localizedSignalTopic } from "./signal-topic-localization";
 import { SignalV2ModuleHeader } from "./SignalV2ModuleHeader";
 import { SignalFinishedStudies } from "./SignalFinishedStudies";
+import { SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
+import { setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1 } from "./signal-mention-attribute-choice";
 import { SignalReviewedTopics } from "./SignalListeningMap";
 import { SignalAnalyticsFilter, type SignalAnalyticsFilterSelection } from "./SignalAnalyticsFilter";
 import { SignalDataScopeFilter } from "./SignalDataScopeFilter";
@@ -56,7 +58,9 @@ type WorkspaceTopicsProps = {
   data: ComputedTopics; loading: boolean; manageTopicsHref: string | null;
   onApplyFilter: (selection: SignalAnalyticsFilterSelection) => Promise<boolean>;
   onRefresh?: () => Promise<boolean>;
-  onConversationSegment?: (segment: ConversationSegment) => Promise<boolean>; surface?: "summary" | "topics" | "consumers"; onOpenTopics?: () => void; refreshFailed?: boolean;
+  onConversationSegment?: (segment: ConversationSegment) => Promise<boolean>;
+  /** Reads the page again for another country or another relevance. Without it the two filters are not offered. */
+  onAttributeChoice?: (choice: { country?: string; focus?: string }) => Promise<boolean>; surface?: "summary" | "topics" | "consumers"; onOpenTopics?: () => void; refreshFailed?: boolean;
   onOpenMention?: (mentionId: string) => void;
   /** False for a client in the single app. The per-mention signal of motivators and barriers stays with the team until it is validated. */
   teamView?: boolean;
@@ -100,7 +104,7 @@ function SignalImportedTopics({ data, loading, manageTopicsHref, onOpenMentions,
   </div>;
 }
 
-function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading, manageTopicsHref, onApplyFilter, onRefresh, onConversationSegment, surface = "topics", onOpenTopics, onOpenMention, onOpenMentions, refreshFailed = false, teamView = true, workspaceTimezone }: WorkspaceTopicsProps) {
+function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading, manageTopicsHref, onApplyFilter, onRefresh, onConversationSegment, onAttributeChoice, surface = "topics", onOpenTopics, onOpenMention, onOpenMentions, refreshFailed = false, teamView = true, workspaceTimezone }: WorkspaceTopicsProps) {
   const t = useTranslations("SignalV2.workspaceTopics"), locale = useLocale();
   const [selectedKey, setSelectedKey] = useState<string | null>(data.terms[0]?.term_key ?? null);
   const [termLimit, setTermLimit] = useState(50);
@@ -150,6 +154,7 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
     const version = ++sequence.current; setReading(true); setError(null);
     const params = new URLSearchParams({ view: "all_conversations", scope_digest: data.scope_digest, limit: "25" });
     if (data.filters.conversation_segment) params.set("conversation_segment", data.filters.conversation_segment);
+    setSignalMentionAttributeParamsV1(params, { countries: data.filters.countries, category_focus: data.filters.category_focus });
     if (data.filters.date_from) params.set("date_from", data.filters.date_from);
     if (data.filters.date_to) params.set("date_to", data.filters.date_to);
     if (cursor) params.set("cursor", cursor);
@@ -187,7 +192,7 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
       if (!controller.signal.aborted && version === sequence.current) setReading(false);
       if (request.current === controller) request.current = null;
     }
-  }, [canReadTerm, data.filters.conversation_segment, data.filters.date_from, data.filters.date_to, data.is_current, data.scope_digest, data.workspace_id, sectionKind, termKey, termGeneration]);
+  }, [canReadTerm, data.filters.conversation_segment, data.filters.date_from, data.filters.date_to, data.filters.countries, data.filters.category_focus, data.is_current, data.scope_digest, data.workspace_id, sectionKind, termKey, termGeneration]);
   useEffect(() => {
     const fence = sequence;
     sequence.current++; request.current?.abort(); setError(null); setReading(false); setDrawer(false);
@@ -251,7 +256,8 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
             {t(`conversationSegment.${segment}`)}
           </option>)}
         </select>
-      </label> : null}{filter ? <SignalAnalyticsFilter boundedToCoverage filter={filter} comparison={{ mode: "none", date_range: null }}
+      </label> : null}{data.population_segments && onAttributeChoice ? <SignalMentionAttributeFilters workspaceId={data.workspace_id} disabled={loading}
+        country={signalCountryChoiceV1(data.filters)} focus={signalFocusChoiceV1(data.filters)} onChange={choice => void onAttributeChoice(choice)} /> : null}{filter ? <SignalAnalyticsFilter boundedToCoverage filter={filter} comparison={{ mode: "none", date_range: null }}
         coverage={{ date_from: data.available_dates.date_from, date_through: data.available_dates.date_to }} loading={loading}
         showComparison={false} onApply={selection => onApplyFilter({ ...selection, comparisonMode: "none", dimensions: {}, searchQuery: "" })} /> : null}
         {dateFrom && dateTo ? <SignalDataScopeFilter brandName={brandName} coverageFrom={dateFrom} coverageThrough={dateTo}
@@ -259,7 +265,7 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
         <button className="signal-v2-filter" type="button" disabled={loading} onClick={() => void refresh()}><ArrowClockwise size={16} />{t("refresh")}</button>
         <span>{t("workspaceTimezone", { timezone: workspaceTimezone })}</span></>} />
     {refreshFailed ? <div className="signal-v2-error" role="alert">{t("refreshError")}</div> : null}
-    <SignalReviewedTopics enabled={surface === "topics"} workspaceId={data.workspace_id} segment={data.filters.conversation_segment} refreshKey={data.observed_at}
+    <SignalReviewedTopics enabled={surface === "topics"} workspaceId={data.workspace_id} segment={data.filters.conversation_segment} filters={data.filters} refreshKey={data.observed_at}
       period={{ date_from: data.filters.date_from, date_to: data.filters.date_to, timezone: data.filters.timezone ?? workspaceTimezone }}>
     {data.consumer_indicators && teamView ? <SignalWorkspaceConsumerIndicators data={data} loading={loading}
       workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention} /> : null}

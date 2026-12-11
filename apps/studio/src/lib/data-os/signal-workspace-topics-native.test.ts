@@ -9,16 +9,30 @@ import type { SignalWorkspaceTopicSelectionStatusV1, SignalWorkspaceCapabilities
 import { nativeTopicsQueryV1, nativeTopicsViewV1, nativeTopicSelectionViewV1 } from "./signal-workspace-topics-native";
 
 test("native dates are inclusive workspace-local inputs and unsupported filters cannot silently widen a query", () => {
-  assert.deepEqual(nativeTopicsQueryV1(new URLSearchParams()), {});
-  assert.deepEqual(nativeTopicsQueryV1(new URLSearchParams("start=2026-09-01&end=2026-09-08&timezone=UTC&compare=none&granularity=day")), { date_from: "2026-09-01", date_to: "2026-09-08" });
-  assert.deepEqual(nativeTopicsQueryV1(new URLSearchParams("start=2026-09-01&end=2026-09-08&timezone=America/Mexico_City")), { date_from: "2026-09-01", date_to: "2026-09-08" });
+  assert.deepEqual(nativeTopicsQueryV1(new URLSearchParams()), { category_focus: ["about", "undetermined"] });
+  assert.deepEqual(nativeTopicsQueryV1(new URLSearchParams("start=2026-09-01&end=2026-09-08&timezone=UTC&compare=none&granularity=day")), { date_from: "2026-09-01", date_to: "2026-09-08", category_focus: ["about", "undetermined"] });
+  assert.deepEqual(nativeTopicsQueryV1(new URLSearchParams("start=2026-09-01&end=2026-09-08&timezone=America/Mexico_City")), { date_from: "2026-09-01", date_to: "2026-09-08", category_focus: ["about", "undetermined"] });
   assert.deepEqual(nativeTopicsQueryV1(new URLSearchParams("start=2026-09-01&end=2026-09-08&timezone=Europe/London")),
-    { date_from: "2026-09-01", date_to: "2026-09-08" }, "URL timezones are metadata only; the server workspace zone drives the query");
+    { date_from: "2026-09-01", date_to: "2026-09-08", category_focus: ["about", "undetermined"] }, "URL timezones are metadata only; the server workspace zone drives the query");
   for (const query of ["start=2026-09-01&start=2026-09-02", "q=delivery", "imported_fallback=true", "dimension.platform=web", "compare=previous_period", "date_from=2026-02-30", "start=", "start=2026-09-10&end=2026-09-01", "start=2026-09-01&date_from=2026-09-02"])
     assert.throws(() => nativeTopicsQueryV1(new URLSearchParams(query)), error => Boolean(error && typeof error === "object" && "status" in error && error.status === 422));
   assert.equal(nativeTopicsViewV1(new URLSearchParams("view=all_conversations")), true);
   assert.equal(nativeTopicsViewV1(new URLSearchParams("view=all-governed")), false);
   assert.equal(nativeTopicsViewV1(new URLSearchParams("view=brand")), false);
+});
+test("every reading of a page asks for the same country and relevance, and by default leaves out only what is in passing", () => {
+  const query = (text: string) => nativeTopicsQueryV1(new URLSearchParams(text));
+  // What has no label yet stays in the default, so a brand whose pass has not run still shows every mention.
+  assert.deepEqual(query("conversation_segment=conversation"), { conversation_segment: "conversation", category_focus: ["about", "undetermined"] });
+  assert.equal(query("focus=all").category_focus, undefined);
+  for (const label of ["about", "passing", "other_sense", "undetermined"]) assert.deepEqual(query(`focus=${label}`).category_focus, [label]);
+  assert.equal(query("").countries, undefined);
+  assert.deepEqual(query("country=mx").countries, ["MX"]);
+  assert.deepEqual(query("country=none&focus=all"), { countries: [""] });
+  // The detail and the evidence of a topic carry the scope of the page they belong to: the filters are read the same way.
+  assert.deepEqual(query(`scope_digest=sha256:${"a".repeat(64)}&limit=25&country=CL&focus=passing`), { countries: ["CL"], category_focus: ["passing"] });
+  for (const bad of ["country=", "country=M", "country=MEXICO", "country=M1", "country=MX&country=CL", "focus=", "focus=todo", "focus=about&focus=passing"])
+    assert.throws(() => query(bad), error => Boolean(error && typeof error === "object" && "status" in error && error.status === 422), bad);
 });
 const hash = `sha256:${"b".repeat(64)}`, scope = { workspace_id: "workspace", actor_user_id: "actor" };
 const selection = { selected: true, definition_digest: hash, definition_revision: 1, generation_id: "old-generation",

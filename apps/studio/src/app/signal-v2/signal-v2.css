@@ -9447,3 +9447,7 @@
 .signal-v2-listening__edit button { padding: 4px 8px; border: 1px solid #c9cccf; border-radius: 8px; background: #fff; font-size: 12px; cursor: pointer; }
 .signal-v2-listening__edit button:disabled { opacity: 0.5; cursor: default; }
 .signal-v2-listening__edit select { max-width: 360px; margin: 0 8px; padding: 4px 8px; border: 1px solid #c9cccf; border-radius: 8px; background: #fff; font-size: 13px; }
+
+/* The two per-mention filters of a page: two selects and one line that says what they can be trusted for. */
+.signal-v2-attribute-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.signal-v2-attribute-filters small { flex-basis: 100%; color: #616161; font-size: 12px; }

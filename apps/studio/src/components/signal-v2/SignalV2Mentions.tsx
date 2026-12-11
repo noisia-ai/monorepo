@@ -1,6 +1,7 @@
 "use client";
 
 import { signalDisplayTextV1 } from "./signal-display-text";
+import { SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
 import {
   ArrowRight,
   ArrowClockwise,
@@ -72,7 +73,11 @@ export type SignalNativeMentionsMetadata = {
   available_platforms?: string[];
   page_cursor?: string | null;
   filters: { date_from: string | null; date_to: string | null; timezone?: string; search_query: string | null; platforms: string[];
-    conversation_segment?: "all" | "conversation" | "advertising" | "hashtags" };
+    conversation_segment?: "all" | "conversation" | "advertising" | "hashtags";
+    /** What the person chose in the two per-mention filters: a country code, `none` or nothing; a label, `all` or `default`. */
+    country_choice?: string; focus_choice?: string };
+  /** Set when the brand has a map the two per-mention filters can be read from. */
+  mention_attributes?: { category_focus_asked: boolean; current: boolean } | null;
   sort_direction: "asc" | "desc";
   metric_denominator: number;
   evidence_visible_total: number;
@@ -582,6 +587,11 @@ export function SignalV2Mentions({
             aria-label={t("mentions.native.removePlatform", { platform: value })}>{value} ×</button>)}
         </div> : null}
 
+        {native?.mention_attributes ? <SignalMentionAttributeFilters workspaceId={workspaceId} disabled={pageLoading}
+          country={native.filters.country_choice ?? ""} focus={native.filters.focus_choice ?? "default"}
+          onChange={choice => void loadPage({ offset: 0, query: { ...(choice.country !== undefined ? { country_choice: choice.country } : {}),
+            ...(choice.focus !== undefined ? { focus_choice: choice.focus } : {}) } })} /> : null}
+
         {pageError ? <p className="signal-v2-mentions-error">{pageError}</p> : null}
 
         <div className={`signal-v2-mentions-table-wrap signal-v2-mentions-table-wrap--${layout}`}>
@@ -1053,6 +1063,8 @@ export function nativeMentionQueryParams(data: SignalMentionsViewData, overrides
   if (filter.search_query) params.set("q", filter.search_query);
   if (filter.conversation_segment) params.set("conversation_segment", filter.conversation_segment);
   for (const platform of filter.platforms) params.append("platform", platform);
+  if (filter.country_choice) params.set("country", filter.country_choice);
+  if (filter.focus_choice && filter.focus_choice !== "default") params.set("focus", filter.focus_choice);
   return params;
 }
 

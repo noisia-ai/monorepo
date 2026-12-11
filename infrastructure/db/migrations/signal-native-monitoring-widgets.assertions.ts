@@ -121,6 +121,106 @@ export async function assertNativeMonitoringWidgetsV1(input: {
       if (!count) await assert.rejects(loadSignalWorkspaceMentionsV1({ ...access, imported_fallback: true,
         conversation_segment: segment, focus_mention_id: String(roots[0]) }), /workspace_mentions_mention_unavailable/);
     }
+    // The two per-mention filters read what is kept for the map: the list, the overview and Monitoring keep the same
+    // mentions for the same filter, and each says in its scope that it was filtered.
+    await query("SAVEPOINT mention_attribute_filters");
+    {
+      // A map with nothing kept yet (a brand before its first refresh): every mention is undetermined and has no country,
+      // so the default shows all of them. Nothing a person opens is empty for it.
+      assert.equal(Number((await query("SELECT count(*) n FROM signal_mass_labeling_root_attributes WHERE map_id=$1", [input.map_id])).rows[0]!.n), 0);
+      {
+        const read = (filters: { countries?: string[]; category_focus?: Array<"about" | "passing" | "other_sense" | "undetermined"> }) =>
+          loadSignalWorkspaceMentionsV1({ ...access, imported_fallback: true, limit: 10, with_attributes: true, ...filters });
+        const every = await read({}), byDefault = await read({ category_focus: ["about", "undetermined"] }), nowhere = await read({ countries: [""] });
+        assert.ok(every && byDefault && nowhere);
+        assert.deepEqual([byDefault.total_count, nowhere.total_count], [every.total_count, every.total_count]);
+        assert.deepEqual(byDefault.items.map(item => item.mention_id), every.items.map(item => item.mention_id));
+        for (const item of every.items) assert.deepEqual([item.category_focus, item.country_source], ["undetermined", null]);
+        assert.equal((await read({ countries: ["MX"] }))!.total_count, 0);
+        assert.equal((await read({ category_focus: ["about"] }))!.total_count, 0);
+        for (const surface of [undefined, { surface: "monitoring" as const }]) {
+          const plain = await loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all" }, surface);
+          const shown = await loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all", category_focus: ["about", "undetermined"] }, surface);
+          const unplaced = await loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all", countries: [""] }, surface);
+          assert.ok(plain && shown && unplaced);
+          assert.deepEqual([shown.denominator, unplaced.denominator], [plain.denominator, plain.denominator], "nothing kept: the default and «no country» keep every mention");
+          assert.equal((await loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all", countries: ["MX"] }, surface))!.denominator, 0);
+        }
+      }
+      // One mention placed in a country and about the category, one in passing with no country, one never refreshed.
+      await query(`INSERT INTO signal_mass_labeling_root_attributes(workspace_id,map_id,root_id,country,country_source,category_focus,category_focus_probability)
+        VALUES($1,$2,$3,'MX','provider','about',0.9),($1,$2,$4,NULL,NULL,'passing',0.8)`, [access.workspace_id,input.map_id,roots[0],roots[1]]);
+      const list = (filters: { countries?: string[]; category_focus?: Array<"about" | "passing" | "other_sense" | "undetermined"> }, segment?: "all") =>
+        loadSignalWorkspaceMentionsV1({ ...access, imported_fallback: true, limit: 10, with_attributes: true, ...filters, ...(segment ? { conversation_segment: segment } : {}) });
+      for (const segment of [undefined, "all"] as const) {
+        const every = await list({}, segment);
+        assert.ok(every);
+        assert.equal(every.filters.countries, undefined, "a list that was not filtered keeps the scope it always had");
+        assert.equal(every.filters.category_focus, undefined);
+        // What the list can show of the three mentions, in its order; every expectation below follows from it.
+        const shown = every.items.map(item => item.mention_id), total = every.total_count;
+        assert.equal(shown.length, total);
+        const kept = (ids: unknown[]) => shown.filter(id => ids.map(String).includes(id));
+        const same = async (filters: Parameters<typeof list>[0], expected: string[]) => {
+          const page = await list(filters, segment);
+          assert.ok(page);
+          assert.deepEqual([page.total_count, page.items.map(item => item.mention_id)], [expected.length, expected], JSON.stringify(filters));
+          assert.equal(page.metric_denominator, every.metric_denominator, "the collected total is the same; the filter narrows the list");
+          assert.notEqual(page.scope_digest, every.scope_digest, "a filtered list says so in its scope");
+          return page;
+        };
+        const mexico = await same({ countries: ["mx"] }, kept([roots[0]]));
+        assert.deepEqual(mexico.filters.countries, ["MX"]);
+        for (const item of mexico.items) assert.deepEqual([item.country, item.country_source, item.category_focus], ["MX", "provider", "about"]);
+        // «No country» is the mention that has none and the one nothing is kept for yet: with the country, every mention once.
+        await same({ countries: [""] }, kept([roots[1], roots[2]]));
+        await same({ countries: ["", "MX"] }, shown);
+        await same({ countries: ["ZZ"] }, []);
+        // What has no label yet stays in the default; only what is in passing or in another sense is left out.
+        await same({ category_focus: ["about", "undetermined"] }, kept([roots[0], roots[2]]));
+        const passing = await same({ category_focus: ["passing"] }, kept([roots[1]]));
+        for (const item of passing.items) assert.deepEqual([item.category_focus, item.country_source], ["passing", null]);
+        await same({ category_focus: ["other_sense"] }, []);
+        await same({ countries: ["MX"], category_focus: ["passing"] }, []);
+        // A cursor of the unfiltered list does not page a filtered one, and a mention the filter leaves out cannot be focused.
+        const first = await list({}, segment), short = await loadSignalWorkspaceMentionsV1({ ...access, imported_fallback: true, limit: 1,
+          ...(segment ? { conversation_segment: segment } : {}) });
+        assert.ok(first && short);
+        if (short.next_cursor) await assert.rejects(loadSignalWorkspaceMentionsV1({ ...access, imported_fallback: true, limit: 1, countries: ["MX"],
+          ...(segment ? { conversation_segment: segment } : {}), cursor: short.next_cursor }), /workspace_mentions_scope_changed/);
+        await assert.rejects(loadSignalWorkspaceMentionsV1({ ...access, imported_fallback: true, countries: ["MX"],
+          ...(segment ? { conversation_segment: segment } : {}), focus_mention_id: String(roots[1]) }), /workspace_mentions_mention_unavailable/);
+      }
+      for (const bad of [{ countries: ["MEXICO"] }, { countries: ["M1"] }, { category_focus: ["maybe"] as never }])
+        await assert.rejects(loadSignalWorkspaceMentionsV1({ ...access, imported_fallback: true, ...bad }), /workspace_mentions_request_invalid/);
+      // The overview of Topics and of Monitoring: the same mentions for the same filter, in every statement of the page.
+      const overview = async (filters: { countries?: string[]; category_focus?: Array<"about" | "passing" | "other_sense" | "undetermined"> }) => {
+        const [topics, monitoring] = [await loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all", ...filters }),
+          await loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all", ...filters }, { surface: "monitoring" })];
+        assert.ok(topics && monitoring?.monitoring);
+        assert.equal(monitoring.monitoring.denominator, topics.denominator, "Monitoring and Topics count the same mentions");
+        return topics;
+      };
+      const whole = await overview({});
+      assert.equal(whole.denominator, 3);
+      assert.equal((whole.filters as { countries?: string[] }).countries, undefined);
+      const inMexico = await overview({ countries: ["MX"] });
+      assert.equal(inMexico.denominator, 1);
+      assert.deepEqual((inMexico.filters as { countries?: string[] }).countries, ["MX"]);
+      assert.notEqual(inMexico.scope_digest, whole.scope_digest, "a filtered page says so in its scope");
+      assert.equal((await overview({ countries: [""] })).denominator, 2);
+      const about = await overview({ category_focus: ["about", "undetermined"] });
+      assert.equal(about.denominator, 2);
+      assert.deepEqual((about.filters as { category_focus?: string[] }).category_focus, ["about", "undetermined"]);
+      assert.equal((await overview({ category_focus: ["passing"] })).denominator, 1);
+      assert.equal((await overview({ countries: ["MX"], category_focus: ["passing"] })).denominator, 0);
+      // The segments a page offers are counted inside the filter, so they add up to what it shows.
+      const segments = inMexico.population_segments as Record<string, number> | undefined;
+      if (segments) assert.equal(segments.all, 1);
+      for (const bad of [{ countries: ["MEXICO"] }, { category_focus: ["maybe"] as never }])
+        await assert.rejects(loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all", ...bad }), /workspace_topics_filter_invalid/);
+    }
+    await query("ROLLBACK TO SAVEPOINT mention_attribute_filters; RELEASE SAVEPOINT mention_attribute_filters");
     await query("SAVEPOINT outside_map_mention");
     const extra=randomUUID(),extraText="Synthetic root outside the frozen map";
     await query(`INSERT INTO mentions(id,workspace_id,data_source_id,canonical_mention_id,provider_record_id,external_id,
