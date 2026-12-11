@@ -1013,6 +1013,49 @@ export async function loadSignalWorkspaceTopicsOverviewV1(args: Args, options?: 
   });
 }
 
+/** What the Monitoring page shows of the mentions themselves (sentiment, structure, origin, attention, the daily
+ * series, the publications that move the most), read without the topics: nothing here needs to know which topic a
+ * mention belongs to, and working that out for a whole map is most of what the complete overview costs. */
+export type SignalWorkspaceMonitoringReadV1 = { contract_version: "signal-workspace-monitoring-read-v1"; workspace_id: string;
+  is_current: boolean; filters: SignalWorkspaceTopicsOverviewV1["filters"]; available_dates: { date_from: string | null; date_to: string | null };
+  denominator: number; monitoring: SignalWorkspaceMonitoringV1 };
+/** The statement of that read: the population of the map and its rights, without the memberships of its topics, and
+ * the same aggregate the complete overview builds. Eight parameters, the ones of the overview. */
+export const signalWorkspaceMonitoringReadSqlV1 = (scope: SignalConversationSegmentV1 | PopulationScope) =>
+  `${populationSql(true, false, false, false, false, undefined, true, scope, false, false, false, true)}${nativeMonitoringCtesV1}
+    SELECT ${nativeMonitoringAggregateV1} monitoring,$7::int policy_revision,
+      'sha256:'||encode(sha256(convert_to(COALESCE((SELECT string_agg(jsonb_build_array(id,data_source_id,metrics,evidence)::text,
+        '' ORDER BY id) FROM authorized_imports),''),'UTF8')),'hex') rights_digest,
+      (SELECT to_char((min(published_at) AT TIME ZONE $5::text)::date,'YYYY-MM-DD') FROM all_roots WHERE metrics) date_from,
+      (SELECT to_char((max(published_at) AT TIME ZONE $5::text)::date,'YYYY-MM-DD') FROM all_roots WHERE metrics) date_to`;
+/**
+ * The Monitoring page's own read, for a brand served from a map: the same `monitoring` object the complete overview
+ * gives for the same person, period, segment and filters, without reading the topics. Null for a workspace that is
+ * not served from a map: there the complete overview is the read.
+ */
+export async function loadSignalWorkspaceMonitoringV1(args: Args): Promise<SignalWorkspaceMonitoringReadV1 | null> {
+  return transaction(args.database, async client => {
+    const ctx = await context(client, args);
+    if (!ctx.native || !ctx.mass_labeling) return null;
+    // The plan the complete overview reads its Monitoring part with.
+    const setting = (await client.query<{ enable_indexscan: string }>("SHOW enable_indexscan")).rows[0]!.enable_indexscan;
+    await client.query("SET LOCAL enable_indexscan=off");
+    try {
+      const row = (await client.query<{ monitoring: NonNullable<Aggregate["monitoring"]>; rights_digest: string; date_from: string | null; date_to: string | null }>(
+        signalWorkspaceMonitoringReadSqlV1(populationScope(ctx)),
+        [args.workspace_id, ctx.mass_labeling.id, ctx.filters.date_from, ctx.filters.date_to, ctx.filters.timezone, "[]", ctx.mass_study_policy?.revision ?? 0, ctx.is_current])).rows[0]!;
+      return { contract_version: "signal-workspace-monitoring-read-v1", workspace_id: args.workspace_id, is_current: ctx.is_current, filters: ctx.filters,
+        available_dates: { date_from: row.date_from, date_to: row.date_to }, denominator: row.monitoring.denominator,
+        monitoring: { ...row.monitoring, scope_digest: massScopeDigest(args, ctx, row.rights_digest),
+          population: { map_id: ctx.mass_labeling.id, map_digest: ctx.mass_labeling.map_digest, input_revision: ctx.mass_labeling.input_revision,
+            policy_revision: ctx.mass_study_policy?.revision ?? 0 },
+          limitations: ["sentiment_is_provider_metadata", "engagement_counts_observed_root_posts",
+            ...(row.monitoring.source_coverage.thread_id_known < row.monitoring.denominator ? ["unthreaded_mentions_count_as_individual_conversations"] : []),
+            ...(row.monitoring.source_coverage.emotion_classified === 0 ? ["source_emotion_classification_unavailable"] : [])] } };
+    } finally { await client.query("SELECT set_config('enable_indexscan',$1,true)", [setting]).catch(() => undefined); }
+  });
+}
+
 export type SignalWorkspaceMonitoringWindowV1 = {
   date_from: string; date_to: string; monitoring: SignalWorkspaceMonitoringV1;
 };
