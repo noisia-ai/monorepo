@@ -32,6 +32,8 @@
  *   map-extend --workspace <uuid> --actor <uuid>                          after a new load, extend the map the brand listens on to today's corpus: same topics, old mentions kept as they are, new ones added
  *   map-add-load --workspace <uuid> --actor <uuid> [--key <text>] [--cap-usd <n>]   the same, and its new mentions are sent to be classified; the extended map becomes the brand's when that finishes
  *   map-status --workspace <uuid> --actor <uuid>                          the latest map, its classification, the map the brand is served from, and what a load not yet added would bring
+ *   map-attributes --workspace <uuid> [--map <uuid>]                     keep the country and the label of every mention of a map (without --map: of the brand's served maps that are behind)
+ *   map-attributes-status --workspace <uuid> --map <uuid>               what is kept for a map: counts by country and label, when it was written, whether it is up to date
  *   carry-answers --workspace <uuid> --actor <uuid> --from-map <uuid>     hand over to the map the brand listens on today the answers its mentions have on an earlier map, where their text is the same
  *   map-scope --workspace <uuid> --actor <uuid> (--topic <key> | --theme <key>) --outside true|false [--reason <text>]   mark a topic or a theme of the reviewed map as outside the brand's subject, or take the mark back
  *   export   --workspace <uuid> --actor <uuid> --out <dir> [--study <uuid>] [--with-quotes]   write the reviewed map, the study and one line per mention to private files
@@ -42,7 +44,7 @@ import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:
 import { once } from "node:events";
 import { join } from "node:path";
 import {
-  applySignalListeningHumanEditV1, carrySignalListeningAnswersV1, extendMassLabelingMapV1, loadMassLabelingProductStatusV2, requestMassLabelingExtensionV2, readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
+  applySignalListeningHumanEditV1, carrySignalListeningAnswersV1, extendMassLabelingMapV1, findSignalMentionAttributesBehindV1, loadSignalMentionAttributeStateV1, refreshSignalMentionAttributesV1, loadMassLabelingProductStatusV2, requestMassLabelingExtensionV2, readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
   claimSignalListeningCycleV1, continueSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1, setAsideSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
@@ -279,6 +281,20 @@ try {
       idempotency_key: flag("key") ?? randomUUID(), provider_available: true, ...(cap === undefined ? {} : { cap_micro_usd: cap }) })));
   } else if (mode === "map-status") {
     console.log(JSON.stringify(await loadMassLabelingProductStatusV2({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor") })));
+  } else if (mode === "map-attributes") {
+    // The country and the label of every mention of a map, kept for the screens to filter by. The worker does this by
+    // itself when what they are read from changes; this is the same step by hand, for a map it has not reached yet.
+    // Without --map: the maps the brand is served from whose kept attributes are behind, one after another.
+    const workspace_id = required("workspace"), one = flag("map");
+    if (one) console.log(JSON.stringify(await refreshSignalMentionAttributesV1({ database: pool, workspace_id, map_id: one })));
+    else for (const done: string[] = [];;) {
+      const behind = await findSignalMentionAttributesBehindV1(pool, done);
+      if (!behind) break;
+      done.push(behind.map_id);
+      if (behind.workspace_id === workspace_id) console.log(JSON.stringify(await refreshSignalMentionAttributesV1({ database: pool, ...behind })));
+    }
+  } else if (mode === "map-attributes-status") {
+    console.log(JSON.stringify(await loadSignalMentionAttributeStateV1(pool, { workspace_id: required("workspace"), map_id: required("map") })));
   } else if (mode === "carry-answers") {
     // After a new load made a new map: the answers the brand's mentions already have follow them to the map it listens on
     // today, where their text is the same. Nothing is asked.
@@ -372,5 +388,5 @@ try {
     console.log(JSON.stringify({ mentions: written, with_a_topic: held.size, cycle: topics.cycle_id !== null, topics: names.size,
       confirmed_rows: topics.rows.filter(row => row.level === "confirmed").length, probable_rows: topics.rows.filter(row => row.level === "probable").length,
       study: study ? { answered: axes.size, with_motive: members.size, motives: motives.length } : null }));
-  } else throw new Error("usage: signal-listening-run.ts request|status|local|requeue|import|estimate|question|listen|metrics|cycle|cycle-status|cycle-set-aside|cycle-local|study|study-recount|study-status|study-local|study-requeue|promote|map-extend|map-add-load|map-status|carry-answers|map-scope|export");
+  } else throw new Error("usage: signal-listening-run.ts request|status|local|requeue|import|estimate|question|listen|metrics|cycle|cycle-status|cycle-set-aside|cycle-local|study|study-recount|study-status|study-local|study-requeue|promote|map-extend|map-add-load|map-status|map-attributes|map-attributes-status|carry-answers|map-scope|export");
 } finally { await pool.end(); }

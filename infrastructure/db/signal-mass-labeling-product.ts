@@ -1,6 +1,6 @@
 import {verifySignalWorkspaceMassLabelingGlobalReceiptRecoveryWithClientV1,type SignalWorkspaceMassLabelingOperatorReceiptRecoveryV1} from "./signal-mass-labeling-global-recovery";
 import {verifyMassLabelingPlacementRepairWithClientV1,type MassLabelingPlacementRepairArtifactV1} from "./signal-mass-labeling-placement-repair";
-import { latestMassLabelingFamilyMapIdV1, previewMassLabelingExtensionV1 } from "./signal-mass-labeling-extension";
+import { latestMassLabelingFamilyMapIdV1, loadMassLabelingLoadRequestV2, previewMassLabelingExtensionV1 } from "./signal-mass-labeling-extension";
 import {countMassLabelingPendingV1,estimateMassLabelingProductV2,loadMassLabelingProductEstimateWithClientV2} from "./signal-mass-labeling-product-estimate";
 import type { PoolClient } from "pg";
 import { createHash, randomUUID } from "node:crypto";
@@ -146,11 +146,19 @@ export async function loadMassLabelingProductStatusV2(args: {
     const configuration=settings&&settings.category.trim()&&settings.lexicon_terms.length
       ?massLabelingConfigurationV2({...settings,interests:settings.interests.filter(i=>i.active)}):null;
     if(map&&!run&&configuration)estimate=await loadMassLabelingProductEstimateWithClientV2(client,{workspace_id:args.workspace_id,map_id:map.id,configuration});
+    // Somebody asked for the load that arrived to be added and a worker has not finished doing it: waiting, being added,
+    // or failed with the code of what refused it. The screen says so instead of offering the button again.
+    const asked = selected_map_id ? await loadMassLabelingLoadRequestV2(client, { workspace_id: args.workspace_id }) : null;
+    // A request that ended badly after its work was done (the map is extended and its classification asked for) has
+    // nothing left to say: the classification under way is the news.
+    const load_request = asked?.status === "failed" && map?.extends_map_id && run ? null : asked;
+    const being_added = load_request !== null && load_request.status !== "failed";
     // A load arrived after the map the brand is served from was made, and no map holds it yet: what adding it would
     // do, and what classifying the new mentions is estimated to cost. Shown before anybody asks for it.
     // It is said of the last map of the family, the one a load would extend: usually the map the brand is served from,
     // and the extension still being classified when a second load arrives before that is done.
-    const preview = selected_map_id ? await previewMassLabelingExtensionV1(client, { workspace_id: args.workspace_id,
+    // While a worker is adding it nothing is offered, so nothing is counted: the screen reads this many times meanwhile.
+    const preview = selected_map_id && !being_added ? await previewMassLabelingExtensionV1(client, { workspace_id: args.workspace_id,
       map_id: await latestMassLabelingFamilyMapIdV1(client, { workspace_id: args.workspace_id, map_id: selected_map_id }) }) : null;
     const new_data = preview ? { ...preview, estimated_micro_usd: preview.pending !== null && preview.pending_characters !== null && configuration
       ? estimateMassLabelingProductV2({ roots: preview.pending, characters: preview.pending_characters }, configuration) : null } : null;
@@ -158,7 +166,7 @@ export async function loadMassLabelingProductStatusV2(args: {
     const pausedBy = run?.status === "failed" ? MASS_LABELING_PAUSED_ERRORS_V2.get(run.error_code ?? "") ?? null : null, paused = pausedBy !== null;
     const spent = run && paused ? Number(await readSignalLabelingRunExposureV1(client, run.id)) : null;
     return { contract_version: "mass-labeling-product-status-v2" as const, workspace_id: args.workspace_id, enabled,
-      can_request_processing: caps.can_request_processing && caps.can_edit_topics, map, selected_map_id, new_data,
+      can_request_processing: caps.can_request_processing && caps.can_edit_topics, map, selected_map_id, new_data, load_request,
       run: run ? { ...run, paused, paused_by: pausedBy, spent_micro_usd: spent,
         remaining_micro_usd: spent === null ? null : Math.max(0, Number(run.estimated_micro_usd) - spent) } : null,
       estimated_micro_usd:estimate,

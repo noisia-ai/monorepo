@@ -16,7 +16,10 @@ export function useMfpResource<T>(endpoint:string,contract:string,onDenied?:()=>
     finally{if(!next.signal.aborted&&live.current)setLoading(false);}
   },[endpoint,contract]);
   useEffect(()=>{live.current=true;setData(null);void read();return()=>{live.current=false;controller.current?.abort();};},[read,refreshSignal]);
-  useEffect(()=>{const value=data as {latest?:{status:string}|null;run?:{status:string}}|null; if(!poll||loading||!["queued","running"].includes(value?.latest?.status??value?.run?.status??""))return;const timer=setTimeout(()=>void read(),5000);return()=>clearTimeout(timer);},[read,poll,data,loading]);
+  // A run in flight is read every 5 s. A load being added to the map takes much longer and changes once: every 30 s.
+  useEffect(()=>{const value=data as {latest?:{status:string}|null;run?:{status:string};load_request?:{status:string}|null}|null;
+    const going=(status?:string)=>["queued","running"].includes(status??""),active=going(value?.latest?.status??value?.run?.status);
+    if(!poll||loading||!(active||going(value?.load_request?.status)))return;const timer=setTimeout(()=>void read(),active?5000:30000);return()=>clearTimeout(timer);},[read,poll,data,loading]);
   return {data,error,loading,read};
 }
 /** Keep an unresolved command's body/key intact so retry cannot duplicate a paid run. */

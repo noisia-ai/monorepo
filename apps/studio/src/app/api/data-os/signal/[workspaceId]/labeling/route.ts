@@ -1,6 +1,6 @@
 import { continueMassLabelingV1, enableMassLabelingProductV2, loadMassLabelingProductStatusV2, requestMassLabelingProductV2,
   retryMassLabelingProductV2, signalAutomaticCeilingMicroUsdV1, signalContinuedCeilingMicroUsdV1, signalWorkspaceFeatureEnabledV1,
-  SIGNAL_UNESTIMATED_CEILING_MICRO_USD_V1, requestMassLabelingExtensionV2 } from "@noisia/db";
+  SIGNAL_UNESTIMATED_CEILING_MICRO_USD_V1, enqueueMassLabelingExtensionV2 } from "@noisia/db";
 import { pool } from "@/lib/db";
 import { studyLabelingProviderAvailableV2, studyLabelingRequestSchemaV2 } from "@/lib/data-os/signal-study-labeling-request";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../topics/_lib";
@@ -44,7 +44,9 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
       if (!studyLabelingProviderAvailableV2()) return topicResponse({ error: "mass_labeling_provider_unavailable" }, 409);
       // One step for the person: the map is extended with the load and what is new is sent to classify, under the
       // server's ceiling. The brand keeps being served from the map it had until that classification ends.
-      await requestMassLabelingExtensionV2({ ...access, idempotency_key: body.idempotency_key, provider_available: studyLabelingProviderAvailableV2() });
+      // Extending the map of a real brand outlasts any web request, so this only leaves the request: a worker does it,
+      // and the status says how it goes (`load_request`).
+      await enqueueMassLabelingExtensionV2({ ...access, idempotency_key: body.idempotency_key });
     } else if (body.action === "continue") await continueMassLabelingV1({ ...access, run_id: body.run_id });
     else {
       // A run that reached its ceiling goes on under a new one: what it spent, plus the larger of three times what is

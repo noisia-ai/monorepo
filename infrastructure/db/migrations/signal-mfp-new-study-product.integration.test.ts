@@ -27,7 +27,7 @@ import { consolidateMassLabelingGroupsV1 } from "../../../services/workers/src/w
 import { materializeMassLabelingProductMapV2 } from "../../../services/workers/src/workers/signal-mass-labeling-product-map";
 import { authorizeMassEngineConsumerV1 } from "../../../services/workers/src/providers/mass-labeling-consumer";
 import { signalWorkspaceEngineJobV1 } from "../../../services/workers/src/workers/signal-workspace-engine";
-import { signalMassLabelingJevJobV1 } from "../../../services/workers/src/workers/signal-mass-labeling-jev";
+import { MASS_LABELING_NEXT_RUN_SQL_V1, signalMassLabelingJevJobV1 } from "../../../services/workers/src/workers/signal-mass-labeling-jev";
 import type { WorkspaceEngineStorageV1 } from "../../../services/workers/src/workers/signal-workspace-engine-storage";
 import type { JevRequestV1 } from "@noisia/query-engine/src/signal-mention-facets-jev-v1";
 import { SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1, SIGNAL_WORKSPACE_MASS_LABELING_PRODUCT_CONFIGURATION_V2,
@@ -192,9 +192,17 @@ test("a client creates a brand and admits and consumes the default product pipel
     await assert.rejects(signalMassLabelingJevJobV1(job,{database,store,provider,provider_preflight}),/mass_labeling_not_enabled/u);
     assert.equal(sends,0);
     await database.query("INSERT INTO signal_workspace_features(workspace_id,feature,enabled_by) VALUES($1,'mass_labeling',$2)",[workspace,clientActor]);
+    // A run left half-way by the worker before this one: running, held by nobody, with the rest of 30 s it used to take
+    // after every page. It is not taken before that time, and it is the same run that goes on once it comes.
+    await database.query("UPDATE signal_labeling_runs SET status='running',next_poll_at=clock_timestamp()+interval '30 seconds' WHERE id=$1", [admitted.run_id]);
+    assert.equal((await database.query(MASS_LABELING_NEXT_RUN_SQL_V1)).rows.some((row: { id: string }) => row.id === admitted.run_id), false);
+    await database.query("UPDATE signal_labeling_runs SET next_poll_at=clock_timestamp() WHERE id=$1", [admitted.run_id]);
+    assert.deepEqual((await database.query(MASS_LABELING_NEXT_RUN_SQL_V1)).rows.map((row: { id: string }) => row.id), [admitted.run_id]);
     const crash = { query: database.query.bind(database), async connect() { throw new Error("synthetic_finalization_crash"); } };
     await assert.rejects(signalMassLabelingJevJobV1(job,{database:crash,store,provider,provider_preflight}), /synthetic_finalization_crash/u);
     assert.equal(sends, 5);
+    // The page left the run complete (its first thousand): it keeps the rest the closing work counts on.
+    assert.equal((await database.query("SELECT next_poll_at>clock_timestamp()+interval '20 seconds' rests FROM signal_labeling_runs WHERE id=$1", [admitted.run_id])).rows[0]!.rests, true);
     const completedSmoke = (await database.query(`SELECT run.status,mass.smoke_metrics FROM signal_labeling_runs run
       JOIN signal_mass_labeling_runs mass ON mass.run_id=run.id WHERE run.id=$1`, [admitted.run_id])).rows[0]!;
     assert.equal(completedSmoke.status, "completed"); assert.equal(completedSmoke.smoke_metrics, null);

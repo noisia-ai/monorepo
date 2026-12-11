@@ -338,6 +338,8 @@ export function createMassLabelingStoreV1(options: Omit<Parameters<typeof create
     kind: "mass_labeling", policy_action: "mass_labeling_jev", feature: "mass_labeling",
     policy: massLabelingRunPolicyWithClientV1,
     pending_calls_only: true, persist_results_before_write: true,
+    // Every call is answered while the page runs: the next page has nothing to wait for.
+    page_rest_seconds: 0,
     inputs: async (client, run) => {
       const rows=(await client.query<MassLabelingInputV1>(massLabelingItemPageSqlV1,[run.id,run.workspace_id])).rows;
       if(run.identity.params.request_version!=="mass-labeling-jev-v2"||!rows.length)return rows;

@@ -221,7 +221,22 @@ export async function signalMassLabelingJevJobV1(job: {
   return outcome;
 }
 
-export function startMassLabelingJevDrainerV1() {
+/** The run whose next page is due: the oldest that waits or is half-way, that nobody holds, once the time it was left
+ * with has come. A run left half-way by an earlier version of this worker is taken the same way, at the time that
+ * version left it with. */
+export const MASS_LABELING_NEXT_RUN_SQL_V1 = `SELECT run.id FROM signal_labeling_runs run
+  JOIN signal_labeler_versions labeler ON labeler.id=run.labeler_version_id
+  WHERE run.kind='mass_labeling' AND labeler.provider='typesafe' AND run.status IN('queued','running')
+    AND NOT run.waiting_full_confirmation AND run.next_poll_at<=now()
+    AND (run.lease_until IS NULL OR run.lease_until<now()) ORDER BY run.created_at LIMIT 1`;
+/** How long a turn of the drainer keeps sending pages before it ends and starts again. */
+export const MASS_LABELING_PAGES_TURN_MS_V1 = 5 * 60_000;
+/** Whether the page just done leaves the run with more to send right away: it is still running and the page did work.
+ * A page that was not taken, did nothing, or left the run paused, failed or complete ends the turn. */
+export function massLabelingPageGoesOnV1(outcome: { status: string; roots?: number }) {
+  return outcome.status === "running" && (outcome.roots ?? 0) > 0;
+}
+export function startMassLabelingJevDrainerV1(options: { job?: (job: { data: { run_id: string } }) => Promise<{ status: string; roots?: number }> } = {}) {
   let active: Promise<void> | undefined;
   const tick = async () => {
     if (
@@ -266,17 +281,16 @@ export function startMassLabelingJevDrainerV1() {
               AND labeler.identity#>>'{params,request_version}'='mass-labeling-jev-v2')`, [run.id]);
     }
     if (process.env.NOISIA_JEV_PROVIDER_ENABLED === "false") return;
-    const runs = (
-      await pool.query<{
-        id: string;
-      }>(`SELECT run.id FROM signal_labeling_runs run
-      JOIN signal_labeler_versions labeler ON labeler.id=run.labeler_version_id
-      WHERE run.kind='mass_labeling' AND labeler.provider='typesafe' AND run.status IN('queued','running')
-        AND NOT run.waiting_full_confirmation AND run.next_poll_at<=now()
-        AND (run.lease_until IS NULL OR run.lease_until<now()) ORDER BY run.created_at LIMIT 1`)
-    ).rows;
-    for (const run of runs)
-      await signalMassLabelingJevJobV1({ data: { run_id: run.id } });
+    // Pages go one after another while a run has work: every call of a page is answered before the page ends, so the
+    // next has nothing to wait for. After a while the turn ends, and the next one (at most 10 s later) does the
+    // closing work above again before it goes on.
+    const until = Date.now() + MASS_LABELING_PAGES_TURN_MS_V1;
+    for (;;) {
+      const run = (await pool.query<{ id: string }>(MASS_LABELING_NEXT_RUN_SQL_V1)).rows[0];
+      if (!run) return;
+      const outcome = await (options.job ?? signalMassLabelingJevJobV1)({ data: { run_id: run.id } });
+      if (!massLabelingPageGoesOnV1(outcome) || Date.now() >= until) return;
+    }
   };
   const start = () => {
     if (!active)

@@ -53,6 +53,14 @@ test("the screen knows whether a load is being prepared, can be added, is being 
   assert.equal(studyLabelingLoadStateV2({ map: { ...extended, extension: { classification: { pending: 5 } } }, selected_map_id: "map-1", new_data: null, run }), "adding");
   // Once its classification ends the extended map is the brand's own, and there is nothing left to say.
   assert.equal(studyLabelingLoadStateV2({ map: extended, selected_map_id: "map-2", new_data: null, run }), "none");
+  // Somebody asked to add the load and a worker is at it: the button is not offered again, whatever else is true.
+  const asked = { error_code: null, requested_at: "2026-12-11T00:00:00Z", started_at: null };
+  assert.equal(studyLabelingLoadStateV2({ map, selected_map_id: "map-1", new_data: fresh, run, load_request: { ...asked, status: "queued" } }), "queued");
+  assert.equal(studyLabelingLoadStateV2({ map, selected_map_id: "map-1", new_data: fresh, run, load_request: { ...asked, status: "running", started_at: "2026-12-11T00:00:05Z" } }), "queued");
+  // It failed: the load is where it was and can be asked for again.
+  assert.equal(studyLabelingLoadStateV2({ map, selected_map_id: "map-1", new_data: fresh, run, load_request: { ...asked, status: "failed", error_code: "listening_run_active" } }), "offer");
+  assert.equal(studyLabelingLoadStateV2({ map: { ...extended, extension: { classification: { pending: 5 } } }, selected_map_id: "map-1", new_data: null, run: null,
+    load_request: { ...asked, status: "failed", error_code: "mass_labeling_extension_failed" } }), "unclassified");
   // A status from before these fields existed reads as nothing to add.
   assert.equal(studyLabelingLoadStateV2({ map: { id: "map-1", root_count: 10, topic_count: 3 }, run }), "none");
 });
