@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { SignalListeningStateV1 } from "@noisia/db";
 import { listeningKeyFromLabelV1, listeningQuestionInputSchemaV1, type ListeningQuestionInputV1 } from "@/lib/data-os/signal-listening-api";
+import { listeningRunButtonKeyV1, signalListeningStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
 type Estimate = { contract_version: "signal-listening-estimate-v1"; roots: number; requests: number; estimated_micro_usd: number;
@@ -66,8 +67,7 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
   const disabled = !state.can_edit || save.busy || active;
   const pending = estimate?.questions.reduce((sum, question) => sum + question.pending, 0) ?? 0;
   // Nobody types a ceiling. The server sets one (three times the estimate) and a pass that reaches it stops with what it answered:
-  // the same button then asks what is left.
-  const paused = state.run?.status === "cap_reached" && pending > 0;
+  // the same button then asks what is left, and says whether it goes on or tries again.
   const edit = (id: string, change: Partial<DraftQuestion>) => setDraft(current => current.map(question => question.id === id ? { ...question, ...change } : question));
   const editOption = (questionId: string, optionId: string, change: Partial<DraftOption>) => setDraft(current => current.map(question => question.id !== questionId ? question
     : { ...question, options: question.options.map(option => option.id === optionId ? { ...option, ...change } : option) }));
@@ -123,12 +123,13 @@ export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceI
         <button className="admin-button admin-button--primary" type="button"
           disabled={active || run.busy || !run.pending && (dirty || pending === 0)}
           onClick={() => void run.send(run.pending ? undefined : {}).then(result => { if (result) void resource.read(); })}>
-          {t(active ? "running" : run.pending ? "retry" : paused ? "continue" : "update", { cost: (estimate.estimated_micro_usd / 1e6).toFixed(2) })}</button>
+          {t(listeningRunButtonKeyV1({ active, resend: run.pending, status: state.run?.status ?? null, error_code: state.run?.error_code ?? null, pending }),
+            { cost: (estimate.estimated_micro_usd / 1e6).toFixed(2) })}</button>
       </div> : null}
       {state.can_run && state.population && estimate && pending > 0 && !active ? <p className="admin-drawer-form__hint">{t("ceiling")}</p> : null}
       {estimate && pending === 0 && state.population ? <p role="status">{t("nothingPending")}</p> : null}
       {run.error ? <p className="team-msg team-msg--error" role="alert">{t("runError")}</p> : null}
-      {state.run ? <p role="status">{t(`run.${state.run.status}`, { done: state.run.roots_done.toLocaleString(),
+      {state.run ? <p role="status">{t(state.run.status === "failed" ? `run.stopped.${signalListeningStopReasonV1(state.run.error_code)}` : `run.${state.run.status}`, { done: state.run.roots_done.toLocaleString(),
         cost: (state.run.spent_micro_usd / 1e6).toFixed(2), rest: ((estimate?.estimated_micro_usd ?? 0) / 1e6).toFixed(2) })}</p> : null}
     </div>
   </section>;

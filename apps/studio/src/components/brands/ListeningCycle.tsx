@@ -2,6 +2,7 @@
 
 import { useLocale, useTranslations } from "next-intl";
 import type { SignalListeningCycleStateV1 } from "@noisia/db";
+import { listeningCycleButtonKeyV1, signalListeningStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
 /** What the screen says about the last loop: one of the states it has words for. */
@@ -35,8 +36,8 @@ export function ListeningCycle({ workspaceId, topicsHref, onAccessDenied }: { wo
     <header className="admin-section__head"><div><h2>{t("title")}</h2><p>{t("body")}</p></div>
       <button className="admin-button" type="button" disabled={resource.loading} onClick={() => void resource.read()}>{t("refresh")}</button></header>
     <div className="admin-section__body admin-drawer-form">
-      {latest && key ? <p role="status">{t(`state.${key}`, { rounds: latest.rounds, spent: money(latest.spent_micro_usd), ceiling: money(latest.cap_micro_usd),
-        date: (latest.completed_at ?? latest.created_at).slice(0, 10) })}
+      {latest && key ? <p role="status">{t(key === "failed" ? `stopped.${signalListeningStopReasonV1(latest.error_code)}` : `state.${key}`,
+        { rounds: latest.rounds, spent: money(latest.spent_micro_usd), ceiling: money(latest.cap_micro_usd), date: (latest.completed_at ?? latest.created_at).slice(0, 10) })}
         {key === "completed" ? <> {t(`stop.${listeningCycleStopKeyV1(latest.stop_reason)}`)}{topicsHref ? <> <a href={topicsHref}>{t("openMap")}</a></> : null}</> : null}</p>
         : <p>{t("never")}</p>}
       {state.can_run ? <>
@@ -45,7 +46,7 @@ export function ListeningCycle({ workspaceId, topicsHref, onAccessDenied }: { wo
           {key === "paused" && latest ? <button className="admin-button admin-button--primary" type="button" disabled={command.busy || state.blocked === "run_active"}
             onClick={() => send({ action: "continue", cycle_id: latest.id })}>{t(command.pending ? "retry" : "continue")}</button>
             : <button className="admin-button admin-button--primary" type="button" disabled={command.busy || active || state.blocked !== null}
-              onClick={() => send({ action: "start" })}>{t(active ? "running" : command.pending ? "retry" : latest ? "startAgain" : "start")}</button>}
+              onClick={() => send({ action: "start" })}>{t(listeningCycleButtonKeyV1({ active, resend: command.pending, state: key }))}</button>}
         </div>
         {!active ? <p className="admin-drawer-form__hint">{t("cost", { ceiling: money(state.ceiling_micro_usd) })}</p> : null}
       </> : null}

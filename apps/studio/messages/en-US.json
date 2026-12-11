@@ -5019,6 +5019,7 @@
     "settingsChanged": "The labeling settings changed since the last saved version; the update will use the current ones.",
     "update": "Ask what is pending (≈ USD {cost})",
     "continue": "Continue (≈ USD {cost})",
+    "retryPending": "Retry (≈ USD {cost})",
     "ceiling": "It runs from start to finish. If spending reaches three times the estimate it pauses on its own, keeping what was answered, and you continue it with one click.",
     "running": "Updating…",
     "nothingPending": "Nothing is pending: everything is answered.",
@@ -5036,7 +5037,13 @@
       "queued": "Update queued.",
       "running": "Updating: {done} mentions answered, USD {cost} spent.",
       "completed": "Last update: {done} mentions answered, USD {cost}.",
-      "failed": "The last update stopped with {done} mentions answered (USD {cost}). What was answered is kept.",
+      "stopped": {
+        "provider_balance": "The last update stopped because the provider account ran out of balance, with {done} mentions answered (USD {cost}). What was answered is kept; once there is balance, continue with what is pending.",
+        "provider_access": "The last update stopped because the provider refused access, with {done} mentions answered (USD {cost}). What was answered is kept; tell the technical team before retrying.",
+        "database": "The last update failed because the system lost its connection to the database, with {done} mentions answered (USD {cost}). What was answered is kept; you can retry.",
+        "round_run": "The last update failed on a system error, with {done} mentions answered (USD {cost}). What was answered is kept; you can retry.",
+        "system": "The last update failed on a system error, with {done} mentions answered (USD {cost}). What was answered is kept; you can retry."
+      },
       "cap_reached": "Paused: the last update reached its automatic ceiling with {done} mentions answered (USD {cost} spent). What was answered is kept; about USD {rest} is left.",
       "canceled": "The last update was canceled."
     },
@@ -5059,8 +5066,14 @@
         "running": "Reviewing: round {rounds}, {spent} spent.",
         "paused": "Paused: it reached its automatic ceiling of {ceiling} in round {rounds}, with {spent} spent. What was paid for is kept.",
         "completed": "Last review: {date}, {rounds, plural, one {# round} other {# rounds}}, {spent}.",
-        "failed": "The last review stopped in round {rounds} ({spent} spent). The previous map still stands.",
         "canceled": "The last review was set aside; the previous map stands."
+      },
+      "stopped": {
+        "provider_balance": "The last review stopped in round {rounds} because the provider account ran out of balance ({spent} spent). The previous map still stands; once there is balance, retry.",
+        "provider_access": "The last review stopped in round {rounds} because the provider refused access ({spent} spent). The previous map still stands; tell the technical team before retrying.",
+        "database": "The last review failed in round {rounds} because the system lost its connection to the database ({spent} spent). The previous map still stands; you can retry.",
+        "round_run": "The last review stopped in round {rounds} because the listening pass of that round did not finish ({spent} spent). The previous map still stands; check the listening above and retry.",
+        "system": "The last review failed in round {rounds} on a system error ({spent} spent). The previous map still stands; you can retry."
       },
       "stop": {
         "map_unchanged": "It ended because the map was no longer changing.",

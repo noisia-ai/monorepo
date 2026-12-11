@@ -3,6 +3,9 @@ import test from "node:test";
 import { listeningCycleStateKeyV1, listeningCycleStopKeyV1 } from "../../components/brands/ListeningCycle";
 import { listeningCycleInputSchemaV1 } from "./signal-listening-api";
 import { mfpIntent } from "./mfp-ui-state";
+import { listeningCycleButtonKeyV1, listeningRunButtonKeyV1, signalListeningStopReasonV1 } from "./signal-listening-stop-reason";
+import es from "../../../messages/es-MX.json";
+import en from "../../../messages/en-US.json";
 
 const loop = (change: Record<string, unknown>) => ({ id: "00000000-0000-4000-8000-00000000000c", status: "completed" as const, paused: false, rounds: 3,
   spent_micro_usd: 1, cap_micro_usd: 2, stop_reason: null, error_code: null, created_at: "2026-01-10", completed_at: null, ...change });
@@ -28,4 +31,59 @@ test("starting or continuing the loop sends no ceiling: only the action, the loo
     { action: "continue", cycle_id: "not-a-loop", idempotency_key: key }, { action: "set_aside", cycle_id, idempotency_key: key }]) {
     assert.equal(listeningCycleInputSchemaV1.safeParse(refused).success, false, JSON.stringify(refused));
   }
+});
+
+test("a stop is said by its cause: no balance with the provider, access refused, no connection to the database, or an error of the system", () => {
+  assert.equal(signalListeningStopReasonV1("jev_http_402"), "provider_balance");
+  for (const code of ["jev_http_401", "jev_http_403", "jev_configuration_invalid"]) assert.equal(signalListeningStopReasonV1(code), "provider_access", code);
+  for (const code of ["listening_round_run_failed", "listening_round_run_cap_reached", "listening_round_run_canceled"]) assert.equal(signalListeningStopReasonV1(code), "round_run", code);
+  // The workers will name the lost connection with a code of their own: any that says database, connection or pool is read as that.
+  for (const code of ["listening_cycle_database_unavailable", "listening_db_connection_timeout", "database_connection_exhausted", "listening_cycle_pool_exhausted"]) {
+    assert.equal(signalListeningStopReasonV1(code), "database", code);
+  }
+  for (const code of ["listening_cycle_failed", "listening_run_failed", "listening_run_claims_exhausted", "listening_review_attempts_exhausted",
+    "jev_rate_limiter_unavailable", "a_code_nobody_wrote_words_for", "", null, undefined]) assert.equal(signalListeningStopReasonV1(code), "system", String(code));
+});
+
+test("the listening button continues what a ceiling or an empty balance left pending, and retries what failed; both say the cost", () => {
+  const button = (change: Partial<Parameters<typeof listeningRunButtonKeyV1>[0]>) => listeningRunButtonKeyV1({ active: false, resend: false, status: null, error_code: null, pending: 10, ...change });
+  assert.equal(button({ status: "cap_reached" }), "continue");
+  assert.equal(button({ status: "failed", error_code: "jev_http_402" }), "continue");
+  assert.equal(button({ status: "failed", error_code: "listening_run_failed" }), "retryPending");
+  assert.equal(button({ status: "failed", error_code: null }), "retryPending");
+  assert.equal(button({ status: "completed" }), "update");
+  assert.equal(button({}), "update");
+  // With nothing pending there is nothing to continue or retry.
+  assert.equal(button({ status: "failed", error_code: "jev_http_402", pending: 0 }), "update");
+  assert.equal(button({ status: "failed", active: true }), "running");
+  assert.equal(button({ status: "failed", resend: true }), "retry");
+  for (const messages of [es, en]) for (const key of ["continue", "retryPending", "update"] as const) assert.match(messages.Listening[key], /\{cost\}/u);
+});
+
+test("the map review button retries a review that failed, and starts one otherwise", () => {
+  assert.equal(listeningCycleButtonKeyV1({ active: false, resend: false, state: "failed" }), "retry");
+  assert.equal(listeningCycleButtonKeyV1({ active: false, resend: true, state: "completed" }), "retry");
+  assert.equal(listeningCycleButtonKeyV1({ active: false, resend: false, state: "completed" }), "startAgain");
+  assert.equal(listeningCycleButtonKeyV1({ active: false, resend: false, state: "canceled" }), "startAgain");
+  assert.equal(listeningCycleButtonKeyV1({ active: false, resend: false, state: null }), "start");
+  assert.equal(listeningCycleButtonKeyV1({ active: true, resend: false, state: "running" }), "running");
+});
+
+test("both languages have words for every cause, for the listening and for the map review, and none says only that it stopped", () => {
+  const reasons = ["provider_balance", "provider_access", "database", "round_run", "system"] as const;
+  for (const messages of [es, en]) {
+    assert.deepEqual(Object.keys(messages.Listening.run.stopped).sort(), [...reasons].sort());
+    assert.deepEqual(Object.keys(messages.Listening.cycle.stopped).sort(), [...reasons].sort());
+    assert.equal("failed" in messages.Listening.run, false);
+    assert.equal("failed" in messages.Listening.cycle.state, false);
+    for (const reason of reasons) {
+      assert.match(messages.Listening.run.stopped[reason], /\{done\}.*\{cost\}/u);
+      assert.match(messages.Listening.cycle.stopped[reason], /\{rounds\}.*\{spent\}/u);
+    }
+  }
+  assert.match(es.Listening.run.stopped.provider_balance, /falta de saldo con el proveedor/u);
+  assert.match(es.Listening.cycle.stopped.system, /error del sistema/u);
+  assert.match(es.Listening.cycle.stopped.database, /sin conexión a la base/u);
+  assert.match(es.Listening.run.cap_reached, /techo automático/u);
+  assert.match(es.Listening.cycle.state.paused, /techo automático/u);
 });
