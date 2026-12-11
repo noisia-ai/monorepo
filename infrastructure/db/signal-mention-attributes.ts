@@ -87,14 +87,16 @@ export const signalMentionAttributeParamsV1 = (sources: SignalMentionAttributeSo
  *
  * `category_focus` is `about` as the classifier said it. `passing` and `other_sense` are said only of a mention that
  * leaves the category by a line the brand turned on: one labelled so under its line, or of a kind of text with no
- * applied line, is `undetermined`, as a mention nobody asked about is. The probability is always the classifier's.
+ * applied line, is `undetermined`, as a mention nobody asked about is. The probability is the classifier's, and it
+ * travels with the label it belongs to: an `undetermined` mention has none, which is also what the table that keeps
+ * these rows demands (migration 0307).
  */
 export const signalMentionAttributesSqlV1 = (first = 1) => {
   const $ = (offset: number) => `$${first + offset}`;
   return `SELECT item.root_id,${signalMentionCountrySqlV1({ brand: "place.brand", provider: "place.provider", page: "place.page_country" })} country,
     ${SIGNAL_MENTION_COUNTRY_SOURCE_SQL_V1} country_source,
     CASE WHEN focus.choice='about' THEN 'about' WHEN focus.choice IS NOT NULL AND leaving.root_id IS NOT NULL THEN focus.choice ELSE 'undetermined' END category_focus,
-    focus.probability category_focus_probability
+    CASE WHEN focus.choice='about' OR leaving.root_id IS NOT NULL THEN focus.probability END category_focus_probability
   FROM signal_mass_labeling_items item
   JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=item.workspace_id
   CROSS JOIN LATERAL (SELECT ${signalMentionBrandCountrySqlV1({ workspace: `${$(0)}::uuid`, map: `${$(1)}::uuid`, question: `${$(2)}::bigint`, countries: $(3) })} brand,
