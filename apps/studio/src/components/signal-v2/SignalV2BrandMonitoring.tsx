@@ -1,5 +1,7 @@
 "use client";
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
+import { signalDisplayTextV1 } from "./signal-display-text";
+import { localizedSignalTopic } from "./signal-topic-localization";
 import type { SignalWorkspaceTopicReadBundleV1 } from "@noisia/db";
 
 import Link from "next/link";
@@ -954,6 +956,9 @@ export function SignalV2BrandMonitoring({
   const nativePopulation = data.freshness.data.unit === "canonical_mention";
   /** New data came after the map on screen was made: the page still shows that map and says so. */
   const newDataPending = (data.freshness.data as { new_data_pending?: boolean }).new_data_pending === true;
+  /** The name a reader sees for each topic of this workspace: the one in the page's language when the map has it. */
+  const nativeTopicNames: Record<string, string> = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+    ? Object.fromEntries(topicsNarrativesData.terms.map((term) => [term.term_key, localizedSignalTopic(term, locale).label])) : {};
   const nativeSourceCoverage = data.freshness.data.source_coverage as {
     content_type_known: number; thread_id_known: number; engagement_known_root_posts: number; views_known_root_posts: number
   } | undefined;
@@ -1819,7 +1824,7 @@ export function SignalV2BrandMonitoring({
               help={translatedHelp(t, "cards.topics.help")}
               title={t("cards.topics.title")}
             />
-            <TopicTable topics={mergeTopicBuckets(data.topics, data.narratives)}
+            <TopicTable names={nativeTopicNames} topics={mergeTopicBuckets(data.topics, data.narratives)}
               denominator={nativePopulation ? data.coverage.mentions : undefined} />
           </article>
           ) : null}
@@ -1882,7 +1887,7 @@ export function SignalV2BrandMonitoring({
         </div>
           </>
         )}
-        {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} /> : null}
+        {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} /> : null}
         </div>
         )}
       </WorkspaceMain>
@@ -2639,10 +2644,13 @@ function DistributionBars({ buckets }: { buckets: BrandMonitoringBreakdown }) {
 
 function TopicTable({
   topics,
-  denominator
+  denominator,
+  names
 }: {
   topics: Array<{ key: string; label: string; value: number; kind: "topic" | "narrative" }>;
   denominator?: number;
+  /** Names already written for a reader, by topic key. A topic without one is a bare key and is spelled out. */
+  names?: Record<string, string>;
 }) {
   const t = useTranslations("SignalV2");
   if (topics.length === 0) return <EmptyMetric message={t("cards.topics.empty")} />;
@@ -2657,7 +2665,7 @@ function TopicTable({
       </div>
       {topics.slice(0, 8).map((topic) => (
         <div className="signal-v2-topic-table__row" key={`${topic.kind}:${topic.key}`} role="row">
-          <strong role="cell">{prettify(topic.label)}</strong>
+          <strong role="cell">{names?.[topic.key] ?? prettify(topic.label)}</strong>
           <span role="cell">{topic.kind === "topic" ? t("cards.topics.topic") : t("cards.topics.narrative")}</span>
           <span role="cell">{formatNumber(topic.value)}</span>
           <div role="cell">
@@ -2692,7 +2700,7 @@ function ConversationColumn({
               <span>{index + 1}</span>
               <div>
                 <small>{prettify(item.platform)} · {formatDate(item.occurred_at)}</small>
-                <p>{item.text}</p>
+                <p>{signalDisplayTextV1(item.text)}</p>
                 <em>{localizedHighlightExplanation(item, t)}</em>
               </div>
               {item.url ? (

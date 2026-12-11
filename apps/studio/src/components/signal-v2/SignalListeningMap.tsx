@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { useLocale, useTranslations } from "next-intl";
 import type { SignalListeningMapV1, SignalListeningTopicMentionsV1 } from "@noisia/db";
 import { useMfpMutation } from "../brands/useMfpResource";
+import { signalDisplayTextV1 } from "./signal-display-text";
 
 type Period = { date_from: string | null; date_to: string | null; timezone: string };
 /**
@@ -174,7 +175,7 @@ export function SignalListeningMap({ workspaceId, period, segment, refreshKey, o
         {topic.out_of_subject?.reason ? <p className="signal-v2-listening__note">{t("scopeWhy", { reason: topic.out_of_subject.reason })}</p> : null}
         {!mentions ? <p role="status">{t("loadingMentions")}</p> : mentions.mentions.length === 0 ? <p>{t("noMentions")}</p> : <ul>
           {mentions.mentions.map(mention => <li key={mention.root_id}>
-            <span>{mention.text}</span>{" "}
+            <span>{signalDisplayTextV1(mention.text)}</span>{" "}
             {mention.url ? <a href={mention.url} target="_blank" rel="noreferrer noopener">{[mention.platform, mention.published_at?.slice(0, 10)].filter(Boolean).join(" · ") || t("source")}</a> : null}
             {mention.by_person ? <small> · {t("byPerson")}</small> : null}{" "}
             <button type="button" disabled={edit.busy} onClick={() => send({ operation: "remove_label", topic_key: topic.topic_key, root_id: mention.root_id })}>{t("remove")}</button>{" "}

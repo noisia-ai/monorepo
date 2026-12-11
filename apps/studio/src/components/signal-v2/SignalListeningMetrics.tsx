@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import type { SignalListeningQuestionMetricsV1, SignalListeningStateV1 } from "@noisia/db";
+import { signalKeyAsWordsV1 } from "./signal-display-text";
 
 type Metrics = SignalListeningQuestionMetricsV1 & { contract_version: "signal-listening-metrics-v1" };
 const share = (part: number, total: number) => total ? `${Math.round(part / total * 1000) / 10}%` : "—";
 
 /** Signal: a generic view of any question with options. Distribution, cross with topics and monthly trend. */
 export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { workspaceId: string; topicNames?: Record<string, string> }) {
-  const t = useTranslations("Listening.metrics");
+  const t = useTranslations("Listening.metrics"), locale = useLocale();
   const base = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/listening`;
   const [questions, setQuestions] = useState<SignalListeningStateV1["configuration"]["questions"]>([]);
   const [selected, setSelected] = useState("");
@@ -40,6 +41,9 @@ export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { works
 
   const question = questions.find(item => item.key === selected);
   const options = useMemo(() => question?.options.map(option => option.key) ?? [], [question]);
+  // An option is stored under its key. A reader gets it as words, with what it means on hover.
+  const meaning = useMemo(() => new Map(question?.options.map(option => [option.key, option.definition]) ?? []), [question]);
+  const optionName = (key: string) => <span title={meaning.get(key)}>{signalKeyAsWordsV1(key, locale)}</span>;
   const topics = useMemo(() => {
     const rows = new Map<string, Record<string, number>>();
     for (const row of metrics?.by_topic ?? []) rows.set(row.topic_key, { ...rows.get(row.topic_key), [row.option]: row.roots });
@@ -65,14 +69,14 @@ export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { works
       <p className="signal-v2-listening__note">{t(question?.scope === "all" ? "scopeAll" : "scopeConsumer", { count: metrics.answered.toLocaleString() })}</p>
       <table><caption>{t("distribution")}</caption>
         <thead><tr><th>{t("option")}</th><th>{t("mentions")}</th><th>{t("share")}</th></tr></thead>
-        <tbody>{metrics.distribution.map(row => <tr key={row.option}><th scope="row">{row.option}</th>
+        <tbody>{metrics.distribution.map(row => <tr key={row.option}><th scope="row">{optionName(row.option)}</th>
           <td>{row.roots.toLocaleString()}</td><td>{share(row.roots, metrics.answered)}</td></tr>)}</tbody></table>
       {topics.length ? <table><caption>{t("byTopic")}</caption>
-        <thead><tr><th>{t("topic")}</th>{options.map(option => <th key={option}>{option}</th>)}</tr></thead>
-        <tbody>{topics.map(row => <tr key={row.topic_key}><th scope="row">{topicNames[row.topic_key] ?? row.topic_key.replaceAll("_", " ")}</th>
+        <thead><tr><th>{t("topic")}</th>{options.map(option => <th key={option}>{optionName(option)}</th>)}</tr></thead>
+        <tbody>{topics.map(row => <tr key={row.topic_key}><th scope="row">{topicNames[row.topic_key] ?? signalKeyAsWordsV1(row.topic_key, locale)}</th>
           {options.map(option => <td key={option}>{share(row.counts[option] ?? 0, row.total)}</td>)}</tr>)}</tbody></table> : null}
       {periods.length > 1 ? <table><caption>{t("trend")}</caption>
-        <thead><tr><th>{t("period")}</th>{options.map(option => <th key={option}>{option}</th>)}</tr></thead>
+        <thead><tr><th>{t("period")}</th>{options.map(option => <th key={option}>{optionName(option)}</th>)}</tr></thead>
         <tbody>{periods.map(row => <tr key={row.period}><th scope="row">{row.period}</th>
           {options.map(option => <td key={option}>{share(row.counts[option] ?? 0, row.total)}</td>)}</tr>)}</tbody></table> : null}
     </>}

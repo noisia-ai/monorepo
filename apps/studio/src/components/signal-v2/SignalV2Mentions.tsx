@@ -1,5 +1,6 @@
 "use client";
 
+import { signalDisplayTextV1 } from "./signal-display-text";
 import {
   ArrowRight,
   ArrowClockwise,
@@ -728,8 +729,8 @@ function MentionCards({
               </button>
             </header>
             <div className="signal-v2-mention-card__body">
-              {record.title ? <strong>{record.title}</strong> : null}
-              <p>{record.text_snippet || t("mentions.detail.noText")}</p>
+              {record.title ? <strong>{signalDisplayTextV1(record.title)}</strong> : null}
+              <p>{record.text_snippet ? signalDisplayTextV1(record.text_snippet) : t("mentions.detail.noText")}</p>
             </div>
             <div className="signal-v2-mention-card__meta">
               {columns.includes("scope") ? <AttributionBadge record={record} /> : null}
@@ -946,8 +947,8 @@ export function SignalMentionDetailDrawer({
               <span className="signal-v2-neutral-chip">{t(`mentions.roles.${record.conversation_role}`)}</span>
               <MentionSentiment value={record.sentiment} />
             </div> : null}
-            {record.title ? <h2>{record.title}</h2> : null}
-            <p>{record.text_snippet || t("mentions.detail.noText")}</p>
+            {record.title ? <h2>{signalDisplayTextV1(record.title)}</h2> : null}
+            <p>{record.text_snippet ? signalDisplayTextV1(record.text_snippet) : t("mentions.detail.noText")}</p>
             <small>{formatDateTime(record.occurred_at, timeZone, locale)}</small>
             {record.url || operatorAction ? (
               <div className="signal-v2-mention-drawer__verbatim-actions">
