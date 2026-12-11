@@ -44,7 +44,7 @@ import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:
 import { once } from "node:events";
 import { join } from "node:path";
 import {
-  applySignalListeningHumanEditV1, carrySignalListeningAnswersV1, extendMassLabelingMapV1, findSignalMentionAttributesBehindV1, loadSignalMentionAttributeStateV1, refreshSignalMentionAttributesV1, loadMassLabelingProductStatusV2, requestMassLabelingExtensionV2, readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
+  applySignalListeningHumanEditV1, carrySignalListeningAnswersV1, SIGNAL_MENTION_CATEGORY_FOCUS_V1, extendMassLabelingMapV1, findSignalMentionAttributesBehindV1, loadSignalMentionAttributeStateV1, refreshSignalMentionAttributesV1, loadMassLabelingProductStatusV2, requestMassLabelingExtensionV2, readSignalListeningMapV1, readSignalListeningMentionTopicsV1, readSignalStudyAxesV1, readSignalStudyBrandAnswersV1, readSignalStudyMarketLabelsV1, readSignalStudyMembershipsV1, signalStudyRulesOfV1,
   claimSignalStudyV1, getSignalStudyV1, listSignalStudyMotivesV1, promoteSignalStudyMotivesV1, releaseSignalStudyV1, renewSignalStudyV1, recountSignalStudyV1, requestSignalStudyV1, requeueSignalStudyV1,
   claimSignalListeningCycleV1, continueSignalListeningCycleV1, getSignalListeningCycleV1, releaseSignalListeningCycleV1, renewSignalListeningCycleV1, requestSignalListeningCycleV1, setAsideSignalListeningCycleV1,
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
@@ -313,7 +313,8 @@ try {
     // asks for the study's quotes with --with-quotes. Only counts are printed.
     const access = { database: pool, workspace_id: required("workspace"), actor_user_id: required("actor") }, out = required("out");
     mkdirSync(out, { recursive: true, mode: 0o700 });
-    const map = await readSignalListeningMapV1(access), topics = await readSignalListeningMentionTopicsV1(access);
+    // Every mention, whatever its label: an audit counts the whole map, not what a page shows by default.
+    const map = await readSignalListeningMapV1({ ...access, attributes: { category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_V1] } }), topics = await readSignalListeningMentionTopicsV1(access);
     const study = flag("study") ? await getSignalStudyV1(pool, required("study")) : null;
     if (flag("study") && (!study || study.workspace_id !== access.workspace_id)) throw new Error("study not found in this workspace");
     // Only a finished study: in one still asking, a mention without its three answers would read as outside the cut.

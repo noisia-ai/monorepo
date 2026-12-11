@@ -4,6 +4,7 @@ import { signalListeningUnderFloorTopicsV1, type SignalListeningCatalogTopicV1, 
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
 import { signalListeningCycleInternalsV1 as cycles, SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
+import { signalMentionKeptFilterJoinSqlV1, type SignalMentionKeptFiltersV1 } from "./signal-mention-attributes-store";
 
 /**
  * The reviewed map as people see it, and their corrections to it. A correction
@@ -129,13 +130,17 @@ const EFFECTIVE = `${cycles.VALID}, merged AS (SELECT * FROM unnest($5::text[],$
 type Period = { date_from: string | null; date_to: string | null; timezone: string };
 type Segment = "all" | "conversation" | "advertising" | "hashtags";
 const SEGMENTS: readonly Segment[] = ["all", "conversation", "advertising", "hashtags"];
-function periodFilter(value: Period | undefined, first: number, segment: Segment = "all"): { join: string; params: unknown[] } {
+function periodFilter(value: Period | undefined, first: number, segment: Segment = "all", attributes?: SignalMentionKeptFiltersV1): { join: string; params: unknown[] } {
   const period = value ?? { date_from: null, date_to: null, timezone: "UTC" }, date = /^\d{4}-\d{2}-\d{2}$/u;
   if ([period.date_from, period.date_to].some(item => item !== null && !date.test(item)) || !/^[A-Za-z0-9_+\-/]{1,64}$/u.test(period.timezone)
     || !SEGMENTS.includes(segment)) fail("listening_request_invalid", 422);
   // The value is one of the four above, never text from the request.
-  const filed = segment === "all" ? "" : `JOIN signal_mass_labeling_root_segments filed ON filed.workspace_id=$1 AND filed.map_id=$2 AND filed.root_id=member.root_id
-    AND filed.conversation_segment='${segment}'`;
+  // The country and the label kept for each mention of the base map (`$2`): by default what names the category in
+  // passing or in another sense is left out, as on the other pages. Its values are a closed set too.
+  let kept: string;
+  try { kept = signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }, attributes); } catch { fail("listening_request_invalid", 422); }
+  const filed = `${segment === "all" ? "" : `JOIN signal_mass_labeling_root_segments filed ON filed.workspace_id=$1 AND filed.map_id=$2 AND filed.root_id=member.root_id
+    AND filed.conversation_segment='${segment}'`} ${kept}`.trim();
   if (period.date_from === null && period.date_to === null) return { join: filed, params: [] };
   const from = "$" + first, to = "$" + (first + 1), zone = "$" + (first + 2);
   return { params: [period.date_from, period.date_to, period.timezone], join: `${filed} JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=member.root_id
@@ -190,8 +195,11 @@ export async function readSignalListeningMapV1(access: Access & {
   /** Counts only mentions published in this period (dates of the given time zone). Without it, all of them. */
   period?: Period;
   /** Counts only mentions of this segment of the conversation. Without it, all of them. */
-  segment?: Segment }): Promise<SignalListeningMapV1> {
-  const counted = periodFilter(access.period, 7, access.segment), probablyCounted = periodFilter(access.period, 8, access.segment);
+  segment?: Segment;
+  /** Counts only mentions of these countries and with these labels of «about the category». Without it, every country,
+   * and every label but «in passing» and «another sense»: what the other pages show by default. */
+  attributes?: SignalMentionKeptFiltersV1 }): Promise<SignalListeningMapV1> {
+  const counted = periodFilter(access.period, 7, access.segment, access.attributes), probablyCounted = periodFilter(access.period, 8, access.segment, access.attributes);
   return shared.transaction(access.database, async client => {
     await client.query("SET TRANSACTION READ ONLY");
     // Every read below joins the answers of the whole map: see the note on the setting.
@@ -292,9 +300,9 @@ export type SignalListeningTopicMentionsV1 = {
 export async function readSignalListeningTopicMentionsV1(access: Access & { topic_key: string; limit?: number;
   /** `probable` lists the members below the confirmation line instead of the confirmed ones. */
   level?: "confirmed" | "probable";
-  /** The same period and segment the map was read for. */
-  period?: Period; segment?: Segment }): Promise<SignalListeningTopicMentionsV1> {
-  const limit = access.limit ?? 30, level = access.level ?? "confirmed", when = periodFilter(access.period, 9, access.segment);
+  /** The same period, segment and filters the map was read for. */
+  period?: Period; segment?: Segment; attributes?: SignalMentionKeptFiltersV1 }): Promise<SignalListeningTopicMentionsV1> {
+  const limit = access.limit ?? 30, level = access.level ?? "confirmed", when = periodFilter(access.period, 9, access.segment, access.attributes);
   if (!topicKey.test(access.topic_key) || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) fail("listening_request_invalid", 422);
   return shared.transaction(access.database, async client => {
     await client.query("SET TRANSACTION READ ONLY");
