@@ -11,8 +11,9 @@ export function signalListeningStopReasonV1(error_code: string | null | undefine
   const code = error_code ?? "";
   if (/(^|_)http_402$/u.test(code)) return "provider_balance";
   if (/(^|_)http_40[13]$/u.test(code) || code === "jev_configuration_invalid") return "provider_access";
-  // Any other answer of a provider that ended the run: too many requests, overloaded, or a request it would not take.
-  if (/(^|_)http_[1-5]\d\d$/u.test(code)) return "provider_error";
+  // The provider did not attend the request: too many at once, overloaded, down, or never reached. Trying later helps.
+  // A request it refused as malformed (any other 4xx) is ours to fix, and is said as an error of the system.
+  if (/(^|_)http_(429|5\d\d)$/u.test(code) || code.endsWith("_unreachable")) return "provider_error";
   // The review of the map stops when the listening pass of one of its rounds does not finish.
   if (code.startsWith("listening_round_run_")) return "round_run";
   if (DATABASE.test(code)) return "database";
