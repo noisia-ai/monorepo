@@ -1,5 +1,7 @@
 "use client";
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
+import { signalDisplayTextV1 } from "./signal-display-text";
+import { localizedSignalTopic } from "./signal-topic-localization";
 import type { SignalWorkspaceTopicReadBundleV1 } from "@noisia/db";
 
 import Link from "next/link";
@@ -221,6 +223,8 @@ export function SignalV2BrandMonitoring({
   const [data, setData] = useState(initialData);
   const appShell = useContext(SignalAppShellContext);
   const appBrandSlug = appShell?.brandSlug ?? null;
+  /** In the single app a client is told apart by the navigation the server built; outside it nothing changes. */
+  const teamView = !appShell || appShell.navigation.audience === "team";
   const routes = useMemo(() => (
     appBrandSlug ? appBrandWorkspaceRoutes(appBrandSlug) : signalWorkspaceRoutes(data.workspace.slug)
   ), [appBrandSlug, data.workspace.slug]);
@@ -950,6 +954,11 @@ export function SignalV2BrandMonitoring({
   const comparisonFilter = data.comparison_filter;
   const hasComparison = comparisonFilter != null;
   const nativePopulation = data.freshness.data.unit === "canonical_mention";
+  /** New data came after the map on screen was made: the page still shows that map and says so. */
+  const newDataPending = (data.freshness.data as { new_data_pending?: boolean }).new_data_pending === true;
+  /** The name a reader sees for each topic of this workspace: the one in the page's language when the map has it. */
+  const nativeTopicNames: Record<string, string> = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+    ? Object.fromEntries(topicsNarrativesData.terms.map((term) => [term.term_key, localizedSignalTopic(term, locale).label])) : {};
   const nativeSourceCoverage = data.freshness.data.source_coverage as {
     content_type_known: number; thread_id_known: number; engagement_known_root_posts: number; views_known_root_posts: number
   } | undefined;
@@ -1409,7 +1418,7 @@ export function SignalV2BrandMonitoring({
           <SignalV2Settings data={initialSettings} />
         ) : currentModule === "topics" && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" ? (
           <SignalV2WorkspaceTopics initialBundle={nativeTopicBundle} brandName={brandName} data={topicsNarrativesData} loading={loading || Boolean(pendingModule)}
-            surface="topics" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref}
+            surface="topics" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView}
             workspaceTimezone={data.workspace.timezone}
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onConversationSegment={segment => readNativeTopics(undefined, segment)} onOpenTopics={() => void navigateToModule("topics")}
             onOpenMentions={() => void navigateToModule("mentions")}
@@ -1421,7 +1430,7 @@ export function SignalV2BrandMonitoring({
             }} />
         ) : currentModule === "study" && nativeConsumers && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" ? (
           <SignalV2WorkspaceTopics brandName={brandName} data={topicsNarrativesData} loading={loading || Boolean(pendingModule)}
-            surface="consumers" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} workspaceTimezone={data.workspace.timezone}
+            surface="consumers" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView} workspaceTimezone={data.workspace.timezone}
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onOpenMentions={() => void navigateToModule("mentions")} />
         ) : emptyWorkspace ? (
           <SignalV2EmptyWorkspace
@@ -1537,12 +1546,13 @@ export function SignalV2BrandMonitoring({
             </button>
           ) : null}
           {nativeInsightsWorkspaceId ? <NativeMonitoringInsightControls insights={nativeInsights} mode="action" /> : null}
-          <span className={`signal-v2-freshness signal-v2-freshness--${data.freshness.state}`}>
-            <span />
-            {freshnessLabel(data.freshness.state, t)}
-          </span>
-          {(data.freshness.data as { new_data_pending?: boolean }).new_data_pending === true ? <span className="signal-v2-freshness signal-v2-freshness--pending"
-            title={t("freshness.newDataBody")}><span />{t("freshness.newData")}</span> : null}
+          {/* One line about how current the data is: new data waiting says so on its own, never next to "up to date". */}
+          {newDataPending ? <span className="signal-v2-freshness signal-v2-freshness--pending"
+            title={t("freshness.newDataBody")}><span />{t("freshness.newData")}</span>
+            : <span className={`signal-v2-freshness signal-v2-freshness--${data.freshness.state}`}>
+              <span />
+              {freshnessLabel(data.freshness.state, t)}
+            </span>}
           </>}
           icon={<Megaphone size={20} weight="fill" />}
           status={t(topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
@@ -1814,7 +1824,7 @@ export function SignalV2BrandMonitoring({
               help={translatedHelp(t, "cards.topics.help")}
               title={t("cards.topics.title")}
             />
-            <TopicTable topics={mergeTopicBuckets(data.topics, data.narratives)}
+            <TopicTable names={nativeTopicNames} topics={mergeTopicBuckets(data.topics, data.narratives)}
               denominator={nativePopulation ? data.coverage.mentions : undefined} />
           </article>
           ) : null}
@@ -1870,13 +1880,14 @@ export function SignalV2BrandMonitoring({
                 start: formatDate(data.coverage.date_from),
                 end: formatDate(data.coverage.date_through)
               })}
+              {newDataPending ? ` ${t("coverage.newData")}` : null}
             </p>
             <button onClick={goToCorpus} type="button">{t("coverage.open")}</button>
           </footer>
         </div>
           </>
         )}
-        {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} /> : null}
+        {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} /> : null}
         </div>
         )}
       </WorkspaceMain>
@@ -2633,10 +2644,13 @@ function DistributionBars({ buckets }: { buckets: BrandMonitoringBreakdown }) {
 
 function TopicTable({
   topics,
-  denominator
+  denominator,
+  names
 }: {
   topics: Array<{ key: string; label: string; value: number; kind: "topic" | "narrative" }>;
   denominator?: number;
+  /** Names already written for a reader, by topic key. A topic without one is a bare key and is spelled out. */
+  names?: Record<string, string>;
 }) {
   const t = useTranslations("SignalV2");
   if (topics.length === 0) return <EmptyMetric message={t("cards.topics.empty")} />;
@@ -2651,7 +2665,7 @@ function TopicTable({
       </div>
       {topics.slice(0, 8).map((topic) => (
         <div className="signal-v2-topic-table__row" key={`${topic.kind}:${topic.key}`} role="row">
-          <strong role="cell">{prettify(topic.label)}</strong>
+          <strong role="cell">{names?.[topic.key] ?? prettify(topic.label)}</strong>
           <span role="cell">{topic.kind === "topic" ? t("cards.topics.topic") : t("cards.topics.narrative")}</span>
           <span role="cell">{formatNumber(topic.value)}</span>
           <div role="cell">
@@ -2686,7 +2700,7 @@ function ConversationColumn({
               <span>{index + 1}</span>
               <div>
                 <small>{prettify(item.platform)} · {formatDate(item.occurred_at)}</small>
-                <p>{item.text}</p>
+                <p>{signalDisplayTextV1(item.text)}</p>
                 <em>{localizedHighlightExplanation(item, t)}</em>
               </div>
               {item.url ? (

@@ -31,8 +31,9 @@ async function render(locale: string, payload = data, drawer = false) {
 for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: native list uses its whole readable universe and does not invent legacy enrichment`, async () => {
     const html = await render(locale, { ...data, filter: { ...data.filter, timezone: "America/Mexico_City" } });
-    assert.ok(html.includes(locale === "es-MX" ? "10 conversaciones en las métricas" : "10 conversations in metrics"));
-    assert.ok(html.includes(locale === "es-MX" ? "7 con texto disponible" : "7 with text available"));
+    // One total, the collected mentions: never a second figure for the ones whose text can be opened.
+    assert.ok(html.includes(locale === "es-MX" ? "10 menciones recolectadas" : "10 mentions collected"));
+    assert.ok(!html.includes(locale === "es-MX" ? "con texto disponible" : "with text available"));
     assert.ok(html.includes(locale === "es-MX" ? "resultados parciales" : "partial results"));
     assert.ok(html.includes(locale === "es-MX" ? "Todas las fechas" : "All dates"));
     assert.ok(html.includes(locale === "es-MX"
@@ -72,7 +73,7 @@ test("native paging, search and focus queries preserve the server-normalized seg
 test("stale native data cannot render a retained row or an initial drawer even before effects", async () => {
   const html = await render("en-US", { ...data, native: { ...data.native!, is_current: false } }, true);
   assert.doesNotMatch(html, /Evidence outside selected Topics|example.org\/original|signal-v2-mention-drawer__verbatim/);
-  assert.match(html, /10 conversations in metrics/);
+  assert.match(html, /10 mentions collected/);
 });
 test("direct and client focus reject ambiguous, empty and cursor-combined intentions before splitting", () => {
   const a = record.subject_id, b = "00000000-0000-4000-8000-000000000004";
@@ -102,8 +103,9 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(html, /Evidence outside selected Topics/);
     assert.ok(html.includes(locale === "es-MX" ? "Conversaciones importadas de tu marca" : "Imported conversations for your brand"));
     assert.doesNotMatch(html, /Conversaciones del análisis de tu marca|Conversations from your brand analysis/);
-    assert.ok(html.includes(locale === "es-MX" ? "clasificación de Topics todavía está pendiente" : "Topic classification is still pending"));
-    assert.ok(html.includes(locale === "es-MX" ? "7 con texto disponible" : "7 with text available"));
+    // The line says why this total can differ from the other pages, in place of a second figure.
+    assert.ok(html.includes(locale === "es-MX" ? "todavía no tienen tópico, así que aún no cuentan en Monitoreo ni en Tópicos" : "have no topic yet, so they do not count in Monitoring or Topics"));
+    assert.ok(!html.includes(locale === "es-MX" ? "con texto disponible" : "with text available"));
     assert.doesNotMatch(html, /Noise|1970|signal-v2-mentions-table__sentiment/);
   });
 }

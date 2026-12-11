@@ -1,5 +1,6 @@
 "use client";
 
+import { signalDisplayTextV1 } from "./signal-display-text";
 import {
   ArrowRight,
   ArrowClockwise,
@@ -430,8 +431,8 @@ export function SignalV2Mentions({
       />
 
       {native ? <div className="signal-v2-mentions-native-summary" role="status">
-        <p>{t("mentions.native.counts", { metrics: native.metric_denominator, visible: native.evidence_visible_total })}</p>
-        <p>{t(native.classification_state === "pending" ? "imported.classificationPending" : "mentions.native.unassigned")}</p>
+        <p>{t("mentions.native.counts", { metrics: native.metric_denominator })}</p>
+        <p>{t(native.classification_state === "pending" ? "mentions.native.pendingTopics" : "mentions.native.unassigned")}</p>
         {native.withheld_evidence_count > 0 ? <p>{t("mentions.native.withheld", { count: native.withheld_evidence_count })}</p> : null}
         {native.integrity_withheld_count > 0 ? <p>{t("mentions.native.integrity", { count: native.integrity_withheld_count })}</p> : null}
         {native.is_processing ? <p>{t("mentions.native.processing")}</p> : null}
@@ -728,8 +729,8 @@ function MentionCards({
               </button>
             </header>
             <div className="signal-v2-mention-card__body">
-              {record.title ? <strong>{record.title}</strong> : null}
-              <p>{record.text_snippet || t("mentions.detail.noText")}</p>
+              {record.title ? <strong>{signalDisplayTextV1(record.title)}</strong> : null}
+              <p>{record.text_snippet ? signalDisplayTextV1(record.text_snippet) : t("mentions.detail.noText")}</p>
             </div>
             <div className="signal-v2-mention-card__meta">
               {columns.includes("scope") ? <AttributionBadge record={record} /> : null}
@@ -946,8 +947,8 @@ export function SignalMentionDetailDrawer({
               <span className="signal-v2-neutral-chip">{t(`mentions.roles.${record.conversation_role}`)}</span>
               <MentionSentiment value={record.sentiment} />
             </div> : null}
-            {record.title ? <h2>{record.title}</h2> : null}
-            <p>{record.text_snippet || t("mentions.detail.noText")}</p>
+            {record.title ? <h2>{signalDisplayTextV1(record.title)}</h2> : null}
+            <p>{record.text_snippet ? signalDisplayTextV1(record.text_snippet) : t("mentions.detail.noText")}</p>
             <small>{formatDateTime(record.occurred_at, timeZone, locale)}</small>
             {record.url || operatorAction ? (
               <div className="signal-v2-mention-drawer__verbatim-actions">

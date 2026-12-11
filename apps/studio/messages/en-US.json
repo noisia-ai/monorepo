@@ -650,7 +650,7 @@
     "imported": {
       "mentionsSubtitle": "Imported conversations for your brand",
       "status": "Imported conversations",
-      "classificationPending": "Topic classification is still pending. You can explore mentions now.",
+      "classificationPending": "Topics for these mentions are still pending. You can explore mentions now.",
       "topicsTitle": "Your conversations are available",
       "topicsBody": "There are {count, number} mentions available for metrics. Topics will appear after analysis and selection for Signal."
     },
@@ -669,6 +669,7 @@
       "attention": "Interaction metrics are not yet available for these conversations.",
       "highlights": "There are no highlighted conversations for this period yet. You can explore the mentions."
     },
+    "finishedStudies": { "title": "Studies", "help": "Open a study to read its motives, with their definition and the quotes that hold them.", "empty": "There are no finished studies for this brand yet.", "loading": "Loading the studies…", "loadingStudy": "Loading the study…", "unavailable": "It could not be opened. Try again in a moment.", "directional": "Directional reading: it points to where to look.", "lean": { "trigger": "More trigger than barrier", "barrier": "More barrier than trigger" } },
     "workspaceTopics": {
       "selectedInterests": "Selected interests",
       "corpusOriginal": "Corpus original ({language})",
@@ -681,7 +682,7 @@
       },
       "consumers": {
         "pending": "Consumer review is pending.",
-        "title": "Consumer motivators and barriers",
+        "title": "Consumer motivators and barriers", "clientTitle": "Your brand’s studies", "clientScope": "What each finished study found: its motives, with the definition and the quotes that hold them.",
         "scope": "Individual consumers, excluding advertising and hashtag-only posts.",
         "triggerExamples": "View motivator examples",
         "barrierExamples": "View barrier examples",
@@ -1538,7 +1539,7 @@
         "unavailable": "Mentions unavailable",
         "unavailableBody": "We could not open this mention view. Refresh the list to check the available result and your current access.",
         "subtitle": "Conversations from your brand’s analysis",
-        "counts": "{metrics, number} conversations in metrics · {visible, number} with text available to view in this period.",
+        "counts": "{metrics, number} mentions collected in this period.", "pendingTopics": "Some of these mentions have no topic yet, so they do not count in Monitoring or Topics. You can explore them now.",
         "unassigned": "Includes conversations without an assigned Topic or with partial results. Selecting Topics in Signal does not narrow this list.",
         "withheld": "Text is unavailable for {count, number} conversations under the current usage permissions.",
         "integrity": "{count, plural, one {One text is withheld because its content could not be verified.} other {# texts are withheld because their content could not be verified.}}",
@@ -2158,7 +2159,7 @@
     },
     "coverage": {
       "title": "Coverage and traceability",
-      "body": "{count} included mentions from {start} to {end}. You can open the evidence behind every result.",
+      "body": "{count} mentions collected from {start} to {end}. You can open the evidence behind every result.", "newData": "New mentions are being processed and are not counted here yet; you can already see them in Mentions.",
       "open": "Open mentions"
     },
     "errors": {
