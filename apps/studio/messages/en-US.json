@@ -5042,6 +5042,7 @@
       "stopped": {
         "provider_balance": "The last update stopped because the provider account ran out of balance, with {done} mentions answered (USD {cost}). What was answered is kept; once there is balance, continue with what is pending.",
         "provider_access": "The last update stopped because the provider refused access, with {done} mentions answered (USD {cost}). What was answered is kept; tell the technical team before retrying.",
+        "provider_error": "The last update failed because the provider answered with an error, with {done} mentions answered (USD {cost}). What was answered is kept; retry in a few minutes.",
         "database": "The last update failed because the system lost its connection to the database, with {done} mentions answered (USD {cost}). What was answered is kept; you can retry.",
         "statement_timeout": "The last update failed because a database query ran out of time, with {done} mentions answered (USD {cost}). What was answered is kept; retry and, if it happens again, tell the technical team.",
         "round_run": "The last update failed on a system error, with {done} mentions answered (USD {cost}). What was answered is kept; you can retry.",
@@ -5075,6 +5076,7 @@
       "stopped": {
         "provider_balance": "The last review stopped in round {rounds} because the provider account ran out of balance ({spent} spent). The previous map still stands; once there is balance, retry.",
         "provider_access": "The last review stopped in round {rounds} because the provider refused access ({spent} spent). The previous map still stands; tell the technical team before retrying.",
+        "provider_error": "The last review failed in round {rounds} because the provider answered with an error ({spent} spent). The previous map still stands; retry in a few minutes.",
         "database": "The last review failed in round {rounds} because the system lost its connection to the database ({spent} spent). The previous map still stands; you can retry.",
         "statement_timeout": "The last review failed in round {rounds} because a database query ran out of time ({spent} spent). The previous map still stands; retry and, if it happens again, tell the technical team.",
         "round_run": "The last review stopped in round {rounds} because the listening pass of that round did not finish ({spent} spent). The previous map still stands; check the listening above and retry.",

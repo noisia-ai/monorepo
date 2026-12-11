@@ -2,7 +2,7 @@
  * Why a listening pass or a map review stopped, in the few words the screen has. The workers store a code; the person
  * who operates needs to know whether to wait for the provider, to try again, or to go on with what is left.
  */
-export type SignalListeningStopReasonV1 = "provider_balance" | "provider_access" | "database" | "statement_timeout" | "round_run" | "system";
+export type SignalListeningStopReasonV1 = "provider_balance" | "provider_access" | "provider_error" | "database" | "statement_timeout" | "round_run" | "system";
 
 const DATABASE = /(^|_)(database|db|connection|connections|pool)(_|$)/u;
 
@@ -11,6 +11,8 @@ export function signalListeningStopReasonV1(error_code: string | null | undefine
   const code = error_code ?? "";
   if (/(^|_)http_402$/u.test(code)) return "provider_balance";
   if (/(^|_)http_40[13]$/u.test(code) || code === "jev_configuration_invalid") return "provider_access";
+  // Any other answer of a provider that ended the run: too many requests, overloaded, or a request it would not take.
+  if (/(^|_)http_[1-5]\d\d$/u.test(code)) return "provider_error";
   // The review of the map stops when the listening pass of one of its rounds does not finish.
   if (code.startsWith("listening_round_run_")) return "round_run";
   if (DATABASE.test(code)) return "database";

@@ -37,7 +37,14 @@ test("starting or continuing the loop sends no ceiling: only the action, the loo
 
 test("a stop is said by its cause: no balance with the provider, access refused, no connection to the database, or an error of the system", () => {
   assert.equal(signalListeningStopReasonV1("jev_http_402"), "provider_balance");
-  for (const code of ["jev_http_401", "jev_http_403", "jev_configuration_invalid"]) assert.equal(signalListeningStopReasonV1(code), "provider_access", code);
+  for (const code of ["jev_http_401", "jev_http_403", "jev_configuration_invalid", "listening_review_http_401", "listening_review_http_403"]) {
+    assert.equal(signalListeningStopReasonV1(code), "provider_access", code);
+  }
+  // The review by the model that the provider would not answer: too many requests, overloaded, a request it refused.
+  for (const code of ["listening_review_http_429", "listening_review_http_529", "listening_review_http_400", "listening_review_http_500", "jev_http_429"]) {
+    assert.equal(signalListeningStopReasonV1(code), "provider_error", code);
+  }
+  assert.equal(signalListeningStopReasonV1("listening_review_http_402"), "provider_balance");
   for (const code of ["listening_round_run_failed", "listening_round_run_cap_reached", "listening_round_run_canceled"]) assert.equal(signalListeningStopReasonV1(code), "round_run", code);
   // The workers will name the lost connection with a code of their own: any that says database, connection or pool is read as that.
   for (const code of ["listening_cycle_database_unavailable", "listening_db_connection_timeout", "database_connection_exhausted", "listening_cycle_pool_exhausted"]) {
@@ -73,7 +80,7 @@ test("the map review button retries a review that failed, and starts one otherwi
 });
 
 test("both languages have words for every cause, for the listening and for the map review, and none says only that it stopped", () => {
-  const reasons = ["provider_balance", "provider_access", "database", "statement_timeout", "round_run", "system"] as const;
+  const reasons = ["provider_balance", "provider_access", "provider_error", "database", "statement_timeout", "round_run", "system"] as const;
   for (const messages of [es, en]) {
     assert.deepEqual(Object.keys(messages.Listening.run.stopped).sort(), [...reasons].sort());
     assert.deepEqual(Object.keys(messages.Listening.cycle.stopped).sort(), [...reasons].sort());
@@ -86,6 +93,8 @@ test("both languages have words for every cause, for the listening and for the m
   }
   assert.match(es.Listening.run.stopped.provider_balance, /falta de saldo con el proveedor/u);
   assert.match(es.Listening.cycle.stopped.system, /error del sistema/u);
+  assert.match(es.Listening.cycle.stopped.provider_access, /el proveedor rechazó el acceso/u);
+  assert.match(es.Listening.cycle.stopped.provider_error, /el proveedor respondió con un error.*reintenta/u);
   assert.match(es.Listening.cycle.stopped.database, /sin conexión a la base/u);
   assert.match(es.Listening.run.cap_reached, /techo automático/u);
   assert.match(es.Listening.cycle.state.paused, /techo automático/u);
