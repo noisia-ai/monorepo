@@ -2,7 +2,7 @@
  * Why a listening pass or a map review stopped, in the few words the screen has. The workers store a code; the person
  * who operates needs to know whether to wait for the provider, to try again, or to go on with what is left.
  */
-export type SignalListeningStopReasonV1 = "provider_balance" | "provider_access" | "database" | "round_run" | "system";
+export type SignalListeningStopReasonV1 = "provider_balance" | "provider_access" | "database" | "statement_timeout" | "round_run" | "system";
 
 const DATABASE = /(^|_)(database|db|connection|connections|pool)(_|$)/u;
 
@@ -14,6 +14,8 @@ export function signalListeningStopReasonV1(error_code: string | null | undefine
   // The review of the map stops when the listening pass of one of its rounds does not finish.
   if (code.startsWith("listening_round_run_")) return "round_run";
   if (DATABASE.test(code)) return "database";
+  // A statement that ran out of time may run out again: the words do not promise that trying again helps.
+  if (/(^|_)statement_timeout$/u.test(code)) return "statement_timeout";
   return "system";
 }
 

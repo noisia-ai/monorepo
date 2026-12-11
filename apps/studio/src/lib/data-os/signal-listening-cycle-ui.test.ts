@@ -41,6 +41,7 @@ test("a stop is said by its cause: no balance with the provider, access refused,
   for (const code of ["listening_cycle_database_unavailable", "listening_db_connection_timeout", "database_connection_exhausted", "listening_cycle_pool_exhausted"]) {
     assert.equal(signalListeningStopReasonV1(code), "database", code);
   }
+  assert.equal(signalListeningStopReasonV1("listening_cycle_statement_timeout"), "statement_timeout");
   for (const code of ["listening_cycle_failed", "listening_run_failed", "listening_run_claims_exhausted", "listening_review_attempts_exhausted",
     "jev_rate_limiter_unavailable", "a_code_nobody_wrote_words_for", "", null, undefined]) assert.equal(signalListeningStopReasonV1(code), "system", String(code));
 });
@@ -70,7 +71,7 @@ test("the map review button retries a review that failed, and starts one otherwi
 });
 
 test("both languages have words for every cause, for the listening and for the map review, and none says only that it stopped", () => {
-  const reasons = ["provider_balance", "provider_access", "database", "round_run", "system"] as const;
+  const reasons = ["provider_balance", "provider_access", "database", "statement_timeout", "round_run", "system"] as const;
   for (const messages of [es, en]) {
     assert.deepEqual(Object.keys(messages.Listening.run.stopped).sort(), [...reasons].sort());
     assert.deepEqual(Object.keys(messages.Listening.cycle.stopped).sort(), [...reasons].sort());
