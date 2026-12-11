@@ -38,10 +38,10 @@ test("native Signal renders computed multilabel counts without claiming calibrat
   const html = await render("es-MX");
   assert.match(html, /Pertenencia calculada/); assert.match(html, /no está calibrada/);
   assert.match(html, /sumar más de 100%/); assert.match(html, /Delivery/); assert.match(html, /Support/);
-  assert.match(html, /En Topics seleccionados/); assert.match(html, /Zona horaria del workspace: America\/Mexico_City/);
+  assert.match(html, /En Tópicos seleccionados/); assert.match(html, /Zona horaria del workspace: America\/Mexico_City/);
   assert.match(html, /Datos: Alexa Plus/);
   assert.doesNotMatch(html, /Precisión:|studio\/corpora|Investigar insights/);
-  assert.ok(html.indexOf("Topics seleccionados") < html.indexOf("Pertenencia calculada"));
+  assert.ok(html.indexOf("Tópicos seleccionados") < html.indexOf("Pertenencia calculada"));
 });
 test("empty completed catalogue is actionable without creating synthetic Topics or narratives", async () => {
   const html = await render("en-US", { ...data, terms: [] });
@@ -147,7 +147,7 @@ for (const locale of ["es-MX", "en-US"]) {
       assert.doesNotMatch(html, /Precisión:|precision:|1,000|1000/);
     }
     assert.ok(summary.includes(locale === "es-MX" ? "Resumen" : "Overview"));
-    assert.ok(summary.includes(locale === "es-MX" ? "Ver todos los Topics" : "View all Topics"));
+    assert.ok(summary.includes(locale === "es-MX" ? "Ver todos los Tópicos" : "View all Topics"));
   });
   test(`${locale}: refresh remains available before dated projection and complete/unknown coverage stays honest`, async () => {
     const pending = await render(locale, { ...data, terms: [], generation_id: null, interpretation_coverage: null,
