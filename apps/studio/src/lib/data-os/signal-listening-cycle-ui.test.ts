@@ -40,10 +40,12 @@ test("a stop is said by its cause: no balance with the provider, access refused,
   for (const code of ["jev_http_401", "jev_http_403", "jev_configuration_invalid", "listening_review_http_401", "listening_review_http_403"]) {
     assert.equal(signalListeningStopReasonV1(code), "provider_access", code);
   }
-  // The review by the model that the provider would not answer: too many requests, overloaded, a request it refused.
-  for (const code of ["listening_review_http_429", "listening_review_http_529", "listening_review_http_400", "listening_review_http_500", "jev_http_429"]) {
+  // The provider of the model did not attend the request: too many at once, overloaded, down, or never reached.
+  for (const code of ["listening_review_http_429", "listening_review_http_529", "listening_review_http_500", "listening_review_unreachable", "jev_http_429"]) {
     assert.equal(signalListeningStopReasonV1(code), "provider_error", code);
   }
+  // A request the provider refused as malformed is ours to fix: trying again later would not help.
+  for (const code of ["listening_review_http_400", "listening_review_http_404", "listening_review_http_422"]) assert.equal(signalListeningStopReasonV1(code), "system", code);
   assert.equal(signalListeningStopReasonV1("listening_review_http_402"), "provider_balance");
   for (const code of ["listening_round_run_failed", "listening_round_run_cap_reached", "listening_round_run_canceled"]) assert.equal(signalListeningStopReasonV1(code), "round_run", code);
   // The workers will name the lost connection with a code of their own: any that says database, connection or pool is read as that.
@@ -94,7 +96,7 @@ test("both languages have words for every cause, for the listening and for the m
   assert.match(es.Listening.run.stopped.provider_balance, /falta de saldo con el proveedor/u);
   assert.match(es.Listening.cycle.stopped.system, /error del sistema/u);
   assert.match(es.Listening.cycle.stopped.provider_access, /el proveedor rechazó el acceso/u);
-  assert.match(es.Listening.cycle.stopped.provider_error, /el proveedor respondió con un error.*reintenta/u);
+  assert.match(es.Listening.cycle.stopped.provider_error, /el proveedor no atendió el pedido.*reintenta en unos minutos/u);
   assert.match(es.Listening.cycle.stopped.database, /sin conexión a la base/u);
   assert.match(es.Listening.run.cap_reached, /techo automático/u);
   assert.match(es.Listening.cycle.state.paused, /techo automático/u);
