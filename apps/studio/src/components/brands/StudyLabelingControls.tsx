@@ -15,6 +15,8 @@ type Status = {
   /** A load that arrived after the map and nobody has added to it yet. The counts are null while it is not prepared. */
   new_data?: { input_revision: string; prepared: boolean; copied: number | null; new: number | null; changed: number | null; retired: number | null;
     pending: number | null; pending_characters: number | null; estimated_micro_usd: number | null } | null;
+  /** A load somebody asked to add and a worker has not finished adding: waiting, being added, or failed with the code of what refused it. */
+  load_request?: { status: "queued" | "running" | "failed"; error_code: string | null; requested_at: string; started_at: string | null } | null;
   run: { id: string; status: string; smoke_root_limit: number | null; smoke_metrics: { technical_failure: boolean } | null;
     counts: Record<string, number>; estimated_micro_usd: string; cap_micro_usd: string | null;
     paused: boolean; paused_by: "ceiling" | "daily" | null; spent_micro_usd: number | null; remaining_micro_usd: number | null } | null;
@@ -25,13 +27,16 @@ type Status = {
  * What the screen says about a load that arrived after the brand's map.
  * - `preparing`: it arrived and its text is not prepared yet; nothing to offer.
  * - `offer`: it can be added to the map with one button, with what it would bring and cost.
+ * - `queued`: somebody asked to add it and a worker is doing it (it can take long); nothing to click meanwhile.
  * - `adding`: it was added; what is new is being classified and the brand is still served from the map it had.
  * - `unclassified`: it was added and what is new was never sent to classify (the request that added it was cut before
  *   it got there). The same button asks again: the load is found added and only the classification is requested.
  * - `nothing_new`: it was added and brought nothing to classify; the brand stays on the map it had.
  * - `none`: the map is the one of today's corpus.
  */
-export function studyLabelingLoadStateV2(data: Pick<Status, "map" | "selected_map_id" | "new_data" | "run">): "none" | "preparing" | "offer" | "adding" | "unclassified" | "nothing_new" {
+export function studyLabelingLoadStateV2(data: Pick<Status, "map" | "selected_map_id" | "new_data" | "run" | "load_request">): "none" | "preparing" | "offer" | "queued" | "adding" | "unclassified" | "nothing_new" {
+  // A request that failed leaves the load where it was: the button is offered again, with what refused it.
+  if (data.load_request && data.load_request.status !== "failed") return "queued";
   if (data.new_data) return data.new_data.prepared ? "offer" : "preparing";
   if (data.map?.extends_map_id && data.selected_map_id && data.map.id !== data.selected_map_id) {
     if (data.run) return "adding";
@@ -78,6 +83,9 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
             onClick={() => void send({ action: "add_load" })}>{t(mutation.busy ? "load.adding" : "load.add")}</button>
           <p className="admin-drawer-form__hint">{t("load.help")}</p>
         </> : null}
+        {load === "queued" ? <p role="status">{t("load.queued")}</p> : null}
+        {data.load_request?.status === "failed" ? <p className="team-msg team-msg--error" role="alert">
+          {t((LOAD_ERRORS as readonly string[]).includes(data.load_request.error_code ?? "") ? `load.errors.${data.load_request.error_code}` : "load.failed")}</p> : null}
         {load === "adding" ? <p role="status">{t("load.inProgress")}</p> : null}
         {load === "unclassified" ? <>
           <p role="status">{data.estimated_micro_usd === null ? t("load.unclassifiedNoEstimate", { pending: data.map.extension?.classification?.pending ?? 0 })

@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1 as profile } from "@noisia/query-engine";
-import { extendMassLabelingMapV1, previewMassLabelingExtensionV1 } from "../signal-mass-labeling-extension";
+import { extendMassLabelingMapV1, loadMassLabelingLoadRequestV2, previewMassLabelingExtensionV1 } from "../signal-mass-labeling-extension";
+import { enqueueMassLabelingExtensionV2, runMassLabelingExtensionRequestV2 } from "../signal-mass-labeling-extension-queue";
+import { requestMassLabelingExtensionV2 } from "../signal-mass-labeling-extension-request";
 import { loadMassLabelingPendingInputV1 } from "../signal-mass-labeling-product-estimate";
 import { mapCurrent } from "../signal-mass-labeling";
 import { requestSignalWorkspaceCorpusPreparationStoreV1 } from "../signal-workspace-corpus-preparation-management";
@@ -110,8 +112,33 @@ export async function assertMassLabelingMapExtensionV1(fixture: Fixture) {
     const preview = await previewMassLabelingExtensionV1(scoped, { workspace_id, map_id: first });
     assert.deepEqual([preview?.prepared, preview?.copied, preview?.new, preview?.changed, preview?.retired, preview?.pending],
       [true, original.length, 1, 0, 0, original.length + 1 - classified.size]);
+    // Asked for as the screen asks: a request is left, and nothing is extended yet.
+    const extensions = async () => (await query("SELECT count(*)::int n FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND extends_map_id IS NOT NULL", [workspace_id])).rows[0]!.n as number;
+    const asked = await enqueueMassLabelingExtensionV2({ ...access, idempotency_key: randomUUID() });
+    assert.deepEqual([asked.status, asked.replayed], ["queued", false]);
+    assert.equal(await extensions(), 0, "leaving the request extends nothing");
+    const twice = await enqueueMassLabelingExtensionV2({ ...access, idempotency_key: randomUUID() });
+    assert.deepEqual([twice.request_id, twice.status, twice.replayed], [asked.request_id, "queued", true], "a second click finds the first");
+    assert.equal((await loadMassLabelingLoadRequestV2(scoped, { workspace_id }))?.status, "queued", "and the screen reads that it waits");
+    // The worker's turn. It extends with the product's own step; the request of the pass that follows is left out here,
+    // because this fixture has no policy to ask for a pass on another map (see the pending checks below).
+    const turn = await runMassLabelingExtensionRequestV2({ database, provider_available: true, parts: { request: step => requestMassLabelingExtensionV2({ ...step,
+      parts: { extend: part => extendMassLabelingMapV1({ ...part, copy_page: 2 }), status: (async () => ({ map: null, run: null, estimated_micro_usd: null })) as never,
+        enable: (async () => undefined) as never, request: (async () => undefined) as never } }) } });
+    assert.deepEqual([turn.status, "error_code" in turn ? turn.error_code : "idle"], ["completed", null]);
+    const stored = (await query("SELECT status,error_code,map_id::text,classification,attempts,lease_token,completed_at IS NOT NULL ended FROM signal_mass_labeling_extension_requests WHERE id=$1",
+      [asked.request_id])).rows[0]!;
+    assert.deepEqual([stored.status, stored.error_code, stored.classification, stored.attempts, stored.lease_token, stored.ended], ["completed", null, "requested", 1, null, true]);
+    assert.equal(await loadMassLabelingLoadRequestV2(scoped, { workspace_id }), null, "done: nothing is being added any more");
+    assert.equal((await runMassLabelingExtensionRequestV2({ database, provider_available: true })).status, "idle", "and no request waits");
+    // What the worker made is the extension of this load: asking for it directly finds it.
     const one = await extendMassLabelingMapV1({ ...access, copy_page: 2 });
-    assert.deepEqual([one.extends_map_id, one.family_map_id, one.replayed, one.root_count], [first, first, false, original.length + 1]);
+    assert.equal(one.map_id, stored.map_id);
+    assert.deepEqual([one.extends_map_id, one.family_map_id, one.replayed, one.root_count], [first, first, true, original.length + 1]);
+    // What is new was never sent to classify (the step was left out): the load can be asked for again, on the same row.
+    const more = await enqueueMassLabelingExtensionV2({ ...access, idempotency_key: randomUUID() });
+    assert.deepEqual([more.request_id, more.status, more.replayed], [asked.request_id, "queued", false]);
+    await query("UPDATE signal_mass_labeling_extension_requests SET status='completed' WHERE id=$1", [asked.request_id]);
     assert.deepEqual({ copied: one.extension.copied, new: one.extension.new, changed: one.extension.changed, retired: one.extension.retired },
       { copied: original.length, new: 1, changed: 0, retired: 0 });
     assert.deepEqual(one.extension.classification, { carried: classified.size, interests_carried: one.extension.classification.interests_carried,
