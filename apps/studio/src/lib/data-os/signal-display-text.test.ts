@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 
-import { signalDisplayTextV1, signalKeyAsWordsV1 } from "../../components/signal-v2/signal-display-text";
+import { signalDisplayTextV1, signalKeyAsWordsV1, signalPlatformNameV1, signalPublishedDayV1 } from "../../components/signal-v2/signal-display-text";
 
 test("the entities a provider leaves in a mention are read as their characters, once", () => {
   assert.equal(signalDisplayTextV1("&quot;La IA ha roto el cifrado&quot;. D&#233;jame"), "\"La IA ha roto el cifrado\". Déjame");
@@ -33,4 +33,25 @@ test("Monitoring names a topic in the page's language and never re-cases a name 
   assert.doesNotMatch(metrics, />\{row\.option\}<|>\{option\}<|replaceAll\("_", " "\)/);
   const mentions = await readFile(new URL("../../components/signal-v2/SignalV2Mentions.tsx", import.meta.url), "utf8");
   assert.doesNotMatch(mentions, /\{record\.text_snippet \|\|/);
+});
+
+test("a quote of a study names its platform as it writes itself and its day as the reader's language writes a date", async () => {
+  assert.equal(signalPlatformNameV1("facebook"), "Facebook");
+  assert.equal(signalPlatformNameV1("x"), "X");
+  assert.equal(signalPlatformNameV1("Twitter"), "X");
+  assert.equal(signalPlatformNameV1("tiktok"), "TikTok");
+  assert.equal(signalPlatformNameV1("youtube"), "YouTube");
+  assert.equal(signalPlatformNameV1("audio_video"), "Audio Video");
+  assert.equal(signalPlatformNameV1("forums"), "Forums");
+  // "x" inside another name is not the platform X.
+  assert.equal(signalPlatformNameV1("xing"), "Xing");
+  assert.equal(signalPublishedDayV1("2026-09-22T03:10:00.000Z", "es-MX"), new Date("2026-09-22T12:00:00Z").toLocaleDateString("es-MX", { dateStyle: "medium", timeZone: "UTC" }));
+  assert.match(signalPublishedDayV1("2026-09-22T03:10:00.000Z", "es-MX")!, /22.*sep.*2026/u);
+  assert.match(signalPublishedDayV1("2026-09-22T23:50:00.000Z", "en-US")!, /Sep 22, 2026/u);
+  assert.equal(signalPublishedDayV1("not a date", "es-MX"), null);
+  const source = await readFile(new URL("../../components/signal-v2/SignalFinishedStudies.tsx", import.meta.url), "utf8");
+  assert.match(source, /signalPlatformNameV1\(item\.platform\)/u);
+  assert.match(source, /signalPublishedDayV1\(item\.published_at, locale\)/u);
+  // The stored day and the stored name are no longer shown as they come.
+  assert.doesNotMatch(source, /published_at\?\.slice\(0, 10\)/u);
 });
