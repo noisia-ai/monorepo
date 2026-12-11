@@ -129,6 +129,7 @@ export * from "./signal-mass-labeling-extension-request";
 export * from "./signal-mass-labeling-extension-queue";
 export * from "./signal-mention-country";
 export * from "./signal-mention-attributes";
+export * from "./signal-mention-attributes-store";
 
 export * from "./signal-workspace-engine-recovery";
 

@@ -1,0 +1,115 @@
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { signalMentionAttributeParamsV1, signalMentionAttributesSqlV1, type SignalMentionAttributeSourcesV1 } from "./signal-mention-attributes";
+import { findSignalMentionAttributesBehindV1, loadSignalMentionAttributeStateV1, refreshSignalMentionAttributesV1, SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1,
+  SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1, signalMentionAttributesBehindSqlV1, signalMentionAttributeSourcesDigestV1 } from "./signal-mention-attributes-store";
+
+const workspace = "00000000-0000-4000-8000-000000000002", map = "00000000-0000-4000-8000-000000000003", study = "00000000-0000-4000-8000-000000000009";
+const sources: SignalMentionAttributeSourcesV1 = { workspace_id: workspace, map_id: map, market: { key: "market", question_id: 41, countries: { mexico: "MX" } },
+  pages: { "x.com/somebody": "MX" }, pages_study_id: study, focus_question_id: 52 };
+type Call = { sql: string; params: unknown[] };
+function fake(options: { map?: boolean } = {}) {
+  const calls: Call[] = [];
+  const query = async (sql: string, params: unknown[] = []) => {
+    calls.push({ sql, params });
+    if (sql.startsWith("SELECT 1 FROM signal_mass_labeling_maps")) return { rows: options.map === false ? [] : [{}] };
+    if (sql === SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1) return { rows: [{ mentions: 100, written: 12 }] };
+    if (sql.startsWith("SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes")) return { rows: [
+      { country: "MX", country_source: "brand", category_focus: "about", mentions: 60 }, { country: null, country_source: null, category_focus: "undetermined", mentions: 40 }] };
+    if (sql.startsWith("INSERT INTO signal_mass_labeling_attribute_states")) return { rows: [{ refreshed_at: "2026-12-11 05:00:00+00" }] };
+    return { rows: [] };
+  };
+  return { calls, database: { query, connect: async () => ({ query, release: () => undefined }) } as never };
+}
+
+test("the attributes of a map are kept by reading them as the reader would, all of them or none, one refresh at a time", async () => {
+  const db = fake();
+  const done = await refreshSignalMentionAttributesV1({ database: db.database, workspace_id: workspace, map_id: map, parts: { sources: async () => sources } });
+  assert.deepEqual(done, { map_id: map, mentions: 100, written: 12, sources_digest: signalMentionAttributeSourcesDigestV1(sources), refreshed_at: "2026-12-11 05:00:00+00" });
+  const steps = ["BEGIN", "SET LOCAL search_path=", "SET LOCAL statement_timeout='5min'", "SELECT pg_advisory_xact_lock(hashtextextended('mfp-mention-attributes:'||$1,0))",
+    "SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", "WITH fresh AS MATERIALIZED (", "SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes",
+    "INSERT INTO signal_mass_labeling_attribute_states", "COMMIT"];
+  assert.equal(db.calls.length, steps.length);
+  steps.forEach((step, index) => assert.ok(db.calls[index]!.sql.startsWith(step), `step ${index}: ${step}`));
+  assert.deepEqual(db.calls[3]!.params, [map], "one refresh at a time per map");
+  // What is written is what the reader says: the same statement, with the same parameters.
+  const write = db.calls.find(call => call.sql === SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1)!;
+  assert.deepEqual(write.params, signalMentionAttributeParamsV1(sources));
+  // What the controls offer is counted once, here, from what was kept, and kept with it.
+  const state = db.calls.find(call => call.sql.startsWith("INSERT INTO signal_mass_labeling_attribute_states"))!;
+  assert.deepEqual(state.params, [map, workspace, signalMentionAttributeSourcesDigestV1(sources), study, 100, JSON.stringify([{ country: "MX", mentions: 60 }, { country: null, mentions: 40 }]),
+    JSON.stringify({ brand: 60, provider: 0, page: 0, none: 40 }), JSON.stringify({ about: 60, passing: 0, other_sense: 0, undetermined: 40 }), true]);
+  // Written at the moment the read began: whatever changes after it leaves them behind again.
+  assert.match(state.sql, /VALUES\(\$1,\$2,\$3,\$4,\$5,\$6::jsonb,\$7::jsonb,\$8::jsonb,\$9,now\(\)\)/u);
+  assert.match(state.sql, /ON CONFLICT \(map_id\) DO UPDATE SET sources_digest=EXCLUDED\.sources_digest/u);
+});
+
+test("a map that is not the workspace's is not written, and nothing is left half done", async () => {
+  const db = fake({ map: false });
+  await assert.rejects(refreshSignalMentionAttributesV1({ database: db.database, workspace_id: workspace, map_id: map, parts: { sources: async () => sources } }), /mention_attributes_map_unavailable/u);
+  assert.equal(db.calls.at(-1)!.sql, "ROLLBACK");
+  assert.equal(db.calls.some(call => call.sql.startsWith("INSERT")), false);
+});
+
+test("only the mentions whose kept row says something else are written again", () => {
+  const sql = SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1;
+  assert.ok(sql.includes(`WITH fresh AS MATERIALIZED (${signalMentionAttributesSqlV1()})`), "what is kept is read with the statement of the reader");
+  assert.match(sql, /ON CONFLICT \(map_id,root_id\) DO UPDATE SET country=EXCLUDED\.country,country_source=EXCLUDED\.country_source,/u);
+  assert.match(sql, /WHERE \(stored\.country,stored\.country_source,stored\.category_focus,stored\.category_focus_probability\)\s+IS DISTINCT FROM \(EXCLUDED\.country,EXCLUDED\.country_source,EXCLUDED\.category_focus,EXCLUDED\.category_focus_probability\)/u);
+  assert.match(sql, /SELECT \(SELECT count\(\*\)::int FROM fresh\) mentions,\(SELECT count\(\*\)::int FROM written\) written$/u);
+});
+
+test("what the attributes are read from is one value, which changes when any of it does", () => {
+  const base = signalMentionAttributeSourcesDigestV1(sources);
+  assert.match(base, /^sha256:[0-9a-f]{64}$/u);
+  assert.equal(signalMentionAttributeSourcesDigestV1({ ...sources, pages: {} }), base, "the pages are named by the study that kept them");
+  for (const other of [{ ...sources, market: null }, { ...sources, market: { ...sources.market!, countries: { mexico: "CL" } } }, { ...sources, market: { ...sources.market!, question_id: 42 } },
+    { ...sources, pages_study_id: null }, { ...sources, focus_question_id: null }]) assert.notEqual(signalMentionAttributeSourcesDigestV1(other), base);
+});
+
+test("kept attributes are behind when the map has none, a pass of the listening ended since, the listening was saved since, or another study placed the pages", () => {
+  const behind = signalMentionAttributesBehindSqlV1("served.workspace_id");
+  assert.match(behind, /^\(state\.map_id IS NULL/u);
+  assert.match(behind, /OR state\.refreshed_at<COALESCE\(\(SELECT max\(run\.completed_at\) FROM signal_listening_runs run WHERE run\.workspace_id=served\.workspace_id\),'-infinity'\)/u);
+  assert.match(behind, /OR state\.refreshed_at<COALESCE\(\(SELECT max\(configuration\.created_at\) FROM signal_listening_configurations configuration WHERE configuration\.workspace_id=served\.workspace_id\),'-infinity'\)/u);
+  assert.match(behind, /OR state\.pages_study_id IS DISTINCT FROM \(SELECT study\.id FROM signal_studies study WHERE study\.workspace_id=served\.workspace_id\s+AND jsonb_typeof\(study\.state->'market_pages'\)='object' ORDER BY study\.created_at DESC,study\.id DESC LIMIT 1\)\)$/u);
+  // The worker looks at the maps a brand is served from, and at the extension of one that is still being classified.
+  const sql = SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1;
+  assert.match(sql, /SELECT selection\.workspace_id,selection\.map_id FROM signal_mass_labeling_selections selection\s+UNION/u);
+  assert.match(sql, /later\.extends_map_id IS NOT NULL\s+AND later\.family_map_id=COALESCE\(chosen\.family_map_id,chosen\.id\) AND later\.input_revision>chosen\.input_revision\)/u);
+  assert.ok(sql.includes(behind));
+  assert.match(sql, /AND NOT served\.map_id=ANY\(\$1::uuid\[\]\)\s+ORDER BY state\.refreshed_at NULLS FIRST,served\.map_id LIMIT 1$/u);
+});
+
+test("the worker is told the next map that is behind, leaving out the ones it was asked to", async () => {
+  const calls: Call[] = [];
+  const database = { query: async (sql: string, params: unknown[] = []) => { calls.push({ sql, params }); return { rows: [{ workspace_id: workspace, map_id: map }] }; } };
+  assert.deepEqual(await findSignalMentionAttributesBehindV1(database as never, [study]), { workspace_id: workspace, map_id: map });
+  assert.deepEqual(calls[0], { sql: SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1, params: [[study]] });
+  assert.equal(await findSignalMentionAttributesBehindV1({ query: async () => ({ rows: [] }) } as never), null);
+});
+
+test("a screen reads what is kept for a map in one row, with when it was written and whether it is up to date", async () => {
+  const calls: Call[] = [];
+  const row = { map_id: map, mentions: 100, countries: [{ country: "MX", mentions: 60 }], country_sources: { brand: 60, provider: 0, page: 0, none: 40 },
+    category_focus: { about: 60, passing: 0, other_sense: 0, undetermined: 40 }, focus_asked: true, refreshed_at: "2026-12-11 05:00:00+00", current: true };
+  const database = { query: async (sql: string, params: unknown[] = []) => { calls.push({ sql, params }); return { rows: [row] }; } };
+  assert.deepEqual(await loadSignalMentionAttributeStateV1(database as never, { workspace_id: workspace, map_id: map }), row);
+  assert.ok(calls[0]!.sql.includes(`NOT ${signalMentionAttributesBehindSqlV1("state.workspace_id")} current`), "up to date by the same definition the worker refreshes by");
+  assert.match(calls[0]!.sql, /FROM signal_mass_labeling_attribute_states state WHERE state\.workspace_id=\$1 AND state\.map_id=\$2$/u);
+  assert.equal(calls[0]!.sql.includes("signal_mass_labeling_root_attributes"), false, "nothing is counted");
+  assert.equal(await loadSignalMentionAttributeStateV1({ query: async () => ({ rows: [] }) } as never, { workspace_id: workspace, map_id: map }), null);
+});
+
+test("the two tables are new and alone, closed to the public roles", () => {
+  const sql = readFileSync(new URL("./migrations/0307_signal_mass_labeling_root_attributes.sql", import.meta.url), "utf8");
+  for (const table of ["signal_mass_labeling_root_attributes", "signal_mass_labeling_attribute_states"]) {
+    assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${table} \\(`, "u"));
+    assert.match(sql, new RegExp(`ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`, "u"));
+    assert.match(sql, new RegExp(`REVOKE ALL ON TABLE ${table} FROM PUBLIC`, "u"));
+  }
+  assert.match(sql, /PRIMARY KEY\(map_id,root_id\)/u);
+  assert.match(sql, /^SET lock_timeout='5s';$/mu); assert.match(sql, /^RESET lock_timeout;$/mu);
+  assert.equal(/^\s*(ALTER TABLE (?!signal_mass_labeling_(root_attributes|attribute_states))|DROP |UPDATE |DELETE |CREATE OR REPLACE |CREATE (UNIQUE )?INDEX )/mu.test(sql), false, "nothing that exists is touched");
+});

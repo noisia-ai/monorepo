@@ -97,10 +97,9 @@ export async function readSignalMentionAttributesV1(database: Queryable, sources
 export type SignalMentionAttributeCountsV1 = { mentions: number; countries: Array<{ country: string | null; mentions: number }>;
   country_sources: Record<SignalMentionCountrySourceV1 | "none", number>; category_focus: Record<SignalMentionCategoryFocusV1, number>;
   market_question: string | null; pages_study_id: string | null; focus_asked: boolean };
-export async function countSignalMentionAttributesV1(database: Queryable, sources: SignalMentionAttributeSourcesV1): Promise<SignalMentionAttributeCountsV1> {
-  const rows = (await database.query<{ country: string | null; country_source: SignalMentionCountrySourceV1 | null; category_focus: SignalMentionCategoryFocusV1; mentions: number }>(
-    `SELECT country,country_source,category_focus,count(*)::int mentions FROM (${signalMentionAttributesSqlV1()}) attributes GROUP BY 1,2,3`,
-    signalMentionAttributeParamsV1(sources))).rows;
+type CountRow = { country: string | null; country_source: SignalMentionCountrySourceV1 | null; category_focus: SignalMentionCategoryFocusV1; mentions: number };
+/** The counts of a map from its mentions grouped by country, step and label: the same sums wherever they are made. */
+export function summarizeSignalMentionAttributesV1(rows: CountRow[]): Pick<SignalMentionAttributeCountsV1, "mentions" | "countries" | "country_sources" | "category_focus" | "focus_asked"> {
   const countries = new Map<string | null, number>();
   const country_sources = { brand: 0, provider: 0, page: 0, none: 0 }, category_focus = { about: 0, passing: 0, other_sense: 0, undetermined: 0 };
   let mentions = 0;
@@ -112,6 +111,11 @@ export async function countSignalMentionAttributesV1(database: Queryable, source
   }
   return { mentions, countries: [...countries].map(([country, count]) => ({ country, mentions: count }))
     .sort((a, b) => b.mentions - a.mentions || String(a.country).localeCompare(String(b.country))),
-    country_sources, category_focus, market_question: sources.market?.key ?? null, pages_study_id: sources.pages_study_id,
-    focus_asked: category_focus.about + category_focus.passing + category_focus.other_sense > 0 };
+    country_sources, category_focus, focus_asked: category_focus.about + category_focus.passing + category_focus.other_sense > 0 };
+}
+export async function countSignalMentionAttributesV1(database: Queryable, sources: SignalMentionAttributeSourcesV1): Promise<SignalMentionAttributeCountsV1> {
+  const rows = (await database.query<CountRow>(
+    `SELECT country,country_source,category_focus,count(*)::int mentions FROM (${signalMentionAttributesSqlV1()}) attributes GROUP BY 1,2,3`,
+    signalMentionAttributeParamsV1(sources))).rows;
+  return { ...summarizeSignalMentionAttributesV1(rows), market_question: sources.market?.key ?? null, pages_study_id: sources.pages_study_id };
 }

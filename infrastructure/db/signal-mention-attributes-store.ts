@@ -1,0 +1,123 @@
+import type { PoolClient } from "pg";
+import { signalWorkspaceEmbeddingDigestV1 as digest } from "@noisia/query-engine";
+import type { LabelingDatabaseV1 } from "./signal-mention-facets";
+import { resolveSignalMentionAttributeSourcesV1, signalMentionAttributeParamsV1, signalMentionAttributesSqlV1, summarizeSignalMentionAttributesV1,
+  type SignalMentionAttributeCountsV1, type SignalMentionAttributeSourcesV1 } from "./signal-mention-attributes";
+
+/**
+ * The country of each mention of a map and whether it is about the category, kept (migration 0307) so that a screen
+ * filters by them with one condition on the mentions it already counts.
+ *
+ * One function writes them, `refreshSignalMentionAttributesV1`, with the statement of the reader
+ * (`signalMentionAttributesSqlV1`): what is kept is what the reader would say, by the same rule. It is run again
+ * whenever what it reads from has changed. That is not left to each place that changes it: a worker looks, every
+ * minute, for the maps a brand is served from whose kept attributes are behind (`SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1`)
+ * and refreshes them. They are behind when:
+ *
+ * - the map has none yet (it was just made, extended or chosen);
+ * - a pass of the listening ended after they were written (the answers of the brand's market question, or of the
+ *   question about the category, may be others);
+ * - the brand's listening was saved again after they were written (the countries of the market question's options);
+ * - the last study that placed pages is not the one they were written with.
+ */
+type Queryable = Pick<PoolClient, "query">;
+/** What a screen reads of the kept attributes of a map: what the controls offer, when they were written, and whether
+ * anything they are read from has changed since. */
+export type SignalMentionAttributeStateV1 = Pick<SignalMentionAttributeCountsV1, "mentions" | "countries" | "country_sources" | "category_focus" | "focus_asked">
+  & { map_id: string; refreshed_at: string; current: boolean };
+export type SignalMentionAttributeRefreshV1 = { map_id: string; mentions: number;
+  /** The rows written: the ones that were not there or said something else. */
+  written: number; sources_digest: string; refreshed_at: string };
+
+/** What the attributes are read from, as one value: it changes when any of it does. */
+export const signalMentionAttributeSourcesDigestV1 = (sources: SignalMentionAttributeSourcesV1) => digest({ contract_version: "mention-attributes-sources-v1",
+  market: sources.market ? { question_id: sources.market.question_id, countries: sources.market.countries } : null,
+  pages_study_id: sources.pages_study_id, focus_question_id: sources.focus_question_id });
+
+/**
+ * Whether the attributes kept for a map are behind what they are read from, over a `state` row that may not exist
+ * (LEFT JOIN) and the workspace `workspace` (an expression). Read by the worker that refreshes them and by the screen
+ * that says whether they are up to date: one definition.
+ */
+export const signalMentionAttributesBehindSqlV1 = (workspace: string) => `(state.map_id IS NULL
+  OR state.refreshed_at<COALESCE((SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=${workspace}),'-infinity')
+  OR state.refreshed_at<COALESCE((SELECT max(configuration.created_at) FROM signal_listening_configurations configuration WHERE configuration.workspace_id=${workspace}),'-infinity')
+  OR state.pages_study_id IS DISTINCT FROM (SELECT study.id FROM signal_studies study WHERE study.workspace_id=${workspace}
+    AND jsonb_typeof(study.state->'market_pages')='object' ORDER BY study.created_at DESC,study.id DESC LIMIT 1))`;
+/** The maps a brand is served from, and the extension of one that is still being classified (it will be served next),
+ * whose kept attributes are behind. The one never written, or written longest ago, first. */
+export const SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1 = `WITH served AS (
+    SELECT selection.workspace_id,selection.map_id FROM signal_mass_labeling_selections selection
+    UNION
+    SELECT later.workspace_id,later.id FROM signal_mass_labeling_selections selection
+    JOIN signal_mass_labeling_maps chosen ON chosen.workspace_id=selection.workspace_id AND chosen.id=selection.map_id
+    JOIN signal_mass_labeling_maps later ON later.workspace_id=chosen.workspace_id AND later.extends_map_id IS NOT NULL
+      AND later.family_map_id=COALESCE(chosen.family_map_id,chosen.id) AND later.input_revision>chosen.input_revision)
+  SELECT served.workspace_id::text workspace_id,served.map_id::text map_id FROM served
+  LEFT JOIN signal_mass_labeling_attribute_states state ON state.map_id=served.map_id
+  WHERE ${signalMentionAttributesBehindSqlV1("served.workspace_id")} AND NOT served.map_id=ANY($1::uuid[])
+  ORDER BY state.refreshed_at NULLS FIRST,served.map_id LIMIT 1`;
+export async function findSignalMentionAttributesBehindV1(database: Queryable, skip: string[] = []): Promise<{ workspace_id: string; map_id: string } | null> {
+  return (await database.query<{ workspace_id: string; map_id: string }>(SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1, [skip])).rows[0] ?? null;
+}
+
+async function transaction<T>(database: LabelingDatabaseV1, work: (client: PoolClient) => Promise<T>) {
+  const client = await database.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL search_path=public,extensions,pg_temp");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
+  finally { client.release(); }
+}
+
+/** Writes only what changed: a mention whose kept row already says the same is left alone. */
+export const SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1 = `WITH fresh AS MATERIALIZED (${signalMentionAttributesSqlV1()}), written AS (
+    INSERT INTO signal_mass_labeling_root_attributes AS stored (workspace_id,map_id,root_id,country,country_source,category_focus,category_focus_probability)
+    SELECT $1::uuid,$2::uuid,root_id,country,country_source,category_focus,category_focus_probability FROM fresh
+    ON CONFLICT (map_id,root_id) DO UPDATE SET country=EXCLUDED.country,country_source=EXCLUDED.country_source,
+      category_focus=EXCLUDED.category_focus,category_focus_probability=EXCLUDED.category_focus_probability
+    WHERE (stored.country,stored.country_source,stored.category_focus,stored.category_focus_probability)
+      IS DISTINCT FROM (EXCLUDED.country,EXCLUDED.country_source,EXCLUDED.category_focus,EXCLUDED.category_focus_probability)
+    RETURNING 1)
+  SELECT (SELECT count(*)::int FROM fresh) mentions,(SELECT count(*)::int FROM written) written`;
+
+/**
+ * Reads the country and the label of every mention of the map, as the reader would say them now, and keeps them.
+ * All of it or none: one transaction, and only one at a time per map. For code that has already checked who asks, or
+ * that asks for nobody (the worker).
+ */
+export async function refreshSignalMentionAttributesV1(args: { database: LabelingDatabaseV1; workspace_id: string; map_id: string;
+  parts?: { sources?: typeof resolveSignalMentionAttributeSourcesV1 } }): Promise<SignalMentionAttributeRefreshV1> {
+  return transaction(args.database, async client => {
+    // A map of a real brand is read whole, with the answer of each of its mentions: it gets the room that needs.
+    await client.query("SET LOCAL statement_timeout='5min'");
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('mfp-mention-attributes:'||$1,0))", [args.map_id]);
+    if (!(await client.query("SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", [args.workspace_id, args.map_id])).rows.length) throw new Error("mention_attributes_map_unavailable");
+    // The moment the read began (the transaction's own): whatever changes after it leaves these behind again.
+    const sources = await (args.parts?.sources ?? resolveSignalMentionAttributeSourcesV1)(client, { workspace_id: args.workspace_id, map_id: args.map_id });
+    const done = (await client.query<{ mentions: number; written: number }>(SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1, signalMentionAttributeParamsV1(sources))).rows[0]!;
+    const counts = summarizeSignalMentionAttributesV1((await client.query<Parameters<typeof summarizeSignalMentionAttributesV1>[0][number]>(
+      `SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes WHERE map_id=$1 GROUP BY 1,2,3`, [args.map_id])).rows);
+    const sources_digest = signalMentionAttributeSourcesDigestV1(sources);
+    const refreshed_at = (await client.query<{ refreshed_at: string }>(`INSERT INTO signal_mass_labeling_attribute_states AS state
+        (map_id,workspace_id,sources_digest,pages_study_id,mentions,countries,country_sources,category_focus,focus_asked,refreshed_at)
+      VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9,now())
+      ON CONFLICT (map_id) DO UPDATE SET sources_digest=EXCLUDED.sources_digest,pages_study_id=EXCLUDED.pages_study_id,mentions=EXCLUDED.mentions,
+        countries=EXCLUDED.countries,country_sources=EXCLUDED.country_sources,category_focus=EXCLUDED.category_focus,focus_asked=EXCLUDED.focus_asked,
+        refreshed_at=EXCLUDED.refreshed_at
+      RETURNING refreshed_at::text`, [args.map_id, args.workspace_id, sources_digest, sources.pages_study_id, counts.mentions, JSON.stringify(counts.countries),
+      JSON.stringify(counts.country_sources), JSON.stringify(counts.category_focus), counts.focus_asked])).rows[0]!.refreshed_at;
+    return { map_id: args.map_id, mentions: done.mentions, written: done.written, sources_digest, refreshed_at };
+  });
+}
+
+/** What is kept for a map, for the controls of a screen and for the line that says when it was written. Null before
+ * the map's attributes were ever written. One row is read: nothing is counted. */
+export async function loadSignalMentionAttributeStateV1(database: Queryable, args: { workspace_id: string; map_id: string }): Promise<SignalMentionAttributeStateV1 | null> {
+  return (await database.query<SignalMentionAttributeStateV1>(`SELECT state.map_id::text map_id,state.mentions,state.countries,state.country_sources,state.category_focus,
+      state.focus_asked,state.refreshed_at::text refreshed_at,NOT ${signalMentionAttributesBehindSqlV1("state.workspace_id")} current
+    FROM signal_mass_labeling_attribute_states state WHERE state.workspace_id=$1 AND state.map_id=$2`, [args.workspace_id, args.map_id])).rows[0] ?? null;
+}
