@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { signalDisplayTextV1 } from "./signal-display-text";
+
 type Wording = { name: string; definition: string };
 type Motive = { motive_key: string; wording: { original: Wording; en: Wording; es: Wording }; layer: string; permission: string; mentions: number;
   mentions_with_trigger_signal: number; mentions_with_barrier_signal: number;
@@ -72,7 +74,7 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
               <p className="signal-v2-listening__note">{[labels(`layer.${motive.layer}`), labels(`permission.${motive.permission}`), lean ? t(`lean.${lean}`) : null]
                 .filter(Boolean).join(" · ")}</p>
               <p>{motive.wording[language].definition}</p>
-              {motive.verbatims.map(item => <blockquote key={item.url + item.quote}>{item.quote} <a href={item.url} target="_blank" rel="noreferrer noopener">
+              {motive.verbatims.map(item => <blockquote key={item.url + item.quote}>{signalDisplayTextV1(item.quote)} <a href={item.url} target="_blank" rel="noreferrer noopener">
                 {[item.platform, item.published_at?.slice(0, 10)].filter(Boolean).join(" · ") || labels("source")}</a></blockquote>)}
             </details>;
           })}
