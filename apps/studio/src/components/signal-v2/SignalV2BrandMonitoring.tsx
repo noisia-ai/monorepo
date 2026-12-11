@@ -952,6 +952,8 @@ export function SignalV2BrandMonitoring({
   const comparisonFilter = data.comparison_filter;
   const hasComparison = comparisonFilter != null;
   const nativePopulation = data.freshness.data.unit === "canonical_mention";
+  /** New data came after the map on screen was made: the page still shows that map and says so. */
+  const newDataPending = (data.freshness.data as { new_data_pending?: boolean }).new_data_pending === true;
   const nativeSourceCoverage = data.freshness.data.source_coverage as {
     content_type_known: number; thread_id_known: number; engagement_known_root_posts: number; views_known_root_posts: number
   } | undefined;
@@ -1539,12 +1541,13 @@ export function SignalV2BrandMonitoring({
             </button>
           ) : null}
           {nativeInsightsWorkspaceId ? <NativeMonitoringInsightControls insights={nativeInsights} mode="action" /> : null}
-          <span className={`signal-v2-freshness signal-v2-freshness--${data.freshness.state}`}>
-            <span />
-            {freshnessLabel(data.freshness.state, t)}
-          </span>
-          {(data.freshness.data as { new_data_pending?: boolean }).new_data_pending === true ? <span className="signal-v2-freshness signal-v2-freshness--pending"
-            title={t("freshness.newDataBody")}><span />{t("freshness.newData")}</span> : null}
+          {/* One line about how current the data is: new data waiting says so on its own, never next to "up to date". */}
+          {newDataPending ? <span className="signal-v2-freshness signal-v2-freshness--pending"
+            title={t("freshness.newDataBody")}><span />{t("freshness.newData")}</span>
+            : <span className={`signal-v2-freshness signal-v2-freshness--${data.freshness.state}`}>
+              <span />
+              {freshnessLabel(data.freshness.state, t)}
+            </span>}
           </>}
           icon={<Megaphone size={20} weight="fill" />}
           status={t(topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
@@ -1872,6 +1875,7 @@ export function SignalV2BrandMonitoring({
                 start: formatDate(data.coverage.date_from),
                 end: formatDate(data.coverage.date_through)
               })}
+              {newDataPending ? ` ${t("coverage.newData")}` : null}
             </p>
             <button onClick={goToCorpus} type="button">{t("coverage.open")}</button>
           </footer>
