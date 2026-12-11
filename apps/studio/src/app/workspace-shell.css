@@ -3676,6 +3676,11 @@
 }
 
 @keyframes app-route-bootstrap-status { to { opacity: 1; } }
+/* After a minute the wait is no longer the usual one: say so, and offer to try again. */
+.app-route-bootstrap__body main .app-route-bootstrap__status--late { margin-top: 4px; animation-delay: 60s; }
+.app-route-bootstrap__body main .app-route-bootstrap__status--late button {
+  padding: 2px 8px; border: 1px solid #c9cccf; border-radius: 6px; background: #fff; color: inherit; font: inherit; cursor: pointer;
+}
 
 .admin-compat-loading {
   min-height: 100%;

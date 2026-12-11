@@ -5231,7 +5231,7 @@
     }
   },
   "App": {
-    "loading": "Cargando. Si hay muchos datos puede tardar hasta un minuto.",
+    "loading": "Cargando. Si hay muchos datos puede tardar hasta un minuto.", "loadingLate": "Está tardando más de lo normal.", "loadingRetry": "Volver a intentar",
     "a11y": { "skip": "Saltar al contenido" },
     "signOut": "Cerrar sesión",
     "audience": { "team": "Equipo Noisia", "client": "Cliente" },
