@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import type { SignalListeningCycleV1, SignalListeningRoundV1 } from "@noisia/db";
 import { signalListeningBaseConfigurationV1, signalListeningReviewCostMicroUsdV1, signalListeningReviewPromptV1, signalListeningUnderFloorTopicsV1,
   SIGNAL_LISTENING_CYCLE_POLICY_V1 } from "@noisia/query-engine";
-import { createSonnetListeningReviewerV1, ListeningReviewErrorV1, placeListeningOrphansV1, stepSignalListeningCycleV1, type ListeningReviewerV1 } from "./signal-listening-cycle-job";
+import { createSonnetListeningReviewerV1, ListeningReviewErrorV1, placeListeningOrphansV1, signalListeningCycleErrorCodeV1, signalListeningCycleWaitsForConnectionV1,
+  startSignalListeningCycleDrainerV1,
+  stepSignalListeningCycleV1, type ListeningReviewerV1 } from "./signal-listening-cycle-job";
 
 type Sent = { model: string; max_tokens: number; system: string; thinking: unknown; output_config: { format: { type: string; schema: unknown } };
   messages: Array<{ role: string; content: string }> };
@@ -425,4 +427,56 @@ test("a topic an earlier round found under the floor has both halves of its cont
   const plain = placementDatabase({ members_of: { price: many } }), once = judge();
   await placeListeningOrphansV1({ database: plain.database, cycle, round: third, previous: before, reviewer: once.reviewer, budget_micro_usd: 5_000_000 });
   assert.equal(once.calls.length, 1);
+});
+
+/** A worker that claims one loop and then meets `error` on the first read of its step. */
+async function drainOnce(error: Error) {
+  const sent: string[] = [], finished: unknown[][] = [];
+  const database = { query: async (sql: string, params: unknown[] = []) => {
+    const text = sql.replace(/\s+/gu, " ").trim(); sent.push(text);
+    if (text.startsWith("UPDATE signal_listening_cycles SET status=$3")) finished.push(params);
+    if (text.startsWith("SELECT to_regclass")) return { rows: [{ ready: true }], rowCount: 1 };
+    if (text.startsWith("UPDATE signal_listening_cycles SET status='running'")) return { rows: [{ id: "c1", lease_token: "t1", policy: SIGNAL_LISTENING_CYCLE_POLICY_V1 }], rowCount: 1 };
+    if (text.startsWith("SELECT") && text.includes("FROM signal_listening_cycles WHERE id=$1")) throw error;
+    return { rows: [], rowCount: 1 };
+  } };
+  const warned: string[] = [], warn = console.warn;
+  console.warn = (line: string) => { warned.push(line); };
+  try {
+    const drainer = startSignalListeningCycleDrainerV1({ database: database as never, env: { NOISIA_SIGNAL_LISTENING_ENABLED: "true" }, interval_ms: 3_600_000,
+      reviewer: (async () => { throw new Error("not called"); }) as never });
+    await drainer.close();
+  } finally { console.warn = warn; }
+  return { warned, code: finished.at(-1)?.[4] ?? null, released: sent.filter(sql => sql.startsWith("UPDATE signal_listening_cycles SET lease_token=NULL,lease_until=NULL,updated_at=now()")).length,
+    finished: finished.length };
+}
+
+test("a loop that finds no free database connection is let go and taken again later; any other error still ends it", async () => {
+  assert.equal(signalListeningCycleWaitsForConnectionV1(new Error("timeout exceeded when trying to connect")), true);
+  assert.equal(signalListeningCycleWaitsForConnectionV1(new Error("listening_cycle_lease_lost")), false);
+  assert.equal(signalListeningCycleWaitsForConnectionV1("timeout exceeded when trying to connect"), false);
+  const waiting = await drainOnce(new Error("timeout exceeded when trying to connect"));
+  assert.deepEqual({ released: waiting.released, finished: waiting.finished }, { released: 1, finished: 0 });
+  assert.deepEqual(waiting.warned, ["[listening-cycle] c1 waits: no database connection"]);
+  const broken = await drainOnce(new Error("Connection terminated unexpectedly"));
+  assert.deepEqual({ released: broken.released, finished: broken.finished }, { released: 0, finished: 1 });
+  assert.deepEqual(broken.warned, ["[listening-cycle] c1 failed: listening_cycle_database_unavailable"]);
+  assert.equal(broken.code, "listening_cycle_database_unavailable");
+});
+
+test("a loop that ends on an error of the database is kept with a code that says so", () => {
+  const from = (message: string, code?: string) => signalListeningCycleErrorCodeV1(Object.assign(new Error(message), code ? { code } : {}));
+  // What the loop raised itself keeps its own code.
+  assert.equal(from("listening_cycle_lease_lost"), "listening_cycle_lease_lost");
+  assert.equal(from("canceling statement due to statement timeout", "57014"), "listening_cycle_statement_timeout");
+  for (const [message, code] of [["terminating connection due to administrator command", "57P01"], ["sorry, too many clients already", "53300"],
+    ["connection failure", "08006"], ["read ECONNRESET", "ECONNRESET"], ["Connection terminated unexpectedly"], ["Connection terminated due to connection timeout"],
+    ["Client has encountered a connection error and is not queryable"], ["MaxClientsInSessionMode: max clients reached - in Session mode max clients are limited to pool_size", "XX000"],
+    ["timeout exceeded when trying to connect"]] as Array<[string, string?]>) {
+    assert.equal(from(message, code), "listening_cycle_database_unavailable", message);
+  }
+  // Anything else, a failed constraint included, is still the general code.
+  assert.equal(from("duplicate key value violates unique constraint", "23505"), "listening_cycle_failed");
+  assert.equal(from("Cannot read properties of undefined"), "listening_cycle_failed");
+  assert.equal(signalListeningCycleErrorCodeV1("listening_cycle_lease_lost"), "listening_cycle_failed");
 });
