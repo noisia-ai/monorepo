@@ -1,5 +1,5 @@
 import { readSignalListeningTopicMentionsV1 } from "@noisia/db";
-import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
+import { isSignalListeningEnabled, signalListeningAttributesV1 } from "@/lib/data-os/signal-listening-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../../topics/_lib";
 
@@ -15,11 +15,12 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
   const query = new URL(request.url).searchParams, topic = query.get("topic"), level = query.get("level") ?? "confirmed", segment = segmentOf(query.get("segment"));
-  if (!topic || !segment || (level !== "confirmed" && level !== "probable") || [...query.keys()].some(name => !["topic", "level", "start", "end", "tz", "segment"].includes(name))) {
+  const attributes = signalListeningAttributesV1(query);
+  if (!topic || !segment || !attributes || (level !== "confirmed" && level !== "probable") || [...query.keys()].some(name => !["topic", "level", "start", "end", "tz", "segment", "country", "focus"].includes(name))) {
     return topicResponse({ error: "listening_request_invalid" }, 422);
   }
   try {
     return topicResponse(await readSignalListeningTopicMentionsV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, topic_key: topic, level,
-      period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment }));
+      period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes }));
   } catch (error) { return topicError(error, "listening_mentions_unavailable"); }
 }

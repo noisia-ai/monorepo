@@ -9,7 +9,7 @@ import {signalDiscoveryProjectionContextCurrentV1} from "./signal-workspace-disc
 import { inspectFacetContextChangeV1 } from "./signal-mention-facets";
 import { createHash } from "node:crypto";
 import { SIGNAL_MENTION_CATEGORY_FOCUS_V1, type SignalMentionCategoryFocusV1 } from "./signal-mention-attributes";
-import { loadSignalMentionAttributeStateV1 } from "./signal-mention-attributes-store";
+import { loadSignalMentionAttributeStateV1, signalMentionKeptConditionSqlV1 } from "./signal-mention-attributes-store";
 import { rankSignalLexiconEvidenceV1 } from "@noisia/query-engine";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -613,30 +613,13 @@ export function signalMentionAttributeFilterValuesV1(args: { countries?: unknown
   return { ...((countries as string[] | undefined)?.length ? { countries: [...new Set((countries as string[]).map(value => value.trim().toUpperCase()))].sort() } : {}),
     ...((category_focus as SignalMentionCategoryFocusV1[] | undefined)?.length ? { category_focus: [...new Set(category_focus as SignalMentionCategoryFocusV1[])].sort() } : {}) };
 }
-/**
- * The condition the two filters put on a mention, over the two expressions that give its kept country and its kept
- * label. Null when no filter was asked. The values are written into the statement, as the conversation segment is:
- * they are codes and labels from a closed set, and anything else stops here.
- */
-export function signalMentionAttributeConditionSqlV1(columns: { country: string; category_focus: string }, filters: AttributeFilters): string | null {
-  const parts: string[] = [];
-  if (filters.countries?.length) {
-    if (filters.countries.some(value => !/^(?:[A-Z]{2,3})?$/u.test(value))) throw new Error("mention_attribute_filter_invalid");
-    parts.push(`COALESCE(${columns.country},'') IN (${filters.countries.map(value => `'${value}'`).join(",")})`);
-  }
-  if (filters.category_focus?.length) {
-    if (filters.category_focus.some(value => !SIGNAL_MENTION_CATEGORY_FOCUS_V1.includes(value))) throw new Error("mention_attribute_filter_invalid");
-    parts.push(`${columns.category_focus} IN (${filters.category_focus.map(value => `'${value}'`).join(",")})`);
-  }
-  return parts.length ? parts.join(" AND ") : null;
-}
 /** What a population is read for: its segment of the conversation and, for a brand served from a map, the two per-mention filters. */
 type PopulationScope = { segment: SignalConversationSegmentV1; attributes?: string | null };
 const segmentOf = (scope: SignalConversationSegmentV1 | PopulationScope) => typeof scope === "string" ? scope : scope.segment;
 const attributesOf = (scope: SignalConversationSegmentV1 | PopulationScope) => typeof scope === "string" ? null : scope.attributes ?? null;
 /** The scope every statement of a page reads its population for, so the overview, a topic's detail and its evidence count the same mentions. */
 const populationScope = (ctx: Pick<Context, "filters">): PopulationScope => ({ segment: ctx.filters.conversation_segment ?? "all",
-  attributes: signalMentionAttributeConditionSqlV1({ country: "attribute_country", category_focus: "category_focus" }, ctx.filters) });
+  attributes: signalMentionKeptConditionSqlV1({ country: "attribute_country", category_focus: "category_focus" }, ctx.filters) });
 // Population readers can share narrow mention metadata across provenance and
 // canonical eligibility. Complete text is fetched for search or the bounded page.
 const populationSql = (imported = false, definedInterest = false, consolidated = false, membership = false, facetEnabled = false,
@@ -1539,7 +1522,7 @@ const mentionsPopulationSql = (imported = false,facetEnabled = false,search = fa
  */
 export function signalMentionsPopulationSqlV1(flags: { imported: boolean; facet_enabled: boolean; search: boolean; segment: SignalConversationSegmentV1;
   mass_labeling: boolean }, map_id: string | null, filters: AttributeFilters) {
-  const condition = map_id ? signalMentionAttributeConditionSqlV1({ country: "kept.country", category_focus: "COALESCE(kept.category_focus,'undetermined')" }, filters) : null;
+  const condition = map_id ? signalMentionKeptConditionSqlV1({ country: "kept.country", category_focus: "COALESCE(kept.category_focus,'undetermined')" }, filters) : null;
   if (map_id && !mentionUuid.test(map_id)) throw new Error("mention_attribute_map_invalid");
   return mentionsPopulationSql(flags.imported, flags.facet_enabled, flags.search, flags.segment, flags.mass_labeling,
     map_id && condition ? { map_id: map_id.toLowerCase(), condition } : null);

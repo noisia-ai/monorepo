@@ -81,3 +81,20 @@ export function clientListeningStateV1(state: SignalListeningStateV1) {
     }
   };
 }
+
+const LISTENING_CATEGORY_FOCUS = ["about", "passing", "other_sense", "undetermined"] as const;
+/**
+ * The two per-mention filters as the readers of the topic map take them, from the same `country` and `focus` a page's
+ * control writes in its address. Null when either is malformed. Without `focus` nothing is passed and the readers leave
+ * out what is in passing or in another sense, as every page does by default; `focus=all` names the four labels, which
+ * hides nothing.
+ */
+export function signalListeningAttributesV1(query: URLSearchParams): { countries?: string[]; category_focus?: Array<typeof LISTENING_CATEGORY_FOCUS[number]> } | null {
+  const countries = query.getAll("country"), labels = query.getAll("focus");
+  if (countries.length > 1 || labels.length > 1) return null;
+  const country = countries[0], focus = labels[0];
+  if (country !== undefined && country !== "none" && !/^[A-Za-z]{2,3}$/u.test(country)) return null;
+  if (focus !== undefined && focus !== "all" && !(LISTENING_CATEGORY_FOCUS as readonly string[]).includes(focus)) return null;
+  return { ...(country === undefined ? {} : { countries: [country === "none" ? "" : country.toUpperCase()] }),
+    ...(focus === undefined ? {} : { category_focus: focus === "all" ? [...LISTENING_CATEGORY_FOCUS] : [focus as typeof LISTENING_CATEGORY_FOCUS[number]] }) };
+}

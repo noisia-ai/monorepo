@@ -129,20 +129,31 @@ export const SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1: readonly SignalMentionCateg
  * Without `category_focus` the labels shown are the default ones; the four labels together leave nothing out. */
 export type SignalMentionKeptFiltersV1 = { countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[] };
 /**
+ * The one condition the two filters put on a mention, over the expression that gives its kept country and the one that
+ * gives its kept label (already read as `undetermined` when nothing is kept). Every screen and the topic map write it
+ * through here. Null when nothing is left out: no country was asked and no label is missing. Only what is given is
+ * filtered; what a screen shows when nobody chose is decided by who calls. The values are written into the statement,
+ * as the conversation segment is: codes and labels of a closed set, and anything else stops here.
+ */
+export function signalMentionKeptConditionSqlV1(columns: { country: string; category_focus: string }, filters: SignalMentionKeptFiltersV1 = {}): string | null {
+  const countries = filters.countries ?? [], labels = filters.category_focus;
+  if (countries.length > 60 || countries.some(value => typeof value !== "string" || !/^(?:[A-Z]{2,3})?$/u.test(value))
+    || labels && (!labels.length || labels.some(value => !SIGNAL_MENTION_CATEGORY_FOCUS_V1.includes(value)))) throw new Error("mention_attribute_filter_invalid");
+  const conditions: string[] = [], every = !labels || SIGNAL_MENTION_CATEGORY_FOCUS_V1.every(label => labels.includes(label));
+  if (countries.length) conditions.push(`COALESCE(${columns.country},'') IN (${[...new Set(countries)].sort().map(value => `'${value}'`).join(",")})`);
+  if (!every) conditions.push(`${columns.category_focus} IN (${SIGNAL_MENTION_CATEGORY_FOCUS_V1.filter(label => labels.includes(label)).map(value => `'${value}'`).join(",")})`);
+  return conditions.length ? conditions.join(" AND ") : null;
+}
+/**
  * A join that keeps only the mentions the filters let through, for a statement that lists mentions of a map: `map` and
  * `root` are its expressions for the map and for the mention. A mention with nothing kept yet (a map not refreshed)
- * counts as having no country and no label. Empty when nothing is left out, so a reading that filters nothing pays
- * nothing. The values are written into the statement, as the conversation segment is: codes and labels of a closed set,
- * and anything else stops here. It takes no parameter of the statement.
+ * counts as having no country and no label. Without `category_focus` the labels shown are the default ones. Empty when
+ * nothing is left out, so a reading that filters nothing pays nothing. It takes no parameter of the statement.
  */
 export function signalMentionKeptFilterJoinSqlV1(p: { map: string; root: string }, filters: SignalMentionKeptFiltersV1 = {}): string {
-  const countries = filters.countries ?? [], labels = filters.category_focus ?? SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1;
-  if (countries.length > 60 || countries.some(value => typeof value !== "string" || !/^(?:[A-Z]{2,3})?$/u.test(value))
-    || !labels.length || labels.some(value => !SIGNAL_MENTION_CATEGORY_FOCUS_V1.includes(value))) throw new Error("mention_attribute_filter_invalid");
-  const conditions: string[] = [], every = SIGNAL_MENTION_CATEGORY_FOCUS_V1.every(label => labels.includes(label));
-  if (countries.length) conditions.push(`COALESCE(kept.country,'') IN (${[...new Set(countries)].sort().map(value => `'${value}'`).join(",")})`);
-  if (!every) conditions.push(`COALESCE(kept.category_focus,'undetermined') IN (${SIGNAL_MENTION_CATEGORY_FOCUS_V1.filter(label => labels.includes(label)).map(value => `'${value}'`).join(",")})`);
-  if (!conditions.length) return "";
+  const condition = signalMentionKeptConditionSqlV1({ country: "kept.country", category_focus: "COALESCE(kept.category_focus,'undetermined')" },
+    { ...filters, category_focus: filters.category_focus ?? [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1] });
+  if (!condition) return "";
   return `JOIN LATERAL (SELECT 1 FROM (SELECT 1) one LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=${p.map} AND kept.root_id=${p.root}
-    WHERE ${conditions.join(" AND ")}) kept_filter ON true`;
+    WHERE ${condition}) kept_filter ON true`;
 }

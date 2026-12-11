@@ -60,3 +60,20 @@ test("anyone who sees the map can open a topic and read its mentions; only who m
   }
   assert.match(source, /\{map\.can_edit && edit\.error \?/);
 });
+
+test("the map and the mentions of a topic are read for the country and the relevance of the page they are on", async () => {
+  const map = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
+  // Kept as plain words, so a refresh of the page that changes neither does not reset the map.
+  assert.match(map, /const country = filters \? signalCountryChoiceV1\(filters\) : null, focus = filters \? signalFocusChoiceV1\(filters\) : null;/);
+  assert.match(map, /if \(country !== null && focus !== null\) setSignalMentionAttributeParamsV1\(query, undefined, \{ country, focus \}\);/);
+  assert.match(map, /\}, \[start, end, timezone, segment, country, focus\]\);/);
+  const page = await readFile(new URL("../../components/signal-v2/SignalV2WorkspaceTopics.tsx", import.meta.url), "utf8");
+  assert.match(page, /<SignalReviewedTopics enabled=\{surface === "topics"\}[^>]*filters=\{data\.filters\}/);
+  for (const route of ["route.ts", "mentions/route.ts"]) {
+    const source = await readFile(new URL(`../../app/api/data-os/signal/[workspaceId]/listening/map/${route}`, import.meta.url), "utf8");
+    assert.match(source, /signalListeningAttributesV1\(query\)/, route);
+    assert.match(source, /"country", "focus"\]\.includes\(name\)/, route);
+    assert.match(source, /segment, attributes \}\)\)/, route);
+    assert.match(source, /!attributes/, route);
+  }
+});

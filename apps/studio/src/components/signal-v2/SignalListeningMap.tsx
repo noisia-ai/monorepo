@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { SignalListeningMapV1, SignalListeningTopicMentionsV1 } from "@noisia/db";
 import { useMfpMutation } from "../brands/useMfpResource";
 import { signalDisplayTextV1 } from "./signal-display-text";
+import { setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1, type SignalMentionAttributeFilters } from "./signal-mention-attribute-choice";
 
 type Period = { date_from: string | null; date_to: string | null; timezone: string };
 /**
@@ -14,14 +15,16 @@ type Period = { date_from: string | null; date_to: string | null; timezone: stri
  * shown as it always was. The page's header and period controls stay outside,
  * and the page itself keeps no state for this.
  */
-export function SignalReviewedTopics({ enabled, workspaceId, period, segment, refreshKey, children }: { enabled: boolean; workspaceId: string; period: Period;
+export function SignalReviewedTopics({ enabled, workspaceId, period, segment, filters, refreshKey, children }: { enabled: boolean; workspaceId: string; period: Period;
+  /** The country and the relevance the page was read with, so the map counts the mentions the rest of the page counts. */
+  filters?: SignalMentionAttributeFilters;
   /** The segment of the conversation the page shows, and a value that changes each time the page is refreshed. */
   segment?: string; refreshKey?: string; children: ReactNode }) {
   const t = useTranslations("Listening.map");
   const [reviewed, setReviewed] = useState(false);
   if (!enabled) return <>{children}</>;
   return <>
-    <SignalListeningMap workspaceId={workspaceId} period={period} segment={segment} refreshKey={refreshKey} onAvailable={setReviewed} />
+    <SignalListeningMap workspaceId={workspaceId} period={period} segment={segment} filters={filters} refreshKey={refreshKey} onAvailable={setReviewed} />
     {reviewed ? <details className="signal-v2-listening__previous"><summary>{t("previousMap")}</summary>{children}</details> : children}
   </>;
 }
@@ -51,7 +54,8 @@ export function signalListeningHiddenTopicV1(topic: { out_of_subject: { by: "loo
  * mention out of it or move it, and fold a topic into another. None of it is
  * needed for the report to work.
  */
-export function SignalListeningMap({ workspaceId, period, segment, refreshKey, onAvailable }: { workspaceId: string; period?: Period; segment?: string; refreshKey?: string;
+export function SignalListeningMap({ workspaceId, period, segment, filters, refreshKey, onAvailable }: { workspaceId: string; period?: Period; segment?: string; refreshKey?: string;
+  filters?: SignalMentionAttributeFilters;
   onAvailable?: (available: boolean) => void }) {
   const t = useTranslations("Listening.map");
   const language = useLocale().toLowerCase().startsWith("es") ? "es" : "en";
@@ -65,15 +69,19 @@ export function SignalListeningMap({ workspaceId, period, segment, refreshKey, o
   const edit = useMfpMutation(`${endpoint}/edits`);
 
   const start = period?.date_from ?? null, end = period?.date_to ?? null, timezone = period?.timezone ?? null;
-  // The map and the mentions of a topic are read for the same period and the same segment of the conversation.
+  // The map and the mentions of a topic are read for the same period, the same segment of the conversation and, when the
+  // page says them, the same country and relevance. They are kept as plain words so a refresh of the page that changes
+  // neither does not read the map as if it were another one.
+  const country = filters ? signalCountryChoiceV1(filters) : null, focus = filters ? signalFocusChoiceV1(filters) : null;
   const when = useCallback(() => {
     const query = new URLSearchParams();
     if (start) query.set("start", start);
     if (end) query.set("end", end);
     if (timezone && (start || end)) query.set("tz", timezone);
     if (segment && segment !== "all") query.set("segment", segment);
+    if (country !== null && focus !== null) setSignalMentionAttributeParamsV1(query, undefined, { country, focus });
     return query;
-  }, [start, end, timezone, segment]);
+  }, [start, end, timezone, segment, country, focus]);
   const readMap = useCallback(async (signal?: AbortSignal) => {
     const query = when();
     const response = await fetch(query.size ? `${endpoint}?${query}` : endpoint, { cache: "no-store", signal });

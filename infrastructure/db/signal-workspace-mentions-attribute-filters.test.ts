@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { signalMentionAttributeConditionSqlV1, signalMentionAttributeFilterValuesV1, signalMentionsPopulationSqlV1,
-  signalWorkspacePopulationSqlV1 } from "./signal-workspace-topics-serving";
+import { signalMentionKeptConditionSqlV1, signalMentionKeptFilterJoinSqlV1 } from "./signal-mention-attributes-store";
+import { signalMentionAttributeFilterValuesV1, signalMentionsPopulationSqlV1, signalWorkspacePopulationSqlV1 } from "./signal-workspace-topics-serving";
 
 const map = "00000000-0000-4000-8000-000000000003";
 const flags = { imported: true, facet_enabled: false, search: false, segment: "all" as const, mass_labeling: true };
@@ -20,13 +20,21 @@ test("the two filters are read as codes and labels, and anything else is not a f
 });
 
 test("the condition is written from a closed set and stops at anything else", () => {
-  assert.equal(signalMentionAttributeConditionSqlV1(columns, {}), null);
-  assert.equal(signalMentionAttributeConditionSqlV1(columns, { countries: ["", "MX"] }), "COALESCE(attribute_country,'') IN ('','MX')");
-  assert.equal(signalMentionAttributeConditionSqlV1(columns, { category_focus: ["about", "undetermined"] }), "category_focus IN ('about','undetermined')");
-  assert.equal(signalMentionAttributeConditionSqlV1(columns, { countries: ["MX"], category_focus: ["passing"] }),
+  assert.equal(signalMentionKeptConditionSqlV1(columns, {}), null);
+  assert.equal(signalMentionKeptConditionSqlV1(columns, { countries: ["", "MX"] }), "COALESCE(attribute_country,'') IN ('','MX')");
+  assert.equal(signalMentionKeptConditionSqlV1(columns, { category_focus: ["about", "undetermined"] }), "category_focus IN ('about','undetermined')");
+  assert.equal(signalMentionKeptConditionSqlV1(columns, { countries: ["MX"], category_focus: ["passing"] }),
     "COALESCE(attribute_country,'') IN ('MX') AND category_focus IN ('passing')");
+  // The four labels together, or none asked, leave nothing out.
+  assert.equal(signalMentionKeptConditionSqlV1(columns, { category_focus: ["about", "passing", "other_sense", "undetermined"] }), null);
+  // The topic map writes the same condition, with its default when nobody chose.
+  const kept = { country: "kept.country", category_focus: "COALESCE(kept.category_focus,'undetermined')" };
+  for (const filters of [{ countries: ["MX"], category_focus: ["passing" as const] }, { countries: ["", "MX"], category_focus: ["about" as const, "undetermined" as const] }])
+    assert.ok(signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }, filters).includes(`WHERE ${signalMentionKeptConditionSqlV1(kept, filters)})`));
+  assert.ok(signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }).includes(`WHERE ${signalMentionKeptConditionSqlV1(kept, { category_focus: ["about", "undetermined"] })})`));
+  assert.throws(() => signalMentionKeptConditionSqlV1(columns, { category_focus: [] }), /mention_attribute_filter_invalid/u);
   for (const unsafe of [{ countries: ["MX' OR '1'='1"] }, { countries: ["mx"] }, { countries: ["M;"] }, { category_focus: ["about') OR ('1'='1" as never] }])
-    assert.throws(() => signalMentionAttributeConditionSqlV1(columns, unsafe), /mention_attribute_filter_invalid/u, JSON.stringify(unsafe));
+    assert.throws(() => signalMentionKeptConditionSqlV1(columns, unsafe), /mention_attribute_filter_invalid/u, JSON.stringify(unsafe));
 });
 
 test("the list joins what is kept for the map only when there is a filter, and names no new parameter", () => {
@@ -44,7 +52,7 @@ test("the list joins what is kept for the map only when there is a filter, and n
 });
 
 test("every statement of a page reads the same filtered population, with the parameters it always had", () => {
-  const condition = signalMentionAttributeConditionSqlV1(columns, { countries: ["MX"], category_focus: ["about", "undetermined"] })!;
+  const condition = signalMentionKeptConditionSqlV1(columns, { countries: ["MX"], category_focus: ["about", "undetermined"] })!;
   // The argument lists of the statements that read a page's population for a brand served from a map.
   const statements: Array<[string, (scope: unknown) => string]> = [
     ["overview", scope => signalWorkspacePopulationSqlV1(true, false, false, false, false, true, true, scope as never, true, true, false, false)],
