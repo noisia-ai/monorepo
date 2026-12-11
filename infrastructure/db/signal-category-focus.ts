@@ -175,7 +175,15 @@ export async function activateSignalCategoryFocusV1(args: Access & { exclusion: 
  * probabilities of the answer; the answer also carries a confidence in another column, which is another number.
  */
 export async function resolveSignalCategoryBaseV1(database: Queryable, scope: SignalCategoryScopeV1, rule: SignalCategoryFocusRuleV1 = SIGNAL_CATEGORY_FOCUS_RULE_V1): Promise<SignalCategoryBaseV1> {
-  const configuration = await configurationOf(database, scope);
+  return resolveSignalCategoryBaseOfV1(database, scope, await configurationOf(database, scope), rule);
+}
+/**
+ * The same base, for a listening that is already in hand: a screen reads the brand's listening as it is today, a loop
+ * the one it was started with. Nothing else differs: the lines, their evidence, the coverage and the readings are
+ * decided by the one function above and below.
+ */
+export async function resolveSignalCategoryBaseOfV1(database: Queryable, scope: Pick<SignalCategoryScopeV1, "workspace_id" | "map_id" | "lexicon_revision">,
+  configuration: Pick<SignalListeningConfigurationV1, "model" | "category" | "lexicon_terms">, rule: SignalCategoryFocusRuleV1 = SIGNAL_CATEGORY_FOCUS_RULE_V1): Promise<SignalCategoryBaseV1> {
   const digest = signalCategoryFocusQuestionV1(configuration.model, configuration.category).question_digest;
   const id = (await shared.questionIds(database, scope.workspace_id, [digest])).get(digest) ?? null;
   const lines = signalCategoryFocusLinesV1({ activation: await readSignalCategoryFocusActivationV1(database, scope.workspace_id), question_digest: digest, rule, model: configuration.model });
@@ -208,7 +216,23 @@ export async function resolveSignalCategoryBaseV1(database: Queryable, scope: Si
       if (mention && !mention.reading) mention.reading = signalCategoryFocusReadingV1({ text: row.text, lexicon_terms: configuration.lexicon_terms, rule, answered_digest: answered.get(row.root_id) ?? null });
     }
   }
-  return signalCategoryBaseV1({ lines, mentions: mentions.values() });
+  return signalCategoryBaseV1({ lines, mentions: mentions.values(), asked_whole: await signalCategoryAskedWholeV1(database, scope, configuration, rule) });
+}
+/**
+ * Whether a pass over every mention of the category of this map has finished, with this lexicon, this question (the
+ * classifier and the category it names) and this reading rule. A pass for some mentions only, one that stopped at its
+ * cap or failed, or one over another map, does not count: what it left without a label was not asked. A map does not
+ * gain mentions once it is made, so after such a pass a mention with no label is one the classifier could not answer.
+ */
+export const SIGNAL_CATEGORY_ASKED_WHOLE_SQL_V1 = `SELECT 1 FROM signal_listening_runs run
+  JOIN signal_listening_configurations asked ON asked.workspace_id=run.workspace_id AND asked.id::text=run.plan->>'configuration_id'
+  WHERE run.workspace_id=$1 AND run.kind='listening' AND run.status='completed' AND run.plan->>'planner'='category_focus_v1'
+    AND run.plan->>'map_id'=$2::text AND run.plan->>'lexicon_revision'=$3::text AND NOT run.plan ? 'roots' AND run.plan->'rule'=$4::jsonb
+    AND asked.configuration->>'model'=$5 AND btrim(asked.configuration->>'category')=btrim($6) LIMIT 1`;
+async function signalCategoryAskedWholeV1(database: Queryable, scope: Pick<SignalCategoryScopeV1, "workspace_id" | "map_id" | "lexicon_revision">,
+  configuration: Pick<SignalListeningConfigurationV1, "model" | "category">, rule: SignalCategoryFocusRuleV1): Promise<boolean> {
+  return (await database.query(SIGNAL_CATEGORY_ASKED_WHOLE_SQL_V1, [scope.workspace_id, scope.map_id, String(scope.lexicon_revision), JSON.stringify(rule),
+    configuration.model, configuration.category])).rows.length > 0;
 }
 /** The universe a count of the category would be made on now: the receipt of its base, without the list of mentions. */
 export async function readSignalCategoryUniverseV1(database: Queryable, scope: SignalCategoryScopeV1): Promise<SignalCategoryUniverseV1> {

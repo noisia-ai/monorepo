@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { signalCategoryFocusActivationDigestV1, signalCategoryLeavingDigestV1, signalCategoryFocusQuestionV1, signalCategoryFocusStateV1, signalListeningBaseConfigurationV1, SIGNAL_CATEGORY_FOCUS_RULE_V1,
   type SignalCategoryFocusActivationV1 } from "@noisia/query-engine";
-import { activateSignalCategoryFocusV1, createSignalCategoryFocusSourceV1, readSignalCategoryFocusLabelsV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1, resolveSignalCategoryBaseV1 } from "./signal-category-focus";
+import { activateSignalCategoryFocusV1, createSignalCategoryFocusSourceV1, readSignalCategoryFocusLabelsV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1, resolveSignalCategoryBaseV1,
+  SIGNAL_CATEGORY_ASKED_WHOLE_SQL_V1 } from "./signal-category-focus";
 
 type Call = { sql: string; params: unknown[] };
 const workspace = "00000000-0000-4000-8000-000000000002", actor = "00000000-0000-4000-8000-000000000009", map = "00000000-0000-4000-8000-0000000000a1", config = "00000000-0000-4000-8000-0000000000c0";
@@ -123,7 +124,7 @@ test("the base of a count takes out the long articles the classifier is sure are
   const base = await resolveSignalCategoryBaseV1(db.database, scope);
   assert.deepEqual(base.leaving_roots, [root(1)]);
   assert.deepEqual(base.universe, { base: "category_not_passing", exclusion: { "article:long": 0.9 }, exclusion_skipped: {}, activation_digest: stored.activation_digest,
-    category_roots: 5, about_roots: 1, passing_roots: 1, other_sense_roots: 0, unsure_roots: 3, stale_roots: 0, unknown_roots: 0, near_line: { within: 0.05, roots: 1 },
+    category_roots: 5, about_roots: 1, passing_roots: 1, other_sense_roots: 0, unsure_roots: 3, stale_roots: 0, unknown_roots: 0, unanswered_roots: 0, near_line: { within: 0.05, roots: 1 },
     base_roots: 4, unknown_share: 0, unknown_flag: false, leaving_digest: signalCategoryLeavingDigestV1([root(1)]) });
   // The labels are read with the probability of the label the classifier chose, not the confidence it reports beside it.
   const labels = db.calls.find(call => call.sql.startsWith("SELECT DISTINCT ON (item.root_id)"))!;
@@ -202,4 +203,26 @@ test("the labels of given mentions are read with the probability of the label ch
   assert.deepEqual(await readSignalCategoryFocusLabelsV1(labels.database, scope, [root(1), root(2), root(3)]),
     [{ root_id: root(1), label: "about", chosen_probability: 0.9 }, { root_id: root(2), label: "passing", chosen_probability: 0.8 }]);
   assert.deepEqual(await readSignalCategoryFocusLabelsV1(labels.database, scope, []), []);
+});
+
+test("a long article the classifier could not answer holds its line only until a pass over the whole category has finished", async () => {
+  // Three long articles: one in passing over the line, one about the category, and one with no answer at all.
+  const texts: Record<number, string> = { 1: long(1), 2: long(2), 3: long(3) };
+  const whole = SIGNAL_CATEGORY_ASKED_WHOLE_SQL_V1.replace(/\s+/gu, " ").trim();
+  const brand = (finished: boolean) => store((sql, params) => sql.startsWith("SELECT metadata->'category_focus' activation FROM signal_workspaces") ? [{ activation: stored }]
+    : sql.startsWith("SELECT DISTINCT ON (item.root_id)") ? [{ root_id: root(1), content_type: "article", choice: "passing", chosen_probability: 0.97, answered: digestOf(texts[1]!) },
+      { root_id: root(2), content_type: "article", choice: "about", chosen_probability: 0.99, answered: digestOf(texts[2]!) },
+      { root_id: root(3), content_type: "article", choice: null, chosen_probability: null, answered: null }]
+    : sql.startsWith("SELECT item.ordinal,item.root_id::text root_id,COALESCE(NULLIF(mention.text_clean") ? (params[3] as number) > 0 ? [] : [1, 2, 3].map(n => ({ ordinal: n, root_id: root(n), text: texts[n]! }))
+    : sql === whole ? (finished ? [{ "?column?": 1 }] : []) : undefined);
+  const before = await resolveSignalCategoryBaseV1(brand(false).database, scope);
+  assert.deepEqual([before.leaving_roots, before.universe.exclusion_skipped, before.universe.unanswered_roots], [[], { "article:long": { reason: "incomplete_coverage", missing: 1 } }, 0]);
+  const db = brand(true), after = await resolveSignalCategoryBaseV1(db.database, scope);
+  assert.deepEqual([after.leaving_roots, after.universe.exclusion, after.universe.exclusion_skipped, after.universe.base_roots, after.universe.unknown_roots, after.universe.unanswered_roots],
+    [[root(1)], { "article:long": 0.9 }, {}, 2, 1, 1]);
+  // The pass that counts: finished, over this map and this lexicon, for the whole category, with this rule and this question.
+  const asked = db.calls.find(call => call.sql === whole)!;
+  assert.deepEqual(asked.params, [workspace, map, "3", JSON.stringify(SIGNAL_CATEGORY_FOCUS_RULE_V1), configuration.model, configuration.category]);
+  assert.match(whole, /run\.status='completed' AND run\.plan->>'planner'='category_focus_v1' AND run\.plan->>'map_id'=\$2::text AND run\.plan->>'lexicon_revision'=\$3::text AND NOT run\.plan \? 'roots' AND run\.plan->'rule'=\$4::jsonb/u);
+  assert.match(whole, /asked\.configuration->>'model'=\$5 AND btrim\(asked\.configuration->>'category'\)=btrim\(\$6\) LIMIT 1$/u);
 });

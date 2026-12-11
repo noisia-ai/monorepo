@@ -8,7 +8,7 @@ import { findSignalMentionAttributesBehindV1, loadSignalMentionAttributeStateV1,
 
 const workspace = "00000000-0000-4000-8000-000000000002", map = "00000000-0000-4000-8000-000000000003", study = "00000000-0000-4000-8000-000000000009";
 const sources: SignalMentionAttributeSourcesV1 = { workspace_id: workspace, map_id: map, market: { key: "market", question_id: 41, countries: { mexico: "MX" } },
-  pages: { "x.com/somebody": "MX" }, pages_study_id: study, focus_question_id: 52 };
+  pages: { "x.com/somebody": "MX" }, pages_study_id: study, focus_question_id: 52, focus_leaving: [], focus_lines: null };
 type Call = { sql: string; params: unknown[] };
 function fake(options: { map?: boolean } = {}) {
   const calls: Call[] = [];
@@ -67,6 +67,13 @@ test("what the attributes are read from is one value, which changes when any of 
   assert.equal(signalMentionAttributeSourcesDigestV1({ ...sources, pages: {} }), base, "the pages are named by the study that kept them");
   for (const other of [{ ...sources, market: null }, { ...sources, market: { ...sources.market!, countries: { mexico: "CL" } } }, { ...sources, market: { ...sources.market!, question_id: 42 } },
     { ...sources, pages_study_id: null }, { ...sources, focus_question_id: null }]) assert.notEqual(signalMentionAttributeSourcesDigestV1(other), base);
+  // The lines of the label about the category are part of it: turned on, applied to another kind, or leaving other mentions.
+  const lines = { exclusion: { tweet: 0.9 }, exclusion_skipped: {}, activation_digest: "sha256:a", leaving_digest: "sha256:l" };
+  const on = signalMentionAttributeSourcesDigestV1({ ...sources, focus_lines: lines });
+  assert.notEqual(on, base);
+  for (const other of [{ ...lines, exclusion: {} }, { ...lines, activation_digest: "sha256:b" }, { ...lines, leaving_digest: "sha256:m" }]) {
+    assert.notEqual(signalMentionAttributeSourcesDigestV1({ ...sources, focus_lines: other }), on);
+  }
 });
 
 test("kept attributes are behind when the map has none, a pass of the listening ended since, the listening was saved since, or another study placed the pages", () => {
@@ -74,7 +81,9 @@ test("kept attributes are behind when the map has none, a pass of the listening 
   assert.match(behind, /^\(state\.map_id IS NULL/u);
   assert.match(behind, /OR state\.refreshed_at<COALESCE\(\(SELECT max\(run\.completed_at\) FROM signal_listening_runs run WHERE run\.workspace_id=served\.workspace_id\),'-infinity'\)/u);
   assert.match(behind, /OR state\.refreshed_at<COALESCE\(\(SELECT max\(configuration\.created_at\) FROM signal_listening_configurations configuration WHERE configuration\.workspace_id=served\.workspace_id\),'-infinity'\)/u);
-  assert.match(behind, /OR state\.pages_study_id IS DISTINCT FROM \(SELECT study\.id FROM signal_studies study WHERE study\.workspace_id=served\.workspace_id\s+AND jsonb_typeof\(study\.state->'market_pages'\)='object' ORDER BY study\.created_at DESC,study\.id DESC LIMIT 1\)\)$/u);
+  assert.match(behind, /OR state\.pages_study_id IS DISTINCT FROM \(SELECT study\.id FROM signal_studies study WHERE study\.workspace_id=served\.workspace_id\s+AND jsonb_typeof\(study\.state->'market_pages'\)='object' ORDER BY study\.created_at DESC,study\.id DESC LIMIT 1\)\s+OR /u);
+  // A line of the label about the category is turned on or off in the brand's workspace: written after them, they are behind.
+  assert.match(behind, /OR state\.refreshed_at<COALESCE\(\(SELECT brand\.updated_at FROM signal_workspaces brand WHERE brand\.id=served\.workspace_id\),'-infinity'\)\)$/u);
   // The worker looks at the maps a brand is served from, and at the extension of one that is still being classified.
   const sql = SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1;
   assert.match(sql, /SELECT selection\.workspace_id,selection\.map_id FROM signal_mass_labeling_selections selection\s+UNION/u);

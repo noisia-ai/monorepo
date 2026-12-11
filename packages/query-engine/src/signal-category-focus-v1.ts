@@ -278,6 +278,10 @@ export type SignalCategoryUniverseV1 = {
    * different things: the second is a false match of the lexicon, not a mention of the category. */
   passing_roots: number; other_sense_roots: number;
   unsure_roots: number; stale_roots: number; unknown_roots: number;
+  /** Of the unknown ones, the mentions a finished pass over the whole category asked and the classifier could not
+   * answer after all its attempts. They stay in the base and do not keep the line of their kind from being applied:
+   * a text nobody can label hides nothing and holds nothing back. Absent in a count made before this was said. */
+  unanswered_roots?: number;
   /** Mentions of a kind with an applied line, labelled as not about the category, whose probability is near the line
    * (`signalCategoryFocusNearLineV1`): the ones another pass from nothing could put on the other side. */
   near_line: { within: number; roots: number };
@@ -313,16 +317,24 @@ export type SignalCategoryBaseMentionV1 = { root_id: string; content_type: strin
  * Counts the category and decides what leaves. A line is applied only when every mention of its kind has a label for
  * what it reads today: one mention imported after the pass, or revised since, and the kind keeps all its mentions until
  * the next pass labels it. A mention whose label is of another reading never leaves.
+ *
+ * `asked_whole` says that a pass over every mention of this category has finished, with this question and this reading
+ * rule. Then a mention with no label at all is one the classifier was asked about and could not answer: no later pass
+ * will label it either, so it does not keep its kind waiting. It stays in the base, as every mention without a label
+ * does, and the count says how many there are. A label for another reading still waits for its pass.
  */
-export function signalCategoryBaseV1(args: { lines: SignalCategoryFocusLinesV1; mentions: Iterable<SignalCategoryBaseMentionV1> }): SignalCategoryBaseV1 {
+export function signalCategoryBaseV1(args: { lines: SignalCategoryFocusLinesV1; mentions: Iterable<SignalCategoryBaseMentionV1>; asked_whole?: boolean }): SignalCategoryBaseV1 {
   const governedTypes = new Set(signalCategoryFocusGovernedTypesV1(args.lines.lines)), coverage: Record<string, { roots: number; valid: number }> = {};
   const seen: Array<SignalCategoryBaseMentionV1 & { governed: { kind: string; line: number } | null; valid: boolean }> = [];
+  let unanswered_roots = 0;
   for (const mention of args.mentions) {
     const inType = !!mention.content_type && governedTypes.has(mention.content_type);
     if (inType && !mention.reading) throw new Error("category_base_reading_required");
     const governed = inType ? signalCategoryFocusLineV1({ content_type: mention.content_type, long: mention.reading!.long, exclusion: args.lines.lines }) : null;
     const valid = inType ? mention.label !== null && mention.reading!.current : mention.label !== null;
-    if (governed) { const c = coverage[governed.kind] ??= { roots: 0, valid: 0 }; c.roots++; if (valid) c.valid++; }
+    const unanswered = args.asked_whole === true && mention.label === null;
+    if (unanswered) unanswered_roots++;
+    if (governed) { const c = coverage[governed.kind] ??= { roots: 0, valid: 0 }; c.roots++; if (valid || unanswered) c.valid++; }
     seen.push({ ...mention, governed, valid });
   }
   const exclusion: Record<string, number> = {}, skipped: Record<string, SignalCategoryFocusSkipV1> = { ...args.lines.skipped };
@@ -350,7 +362,7 @@ export function signalCategoryBaseV1(args: { lines: SignalCategoryFocusLinesV1; 
   return { contract_version: "signal-category-base-v1", leaving_roots: leaving.sort(),
     universe: { base: on ? "category_not_passing" : "category", exclusion, exclusion_skipped: skipped, activation_digest: args.lines.activation_digest,
       category_roots: counts.category_roots, about_roots: counts.about_roots, passing_roots: counts.passing_roots, other_sense_roots: counts.other_sense_roots,
-      unsure_roots: counts.unsure_roots, stale_roots: counts.stale_roots, unknown_roots, near_line: { within: SIGNAL_CATEGORY_NEAR_LINE_V1, roots: counts.near },
+      unsure_roots: counts.unsure_roots, stale_roots: counts.stale_roots, unknown_roots, unanswered_roots, near_line: { within: SIGNAL_CATEGORY_NEAR_LINE_V1, roots: counts.near },
       base_roots, unknown_share, unknown_flag: on && unknown_share !== null && unknown_share > SIGNAL_CATEGORY_UNKNOWN_FLAG_SHARE_V1,
       leaving_digest: signalCategoryLeavingDigestV1(leaving) } };
 }
