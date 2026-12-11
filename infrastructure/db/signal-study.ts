@@ -700,8 +700,8 @@ export async function requestSignalStudyRunV1(database: Database, study: SignalS
 /** Looks at a JEV pass of the study. When it stops, what it spent is charged to the study, once. */
 export async function settleSignalStudyRunV1(database: Database, study: Pick<SignalStudyV1, "id" | "lease_token">, run_id: string) {
   return shared.transaction(database, async client => {
-    const run = (await client.query<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number; roots_failed: number }>(
-      "SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done,roots_failed FROM signal_listening_runs WHERE id=$1", [run_id])).rows[0];
+    const run = (await client.query<{ status: SignalListeningRunV1["status"]; spent_micro_usd: number; roots_done: number; roots_failed: number; error_code: string | null }>(
+      "SELECT status,spent_micro_usd::float8 spent_micro_usd,roots_done,roots_failed,error_code FROM signal_listening_runs WHERE id=$1", [run_id])).rows[0];
     if (!run) throw new Error("study_run_unavailable");
     if (run.status === "queued" || run.status === "running") return run;
     const charged = await client.query(`UPDATE signal_studies SET spent_micro_usd=spent_micro_usd+$3,
