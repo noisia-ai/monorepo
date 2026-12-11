@@ -5,6 +5,8 @@ import { SignalLabelingError } from "./signal-labeling-runs";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
 import { signalListeningCycleInternalsV1 as cycles, SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
 import { signalMentionKeptFilterJoinSqlV1, type SignalMentionKeptFiltersV1 } from "./signal-mention-attributes-store";
+import { signalTopicCategoryMarkV1, signalTopicCategoryReachSqlV1, signalTopicThreadsSqlV1, splitSignalTopicsOutsideCategoryV1,
+  type SignalTopicCategoryReachV1 } from "./signal-topic-category-mark";
 
 /**
  * The reviewed map as people see it, and their corrections to it. A correction
@@ -162,6 +164,10 @@ export type SignalListeningMapV1 = {
       /** Outside the brand's subject, and who says so: a study leaves out the mentions the map places only in such
        * topics. Null when the topic is of the subject. The topic and its mentions stay on the map either way. */
       out_of_subject: SignalListeningOutOfSubjectV1 | null;
+      /** How many mentions the topic holds on the whole map and how many of them name the category, with the mark
+       * that follows: `outside` when almost none does, `review` when few do. Counted on every member of the topic,
+       * whatever period or filter the page was read for, so the mark does not move with them. */
+      category_reach: SignalTopicCategoryReachV1;
       /** Probable members: below the confirmation line, kept and not counted in `mentions`. */
       probable_mentions: number;
       /** Topics a person folded into this one. */
@@ -169,6 +175,10 @@ export type SignalListeningMapV1 = {
       /** The loop found that the topic's own members clearly do not fit the wording it has: how many of its members were
        * judged, how many fit, and in which round. It is a mark for the team, never a reason to hide the topic. */
       under_floor?: { judged: number; yes: number; measured_in_round: number } }> }>;
+  /** The topics marked `outside` (almost none of their mentions names the category), taken out of their themes and
+   * listed here with everything a topic carries. Empty when the map was read with `outside_category: "show"`, which
+   * leaves them in their themes. Nothing is removed from the map either way. */
+  outside_category: SignalListeningMapV1["themes"][number]["topics"];
 };
 /**
  * The topics of a finished loop's map that are under the floor, by what its rounds read: the loop found that their own
@@ -198,7 +208,11 @@ export async function readSignalListeningMapV1(access: Access & {
   segment?: Segment;
   /** Counts only mentions of these countries and with these labels of «about the category». Without it, every country,
    * and every label but «in passing» and «another sense»: what the other pages show by default. */
-  attributes?: SignalMentionKeptFiltersV1 }): Promise<SignalListeningMapV1> {
+  attributes?: SignalMentionKeptFiltersV1;
+  /** `hide` (the default) lists apart the topics almost none of whose mentions names the category; `show` leaves them
+   * in their themes. */
+  outside_category?: "hide" | "show" }): Promise<SignalListeningMapV1> {
+  if (access.outside_category !== undefined && access.outside_category !== "hide" && access.outside_category !== "show") fail("listening_request_invalid", 422);
   const counted = periodFilter(access.period, 7, access.segment, access.attributes), probablyCounted = periodFilter(access.period, 8, access.segment, access.attributes);
   return shared.transaction(access.database, async client => {
     await client.query("SET TRANSACTION READ ONLY");
@@ -206,12 +220,17 @@ export async function readSignalListeningMapV1(access: Access & {
     await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
     const caps = await shared.authorize(client, access, "view");
     const empty: SignalListeningMapV1 = { contract_version: "signal-listening-map-v1", workspace_id: access.workspace_id, cycle_id: null, round: null, completed_at: null,
-      can_edit: caps.can_edit_topics, themes: [] };
+      can_edit: caps.can_edit_topics, themes: [], outside_category: [] };
     const map = await finalMap(client, access.workspace_id);
     if (!map) return empty;
-    const volumes = new Map((await client.query<{ topic_key: string; mentions: number }>(`WITH ${EFFECTIVE}
-      SELECT member.topic_key,count(*)::int mentions FROM effective member ${counted.join} GROUP BY 1`,
-      [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...pairs(map.merged), ...counted.params])).rows.map(row => [row.topic_key, row.mentions]));
+    // One read of the map's members gives both what the page counts of each topic (its period, segment and filters) and
+    // the reach of the topic on the whole map (every member, and how many name the category), which its mark follows.
+    const counts = (await client.query<{ topic_key: string; mentions: number; members: number; naming: number }>(`WITH ${EFFECTIVE},
+      counted AS (SELECT member.topic_key,count(*)::int mentions FROM effective member ${counted.join} GROUP BY 1),
+      reach AS (${signalTopicCategoryReachSqlV1({ members: "effective", workspace: "$1" })})
+      SELECT topic_key,COALESCE(counted.mentions,0) mentions,COALESCE(reach.mentions,0) members,COALESCE(reach.naming,0) naming FROM counted FULL JOIN reach USING(topic_key)`,
+      [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...pairs(map.merged), ...counted.params])).rows;
+    const volumes = new Map(counts.map(row => [row.topic_key, row.mentions]));
     // Probable: below the confirmation line, not a member of the topic, and not something a person already corrected there.
     const probable = new Map(map.policy.probable === undefined ? [] : (await client.query<{ topic_key: string; mentions: number }>(`WITH ${EFFECTIVE}
       SELECT COALESCE(merged.target,member.topic_key) topic_key,count(DISTINCT member.root_id)::int mentions FROM valid member LEFT JOIN merged ON merged.source=member.topic_key
@@ -222,6 +241,11 @@ export async function readSignalListeningMapV1(access: Access & {
       [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...pairs(map.merged), map.policy.probable, ...probablyCounted.params])).rows
       .map(row => [row.topic_key, row.mentions]));
     const under = await readSignalListeningUnderFloorV1(client, map, caps), outside = await outOfSubject(client, access.workspace_id, map);
+    const reach = new Map(counts.map(row => [row.topic_key, { mentions: row.members, naming: row.naming }]));
+    const reachOf = (topic_key: string): SignalTopicCategoryReachV1 => {
+      const row = reach.get(topic_key) ?? { mentions: 0, naming: 0 };
+      return { ...row, mark: signalTopicCategoryMarkV1(row) };
+    };
     const names = new Map(map.themes.map(item => [item.theme_key, item.name]));
     const grouped = new Map<string | null, SignalListeningMapV1["themes"][number]>();
     for (const topic of map.catalog) {
@@ -231,7 +255,7 @@ export async function readSignalListeningMapV1(access: Access & {
       const { original, en, es } = topic.localization;
       grouped.get(theme_key)!.topics.push({ topic_key: topic.topic_key, name: { original: original.name, en: en.name, es: es.name },
         definition: { original: original.definition, en: en.definition, es: es.definition }, domain: topic.domain, mentions: volumes.get(topic.topic_key) ?? 0,
-        out_of_subject: outside.get(topic.topic_key) ?? null,
+        out_of_subject: outside.get(topic.topic_key) ?? null, category_reach: reachOf(topic.topic_key),
         probable_mentions: probable.get(topic.topic_key) ?? 0,
         merged_from: [...map.merged].filter(([, target]) => target === topic.topic_key).map(([source]) => source).sort(),
         ...(under.has(topic.topic_key) ? { under_floor: { judged: under.get(topic.topic_key)!.judged, yes: under.get(topic.topic_key)!.yes,
@@ -240,7 +264,29 @@ export async function readSignalListeningMapV1(access: Access & {
     const total = (item: SignalListeningMapV1["themes"][number]) => item.topics.reduce((sum, topic) => sum + topic.mentions, 0);
     const themes = [...grouped.values()].map(item => ({ ...item, topics: item.topics.sort((a, b) => b.mentions - a.mentions || a.topic_key.localeCompare(b.topic_key)) }))
       .sort((a, b) => Number(a.theme_key === null) - Number(b.theme_key === null) || total(b) - total(a));
-    return { ...empty, cycle_id: map.cycle_id, round: map.round_no, completed_at: map.completed_at, themes };
+    return { ...empty, cycle_id: map.cycle_id, round: map.round_no, completed_at: map.completed_at,
+      ...splitSignalTopicsOutsideCategoryV1(themes, access.outside_category ?? "hide") };
+  });
+}
+
+export type SignalListeningTopicThreadsV1 = { contract_version: "signal-listening-topic-threads-v1"; workspace_id: string;
+  topics: Array<{ topic_key: string; mentions: number;
+    /** How many publications its mentions hang from (a mention that is not a comment is one of its own), and how many
+     * of its mentions the three largest hold. */
+    threads: number; top_threads_mentions: number }> };
+/** The topics of the map by the publications their mentions hang from: a datum to show beside a topic («it comes from
+ * 3 publications»). It reads the publication of every mention of the map, so it is read apart from the map itself. */
+export async function readSignalListeningTopicThreadsV1(access: Access): Promise<SignalListeningTopicThreadsV1> {
+  return shared.transaction(access.database, async client => {
+    await client.query("SET TRANSACTION READ ONLY");
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    await shared.authorize(client, access, "view");
+    const map = await finalMap(client, access.workspace_id);
+    if (!map) return { contract_version: "signal-listening-topic-threads-v1", workspace_id: access.workspace_id, topics: [] };
+    const topics = (await client.query<SignalListeningTopicThreadsV1["topics"][number]>(`WITH ${EFFECTIVE}
+      ${signalTopicThreadsSqlV1({ members: "effective", workspace: "$1" })} ORDER BY 2 DESC,1`,
+      [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...pairs(map.merged)])).rows;
+    return { contract_version: "signal-listening-topic-threads-v1", workspace_id: access.workspace_id, topics };
   });
 }
 

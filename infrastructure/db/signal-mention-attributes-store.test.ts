@@ -143,6 +143,6 @@ test("the map of themes and the mentions of its topics are read through that fil
   assert.match(edits, /kept = signalMentionKeptFilterJoinSqlV1\(\{ map: "\$2", root: "member\.root_id" \}, attributes\);/u);
   assert.equal((edits.match(/periodFilter\(access\.period, \d, access\.segment, access\.attributes\)/gu) ?? []).length, 3, "the confirmed count, the probable count and the list of a topic");
   const script = readFileSync(new URL("../../services/workers/scripts/signal-listening-run.ts", import.meta.url), "utf8");
-  assert.match(script, /readSignalListeningMapV1\(\{ \.\.\.access, attributes: \{ category_focus: \[\.\.\.SIGNAL_MENTION_CATEGORY_FOCUS_V1\] \} \}\)/u);
+  assert.match(script, /readSignalListeningMapV1\(\{ \.\.\.access, attributes: \{ category_focus: \[\.\.\.SIGNAL_MENTION_CATEGORY_FOCUS_V1\] \}/u);
 });
 
