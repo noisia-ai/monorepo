@@ -242,7 +242,7 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
           value={data.filters.conversation_segment ?? "all"}
           onChange={event => void onConversationSegment(event.target.value as ConversationSegment)}>
           {(["conversation", "advertising", "hashtags", "all"] as const).map(segment => <option key={segment} value={segment}>
-            {t(`conversationSegment.${segment}`)} ({number(data.population_segments![segment])})
+            {t(`conversationSegment.${segment}`)}
           </option>)}
         </select>
       </label> : null}{filter ? <SignalAnalyticsFilter boundedToCoverage filter={filter} comparison={{ mode: "none", date_range: null }}
@@ -383,10 +383,8 @@ export function SignalWorkspaceConsumerIndicators({ data, loading, showHeading =
   const indicators = data.consumer_indicators;
   return <section className="signal-v2-card signal-v2-tn__consumers" aria-label={t("consumers.title")} aria-busy={loading}>
     {showHeading ? <header className="signal-v2-card__heading"><div><h2>{t("consumers.title")}</h2><p>{t("consumers.scope")}</p></div></header> : null}
-    {indicators ? <><div className="signal-v2-tn__term-metrics">{(["eligible", "processed", "trigger", "barrier", "none", "intermediate", "unresolved"] as const).map(key =>
-      <article key={key}><small>{t(`consumers.${key}`)}</small><strong>{indicators[key].toLocaleString(locale)}</strong></article>)}</div>
-      {indicators.category_matched !== undefined && indicators.category_excluded !== undefined ? <p>
-        {t("consumers.categoryCoverage", { matched: indicators.category_matched, excluded: indicators.category_excluded })}</p> : null}</>
+    {indicators ? <><div className="signal-v2-tn__term-metrics">{(["trigger", "barrier", "none", "intermediate"] as const).map(key =>
+      <article key={key}><small>{t(`consumers.${key}`)}</small><strong>{indicators[key].toLocaleString(locale)}</strong></article>)}</div></>
       : <p>{t("consumers.pending")}</p>}
     <SignalConsumerEvidence key={`${data.workspace_id}:${data.scope_digest}`} data={data} loading={loading}
       workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention} />

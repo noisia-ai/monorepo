@@ -225,8 +225,8 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(locale === "es-MX" ? "Intereses definidos" : "Defined interests"));
     assert.ok(html.includes(locale === "es-MX" ? "El descubrimiento abierto aún no se ha ejecutado"
       : "Open discovery has not been run"));
-    assert.ok(!html.includes(locale === "es-MX" ? "La clasificación de Topics todavía está pendiente"
-      : "Topic classification is still pending"));
+    assert.ok(!html.includes(locale === "es-MX" ? "Los tópicos de estas menciones todavía están pendientes"
+      : "Topics for these mentions are still pending"));
   });
 }
 

@@ -398,16 +398,17 @@ test("localized charts retain topic keys and memberships while presenting the se
   assert.deepEqual(localizedPilot, before);
 });
 
-test("segment controls expose the population counts and requests preserve the selected segment", async () => {
+test("segment controls name each segment without a count of its own and requests preserve the selected segment", async () => {
   const messages = JSON.parse(await readFile(new URL("../../../messages/en-US.json", import.meta.url), "utf8"));
   const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
     createElement(SignalV2WorkspaceTopics, { brandName: "QA", data: localizedPilot, loading: false,
       onConversationSegment: async () => true, onOpenMentions() {}, onApplyFilter: async () => true,
       manageTopicsHref: null, workspaceTimezone: "UTC" })));
-  assert.match(html, /value="conversation" selected="">Conversation \(6\)/);
-  assert.match(html, /Advertising \(3\)/);
-  assert.match(html, /Hashtag-only posts \(1\)/);
+  assert.match(html, /value="conversation" selected="">Conversation<\/option>/);
+  assert.match(html, /Advertising<\/option>/);
+  assert.match(html, /Hashtag-only posts<\/option>/);
+  assert.doesNotMatch(html, /Conversation \(\d|Advertising \(\d|Hashtag-only posts \(\d/);
   const source = await readFile(new URL("../../components/signal-v2/SignalV2WorkspaceTopics.tsx", import.meta.url), "utf8");
   assert.match(source, /params.set\("conversation_segment", data.filters.conversation_segment\)/);
   const page = await readFile(new URL("../../components/signal-v2/SignalV2WorkspacePage.tsx", import.meta.url), "utf8");
