@@ -72,7 +72,11 @@ export type SignalNativeMentionsMetadata = {
   available_platforms?: string[];
   page_cursor?: string | null;
   filters: { date_from: string | null; date_to: string | null; timezone?: string; search_query: string | null; platforms: string[];
-    conversation_segment?: "all" | "conversation" | "advertising" | "hashtags" };
+    conversation_segment?: "all" | "conversation" | "advertising" | "hashtags";
+    /** What the person chose in the two per-mention filters: a country code, `none` or nothing; a label, `all` or `default`. */
+    country_choice?: string; focus_choice?: string };
+  /** Set when the brand has a map the two per-mention filters can be read from. */
+  mention_attributes?: { category_focus_asked: boolean } | null;
   sort_direction: "asc" | "desc";
   metric_denominator: number;
   evidence_visible_total: number;
@@ -160,6 +164,19 @@ export function SignalV2Mentions({
   const [pageError, setPageError] = useState<string | null>(null);
   const [evidenceInvalidated, setEvidenceInvalidated] = useState(false);
   const [platform, setPlatform] = useState("");
+  // What the country filter can offer is read once, apart from the list: counting the whole map takes seconds.
+  const [attributeOptions, setAttributeOptions] = useState<{ countries: string[] } | null>(null);
+  const offersAttributes = Boolean(native?.mention_attributes);
+  useEffect(() => {
+    setAttributeOptions(null);
+    if (!offersAttributes) return;
+    const controller = new AbortController();
+    void fetch(`/api/data-os/signal/${workspaceId}/mentions/attributes`, { cache: "no-store", signal: controller.signal }).then(async response => {
+      const body = response.ok ? await response.json() as { options: { countries: string[] } | null } : null;
+      if (body?.options) setAttributeOptions({ countries: body.options.countries });
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [workspaceId, offersAttributes]);
   const searchTimeoutRef = useRef<number | null>(null);
   const pageRequestRef = useRef<AbortController | null>(null);
   const previousFiltersHashRef = useRef(data.filters_hash);
@@ -580,6 +597,23 @@ export function SignalV2Mentions({
           {native.filters.platforms.map(value => <button className="signal-v2-filter" key={value} type="button" disabled={pageLoading}
             onClick={() => void loadPage({ offset: 0, query: { platforms: native.filters.platforms.filter(item => item !== value) } })}
             aria-label={t("mentions.native.removePlatform", { platform: value })}>{value} ×</button>)}
+        </div> : null}
+
+        {native?.mention_attributes ? <div className="signal-v2-mentions-platforms">
+          <label htmlFor="signal-mentions-country">{t("mentions.native.countryLabel")}</label>
+          <select id="signal-mentions-country" value={native.filters.country_choice ?? ""} disabled={pageLoading}
+            onChange={event => void loadPage({ offset: 0, query: { country_choice: event.target.value } })}>
+            <option value="">{t("mentions.native.allCountries")}</option>
+            {signalMentionCountryChoicesV1(attributeOptions?.countries ?? [], native.filters.country_choice ?? "").map(value =>
+              <option key={value} value={value}>{value === "none" ? t("mentions.native.noCountry") : countryName(value, locale)}</option>)}
+          </select>
+          <label htmlFor="signal-mentions-focus">{t("mentions.native.focusLabel")}</label>
+          <select id="signal-mentions-focus" value={native.filters.focus_choice ?? "default"} disabled={pageLoading}
+            onChange={event => void loadPage({ offset: 0, query: { focus_choice: event.target.value } })}>
+            {(["default", "all", "about", "passing", "other_sense", "undetermined"] as const).map(value =>
+              <option key={value} value={value}>{t(`mentions.native.focus.${value}`)}</option>)}
+          </select>
+          <small>{t(native.mention_attributes.category_focus_asked ? "mentions.native.focusDefaultHelp" : "mentions.native.focusNotAsked")}</small>
         </div> : null}
 
         {pageError ? <p className="signal-v2-mentions-error">{pageError}</p> : null}
@@ -1045,6 +1079,18 @@ function selectionFromData(data: SignalMentionsViewData, searchQuery: string): S
   };
 }
 
+/**
+ * The countries the filter offers: the ones the map places mentions in, in the order they came, with «no country»
+ * last, and always the one already chosen, so a choice never disappears from its own control.
+ */
+export function signalMentionCountryChoicesV1(available: readonly string[], chosen: string): string[] {
+  const codes = available.filter(value => value !== ""), none = available.includes("") || chosen === "none";
+  return [...new Set([...codes, ...(chosen && chosen !== "none" ? [chosen] : [])]), ...(none ? ["none"] : [])];
+}
+function countryName(code: string, locale: string) {
+  try { return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code; } catch { return code; }
+}
+
 export function nativeMentionQueryParams(data: SignalMentionsViewData, overrides?: Partial<SignalNativeMentionsMetadata["filters"]>) {
   const filter = { ...data.native!.filters, ...overrides };
   const params = new URLSearchParams({ view: "all_conversations", sort: "published", direction: data.native!.sort_direction });
@@ -1053,6 +1099,8 @@ export function nativeMentionQueryParams(data: SignalMentionsViewData, overrides
   if (filter.search_query) params.set("q", filter.search_query);
   if (filter.conversation_segment) params.set("conversation_segment", filter.conversation_segment);
   for (const platform of filter.platforms) params.append("platform", platform);
+  if (filter.country_choice) params.set("country", filter.country_choice);
+  if (filter.focus_choice && filter.focus_choice !== "default") params.set("focus", filter.focus_choice);
   return params;
 }
 

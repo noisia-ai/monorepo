@@ -1539,7 +1539,7 @@
         "unavailable": "Mentions unavailable",
         "unavailableBody": "We could not open this mention view. Refresh the list to check the available result and your current access.",
         "subtitle": "Conversations from your brand’s analysis",
-        "counts": "{metrics, number} mentions collected in this period.", "pendingTopics": "Some of these mentions have no topic yet, so they do not count in Monitoring or Topics. You can explore them now.",
+        "counts": "{metrics, number} mentions collected in this period.", "countryLabel": "Country", "allCountries": "All countries", "noCountry": "No country", "focusLabel": "Relevance", "focus": { "default": "About the category", "all": "Everything, in passing too", "about": "Only confirmed as about it", "passing": "Only in passing", "other_sense": "Only in another sense", "undetermined": "Only undetermined" }, "focusDefaultHelp": "By default, mentions that only name the category in passing or in another sense are not shown.", "focusNotAsked": "Relevance has not been calculated for this brand yet: for now every mention counts as undetermined and is shown.", "pendingTopics": "Some of these mentions have no topic yet, so they do not count in Monitoring or Topics. You can explore them now.",
         "unassigned": "Includes conversations without an assigned Topic or with partial results. Selecting Topics in Signal does not narrow this list.",
         "withheld": "Text is unavailable for {count, number} conversations under the current usage permissions.",
         "integrity": "{count, plural, one {One text is withheld because its content could not be verified.} other {# texts are withheld because their content could not be verified.}}",

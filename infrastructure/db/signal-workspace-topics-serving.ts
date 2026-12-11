@@ -8,6 +8,9 @@ import { facetForcedAbstentionsSqlV1 } from "./signal-facet-normalizations";
 import {signalDiscoveryProjectionContextCurrentV1} from "./signal-workspace-discovery-projection-current";
 import { inspectFacetContextChangeV1 } from "./signal-mention-facets";
 import { createHash } from "node:crypto";
+import { SIGNAL_MENTION_CATEGORY_FOCUS_V1, countSignalMentionAttributesV1, readSignalMentionAttributesV1, resolveSignalMentionAttributeSourcesV1,
+  signalMentionAttributeFilterSqlV1, signalMentionAttributeParamsV1, signalMentionAttributesSqlV1,
+  type SignalMentionCategoryFocusV1, type SignalMentionAttributeSourcesV1 } from "./signal-mention-attributes";
 import { rankSignalLexiconEvidenceV1 } from "@noisia/query-engine";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -34,6 +37,9 @@ type Filters = { date_from?: string | null; date_to?: string | null; timezone?: 
 type Args = Filters & { database: Database; workspace_id: string; actor_user_id: string; include_unselected?: boolean; imported_fallback?: boolean };
 export type SignalWorkspaceMentionsArgsV1 = Omit<Args, "include_unselected"> & {
   search_query?: string | null; platforms?: string[]; sort_direction?: "asc" | "desc";
+  /** Keep only the mentions of these countries (codes; the empty string is «no country») and of these labels of
+   * «about the category». Both are read by the one per-mention reader, and only for a brand served from a map. */
+  countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[];
   cursor?: string | null; expected_scope_digest?: string | null; focus_mention_id?: string | null; limit?: number;
 };
 export type SignalWorkspaceMentionV1 = {
@@ -41,11 +47,19 @@ export type SignalWorkspaceMentionV1 = {
   title: string | null; url: string | null; platform: string | null; language: string | null; country: string | null;
   content_type: string | null; engagement: Record<string, unknown>; thread_key: string;
   resolution_state: string; has_unresolved_topics: boolean;
+  /** Set for a brand served from a map: the label of «about the category» of this mention. `country` is then the one
+   * the per-mention reader gives it, and `country_source` the step that placed it. */
+  category_focus?: SignalMentionCategoryFocusV1; country_source?: "brand" | "provider" | "page" | null;
 };
+/** Which of the two per-mention filters a brand can use today. Null when it is not served from a map. */
+export type SignalWorkspaceMentionAttributeStateV1 = { category_focus_asked: boolean } | null;
 export type SignalWorkspaceMentionsPageV1 = {
   contract_version: "signal-workspace-mentions-v1"; workspace_id: string; generation_id: string;
   source_engine_execution_id: string; is_current: true; is_processing: boolean; scope_digest: string;
-  filters: { date_from: string | null; date_to: string | null; timezone?: string; conversation_segment?: SignalConversationSegmentV1; search_query: string | null; platforms: string[] };
+  filters: { date_from: string | null; date_to: string | null; timezone?: string; conversation_segment?: SignalConversationSegmentV1; search_query: string | null; platforms: string[];
+    /** Present only when the filter was applied. */
+    countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[] };
+  mention_attributes?: SignalWorkspaceMentionAttributeStateV1;
   sort: { field: "published"; direction: "asc" | "desc" };
   available_dates: { date_from: string | null; date_to: string | null };
   available_platforms: string[];
@@ -1409,13 +1423,20 @@ function mentionsRequest(args: SignalWorkspaceMentionsArgsV1) {
     || args.platforms !== undefined && (!Array.isArray(args.platforms) || args.platforms.length > 32
       || args.platforms.some(value => typeof value !== "string" || !value.trim() || value.length > 100 || value.includes("\0")))
     || args.conversation_segment !== undefined && !["all","conversation","advertising","hashtags"].includes(args.conversation_segment)
+    || args.countries !== undefined && (!Array.isArray(args.countries) || args.countries.length > 60
+      || args.countries.some(value => typeof value !== "string" || !/^(?:[A-Za-z]{2,3})?$/u.test(value.trim())))
+    || args.category_focus !== undefined && (!Array.isArray(args.category_focus) || args.category_focus.length > 4
+      || args.category_focus.some(value => !SIGNAL_MENTION_CATEGORY_FOCUS_V1.includes(value)))
     || args.focus_mention_id != null && (!mentionUuid.test(args.focus_mention_id) || args.cursor != null)
     || args.expected_scope_digest != null && !/^sha256:[a-f0-9]{64}$/u.test(args.expected_scope_digest))
     return fail("workspace_mentions_request_invalid", 422);
   const filters = { date_from: parseDate(args.date_from), date_to: parseDate(args.date_to), timezone: parseTimezone(args.timezone),
     conversation_segment: args.conversation_segment ?? "all",
     search_query: args.search_query?.trim() || null,
-    platforms: [...new Set((args.platforms ?? []).map(value => value.trim().toLowerCase()))].sort() };
+    platforms: [...new Set((args.platforms ?? []).map(value => value.trim().toLowerCase()))].sort(),
+    // A filter that was not asked for is not part of the request: a list without it keeps the scope it always had.
+    ...(args.countries?.length ? { countries: [...new Set(args.countries.map(value => value.trim().toUpperCase()))].sort() } : {}),
+    ...(args.category_focus?.length ? { category_focus: [...new Set(args.category_focus)].sort() } : {}) };
   if (filters.date_from && filters.date_to && filters.date_from > filters.date_to) return fail("workspace_topics_date_invalid", 422);
   let cursor: MentionsCursor | null = null;
   if (args.cursor != null) {
@@ -1444,7 +1465,7 @@ function mentionsRequest(args: SignalWorkspaceMentionsArgsV1) {
  * exact digest constraint installed in SQL0167–0169; no prepared artifact exists.
  * Text rights are checked before searching or returning canonical content.
  * Only root metadata is materialized; complete document bodies stay in Postgres. */
-const mentionsPopulationSql = (imported = false,facetEnabled = false,search = false,segment: SignalConversationSegmentV1 = "all",massLabeling=false) => `${populationSql(imported,false,false,false,facetEnabled,undefined,massLabeling,segment,false,false,true)}, mention_roots AS MATERIALIZED (
+const mentionsPopulationSql = (imported = false,facetEnabled = false,search = false,segment: SignalConversationSegmentV1 = "all",massLabeling=false,attributes=false) => `${populationSql(imported,false,false,false,facetEnabled,undefined,massLabeling,segment,false,false,true)}, mention_roots AS MATERIALIZED (
   SELECT checked.*,hashtextextended(ROW(checked.root_id,checked.metrics,checked.evidence,
     checked.text_valid,checked.text_digest,extract(epoch FROM checked.published_at),checked.platform)::text,0::bigint) population_hash
   FROM (
@@ -1457,11 +1478,37 @@ const mentionsPopulationSql = (imported = false,facetEnabled = false,search = fa
   ) checked
 ), visible_mentions AS MATERIALIZED (
   SELECT root.* FROM mention_roots root WHERE root.metrics AND root.evidence AND root.text_valid
-), filtered_mentions AS MATERIALIZED (
+)${attributes ? `, mention_attributes AS MATERIALIZED (
+  ${signalMentionAttributesSqlV1(MENTION_ATTRIBUTES_FIRST_PARAM)}
+)` : ""}, filtered_mentions AS MATERIALIZED (
   SELECT root.* FROM visible_mentions root ${search ? "JOIN mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid" : ""}
   WHERE ${search ? "strpos(lower(mention.text_clean),lower($7::text))>0" : "$7::text IS NULL"}
-    AND (cardinality($8::text[])=0 OR lower(btrim(root.platform))=ANY($8::text[]))
+    AND (cardinality($8::text[])=0 OR lower(btrim(root.platform))=ANY($8::text[]))${attributes ? `
+    AND ${signalMentionAttributeFilterSqlV1({ root: "root.root_id", attributes: "mention_attributes",
+      countries: `$${MENTION_ATTRIBUTES_FIRST_PARAM + 7}`, category_focus: `$${MENTION_ATTRIBUTES_FIRST_PARAM + 8}` })}` : ""}
 )`;
+/** The list's own statement uses $1 to $12. The per-mention reader takes the next seven, and the two filters the two after. */
+const MENTION_ATTRIBUTES_FIRST_PARAM = 13;
+/**
+ * The two per-mention filters as they can be applied today. Without a map there is nothing to read them from, so both
+ * are dropped. Before the pass that labels the mentions of the category has run, every mention is `undetermined`: a
+ * filter that keeps `undetermined` then keeps everything and is dropped too, so the list is not made to read the
+ * attributes of the whole map for nothing.
+ */
+export function signalMentionAttributeFiltersV1(filters: { countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[] },
+  sources: Pick<SignalMentionAttributeSourcesV1, "focus_question_id"> | null) {
+  if (!sources) return {};
+  const focus = filters.category_focus && !(sources.focus_question_id === null && filters.category_focus.includes("undetermined"))
+    ? filters.category_focus : undefined;
+  return { ...(filters.countries ? { countries: filters.countries } : {}), ...(focus ? { category_focus: focus } : {}) };
+}
+/** The statement of the list and its parameters, as they are sent. Exported so the numbering of the parameters is tested. */
+export function signalMentionsStatementPartsV1(flags: { imported: boolean; facet_enabled: boolean; search: boolean; segment: SignalConversationSegmentV1;
+  mass_labeling: boolean }, sources: SignalMentionAttributeSourcesV1 | null, applied: { countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[] }) {
+  const attributes = Boolean(sources && (applied.countries || applied.category_focus));
+  return { population: mentionsPopulationSql(flags.imported, flags.facet_enabled, flags.search, flags.segment, flags.mass_labeling, attributes),
+    params: attributes ? [...signalMentionAttributeParamsV1(sources!), applied.countries ?? null, applied.category_focus ?? null] : [] };
+}
 type MentionsSummary = {
   metric_denominator: number; evidence_visible_total: number; total_count: number;
   withheld_evidence_count: number; integrity_withheld_count: number; rights_digest: string;
@@ -1493,7 +1540,14 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
     const direction = request.direction === "asc" ? "ASC" : "DESC", operator = request.direction === "asc" ? ">" : "<";
     const before = request.direction === "asc" ? "<" : ">";
     const facetEnabled=await signalWorkspaceFeatureEnabledV1({queryable:client,workspace_id:access.workspace_id,feature:"mention_facets"});
-    const result = await client.query<MentionsSummary & { item: SignalWorkspaceMentionV1 | null; focus_only: boolean | null }>(`${mentionsPopulationSql(Boolean(ctx.imported),facetEnabled,Boolean(request.filters.search_query),request.filters.conversation_segment,Boolean(ctx.mass_labeling))},
+    // Country and «about the category» come from the one per-mention reader, for the map the brand is served from.
+    const sources = ctx.mass_labeling ? await resolveSignalMentionAttributeSourcesV1(client, { workspace_id: access.workspace_id, map_id: ctx.mass_labeling.id }) : null;
+    const { countries: _countries, category_focus: _focus, ...plain } = request.filters;
+    const applied = signalMentionAttributeFiltersV1(request.filters, sources);
+    request.filters = { ...plain, ...applied };
+    const statement = signalMentionsStatementPartsV1({ imported: Boolean(ctx.imported), facet_enabled: facetEnabled, search: Boolean(request.filters.search_query),
+      segment: request.filters.conversation_segment, mass_labeling: Boolean(ctx.mass_labeling) }, sources, applied);
+    const result = await client.query<MentionsSummary & { item: SignalWorkspaceMentionV1 | null; focus_only: boolean | null }>(`${statement.population},
       summary AS MATERIALIZED (
       SELECT count(*) FILTER(WHERE root.metrics)::int metric_denominator,
         count(*) FILTER(WHERE root.metrics AND root.evidence AND root.text_valid)::int evidence_visible_total,
@@ -1544,7 +1598,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
         WHERE mention.id=root.root_id AND mention.workspace_id=$1::uuid OFFSET 0
       ) mention ON true
       ORDER BY root.focus_only NULLS LAST,root.published_at ${direction} NULLS LAST,root.root_id ASC`,
-      [...params, request.cursor?.root_id ?? null, request.cursor?.occurred_at ?? null, request.focus, request.limit + 1]);
+      [...params, request.cursor?.root_id ?? null, request.cursor?.occurred_at ?? null, request.focus, request.limit + 1, ...statement.params]);
     const summary = result.rows[0]!;
     const scope = hash({ contract_version: "signal-workspace-mentions-v1", workspace: access.workspace_id, actor: access.actor_user_id,
       ...(ctx.generation ? { generation: ctx.generation.id, finalized_digest: ctx.generation.finalized_digest, input_revision: ctx.generation.current_revision }
@@ -1556,7 +1610,14 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
       }, filters: request.filters, direction: request.direction });
     if (args.expected_scope_digest && args.expected_scope_digest !== scope || request.cursor && request.cursor.scope !== scope
       || !summary.cursor_exists || request.cursor && request.cursor.offset !== summary.cursor_offset) return fail("workspace_mentions_scope_changed");
-    const rows = result.rows.flatMap(row => row.item ? [{ ...row.item, focus_only: Boolean(row.focus_only) }] : []);
+    // Each mention on the page says its country by the one rule and its label, when the brand has a map to read them from.
+    const read = sources ? new Map((await readSignalMentionAttributesV1(client, sources,
+      result.rows.flatMap(row => row.item ? [row.item.mention_id] : []))).map(row => [row.root_id.toLowerCase(), row])) : null;
+    const rows = result.rows.flatMap(row => {
+      if (!row.item) return [];
+      const own = read?.get(row.item.mention_id.toLowerCase());
+      return [{ ...row.item, ...(own ? { country: own.country, country_source: own.country_source, category_focus: own.category_focus } : {}), focus_only: Boolean(row.focus_only) }];
+    });
     const listed = rows.filter(row => !row.focus_only);
     const focused = request.focus ? rows.find(row => row.mention_id.toLowerCase() === request.focus) : undefined;
     if (request.focus && !focused) return fail("workspace_mentions_mention_unavailable", 404);
@@ -1566,6 +1627,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
     const common = { contract_version: "signal-workspace-mentions-v1" as const, workspace_id: access.workspace_id,
       generation_id: ctx.generation?.id ?? null, source_engine_execution_id: ctx.generation?.source_engine_execution_id ?? null, is_current: true as const, is_processing: ctx.is_processing,
       scope_digest: scope, filters: request.filters, sort: { field: "published" as const, direction: request.direction },
+      mention_attributes: sources ? { category_focus_asked: sources.focus_question_id !== null } : null,
       available_dates: { date_from: summary.date_from, date_to: summary.date_to }, available_platforms: summary.available_platforms,
       metric_denominator: summary.metric_denominator,
       evidence_visible_total: summary.evidence_visible_total, total_count: summary.total_count,
@@ -1581,6 +1643,37 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
     }
     return { ...common, items, ...(request.focus ? { focused_item: focusedItem } : {}),
       generation_id: ctx.generation!.id, source_engine_execution_id: ctx.generation!.source_engine_execution_id };
+  });
+}
+
+export type SignalWorkspaceMentionAttributeOptionsV1 = { contract_version: "signal-workspace-mention-attribute-options-v1"; workspace_id: string;
+  /** The countries the mentions of the map are placed in, the most frequent first. The empty string is «no country». */
+  countries: string[]; category_focus: SignalMentionCategoryFocusV1[]; category_focus_asked: boolean };
+const MENTION_ATTRIBUTE_OPTIONS_TTL_MS = 10 * 60_000, MENTION_ATTRIBUTE_OPTIONS_KEPT = 50;
+const mentionAttributeOptions = new Map<string, { at: number; value: SignalWorkspaceMentionAttributeOptionsV1 }>();
+/**
+ * What the two per-mention filters of the list can offer for the map the brand is served from. Counting the whole map
+ * takes seconds, so the answer is kept for ten minutes for the same map and the same sources; who asks is checked on
+ * every call. Null when the brand is not served from a map. No count leaves this function: the list has one total.
+ */
+export async function loadSignalWorkspaceMentionAttributeOptionsV1(args: { database: Database; workspace_id: string; actor_user_id: string;
+  imported_fallback?: boolean; now?: () => number }): Promise<SignalWorkspaceMentionAttributeOptionsV1 | null> {
+  const workspace_id = args.workspace_id.toLowerCase(), now = args.now ?? Date.now;
+  if (!mentionUuid.test(workspace_id) || !mentionUuid.test(args.actor_user_id)) return fail("workspace_mentions_request_invalid", 422);
+  return transaction(args.database, async client => {
+    const ctx = await mentionsContext(client, { database: args.database, workspace_id, actor_user_id: args.actor_user_id.toLowerCase(), imported_fallback: args.imported_fallback });
+    if (!ctx.native || !ctx.mass_labeling) return null;
+    const sources = await resolveSignalMentionAttributeSourcesV1(client, { workspace_id, map_id: ctx.mass_labeling.id });
+    const key = JSON.stringify([workspace_id, sources.map_id, sources.market?.question_id ?? null, sources.market?.countries ?? null, sources.pages_study_id, sources.focus_question_id]);
+    const kept = mentionAttributeOptions.get(key);
+    if (kept && now() - kept.at < MENTION_ATTRIBUTE_OPTIONS_TTL_MS) return kept.value;
+    const counts = await countSignalMentionAttributesV1(client, sources);
+    const value: SignalWorkspaceMentionAttributeOptionsV1 = { contract_version: "signal-workspace-mention-attribute-options-v1", workspace_id,
+      countries: [...counts.countries].sort((a, b) => b.mentions - a.mentions || (a.country ?? "").localeCompare(b.country ?? "")).map(row => row.country ?? ""),
+      category_focus: SIGNAL_MENTION_CATEGORY_FOCUS_V1.filter(label => counts.category_focus[label] > 0), category_focus_asked: counts.focus_asked };
+    if (mentionAttributeOptions.size >= MENTION_ATTRIBUTE_OPTIONS_KEPT) mentionAttributeOptions.delete(mentionAttributeOptions.keys().next().value!);
+    mentionAttributeOptions.set(key, { at: now(), value });
+    return value;
   });
 }
 

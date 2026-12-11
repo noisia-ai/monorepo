@@ -24,7 +24,8 @@ function invalid(code = "workspace_mentions_filter_invalid"): never {
 /** Only controls implemented by the generation reader may reach this endpoint. */
 export function nativeMentionsQueryV1(params: URLSearchParams): Query {
   const allowed = new Set(["view", "date_from", "date_to", "start", "end", "timezone", "granularity",
-    "compare", "q", "platform", "sort", "direction", "cursor", "scope_digest", "limit", "mention", "offset", "conversation_segment"]);
+    "compare", "q", "platform", "sort", "direction", "cursor", "scope_digest", "limit", "mention", "offset", "conversation_segment",
+    "country", "focus"]);
   if ([...params.keys()].some(key => !allowed.has(key)) || params.toString().length > 12_000)
     return invalid("workspace_mentions_filter_unsupported");
   for (const key of params.keys()) {
@@ -65,11 +66,29 @@ export function nativeMentionsQueryV1(params: URLSearchParams): Query {
   const focus_mention_id = params.get("mention")?.toLowerCase() ?? undefined;
   if (focus_mention_id !== undefined && !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(focus_mention_id)) return invalid();
   if (cursor && focus_mention_id) return invalid();
+  const country = params.get("country") ?? undefined, focus = params.get("focus") ?? undefined;
+  if (country !== undefined && country !== "none" && !/^[A-Za-z]{2,3}$/u.test(country)) return invalid();
+  if (focus !== undefined && focus !== "all" && !isCategoryFocus(focus)) return invalid();
+  // By default the list leaves out what only names the category in passing or in another sense. What has no label
+  // yet stays in. A mention opened by its id is shown whatever its label, and `focus=all` asks for everything.
+  const category_focus: SignalWorkspaceMentionsArgsV1["category_focus"] = focus === "all" ? undefined
+    : focus ? [focus as CategoryFocus] : focus_mention_id ? undefined : ["about", "undetermined"];
   return { ...(date_from ? { date_from } : {}), ...(date_to ? { date_to } : {}),
+    ...(country ? { countries: [country === "none" ? "" : country.toUpperCase()] } : {}), ...(category_focus ? { category_focus } : {}),
     ...(conversation_segment ? { conversation_segment } : {}),
     ...(search_query ? { search_query } : {}), platforms, sort_direction, limit,
     ...(cursor ? { cursor } : {}), ...(expected_scope_digest ? { expected_scope_digest } : {}),
     ...(focus_mention_id ? { focus_mention_id } : {}) };
+}
+
+type CategoryFocus = NonNullable<SignalWorkspaceMentionsArgsV1["category_focus"]>[number];
+const CATEGORY_FOCUS: readonly CategoryFocus[] = ["about", "passing", "other_sense", "undetermined"];
+const isCategoryFocus = (value: string): value is CategoryFocus => (CATEGORY_FOCUS as readonly string[]).includes(value);
+/** What the person chose in the two per-mention filters, as the address says it. The list keeps it to ask for the next page. */
+export function nativeMentionAttributeChoiceV1(params: URLSearchParams): { country_choice: string; focus_choice: string } {
+  const country = params.get("country"), focus = params.get("focus");
+  return { country_choice: country === "none" ? "none" : country && /^[A-Za-z]{2,3}$/u.test(country) ? country.toUpperCase() : "",
+    focus_choice: focus === "all" || focus && isCategoryFocus(focus) ? focus : "default" };
 }
 
 function scalar(value: string | null) {
@@ -86,7 +105,8 @@ function originalMentionUrl(value: string | null) {
 }
 
 export function nativeMentionsViewDataV1(page: SignalWorkspaceMentionsResultV1, limit: number,
-  focusedMentionId?: string, validatedPageCursor?: string | null, workspaceTimezone = page.filters.timezone ?? "UTC"): NativeSignalMentionsViewData {
+  focusedMentionId?: string, validatedPageCursor?: string | null, workspaceTimezone = page.filters.timezone ?? "UTC",
+  choice: { country_choice: string; focus_choice: string } = { country_choice: "", focus_choice: "default" }): NativeSignalMentionsViewData {
   const record = (item: SignalWorkspaceMentionsResultV1["items"][number]): SignalMentionRecordV1 => ({
     subject_id: item.mention_id,
     // Empty means undated in the shared table; never synthesize a publication date.
@@ -129,7 +149,8 @@ export function nativeMentionsViewDataV1(page: SignalWorkspaceMentionsResultV1, 
       is_current: page.is_current, is_processing: page.is_processing, available_dates: page.available_dates,
       available_platforms: page.available_platforms,
       page_cursor: validatedPageCursor ?? null,
-      filters: page.filters, sort_direction: page.sort.direction, metric_denominator: page.metric_denominator,
+      filters: { ...page.filters, ...choice }, mention_attributes: page.mention_attributes ?? null,
+      sort_direction: page.sort.direction, metric_denominator: page.metric_denominator,
       evidence_visible_total: page.evidence_visible_total, withheld_evidence_count: page.withheld_evidence_count,
       integrity_withheld_count: page.integrity_withheld_count },
     ...(focused ? { record: focused } : {}) };
@@ -152,7 +173,7 @@ export async function loadNativeSignalMentionsV1(scope: ActorScope, params = new
     code: "workspace_mentions_scope_changed", status: 409
   });
   return nativeMentionsViewDataV1(page, query?.limit ?? 50, query?.focus_mention_id ?? undefined, query?.cursor,
-    page.filters.timezone ?? scope.timezone ?? "UTC");
+    page.filters.timezone ?? scope.timezone ?? "UTC", nativeMentionAttributeChoiceV1(params));
 }
 
 export function nativeMentionsErrorResponseV1(error: unknown) {
