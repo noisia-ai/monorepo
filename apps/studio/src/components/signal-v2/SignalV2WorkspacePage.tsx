@@ -49,6 +49,7 @@ import { SignalV2BrandMonitoring } from "@/components/signal-v2/SignalV2BrandMon
 import { SignalAppShellProvider, type SignalAppShell } from "@/components/signal-v2/SignalAppShellContext";
 import { appBrandPath, appSessionAudience } from "@/lib/navigation/app-navigation";
 import { loadNativeSignalTopicsPageV1 } from "@/lib/data-os/signal-workspace-topics-native";
+import { bundleForReaderV1, readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import { buildNativeSignalMonitoringV1 } from "@/lib/data-os/signal-workspace-monitoring-native";
 import { loadNativeSignalMentionsV1 } from "@/lib/data-os/signal-workspace-mentions-native";
 
@@ -168,8 +169,12 @@ async function SignalV2WorkspaceContent({
       defer_mass_inspection: true,
       ...(activeModule === "monitoring" && !activeReportKey ? { surface: "monitoring" as const } : {})
     });
-    const native = bundle?.overview;
-    if (native && (!activeReportKey || native.consumer_indicators)) {
+    // What the page sends to the browser is what its reader may have: the consumers' signal box is the team's.
+    const readerBundle = bundleForReaderV1(bundle, readsConsumerSignalV1(session.appUser));
+    const native = readerBundle?.overview;
+    // Deliverables of a brand served from a map are its finished studies: the page is drawn whether or not the map has
+    // the signal box of consumers. Only a brand that is not served from a map goes on to the earlier reports.
+    if (native && (!activeReportKey || native.consumer_indicators || native.population_segments)) {
       const [workspaceOptions, releases] = await Promise.all([
         listSignalWorkspaceOptionsForUser(session.appUser),
         loadSignalStrategicReleasesV1(workspace, session.appUser.userType === "noisia_internal")
@@ -182,7 +187,7 @@ async function SignalV2WorkspaceContent({
         comparison: resolveSignalComparisonV1({ filter, mode: "none" }) }, native);
       return <SignalV2BrandMonitoring activeModule={activeReportKey ? "study" : activeModule} activeStudy={null} brandName={workspace.name}
         canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={nativeMonitoring}
-        initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={native} initialNativeTopicBundle={bundle} initialTriggersBarriers={null}
+        initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={native} initialNativeTopicBundle={readerBundle} initialTriggersBarriers={null}
         legacyOutputId={null} manageTopicsHref={manageTopicsHref}
         strategicStudies={buildSignalStrategicStudyNavigation({ workspace, releases: releases.history })}
         userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"} workspaceOptions={workspaceOptions}

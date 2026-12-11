@@ -2,6 +2,7 @@ import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-ser
 import { loadSignalWorkspaceModuleContext } from "@/app/api/data-os/_lib/load";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../topics/_lib";
 import { loadNativeSignalTopicsV1, nativeTopicsViewV1 } from "@/lib/data-os/signal-workspace-topics-native";
+import { overviewForReaderV1, readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import {
   signalServingScopeIdentityHashV1,
   signalTopicsNarrativesOverviewContentHashV1
@@ -34,7 +35,7 @@ export async function GET(
     try {
       const native = await loadNativeSignalTopicsV1({ workspace_id: workspaceId, actor_user_id: scoped.session.appUser.id,
         timezone: scoped.workspace.timezone, imported_fallback: allowImportedSignalFallbackV1(scoped.workspace) }, params);
-      if (native) return topicResponse(native);
+      if (native) return topicResponse(overviewForReaderV1(native, readsConsumerSignalV1(scoped.session.appUser)));
     } catch (error) { return topicError(error, "workspace_topics_unavailable"); }
   }
   const loaded = await loadSignalWorkspaceModuleContext(workspaceId, "topics-narratives", request);

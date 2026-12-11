@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+// These routes are tested here for authority and scope. The reader's cut of the consumers' signal has its own test;
+// here the reader is the team, so an answer passes through as it was read.
+const readerAsTeam = { readsConsumerSignalV1: () => true, overviewForReaderV1: (overview: unknown) => overview, bundleForReaderV1: (bundle: unknown) => bundle };
 import ts from "typescript";
 function fixture(denied = 0, failure = false) {
   const calls: string[] = [];
   const dependencies: Record<string, unknown> = {
+    "@/lib/data-os/signal-consumer-signal-reader": readerAsTeam,
     "../../../../topics/_lib": {
       loadSignalWorkspaceContextForTopics: async (id: string) => {
         assert.equal(id, "workspace"); calls.push("access");
@@ -50,6 +54,7 @@ test("page bundle route scopes the first detail and evidence before exposing a f
   for (const deferred of [false,true]) for (const denied of [0, 401, 403, 404]) {
     const calls: string[] = [], exports: Record<string, unknown> = {};
     const dependencies: Record<string, unknown> = {
+    "@/lib/data-os/signal-consumer-signal-reader": readerAsTeam,
       "@/lib/data-os/signal-imported-serving": { allowImportedSignalFallbackV1: () => true },
       "../../topics/_lib": {
         loadSignalWorkspaceContextForTopics: async () => { calls.push("access"); return denied ? { response: Response.json({}, { status: denied }) }
@@ -75,6 +80,7 @@ function monitoringRouteFixture(denied = 0, failure = false, native = true) {
   const calls: string[] = [];
   const nativeOverview = { contract_version: "signal-workspace-topics-serving-v1", workspace_id: "workspace", denominator: 3 };
   const dependencies: Record<string, unknown> = {
+    "@/lib/data-os/signal-consumer-signal-reader": readerAsTeam,
     "@/lib/data-os/signal-imported-serving": { allowImportedSignalFallbackV1: () => true },
     "@/lib/data-os/signal-workspace-topics-native": {
       nativeTopicsViewV1: (params: URLSearchParams) => !params.has("view") || params.get("view") === "all_conversations",
@@ -146,6 +152,7 @@ test("standard brand-monitoring keeps its module scope for requests with no view
     const calls: string[] = [], exports: Record<string, unknown> = {};
     const source = readFileSync(new URL("../../app/api/data-os/signal/[workspaceId]/brand-monitoring/route.ts", import.meta.url), "utf8");
     const dependencies: Record<string, unknown> = {
+    "@/lib/data-os/signal-consumer-signal-reader": readerAsTeam,
       "@/app/api/data-os/_lib/load": { loadSignalWorkspaceModuleContext: async (id: string, module: string) => {
         calls.push("module-scope"); assert.equal(id, "workspace"); assert.equal(module, "brand-monitoring");
         return { response: Response.json({ contract_version: "signal-brand-monitoring-v1" }) };

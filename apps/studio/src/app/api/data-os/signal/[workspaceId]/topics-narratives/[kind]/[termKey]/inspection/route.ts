@@ -1,5 +1,6 @@
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../../../topics/_lib";
 import { loadNativeSignalTopicReadBundleV1 } from "@/lib/data-os/signal-workspace-topics-native";
+import { bundleForReaderV1, readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const scoped = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in scoped) return scoped.response;
   try {
-    return topicResponse(await loadNativeSignalTopicReadBundleV1({ workspace_id: workspaceId,
-      actor_user_id: scoped.session.appUser.id, timezone: scoped.workspace.timezone }, termKey, params, kind));
+    return topicResponse(bundleForReaderV1(await loadNativeSignalTopicReadBundleV1({ workspace_id: workspaceId,
+      actor_user_id: scoped.session.appUser.id, timezone: scoped.workspace.timezone }, termKey, params, kind), readsConsumerSignalV1(scoped.session.appUser)));
   } catch (error) { return topicError(error, "workspace_topic_inspection_unavailable"); }
 }

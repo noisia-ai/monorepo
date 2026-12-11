@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
@@ -7,6 +8,7 @@ import type { SignalWorkspaceTopicsOverviewV1 } from "@noisia/query-engine";
 import { workspaceTopicsInterpretationCoverageV1 } from "@noisia/db";
 import type { SignalWorkspaceTopicSelectionStatusV1, SignalWorkspaceCapabilitiesV1 } from "@noisia/db";
 import { nativeTopicsQueryV1, nativeTopicsViewV1, nativeTopicSelectionViewV1 } from "./signal-workspace-topics-native";
+import { bundleForReaderV1, overviewForReaderV1, readsConsumerSignalV1 } from "./signal-consumer-signal-reader";
 
 test("native dates are inclusive workspace-local inputs and unsupported filters cannot silently widen a query", () => {
   assert.deepEqual(nativeTopicsQueryV1(new URLSearchParams()), { category_focus: ["about", "undetermined"] });
@@ -96,4 +98,34 @@ test("Studio page options explicitly defer only mass inspection while default ca
   assert.equal(calls.at(-1)!.workspace_id,"workspace");assert.equal(calls.at(-1)!.actor_user_id,"actor");
   for(const value of ["initial_inspection=unknown","initial_inspection=","initial_inspection=deferred&initial_inspection=complete"])
     await assert.rejects(read(scope,new URLSearchParams(value)),(error:unknown)=>(error as {status:number}).status===422);
+});
+
+test("the consumers' signal leaves the server only for the team", async () => {
+  // Team means an internal Noisia role held by an internal account; anyone else, or a mismatch, is not the team.
+  assert.equal(readsConsumerSignalV1({ primaryRole: "noisia_admin", userType: "noisia_internal" }), true);
+  assert.equal(readsConsumerSignalV1({ primaryRole: "client_admin", userType: "client" }), false);
+  assert.equal(readsConsumerSignalV1({ primaryRole: "noisia_admin", userType: "client" }), false);
+  assert.equal(readsConsumerSignalV1({ primaryRole: "unknown", userType: "noisia_internal" }), false);
+  const overview = { denominator: 3, population_segments: { all: 3 }, consumer_indicators: { trigger: 1, barrier: 2 } };
+  assert.equal(overviewForReaderV1(overview, true), overview, "the team reads it as it came");
+  assert.deepEqual(overviewForReaderV1(overview, false), { denominator: 3, population_segments: { all: 3 } });
+  assert.equal(overviewForReaderV1(null, false), null);
+  const plain = { denominator: 3 };
+  assert.equal(overviewForReaderV1(plain, false), plain, "an overview without the box is not rebuilt");
+  const bundle = { contract_version: "bundle", overview, detail: null, evidence: null };
+  assert.deepEqual(bundleForReaderV1(bundle, false), { contract_version: "bundle", overview: { denominator: 3, population_segments: { all: 3 } }, detail: null, evidence: null });
+  assert.equal(bundleForReaderV1(bundle, true).overview, overview);
+  assert.equal(bundleForReaderV1(null, false), null);
+  // Every way a page's overview reaches a browser goes through the reader's cut, and the examples of consumers are the team's.
+  const root = "../../app/api/data-os/signal/[workspaceId]/topics-narratives";
+  for (const [file, cut] of [["route.ts", "overviewForReaderV1(native, readsConsumerSignalV1(scoped.session.appUser))"],
+    ["page/route.ts", "bundleForReaderV1(bundle, readsConsumerSignalV1(scoped.session.appUser))"],
+    ["[kind]/[termKey]/inspection/route.ts", "readsConsumerSignalV1(scoped.session.appUser)));"],
+    ["monitoring/route.ts", "overviewForReaderV1(bundle.overview, readsConsumerSignalV1(scoped.session.appUser))"],
+    ["consumers/evidence/route.ts", "if (!readsConsumerSignalV1(loaded.session.appUser)) return topicResponse({ error: \"consumer_evidence_unavailable\" }, 404);"]] as const)
+    assert.ok((await readFile(new URL(`${root}/${file}`, import.meta.url), "utf8")).includes(cut), file);
+  const page = await readFile(new URL("../../components/signal-v2/SignalV2WorkspacePage.tsx", import.meta.url), "utf8");
+  assert.match(page, /const readerBundle = bundleForReaderV1\(bundle, readsConsumerSignalV1\(session\.appUser\)\);\n    const native = readerBundle\?\.overview;/);
+  assert.match(page, /initialNativeTopicBundle=\{readerBundle\}/);
+  assert.doesNotMatch(page, /initialNativeTopicBundle=\{bundle\}/);
 });
