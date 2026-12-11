@@ -125,6 +125,28 @@ export async function assertNativeMonitoringWidgetsV1(input: {
     // mentions for the same filter, and each says in its scope that it was filtered.
     await query("SAVEPOINT mention_attribute_filters");
     {
+      // A map with nothing kept yet (a brand before its first refresh): every mention is undetermined and has no country,
+      // so the default shows all of them. Nothing a person opens is empty for it.
+      assert.equal(Number((await query("SELECT count(*) n FROM signal_mass_labeling_root_attributes WHERE map_id=$1", [input.map_id])).rows[0]!.n), 0);
+      {
+        const read = (filters: { countries?: string[]; category_focus?: Array<"about" | "passing" | "other_sense" | "undetermined"> }) =>
+          loadSignalWorkspaceMentionsV1({ ...access, imported_fallback: true, limit: 10, with_attributes: true, ...filters });
+        const every = await read({}), byDefault = await read({ category_focus: ["about", "undetermined"] }), nowhere = await read({ countries: [""] });
+        assert.ok(every && byDefault && nowhere);
+        assert.deepEqual([byDefault.total_count, nowhere.total_count], [every.total_count, every.total_count]);
+        assert.deepEqual(byDefault.items.map(item => item.mention_id), every.items.map(item => item.mention_id));
+        for (const item of every.items) assert.deepEqual([item.category_focus, item.country_source], ["undetermined", null]);
+        assert.equal((await read({ countries: ["MX"] }))!.total_count, 0);
+        assert.equal((await read({ category_focus: ["about"] }))!.total_count, 0);
+        for (const surface of [undefined, { surface: "monitoring" as const }]) {
+          const plain = await loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all" }, surface);
+          const shown = await loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all", category_focus: ["about", "undetermined"] }, surface);
+          const unplaced = await loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all", countries: [""] }, surface);
+          assert.ok(plain && shown && unplaced);
+          assert.deepEqual([shown.denominator, unplaced.denominator], [plain.denominator, plain.denominator], "nothing kept: the default and «no country» keep every mention");
+          assert.equal((await loadSignalWorkspaceTopicsOverviewV1({ ...access, conversation_segment: "all", countries: ["MX"] }, surface))!.denominator, 0);
+        }
+      }
       // One mention placed in a country and about the category, one in passing with no country, one never refreshed.
       await query(`INSERT INTO signal_mass_labeling_root_attributes(workspace_id,map_id,root_id,country,country_source,category_focus,category_focus_probability)
         VALUES($1,$2,$3,'MX','provider','about',0.9),($1,$2,$4,NULL,NULL,'passing',0.8)`, [access.workspace_id,input.map_id,roots[0],roots[1]]);
