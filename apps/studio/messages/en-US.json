@@ -5230,6 +5230,7 @@
     }
   },
   "App": {
+    "loading": "Loading. With a lot of data it can take up to a minute.",
     "a11y": { "skip": "Skip to content" },
     "signOut": "Sign out",
     "audience": { "team": "Noisia team", "client": "Client" },
