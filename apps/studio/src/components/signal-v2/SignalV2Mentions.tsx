@@ -431,8 +431,8 @@ export function SignalV2Mentions({
       />
 
       {native ? <div className="signal-v2-mentions-native-summary" role="status">
-        <p>{t("mentions.native.counts", { metrics: native.metric_denominator, visible: native.evidence_visible_total })}</p>
-        <p>{t(native.classification_state === "pending" ? "imported.classificationPending" : "mentions.native.unassigned")}</p>
+        <p>{t("mentions.native.counts", { metrics: native.metric_denominator })}</p>
+        <p>{t(native.classification_state === "pending" ? "mentions.native.pendingTopics" : "mentions.native.unassigned")}</p>
         {native.withheld_evidence_count > 0 ? <p>{t("mentions.native.withheld", { count: native.withheld_evidence_count })}</p> : null}
         {native.integrity_withheld_count > 0 ? <p>{t("mentions.native.integrity", { count: native.integrity_withheld_count })}</p> : null}
         {native.is_processing ? <p>{t("mentions.native.processing")}</p> : null}

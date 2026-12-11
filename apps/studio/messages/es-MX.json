@@ -648,7 +648,7 @@
     "imported": {
       "mentionsSubtitle": "Conversaciones importadas de tu marca",
       "status": "Conversaciones importadas",
-      "classificationPending": "La clasificación de Topics todavía está pendiente. Puedes explorar las menciones desde ahora.",
+      "classificationPending": "Los tópicos de estas menciones todavía están pendientes. Puedes explorar las menciones desde ahora.",
       "topicsTitle": "Tus conversaciones ya están disponibles",
       "topicsBody": "Hay {count, number} menciones disponibles para las métricas. Los Topics aparecerán después del análisis y su selección para Signal."
     },
@@ -667,6 +667,7 @@
       "attention": "Las métricas de interacción todavía no están disponibles para estas conversaciones.",
       "highlights": "Todavía no hay conversaciones destacadas para este periodo. Puedes explorar las menciones."
     },
+    "finishedStudies": { "title": "Estudios", "help": "Abre un estudio para leer sus motivos, con su definición y las citas que los sostienen.", "empty": "Todavía no hay estudios terminados para esta marca.", "loading": "Cargando los estudios…", "loadingStudy": "Cargando el estudio…", "unavailable": "No se pudo abrir. Vuelve a intentarlo en un momento.", "directional": "Lectura direccional: señala hacia dónde mirar.", "lean": { "trigger": "Más impulso que freno", "barrier": "Más freno que impulso" } },
     "workspaceTopics": {
       "selectedInterests": "Intereses seleccionados",
       "corpusOriginal": "Original del corpus ({language})",
@@ -679,7 +680,7 @@
       },
       "consumers": {
         "pending": "La revisión de consumidores está pendiente.",
-        "title": "Motivadores y barreras de consumidores",
+        "title": "Motivadores y barreras de consumidores", "clientTitle": "Estudios de tu marca", "clientScope": "Lo que encontró cada estudio terminado: sus motivos, con la definición y las citas que los sostienen.",
         "scope": "Consumidores individuales, excluyendo publicidad y publicaciones de sólo hashtags.",
         "triggerExamples": "Ver ejemplos de motivadores",
         "barrierExamples": "Ver ejemplos de barreras",
@@ -1536,7 +1537,7 @@
         "unavailable": "Menciones no disponibles",
         "unavailableBody": "No se pudo abrir esta vista de menciones. Actualiza la lista para consultar el resultado disponible y tu acceso actual.",
         "subtitle": "Conversaciones del análisis de tu marca",
-        "counts": "{metrics, number} conversaciones en las métricas · {visible, number} con texto disponible para consultar en este periodo.",
+        "counts": "{metrics, number} menciones recolectadas en este periodo.", "pendingTopics": "Algunas de estas menciones todavía no tienen tópico, así que aún no cuentan en Monitoreo ni en Tópicos. Puedes explorarlas desde ahora.",
         "unassigned": "Incluye conversaciones sin tópico asignado o con resultados parciales. Seleccionar Topics en Signal no reduce esta lista.",
         "withheld": "El texto de {count, number} conversaciones no está disponible con los permisos de uso actuales.",
         "integrity": "{count, plural, one {Se omitió un texto porque no se pudo verificar su contenido.} other {Se omitieron # textos porque no se pudo verificar su contenido.}}",
@@ -2156,7 +2157,7 @@
     },
     "coverage": {
       "title": "Cobertura y trazabilidad",
-      "body": "{count} menciones incluidas entre {start} y {end}. Puedes abrir la evidencia que sustenta cada resultado.",
+      "body": "{count} menciones recolectadas entre {start} y {end}. Puedes abrir la evidencia que sustenta cada resultado.", "newData": "Hay menciones nuevas en proceso que todavía no se cuentan aquí; ya puedes verlas en Menciones.",
       "open": "Abrir menciones"
     },
     "errors": {

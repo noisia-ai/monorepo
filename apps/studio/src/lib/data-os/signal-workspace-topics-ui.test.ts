@@ -398,16 +398,17 @@ test("localized charts retain topic keys and memberships while presenting the se
   assert.deepEqual(localizedPilot, before);
 });
 
-test("segment controls expose the population counts and requests preserve the selected segment", async () => {
+test("segment controls name each segment without a count of its own and requests preserve the selected segment", async () => {
   const messages = JSON.parse(await readFile(new URL("../../../messages/en-US.json", import.meta.url), "utf8"));
   const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
     createElement(SignalV2WorkspaceTopics, { brandName: "QA", data: localizedPilot, loading: false,
       onConversationSegment: async () => true, onOpenMentions() {}, onApplyFilter: async () => true,
       manageTopicsHref: null, workspaceTimezone: "UTC" })));
-  assert.match(html, /value="conversation" selected="">Conversation \(6\)/);
-  assert.match(html, /Advertising \(3\)/);
-  assert.match(html, /Hashtag-only posts \(1\)/);
+  assert.match(html, /value="conversation" selected="">Conversation<\/option>/);
+  assert.match(html, /Advertising<\/option>/);
+  assert.match(html, /Hashtag-only posts<\/option>/);
+  assert.doesNotMatch(html, /Conversation \(\d|Advertising \(\d|Hashtag-only posts \(\d/);
   const source = await readFile(new URL("../../components/signal-v2/SignalV2WorkspaceTopics.tsx", import.meta.url), "utf8");
   assert.match(source, /params.set\("conversation_segment", data.filters.conversation_segment\)/);
   const page = await readFile(new URL("../../components/signal-v2/SignalV2WorkspacePage.tsx", import.meta.url), "utf8");
@@ -427,6 +428,31 @@ test("the native consumer report renders corrected indicators and keeps legacy r
   const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
   assert.match(shell, /surface="consumers"/);
   assert.match(shell, /currentModule === "study" && currentStudy && triggersBarriersData/);
+});
+
+for (const locale of ["es-MX", "en-US"]) test(`${locale}: a client reads the finished studies first and never the per-mention signal box`, async () => {
+  const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+  const html = (teamView: boolean | undefined) => renderToStaticMarkup(createElement(NextIntlClientProvider,
+    { locale, messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+    createElement(SignalV2WorkspaceTopics, { brandName: "QA", data: localizedPilot, loading: false, surface: "consumers",
+      onOpenMentions() {}, onApplyFilter: async () => true, manageTopicsHref: null, workspaceTimezone: "UTC",
+      ...(teamView === undefined ? {} : { teamView }) })));
+  const es = locale === "es-MX";
+  const client = html(false);
+  assert.ok(client.includes(es ? "Estudios de tu marca" : "Your brand’s studies"));
+  assert.ok(client.includes(es ? "Cargando los estudios" : "Loading the studies"));
+  assert.ok(!client.includes(es ? "Ver ejemplos de motivadores" : "View motivator examples"));
+  assert.ok(!client.includes(es ? "Motivadores y barreras de consumidores" : "Consumer motivators and barriers"));
+  assert.doesNotMatch(client, /signal-v2-tn__term-metrics/);
+  // The team, and every reader outside the single app, keeps the box, under the studies.
+  for (const team of [html(true), html(undefined)]) {
+    assert.ok(team.includes(es ? "Ver ejemplos de motivadores" : "View motivator examples"));
+    assert.match(team, /signal-v2-tn__term-metrics/);
+    assert.ok(team.indexOf(es ? "Cargando los estudios" : "Loading the studies") < team.indexOf("signal-v2-tn__term-metrics"));
+  }
+  const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
+  assert.match(shell, /const teamView = !appShell \|\| appShell\.navigation\.audience === "team";/);
+  assert.match(shell, /surface="consumers"[^>]*teamView=\{teamView\}/);
 });
 
 test("relationship selection changes section before selecting an interest or topic key", () => {
@@ -517,7 +543,7 @@ async function initialInspectionFixture(payload: SignalWorkspaceTopicsOverviewV1
   };
   const presentation = new Set(["next/link", "@phosphor-icons/react", "./SignalV2ModuleHeader", "./SignalAnalyticsFilter",
     "./SignalDataScopeFilter", "./SignalEChart", "./SignalSourceIcon", "./SignalEvidenceDrawer", "./SignalConsumerEvidence",
-    "./SignalTopicsPrimitives", "./SignalTopicChartOptions", "./SignalListeningMap"]);
+    "./SignalTopicsPrimitives", "./SignalTopicChartOptions", "./SignalListeningMap", "./SignalFinishedStudies"]);
   const dependencies: Record<string, unknown> = {
     "react": hooks, "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
     "next-intl": { useLocale: () => "en-US", useTranslations: () => (key: string) => key },
