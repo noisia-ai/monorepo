@@ -670,7 +670,7 @@
       "highlights": "There are no highlighted conversations for this period yet. You can explore the mentions."
     },
     "finishedStudies": { "title": "Studies", "help": "Open a study to read its motives, with their definition and the quotes that hold them.", "empty": "There are no finished studies for this brand yet.", "loading": "Loading the studies…", "loadingStudy": "Loading the study…", "unavailable": "It could not be opened. Try again in a moment.", "directional": "Directional reading: it points to where to look.", "lean": { "trigger": "More trigger than barrier", "barrier": "More barrier than trigger" } },
-    "attributeFilters": { "countryLabel": "Country", "allCountries": "All countries", "noCountry": "No country", "focusLabel": "Relevance", "focus": { "default": "About the category", "all": "Everything, in passing too", "about": "Only confirmed as about it", "passing": "Only in passing", "other_sense": "Only in another sense", "undetermined": "Only undetermined" }, "focusDefaultHelp": "By default, mentions that only name the category in passing or in another sense are not shown.", "focusNotAsked": "Relevance has not been calculated for this brand yet: for now every mention counts as undetermined and is shown.", "behind": "The country and the relevance of the mentions are being brought up to date; in a moment they will reflect the latest." },
+    "attributeFilters": { "applying": "Applying the filter… With many mentions it takes about a minute.", "countryLabel": "Country", "allCountries": "All countries", "noCountry": "No country", "focusLabel": "Relevance", "focus": { "default": "About the category", "all": "Everything, in passing too", "about": "Only confirmed as about it", "passing": "Only in passing", "other_sense": "Only in another sense", "undetermined": "Only undetermined" }, "focusDefaultHelp": "By default, mentions that only name the category in passing or in another sense are not shown.", "focusNotAsked": "Relevance has not been calculated for this brand yet: for now every mention counts as undetermined and is shown.", "behind": "The country and the relevance of the mentions are being brought up to date; in a moment they will reflect the latest." },
     "workspaceTopics": {
       "selectedInterests": "Selected interests",
       "corpusOriginal": "Corpus original ({language})",
@@ -5138,7 +5138,7 @@
       "title": "Brand questions",
       "body": "Answers to the questions with options defined in Brand OS.",
       "question": "Question",
-      "loading": "Loading answers…",
+      "loading": "Loading answers… With many mentions it takes about a minute.",
       "unavailable": "The answers could not be loaded.",
       "empty": "This question has no answers yet. Update listening from Brand OS.",
       "scopeAll": "{count} mentions answered, from every voice.",
@@ -5243,7 +5243,7 @@
       "briefNone": "No brief",
       "briefOption": "{title} · revision {revision}",
       "briefOptionDraft": "{title} · revision {revision} · not approved",
-      "help": "The study runs on its own from start to finish. One like this has cost about USD 2. If spending reaches USD 20 it pauses on its own, keeping what it paid for, and you continue it with one click.",
+      "help": "The study runs by itself from start to finish. What it costs depends on how many mentions fall in its cut: you see it in its row while it runs. If the spend reaches USD 20 it pauses by itself, keeping what it paid for, and you go on with one click.",
       "name": "Study name",
       "kind": "The subject is",
       "subject": "Exact subject of the study",

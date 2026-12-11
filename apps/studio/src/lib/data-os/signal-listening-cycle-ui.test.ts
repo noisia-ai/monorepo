@@ -211,3 +211,34 @@ test("a study that failed says why in its row, in both languages, and a paused o
   assert.match(es.Studies.stopped.run, /una de sus pasadas de preguntas no terminó/u);
   assert.match(readFileSync(path.resolve(import.meta.dirname, "../../components/brands/Studies.tsx"), "utf8"), /t\(studyStatusKeyV1\(study\)\)/u);
 });
+
+test("the listening section reads again instead of being mounted again, so it neither blinks nor loses what is being written", () => {
+  const source = (file: string) => readFileSync(path.resolve(import.meta.dirname, "../../components", file), "utf8");
+  const manager = source("brands/TopicsManager.tsx"), screen = source("brands/ListeningQuestions.tsx");
+  // A key that changes throws the section away: back to "loading", and the questions being written are gone.
+  assert.equal(/<ListeningQuestions key=/u.test(manager), false);
+  assert.match(manager, /<ListeningQuestions refreshSignal=\{String\(labelingRefresh\)\}/u);
+  // The signal reads the state again; the first render does not read twice.
+  assert.match(screen, /if \(asked\.current === refreshSignal\) return; asked\.current = refreshSignal; void read\(\);/u);
+  // The draft is replaced only by a saved version, never by a reading of the same one.
+  assert.match(screen, /useEffect\(\(\) => \{ if \(state\) setDraft\(toDraft\(state\.configuration\.questions\)\); \}, \[state\?\.revision, state\?\.workspace_id\]\);/u);
+});
+
+test("the study form gives no figure that is not of this study, and the answers of the brand say how long they take", () => {
+  for (const messages of [es, en]) {
+    // "About USD 2" came from two small studies; a study of a large cut cost several times that.
+    assert.equal(/USD 2(?!0)/u.test(messages.Studies.form.help), false);
+    assert.match(messages.Studies.form.help, /USD 20/u);
+  }
+  assert.match(es.Studies.form.help, /depende de cuántas menciones entran en su corte.*en su fila mientras corre/u);
+  assert.match(en.Studies.form.help, /depends on how many mentions fall in its cut.*in its row while it runs/u);
+  assert.match(es.Listening.metrics.loading, /tarda cerca de un minuto/u);
+  assert.match(en.Listening.metrics.loading, /takes about a minute/u);
+  const metrics = readFileSync(path.resolve(import.meta.dirname, "../../components/signal-v2/SignalListeningMetrics.tsx"), "utf8");
+  // A question already read is shown from what was kept: going back to it does not wait half a minute again.
+  assert.match(metrics, /const kept = answers\.current\.get\(selected\)/u);
+  assert.match(metrics, /if \(kept\) return;/u);
+  assert.match(metrics, /read\.set\(selected, body\); setMetrics\(body\);/u);
+  // A page opened for another brand starts with nothing kept.
+  assert.match(metrics, /setMetrics\(null\); answers\.current = new Map\(\);/u);
+});

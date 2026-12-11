@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import type { SignalListeningStateV1 } from "@noisia/db";
 import { listeningKeyFromLabelV1, listeningQuestionInputSchemaV1, type ListeningQuestionInputV1 } from "@/lib/data-os/signal-listening-api";
@@ -54,16 +54,24 @@ const estimateReads = createOnDemandReadsV1<Estimate>(async endpoint => {
 });
 
 /** Brand OS: the questions with options this brand asks of its listening, and the button that asks what is pending. */
-export function ListeningQuestions({ workspaceId, onAccessDenied }: { workspaceId: string; onAccessDenied?: () => void }) {
+export function ListeningQuestions({ workspaceId, refreshSignal, onAccessDenied }: {
+  workspaceId: string;
+  /** Changes when the topic screen saved its settings or read its catalog again: the state here is read again. */
+  refreshSignal?: string; onAccessDenied?: () => void;
+}) {
   const t = useTranslations("Listening");
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/listening`;
   const resource = useMfpResource<State>(endpoint, "signal-listening-state-v1", undefined, true);
   const save = useMfpMutation(endpoint, onAccessDenied), run = useMfpMutation(endpoint, onAccessDenied);
   const state = resource.data?.workspace_id === workspaceId ? resource.data : null;
+  // The topic screen reads its catalog again most of a minute after it opens. This section used to be mounted again
+  // for it: it went back to "loading", and questions being written were lost. It reads again and keeps what it shows.
+  const read = resource.read, asked = useRef(refreshSignal);
+  useEffect(() => { if (asked.current === refreshSignal) return; asked.current = refreshSignal; void read(); }, [read, refreshSignal]);
   // The estimate scans the answer cache, and with a large corpus that takes most of a minute and holds a connection the
   // rest of the screen needs. It is worked out when the person asks for it, never by opening the screen; a saved version
-  // or a change in the last run makes it stale, and it is asked for again. The topic screen mounts this section again
-  // whenever its catalog refreshes, so what was asked is kept outside it and is neither lost nor asked twice.
+  // or a change in the last run makes it stale, and it is asked for again. What was asked is kept outside the section,
+  // so a section that is mounted again finds it, neither lost nor asked twice.
   const estimateKey = state ? listeningEstimateKeyV1(state) : null;
   const estimates = useOnDemandRead(estimateReads, `${endpoint}?view=estimate`, estimateKey);
   const estimate = estimates.data;

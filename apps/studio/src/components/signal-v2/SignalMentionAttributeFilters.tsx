@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { SIGNAL_FOCUS_CHOICES_V1, signalMentionCountryChoicesV1 } from "./signal-mention-attribute-choice";
+import { SIGNAL_FOCUS_CHOICES_V1, signalAttributeFilterShownV1, signalMentionCountryChoicesV1 } from "./signal-mention-attribute-choice";
 
 type Options = { countries: string[]; category_focus_asked: boolean; current: boolean };
 
@@ -24,6 +24,12 @@ export function SignalMentionAttributeFilters({ workspaceId, country, focus, dis
 }) {
   const t = useTranslations("SignalV2.attributeFilters"), locale = useLocale();
   const [options, setOptions] = useState<Options | null>(null);
+  // The choice just made stays on the control while the page reads it. Once the page is not reading, what it was read
+  // with is the truth again: a reading that failed or that the page did not start leaves the control where it was.
+  const [picked, setPicked] = useState<{ country?: string; focus?: string } | null>(null);
+  useEffect(() => { if (!disabled && picked) setPicked(null); }, [disabled, picked]);
+  const shown = signalAttributeFilterShownV1({ reading: disabled, picked, country, focus });
+  const choose = (choice: { country?: string; focus?: string }) => { setPicked(choice); onChange(choice); };
   useEffect(() => {
     setOptions(null);
     const controller = new AbortController();
@@ -37,15 +43,16 @@ export function SignalMentionAttributeFilters({ workspaceId, country, focus, dis
   if (!options && !country && (focus === "default" || focus === "all")) return null;
   return <div className="signal-v2-attribute-filters">
     <label className="signal-v2-filter"><span>{t("countryLabel")}</span>
-      <select aria-label={t("countryLabel")} value={country} disabled={disabled} onChange={event => onChange({ country: event.target.value })}>
+      <select aria-label={t("countryLabel")} value={shown.country} disabled={disabled} onChange={event => choose({ country: event.target.value })}>
         <option value="">{t("allCountries")}</option>
-        {signalMentionCountryChoicesV1(options?.countries ?? [], country).map(value =>
+        {signalMentionCountryChoicesV1(options?.countries ?? [], shown.country).map(value =>
           <option key={value} value={value}>{value === "none" ? t("noCountry") : countryName(value, locale)}</option>)}
       </select></label>
     <label className="signal-v2-filter"><span>{t("focusLabel")}</span>
-      <select aria-label={t("focusLabel")} value={focus} disabled={disabled} onChange={event => onChange({ focus: event.target.value })}>
+      <select aria-label={t("focusLabel")} value={shown.focus} disabled={disabled} onChange={event => choose({ focus: event.target.value })}>
         {SIGNAL_FOCUS_CHOICES_V1.map(value => <option key={value} value={value}>{t(`focus.${value}`)}</option>)}
       </select></label>
+    {shown.applying ? <small role="status">{t("applying")}</small> : null}
     {options ? <small role="note">{t(!options.category_focus_asked ? "focusNotAsked" : !options.current ? "behind" : "focusDefaultHelp")}</small> : null}
   </div>;
 }
