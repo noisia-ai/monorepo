@@ -5197,6 +5197,16 @@
       "paused": "Paused: it reached its automatic ceiling, keeping what it paid for",
       "canceled": "Canceled"
     },
+    "stopped": {
+      "provider_balance": "Stopped because the provider account ran out of balance",
+      "provider_access": "Stopped because the provider refused access; tell the technical team",
+      "provider_error": "Failed because the provider did not attend the request",
+      "database": "Failed because the system lost its connection to the database",
+      "statement_timeout": "Failed because a database query ran out of time",
+      "run": "Failed because one of its question passes did not finish",
+      "market_mismatch": "Stopped before asking: most of the mentions with a country are outside the brand's countries",
+      "system": "Failed on a system error"
+    },
     "step": {
       "created": "asking direction, target and use",
       "axes_asked": "grouping mentions",

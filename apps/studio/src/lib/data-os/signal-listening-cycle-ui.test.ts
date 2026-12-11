@@ -7,7 +7,8 @@ import { createOnDemandReadsV1 } from "./on-demand-reads";
 import { listeningEstimateKeyV1 } from "../../components/brands/ListeningQuestions";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { listeningCycleButtonKeyV1, listeningRunButtonKeyV1, listeningRunStatusKeyV1, signalListeningStopReasonV1 } from "./signal-listening-stop-reason";
+import { listeningCycleButtonKeyV1, listeningRunButtonKeyV1, listeningRunStatusKeyV1, signalListeningStopReasonV1, signalStudyStopReasonV1 } from "./signal-listening-stop-reason";
+import { studyStatusKeyV1 } from "../../components/brands/Studies";
 import es from "../../../messages/es-MX.json";
 import en from "../../../messages/en-US.json";
 
@@ -172,4 +173,36 @@ test("an estimate is stale when the saved questions, the map, its mentions or th
     { population: null }, { run: { ...state.run!, id: "r2" } }, { run: { ...state.run!, status: "failed" } }, { run: null }]) {
     assert.notEqual(listeningEstimateKeyV1({ ...state, ...change } as typeof state), key, JSON.stringify(change));
   }
+});
+
+test("a study that failed says why in its row, in both languages, and a paused one is still a pause", () => {
+  // What the worker stores today when the pass of a study does not finish, and what it stores for the other stops.
+  assert.equal(signalStudyStopReasonV1("study_run_failed"), "run");
+  assert.equal(signalStudyStopReasonV1("study_run_cap_reached"), "run");
+  assert.equal(signalStudyStopReasonV1("study_market_mismatch"), "market_mismatch");
+  assert.equal(signalStudyStopReasonV1("study_agent_attempts_exhausted"), "system");
+  assert.equal(signalStudyStopReasonV1("study_failed"), "system");
+  assert.equal(signalStudyStopReasonV1(null), "system");
+  // A pass that says why it stopped gives the study the same cause, whatever the prefix.
+  assert.equal(signalStudyStopReasonV1("study_run_database_unavailable"), "database");
+  assert.equal(signalStudyStopReasonV1("study_run_statement_timeout"), "statement_timeout");
+  assert.equal(signalStudyStopReasonV1("study_run_jev_http_402"), "provider_balance");
+  assert.equal(signalStudyStopReasonV1("study_run_jev_http_401"), "provider_access");
+  assert.equal(signalStudyStopReasonV1("study_run_jev_http_503"), "provider_error");
+
+  assert.equal(studyStatusKeyV1({ status: "failed", error_code: "study_run_failed" }), "stopped.run");
+  assert.equal(studyStatusKeyV1({ status: "failed", error_code: "study_cap_reached" }), "status.paused");
+  assert.equal(studyStatusKeyV1({ status: "failed", error_code: null }), "stopped.system");
+  assert.equal(studyStatusKeyV1({ status: "running", error_code: null }), "status.running");
+  assert.equal(studyStatusKeyV1({ status: "completed", error_code: null }), "status.completed");
+
+  const reasons = ["provider_balance", "provider_access", "provider_error", "database", "statement_timeout", "run", "market_mismatch", "system"] as const;
+  for (const messages of [es, en]) {
+    assert.deepEqual(Object.keys(messages.Studies.stopped).sort(), [...reasons].sort());
+    // "Failed" alone is no longer what a row says: every failure goes through its cause.
+    for (const reason of reasons) assert.notEqual(messages.Studies.stopped[reason], messages.Studies.status.failed);
+  }
+  assert.match(es.Studies.stopped.database, /sin conexión a la base/u);
+  assert.match(es.Studies.stopped.run, /una de sus pasadas de preguntas no terminó/u);
+  assert.match(readFileSync(path.resolve(import.meta.dirname, "../../components/brands/Studies.tsx"), "utf8"), /t\(studyStatusKeyV1\(study\)\)/u);
 });

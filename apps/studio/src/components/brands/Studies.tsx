@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { studyBriefChoiceV1, studyCreateInputSchemaV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
+import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
 type Wording = { name: string; definition: string };
@@ -23,6 +24,11 @@ const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 /** Brand OS: the studies of this brand. A study applies a methodology to a cut of the same corpus the report listens to. */
 /** A study that reached its ceiling is paused: it kept what it paid for and goes on with one click. */
 const paused = (study: { status: string; error_code: string | null }) => study.status === "failed" && study.error_code === "study_cap_reached";
+/** What the row says of the study. One that failed says why: "failed" alone leaves the person without a next step. */
+export function studyStatusKeyV1(study: { status: string; error_code: string | null }): string {
+  if (paused(study)) return "status.paused";
+  return study.status === "failed" ? `stopped.${signalStudyStopReasonV1(study.error_code)}` : `status.${study.status}`;
+}
 function ContinueStudy({ endpoint, onAccessDenied, onDone }: { endpoint: string; onAccessDenied?: () => void; onDone: () => void }) {
   const t = useTranslations("Studies");
   const go = useMfpMutation(endpoint, onAccessDenied);
@@ -88,7 +94,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
         <thead><tr><th>{t("col.name")}</th><th>{t("col.status")}</th><th>{t("col.cost")}</th><th>{t("col.created")}</th><th /></tr></thead>
         <tbody>{list.studies.map(study => <tr key={study.id}>
           <td>{study.name}</td>
-          <td>{t(`status.${paused(study) ? "paused" : study.status}`)}{study.status === "running" ? ` · ${t(`step.${study.step}`)}` : ""}
+          <td>{t(studyStatusKeyV1(study))}{study.status === "running" ? ` · ${t(`step.${study.step}`)}` : ""}
             {paused(study) && list.can_run ? <>{" "}<ContinueStudy endpoint={`${endpoint}/${study.id}`} onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></> : null}</td>
           <td>{`USD ${(study.spent_micro_usd / 1e6).toFixed(2)} / ${(study.cap_micro_usd / 1e6).toFixed(2)}`}</td>
           <td>{study.created_at.slice(0, 10)}</td>
