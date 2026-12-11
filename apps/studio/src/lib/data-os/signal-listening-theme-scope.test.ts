@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { signalListeningHiddenTopicV1, signalListeningMapShownV1, signalListeningThemeScopeV1 } from "../../components/signal-v2/SignalListeningMap";
@@ -45,3 +46,17 @@ test("a topics page serving the last valid map says that newer data waits, and o
   assert.equal(signalNewDataPendingV1({ is_current: true }), false);
 });
 
+
+test("anyone who sees the map can open a topic and read its mentions; only who may edit gets the corrections", async () => {
+  const source = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
+  // The topic is a button for every reader, not only for who can edit.
+  assert.doesNotMatch(source, /map\.can_edit \? <button type="button" className="signal-v2-listening__topic"/);
+  assert.match(source, /<button type="button" className="signal-v2-listening__topic" aria-expanded=\{open === topic\.topic_key\}/);
+  // Every correction, and its error, sits behind the permission to edit.
+  for (const operation of ["merge_topics", "remove_label", "move_label"]) {
+    const at = source.indexOf(`operation: "${operation}"`);
+    assert.ok(at > 0, operation);
+    assert.match(source.slice(source.lastIndexOf("map.can_edit", at), at), /^map\.can_edit \? <>/, operation);
+  }
+  assert.match(source, /\{map\.can_edit && edit\.error \?/);
+});
