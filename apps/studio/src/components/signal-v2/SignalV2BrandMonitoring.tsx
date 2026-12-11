@@ -221,6 +221,8 @@ export function SignalV2BrandMonitoring({
   const [data, setData] = useState(initialData);
   const appShell = useContext(SignalAppShellContext);
   const appBrandSlug = appShell?.brandSlug ?? null;
+  /** In the single app a client is told apart by the navigation the server built; outside it nothing changes. */
+  const teamView = !appShell || appShell.navigation.audience === "team";
   const routes = useMemo(() => (
     appBrandSlug ? appBrandWorkspaceRoutes(appBrandSlug) : signalWorkspaceRoutes(data.workspace.slug)
   ), [appBrandSlug, data.workspace.slug]);
@@ -1409,7 +1411,7 @@ export function SignalV2BrandMonitoring({
           <SignalV2Settings data={initialSettings} />
         ) : currentModule === "topics" && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" ? (
           <SignalV2WorkspaceTopics initialBundle={nativeTopicBundle} brandName={brandName} data={topicsNarrativesData} loading={loading || Boolean(pendingModule)}
-            surface="topics" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref}
+            surface="topics" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView}
             workspaceTimezone={data.workspace.timezone}
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onConversationSegment={segment => readNativeTopics(undefined, segment)} onOpenTopics={() => void navigateToModule("topics")}
             onOpenMentions={() => void navigateToModule("mentions")}
@@ -1421,7 +1423,7 @@ export function SignalV2BrandMonitoring({
             }} />
         ) : currentModule === "study" && nativeConsumers && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" ? (
           <SignalV2WorkspaceTopics brandName={brandName} data={topicsNarrativesData} loading={loading || Boolean(pendingModule)}
-            surface="consumers" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} workspaceTimezone={data.workspace.timezone}
+            surface="consumers" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView} workspaceTimezone={data.workspace.timezone}
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onOpenMentions={() => void navigateToModule("mentions")} />
         ) : emptyWorkspace ? (
           <SignalV2EmptyWorkspace

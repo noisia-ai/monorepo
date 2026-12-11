@@ -8,6 +8,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { SignalFilterV1, SignalWorkspaceOverviewV1, SignalWorkspaceImportedOverviewV1, SignalWorkspaceTopicsOverviewV1, SignalWorkspaceDefinedInterestOverviewV1, SignalWorkspaceTopicEvidencePageV1 } from "@noisia/query-engine";
 import { localizedSignalTopic } from "./signal-topic-localization";
 import { SignalV2ModuleHeader } from "./SignalV2ModuleHeader";
+import { SignalFinishedStudies } from "./SignalFinishedStudies";
 import { SignalReviewedTopics } from "./SignalListeningMap";
 import { SignalAnalyticsFilter, type SignalAnalyticsFilterSelection } from "./SignalAnalyticsFilter";
 import { SignalDataScopeFilter } from "./SignalDataScopeFilter";
@@ -57,6 +58,8 @@ type WorkspaceTopicsProps = {
   onRefresh?: () => Promise<boolean>;
   onConversationSegment?: (segment: ConversationSegment) => Promise<boolean>; surface?: "summary" | "topics" | "consumers"; onOpenTopics?: () => void; refreshFailed?: boolean;
   onOpenMention?: (mentionId: string) => void;
+  /** False for a client in the single app. The per-mention signal of motivators and barriers stays with the team until it is validated. */
+  teamView?: boolean;
   onOpenMentions: () => void;
   workspaceTimezone: string;
 };
@@ -97,7 +100,7 @@ function SignalImportedTopics({ data, loading, manageTopicsHref, onOpenMentions,
   </div>;
 }
 
-function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading, manageTopicsHref, onApplyFilter, onRefresh, onConversationSegment, surface = "topics", onOpenTopics, onOpenMention, onOpenMentions, refreshFailed = false, workspaceTimezone }: WorkspaceTopicsProps) {
+function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading, manageTopicsHref, onApplyFilter, onRefresh, onConversationSegment, surface = "topics", onOpenTopics, onOpenMention, onOpenMentions, refreshFailed = false, teamView = true, workspaceTimezone }: WorkspaceTopicsProps) {
   const t = useTranslations("SignalV2.workspaceTopics"), locale = useLocale();
   const [selectedKey, setSelectedKey] = useState<string | null>(data.terms[0]?.term_key ?? null);
   const [termLimit, setTermLimit] = useState(50);
@@ -222,15 +225,18 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
   };
   const select = (key: string) => selectWorkspaceTermV1(data, key, selectSection, setSelectedKey);
   if (surface === "consumers") return <div className="signal-v2-tn signal-v2-tn--workspace">
-    <SignalV2ModuleHeader icon={<Quotes size={20} weight="fill" />} title={t("consumers.title")}
-      subtitle={t("consumers.scope")} status={t(data.is_current ? newDataPending ? "newData" : "current" : "stale")}
-      controls={<>{filter ? <SignalAnalyticsFilter boundedToCoverage filter={filter} comparison={{ mode: "none", date_range: null }}
+    <SignalV2ModuleHeader icon={<Quotes size={20} weight="fill" />} title={t(teamView ? "consumers.title" : "consumers.clientTitle")}
+      subtitle={t(teamView ? "consumers.scope" : "consumers.clientScope")} status={t(data.is_current ? newDataPending ? "newData" : "current" : "stale")}
+      controls={!teamView ? undefined : <>{filter ? <SignalAnalyticsFilter boundedToCoverage filter={filter} comparison={{ mode: "none", date_range: null }}
         coverage={{ date_from: data.available_dates.date_from, date_through: data.available_dates.date_to }} loading={loading}
         showComparison={false} onApply={selection => onApplyFilter({ ...selection, comparisonMode: "none", dimensions: {}, searchQuery: "" })} /> : null}
         <button className="signal-v2-filter" type="button" disabled={loading} onClick={() => void refresh()}><ArrowClockwise size={16} />{t("refresh")}</button></>} />
     {refreshFailed ? <div className="signal-v2-error" role="alert">{t("refreshError")}</div> : null}
-    <SignalWorkspaceConsumerIndicators data={data} loading={loading} showHeading={false}
-      workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention} />
+    {/* A reader of the deliverables sees the finished studies first. The box below counts another thing, the
+        per-mention signal of the classifier, and is shown to the team only. */}
+    <SignalFinishedStudies workspaceId={data.workspace_id} />
+    {teamView ? <SignalWorkspaceConsumerIndicators data={data} loading={loading} showHeading={false}
+      workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention} /> : null}
   </div>;
   return <div className="signal-v2-tn signal-v2-tn--workspace">
     <SignalV2ModuleHeader icon={surface === "summary" ? <Gauge size={20} weight="fill" /> : <Quotes size={20} weight="fill" />} title={t(surface === "summary" ? "summaryTitle" : "title")} subtitle={t("scope")}
@@ -255,7 +261,7 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
     {refreshFailed ? <div className="signal-v2-error" role="alert">{t("refreshError")}</div> : null}
     <SignalReviewedTopics enabled={surface === "topics"} workspaceId={data.workspace_id} segment={data.filters.conversation_segment} refreshKey={data.observed_at}
       period={{ date_from: data.filters.date_from, date_to: data.filters.date_to, timezone: data.filters.timezone ?? workspaceTimezone }}>
-    {data.consumer_indicators ? <SignalWorkspaceConsumerIndicators data={data} loading={loading}
+    {data.consumer_indicators && teamView ? <SignalWorkspaceConsumerIndicators data={data} loading={loading}
       workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention} /> : null}
     <div aria-busy={loading} className={`signal-v2-tn__data-stage${loading ? " signal-v2-dashboard-stage--loading" : ""}`}>
     {surface === "topics" ? <div className="signal-v2-tn__switch signal-v2-tn__switch--native" role="tablist" aria-label={t("sections.label")}>
