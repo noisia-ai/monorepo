@@ -5231,7 +5231,7 @@
     }
   },
   "App": {
-    "loading": "Loading. With a lot of data it can take up to a minute.",
+    "loading": "Loading. With a lot of data it can take up to a minute.", "loadingLate": "This is taking longer than usual.", "loadingRetry": "Try again",
     "a11y": { "skip": "Skip to content" },
     "signOut": "Sign out",
     "audience": { "team": "Noisia team", "client": "Client" },

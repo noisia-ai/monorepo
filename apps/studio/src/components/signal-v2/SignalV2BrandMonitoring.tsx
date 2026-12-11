@@ -828,7 +828,8 @@ export function SignalV2BrandMonitoring({
   useEffect(() => {
     const onPopState = () => {
       if (isSignalWorkspaceStudyPathname(window.location.pathname)
-        && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" && topicsNarrativesData.consumer_indicators) {
+        && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+        && (topicsNarrativesData.consumer_indicators || topicsNarrativesData.population_segments)) {
         setCurrentModule("study"); setCurrentStudy(null); setPendingModule(null); void readNativeTopics(); return;
       }
       const requestedStudy = isSignalWorkspaceStudyPathname(window.location.pathname)
@@ -1249,7 +1250,10 @@ export function SignalV2BrandMonitoring({
   const canonicalSettings = `${routes.settings ?? routes.monitoring}${viewSuffix}`;
   const legacyReport = legacyOutputId ? `/signal/${legacyOutputId}` : canonicalHome;
   const firstStrategicStudy = strategicStudies[0] ?? null;
-  const nativeConsumers = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" && Boolean(topicsNarrativesData.consumer_indicators);
+  // A brand served from a map reads its deliverables here: its finished studies, and the signal box when the map has
+  // one. The page does not depend on that box: a map that has none yet still shows the studies.
+  const nativeConsumers = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+    && Boolean(topicsNarrativesData.consumer_indicators || topicsNarrativesData.population_segments);
   const navigateAppBrandSection = (key: AppBrandSectionKey) => {
     if (emptyWorkspace) return undefined;
     if (key === "knowledge") return () => void navigateToModule("monitoring");

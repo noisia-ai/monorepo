@@ -425,7 +425,7 @@ test("the native consumer report renders corrected indicators and keeps legacy r
   assert.match(html, /View barrier examples/);
   assert.doesNotMatch(html, /Selected Topics|Meeting friends|Encontros com amigos/);
   const page = await readFile(new URL("../../components/signal-v2/SignalV2WorkspacePage.tsx", import.meta.url), "utf8");
-  assert.match(page, /native && \(!activeReportKey \|\| native.consumer_indicators\)/);
+  assert.match(page, /native && \(!activeReportKey \|\| native.consumer_indicators \|\| native.population_segments\)/);
   const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
   assert.match(shell, /surface="consumers"/);
   assert.match(shell, /currentModule === "study" && currentStudy && triggersBarriersData/);
@@ -454,6 +454,18 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: a client reads the fin
   const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
   assert.match(shell, /const teamView = !appShell \|\| appShell\.navigation\.audience === "team";/);
   assert.match(shell, /surface="consumers"[^>]*teamView=\{teamView\}/);
+});
+
+test("Deliverables of a brand served from a map show its studies whether or not the map has the signal box", async () => {
+  const withoutBox = { ...localizedPilot }; delete (withoutBox as { consumer_indicators?: unknown }).consumer_indicators;
+  assert.ok(withoutBox.population_segments, "the fixture is a brand served from a map");
+  const html = await render("en-US", withoutBox as typeof localizedPilot, "consumers");
+  assert.match(html, /Loading the studies/);
+  // The team is told the box is not ready; nothing of it is invented.
+  assert.match(html, /Consumer review is pending/);
+  assert.doesNotMatch(html, /signal-v2-tn__term-metrics/);
+  const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
+  assert.match(shell, /Boolean\(topicsNarrativesData\.consumer_indicators \|\| topicsNarrativesData\.population_segments\)/);
 });
 
 test("relationship selection changes section before selecting an interest or topic key", () => {
