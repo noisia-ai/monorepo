@@ -621,7 +621,10 @@ export async function measureSignalListeningRoundV1(database: Database, cycle: S
           orphan_rate_without_noise: onBase.base_roots ? (onBase.orphan_roots - onBase.noise_orphans) / onBase.base_roots : null } : {}) },
       stop_base: categoryBase.universe.base,
       ...(placed?.placement ? { placement: placed.placement } : {}), ...(placed?.purity ? { purity: placed.purity } : {}) };
-    await database.query("UPDATE signal_listening_rounds SET evidence=$2::jsonb,step='measured',updated_at=now() WHERE id=$1 AND step='asked'", [round.id, JSON.stringify(evidence)]);
+    // Kept through the connection the round was read with. The worker has very few connections: asking the pool for a
+    // second one while this one is still held waits on whatever else the worker is doing, and a wait that runs out used
+    // to fail a loop that had already been measured.
+    await client.query("UPDATE signal_listening_rounds SET evidence=$2::jsonb,step='measured',updated_at=now() WHERE id=$1 AND step='asked'", [round.id, JSON.stringify(evidence)]);
     return evidence;
   } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
   finally { client.release(); }

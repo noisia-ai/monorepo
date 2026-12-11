@@ -20,6 +20,24 @@ function recorder(answer: (sql: string) => unknown[] = () => []) {
 }
 const reads = (sent: string[]) => sent.flatMap((sql, index) => sql.startsWith("WITH valid") ? [index] : []);
 
+test("a measured round is kept through the connection it was read with: the pool is not asked for a second one", async () => {
+  const sent: string[] = [];
+  let held = 0, asked = 0;
+  const answer = (sql: string) => sql.includes("placed_in_category") ? [{ base_roots: 2, orphan_roots: 1, without_category_topic_roots: 1, noise_orphans: 0 }]
+    : sql.includes("category_roots") ? [{ roots: 4, category_roots: 2, orphan_roots: 1, orphan_roots_probable: 1 }] : [];
+  const client = { query: async (sql: string) => { sent.push(sql.replace(/\s+/gu, " ").trim()); return { rows: /^WITH valid/u.test(sql.trim()) ? answer(sql) : [], rowCount: 1 }; },
+    release: () => { held -= 1; } };
+  // A worker whose other connections are all busy: whatever is asked of the pool while one is held never gets one.
+  const database = { connect: async () => { held += 1; return client; },
+    query: async () => { asked += 1; throw new Error("timeout exceeded when trying to connect"); } } as never;
+  const evidence = await measureSignalListeningRoundV1(database, cycle, { id: "r1", round_no: 1 }, whole);
+  assert.equal(evidence.category_roots, 2);
+  const commit = sent.indexOf("COMMIT"), kept = sent.findIndex(sql => sql.startsWith("UPDATE signal_listening_rounds SET evidence=$2::jsonb,step='measured'"));
+  assert.ok(commit > 0 && kept > commit, "after the read-only transaction ends, on the same connection");
+  assert.equal(asked, 0);
+  assert.equal(held, 0, "and the connection goes back to the pool");
+});
+
 test("a round is measured with nested loops discouraged, so the joins of the answers do not depend on a row estimate", async () => {
   const db = recorder(sql => sql.includes("placed_in_category") ? [{ base_roots: 2, orphan_roots: 1, without_category_topic_roots: 1, noise_orphans: 0 }] : sql.includes("category_roots") ? [{ roots: 4, category_roots: 2, orphan_roots: 1, orphan_roots_probable: 1 }] : []);
   const evidence = await measureSignalListeningRoundV1(db.database, cycle, { id: "r1", round_no: 1 }, whole);

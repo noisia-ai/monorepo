@@ -635,6 +635,12 @@ export async function stepSignalListeningCycleV1(args: { database: Database; cyc
   return "done";
 }
 
+/** What node-postgres says when the pool gave no connection inside its wait. The worker shares very few connections
+ * among all its jobs, so a long statement of another job can use up that wait. */
+export function signalListeningCycleWaitsForConnectionV1(error: unknown) {
+  return error instanceof Error && error.message === "timeout exceeded when trying to connect";
+}
+
 /** Runs queued discovery cycles. Off unless `NOISIA_SIGNAL_LISTENING_ENABLED=true`. */
 export function startSignalListeningCycleDrainerV1(options: { database?: Database; env?: NodeJS.ProcessEnv; interval_ms?: number; reviewer?: ListeningReviewerV1 } = {}) {
   const env = options.env ?? process.env;
@@ -661,6 +667,13 @@ export function startSignalListeningCycleDrainerV1(options: { database?: Databas
         if (!owned) { console.warn(`[listening-cycle] ${cycle.id} lease lost`); return; }
       }
     } catch (error) {
+      // No connection came free in time: nothing about the loop went wrong. Every step is recorded before the next one
+      // begins, so the loop is let go and a later tick goes on after its last finished step, as after a restart.
+      if (signalListeningCycleWaitsForConnectionV1(error)) {
+        console.warn(`[listening-cycle] ${cycle.id} waits: no database connection`);
+        await releaseSignalListeningCycleV1(database, cycle).catch(() => undefined);
+        return;
+      }
       const code = error instanceof Error && /^[a-z0-9_]{1,80}$/u.test(error.message) ? error.message : "listening_cycle_failed";
       console.warn(`[listening-cycle] ${cycle.id} failed: ${code}`);
       await finishSignalListeningCycleV1(database, cycle, { status: "failed", error_code: code }).catch(() => undefined);
