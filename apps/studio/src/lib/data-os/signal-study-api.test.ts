@@ -212,3 +212,22 @@ test("the period of a study is two days a person means in full, sent as the inst
     assert.match(messages.Studies.form.periodHelp, locale === "es-MX" ? /sigue siendo todo lo recolectado, no sólo esas fechas/u : /still everything collected, not only those dates/u);
   }
 });
+
+test("a working study says it is building its cut until its quote exists, and only then that it is asking", async () => {
+  const { studyStepKeyV1 } = await import("./signal-study-api");
+  // The cut takes minutes and costs nothing: saying «asking» there told a person the money was already running.
+  assert.equal(studyStepKeyV1({ step: "created", quote: null }), "step.buildingCut");
+  assert.equal(studyStepKeyV1({ step: "created" }), "step.buildingCut");
+  assert.equal(studyStepKeyV1({ step: "created", quote: { estimated_micro_usd: 1 } }), "step.created");
+  // Past the first step the quote says nothing about what the study is doing.
+  assert.equal(studyStepKeyV1({ step: "axes_asked", quote: null }), "step.axes_asked");
+  assert.equal(studyStepKeyV1({ step: "grouped", quote: { estimated_micro_usd: 1 } }), "step.grouped");
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../../components/brands/Studies.tsx", import.meta.url), "utf8");
+  assert.match(source, /t\(studyStepKeyV1\(study\)\)/u);
+  for (const locale of ["es-MX", "en-US"]) {
+    const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8")) as { Studies: { step: Record<string, string> } };
+    assert.ok(messages.Studies.step.buildingCut, locale);
+    assert.doesNotMatch(messages.Studies.step.buildingCut!, /\d/u, "no figure: the cut has no cost to show");
+  }
+});

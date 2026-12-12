@@ -92,6 +92,16 @@ export function studyContinueKindV1(study: { status: string; error_code: string 
 }
 /** The body that goes on with a study or cancels it. Both act on the study of the row: neither creates another one. */
 export function studyControlBodyV1(action: "continue" | "cancel"): { action: "continue" | "cancel" } { return { action }; }
+
+/**
+ * What a working study is doing, as a key of its messages. A study spends its first minutes building its cut of
+ * mentions, and only then writes what its pass of questions will cost and starts asking. Its step is "created" all
+ * that while, so until the quote exists the row says it is building the cut, not that it is already asking.
+ */
+export function studyStepKeyV1(study: { step: string; quote?: unknown }): string {
+  return study.step === "created" && (study.quote === null || study.quote === undefined) ? "step.buildingCut" : `step.${study.step}`;
+}
+
 /** Whether a failed study has to be created again: one that cannot go on. The screen then says how to repeat it. */
 export function studyNeedsNewOneV1(study: { status: string; error_code: string | null; can_continue?: StudyContinueKindV1 | null }): boolean {
   return study.status === "failed" && studyContinueKindV1(study) === null;

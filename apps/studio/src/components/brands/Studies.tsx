@@ -2,8 +2,7 @@
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyBriefChoiceV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1,
-  studyNeedsNewOneV1, type StudyContinueKindV1, type StudyQuoteV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefChoiceV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, type StudyQuoteV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 import { signalPlatformNameV1, signalPublishedDayV1 } from "../signal-v2/signal-display-text";
@@ -144,7 +143,7 @@ export function Studies({ brandId, workspaceId, timezone = "UTC", onAccessDenied
         <thead><tr><th>{t("col.name")}</th><th>{t("col.status")}</th><th>{t("col.cost")}</th><th>{t("col.created")}</th><th /></tr></thead>
         <tbody>{list.studies.map(study => <tr key={study.id}>
           <td>{study.name}</td>
-          <td>{t(studyStatusKeyV1(study))}{study.status === "running" ? ` · ${t(`step.${study.step}`)}` : ""}
+          <td>{t(studyStatusKeyV1(study))}{study.status === "running" ? ` · ${t(studyStepKeyV1(study))}` : ""}
             {studyContinueKindV1(study) && list.can_run ? <>{" "}<StudyControl action="continue" kind={studyContinueKindV1(study)!} endpoint={`${endpoint}/${study.id}`}
               onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></> : null}
             {study.can_cancel === true && list.can_run ? <>{" "}<StudyControl action="cancel" endpoint={`${endpoint}/${study.id}`}
