@@ -39,3 +39,42 @@ test("the process still ends on an uncaught error", () => {
   assert.match(lines[1]!, /^\[fatal:rejection\] Error: later/u);
   assert.ok(lines.every(line => !line.includes(fakeWord)));
 });
+
+test("fatal alert is opt-in, HTTPS only, and never forwards the exception or a redirect", async () => {
+  const { fatalAlertV1 } = await import("../process-errors");
+  const sent: RequestInit[] = [];
+  const post = async (_url: URL, init: RequestInit) => {
+    sent.push(init);
+    return new Response(null, { status: 204 });
+  };
+  for (const value of [undefined, "", "invalid", "http://example.invalid/", "https://user@example.invalid/"]) {
+    assert.equal(fatalAlertV1(value, post), undefined);
+  }
+  assert.equal(sent.length, 0);
+  const notify = fatalAlertV1("https://example.invalid/incident", post);
+  assert.ok(notify);
+  await notify("rejection");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0]!.redirect, "error");
+  assert.deepEqual(JSON.parse(String(sent[0]!.body)), {
+    service: "workers", severity: "fatal", event: "rejection"
+  });
+});
+
+test("a rejected incident notification still exits once without logging the receiver error", async () => {
+  const handlers = new Map<string, (error: unknown) => void>(), lines: string[] = [], exits: number[] = [];
+  installFatalErrorHandlersV1({
+    on: ((event: string, handler: (error: unknown) => void) => { handlers.set(event, handler); return process; }) as never,
+    exit: ((code: number) => { exits.push(code); }) as never
+  }, line => lines.push(line), async () => { throw new Error("receiver detail"); });
+  handlers.get("unhandledRejection")!(new Error("failed"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(exits, [1]);
+  assert.ok(lines.every(line => !line.includes("receiver detail")));
+});
+
+test("an incident receiver URL is redacted even when its credential is in the path", () => {
+  const receiver = "https://example.invalid/" + fakeWord;
+  const log = describeFatalErrorV1(new Error(receiver), { NOISIA_WORKER_FATAL_WEBHOOK_URL: receiver });
+  assert.ok(!log.includes(fakeWord));
+});
