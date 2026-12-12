@@ -1,5 +1,7 @@
 # Mapa del código vivo · 12 de diciembre de 2026
 
+[Segunda revisión de las 122 rutas A DECIDIR](78_ROUTE_DECISIONS_2026-12.md) con referencias y efectos de cada retiro.
+
 Corte de `develop` en `cc8011bd`. El mapa mide alcance estático. Un archivo alcanzable puede estar detrás de una bandera. No hay telemetría de usuarios en esta medición.
 
 | Estado | route.ts | page.tsx | Archivos de fuente | Líneas físicas |
