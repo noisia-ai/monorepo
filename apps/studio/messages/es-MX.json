@@ -6212,6 +6212,262 @@
       "organization_id": "Organización existente",
       "status": "Estado",
       "primary_brand_manager_user_id": "Responsable de la marca"
+    },
+    "panels": "Conversación y ficha",
+    "chatLabel": "Conversación",
+    "classic": "Usar el formulario clásico",
+    "intro": "Vamos a dar de alta la marca. Llena cada tarjeta y envíala; todo lo que envías aparece en la ficha, donde puedes corregirlo.",
+    "organizationPlaceholder": "Busca o escribe la organización del cliente",
+    "sent": "{count, plural, =0 {enviada vacía} one {# dato en la ficha} other {# datos en la ficha}}",
+    "entry": {
+      "greeting": "Hola. Te ayudo a crear una marca, una tarjeta a la vez. Si cierras esta página no se pierde nada: puedes volver.",
+      "startTitle": "Empieza con el nombre de la marca",
+      "startBody": "Quién es la marca y luego lo que ya se sabe de ella. La marca se crea al enviar la segunda tarjeta.",
+      "start": "Nueva marca",
+      "starting": "Abriendo…",
+      "openTitle": "Retoma donde te quedaste",
+      "unnamed": "Marca todavía sin nombre",
+      "updated": "último cambio {when}",
+      "notFound": "Esa conversación no es tuya o ya no existe. Empieza una nueva o elige una de abajo."
+    },
+    "forms": {
+      "identity": {
+        "title": "Quién es la marca",
+        "body": "Su nombre, la organización que contrata a Noisia, sus mercados y su zona horaria.",
+        "submit": "Continuar",
+        "sending": "Guardando…"
+      },
+      "context": {
+        "title": "Lo que ya se sabe",
+        "body": "Otros nombres y cuentas, competidores y lo que valga la pena saber. Todo es opcional: envíala vacía si tienes prisa.",
+        "submit": "Crear marca",
+        "sending": "Creando la marca…"
+      },
+      "other": {
+        "title": "Más sobre la marca",
+        "body": "Algunos datos más.",
+        "submit": "Enviar",
+        "sending": "Guardando…"
+      }
+    },
+    "steps": {
+      "create_brand": {
+        "completed": "Marca creada: {name}",
+        "started": "Creando la marca",
+        "progress": "Creando la marca",
+        "failed": "No se pudo crear la marca",
+        "unknown": "No se pudo confirmar la marca",
+        "paused": "La creación de la marca está en pausa"
+      }
+    },
+    "stepStates": {
+      "started": "Trabajando",
+      "progress": "Trabajando",
+      "completed": "Listo",
+      "failed": "No terminó",
+      "unknown": "No se sabe cómo terminó",
+      "paused": "En pausa"
+    },
+    "ready": {
+      "title": "La marca está lista",
+      "body": "Ya existe con todo lo de la ficha, y su contexto se está preparando. Lo que sigue: conectar sus fuentes o abrir su primer encargo.",
+      "finished": "Esta conversación está cerrada y queda guardada con la marca.",
+      "context": "Abrir contexto de marca",
+      "sources": "Conectar fuentes",
+      "briefs": "Encargos y briefs",
+      "finish": "Cerrar esta conversación"
+    },
+    "sheet": {
+      "title": "Ficha de la marca",
+      "body": "Todo lo que se sabe hasta ahora. Lo que envías aparece aquí; corrige cualquier dato con su lápiz.",
+      "readOnly": "La marca ya existe. A partir de aquí los cambios se hacen en su contexto de marca.",
+      "openContext": "Abrir contexto de marca",
+      "groups": {
+        "identity": "Identidad",
+        "context": "Contexto"
+      },
+      "empty": "—",
+      "inCard": "En la tarjeta",
+      "yes": "Sí",
+      "no": "No",
+      "edit": "Editar {field}",
+      "save": "Guardar",
+      "cancel": "Cancelar"
+    },
+    "sources": {
+      "person": "Tú",
+      "call": "Llamada",
+      "research": "Investigación",
+      "agent": "Agente"
+    },
+    "issues": {
+      "unknown_field": "este dato no se puede poner aquí",
+      "person_only": "sólo una persona puede llenarlo",
+      "invalid": "el valor no es válido",
+      "too_short": "muy corto",
+      "too_long": "muy largo",
+      "too_many": "demasiados elementos",
+      "option_invalid": "no es una de las opciones"
+    },
+    "errors": {
+      "generic": "No se pudo. Inténtalo de nuevo.",
+      "network": "Se cayó la conexión. No se perdió nada; inténtalo de nuevo.",
+      "onboarding_closed": "Esta conversación está cerrada.",
+      "onboarding_not_found": "Esta conversación ya no está disponible.",
+      "brand_duplicate_brand": "Ya hay una marca con ese slug. Cambia el slug en la ficha y envía la tarjeta otra vez.",
+      "brand_validation_error": "Hay datos que corregir antes de crear la marca.",
+      "brand_forbidden": "No tienes permiso para crear marcas.",
+      "onboarding_brand_missing": "La marca todavía no se ha creado."
+    }
+  },
+  "UiSystem": {
+    "title": "Sistema de interfaz de Noisia",
+    "intro": "Cada pieza de la interfaz, una sola vez. Una pantalla aporta su acomodo y toma sus piezas de aquí, así que cambiar una la cambia en todos lados.",
+    "choices": {
+      "title": "Para elegir",
+      "intro": "La misma muestra con dos juegos de valores. La primera de cada par es la recomendada y la que se usa por ahora.",
+      "recommended": "Recomendada",
+      "radius": {
+        "question": "Qué tan redondo",
+        "site": "Como el sitio: 12, 16 y 24",
+        "shopify": "Como Shopify: 8, 12 y 16"
+      },
+      "button": {
+        "question": "El botón principal",
+        "pill": "En píldora, como el sitio",
+        "rounded": "Redondeado como un campo"
+      },
+      "background": {
+        "question": "El fondo de trabajo",
+        "soft": "Gris muy suave con hojas blancas",
+        "white": "Todo blanco, como el sitio"
+      },
+      "typeface": {
+        "question": "La letra",
+        "google": "Google Sans, la del sitio",
+        "product": "Product Sans, la del producto hoy"
+      }
+    },
+    "sample": {
+      "title": "Quién es la marca",
+      "description": "Su nombre y sus mercados.",
+      "field": "Marca",
+      "optional": "Competidores",
+      "tag": "Llamada",
+      "primary": "Crear marca",
+      "secondary": "Cancelar"
+    },
+    "pieces": {
+      "button": {
+        "name": "Botón",
+        "use": "Una acción. Una principal por vista; discreta dentro de una fila; de peligro cuando quita o detiene algo."
+      },
+      "iconButton": {
+        "name": "Botón de ícono",
+        "use": "Una acción que se muestra sólo con un ícono, siempre con un nombre para quien no lo ve."
+      },
+      "field": {
+        "name": "Campo y texto",
+        "use": "Todo control va en un campo: su etiqueta, su ayuda o su error. El error sustituye a la ayuda."
+      },
+      "textArea": {
+        "name": "Texto largo",
+        "use": "Varias líneas."
+      },
+      "switch": {
+        "name": "Interruptor",
+        "use": "Sí o no, con su nombre como una sola pieza."
+      },
+      "addChip": {
+        "name": "Pastilla «+»",
+        "use": "Un campo opcional que se ofrece sin mostrarlo. Toca una para abrir su campo."
+      },
+      "tag": {
+        "name": "Etiqueta",
+        "use": "Un estado, o de dónde viene un dato. Si tiene evidencia detrás, se abre con un toque."
+      },
+      "sheet": {
+        "name": "Hoja, sección y propiedades",
+        "use": "Una superficie blanca con secciones separadas por una línea fina. Las propiedades son nombre y valor, y se cambian ahí mismo."
+      },
+      "tabs": {
+        "name": "Pestañas",
+        "use": "Paneles entre los que una persona cambia. En celular pueden flotar abajo."
+      },
+      "message": {
+        "name": "Mensaje",
+        "use": "Lo que dijo el agente o la persona."
+      },
+      "step": {
+        "name": "Paso",
+        "use": "Algo que se está haciendo, y cómo terminó."
+      },
+      "notice": {
+        "name": "Aviso",
+        "use": "Algo que la persona debe saber."
+      },
+      "icon": {
+        "name": "Ícono",
+        "use": "Se pide por lo que significa, así el juego del que se dibuja cambia en un solo lugar."
+      }
+    },
+    "demo": {
+      "save": "Guardar",
+      "saving": "Guardando",
+      "cancel": "Cancelar",
+      "skip": "Omitir",
+      "remove": "Quitar",
+      "add": "Agregar",
+      "open": "Abrir",
+      "send": "Enviar tarjeta",
+      "edit": "Editar",
+      "close": "Cerrar",
+      "attach": "Adjuntar un archivo",
+      "brand": "Marca",
+      "brandPlaceholder": "El nombre que usa la gente",
+      "handle": "Cuenta",
+      "handleHint": "Sin la arroba.",
+      "slug": "Slug",
+      "slugError": "Sólo minúsculas, números y guiones.",
+      "organization": "Organización",
+      "notes": "Notas",
+      "notesPlaceholder": "Qué vende, qué promete, fricciones conocidas",
+      "share": "Compartido con el cliente",
+      "paused": "En pausa",
+      "competitors": "Competidores",
+      "competitorsPlaceholder": "Uno por línea",
+      "aliases": "Otros nombres",
+      "you": "Tú",
+      "call": "Llamada",
+      "quote": "«Vendemos en México y Colombia.»",
+      "barrier": "Barrera",
+      "positive": "Positivo",
+      "pending": "Pendiente",
+      "sheet": "Ficha de la marca",
+      "identity": "Identidad",
+      "identityDescription": "Quién es la marca.",
+      "context": "Contexto",
+      "markets": "Mercados",
+      "industry": "Industria",
+      "empty": "Sin llenar",
+      "panels": "Conversación y ficha",
+      "conversation": "Conversación",
+      "agentSays": "Leí la llamada. Faltan tres respuestas; la primera es el periodo.",
+      "personSays": "Seis meses, y agrega un competidor.",
+      "reading": "Leyendo la llamada",
+      "estimate": "Cerca de USD 0.12",
+      "note1": "Texto extraído, 42 páginas",
+      "note2": "Buscando los datos de la marca",
+      "created": "Marca creada: Synthetic Fryers",
+      "cost": "Costó USD 0.09 y tardó 48 segundos",
+      "failed": "No se pudo leer la llamada",
+      "retry": "Reintentar",
+      "pausedStep": "En pausa por su techo",
+      "continue": "Continuar",
+      "info": "El contexto de la marca se está preparando.",
+      "success": "El brief se guardó.",
+      "warning": "Todavía faltan dos respuestas.",
+      "error": "Se cayó la conexión. No se perdió nada; inténtalo de nuevo."
     }
   }
 }

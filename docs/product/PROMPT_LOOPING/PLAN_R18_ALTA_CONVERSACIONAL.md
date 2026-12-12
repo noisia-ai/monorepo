@@ -88,6 +88,8 @@ Reglas de los componentes:
 - **La edición de la persona gana.** Un campo que la persona escribió o corrigió no lo vuelve a tocar el agente. Si el agente cree que conviene otro valor, lo dice en un mensaje.
 - **Cada dato dice de dónde viene.** Persona, llamada (con cita), investigación (con fuente) o agente.
 - **Lo que se está tecleando no se pierde.** Un formulario a medio llenar se guarda solo, campo por campo.
+- **Componentes únicos, no estilos por pantalla.** Regla del fundador del 12 de diciembre de 2026, la que él llamó la más importante: un campo, un botón, una tarjeta o una etiqueta existen una sola vez, documentados, y se usan en todos lados; si se cambia uno, cambia en todas las pantallas. Ninguna pantalla trae la apariencia de sus piezas: sólo su acomodo. El estilo es un punto medio entre el admin de Shopify y el sitio de Noisia, con los estudios como tercera referencia, y sin nada que se vea genérico o hecho por máquina. La pantalla de H2 nació con estilos propios y se rehace sobre componentes compartidos antes de seguir.
+- **Primero el celular.** Regla del fundador del 12 de diciembre de 2026: la experiencia se piensa para móvil primero, por si ese diseño y ese código se usan después en una app. La pantalla nace en una columna, con la conversación y la ficha como dos paneles entre los que se cambia; los botones miden lo que un dedo necesita; nada depende de pasar el cursor (la cita de un dato se abre con un toque). La pantalla ancha es lo que se agrega: los dos paneles a la vista. La lógica (catálogo de campos, reglas de valores, guion, vista del registro) vive en módulos sin interfaz, que una app móvil puede usar tal cual contra las mismas rutas.
 - **Accesible y bilingüe.** Inglés primero y español disponible, todo en `messages/*.json`. El agente contesta en el idioma de la pantalla. Navegable por teclado; los pasos anuncian su estado a lectores de pantalla.
 
 ## Qué dato llena cada paso
@@ -125,7 +127,7 @@ Nada de lo que hoy se pide se pierde. El catálogo de campos del chat se genera 
 | Sección interna «Lo completa Noisia» (metodología, pregunta de investigación, cortes, fechas, exclusiones, plan de poco volumen, responsable, términos comerciales) | Pantalla del brief | 4 Brief; las cinco marcadas como hueco se preguntan en la conversación | La persona; el agente sugiere |
 | Reconocimientos de límites en estudios políticos (cuatro casillas) | Pantalla del brief | 4 Brief | Sólo la persona; el agente no las marca |
 | Nota del cambio y revisión del brief | Pantalla del brief | Se guarda una revisión en cada envío de la tarjeta | Automático |
-| Aprobación del brief | Botón aparte; sin ella no hay propuesta de contexto | Ver «Decisiones abiertas», punto 2 | — |
+| Aprobación del brief | Botón aparte; sin ella no hay propuesta de contexto | Enviar la tarjeta del brief basta para seguir; la aprobación del cliente es un paso aparte y posterior | La persona, al enviar |
 
 ### Material
 
@@ -220,6 +222,66 @@ Gasto esperado de un alta completa: entre USD 0.50 y USD 2, según el largo de l
 - Una conversación terminada queda de sólo lectura en la marca. Una abandonada se puede retomar o descartar; descartar no borra una marca ya creada.
 - Dos pestañas abiertas en la misma conversación: la segunda que envía un formulario ya contestado recibe el estado actual, no un error ni un duplicado.
 
+## El brief compartido con el cliente
+
+Pedido del fundador del 12 de diciembre de 2026. El alta va pegada al brief: el equipo crea la marca y genera la primera versión del brief; después comparte **sólo la vista del brief** con el cliente, y el cliente lo modifica con la misma experiencia de chat. En sus palabras: «un formulario súper avanzado que en realidad es un chat; fácil, sencillo, rápido, inmediato, que impresione». Esta sección es el diseño; no se construye antes de que el auditor lo revise.
+
+### Qué ve y qué hace cada quien
+
+| | Equipo de Noisia | Cliente |
+|---|---|---|
+| Crea la marca y la primera versión del brief | Sí | No |
+| Comparte el brief | Sí, con un botón en el brief; puede dejar de compartirlo | — |
+| Ve del brief | Todo, incluida la sección interna «Lo completa Noisia» | Sólo las secciones del cliente; la interna nunca sale del servidor |
+| Ve de la marca | Todo | Su nombre. Nada de la ficha, las notas, la llamada ni la investigación |
+| Edita | Todo el brief | Sólo las respuestas de las secciones del cliente |
+| Habla con el agente | Sí | Sí, con un agente que sólo puede pedir y proponer respuestas de ese brief |
+| Ve el costo | Sí | Nunca: ni estimados, ni gasto, ni pausas por techo |
+| Aprueba | La versión con la que se trabaja | Su propia aprobación, que es un registro aparte y posterior |
+
+### El recorrido del cliente
+
+1. Recibe una liga (por correo o como la mande el equipo; enviar el correo es una acción de la persona del equipo, nunca del agente). La abre en su celular.
+2. Ve dos paneles, los mismos componentes del alta: la conversación y **su brief**, con lo que ya está contestado.
+3. El agente lo saluda con lo que falta: «Faltan tres respuestas; la primera es…». Le pone una tarjeta por sección, con lo que el equipo ya llenó, para que confirme o corrija.
+4. Puede contestar en las tarjetas, o escribir como en un chat («el periodo son seis meses, y agreguen a tal competidor»); el agente lo pasa a las respuestas correspondientes y le enseña qué cambió.
+5. Cada envío guarda una revisión del brief. Al final puede aprobarlo.
+6. Si cierra y vuelve, todo está como lo dejó.
+
+### Reglas
+
+- **Lo que edita una persona prevalece**, sea del cliente o del equipo. El agente nunca pisa una respuesta escrita por una persona; si cree que conviene otra, lo dice.
+- **Dos personas, la misma respuesta:** gana la última, y las dos quedan en el registro. Nadie pierde lo que escribió sin que conste.
+- **Qué cambió quién:** cada cambio queda con la persona, el momento, el valor anterior y el nuevo. El equipo lo ve como historia del brief; el cliente ve sus propios cambios y los del equipo sobre sus secciones.
+- **El acceso es el de siempre:** una persona activa de la organización de la marca, con acceso a esa marca, y sólo mientras el brief esté compartido. Otra organización, un brief sin compartir o uno que se dejó de compartir responden como si no existieran.
+- **Nada interno ni de costo sale hacia el cliente.** Las respuestas para el cliente se arman con una lista de campos permitidos, no quitando campos prohibidos: una cosa nueva no le llega por omisión.
+- **El costo de los turnos del cliente lo absorbe Noisia.** Cada brief compartido tiene su techo automático. Si se alcanza, el cliente ve que el agente «vuelve en un momento» y puede seguir llenando tarjetas a mano; el equipo recibe el aviso y continúa con un clic.
+- **El agente del cliente no investiga, no lee la llamada y no toca la marca.** Su contexto es sólo el brief compartido y el nombre de la marca.
+
+### Cómo se construye sobre lo que hay
+
+- **La conversación** usa las mismas tablas del alta, con un tipo nuevo (`brief`) ligado al encargo. En este tipo escriben el equipo y el cliente con acceso; cada evento de una persona ya guarda quién lo escribió.
+- **Las revisiones del brief** ya existen, sólo se agregan y ya dicen quién guardó cada una: son la base de «qué cambió quién». El evento de cambio de la ficha pasa a guardar también el valor anterior y el nuevo.
+- **El compartir** es un registro nuevo por encargo: quién lo compartió, cuándo, si se retiró, su techo de gasto y la aprobación del cliente.
+- **Las rutas del cliente** son propias y separadas de las del equipo, cada una con su lista de campos permitidos y su prueba con los dos roles.
+- **Los recibos** aceptan un turno pagado por Noisia en nombre de un brief compartido: quien autoriza el gasto es la persona del equipo que compartió, dentro del techo.
+- Todo con migraciones aditivas, que aplica el auditor.
+
+### Orden
+
+Va después de que el brief viva en el chat del equipo (H6) y de que exista el agente (H4):
+
+- **H10a · Compartir y ver.** Registro de compartir, vista del brief para el cliente de sólo lectura con su lista de campos permitidos, y la prueba de que nada interno ni de costo le llega.
+- **H10b · El cliente edita con tarjetas.** Sin modelo: secciones como tarjetas, revisiones guardadas a su nombre, historia de cambios.
+- **H10c · El cliente habla con el agente.** Turnos con herramientas restringidas, techo por brief, costo invisible para el cliente, pausa que el equipo continúa.
+- **H10d · Aprobación del cliente** y la historia «qué cambió quién» a la vista del equipo.
+
+### Lo que falta decidir
+
+1. **Qué secciones son «del cliente».** Propongo: todas las que la plantilla no marca como internas. El fundador dijo «los campos que hacen falta para los estudios, como la vista de brief de hoy»; si quiere una lista más corta, se marca en la plantilla.
+2. **Si el cliente ve las citas de la llamada** junto a una respuesta que el agente llenó desde ella. Propongo que no en la primera versión: ve «Noisia» como origen.
+3. **Quién del cliente puede editar:** propongo cualquier persona del cliente con acceso a la marca; aprobar, sólo su administrador.
+
 ## Orden de construcción
 
 PRs chicos, cada uno con sus pruebas y revisado por el auditor. Las migraciones son aditivas y las aplica el auditor en UAT. Todo queda detrás de un interruptor hasta H8.
@@ -234,6 +296,9 @@ PRs chicos, cada uno con sus pruebas y revisado por el auditor. Las migraciones 
 - **H7 · Contexto de escucha.** Paso de propuesta, resumen editable y aplicación; lectura de vuelta de una propuesta ya pagada.
 - **H8 · Volver y cerrar.** «Altas en curso», historia en la marca, tarjeta de accesos, cierre con siguientes pasos. El chat pasa a ser la entrada por omisión en UAT; el formulario clásico sigue enlazado.
 - **H9 · Texto en vivo y medición.** Transmisión del texto del agente y recorrido completo medido con una llamada real.
+- **H10 · El brief compartido con el cliente.** En cuatro partes, descritas en su sección. Su diseño se revisa antes de construirlo.
+
+Antes de H3 entra un trabajo que no estaba en el orden original: **rehacer la pantalla de H2 sobre componentes compartidos** (ver «Reglas de los componentes»), para que nada de lo que siga nazca con estilos propios.
 
 Cada hito termina con: typecheck, lint y pruebas de Studio y de `@noisia/db` en verde, una comprobación mía en UAT tras el despliegue del auditor, y una línea en «Progreso».
 
@@ -251,23 +316,14 @@ No se declara terminado por pruebas locales ni por leer este plan: cada hito se 
 
 ## Decisiones abiertas
 
-Para el fundador, de producto:
-
-1. **Quién puede usar el agente.** Hoy sólo tres roles pueden gastar en estas llamadas (administrador de Noisia, fundador y admin). Los Insights Managers que se van a contratar no podrían. Recomiendo permitirlo a todo el equipo interno activo, porque el techo ya es automático. Mientras se decide, quien no puede gastar usa el guion sin modelo.
-2. **Aprobar el brief dentro del chat.** Hoy el contexto de escucha exige un brief aprobado con un botón aparte. Recomiendo que enviar la tarjeta del brief cuente como la aprobación del equipo para continuar, y que la aprobación del cliente siga siendo un paso distinto y posterior, como ya se decidió el 28 de noviembre.
-3. **Cuándo se retira el formulario clásico.** Este plan lo deja enlazado. Propongo decidirlo tras el recorrido real de H9.
-
-Para el auditor, técnicas (las tomo así salvo objeción):
-
-4. El agente corre en Studio, un paso por solicitud, y el navegador consulta el registro. No en workers.
-5. El techo del alta es el triple del estimado, igual que la clasificación.
-6. La conversación se guarda completa, incluidos los valores propuestos, en tablas nuevas; los adjuntos siguen en el mismo depósito privado de las llamadas.
-7. La regla de cita literal queda igual: lo no verificado se muestra como sugerencia y no se llena solo.
+Las de producto que quedaban ya las contestó el fundador (ver el registro de decisiones). Quedan las tres de la sección «El brief compartido con el cliente».
 
 ## Progreso
 
-- [x] H0: recorrido, componentes, mapa de datos, agente, costo, regreso y orden escritos; enviado al auditor el 12 de diciembre de 2026.
-- [ ] H1 a H9: sin empezar; esperan la revisión de este plan.
+- [x] H0: recorrido, componentes, mapa de datos, agente, costo, regreso y orden escritos. Visto bueno del auditor el 12 de diciembre de 2026.
+- [ ] H1: migración 0311 (`brand_onboarding_conversations`, `brand_onboarding_events`), funciones en `infrastructure/db/brand-onboarding-conversations.ts` y pruebas. En revisión; la migración la aplica el auditor en UAT.
+- [ ] H2: en cuatro PR. H2a (#402) catálogo de campos y la prueba que impide perder uno. H2b (#404) rutas tras el interruptor `NOISIA_CONVERSATIONAL_ONBOARDING`, reglas de valores, guion sin modelo y vista. H2c (#405) crear la marca desde la conversación con el servicio actual. H2d la pantalla: entrada, conversación con sus tarjetas y la ficha al lado, en los dos idiomas; el formulario clásico queda en `?classic=1`.
+- [ ] H3 a H9: sin empezar.
 
 ## Sorpresas y descubrimientos
 
@@ -284,6 +340,19 @@ Para el auditor, técnicas (las tomo así salvo objeción):
 - 12-dic-2026 · Primero un guion sin modelo, luego el agente. Motivo: se prueba la interfaz sin gastar y queda un camino que funciona sin proveedor y sin permiso de gasto.
 - 12-dic-2026 · El agente llama a las tres piezas pagadas que ya existen en vez de reescribirlas. Motivo: ya tienen recibos, idempotencia y verificación de citas probados en UAT.
 - 12-dic-2026 · Consulta periódica del registro antes que transmisión en vivo. Motivo: el mismo mecanismo sirve para volver a una conversación; la transmisión es mejora de sensación y va al final.
+
+- 12-dic-2026 · Decisiones del auditor al aprobar el plan: el agente vive en Studio, un paso por solicitud, con su registro de eventos (las piezas largas que ya corren en workers siguen ahí); techo al triple del estimado, que pausa y continúa con un clic; tablas nuevas y tipo de recibo nuevo en migraciones aditivas que aplica él; la cita literal queda sin cambios; el límite diario de USD 2 por marca deja de fallar y pasa a ser el techo del alta; la propuesta de contexto ya pagada se guarda y se lee de vuelta.
+- 12-dic-2026 · Enviar la tarjeta del brief basta para seguir. Ya estaba decidido por regla del fundador: no hay puertas humanas a la mitad, y lo que la persona edite después prevalece. La aprobación del cliente sigue siendo un paso distinto y posterior.
+- 12-dic-2026 · H1: la ficha vive en la conversación y sólo se escribe por la función que aplica la regla «lo que escribió una persona no lo pisa nadie más», incluido un campo que la persona dejó vacío a propósito. El registro de eventos no se edita ni se borra, y la base lo impide por sí misma. Un formulario se envía una sola vez; lo que la persona cambie después es un cambio de la ficha. Sólo quien abrió la conversación escribe en ella; el equipo la lee cuando ya tiene marca.
+
+- 12-dic-2026 · H2: la marca se crea al enviar la tarjeta de contexto, no la de identidad. Motivo: la creación de hoy escribe en una sola transacción los alias, los competidores y las notas, y desde ellos arranca la preparación del contexto de la marca; crearla antes obligaría a cuatro correcciones separadas después y a preparar el contexto dos veces. El recorrido queda: identidad, contexto (o investigación, cuando entre el agente) y entonces la marca. Todos los campos de la tarjeta de contexto son opcionales, así que quien tiene prisa la envía vacía. Si la marca no se puede crear (dirección repetida, dato inválido), no se guarda nada, la tarjeta sigue abierta y se dice qué corregir.
+- 12-dic-2026 · H2: el identificador de la conversación es la clave de idempotencia de la creación y, por cómo funciona hoy ese servicio, el identificador de la marca. Una conversación crea una sola marca y repetir la solicitud no crea nada. La conversación se enlaza a la marca dentro de la misma transacción que la crea.
+
+- 12-dic-2026 · Regla del fundador: pensar la experiencia en móvil primero, por si el diseño y el código se usan en una app móvil. Se aplica desde H2d a los estilos (base para celular, la pantalla ancha como agregado), a los controles (44 px, sin depender del cursor) y a la separación entre lógica e interfaz.
+
+- 12-dic-2026 · Respuestas del fundador, relevadas por el auditor. **Quién usa el agente:** administradores, Insights Managers y también clientes. **El alta va pegada al brief:** el equipo genera la primera versión, comparte sólo la vista del brief y el cliente la modifica con la misma experiencia de chat; se registra qué cambió quién y lo que edita una persona prevalece; el cliente sólo ve su organización y lo compartido, nada interno ni de costo, y el costo de sus turnos lo absorbe Noisia. **El formulario clásico** se retira cuando la conversación funcione de punta a punta y el fundador la haya probado.
+- 12-dic-2026 · Regla del fundador sobre el diseño: componentes únicos, documentados y reutilizables, nunca estilos sueltos para resolver una pantalla; estilo intermedio entre el admin de Shopify y el sitio de Noisia, con los estudios como tercera referencia; nada genérico. Dio permiso de repasar las pantallas existentes. Consecuencia inmediata: la pantalla de H2 se rehace sobre componentes compartidos antes de H3.
+- 12-dic-2026 · El auditor aceptó crear la marca al enviar la tarjeta de contexto.
 
 ## Resultado y retrospectiva
 

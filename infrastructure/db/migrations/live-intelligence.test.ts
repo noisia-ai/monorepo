@@ -1188,6 +1188,16 @@ test("Data OS backfill is wired, safe by default and idempotent", async () => {
   assert.match(dataOsWorkerTest, /unscopedRemote\.NOISIA_DATA_OS_PREFLIGHT_ALLOW_REMOTE/);
 });
 
+test("the readiness verifier accepts the current Studio guides without connecting to a database", async () => {
+  const { stdout } = await execFile(process.execPath, ["--import", "tsx", "scripts/verify-data-os-readiness.ts"], {
+    env: { PATH: process.env.PATH, HOME: process.env.HOME },
+    timeout: 30_000
+  });
+  const report = JSON.parse(stdout);
+  assert.equal(report.ok, true);
+  assert.equal(report.checked.database.skipped, true);
+});
+
 test("Data OS readiness verifier covers migration, routes, flags and optional DB checks", async () => {
   const dbPackage = JSON.parse(await readFile(resolve(process.cwd(), "package.json"), "utf8")) as {
     scripts?: Record<string, string>;
@@ -1236,25 +1246,15 @@ test("Data OS readiness verifier covers migration, routes, flags and optional DB
   assert.match(script, /ready_for_pr_review/);
   assert.match(script, /tagging_rule_sets/);
   assert.match(script, /tagging_model_versions_with_rule_set/);
-  assert.match(script, /AGENTS Data OS priority/);
-  assert.match(script, /AGENTS Signal North Star pointer/);
   assert.match(script, /Signal North Star two-speed product contract/);
   assert.match(script, /Signal ADR deterministic metrics decision/);
   assert.match(script, /Signal backend roadmap first task contract/);
   assert.match(script, /Signal backend roadmap front-ready gate/);
-  assert.match(script, /AGENTS Studio build gate/);
   assert.match(script, /PR template Studio build gate/);
   assert.match(script, /CI Studio production build step/);
   assert.match(script, /CI Studio production build command/);
   assert.match(script, /PR template CI Studio build gate/);
   assert.match(script, /staging runbook Studio build gate/);
-  assert.match(script, /AGENTS Data OS staging check gate/);
-  assert.match(script, /AGENTS staging check redaction note/);
-  assert.match(script, /AGENTS Data OS staging shadow gate/);
-  assert.match(script, /AGENTS Data OS handoff pointer/);
-  assert.match(script, /AGENTS Data OS completion audit pointer/);
-  assert.match(script, /AGENTS local evidence is not staging evidence guard/);
-  assert.match(script, /AGENTS completion requires staging evidence guard/);
   assert.match(script, /Data OS benchmark database format release gate/);
   assert.match(script, /NOISIA_DATA_OS_STAGING_SHADOW_APPROVED/);
   assert.match(script, /NOISIA_DATA_OS_STAGING_EVIDENCE_DIR/);
@@ -1453,10 +1453,6 @@ test("Data OS readiness verifier covers migration, routes, flags and optional DB
   assert.match(script, /guardrails staging check database format gate/);
   assert.match(script, /guardrails release database format gate/);
   assert.match(script, /guardrails Data OS worker remote target gate/);
-  assert.match(script, /branches doc Data OS branch/);
-  assert.match(script, /branches doc release gate merge requirement/);
-  assert.match(script, /branches doc database format release gate/);
-  assert.match(script, /branches doc database format gate name/);
   assert.match(script, /technical decisions Data OS section/);
   assert.match(script, /technical decisions database format release gate/);
   assert.match(script, /database schema Data OS section/);

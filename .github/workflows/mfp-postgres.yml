@@ -14,7 +14,11 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  migrated-schema:
+  postgres-suites:
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [labeling, engine, remaining]
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -53,21 +57,35 @@ jobs:
       - name: Apply every numbered migration to disposable PostgreSQL 17
         run: pnpm --filter @noisia/db db:smoke:migrations
       - name: Run MFP integration tests on migrated schema
+        env:
+          SUITE: ${{ matrix.suite }}
         run: |
-          set -o pipefail
+          set -euo pipefail
           shopt -s nullglob
-          tests=(infrastructure/db/migrations/signal-mfp-*.integration.test.ts)
-          if (( ${#tests[@]} == 0 )); then
-            echo '::error::No MFP integration tests in this checkout'
-            exit 1
-          else
-            pnpm exec node --test --test-concurrency=1 --import tsx "${tests[@]}" | tee mfp-pg-tests.tap
-            if ! grep -qx '# skipped 0' mfp-pg-tests.tap; then
-              echo '::error::MFP integration tests were skipped'
+          count=0
+          for file in infrastructure/db/migrations/signal-mfp-*.integration.test.ts; do
+            case "${file##*/}" in
+              signal-mfp-mass-labeling.integration.test.ts) suite=labeling ;;
+              signal-mfp-native-product-engine.integration.test.ts|signal-mfp-worker-import-closure.integration.test.ts|signal-mfp-corpus-readiness-scan.integration.test.ts) suite=engine ;;
+              *) suite=remaining ;;
+            esac
+            [[ "$suite" == "$SUITE" ]] || continue
+            count=$((count + 1))
+            echo "::group::${file##*/}"
+            node --test --test-reporter=tap --test-concurrency=1 --import tsx "$file" | tee mfp-pg-tests.tap
+            if ! grep -qx '# skipped 0' mfp-pg-tests.tap || ! grep -Eq '^# tests [1-9][0-9]*$' mfp-pg-tests.tap; then
+              echo "::error::Missing or skipped tests in $file"
               exit 1
             fi
+            echo "::endgroup::"
+            echo "MFP_TIME ${file##*/} $(awk '/^# duration_ms /{print $3}' mfp-pg-tests.tap)"
+          done
+          if (( count == 0 )); then
+            echo '::error::Empty MFP suite'
+            exit 1
           fi
       - name: Run MFP PostgreSQL checks on migrated schema
+        if: matrix.suite == 'remaining'
         run: |
           shopt -s nullglob
           checks=(scripts/dev-corpus/*-postgres-check.ts)
@@ -78,3 +96,14 @@ jobs:
           for check in "${checks[@]}"; do
             pnpm exec node --import tsx "$check"
           done
+
+  # Keep one stable required check. A missing, skipped or failed suite must block it.
+  migrated-schema:
+    needs: postgres-suites
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every migrated database suite
+        env:
+          RESULT: ${{ needs.postgres-suites.result }}
+        run: test "$RESULT" = success

@@ -1,7 +1,8 @@
 import type { SQL } from "drizzle-orm";
 import {
-  BrandCallTranscriptError, BrandEngagementError, BrandIntakeAgentError, createBrandEngagementWithClientV1, linkBrandCallTranscriptWithClientV1,
-  loadOwnBrandIntakeAgentRunV1, pgClientOnDrizzleV1, type BrandBriefFieldSourcesV1
+  BrandCallTranscriptError, BrandEngagementError, BrandIntakeAgentError, BrandOnboardingError, createBrandEngagementWithClientV1,
+  linkBrandCallTranscriptWithClientV1, linkBrandOnboardingConversationWithClientV1, loadOwnBrandIntakeAgentRunV1, pgClientOnDrizzleV1,
+  type BrandBriefFieldSourcesV1
 } from "@noisia/db";
 
 import { forbidden } from "@/lib/api/responses";
@@ -115,6 +116,28 @@ export async function writeBrandCreationIntakeV1(tx: DrizzleExecutor, args: { ac
 }
 
 /**
+ * The onboarding conversation a creation request names, checked before the transaction. A request that does not carry
+ * `onboarding_conversation_id` never reaches any of this. Only the team creates a brand in a conversation; whose
+ * conversation it is, the database decides when it is tied.
+ */
+export function brandCreationConversationV1(args: { actor: Actor; raw: unknown }): { response: Response } | { conversation_id: string | null } {
+  if (args.raw === undefined || args.raw === null) return { conversation_id: null };
+  if (appSessionAudience(args.actor) !== "team") return { response: forbidden() };
+  if (typeof args.raw !== "string" || !UUID.test(args.raw)) return refuse("brand_intake_invalid");
+  return { conversation_id: args.raw.toLowerCase() };
+}
+
+/**
+ * Inside the brand's transaction: the conversation the brand was created in is tied to it, with its first engagement
+ * when there is one. A brand created in a conversation never exists without that conversation pointing at it, and a
+ * conversation that cannot be tied (not this person's, closed, already tied) undoes the whole creation.
+ */
+export async function linkBrandCreationConversationV1(tx: DrizzleExecutor, args: { actorUserId: string; brandId: string; conversationId: string; engagementId: string | null }) {
+  const client = pgClientOnDrizzle(tx) as unknown as Parameters<typeof linkBrandOnboardingConversationWithClientV1>[0];
+  await linkBrandOnboardingConversationWithClientV1(client, { actor_user_id: args.actorUserId, conversation_id: args.conversationId, brand_id: args.brandId, engagement_id: args.engagementId });
+}
+
+/**
  * On a replay of a creation that carried an engagement: the engagement the
  * first creation made, so the answer names it again and the form opens the
  * same brief. It is looked for by what the request says it is (this brand,
@@ -132,8 +155,8 @@ export async function findBrandCreationIntakeV1(
   return row ? { engagement_id: row.engagement_id } : null;
 }
 
-/** A refusal of the engagement or the transcript undoes the whole creation and is answered as itself. */
+/** A refusal of the engagement, the transcript or the conversation undoes the whole creation and is answered as itself. */
 export function brandCreationIntakeErrorResponse(error: unknown) {
-  return error instanceof BrandEngagementError || error instanceof BrandCallTranscriptError
+  return error instanceof BrandEngagementError || error instanceof BrandCallTranscriptError || error instanceof BrandOnboardingError
     ? Response.json({ error: error.code }, { status: error.status }) : null;
 }
