@@ -19,7 +19,8 @@ test("going on with a paused study sends only the action and the key of the clic
   assert.equal(studyContinueInputSchemaV1.safeParse({ action: "continue", idempotency_key, cap_micro_usd: 50_000_000 }).success, false, "the ceiling is not the client's to send");
   assert.equal(studyContinueInputSchemaV1.safeParse({ action: "retry", idempotency_key }).success, false);
   // A study that exists is asked to go on or to stop, and nothing else travels with either.
-  assert.deepEqual(["continue", "cancel", "retry", "delete"].map(action => studyActionInputSchemaV1.safeParse({ action, idempotency_key }).success), [true, true, false, false]);
+  assert.deepEqual(["continue", "cancel", "discard", "retry", "delete"].map(action => studyActionInputSchemaV1.safeParse({ action, idempotency_key }).success), [true, true, true, false, false]);
+  assert.equal(studyActionInputSchemaV1.safeParse({ action: "discard" }).success, false);
   assert.equal(studyActionInputSchemaV1.safeParse({ action: "cancel" }).success, false);
   assert.equal(studyActionInputSchemaV1.safeParse({ action: "cancel", idempotency_key, study_id: "another" }).success, false);
 });
