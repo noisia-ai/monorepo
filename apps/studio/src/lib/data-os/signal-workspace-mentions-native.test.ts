@@ -116,7 +116,7 @@ test("one authorized page can carry an out-of-page focus without changing list p
 });
 
 test("all-time evidence retains undated and unassigned roots without fabricating legacy attribution", () => {
-  const result = nativeMentionsViewDataV1(page(), 50);
+  const result = nativeMentionsViewDataV1(page(), 50, undefined, undefined, undefined, undefined, true);
   assert.equal(result.native.filters.date_from, null);
   assert.equal(result.records[0]?.occurred_at, "");
   assert.equal(result.records[0]?.text_snippet, "A real unassigned conversation");
@@ -147,7 +147,7 @@ test("a valid uppercase focus UUID resolves the same canonical mention", async (
 test("effective search count and cursor presentation never replace the metric denominator", () => {
   const source = page();
   source.filters.search_query = "conversation"; source.total_count = 2; source.page_offset = 1; source.next_cursor = null;
-  const result = nativeMentionsViewDataV1(source, 1);
+  const result = nativeMentionsViewDataV1(source, 1, undefined, undefined, undefined, undefined, true);
   assert.equal(result.total_count, 2); assert.equal(result.native.metric_denominator, 8);
   assert.equal(result.page.offset, 1); assert.equal(result.page.next_offset, null);
   assert.equal(result.filter.search_query, "conversation");
@@ -229,4 +229,19 @@ test("import-only evidence keeps pending classification and explicit server opt-
   await assert.rejects(loadNativeSignalMentionsV1({ ...scope, imported_fallback: true }, new URLSearchParams(), {
     read: async () => { throw revoked; }
   }), revoked);
+});
+
+test("mentions send visible conversation and the stable key without processing totals by default", async () => {
+  const read = async () => ({ ...page(), is_processing: true });
+  const result = await loadNativeSignalMentionsV1(scope, new URLSearchParams(), { read });
+  assert.ok(result);
+  assert.equal(result.total_count, 6);
+  assert.equal(result.native.generation_id, "generation");
+  for (const field of ["metric_denominator", "evidence_visible_total", "withheld_evidence_count",
+    "integrity_withheld_count", "is_processing", "source_engine_execution_id"]) {
+    assert.equal(field in result.native, false, field);
+  }
+  const internal = await loadNativeSignalMentionsV1({ ...scope, team: true }, new URLSearchParams(), { read });
+  assert.equal(internal?.native.is_processing, true);
+  assert.equal(internal?.native.metric_denominator, 8);
 });

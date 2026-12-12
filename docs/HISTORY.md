@@ -1,11 +1,19 @@
-# HISTORY — what shipped on `main`, and what we learned
+# Historia de producto
 
-> **This is History/Intent, not Canon.** It explains *why* the repo looks like it does.
-> For current truth read `packages/kb/`, `docs/product/`, `docs/adr/`, and the nested
-> `AGENTS.md` files. For unmerged/in-flight work see `docs/BRANCHES.md` and the GitHub Issues.
->
-> Scope: every commit currently on `main` (prod), newest → oldest, grouped into phases.
-> `main` had 67 commits at the time of writing (HEAD `7637d8f`).
+## Diciembre de 2026 en develop
+
+Resumen de PR integrados a develop entre el 1 y el 12 de diciembre, verificados con GitHub. La integración no demuestra despliegue.
+
+- La app única montó las pantallas en rutas por marca (#240), añadió invitaciones con marcas y trazabilidad (#257) e incorporó conversación de alta, persistencia, API y pantalla adaptable (#399, #404, #408).
+- El motor incorporó controles para tópicos pequeños (#275), comentarios ligados a su publicación (#284), estadísticas del planificador al terminar importaciones (#293) y continuidad del mapa con datos nuevos (#302).
+- La experiencia aclaró el total de Menciones (#326), errores y periodos de estudio (#335, #353), postura en Monitoreo y Tópicos (#344) y el uso de preguntas de comentarios (#372).
+- Se limitaron procesamiento de pertenencias y cotizaciones al equipo (#378, #384), se retiraron paneles y navegación sin consumidores (#380, #383) y se separaron los datos internos de Monitoreo y preguntas (#388, #390, #396).
+
+### Documentos archivados
+
+Los inventarios de ramas y despliegues anteriores, las prioridades de Data OS Cut 1 y Pulse y el inicio de R16 son historia. Para ver los documentos completos antes de la actualización, usar `git show COMMIT:docs/BRANCHES.md` o `git show COMMIT:AGENTS.md` con COMMIT igual a `a75617ef`. El mismo corte conserva los AGENTS de Studio, workers y motor. La línea vigente parte de develop.
+
+## Archivo de main
 
 ## Phase 1 — Marketing site is born (commits `014fe39` → ~`8e49908`)
 
