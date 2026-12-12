@@ -260,3 +260,23 @@ test("a click that was sent says so on its button, and a finished classification
     assert.notEqual(messages.Listening.asking, messages.Listening.running);
   }
 });
+
+test("question tables keep shares but never disclose the processed base to client readers", async () => {
+  const { listeningMetricsForReaderV1 } = await import("./signal-listening-metrics-reader");
+  const route = readFileSync(path.resolve(import.meta.dirname, "../../app/api/data-os/signal/[workspaceId]/listening/metrics/route.ts"), "utf8");
+  assert.match(route, /listeningMetricsForReaderV1\(metrics, readsWholeListeningSetup\(loaded.session.appUser\)\)/u);
+  const metrics = { question_key: "use", revision: 919, answered: 333,
+    distribution: [{ option: "one", roots: 111 }, { option: "two", roots: 222 }],
+    by_topic: [{ topic_key: "first", option: "one", roots: 10 }, { topic_key: "second", option: "two", roots: 30 },
+      { topic_key: "first", option: "two", roots: 10 }],
+    trend: [{ period: "2026-11", option: "one", roots: 20 }, { period: "2026-12", option: "two", roots: 18 }]
+  };
+  assert.equal(listeningMetricsForReaderV1(metrics, true), metrics);
+  const visible = listeningMetricsForReaderV1(metrics, false);
+  assert.deepEqual(visible.distribution, [{ option: "one", percentage: 33.3 }, { option: "two", percentage: 66.7 }]);
+  assert.deepEqual(visible.by_topic.map(row => row.percentage), [100, 50, 50]);
+  assert.deepEqual(visible.trend.map(row => row.percentage), [100, 100]);
+  assert.doesNotMatch(JSON.stringify(visible), /revision|answered|roots|919|333/);
+  assert.deepEqual(listeningMetricsForReaderV1({ ...metrics, answered: 0, distribution: [] }, false).distribution, []);
+  assert.equal(metrics.by_topic[0]?.topic_key, "first");
+});

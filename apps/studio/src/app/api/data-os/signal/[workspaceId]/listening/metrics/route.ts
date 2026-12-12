@@ -1,5 +1,6 @@
+import { listeningMetricsForReaderV1 } from "@/lib/data-os/signal-listening-metrics-reader";
 import { readSignalListeningQuestionMetricsV1 } from "@noisia/db";
-import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
+import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../topics/_lib";
 
@@ -15,7 +16,9 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const question = new URL(request.url).searchParams.get("question") ?? "";
   if (!/^[a-z][a-z0-9_]{0,63}$/u.test(question)) return topicResponse({ error: "listening_question_invalid" }, 422);
   try {
-    return topicResponse({ contract_version: "signal-listening-metrics-v1", ...await readSignalListeningQuestionMetricsV1({ database: pool,
-      workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, question_key: question }) });
+    const metrics = await readSignalListeningQuestionMetricsV1({ database: pool,
+      workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, question_key: question });
+    return topicResponse({ contract_version: "signal-listening-metrics-v1",
+      ...listeningMetricsForReaderV1(metrics, readsWholeListeningSetup(loaded.session.appUser)) });
   } catch (error) { return topicError(error, "listening_metrics_unavailable"); }
 }
