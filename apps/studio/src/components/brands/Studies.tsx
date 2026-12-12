@@ -5,6 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { studyBriefChoiceV1, studyCreateInputSchemaV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
+import { signalPlatformNameV1, signalPublishedDayV1 } from "../signal-v2/signal-display-text";
 
 type Wording = { name: string; definition: string };
 type StudyRow = { id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; spent_micro_usd: number;
@@ -39,7 +40,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
   /** With it, the form offers the brand's approved briefs to start the study from. */
   brandId?: string; workspaceId: string; onAccessDenied?: () => void; onPromoted?: () => void;
 }) {
-  const t = useTranslations("Studies");
+  const t = useTranslations("Studies"), locale = useLocale();
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const resource = useMfpResource<List>(endpoint, "signal-studies-v1", undefined, true);
   const create = useMfpMutation(endpoint, onAccessDenied);
@@ -123,7 +124,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
           <td>{t(studyStatusKeyV1(study))}{study.status === "running" ? ` · ${t(`step.${study.step}`)}` : ""}
             {paused(study) && list.can_run ? <>{" "}<ContinueStudy endpoint={`${endpoint}/${study.id}`} onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></> : null}</td>
           <td>{`USD ${(study.spent_micro_usd / 1e6).toFixed(2)} / ${(study.cap_micro_usd / 1e6).toFixed(2)}`}</td>
-          <td>{study.created_at.slice(0, 10)}</td>
+          <td>{signalPublishedDayV1(study.created_at, locale) ?? study.created_at.slice(0, 10)}</td>
           <td><button className="admin-button" type="button" disabled={study.status !== "completed"} aria-expanded={open === study.id}
             onClick={() => setOpen(current => current === study.id ? null : study.id)}>{t(open === study.id ? "close" : "open")}</button></td>
         </tr>)}</tbody></table>}
@@ -160,7 +161,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
 /** The directional result of one finished study, and the explicit action that carries motives to the report. */
 function StudyReport({ endpoint, canPromote, onAccessDenied, onPromoted }: { endpoint: string; canPromote: boolean; onAccessDenied?: () => void; onPromoted?: () => void }) {
   const t = useTranslations("Studies");
-  const language = useLocale().toLowerCase().startsWith("es") ? "es" : "en";
+  const locale = useLocale(), language = locale.toLowerCase().startsWith("es") ? "es" : "en";
   const resource = useMfpResource<List>(endpoint, "signal-studies-v1");
   const promote = useMfpMutation(`${endpoint}/promotions`, onAccessDenied);
   const [chosen, setChosen] = useState<string[]>([]);
@@ -187,7 +188,7 @@ function StudyReport({ endpoint, canPromote, onAccessDenied, onPromoted }: { end
           checked={promoted.has(motive.motive_key) || chosen.includes(motive.motive_key)} onChange={() => toggle(motive.motive_key)} /></td> : null}
         <td><details><summary>{motive.wording[language].name}</summary><p>{motive.wording[language].definition}</p>
           {motive.verbatims.map(item => <blockquote key={item.url + item.quote}>{item.quote} <a href={item.url} target="_blank" rel="noreferrer noopener">
-            {[item.platform, item.published_at?.slice(0, 10)].filter(Boolean).join(" · ") || t("source")}</a></blockquote>)}</details></td>
+            {[item.platform ? signalPlatformNameV1(item.platform) : null, item.published_at ? signalPublishedDayV1(item.published_at, locale) : null].filter(Boolean).join(" · ") || t("source")}</a></blockquote>)}</details></td>
         <td>{t(`layer.${motive.layer}`)}</td><td>{`${motive.mentions.toLocaleString()} (${percent(motive.share_of_directed)})`}</td>
         <td>{motive.mentions_with_trigger_signal.toLocaleString()}</td><td>{motive.mentions_with_barrier_signal.toLocaleString()}</td>
         <td>{motive.mentions_with_tension.toLocaleString()}</td></tr>)}</tbody></table>
