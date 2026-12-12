@@ -3,6 +3,7 @@
  * Every piece exported here is drawn on the system's page (/studio/ui): a test fails otherwise.
  */
 export { UiButton, UiIconButton, UiLinkButton } from "./UiButton";
+export { UiChip, UiSelectMany, UiSelectOne, type UiChoiceWords, type UiOption } from "./UiChoice";
 export { UiMessage, UiNotice, UiStep, type UiStepState } from "./UiFeedback";
 export { UiField, UiSwitch, UiTextArea, UiTextInput } from "./UiField";
 export { UI_ICON_NAMES, UiIcon, type UiIconName } from "./UiIcon";

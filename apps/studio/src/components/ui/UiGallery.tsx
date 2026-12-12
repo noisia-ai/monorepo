@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UI_ICON_NAMES, UiAddChip, UiButton, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
-  UiSection, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
+  UI_ICON_NAMES, UiAddChip, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
 /**
@@ -34,6 +34,8 @@ const CHOICES: ReadonlyArray<{ key: string; options: ReadonlyArray<{ key: string
   { key: "typeface", options: [{ key: "google", values: {} }, { key: "product", values: { "--ui-font-family": "\"Product Sans\", system-ui, sans-serif" } }] }
 ];
 
+const DEMO_OPTIONS = ["Retail", "Fashion", "Technology", "Toys & Games"].map(item => ({ value: item, label: item }));
+
 function Piece({ name, use, children }: { name: string; use: string; children: ReactNode }) {
   return <section className="ui-doc__piece" aria-label={name}>
     <header><h2 className="ui-doc__name">{name}</h2><p className="ui-doc__use">{use}</p></header>
@@ -43,6 +45,8 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const [one, setOne] = useState("Retail"), [many, setMany] = useState<string[]>(["Fashion"]);
+  const choiceWords = useMemo(() => ({ remove: (item: string) => t("choice.remove", { name: item }), custom: (typed: string) => t("choice.custom", { text: typed }), empty: t("choice.empty") }), [t]);
   const [text, setText] = useState(""), [notes, setNotes] = useState(""), [on, setOn] = useState(true), [opened, setOpened] = useState(false);
   const [panel, setPanel] = useState<"conversation" | "sheet">("conversation"), [editing, setEditing] = useState(false), [brand, setBrand] = useState("Synthetic Fryers");
   const piece = (key: string, children: ReactNode) => <Piece name={t(`pieces.${key}.name`)} use={t(`pieces.${key}.use`)}>{children}</Piece>;
@@ -76,6 +80,11 @@ export function UiGallery() {
       <UiField label={t("demo.slug")} htmlFor="ui-doc-slug" error={t("demo.slugError")}><UiTextInput id="ui-doc-slug" value="synthetic fryers" onChange={() => undefined} invalid /></UiField>
       <UiField label={t("demo.organization")} htmlFor="ui-doc-organization"><UiTextInput id="ui-doc-organization" value="Synthetic Org" onChange={() => undefined} disabled /></UiField>
     </div>)}
+    {piece("choice", <div className="ui-doc__grid">
+      <UiField label={t("demo.industry")} htmlFor="ui-doc-choice-one"><UiSelectOne id="ui-doc-choice-one" options={DEMO_OPTIONS} value={one} onChange={setOne} words={choiceWords} placeholder={t("demo.brandPlaceholder")} /></UiField>
+      <UiField label={t("demo.markets")} htmlFor="ui-doc-choice-many"><UiSelectMany id="ui-doc-choice-many" allowCustom options={DEMO_OPTIONS} values={many} onChange={setMany} words={choiceWords} /></UiField>
+    </div>)}
+    {piece("chip", <UiChipRow><UiChip>Retail</UiChip><UiChip onRemove={() => undefined} removeLabel={`${t("demo.remove")} Fashion`}>Fashion</UiChip></UiChipRow>)}
     {piece("textArea", <UiField label={t("demo.notes")} htmlFor="ui-doc-notes"><UiTextArea id="ui-doc-notes" value={notes} onChange={setNotes} placeholder={t("demo.notesPlaceholder")} /></UiField>)}
     {piece("switch", <UiChipRow><UiSwitch label={t("demo.share")} checked={on} onChange={setOn} /><UiSwitch label={t("demo.paused")} checked={false} onChange={() => undefined} disabled /></UiChipRow>)}
     {piece("addChip", opened

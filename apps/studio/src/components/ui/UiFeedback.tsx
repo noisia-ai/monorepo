@@ -2,9 +2,13 @@ import type { ReactNode } from "react";
 
 import { UiIcon } from "./UiIcon";
 
-/** What the agent or the person said. Plain text: nothing a model writes is ever drawn as markup. */
-export function UiMessage({ author, children }: { author: "agent" | "person"; children: string }) {
-  return <p className={`ui-message${author === "person" ? " ui-message--person" : ""}`}>{children}</p>;
+/**
+ * What the agent or the person said. Plain text: nothing a model writes is ever drawn as markup.
+ * The two never look alike: the agent speaks on the page itself, under its `name`; what a person said is a dark
+ * bubble on their side.
+ */
+export function UiMessage({ author, name, children }: { author: "agent" | "person"; name?: string; children: string }) {
+  return <p className={`ui-message${author === "person" ? " ui-message--person" : ""}`}>{name ? <span className="ui-message__author">{name}</span> : null}{children}</p>;
 }
 
 export type UiStepState = "working" | "done" | "failed" | "paused";

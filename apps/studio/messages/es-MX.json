@@ -6218,6 +6218,7 @@
     "classic": "Usar el formulario clásico",
     "intro": "Vamos a dar de alta la marca. Llena cada tarjeta y envíala; todo lo que envías aparece en la ficha, donde puedes corregirlo.",
     "organizationPlaceholder": "Busca o escribe la organización del cliente",
+    "agentName": "Noisia",
     "sent": "{count, plural, =0 {enviada vacía} one {# dato en la ficha} other {# datos en la ficha}}",
     "entry": {
       "greeting": "Hola. Te ayudo a crear una marca, una tarjeta a la vez. Si cierras esta página no se pierde nada: puedes volver.",
@@ -6287,7 +6288,6 @@
         "context": "Contexto"
       },
       "empty": "Sin llenar",
-      "inCard": "En la tarjeta",
       "yes": "Sí",
       "no": "No",
       "edit": "Editar {field}",
@@ -6357,7 +6357,20 @@
       "primary": "Crear marca",
       "secondary": "Cancelar"
     },
+    "choice": {
+      "remove": "Quitar {name}",
+      "custom": "Usar «{text}»",
+      "empty": "Sin coincidencias"
+    },
     "pieces": {
+      "choice": {
+        "name": "Elegir de una lista",
+        "use": "Un valor o varios de una lista. Lo elegido es una ficha; lo que se escribe sólo busca. Una lista abierta a la vez; en celular va bajo su campo en vez de tapar la pantalla."
+      },
+      "chip": {
+        "name": "Ficha",
+        "use": "Un valor elegido, que se quita entero. Neutra: el teal es para lo que abre evidencia."
+      },
       "button": {
         "name": "Botón",
         "use": "Una acción. Una principal por vista; discreta dentro de una fila; de peligro cuando quita o detiene algo."

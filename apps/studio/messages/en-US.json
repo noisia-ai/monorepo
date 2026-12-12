@@ -6218,6 +6218,7 @@
     "classic": "Use the classic form instead",
     "intro": "Let’s set up the brand. Fill each card and send it; everything you send appears on the sheet, where you can correct it.",
     "organizationPlaceholder": "Search or type the client’s organization",
+    "agentName": "Noisia",
     "sent": "{count, plural, =0 {sent empty} one {# field on the sheet} other {# fields on the sheet}}",
     "entry": {
       "greeting": "Hi. I’ll help you create a brand, one card at a time. Nothing is lost if you close this page: you can come back to it.",
@@ -6287,7 +6288,6 @@
         "context": "Context"
       },
       "empty": "Not filled",
-      "inCard": "In the card",
       "yes": "Yes",
       "no": "No",
       "edit": "Edit {field}",
@@ -6357,7 +6357,20 @@
       "primary": "Create brand",
       "secondary": "Cancel"
     },
+    "choice": {
+      "remove": "Remove {name}",
+      "custom": "Use “{text}”",
+      "empty": "Nothing matches"
+    },
     "pieces": {
+      "choice": {
+        "name": "Choice from a list",
+        "use": "One value or several from a list. What is chosen is a chip; what is typed only searches. One list open at a time; on a phone it sits under its field instead of covering the screen."
+      },
+      "chip": {
+        "name": "Chip",
+        "use": "A chosen value, taken away whole. Neutral: teal is for what opens evidence."
+      },
       "button": {
         "name": "Button",
         "use": "An action. One primary per view; quiet inside a row; danger when it removes or stops something."
