@@ -261,8 +261,8 @@ test("a click that was sent says so on its button, and a finished classification
   }
 });
 
-test("question tables keep shares but never disclose the processed base to client readers", async () => {
-  const { listeningMetricsForReaderV1 } = await import("./signal-listening-metrics-reader");
+test("a client reads the counts of a question's tables, without how many mentions were answered or the revision", async () => {
+  const { listeningDistributionBaseV1, listeningMetricsForReaderV1 } = await import("./signal-listening-metrics-reader");
   const route = readFileSync(path.resolve(import.meta.dirname, "../../app/api/data-os/signal/[workspaceId]/listening/metrics/route.ts"), "utf8");
   assert.match(route, /listeningMetricsForReaderV1\(metrics, readsWholeListeningSetup\(loaded.session.appUser\)\)/u);
   const metrics = { question_key: "use", revision: 919, answered: 333,
@@ -271,12 +271,22 @@ test("question tables keep shares but never disclose the processed base to clien
       { topic_key: "first", option: "two", roots: 10 }],
     trend: [{ period: "2026-11", option: "one", roots: 20 }, { period: "2026-12", option: "two", roots: 18 }]
   };
-  assert.equal(listeningMetricsForReaderV1(metrics, true), metrics);
+  assert.equal(listeningMetricsForReaderV1(metrics, true), metrics, "the team reads everything");
   const visible = listeningMetricsForReaderV1(metrics, false);
-  assert.deepEqual(visible.distribution, [{ option: "one", percentage: 33.3 }, { option: "two", percentage: 66.7 }]);
-  assert.deepEqual(visible.by_topic.map(row => row.percentage), [100, 50, 50]);
-  assert.deepEqual(visible.trend.map(row => row.percentage), [100, 100]);
-  assert.doesNotMatch(JSON.stringify(visible), /revision|answered|roots|919|333/);
-  assert.deepEqual(listeningMetricsForReaderV1({ ...metrics, answered: 0, distribution: [] }, false).distribution, []);
-  assert.equal(metrics.by_topic[0]?.topic_key, "first");
+  // The counts are what the client is served: they stay as they were read, in the same order.
+  assert.deepEqual(visible, { question_key: "use", distribution: metrics.distribution, by_topic: metrics.by_topic, trend: metrics.trend });
+  assert.deepEqual(Object.keys(visible).sort(), ["by_topic", "distribution", "question_key", "trend"]);
+  assert.doesNotMatch(JSON.stringify(visible), /revision|answered|percentage|919|333/u);
+  // The screen reads the shares over what was answered when it is told, and over the counts of its own table when not:
+  // a client still sees each option's count and share, and only the note of how many were answered is not shown.
+  assert.equal(listeningDistributionBaseV1({ ...metrics, answered: 300 }), 300);
+  assert.equal(listeningDistributionBaseV1(visible), 333);
+  assert.equal(listeningDistributionBaseV1({ distribution: [] }), 0);
+  const screen = readFileSync(path.resolve(import.meta.dirname, "../../components/signal-v2/SignalListeningMetrics.tsx"), "utf8");
+  assert.match(screen, /const answered = metrics \? listeningDistributionBaseV1\(metrics\) : 0;/u);
+  assert.match(screen, /\{"answered" in metrics \? <p className="signal-v2-listening__note">/u);
+  assert.match(screen, /<td>\{row\.roots\.toLocaleString\(\)\}<\/td><td>\{share\(row\.roots, answered\)\}<\/td>/u);
+  assert.doesNotMatch(screen, /percentage/u);
+  // A field the read gains later does not reach a client by itself.
+  assert.equal("later" in listeningMetricsForReaderV1({ ...metrics, later: "internal" } as typeof metrics, false), false);
 });

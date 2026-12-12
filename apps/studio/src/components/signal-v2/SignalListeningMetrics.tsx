@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SignalListeningQuestionMetricsV1, SignalListeningStateV1 } from "@noisia/db";
-import type { ClientQuestionTables } from "@/lib/data-os/signal-listening-metrics-reader";
+import { listeningDistributionBaseV1, type ClientQuestionTables } from "@/lib/data-os/signal-listening-metrics-reader";
 import { signalKeyAsWordsV1 } from "./signal-display-text";
 
 type Metrics = (SignalListeningQuestionMetricsV1 | ClientQuestionTables) & { contract_version: "signal-listening-metrics-v1" };
@@ -53,18 +53,19 @@ export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { works
   const optionName = (key: string) => <span title={meaning.get(key)}>{signalKeyAsWordsV1(key, locale)}</span>;
   const topics = useMemo(() => {
     const rows = new Map<string, Record<string, number>>();
-    for (const row of metrics?.by_topic ?? []) rows.set(row.topic_key, { ...rows.get(row.topic_key), [row.option]: "roots" in row ? row.roots : row.percentage });
+    for (const row of metrics?.by_topic ?? []) rows.set(row.topic_key, { ...rows.get(row.topic_key), [row.option]: row.roots });
     return [...rows].map(([topic_key, counts]) => ({ topic_key, counts, total: Object.values(counts).reduce((sum, value) => sum + value, 0) }))
-      .sort((a, b) => metrics && "answered" in metrics ? b.total - a.total : 0).slice(0, 12);
+      .sort((a, b) => b.total - a.total).slice(0, 12);
   }, [metrics]);
   const periods = useMemo(() => {
     const rows = new Map<string, Record<string, number>>();
-    for (const row of metrics?.trend ?? []) rows.set(row.period, { ...rows.get(row.period), [row.option]: "roots" in row ? row.roots : row.percentage });
+    for (const row of metrics?.trend ?? []) rows.set(row.period, { ...rows.get(row.period), [row.option]: row.roots });
     return [...rows].map(([period, counts]) => ({ period, counts, total: Object.values(counts).reduce((sum, value) => sum + value, 0) }))
       .sort((a, b) => a.period.localeCompare(b.period)).slice(-18);
   }, [metrics]);
   // Nothing to show until the brand defines a question: the widget stays out of the way.
   if (!questions.length) return null;
+  const answered = metrics ? listeningDistributionBaseV1(metrics) : 0;
 
   return <section className="signal-v2-card signal-v2-card--full signal-v2-listening" aria-label={t("title")}>
     <header className="signal-v2-listening__head">
@@ -72,21 +73,21 @@ export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { works
       <label>{t("question")}<select value={selected} onChange={event => setSelected(event.target.value)}>
         {questions.map(item => <option key={item.key} value={item.key}>{item.text}</option>)}</select></label>
     </header>
-    {failed ? <p role="alert">{t("unavailable")}</p> : !metrics ? <p role="status">{t("loading")}</p> : !metrics.distribution.length ? <p>{t("empty")}</p> : <>
+    {failed ? <p role="alert">{t("unavailable")}</p> : !metrics ? <p role="status">{t("loading")}</p> : answered === 0 ? <p>{t("empty")}</p> : <>
+      {/* The note says how many mentions were answered: that is about the processing, and only the team reads it. */}
       {"answered" in metrics ? <p className="signal-v2-listening__note">{t(question?.scope === "all" ? "scopeAll" : "scopeConsumer", { count: metrics.answered.toLocaleString() })}</p> : null}
       <table><caption>{t("distribution")}</caption>
-        <thead><tr><th>{t("option")}</th>{"answered" in metrics ? <th>{t("mentions")}</th> : null}<th>{t("share")}</th></tr></thead>
+        <thead><tr><th>{t("option")}</th><th>{t("mentions")}</th><th>{t("share")}</th></tr></thead>
         <tbody>{metrics.distribution.map(row => <tr key={row.option}><th scope="row">{optionName(row.option)}</th>
-          {"roots" in row && "answered" in metrics ? <><td>{row.roots.toLocaleString()}</td><td>{share(row.roots, metrics.answered)}</td></>
-            : "percentage" in row ? <td>{row.percentage}%</td> : null}</tr>)}</tbody></table>
+          <td>{row.roots.toLocaleString()}</td><td>{share(row.roots, answered)}</td></tr>)}</tbody></table>
       {topics.length ? <table><caption>{t("byTopic")}</caption>
         <thead><tr><th>{t("topic")}</th>{options.map(option => <th key={option}>{optionName(option)}</th>)}</tr></thead>
         <tbody>{topics.map(row => <tr key={row.topic_key}><th scope="row">{topicNames[row.topic_key] ?? signalKeyAsWordsV1(row.topic_key, locale)}</th>
-          {options.map(option => <td key={option}>{"answered" in metrics ? share(row.counts[option] ?? 0, row.total) : `${row.counts[option] ?? 0}%`}</td>)}</tr>)}</tbody></table> : null}
+          {options.map(option => <td key={option}>{share(row.counts[option] ?? 0, row.total)}</td>)}</tr>)}</tbody></table> : null}
       {periods.length > 1 ? <table><caption>{t("trend")}</caption>
         <thead><tr><th>{t("period")}</th>{options.map(option => <th key={option}>{optionName(option)}</th>)}</tr></thead>
         <tbody>{periods.map(row => <tr key={row.period}><th scope="row">{row.period}</th>
-          {options.map(option => <td key={option}>{"answered" in metrics ? share(row.counts[option] ?? 0, row.total) : `${row.counts[option] ?? 0}%`}</td>)}</tr>)}</tbody></table> : null}
+          {options.map(option => <td key={option}>{share(row.counts[option] ?? 0, row.total)}</td>)}</tr>)}</tbody></table> : null}
     </>}
   </section>;
 }

@@ -1,27 +1,20 @@
 import type { SignalListeningQuestionMetricsV1 } from "@noisia/db";
 
-/** Summing the option counts would reveal the processed base even without "answered". */
-function clientQuestionTables(metrics: SignalListeningQuestionMetricsV1) {
-  function shares<T extends { roots: number; option: string }>(rows: T[], group: (row: T) => string) {
-    const totals = new Map<string, number>();
-    for (const row of rows) totals.set(group(row), (totals.get(group(row)) ?? 0) + row.roots);
-    const total = (row: T) => totals.get(group(row)) ?? 0;
-    return [...rows].sort((a, b) => total(b) - total(a)).map(row => ({
-      row, percentage: total(row) ? Math.round(row.roots * 1000 / total(row)) / 10 : 0
-    }));
-  }
-  return {
-    question_key: metrics.question_key,
-    distribution: shares(metrics.distribution, () => "").map(({ row, percentage }) => ({ option: row.option, percentage })),
-    by_topic: shares(metrics.by_topic, row => row.topic_key)
-      .map(({ row, percentage }) => ({ topic_key: row.topic_key, option: row.option, percentage })),
-    trend: shares(metrics.trend, row => row.period)
-      .map(({ row, percentage }) => ({ period: row.period, option: row.option, percentage }))
-  };
-}
-export type ClientQuestionTables = ReturnType<typeof clientQuestionTables>;
+/**
+ * What a client reads of a question's tables: how many mentions chose each option, by topic and by period. Those counts
+ * are what the client is served. How many mentions were answered and the revision of the pass are about the processing,
+ * and only the team reads them.
+ */
+export type ClientQuestionTables = Omit<SignalListeningQuestionMetricsV1, "answered" | "revision">;
 export function listeningMetricsForReaderV1(metrics: SignalListeningQuestionMetricsV1, team: false): ClientQuestionTables;
 export function listeningMetricsForReaderV1(metrics: SignalListeningQuestionMetricsV1, team: boolean): SignalListeningQuestionMetricsV1 | ClientQuestionTables;
-export function listeningMetricsForReaderV1(metrics: SignalListeningQuestionMetricsV1, team: boolean) {
-  return team ? metrics : clientQuestionTables(metrics);
+export function listeningMetricsForReaderV1(metrics: SignalListeningQuestionMetricsV1, team: boolean): SignalListeningQuestionMetricsV1 | ClientQuestionTables {
+  if (team) return metrics;
+  // Named one by one: a field added to the read later does not reach a client by itself.
+  return { question_key: metrics.question_key, distribution: metrics.distribution, by_topic: metrics.by_topic, trend: metrics.trend };
+}
+/** How many mentions the shares of the distribution are read over. The team is told how many were answered; a client
+ * is not, and its shares are read over the mentions its own table counts. */
+export function listeningDistributionBaseV1(metrics: Pick<ClientQuestionTables, "distribution"> & { answered?: number }) {
+  return typeof metrics.answered === "number" ? metrics.answered : metrics.distribution.reduce((sum, row) => sum + row.roots, 0);
 }
