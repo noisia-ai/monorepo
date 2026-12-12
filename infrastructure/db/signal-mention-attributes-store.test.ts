@@ -129,7 +129,12 @@ test("by default a page leaves out what names the category in passing or in anot
   assert.deepEqual([...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1], ["about", "undetermined"]);
   const at = { map: "$2", root: "member.root_id" };
   const byDefault = signalMentionKeptFilterJoinSqlV1(at);
-  assert.match(byDefault, /^JOIN LATERAL \(SELECT 1 FROM \(SELECT 1\) one LEFT JOIN signal_mass_labeling_root_attributes kept ON kept\.map_id=\$2 AND kept\.root_id=member\.root_id\s+WHERE COALESCE\(kept\.category_focus,'undetermined'\) IN \('about','undetermined'\)\) kept_filter ON true$/u);
+  // What is about the category, and what nobody judged yet when it names the category: a mention that does not name it
+  // is never asked, so it would stay «not judged yet» and on the page for ever.
+  assert.match(byDefault, /^JOIN LATERAL \(SELECT 1 FROM \(SELECT 1\) one LEFT JOIN signal_mass_labeling_root_attributes kept ON kept\.map_id=\$2 AND kept\.root_id=member\.root_id\s+WHERE \(COALESCE\(kept\.category_focus,'undetermined'\) IN \('about'\) OR \(COALESCE\(kept\.category_focus,'undetermined'\)='undetermined' AND \(EXISTS\(SELECT 1 FROM signal_mass_labeling_category_matches named /u);
+  assert.match(byDefault, /named\.workspace_id=\(SELECT named_map\.workspace_id FROM signal_mass_labeling_maps named_map WHERE named_map\.id=\$2\) AND named\.root_id=member\.root_id AND named\.matched/u);
+  assert.match(byDefault, /OR NOT EXISTS\(SELECT 1 FROM signal_mass_labeling_category_matches any_named /u);
+  assert.match(byDefault, /\)\)\)\)\) kept_filter ON true$/u);
   assert.equal(signalMentionKeptFilterJoinSqlV1(at, {}), byDefault);
   // A mention with nothing kept (a map not refreshed yet) is one without a label and without a country: it is shown.
   assert.match(byDefault, /LEFT JOIN signal_mass_labeling_root_attributes kept/u);
