@@ -1,6 +1,6 @@
 import { brandBriefRevisionForStudyV1, linkStudyToBrandEngagementV1, loadBrandEngagementV1, readSignalStudiesV1, requestSignalStudyV1 } from "@noisia/db";
-import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
-import { studyCreateInputSchemaV1 } from "@/lib/data-os/signal-study-api";
+import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
+import { finishedStudiesForClient, studyCreateInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../topics/_lib";
 
@@ -15,6 +15,7 @@ async function access(context: Context) {
   if ("response" in loaded) return { response: loaded.response } as const;
   return {
     access: { database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id },
+    team: readsWholeListeningSetup(loaded.session.appUser),
     brandId: loaded.workspace.subject.type === "brand" ? loaded.workspace.subject.id : null
   } as const;
 }
@@ -25,6 +26,7 @@ export async function GET(_request: Request, context: Context) {
   if ("response" in resolved) return resolved.response;
   try {
     const result = await readSignalStudiesV1(resolved.access);
+    if (!resolved.team) return topicResponse(finishedStudiesForClient(result.studies));
     // `latest` tells the page to keep reading while a study is still working.
     return topicResponse({ ...result, latest: result.studies.find(study => study.status === "queued" || study.status === "running") ?? null });
   }
@@ -35,6 +37,7 @@ export async function GET(_request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  if (!resolved.team) return topicResponse({ error: "studies_forbidden" }, 403);
   try {
     const { engagement, ...input } = studyCreateInputSchemaV1.parse(await request.json());
     // A study that names a brief is checked against it before the study exists:
