@@ -77,6 +77,23 @@ export async function assertSignalWorkspaceMonitoringKeptV1(input: {
     assert.equal(back.observed_at, kept[0]!.observed_at);
     assert.equal(back.kept_view, undefined);
 
+    // A person takes a mention out by hand. The kept view may show it among its conversations, so it is not served, not
+    // even as a view being updated: the visit computes the page and the step keeps it again.
+    const taken = (await query(`SELECT item.root_id::text root_id FROM signal_mass_labeling_items item JOIN signal_mass_labeling_selections selection ON selection.map_id=item.map_id
+      WHERE selection.workspace_id=$1 ORDER BY item.ordinal LIMIT 1`, [access.workspace_id])).rows[0]!.root_id as string;
+    await query(`INSERT INTO signal_mention_governance_events(workspace_id,mention_id,action,previous_inclusion_status,next_inclusion_status,next_exclusion_reason,actor_user_id,reason,idempotency_key)
+      VALUES($1,$2,'exclude','included','excluded','out of scope',$3,'taken out by hand','sha256:'||repeat('2',64))`, [access.workspace_id, taken, access.actor_user_id]);
+    const decided = await read() as typeof meanwhile;
+    assert.notEqual(decided.observed_at, kept[0]!.observed_at, "a view kept before a person took a mention out is not served");
+    assert.equal(decided.kept_view, undefined);
+    const afterDecision = await refresh();
+    assert.deepEqual([afterDecision.computed, afterDecision.kept], [true, true], "what a person decided of a mention is part of what the view is computed from");
+    const renewed = (await rows())[0]!;
+    const seen = await read() as typeof meanwhile;
+    assert.equal(seen.observed_at, renewed.observed_at);
+    assert.equal(seen.kept_view, undefined);
+    kept[0] = renewed;
+
     // A view that is not the default one is computed for the visit: another segment, or every label.
     const whole = await loadSignalWorkspaceTopicsOverviewV1({ ...page, conversation_segment: "all" }, { surface: "monitoring" });
     assert.notEqual(whole!.observed_at, kept[0]!.observed_at);

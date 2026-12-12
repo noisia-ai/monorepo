@@ -217,7 +217,7 @@ test("a kept Monitoring view leaves for a client the same way a computed one doe
   const serving = await readFile(new URL("../../../../../infrastructure/db/signal-workspace-topics-serving.ts", import.meta.url), "utf8");
   assert.equal((serving.match(/FROM signal_workspace_monitoring_aggregates/gu) ?? []).length >= 1, true);
   assert.equal((serving.match(/SELECT payload\b/gu) ?? []).length, 1, "a kept row is read in one place");
-  assert.match(serving, /SELECT payload,state_key,[^`]*?FROM signal_workspace_monitoring_aggregates\s+WHERE map_id=\$1::uuid/u);
+  assert.match(serving, /SELECT payload,state_key,[^`]*?FROM signal_workspace_monitoring_aggregates kept\s+WHERE map_id=\$1::uuid/u);
   // Served while it is computed again, a kept view carries one thing more, which is no count of what was processed.
   const meanwhile = monitoringOverviewForReaderV1({ ...kept, kept_view: { updating: true, computed_at: "2026-12-12T06:42:00.000Z" } }, client);
   assert.deepEqual((meanwhile as { kept_view?: unknown }).kept_view, { updating: true, computed_at: "2026-12-12T06:42:00.000Z" });

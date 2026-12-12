@@ -24,13 +24,15 @@ export function startSignalMonitoringAggregatesDrainerV1(options: {
    * this turn is then left for the next minute. It is the read that once took every session of the worker. */
   busy_elsewhere?: () => boolean } = {}) {
   let active: Promise<void> | undefined;
-  const failed = new Map<string, number>(), now = options.now ?? Date.now;
+  // Every kept view is looked at once after this worker starts: a new version may compute a view from other things
+  // than the version that kept it, and a view that is still right is only confirmed.
+  const failed = new Map<string, number>(), now = options.now ?? Date.now, started = new Date(now());
   const tick = async () => {
     const database = options.database ?? (await import("../db/client")).pool;
     if (!(await database.query<{ ready: boolean }>("SELECT to_regclass('signal_workspace_monitoring_aggregates') IS NOT NULL ready")).rows[0]?.ready) return;
     for (const [key, at] of failed) if (now() - at >= SIGNAL_MONITORING_AGGREGATES_RETRY_MS_V1) failed.delete(key);
     if (options.busy_elsewhere?.()) return;
-    const behind = await (options.find ?? findSignalWorkspaceMonitoringBehindV1)(database, [...failed.keys()]);
+    const behind = await (options.find ?? findSignalWorkspaceMonitoringBehindV1)(database, [...failed.keys()], started);
     // Asked again after the look, which took a moment: nothing heavy starts beside another heavy read.
     if (!behind || options.busy_elsewhere?.()) return;
     const key = `${behind.workspace_id}:${behind.conversation_segment}`;
