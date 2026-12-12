@@ -5,7 +5,7 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 
-import { setSignalMentionAttributeParamsV1, signalAttributeFilterShownV1, signalBrandCountryCodesV1, signalCountryChoiceV1, signalFocusChoiceV1,
+import { setSignalMentionAttributeParamsV1, signalAttributeFilterShownV1, signalCountryChoiceV1, signalFocusChoiceV1,
   signalMentionCountryChoicesV1, signalMentionCountryGroupsV1 } from "../../components/signal-v2/signal-mention-attribute-choice";
 import esMessages from "../../../messages/es-MX.json";
 import enMessages from "../../../messages/en-US.json";
@@ -95,17 +95,15 @@ test("the brand's own markets are offered first, and only the ones the map place
   assert.deepEqual(signalMentionCountryGroupsV1(["US"], "AR", ["MX"]), { brand: [], rest: ["US", "AR"] });
   // A brand without markets, or with none placed, has one list as before.
   assert.deepEqual(signalMentionCountryGroupsV1(available, "", []), { brand: [], rest: signalMentionCountryChoicesV1(available, "") });
-  assert.deepEqual(signalBrandCountryCodesV1(["mx", " BR ", "MX", "Mexico", "", null, 3, "cl"]), ["MX", "BR", "CL"]);
-  assert.deepEqual(signalBrandCountryCodesV1([]), []);
 
   const source = await readFile(new URL("../../components/signal-v2/SignalMentionAttributeFilters.tsx", import.meta.url), "utf8");
   assert.match(source, /\{countries\.brand\.length \? <><optgroup label=\{t\("brandMarkets"\)\}>\{countries\.brand\.map\(option\)\}<\/optgroup>/u);
   assert.match(source, /<optgroup label=\{t\("otherCountries"\)\}>\{countries\.rest\.map\(option\)\}<\/optgroup><\/> : countries\.rest\.map\(option\)\}/u);
   const route = await readFile(new URL("../../app/api/data-os/signal/[workspaceId]/mentions/attributes/route.ts", import.meta.url), "utf8");
-  // The markets are read only after the options, which is where the reader's right to the workspace is checked.
-  assert.ok(route.indexOf("loadSignalWorkspaceMentionAttributeOptionsV1({") < route.indexOf("brand.countries::text[]"));
-  assert.match(route, /const brand = options \? \(await pool\.query/u);
-  assert.match(route, /return topicResponse\(\{ options, brand_countries: signalBrandCountryCodesV1\(brand\) \}\);/u);
+  // The route asks the database layer and writes no statement of its own: the markets come inside the options, read
+  // where the reader's right to the workspace is checked.
+  assert.equal(/pool\.query|SELECT /u.test(route), false);
+  assert.match(source, /Array\.isArray\(options\?\.brand_countries\) \? options\.brand_countries : \[\]/u);
   assert.equal(typeof esMessages.SignalV2.attributeFilters.brandMarkets, "string");
   assert.equal(typeof enMessages.SignalV2.attributeFilters.otherCountries, "string");
 });

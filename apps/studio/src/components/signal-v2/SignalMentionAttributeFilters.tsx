@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 
 import { SIGNAL_FOCUS_CHOICES_V1, signalAttributeFilterShownV1, signalMentionCountryGroupsV1 } from "./signal-mention-attribute-choice";
 
-type Options = { countries: string[]; category_focus_asked: boolean; current: boolean };
+type Options = { countries: string[]; category_focus_asked: boolean; current: boolean; brand_countries?: string[] };
 
 function countryName(code: string, locale: string) {
   try { return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code; } catch { return code; }
@@ -24,7 +24,6 @@ export function SignalMentionAttributeFilters({ workspaceId, country, focus, dis
 }) {
   const t = useTranslations("SignalV2.attributeFilters"), locale = useLocale();
   const [options, setOptions] = useState<Options | null>(null);
-  const [brandCountries, setBrandCountries] = useState<string[]>([]);
   // The choice just made stays on the control while the page reads it. Once the page is not reading, what it was read
   // with is the truth again: a reading that failed or that the page did not start leaves the control where it was.
   const [picked, setPicked] = useState<{ country?: string; focus?: string } | null>(null);
@@ -32,15 +31,15 @@ export function SignalMentionAttributeFilters({ workspaceId, country, focus, dis
   const shown = signalAttributeFilterShownV1({ reading: disabled, picked, country, focus });
   const choose = (choice: { country?: string; focus?: string }) => { setPicked(choice); onChange(choice); };
   useEffect(() => {
-    setOptions(null); setBrandCountries([]);
+    setOptions(null);
     const controller = new AbortController();
     void fetch(`/api/data-os/signal/${encodeURIComponent(workspaceId)}/mentions/attributes`, { cache: "no-store", signal: controller.signal }).then(async response => {
-      const body = response.ok ? await response.json() as { options: Options | null; brand_countries?: string[] } : null;
-      if (body?.options) { setOptions(body.options); setBrandCountries(Array.isArray(body.brand_countries) ? body.brand_countries : []); }
+      const body = response.ok ? await response.json() as { options: Options | null } : null;
+      if (body?.options) setOptions(body.options);
     }).catch(() => undefined);
     return () => controller.abort();
   }, [workspaceId]);
-  const countries = signalMentionCountryGroupsV1(options?.countries ?? [], shown.country, brandCountries);
+  const countries = signalMentionCountryGroupsV1(options?.countries ?? [], shown.country, Array.isArray(options?.brand_countries) ? options.brand_countries : []);
   const option = (value: string) => <option key={value} value={value}>{value === "none" ? t("noCountry") : countryName(value, locale)}</option>;
   // Until the options arrive the controls show only what was already chosen; with nothing chosen and nothing kept, nothing.
   if (!options && !country && (focus === "default" || focus === "all")) return null;

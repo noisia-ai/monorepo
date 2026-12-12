@@ -38,11 +38,6 @@ export function signalMentionCountryChoicesV1(available: readonly string[], chos
   return [...new Set([...codes, ...(chosen && chosen !== "none" ? [chosen] : [])]), ...(none ? ["none"] : [])];
 }
 
-/** A brand's markets as the country codes a mention is placed with: two letters, upper case, each once, in the brand's order. */
-export function signalBrandCountryCodesV1(countries: readonly unknown[]): string[] {
-  return [...new Set(countries.flatMap(value => typeof value === "string" && /^[a-z]{2}$/iu.test(value.trim()) ? [value.trim().toUpperCase()] : []))];
-}
-
 /**
  * The same choices in two groups: the brand's own markets first, in the brand's order, and every other country after
  * them. Only a market the map places mentions in is offered, and «no country» stays last. With no market among the
