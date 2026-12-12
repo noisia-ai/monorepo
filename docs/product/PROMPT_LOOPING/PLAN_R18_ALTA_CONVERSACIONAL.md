@@ -125,7 +125,7 @@ Nada de lo que hoy se pide se pierde. El catálogo de campos del chat se genera 
 | Sección interna «Lo completa Noisia» (metodología, pregunta de investigación, cortes, fechas, exclusiones, plan de poco volumen, responsable, términos comerciales) | Pantalla del brief | 4 Brief; las cinco marcadas como hueco se preguntan en la conversación | La persona; el agente sugiere |
 | Reconocimientos de límites en estudios políticos (cuatro casillas) | Pantalla del brief | 4 Brief | Sólo la persona; el agente no las marca |
 | Nota del cambio y revisión del brief | Pantalla del brief | Se guarda una revisión en cada envío de la tarjeta | Automático |
-| Aprobación del brief | Botón aparte; sin ella no hay propuesta de contexto | Ver «Decisiones abiertas», punto 2 | — |
+| Aprobación del brief | Botón aparte; sin ella no hay propuesta de contexto | Enviar la tarjeta del brief basta para seguir; la aprobación del cliente es un paso aparte y posterior | La persona, al enviar |
 
 ### Material
 
@@ -251,23 +251,16 @@ No se declara terminado por pruebas locales ni por leer este plan: cada hito se 
 
 ## Decisiones abiertas
 
-Para el fundador, de producto:
+Para el fundador, de producto. Las pregunta el auditor; H1 a H3 no dependen de ellas.
 
 1. **Quién puede usar el agente.** Hoy sólo tres roles pueden gastar en estas llamadas (administrador de Noisia, fundador y admin). Los Insights Managers que se van a contratar no podrían. Recomiendo permitirlo a todo el equipo interno activo, porque el techo ya es automático. Mientras se decide, quien no puede gastar usa el guion sin modelo.
-2. **Aprobar el brief dentro del chat.** Hoy el contexto de escucha exige un brief aprobado con un botón aparte. Recomiendo que enviar la tarjeta del brief cuente como la aprobación del equipo para continuar, y que la aprobación del cliente siga siendo un paso distinto y posterior, como ya se decidió el 28 de noviembre.
-3. **Cuándo se retira el formulario clásico.** Este plan lo deja enlazado. Propongo decidirlo tras el recorrido real de H9.
-
-Para el auditor, técnicas (las tomo así salvo objeción):
-
-4. El agente corre en Studio, un paso por solicitud, y el navegador consulta el registro. No en workers.
-5. El techo del alta es el triple del estimado, igual que la clasificación.
-6. La conversación se guarda completa, incluidos los valores propuestos, en tablas nuevas; los adjuntos siguen en el mismo depósito privado de las llamadas.
-7. La regla de cita literal queda igual: lo no verificado se muestra como sugerencia y no se llena solo.
+2. **Cuándo se retira el formulario clásico.** Este plan lo deja enlazado. Propongo decidirlo tras el recorrido real de H9.
 
 ## Progreso
 
-- [x] H0: recorrido, componentes, mapa de datos, agente, costo, regreso y orden escritos; enviado al auditor el 12 de diciembre de 2026.
-- [ ] H1 a H9: sin empezar; esperan la revisión de este plan.
+- [x] H0: recorrido, componentes, mapa de datos, agente, costo, regreso y orden escritos. Visto bueno del auditor el 12 de diciembre de 2026.
+- [ ] H1: migración 0311 (`brand_onboarding_conversations`, `brand_onboarding_events`), funciones en `infrastructure/db/brand-onboarding-conversations.ts` y pruebas. En revisión; la migración la aplica el auditor en UAT.
+- [ ] H2 a H9: sin empezar.
 
 ## Sorpresas y descubrimientos
 
@@ -284,6 +277,10 @@ Para el auditor, técnicas (las tomo así salvo objeción):
 - 12-dic-2026 · Primero un guion sin modelo, luego el agente. Motivo: se prueba la interfaz sin gastar y queda un camino que funciona sin proveedor y sin permiso de gasto.
 - 12-dic-2026 · El agente llama a las tres piezas pagadas que ya existen en vez de reescribirlas. Motivo: ya tienen recibos, idempotencia y verificación de citas probados en UAT.
 - 12-dic-2026 · Consulta periódica del registro antes que transmisión en vivo. Motivo: el mismo mecanismo sirve para volver a una conversación; la transmisión es mejora de sensación y va al final.
+
+- 12-dic-2026 · Decisiones del auditor al aprobar el plan: el agente vive en Studio, un paso por solicitud, con su registro de eventos (las piezas largas que ya corren en workers siguen ahí); techo al triple del estimado, que pausa y continúa con un clic; tablas nuevas y tipo de recibo nuevo en migraciones aditivas que aplica él; la cita literal queda sin cambios; el límite diario de USD 2 por marca deja de fallar y pasa a ser el techo del alta; la propuesta de contexto ya pagada se guarda y se lee de vuelta.
+- 12-dic-2026 · Enviar la tarjeta del brief basta para seguir. Ya estaba decidido por regla del fundador: no hay puertas humanas a la mitad, y lo que la persona edite después prevalece. La aprobación del cliente sigue siendo un paso distinto y posterior.
+- 12-dic-2026 · H1: la ficha vive en la conversación y sólo se escribe por la función que aplica la regla «lo que escribió una persona no lo pisa nadie más», incluido un campo que la persona dejó vacío a propósito. El registro de eventos no se edita ni se borra, y la base lo impide por sí misma. Un formulario se envía una sola vez; lo que la persona cambie después es un cambio de la ficha. Sólo quien abrió la conversación escribe en ella; el equipo la lee cuando ya tiene marca.
 
 ## Resultado y retrospectiva
 
