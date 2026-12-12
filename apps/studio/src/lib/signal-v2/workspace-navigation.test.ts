@@ -99,6 +99,11 @@ test("release history and current expose only the published client deliverable",
   const client = await loadSignalStrategicReleasesV1(workspace, false);
   assert.equal(client.current?.artifacts[0]?.title, "Insight");
   assert.deepEqual(client.current, client.history[0]);
+  const [visible] = buildSignalStrategicStudyNavigation({ workspace, releases: client.history });
+  assert.equal(visible?.legacyOutputId, workspace.corpora[1]?.outputId);
+  const foreign = { ...workspace, corpora: workspace.corpora.slice(2) };
+  const [unrelated] = buildSignalStrategicStudyNavigation({ workspace: foreign, releases: client.history });
+  assert.equal(unrelated?.legacyOutputId, null);
   assert.doesNotMatch(JSON.stringify(client), /private|snapshot_id|movement_counts|metric_count|corpus_revision|study_corpus_id|analysis_id|approved_at/);
   assert.equal((await loadSignalStrategicReleasesV1(workspace, true)).current?.snapshot_id, "private");
 });

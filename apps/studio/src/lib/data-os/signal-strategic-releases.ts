@@ -9,6 +9,7 @@ import type { ResolvedSignalWorkspace } from "@/lib/data-os/signal-workspace";
 export type SignalStrategicReleaseSummary = {
   release_id: string;
   study_corpus_id?: string;
+  published_output_id?: string;
   report_key: string;
   report_revision?: number;
   release_key?: string;
@@ -139,7 +140,7 @@ export async function loadSignalStrategicReleasesV1(
      ORDER BY release.period_end DESC, release.created_at DESC, release.id`,
     [workspace.id, isInternalUser]
   );
-  const releases = result.rows.map(normalizeRelease).map(release => isInternalUser ? release : clientDeliverable(release));
+  const releases = result.rows.map(normalizeRelease).map(release => isInternalUser ? release : clientDeliverable(release, workspace));
   return {
     contract_version: "signal-backend-v1" as const,
     strategic_release_contract_version: "tb-temporal-v1" as const,
@@ -567,8 +568,12 @@ async function snapshotHasClientEvidenceAuthority(client: PoolClient, args: {
 }
 
 // Apply once before history, current, SSR and the workspace home share the result.
-function clientDeliverable(release: SignalStrategicReleaseSummary): SignalStrategicReleaseSummary {
+function clientDeliverable(release: SignalStrategicReleaseSummary, workspace: ResolvedSignalWorkspace): SignalStrategicReleaseSummary {
+  // Workspace outputs are already restricted to published, unarchived reports.
+  const output = workspace.corpora.find(corpus => corpus.id === release.study_corpus_id
+    && corpus.methodologySlug === "triggers-barriers")?.outputId;
   return {
+    ...(output ? { published_output_id: output } : {}),
     release_id: release.release_id, report_key: release.report_key, title: release.title,
     status: release.status, period_start: release.period_start, period_end: release.period_end,
     published_at: release.published_at, is_current: release.is_current,
