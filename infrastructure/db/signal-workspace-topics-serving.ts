@@ -9,7 +9,7 @@ import {signalDiscoveryProjectionContextCurrentV1} from "./signal-workspace-disc
 import { inspectFacetContextChangeV1 } from "./signal-mention-facets";
 import { createHash } from "node:crypto";
 import { SIGNAL_MENTION_CATEGORY_FOCUS_V1, type SignalMentionCategoryFocusV1 } from "./signal-mention-attributes";
-import { loadSignalMentionAttributeStateV1, signalMentionKeptConditionSqlV1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1 } from "./signal-mention-attributes-store";
+import { loadSignalMentionAttributeStateV1, signalMentionKeptConditionSqlV1, signalMentionNamesCategorySqlV1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, SIGNAL_MENTION_FOCUS_RULE_V1 } from "./signal-mention-attributes-store";
 import { compileSignalPositionListeningV1, rankSignalLexiconEvidenceV1, signalStudyPositionDirectionSqlV1, SIGNAL_POSITION_DIRECTION_V1 } from "@noisia/query-engine";
 import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import type { Pool, PoolClient } from "pg";
@@ -630,7 +630,7 @@ const segmentOf = (scope: SignalConversationSegmentV1 | PopulationScope) => type
 const attributesOf = (scope: SignalConversationSegmentV1 | PopulationScope) => typeof scope === "string" ? null : scope.attributes ?? null;
 /** The scope every statement of a page reads its population for, so the overview, a topic's detail and its evidence count the same mentions. */
 const populationScope = (ctx: Pick<Context, "filters">): PopulationScope => ({ segment: ctx.filters.conversation_segment ?? "all",
-  attributes: signalMentionKeptConditionSqlV1({ country: "attribute_country", category_focus: "category_focus" }, ctx.filters) });
+  attributes: signalMentionKeptConditionSqlV1({ country: "attribute_country", category_focus: "category_focus", names_category: "names_category" }, ctx.filters) });
 // Population readers can share narrow mention metadata across provenance and
 // canonical eligibility. Complete text is fetched for search or the bounded page.
 const populationSql = (imported = false, definedInterest = false, consolidated = false, membership = false, facetEnabled = false,
@@ -693,7 +693,8 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
   ${imported ? `SELECT mention.id root_id,${massLabeling ? `CASE WHEN mass_outcome.status='labeled' THEN
       ${includeMemberships ? "CASE WHEN mass_concept.root_id IS NOT NULL THEN 'resolved' ELSE 'abstained' END" : "'abstained'"} ELSE 'error' END` : "NULL::text"} resolution_state,
     mention.published_at,NULL::boolean has_unresolved_topics,
-    ${massLabeling ? "segment.conversation_segment,attributes.country attribute_country,COALESCE(attributes.category_focus,'undetermined') category_focus," : ""}
+    ${massLabeling ? `segment.conversation_segment,attributes.country attribute_country,COALESCE(attributes.category_focus,'undetermined') category_focus,
+    ${signalMentionNamesCategorySqlV1({ workspace: "$1::uuid", root: "mention.id" })} names_category,` : ""}
     ${massOverview ? `CASE WHEN mass_outcome.status='labeled' THEN
       CASE WHEN (mass_outcome.probabilities#>>'{spam,noul}')::double precision>0.7 THEN 'spam'
         WHEN (mass_outcome.probabilities#>>'{relevance,noul}')::double precision>0.7 THEN 'relevant'
@@ -1201,7 +1202,9 @@ async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
     mass_r13_state: ctx.mass_r13_state, mass_study_policy: ctx.mass_study_policy, topics: displayedTopics(ctx), filters: ctx.filters,
     membership_state: ctx.membership_state_digest, membership_run: ctx.membership_run_id,
     direction: { ...rule, position: ctx.mass_position ?? null, product: Boolean(ctx.mass_product), category_current: Boolean(ctx.mass_consumer_category_current) },
-    attributes, position_answers });
+    attributes, position_answers,
+    // What `undetermined` means in the default view: a row kept under another rule is not this one.
+    focus_rule: SIGNAL_MENTION_FOCUS_RULE_V1 });
   return { map_id: map.id, key, rights, ...rule };
 }
 /** A kept answer with what belongs to one reader put back: the digest of their scope, in the two places that carry it. */
@@ -1717,7 +1720,8 @@ const mentionsPopulationSql = (imported = false,facetEnabled = false,search = fa
  */
 export function signalMentionsPopulationSqlV1(flags: { imported: boolean; facet_enabled: boolean; search: boolean; segment: SignalConversationSegmentV1;
   mass_labeling: boolean }, map_id: string | null, filters: AttributeFilters) {
-  const condition = map_id ? signalMentionKeptConditionSqlV1({ country: "kept.country", category_focus: "COALESCE(kept.category_focus,'undetermined')" }, filters) : null;
+  const condition = map_id ? signalMentionKeptConditionSqlV1({ country: "kept.country", category_focus: "COALESCE(kept.category_focus,'undetermined')",
+    names_category: signalMentionNamesCategorySqlV1({ workspace: "$1::uuid", root: "root.root_id" }) }, filters) : null;
   if (map_id && !mentionUuid.test(map_id)) throw new Error("mention_attribute_map_invalid");
   return mentionsPopulationSql(flags.imported, flags.facet_enabled, flags.search, flags.segment, flags.mass_labeling,
     map_id && condition ? { map_id: map_id.toLowerCase(), condition } : null);
