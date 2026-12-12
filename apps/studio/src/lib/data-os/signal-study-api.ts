@@ -92,8 +92,13 @@ export function studyContinueKindV1(study: { status: string; error_code: string 
   if (study.can_continue !== undefined) return study.can_continue === "ceiling" || study.can_continue === "retry" ? study.can_continue : null;
   return study.status === "failed" && study.error_code === "study_cap_reached" ? "ceiling" : null;
 }
-/** The body that goes on with a study or cancels it. Both act on the study of the row: neither creates another one. */
-export function studyControlBodyV1(action: "continue" | "cancel"): { action: "continue" | "cancel" } { return { action }; }
+/** The body that goes on with a study, cancels it or sets it aside. All act on the study of the row: none creates another one. */
+export function studyControlBodyV1<Action extends "continue" | "cancel" | "discard">(action: Action): { action: Action } { return { action }; }
+/**
+ * Whether the row offers to set a study aside. Only the server knows which ones can be: the failed and the canceled.
+ * A list that does not say it offers nothing.
+ */
+export function studyCanDiscardV1(study: { can_discard?: boolean | null }): boolean { return study.can_discard === true; }
 
 /**
  * What a working study is doing, as a key of its messages. A study spends its first minutes building its cut of

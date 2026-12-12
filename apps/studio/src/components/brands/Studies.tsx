@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyBriefChoiceV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, type StudyQuoteV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefChoiceV1, studyCanDiscardV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1, studyNeedsNewOneV1, type StudyContinueKindV1, type StudyQuoteV1, studyStepKeyV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 import { signalPlatformNameV1, signalPublishedDayV1 } from "../signal-v2/signal-display-text";
@@ -11,7 +11,7 @@ type Wording = { name: string; definition: string };
 type StudyRow = { id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; spent_micro_usd: number;
   cap_micro_usd: number; created_at: string; error_code: string | null; methodology_key: string; output: StudyOutput | null;
   /** Said by the server: whether the study can go on and why, whether it can be canceled, and what its first pass should cost. */
-  can_continue?: StudyContinueKindV1 | null; can_cancel?: boolean; quote?: StudyQuoteV1 | null };
+  can_continue?: StudyContinueKindV1 | null; can_cancel?: boolean; can_discard?: boolean; quote?: StudyQuoteV1 | null };
 type StudyOutput = { status: string; cut: { mentions: number; corpus_mentions: number };
   directed: { mentions: number; about_the_subject: number; with_a_motive: number; without_a_motive: number };
   layer_stability: { kappa: number | null } | null;
@@ -42,13 +42,14 @@ export function studyStatusKeyV1(study: Stopped): string {
  * first is unanswered sends the same request.
  */
 function StudyControl({ action, kind, endpoint, onAccessDenied, onDone }: {
-  action: "continue" | "cancel"; kind?: StudyContinueKindV1; endpoint: string; onAccessDenied?: () => void; onDone: () => void }) {
+  action: "continue" | "cancel" | "discard"; kind?: StudyContinueKindV1; endpoint: string; onAccessDenied?: () => void; onDone: () => void }) {
   const t = useTranslations("Studies");
   const go = useMfpMutation(endpoint, onAccessDenied);
-  const label = action === "cancel" ? go.busy ? "canceling" : "cancel" : go.busy ? "continuing" : kind === "retry" ? "retry" : "continue";
+  const label = action === "discard" ? go.busy ? "discarding" : "discard"
+    : action === "cancel" ? go.busy ? "canceling" : "cancel" : go.busy ? "continuing" : kind === "retry" ? "retry" : "continue";
   return <><button className="admin-button" type="button" disabled={go.busy}
     onClick={() => void go.send(go.pending ? undefined : studyControlBodyV1(action)).then(result => { if (result) onDone(); })}>{t(label)}</button>
-    {go.error ? <small className="team-msg team-msg--error" role="alert"> {t(action === "cancel" ? "cancelError" : "continueError")}</small> : null}</>;
+    {go.error ? <small className="team-msg team-msg--error" role="alert"> {t(action === "discard" ? "discardError" : action === "cancel" ? "cancelError" : "continueError")}</small> : null}</>;
 }
 const usd = (micro: number) => (micro / 1e6).toFixed(2);
 export function Studies({ brandId, workspaceId, timezone = "UTC", onAccessDenied, onPromoted }: {
@@ -147,6 +148,10 @@ export function Studies({ brandId, workspaceId, timezone = "UTC", onAccessDenied
             {studyContinueKindV1(study) && list.can_run ? <>{" "}<StudyControl action="continue" kind={studyContinueKindV1(study)!} endpoint={`${endpoint}/${study.id}`}
               onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></> : null}
             {study.can_cancel === true && list.can_run ? <>{" "}<StudyControl action="cancel" endpoint={`${endpoint}/${study.id}`}
+              onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></> : null}
+            {/* A failed or canceled study can be set aside, so its row and its «retry» do not stay in the list for ever.
+                It only leaves the list: what it spent and what it answered are kept. */}
+            {studyCanDiscardV1(study) && list.can_run ? <>{" "}<StudyControl action="discard" endpoint={`${endpoint}/${study.id}`}
               onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></> : null}</td>
           <td>{`USD ${usd(study.spent_micro_usd)} / ${usd(study.cap_micro_usd)}`}
             {/* What its first pass should cost, said before it spends. It is of the pass that asks the questions, not of the whole study. */}
@@ -157,6 +162,7 @@ export function Studies({ brandId, workspaceId, timezone = "UTC", onAccessDenied
             onClick={() => setOpen(current => current === study.id ? null : study.id)}>{t(open === study.id ? "close" : "open")}</button></td>
         </tr>)}</tbody></table>}
       {list.can_run && list.studies.some(studyNeedsNewOneV1) ? <p className="admin-drawer-form__hint">{t("failedHint")}</p> : null}
+      {list.can_run && list.studies.some(studyCanDiscardV1) ? <p className="admin-drawer-form__hint">{t("discardHint")}</p> : null}
       {open ? <StudyReport key={open} endpoint={`${endpoint}/${open}`} canPromote={list.can_edit} onAccessDenied={onAccessDenied} onPromoted={onPromoted} /> : null}
 
       {list.can_run ? <fieldset disabled={create.busy}>
