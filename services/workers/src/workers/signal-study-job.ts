@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
-  advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
+  advanceSignalStudyV1, quoteSignalStudyAxesV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
   listSignalStudyMotivesV1, leaveSignalStudyOutsideTopicsV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyParentV1, readSignalStudyBrandAnswersV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
@@ -187,6 +187,13 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     if (next(false) === "ask_market" && await jevPass(database, study, "study_market_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
     if (next(true) === "place_local") {
       await advanceSignalStudyV1(database, study, "created", { market_local: await placeSignalStudyMarketLocalV1(database, study, () => renewSignalStudyV1(database, study)) });
+      return "continue";
+    }
+    // The cut is what it will be. Before the study asks its questions it says what asking them costs on that cut, and
+    // goes on: nobody is waited for, the figure shows in the study's row, and a person who reads it can stop the study.
+    // Said once: a study that goes on later keeps the figure it started with.
+    if (study.state.quote === undefined) {
+      await advanceSignalStudyV1(database, study, "created", { quote: await quoteSignalStudyAxesV1(database, study) });
       return "continue";
     }
     if (await jevPass(database, study, "study_axes_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";

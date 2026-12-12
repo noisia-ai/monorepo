@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
+  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, SIGNAL_STUDY_PARENT_CHARS_V1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, type SignalStudyBrandQuestionV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   signalCategoryLeavingDigestV1, type SignalCategoryBaseV1, type SignalCategoryUniverseV1,
@@ -903,6 +903,41 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
   };
 }
 
+/**
+ * What a study says of its first pass before it asks anything: the mentions of its cut, as it is once worked out, the
+ * questions each one is asked, how many of those already have an answer (and are not paid again), and what asking the
+ * rest is estimated to cost. The estimate is the listening's: the text of each mention that is asked something and the
+ * wording of each question still to ask, at about 3.2 characters a token and the price of the classifier's input.
+ *
+ * It covers the pass of the study's questions, which is where the size of the cut is paid. What comes after depends on
+ * what that pass finds (how many mentions show a direction) and cannot be told beforehand: the study says what it
+ * holds back for it under its ceiling, and no figure for it.
+ */
+export type SignalStudyQuoteV1 = { contract_version: "signal-study-quote-v1"; covers: "questions_pass"; cut_mentions: number; questions_per_mention: number;
+  mentions_to_ask: number; questions_to_ask: number; answers_already_paid: number; estimated_micro_usd: number; ceiling_micro_usd: number; quoted_at: string };
+export async function quoteSignalStudyAxesV1(database: Database, study: SignalStudyV1): Promise<SignalStudyQuoteV1> {
+  const cut = await cutOf(database, study), { axes, ids } = await ensureSignalStudyAxesV1(database, study), n = cut.params.length;
+  // The questions every mention of the cut is asked. Where the writer is, when it rides with them, is asked of few.
+  const asked = [axes.direction, ...(axes.opposition ? [axes.opposition] : []), axes.target, axes.use];
+  const questionIds = [ids.direction, ...(ids.opposition === undefined ? [] : [ids.opposition]), ids.target, ids.use];
+  const thread = Boolean(study.cut.or_parent_names_category);
+  const shown = thread ? `length(item.text)+LEAST(COALESCE(length(${SIGNAL_STUDY_PARENT_TEXT_SQL_V1}),0),${SIGNAL_STUDY_PARENT_CHARS_V1})` : "length(item.text)";
+  const parentJoin = thread ? " JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id" : "";
+  const sizes = (await database.query<{ mentions: number; to_ask: number; questions: number; chars: number }>(`SELECT count(*)::int mentions,
+      count(*) FILTER (WHERE answered.n<$${n + 2})::int to_ask,COALESCE(sum($${n + 2}-answered.n),0)::int questions,
+      COALESCE(sum(${shown}) FILTER (WHERE answered.n<$${n + 2}),0)::float8 chars
+    FROM (${cut.sql}) included JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
+    CROSS JOIN LATERAL (SELECT count(*)::int n FROM signal_listening_answers answer WHERE answer.workspace_id=$1 AND answer.root_id=item.root_id
+      AND answer.question_id=ANY($${n + 1}::bigint[]) AND answer.input_sha=decode(substr(item.input_digest,8),'hex')) answered`,
+    [...cut.params, questionIds, questionIds.length])).rows[0]!;
+  const tokens = (value: unknown) => Math.ceil(JSON.stringify(value).length / 3.2);
+  const wording = asked.reduce((sum, question) => sum + tokens(question.wire), 0) / asked.length;
+  const input = sizes.chars / 3.2 + sizes.to_ask * 30 + sizes.questions * wording;
+  return { contract_version: "signal-study-quote-v1", covers: "questions_pass", cut_mentions: sizes.mentions, questions_per_mention: asked.length,
+    mentions_to_ask: sizes.to_ask, questions_to_ask: sizes.questions, answers_already_paid: sizes.mentions * asked.length - sizes.questions,
+    estimated_micro_usd: Math.ceil(input * SIGNAL_LISTENING_DEFAULT_PRICE_V1), ceiling_micro_usd: study.cap_micro_usd, quoted_at: new Date().toISOString() };
+}
+
 export type SignalStudyPoolRowV1 = { root_id: string; direction: string; target: string; use: string; direction_probability: number | null };
 /** Every root of the cut with its three answers. One read: identifiers and choices only. */
 export async function readSignalStudyAxesV1(database: Database, study: SignalStudyV1): Promise<SignalStudyPoolRowV1[]> {
@@ -1282,13 +1317,19 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
     await client.query("SET TRANSACTION READ ONLY");
     const caps = await shared.authorize(client, access, "view");
     const studies = (await client.query<Pick<SignalStudyV1, "id" | "name" | "status" | "step" | "subject" | "cut" | "spent_micro_usd" | "cap_micro_usd" | "created_at"
-      | "completed_at" | "error_code" | "output"> & { methodology_key: string; methodology_version: string }>(
+      | "completed_at" | "error_code" | "output"> & { methodology_key: string; methodology_version: string; quote: SignalStudyQuoteV1 | null }>(
       `SELECT id,name,status,step,subject,cut,spent_micro_usd::float8 spent_micro_usd,cap_micro_usd::float8 cap_micro_usd,created_at::text,completed_at::text,error_code,
+        state->'quote' quote,
         CASE WHEN $2::uuid IS NULL THEN NULL ELSE output END output,methodology->>'key' methodology_key,methodology->>'version' methodology_version
        FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY created_at DESC LIMIT 50`, [access.workspace_id, access.study_id ?? null])).rows;
     const promotions = access.study_id ? (await client.query<{ motive_key: string; defined_topic_key: string }>(
       "SELECT motive_key,defined_topic_key FROM signal_study_promotions WHERE study_id=$1 AND workspace_id=$2", [access.study_id, access.workspace_id])).rows : [];
-    return { contract_version: "signal-studies-v1" as const, workspace_id: access.workspace_id, can_edit: caps.can_edit_topics,
+    // What the brand's last finished study cost and how many mentions it counted, as they were kept: nothing is worked
+    // out here. It is what a person can be shown before asking for another one, in place of a fixed sentence.
+    const last = (await client.query<{ study_id: string; spent_micro_usd: number; cut_mentions: number | null; completed_at: string }>(
+      `SELECT id study_id,spent_micro_usd::float8 spent_micro_usd,(output#>>'{cut,mentions}')::int cut_mentions,completed_at::text
+       FROM signal_studies WHERE workspace_id=$1 AND status='completed' ORDER BY completed_at DESC LIMIT 1`, [access.workspace_id])).rows[0] ?? null;
+    return { contract_version: "signal-studies-v1" as const, workspace_id: access.workspace_id, can_edit: caps.can_edit_topics, last_completed: last,
       can_run: caps.can_edit_topics && caps.can_request_processing,
       // What can be asked of each study now, said here so no screen works the rule out again: why it can go on (its
       // ceiling, or something outside it that stopped it), and whether it is still waiting or at work and can be stopped.
