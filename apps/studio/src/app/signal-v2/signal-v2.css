@@ -9438,14 +9438,20 @@
 .signal-v2-listening thead th { color: #616161; font-size: 12px; }
 .signal-v2-listening th:first-child, .signal-v2-listening td:first-child { text-align: left; }
 .signal-v2-listening__toggle { display: flex !important; align-items: center; gap: 6px; }
+.signal-v2-listening__toggle input { accent-color: #303030; }
 .signal-v2-listening__previous { margin-top: 16px; }
 .signal-v2-listening__previous > summary { padding: 8px 0; color: #616161; font-size: 13px; cursor: pointer; }
 .signal-v2-listening__topic { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline dotted; cursor: pointer; }
 .signal-v2-listening__edit { text-align: left !important; background: #fafafa; }
 .signal-v2-listening__edit ul { margin: 8px 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .signal-v2-listening__edit li { padding: 8px; border: 1px solid #ebebeb; border-radius: 8px; background: #fff; }
-.signal-v2-listening__edit button { padding: 4px 8px; border: 1px solid #c9cccf; border-radius: 8px; background: #fff; font-size: 12px; cursor: pointer; }
-.signal-v2-listening__edit button:disabled { opacity: 0.5; cursor: default; }
+/* The button of a whole theme sits in the caption of its table, outside the editing block: it is the same button. */
+.signal-v2-listening__edit button, .signal-v2-listening caption button { padding: 4px 8px; border: 1px solid #c9cccf; border-radius: 8px; background: #fff; font-size: 12px; cursor: pointer; }
+.signal-v2-listening__edit button:disabled, .signal-v2-listening caption button:disabled { opacity: 0.5; cursor: default; }
+.signal-v2-listening caption button { margin-left: 8px; color: inherit; font-weight: 400; }
+/* The reason a person writes before leaving something out: the label and the field the head of the map already has. */
+div.signal-v2-listening__edit label { display: grid; gap: 4px; margin-top: 8px; color: #616161; font-size: 12px; }
+div.signal-v2-listening__edit input { padding: 6px 8px; border: 1px solid #c9cccf; border-radius: 8px; background: #fff; color: #303030; font-size: 13px; }
 .signal-v2-listening__edit select { max-width: 360px; margin: 0 8px; padding: 4px 8px; border: 1px solid #c9cccf; border-radius: 8px; background: #fff; font-size: 13px; }
 
 /* The two per-mention filters of a page: two selects and one line that says what they can be trusted for. */
