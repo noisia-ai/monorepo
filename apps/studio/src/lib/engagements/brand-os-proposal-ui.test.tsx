@@ -21,14 +21,14 @@ const estimate: BrandOsProposalEstimate = {
   limit_micro_usd: 500_000, max_output_tokens: 4_096, model: "claude-sonnet-4-6", revision: 1
 };
 
-type Sent = { body: { category_value?: string; selection?: { category: boolean; topics: string[] } }; path: string };
+type Sent = { body: { category_value?: string; selection?: { category: boolean; stance?: boolean; topics: string[] } }; path: string };
 
 /** Mounts the panel of a brand that has no category and takes it as far as the paid answer. With `applied`, applying is answered with it. */
-async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"], applied?: BrandOsApplyResult) {
+async function proposed(locale: "en-US" | "es-MX", category: Proposal["category"], applied?: BrandOsApplyResult, stance: Proposal["stance"] = null) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   const t = messages.Engagements.proposal;
   const sent: Sent[] = [];
-  const proposal: Proposal = { category, lexicon_terms: [], questions: [], topics: [topic] };
+  const proposal: Proposal = { category, stance, lexicon_terms: [], questions: [], topics: [topic] };
   globalThis.fetch = (async (url: string, init: { body: string }) => {
     const path = url.split("/brand-os-proposal")[1] ?? "";
     sent.push({ body: JSON.parse(init.body), path });
@@ -93,7 +93,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
     const applied = panel.sent.at(-1);
     assert.equal(applied?.path, "/apply");
     assert.equal(applied?.body.category_value, "");
-    assert.deepEqual(applied?.body.selection, { category: false, lexicon_terms: [], questions: [], topics: ["basket"] });
+    assert.deepEqual(applied?.body.selection, { category: false, stance: false, lexicon_terms: [], questions: [], topics: ["basket"] });
     assert.ok(panel.element.querySelector('[role="alert"]')?.textContent?.includes(panel.t.errors.engagement_category_required));
     await panel.close();
   });
@@ -101,7 +101,8 @@ for (const locale of ["es-MX", "en-US"] as const) {
   test(`${locale}: the words that were not saved are named, with the reason`, async () => {
     const panel = await proposed(locale, null, {
       category_applied: true, lexicon_added: 1, lexicon_known: ["crisp fryer"], lexicon_no_room: ["basket", "tray"],
-      questions_added: [], questions_error: null, questions_skipped: [], topics_added: ["basket"], topics_skipped: []
+      questions_added: [], questions_error: null, questions_skipped: [], topics_added: ["basket"], topics_skipped: [],
+      stance_applied: null, stance_kept: false, stance_error: null
     });
     await panel.press(panel.element.querySelector('input[type="checkbox"]'));
     await panel.press(panel.button(panel.t.apply.split("{")[0]));
@@ -111,5 +112,37 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.ok(said.includes(text("wordsKnown", { count: 1, words: "crisp fryer" })), said);
     assert.ok(said.includes(text("wordsNoRoom", { count: 2, words: "basket, tray" })), said);
     await panel.close();
+  });
+}
+
+for (const locale of ["es-MX", "en-US"] as const) {
+  test(`${locale}: the agent's reading of how the subject is talked about is shown with its line, and is sent only when ticked`, async () => {
+    const result: BrandOsApplyResult = { category_applied: false, lexicon_added: 0, lexicon_known: [], lexicon_no_room: [], questions_added: [],
+      questions_error: null, questions_skipped: [], topics_added: [], topics_skipped: [], stance_applied: "position", stance_kept: false, stance_error: null };
+    const panel = await proposed(locale, { ...source, value: "air fryers" }, result, { ...source, kind: "position" });
+    const text = () => panel.element.textContent ?? "";
+    assert.ok(text().includes(panel.t.stance));
+    assert.ok(text().includes(panel.t.stanceKind.position));
+    assert.ok(!text().includes(panel.t.stanceKind.consumption));
+    assert.ok(text().includes(panel.t.stanceHelp));
+    // Second checkbox: the category is the first. Nothing is ticked for the person.
+    const boxes = [...panel.element.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    assert.equal(boxes[1]?.checked, false);
+    await panel.press(boxes[0]);
+    await panel.press(boxes[1]);
+    await panel.press(panel.button(panel.t.apply.split("{")[0]));
+    const applied = panel.sent.find((item) => item.path === "/apply");
+    assert.equal(applied?.body.selection?.stance, true);
+    assert.ok(text().includes(panel.t.stanceApplied));
+    await panel.close();
+
+    // One whose quote is not in the brief can be seen and cannot be ticked. One a person had set is said to stay.
+    const kept = await proposed(locale, { ...source, value: "air fryers" }, { ...result, stance_applied: null, stance_kept: true },
+      { ...source, kind: "position", verified: false });
+    assert.equal([...kept.element.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')][1]?.disabled, true);
+    await kept.press(kept.element.querySelector('input[type="checkbox"]'));
+    await kept.press(kept.button(kept.t.apply.split("{")[0]));
+    assert.ok((kept.element.textContent ?? "").includes(kept.t.stanceKept));
+    await kept.close();
   });
 }

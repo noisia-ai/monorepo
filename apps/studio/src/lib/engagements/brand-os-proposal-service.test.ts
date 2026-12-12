@@ -25,7 +25,8 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
     input_tokens: usage.input_tokens, output_tokens: usage.output_tokens, cost_micro_usd: runs.get(id)!.cost, result: runs.get(id)!.result,
     error_code: null, exceeded_cap: false, web_searches: null, created_at: "2026-12-04T00:00:00.000Z", completed_at: null
   });
-  const saved: { policy?: Parameters<BrandOsProposalDeps["savePolicy"]>[0]; listening?: Parameters<BrandOsProposalDeps["saveListening"]>[0] } = {};
+  const saved: { policy?: Parameters<BrandOsProposalDeps["savePolicy"]>[0]; listening?: Parameters<BrandOsProposalDeps["saveListening"]>[0];
+    stance?: Parameters<BrandOsProposalDeps["saveStance"]>[0] } = {};
   const deps: BrandOsProposalDeps = {
     labels: { field: (key) => key, option: (_field, option) => option, kind: (kind) => kind },
     costLimit: 500_000,
@@ -70,6 +71,7 @@ function harness(overrides: Partial<BrandOsProposalDeps> = {}, state: { approved
     loadPolicy: async () => ({ revision: 4, category: "", candidate_language: "en", interest_threshold: 0.85, lexicon_terms: ["kitchen co"],
       interests: [{ key: "price", name: "Price", definition: "Existing.", active: true }], topics: [] }),
     savePolicy: async (args) => { log.push("savePolicy"); saved.policy = args; },
+    saveStance: async (args) => { log.push("saveStance"); saved.stance = args; return { kept: false }; },
     loadListening: async () => ({ revision: 7, configuration: { questions: [] } }),
     saveListening: async (args) => { log.push("saveListening"); saved.listening = args; },
     ...overrides
@@ -248,7 +250,8 @@ test("applying writes only what was ticked and verified, read from the receipt",
   assert.deepEqual(log, ["savePolicy", "saveListening"]);
   // "Kitchen Co" was already a word of the brand; "Ninja" was not verified; "price" already exists as a topic.
   assert.deepEqual(applied, { category_applied: true, lexicon_added: 0, lexicon_known: ["Kitchen Co"], lexicon_no_room: [],
-    topics_added: ["recalls"], topics_skipped: ["price"], questions_added: ["stance"], questions_skipped: [], questions_error: null });
+    topics_added: ["recalls"], topics_skipped: ["price"], questions_added: ["stance"], questions_skipped: [], questions_error: null,
+    stance_applied: null, stance_kept: false, stance_error: null });
   assert.equal(saved.policy?.expected_revision, 4);
   assert.equal(saved.policy?.category, "Air fryers");
   assert.deepEqual(saved.policy?.lexicon_terms, ["kitchen co"]);
@@ -373,4 +376,54 @@ test("if the questions cannot be saved, the rest stays saved and the reason is g
   await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00001" }, failing.deps);
   const partial = await applyBrandOsProposal({ ...scope, run_id: "key-00001", selection: { category: true, questions: ["stance"] } }, failing.deps);
   assert.deepEqual([partial.category_applied, partial.questions_added, partial.questions_error], [true, [], "listening_lexicon_required"]);
+});
+
+const withStance = (stance: Record<string, unknown>) => ({ callTool: async () => ({ input: { ...toolInput, stance }, usage, stop_reason: "tool_use" }) });
+
+test("how the subject is talked about is written as the agent's proposal, only when ticked, and needs nothing else", async () => {
+  const { deps, log, saved } = harness(withStance({ kind: "position", source_field: "sensitive_topics", quote: "Recalls in 2025" }));
+  const proposed = await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00021" }, deps);
+  assert.deepEqual(proposed.proposal.stance, { kind: "position", source_field: "sensitive_topics", quote: "Recalls in 2025", verified: true });
+  log.length = 0;
+  // Not ticked: nothing about it is written, whatever else is.
+  const without = await applyBrandOsProposal({ ...scope, run_id: "key-00021", selection: { category: true } }, deps);
+  assert.deepEqual([without.stance_applied, without.stance_kept, without.stance_error], [null, false, null]);
+  assert.equal(log.includes("saveStance"), false);
+  // Ticked alone: it is written even though nothing else is, and the settings of the brand are not saved again.
+  log.length = 0;
+  const alone = await applyBrandOsProposal({ ...scope, run_id: "key-00021", selection: { stance: true } }, deps);
+  assert.deepEqual(log, ["saveStance"]);
+  assert.deepEqual(saved.stance, { actor_user_id: "actor", workspace_id: "workspace", stance_kind: "position" });
+  assert.deepEqual([alone.stance_applied, alone.stance_kept, alone.stance_error], ["position", false, null]);
+});
+
+test("a stance whose quote is not in the brief is never written, and one a person had set is said to stay", async () => {
+  const unverified = harness(withStance({ kind: "position", source_field: "sensitive_topics", quote: "People oppose the plant" }));
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00022" }, unverified.deps);
+  unverified.log.length = 0;
+  const refused = await applyBrandOsProposal({ ...scope, run_id: "key-00022", selection: { stance: true } }, unverified.deps);
+  assert.equal(unverified.log.includes("saveStance"), false);
+  assert.equal(refused.stance_applied, null);
+
+  // A kind the study settings do not know is dropped when the answer is read.
+  const unknown = harness(withStance({ kind: "debate", source_field: "sensitive_topics", quote: "Recalls in 2025" }));
+  assert.equal((await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00023" }, unknown.deps)).proposal.stance, null);
+
+  const human = harness({ ...withStance({ kind: "position", source_field: "sensitive_topics", quote: "Recalls in 2025" }),
+    saveStance: async () => ({ kept: true }) });
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00024" }, human.deps);
+  const kept = await applyBrandOsProposal({ ...scope, run_id: "key-00024", selection: { stance: true } }, human.deps);
+  assert.deepEqual([kept.stance_applied, kept.stance_kept, kept.stance_error], [null, true, null]);
+});
+
+test("if the stance cannot be saved, the rest stays saved and the reason is given", async () => {
+  const { deps, log } = harness({ ...withStance({ kind: "position", source_field: "sensitive_topics", quote: "Recalls in 2025" }),
+    saveStance: async () => { throw Object.assign(new Error("study_stance_invalid"), { status: 422 }); } });
+  await runBrandOsProposal({ ...scope, ...shown, idempotency_key: "key-00025" }, deps);
+  log.length = 0;
+  const applied = await applyBrandOsProposal({ ...scope, run_id: "key-00025", selection: { category: true, stance: true, topics: ["recalls"] } }, deps);
+  assert.deepEqual(log, ["savePolicy"]);
+  assert.equal(applied.category_applied, true);
+  assert.deepEqual(applied.topics_added, ["recalls"]);
+  assert.deepEqual([applied.stance_applied, applied.stance_kept, applied.stance_error], [null, false, "study_stance_invalid"]);
 });

@@ -5154,6 +5154,7 @@
       "period": "Mes"
     }
   },
+  "StudyStance": {"label": "Cómo se habla del tema", "kind": {"consumption": "Se consume: es algo que la gente compra, usa o elige", "position": "Se toma postura: es un asunto que la gente apoya o rechaza"}, "note": {"unset": "Nadie lo ha fijado: se lee como algo que se consume.", "agent": "Lo propuso el agente al leer el brief.", "human": "Lo fijó una persona."}, "help": "Los estudios lo usarán para preguntar por impulsos y frenos; lo que ya se contó no cambia. Se guarda al elegir.", "error": "No se pudo guardar. Inténtalo de nuevo."},
   "Studies": {
     "title": "Estudios",
     "body": "Un estudio aplica una metodología a un corte de las mismas menciones que escucha el reporte. No vuelve a importar ni a vectorizar nada.",
@@ -6056,7 +6057,7 @@
       "spent": "Esto costó {cost} ({input} tokens de entrada, {output} de salida).",
       "replayed": "Esta respuesta ya estaba pagada; no se volvió a pedir.",
       "empty": "El agente no encontró en el brief nada que proponer.",
-      "category": "Categoría",
+      "category": "Categoría", "stance": "Cómo se habla del tema", "stanceKind": {"consumption": "Se consume: es algo que la gente compra, usa o elige", "position": "Se toma postura: es un asunto que la gente apoya o rechaza"}, "stanceHelp": "Los estudios lo usarán para preguntar por impulsos y frenos. Se puede cambiar después en la configuración de etiquetado de la marca.", "stanceApplied": "Cómo se habla del tema quedó guardado.", "stanceKept": "Cómo se habla del tema no cambió: una persona ya lo había fijado.", "stanceError": "No se pudo guardar cómo se habla del tema ({reason}).",
       "lexicon": "Palabras que usa la gente",
       "topics": "Tópicos a seguir",
       "questions": "Preguntas para cada mención",
