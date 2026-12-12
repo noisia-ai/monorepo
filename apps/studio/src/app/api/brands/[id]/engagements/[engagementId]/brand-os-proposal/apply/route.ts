@@ -18,7 +18,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     ...access.actor, engagement_id: access.engagementId!, run_id: body.run_id as string,
     category_value: typeof body.category_value === "string" ? body.category_value : null,
     selection: {
-      category: selection.category === true, lexicon_terms: strings(selection.lexicon_terms),
+      category: selection.category === true, stance: selection.stance === true, lexicon_terms: strings(selection.lexicon_terms),
       topics: strings(selection.topics), questions: strings(selection.questions)
     }
   }, await brandOsProposalDeps()));

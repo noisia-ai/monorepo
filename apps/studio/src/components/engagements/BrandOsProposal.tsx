@@ -5,7 +5,7 @@ import { useState } from "react";
 
 import type { BrandOsApplyResult, BrandOsProposalEstimate, BrandOsProposalResult } from "@/lib/engagements/brand-os-proposal-service";
 
-type Selection = { category: boolean; lexicon_terms: string[]; questions: string[]; topics: string[] };
+type Selection = { category: boolean; stance: boolean; lexicon_terms: string[]; questions: string[]; topics: string[] };
 type Busy = null | "estimate" | "run" | "apply";
 
 const KNOWN_ERRORS = [
@@ -29,7 +29,7 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   const [busy, setBusy] = useState<Busy>(null);
   const [estimate, setEstimate] = useState<BrandOsProposalEstimate | null>(null);
   const [result, setResult] = useState<BrandOsProposalResult | null>(null);
-  const [selection, setSelection] = useState<Selection>({ category: false, lexicon_terms: [], topics: [], questions: [] });
+  const [selection, setSelection] = useState<Selection>({ category: false, stance: false, lexicon_terms: [], topics: [], questions: [] });
   const [applied, setApplied] = useState<BrandOsApplyResult | null>(null);
   // Whether the brand has a category, as the estimate found it, and the one the person writes here when it has none.
   const [brandHasCategory, setBrandHasCategory] = useState<boolean | null>(null);
@@ -95,7 +95,7 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
       setApplied(null);
       // Nothing starts ticked. A verified quote says the passage is in the brief, not that the
       // proposal follows from it: the person reads each one and ticks what they agree with.
-      setSelection({ category: false, lexicon_terms: [], topics: [], questions: [] });
+      setSelection({ category: false, stance: false, lexicon_terms: [], topics: [], questions: [] });
       // When the agent proposed a category that can be accepted, the field starts empty: leaving the agent's unticked must
       // not save, unseen, a category nobody chose. Otherwise it starts from what the brand was filed under.
       if (!wroteCategory) setOwnCategory(answer.proposal.category?.verified ? "" : categoryHint);
@@ -121,9 +121,9 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
       {item.verified ? t("from", { field: fieldLabel(item.source_field), quote: item.quote }) : t("unverified")}
     </small>
   );
-  const ticked = (selection.category ? 1 : 0) + selection.lexicon_terms.length + selection.topics.length + selection.questions.length;
+  const ticked = (selection.category ? 1 : 0) + (selection.stance ? 1 : 0) + selection.lexicon_terms.length + selection.topics.length + selection.questions.length;
   const proposal = result?.proposal;
-  const nothing = proposal && !proposal.category && proposal.lexicon_terms.length + proposal.topics.length + proposal.questions.length === 0;
+  const nothing = proposal && !proposal.category && !proposal.stance && proposal.lexicon_terms.length + proposal.topics.length + proposal.questions.length === 0;
   // The brand has no category and the person has not taken one from the agent, because it proposed none, proposed one that
   // cannot be accepted, or proposed one they do not agree with: a quote that checks out says the words are in the brief, not
   // that the category is right. They write it here, where they apply, so what was paid for can always be applied in this panel.
@@ -176,6 +176,20 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
                   onChange={() => setSelection((current) => ({ ...current, category: !current.category }))} type="checkbox" />
                 <span><strong>{proposal.category.value}</strong>{source(proposal.category)}</span>
               </label>
+            </fieldset>
+          ) : null}
+
+          {/* Whether the subject is consumed or is a matter people take a position on. Like everything else here, the
+              agent only proposes it with the line of the brief it read it from, and it is written when a person ticks it. */}
+          {proposal.stance ? (
+            <fieldset className="brief-proposal__group">
+              <legend>{t("stance")}</legend>
+              <label className="brief-proposal__item">
+                <input checked={selection.stance} disabled={!proposal.stance.verified}
+                  onChange={() => setSelection((current) => ({ ...current, stance: !current.stance }))} type="checkbox" />
+                <span><strong>{t(`stanceKind.${proposal.stance.kind}`)}</strong>{source(proposal.stance)}</span>
+              </label>
+              <small className="brief-proposal__source">{t("stanceHelp")}</small>
             </fieldset>
           ) : null}
 
@@ -247,6 +261,9 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
                 {applied && applied.topics_skipped.length + applied.questions_skipped.length > 0 && !applied.questions_error
                   ? ` ${t("skipped", { count: applied.topics_skipped.length + applied.questions_skipped.length })}` : ""}
                 {applied?.questions_error ? ` ${t("questionsError", { reason: applied.questions_error })}` : ""}
+                {applied?.stance_applied ? ` ${t("stanceApplied")}` : ""}
+                {applied?.stance_kept ? ` ${t("stanceKept")}` : ""}
+                {applied?.stance_error ? ` ${t("stanceError", { reason: applied.stance_error })}` : ""}
               </span>
               <button className="admin-button admin-button--primary" disabled={busy !== null || (ticked === 0 && !(writesCategory && ownCategory.trim()))}
                 onClick={() => void apply()} type="button">

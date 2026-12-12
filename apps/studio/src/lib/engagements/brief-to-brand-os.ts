@@ -20,6 +20,13 @@ export const BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS = 6000;
 export const BRIEF_TO_BRAND_OS_TOOL = "propose_brand_os";
 export const BRIEF_TO_BRAND_OS_LIMITS = { lexicon_terms: 40, topics: 12, questions: 6, options: 8, quote: 240, quote_min: 20 } as const;
 
+/**
+ * How people relate to the subject of a brand: they consume it, or they take a position on it. The names are the ones
+ * the study settings store (`@noisia/query-engine`); they are repeated here because this module is also read by the client.
+ */
+export const BRIEF_STANCE_KINDS = ["consumption", "position"] as const;
+export type BriefStanceKind = typeof BRIEF_STANCE_KINDS[number];
+
 const KEY = /^[a-z][a-z0-9_]{0,63}$/u;
 /** Names the listening configuration keeps for itself. */
 const RESERVED_KEYS = new Set(["voice", "promotion", "trigger_barrier"]);
@@ -51,6 +58,7 @@ const SYSTEM = [
   "`lexicon_terms` are words and names people actually type when they talk about that category: the brand, its products, competitors that the brief names, and everyday words for the category. No hashtags, no boolean operators, one term per item.",
   "`topics` are subjects worth following over time. Each has a short name and a definition that says what counts as that topic and what does not.",
   "`questions` are closed questions to ask of every mention, each with two to eight options that do not overlap. Write a definition for every option. Use scope `consumer_category` when the question only makes sense for a consumer talking about the category, and `all` otherwise. Only write a question when the brief asks something that can be answered mention by mention.",
+  "`stance` says how people relate to what the brief is about. It is `consumption` when it is something people buy, use or choose: a product, a service, a brand. It is `position` when it is a public matter that people support or oppose and nobody consumes: an industry, a project, a policy, an infrastructure, a cause. Propose it only when a line of the brief shows which one it is, and quote that line. When the brief does not show it, leave `stance` out: a brand is read as `consumption` unless someone says otherwise.",
   "Keys are lowercase snake_case, start with a letter, and are unique across topics and questions. Do not use the keys voice, promotion or trigger_barrier.",
   "Write names, definitions and question texts in the language the brief is written in.",
   "Answer only by calling the tool. Do not write anything outside the tool call."
@@ -63,7 +71,7 @@ const sourced = {
 
 const TOOL = {
   name: BRIEF_TO_BRAND_OS_TOOL,
-  description: "Proposes the category, the lexicon, the topics and the questions for the brand's listening setup, each tied to a line of the brief.",
+  description: "Proposes the category, the stance, the lexicon, the topics and the questions for the brand's listening setup, each tied to a line of the brief.",
   input_schema: {
     type: "object",
     additionalProperties: false,
@@ -72,6 +80,10 @@ const TOOL = {
       category: {
         type: "object", additionalProperties: false, required: ["value", "source_field", "quote"],
         properties: { value: { type: "string" }, ...sourced }
+      },
+      stance: {
+        type: "object", additionalProperties: false, required: ["kind", "source_field", "quote"],
+        properties: { kind: { type: "string", enum: [...BRIEF_STANCE_KINDS] }, ...sourced }
       },
       lexicon_terms: {
         type: "array",
@@ -128,6 +140,8 @@ export function briefToBrandOsRequestDigest(request: BriefToBrandOsRequest) {
 type Source = { quote: string; source_field: string; verified: boolean };
 export type BrandOsProposal = {
   category: (Source & { value: string }) | null;
+  /** Whether the subject is consumed or is a matter people take a position on. Absent in proposals made before the agent was asked. */
+  stance?: (Source & { kind: BriefStanceKind }) | null;
   lexicon_terms: Array<Source & { term: string }>;
   questions: Array<Source & { key: string; options: Array<{ definition: string; key: string }>; scope: "all" | "consumer_category"; text: string }>;
   topics: Array<Source & { definition: string; key: string; name: string }>;
@@ -172,6 +186,11 @@ export function parseBrandOsProposal(input: unknown, lines: BriefLine[]): BrandO
   const categorySource = rawCategory ? source(rawCategory) : null;
   const category = categoryValue && categorySource ? { value: categoryValue, ...categorySource } : null;
 
+  const rawStance = record(root.stance);
+  const stanceKind = rawStance ? BRIEF_STANCE_KINDS.find((kind) => kind === rawStance.kind) ?? null : null;
+  const stanceSource = rawStance ? source(rawStance) : null;
+  const stance = stanceKind && stanceSource ? { kind: stanceKind, ...stanceSource } : null;
+
   const seenTerms = new Set<string>();
   const lexicon_terms = list(root.lexicon_terms).flatMap((raw) => {
     const item = record(raw), term = item ? text(item.term, 200) : null, from = item ? source(item) : null;
@@ -206,15 +225,15 @@ export function parseBrandOsProposal(input: unknown, lines: BriefLine[]): BrandO
     return key ? [{ key, text: question, scope, options, ...from }] : [];
   }).slice(0, BRIEF_TO_BRAND_OS_LIMITS.questions);
 
-  return { category, lexicon_terms, topics, questions };
+  return { category, stance, lexicon_terms, topics, questions };
 }
 
 /** Whether there is anything a person could accept. */
 export function brandOsProposalIsEmpty(proposal: BrandOsProposal) {
-  return !proposal.category && proposal.lexicon_terms.length + proposal.topics.length + proposal.questions.length === 0;
+  return !proposal.category && !proposal.stance && proposal.lexicon_terms.length + proposal.topics.length + proposal.questions.length === 0;
 }
 
-export type BrandOsSelection = { category?: boolean; lexicon_terms?: string[]; questions?: string[]; topics?: string[] };
+export type BrandOsSelection = { category?: boolean; stance?: boolean; lexicon_terms?: string[]; questions?: string[]; topics?: string[] };
 
 /**
  * What a person accepted, read back from the stored proposal. Only verified
@@ -225,6 +244,7 @@ export function selectFromBrandOsProposal(proposal: BrandOsProposal, selection: 
   const terms = wanted(selection.lexicon_terms), topics = wanted(selection.topics), questions = wanted(selection.questions);
   return {
     category: selection.category === true && proposal.category?.verified ? proposal.category.value : null,
+    stance: selection.stance === true && proposal.stance?.verified ? proposal.stance.kind : null,
     lexicon_terms: proposal.lexicon_terms.filter((item) => item.verified && terms.has(item.term)).map((item) => item.term),
     topics: proposal.topics.filter((item) => item.verified && topics.has(item.key)),
     questions: proposal.questions.filter((item) => item.verified && questions.has(item.key))

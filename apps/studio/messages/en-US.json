@@ -5154,6 +5154,7 @@
       "period": "Month"
     }
   },
+  "StudyStance": {"label": "How people talk about the subject", "kind": {"consumption": "It is consumed: something people buy, use or choose", "position": "People take a position: a matter they support or oppose"}, "note": {"unset": "Nobody has set it: it is read as something people consume.", "agent": "The agent proposed it when it read the brief.", "human": "A person set it."}, "help": "Studies will use it to ask about pulls and brakes; what was already counted does not change. It is saved when chosen.", "error": "It could not be saved. Try again."},
   "Studies": {
     "title": "Studies",
     "body": "A study applies a methodology to a cut of the same mentions the report listens to. Nothing is imported or embedded again.",
@@ -6056,7 +6057,7 @@
       "spent": "This cost {cost} ({input} tokens in, {output} out).",
       "replayed": "This answer was already paid for; it was not asked again.",
       "empty": "The agent found nothing in the brief to propose.",
-      "category": "Category",
+      "category": "Category", "stance": "How people talk about the subject", "stanceKind": {"consumption": "It is consumed: something people buy, use or choose", "position": "People take a position: a matter they support or oppose"}, "stanceHelp": "Studies will use it to ask about pulls and brakes. It can be changed later in the brand's labeling settings.", "stanceApplied": "How people talk about the subject was saved.", "stanceKept": "How people talk about the subject did not change: a person had already set it.", "stanceError": "How people talk about the subject could not be saved ({reason}).",
       "lexicon": "Words people use",
       "topics": "Topics to follow",
       "questions": "Questions for every mention",

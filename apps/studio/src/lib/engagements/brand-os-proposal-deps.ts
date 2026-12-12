@@ -1,7 +1,7 @@
 import {
   BRAND_INTAKE_AGENT_MAX_CAP_MICRO_USD_V1, brandIntakeAgentCapMicroUsdV1, completeBrandIntakeAgentRunV1, failBrandIntakeAgentRunV1,
   getMassLabelingStudyPolicyV1, getSignalListeningStateV1, loadBrandEngagementV1, loadBrandIntakeAgentRunV1, reserveBrandIntakeAgentRunV1,
-  saveSignalListeningQuestionsV1, updateMassLabelingStudyPolicyV1
+  saveSignalListeningQuestionsV1, setSignalStudyStanceV1, updateMassLabelingStudyPolicyV1
 } from "@noisia/db";
 import { getTranslations } from "next-intl/server";
 
@@ -53,6 +53,8 @@ export async function brandOsProposalDeps(): Promise<BrandOsProposalDeps> {
     loadRun: (args) => loadBrandIntakeAgentRunV1({ database: pool, ...args }),
     loadPolicy: (args) => getMassLabelingStudyPolicyV1({ database: pool, ...args }),
     savePolicy: (args) => updateMassLabelingStudyPolicyV1({ database: pool, ...args }),
+    // The agent proposes; a person who already chose is not overwritten, and the writer says so with `kept`.
+    saveStance: (args) => setSignalStudyStanceV1({ database: pool, ...args, provenance: "agent" }),
     loadListening: (args) => getSignalListeningStateV1({ database: pool, ...args }),
     saveListening: (args) => saveSignalListeningQuestionsV1({ database: pool, ...args, provenance: "agent" })
   };
