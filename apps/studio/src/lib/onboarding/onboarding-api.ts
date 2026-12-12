@@ -1,11 +1,12 @@
-import { appendBrandOnboardingEventsV1, BrandOnboardingError, readBrandOnboardingConversationV1 } from "@noisia/db";
+import { appendBrandOnboardingEventsV1, BrandOnboardingError, existingOnboardingBrandSlugV1, readBrandOnboardingConversationV1 } from "@noisia/db";
 
 import { forbidden, unauthorized } from "@/lib/api/responses";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
+import { slugify } from "@/lib/slug";
 import { pool } from "@/lib/db";
 import { APP_NEW_BRAND_PATH, appSessionAudience } from "@/lib/navigation/app-navigation";
 import { createBrandForActorV1 } from "@/lib/data-os/brand-creation-service";
-import { onboardingBrandCreationOutcome, onboardingBrandCreationRequest } from "@/lib/onboarding/brand-payload";
+import { createOnboardingBrand } from "@/lib/onboarding/brand-payload";
 import { OnboardingActionError, type OnboardingDeps } from "@/lib/onboarding/conversation-service";
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
@@ -31,6 +32,10 @@ export async function onboardingActor(params?: Promise<{ conversationId: string 
   return { actor: { actor_user_id: session.appUser.id }, appUser: session.appUser, conversationId: conversationId?.toLowerCase() } as const;
 }
 
+class ExistingOnboardingBrand extends Error {
+  constructor(readonly slug: string) { super("brand_already_exists"); }
+}
+
 type AppUser = Parameters<typeof createBrandForActorV1>[1];
 
 /** The database and the creation of a brand, as the conversation's service asks for them. */
@@ -39,12 +44,21 @@ export const onboardingDeps = (appUser: AppUser): OnboardingDeps => ({
   append: (args) => appendBrandOnboardingEventsV1({ database: pool, ...args }),
   // The one service that creates every brand, asked as the creation form asks it: it authorizes this person again,
   // checks every value with its own schema and ties the conversation to the brand in its transaction.
-  createBrand: async (args) => {
+  createBrand: (args) => createOnboardingBrand(args.conversation_id, args.sheet, async (body) => {
     const response = await createBrandForActorV1(new Request("http://studio.internal/api/brands", { method: "POST",
-      headers: { "content-type": "application/json", "Idempotency-Key": args.conversation_id },
-      body: JSON.stringify(onboardingBrandCreationRequest(args.conversation_id, args.sheet)) }), appUser);
-    return onboardingBrandCreationOutcome(response.status, await response.json().catch(() => null));
-  }
+      headers: { "content-type": "application/json", "Idempotency-Key": args.conversation_id }, body: JSON.stringify(body) }), appUser);
+    const result = await response.json().catch(() => null);
+    if (response.status === 409 && result?.error === "duplicate_brand" && typeof body.slug === "string") {
+      // The failed transaction has rolled back, including any organization upsert.
+      const existing = await existingOnboardingBrandSlugV1(pool, {
+        actor_user_id: appUser.id, conversation_id: args.conversation_id, slug: body.slug,
+        organization_id: typeof body.organization_id === "string" ? body.organization_id : null,
+        organization_slug: typeof body.organization_name === "string" ? slugify(body.organization_name) : null
+      });
+      if (existing) throw new ExistingOnboardingBrand(existing);
+    }
+    return { status: response.status, body: result };
+  })
 });
 
 /** Runs the work and answers as JSON; a refusal of the conversation or of what a person sent comes back as its response. */
@@ -52,6 +66,8 @@ export async function onboardingResponse<T>(work: () => Promise<T>, status = 200
   try {
     return Response.json({ data: await work() }, { status, headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
+    if (error instanceof ExistingOnboardingBrand) return Response.json(
+      { error: "brand_already_exists", existing_slug: error.slug }, { status: 409, headers: { "Cache-Control": "private, no-store" } });
     if (error instanceof OnboardingActionError) return Response.json({ error: error.code, ...(error.issues ? { details: { fields: error.issues } } : {}) }, { status: error.status });
     if (error instanceof BrandOnboardingError) return Response.json({ error: error.code }, { status: error.status });
     throw error;

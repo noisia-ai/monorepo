@@ -403,7 +403,15 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
     if (err instanceof BrandCreationIdempotencyConflict) {
       return Response.json({ error: "idempotency_conflict", message: "La clave idempotente ya corresponde a otra creación de marca." }, { status: 409 });
     }
-    if (isUniqueViolation(err)) {
+    // Drizzle may wrap the PostgreSQL error. Only a slug constraint permits
+    // the onboarding conversation to try another spelling.
+    const cause = err instanceof Error ? err.cause : null;
+    const violation = isUniqueViolation(err) ? err : isUniqueViolation(cause) ? cause : null;
+    if (violation) {
+      if (onboarding.conversation_id && violation.constraint !== "brands_slug_unique"
+          && violation.constraint !== "uq_brands_org_slug") {
+        return Response.json({ error: "creation_conflict" }, { status: 409 });
+      }
       return Response.json(
         {
           error: "duplicate_brand",
@@ -940,6 +948,6 @@ function compact(value: string, maxLength = 240) {
   return clean.length > maxLength ? `${clean.slice(0, maxLength - 3)}...` : clean;
 }
 
-function isUniqueViolation(error: unknown) {
+function isUniqueViolation(error: unknown): error is { code: "23505"; constraint?: string } {
   return typeof error === "object" && error !== null && "code" in error && error.code === "23505";
 }

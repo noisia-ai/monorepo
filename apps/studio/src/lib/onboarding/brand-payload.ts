@@ -42,6 +42,30 @@ export function onboardingBrandCreationRequest(conversation_id: string, sheet: B
   };
 }
 
+/** How many slugs are tried for a brand whose slug nobody wrote: the name's, then the name's with -2, -3… */
+export const ONBOARDING_SLUG_ATTEMPTS = 6;
+const SLUG_MAX = 80;
+
+/**
+ * Asks for the brand of a conversation. Nobody is asked for a slug: it is made from the name, and when another brand
+ * already has it the next one is tried (name-2, name-3…). The brand this conversation already made under a later slug
+ * is found again the same way, so asking twice still creates one brand. A slug a person wrote is theirs: it is asked
+ * for as written, and a clash is told to them. It can be changed afterwards in the brand's context.
+ */
+export async function createOnboardingBrand(conversation_id: string, sheet: BrandOnboardingSheetV1,
+  send: (body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>): Promise<{ brand_id: string; slug: string; name: string }> {
+  const request = onboardingBrandCreationRequest(conversation_id, sheet);
+  const written = typeof sheet.slug?.value === "string" && sheet.slug.value.trim() !== "";
+  const base = typeof request.slug === "string" ? request.slug : "";
+  for (let attempt = 1; ; attempt += 1) {
+    const suffix = attempt === 1 ? "" : `-${attempt}`;
+    const answer = await send(suffix ? { ...request, slug: `${base.slice(0, SLUG_MAX - suffix.length).replace(/-+$/u, "")}${suffix}` } : request);
+    const code = answer.body && typeof answer.body === "object" ? (answer.body as { error?: unknown }).error : null;
+    const taken = answer.status === 409 && (code === "duplicate_brand" || code === "idempotency_conflict");
+    if (!taken || written || !base || attempt >= ONBOARDING_SLUG_ATTEMPTS) return onboardingBrandCreationOutcome(answer.status, answer.body);
+  }
+}
+
 /**
  * What creating a brand answered, as the conversation takes it: the brand, or the refusal with the fields it is about.
  * The creation service answers a validation problem by the path of each field; those are the sheet's own keys.

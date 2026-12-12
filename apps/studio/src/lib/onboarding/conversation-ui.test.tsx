@@ -270,3 +270,28 @@ test("the conversation brings no look of its own: every piece is the interface s
   // Its own block of styles is gone from the product's stylesheets.
   for (const sheet of ["workspace-shell.css", "globals.css"]) assert.doesNotMatch(await readFile(new URL(`../../app/${sheet}`, import.meta.url), "utf8"), /\.onboarding/u, sheet);
 });
+
+for (const [locale, notice, label] of [
+  ["es-MX", "Esta marca ya existe", "Abrir marca"],
+  ["en-US", "This brand already exists", "Open brand"]
+] as const) {
+  test(locale + ": a local duplicate opens the existing brand and keeps the card editable", async () => {
+    answers(
+      () => Response.json({ error: "brand_already_exists", existing_slug: "taller-nube-2" }, { status: 409 }),
+      () => Response.json({ error: "brand_already_exists", existing_slug: "//untrusted.invalid" }, { status: 409 })
+    );
+    const page = await mount(createElement(OnboardingConversation, { classicHref: "/classic", initial: {
+      conversation: conversation({ last_seq: 4 }), events: [identity, event(2, "person", "form_sent", { form_id: "identity" }), context]
+    } }), locale);
+    try {
+      await submit(page.element.querySelector("form"));
+      assert.equal(page.text().includes(notice), true);
+      const link = page.element.querySelector('a[href="/brands/taller-nube-2/settings/brand-context"]');
+      assert.equal(link?.textContent?.trim(), label);
+      assert.equal(page.element.querySelectorAll("form").length, 1);
+      await submit(page.element.querySelector("form"));
+      assert.equal(page.element.querySelector('a[href*="taller-nube"],a[href*="untrusted"]'), null);
+      assert.equal(calls.length, 2);
+    } finally { await page.close(); }
+  });
+}
