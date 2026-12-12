@@ -12,7 +12,9 @@ export function readsConsumerSignalV1(user: { primaryRole: string; userType: str
  * and what was found in it, never a count of what was processed. So for them the answer leaves the server without:
  * - the consumers' signal box;
  * - how many mentions were classified, put in a topic, left out or still pending, and how many are in each group of the
- *   map (`coverage`, `membership_population`, `interpretation_coverage`, and the daily count of mentions in a topic).
+ *   map (`coverage`, `membership_population`, `interpretation_coverage`, and the daily count of mentions in a topic);
+ * - which run of the engine the map came from (`source_engine_execution_id`). `generation_id` stays: it is the one
+ *   the pages navigate with.
  * A figure of what was analysed is not a figure of the conversation, whether or not a screen draws it.
  *
  * The answer keeps its shape, as an answer for a brand that was never classified has it: the counts are there and
@@ -22,7 +24,8 @@ export function readsConsumerSignalV1(user: { primaryRole: string; userType: str
  */
 export function overviewForReaderV1<T extends object | null>(overview: T, team: boolean): T {
   if (team || !overview) return overview;
-  if (!(["consumer_indicators", "coverage", "membership_population", "monitoring", "interpretation_coverage", "series"] as const).some(key => key in overview)) return overview;
+  if (!(["consumer_indicators", "coverage", "membership_population", "monitoring", "interpretation_coverage", "series",
+    "source_engine_execution_id"] as const).some(key => key in overview)) return overview;
   const rest = { ...overview } as Record<string, unknown>;
   delete rest.consumer_indicators;
   if (rest.monitoring && typeof rest.monitoring === "object") {
@@ -53,6 +56,8 @@ export function overviewForReaderV1<T extends object | null>(overview: T, team: 
   }
   delete rest.membership_population;
   if ("interpretation_coverage" in rest) rest.interpretation_coverage = null;
+  // As a brand never classified has it: the field is there and empty.
+  if ("source_engine_execution_id" in rest) rest.source_engine_execution_id = null;
   if (Array.isArray(rest.series)) {
     rest.series = rest.series.map(point => point && typeof point === "object" && "assigned_unique" in point ? { ...point, assigned_unique: null } : point);
   }
