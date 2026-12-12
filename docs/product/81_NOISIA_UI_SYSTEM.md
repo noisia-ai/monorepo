@@ -110,7 +110,7 @@ Una sola fuente, en `packages/ui-tokens/tokens.json`, de la que salen las variab
 
 | Familia | Valores provisionales |
 |---|---|
-| Superficies | lienzo `#ffffff`, trabajo `#f4f4f4`, suave `#fafafa`, línea `#eeeeee`, línea fuerte `#dadada` |
+| Superficies | lienzo `#ffffff`, trabajo `#f4f4f4`, suave `#fafafa`, relleno `#ebebeb` (lo que se rellena sobre el fondo de trabajo: interruptor, pestañas, mensaje del agente), línea `#eeeeee`, línea fuerte `#dadada` |
 | Texto | tinta `#0a0a0a`, texto `#2b2b2b`, secundario `#6d6d6d`, tenue `#999999` |
 | Sentido | teal `#008a8a` (texto `#007a7a`, suave `#e6f7f7`), coral `#e2543c` (suave `#fdece8`), verde `#008f66`, peligro `#b42318` |
 | Letra | Google Sans 400, 500 y 700. Tamaños 13, 15, 17 y 20 px. En celular los campos usan 16 px para que el teléfono no acerque la vista |
@@ -195,9 +195,15 @@ El fundador las elige viendo las opciones en la página viva. Mientras tanto se 
 3. **Fondo de trabajo.** Recomendado: gris muy suave con hojas blancas. Alternativa: todo blanco, como el sitio.
 4. **Barra superior.** Oscura, como hoy, o clara, como el sitio. Sin recomendación todavía: conviene verlas.
 5. **Íconos.** El producto usa Phosphor; el sitio y los estudios usan Iconoir. Recomendado: pasar el producto a Iconoir, a través de un único componente de ícono, para que el cambio ocurra en un solo lugar.
-6. **Letra.** El producto usa Product Sans; el sitio, Google Sans. Recomendado: la del sitio. Falta confirmar su licencia de distribución antes de producción.
+6. **Letra.** El producto usa Product Sans; el sitio, Google Sans. Recomendado: la del sitio. **Licencia verificada el 12 de diciembre de 2026:** Google Sans se publica bajo la SIL Open Font License 1.1 («Copyright 2025 The Google Sans Project Authors», `github.com/googlefonts/googlesans`), que permite usarla y distribuirla con el producto; sus archivos van en `apps/studio/public/fonts/` junto con el texto de la licencia (`GoogleSans-OFL.txt`). Product Sans no tiene licencia abierta, así que cambiar a la del sitio también cierra esa duda.
 
 Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packages/ui-tokens`; los componentes, en `components/ui/` con prefijo `ui-`; la segunda guardia falla desde el primer día; las tres guardias corren en la integración continua.
+
+## Lo construido
+
+- **Primera entrega:** los valores (`packages/ui-tokens/tokens.json` y su generador), la hoja de estilos del sistema, y las piezas botón, botón de ícono, ícono, campo, texto, texto largo, interruptor, pastilla «+», etiqueta, hoja, sección, propiedades, pestañas, mensaje, paso y aviso; la página viva en `/studio/ui` con cuatro elecciones lado a lado (radios, botón principal, fondo y letra); y las tres guardias. Al congelarse había 6,780 reglas en seis hojas de estilo fuera del sistema y 1,052 controles crudos en 125 archivos: esos números sólo pueden bajar.
+- La lista, el buscador con lista y la lista de fichas siguen siendo los controles del formulario actual; entran al sistema en la entrega que rehace el alta conversacional.
+- El ícono dibuja por ahora el juego que el producto ya trae; pasar a Iconoir es un cambio de ese único componente y necesita agregar la dependencia.
 
 ## Fuentes
 
