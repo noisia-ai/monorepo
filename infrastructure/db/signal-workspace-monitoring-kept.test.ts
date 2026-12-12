@@ -26,7 +26,7 @@ test("a kept row says the kind of brand and the rule its trigger and barrier wer
 test("a kept row is served only for the same map, segment, kind of brand, rule and rights, to a reader the server checked", () => {
   // The read: the map, the segment, the brand, its kind, the rule its two sides are read with and the rights of today
   // are in the condition. A row kept for other rights, or for another reading, is not there to serve.
-  assert.ok(flat(source).includes("FROM signal_workspace_monitoring_aggregates kept WHERE map_id=$1::uuid AND conversation_segment=$2 AND workspace_id=$3::uuid "
+  assert.ok(flat(source).includes("FROM signal_workspace_monitoring_aggregates WHERE map_id=$1::uuid AND conversation_segment=$2 AND workspace_id=$3::uuid "
     + "AND stance_kind=$4 AND direction_rule=$5 AND rights_digest=$6`"));
   assert.ok(flat(source).includes("[state.map_id, ctx.filters.conversation_segment ?? \"all\", args.workspace_id, state.stance_kind, state.direction_rule, state.rights])).rows[0];"));
   // It is reached only after the reader's right to see the brand was checked, and only for the page's surface.
@@ -38,7 +38,9 @@ test("a kept row is served only for the same map, segment, kind of brand, rule a
   assert.equal((source.match(/"none_the_server_itself"\)/gu) ?? []).length, 1);
   assert.match(source, /const ctx = await context\(client, reader, "none_the_server_itself"\);/u);
   // Nothing of a reader is kept: the digest of a scope is put back for each one.
-  assert.match(source, /payload: monitoringForReader\(await monitoringWithin\(client, reader, ctx\), ""\)/u);
+  assert.match(source, /payload: \{ \.\.\.monitoringForReader\(await monitoringWithin\(client, reader, ctx\), ""\), kept_state \}/u);
+  // What the view says of itself for the server stays on the server: it is taken out of whatever a reader is given.
+  assert.match(source, /const \{ kept_state: _kept_state, \.\.\.kept \} = payload as/u);
   assert.match(source, /const kept = monitoringForReader\(row\.payload, massScopeDigest\(args, ctx, state\.rights\)\);/u);
 });
 
@@ -47,12 +49,15 @@ test("when only what the view was computed from moved, the kept view is served s
   // Computed from exactly what there is now: it is the page, and says nothing more.
   assert.match(kept, /if \(row\.state_key === state\.key\) return kept;/u);
   // Otherwise it is served only while the step that keeps the views is keeping up, and it says so and since when.
-  assert.match(kept, /return row\.recent \? \{ \.\.\.kept, kept_view: \{ updating: true, computed_at: row\.computed_at \} \} : null;/u);
-  assert.ok(flat(kept).includes("computed_at>=now()-interval '${SIGNAL_MONITORING_KEPT_WHILE_UPDATING_V1}' AND NOT EXISTS("));
+  assert.match(kept, /return row\.recent && same_decisions \? \{ \.\.\.kept, kept_view: \{ updating: true, computed_at: row\.computed_at \} \} : null;/u);
+  assert.ok(flat(kept).includes("computed_at>=now()-interval '${SIGNAL_MONITORING_KEPT_WHILE_UPDATING_V1}' recent FROM signal_workspace_monitoring_aggregates"));
   // Never across a decision of a person about a mention: the view shows conversations with their text, and one taken
-  // out after the view began to be computed may be among them. The visit computes, and what was decided is seen at once.
-  assert.ok(flat(kept).includes("AND NOT EXISTS(SELECT 1 FROM signal_mention_governance_events decided WHERE decided.workspace_id=$3::uuid "
-    + "AND decided.created_at>=kept.computed_at-make_interval(secs=>kept.compute_ms/1000.0)) recent FROM signal_workspace_monitoring_aggregates kept"));
+  // out since it was computed may be among them. The view says which decisions it was computed with, and they are
+  // compared with the ones there are; a view kept before it said so is served only when there are none.
+  assert.match(kept, /const with_decisions = row\.payload\.kept_state\?\.mention_decisions \?\? \{ events: 0, last: null \};/u);
+  assert.match(kept, /const same_decisions = with_decisions\.events === state\.decided\.events && with_decisions\.last === state\.decided\.last;/u);
+  assert.match(source, /const kept_state: KeptState = \{ mention_decisions: state\.decided \};/u);
+  assert.equal(/created_at>=kept\.computed_at/u.test(source), false, "no clock is compared: a decision and a view may be written in one transaction");
   // That age is the one at which the step computes a view again whatever happened.
   assert.equal(SIGNAL_MONITORING_KEPT_WHILE_UPDATING_V1, "6 hours");
   assert.ok(SIGNAL_MONITORING_AGGREGATES_BEHIND_SQL_V1.includes("kept.computed_at<now()-interval '6 hours'"));

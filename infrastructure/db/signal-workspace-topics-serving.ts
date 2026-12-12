@@ -1213,11 +1213,15 @@ async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
     attributes, position_answers,
     // What `undetermined` means in the default view: a row kept under another rule is not this one.
     focus_rule: SIGNAL_MENTION_FOCUS_RULE_V1, ...(decided.events ? { mention_decisions: decided } : {}) });
-  return { map_id: map.id, key, rights, ...rule };
+  return { map_id: map.id, key, rights, decided, ...rule };
 }
+/** What a kept view says of itself beside the page: the decisions of people about single mentions it was computed
+ * with. It is kept with the view and never leaves the server. */
+type KeptState = { mention_decisions: { events: number; last: string | null } };
+type KeptPayload = SignalWorkspaceOverviewV1 & { kept_state?: KeptState };
 /** A kept answer with what belongs to one reader put back: the digest of their scope, in the two places that carry it. */
-function monitoringForReader(payload: SignalWorkspaceOverviewV1, scope_digest: string): SignalWorkspaceOverviewV1 {
-  const kept = payload as SignalWorkspaceTopicsOverviewV1;
+function monitoringForReader(payload: KeptPayload, scope_digest: string): SignalWorkspaceOverviewV1 {
+  const { kept_state: _kept_state, ...kept } = payload as SignalWorkspaceTopicsOverviewV1 & { kept_state?: KeptState };
   return { ...kept, scope_digest, ...(kept.monitoring ? { monitoring: { ...kept.monitoring, scope_digest } } : {}) };
 }
 /** How long a kept view may be served after what it was computed from moved. It is the age at which the step that
@@ -1238,25 +1242,28 @@ export const SIGNAL_MONITORING_KEPT_WHILE_UPDATING_V1 = "6 hours";
  * is not there to serve. Nor a view the step has not confirmed for longer than it takes to compute every view again.
  *
  * Nor across a decision of a person about a mention. The view shows conversations with their text; a mention somebody
- * took out after the view began to be computed may be one of them, so the visit computes the page, as it did before
- * any view was kept: what a person decided is seen at once.
+ * took out since the view was computed may be one of them, so the visit computes the page, as it did before any view
+ * was kept: what a person decided is seen at once. The view says which decisions it was computed with, and that is
+ * compared with the ones there are: no clock is.
  */
 async function keptMonitoring(client: PoolClient, args: Args, ctx: Context): Promise<SignalWorkspaceOverviewV1 | null> {
   if (!monitoringDefaultView(args, ctx)) return null;
   // Before the table exists there is nothing kept: the page is computed.
   if (!(await client.query<{ ready: boolean }>("SELECT to_regclass('signal_workspace_monitoring_aggregates') IS NOT NULL ready")).rows[0]?.ready) return null;
   const state = await monitoringState(client, args, ctx);
-  const row = (await client.query<{ payload: SignalWorkspaceOverviewV1; state_key: string; computed_at: string; recent: boolean }>(
+  const row = (await client.query<{ payload: KeptPayload; state_key: string; computed_at: string; recent: boolean }>(
     `SELECT payload,state_key,to_char(computed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') computed_at,
-      computed_at>=now()-interval '${SIGNAL_MONITORING_KEPT_WHILE_UPDATING_V1}' AND NOT EXISTS(SELECT 1 FROM signal_mention_governance_events decided
-        WHERE decided.workspace_id=$3::uuid AND decided.created_at>=kept.computed_at-make_interval(secs=>kept.compute_ms/1000.0)) recent
-    FROM signal_workspace_monitoring_aggregates kept
+      computed_at>=now()-interval '${SIGNAL_MONITORING_KEPT_WHILE_UPDATING_V1}' recent FROM signal_workspace_monitoring_aggregates
     WHERE map_id=$1::uuid AND conversation_segment=$2 AND workspace_id=$3::uuid AND stance_kind=$4 AND direction_rule=$5 AND rights_digest=$6`,
     [state.map_id, ctx.filters.conversation_segment ?? "all", args.workspace_id, state.stance_kind, state.direction_rule, state.rights])).rows[0];
   if (!row) return null;
   const kept = monitoringForReader(row.payload, massScopeDigest(args, ctx, state.rights));
   if (row.state_key === state.key) return kept;
-  return row.recent ? { ...kept, kept_view: { updating: true, computed_at: row.computed_at } } : null;
+  // A view kept before this was said of it was computed with whatever decisions there were; it is served only when
+  // there are none.
+  const with_decisions = row.payload.kept_state?.mention_decisions ?? { events: 0, last: null };
+  const same_decisions = with_decisions.events === state.decided.events && with_decisions.last === state.decided.last;
+  return row.recent && same_decisions ? { ...kept, kept_view: { updating: true, computed_at: row.computed_at } } : null;
 }
 /** The reader of a kept view while it is computed: nobody. The digest of a scope is never kept, so no id of a person is. */
 const NO_READER = "00000000-0000-0000-0000-000000000000";
@@ -1286,7 +1293,8 @@ export async function refreshSignalWorkspaceMonitoringAggregateV1(args: { databa
     if (kept && kept.state_key === state.key && kept.rights_digest === state.rights && kept.stance_kind === state.stance_kind && kept.direction_rule === state.direction_rule) {
       return { state, payload: null };
     }
-    return { state, payload: monitoringForReader(await monitoringWithin(client, reader, ctx), "") };
+    const kept_state: KeptState = { mention_decisions: state.decided };
+    return { state, payload: { ...monitoringForReader(await monitoringWithin(client, reader, ctx), ""), kept_state } };
   });
   if (!computed) return { workspace_id: args.workspace_id, conversation_segment: args.conversation_segment, map_id: null, computed: false, kept: false };
   const { state, payload } = computed;
