@@ -6206,5 +6206,12 @@
       "empty": "Todavía ningún estudio arrancó de este brief.",
       "item": "Estudio {id} · revisión {revision}"
     }
+  },
+  "Onboarding": {
+    "fields": {
+      "organization_id": "Organización existente",
+      "status": "Estado",
+      "primary_brand_manager_user_id": "Responsable de la marca"
+    }
   }
 }

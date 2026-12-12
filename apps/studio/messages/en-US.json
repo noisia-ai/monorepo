@@ -6206,5 +6206,12 @@
       "empty": "No study has started from this brief yet.",
       "item": "Study {id} · revision {revision}"
     }
+  },
+  "Onboarding": {
+    "fields": {
+      "organization_id": "Existing organization",
+      "status": "Status",
+      "primary_brand_manager_user_id": "Brand manager"
+    }
   }
 }
