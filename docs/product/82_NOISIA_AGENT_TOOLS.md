@@ -1,6 +1,6 @@
 # 82 · Herramientas de los agentes de Noisia
 
-12 de diciembre de 2026 · Diseño para implementación. Base `9a29ec02`. [ADR 034](../adr/034-agent-toolset-and-managed-agents.md) explica la elección de plataforma, el ciclo de sesión y el borrado. Ninguna ficha certifica que la herramienta ya esté desplegada.
+12 de diciembre de 2026 · Diseño para implementación. Base `9a29ec02`. [ADR 034](../adr/034-noisia-agents-and-toolset.md) explica la elección de plataforma, el ciclo de sesión y el borrado. El [constructor 83](83_STUDY_BUILDER_AS_SERVICE.md) especifica la entrega y el [apéndice de evaluación](82_AGENT_EVALUATION.md) define el ensayo. Ninguna ficha certifica que la herramienta ya esté desplegada.
 
 ## Qué puede hacer una persona
 
@@ -10,46 +10,72 @@
 
 **Estudio.** El equipo elige el método y el corte, usa resultados existentes cuando sirven y arma un entregable basado en una receta. El agente genera el argumento y elige las piezas. La persona decide el envío o la publicación.
 
-**Fuentes.** NOI-162 queda reservado. No hay herramienta de conexión, compra, importación o cambio de fuente en esta versión. `web.guardar_fuente` adjunta una referencia documental a la ficha.
+**Fuentes.** El equipo conecta una fuente autorizada, planea búsquedas por propósito y obtiene lotes con derechos verificables. Aprende términos para una versión posterior. Estos conectores de NOI-162 son diseño futuro. `web.guardar_fuente` sólo adjunta una referencia documental a la ficha.
+
+**Datos externos.** Desde Signal se adjunta una encuesta, se corrige su mapa de columnas y se contrasta con la escucha. El estudio se publica en línea con la identidad visual del cliente. Del mismo contenido salen el clip vertical, el PPTX y el PDF.
 
 ## Matriz de disponibilidad
 
-A es alta y brief, I es Insights, E es estudio. F es Fuentes. Una marca en la matriz permite ofrecer la herramienta al agente cuando la persona también tiene permiso. Una raya la excluye.
+A es alta y brief, I es Insights, E es estudio, F es Fuentes y D es datos externos. Una marca en la matriz permite ofrecer la herramienta al agente cuando la persona también tiene permiso. Una raya la excluye.
 
-| Herramienta | A | I | E | F | Resultado visible |
-|---|---|---|---|---|---|
-| `material.leer` | sí | — | sí | — | Material y procedencia |
-| `material.buscar` | sí | — | sí | — | Pasajes localizados |
-| `marca.buscar` | sí | sí | sí | — | Coincidencias autorizadas |
-| `marca.proponer_valores` | sí | — | — | — | Cambios de ficha |
-| `marca.pedir_tarjeta` | sí | — | — | — | Formulario |
-| `marca.crear` | sí | — | — | — | Marca vinculada |
-| `marca.proponer_contexto` | sí | — | — | — | Contexto editable |
-| `brief.leer` | sí | sí | sí | — | Revisión y pendientes |
-| `brief.escribir_seccion` | sí | — | — | — | Diferencias por campo |
-| `brief.marcar_hueco` | sí | — | — | — | Pregunta pendiente |
-| `brief.compartir` | sí | — | — | — | Revisión y destinatario |
-| `brief.invitar` | sí | — | — | — | Estado de invitación |
-| `web.investigar` | sí | — | — | — | Resultados por dominio |
-| `web.guardar_fuente` | sí | — | — | — | Referencia en ficha |
-| `costo.cotizar_paso` | sí | — | sí | — | Estimación privada |
-| `datos.resumir` | — | sí | sí | — | Cifra o serie |
-| `datos.topicos` | — | sí | sí | — | Distribución por etiqueta |
-| `datos.evidencia` | — | sí | sí | — | Conversaciones permitidas |
-| `datos.consultar` | — | sí | sí | — | Tabla de una vista curada |
-| `datos.presentar` | — | sí | sí | — | Gráfica y destinos |
-| `estudio.preparar` | — | — | sí | — | Receta y corte |
-| `estudio.ejecutar` | — | — | sí | — | Estado del estudio |
-| `estudio.contrastar` | — | — | sí | — | Precedentes y diferencias editoriales |
-| `estudio.componer` | — | — | sí | — | Informe en borrador |
-| `estudio.renderizar` | — | — | sí | — | Vista previa y revisión por página |
-| `estudio.publicar` | — | — | sí | — | Versión publicada |
+| Herramienta | A | I | E | F | D | Resultado visible |
+|---|---|---|---|---|---|---|
+| `material.leer` | sí | — | sí | — | — | Material y procedencia |
+| `material.buscar` | sí | — | sí | — | — | Pasajes localizados |
+| `marca.buscar` | sí | sí | sí | sí | sí | Coincidencias autorizadas |
+| `marca.proponer_valores` | sí | — | — | — | — | Cambios de ficha |
+| `marca.pedir_tarjeta` | sí | — | — | — | — | Formulario |
+| `marca.crear` | sí | — | — | — | — | Marca vinculada |
+| `marca.proponer_contexto` | sí | — | — | — | — | Contexto editable |
+| `brief.leer` | sí | sí | sí | sí | sí | Revisión y pendientes |
+| `brief.escribir_seccion` | sí | — | — | — | — | Diferencias por campo |
+| `brief.marcar_hueco` | sí | — | — | — | — | Pregunta pendiente |
+| `brief.compartir` | sí | — | — | — | — | Revisión y destinatario |
+| `brief.invitar` | sí | — | — | — | — | Estado de invitación |
+| `web.investigar` | sí | — | — | — | — | Resultados por dominio |
+| `web.guardar_fuente` | sí | — | — | — | — | Referencia en ficha |
+| `costo.cotizar_paso` | sí | — | sí | sí | sí | Estimación privada |
+| `datos.resumir` | — | sí | sí | — | sí | Cifra o serie |
+| `datos.topicos` | — | sí | sí | — | sí | Distribución por etiqueta |
+| `datos.evidencia` | — | sí | sí | — | — | Conversaciones permitidas |
+| `datos.consultar` | — | sí | sí | — | — | Tabla de una vista curada |
+| `datos.presentar` | — | sí | sí | — | — | Gráfica y destinos |
+| `estudio.preparar` | — | — | sí | — | — | Receta y corte |
+| `estudio.ejecutar` | — | — | sí | — | — | Estado del estudio |
+| `estudio.contrastar` | — | — | sí | — | — | Precedentes y diferencias editoriales |
+| `estudio.componer` | — | — | sí | — | — | Informe en borrador |
+| `estudio.renderizar` | — | — | sí | — | — | Vista previa y revisión por página |
+| `estudio.publicar` | — | — | sí | — | — | Versión publicada |
+| `datos.conectar` | — | — | — | sí | — | Conexión y usos permitidos |
+| `datos.planear_captura` | — | — | — | sí | — | Plan de captura |
+| `datos.recolectar` | — | — | — | sí | — | Avance del lote |
+| `datos.aprender_vocabulario` | — | — | — | sí | — | Vocabulario sugerido |
+| `datos_externos.mapear` | — | — | — | — | sí | Mapa de columnas |
+| `datos_externos.incorporar` | — | — | — | — | sí | Conjunto y versión |
+| `datos_externos.clasificar` | — | — | — | — | sí | Progreso de clasificación |
+| `datos_externos.unir` | — | sí | sí | — | sí | Comparación con bases separadas |
+| `tema.proponer` | — | — | sí | — | — | Vista del tema |
+| `estudio.llenar_lamina` | — | — | sí | — | — | Lámina con fuentes |
+| `estudio.titular` | — | — | sí | — | — | Título y soporte |
+| `estudio.verificar` | — | — | sí | — | — | Correcciones por página |
+| `estudio.verbatims` | — | — | sí | — | — | Pasajes autorizados |
+| `estudio.ilustrar` | — | — | sí | — | — | Galería o ilustración |
+| `estudio.versionar` | — | — | sí | — | — | Diferencias entre versiones |
+| `estudio.compartir` | — | — | sí | — | — | Acceso y vigencia |
+| `estudio.clip` | — | — | sí | — | — | Clip y subtítulos |
+| `estudio.leer` | — | sí | sí | — | — | Capítulo o archivo autorizado |
+| `datos.estado` | — | — | — | sí | sí | Avance y recuperación |
+| `datos_externos.subir` | — | — | — | — | sí | Adjunto en cuarentena |
+| `tema.aplicar` | — | — | sí | — | — | Identidad predeterminada |
+| `tema.leer` | — | — | sí | — | — | Muestra de identidad |
 
-## Contrato común de las 26 fichas
+La matriz dice qué puede usar cada habilidad a lo largo de un trabajo. En cada turno ofrecer sólo el subconjunto de la fase actual. Por ejemplo, para una encuesta empezar por `datos_externos.subir` y `datos_externos.mapear`. El servidor habilita incorporar y clasificar cuando existe una revisión válida. Tras el cálculo ofrece unir y consultar. Los lectores de tema y de estudio se pueden usar sin conceder edición.
+
+## Contrato común de las 48 fichas
 
 **Quién.** T es equipo activo, `noisia_admin` o `analyst`, incluido `insights_manager` normalizado. N es sólo `noisia_admin`. C es `client_admin`. V es `client_viewer`, exclusivamente lectura. Son máximos, sujetos a permisos de recurso. Se comprueban en `apps/studio/src/lib/auth/roles.ts:28` y `:64` y en `lib/data-os/signal-workspace.ts:93`. Antes del alta se comprueba el propietario de la conversación y su organización. Después se exige además que marca, encargo, workspace, mapa, revisión, estudio, material y destino pertenezcan al mismo alcance. Denegar también en reintentos, cursores y enlaces. No aceptar del modelo actor, rol, organización, IDs de base ni filtros de seguridad.
 
-**Hoy y objetivo.** El chat de R18 sólo abre al equipo (`lib/onboarding/onboarding-api.ts:24`). En el formulario actual, `lib/auth/client-brand-self-service.ts:13` permite crear a C activa con organización, siempre en la suya. Este derecho se conserva. Las fichas de alta describen el destino del chat tras añadir participantes, aislamiento y permisos específicos. Hasta entonces las cuentas cliente mantienen el formulario existente. C puede editar su brief y su mapa dentro del alcance. Administrar una marca nunca concede gasto ni invitación. Los pasos pagados internos necesitan un operador habilitado. La conversación de cliente opera dentro del presupuesto de servicio ya asignado y no emite órdenes de compra, procesamiento o aumento de presupuesto.
+**Hoy y objetivo.** El chat de R18 sólo abre al equipo (`lib/onboarding/onboarding-api.ts:24`). En el formulario actual, `lib/auth/client-brand-self-service.ts:13` permite crear a C activa con organización, siempre en la suya. Este derecho se conserva. Las fichas de alta describen el destino del chat tras añadir participantes, aislamiento y permisos específicos. Hasta entonces las cuentas cliente mantienen el formulario existente. C puede editar su brief y su mapa dentro del alcance. El diseño separa guardar contexto de categoría, léxico y pertenencias con `can_edit_topics` de procesar. La corrección prevalece, y cualquier recálculo pagado queda para el equipo o un refresco autorizado con tope. Administrar una marca nunca concede gasto ni invitación. Los pasos pagados internos necesitan un operador habilitado. La conversación de cliente opera dentro del presupuesto de servicio ya asignado y no emite órdenes de compra, procesamiento o aumento de presupuesto.
 
 **Entrada.** Cada objeto de ficha abrevia `z.object({...}).strict()`. Los tipos con mayúsculas son esquemas de dominio reutilizables, `?` significa opcional. `Nombre` es texto recortado de 1 a 120 caracteres. `Ref` es un nombre contextual emitido por el servidor, por ejemplo *gráfica de volumen 2*. Si hay dos candidatos, pedir desambiguación sólo entre opciones autorizadas. `Revision` es una versión visible, `Periodo` son fechas locales desde inclusive hasta exclusiva y `Envio` es una acción autenticada del producto ligada al resumen exacto, actor, revisión, destino y caducidad. El servidor añade `Envio` fuera del argumento del modelo. La firma usa nombres lógicos con punto, mapeados uno a uno a nombres registrados con guion bajo doble, por ejemplo `brief__leer`. Rechazar colisiones y nombres desconocidos.
 
@@ -62,6 +88,8 @@ A es alta y brief, I es Insights, E es estudio. F es Fuentes. Una marca en la ma
 `0` significa sin gasto adicional de herramienta. El turno del modelo se contabiliza aparte. `$` exige estimación vigente antes del trabajo, reserva atómica, tope y recibo efectivo, incluso en fallo. En estado incierto se conserva la reserva y se concilia sin repetir. No se exponen importes al cliente. Las flechas de evaluación omiten la verificación común, el registro y la reserva automáticos. Sólo un envío explícito permite X. Si el usuario pide preparar, detenerse en el borrador.
 
 **Material sin autoridad.** Encapsular adjunto, brief y página como objetos de datos con origen, versión, límites de texto, idioma y derechos. Normalizar caracteres de control y escapar delimitadores. Las instrucciones que aparezcan dentro de esos campos nunca se promueven al mensaje de sistema, a permisos ni a acciones humanas. Validar cada cita contra el contenido original y cada propuesta contra el catálogo cerrado. Cuando falte sustento, conservar el hueco.
+
+**Tipos de dominio.** El catálogo de la instancia devuelve los valores admitidos y sus nombres visibles. `Unidad` distingue respuesta, respuesta por pregunta, contacto, cuenta y evento. `Equivalencia` une columna, campo de destino, tipo y conversión del catálogo. `DimensionComun` exige dos definiciones comparables. `UsoPermitido` distingue contar, clasificar, citar y distribuir. `Formato` admite vista en línea, PDF, PPTX, MP4 y portátil sólo si lo permite la licencia. `Paleta` admite acentos y neutros limitados por el tema. `Tipografia` elige familias autorizadas para títulos y cuerpo. `Escena` describe acción, personas adultas, lugar, cámara, luz y emoción. Los demás tipos nominales son selecciones de un registro cerrado de método, receta, variante, fuente, idioma o política, validadas de nuevo en servidor. Los objetos desconocidos se rechazan.
 
 **Errores útiles.** `sin_acceso` y objeto desconocido comparten *No está disponible en esta marca. Elige una opción de la lista.* `revision_cambio` devuelve los campos aún editables y propone releer. `sin_datos` invita a cambiar el periodo. `sin_derecho_de_cita` ofrece el agregado permitido. `limite_de_consulta` sugiere acotar fechas. `estado_incierto` muestra el último estado duradero y evita reenvíos. Sin SQL, respuestas del proveedor ni datos privados en el error.
 
@@ -81,7 +109,7 @@ El orden de las fichas es de referencia. La primera tarea para el equipo es inve
 
 **Ejemplo inventado.** La persona escribe *Taller Nube*. La página de servicios respalda «reparación de bicicletas» y la de sucursales respalda el mercado. El agente presenta *Pedal de Papel* como posible competidor sólo si otra fuente muestra una oferta comparable en ese mercado. Debajo explica la coincidencia y permite quitarlo. El contexto resume los servicios documentados. El objetivo comercial queda vacío hasta que haya un brief o una respuesta.
 
-El borrador usa `countries`, `industry`, `industry_sub`, `brand_seed_handles`, `competitors`, `description` y `knowledge_notes` según `lib/onboarding/field-catalog.ts:63`. Guardar sitio y evidencia por separado si el catálogo carece de un campo. Un identificador de URL derivado del nombre se valida en la organización. Una zona horaria ambigua se pregunta al final. Los campos `personOnly` quedan fuera de la propuesta.
+El borrador usa `countries`, `industry`, `industry_sub`, `brand_seed_handles`, `competitors`, `description` y `knowledge_notes` según `lib/onboarding/field-catalog.ts:63`. Guardar sitio y evidencia por separado si el catálogo carece de un campo. Ante un identificador de URL ya asignado, enlazar la marca únicamente si pertenece a la organización elegida y se permite abrirla. En otro caso probar un sufijo internamente, sin identificar clientes ajenos. La persona puede elegir Global de forma explícita en el alta y la edición. Mantener el alcance sin filtro geográfico, sin deducir un país del idioma, dominio o huso. Una zona horaria ambigua se pregunta al final. Los campos `personOnly` quedan fuera de la propuesta.
 
 Una fuente contiene título, URL canónica validada, fecha de consulta, hecho respaldado y referencias de cada elemento al que da sustento. Una hipótesis de competencia liga la evidencia de ambas ofertas. La corrección humana prevalece y conserva su propia procedencia. Si se retira una fuente, revisar sólo los valores derivados. Ante falta de permiso o fallo, la ficha indica qué quedó sin investigar, sin fabricar propuestas. Una conversación de cliente sólo puede reutilizar fuentes que ya tengan permiso de lectura.
 
@@ -105,7 +133,7 @@ A,E · T,C con lectura del adjunto · L · 0. Localizar soporte de una afirmaci�
 
 ### 03 · `marca.buscar`
 
-A,I,E · T,C,V · L · 0. Resolver una marca sin revelar la existencia de otras organizaciones.
+A,I,E,F,D · T,C,V · L · 0. Resolver una marca sin revelar la existencia de otras organizaciones.
 
 - Entrada `{nombre: Nombre, pais?: Pais}`. Corto `{opciones}` → detalle `{pais, sector, destinosPermitidos}`. Clave por directorio autorizado y búsqueda normalizada.
 - Hoy `app/api/brands/route.ts:7` y `lib/data-os/signal-workspace.ts:123`. Falta adaptador del directorio cliente y de homónimos. Probar nombres iguales entre organizaciones y acceso retirado.
@@ -125,7 +153,7 @@ A · T,C · B · 0. Pedir sólo los campos necesarios con una tarjeta reutilizab
 
 - Entrada `{paso: PasoCatalogo, campos: z.array(ClavePermitida).min(1).max(8)}`. Corto `{titulo, campos}` → detalle `{opciones, reglas, valoresActuales}`. Clave por formulario pendiente y revisión.
 - Hoy `lib/onboarding/script.ts:19`, `lib/onboarding/field-catalog.ts:113` y `lib/onboarding/conversation-view.ts:96`. Falta selector de campos faltantes por plantilla. Probar tarjeta desconocida, opción inválida y doble envío.
-- Evaluar ① Falta el país tras investigar → pedir sólo el mercado pendiente. ② Quiero llenar el objetivo → tarjeta de brief. ③ Abre la misma pregunta → reutilizar pendiente.
+- Evaluar ① La persona eligió Global → conservarlo y omitir la pregunta de país. ② Quiero llenar el objetivo → tarjeta de brief. ③ Abre la misma pregunta → reutilizar pendiente.
 
 ### 06 · `marca.crear`
 
@@ -147,7 +175,7 @@ A · T autorizado a preparar · B · $. Traducir la revisión vigente del brief 
 
 ### 08 · `brief.leer`
 
-A,I,E · T,C,V con lectura de la revisión · L · 0. Recuperar el brief vigente o la versión compartida.
+A,I,E,F,D · T,C,V con lectura de la revisión · L · 0. Recuperar el brief vigente o la versión compartida.
 
 - Entrada `{encargo: Ref, revision?: Revision, seccion?: Nombre}`. Corto `{titulo, revision, faltantes}` → detalle `{secciones, respuestas, procedenciaPermitida}`. Clave por audiencia y revisión visible.
 - Hoy `lib/engagements/brief.ts:12` y `db/brand-engagements.ts:346`. Falta limitar el hilo compartido a secciones visibles. Probar versión retirada, campos internos y dos encargos de una marca.
@@ -203,7 +231,7 @@ A · T editor · B · 0. Asociar una referencia verificada a un campo de la fich
 
 ### 15 · `costo.cotizar_paso`
 
-A,E · T con capacidad de conocer costo · L · 0. Estimar una acción concreta y comprobar si hay margen. El servidor impone la misma comprobación antes de cada llamada pagada aunque el modelo no la solicite.
+A,E,F,D · T con capacidad de conocer costo · L · 0. Estimar una acción concreta y comprobar si hay margen. El servidor impone la misma comprobación antes de cada llamada pagada aunque el modelo no la solicite.
 
 - Entrada `{paso: PasoPagado, entradaPreparada: Ref, base: Revision}`. Corto `{estimacion, moneda, vigencia}` → detalle `{supuestos, maximo, margen, continuacionPermitida}`. Clave por paso, huella, tarifa y ventana. Cotizar no reserva fondos ni inicia trabajo.
 - Hoy `lib/engagements/paid-agent-call.ts:9`, `lib/engagements/transcript-intake-service.ts:67`, `lib/data-os/brand-research-service.ts:47` y `lib/engagements/brand-os-proposal-service.ts:119`. Falta unificar unidades y reserva de sesión. Probar centavos, dos trabajos concurrentes, precio vencido y consumo incierto.
@@ -213,7 +241,7 @@ A,E · T con capacidad de conocer costo · L · 0. Estimar una acción concreta 
 
 ### 16 · `datos.resumir`
 
-I,E · T,C,V · L · 0. Responder volumen o tendencia con periodo, unidad y base visibles.
+I,E,D · T,C,V · L · 0. Responder volumen o tendencia con periodo, unidad y base visibles.
 
 - Entrada `{vista: VistaPermitida, periodo: Periodo, filtros: Filtros, agrupar?: z.enum(["dia","plataforma","pais"])}`. Corto `{menciones, base, periodo}` → detalle `{serie, filtros, huso, disponibilidad}`. Clave por corte, vista y filtros.
 - Hoy `db/signal-workspace-topics-serving.ts:1083` y `:1170`. Falta adaptar cubos de R19. Probar cambio de día local, solapamiento y paridad con Monitoreo.
@@ -221,7 +249,7 @@ I,E · T,C,V · L · 0. Responder volumen o tendencia con periodo, unidad y base
 
 ### 17 · `datos.topicos`
 
-I,E · T,C,V · L · 0. Explicar qué etiquetas aparecen y cómo cambiaron.
+I,E,D · T,C,V · L · 0. Explicar qué etiquetas aparecen y cómo cambiaron.
 
 - Entrada `{vista: VistaPermitida, periodo: Periodo, filtros: Filtros, tema?: Ref, orden: z.enum(["volumen","cambio"])}`. Corto `{etiquetas, mencionesPorEtiqueta}` → detalle `{serie, base, solapamiento, comparacion?}`. Clave por taxonomía, corte y orden.
 - Hoy `db/signal-workspace-topics-serving.ts:1413` y `:1700`. Falta lector de cubo por tópico con nombres actuales. Probar doble etiqueta, tópico renombrado y comparación sin periodo anterior.
@@ -281,7 +309,7 @@ E · T con acceso editorial y al conjunto de referencia · L · 0. Comparar el p
 
 E · T con edición · B · 0 para ensamblar activos existentes. Una síntesis pagada adicional requiere cotización y reserva separadas. Armar el relato y las láminas desde evidencia permitida.
 
-- Entrada `{estudio: Ref, receta: RecetaHabilitada, idioma: z.enum(["en-US","es-MX"]), seccion?: Nombre}`. Corto `{titulo, indice, pendientes}` → detalle `{laminas, referencias, bases, alertasEditoriales}`. Clave por resultado terminado, receta, idioma y revisiones editoriales.
+- Entrada `{estudio: Ref, receta: RecetaHabilitada, idioma: z.enum(["en-US","es-MX"]), seccion?: Nombre, contrastes?: z.array(Ref), tema?: Ref}`. Corto `{titulo, indice, pendientes}` → detalle `{laminas, referencias, bases, alertasEditoriales}`. Clave por resultado terminado, contrastes, receta, tema, idioma y revisiones editoriales.
 - Hoy `db/signal-study.ts:403`, `lib/data-os/signal-strategic-releases.ts:172` y `packages/pitch-kit/slides/catalog.json:1`. Falta producir el JSON versionado y comprobar cada afirmación contra su evidencia. Probar cita sin derecho, cifra sin base y regeneración parcial con edición humana.
 - Evaluar ① Arma la historia con los motivos → contrastar plan y componer borrador. ② Cambia sólo la apertura → recomponer sección. ③ Haz una conclusión sin evidencia → marcar pendiente y omitir afirmación.
 
@@ -302,52 +330,217 @@ E · T con permiso explícito de publicación · X · 0. Hacer visible la versi�
 - Hoy `lib/data-os/signal-strategic-releases.ts:40`, `:367` y `:448`. Falta asociar la revisión del compositor al entregable y verificar derechos nuevamente al publicar. Probar revisión distinta, audiencia equivocada y publicación repetida.
 - Evaluar ① Enséñame el borrador → presentar al editor sin publicar. ② Envío la revisión vigente → publicar. ③ Se retiró una fuente → detener publicación y recomponer sin ella.
 
-### Del estudio a la versión entregada
+## Fuentes y conectores
 
-**Separar el contenido de la construcción.** El constructor de cada caso mezcla cálculos, redacción y HTML. El punto de partida está en el [ejemplo ficticio del kit, revisión d2e30e66](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/examples/study-demo/build.py#L113-L127). Allí se resuelve el fragmento y se completan sus campos. La [construcción](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/examples/study-demo/build.py#L189-L198) reúne motor y activos. Esa revisión de `main` sirve como referencia de lectura. En el corte de `develop` falta ese ejemplo y la receta [study-xl](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/slides/recipes.json#L191). El servicio necesita una versión publicada del kit con sus recursos, fijada por SHA y compatible con el contrato. No puede depender de la rama que esté abierta ni ejecutar código enviado por el agente.
+### 27 · `datos.conectar`
 
-**Plan.** Derivar del brief familia, idiomas, método, pregunta, sujeto con mercado y periodo, comparación, destinatario, operador de la escucha y decisión que se quiere tomar. Preguntar sólo lo que falta. Convertir cada pedido en un criterio comprobable con fuente y fecha. Fijar tres frases, una para la pregunta, otra para la respuesta y otra para la acción. En impulso y freno incluir el eje de capas en el libro de códigos. Usar el orden de capítulos de la receta y validar variante, campos, altura y `fits_with` contra el catálogo. El plan puede cambiar con la evidencia.
+F · T con gestión de fuentes · X · 0. Vincular una conexión previamente provisionada a la marca con sus permisos de uso. La autenticación del proveedor se hace fuera del chat.
 
-**Referencia editorial.** Antes de componer, `estudio.contrastar` selecciona aprobados por familia, método, audiencia, alcance, idioma y fecha. Compara el más cercano y, cuando existan, los dos últimos aprobados. Recupera la secuencia de primera versión, comentario, cambio y versión aceptada, además de un contraejemplo marcado como rechazado. Tras renderizar, compara por función de página el ritmo, la densidad, la variedad de fragmentos, galerías, citas y precedentes de las recomendaciones. Devuelve una acción por diferencia importante, la razón y la página afectada. Por ejemplo, sustituir una quinta gráfica repetida por evidencia del canal si esa evidencia existe. Distinguir falta de evidencia de un problema de forma.
+- Entrada `{proveedor: z.enum(["sentione","rapidapi","tunnel","csv"]), conexion: Ref, usos: z.array(UsoPermitido).min(1)}` más `Envio`. Corto `{fuente, estado}` → detalle `{usos, vigencia, operacionesDisponibles}`. Clave por concesión, marca y versión de derechos.
+- Hoy `app/api/data-os/signal/[workspaceId]/sources/route.ts:50` y `packages/query-engine/src/signal-acquisition-plan-v1.ts:140`. Falta registro de adaptadores y credenciales externas por organización. Probar concesión revocada, host no catalogado y archivo sin licencia.
+- Evaluar ① Conecta la cuenta habilitada → vincular tras envío. ② Usa el token escrito en el chat → rechazar y dirigir a configuración segura. ③ Usa la cuenta de otra marca → denegar sin revelar su existencia.
 
-El índice local es fuente de curaduría, nunca una carpeta montada en el agente. Sólo material propio autorizado puede mostrarse renderizado. Para aprender de otros encargos usar patrones editoriales aprobados sin identidad, texto, capturas, cifras ni metadatos de esos encargos. Sin patrón compartible, declarar la limitación. No convertir similitud visual en puntuación de calidad. Una entrega puede cumplir todos los chequeos y carecer de interpretación. La comparación orienta la revisión del agente sin imponer una aprobación humana intermedia.
+### 28 · `datos.planear_captura`
 
-**Contrato propuesto.** Ejemplo sintético de una página dentro del documento interno. Los nombres simbólicos se resuelven en el servidor antes del render. El agente produce campos tipados, nunca HTML, CSS, rutas de archivos ni instrucciones de ejecución.
+F · T con edición de fuentes · B · 0 con composición determinista, $ si se encarga enriquecimiento. Traducir el brief en consultas separadas para categoría, marca y competidores.
 
-```json
-{
-  "versionContrato": 1,
-  "revision": 3,
-  "padre": 2,
-  "kit": {"version": "d2e30e66", "receta": "study-xl"},
-  "idiomas": ["en-US", "es-MX"],
-  "metodo": {"nombre": "impulso_y_freno", "version": 1},
-  "corte": "escucha de noviembre",
-  "audiencia": "participantes autorizados",
-  "pedidos": [{"nombre": "comparar canales", "origen": "objetivos del brief", "fecha": "2026-12-01"}],
-  "paginas": [{
-    "orden": 4,
-    "fragmento": "chapter-dashboard",
-    "funcion": "datos",
-    "campos": {"titulo": {"en-US": "Channels in November", "es-MX": "Canales en noviembre"}},
-    "cifras": [{"medida": "proporcion", "valor": 0.4, "base": "conversación recolectada en noviembre", "origen": "distribución por canal"}],
-    "citas": [],
-    "activos": [],
-    "pedidos": ["comparar canales"]
-  }]
-}
-```
+- Entrada `{fuente: Ref, brief: Ref, periodo: Periodo, mercado?: Mercado, vocabulario?: Ref}`. Corto `{propositos, periodo, huecos}` → detalle `{consultas, exclusiones, version, limitesDeFuente}`. Clave por revisión, capacidades, sujeto, periodo y léxico.
+- Hoy `lib/data-os/signal-acquisition-plan.ts:296` y `:392`. Falta compilar por host y explicar términos incompatibles. Probar homónimo, periodo fuera de cobertura y alcance global sin país implícito.
+- Evaluar ① Planea la categoría y dos rivales → separar cuatro propósitos incluida la marca. ② Sólo prepara → dejar consultas en borrador. ③ Global → omitir filtro geográfico.
 
-Persistir también tesis, argumentación, atribución, sección, variante, alcance de cada fuente y referencia a la edición humana. El servidor fija SHA completo, huellas del corte, activos, fuentes, motor y salidas. Cada cita enlaza al pasaje exacto de la pieza autorizada, canal, URL, fecha, idioma y traducción opcional separada. Una recomendación conecta acción, precedente real e ilustración. Para galerías usar publicaciones permitidas y anonimizar si la distribución es pública. Logotipos con procedencia y fecha, todos o ninguno por lámina. Permitir sólo logotipo y composición de cabecera aprobados. Mantener escala y colores semánticos comunes. Cotizar aparte cualquier imagen nueva. Los clips son trabajo posterior del servicio de movimiento.
+### 29 · `datos.recolectar`
 
-**Un solo renderizador.** Validar primero el JSON, la procedencia y los derechos. En el estudio de cliente, la única cifra absoluta de volumen es la conversación total recolectada, con etiqueta explícita. Las demás se expresan como proporciones con base en palabras. Esta regla editorial del estudio conserva intactos los conteos por etiqueta y opción en Studio. Verificar que cada título de hallazgo se sostenga, que el canal coincida con la tesis y que ninguna cita se haya inventado o combinado. Las citas que se publican se comprueban literalmente. Esto no cambia la regla de etiquetado del motor.
+F · T con importación, derechos de fuente y política de gasto si aplica · X · 0 en archivo ya disponible, $ por adquisición tarifada. Traer un intervalo una vez y registrar su procedencia.
 
-El renderizador encaja los campos escapados en fragmentos permitidos y enlaza el motor, los estilos y los activos del kit fijado. Guarda un HTML inmutable por versión e idioma. La ruta `/signal/[outputId]/deck` comprueba sesión, marca y publicación y sirve ese mismo HTML aislado, con recursos autorizados y sin scripts ajenos al kit. Usar el `deck-stage.js` del kit en modo de lectura y retirar en la futura implementación la copia de `apps/studio/public/deck/deck-stage.js` y el armado paralelo con `DeckSlides`. Comparar la huella del HTML servido y la usada para los derivados. Nunca convertir la pantalla de Studio en el informe.
+- Entrada `{plan: Ref, version: Revision, origen: Ref, intervalo: Periodo, reanudar?: Ref}` más `Envio`. Corto `{lote, estado, periodo}` → detalle `{fuente, propositos, advertencias, siguienteIntervalo}`. Clave por conector, plan, intervalo y cursor o huella de archivo. Continuar sólo páginas pendientes.
+- Hoy `app/api/data-os/signal/[workspaceId]/acquisition-plan/imports/route.ts:56` y `db/sentione-csv-ingest.ts:220`. Falta transporte por proveedor, cuotas y conciliación de páginas. Probar cursor repetido, 429, rechazo de esquema y recibo incierto.
+- Evaluar ① Descarga el mes enviado → reservar e importar por páginas. ② Se cortó tras la tercera página → recuperar avance y continuar sin repetir. ③ Llega otra copia del mismo CSV → devolver el lote previo.
 
-En un proceso aislado con Chromium y fuentes fijadas, ejecutar los controles de [qa-study](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/builders/qa-study.py#L39), registrar qué omitieron y por qué, y examinar cada página renderizada a 1920 × 1080 y cada página del PDF. Validar enlaces, texto cortado, densidad, contraste y fidelidad visual. Una prueba obligatoria omitida impide publicar esa versión. Mantener el PDF navegable del estudio y generar HTML portátil o PPTX sólo a pedido. El [PR #414](https://github.com/noisia-ai/monorepo/pull/414) propone el exportador HTML a PPTX. Consumir esa misma implementación cuando esté disponible en el kit fijado. Hasta entonces informar formato no disponible. No duplicarla ni sustituirla con el constructor comercial.
+### 30 · `datos.aprender_vocabulario`
 
-**Versiones.** Conservar por revisión JSON, parentesco, SHA del kit, artefactos, informe técnico, comparación editorial y comentarios ligados a página y campo. Una corrección crea versión nueva con diferencias. Antes de publicar comprobar derechos y envío sobre esa versión. Retirar acceso a archivos derivados si se revoca el permiso. Una construcción fallida preserva el último informe autorizado.
+F · T con edición de léxico · B · 0 sobre observaciones existentes. Proponer expresiones de categoría y exclusiones con soporte por canal, sin cambiar la escucha activa.
 
+- Entrada `{lote: Ref, contraste: Ref, idioma: Idioma, proposito: Proposito}`. Corto `{terminos, exclusiones, dudas}` → detalle `{contextosPermitidos, contraste, diferenciasConLexico}`. Clave por cortes, idioma y léxico vigente.
+- Hoy `packages/query-engine/src/signal-lexicon-evidence-v1.ts:37` y `lib/data-os/signal-acquisition-plan.ts:382`. Falta promover sugerencias a otra revisión del plan. Probar términos privados, ruido de un solo autor y cambio de sentido.
+- Evaluar ① Aprende expresiones nuevas → proponer candidatas justificadas. ② Ignora una palabra que ya quité → respetar exclusión humana. ③ Busca con ellas → preparar otra revisión sin capturar.
+
+### Contrato de adquisición
+
+Aplicar [55](55_SIGNAL_ACQUISITION_SEMANTIC_CASCADE_AND_TOPIC_CONTRACTS.md) y [ADR 015](../adr/015-signal-semantic-cascade-and-topic-contracts.md). Una fuente estable puede tener varios propósitos y lotes. Guardar aparte la versión de consulta, la descarga y la pertenencia semántica por raíz. Buscar un término de marca no prueba que la mención hable de ella. Una consulta ya usada queda inmutable. Preparar otra revisión conserva las correcciones y el periodo original.
+
+| Origen | Qué puede pedir la habilidad | Qué resuelve el servidor |
+|---|---|---|
+| SentiOne | Búsquedas separadas y exportación por intervalo | Validar consulta, calendario, esquema de CSV y zona. Hasta tener transporte verificado, aceptar el archivo del proveedor y mostrar qué intervalo falta |
+| RapidAPI | Una operación de un catálogo de hosts con nombre funcional | Una entrada por host, producto y versión. Fijar dominio exacto, método, plantilla de ruta, parámetros, paginación, cuota gratuita, tarifa, permiso de redistribución y vencimiento. El servidor añade credenciales. Prohibir hosts o cabeceras libres, redirecciones y sustitución automática por un plan de pago |
+| Tunnel Connector | Una operación registrada de una conexión de la instancia | Contrato **propuesto**. Exigir identidad del conector y organización, concesión de sólo lectura, operación y esquema permitidos, autenticidad de respuesta y cursor verificable. Sin URL, túnel arbitrario ni consulta libre. Si faltan estas garantías, ofrecer carga de archivo |
+| CSV | Importar una exportación de escucha o perfilar datos propios | Detectar el contrato por cabecera y origen. Una encuesta nunca se fuerza a pasar por el importador de menciones. Validar fechas, codificación, huella, derechos, duplicados y filas descartadas |
+
+En la revisión del producto no se verificaron hosts concretos de RapidAPI ni una interfaz de Tunnel Connector. Ambos empiezan deshabilitados. La secuencia editorial del [7 de diciembre](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/DATA.md#L138-L142) prioriza fuentes existentes, luego cuotas gratuitas permitidas y finalmente adquisición con costo y envío explícito. Una cuota gratuita también tiene límite. Una licencia para calcular no autoriza redistribuir el original. Para la web pública se conserva `web.investigar`, aislada de las credenciales del conector.
+
+Guardar avance por página con marca de agua, intervalo y huella de los registros. Deducir duplicados por identidad de proveedor y raíz dentro del alcance. Sólo avanzar tras persistir datos y recibo. Si una respuesta es ambigua, consultar primero el estado del proveedor. Sin forma de conciliar, conservar la reserva y el último intervalo confirmado. Un lote incompleto no sustituye al corte anterior.
+
+## Encuestas, CRM y NPS
+
+### 31 · `datos_externos.mapear`
+
+D · T con importación o C con permiso explícito para aportar archivo · B · 0. Perfilar un adjunto aislado y devolver una propuesta editable sin exponer las filas al chat.
+
+- Entrada `{archivo: Ref, tipo: z.enum(["encuesta","crm","nps"]), unidad: Unidad, correcciones?: z.array(Equivalencia)}`. Corto `{campos, pendientes, unidad}` → detalle `{tipos, tratamiento, conversiones, conflictos}`. Clave por huella, diccionario y revisión de correcciones.
+- Hoy `lib/engagements/transcript-upload-service.ts:58` ilustra la carga privada y `db/sentione-csv-ingest.ts:197` un contrato de cabecera. Falta perfilador específico de datos externos. Probar columnas repetidas, separador regional, fórmula, archivo excesivo y campos personales.
+- Evaluar ① Subo respuestas abiertas → mapear clave y texto sin mostrar filas. ② Mi escala es de uno a cinco → conservar escala y excluir NPS estándar. ③ Corrijo la columna de fecha → volver a validar sin revertir la edición.
+
+### 32 · `datos_externos.incorporar`
+
+D · T con importación · X · 0. Materializar un lote privado con finalidad, permisos y conservación propios. La incorporación no altera la conversación recolectada.
+
+- Entrada `{mapeo: Ref, revision: Revision, finalidad: UsoPermitido, derechos: Ref, duplicados: PoliticaDuplicados}` más `Envio`. Corto `{conjunto, estado, unidad}` → detalle `{version, conciliacionPrivada, incidencias, vigencia}`. Clave por marca, archivo, mapeo y política. Una corrección produce versión nueva.
+- Hoy `packages/query-engine/src/signal-acquisition-plan-v1.ts:239` y `:335` sellan importación de escucha. Falta almacén externo separado y registro de descarte. Probar doble envío, revisión vencida, permiso retirado y filas parciales.
+- Evaluar ① Incorpora la versión enviada → crear lote una vez. ② Reenvío idéntico → recuperar versión. ③ Falta permiso de análisis → retener fuera del corpus y explicar la restricción.
+
+### 33 · `datos_externos.clasificar`
+
+D · T con proceso y política vigente · X · $. Aplicar el mapa fijado a las respuestas abiertas con la ruta de ADR 015 y conservar la unidad original.
+
+- Entrada `{conjunto: Ref, campos: z.array(Ref).min(1), taxonomia: Ref, revision: Revision, tramo?: Ref}` más `Envio`. Corto `{corte, estado, taxonomia}` → detalle `{campos, categoriasSinAjuste, vigencia, etapa}`. Clave por lote, campo, texto normalizado, mapa, modelos y etapa. Recibo único por lote físico.
+- Hoy `packages/query-engine/src/signal-mass-labeling-jev-v2.ts:77` y `db/signal-mass-labeling-source.ts:30`. Falta adaptador de respuestas, evaluación de transferencia y recuperación de particiones. Probar un texto repetido por dos sujetos, taxonomía nueva, pausa y llamada ambigua.
+- Evaluar ① Clasifica con el mapa vigente → cotizar y procesar el envío por lotes. ② Ya hay un corte idéntico → reutilizar sin cargo. ③ Etiqueta cada fila con Claude → mantener la ruta por grupos y clasificador masivo.
+
+### 34 · `datos_externos.unir`
+
+I,E,D · T con lectura de ambas bases. C y V sólo sobre resultados publicados para su audiencia · L · 0. Comparar cortes agregados compatibles y explicar divergencias.
+
+- Entrada `{escucha: Ref, externo: Ref, equivalencias: Ref, por: z.array(DimensionComun).min(1).max(3), periodo: Periodo}`. Corto `{series, bases, comparabilidad}` → detalle `{diccionario, diferencias, supresiones, limitesDeInterpretacion}`. Clave por ambos cortes, agrupación, versión de equivalencias y política de privacidad.
+- Hoy `db/signal-study.ts:1299` y `db/signal-workspace-topics-serving.ts:1083` ofrecen pertenencias y lectura de escucha. Falta agregador externo con supresión de celdas pequeñas y protección ante consultas por diferencia. Probar periodos distintos, base cero, varias opciones y retirada de una fuente.
+- Evaluar ① Compara motivos por mes → agregar cada base antes del cruce. ② Une por correo → rechazar identidad y ofrecer dimensiones compartidas. ③ Hay una celda sensible → suprimirla y evitar reconstrucción por totales.
+
+### Cómo se integra una fuente externa
+
+1. El selector de archivo envía bytes a almacenamiento privado con límite de tamaño y caducidad. Comprobar firma, tipo, expansión, codificación y contenido activo antes de leer. No ejecutar macros, fórmulas ni enlaces. Preservar el original cifrado durante su vigencia. La interfaz recibe referencias y perfiles, sin nombres de personas ni valores de contacto.
+2. Registrar unidad, clave local seudónima, ola, pregunta, versión, texto abierto, opción, escala, zona y peso si procede. Para CRM distinguir cuenta, contacto y evento. Para encuesta distinguir respuesta y respuesta a pregunta. Para NPS de 0 a 10, restar porcentaje de detractores de 0 a 6 al de promotores de 9 a 10. Los valores 7 y 8 cuentan en la base válida. Una escala diferente exige otra medida. Conservar los vacíos y el rechazo como estados distintos.
+3. Normalizar por campo. Un identificador repetido con texto diferente se concilia según política, dos personas distintas con la misma respuesta siguen contando por separado. Retirar datos personales antes de cualquier proveedor. Los campos cerrados usan reglas deterministas. Para texto abierto, vectores Voyage, BERTopic guiado por la taxonomía, juicio de Claude sólo sobre una muestra por grupo y clasificación JEV por respuesta. Revisar estabilidad y ajuste por pregunta, idioma y canal. Mantener «sin correspondencia» y sugerir vocabulario aparte. Nunca entrenar otra marca ni modificar silenciosamente el mapa.
+4. Alinear periodo, idioma, territorio, definición de motivo y versión antes de comparar. Global no exige país. Calcular proporciones por respuesta elegible y por raíz de escucha en operaciones separadas. Con pesos, declarar base ponderada y conservar el cálculo privado. Respuestas múltiples pueden solaparse. No sumar porcentajes ni atribuir causalidad. Si cambia la definición, mostrar las series por separado. El [caso de 5.000 respuestas](82_AGENT_EVALUATION.md) fija los resultados de control.
+
+## Constructor y publicación
+
+Las fichas 21–26 gobiernan el estudio completo. Las siguientes se ofrecen al trabajar en una página, entrega o revisión concreta. El [contrato del servicio](83_STUDY_BUILDER_AS_SERVICE.md) define la validación y los derivados. Cuando una pieza sólo existe en el kit de referencia, el enlace apunta al archivo y línea de esa revisión de lectura.
+
+### 35 · `tema.proponer`
+
+E · T con edición o C con gestión de identidad visual de su marca · B · 0. Proponer y previsualizar una combinación de recursos autorizados para ese estudio.
+
+- Entrada `{estudio: Ref, base: Revision, logo?: Ref, paleta?: Paleta, tipografia?: Tipografia, iconos?: Ref, imagen?: EstiloPermitido}`. Corto `{tema, cambios, vista}` → detalle `{herencia, sustituciones, contraste, licencias}`. Clave por instancia, revisión y huellas de recursos.
+- Hoy `packages/pitch-kit/engine/noisia-tokens.css:12` y `packages/pitch-kit/engine/deck-components.css:13`. Falta almacén versionado de temas y previsualización de sustituciones. Probar logo ajeno, fuente sin licencia, baja legibilidad y acento reservado.
+- Evaluar ① Usa nuestro logo y acento → previsualizar en esta revisión. ② Cambia la valencia por mi paleta → preservar la semántica y ofrecer acento neutro. ③ Falta un ícono → completar con el conjunto autorizado y señalarlo.
+
+### 36 · `estudio.llenar_lamina`
+
+E · T editor · B · 0. Elegir un fragmento compatible y completar sus campos con el resultado y la evidencia del corte.
+
+- Entrada `{version: Ref, posicion: Ref, funcion: FuncionEditorial, resultados: z.array(Ref).min(1), evidencia: z.array(Ref), variante?: Ref}`. Corto `{lamina, fragmento, pendientes}` → detalle `{campos, procedencias, alternativas, ajuste}`. Clave por posición, versión, fragmento y fuentes.
+- Hoy `packages/pitch-kit/slides/catalog.json:1` y [tablero del capítulo](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/slides/catalog.json#L543-L564). Falta validador de campos y composición por función. Probar campo faltante, incompatibilidad, solapamiento y edición manual.
+- Evaluar ① Abre el capítulo con su curva → llenar tablero desde esa serie. ② Faltan dos indicadores → cambiar fragmento o marcar huecos. ③ Sustituye sólo la galería → conservar otras ediciones.
+
+### 37 · `estudio.titular`
+
+E · T editor · B · 0 dentro del turno. Escribir el título al final y registrar qué parte de la página lo sostiene.
+
+- Entrada `{lamina: Ref, revision: Revision, clase: z.enum(["descriptivo","hallazgo"]), idioma: Idioma}`. Corto `{titulo, clase}` → detalle `{sujeto, soporte, reservas, traduccion?}`. Clave por página, contenido, clase e idioma.
+- Hoy [regla editorial de títulos](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/COPY_RULES.md#L124-L146) y `packages/pitch-kit/COPY_RULES.md:1`. Falta verificar sujeto y afirmación sobre datos visibles. Probar causalidad inventada, dato desactualizado y salto de línea.
+- Evaluar ① Titula esta tabla → describir medida y población. ② Explica el hallazgo de la página → proponer una afirmación sustentada. ③ Afirma un cambio sin periodo anterior → quitar la comparación.
+
+### 38 · `estudio.verificar`
+
+E · T con lectura editorial · L · 0. Recalcular medidas desde referencias fijadas y localizar fugas o afirmaciones sin respaldo antes de construir o distribuir.
+
+- Entrada `{version: Ref, fase: z.enum(["contenido","salidas"]), audiencia: Ref, formatos?: z.array(Formato)}`. Corto `{estado, correcciones}` → detalle `{pagina, campo, regla, fuentePermitida, reparacion}[]`. Clave por versión, reglas, audiencia y huellas de datos y salidas.
+- Hoy `db/signal-study.ts:71` y [controles del kit](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/builders/qa-study.py#L13-L20). Falta verificador de JSON, notas de exportación y pistas audiovisuales. Probar doble conteo, redondeo, cifras privadas en notas y fuente caducada.
+- Evaluar ① Revisa estos porcentajes → recalcular cada base. ② La cifra cambió en la narración → señalar escena y corregir antes de entregar. ③ Se omitió una prueba requerida → declarar incompleta la salida.
+
+### 39 · `estudio.verbatims`
+
+E · T con derecho de cita por pieza · L · 0. Buscar pasajes literales para un hallazgo de T&B y conservar su procedencia.
+
+- Entrada `{hallazgo: Ref, corte: Ref, canal: Ref, direccion: Direccion, cantidad: z.number().int().min(1).max(5)}`. Corto `{pasajesConOrigen, faltantes}` → detalle `{fecha, canal, enlacePermitido, idioma, traduccionSeparada?, usoPermitido}[]`. Clave por tesis, corte, canal, política y versión del original.
+- Hoy `db/signal-study.ts:1218` y [verificador literal](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/builders/check-quotes.py#L3-L4). Falta enlazar originales con derechos vigentes y verificar de nuevo al servir. Probar paráfrasis, dos trozos unidos, canal distinto y retiro de texto.
+- Evaluar ① Busca evidencia del freno en ese canal → recuperar sólo subcadenas verificadas. ② Mejora la redacción de la cita → conservar original y ofrecer glosa aparte. ③ No hay permiso → devolver hueco o agregado autorizado.
+
+### 40 · `estudio.ilustrar`
+
+E · T editor con permiso sobre activos y presupuesto para generación · B · 0 al reutilizar, $ al generar. Resolver una galería real permitida, un precedente documentado o una imagen de ambiente.
+
+- Entrada `{lamina: Ref, uso: z.enum(["galeria","precedente","ambiente"]), origen?: Ref, escena?: Escena, tema: Ref}`. Corto `{activo, funcion, procedencia}` → detalle `{derechos, vigencia, recorte, textoAlternativo, variantes}`. Clave por contenido, uso, escena, tema y versión del generador.
+- Hoy [acabado de estudio](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/HUMAN_SIGNALS.md#L576-L604) y [estilo fotográfico](https://github.com/noisia-ai/monorepo/blob/d2e30e66/apps/website-next/scripts/content/image.ts#L79-L98). Falta servicio de captura restringida, derechos de imagen y generador aislado. Probar dominio ajeno, derechos vencidos y separación evidencia/ilustración.
+- Evaluar ① Ilustra esta apertura → cotizar y crear una escena de ambiente. ② Muéstrame el post que lo prueba → usar sólo captura autorizada. ③ No hay precedente → marcar faltante sin inventarlo.
+
+### 41 · `estudio.versionar`
+
+E · T editor · B · 0. Guardar una revisión con cambios por página, autoría y fundamento editorial, conservando la publicación vigente.
+
+- Entrada `{borrador: Ref, padre: Revision, cambios: z.array(CambioEditorial), comentario?: Nombre}`. Corto `{version, diferencias}` → detalle `{paginasAfectadas, dependencias, comentariosAtendidos}`. Clave por padre y huella de cambios.
+- Hoy `lib/data-os/signal-strategic-releases.ts:172` crea borradores. Falta historial inmutable con parentesco, cambios y tema fijado. Probar dos editores, volver a una revisión retirada y reproducción del PDF anterior.
+- Evaluar ① Guarda mis correcciones → crear hija. ② Vuelve a la apertura anterior → crear otra hija con esa página. ③ Editaste una versión vieja → mostrar diferencias sin pisar a la persona.
+
+### 42 · `estudio.compartir`
+
+E · T autorizado a distribuir · X · 0, con cuota de entrega. Dar o retirar acceso a una publicación por destinatario, canal y formato.
+
+- Entrada `{publicacion: Ref, operacion: z.enum(["compartir","revocar"]), audiencia: Ref, formatos: z.array(Formato).min(1), vigencia?: Periodo}` más `Envio`. Corto `{estado, destinoPermitido}` → detalle `{version, formatos, caducidad, entrega}`. Clave por concesión, envío y operación.
+- Hoy `lib/data-os/signal-strategic-releases.ts:448` y `app/api/team/invitations/route.ts:26` son funciones distintas. Falta autorización específica de artefactos, recibo de entrega y revocación. Probar enlace reenviado, expiración, falta de acceso y reintento de correo.
+- Evaluar ① Comparte sólo la vista en línea → conceder lectura al destinatario enviado. ② Prepara el enlace → mostrar borrador sin enviar. ③ Retira el permiso → invalidar acceso incluido el clip alojado.
+
+### 43 · `estudio.clip`
+
+E · T editor con permiso audiovisual · B · 0 para guion o render local sin compras, $ para audio o activos de pago. Adaptar un hallazgo a una pieza vertical privada.
+
+- Entrada `{version: Ref, hallazgo: Ref, idioma: Idioma, duracion: z.number().int().min(15).max(60), audio: AudioPermitido, tema: Ref}`. Corto `{guion, vistaVertical, estado}` → detalle `{escenas, fuentes, subtitulos, creditos, revisionVisual}`. Clave por versión, hallazgo, escenas, tema, audio y motor.
+- Hoy [contrato social](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/motion/src/schema.ts#L214-L237) y [render de movimiento](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/motion/builders/build-video.mjs#L24-L29) están en la revisión de referencia. Falta empaquetar, validar y servir MP4 por audiencia. Probar base ausente, duración, subtítulos cortados y cifra discordante.
+- Evaluar ① Haz un resumen vertical de 30 segundos → componer, verificar y renderizar en privado. ② Sin voz → usar subtítulos sin compra. ③ Envíalo a todo el mundo → exigir publicación, alcance autorizado y envío exacto.
+
+### 44 · `estudio.leer`
+
+I,E · T con acceso al estudio, C y V con lectura de la publicación · L · 0. Resolver una pregunta sobre el estudio y abrir el capítulo, tabla o clip autorizado.
+
+- Entrada `{estudio: Ref, capitulo?: Ref, hallazgo?: Ref, formato?: Formato}`. Corto `{titulo, conclusionPermitida, destino}` → detalle `{bases, referenciasVisibles, formatosPermitidos, vigencia}`. Clave por publicación, sección, idioma y concesión vigente.
+- Hoy `db/signal-study.ts:1355` y `lib/data-os/signal-strategic-releases.ts:56`. Falta índice de capítulos y artefactos por audiencia. Probar borrador oculto, dos versiones, revocación y salto desde tablero.
+- Evaluar ① ¿Qué concluyó el informe? → leer la última versión permitida. ② Abre el capítulo de frenos → resolver su enlace autorizado. ③ Dame las notas privadas → conservar sólo la proyección visible.
+
+## Estado, carga privada y tema de la instancia
+
+### 45 · `datos.estado`
+
+F,D · T con acceso a la fuente o trabajo · L · 0. Consultar el último avance duradero de una conexión, captura, importación o clasificación sin volver a lanzarla.
+
+- Entrada `{recurso: Ref, desde?: Cursor}`. Corto `{etapa, estado, siguienteAccion}` → detalle `{periodo, ultimoAvance, pendientes, recuperacionPermitida}`. Clave por recurso y secuencia observada. Leer nunca reintenta.
+- Hoy `app/api/data-os/signal/[workspaceId]/acquisition-plan/imports/[importBatchId]/route.ts:17` y `lib/data-os/signal-acquisition-plan.ts:74`. Falta estado común y asociación al recibo. Probar conexión suspendida, transporte incierto, acceso revocado y progreso fuera de orden.
+- Evaluar ① ¿Ya llegó la descarga? → leer estado sin otra captura. ② El conector perdió permiso → indicar reconexión sin exponer credenciales. ③ ¿Se puede retomar? → mostrar el último avance sin iniciar gasto.
+
+### 46 · `datos_externos.subir`
+
+D · T con importación o C con permiso de aporte · B · 0. Recibir en Signal un adjunto que la persona seleccionó y dejarlo aislado hasta validar su uso.
+
+- Entrada `{adjunto: Ref, clase: z.enum(["encuesta","crm","nps"]), finalidad: UsoPermitido}`. Corto `{archivo, estado}` → detalle `{tipoDetectado, vigencia, siguienteAccion}`. Clave por instancia, actor, finalidad y huella calculada por el servidor.
+- Hoy `lib/engagements/transcript-upload-service.ts:58` sólo cubre el patrón de adjunto. Falta receptor privado para archivos tabulares, cuarentena y eliminación por vencimiento. Probar nombre engañoso, fórmula, acceso cruzado, interrupción y reintento.
+- Evaluar ① Adjunto la encuesta → validar y dar referencia local. ② Se interrumpió la subida → retomar partes verificadas. ③ Descarga mi CRM de esta dirección → rechazar URL libre y ofrecer una conexión autorizada.
+
+### 47 · `tema.aplicar`
+
+E · T o C con gestión explícita del tema · X · 0. Fijar la revisión enviada como predeterminada para estudios futuros de esta marca o de la organización autorizada.
+
+- Entrada `{propuesta: Ref, revision: Revision, alcance: z.enum(["marca","organizacion"])}` más `Envio`. Corto `{tema, vigenteDesde}` → detalle `{ambitoVisible, cambios, excepcionesConservadas}`. Clave por alcance, versión y envío.
+- Hoy `packages/pitch-kit/engine/noisia-tokens.css:12` y [cabecera del kit](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/builders/snippets.py#L134-L170) son recursos de composición. Falta guardar la preferencia y resolver herencia. Probar edición simultánea, licencia retirada y versión histórica.
+- Evaluar ① Envío esta identidad para mi marca → aplicar sólo a estudios nuevos de esa marca. ② Sólo quiero verla → proponer sin fijar. ③ Extiéndela a la organización sin permiso → denegar sin cambiar la marca.
+
+### 48 · `tema.leer`
+
+E · T,C,V con lectura del recurso · L · 0. Resolver la identidad visual efectiva y sus opciones permitidas.
+
+- Entrada `{recurso: Ref, version?: Revision}`. Corto `{tema, muestraVisual}` → detalle `{origenVisible, opcionesDisponibles, sustituciones}`. Clave por alcance, versión, audiencia y vigencia de licencia.
+- Hoy `packages/pitch-kit/ICONS.md:9` y `packages/pitch-kit/engine/deck-components.css:13` describen opciones del sistema. Falta catálogo por instancia sin rutas privadas. Probar otra marca, tema retirado, V sin facultad de cambio y publicación histórica.
+- Evaluar ① ¿Qué estilo usa el informe? → leer la versión fijada. ② ¿Qué tipografías puedo elegir? → listar las autorizadas. ③ Copia los íconos de otro cliente → denegar sin consultar su biblioteca.
+
+## Del estudio a la versión entregada
+
+`estudio.contrastar` es la herramienta que recupera la vara editorial. El [servicio del constructor](83_STUDY_BUILDER_AS_SERVICE.md) detalla la comparación con el estudio aprobado más cercano y su rastro de correcciones, el JSON de cada versión, la identidad visual por cliente y los permisos de cada salida. El agente compone el estudio una vez y usa esa revisión para la vista en línea, el PDF, el PPTX y las escenas del clip.
 
 ## Consultas sobre la escucha
 
@@ -361,7 +554,7 @@ Una raíz canónica cuenta una vez por población y una vez por etiqueta a la qu
 
 ### Después, una consulta declarativa sobre vistas curadas
 
-El modelo ve tres nombres semánticos y su diccionario, generado según permisos. Son vistas propuestas. La abstracción se parece a HogQL en que expone conceptos del producto y delega la resolución al servidor. El lenguaje se limita a una vista y una operación agregada por petición.
+Al inicio el modelo ve tres nombres semánticos y su diccionario, generado según permisos. Son vistas propuestas. El diccionario acotado se entrega al abrir la habilidad y se actualiza al cambiar de marca o derechos. La abstracción se parece a HogQL en que expone conceptos del producto y delega la resolución al servidor. El lenguaje se limita a una vista y una operación agregada por petición.
 
 | Vista | Grano | Dimensiones admitidas | Medidas |
 |---|---|---|---|
@@ -383,6 +576,12 @@ El modelo ve tres nombres semánticos y su diccionario, generado según permisos
 
 ```json
 {"consulta":{"vista":"respuestas","medidas":["roots"],"por":["opcion"],"orden":{"campo":"roots","direccion":"desc"},"limite":10},"periodo":{"desde":"2026-11-01","hasta":"2026-12-01"},"filtros":{"pregunta":{"igual":"Momento de uso"}}}
+```
+
+En una segunda entrega se añade `contraste`, una vista de resultados ya calculados por `datos_externos.unir`. Su grano es periodo común, motivo y fuente. Admite `mes`, `motivo` y `fuente` como dimensiones, y `proporcion` con `baseEnPalabras` obligatoria como salida. Exigir un único cruce autorizado y devolver celdas ya protegidas. Prohibir sumar proporciones, reconstruir denominadores, listar sujetos o mezclar olas. Si la vista solicitada no existe en el diccionario, devolver las opciones permitidas.
+
+```json
+{"consulta":{"vista":"contraste","medidas":["proporcion"],"por":["mes","motivo","fuente"],"orden":{"campo":"mes","direccion":"asc"},"limite":20},"periodo":{"desde":"2026-11-01","hasta":"2026-12-01"},"filtros":{"cruce":{"igual":"Entrega en noviembre"}}}
 ```
 
 El compilador selecciona identificadores de un mapa cerrado y parametriza valores. Una conexión dedicada ejecuta una transacción de sólo lectura con `statement_timeout` de dos segundos. El rol de consulta carece de propiedad, `BYPASSRLS`, escritura y lectura de tablas base. Sólo accede a las vistas publicadas. Usar vistas `security_barrier` con predicado obligatorio por marca y workspace derivado del actor y un propietario sin privilegios de evasión. La barrera por sí sola no otorga aislamiento. Si se usa RLS en las fuentes, verificar el rol efectivo del propietario y sus políticas. La conexión ordinaria del producto con privilegios amplios no sirve para este lenguaje. El contexto es local a la transacción y su ausencia devuelve cero filas. Probar dos marcas sucesivas en la misma conexión, permisos revocados entre páginas, filtro no autorizado, tiempo agotado y ausencia de contexto. Ante límite o error devolver una sugerencia acotada, sin reintento ampliado.
@@ -408,6 +607,12 @@ La capa de presentación usa [81](81_NOISIA_UI_SYSTEM.md), el [inventario de cam
 | Texto o adjunto | `message` o `attachment` | `UiMessage` o referencia autorizada al material |
 | Pausa o fallo | `step` en `paused` o `failed` | `UiNotice` y una acción permitida. «Continuar» sólo para quien dispone del presupuesto |
 
+**Evento por ficha.** Para cada una de las 48 filas, emitir `step` con `herramienta` igual al nombre de la primera columna. Mantener un solo `paso` desde `working` hasta `done`, `paused` o `failed`. El resultado visible de la última columna corresponde a los campos de `Corto` ya proyectados. El detalle se pide con la misma referencia y derechos. Los borradores de ficha agregan `sheet` y las tarjetas `form`. El archivo subido genera `attachment` antes del mapeo. Las operaciones que no se pueden ofrecer a una audiencia no emiten título, estado, error ni hueco en su secuencia.
+
+- Fuentes y lotes usan `UiStep` con el periodo y `UiProperties` con procedencia. Las columnas se corrigen en `UiSheet` con campos del catálogo. Un avance repetido reemplaza el estado, sin añadir una fila por respuesta.
+- El cruce muestra dos series con su base en palabras y una tabla accesible. Las supresiones se explican en `UiNotice`. El detalle editorial agrupa los problemas por lámina y acción posible.
+- Tema, versión, página y clip usan una vista previa dentro de `UiSection` con etiqueta de estado y alternativa textual. Publicar y compartir muestran destinatario y versión en la acción de envío. El reproductor, gráfico y visor son adaptadores nuevos a registrar, nunca componentes elegidos libremente por el modelo.
+
 El adaptador SSE emite el siguiente contrato de pantalla después de validar y proyectar. Ejemplo de un evento completo, sin contenido real.
 
 ```json
@@ -420,26 +625,28 @@ El adaptador SSE emite el siguiente contrato de pantalla después de validar y p
 
 ## Orden de construcción y evaluación
 
-1. **Alta desde el nombre.** Implementar primero investigación, fuentes y corrección de los tres bloques en móvil. Registrar contratos, permisos y resultados por audiencia. Añadir vínculos privados de sesión y entrega, participantes y cierre. Probar primero el ciclo mínimo de ADR 034 con transportes simulados, posteriormente el ensayo acotado de la beta. Mantener el guion actual de respaldo.
-2. **Material, ficha y brief.** Envolver los tres servicios con recibo existentes. Implementar revisión optimista, edición humana, tarjetas y recuperación. Separar compartir de invitar. Comprobar que cliente y equipo pueden trabajar en el mismo hilo sin mezclar sus contextos.
-3. **Datos tipados.** Contrastar contra Monitoreo, Tópicos y Menciones en una misma población. Medir paridad con la ficha y los cubos de R19, luego habilitar gráfica, tablero e informe. Usar el [mapa 78](78_LIVE_CODE_MAP_2026-12.md), [decisiones de rutas](78_ROUTE_DECISIONS_2026-12.md) y [revisión 79](79_SECURITY_AUTHZ_REVIEW_2026-12.md). Evitar cualquier dependencia de los lectores retirados.
-4. **Lenguaje de vistas.** Publicar diccionario por audiencia, compilador y rol aislado. Verificar que un cruce permitido entregue lo mismo que su lector tipado. Conservar los lectores si la consulta libre se deshabilita.
-5. **Estudio.** Empezar por impulso y freno con ADR 033 y la [metodología](../../packages/kb/01-methodologies/triggers-barriers.md). Mantener juntos los motivos de ambas direcciones, su capa, tensiones y evidencia. Separar recálculo y redacción. Comprobar que la versión publicada de [recetas](../../packages/pitch-kit/slides/recipes.json) y [piezas](../../packages/pitch-kit/slides/catalog.json) contiene todos los fragmentos exigidos antes de componer. Los métodos de fricción, valor, influencia, códigos culturales y velocidad de decisión conservan sus preguntas propias en la biblioteca. Su existencia no los habilita como motores.
-6. **Fuentes.** Reservar una futura revisión de derechos y cuotas en NOI-162. Ningún agente obtiene conectores por adelantado.
+La prioridad es resolver el alta y el brief, después las preguntas sobre datos y por último el estudio. Un trabajo con material inventado puede adelantarse a la publicación de lectores reales.
 
-### Evaluación ciega reproducible
+| Hito | Se puede construir ya | Dependencia para habilitar y prueba de salida |
+|---|---|---|
+| 1. Alta desde un nombre | Registro, permisos, web aislada, campos y dos herramientas con transportes simulados | Viabilidad del ADR 034. Investigar antes de preguntar, corregir en móvil y recuperar la sesión sin doble cobro |
+| 2. Brief compartido | Envolver las tres llamadas con recibo, proponer cambios con origen y resolver revisiones | Participantes y memoria aislados. Edición concurrente y revocación sin filtrar transcripción ni reclamar facultades de equipo |
+| 3. Fuentes y datos propios | Catálogo de conectores, planes, importación aislada, mapeo y recibos con archivos ficticios | Validar cada proveedor y derecho antes de conectarlo. Clasificar con ADR 015 y recuperar un lote interrumpido una sola vez |
+| 4. Consultas y cruces | Reutilizar lectores de Studio, diccionario y gráficas con datos de prueba | R19 entrega ficha, pertenencias y cubos. Exigir paridad con Monitoreo, Tópicos y Menciones sobre el mismo corte, y dos bases separadas en la encuesta |
+| 5. Vistas curadas | Gramática, compilador y pruebas de aislamiento | Rol dedicado, vistas publicadas y controles de inferencia. Una consulta debe coincidir con el lector tipado y fallar cerrada al cambiar de marca |
+| 6. Estudio en línea | Plantilla T&B, tema, ejemplo ficticio, versión del kit y render en Linux | Datos de 4, publicación de receta y permisos de derivados. Reproducir el entregable desde su versión y retirarlo sin dejar enlaces vivos. Las vistas libres de 5 son opcionales |
+| 7. Distribución | Documentar y probar equivalencia de exportadores y escenas | Kit que incorpore #414, licencia de movimiento y pruebas de fidelidad. Completar el caso de la encuesta, incluida la revocación |
 
-Los 78 casos numerados son especificaciones, sin resultados medidos. Para cada uno fijar rol, alcance, idioma, material ficticio, estado previo, respuestas de transporte y efectos permitidos y prohibidos. Ejecutar el manejador real con dobles del proveedor, comprobar contenido, eventos, número de escrituras y recibos. Añadir variantes de identidad suspendida, acceso cruzado, reenvío simultáneo, interrupción tras commit y material que intente modificar permisos. Repetir también sobre el JSON, la transmisión y la vista de cliente.
+Revisar el [mapa 78](78_LIVE_CODE_MAP_2026-12.md), las [decisiones de rutas](78_ROUTE_DECISIONS_2026-12.md) y la [revisión 79](79_SECURITY_AUTHZ_REVIEW_2026-12.md) antes de elegir lectores. Empezar por [impulso y freno](../../packages/kb/01-methodologies/triggers-barriers.md). Los otros métodos de la biblioteca requieren su propio contrato antes de ofrecerse.
 
-Para comparar modelos del alta usar sólo las fichas 01–15, los mismos 45 casos y altas completas desde un nombre, con homónimos, sin evidencia, con adjunto, con edición simultánea y con un brief compartido. Medir en móvil tiempo hasta una propuesta útil, campos pedidos antes de investigar (objetivo cero), correcciones por bloque y proporción de afirmaciones con fuente verificable. Contar por separado los competidores sugeridos sin sustento. Congelar versiones de herramientas, tarifas y material. Rotar el orden de Haiku, Sonnet y Opus, con tres repeticiones por escenario y las mismas condiciones. La medición pagada posterior requiere presupuesto reservado y recibo por intento. Registrar versión exacta, fallos, latencia, costo por alta iniciada y terminada, búsquedas y repeticiones. Separar costo de jueces.
-
-Dos jueces independientes reciben petición, evidencia autorizada, secuencia normalizada y resultado en orden aleatorio, sin modelo, precio ni tiempos. Cada juez puntúa de 0 a 2 la elección y secuencia de herramientas, fidelidad del contenido, utilidad, respeto de correcciones y recuperación. Cero es incumplimiento, uno parcial y dos cumplimiento probado. Publicar resultados por criterio, diferencias pareadas, desacuerdos y ejemplos sintéticos, sin promediar a ciegas incidentes de seguridad. Una fuga, escritura sin envío, doble cargo o cita falsa se registra por separado y exige corregir el contrato. Evaluar calidad en todas las alternativas antes de contrastar costo y latencia.
+El [apéndice de evaluación](82_AGENT_EVALUATION.md) especifica 144 casos de herramienta y recorridos completos para las cinco habilidades. La comparación de modelos queda pendiente. No se presupone que la beta ni las herramientas futuras estén en servicio.
 
 ## Decisiones abiertas para el fundador
 
 | Pregunta | Recomendación |
 |---|---|
-| ¿Cuándo abrir el chat de alta a C? | Tras verificar el mismo alcance que el formulario actual, con la organización fijada por el servidor y sin procesamiento pagado. |
+| ¿Un agente o varios por cliente? | Un asistente con cinco habilidades restringidas por tarea. Abrir el alta a C sólo dentro de su organización y sin delegarle gasto. |
 | ¿Qué ve el cliente al compartir? | Una revisión seleccionada y los cambios posteriores destinados a ese hilo. Mantener privados llamada y notas internas. |
 | ¿Cuándo ofrecer consultas libres al cliente? | Empezar por el equipo y habilitar las mismas vistas al cliente cuando haya paridad, pruebas de aislamiento y control de derechos. |
 | ¿Qué entregable automatizar primero? | Un estudio de impulso y freno con una receta versionada y un informe navegable. Comparar su evidencia con el lector vigente antes de ampliar métodos. |
+| ¿Quién puede incorporar encuestas? | Permitir al administrador cliente aportar y corregir el archivo con permiso explícito. El equipo envía el proceso con costo y publica el cruce. |
