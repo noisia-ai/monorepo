@@ -171,6 +171,53 @@ ahora**, y nada cruza los derechos ni una decisión de una persona.
 
 Cada paso es un PR con su migración aditiva, su prueba de igualdad y su medición en frío antes y después.
 
+## Paso 1 · Tópicos, en detalle
+
+Lo que la respuesta de Tópicos cuenta hoy, leído de `overview` en `infrastructure/db/signal-workspace-topics-serving.ts`,
+y de qué columna de la ficha sale cada cosa.
+
+| En la respuesta | Cómo se cuenta hoy | Columna de la ficha |
+|---|---|---|
+| `denominator`, `withheld` | menciones del filtro que se pueden contar, y las que no | `metrics` |
+| `evidence_visible_total` | las que además se pueden mostrar | `evidence` |
+| `processed`, `abstained`, `noise`, `unresolved_exclusive` | por el estado de resolución de la mención | `resolution_state` |
+| `unresolved` | las que tienen algún tópico sin resolver | `has_unresolved_topics` |
+| `assigned_unique` y la serie `assigned_unique` | las que pertenecen a algún tópico de los que se muestran | `visible`, que depende de los tópicos mostrados |
+| `population_segments` | por segmento, antes de filtrar por segmento | `conversation_segment` |
+| `series` | por día en el huso de la marca | `day` |
+| `counts` por tópico | pertenencias de las menciones del filtro | tabla de pertenencias |
+| `membership_population` | relevante, ajena, spam, desconocida, sin concepto | `relevance`, `has_concept` |
+| `consumer_indicators` | sólo conversación, voz individual y sin promoción; si nombra la categoría; y la respuesta de las dos caras con su línea | `eligible`, `category_matched`, `side` |
+| `available_dates` | primer y último día de todo el mapa | `day`, sin filtro |
+| filtros | periodo, país, relevancia de categoría, nombra la categoría, segmento | `day`, `country`, `category_focus`, `names_category`, `conversation_segment` |
+
+`side` es una de: impulso, freno, mixta, ninguna, intermedia, sin resolver, o nada cuando la mención no nombra la
+categoría. Guarda el resultado de aplicar la línea, no la probabilidad: la línea es parte del estado.
+
+**De qué depende la ficha además de las menciones.** Tres cosas que hoy forman parte del estado de la vista de
+Monitoreo, y que la fila de estado de la ficha debe llevar igual:
+
+- los tópicos que se muestran y su selección (`visible` y las pertenencias dependen de ellos, y de las ediciones de
+  personas);
+- cómo se leen las dos caras: consumo o postura, con su línea, y con qué respuestas;
+- la revisión del léxico con que se decide si una mención nombra la categoría.
+
+Una visita que pide ver también los tópicos no seleccionados no es la vista que la ficha guarda: usa el camino actual.
+
+**Cubos del paso 1.**
+
+- Población: `day` × `conversation_segment` × `country` × `category_focus` × `names_category` × `metrics` × `evidence` ×
+  `resolution_state` × `has_unresolved_topics` × `visible` × `relevance` × `has_concept` × `eligible` ×
+  `category_matched` × `side` → menciones. Las últimas columnas valen lo mismo para casi todas las menciones de una
+  celda, así que el conteo de celdas se mide antes de fijarlo; si crece demasiado, los indicadores de las dos caras van
+  en un cubo aparte.
+- Tópicos: `day` × `conversation_segment` × `country` × `category_focus` × `names_category` × `metrics` × tópico →
+  menciones.
+
+**Prueba de equivalencia.** Para la vista por omisión y para cada filtro (un periodo, un país, cada combinación de
+relevancia, cada segmento): la respuesta leída de los cubos es igual, campo por campo, a la que calcula `overview`,
+salvo `observed_at`.
+
 ## Decisiones tomadas sobre las preguntas del diseño
 
 Respondidas por el auditor el 12 de diciembre de 2026.
