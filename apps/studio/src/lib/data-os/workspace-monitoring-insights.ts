@@ -30,3 +30,15 @@ export function monitoringInsightErrorV1(error:unknown){
  // owned durably; the browser reads status instead of creating another charge.
  return Response.json({error:'monitoring_insights_temporarily_unavailable'},{status:503,headers:monitoringInsightHeadersV1});
 }
+
+/** Readers get the monthly cards. Only the team needs the receipt and authority to refresh them. */
+export function monthlyInsightsForReader(view: import('@noisia/query-engine').SignalWorkspaceMonitoringInsightsViewV1, team: boolean) {
+ if (team) return view;
+ return {
+  contract_version: view.contract_version,
+  workspace_id: view.workspace_id,
+  monthly_insights: { ...view.monthly_insights, candidate_hash: null },
+  authorization: { can_request: false },
+  run: null
+ };
+}
