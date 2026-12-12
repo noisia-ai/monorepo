@@ -632,19 +632,32 @@
 }
 
 .ui-choice__frame {
+  position: relative;
   flex-wrap: wrap;
   padding-block: var(--ui-space-1);
   cursor: text;
 }
 
+/* A list to choose from keeps room at its end for its mark, so the mark never drops to a line of its own. */
+.ui-choice__frame--listed {
+  padding-right: var(--ui-space-6);
+}
+
+/* The search stays beside the last chip while there is any room, instead of taking an empty line. */
 .ui-choice__search {
-  flex: 1 1 96px;
+  flex: 1 1 48px;
+  min-width: 48px;
 }
 
 .ui-choice__mark {
+  position: absolute;
+  top: 50%;
+  right: var(--ui-space-3);
   display: grid;
   place-items: center;
   color: var(--ui-color-muted);
+  transform: translateY(-50%);
+  pointer-events: none;
 }
 
 .ui-chip {

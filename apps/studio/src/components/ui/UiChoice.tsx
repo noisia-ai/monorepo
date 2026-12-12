@@ -89,16 +89,18 @@ function Choice({ id, name, options, chosen, many, onChange, words, placeholder,
     setQuery("");
   };
   const listed = open && !full && (matches.length > 0 || query.trim() !== "");
+  // The mark says there is a list to choose from: a field where anything is written has none.
+  const marked = options.length > 0 && !full && !disabled;
 
   return <div className="ui-choice" ref={root} onBlur={leave}>
-    <div className={`ui-input ui-choice__frame${invalid ? " ui-input--invalid" : ""}${disabled ? " ui-input--disabled" : ""}`} onClick={() => input.current?.focus()}>
+    <div className={`ui-input ui-choice__frame${marked ? " ui-choice__frame--listed" : ""}${invalid ? " ui-input--invalid" : ""}${disabled ? " ui-input--disabled" : ""}`} onClick={() => input.current?.focus()}>
       {/* Its label always leads somewhere: to the search, or, once the one value is chosen, to the way to take it away. */}
       {chosen.map(value => <UiChip key={value} disabled={disabled} removeId={full ? id : undefined} removeLabel={words.remove(labelOf(value))} onRemove={() => onChange(chosen.filter(item => item !== value))}>{labelOf(value)}</UiChip>)}
       {full ? null : <input ref={input} id={id} className="ui-input__control ui-choice__search" role="combobox" aria-expanded={listed} aria-controls={listId} aria-autocomplete="list"
         aria-activedescendant={listed && matches[active] ? `${listId}-${active}` : undefined} aria-invalid={invalid || undefined} value={query} placeholder={chosen.length ? undefined : placeholder}
         disabled={disabled} autoComplete="off" autoCorrect="off" spellCheck={false} enterKeyHint="done"
         onChange={event => { setQuery(event.target.value); setOpen(true); setActive(0); }} onFocus={show} onKeyDown={key} />}
-      {full || disabled ? null : <span className="ui-choice__mark" aria-hidden><UiIcon name="chevron-down" size={14} /></span>}
+      {marked ? <span className="ui-choice__mark" aria-hidden><UiIcon name="chevron-down" size={14} /></span> : null}
       {name ? <input type="hidden" name={name} value={chosen.join(",")} /> : null}
     </div>
     {listed ? <ul className="ui-choice__list" id={listId} role="listbox">
