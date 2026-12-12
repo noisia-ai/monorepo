@@ -102,3 +102,10 @@ test("release history and current expose only the published client deliverable",
   assert.doesNotMatch(JSON.stringify(client), /private|snapshot_id|movement_counts|metric_count|corpus_revision|study_corpus_id|analysis_id|approved_at/);
   assert.equal((await loadSignalStrategicReleasesV1(workspace, true)).current?.snapshot_id, "private");
 });
+
+test("a withheld comparison stays distinct from a published empty comparison", async () => {
+  const { releaseMovements } = await import("./workspace-navigation");
+  assert.equal(releaseMovements(undefined), null);
+  assert.deepEqual(releaseMovements({ unchanged: 0 }), []);
+  assert.deepEqual(releaseMovements({ moved: 2, added: 3 }), [["added", 3], ["moved", 2]]);
+});

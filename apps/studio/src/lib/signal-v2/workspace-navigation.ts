@@ -71,3 +71,8 @@ function compareReleases(
     || (right.published_at ?? "").localeCompare(left.published_at ?? "")
     || right.release_id.localeCompare(left.release_id);
 }
+
+/** Withheld comparison data cannot establish that a release was the first. */
+export function releaseMovements(counts?: Record<string, number>) {
+  return counts ? Object.entries(counts).filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1]) : null;
+}
