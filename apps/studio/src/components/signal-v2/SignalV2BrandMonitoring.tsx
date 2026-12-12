@@ -1,6 +1,7 @@
 "use client";
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
 import { signalDisplayTextV1 } from "./signal-display-text";
+import { formatSignalEvidenceDateV1 } from "./signal-evidence-date";
 import { SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
 import { setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1 } from "./signal-mention-attribute-choice";
 import { localizedSignalTopic } from "./signal-topic-localization";
@@ -1882,12 +1883,14 @@ export function SignalV2BrandMonitoring({
                 empty={t("cards.conversations.emptyPositive")}
                 items={data.highlights.positive}
                 label={t("cards.conversations.positive", { count: data.highlights.positive.length })}
+                timeZone={data.workspace.timezone}
                 tone="positive"
               />
               <ConversationColumn
                 empty={t("cards.conversations.emptyNegative")}
                 items={data.highlights.negative}
                 label={t("cards.conversations.negative", { count: data.highlights.negative.length })}
+                timeZone={data.workspace.timezone}
                 tone="negative"
               />
             </div>}
@@ -2705,11 +2708,13 @@ function ConversationColumn({
   empty,
   items,
   label,
+  timeZone,
   tone
 }: {
   empty: string;
   items: BrandMonitoringHighlight[];
   label: string;
+  timeZone: string;
   tone: "positive" | "negative";
 }) {
   const t = useTranslations("SignalV2");
@@ -2722,7 +2727,7 @@ function ConversationColumn({
             <article key={item.id}>
               <span>{index + 1}</span>
               <div>
-                <small>{prettify(item.platform)} · {formatDate(item.occurred_at)}</small>
+                <small>{prettify(item.platform)} · {formatDate(item.occurred_at, timeZone)}</small>
                 <p>{signalDisplayTextV1(item.text)}</p>
                 <em>{localizedHighlightExplanation(item, t)}</em>
               </div>
@@ -3077,8 +3082,13 @@ function shortDate(value: string) {
     .format(new Date(`${value.slice(0, 10)}T12:00:00Z`));
 }
 
-function formatDate(value: string | null) {
+/**
+ * A calendar day is read as written. An instant given with the workspace's zone is read on that clock, so
+ * the server and the browser print the same day wherever each one runs.
+ */
+function formatDate(value: string | null, timeZone?: string) {
   if (!value) return "—";
+  if (timeZone && value.length !== 10) return formatSignalEvidenceDateV1(value, "es-MX", timeZone);
   return new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", year: "numeric" })
     .format(new Date(value.length === 10 ? `${value}T12:00:00Z` : value));
 }

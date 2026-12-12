@@ -400,6 +400,20 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(html, /signal-v2-conversation-columns/);
     assert.ok(html.includes(locale === "es-MX" ? "1 señal positiva" : "1 positive signal"));
   });
+  test(`${locale}: a highlighted conversation is dated on the workspace's clock, not on the clock of whoever renders it`, async () => {
+    // 02:30 UTC on the 27th is still the 26th in Mexico City and already the 27th in Tokyo. Read on the
+    // renderer's own clock, the server and the browser disagree and the page fails to hydrate.
+    for (const [timezone, day] of [["America/Mexico_City", "26 nov 2026"], ["Asia/Tokyo", "27 nov 2026"]] as const) {
+      const data = computed();
+      data.workspace.timezone = timezone;
+      data.highlights.positive = [{ id: "synthetic-evidence", occurred_at: "2026-11-27T02:30:00.000Z", title: null,
+        text: "Synthetic highlighted conversation", url: null, platform: "Web", sentiment: 1,
+        engagement: 0, reach: null, explanation: "Synthetic evidence" }];
+      const html = await render(locale, data);
+      const dated = html.match(/<small>Web · ([^<]*)<\/small>/u)?.[1];
+      assert.equal(dated, day);
+    }
+  });
   test(`${locale}: legacy monitoring retains its current breakdowns and evidence presentation`, async () => {
     const html = await render(locale, base);
     assert.match(html, /signal-v2-attention-metrics/); assert.match(html, /signal-v2-conversation-columns/);
