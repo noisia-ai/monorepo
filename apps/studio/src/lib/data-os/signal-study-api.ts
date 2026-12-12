@@ -72,3 +72,24 @@ export function studyFormCategoryFromV1(form: { category: string }, brief: { ans
   if (studyBrandCategoryV1(brandCategory)) return "brand";
   return typeof brief.answers.industry === "string" && brief.answers.industry.trim() ? "brief" : null;
 }
+
+/** Why a study can go on: it reached its ceiling, or something that is not the study stopped it. */
+export type StudyContinueKindV1 = "ceiling" | "retry";
+/** What the server says of the first pass of a study before it spends: how many mentions it asks and what that should cost. */
+export type StudyQuoteV1 = { cut_mentions: number; questions_per_mention: number; mentions_to_ask: number; answers_already_paid: number;
+  estimated_micro_usd: number; ceiling_micro_usd: number; covers: "questions_pass" };
+/**
+ * Whether a study can go on, and why. The server says it (`can_continue`); the screen does not work it out again. A
+ * server that does not say it yet is read as it always was: only a study that reached its ceiling goes on.
+ */
+export function studyContinueKindV1(study: { status: string; error_code: string | null; can_continue?: StudyContinueKindV1 | null }): StudyContinueKindV1 | null {
+  if (study.can_continue !== undefined) return study.can_continue === "ceiling" || study.can_continue === "retry" ? study.can_continue : null;
+  return study.status === "failed" && study.error_code === "study_cap_reached" ? "ceiling" : null;
+}
+/** The body that goes on with a study or cancels it. Both act on the study of the row: neither creates another one. */
+export function studyControlBodyV1(action: "continue" | "cancel"): { action: "continue" | "cancel" } { return { action }; }
+/** Whether a failed study has to be created again: one that cannot go on. The screen then says how to repeat it. */
+export function studyNeedsNewOneV1(study: { status: string; error_code: string | null; can_continue?: StudyContinueKindV1 | null }): boolean {
+  return study.status === "failed" && studyContinueKindV1(study) === null;
+}
+
