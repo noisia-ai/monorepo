@@ -2344,7 +2344,9 @@
 .workspace-select__popover {
   position: fixed;
   z-index: 1200;
-  min-width: max(100%, 180px);
+  /* The trigger supplies the width. Percentages here refer to the viewport. */
+  min-width: 0;
+  max-width: calc(100vw - 16px);
   overflow: hidden;
   border-radius: 12px;
   background: #fff;
