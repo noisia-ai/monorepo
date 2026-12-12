@@ -33,7 +33,7 @@ export default async function NewBrandPage({ searchParams }: { searchParams: Pro
   if (!isConversationalOnboardingEnabled() || query.classic === "1") return StudioNewBrandPage();
 
   const actor = { actor_user_id: session.appUser.id };
-  const [t, tBrandOs] = await Promise.all([getTranslations("AdminWorkspace"), getTranslations("BrandOs")]);
+  const tBrandOs = await getTranslations("BrandOs");
   // A conversation that is not this person's to open answers like one that does not exist, and the page says so.
   const opened = typeof query.c === "string" && UUID.test(query.c)
     ? await readWholeOnboardingConversation({ ...actor, conversation_id: query.c.toLowerCase() }, onboardingDeps(session.appUser))
@@ -44,9 +44,10 @@ export default async function NewBrandPage({ searchParams }: { searchParams: Pro
     <div className="admin-workspace-page admin-workspace-page--form">
       <AdminWorkspaceHeader
         actions={<Link className="admin-button" href="/brands" prefetch={false}><ArrowLeft aria-hidden size={14} />{tBrandOs("new.back")}</Link>}
-        eyebrow={t("createBrand.eyebrow")}
+        // The conversation says what this page is for in its first line: the header is the title and the way back.
+        eyebrow={null}
         icon={<Buildings aria-hidden size={21} weight="fill" />}
-        subtitle={tBrandOs("new.subtitle")}
+        subtitle={null}
         title={tBrandOs("new.title")}
       />
       {opened
