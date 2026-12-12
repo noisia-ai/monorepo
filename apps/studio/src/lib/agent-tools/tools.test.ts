@@ -124,3 +124,18 @@ test("only a matching send creates once, even on concurrent retries", async () =
   assert.equal((await run("marca.crear", create)).estado, "failed");
   assert.deepEqual(service.accounting().map(r => r.microUsd), [0]);
 });
+
+test("a long authorized line stays readable to the end, including a match across a page boundary", async () => {
+  const { run, grant } = fixture();
+  const line = "a".repeat(1797) + "Árbol de prueba " + "b".repeat(600) + "final";
+  grant.materials[0]!.lines = [line];
+  const search = await run("material.buscar", { material: "Nota", concepto: "arbol de prueba", maximo: 1, modo: "detallado" });
+  assert.equal(search.estado, "done");
+  assert.match(JSON.stringify(search.resultado), /Árbol de prueba/u);
+  const read = (pagina: number) => run("material.leer", { material: "Nota", objetivo: "brief", pagina });
+  const first = await read(1), second = await read(2);
+  assert.equal(first.estado, "done");
+  assert.equal(second.estado, "done");
+  const join = (out: unknown) => (out as { hallazgos: { texto: string }[] }).hallazgos.map(p => p.texto).join("");
+  assert.equal(join(first.resultado) + join(second.resultado), line);
+});

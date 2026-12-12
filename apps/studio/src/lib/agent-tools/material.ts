@@ -12,12 +12,31 @@ function material(ctx: Context, title: string) {
   check(source && matches.length === 1, "sin_acceso");
   check(source.lines.length && source.lines.length <= 10000 && source.lines.join("\n").length <= 200000, "sin_datos");
   const verify = quoteChecker(source.lines.join("\n"), 1);
-  return { ...source, passages: source.lines.flatMap((line, i) => {
-    const text = line.trim().slice(0, 360);
-    if (!text || !verify(text)) return [];
-    return [{ texto: text.replace(/\p{Cc}/gu, " ").replaceAll("<", "‹").replaceAll(">", "›"),
-      linea: i + 1, version: source.version, tipo: "dato" as const }];
-  }) };
+  // Search before clipping. Keep original offsets even when accents disappear in the lookup.
+  function passages(concept?: string) {
+    const needle = concept && normalize(concept);
+    return source!.lines.flatMap((line, i) => {
+      const chars = Array.from(line);
+      if (!line.trim()) return [];
+      if (needle) {
+        const index = normalize(line).indexOf(needle);
+        if (index < 0) return [];
+        let at = 0, offset = 0;
+        while (at < index && offset < chars.length) at += normalize(chars[offset++]!).length;
+        return [{ text: chars.slice(Math.max(0, offset - 100), offset + 260).join(""), linea: i + 1 }];
+      }
+      return Array.from({ length: Math.ceil(chars.length / 360) }, (_, j) =>
+        ({ text: chars.slice(j * 360, (j + 1) * 360).join(""), linea: i + 1 }));
+    });
+  }
+  function permitted(rows: ReturnType<typeof passages>) {
+    if (!source!.mayQuote) return [];
+    return rows.flatMap(({ text, linea }) => !verify(text) ? [] : [{
+      texto: text.replace(/\p{Cc}/gu, " ").replaceAll("<", "‹").replaceAll(">", "›"),
+      linea, version: source!.version, tipo: "dato" as const
+    }]);
+  }
+  return { ...source, passages, permitted };
 }
 export const reads = {
   "material.leer": tool("Leer material", "material", "step", {
@@ -25,24 +44,24 @@ export const reads = {
   }, { titulo: name, hallazgos: z.array(passage), faltantes: list, siguiente: next, truncado: z.boolean() },
   { pasajes: z.array(passage), ubicaciones: z.array(z.number()), derechos: z.enum(["lectura", "cita"]) }, (ctx, i) => {
     const doc = material(ctx, i.material);
-    const found = doc.passages.filter(p => !i.seccion || normalize(p.texto).includes(normalize(i.seccion)));
+    const found = doc.passages(i.seccion);
     const rows = found.slice((i.pagina - 1) * 5, i.pagina * 5);
     const more = found.length > i.pagina * 5;
-    const allowed = doc.mayQuote ? rows : [];
+    const allowed = doc.permitted(rows);
     return { titulo: doc.title, hallazgos: allowed, faltantes: !rows.length ? [i.seccion ?? i.objetivo] : [],
       pasajes: allowed, ubicaciones: rows.map(r => r.linea), derechos: doc.mayQuote ? "cita" : "lectura",
-      siguiente: more ? i.pagina + 1 : null, truncado: more || rows.some(r => doc.lines[r.linea - 1]!.length > 360) };
+      siguiente: more ? i.pagina + 1 : null, truncado: more || Boolean(i.seccion && rows.some(r => doc.lines[r.linea - 1]!.length > r.text.length)) };
   }),
   "material.buscar": tool("Buscar respaldo", "material", "step", {
     material: name, concepto: name, maximo: z.number().int().min(1).max(5), pagina: page
   }, { ubicaciones: z.array(z.number()), coincidencia: z.boolean(), siguiente: next },
   { fragmentosPermitidos: z.array(passage), contexto: name }, (ctx, i) => {
     const doc = material(ctx, i.material);
-    const found = doc.passages.filter(p => normalize(p.texto).includes(normalize(i.concepto)));
+    const found = doc.passages(i.concepto);
     const rows = found.slice((i.pagina - 1) * i.maximo, i.pagina * i.maximo);
     return { ubicaciones: rows.map(r => r.linea), coincidencia: !!rows.length,
       siguiente: found.length > i.pagina * i.maximo ? i.pagina + 1 : null,
-      fragmentosPermitidos: doc.mayQuote ? rows : [], contexto: doc.title };
+      fragmentosPermitidos: doc.permitted(rows), contexto: doc.title };
   }),
   "marca.buscar": tool("Buscar marca", "read", "step", {
     nombre: name, pais: z.string().regex(/^[A-Z]{2}$/u).optional(), pagina: page
