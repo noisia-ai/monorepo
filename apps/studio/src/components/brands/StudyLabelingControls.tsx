@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
-import { formatEmbeddingMicroUsd } from "@/lib/data-os/workspace-corpus-embeddings-ui";
+import { formatRunMicroUsd } from "@/lib/data-os/workspace-corpus-embeddings-ui";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
 type Status = {
@@ -62,7 +62,7 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
   const blocked = disabled || !data?.enabled || !data.can_request_processing || !data.provider_available || mutation.busy || resource.loading || Boolean(resource.error);
   const send = async (body?: Record<string, unknown>) => { if (await mutation.send(body)) await resource.read(); };
   const load = data ? studyLabelingLoadStateV2(data) : "none", fresh = data?.new_data ?? null;
-  const money = (micro: number | null | undefined) => formatEmbeddingMicroUsd(String(micro ?? 0), locale);
+  const money = (micro: number | null | undefined) => formatRunMicroUsd(micro, locale);
   return <section className="admin-section" aria-label={t("title")} aria-busy={resource.loading || mutation.busy}>
     <header className="admin-section__head"><div><h2>{t("title")}</h2><p>{t("body")}</p></div>
       <button className="admin-button" type="button" disabled={resource.loading || mutation.busy}
@@ -73,7 +73,7 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
       {data && !data.provider_available ? <p role="status">{t("providerUnavailable")}</p> : null}
       {data?.map ? <>
         <p>{t("population", { roots: data.map.root_count, topics: data.map.topic_count })}</p>
-        {data.estimated_micro_usd !== null ? <p>{t("estimate", { amount: formatEmbeddingMicroUsd(String(data.estimated_micro_usd), locale) })}</p> : null}
+        {data.estimated_micro_usd !== null ? <p>{t("estimate", { amount: money(data.estimated_micro_usd) })}</p> : null}
         {load === "preparing" ? <p role="status">{t("load.preparing")}</p> : null}
         {load === "offer" && fresh ? <>
           <p role="status">{t("load.arrived", { fresh: fresh.new ?? 0, changed: fresh.changed ?? 0, retired: fresh.retired ?? 0, kept: fresh.copied ?? 0 })}</p>
@@ -110,8 +110,8 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
         </> : null}
         {ready ? <p role="status">{t("completed")} <Link href={signalHref} prefetch={false}>{t("openSignal")}</Link></p> : null}
         {data.run?.status === "failed" ? <>{data.run.paused
-          ? <p role="status">{t(data.run.paused_by === "daily" ? "pausedDaily" : "paused", { spent: formatEmbeddingMicroUsd(String(data.run.spent_micro_usd ?? 0), locale),
-            rest: formatEmbeddingMicroUsd(String(data.run.remaining_micro_usd ?? 0), locale) })}</p>
+          ? <p role="status">{t(data.run.paused_by === "daily" ? "pausedDaily" : "paused", { spent: money(data.run.spent_micro_usd),
+            rest: money(data.run.remaining_micro_usd) })}</p>
           : <p role="alert">{t("failed")}</p>}
           <button className={data.run.paused ? "admin-button admin-button--primary" : "admin-button"} type="button" disabled={blocked || mutation.pending}
             onClick={() => void send({ action: "retry", run_id: data.run!.id })}>{t(data.run.paused ? "continuePaused" : "resume")}</button></> : null}

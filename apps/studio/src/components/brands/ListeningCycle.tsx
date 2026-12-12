@@ -1,6 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
+import { signalPublishedDayV1 } from "../signal-v2/signal-display-text";
 import type { SignalListeningCycleStateV1 } from "@noisia/db";
 import { listeningCycleButtonKeyV1, signalListeningStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
@@ -37,7 +38,7 @@ export function ListeningCycle({ workspaceId, topicsHref, onAccessDenied }: { wo
       <button className="admin-button" type="button" disabled={resource.loading} onClick={() => void resource.read()}>{t("refresh")}</button></header>
     <div className="admin-section__body admin-drawer-form">
       {latest && key ? <p role="status">{t(key === "failed" ? `stopped.${signalListeningStopReasonV1(latest.error_code)}` : `state.${key}`,
-        { rounds: latest.rounds, spent: money(latest.spent_micro_usd), ceiling: money(latest.cap_micro_usd), date: (latest.completed_at ?? latest.created_at).slice(0, 10) })}
+        { rounds: latest.rounds, spent: money(latest.spent_micro_usd), ceiling: money(latest.cap_micro_usd), date: signalPublishedDayV1(latest.completed_at ?? latest.created_at, locale) ?? (latest.completed_at ?? latest.created_at).slice(0, 10) })}
         {key === "completed" ? <> {t(`stop.${listeningCycleStopKeyV1(latest.stop_reason)}`)}{topicsHref ? <> <a href={topicsHref}>{t("openMap")}</a></> : null}</> : null}</p>
         : <p>{t("never")}</p>}
       {state.can_run ? <>

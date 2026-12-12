@@ -824,7 +824,7 @@
     },
     "title": "Brand monitoring",
     "subtitle": "What people are saying, how it changes, and which conversations explain it.",
-    "status": { "beta": "V2 beta" },
+    "status": { "beta": "Beta" },
     "emptyWorkspace": {
       "subtitle": "Signal for {brand}, without requiring a study.",
       "source": {
@@ -2157,7 +2157,7 @@
     "stateShort": {
       "fresh": "Live",
       "pending": "In progress",
-      "partial": "Partial",
+      "partial": "Partial data",
       "stale": "Out of date",
       "notAvailable": "No data"
     },
@@ -5259,6 +5259,7 @@
       "briefOptionDraft": "{title} · revision {revision} · not approved",
       "help": "The study runs by itself from start to finish. What it costs depends on how many mentions fall in its cut: you see it in its row while it runs. If the spend reaches USD 20 it pauses by itself, keeping what it paid for, and you go on with one click.",
       "lastCompleted": "The last study of this brand cost USD {cost}, with {mentions, number} mentions in its cut.",
+      "lastCompletedCost": "The last study of this brand cost USD {cost}.",
       "name": "Study name",
       "kind": "The subject is",
       "subject": "Exact subject of the study",

@@ -38,6 +38,17 @@ export function formatEmbeddingMicroUsd(microUsd: string, locale: string): strin
     minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(Number(microUsd) / 1_000_000);
 }
 
+/**
+ * An amount of a run as a person reads money: two decimals. Below one cent the decimals that say how much it is are
+ * kept, so a small cost is never shown as nothing.
+ */
+export function formatRunMicroUsd(microUsd: number | string | null | undefined, locale: string): string {
+  const micro = Number(microUsd ?? 0);
+  if (!Number.isFinite(micro) || micro < 0) throw new Error("run_amount_invalid");
+  const small = micro > 0 && micro < 10_000;
+  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: small ? 6 : 2 }).format(micro / 1_000_000);
+}
+
 export function embeddingRequestStorageKey(workspaceId: string, requestScope: string): string {
   return `noisia:corpus-embeddings:v1:${workspaceId}:${requestScope}`;
 }

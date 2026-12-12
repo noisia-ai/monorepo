@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { signalListeningRunErrorCodeV1, startSignalListeningDrainerV1 } from "./signal-listening-job";
-import { signalStudyRunStopCodeV1 } from "./signal-study-job";
+import { signalStudyErrorCodeV1, signalStudyRunStopCodeV1 } from "./signal-study-job";
 
 /** A worker that takes one pass and then meets `error` on the first thing the pass reads. */
 async function drainOnce(error: Error) {
@@ -64,6 +64,22 @@ test("a study that stops on a pass says why the pass stopped, when the pass says
   assert.equal(signalStudyRunStopCodeV1({ status: "failed", error_code: "jev_http_402" }), "study_run_jev_http_402");
   // How the pass ended, as before, when it gives no cause a reader can act on.
   assert.equal(signalStudyRunStopCodeV1({ status: "failed", error_code: "listening_run_failed" }), "study_run_failed");
-  assert.equal(signalStudyRunStopCodeV1({ status: "cap_reached", error_code: null }), "study_run_cap_reached");
   assert.equal(signalStudyRunStopCodeV1({ status: "canceled" }), "study_run_canceled");
+});
+
+test("a pass that ran out of what the study gave it is the study at its ceiling: a pause, not a failure", () => {
+  // The pass is given what the study has left, so the study says what a step of its own says when nothing is left.
+  assert.equal(signalStudyRunStopCodeV1({ status: "cap_reached", error_code: null }), "study_cap_reached");
+  assert.equal(signalStudyRunStopCodeV1({ status: "cap_reached", error_code: "jev_http_402" }), "study_cap_reached");
+});
+
+test("a study stopped by the database or the model's provider in a step of its own says so", () => {
+  const pg = (code: string) => Object.assign(new Error("private statement text"), { code });
+  assert.equal(signalStudyErrorCodeV1(pg("57014")), "study_statement_timeout");
+  assert.equal(signalStudyErrorCodeV1(pg("ECONNRESET")), "study_database_unavailable");
+  assert.equal(signalStudyErrorCodeV1(new Error("timeout exceeded when trying to connect")), "study_database_unavailable");
+  // Anything else keeps the general code, and never the text of the error.
+  assert.equal(signalStudyErrorCodeV1(new Error("Cannot read properties of undefined")), "study_failed");
+  assert.equal(signalStudyErrorCodeV1("not an error"), "study_failed");
+  assert.equal(signalStudyErrorCodeV1(new Error("listening_cycle_cap_reached")), "study_failed");
 });

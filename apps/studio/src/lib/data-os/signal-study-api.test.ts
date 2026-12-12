@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { studyBriefChoiceV1, studyContinueInputSchemaV1, studyCreateInputSchemaV1 } from "./signal-study-api";
+import { studyActionInputSchemaV1, studyBriefChoiceV1, studyContinueInputSchemaV1, studyCreateInputSchemaV1 } from "./signal-study-api";
 
 const idempotency_key = "00000000-0000-4000-8000-000000000001";
 const input = { name: "Sparkling water study", idempotency_key,
@@ -18,6 +18,10 @@ test("going on with a paused study sends only the action and the key of the clic
   assert.equal(studyContinueInputSchemaV1.safeParse({ action: "continue" }).success, false);
   assert.equal(studyContinueInputSchemaV1.safeParse({ action: "continue", idempotency_key, cap_micro_usd: 50_000_000 }).success, false, "the ceiling is not the client's to send");
   assert.equal(studyContinueInputSchemaV1.safeParse({ action: "retry", idempotency_key }).success, false);
+  // A study that exists is asked to go on or to stop, and nothing else travels with either.
+  assert.deepEqual(["continue", "cancel", "retry", "delete"].map(action => studyActionInputSchemaV1.safeParse({ action, idempotency_key }).success), [true, true, false, false]);
+  assert.equal(studyActionInputSchemaV1.safeParse({ action: "cancel" }).success, false);
+  assert.equal(studyActionInputSchemaV1.safeParse({ action: "cancel", idempotency_key, study_id: "another" }).success, false);
 });
 
 test("a study is offered to start from the approved revision of a brief, or from its latest one when nobody approved it", () => {
@@ -113,6 +117,11 @@ test("the server says whether a study can go on or be canceled, and the row acts
   assert.deepEqual(studyControlBodyV1("continue"), { action: "continue" });
   assert.deepEqual(studyControlBodyV1("cancel"), { action: "cancel" });
   assert.equal(studyContinueInputSchemaV1.safeParse({ ...studyControlBodyV1("continue"), idempotency_key }).success, true);
+  // What each button sends is what the route accepts for that action, and nothing the route would take for the other.
+  const { studyActionInputSchemaV1, studyCancelInputSchemaV1 } = await import("./signal-study-api");
+  assert.equal(studyCancelInputSchemaV1.safeParse({ ...studyControlBodyV1("cancel"), idempotency_key }).success, true);
+  assert.equal(studyCancelInputSchemaV1.safeParse({ ...studyControlBodyV1("continue"), idempotency_key }).success, false);
+  for (const action of ["continue", "cancel"] as const) assert.equal(studyActionInputSchemaV1.safeParse({ ...studyControlBodyV1(action), idempotency_key }).success, true);
 
   // A study that can be tried again still says why it stopped; one at its ceiling is a pause; a canceled one says so.
   assert.equal(studyStatusKeyV1({ ...failed, can_continue: "retry" }), "stopped.database");
@@ -136,13 +145,16 @@ test("the server says whether a study can go on or be canceled, and the row acts
   assert.equal(/error_code === "study_cap_reached"/u.test(screen), false);
   // The quote of a row is said to be of the question pass, and the form gives a figure only of a study that finished.
   assert.match(screen, /study\.quote && study\.status !== "completed" \?/u);
-  assert.match(screen, /list\.last_completed \? ` \$\{t\("form\.lastCompleted"/u);
+  assert.match(screen, /list\.last_completed \? ` \$\{list\.last_completed\.cut_mentions === null \? t\("form\.lastCompletedCost"/u);
   for (const locale of ["es-MX", "en-US"]) {
     const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
     for (const key of ["retry", "cancel", "canceling", "cancelError", "continueError", "quote"]) assert.equal(typeof messages.Studies[key], "string", key);
     assert.match(messages.Studies.quote, /\{cost\}.*\{toAsk, number\}.*\{cut, number\}.*\{paid, number\}/u);
     assert.match(messages.Studies.quote, locale === "es-MX" ? /No es el costo del estudio entero/u : /not the cost of the whole study/u);
     assert.match(messages.Studies.form.lastCompleted, /\{cost\}.*\{mentions, number\}/u);
+    // A finished study whose cut was not kept still says what it cost, without a number of mentions.
+    assert.match(messages.Studies.form.lastCompletedCost, /\{cost\}/u);
+    assert.doesNotMatch(messages.Studies.form.lastCompletedCost, /mentions/u);
     // The fixed sentence gives no figure of a study; only the ceiling.
     assert.equal(/USD 2(?!0)/u.test(messages.Studies.form.help), false);
   }

@@ -55,3 +55,46 @@ test("a quote of a study names its platform as it writes itself and its day as t
   // The stored day and the stored name are no longer shown as they come.
   assert.doesNotMatch(source, /published_at\?\.slice\(0, 10\)/u);
 });
+
+test("an amount of a run is read with two decimals, and a cost below one cent is never shown as nothing", async () => {
+  const { formatRunMicroUsd } = await import("./workspace-corpus-embeddings-ui");
+  assert.equal(formatRunMicroUsd(18_888_835, "en-US"), "$18.89");
+  assert.equal(formatRunMicroUsd("7961007", "en-US"), "$7.96");
+  assert.equal(formatRunMicroUsd(10_000, "en-US"), "$0.01");
+  assert.equal(formatRunMicroUsd(4_700, "en-US"), "$0.0047");
+  assert.equal(formatRunMicroUsd(0, "en-US"), "$0.00");
+  assert.equal(formatRunMicroUsd(null, "en-US"), "$0.00");
+  assert.match(formatRunMicroUsd(18_888_835, "es-MX"), /18\.89/u);
+  assert.throws(() => formatRunMicroUsd(-1, "en-US"));
+  assert.throws(() => formatRunMicroUsd("abc", "en-US"));
+  const controls = await readFile(new URL("../../components/brands/StudyLabelingControls.tsx", import.meta.url), "utf8");
+  assert.doesNotMatch(controls, /formatEmbeddingMicroUsd/u);
+});
+
+test("the labels a client reads in Spanish are in Spanish, and none names a version of the product", async () => {
+  const es = JSON.parse(await readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"));
+  const en = JSON.parse(await readFile(new URL("../../../messages/en-US.json", import.meta.url), "utf8"));
+  assert.equal(es.SignalV2.stateShort.fresh, "Al día");
+  assert.equal(es.SignalV2.stateShort.partial, "Datos parciales");
+  assert.equal(en.SignalV2.stateShort.partial, "Partial data");
+  assert.equal(es.SignalV2.cards.topics.columnShare, "Participación");
+  assert.equal(es.SignalV2.cards.attention.views, "Vistas observadas");
+  // "V2" is how the team calls a version of the screens; a reader of the report has no use for it.
+  for (const messages of [es, en]) assert.doesNotMatch(messages.SignalV2.status.beta, /v\d/iu);
+  const spanish = (values: Record<string, unknown>) => Object.values(values).filter((value): value is string => typeof value === "string");
+  for (const text of [...spanish(es.SignalV2.stateShort), ...spanish(es.SignalV2.cards.attention), ...spanish(es.SignalV2.cards.topics)])
+    assert.doesNotMatch(text, /\b(?:views?|share|live|engagement)\b/iu, text);
+  // The team's topic screen is named in the language it is read in.
+  for (const text of [es.AdminWorkspace.topics.title, es.AdminWorkspace.topics.eyebrow, es.AdminWorkspace.monitoringJourney.steps.topics,
+    es.AdminWorkspace.brandOs.topics.title, es.AdminWorkspace.context.items.topics, es.AdminWorkspace.data.destinations.topicsTitle])
+    assert.doesNotMatch(text, /\bTopics\b/u, text);
+});
+
+test("a date on the team's screens is written as the reader's language writes it", async () => {
+  const cycle = await readFile(new URL("../../components/brands/ListeningCycle.tsx", import.meta.url), "utf8");
+  assert.match(cycle, /date: signalPublishedDayV1\(latest\.completed_at \?\? latest\.created_at, locale\)/u);
+  const studies = await readFile(new URL("../../components/brands/Studies.tsx", import.meta.url), "utf8");
+  assert.match(studies, /<td>\{signalPublishedDayV1\(study\.created_at, locale\) \?\? study\.created_at\.slice\(0, 10\)\}<\/td>/u);
+  assert.match(studies, /signalPlatformNameV1\(item\.platform\)/u);
+  assert.doesNotMatch(studies, /published_at\?\.slice\(0, 10\)/u);
+});

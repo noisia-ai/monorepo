@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readFileSync } from "node:fs";
 import { continueSignalListeningCycleV1 } from "./signal-listening-cycle";
-import { continueSignalStudyV1 } from "./signal-study";
+import { cancelSignalStudyV1, continueSignalStudyV1, readSignalStudiesV1, signalStudyContinuableV1 } from "./signal-study";
 import { SIGNAL_LISTENING_CYCLE_CEILING_MICRO_USD_V1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1 } from "./signal-spend-ceiling";
 
 type Call = { sql: string; params: unknown[] };
 const workspace_id = "00000000-0000-4000-8000-000000000002", actor_user_id = "00000000-0000-4000-8000-000000000009";
 const study_id = "00000000-0000-4000-8000-000000000001", cycle_id = "00000000-0000-4000-8000-00000000000c";
+const run_id = "00000000-0000-4000-8000-0000000000a1", other_run = "00000000-0000-4000-8000-0000000000a2";
 const allowed = [{ workspace_status: "active", brand_status: "active", organization_status: "active", brand_same_organization: true, actor_status: "active",
   user_type: "noisia_internal", primary_role: "noisia_admin", same_organization: true, brand_access_level: null }];
 function fake(answer: (call: Call) => unknown[] | undefined) {
@@ -31,7 +33,73 @@ test("a study that reached its ceiling goes on under a new one, with what it pai
   assert.ok(calls.indexOf(raise) < calls.indexOf(requeue), "the ceiling moves before the study is back in the queue");
 });
 
-test("only a study paused at its ceiling is continued: a failure, a finished study or one of another workspace is left as it is", async () => {
+test("a study stopped by something outside it goes on with what it paid for, under the ceiling it had", async () => {
+  const codes = ["study_run_database_unavailable", "study_run_statement_timeout", "study_run_jev_http_402", "study_run_jev_http_529", "study_run_failed",
+    "study_database_unavailable", "study_statement_timeout", "study_review_http_401", "study_review_unreachable"];
+  for (const error_code of codes) {
+    assert.equal(signalStudyContinuableV1("failed", error_code), "retry", error_code);
+    const { calls, database } = fake(call => call.sql.includes("SELECT status,error_code FROM signal_studies") ? [{ status: "failed", error_code }]
+      : call.sql.includes("SELECT state->'runs' runs FROM signal_studies") ? [{ runs: { "study_axes_v1:1": run_id } }]
+      : call.sql.includes("FROM signal_listening_runs WHERE id=ANY") ? [] : undefined);
+    assert.deepEqual(await continueSignalStudyV1({ database, workspace_id, actor_user_id, study_id }), { study_id, continued: true }, error_code);
+    // Nothing was wrong with its money: the ceiling stays where it was.
+    assert.equal(calls.some(call => call.sql.startsWith("UPDATE signal_studies SET cap_micro_usd=")), false, error_code);
+    // The pass that did not finish is asked for again, and asks only what has no answer; finished steps and answers stay.
+    const requeue = calls.find(call => call.sql.includes("UPDATE signal_studies SET status='queued'"))!;
+    assert.deepEqual(requeue.params, [study_id, "{}"]);
+    assert.match(requeue.sql, /state=jsonb_set\(state,'\{runs\}',\$2::jsonb,true\)-'attempts'/u);
+  }
+  // A pass that ran out of what the study gave it, as studies before this stored it: the ceiling moves.
+  assert.equal(signalStudyContinuableV1("failed", "study_run_cap_reached"), "ceiling");
+  assert.equal(signalStudyContinuableV1("failed", "study_cap_reached"), "ceiling");
+});
+
+test("a result, a study a person stopped and one that is not stopped do not go on", () => {
+  for (const [status, error_code] of [["failed", "study_failed"], ["failed", "study_market_mismatch"], ["failed", "study_agent_attempts_exhausted"], ["failed", "study_run_canceled"],
+    ["failed", null], ["canceled", "study_canceled"], ["completed", null], ["running", null], ["queued", null], ["running", "study_run_statement_timeout"]] as const) {
+    assert.equal(signalStudyContinuableV1(status, error_code), null, `${status} ${error_code}`);
+  }
+});
+
+test("a person stops a study for good: its passes in flight stop, what they spent is charged once, and the worker can write nothing more", async () => {
+  const runs = { "study_axes_v1:1": run_id, "study_market_v1:1": other_run };
+  const { calls, database } = fake(call => call.sql.startsWith("SELECT status,state->'runs' runs") ? [{ status: "running", runs, charged: { [other_run]: true } }]
+    : call.sql.startsWith("SELECT id::text,spent_micro_usd::float8 spent") ? [{ id: run_id, spent: 1_234_567.2 }] : undefined);
+  assert.deepEqual(await cancelSignalStudyV1({ database, workspace_id, actor_user_id, study_id }), { study_id, canceled: true });
+  const stopped = calls.find(call => call.sql.startsWith("UPDATE signal_listening_runs SET status='canceled'"))!;
+  assert.match(stopped.sql.replace(/\s+/gu, " "), /lease_token=NULL,lease_until=NULL,completed_at=now\(\),updated_at=now\(\) WHERE id=ANY\(\$1::uuid\[\]\) AND workspace_id=\$2 AND kind='study' AND status IN\('queued','running'\)$/u);
+  assert.deepEqual(stopped.params, [[run_id, other_run], workspace_id, "study_canceled"]);
+  // Only the pass the study had not been charged for is read, after it was stopped.
+  const owed = calls.find(call => call.sql.startsWith("SELECT id::text,spent_micro_usd::float8 spent"))!;
+  assert.deepEqual(owed.params, [[run_id], workspace_id]);
+  assert.ok(calls.indexOf(stopped) < calls.indexOf(owed));
+  const ended = calls.find(call => call.sql.startsWith("UPDATE signal_studies SET status='canceled'"))!;
+  assert.match(ended.sql.replace(/\s+/gu, " "), /^UPDATE signal_studies SET status='canceled',error_code=\$2,lease_token=NULL,lease_until=NULL,completed_at=now\(\),updated_at=now\(\), spent_micro_usd=spent_micro_usd\+\$3,/u);
+  assert.deepEqual(ended.params, [study_id, "study_canceled", 1_234_568, JSON.stringify({ [run_id]: true })]);
+  // The worker writes with the lease it was given (`WHERE id=$1 AND lease_token=$2`): without it, it writes nothing.
+  const source = readFileSync(new URL("./signal-study.ts", import.meta.url), "utf8");
+  assert.match(source, /lease_token=NULL,lease_until=NULL,completed_at=now\(\),updated_at=now\(\) WHERE id=\$1 AND lease_token=\$2`/u);
+  assert.ok(source.includes("WHERE id=$1 AND lease_token=$2 AND status='running'"), "its steps advance only under the lease");
+});
+
+test("a study that already ended is not stopped again, and only who may run a study may stop one", async () => {
+  for (const status of ["completed", "failed", "canceled"]) {
+    const { calls, database } = fake(call => call.sql.startsWith("SELECT status,state->'runs' runs") ? [{ status, runs: { "study_axes_v1:1": run_id }, charged: null }] : undefined);
+    assert.deepEqual(await cancelSignalStudyV1({ database, workspace_id, actor_user_id, study_id }), { study_id, canceled: false });
+    assert.equal(calls.some(call => call.sql.startsWith("UPDATE")), false, status);
+  }
+  const missing = fake(() => undefined);
+  await assert.rejects(cancelSignalStudyV1({ database: missing.database, workspace_id, actor_user_id, study_id }), /study_unavailable/u);
+  assert.deepEqual(missing.calls.find(call => call.sql.startsWith("SELECT status,state->'runs' runs"))!.params, [study_id, workspace_id]);
+  await assert.rejects(cancelSignalStudyV1({ database: missing.database, workspace_id, actor_user_id, study_id: "not-a-study" }), /study_request_invalid/u);
+  // A study waiting with no pass yet is stopped too.
+  const waiting = fake(call => call.sql.startsWith("SELECT status,state->'runs' runs") ? [{ status: "queued", runs: null, charged: null }] : undefined);
+  assert.deepEqual(await cancelSignalStudyV1({ database: waiting.database, workspace_id, actor_user_id, study_id }), { study_id, canceled: true });
+  assert.equal(waiting.calls.some(call => call.sql.includes("signal_listening_runs")), false);
+  assert.deepEqual(waiting.calls.find(call => call.sql.startsWith("UPDATE signal_studies SET status='canceled'"))!.params, [study_id, "study_canceled", 0, "{}"]);
+});
+
+test("only a study that can go on is continued: a failure of its own, a finished study or one of another workspace is left as it is", async () => {
   for (const row of [{ status: "failed", error_code: "study_failed" }, { status: "completed", error_code: null }, { status: "running", error_code: null }]) {
     const { calls, database } = fake(call => call.sql.includes("SELECT status,error_code FROM signal_studies") ? [row] : undefined);
     assert.deepEqual(await continueSignalStudyV1({ database, workspace_id, actor_user_id, study_id }), { study_id, continued: false });
@@ -64,4 +132,14 @@ test("a loop is not continued while other work of the workspace is in the queue 
   const notPaused = fake(() => undefined);
   assert.equal(await continueSignalListeningCycleV1(notPaused.database, cycle_id), false);
   assert.equal(await continueSignalListeningCycleV1(notPaused.database, "not-a-loop"), false);
+});
+
+test("the list of studies says of each one whether it can go on, and why, and whether it can be stopped", async () => {
+  const rows = [{ id: "a", status: "failed", error_code: "study_cap_reached" }, { id: "b", status: "failed", error_code: "study_run_statement_timeout" },
+    { id: "c", status: "failed", error_code: "study_failed" }, { id: "d", status: "running", error_code: null }, { id: "e", status: "queued", error_code: null },
+    { id: "f", status: "completed", error_code: null }, { id: "g", status: "canceled", error_code: "study_canceled" }];
+  const { database } = fake(call => call.sql.includes("FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2)") ? rows : undefined);
+  const read = await readSignalStudiesV1({ database, workspace_id, actor_user_id });
+  assert.deepEqual(read.studies.map(study => [study.id, study.can_continue, study.can_cancel]),
+    [["a", "ceiling", false], ["b", "retry", false], ["c", null, false], ["d", null, true], ["e", null, true], ["f", null, false], ["g", null, false]]);
 });
