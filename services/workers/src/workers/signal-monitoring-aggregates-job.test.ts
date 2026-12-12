@@ -77,3 +77,13 @@ test("while the labels kept per mention are being written again in this worker, 
   await settle(); await other.close();
   assert.deepEqual(late, []);
 });
+
+test("after it starts, the worker asks for every view not looked at since then, not only the ones something moved", async () => {
+  const since: Array<Date | null | undefined> = [];
+  const drainer = startSignalMonitoringAggregatesDrainerV1({ database: database(true), interval_ms: 60_000, now: () => Date.parse("2026-12-12T15:00:00.000Z"),
+    find: async (_database, _skip, started) => { since.push(started); return null; } });
+  await settle(); await drainer.close();
+  // A new version of the server may compute a view from other things than the one that kept it: nothing in the data
+  // says so, so each kept view is looked at once, and one that is still right is only confirmed.
+  assert.deepEqual(since.map(at => at?.toISOString()), ["2026-12-12T15:00:00.000Z"]);
+});
