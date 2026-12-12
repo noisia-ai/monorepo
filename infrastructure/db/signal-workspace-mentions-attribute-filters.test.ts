@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { signalMentionKeptConditionSqlV1, signalMentionNamesCategorySqlV1, SIGNAL_MENTION_FOCUS_RULE_V1, signalMentionKeptFilterJoinSqlV1 } from "./signal-mention-attributes-store";
+import { readFileSync } from "node:fs";
+import { signalMentionKeptConditionSqlV1, signalMentionNamesCategoryJoinSqlV1, signalMentionNamesCategorySqlV1, SIGNAL_MENTION_FOCUS_RULE_V1, signalMentionKeptFilterJoinSqlV1 } from "./signal-mention-attributes-store";
 import { readFile } from "node:fs/promises";
 import { SIGNAL_WORKSPACE_BRAND_COUNTRIES_SQL_V1, signalBrandCountryCodesV1, signalMentionAttributeFilterValuesV1, signalMentionsPopulationSqlV1,
   signalWorkspacePopulationSqlV1 } from "./signal-workspace-topics-serving";
@@ -50,6 +51,17 @@ test("the condition is written from a closed set and stops at anything else", ()
     // A brand whose lexicon matched nothing cannot say which mentions name its category: for it the rule leaves nothing out.
     + "OR NOT EXISTS(SELECT 1 FROM signal_mass_labeling_category_matches any_named WHERE any_named.workspace_id=$1::uuid AND any_named.matched "
     + "AND any_named.policy_revision=(SELECT max(policy.revision) FROM signal_mass_labeling_study_policies policy WHERE policy.workspace_id=$1::uuid)))");
+  // A statement that reads every mention of a map reads it through a join, never with a lookup of its own for each
+  // mention: the same rows, and nothing tied to the row being read but the join.
+  const joined = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1::uuid", root: "frozen.root_id" });
+  assert.equal(joined.join.replace(/\s+/gu, " "), "LEFT JOIN signal_mass_labeling_category_matches named ON named.workspace_id=$1::uuid AND named.root_id=frozen.root_id AND named.matched "
+    + "AND named.policy_revision=(SELECT max(policy.revision) FROM signal_mass_labeling_study_policies policy WHERE policy.workspace_id=$1::uuid)");
+  assert.equal(joined.names.replace(/\s+/gu, " "), "(named.root_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM signal_mass_labeling_category_matches any_named WHERE any_named.workspace_id=$1::uuid AND any_named.matched "
+    + "AND any_named.policy_revision=(SELECT max(policy.revision) FROM signal_mass_labeling_study_policies policy WHERE policy.workspace_id=$1::uuid)))");
+  assert.equal(/frozen\.root_id/u.test(joined.names), false, "what is read over the join names no mention");
+  const serving = readFileSync(new URL("./signal-workspace-topics-serving.ts", import.meta.url), "utf8");
+  assert.ok(serving.includes('${signalMentionNamesCategoryJoinSqlV1({ workspace: "$1::uuid", root: "mention.id" }).names} names_category,'));
+  assert.ok(serving.includes('${signalMentionNamesCategoryJoinSqlV1({ workspace: "$1::uuid", root: "frozen.root_id" }).join}'));
   // The topic map and the list of mentions write the rule with the mention and the workspace each of them has at hand.
   const byMap = signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }, { countries: ["", "MX"], category_focus: ["about", "undetermined"] });
   assert.ok(byMap.includes("COALESCE(kept.country,'') IN ('','MX') AND (COALESCE(kept.category_focus,'undetermined') IN ('about') OR (COALESCE(kept.category_focus,'undetermined')='undetermined' AND (EXISTS("));

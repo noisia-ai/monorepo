@@ -157,6 +157,18 @@ export function signalMentionNamesCategorySqlV1(p: { workspace: string; root: st
     OR NOT EXISTS(SELECT 1 FROM signal_mass_labeling_category_matches any_named WHERE any_named.workspace_id=${p.workspace} AND any_named.matched
       AND any_named.policy_revision=${today}))`;
 }
+/**
+ * The same, for a statement that reads every mention of a map and must not look each one up on its own: a join to add
+ * (`named` is its name; the lexicon keeps one row for a mention and a revision, so it adds no row) and the expression
+ * to read over it. Nothing in either is tied to the row being read except the join itself.
+ */
+export function signalMentionNamesCategoryJoinSqlV1(p: { workspace: string; root: string }): { join: string; names: string } {
+  const today = `(SELECT max(policy.revision) FROM signal_mass_labeling_study_policies policy WHERE policy.workspace_id=${p.workspace})`;
+  return { join: `LEFT JOIN signal_mass_labeling_category_matches named ON named.workspace_id=${p.workspace} AND named.root_id=${p.root} AND named.matched
+      AND named.policy_revision=${today}`,
+    names: `(named.root_id IS NOT NULL OR NOT EXISTS(SELECT 1 FROM signal_mass_labeling_category_matches any_named WHERE any_named.workspace_id=${p.workspace} AND any_named.matched
+      AND any_named.policy_revision=${today}))` };
+}
 /** The two filters over what is kept for a mention. Countries are codes in upper case; the empty string is «no country».
  * Without `category_focus` the labels shown are the default ones; the four labels together leave nothing out. */
 export type SignalMentionKeptFiltersV1 = { countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[] };
