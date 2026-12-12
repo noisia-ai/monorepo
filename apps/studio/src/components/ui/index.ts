@@ -4,7 +4,7 @@
  */
 export { UiButton, UiIconButton, UiLinkButton } from "./UiButton";
 export { UiChip, UiSelectMany, UiSelectOne, type UiChoiceWords, type UiOption } from "./UiChoice";
-export { UiMessage, UiNotice, UiStep, type UiStepState } from "./UiFeedback";
+export { UiAnswers, UiMessage, UiNotice, UiStep, type UiStepState } from "./UiFeedback";
 export { UiField, UiSwitch, UiTextArea, UiTextInput } from "./UiField";
 export { UI_ICON_NAMES, UiIcon, type UiIconName } from "./UiIcon";
 export { UiFormGrid, UiFormGridWide, UiProperties, UiProperty, UiSection, UiSheet, UiSplit, UiStack } from "./UiSheet";

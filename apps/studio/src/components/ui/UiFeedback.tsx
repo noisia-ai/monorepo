@@ -11,6 +11,19 @@ export function UiMessage({ author, name, children }: { author: "agent" | "perso
   return <p className={`ui-message${author === "person" ? " ui-message--person" : ""}`}>{name ? <span className="ui-message__author">{name}</span> : null}{children}</p>;
 }
 
+/**
+ * What a person answered in a card, on their side of the conversation: each answer under its question, and a list as
+ * its items. Answers are never strung together into a sentence nobody wrote.
+ */
+export function UiAnswers({ label, items }: { label?: string; items: ReadonlyArray<{ label: string; value: string | readonly string[] }> }) {
+  return <dl className="ui-message ui-message--person ui-answers" aria-label={label}>
+    {items.map(item => <div className="ui-answers__row" key={item.label}>
+      <dt className="ui-answers__label">{item.label}</dt>
+      <dd className="ui-answers__value">{typeof item.value === "string" ? item.value : item.value.map(entry => <span className="ui-answers__item" key={entry}>{entry}</span>)}</dd>
+    </div>)}
+  </dl>;
+}
+
 export type UiStepState = "working" | "done" | "failed" | "paused";
 
 /** Something being done, and how it ended. `detail` is one quiet line (what it cost, how long it took); `notes` is what it said as it went. */

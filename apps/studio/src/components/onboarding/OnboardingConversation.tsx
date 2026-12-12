@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import type { BrandOnboardingConversationV1, BrandOnboardingEventV1, BrandOnboardingSheetValueV1 } from "@noisia/db";
 
 import {
-  UiAddChip, UiButton, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty, UiSection, UiSelectMany, UiSelectOne, UiSheet,
+  UiAddChip, UiAnswers, UiButton, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty, UiSection, UiSelectMany, UiSelectOne, UiSheet,
   UiSplit, UiStack, UiStep, UiTabs, UiTag, UiTextArea, UiTextInput, type UiOption, type UiStepState
 } from "@/components/ui";
 import { COUNTRY_CATALOG, COUNTRY_OPTIONS } from "@/lib/country-catalog";
@@ -28,7 +28,9 @@ type Values = Record<string, BrandOnboardingSheetValueV1>;
 type Issue = { key: string; issue: string };
 type Answer = { conversation: BrandOnboardingConversationV1; events: BrandOnboardingEventV1[]; form_already_sent?: boolean };
 type Act = (action: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; code: string; issues: Issue[] }>;
-const industryOptions: readonly UiOption[] = INDUSTRY_OPTIONS.map(industry => ({ value: industry, label: industry, keywords: INDUSTRY_SEARCH_ALIASES.get(industry) ?? [] }));
+/** Industries in the order a person looks for one: by name. */
+const industryOptions: readonly UiOption[] = INDUSTRY_OPTIONS.map(industry => ({ value: industry, label: industry, keywords: INDUSTRY_SEARCH_ALIASES.get(industry) ?? [] }))
+  .sort((one, other) => one.label.localeCompare(other.label));
 /** Every clock there is, read as its place is read. */
 const TIMEZONES: readonly UiOption[] = ((Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.("timeZone") ?? ["UTC"]).map(zone => ({ value: zone, label: zone.replace(/_/gu, " ") }));
 const NO_OPTIONS: readonly UiOption[] = [];
@@ -48,10 +50,11 @@ const optional = (field: OnboardingField) => field.step === "research" || QUIET.
 /** A slug is made from the name: nobody is asked for one. It is on the sheet once the brand has it. */
 const asked = (field: OnboardingField) => field.kind !== "organization" && field.key !== "slug";
 const wide = (field: OnboardingField) => ["long_text", "countries"].includes(field.kind) || (field.kind === "list" && field.key !== "industry_sub");
-/** What a person sent, as they would say it. */
-const said = (field: OnboardingField, value: BrandOnboardingSheetValueV1 | undefined) => {
-  const text = field.key === "countries" ? asList(value).map(code => countryOptions.find(option => option.value === code)?.label ?? code).join(", ")
-    : Array.isArray(value) ? value.join(", ") : typeof value === "string" ? value.trim() : "";
+/** What a person answered, as the conversation shows it back: a text, or the items of a list. */
+const answered = (field: OnboardingField, value: BrandOnboardingSheetValueV1 | undefined): string | string[] => {
+  if (field.key === "countries") return asList(value).map(code => countryOptions.find(option => option.value === code)?.label ?? code);
+  if (Array.isArray(value)) return asList(value);
+  const text = asText(value).trim();
   return text.length > 140 ? `${text.slice(0, 139).trimEnd()}…` : text;
 };
 const STEP_STATES: Record<string, UiStepState> = { started: "working", progress: "working", completed: "done", failed: "failed", unknown: "failed", paused: "paused" };
@@ -231,11 +234,13 @@ function FormCard({ act, base, conversation, form, organizationNames, named }: {
   </>;
 }
 
-/** A card already sent is what the person said: their answers, on their side of the conversation. It can still be corrected on the sheet. */
+/** A card already sent is what the person answered: each answer under its question, on their side. It can still be corrected on the sheet. */
 function SentCard({ form, sheet }: { form: OnboardingFormItem; sheet: BrandOnboardingConversationV1["sheet"] }) {
   const t = useTranslations();
-  const answers = form.fields.flatMap(key => { const field = fieldOf(key); return field && asked(field) && !QUIET.includes(field.key) && filled(sheet[key]?.value) ? [said(field, sheet[key]?.value)] : []; }).filter(Boolean);
-  return <UiMessage author="person">{answers.length ? answers.join(" · ") : t("Onboarding.sent", { count: 0 })}</UiMessage>;
+  const known = t.has(`Onboarding.forms.${form.form_id}.title`) ? form.form_id : "other";
+  // The clock nobody chose is not an answer: it is on the sheet.
+  const items = form.fields.flatMap(key => { const field = fieldOf(key); return field && asked(field) && field.key !== "timezone" && filled(sheet[key]?.value) ? [{ label: t(field.label), value: answered(field, sheet[key]?.value) }] : []; });
+  return items.length ? <UiAnswers label={t(`Onboarding.forms.${known}.title`)} items={items} /> : <UiMessage author="person">{t("Onboarding.sent", { count: 0 })}</UiMessage>;
 }
 
 /** The brand's sheet: everything known of it so far, and where each value came from. */

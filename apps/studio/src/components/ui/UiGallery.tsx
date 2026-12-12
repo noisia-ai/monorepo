@@ -4,7 +4,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UI_ICON_NAMES, UiAddChip, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
@@ -109,7 +109,8 @@ export function UiGallery() {
     </UiSheet>)}
     {piece("tabs", <UiTabs label={t("demo.panels")} value={panel} onChange={setPanel}
       items={[{ id: "conversation", label: t("demo.conversation"), panelId: "ui-doc-panel" }, { id: "sheet", label: t("demo.sheet"), panelId: "ui-doc-panel", count: 6 }]} />)}
-    {piece("message", <div className="ui-doc__stack" id="ui-doc-panel"><UiMessage author="agent">{t("demo.agentSays")}</UiMessage><UiMessage author="person">{t("demo.personSays")}</UiMessage></div>)}
+    {piece("message", <div className="ui-doc__stack" id="ui-doc-panel"><UiMessage author="agent">{t("demo.agentSays")}</UiMessage><UiMessage author="person">{t("demo.personSays")}</UiMessage>
+      <UiAnswers items={[{ label: t("demo.brand"), value: "Synthetic Fryers" }, { label: t("demo.markets"), value: ["Mexico", "Colombia"] }, { label: t("demo.industry"), value: "Retail" }]} /></div>)}
     {piece("step", <div className="ui-doc__stack">
       <UiStep state="working" title={t("demo.reading")} detail={t("demo.estimate")} notes={[t("demo.note1"), t("demo.note2")]} />
       <UiStep state="done" title={t("demo.created")} detail={t("demo.cost")} />
