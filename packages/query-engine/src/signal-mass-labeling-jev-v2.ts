@@ -97,6 +97,37 @@ export function buildMassLabelingJevRequestV2(input: MassLabelingInputV1, _conte
   return { model, state: input.text, questions };
 }
 
+/**
+ * How a classification pass is estimated, from what the five passes that ran on real brands were charged (four brands,
+ * 26,982 to 83,962 mentions each, with none to ten interests).
+ *
+ * A request carries three things. What it carries for every mention whatever the mention is: its questions about
+ * promotion, voice and direction, the fixed part of its four questions about topics, and one question for each
+ * interest. That is most of it, and it is known exactly from the configuration (`massLabelingFixedRequestCharactersV2`).
+ * Then the text of the mention and the wording of the four candidates it is asked about.
+ *
+ * The size kept for a map counts the text and the WHOLE packet of candidates of each mention: eight candidates, each
+ * with its name and definition in three languages. Four are sent, in one language. On the five maps the text and the
+ * sent wording were between 11.1 % and 13.4 % of that size: the highest is taken. And a token was between 3.40 and
+ * 4.01 characters of request: a little under the lowest is taken (3.3), which gives the most tokens.
+ *
+ * With both taken on the careful side, the estimate of those five passes is between 1.02 and 1.25 times what they were
+ * charged. The earlier estimate, which counted the whole packet of candidates as if it were sent, was between 2.37 and
+ * 4.05 times. The share holds while a map keeps eight candidates in three languages; a map kept otherwise would need
+ * its sent wording measured.
+ */
+export const MASS_LABELING_ESTIMATE_V2 = Object.freeze({ sent_share_of_kept_characters: 0.134, characters_per_token: 3.3 });
+/** The characters of a request that do not depend on the mention: every question with its instructions, the fixed part
+ * of the four questions about topics, and one question for each interest. Read from the request itself. */
+export function massLabelingFixedRequestCharactersV2(configuration: MassLabelingConfigurationV2): number {
+  const wording = { name: "n", definition: "d" };
+  const candidates = [0, 1, 2, 3].map(index => ({ topic_key: `t${index}`, ...wording, similarity: 1 - index / 10,
+    localization: { original_language: "en", original: wording, en: wording, es: wording } }));
+  const request = buildMassLabelingJevRequestV2({ root_id: "fixed", input_digest: "fixed", chunk_index: 0, text: "x", candidates } as unknown as MassLabelingInputV1, {} as EntityContextV1, configuration);
+  // The four candidates above carry one character of name and one of definition each: they are of the mention.
+  return JSON.stringify(request.questions).length - candidates.length * 2;
+}
+
 export function mapMassLabelingJevResponseV2(input: MassLabelingInputV1, context: EntityContextV1,
   configuration: MassLabelingConfigurationV2, response: JevResponseV1): MassLabelingResultV1 {
   const request = buildMassLabelingJevRequestV2(input, context, configuration, response.model);
