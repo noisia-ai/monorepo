@@ -22,9 +22,29 @@ export function readsConsumerSignalV1(user: { primaryRole: string; userType: str
  */
 export function overviewForReaderV1<T extends object | null>(overview: T, team: boolean): T {
   if (team || !overview) return overview;
-  if (!(["consumer_indicators", "coverage", "membership_population"] as const).some(key => key in overview)) return overview;
+  if (!(["consumer_indicators", "coverage", "membership_population", "monitoring", "interpretation_coverage", "series"] as const).some(key => key in overview)) return overview;
   const rest = { ...overview } as Record<string, unknown>;
   delete rest.consumer_indicators;
+  if (rest.monitoring && typeof rest.monitoring === "object") {
+    const source = rest.monitoring as Record<string, unknown>;
+    if ("population" in source || "metadata_digest" in source || "source_coverage" in source) {
+      const monitoring = { ...source };
+      delete monitoring.population;
+      delete monitoring.metadata_digest;
+      // The dashboard uses these provider observations to show missing or partial measurements.
+      // Eligibility for processing or evidence and any new counters stay on the server.
+      const observed = source.source_coverage;
+      if (observed && typeof observed === "object") {
+        const fields = ["content_type_known", "sentiment_known", "engagement_known_root_posts",
+          "views_known_root_posts", "emotion_classified", "thread_id_known"];
+        monitoring.source_coverage = Object.fromEntries(Object.entries(observed)
+          .filter(([key, value]) => fields.includes(key) && typeof value === "number"));
+      } else {
+        delete monitoring.source_coverage;
+      }
+      rest.monitoring = monitoring;
+    }
+  }
   if (rest.coverage && typeof rest.coverage === "object") {
     // A page that drew its narratives, or named its groups, because a count was there goes on drawing them.
     const noise = (rest.coverage as { noise?: unknown }).noise;
