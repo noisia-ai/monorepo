@@ -30,6 +30,8 @@ function fail(code: string, status = 409): never { throw Object.assign(new Error
  * line would be turned off without anything saying why. Both take `mention` and `item` as the names of the two rows.
  */
 const FOCUS_TEXT_SQL = "COALESCE(NULLIF(mention.text_clean,''),NULLIF(mention.text_raw,''),item.text)";
+/** The same text, for the pass that asks the question of the comments under a publication: one text of a mention. */
+export const SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1 = FOCUS_TEXT_SQL;
 
 export type SignalCategoryFocusPlanV1 = { planner: "category_focus_v1"; configuration_id: string; map_id: string; lexicon_revision: number; input_usd_per_mtok: number;
   rule: SignalCategoryFocusRuleV1;
