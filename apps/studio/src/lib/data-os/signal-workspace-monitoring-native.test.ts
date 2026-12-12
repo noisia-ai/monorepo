@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { SignalWorkspaceTopicsOverviewV1, SignalWorkspaceImportedOverviewV1 } from "@noisia/query-engine";
 
@@ -133,4 +134,23 @@ test("accepted import supplies shared volume before Engine without invented clas
   assert.equal(result.sentiment.state, "not_available");
   assert.equal(result.narratives.state, "not_available");
   assert.deepEqual(result.topics.buckets, []);
+});
+
+test("a kept view served while it is computed again says so on the page, and only then", () => {
+  const meanwhile = buildNativeSignalMonitoringV1(base, { ...native, kept_view: { updating: true, computed_at: "2026-12-12T06:42:00.000Z" } });
+  assert.deepEqual([(meanwhile.freshness.data as { view_updating?: boolean }).view_updating, (meanwhile.freshness.data as { view_computed_at?: string }).view_computed_at],
+    [true, "2026-12-12T06:42:00.000Z"]);
+  // Everything else of the page is the kept view's.
+  const plain = buildNativeSignalMonitoringV1(base, native);
+  assert.equal("view_updating" in plain.freshness.data, false);
+  assert.deepEqual({ ...meanwhile.freshness.data, view_updating: undefined, view_computed_at: undefined }, { ...plain.freshness.data, view_updating: undefined, view_computed_at: undefined });
+  assert.deepEqual({ ...meanwhile, freshness: null }, { ...plain, freshness: null });
+  // The page says it in the place it says how current the data is, after new data waiting and never beside «up to date».
+  const page = readFileSync(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
+  assert.match(page, /const viewUpdating = \(data\.freshness\.data as \{ view_updating\?: boolean \}\)\.view_updating === true;/u);
+  assert.match(page, /: viewUpdating \? <span className="signal-v2-freshness signal-v2-freshness--pending"\s+title=\{t\("freshness\.updatingBody"\)\}><span \/>\{t\("freshness\.updating"\)\}<\/span>/u);
+  for (const locale of ["es-MX", "en-US"]) {
+    const messages = readFileSync(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8");
+    assert.match(messages, /"freshness": \{\s+"updating": "[^"]+",\s+"updatingBody": "[^"]+",\s+"newData": /u, locale);
+  }
 });

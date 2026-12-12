@@ -47,6 +47,10 @@ export type SignalWorkspaceTopicsOverviewV1 = {
    * those counts: whether the brand is served from a map with memberships, and whether its topics were consolidated
    * by an editor. The two are said here in words, so a screen draws the same parts without the counts. */
   reader_cut?: { membership: boolean; consolidated: boolean };
+  /** Only in the default view of the Monitoring page when what is served is the view kept before something it is
+   * computed from moved, while the server computes it again: it says so, and when the kept view was last known to be
+   * what a visit would compute. Never for other sources than the reader may see today, nor for another kind of brand. */
+  kept_view?: { updating: true; computed_at: string };
   consumer_indicators?: {eligible: number; category_matched?: number; category_excluded?: number; processed: number; trigger: number; barrier: number; mixed?: number; none: number; intermediate: number; unresolved: number};
   quality: "not_calibrated";
   terms: Array<{

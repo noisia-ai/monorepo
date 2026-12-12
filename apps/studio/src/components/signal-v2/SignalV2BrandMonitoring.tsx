@@ -967,6 +967,7 @@ export function SignalV2BrandMonitoring({
   const nativePopulation = data.freshness.data.unit === "canonical_mention";
   /** New data came after the map on screen was made: the page still shows that map and says so. */
   const newDataPending = (data.freshness.data as { new_data_pending?: boolean }).new_data_pending === true;
+  const viewUpdating = (data.freshness.data as { view_updating?: boolean }).view_updating === true;
   /** The name a reader sees for each topic of this workspace: the one in the page's language when the map has it. */
   const nativeTopicNames: Record<string, string> = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
     ? Object.fromEntries(topicsNarrativesData.terms.map((term) => [term.term_key, localizedSignalTopic(term, locale).label])) : {};
@@ -1569,6 +1570,8 @@ export function SignalV2BrandMonitoring({
           {/* One line about how current the data is: new data waiting says so on its own, never next to "up to date". */}
           {newDataPending ? <span className="signal-v2-freshness signal-v2-freshness--pending"
             title={t("freshness.newDataBody")}><span />{t("freshness.newData")}</span>
+            : viewUpdating ? <span className="signal-v2-freshness signal-v2-freshness--pending"
+              title={t("freshness.updatingBody")}><span />{t("freshness.updating")}</span>
             : <span className={`signal-v2-freshness signal-v2-freshness--${data.freshness.state}`}>
               <span />
               {freshnessLabel(data.freshness.state, t)}

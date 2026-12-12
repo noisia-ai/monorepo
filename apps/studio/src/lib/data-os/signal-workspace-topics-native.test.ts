@@ -216,5 +216,10 @@ test("a kept Monitoring view leaves for a client the same way a computed one doe
   assert.match(route, /const bundle = await loadNativeSignalTopicsPageV1\([\s\S]*?\{ surface: "monitoring" \}\);\s+return bundle \? topicResponse\(monitoringOverviewForReaderV1\(bundle\.overview, readsConsumerSignalV1\(scoped\.session\.appUser\)\)\)/u);
   const serving = await readFile(new URL("../../../../../infrastructure/db/signal-workspace-topics-serving.ts", import.meta.url), "utf8");
   assert.equal((serving.match(/FROM signal_workspace_monitoring_aggregates/gu) ?? []).length >= 1, true);
-  assert.equal((serving.match(/SELECT payload FROM signal_workspace_monitoring_aggregates/gu) ?? []).length, 1, "a kept row is read in one place");
+  assert.equal((serving.match(/SELECT payload\b/gu) ?? []).length, 1, "a kept row is read in one place");
+  assert.match(serving, /SELECT payload,state_key,[^`]*?FROM signal_workspace_monitoring_aggregates\s+WHERE map_id=\$1::uuid/u);
+  // Served while it is computed again, a kept view carries one thing more, which is no count of what was processed.
+  const meanwhile = monitoringOverviewForReaderV1({ ...kept, kept_view: { updating: true, computed_at: "2026-12-12T06:42:00.000Z" } }, client);
+  assert.deepEqual((meanwhile as { kept_view?: unknown }).kept_view, { updating: true, computed_at: "2026-12-12T06:42:00.000Z" });
+  assert.equal("consumer_indicators" in meanwhile, false);
 });
