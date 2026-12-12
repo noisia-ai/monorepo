@@ -260,7 +260,8 @@ Para el fundador, de producto. Las pregunta el auditor; H1 a H3 no dependen de e
 
 - [x] H0: recorrido, componentes, mapa de datos, agente, costo, regreso y orden escritos. Visto bueno del auditor el 12 de diciembre de 2026.
 - [ ] H1: migración 0311 (`brand_onboarding_conversations`, `brand_onboarding_events`), funciones en `infrastructure/db/brand-onboarding-conversations.ts` y pruebas. En revisión; la migración la aplica el auditor en UAT.
-- [ ] H2 a H9: sin empezar.
+- [ ] H2: en cuatro PR. H2a (#402) catálogo de campos y la prueba que impide perder uno. H2b (#404) rutas tras el interruptor `NOISIA_CONVERSATIONAL_ONBOARDING`, reglas de valores, guion sin modelo y vista. H2c crear la marca desde la conversación con el servicio actual. H2d la pantalla.
+- [ ] H3 a H9: sin empezar.
 
 ## Sorpresas y descubrimientos
 
@@ -281,6 +282,9 @@ Para el fundador, de producto. Las pregunta el auditor; H1 a H3 no dependen de e
 - 12-dic-2026 · Decisiones del auditor al aprobar el plan: el agente vive en Studio, un paso por solicitud, con su registro de eventos (las piezas largas que ya corren en workers siguen ahí); techo al triple del estimado, que pausa y continúa con un clic; tablas nuevas y tipo de recibo nuevo en migraciones aditivas que aplica él; la cita literal queda sin cambios; el límite diario de USD 2 por marca deja de fallar y pasa a ser el techo del alta; la propuesta de contexto ya pagada se guarda y se lee de vuelta.
 - 12-dic-2026 · Enviar la tarjeta del brief basta para seguir. Ya estaba decidido por regla del fundador: no hay puertas humanas a la mitad, y lo que la persona edite después prevalece. La aprobación del cliente sigue siendo un paso distinto y posterior.
 - 12-dic-2026 · H1: la ficha vive en la conversación y sólo se escribe por la función que aplica la regla «lo que escribió una persona no lo pisa nadie más», incluido un campo que la persona dejó vacío a propósito. El registro de eventos no se edita ni se borra, y la base lo impide por sí misma. Un formulario se envía una sola vez; lo que la persona cambie después es un cambio de la ficha. Sólo quien abrió la conversación escribe en ella; el equipo la lee cuando ya tiene marca.
+
+- 12-dic-2026 · H2: la marca se crea al enviar la tarjeta de contexto, no la de identidad. Motivo: la creación de hoy escribe en una sola transacción los alias, los competidores y las notas, y desde ellos arranca la preparación del contexto de la marca; crearla antes obligaría a cuatro correcciones separadas después y a preparar el contexto dos veces. El recorrido queda: identidad, contexto (o investigación, cuando entre el agente) y entonces la marca. Todos los campos de la tarjeta de contexto son opcionales, así que quien tiene prisa la envía vacía. Si la marca no se puede crear (dirección repetida, dato inválido), no se guarda nada, la tarjeta sigue abierta y se dice qué corregir.
+- 12-dic-2026 · H2: el identificador de la conversación es la clave de idempotencia de la creación y, por cómo funciona hoy ese servicio, el identificador de la marca. Una conversación crea una sola marca y repetir la solicitud no crea nada. La conversación se enlaza a la marca dentro de la misma transacción que la crea.
 
 ## Resultado y retrospectiva
 

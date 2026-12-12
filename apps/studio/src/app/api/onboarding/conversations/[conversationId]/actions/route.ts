@@ -14,5 +14,5 @@ export async function POST(request: Request, context: { params: Promise<{ conver
   const idempotency_key = onboardingIdempotencyKey(request);
   if (!idempotency_key) return Response.json({ error: "onboarding_idempotency_key_invalid" }, { status: 422 });
   const action = await onboardingBody(request);
-  return onboardingResponse(() => sendOnboardingPersonAction({ ...access.actor, conversation_id: access.conversationId!, idempotency_key, action }, onboardingDeps()));
+  return onboardingResponse(() => sendOnboardingPersonAction({ ...access.actor, conversation_id: access.conversationId!, idempotency_key, action }, onboardingDeps(access.appUser)));
 }
