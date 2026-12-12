@@ -591,3 +591,34 @@ function signatureFor(body: Record<string, unknown>, secret: string) {
   const digest = crypto.createHmac("sha256", secret).update(unsigned).digest("hex");
   return `t=${timestamp},v0=${digest}`;
 }
+
+test("reporting keys must have an explicit scope in both config formats", async () => {
+  const previous = process.env.NOISIA_REPORTING_API_KEYS;
+  const key = crypto.randomUUID();
+  const call = (id?: string) => publicApi.authorizeReportingRequest(
+    new Request("https://studio.invalid/api/public/v2/reports", { headers: { authorization: "Bearer " + key } }), id);
+  try {
+    for (const value of [undefined, null, [], [null], [""], ["  "], 4, "*"]) {
+      process.env.NOISIA_REPORTING_API_KEYS = JSON.stringify([{ key, outputs: value }]);
+      assert.equal((await call()).ok, false);
+      assert.equal((await call("other")).ok, false);
+    }
+    for (const invalid of ["", ":", ": | ", ":one:extra"]) {
+      process.env.NOISIA_REPORTING_API_KEYS = "service:" + key + invalid;
+      assert.equal((await call()).ok, false);
+    }
+    for (const config of [JSON.stringify([{ key, outputs: ["one", "two"] }]), "service:" + key + ":one|two"]) {
+      process.env.NOISIA_REPORTING_API_KEYS = config;
+      assert.equal((await call()).ok, true);
+      assert.equal((await call("one")).ok, true);
+      const denied = await call("other");
+      assert.equal(denied.ok, false);
+      if (!denied.ok) assert.equal(denied.response.status, 403);
+    }
+    process.env.NOISIA_REPORTING_API_KEYS = JSON.stringify([{ key, outputs: ["*"] }]);
+    assert.equal((await call("other")).ok, true);
+  } finally {
+    if (previous === undefined) delete process.env.NOISIA_REPORTING_API_KEYS;
+    else process.env.NOISIA_REPORTING_API_KEYS = previous;
+  }
+});
