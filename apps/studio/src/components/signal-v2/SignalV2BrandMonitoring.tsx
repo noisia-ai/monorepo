@@ -1011,7 +1011,7 @@ export function SignalV2BrandMonitoring({
       type: "category",
       boundaryGap: false,
       data: (nativeVolumeOnly ? data.volume.points : data.conversation_structure.points)
-        .map((point) => shortDate(point.period_start)),
+        .map((point) => shortDate(point.period_start, locale)),
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: { color: MUTED, fontFamily: "Product Sans", fontSize: 11, hideOverlap: true }
@@ -1056,6 +1056,7 @@ export function SignalV2BrandMonitoring({
     data.conversation_structure.points,
     data.conversation_structure.previous_points,
     hasComparison,
+    locale,
     nativeVolumeOnly,
     t
   ]);
@@ -1116,7 +1117,7 @@ export function SignalV2BrandMonitoring({
     xAxis: {
       type: "category",
       boundaryGap: false,
-      data: data.conversation_structure.points.map((point) => shortDate(point.period_start)),
+      data: data.conversation_structure.points.map((point) => shortDate(point.period_start, locale)),
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: { color: MUTED, fontFamily: "Product Sans", fontSize: 11, hideOverlap: true }
@@ -1153,7 +1154,7 @@ export function SignalV2BrandMonitoring({
         data: data.conversation_structure.points.map((point) => point.comments)
       }
     ]
-  }), [data.conversation_structure.points, t]);
+  }), [data.conversation_structure.points, locale, t]);
 
   const sentimentTrendOption = useMemo<EChartsCoreOption>(() => ({
     color: [CHART_TEAL],
@@ -1167,7 +1168,7 @@ export function SignalV2BrandMonitoring({
     xAxis: {
       type: "category",
       boundaryGap: false,
-      data: data.conversation_structure.points.map((point) => shortDate(point.period_start)),
+      data: data.conversation_structure.points.map((point) => shortDate(point.period_start, locale)),
       axisLine: { show: false },
       axisTick: { show: false },
       axisLabel: { color: MUTED, fontFamily: "Product Sans", fontSize: 11, hideOverlap: true }
@@ -1199,7 +1200,7 @@ export function SignalV2BrandMonitoring({
         ) / 10;
       })
     }]
-  }), [data.conversation_structure.points, t]);
+  }), [data.conversation_structure.points, locale, t]);
 
   const driverOption = useMemo<EChartsCoreOption>(() => {
     const items = [...data.conversation_drivers.items].slice(0, 5).reverse();
@@ -1208,7 +1209,7 @@ export function SignalV2BrandMonitoring({
       tooltip: {
         ...CHART_TOOLTIP_STYLE,
         trigger: "item",
-        formatter: (params: unknown) => driverTooltip(params, items, t)
+        formatter: (params: unknown) => driverTooltip(params, items, t, locale)
       },
       grid: { top: 6, right: 24, bottom: 10, left: 108 },
       xAxis: {
@@ -1246,7 +1247,7 @@ export function SignalV2BrandMonitoring({
         data: items.map((item) => item.mention_count)
       }]
     };
-  }, [data.conversation_drivers.items, t]);
+  }, [data.conversation_drivers.items, locale, t]);
 
   const viewSuffix = viewKey === "brand" || viewKey === "all_conversations" ? "" : `?view=${encodeURIComponent(viewKey)}`;
   const canonicalHome = `${routes.monitoring}${viewSuffix}`;
@@ -1761,7 +1762,7 @@ export function SignalV2BrandMonitoring({
             <div className="signal-v2-attention-metrics">
               <div>
                 <small>{t("cards.attention.totalInteractions")}</small>
-                <strong>{hasInteractionSource ? formatCompact(data.attention.total_interactions) : "—"}</strong>
+                <strong>{hasInteractionSource ? formatCompact(data.attention.total_interactions, locale) : "—"}</strong>
                 <AttentionComparison
                   current={data.attention.total_interactions}
                   hasComparison={hasComparison}
@@ -1770,7 +1771,7 @@ export function SignalV2BrandMonitoring({
               </div>
               <div>
                 <small>{t("cards.attention.median")}</small>
-                <strong>{hasInteractionSource ? formatCompact(data.attention.median_interactions) : "—"}</strong>
+                <strong>{hasInteractionSource ? formatCompact(data.attention.median_interactions, locale) : "—"}</strong>
                 <AttentionComparison
                   current={data.attention.median_interactions}
                   hasComparison={hasComparison}
@@ -1779,7 +1780,7 @@ export function SignalV2BrandMonitoring({
               </div>
               <div>
                 <small>{t("cards.attention.p90")}</small>
-                <strong>{hasInteractionSource ? formatCompact(data.attention.p90_interactions) : "—"}</strong>
+                <strong>{hasInteractionSource ? formatCompact(data.attention.p90_interactions, locale) : "—"}</strong>
                 <AttentionComparison
                   current={data.attention.p90_interactions}
                   hasComparison={hasComparison}
@@ -1798,7 +1799,7 @@ export function SignalV2BrandMonitoring({
               </div>
               <div>
                 <small>{t("cards.attention.views")}</small>
-                <strong>{hasViewSource ? formatCompact(data.attention.total_views) : "—"}</strong>
+                <strong>{hasViewSource ? formatCompact(data.attention.total_views, locale) : "—"}</strong>
                 <AttentionComparison
                   current={data.attention.total_views}
                   hasComparison={hasComparison}
@@ -1903,8 +1904,8 @@ export function SignalV2BrandMonitoring({
               <strong>{t("coverage.title")}</strong>
               {t("coverage.body", {
                 count: formatNumber(data.coverage.mentions),
-                start: formatDate(data.coverage.date_from),
-                end: formatDate(data.coverage.date_through)
+                start: formatDate(data.coverage.date_from, locale),
+                end: formatDate(data.coverage.date_through, locale)
               })}
               {newDataPending ? ` ${t("coverage.newData")}` : null}
             </p>
@@ -2035,6 +2036,7 @@ function StrategicStudyContent({
   study: SignalStrategicStudyNavigationItem;
 }) {
   const t = useTranslations("SignalV2");
+  const locale = useLocale();
   const release = study.currentRelease;
   const movementEntries = release
     ? Object.entries(release.movement_counts)
@@ -2062,8 +2064,8 @@ function StrategicStudyContent({
               <h2>{release.title}</h2>
               <p>
                 {t("strategicStudy.period", {
-                  start: formatDate(release.period_start),
-                  end: formatDate(release.period_end)
+                  start: formatDate(release.period_start, locale),
+                  end: formatDate(release.period_end, locale)
                 })}
               </p>
             </div>
@@ -2654,6 +2656,7 @@ function SentimentDonut({
 }
 
 function DistributionBars({ buckets }: { buckets: BrandMonitoringBreakdown }) {
+  const locale = useLocale();
   const maximum = Math.max(...buckets.buckets.map((bucket) => bucket.value ?? 0), 1);
   return (
     <div className="signal-v2-distribution">
@@ -2661,7 +2664,7 @@ function DistributionBars({ buckets }: { buckets: BrandMonitoringBreakdown }) {
         <div className="signal-v2-distribution__row" key={bucket.key}>
           <span>{prettify(bucket.label)}</span>
           <div><i style={{ width: `${Math.max(3, ((bucket.value ?? 0) / maximum) * 100)}%` }} /></div>
-          <strong>{formatCompact(bucket.value ?? 0)}</strong>
+          <strong>{formatCompact(bucket.value ?? 0, locale)}</strong>
         </div>
       ))}
     </div>
@@ -2718,6 +2721,7 @@ function ConversationColumn({
   tone: "positive" | "negative";
 }) {
   const t = useTranslations("SignalV2");
+  const locale = useLocale();
   return (
     <section>
       <h3><span className={`signal-v2-tone-dot signal-v2-tone-dot--${tone}`} />{label}</h3>
@@ -2727,7 +2731,7 @@ function ConversationColumn({
             <article key={item.id}>
               <span>{index + 1}</span>
               <div>
-                <small>{prettify(item.platform)} · {formatDate(item.occurred_at, timeZone)}</small>
+                <small>{prettify(item.platform)} · {formatDate(item.occurred_at, locale, timeZone)}</small>
                 <p>{signalDisplayTextV1(item.text)}</p>
                 <em>{localizedHighlightExplanation(item, t)}</em>
               </div>
@@ -2942,7 +2946,8 @@ function driverLabel(item: BrandMonitoringThreadDriver) {
 function driverTooltip(
   params: unknown,
   items: BrandMonitoringThreadDriver[],
-  t: ReturnType<typeof useTranslations>
+  t: ReturnType<typeof useTranslations>,
+  locale: string
 ) {
   if (!params || typeof params !== "object" || !("name" in params)) return "";
   const name = String((params as { name: unknown }).name);
@@ -2953,7 +2958,7 @@ function driverTooltip(
     `<div class="signal-v2-chart-tooltip__stack">`,
     `<span>${formatNumber(item.mention_count)} ${t("cards.drivers.mentions")}</span>`,
     `<span>${formatNumber(item.comment_count)} ${t("cards.drivers.comments")}</span>`,
-    `<span>${formatCompact(item.interaction_count)} ${t("cards.drivers.interactions")}</span>`,
+    `<span>${formatCompact(item.interaction_count, locale)} ${t("cards.drivers.interactions")}</span>`,
     `</div>`
   ].join("");
 }
@@ -3077,19 +3082,19 @@ function localizedHighlightExplanation(
   return t("cards.conversations.explanationRecency", { tone });
 }
 
-function shortDate(value: string) {
-  return new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short" })
+function shortDate(value: string, locale: string) {
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" })
     .format(new Date(`${value.slice(0, 10)}T12:00:00Z`));
 }
 
 /**
- * A calendar day is read as written. An instant given with the workspace's zone is read on that clock, so
- * the server and the browser print the same day wherever each one runs.
+ * A date in the language of the page. A calendar day is read as written. An instant given with the workspace's zone
+ * is read on that clock, so the server and the browser print the same day wherever each one runs.
  */
-function formatDate(value: string | null, timeZone?: string) {
+function formatDate(value: string | null, locale: string, timeZone?: string) {
   if (!value) return "—";
-  if (timeZone && value.length !== 10) return formatSignalEvidenceDateV1(value, "es-MX", timeZone);
-  return new Intl.DateTimeFormat("es-MX", { day: "numeric", month: "short", year: "numeric" })
+  if (timeZone && value.length !== 10) return formatSignalEvidenceDateV1(value, locale, timeZone);
+  return new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" })
     .format(new Date(value.length === 10 ? `${value}T12:00:00Z` : value));
 }
 
@@ -3097,8 +3102,8 @@ function formatNumber(value: number) {
   return new Intl.NumberFormat("es-MX", { maximumFractionDigits: 0 }).format(value);
 }
 
-function formatCompact(value: number) {
-  return new Intl.NumberFormat("es-MX", { notation: "compact", maximumFractionDigits: 1 }).format(value);
+function formatCompact(value: number, locale: string) {
+  return new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format(value);
 }
 
 function formatPercent(value: number | null) {
