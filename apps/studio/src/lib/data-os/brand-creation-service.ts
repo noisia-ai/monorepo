@@ -30,7 +30,8 @@ import { buildBrandDataOsFieldSpecs, type BrandDataOsFieldSpecs } from "@/lib/da
 import { buildAutomaticBrandContextText } from "@/lib/data-os/brand-automatic-knowledge";
 import { brandCreationRequestDigestV1, storedBrandCreationRequestDigestV1 } from "@/lib/data-os/brand-creation-idempotency";
 import {
-  brandCreationIntakeErrorResponse, brandCreationIntakeV1, findBrandCreationIntakeV1, writeBrandCreationIntakeV1
+  brandCreationConversationV1, brandCreationIntakeErrorResponse, brandCreationIntakeV1, findBrandCreationIntakeV1, linkBrandCreationConversationV1,
+  writeBrandCreationIntakeV1
 } from "@/lib/data-os/brand-creation-intake";
 import { signalBrandOsCanonicalSnapshotHashV1 } from "@/lib/data-os/signal-governance-control-plane";
 import { ensureBrandContextAfterCommittedMutationV1 } from "@/lib/data-os/signal-brand-context-preparation";
@@ -76,6 +77,9 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
   // Optional: the brand's first engagement and the call it was read from. Without `intake` this is a no-op.
   const prepared = await brandCreationIntakeV1({ actor, database: pool, raw: rawInput.intake });
   if ("response" in prepared) return prepared.response;
+  // Optional: the onboarding conversation this brand is created in. Without it this is a no-op.
+  const onboarding = brandCreationConversationV1({ actor, raw: rawInput.onboarding_conversation_id });
+  if ("response" in onboarding) return onboarding.response;
 
   let createdIntake: { engagement_id: string } | null = null;
   try {
@@ -353,6 +357,10 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
       // Last thing inside the transaction, and only on a first creation: a replay returned above adds nothing.
       if (prepared.intake) {
         createdIntake = await writeBrandCreationIntakeV1(tx, { actorUserId: actor.id, brandId: createdBrand.id, intake: prepared.intake });
+      }
+      if (onboarding.conversation_id) {
+        await linkBrandCreationConversationV1(tx, { actorUserId: actor.id, brandId: createdBrand.id, conversationId: onboarding.conversation_id,
+          engagementId: createdIntake?.engagement_id ?? null });
       }
 
       return { brand: createdBrand, signalWorkspace, replayed: false };

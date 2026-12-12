@@ -10,10 +10,12 @@ import {
 import { OnboardingActionError, readWholeOnboardingConversation, runOnboardingScript, sendOnboardingPersonAction, type OnboardingDeps } from "./conversation-service";
 import { emptyOnboardingView, foldOnboardingEvents, pendingOnboardingForms } from "./conversation-view";
 import { ONBOARDING_BRAND_FIELDS, onboardingField } from "./field-catalog";
-import { ONBOARDING_SCRIPT_FORMS, onboardingScriptNext } from "./script";
+import { onboardingBrandCreationOutcome, onboardingBrandCreationRequest } from "./brand-payload";
+import { ONBOARDING_SCRIPT_CREATES_ON, ONBOARDING_SCRIPT_FORMS, onboardingScriptNext } from "./script";
 import { onboardingSheetChanges, onboardingSheetValue } from "./sheet-values";
+import { createBrandSchema } from "../validation/brand";
 
-const actor = "00000000-0000-4000-8000-0000000000a1", id = "00000000-0000-4000-8000-0000000000c1";
+const actor = "00000000-0000-4000-8000-0000000000a1", id = "00000000-0000-4000-8000-0000000000c1", brandId = id;
 const at = "2026-12-12T12:00:00.000Z";
 
 /**
@@ -24,7 +26,16 @@ function memory(start: Partial<BrandOnboardingConversationV1> = {}, pageSize = 5
   let conversation: BrandOnboardingConversationV1 = { id, opened_by_user_id: actor, brand_id: null, engagement_id: null, locale: "es-MX", status: "open", sheet: {},
     form_drafts: {}, last_seq: 0, created_at: at, updated_at: at, closed_at: null, ...start };
   const events: BrandOnboardingEventV1[] = [], keys = new Set<string>(), calls: Array<Parameters<OnboardingDeps["append"]>[0]> = [];
+  const creations: Array<Parameters<OnboardingDeps["createBrand"]>[0]> = [];
+  const creation: { refuse: OnboardingActionError | null } = { refuse: null };
   const deps: OnboardingDeps = {
+    // The creation of a brand, as the real one behaves here: it may refuse, and it ties the conversation to the brand.
+    createBrand: async (args) => {
+      creations.push(args);
+      if (creation.refuse) throw creation.refuse;
+      conversation = { ...conversation, brand_id: brandId };
+      return { brand_id: brandId, slug: "synthetic-fryers", name: String(args.sheet.name?.value) };
+    },
     read: async (args) => {
       const after = args.after_seq ?? 0, rest = events.filter(event => event.seq > after);
       return { conversation, events: rest.slice(0, pageSize), more: rest.length > pageSize };
@@ -51,7 +62,7 @@ function memory(start: Partial<BrandOnboardingConversationV1> = {}, pageSize = 5
       return { conversation, events: written, replayed: false, form_already_sent: false, sheet: outcome };
     }
   };
-  return { deps, events, calls, set: (change: Partial<BrandOnboardingConversationV1>) => { conversation = { ...conversation, ...change }; }, get conversation() { return conversation; } };
+  return { deps, events, calls, creations, creation, set: (change: Partial<BrandOnboardingConversationV1>) => { conversation = { ...conversation, ...change }; }, get conversation() { return conversation; } };
 }
 const refuses = (work: Promise<unknown>, code: string, status: number) => assert.rejects(work, (error: unknown) =>
   error instanceof OnboardingActionError && error.code === code && error.status === status, code);
@@ -149,23 +160,25 @@ test("the log folds into what a person sees: one step with its last state, one f
   assert.deepEqual([future.last_seq, pendingOnboardingForms(future).map(item => item.form_id)], [13, ["context"]]);
 });
 
-test("the script asks for one card at a time, in order, and for what needs the brand only once it exists", () => {
+test("the script asks for one card at a time, in order", () => {
   // Its cards only name fields of the catalog, and between them they ask for everything of identity and of context.
   const known = new Set(ONBOARDING_BRAND_FIELDS.map(field => field.key));
   for (const form of ONBOARDING_SCRIPT_FORMS) for (const key of form.fields) assert.ok(known.has(key), `${form.form_id}: ${key}`);
   assert.deepEqual(ONBOARDING_SCRIPT_FORMS.flatMap(form => form.fields).sort(), ONBOARDING_BRAND_FIELDS.filter(field => field.step !== "sheet").map(field => field.key).sort());
 
-  const open = { brand_id: null, status: "open" as const };
+  const open = { status: "open" as const };
   const asked = (form_id: string, state: "pending" | "sent") => ({ type: "form" as const, seq: 1, form_id, fields: [], state, sent_seq: state === "sent" ? 2 : null, at });
   const view = (...items: ReturnType<typeof asked>[]) => ({ ...emptyOnboardingView(), items });
   const first = onboardingScriptNext(open, view());
   assert.deepEqual(first.map(event => [event.author, event.kind, event.payload.form_id]), [["system", "form", "identity"]]);
   assert.deepEqual(brandOnboardingEventInputV1(first[0]), first[0], "what it asks for is an event the log takes");
   assert.deepEqual(onboardingScriptNext(open, view(asked("identity", "pending"))), [], "while a card waits, nothing else is asked");
-  assert.deepEqual(onboardingScriptNext(open, view(asked("identity", "sent"))), [], "the context is asked once the brand exists");
-  assert.deepEqual(onboardingScriptNext({ brand_id: "b", status: "open" }, view(asked("identity", "sent"))).map(event => event.payload.form_id), ["context"]);
-  assert.deepEqual(onboardingScriptNext({ brand_id: "b", status: "open" }, view(asked("identity", "sent"), asked("context", "sent"))), []);
-  assert.deepEqual(onboardingScriptNext({ brand_id: null, status: "discarded" }, view()), [], "a closed conversation is asked nothing");
+  assert.deepEqual(onboardingScriptNext(open, view(asked("identity", "sent"))).map(event => event.payload.form_id), ["context"]);
+  assert.deepEqual(onboardingScriptNext(open, view(asked("identity", "sent"), asked("context", "pending"))), []);
+  assert.deepEqual(onboardingScriptNext(open, view(asked("identity", "sent"), asked("context", "sent"))), []);
+  assert.deepEqual(onboardingScriptNext({ status: "discarded" }, view()), [], "a closed conversation is asked nothing");
+  // The brand is created when the last of these cards is sent.
+  assert.equal(ONBOARDING_SCRIPT_FORMS.at(-1)!.form_id, ONBOARDING_SCRIPT_CREATES_ON);
 });
 
 test("a person's action is kept, and the script answers in the same request", async () => {
@@ -183,9 +196,11 @@ test("a person's action is kept, and the script answers in the same request", as
   await refuses(send(store, "request-0003", { type: "form", form_id: "nope", values: {} }), "onboarding_form_not_found", 404);
   assert.equal(store.events.length, 1);
 
-  // Sent: the form, the person's values on the sheet, and nothing more until the brand exists.
+  // Sent: the form, the person's values on the sheet, and the script asks for the next card. No brand yet.
   const sent = await send(store, "request-0004", { type: "form", form_id: "identity", values: { name: " Synthetic Fryers ", countries: ["mx"], industry: "" } });
-  assert.deepEqual(sent.events.map(event => [event.seq, event.author, event.kind]), [[2, "person", "form_sent"], [3, "person", "sheet"]]);
+  assert.deepEqual(sent.events.map(event => [event.seq, event.author, event.kind, event.payload.form_id ?? null]),
+    [[2, "person", "form_sent", "identity"], [3, "person", "sheet", null], [4, "system", "form", "context"]]);
+  assert.deepEqual([store.creations.length, store.conversation.brand_id], [0, null]);
   assert.deepEqual(sent.events[0]!.payload, { form_id: "identity", fields: ["name", "countries", "industry"] });
   assert.deepEqual([sent.conversation.sheet.name, sent.conversation.sheet.industry?.value], [{ value: "Synthetic Fryers", source: "person", seq: 3 }, null]);
   assert.deepEqual([sent.replayed, sent.form_already_sent], [false, false]);
@@ -194,13 +209,13 @@ test("a person's action is kept, and the script answers in the same request", as
 
   // The same form from another tab writes nothing and says so.
   const secondTab = await send(store, "request-0005", { type: "form", form_id: "identity", values: { name: "From the other tab" } });
-  assert.deepEqual([secondTab.form_already_sent, secondTab.events, store.conversation.sheet.name!.value, store.events.length], [true, [], "Synthetic Fryers", 3]);
+  assert.deepEqual([secondTab.form_already_sent, secondTab.events, store.conversation.sheet.name!.value, store.events.length], [true, [], "Synthetic Fryers", 4]);
 
   // The same request again writes nothing.
   const retry = await send(store, "request-0006", { type: "sheet", values: { display_name: "Fryers" } });
   assert.deepEqual(retry.events.map(event => event.kind), ["sheet"]);
   const again = await send(store, "request-0006", { type: "sheet", values: { display_name: "Fryers" } });
-  assert.deepEqual([again.replayed, again.events, store.events.length], [true, [], 4]);
+  assert.deepEqual([again.replayed, again.events, store.events.length], [true, [], 5]);
 
   // A correction on the sheet takes any field of the catalog, and only those.
   await refuses(send(store, "request-0007", { type: "sheet", values: { nope: "x" } }), "onboarding_values_invalid", 422);
@@ -211,14 +226,26 @@ test("a person's action is kept, and the script answers in the same request", as
   for (const action of [{ type: "message", text: " " }, { type: "message", text: "x".repeat(4_001) }, { type: "step" }, { type: "agent_message", text: "hi" }, null, "form"])
     await assert.rejects(send(store, "request-0010", action), (error: unknown) => error instanceof OnboardingActionError && error.status === 422);
 
-  // Once the brand exists, the next thing a person does brings the next card.
-  store.set({ brand_id: "00000000-0000-4000-8000-0000000000b1" });
-  const next = await send(store, "request-0011", { type: "sheet", values: { industry: "Appliances" } });
-  assert.deepEqual(next.events.map(event => [event.author, event.kind, event.payload.form_id ?? null]), [["person", "sheet", null], ["system", "form", "context"]]);
+  // The last card before the brand. If the brand cannot be created, nothing is kept and the card stays open.
+  const before = store.events.length;
+  store.creation.refuse = new OnboardingActionError("brand_duplicate_brand", 409);
+  await refuses(send(store, "request-0011", { type: "form", form_id: "context", values: { competitors: ["One", "Two"] } }), "brand_duplicate_brand", 409);
+  assert.deepEqual([store.events.length, store.conversation.brand_id, store.conversation.sheet.competitors], [before, null, undefined]);
+  // It is created from the sheet as this card leaves it: what was there, and what the card brings.
+  store.creation.refuse = null;
+  const created = await send(store, "request-0012", { type: "form", form_id: "context", values: { competitors: ["One", "Two"], description: "Air fryers for small kitchens" } });
+  const filled = store.creations.at(-1)!.sheet;
+  assert.deepEqual([filled.name!.value, filled.display_name!.value, filled.competitors!.value, filled.description!.value], ["Synthetic Fryers", "Fryers", ["One", "Two"], "Air fryers for small kitchens"]);
+  assert.deepEqual(created.events.map(event => [event.author, event.kind]), [["person", "form_sent"], ["system", "step"], ["person", "sheet"]]);
+  assert.deepEqual(created.events[1]!.payload, { step_id: "create_brand", tool: "create_brand", state: "completed", brand: { brand_id: brandId, slug: "synthetic-fryers", name: "Synthetic Fryers" } });
+  assert.deepEqual([created.conversation.brand_id, store.creations.length], [brandId, 2]);
+  // With its brand, a later card or correction creates nothing again.
+  await send(store, "request-0013", { type: "sheet", values: { industry: "Appliances" } });
+  assert.equal(store.creations.length, 2);
 
   // A closed conversation takes nothing.
   store.set({ status: "completed" });
-  await refuses(send(store, "request-0012", { type: "message", text: "late" }), "onboarding_closed", 409);
+  await refuses(send(store, "request-0014", { type: "message", text: "late" }), "onboarding_closed", 409);
 });
 
 test("a long conversation is read whole, page by page", async () => {
@@ -227,6 +254,39 @@ test("a long conversation is read whole, page by page", async () => {
     await store.deps.append({ actor_user_id: actor, conversation_id: id, events: [{ author: "person", kind: "message", payload: { text: `message ${index}` } }] });
   const whole = await readWholeOnboardingConversation({ actor_user_id: actor, conversation_id: id }, store.deps);
   assert.deepEqual([whole.view.items.length, whole.view.last_seq, whole.conversation.last_seq], [5, 5, 5]);
+});
+
+test("the brand of a conversation is asked of the service that creates every brand, as the form asks it", () => {
+  const sheet = applyBrandOnboardingSheetChangesV1({}, "person", [
+    { key: "name", value: "Synthetic Fryers" }, { key: "organization_name", value: "Synthetic Org" }, { key: "countries", value: ["MX", "CO"] },
+    { key: "industry_sub", value: ["Pet Food", "Marketplace"] }, { key: "timezone", value: "America/Mexico_City" }, { key: "competitors", value: ["One"] },
+    { key: "description", value: null }, { key: "mfp_opt_in", value: false }], 1).sheet;
+  const request = onboardingBrandCreationRequest(id, sheet);
+  assert.deepEqual(request, { name: "Synthetic Fryers", display_name: "Synthetic Fryers", organization_name: "Synthetic Org", slug: "synthetic-fryers", countries: ["MX", "CO"],
+    industry: undefined, industry_sub: "Pet Food, Marketplace", timezone: "America/Mexico_City", description: undefined, brand_seed_handles: [], competitors: ["One"],
+    knowledge_notes: undefined, status: "active", preparation: { idempotency_key: id }, onboarding_conversation_id: id });
+  // The creation's own schema takes it; the two keys it adds travel beside the schema's fields.
+  const { onboarding_conversation_id: conversation, ...brand } = JSON.parse(JSON.stringify(request)) as Record<string, unknown>;
+  assert.equal(conversation, id);
+  assert.equal(createBrandSchema.safeParse(brand).success, true);
+  // An organization that exists is named by its id and not by a name; a slug a person wrote is kept; MFP only when chosen.
+  const chosen = onboardingBrandCreationRequest(id, applyBrandOnboardingSheetChangesV1(sheet, "person", [
+    { key: "organization_id", value: "00000000-0000-4000-8000-0000000000ab" }, { key: "slug", value: "fryers-mx" }, { key: "mfp_opt_in", value: true }], 2).sheet);
+  assert.deepEqual([chosen.organization_id, "organization_name" in chosen, chosen.slug, chosen.mfp_opt_in], ["00000000-0000-4000-8000-0000000000ab", false, "fryers-mx", true]);
+  // A sheet without what a brand needs gives a request the creation refuses, naming the fields.
+  assert.equal(createBrandSchema.safeParse(JSON.parse(JSON.stringify(onboardingBrandCreationRequest(id, {})))).success, false);
+
+  // What the creation answers: the brand, or its refusal with the fields it is about.
+  assert.deepEqual(onboardingBrandCreationOutcome(201, { data: { id: brandId, slug: "synthetic-fryers", name: "Synthetic Fryers", status: "active" } }),
+    { brand_id: brandId, slug: "synthetic-fryers", name: "Synthetic Fryers" });
+  const refused = (status: number, body: unknown, code: string, answered: number, issues?: unknown) => assert.throws(() => onboardingBrandCreationOutcome(status, body), (error: unknown) =>
+    error instanceof OnboardingActionError && error.code === code && error.status === answered && JSON.stringify(error.issues) === JSON.stringify(issues));
+  refused(422, { error: "validation_error", details: { fields: [{ path: "name", message: "x" }, { path: "countries", message: "y" }] } }, "brand_validation_error", 422,
+    [{ key: "name", issue: "invalid" }, { key: "countries", issue: "invalid" }]);
+  refused(409, { error: "duplicate_brand" }, "brand_duplicate_brand", 409);
+  refused(404, { error: "onboarding_not_found" }, "brand_onboarding_not_found", 404);
+  refused(500, null, "brand_creation_failed", 502);
+  refused(201, { data: {} }, "brand_creation_failed", 502);
 });
 
 const ROUTES = path.resolve(import.meta.dirname, "../../app/api/onboarding");
@@ -250,7 +310,7 @@ test("every route of the conversation is behind its switch and identifies a team
     for (const handler of handlers) {
       const guard = handler.search(/await onboardingActor\((?:context\.params)?\)/u);
       const refusal = handler.indexOf('if ("response" in access) return access.response;');
-      const reach = [handler.indexOf("database: pool"), handler.indexOf("onboardingDeps()")].filter(index => index >= 0);
+      const reach = [handler.indexOf("database: pool"), handler.indexOf("onboardingDeps(access.appUser)")].filter(index => index >= 0);
       assert.ok(guard >= 0 && refusal > guard, `${file}: no guard`);
       assert.ok(reach.length > 0 && Math.min(...reach) > refusal, `${file}: the database is reached before the guard`);
       // Who acts comes from the session, never from the body; and no route lets the body name an author.

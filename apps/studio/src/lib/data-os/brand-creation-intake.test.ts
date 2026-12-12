@@ -7,7 +7,10 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 
 import { brandCreationRequestDigestV1 } from "./brand-creation-idempotency";
-import { brandCreationIntakeV1, findBrandCreationIntakeV1, pgClientOnDrizzle, writeBrandCreationIntakeV1 } from "./brand-creation-intake";
+import {
+  brandCreationConversationV1, brandCreationIntakeErrorResponse, brandCreationIntakeV1, findBrandCreationIntakeV1, linkBrandCreationConversationV1, pgClientOnDrizzle,
+  writeBrandCreationIntakeV1
+} from "./brand-creation-intake";
 import { createBrandSchema } from "../validation/brand";
 
 const team = { id: "11111111-1111-4111-8111-111111111111", primaryRole: "noisia_admin", userType: "noisia_internal" };
@@ -197,4 +200,35 @@ test("inside the transaction the engagement is created first and the transcript 
   statements.length = 0;
   await writeBrandCreationIntakeV1(tx, { actorUserId: team.id, brandId: BRAND, intake: { ...intake, transcript_id: null } });
   assert.equal(statements.some((statement) => statement.includes("brand_call_transcripts")), false);
+});
+
+test("a creation that names an onboarding conversation ties it to the brand in the brand's transaction, and one that names none never reaches it", async () => {
+  const CONVERSATION = "66666666-6666-4666-8666-666666666666", BRAND = "77777777-7777-4777-8777-777777777777", ENGAGEMENT = "88888888-8888-4888-8888-888888888888";
+  // Without the key, nothing: every creation that exists today.
+  assert.deepEqual([brandCreationConversationV1({ actor: team, raw: undefined }), brandCreationConversationV1({ actor: client, raw: null })], [{ conversation_id: null }, { conversation_id: null }]);
+  assert.deepEqual(brandCreationConversationV1({ actor: team, raw: CONVERSATION.toUpperCase() }), { conversation_id: CONVERSATION });
+  // Only the team creates a brand in a conversation, and the key is an id or it is refused.
+  const refused = (result: ReturnType<typeof brandCreationConversationV1>) => "response" in result ? result.response.status : null;
+  assert.equal(refused(brandCreationConversationV1({ actor: client, raw: CONVERSATION })), 403);
+  for (const raw of ["nope", 7, {}, [CONVERSATION]]) assert.equal(refused(brandCreationConversationV1({ actor: team, raw })), 422);
+
+  // Tied with one statement of the brand's own transaction: this person's, open, not tied yet.
+  const dialect = new PgDialect(), statements: Array<{ sql: string; params: unknown[] }> = [];
+  const tx = { execute: async (query: SQL) => { statements.push(dialect.sqlToQuery(query)); return { rows: [{ id: CONVERSATION, opened_by_user_id: team.id, brand_id: BRAND, engagement_id: ENGAGEMENT,
+    locale: "en-US", status: "open", sheet: {}, form_drafts: {}, last_seq: 3, created_at: "2026-12-12 12:00:00.000000+00", updated_at: "2026-12-12 12:00:00.000000+00", closed_at: null }] }; } };
+  await linkBrandCreationConversationV1(tx, { actorUserId: team.id, brandId: BRAND, conversationId: CONVERSATION, engagementId: ENGAGEMENT });
+  assert.equal(statements.length, 1);
+  assert.match(statements[0]!.sql, /UPDATE brand_onboarding_conversations SET brand_id=\$1::uuid, engagement_id=\$2::uuid[\s\S]+opened_by_user_id=\$4::uuid AND brand_id IS NULL AND status='open'/u);
+  assert.deepEqual(statements[0]!.params, [BRAND, ENGAGEMENT, CONVERSATION, team.id]);
+  // A conversation that cannot be tied undoes the creation, and is answered as itself.
+  const none = { execute: async () => ({ rows: [] }) };
+  const error = await linkBrandCreationConversationV1(none, { actorUserId: team.id, brandId: BRAND, conversationId: CONVERSATION, engagementId: null }).catch(caught => caught);
+  const response = brandCreationIntakeErrorResponse(error);
+  assert.deepEqual([response?.status, await response?.json()], [404, { error: "onboarding_not_found" }]);
+
+  const service = readFileSync(path.resolve(import.meta.dirname, "brand-creation-service.ts"), "utf8");
+  assert.match(service, /const onboarding = brandCreationConversationV1\(\{ actor, raw: rawInput\.onboarding_conversation_id \}\);\s+if \("response" in onboarding\) return onboarding\.response;/u);
+  // Inside the transaction, after the engagement, and only on a first creation.
+  const inside = service.slice(service.indexOf("createdIntake = await writeBrandCreationIntakeV1(tx"), service.indexOf("return { brand: createdBrand, signalWorkspace, replayed: false };"));
+  assert.match(inside, /if \(onboarding\.conversation_id\) \{\s+await linkBrandCreationConversationV1\(tx,/u);
 });

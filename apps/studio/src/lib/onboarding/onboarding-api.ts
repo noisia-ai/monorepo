@@ -4,6 +4,8 @@ import { forbidden, unauthorized } from "@/lib/api/responses";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { pool } from "@/lib/db";
 import { APP_NEW_BRAND_PATH, appSessionAudience } from "@/lib/navigation/app-navigation";
+import { createBrandForActorV1 } from "@/lib/data-os/brand-creation-service";
+import { onboardingBrandCreationOutcome, onboardingBrandCreationRequest } from "@/lib/onboarding/brand-payload";
 import { OnboardingActionError, type OnboardingDeps } from "@/lib/onboarding/conversation-service";
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
@@ -26,13 +28,23 @@ export async function onboardingActor(params?: Promise<{ conversationId: string 
   if (appSessionAudience(session.appUser) !== "team") return { response: forbidden() } as const;
   const conversationId = params ? (await params).conversationId : undefined;
   if (conversationId !== undefined && !UUID.test(conversationId)) return { response: notFound() } as const;
-  return { actor: { actor_user_id: session.appUser.id }, conversationId: conversationId?.toLowerCase() } as const;
+  return { actor: { actor_user_id: session.appUser.id }, appUser: session.appUser, conversationId: conversationId?.toLowerCase() } as const;
 }
 
-/** The database, as the conversation's service asks for it. */
-export const onboardingDeps = (): OnboardingDeps => ({
+type AppUser = Parameters<typeof createBrandForActorV1>[1];
+
+/** The database and the creation of a brand, as the conversation's service asks for them. */
+export const onboardingDeps = (appUser: AppUser): OnboardingDeps => ({
   read: (args) => readBrandOnboardingConversationV1({ database: pool, ...args }),
-  append: (args) => appendBrandOnboardingEventsV1({ database: pool, ...args })
+  append: (args) => appendBrandOnboardingEventsV1({ database: pool, ...args }),
+  // The one service that creates every brand, asked as the creation form asks it: it authorizes this person again,
+  // checks every value with its own schema and ties the conversation to the brand in its transaction.
+  createBrand: async (args) => {
+    const response = await createBrandForActorV1(new Request("http://studio.internal/api/brands", { method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": args.conversation_id },
+      body: JSON.stringify(onboardingBrandCreationRequest(args.conversation_id, args.sheet)) }), appUser);
+    return onboardingBrandCreationOutcome(response.status, await response.json().catch(() => null));
+  }
 });
 
 /** Runs the work and answers as JSON; a refusal of the conversation or of what a person sent comes back as its response. */
