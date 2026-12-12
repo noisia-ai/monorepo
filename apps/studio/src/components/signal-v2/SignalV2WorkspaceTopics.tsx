@@ -396,9 +396,10 @@ export function SignalWorkspaceConsumerIndicators({ data, loading, showHeading =
   const indicators = data.consumer_indicators;
   return <section className="signal-v2-card signal-v2-tn__consumers" aria-label={t("consumers.title")} aria-busy={loading}>
     {showHeading ? <header className="signal-v2-card__heading"><div><h2>{t("consumers.title")}</h2><p>{t("consumers.scope")}</p></div></header> : null}
-    {indicators ? <><div className="signal-v2-tn__term-metrics">{(["trigger", "barrier", "none", "intermediate"] as const).map(key =>
-      <article key={key}><small>{t(`consumers.${key}`)}</small><strong>{indicators[key].toLocaleString(locale)}</strong></article>)}</div>
-      {/* These four numbers count a subset, so they never stand without what they are counted over. */}
+    {/* A brand whose subject is a matter of position also counts the mentions that support it and oppose it at once. */}
+    {indicators ? <><div className="signal-v2-tn__term-metrics">{(["trigger", "barrier", ...(indicators.mixed === undefined ? [] : ["mixed" as const]), "none", "intermediate"] as const).map(key =>
+      <article key={key}><small>{t(`consumers.${key}`)}</small><strong>{(indicators[key] ?? 0).toLocaleString(locale)}</strong></article>)}</div>
+      {/* These numbers count a subset, so they never stand without what they are counted over. */}
       <p className="signal-v2-tn__consumers-base" role="note">{t("consumers.teamBase", { processed: indicators.processed, eligible: indicators.eligible })}</p></>
       : <p>{t("consumers.pending")}</p>}
     <SignalConsumerEvidence key={`${data.workspace_id}:${data.scope_digest}`} data={data} loading={loading}

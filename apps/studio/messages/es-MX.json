@@ -692,6 +692,7 @@
         "processed": "Revisados",
         "trigger": "Motivadores",
         "barrier": "Barreras",
+        "mixed": "Ambos a la vez",
         "none": "Ninguno",
         "intermediate": "Intermedios",
         "unresolved": "Pendientes"

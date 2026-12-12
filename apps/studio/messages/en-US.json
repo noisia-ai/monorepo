@@ -694,6 +694,7 @@
         "processed": "Reviewed",
         "trigger": "Motivators",
         "barrier": "Barriers",
+        "mixed": "Both at once",
         "none": "Neither",
         "intermediate": "Intermediate",
         "unresolved": "Pending"
