@@ -1,5 +1,6 @@
 import { assertNativeMonitoringInsightsV1 } from './signal-monitoring-insights.assertions';
 import { assertNativeMonitoringWidgetsV1 } from "./signal-native-monitoring-widgets.assertions";
+import { assertSignalWorkspaceMonitoringKeptV1 } from "./signal-workspace-monitoring-kept.assertions";
 import { createMassLabelingConcurrencyDatabaseV1 } from "./signal-mass-labeling-concurrent.synthetic.fixture";
 import {assertMassLabelingOverviewProvenanceV1} from "./signal-mass-labeling-overview-provenance.assertions";
 import {assertMassLabelingServingProjectionV1,assertMassLabelingProjectionBackfillV1} from "./signal-mass-labeling-serving-projection.assertions";
@@ -802,6 +803,8 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
         "the monitoring statement restores the incoming planner setting");
     }
     await query("SELECT set_config('enable_indexscan',$1,true)", [initialIndexScan]);
+    // The default view of the page, kept: what is kept is what a visit computes.
+    await assertSignalWorkspaceMonitoringKeptV1({ access, query });
     const failingMonitoring = Object.assign(Object.create(database), { connect: async () => Object.assign(Object.create(scoped), {
       query: async (sql: string, values?: unknown[]) => {
         if (sql.includes("WITH source_generation AS MATERIALIZED") && sql.includes("consumer_indicators")) {

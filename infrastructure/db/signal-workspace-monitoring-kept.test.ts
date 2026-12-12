@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { findSignalWorkspaceMonitoringBehindV1, signalMonitoringDirectionRuleV1, SIGNAL_MONITORING_AGGREGATES_BEHIND_SQL_V1, SIGNAL_MONITORING_AGGREGATE_WRITE_SQL_V1,
+  SIGNAL_MONITORING_SEGMENTS_V1, SIGNAL_MONITORING_STORED_CONTRACT_V1 } from "./signal-workspace-topics-serving";
+
+/**
+ * The default view of the Monitoring page is kept, one row per map and segment, and served only for exactly what it was
+ * computed from. Rehearsed on a real brand: the visit that computed the page took 52 s and 28 statements; the same
+ * visit reading the kept row took under 10 s, with an answer equal to the computed one in every field. The integration
+ * test on the migrated schema holds that equality (`signal-workspace-monitoring-kept.assertions.ts`).
+ */
+const source = readFileSync(new URL("./signal-workspace-topics-serving.ts", import.meta.url), "utf8");
+const flat = (sql: string) => sql.replace(/\s+/gu, " ").trim();
+
+test("a kept row says the kind of brand and the rule its trigger and barrier were read with", () => {
+  assert.deepEqual(signalMonitoringDirectionRuleV1(undefined), { stance_kind: "consumption", direction_rule: "mass-trigger-barrier@0.7" });
+  assert.deepEqual(signalMonitoringDirectionRuleV1(null), { stance_kind: "consumption", direction_rule: "mass-trigger-barrier@0.7" });
+  assert.deepEqual(signalMonitoringDirectionRuleV1({ line: 0.6 }), { stance_kind: "position", direction_rule: "signal-position-direction-v1@0.6" });
+  // Another line is another rule: a row read at one is never taken for the other.
+  assert.notEqual(signalMonitoringDirectionRuleV1({ line: 0.7 }).direction_rule, signalMonitoringDirectionRuleV1({ line: 0.6 }).direction_rule);
+  assert.equal(SIGNAL_MONITORING_STORED_CONTRACT_V1, "signal-workspace-monitoring-stored-v1");
+  assert.deepEqual([...SIGNAL_MONITORING_SEGMENTS_V1], ["conversation", "all", "advertising", "hashtags"]);
+});
+
+test("a kept row is served only for the same map, segment, kind of brand, rule, state and rights, to a reader the server checked", () => {
+  // The read: every part of what the row was computed from is in the condition.
+  assert.ok(flat(source).includes("SELECT payload FROM signal_workspace_monitoring_aggregates WHERE map_id=$1::uuid AND conversation_segment=$2 AND workspace_id=$3::uuid "
+    + "AND stance_kind=$4 AND direction_rule=$5 AND state_key=$6 AND rights_digest=$7"));
+  // It is reached only after the reader's right to see the brand was checked, and only for the page's surface.
+  const load = source.slice(source.indexOf("export async function loadSignalWorkspaceTopicsOverviewV1(args: Args, options"));
+  const checked = load.indexOf("const ctx = await context(client, args);"), kept = load.indexOf("await keptMonitoring(client, args, ctx) ?? monitoringWithin(client, args, ctx)");
+  assert.ok(checked > 0 && kept > checked);
+  assert.match(load.slice(checked, kept), /if \(options\?\.surface !== "monitoring"\) return overview\(client, args, ctx\);/u);
+  // The only caller that reads the context without a reader is the step that keeps the row.
+  assert.equal((source.match(/"none_the_server_itself"\)/gu) ?? []).length, 1);
+  assert.match(source, /const ctx = await context\(client, reader, "none_the_server_itself"\);/u);
+  // Nothing of a reader is kept: the digest of a scope is put back for each one.
+  assert.match(source, /payload: monitoringForReader\(await monitoringWithin\(client, reader, ctx\), ""\)/u);
+  assert.match(source, /return row \? monitoringForReader\(row\.payload, massScopeDigest\(args, ctx, state\.rights\)\) : null;/u);
+});
+
+test("the state a row is computed from covers what the page depends on", () => {
+  const state = source.slice(source.indexOf("async function monitoringState("), source.indexOf("function monitoringForReader("));
+  for (const part of ["map: [map.id, map.map_digest, map.input_revision]", "current: ctx.is_current", "new_data_pending:", "selection: ctx.selection", "mass_r13_state:", "mass_study_policy:",
+    "topics: displayedTopics(ctx)", "filters: ctx.filters", "membership_state:", "direction: { ...rule, position: ctx.mass_position ?? null", "attributes, position_answers"]) {
+    assert.ok(state.includes(part), part);
+  }
+  // The labels kept per mention, and the answers there are to the two questions of a brand of position.
+  assert.ok(state.includes("FROM signal_mass_labeling_attribute_states WHERE map_id=$1::uuid"));
+  assert.ok(state.includes("SELECT count(*)::int answers,max(created_at)::text last FROM signal_listening_answers WHERE workspace_id=$1::uuid AND question_id=ANY($2::bigint[])"));
+  // No reader is part of it: the same row serves every reader the server lets in.
+  assert.equal(state.includes("actor"), false);
+});
+
+test("the default view is the page's: no period, no country, the labels it shows when nobody chose, the selected topics", () => {
+  const view = source.slice(source.indexOf("function monitoringDefaultView("), source.indexOf("async function monitoringState("));
+  for (const part of ["Boolean(ctx.mass_labeling)", "!args.include_unselected", "filters.date_from === null", "filters.date_to === null", "filters.countries === undefined",
+    "SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1"]) assert.ok(view.includes(part), part);
+});
+
+test("the row is written whole, one per map and segment", () => {
+  assert.equal(flat(SIGNAL_MONITORING_AGGREGATE_WRITE_SQL_V1), "INSERT INTO signal_workspace_monitoring_aggregates AS kept "
+    + "(workspace_id,map_id,conversation_segment,stance_kind,direction_rule,state_key,rights_digest,payload,compute_ms) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8::jsonb,$9) "
+    + "ON CONFLICT(map_id,conversation_segment) DO UPDATE SET stance_kind=EXCLUDED.stance_kind,direction_rule=EXCLUDED.direction_rule,state_key=EXCLUDED.state_key, "
+    + "rights_digest=EXCLUDED.rights_digest,payload=EXCLUDED.payload,compute_ms=EXCLUDED.compute_ms,computed_at=clock_timestamp()");
+  const table = readFileSync(new URL("./migrations/0309_signal_workspace_monitoring_aggregates.sql", import.meta.url), "utf8").replace(/--.*$/gmu, "");
+  assert.match(table, /PRIMARY KEY\(map_id,conversation_segment\)/u);
+  assert.match(table, /stance_kind text NOT NULL CHECK\(stance_kind IN\('consumption','position'\)\)/u);
+  assert.match(table, /FOREIGN KEY\(workspace_id,map_id\) REFERENCES signal_mass_labeling_maps\(workspace_id,id\)/u);
+  assert.equal(/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/u.test(table), false, "additive: one new table and nothing else");
+});
+
+test("the worker looks at a brand when something its page is computed from is newer than what is kept, and not while it is at work", async () => {
+  const sql = flat(SIGNAL_MONITORING_AGGREGATES_BEHIND_SQL_V1);
+  // What moves the page: the topics selected, the brand's settings, how its subject is talked about, a pass that ended, the labels kept per mention.
+  for (const part of ["selection.selected_at", "workspace.updated_at", "COALESCE(stance.updated_at,'-infinity')",
+    "SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id",
+    "SELECT state.refreshed_at FROM signal_mass_labeling_attribute_states state WHERE state.map_id=selection.map_id"]) assert.ok(sql.includes(part), part);
+  assert.ok(sql.includes("kept.map_id IS NULL OR kept.stance_kind<>served.stance_kind OR kept.computed_at<served.changed_at OR kept.computed_at<now()-interval '6 hours'"));
+  // A brand with a pass or a loop at work waits: what it is writing would leave the row behind again.
+  assert.ok(sql.includes("NOT EXISTS(SELECT 1 FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id AND run.status IN('queued','running'))"));
+  assert.ok(sql.includes("NOT EXISTS(SELECT 1 FROM signal_listening_cycles cycle WHERE cycle.workspace_id=selection.workspace_id AND cycle.status IN('queued','running'))"));
+  // The page's own segment first, then the others; the ones never kept before the oldest.
+  assert.ok(sql.endsWith("ORDER BY kept.computed_at NULLS FIRST,segment.place,served.workspace_id LIMIT 1"));
+  const calls: unknown[][] = [];
+  const found = await findSignalWorkspaceMonitoringBehindV1({ query: async (_sql: string, params: unknown[]) => { calls.push(params); return { rows: [] }; } } as never, ["w:conversation"]);
+  assert.equal(found, null);
+  assert.deepEqual(calls, [[["w:conversation"], ["conversation", "all", "advertising", "hashtags"]]]);
+});
