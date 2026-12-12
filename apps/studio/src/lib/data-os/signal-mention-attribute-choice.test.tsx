@@ -126,6 +126,10 @@ test("the line under the filters says what the chosen relevance leaves out, and 
   // By default the comments that do not name the category are left out, and the line no longer says all are shown.
   assert.match(esMessages.SignalV2.attributeFilters.focusDefaultHelp, /comentarios que no la nombran/u);
   assert.doesNotMatch(esMessages.SignalV2.attributeFilters.focusNotAsked, /todas las menciones cuentan como sin determinar y se muestran/u);
+  // A brand never asked shows what names the category, and all of it when it has no category terms to name it by:
+  // no brand is left with an empty view by default, and the line covers both.
+  assert.match(esMessages.SignalV2.attributeFilters.focusNotAsked, /Se muestran las que nombran la categoría; si la marca aún no tiene términos de categoría, se muestran todas/u);
+  assert.match(enMessages.SignalV2.attributeFilters.focusNotAsked, /if the brand has no category terms yet, all of them are/u);
   const source = await readFile(new URL("../../components/signal-v2/SignalMentionAttributeFilters.tsx", import.meta.url), "utf8");
   assert.match(source, /t\(signalFocusNoteKeyV1\(options, shown\.focus\)\)/u);
 });
