@@ -1,3 +1,4 @@
+import "./api-session.test";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SESSION_USER_WRITE_INTERVAL_MS, sessionUserNeedsWriteV1 } from "./session-user-write";

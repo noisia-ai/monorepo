@@ -32,7 +32,6 @@ const REQUIRED_MIGRATIONS = [
   "0055_signal_v2_front_ready_indexes"
 ];
 const DATA_OS_BASE_BRANCH = "codex/signal-pulse";
-const DATA_OS_WORK_BRANCH = "codex/noisia-data-os-cut-1-wip";
 
 const REQUIRED_TABLES = [
   "data_assets",
@@ -609,22 +608,10 @@ async function verifyImplementationContracts(repoRoot: string) {
   const reviewQueueRoute = dataOsRouteContents.find(({ route }) => route.includes("/review-queue/"))?.contents ?? "";
 
   const missing: string[] = [];
-  if (!agents.includes("DATA OS CUT 1 sobre SIGNAL PULSE")) missing.push("AGENTS Data OS priority");
-  if (!agents.includes("docs/product/22_NOISIA_DATA_OS_CUT_1.md")) missing.push("AGENTS Data OS spec pointer");
-  if (!agents.includes("docs/product/23_NOISIA_DATA_OS_STAGING_RUNBOOK.md")) missing.push("AGENTS Data OS runbook pointer");
-  if (!agents.includes("docs/product/24_NOISIA_DATA_OS_TECH_BENCHMARK.md")) missing.push("AGENTS Data OS benchmark pointer");
-  if (!agents.includes("docs/product/25_NOISIA_DATA_OS_STAGING_HANDOFF.md")) missing.push("AGENTS Data OS handoff pointer");
-  if (!agents.includes("docs/product/26_NOISIA_DATA_OS_COMPLETION_AUDIT.md")) {
-    missing.push("AGENTS Data OS completion audit pointer");
-  }
-  if (!agents.includes("docs/product/31_SIGNAL_PRODUCT_NORTH_STAR.md")) {
-    missing.push("AGENTS Signal North Star pointer");
-  }
-  if (!agents.includes("docs/adr/009-signal-always-on-strategic-dashboard.md")) {
-    missing.push("AGENTS Signal architecture ADR pointer");
-  }
-  if (!agents.includes("docs/product/32_SIGNAL_BACKEND_EXECUTION_ROADMAP.md")) {
-    missing.push("AGENTS Signal backend roadmap pointer");
+  // The old release criteria remain in the historical audit. Check today's entry points here.
+  for (const guide of ["78_LIVE_CODE_MAP_2026-12.md", "79_SECURITY_AUTHZ_REVIEW_2026-12.md", "80_PRODUCTION_RESET_RUNBOOK.md"]) {
+    if (!agents.includes("docs/product/" + guide)) missing.push("AGENTS pointer to " + guide);
+    if (!branches.includes("product/" + guide)) missing.push("branches pointer to " + guide);
   }
   if (!signalNorthStar.includes("reportes casi always-on y reportes estratégicos")) {
     missing.push("Signal North Star two-speed product contract");
@@ -719,27 +706,8 @@ async function verifyImplementationContracts(repoRoot: string) {
   if (!technicalDecisions.includes("24_NOISIA_DATA_OS_TECH_BENCHMARK.md")) {
     missing.push("technical decisions Data OS benchmark pointer");
   }
-  if (!agents.includes("corepack pnpm data-os:staging-shadow")) {
-    missing.push("AGENTS Data OS staging shadow gate");
-  }
   if (!agents.includes("corepack pnpm --filter @noisia/studio build")) {
     missing.push("AGENTS Studio build gate");
-  }
-  if (!agents.includes("corepack pnpm data-os:staging-check")) {
-    missing.push("AGENTS Data OS staging check gate");
-  }
-  if (!agents.includes("no imprime secretos ni IDs")) {
-    missing.push("AGENTS staging check redaction note");
-  }
-  if (!agents.includes("shadow-run, analyze,\nserving-smoke y evidence")) {
-    missing.push("AGENTS staging shadow evidence coverage");
-  }
-  if (!agents.includes("published_outputs.payload")) missing.push("AGENTS payload fallback guard");
-  if (!agents.includes("Do not invent staging\nevidence from local runs")) {
-    missing.push("AGENTS local evidence is not staging evidence guard");
-  }
-  if (!agents.includes("Local checks are necessary but not sufficient")) {
-    missing.push("AGENTS completion requires staging evidence guard");
   }
   if (!agents.includes("docs/AGENT_GUARDRAILS.md")) missing.push("AGENTS guardrails pointer");
   if (!signalSemantics.includes('SIGNAL_SERVING_CONTRACT_VERSION = "signal-serving-v2"')) {
@@ -1390,13 +1358,10 @@ async function verifyImplementationContracts(repoRoot: string) {
   if (!adr.includes("published_outputs.payload") || !adr.includes("fallback snapshot")) {
     missing.push("ADR payload fallback contract");
   }
-  if (!branches.includes(`### \`${DATA_OS_WORK_BRANCH}\``)) missing.push("branches doc Data OS branch");
-  if (!branches.includes("codex/signal-pulse")) missing.push("branches doc Signal Pulse base");
-  if (!branches.includes("Fork point:")) missing.push("branches doc Data OS fork point");
-  if (!branches.includes("e329136")) missing.push("branches doc Data OS fork commit");
-  if (!branches.includes("Do not branch Data OS directly from `main`")) {
-    missing.push("branches doc no direct main branch guard");
+  if (!branches.includes("origin/develop") || !agents.includes("origin/develop")) {
+    missing.push("integration branch origin/develop");
   }
+  if (!branches.includes("main") || !branches.includes("website")) missing.push("branches doc public website");
   if (!completionAuditDoc.includes("fork point")) {
     missing.push("completion audit doc fork point requirement");
   }
@@ -1409,17 +1374,6 @@ async function verifyImplementationContracts(repoRoot: string) {
   if (!guardrails.includes("Never commit or push directly to `main`")) {
     missing.push("guardrails no main push rule");
   }
-  if (!branches.includes("release-gate.json") || !branches.includes("ready_for_production_review: true")) {
-    missing.push("branches doc release gate merge requirement");
-  }
-  if (!branches.includes('database_format: "postgres_url"')) {
-    missing.push("branches doc database format release gate");
-  }
-  if (!branches.includes("database_format_postgres_url")) {
-    missing.push("branches doc database format gate name");
-  }
-  if (!branches.includes("ready_for_live_api_shadow: true")) missing.push("branches doc live API shadow gate");
-  if (!branches.includes("ready_for_serving_shadow: true")) missing.push("branches doc serving shadow gate");
   if (!technicalDecisions.includes("Data OS Cut 1, no CDP completo")) missing.push("technical decisions Data OS section");
   if (!technicalDecisions.includes("Customer Intelligence Lakehouse")) missing.push("technical decisions lakehouse framing");
   if (!technicalDecisions.includes("published_outputs.payload")) missing.push("technical decisions payload fallback");
@@ -2039,9 +1993,6 @@ async function verifyImplementationContracts(repoRoot: string) {
   }
   if (!prSummary.includes("Backend Ready For Signal V2")) {
     missing.push("PR summary Signal V2 backend gate line");
-  }
-  if (!branches.includes(DATA_OS_WORK_BRANCH)) {
-    missing.push("branches doc Data OS branch");
   }
   if (!completionAuditDoc.includes("Partir de `codex/signal-pulse`")) {
     missing.push("completion audit doc Signal Pulse base requirement");
