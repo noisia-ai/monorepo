@@ -99,10 +99,10 @@ test('classic optional cap composes the real prototype Worker with exact Voyage 
   // default deferred mode before creating the cyclic prototype/admission bundle.
   await pool.query('SET CONSTRAINTS ALL DEFERRED');
   const parent=(await pool.query('SELECT id::text FROM signal_brand_context_processing_receipts WHERE semantic_run_id=$1',[started.run_id])).rows[0].id;
-  const prototype=await prepareSignalBrandContextPrototypeQuoteV1({database:pool,parent_receipt_id:parent,actor_user_id:fixture.clientActorId});
+  const prototype=await prepareSignalBrandContextPrototypeQuoteV1({database:pool,parent_receipt_id:parent,actor_user_id:fixture.internalActorId});
   assert.equal(prototype.maximum_micro_usd,null);assert.equal(prototype.available_today_micro_usd,null);
   assert.equal(prototype.requires_confirmation,false,'NULL cap inherits exact parent authority');
-  const requested=await startSignalBrandContextPrototypeProcessingV1({database:pool,parent_receipt_id:parent,actor_user_id:fixture.clientActorId,
+  const requested=await startSignalBrandContextPrototypeProcessingV1({database:pool,parent_receipt_id:parent,actor_user_id:fixture.internalActorId,
    idempotency_key:'classic-optional-prototype',provider_available:true});
   await pool.query('SET CONSTRAINTS ALL IMMEDIATE');await pool.query('SET CONSTRAINTS ALL DEFERRED');
   const simulator=createBrandContextSyntheticVoyageProviderV1();
