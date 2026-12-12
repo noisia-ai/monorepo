@@ -13,7 +13,8 @@ import { resolveKindeSessionSnapshot } from "@/lib/auth/session-lifecycle";
 import { sessionUserNeedsWriteV1 } from "@/lib/auth/session-user-write";
 
 export async function getAuthenticatedAppUser() {
-  return (await resolveAuthenticatedAppSession()).session;
+  const { session } = await resolveAuthenticatedAppSession();
+  return session?.appUser.status === "active" ? session : null;
 }
 
 export async function resolveAuthenticatedAppSession() {
