@@ -28,6 +28,7 @@
  *   study    --workspace <uuid> --actor <uuid> --name <text> --subject-file <json> --cap-usd <n> [--lexicon-file <json>]   queue a study
  *   study-recount --workspace <uuid> --actor <uuid> --study <uuid> --name <text> --cap-usd <n> [--template r16b-v3.7 | --default-template] [--direction-lines-file <json>]
  *                                                                        count a finished study again without asking anything
+ *   study-continue --workspace <uuid> --actor <uuid> --study <uuid> [--cap-usd <n>]   go on with a study that stopped; with --cap-usd, under that ceiling (never below what it spent)
  *   study-status --study <uuid>                                          steps, counts and spending of a study
  *   study-local  --study <uuid> [--steps <n>]                            advance a study in this process (no JEV pass)
  *   study-requeue --study <uuid>                                         put a failed study back in the queue; paid steps are kept
@@ -55,7 +56,7 @@ import {
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
-  activateSignalCategoryFocusV1, estimateSignalCategoryFocusCommentsV1, requestSignalCategoryFocusCommentsV1, refreshSignalWorkspaceMonitoringAggregateV1, SIGNAL_MONITORING_SEGMENTS_V1, type SignalMonitoringSegmentV1, getSignalStudyStanceV1, setSignalStudyStanceV1, requestSignalPositionDirectionV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
+  activateSignalCategoryFocusV1, continueSignalStudyV1, estimateSignalCategoryFocusCommentsV1, requestSignalCategoryFocusCommentsV1, refreshSignalWorkspaceMonitoringAggregateV1, SIGNAL_MONITORING_SEGMENTS_V1, type SignalMonitoringSegmentV1, getSignalStudyStanceV1, setSignalStudyStanceV1, requestSignalPositionDirectionV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
 } from "@noisia/db";
 import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_13, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11, SIGNAL_STUDY_TB_TEMPLATE_V3_12 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
@@ -273,6 +274,10 @@ try {
       // whose market rule differs from the earlier ones, so a study made before it is refused.
       ...(flag("template") ? { template: recountTemplate(flag("template")!) } : rest.includes("--default-template") ? { template: SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } : {}),
       idempotency_key: flag("key") ?? randomUUID() })));
+  } else if (mode === "study-continue") {
+    // A study stopped at its ceiling or by something outside it. The ceiling named here is the one somebody approved.
+    console.log(JSON.stringify(await continueSignalStudyV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"), study_id: required("study"),
+      ...(flag("cap-usd") ? { cap_micro_usd: Math.round(Number(flag("cap-usd")) * 1e6) } : {}) })));
   } else if (mode === "study-status") {
     await studyStatus(required("study"));
   } else if (mode === "study-local") {
