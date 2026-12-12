@@ -1,0 +1,70 @@
+import { appendBrandOnboardingEventsV1, BrandOnboardingError, readBrandOnboardingConversationV1 } from "@noisia/db";
+
+import { forbidden, unauthorized } from "@/lib/api/responses";
+import { getAuthenticatedAppUser } from "@/lib/auth/session";
+import { pool } from "@/lib/db";
+import { APP_NEW_BRAND_PATH, appSessionAudience } from "@/lib/navigation/app-navigation";
+import { createBrandForActorV1 } from "@/lib/data-os/brand-creation-service";
+import { onboardingBrandCreationOutcome, onboardingBrandCreationRequest } from "@/lib/onboarding/brand-payload";
+import { OnboardingActionError, type OnboardingDeps } from "@/lib/onboarding/conversation-service";
+
+const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
+
+/** The conversation is built behind a switch: off, its routes answer as if they were not there. */
+export function isConversationalOnboardingEnabled(env: Record<string, string | undefined> = process.env) {
+  return env.NOISIA_CONVERSATIONAL_ONBOARDING === "true";
+}
+
+const notFound = () => Response.json({ error: "not_found" }, { status: 404 });
+
+/**
+ * Who is calling a route of an onboarding conversation. A conversation starts before its brand exists, so there is no
+ * brand to check here: only the Noisia team gets through, and the database decides whose conversation it is.
+ */
+export async function onboardingActor(params?: Promise<{ conversationId: string }>) {
+  if (!isConversationalOnboardingEnabled()) return { response: notFound() } as const;
+  const session = await getAuthenticatedAppUser();
+  if (!session) return { response: unauthorized(APP_NEW_BRAND_PATH) } as const;
+  if (appSessionAudience(session.appUser) !== "team") return { response: forbidden() } as const;
+  const conversationId = params ? (await params).conversationId : undefined;
+  if (conversationId !== undefined && !UUID.test(conversationId)) return { response: notFound() } as const;
+  return { actor: { actor_user_id: session.appUser.id }, appUser: session.appUser, conversationId: conversationId?.toLowerCase() } as const;
+}
+
+type AppUser = Parameters<typeof createBrandForActorV1>[1];
+
+/** The database and the creation of a brand, as the conversation's service asks for them. */
+export const onboardingDeps = (appUser: AppUser): OnboardingDeps => ({
+  read: (args) => readBrandOnboardingConversationV1({ database: pool, ...args }),
+  append: (args) => appendBrandOnboardingEventsV1({ database: pool, ...args }),
+  // The one service that creates every brand, asked as the creation form asks it: it authorizes this person again,
+  // checks every value with its own schema and ties the conversation to the brand in its transaction.
+  createBrand: async (args) => {
+    const response = await createBrandForActorV1(new Request("http://studio.internal/api/brands", { method: "POST",
+      headers: { "content-type": "application/json", "Idempotency-Key": args.conversation_id },
+      body: JSON.stringify(onboardingBrandCreationRequest(args.conversation_id, args.sheet)) }), appUser);
+    return onboardingBrandCreationOutcome(response.status, await response.json().catch(() => null));
+  }
+});
+
+/** Runs the work and answers as JSON; a refusal of the conversation or of what a person sent comes back as its response. */
+export async function onboardingResponse<T>(work: () => Promise<T>, status = 200) {
+  try {
+    return Response.json({ data: await work() }, { status, headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) {
+    if (error instanceof OnboardingActionError) return Response.json({ error: error.code, ...(error.issues ? { details: { fields: error.issues } } : {}) }, { status: error.status });
+    if (error instanceof BrandOnboardingError) return Response.json({ error: error.code }, { status: error.status });
+    throw error;
+  }
+}
+
+/** The key a request names itself with, so that sending it twice writes it once. */
+export function onboardingIdempotencyKey(request: Request) {
+  const key = request.headers.get("Idempotency-Key")?.trim() ?? "";
+  return /^[A-Za-z0-9._:-]{8,160}$/u.test(key) ? key : null;
+}
+
+export async function onboardingBody(request: Request): Promise<Record<string, unknown>> {
+  const body = await request.json().catch(() => null);
+  return body && typeof body === "object" && !Array.isArray(body) ? body as Record<string, unknown> : {};
+}

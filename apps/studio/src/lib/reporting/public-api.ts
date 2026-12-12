@@ -1081,33 +1081,29 @@ function parseApiKeyConfigs(): ApiKeyConfig[] {
   const raw = process.env.NOISIA_REPORTING_API_KEYS?.trim();
   if (!raw) return [];
 
+  const scoped = (entry: unknown, index: number): ApiKeyConfig[] => {
+    if (!entry || typeof entry !== "object") return [];
+    const { key, label, outputs } = entry as Partial<ApiKeyConfig>;
+    if (typeof key !== "string" || !key.trim() || !Array.isArray(outputs) || !outputs.length
+      || outputs.some(value => typeof value !== "string" || !value.trim())) return [];
+    const scope = outputs.map(value => value.trim());
+    if (scope.includes("*") && scope.length !== 1) return [];
+    return [{ label: typeof label === "string" && label ? label : "key_" + (index + 1), key: key.trim(), outputs: scope }];
+  };
   if (raw.startsWith("[")) {
     try {
-      const parsed = JSON.parse(raw) as Array<{ label?: string; key?: string; outputs?: string[] }>;
-      return parsed
-        .filter((item) => item.key)
-        .map((item, index) => ({
-          label: item.label || `key_${index + 1}`,
-          key: String(item.key),
-          outputs: Array.isArray(item.outputs) && item.outputs.length > 0 ? item.outputs.map(String) : ["*"]
-        }));
+      const entries: unknown = JSON.parse(raw);
+      return Array.isArray(entries) ? entries.flatMap(scoped) : [];
     } catch {
       return [];
     }
   }
-
-  return raw
-    .split(",")
-    .map((entry, index) => {
-      const [label, key, scopes] = entry.split(":").map((part) => part.trim());
-      if (!key) return null;
-      return {
-        label: label || `key_${index + 1}`,
-        key,
-        outputs: scopes ? scopes.split("|").map((part) => part.trim()).filter(Boolean) : ["*"]
-      };
-    })
-    .filter((item): item is ApiKeyConfig => Boolean(item));
+  return raw.split(",").flatMap((entry, index) => {
+    const fields = entry.split(":").map(part => part.trim());
+    if (fields.length !== 3) return [];
+    const [label, key, scopes] = fields;
+    return scoped({ label, key, outputs: scopes?.split("|") }, index);
+  });
 }
 
 function canAccessOutput(outputs: string[], outputId: string) {

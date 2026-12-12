@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 
 import "./globals.css";
 import "./workspace-shell.css";
+import "@/components/ui/tokens.css";
+import "@/components/ui/ui.css";
 
 export const metadata: Metadata = {
   title: "Noisia Studio",
