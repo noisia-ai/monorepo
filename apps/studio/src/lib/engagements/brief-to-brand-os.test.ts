@@ -119,6 +119,19 @@ test("the agent is asked whether the subject is consumed or is a matter people t
   assert.match(request.system, /quote that line: the line where people are seen supporting or opposing it, or buying, using or choosing it/u);
   assert.match(request.system, /A line that only names the subject, its category or the scope of the work does not show it, even though it is in the brief; do not quote such a line for `stance`/u);
   assert.match(request.system, /When no line shows it, leave `stance` out/u);
+  // One good line and one bad line of an invented brief show the difference better than the rule alone. They are of
+  // categories nobody here works in, they are never to be quoted, and nothing of a real brief is in the instructions.
+  assert.match(request.system, /Examples for `stance`, from two invented briefs that are not this one/u);
+  assert.match(request.system, /`Neighbours are split: some want the jobs, others are suing to stop the turbines` shows people supporting and opposing the subject: it is the line to quote, and the stance is `position`/u);
+  assert.match(request.system, /`The study covers the whole category, with no leading brand` is true and is in the brief, but it says nothing about how people relate to the subject: quoting it for `stance` is wrong/u);
+  assert.match(request.system, /`People buy it because it is cheap and complain that it tastes burnt` shows people buying and using it: it is the line to quote, and the stance is `consumption`/u);
+  assert.match(request.system, /Never quote these example lines: a quote comes only from the brief you are given/u);
+  assert.doesNotMatch(request.system, /data ?cent|centros? de datos/iu);
+  // An example line copied as a quote is not in the brief, so it can be seen and cannot be applied.
+  const copied = parseBrandOsProposal({ lexicon_terms: [], topics: [], questions: [],
+    stance: { kind: "position", source_field: "business_question", quote: "Neighbours are split: some want the jobs, others are suing to stop the turbines" } }, lines);
+  assert.equal(copied.stance?.verified, false);
+  assert.equal(selectFromBrandOsProposal(copied, { stance: true }).stance, null);
   const stance = request.tools[0]!.input_schema.properties.stance;
   assert.deepEqual(stance.properties.kind.enum, ["consumption", "position"]);
   assert.deepEqual(stance.required, ["kind", "source_field", "quote"]);
