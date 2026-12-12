@@ -6,6 +6,7 @@ import { loadWorkspaceCorpusEmbeddingsForActorV1, quoteWorkspaceCorpusEmbeddings
   workspaceEmbeddingRuntimeSettingsV1, WorkspaceCorpusEmbeddingsError } from "./workspace-corpus-embeddings";
 const granted = { workspace_status: "active", brand_status: "active", actor_status: "active", user_type: "client",
   primary_role: "client_admin", same_organization: true, brand_access_level: "admin" };
+const financialOperator = { ...granted, user_type: "noisia_internal", primary_role: "noisia_admin", organization_status: "active", brand_same_organization: true };
 const body = { preparation_run_id: "10000000-0000-4000-8000-000000000001", quote_digest: `sha256:${"a".repeat(64)}`, hard_cap_micro_usd: 1_000_000 };
 function authorityDatabase(authority: unknown) {
   let calls = 0;
@@ -63,17 +64,17 @@ test('server recomputes the cache-only plan while disabled and refuses stale, mi
   const internal = {...granted,user_type:'noisia_internal',primary_role:'analyst'};
   const observed = '2026-09-09T00:00:00.000000Z';
   try {
-    for (const scenario of ['cache','mass_client_cache','stale','missing','unknown','reserved','resume_paid','wrong_cap'] as const) {
+    for (const scenario of ['cache','mass_operator_cache','stale','missing','unknown','reserved','resume_paid','wrong_cap'] as const) {
       let mutations = 0, writes = 0, quoting = 0;
       const query = async (sql: string, params?: unknown[]) => {
-        const massClient = scenario === 'mass_client_cache';
-        if (sql.includes('workspace.status workspace_status')) return {rows:[massClient
-          ? {...granted,organization_status:'active',brand_same_organization:true} : internal]};
+        const massOperator = scenario === 'mass_operator_cache';
+        if (sql.includes('workspace.status workspace_status')) return {rows:[massOperator
+          ? financialOperator : internal]};
         if (sql.includes('FROM signal_workspace_features')) {
           assert.equal(params?.[0],workspaceId);
-          return {rows:[{enabled:massClient&&params?.[1]==='mass_labeling'}]};
+          return {rows:[{enabled:massOperator&&params?.[1]==='mass_labeling'}]};
         }
-        if (massClient && sql.includes('signal_processing_org_exposure_v1')) return {rows:[{
+        if (massOperator && sql.includes('signal_processing_org_exposure_v1')) return {rows:[{
           id:body.preparation_run_id,version:'1',status:'active',policy_digest:body.quote_digest,
           valid_from:observed,valid_until:'2099-01-01T00:00:00Z',budget_timezone:'UTC',daily_cap_micro_usd:'1000000',
           budget_date:'2026-09-09',current:true,
@@ -81,9 +82,9 @@ test('server recomputes the cache-only plan while disabled and refuses stale, mi
           actions:[{action:'corpus_embeddings',kind:'provider',provider:'voyage',model:'voyage-4-large',
             configuration_digest:body.quote_digest,max_execution_micro_usd:'1000000',automatic_allowed:false}]
         }]};
-        if (massClient && sql.startsWith('SELECT a.action,a.max_execution_micro_usd'))
+        if (massOperator && sql.startsWith('SELECT a.action,a.max_execution_micro_usd'))
           return {rows:[{action:'corpus_embeddings',max_execution_micro_usd:'1000000'}]};
-        if (massClient && sql.startsWith('SELECT admit_signal_processing_v1')) {
+        if (massOperator && sql.startsWith('SELECT admit_signal_processing_v1')) {
           assert.deepEqual(params?.slice(0,3),[workspaceId,actorUserId,'corpus_embeddings']);
           assert.equal(params?.[6],'0');
           return {rows:[{result:{receipt:{id:body.preparation_run_id,execution_cap_micro_usd:'0'}}}]};
@@ -108,7 +109,7 @@ test('server recomputes the cache-only plan while disabled and refuses stale, mi
       const quoted = await quoteWorkspaceCorpusEmbeddingsForActorV1(args);
       const request = {...args,idempotencyKey:'cache-only-'+scenario,body:{preparation_run_id:quoted.preparation_run_id,
         quote_digest:quoted.quote_digest,hard_cap_micro_usd:scenario==='wrong_cap'?1:0}};
-      if (scenario === 'cache' || scenario === 'mass_client_cache') { await requestWorkspaceCorpusEmbeddingsForActorV1(request); assert.equal(writes,1); }
+      if (scenario === 'cache' || scenario === 'mass_operator_cache') { await requestWorkspaceCorpusEmbeddingsForActorV1(request); assert.equal(writes,1); }
       else {
         await assert.rejects(requestWorkspaceCorpusEmbeddingsForActorV1(request),
           scenario==='stale'?/quote_changed/u:scenario==='unknown'?/outcome_unknown/u:scenario==='reserved'?/cache_only_unavailable/u:
@@ -170,7 +171,7 @@ test("facet replay uses its original identity despite a changed workspace select
   for (const [selection, explicit, expected] of [[fallback,undefined,selected],[selected,fallback,fallback],[undefined,undefined,fallback]] as const) {
     let selectionReads = 0;
     const query = async (sql:string) => {
-      if(sql.includes('workspace.status workspace_status'))return {rows:[{...granted,organization_status:'active',brand_same_organization:true}]};
+      if(sql.includes('workspace.status workspace_status'))return {rows:[financialOperator]};
       if(sql.includes('FROM signal_workspace_features'))return {rows:[{enabled:true}]};
       if(sql.includes('SELECT l.identity')){selectionReads++;return {rows:selection?[{identity:selection,status:'experimental'}]:[]};}
       if(sql.includes('SELECT r.id,r.request_digest,l.identity'))return {rows:[{id:body.preparation_run_id,identity:expected,request_digest:signalWorkspaceEmbeddingDigestV1({labeler_digest:labelerDigestV1(expected),budget_micro_usd:null,cap_micro_usd:null,full_recalculation:false})}]};
@@ -190,7 +191,7 @@ test("new facet requests reject retired persisted labelers instead of falling ba
   const {facetLabelerIdentityV1} = await import("@noisia/query-engine");
   let writes=0;
   const query=async(sql:string)=>{
-    if(sql.includes('workspace.status workspace_status'))return {rows:[{...granted,organization_status:'active',brand_same_organization:true}]};
+    if(sql.includes('workspace.status workspace_status'))return {rows:[financialOperator]};
     if(sql.includes('FROM signal_workspace_features'))return {rows:[{enabled:true}]};
     if(sql.includes('SELECT l.identity'))return {rows:[{identity:facetLabelerIdentityV1(),status:'retired'}]};
     if(/^(INSERT|UPDATE)/u.test(sql.trim()))writes++;
