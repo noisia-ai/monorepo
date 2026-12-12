@@ -82,20 +82,44 @@ function slice(text: string, from: number, to: number): string {
 export function signalCategoryFocusStateV1(args: { text: string; lexicon_terms: string[]; rule?: SignalCategoryFocusRuleV1 }) {
   const rule = args.rule ?? SIGNAL_CATEGORY_FOCUS_RULE_V1, text = args.text.trim();
   const positions = signalCategoryFocusTermPositionsV1(text, args.lexicon_terms);
-  let body: string, windowed = false;
-  if (text.length <= rule.read_chars) body = text;
-  else {
-    // The opening is cut at a word, so a term that starts just before `read_chars` may not be in it: what counts is
-    // whether a whole term is in what would be shown, not where it starts.
-    const opening = slice(text, 0, rule.read_chars), further = positions.find(at => at >= rule.head_chars);
-    if (signalCategoryFocusTermPositionsV1(opening, args.lexicon_terms).length || further === undefined) body = opening;
-    else {
-      windowed = true;
-      body = slice(text, 0, rule.head_chars) + SIGNAL_CATEGORY_FOCUS_GAP_V1 + slice(text, further - rule.window_before, further - rule.window_before + rule.window_chars);
-    }
-  }
+  const { body, windowed } = shown(text, positions, args.lexicon_terms, rule);
   const state = `${body}\n\n---\nNot part of the text: in the full text, which is ${text.length} characters long, terms of the category appear ${positions.length} ${positions.length === 1 ? "time" : "times"}.`;
   return { state, windowed, terms: positions.length, chars: text.length, input_digest: `sha256:${createHash("sha256").update(state).digest("hex")}` };
+}
+/** How much of a text is shown: whole when it is short, its opening when a term is in it, its beginning and a window otherwise. */
+function shown(text: string, positions: number[], lexicon_terms: string[], rule: SignalCategoryFocusRuleV1): { body: string; windowed: boolean } {
+  if (text.length <= rule.read_chars) return { body: text, windowed: false };
+  // The opening is cut at a word, so a term that starts just before `read_chars` may not be in it: what counts is
+  // whether a whole term is in what would be shown, not where it starts.
+  const opening = slice(text, 0, rule.read_chars), further = positions.find(at => at >= rule.head_chars);
+  if (signalCategoryFocusTermPositionsV1(opening, lexicon_terms).length || further === undefined) return { body: opening, windowed: false };
+  return { windowed: true,
+    body: slice(text, 0, rule.head_chars) + SIGNAL_CATEGORY_FOCUS_GAP_V1 + slice(text, further - rule.window_before, further - rule.window_before + rule.window_chars) };
+}
+/** The labels a comment is shown under with the publication it replies to: the ones a study shows it under. */
+export const SIGNAL_CATEGORY_FOCUS_THREAD_LABELS_V1 = Object.freeze({ publication: "Publication the comment replies to:", comment: "Comment:" });
+/**
+ * What the classifier reads of a comment that does not name the category and replies to a publication that does, for
+ * the same question, and the digest that ties its answer to it.
+ *
+ * Alone, such a comment says nothing of the category: «how much is it?» is about whatever the publication is about.
+ * So it is read as a study reads it, with the publication in front and each under its label, and the question is
+ * answered of the two together: a comment is about the category when the conversation it belongs to is.
+ *
+ * The publication is read the way a text is read for this question, by the same rule: whole when it is short, and
+ * otherwise from its beginning or through a window around the term, so the passage that names the category is always
+ * shown. A study puts only the first 600 characters of the publication in front; here that could leave the term out,
+ * and the answer would be that the category does not appear. The comment is read up to what a text is read whole.
+ * The last line speaks of the full publication: it is where the terms of the category are.
+ */
+export function signalCategoryFocusThreadStateV1(args: { text: string; parent: string; lexicon_terms: string[]; rule?: SignalCategoryFocusRuleV1 }) {
+  const rule = args.rule ?? SIGNAL_CATEGORY_FOCUS_RULE_V1, publication = args.parent.replace(/\s+/gu, " ").trim(), comment = args.text.trim();
+  if (!publication) throw new Error("category_focus_invalid");
+  const positions = signalCategoryFocusTermPositionsV1(publication, args.lexicon_terms);
+  const { body, windowed } = shown(publication, positions, args.lexicon_terms, rule);
+  const state = `${SIGNAL_CATEGORY_FOCUS_THREAD_LABELS_V1.publication}\n${body}\n\n${SIGNAL_CATEGORY_FOCUS_THREAD_LABELS_V1.comment}\n${slice(comment, 0, rule.read_chars)}`
+    + `\n\n---\nNot part of the text: in the full publication, which is ${publication.length} characters long, terms of the category appear ${positions.length} ${positions.length === 1 ? "time" : "times"}.`;
+  return { state, windowed, terms: positions.length, chars: publication.length, input_digest: `sha256:${createHash("sha256").update(state).digest("hex")}` };
 }
 
 /** The question. One for a category: the same wording for every mention, so its answers are comparable. */

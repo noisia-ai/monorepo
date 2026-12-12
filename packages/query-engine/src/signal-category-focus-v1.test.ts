@@ -4,8 +4,9 @@ import {
   readSignalCategoryFocusV1, signalCategoryBaseV1, signalCategoryFocusActivationDigestV1, signalCategoryFocusEvidenceCompleteV1, signalCategoryFocusGovernedTypesV1, signalCategoryFocusLeavesV1,
   signalCategoryFocusLinesV1, signalCategoryFocusLineV1, signalCategoryFocusNearLineV1, signalCategoryLeavingDigestV1, signalCategoryFocusQuestionV1, signalCategoryFocusReadingV1, signalCategoryFocusStateV1, signalCategoryFocusTermPositionsV1,
   SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1, type SignalCategoryBaseMentionV1, type SignalCategoryFocusActivationV1, type SignalCategoryFocusEvidenceV1,
-  SIGNAL_CATEGORY_FOCUS_GAP_V1, SIGNAL_CATEGORY_FOCUS_RULE_V1 as rule,
+  SIGNAL_CATEGORY_FOCUS_GAP_V1, SIGNAL_CATEGORY_FOCUS_RULE_V1 as rule, signalCategoryFocusThreadStateV1,
 } from "./signal-category-focus-v1";
+import { signalStudyAskedTextV1 } from "./signal-study-v1";
 
 const lexicon = ["sparkling water", "seltzer", "agua mineral"];
 /** A long text: filler words, with the given sentences set at the given positions. */
@@ -268,4 +269,37 @@ test("a mention the classifier could not answer stays in sight and does not hold
   // With no line turned on the count still says how many the classifier could not answer.
   const off = signalCategoryBaseV1({ lines: { lines: {}, skipped: {}, activation_digest: null }, mentions: [mention(1, "tweet", "about", 0.9), mention(2, "tweet", null, null)], asked_whole: true });
   assert.deepEqual([off.universe.base, off.universe.unknown_roots, off.universe.unanswered_roots, off.leaving_roots], ["category", 1, 1, []]);
+});
+
+test("a comment that does not name the category is read with the publication it replies to in front, under a study's labels", () => {
+  const read = signalCategoryFocusThreadStateV1({ text: "  how much is it?  ", parent: "New   seltzer flavours\nare out this week", lexicon_terms: lexicon });
+  assert.equal(read.state, "Publication the comment replies to:\nNew seltzer flavours are out this week\n\nComment:\nhow much is it?"
+    + "\n\n---\nNot part of the text: in the full publication, which is 38 characters long, terms of the category appear 1 time.");
+  assert.deepEqual([read.windowed, read.terms, read.chars], [false, 1, 38]);
+  assert.match(read.input_digest, /^sha256:[0-9a-f]{64}$/u);
+  // The same two labels a study shows a comment under, so the classifier meets one shape of thread.
+  assert.ok(read.state.startsWith(signalStudyAskedTextV1("how much is it?", "New seltzer flavours are out this week")));
+  // The answer is tied to both: another comment, or another publication, is another reading.
+  assert.notEqual(read.input_digest, signalCategoryFocusThreadStateV1({ text: "where?", parent: "New seltzer flavours are out this week", lexicon_terms: lexicon }).input_digest);
+  assert.notEqual(read.input_digest, signalCategoryFocusThreadStateV1({ text: "how much is it?", parent: "Seltzer is back", lexicon_terms: lexicon }).input_digest);
+  // And it is not the reading of the comment alone: the answer given to one is never taken for the other.
+  assert.notEqual(read.input_digest, signalCategoryFocusStateV1({ text: "how much is it?", lexicon_terms: lexicon }).input_digest);
+  assert.throws(() => signalCategoryFocusThreadStateV1({ text: "how much is it?", parent: "  ", lexicon_terms: lexicon }), /category_focus_invalid/u);
+});
+
+test("a long publication that names the category further down is shown through a window around it, never without the passage", () => {
+  const publication = article(6000, { 3000: "the new seltzer was the surprise of the fair" });
+  const read = signalCategoryFocusThreadStateV1({ text: "agree", parent: publication, lexicon_terms: lexicon });
+  assert.equal(read.windowed, true);
+  assert.ok(read.state.includes(SIGNAL_CATEGORY_FOCUS_GAP_V1) && read.state.includes("the new seltzer was the surprise of the fair"));
+  // The publication is read by the one rule a text is read by for this question: the same fragment.
+  const alone = signalCategoryFocusStateV1({ text: publication.replace(/\s+/gu, " ").trim(), lexicon_terms: lexicon });
+  assert.ok(read.state.startsWith(`Publication the comment replies to:\n${alone.state.split("\n\n---\n")[0]}\n\nComment:\nagree`));
+  assert.ok(read.state.endsWith(`in the full publication, which is ${read.chars} characters long, terms of the category appear 1 time.`));
+  // A study's 600 characters would have left the term out.
+  assert.equal(signalStudyAskedTextV1("agree", publication).includes("seltzer"), false);
+  // A long comment is read up to what a text is read whole.
+  const long = signalCategoryFocusThreadStateV1({ text: article(5000), parent: "Seltzer is back", lexicon_terms: lexicon });
+  const comment = long.state.split("\n\nComment:\n")[1]!.split("\n\n---\n")[0]!;
+  assert.ok(comment.length <= rule.read_chars && comment.length > rule.read_chars - 40);
 });
