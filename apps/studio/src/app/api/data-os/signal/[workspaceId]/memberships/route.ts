@@ -1,3 +1,4 @@
+import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import { z } from "zod";
 import { loadSignalWorkspaceContextForTopics } from "../topics/_lib";
 import {
@@ -89,6 +90,7 @@ export async function GET(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
   const query = querySchema.safeParse(
     Object.fromEntries(new URL(request.url).searchParams),
   );
@@ -115,6 +117,7 @@ export async function POST(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
   const raw = await request.json().catch(() => null);
   const confirmation = confirmationSchema.safeParse(raw);
   try {
@@ -153,6 +156,7 @@ export async function PATCH(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
   const body = patchSchema.safeParse(await request.json().catch(() => null));
   if (!body.success)
     return Response.json(

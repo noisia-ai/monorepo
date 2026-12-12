@@ -8,6 +8,7 @@ class Failure extends Error{constructor(readonly code:string,readonly status=409
 function harness(denied=false,failure?:Failure){
  const calls:Array<unknown>=[];
  const dependencies:Record<string,unknown>={
+  '@/lib/navigation/app-navigation':{appSessionAudience:()=> 'team'},
   '../../topics/_lib':{loadSignalWorkspaceContextForTopics:async()=>denied?{response:Response.json({error:'forbidden'},{status:403})}:{workspace:{id:workspace},session:{appUser:{id:'authenticated-actor'}}}},
   '@/lib/data-os/mfp-membership-configuration':{
    loadMembershipConfigurationForActorV1:async(args:unknown)=>{calls.push(args);if(failure)throw failure;return{route:'standard',route_digest:null,can_configure:true,unknown_calls:0,reserved_exposure_micro_usd:'0'};},
@@ -56,4 +57,29 @@ test('server selection requires both providers and H1 ledger gates; provider shu
  for(const missing of flags){const f=load({...complete,[missing]:'false'});assert.equal(f.configure(args).provider_available,false);}
  const off=load({});assert.equal(off.configure({...args,route:'standard'}).route,'standard');
  assert.equal(off.calls.length,1);const rollback=off.calls[0];assert.ok(rollback);assert.equal(rollback.provider_available,false);
+});
+
+test('clients cannot read internal populations or operate membership processing', async () => {
+ const { appSessionAudience } = await import('../navigation/app-navigation');
+ for (const suffix of ['', 'preview/', 'configuration/']) {
+  const source = readFileSync(new URL(`../../app/api/data-os/signal/[workspaceId]/memberships/${suffix}route.ts`, import.meta.url), 'utf8');
+  for (const primaryRole of ['client_admin', 'client_viewer']) {
+   const handlers: Record<string, Handler> = {};
+   const dependencies = {
+    appSessionAudience, SignalLabelingError: Failure,
+    loadSignalWorkspaceContextForTopics: async () => ({
+     workspace: { id: workspace }, session: { appUser: { id: 'reader', userType: 'client', primaryRole } }
+    })
+   };
+   new Function('require', 'exports', ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+   }).outputText)((name:string) => name === 'zod' ? requireZod : dependencies, handlers);
+   for (const verb of ['GET', 'POST', 'PATCH']) {
+    const handle = handlers[verb];
+    if (!handle) continue;
+    const response = await handle(new Request('https://example.test/', { method: verb }), { params: Promise.resolve({ workspaceId: workspace }) });
+    assert.equal(response.status, 403, `${primaryRole} ${verb} ${suffix}`);
+   }
+  }
+ }
 });

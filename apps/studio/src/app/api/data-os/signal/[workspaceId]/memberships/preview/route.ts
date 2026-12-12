@@ -1,3 +1,4 @@
+import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import { z } from "zod";
 import { conceptForJudgeSchemaV1 } from "@noisia/query-engine";
 import { loadSignalWorkspaceContextForTopics } from "../../topics/_lib";
@@ -34,6 +35,7 @@ export async function GET(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
   const id = z
     .string()
     .uuid()
@@ -61,6 +63,7 @@ export async function POST(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
+  if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
   const body = bodySchema.safeParse(await request.json().catch(() => null));
   if (!body.success)
     return Response.json(
