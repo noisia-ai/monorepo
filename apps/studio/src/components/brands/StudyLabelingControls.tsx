@@ -73,7 +73,9 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
       {data && !data.provider_available ? <p role="status">{t("providerUnavailable")}</p> : null}
       {data?.map ? <>
         <p>{t("population", { roots: data.map.root_count, topics: data.map.topic_count })}</p>
-        {data.estimated_micro_usd !== null ? <p>{t("estimate", { amount: money(data.estimated_micro_usd) })}</p> : null}
+        {/* Once the classification is finished the estimate is the one kept when it was queued: it is said in the past,
+            so it is not read as what is about to be spent beside what it really cost. */}
+        {data.estimated_micro_usd !== null ? <p>{t(ready ? "estimatedBefore" : "estimate", { amount: money(data.estimated_micro_usd) })}</p> : null}
         {load === "preparing" ? <p role="status">{t("load.preparing")}</p> : null}
         {load === "offer" && fresh ? <>
           <p role="status">{t("load.arrived", { fresh: fresh.new ?? 0, changed: fresh.changed ?? 0, retired: fresh.retired ?? 0, kept: fresh.copied ?? 0 })}</p>
@@ -108,7 +110,7 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
             disabled={blocked || mutation.pending || data.run!.smoke_metrics?.technical_failure !== false}
             onClick={() => void send({ action: "continue", run_id: data.run!.id })}>{t("continue")}</button>
         </> : null}
-        {/* What it really cost, beside the estimate above: the two can be far apart, and only the estimate used to be said. */}
+        {/* What it really cost, beside what it was estimated at: the two can be far apart, and only the estimate used to be said. */}
         {ready ? <p role="status">{t("completed")}{typeof data.run!.spent_micro_usd === "number" ? ` ${t("completedSpent", { spent: money(data.run!.spent_micro_usd) })}` : ""}{" "}
           <Link href={signalHref} prefetch={false}>{t("openSignal")}</Link></p> : null}
         {data.run?.status === "failed" ? <>{data.run.paused

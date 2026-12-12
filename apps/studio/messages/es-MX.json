@@ -4971,6 +4971,7 @@
     "prepareMap": "Prepara los datos y el mapa de tópicos del estudio y regresa aquí para clasificar sus raíces.",
     "population": "{roots, number} raíces · {topics, number} tópicos",
     "estimate": "Costo estimado de clasificación {amount}",
+    "estimatedBefore": "Se estimó en {amount}",
     "start": "Iniciar clasificación",
     "budgetHelp": "Corre de principio a fin: prueba con 1,000 raíces y, si pasan sus comprobaciones, sigue sola con el resto. Si el gasto llega al triple del estimado se pausa, con lo pagado guardado, y la continúas con un clic.",
     "running": "La clasificación está en curso. Los resultados se actualizarán aquí.",

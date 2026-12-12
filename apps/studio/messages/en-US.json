@@ -4971,6 +4971,7 @@
     "prepareMap": "Prepare the study data and topic map, then return here to classify its roots.",
     "population": "{roots, number} roots · {topics, number} topics",
     "estimate": "Estimated classification cost {amount}",
+    "estimatedBefore": "It was estimated at {amount}",
     "start": "Start classification",
     "budgetHelp": "It runs from start to finish: it tries 1,000 roots and, if they pass their checks, goes on with the rest on its own. If spending reaches three times the estimate it pauses, keeping what it paid for, and you continue it with one click.",
     "running": "Classification is running. Results will update here.",
