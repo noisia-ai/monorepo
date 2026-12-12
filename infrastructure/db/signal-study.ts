@@ -299,24 +299,73 @@ export async function requeueSignalStudyV1(database: Database, study_id: string)
 /** A study that stopped because it reached its ceiling is paused, not lost: every other failure is a failure. */
 export const SIGNAL_STUDY_PAUSED_ERROR_V1 = "study_cap_reached";
 /**
- * Goes on with a study that reached its ceiling. The ceiling moves to what it
- * has spent plus another whole ceiling, and the study returns to the queue with
- * its finished steps and paid answers. Asked twice, it is the same: a study
- * that is no longer paused is left as it is.
+ * Why a stopped study can go on, or null when it cannot.
+ * - `ceiling`: it reached its ceiling, in a step of its own or in one of its passes (a pass is given what the study has
+ *   left, so a pass that ran out is the study that ran out). Going on moves the ceiling.
+ * - `retry`: something outside the study stopped it and may be well again: the database could not be reached or took too
+ *   long, the provider of a pass or of the model answered with an error (a key to renew, a balance to pay, an outage),
+ *   or a pass failed without saying why. Going on spends nothing that was already paid: finished steps stay, and a pass
+ *   asks only what has no answer.
+ * A failure of the study's own (its rules were not met, its market does not match, its base is missing) is a result, and
+ * a cancelled study was stopped by a person: neither goes on.
+ */
+export function signalStudyContinuableV1(status: string, error_code: string | null | undefined): "ceiling" | "retry" | null {
+  if (status !== "failed" || !error_code) return null;
+  if (error_code === SIGNAL_STUDY_PAUSED_ERROR_V1 || error_code === "study_run_cap_reached") return "ceiling";
+  return /^study_(?:run_(?:failed|database_unavailable|statement_timeout|jev_http_\d{3})|database_unavailable|statement_timeout|review_http_\d{3}|review_unreachable)$/u.test(error_code) ? "retry" : null;
+}
+/**
+ * Goes on with a study that stopped for a reason it can go on from (`signalStudyContinuableV1`). The study returns to
+ * the queue with its finished steps and paid answers. Only when it stopped at its ceiling does the ceiling move, to
+ * what it has spent plus another whole ceiling. Asked twice, it is the same: a study that is no longer stopped is left
+ * as it is.
  */
 export async function continueSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; study_id: string }) {
   if (!uuid.test(args.study_id)) fail("study_request_invalid", 422);
-  const raised = await shared.transaction(args.database, async client => {
+  const goes = await shared.transaction(args.database, async client => {
     await shared.authorize(client, args, "process");
     const study = (await client.query<{ status: string; error_code: string | null }>(
       "SELECT status,error_code FROM signal_studies WHERE id=$1 AND workspace_id=$2 FOR UPDATE", [args.study_id, args.workspace_id])).rows[0];
     if (!study) fail("study_unavailable", 404);
-    if (study.status !== "failed" || study.error_code !== SIGNAL_STUDY_PAUSED_ERROR_V1) return false;
-    await client.query("UPDATE signal_studies SET cap_micro_usd=LEAST($2::bigint,spent_micro_usd+$3::bigint),updated_at=now() WHERE id=$1",
-      [args.study_id, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1]);
-    return true;
+    const reason = signalStudyContinuableV1(study.status, study.error_code);
+    if (reason === "ceiling") {
+      await client.query("UPDATE signal_studies SET cap_micro_usd=LEAST($2::bigint,spent_micro_usd+$3::bigint),updated_at=now() WHERE id=$1",
+        [args.study_id, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1]);
+    }
+    return reason !== null;
   });
-  return { study_id: args.study_id, continued: raised ? await requeueSignalStudyV1(args.database, args.study_id) : false };
+  return { study_id: args.study_id, continued: goes ? await requeueSignalStudyV1(args.database, args.study_id) : false };
+}
+/** What a study a person stopped is kept with. */
+export const SIGNAL_STUDY_CANCELED_ERROR_V1 = "study_canceled";
+/**
+ * Stops a study that is waiting or running, for good. Its lease is taken away, so whatever the worker is doing for it
+ * writes nothing more: its next step finds the study is no longer its own. A pass of the classifier in flight is
+ * stopped too, and stops at its next page. What its passes spent up to here is charged to the study, once, so the study
+ * says what it cost. Everything paid stays where it is: answers are kept by question and are there for another study.
+ * Asked of a study that already ended, it changes nothing.
+ */
+export async function cancelSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; study_id: string }) {
+  if (!uuid.test(args.study_id)) fail("study_request_invalid", 422);
+  return shared.transaction(args.database, async client => {
+    await shared.authorize(client, args, "process");
+    const study = (await client.query<{ status: string; runs: Record<string, string> | null; charged: Record<string, boolean> | null }>(
+      "SELECT status,state->'runs' runs,state->'charged_runs' charged FROM signal_studies WHERE id=$1 AND workspace_id=$2 FOR UPDATE", [args.study_id, args.workspace_id])).rows[0];
+    if (!study) fail("study_unavailable", 404);
+    if (study.status !== "queued" && study.status !== "running") return { study_id: args.study_id, canceled: false };
+    const runs = [...new Set(Object.values(study.runs ?? {}))].filter(id => uuid.test(id));
+    if (runs.length) {
+      await client.query(`UPDATE signal_listening_runs SET status='canceled',error_code=$3,lease_token=NULL,lease_until=NULL,completed_at=now(),updated_at=now()
+        WHERE id=ANY($1::uuid[]) AND workspace_id=$2 AND kind='study' AND status IN('queued','running')`, [runs, args.workspace_id, SIGNAL_STUDY_CANCELED_ERROR_V1]);
+    }
+    const owed = runs.filter(id => !study.charged?.[id]);
+    const spent = owed.length ? (await client.query<{ id: string; spent: number }>(`SELECT id::text,spent_micro_usd::float8 spent FROM signal_listening_runs
+      WHERE id=ANY($1::uuid[]) AND workspace_id=$2 AND status NOT IN('queued','running')`, [owed, args.workspace_id])).rows : [];
+    await client.query(`UPDATE signal_studies SET status='canceled',error_code=$2,lease_token=NULL,lease_until=NULL,completed_at=now(),updated_at=now(),
+      spent_micro_usd=spent_micro_usd+$3,state=jsonb_set(state,'{charged_runs}',COALESCE(state->'charged_runs','{}'::jsonb)||$4::jsonb,true) WHERE id=$1`,
+      [args.study_id, SIGNAL_STUDY_CANCELED_ERROR_V1, spent.reduce((sum, run) => sum + Math.ceil(run.spent), 0), JSON.stringify(Object.fromEntries(spent.map(run => [run.id, true])))]);
+    return { study_id: args.study_id, canceled: true };
+  });
 }
 export async function getSignalStudyV1(database: Queryable, study_id: string): Promise<SignalStudyV1 | null> {
   return (await database.query<SignalStudyV1>(`SELECT ${STUDY} FROM signal_studies WHERE id=$1`, [study_id])).rows[0] ?? null;
@@ -1240,6 +1289,10 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
     const promotions = access.study_id ? (await client.query<{ motive_key: string; defined_topic_key: string }>(
       "SELECT motive_key,defined_topic_key FROM signal_study_promotions WHERE study_id=$1 AND workspace_id=$2", [access.study_id, access.workspace_id])).rows : [];
     return { contract_version: "signal-studies-v1" as const, workspace_id: access.workspace_id, can_edit: caps.can_edit_topics,
-      can_run: caps.can_edit_topics && caps.can_request_processing, studies, promotions };
+      can_run: caps.can_edit_topics && caps.can_request_processing,
+      // What can be asked of each study now, said here so no screen works the rule out again: why it can go on (its
+      // ceiling, or something outside it that stopped it), and whether it is still waiting or at work and can be stopped.
+      studies: studies.map(study => ({ ...study, can_continue: signalStudyContinuableV1(study.status, study.error_code),
+        can_cancel: study.status === "queued" || study.status === "running" })), promotions };
   });
 }
