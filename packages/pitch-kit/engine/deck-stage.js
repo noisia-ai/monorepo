@@ -10,7 +10,8 @@
  *  (e) auto-scaling — inner canvas is a fixed design size (default 1920×1080)
  *      scaled with `transform: scale()` to fit the viewport, letterboxed.
  *      Set the `noscale` attribute to render at authored size (1:1) — the
- *      PPTX exporter sets this so its DOM capture sees unscaled geometry.
+ *      PPTX exporter (builders/build-pptx-dom.py) sets this so its DOM
+ *      capture sees unscaled geometry.
  *  (f) print — `@media print` lays every slide out as its own page at the
  *      design size, so the browser's Print → Save as PDF produces a clean
  *      one-page-per-slide PDF with no extra setup.
@@ -1123,9 +1124,9 @@
     _fit() {
       if (!this._canvas) return;
       const stage = this._canvas.parentElement;
-      // PPTX export sets noscale so the DOM capture sees authored-size
-      // geometry — the scaled canvas is in shadow DOM, so the exporter's
-      // resetTransformSelector can't reach .canvas.style.transform directly.
+      // builders/build-pptx-dom.py sets noscale so its DOM capture sees
+      // authored-size geometry: the scaled canvas is in shadow DOM, so a
+      // script in the page can't reset .canvas.style.transform itself.
       if (this.hasAttribute('noscale')) {
         this._canvas.style.transform = 'none';
         if (stage) stage.style.left = '0';

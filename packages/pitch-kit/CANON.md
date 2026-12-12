@@ -413,9 +413,14 @@ fuente.
 
 **El PPTX es una salida admitida de un estudio**, solo cuando se pide (§6), y tiene su límite: se
 ve igual que el PDF y su texto se edita, pero no sobrevive un rediseño. Un cambio de estructura o de
-layout se hace en `index.html` y el PPTX se vuelve a sacar. El builder compartido de estudio HTML a
-PPTX está pendiente: `builders/build-pptx.py` arma un spec propio (`deck.json`) y no convierte un
-estudio, así que hoy cada caso trae el suyo.
+layout se hace en `index.html` y el PPTX se vuelve a sacar. Se saca con
+`builders/build-pptx-dom.py <deck>/index.html <salida>.pptx`, que convierte el deck tal como lo
+dibuja Chrome: texto, cajas, líneas y barras nativas y editables; lo curvo de una gráfica va como
+imagen y el fondo de cada slide como imagen detrás. `builders/build-pptx.py` es otra cosa: arma un
+deck desde su propio spec (`deck.json`) y no convierte un estudio. Antes de entregar se abre el PPTX
+en el programa del cliente (Slides, PowerPoint o Keynote) y se compara contra el PDF slide por slide:
+el interlineado de cada programa mide distinto, y una cursiva sale recta si la cursiva de Google Sans
+no está instalada donde se abre.
 
 ## 8. Definition of done
 

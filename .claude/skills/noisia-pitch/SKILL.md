@@ -41,7 +41,8 @@ studies, samples and internal decks.
    - Copy `engine/deck-template.html` to `<work>/index.html`, and paste the chosen slide fragments (from `slides/<id>/<id>.html`) where `<!-- SLIDES -->` is. Fill every `{{PLACEHOLDER}}` and fix each footer's `NN / TOTAL`.
 4. Render:
    - **PDF:** `node packages/pitch-kit/builders/build-pdf.mjs <work>/index.html <work>/deck.pdf`
-   - **PPTX (editable):** write a `deck.json` (shape in `builders/build-pptx.py` header) then `python3 packages/pitch-kit/builders/build-pptx.py <work>/deck.json <work>/deck.pptx`
+   - **PPTX of the finished deck (editable, only when asked):** `python3 packages/pitch-kit/builders/build-pptx-dom.py <work>/index.html <work>/deck.pptx`. It converts what Chrome draws, so it works for any study, report or press deck. Open the result in the client's app and compare it with the PDF slide by slide (`CANON.md` §7).
+   - **PPTX from a spec:** write a `deck.json` (shape in `builders/build-pptx.py` header) then `python3 packages/pitch-kit/builders/build-pptx.py <work>/deck.json <work>/deck.pptx`
    - **Portable single file (no-clone / for a non-technical teammate):** `node packages/pitch-kit/builders/build-portable.mjs <work>/index.html <work>/deck.portable.html` — inlines the whole engine (CSS + JS as base64 + logo as data URI) into ONE `.html`. The teammate opens it in Chrome → Print → Save as PDF, with no repo, no Node, no server. Same 1920×1080 output.
 5. Verify: render each slide at 1920×1080 and **look at it**, then open the PDF page by page. No overflow, footers numbered, no `{{PLACEHOLDER}}` left, and `grep -c '—' index.html` returns `0`. The full list is `CANON.md` §8.
 
