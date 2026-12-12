@@ -107,3 +107,17 @@ test("the brand's own markets are offered first, and only the ones the map place
   assert.equal(typeof esMessages.SignalV2.attributeFilters.brandMarkets, "string");
   assert.equal(typeof enMessages.SignalV2.attributeFilters.otherCountries, "string");
 });
+
+test("a list inside a filter pill takes the pill's look instead of the browser's own box", async () => {
+  const css = await readFile(new URL("../../app/signal-v2/signal-v2.css", import.meta.url), "utf8");
+  const rule = /\.signal-v2-filter select \{([^}]*)\}/u.exec(css)?.[1] ?? "";
+  // The pill draws the border and the background; the list shows its text in the pill's type and colour.
+  for (const declared of ["border: 0", "background: transparent", "color: inherit", "font: inherit"]) assert.ok(rule.includes(declared), declared);
+  // A reader who moves with the keyboard still sees where they are.
+  assert.match(css, /\.signal-v2-filter select:focus-visible \{ outline: 2px solid #005bd3; outline-offset: 1px; \}/u);
+  // The three lists a client reads are inside such a pill: country and relevance here, content on the topics page.
+  const filters = await readFile(new URL("../../components/signal-v2/SignalMentionAttributeFilters.tsx", import.meta.url), "utf8");
+  assert.equal((filters.match(/<label className="signal-v2-filter"><span>\{t\("(?:countryLabel|focusLabel)"\)\}<\/span>\s*<select/gu) ?? []).length, 2);
+  const topics = await readFile(new URL("../../components/signal-v2/SignalV2WorkspaceTopics.tsx", import.meta.url), "utf8");
+  assert.match(topics, /<label className="signal-v2-filter">[\s\S]{0,200}<select/u);
+});
