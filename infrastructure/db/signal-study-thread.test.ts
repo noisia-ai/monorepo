@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { signalListeningBaseConfigurationV1, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10 } from "@noisia/query-engine";
-import { createSignalStudySourceV1, matchSignalStudyParentV1, SIGNAL_STUDY_PARENT_TEXT_SQL_V1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
+import { createSignalStudySourceV1, matchSignalStudyParentV1, SIGNAL_STUDY_PARENT_MATCH_SQL_V1, SIGNAL_STUDY_PARENT_TEXT_SQL_V1, type SignalStudyCutV1, type SignalStudyV1 } from "./signal-study";
 
 type Call = { sql: string; params: unknown[] };
 const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer"], candidate_language: "en", defined_topics: [] });
@@ -41,28 +41,31 @@ test("the publication a comment replies to is read from the provider's row, and 
   assert.ok(monitoring.includes("content_type IN('comment','comments','comentario','comentarios')"), "the two lists are the same list");
 });
 
-test("the comments under a publication that names the category are kept with the study, in pages, with the brand's lexicon", async () => {
+test("the comments under a publication that names the category are kept with the study, the lexicon read once for each publication", async () => {
   const { calls, database } = fake();
   let beats = 0;
-  assert.equal(await matchSignalStudyParentV1(database, study(), async () => { beats++; }, 4000), 42, "how many posts the study holds, not how many it added");
+  assert.equal(await matchSignalStudyParentV1(database, study(), async () => { beats++; }), 42, "how many posts the study holds, not how many it added");
   const inserts = calls.filter(call => call.sql.includes("INSERT INTO signal_study_lexicon_matches"));
-  assert.equal(inserts.length, 3);
-  assert.equal(beats, 3, "the lease is renewed after every page");
-  for (const insert of inserts) {
-    // The lexicon is read against the publication the way it is read against a post, and a post already kept stays once.
-    assert.ok(insert.sql.includes(`signal_mass_labeling_category_matches_v1(${SIGNAL_STUDY_PARENT_TEXT_SQL_V1},$6::text[]) ON CONFLICT DO NOTHING`));
-    assert.match(insert.sql, /JOIN mentions mention ON mention\.workspace_id=item\.workspace_id AND mention\.id=item\.root_id/u);
-    assert.deepEqual([insert.params[0], insert.params[1], insert.params[2], insert.params[5]],
-      ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", ["seltzer"]]);
-  }
-  assert.deepEqual(inserts.map(insert => [insert.params[3], insert.params[4]]), [[0, 4000], [4000, 8000], [8000, 12000]]);
+  assert.equal(inserts.length, 1, "one statement over the map");
+  assert.equal(beats, 2, "the lease is renewed before it and after it");
+  const sql = inserts[0]!.sql.replace(/\s+/gu, " ");
+  assert.equal(inserts[0]!.sql, SIGNAL_STUDY_PARENT_MATCH_SQL_V1);
+  // Every mention of the map with the publication it replies to, read where the provider's row keeps it.
+  assert.ok(sql.includes(`WITH comment AS MATERIALIZED ( SELECT item.root_id,${SIGNAL_STUDY_PARENT_TEXT_SQL_V1} parent FROM signal_mass_labeling_items item `
+    + "JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id WHERE item.workspace_id=$2 AND item.map_id=$3)"));
+  // The lexicon is read against each different publication once, the way it is read against a post.
+  assert.ok(sql.includes("named AS MATERIALIZED (SELECT publication.parent FROM (SELECT DISTINCT parent FROM comment WHERE parent IS NOT NULL) publication "
+    + "WHERE signal_mass_labeling_category_matches_v1(publication.parent,$4::text[]))"));
+  // Every comment under a publication that names the category is added, and a post already kept stays once.
+  assert.ok(sql.endsWith("INSERT INTO signal_study_lexicon_matches(study_id,root_id) SELECT $1,comment.root_id FROM comment JOIN named ON named.parent=comment.parent ON CONFLICT DO NOTHING"));
+  assert.deepEqual(inserts[0]!.params, ["00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002", "00000000-0000-4000-8000-000000000003", ["seltzer"]]);
 });
 
 test("a study with its own lexicon reads that one against the publication, not the brand's", async () => {
   const { calls, database } = fake();
-  await matchSignalStudyParentV1(database, study(SIGNAL_STUDY_TB_TEMPLATE_V3_10, { lexicon_terms: ["bubbles", "fizz"] }), undefined, 9000);
+  await matchSignalStudyParentV1(database, study(SIGNAL_STUDY_TB_TEMPLATE_V3_10, { lexicon_terms: ["bubbles", "fizz"] }));
   const inserts = calls.filter(call => call.sql.includes("INSERT INTO signal_study_lexicon_matches"));
-  assert.deepEqual(inserts.map(insert => insert.params[5]), [["bubbles", "fizz"]]);
+  assert.deepEqual(inserts.map(insert => insert.params[3]), [["bubbles", "fizz"]]);
   assert.equal(calls.some(call => call.sql.includes("FROM signal_listening_configurations")), false, "the brand's configuration is not read");
 });
 
