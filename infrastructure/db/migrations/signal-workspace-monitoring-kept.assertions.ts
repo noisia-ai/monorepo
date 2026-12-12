@@ -28,6 +28,11 @@ export async function assertSignalWorkspaceMonitoringKeptV1(input: {
       workspace_id: access.workspace_id, conversation_segment, timezone: access.timezone ?? "UTC" });
 
     assert.deepEqual(await rows(), [], "nothing is kept before the step runs");
+    // A read of Topics plans its statement with index scans off, as Monitoring does, and leaves the setting as it was.
+    const scans = (await query("SHOW enable_indexscan")).rows[0]!.enable_indexscan;
+    const topics = await loadSignalWorkspaceTopicsOverviewV1(page);
+    assert.ok(topics && topics.denominator >= 0, "the Topics page is read");
+    assert.equal((await query("SHOW enable_indexscan")).rows[0]!.enable_indexscan, scans, "a read of Topics leaves index scans as it found them");
     const computed = await read();
     const first = await refresh();
     assert.deepEqual([first.computed, first.kept], [true, true]);
