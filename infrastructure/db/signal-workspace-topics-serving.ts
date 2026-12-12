@@ -1084,7 +1084,7 @@ export async function loadSignalWorkspaceTopicsOverviewV1(args: Args, options?: 
   return transaction(args.database, async client => {
     const ctx = await context(client, args);
     if (!ctx.native) return null;
-    if (options?.surface !== "monitoring") return overview(client, args, ctx);
+    if (options?.surface !== "monitoring") return topicsWithin(client, args, ctx);
     // The default view of the page is kept. It is served only when it was computed from exactly what the page would be
     // computed from now, for the sources this reader may see; anything else is computed as before.
     return await keptMonitoring(client, args, ctx) ?? monitoringWithin(client, args, ctx);
@@ -1366,18 +1366,32 @@ export async function findSignalWorkspaceMonitoringBehindV1(database: Pick<Pool,
   return (await database.query<{ workspace_id: string; conversation_segment: SignalMonitoringSegmentV1; timezone: string | null }>(
     SIGNAL_MONITORING_AGGREGATES_BEHIND_SQL_V1, [skip, [...SIGNAL_MONITORING_SEGMENTS_V1], since ? since.toISOString() : "-infinity"])).rows[0] ?? null;
 }
-async function monitoringWithin(client: PoolClient, args: Args, ctx: Context): Promise<SignalWorkspaceOverviewV1> {
-  if (!ctx.mass_labeling) return overview(client, args, ctx);
+/**
+ * Runs a read of a whole map with index scans off, and leaves the setting as it found it. The statement joins every
+ * mention of the map to several tables; read through their indexes, row by row, it is slower than read whole. How much
+ * depends on what the instance supposes of its cache: on the instance of 4 GB the planner chose more merge joins over
+ * index scans, and the Topics statement of a real brand took 11 to 12 s where it takes about 5 s read this way. It is a
+ * choice of plan: no figure changes.
+ */
+async function withoutIndexScans<T>(client: PoolClient, read: () => Promise<T>): Promise<T> {
   const setting = (await client.query<{ enable_indexscan: string }>("SHOW enable_indexscan")).rows[0]!.enable_indexscan;
   await client.query("SET LOCAL enable_indexscan=off");
   try {
-    const result = await overview(client, args, ctx, true);
+    const result = await read();
     await client.query("SELECT set_config('enable_indexscan',$1,true)", [setting]);
     return result;
   } catch (error) {
     await client.query("SELECT set_config('enable_indexscan',$1,true)", [setting]).catch(() => undefined);
     throw error;
   }
+}
+async function monitoringWithin(client: PoolClient, args: Args, ctx: Context): Promise<SignalWorkspaceOverviewV1> {
+  if (!ctx.mass_labeling) return overview(client, args, ctx);
+  return withoutIndexScans(client, () => overview(client, args, ctx, true));
+}
+/** The Topics statement, read as Monitoring reads its own when the brand is served from a map. */
+async function topicsWithin(client: PoolClient, args: Args, ctx: Context): Promise<SignalWorkspaceOverviewV1> {
+  return ctx.mass_labeling ? withoutIndexScans(client, () => overview(client, args, ctx)) : overview(client, args, ctx);
 }
 
 export type SignalWorkspaceTopicDetailV1 = {
@@ -1403,7 +1417,7 @@ export async function loadSignalWorkspaceTopicDetailV1(args: DetailArgs): Promis
   return transaction(args.database, async client => {
     const ctx = await context(client, args);
     assertTopicContext(ctx, args.term_key, kind);
-    const view = await overview(client, args, ctx);
+    const view = await topicsWithin(client, args, ctx);
     return detailWithin(client, args, ctx, view);
   });
 }
@@ -1687,7 +1701,7 @@ export async function loadSignalWorkspaceTopicsPageV1(args: Args & { defer_mass_
   return transaction(args.database, async client => {
     const ctx = reuseProjectionSource(await context(client, args));
     if (!ctx.native) return null;
-    const view = await overview(client, args, ctx);
+    const view = await topicsWithin(client, args, ctx);
     const term = view.source === "workspace_imported" ? null : view.terms.find(item => item.kind !== "narrative");
     if (!term || !view.is_current || (ctx.mass_labeling && args.defer_mass_inspection === true))
       return { contract_version: "signal-workspace-topic-read-bundle-v1", overview: view, detail: null, evidence: null };
@@ -1707,7 +1721,7 @@ export async function loadSignalWorkspaceTopicReadBundleV1(args: DetailArgs & Ev
   return transaction(args.database, async client => {
     const ctx = reuseProjectionSource(await context(client, args));
     assertTopicContext(ctx, args.term_key, kind);
-    const view = await overview(client, args, ctx);
+    const view = await topicsWithin(client, args, ctx);
     const detail = await detailWithin(client, args, ctx, view);
     const evidence = await evidenceWithin(client, { ...args, limit }, ctx, view);
     return { contract_version: "signal-workspace-topic-read-bundle-v1", overview: view, detail, evidence };

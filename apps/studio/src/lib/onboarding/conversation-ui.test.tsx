@@ -82,8 +82,8 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     const name = named(page.element, "onboarding-name");
     assert.equal(name?.value, "S");
     assert.match(page.text(), /Brand sheet/u);
-    assert.match(page.element.querySelector(".onboarding__sheet")!.textContent ?? "", /In the card/u);
-    assert.equal(page.element.querySelectorAll(".onboarding__edit").length, 4, "only what no card is asking for can be edited on the sheet");
+    assert.match(page.element.querySelector("#onboarding-panel-sheet")!.textContent ?? "", /In the card/u);
+    assert.equal(page.element.querySelectorAll("#onboarding-panel-sheet .ui-icon-button").length, 4, "only what no card is asking for can be edited on the sheet");
     // The field of an organization that already exists is not drawn: it is offered inside the organization's name.
     assert.equal(named(page.element, "onboarding-organization_id"), null);
 
@@ -91,11 +91,13 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     await submit(page.element.querySelector("form"));
     assert.deepEqual([calls[0]!.url, calls[0]!.method, calls[0]!.body?.type, calls[0]!.body?.form_id], [`/api/onboarding/conversations/${id}/actions`, "POST", "form", "identity"]);
     assert.ok(calls[0]!.key && calls[0]!.key.length >= 8, "every send names itself");
-    assert.match(page.element.querySelector(".new-study-field-error")?.textContent ?? "", /Brand: too short/u);
+    const refused = page.element.querySelector("form .ui-field__error[role=alert]");
+    assert.equal(refused?.textContent, "too short");
+    assert.match(refused?.closest(".ui-field")?.querySelector("label")?.textContent ?? "", /^Brand/u, "the error sits under the field it is about");
 
     // Typed again and sent: the values go as the person wrote them.
     await type(named(page.element, "onboarding-name"), "Synthetic Fryers");
-    assert.equal(page.element.querySelector(".new-study-field-error"), null, "correcting a field clears its error");
+    assert.equal(page.element.querySelector("form .ui-field__error"), null, "correcting a field clears its error");
     await submit(page.element.querySelector("form"));
     const sent = calls.find(call => call.url.endsWith("/actions") && (call.body?.values as { name?: string } | undefined)?.name === "Synthetic Fryers");
     assert.ok(sent, "the corrected name was sent");
@@ -103,16 +105,21 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     // The page goes on from the answer: the first card is sent, the next one is open, and the sheet says who gave each value.
     assert.match(page.text(), /Who the brand is ?1 field on the sheet|Who the brand is ?2 fields on the sheet/u);
     assert.match(page.text(), /What is already known/u);
-    assert.ok(named(page.element, "onboarding-description"), "the context card is drawn");
-    const sheet = page.element.querySelector(".onboarding__sheet")!;
+    // What is known of a brand is all optional: the next card offers each field as a chip and opens it when asked.
+    assert.deepEqual([...page.element.querySelectorAll("form .ui-add-chip")].map(chip => chip.textContent), ["Aliases / handles", "Competitors", "Strategic description", "Knowledge Base notes"]);
+    assert.equal(named(page.element, "onboarding-description"), null);
+    await click([...page.element.querySelectorAll("form .ui-add-chip")].find(chip => chip.textContent === "Strategic description"));
+    assert.ok(named(page.element, "onboarding-description"), "the field opens in the card");
+    assert.equal(page.element.querySelectorAll("form .ui-add-chip").length, 3);
+    const sheet = page.element.querySelector("#onboarding-panel-sheet")!;
     assert.match(sheet.textContent ?? "", /Synthetic Fryers ?You/u);
     assert.match(sheet.textContent ?? "", /Mexico \(MX\) ?Call/u);
     // A value read from the call shows its quote with a tap on its source: a finger has no hover.
-    assert.equal(sheet.querySelector(".onboarding__proof"), null);
-    await click(sheet.querySelector("button.onboarding__source--call"));
-    assert.equal(sheet.querySelector(".onboarding__proof")?.textContent, "we sell in Mexico");
-    assert.equal(sheet.querySelector("button.onboarding__source--call")?.getAttribute("aria-expanded"), "true");
-    assert.equal(sheet.querySelector(".onboarding__source--person")?.tagName, "SPAN", "what a person wrote has no quote to open");
+    assert.equal(sheet.querySelector(".ui-evidence"), null);
+    await click(sheet.querySelector("button.ui-tag--opens"));
+    assert.equal(sheet.querySelector(".ui-evidence")?.textContent, "we sell in Mexico");
+    assert.equal(sheet.querySelector("button.ui-tag--opens")?.getAttribute("aria-expanded"), "true");
+    assert.equal(sheet.querySelector(".ui-tag:not(.ui-tag--opens)")?.tagName, "SPAN", "what a person wrote has no quote to open");
     assert.match(page.element.querySelector("form button[type=submit]")?.textContent ?? "", /Create brand/u);
   } finally { await page.close(); }
 });
@@ -136,13 +143,13 @@ test("a value on the sheet is corrected with its pencil, before the brand exists
   const page = await mount(createElement(OnboardingConversation, { classicHref: "/classic",
     initial: { conversation: before, events: [identity, event(2, "person", "form_sent", { form_id: "identity" }), event(3, "agent", "sheet", { source: "call", applied: ["name"], skipped: [] }), context] } }));
   try {
-    await click(page.element.querySelector('.onboarding__edit[aria-label="Edit Brand"]'));
-    const editor = page.element.querySelector(".onboarding__row--open");
+    await click(page.element.querySelector('.ui-icon-button[aria-label="Edit Brand"]'));
+    const editor = page.element.querySelector(".ui-property--editing");
     await type(editor!.querySelector("input"), "Synthetic Fryers MX");
     await click([...editor!.querySelectorAll("button")].find(button => button.textContent === "Save"));
     assert.deepEqual([calls[0]!.body?.type, calls[0]!.body?.values], ["sheet", { name: "Synthetic Fryers MX" }]);
-    assert.match(page.element.querySelector(".onboarding__sheet")!.textContent ?? "", /Synthetic Fryers MX ?You/u);
-    assert.equal(page.element.querySelector(".onboarding__row--open"), null);
+    assert.match(page.element.querySelector("#onboarding-panel-sheet")!.textContent ?? "", /Synthetic Fryers MX ?You/u);
+    assert.equal(page.element.querySelector(".ui-property--editing"), null);
   } finally { await page.close(); }
 });
 
@@ -157,11 +164,11 @@ test("once the brand exists the page says so, offers what comes next, and the sh
     assert.match(page.text(), /Brand created: Synthetic Fryers/u);
     assert.match(page.text(), /The brand is ready/u);
     for (const href of ["/brands/synthetic-fryers/settings/brand-context", "/brands/synthetic-fryers/sources", "/brands/synthetic-fryers/briefs"])
-      assert.ok(page.element.querySelector(`.onboarding__card--ready a[href="${href}"]`), href);
+      assert.ok(page.element.querySelector(`#onboarding-panel-chat a[href="${href}"]`), href);
     assert.equal(page.element.querySelector("form"), null, "no card is left open");
-    assert.equal(page.element.querySelectorAll(".onboarding__edit").length, 0);
-    assert.match(page.element.querySelector(".onboarding__sheet")!.textContent ?? "", /The brand exists now\./u);
-    assert.match(page.element.querySelector(".onboarding__sheet")!.textContent ?? "", /One, Two ?You/u);
+    assert.equal(page.element.querySelectorAll("#onboarding-panel-sheet .ui-icon-button").length, 0);
+    assert.match(page.element.querySelector("#onboarding-panel-sheet")!.textContent ?? "", /The brand exists now\./u);
+    assert.match(page.element.querySelector("#onboarding-panel-sheet")!.textContent ?? "", /One, Two ?You/u);
     assert.equal(page.element.querySelector('a[href="/classic"]'), null, "the classic form is not offered for a brand that exists");
     // Closing the conversation keeps it with the brand.
     await click([...page.element.querySelectorAll("button")].find(button => button.textContent === "Close this conversation"));
@@ -177,7 +184,7 @@ test("the page is worded in Spanish too, and a step still working says so", asyn
   try {
     for (const said of ["Vamos a dar de alta la marca.", "Quién es la marca", "Ficha de la marca", "Trabajando", "texto extraído", "Leí la llamada.", "Usar el formulario clásico", "En la tarjeta"])
       assert.ok(page.text().includes(said), said);
-    assert.ok(page.element.querySelector(".onboarding__card--working .onboarding__spinner"));
+    assert.ok(page.element.querySelector(".ui-step--working .ui-spinner"));
     assert.equal(/Onboarding\.|BrandOs\./u.test(page.text()), false, "no key is shown in place of its wording");
   } finally { await page.close(); }
 });
@@ -204,37 +211,29 @@ test("on a phone the conversation and the sheet are two panels, and the sheet's 
     const tabs = [...page.element.querySelectorAll('[role="tab"]')];
     assert.deepEqual(tabs.map(tab => [tab.textContent, tab.getAttribute("aria-selected"), tab.getAttribute("aria-controls")]),
       [["Conversation", "true", "onboarding-panel-chat"], ["Brand sheet2", "false", "onboarding-panel-sheet"]]);
-    assert.ok(page.element.querySelector(".onboarding.onboarding--chat"), "the conversation is the panel a phone opens on");
+    assert.ok(page.element.querySelector(".ui-split.ui-split--main"), "the conversation is the panel a phone opens on");
+    assert.ok(page.element.querySelector(".ui-tabs.ui-tabs--dock"), "on a phone the tabs float at the bottom, where a thumb reaches");
     // Both panels stay in the page, so a wide screen shows them together and switching loses nothing typed.
     assert.ok(page.element.querySelector("#onboarding-panel-chat") && page.element.querySelector("#onboarding-panel-sheet"));
+    await click([...page.element.querySelectorAll("form .ui-add-chip")].find(chip => chip.textContent === "Strategic description"));
     await type(named(page.element, "onboarding-description"), "Typed before looking at the sheet");
     await click(tabs[1]);
-    assert.ok(page.element.querySelector(".onboarding.onboarding--sheet"));
+    assert.ok(page.element.querySelector(".ui-split.ui-split--aside"));
     assert.equal(page.element.querySelector('[role="tab"][aria-selected="true"]')?.getAttribute("aria-controls"), "onboarding-panel-sheet");
     await click(tabs[0]);
     assert.equal(named(page.element, "onboarding-description")?.value, "Typed before looking at the sheet");
   } finally { await page.close(); }
 });
 
-test("the conversation's styles are written for a phone first, and a wide screen adds to them", async () => {
-  const css = await readFile(new URL("../../app/workspace-shell.css", import.meta.url), "utf8");
-  const block = css.slice(css.indexOf("/* ── Brand onboarding as a conversation"));
-  const wide = block.indexOf("@media (min-width: 980px)");
-  assert.ok(wide > 0, "the wide screen is the addition");
-  const phone = block.slice(0, wide), desktop = block.slice(wide);
-  // No rule narrows a wide layout down: there is no max-width query at all.
-  assert.doesNotMatch(block, /@media \(max-width/u);
-  // Base: one column, one panel at a time, and the tabs to switch between them.
-  assert.match(phone, /\.onboarding \{[^}]*grid-template-columns: minmax\(0, 1fr\);/u);
-  assert.match(phone, /\.onboarding--chat > \.onboarding__sheet,\s*\.onboarding--sheet > \.onboarding__chat \{\s*display: none;/u);
-  assert.match(phone, /\.onboarding__fields \{[^}]*grid-template-columns: minmax\(0, 1fr\);/u);
-  // A finger hits what it aims at, and a field does not make a phone zoom.
-  assert.match(phone, /\.onboarding__tabs button \{[^}]*min-height: 44px;/u);
-  assert.match(phone, /\.onboarding \.admin-button,[^{]*\{[^}]*min-height: 44px;/u);
-  assert.match(phone, /\.onboarding__edit \{[^}]*width: 44px;\s*height: 44px;/u);
-  assert.match(phone, /\.onboarding input,\s*\.onboarding textarea,\s*\.onboarding select \{\s*font-size: 16px;/u);
-  assert.match(phone, /padding-bottom: env\(safe-area-inset-bottom\);/u);
-  // Wide: both panels in view and no tabs.
-  assert.match(desktop, /\.onboarding__tabs \{\s*display: none;/u);
-  assert.match(desktop, /\.onboarding--chat > \.onboarding__sheet,\s*\.onboarding--sheet > \.onboarding__chat \{\s*display: grid;/u);
+test("the conversation brings no look of its own: every piece is the interface system's", async () => {
+  for (const file of ["OnboardingConversation.tsx", "OnboardingEntry.tsx"]) {
+    const source = await readFile(new URL(`../../components/onboarding/${file}`, import.meta.url), "utf8");
+    // The only class it names is the scope the system's pieces are drawn in.
+    assert.deepEqual([...new Set(source.match(/className=(?:"[^"]*"|\{[^}]*\})/gu) ?? [])], ['className="ui-scope"'], file);
+    // And it draws no control of its own.
+    assert.doesNotMatch(source, /<(?:input|select|textarea|button)\b/u, file);
+    assert.doesNotMatch(source, /style=/u, file);
+  }
+  // Its own block of styles is gone from the product's stylesheets.
+  for (const sheet of ["workspace-shell.css", "globals.css"]) assert.doesNotMatch(await readFile(new URL(`../../app/${sheet}`, import.meta.url), "utf8"), /\.onboarding/u, sheet);
 });
