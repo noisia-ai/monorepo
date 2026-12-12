@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { signalCategoryFocusQuestionV1, SIGNAL_STUDY_PAGE_PATTERN_V1 } from "@noisia/query-engine";
+import { signalCategoryFocusQuestionV1, signalCategoryLeavingDigestV1, SIGNAL_STUDY_PAGE_PATTERN_V1 } from "@noisia/query-engine";
 import { countSignalMentionAttributesV1, readSignalMentionAttributesV1, resolveSignalMentionAttributeSourcesV1, signalMentionAttributeFilterSqlV1,
-  signalMentionAttributeParamsV1, signalMentionAttributesSqlV1, type SignalMentionAttributeSourcesV1 } from "./signal-mention-attributes";
+  signalMentionAttributeParamsV1, signalMentionAttributesSqlV1, signalMentionFocusBaseInputsDigestV1, SIGNAL_MENTION_FOCUS_BASE_ANSWERS_SQL_V1, SIGNAL_MENTION_FOCUS_BASE_KEPT_SQL_V1,
+  SIGNAL_MENTION_FOCUS_BASE_KEPT_V1, SIGNAL_MENTION_FOCUS_BASE_LEAVING_SQL_V1, SIGNAL_MENTION_FOCUS_BASE_MATCHED_SQL_V1, type SignalMentionAttributeSourcesV1 } from "./signal-mention-attributes";
 import { SIGNAL_MENTION_COUNTRY_SOURCE_SQL_V1, SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1, signalMentionBrandCountrySqlV1, signalMentionCountrySqlV1,
   signalMentionPageCountrySqlV1 } from "./signal-mention-country";
 
@@ -141,4 +142,60 @@ test("a mention is shown as in passing only when it leaves the base a loop and a
   const never = await resolveSignalMentionAttributeSourcesV1(client(() => []).database, { workspace_id: workspace, map_id: map },
     { compose, activation: (async () => assert.fail("no label to apply a line to")) as never, base });
   assert.deepEqual([never.focus_question_id, never.focus_leaving, never.focus_lines, bases.length], [null, [], null, 1]);
+});
+
+test("the base of the category is taken as it was kept when nothing it is resolved from has changed, and resolved again otherwise", async () => {
+  const configuration = { model: "jev-1.13.0", category: "Soda", lexicon_terms: ["soda"], questions: [] };
+  const focus = signalCategoryFocusQuestionV1(configuration.model, configuration.category).question_digest;
+  const compose = (async () => ({ configuration, policy_revision: 3 })) as never, activation = (async () => ({ exclusion: {}, activation_digest: "sha256:a" })) as never;
+  const lines = { exclusion: { tweet: 0.9 }, exclusion_skipped: {}, activation_digest: "sha256:a", leaving_digest: signalCategoryLeavingDigestV1([one, two]) };
+  const resolved = { exclusion: { tweet: 0.9 }, exclusion_skipped: {}, activation_digest: "sha256:a", leaving_digest: signalCategoryLeavingDigestV1([one]) };
+  let bases = 0;
+  const base = (async () => { bases++; return { contract_version: "signal-category-base-v1", leaving_roots: [one], universe: resolved }; }) as never;
+  type World = { answers?: [number, string | null]; matched?: number; whole?: boolean; kept?: unknown; recent?: boolean; leaving?: string[] };
+  const world = (w: World) => client(sql => sql.includes("FROM signal_listening_questions") ? [{ id: "52", question_digest: focus }]
+    : sql === SIGNAL_MENTION_FOCUS_BASE_ANSWERS_SQL_V1 ? [{ answers: (w.answers ?? [100, "2026-12-12 10:00:00+00"])[0], last: (w.answers ?? [100, "2026-12-12 10:00:00+00"])[1] }]
+    : sql === SIGNAL_MENTION_FOCUS_BASE_MATCHED_SQL_V1 ? [{ matched: w.matched ?? 120 }]
+    : sql.startsWith("SELECT 1 FROM signal_listening_runs run") ? (w.whole === false ? [] : [{}])
+    : sql === SIGNAL_MENTION_FOCUS_BASE_KEPT_SQL_V1 ? (w.kept === undefined ? [] : [{ focus_base: w.kept, recent: w.recent ?? true }])
+    : sql === SIGNAL_MENTION_FOCUS_BASE_LEAVING_SQL_V1 ? (w.leaving ?? [one, two]).map(root_id => ({ root_id })) : []);
+  const read = (w: World) => { const db = world(w); return resolveSignalMentionAttributeSourcesV1(db.database, { workspace_id: workspace, map_id: map }, { compose, activation, base }).then(sources => ({ sources, db })); };
+  // Nothing kept yet: the base is resolved, and what it was resolved from is said, so it can be kept.
+  const first = await read({});
+  assert.deepEqual([first.sources.focus_leaving, first.sources.focus_lines, first.sources.focus_base?.reused, bases], [[one], resolved, false, 1]);
+  const digest = first.sources.focus_base!.inputs_digest;
+  assert.match(digest, /^sha256:[0-9a-f]{64}$/u);
+  const kept = { contract_version: "signal-mention-focus-base-v1", inputs_digest: digest, resolved_at: "2026-12-12T10:00:00+00:00", lines };
+  // Kept for exactly these inputs, and not long ago: the base is not resolved. Its lines are the kept ones, and the
+  // mentions that leave are the ones the kept attributes show as not about the category.
+  const again = await read({ kept });
+  assert.deepEqual([again.sources.focus_leaving, again.sources.focus_lines, again.sources.focus_base, bases], [[one, two], lines, { inputs_digest: digest, reused: true }, 1]);
+  assert.deepEqual(again.db.calls.find(call => call.sql === SIGNAL_MENTION_FOCUS_BASE_LEAVING_SQL_V1)!.params, [map]);
+  // Resolved again when: an answer was written, the lexicon put other mentions in the category, a pass over the whole
+  // category finished, the kept base is of other inputs, it is old, or the mentions that leave are not the kept list.
+  for (const [why, w] of [["an answer more", { kept, answers: [101, "2026-12-12 10:00:00+00"] }], ["an answer written again", { kept, answers: [100, "2026-12-12 11:00:00+00"] }],
+    ["other matches", { kept, matched: 121 }], ["no pass over the whole category", { kept, whole: false }], ["other inputs", { kept: { ...kept, inputs_digest: "sha256:other" } }],
+    ["kept long ago", { kept, recent: false }], ["another list of mentions", { kept, leaving: [one] }], ["another contract", { kept: { ...kept, contract_version: "v0" } }]] as Array<[string, World]>) {
+    const before = bases, other = await read(w);
+    assert.deepEqual([other.sources.focus_base?.reused, bases - before, other.sources.focus_lines], [false, 1, resolved], why);
+  }
+  // What it is resolved from, read without reading the mentions: every part moves the digest.
+  const inputs = { workspace_id: workspace, map_id: map, lexicon_revision: 3, question_id: 52, activation_digest: "sha256:a", configuration };
+  const of = (w: World, more: Partial<typeof inputs> = {}) => signalMentionFocusBaseInputsDigestV1(world(w).database, { ...inputs, ...more });
+  assert.equal(await of({}), digest);
+  for (const other of [await of({ answers: [99, "2026-12-12 10:00:00+00"] }), await of({ matched: 1 }), await of({ whole: false }), await of({}, { activation_digest: "sha256:b" }),
+    await of({}, { lexicon_revision: 4 }), await of({}, { question_id: 53 }), await of({}, { map_id: workspace }), await of({}, { configuration: { ...configuration, lexicon_terms: ["soda", "pop"] } })]) {
+    assert.notEqual(other, digest);
+  }
+  assert.equal(await of({}, { configuration: { ...configuration, lexicon_terms: ["soda", "soda"], category: " Soda " } }), digest, "the same lexicon and category, written otherwise");
+  // The kept base is read through the row, so the read is the same before the column exists; one resolved longer ago
+  // than this is not taken: the text of the mentions has no cheap mark of having changed.
+  assert.ok(SIGNAL_MENTION_FOCUS_BASE_KEPT_SQL_V1.includes("to_jsonb(state)->'focus_base' focus_base"));
+  assert.ok(SIGNAL_MENTION_FOCUS_BASE_KEPT_SQL_V1.includes(`>=now()-interval '${SIGNAL_MENTION_FOCUS_BASE_KEPT_V1}'`));
+  assert.equal(SIGNAL_MENTION_FOCUS_BASE_KEPT_V1, "6 hours");
+  // A brand that turned no line on reads none of this.
+  const off = world({ kept });
+  const none = await resolveSignalMentionAttributeSourcesV1(off.database, { workspace_id: workspace, map_id: map }, { compose, activation: (async () => null) as never, base });
+  assert.deepEqual([none.focus_base, none.focus_lines], [undefined, null]);
+  assert.equal(off.calls.some(call => call.sql === SIGNAL_MENTION_FOCUS_BASE_KEPT_SQL_V1 || call.sql === SIGNAL_MENTION_FOCUS_BASE_ANSWERS_SQL_V1), false);
 });

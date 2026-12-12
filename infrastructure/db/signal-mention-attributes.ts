@@ -1,7 +1,9 @@
+import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
-import { compileSignalListeningConfigurationV1, signalCategoryFocusQuestionV1, signalCategoryFocusThreadQuestionV1, signalListeningMarketQuestionV1, SIGNAL_STUDY_PAGE_PATTERN_V1,
+import { compileSignalListeningConfigurationV1, signalCategoryFocusQuestionV1, signalCategoryFocusThreadQuestionV1, signalCategoryLeavingDigestV1, signalListeningMarketQuestionV1,
+  SIGNAL_CATEGORY_FOCUS_RULE_V1, SIGNAL_STUDY_PAGE_PATTERN_V1,
   type SignalCategoryUniverseV1 } from "@noisia/query-engine";
-import { readSignalCategoryFocusActivationV1, resolveSignalCategoryBaseOfV1 } from "./signal-category-focus";
+import { readSignalCategoryFocusActivationV1, resolveSignalCategoryBaseOfV1, SIGNAL_CATEGORY_ASKED_WHOLE_SQL_V1 } from "./signal-category-focus";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
 import { SIGNAL_MENTION_COUNTRY_SOURCE_SQL_V1, SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1, signalMentionBrandCountrySqlV1, signalMentionCountrySqlV1,
   signalMentionPageCountrySqlV1 } from "./signal-mention-country";
@@ -48,7 +50,46 @@ export type SignalMentionAttributeSourcesV1 = { workspace_id: string; map_id: st
   focus_leaving: string[];
   /** The receipt of that reading: the lines applied, the ones turned on and not applied with why, and the digests of
    * the brand's activation and of the list above. Null: the brand turned no line on. */
-  focus_lines: Pick<SignalCategoryUniverseV1, "exclusion" | "exclusion_skipped" | "activation_digest" | "leaving_digest"> | null };
+  focus_lines: Pick<SignalCategoryUniverseV1, "exclusion" | "exclusion_skipped" | "activation_digest" | "leaving_digest"> | null;
+  /** When the brand turned a line on: the digest of everything the base of the category was resolved from, and whether
+   * the base kept with the map was taken instead of resolving it again. Whoever keeps the attributes keeps this too. */
+  focus_base?: { inputs_digest: string; reused: boolean } };
+/**
+ * The base of the category as it is kept with a map's attributes (migration 0310): what it came to, and the digest of
+ * what it was resolved from. The mentions that leave by it are not kept twice: they are the ones the kept attributes
+ * show as «in passing» or «another sense», and `lines.leaving_digest` says whether that list is still the one.
+ */
+export type SignalMentionFocusBaseV1 = { contract_version: "signal-mention-focus-base-v1"; inputs_digest: string; resolved_at: string;
+  lines: NonNullable<SignalMentionAttributeSourcesV1["focus_lines"]> };
+/** How long a kept base is taken without resolving it again. One thing it is resolved from has no cheap mark of having
+ * changed, the text of the mentions, which seldom changes once a map is made: after this long it is read again anyway. */
+export const SIGNAL_MENTION_FOCUS_BASE_KEPT_V1 = "6 hours";
+export const SIGNAL_MENTION_FOCUS_BASE_KEPT_SQL_V1 = `SELECT to_jsonb(state)->'focus_base' focus_base,
+    COALESCE((to_jsonb(state)->'focus_base'->>'resolved_at')::timestamptz>=now()-interval '${SIGNAL_MENTION_FOCUS_BASE_KEPT_V1}',false) recent
+  FROM signal_mass_labeling_attribute_states state WHERE state.map_id=$1`;
+export const SIGNAL_MENTION_FOCUS_BASE_ANSWERS_SQL_V1 =
+  "SELECT count(*)::int answers,max(created_at)::text last FROM signal_listening_answers WHERE workspace_id=$1 AND question_id=$2::bigint";
+export const SIGNAL_MENTION_FOCUS_BASE_MATCHED_SQL_V1 =
+  "SELECT count(*)::int matched FROM signal_mass_labeling_category_matches WHERE workspace_id=$1 AND policy_revision=$2::int AND matched";
+export const SIGNAL_MENTION_FOCUS_BASE_LEAVING_SQL_V1 =
+  "SELECT root_id::text root_id FROM signal_mass_labeling_root_attributes WHERE map_id=$1 AND category_focus IN('passing','other_sense') ORDER BY root_id";
+/**
+ * The digest of what the base of the category is resolved from, read without reading the mentions: the map, the
+ * lexicon and its revision, the question (the classifier and the category it names), the reading rule, the lines the
+ * brand turned on with their evidence, the answers there are to the question (how many, and when the last one was
+ * written: an answer that is replaced is written again), how many mentions the lexicon put in the category, and
+ * whether a pass over the whole category has finished.
+ */
+export async function signalMentionFocusBaseInputsDigestV1(database: Queryable, args: { workspace_id: string; map_id: string; lexicon_revision: number; question_id: number;
+  activation_digest: string | null; configuration: { model: string; category: string; lexicon_terms: string[] } }): Promise<string> {
+  const answers = (await database.query<{ answers: number; last: string | null }>(SIGNAL_MENTION_FOCUS_BASE_ANSWERS_SQL_V1, [args.workspace_id, args.question_id])).rows[0] ?? { answers: 0, last: null };
+  const matched = (await database.query<{ matched: number }>(SIGNAL_MENTION_FOCUS_BASE_MATCHED_SQL_V1, [args.workspace_id, args.lexicon_revision])).rows[0]?.matched ?? 0;
+  const asked_whole = (await database.query(SIGNAL_CATEGORY_ASKED_WHOLE_SQL_V1, [args.workspace_id, args.map_id, String(args.lexicon_revision), JSON.stringify(SIGNAL_CATEGORY_FOCUS_RULE_V1),
+    args.configuration.model, args.configuration.category])).rows.length > 0;
+  return `sha256:${createHash("sha256").update(JSON.stringify({ contract_version: "signal-mention-focus-base-inputs-v1", map: args.map_id, lexicon_revision: args.lexicon_revision,
+    question: args.question_id, model: args.configuration.model, category: args.configuration.category.trim(), lexicon_terms: [...new Set(args.configuration.lexicon_terms)].sort(),
+    rule: { ...SIGNAL_CATEGORY_FOCUS_RULE_V1 }, activation: args.activation_digest, answers: [answers.answers, answers.last], matched, asked_whole })).digest("hex")}`;
+}
 
 export async function resolveSignalMentionAttributeSourcesV1(database: Queryable, args: { workspace_id: string; map_id: string },
   /** The three readings this one rests on. Given only by a test. */
@@ -69,11 +110,28 @@ export async function resolveSignalMentionAttributeSourcesV1(database: Queryable
     if (thread_id !== undefined) sources.focus_thread_question_id = Number(thread_id);
     // One rule for what is not about the category: a mention is shown as such only if it leaves the base a loop and a
     // study count on. A brand with no line turned on loses nothing, and its mentions are not read to find that out.
-    if (focus_id !== undefined && await (parts.activation ?? readSignalCategoryFocusActivationV1)(database, args.workspace_id)) {
-      const base = await (parts.base ?? resolveSignalCategoryBaseOfV1)(database, { workspace_id: args.workspace_id, map_id: args.map_id, lexicon_revision: composed.policy_revision }, configuration);
-      sources.focus_leaving = [...base.leaving_roots];
-      sources.focus_lines = { exclusion: base.universe.exclusion, exclusion_skipped: base.universe.exclusion_skipped,
-        activation_digest: base.universe.activation_digest, leaving_digest: base.universe.leaving_digest };
+    const activation = focus_id !== undefined ? await (parts.activation ?? readSignalCategoryFocusActivationV1)(database, args.workspace_id) : null;
+    if (focus_id !== undefined && activation) {
+      // Resolving the base reads the label and the text of every mention of the category: about a minute on a large
+      // brand. When nothing it is resolved from has changed since it was last resolved for this map, what was kept
+      // then is taken: the lines as they were applied, and the mentions that left, which are the ones the kept
+      // attributes show as not about the category. The list is checked against the digest kept with the lines.
+      const inputs_digest = await signalMentionFocusBaseInputsDigestV1(database, { workspace_id: args.workspace_id, map_id: args.map_id, lexicon_revision: composed.policy_revision,
+        question_id: Number(focus_id), activation_digest: typeof activation.activation_digest === "string" ? activation.activation_digest : null, configuration });
+      const kept = (await database.query<{ focus_base: SignalMentionFocusBaseV1 | null; recent: boolean }>(SIGNAL_MENTION_FOCUS_BASE_KEPT_SQL_V1, [args.map_id])).rows[0];
+      const was = kept?.recent && kept.focus_base?.contract_version === "signal-mention-focus-base-v1" && kept.focus_base.inputs_digest === inputs_digest ? kept.focus_base : null;
+      const leaving = was ? (await database.query<{ root_id: string }>(SIGNAL_MENTION_FOCUS_BASE_LEAVING_SQL_V1, [args.map_id])).rows.map(row => row.root_id) : null;
+      if (was && leaving && signalCategoryLeavingDigestV1(leaving) === was.lines.leaving_digest) {
+        sources.focus_leaving = leaving;
+        sources.focus_lines = was.lines;
+        sources.focus_base = { inputs_digest, reused: true };
+      } else {
+        const base = await (parts.base ?? resolveSignalCategoryBaseOfV1)(database, { workspace_id: args.workspace_id, map_id: args.map_id, lexicon_revision: composed.policy_revision }, configuration);
+        sources.focus_leaving = [...base.leaving_roots];
+        sources.focus_lines = { exclusion: base.universe.exclusion, exclusion_skipped: base.universe.exclusion_skipped,
+          activation_digest: base.universe.activation_digest, leaving_digest: base.universe.leaving_digest };
+        sources.focus_base = { inputs_digest, reused: false };
+      }
     }
   }
   const study = (await database.query<{ id: string; pages: Record<string, string> }>(`SELECT id,state->'market_pages' pages FROM signal_studies

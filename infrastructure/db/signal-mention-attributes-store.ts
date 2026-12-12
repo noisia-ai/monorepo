@@ -41,6 +41,7 @@ export const signalMentionAttributeSourcesDigestV1 = (sources: SignalMentionAttr
   pages_study_id: sources.pages_study_id, focus_question_id: sources.focus_question_id,
   // Named only once it was asked: a brand whose comments were never asked keeps the value it had.
   ...(sources.focus_thread_question_id == null ? {} : { focus_thread_question_id: sources.focus_thread_question_id }),
+  // Whether the base was resolved or taken as kept is no part of it: the lines and the list are the same either way.
   focus_lines: sources.focus_lines ? { exclusion: sources.focus_lines.exclusion, activation_digest: sources.focus_lines.activation_digest, leaving_digest: sources.focus_lines.leaving_digest } : null });
 
 /**
@@ -127,10 +128,19 @@ export async function refreshSignalMentionAttributesV1(args: { database: Labelin
     // something, and otherwise what was said before, or, the first time, when it was last read.
     if ((await client.query<{ there: boolean }>(SIGNAL_MENTION_ATTRIBUTES_CHANGED_COLUMN_SQL_V1)).rows[0]?.there) {
       await client.query(SIGNAL_MENTION_ATTRIBUTES_CHANGED_SQL_V1, [args.map_id, changed, before?.refreshed_at ?? null]);
+      // The base of the category, when it was resolved in this read: what it came to and what it was resolved from,
+      // so the next read can take it when nothing of that has changed. One that was taken is left as it is, with the
+      // moment it was really resolved.
+      if (sources.focus_base && !sources.focus_base.reused && sources.focus_lines) {
+        await client.query(SIGNAL_MENTION_FOCUS_BASE_WRITE_SQL_V1, [args.map_id, JSON.stringify({ contract_version: "signal-mention-focus-base-v1",
+          inputs_digest: sources.focus_base.inputs_digest, lines: sources.focus_lines })]);
+      }
     }
     return { map_id: args.map_id, mentions: done.mentions, written: done.written, sources_digest, refreshed_at, changed };
   });
 }
+export const SIGNAL_MENTION_FOCUS_BASE_WRITE_SQL_V1 = `UPDATE signal_mass_labeling_attribute_states
+  SET focus_base=jsonb_set($2::jsonb,'{resolved_at}',to_jsonb(refreshed_at)) WHERE map_id=$1`;
 export const SIGNAL_MENTION_ATTRIBUTES_CHANGED_COLUMN_SQL_V1 = `SELECT EXISTS(SELECT 1 FROM information_schema.columns
   WHERE table_schema='public' AND table_name='signal_mass_labeling_attribute_states' AND column_name='changed_at') there`;
 export const SIGNAL_MENTION_ATTRIBUTES_CHANGED_SQL_V1 = `UPDATE signal_mass_labeling_attribute_states
