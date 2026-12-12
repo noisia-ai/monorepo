@@ -4,7 +4,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiEmpty, UiSkeleton, UiList, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiEmpty, UiSkeleton, UiList,   UiQuote, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
@@ -138,6 +138,10 @@ export function UiGallery() {
       { id: "second", title: t("pieces.list.other"), expanded: openRow, trailing: <UiTag>{t("pieces.list.loading")}</UiTag>, detail: t("demo.context"), onToggle: () => setOpenRow(!openRow) },
       { id: "third", title: t("pieces.list.empty"), disabled: true, detail: t("demo.context") }
     ]} />)}
+    {piece("quote", <UiStack>
+      <UiQuote source={t("pieces.quote.empty")} href="https://example.invalid/" platform={t("pieces.quote.label")}>{t("pieces.quote.loading")}</UiQuote>
+      <UiQuote source={t("pieces.quote.empty")}>{t("pieces.quote.loading")}</UiQuote>
+    </UiStack>)}
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;
 }

@@ -217,6 +217,8 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 
 - `UiList` abre objetos en su lugar. Cada fila recibe título, línea secundaria y dato opcionales, detalle y estado deshabilitado. La pantalla puede controlar qué fila está abierta o dejar que se abran varias. Ver 84 `4.6.
 
+- `UiQuote` conserva el texto y el origen. Recibe plataforma, fecha y enlace si están disponibles. Reutiliza el ícono de plataforma existente y sólo enlaza a HTTP o HTTPS.
+
 ## Fuentes
 
 - Regla del fundador, 12 de diciembre de 2026.

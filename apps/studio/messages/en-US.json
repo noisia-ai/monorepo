@@ -6365,6 +6365,7 @@
       "empty": "Nothing matches"
     },
     "pieces": {
+      "quote": {"name": "Evidence", "use": "Keep the text and its available source together.", "empty": "Source", "loading": "Sample text", "label": "Web"},
       "list": {"name": "Object list", "use": "Open a row to see its contents. Compare numbers in a table instead.", "empty": "Unavailable", "loading": "Selected", "label": "Read the study", "detail": "Study details", "other": "Previous studies"},
       "contentStates": {"name": "Empty and loading", "use": "Say what is missing. Keep the reading space while loading.", "empty": "No results for these filters.", "loading": "Loading results", "label": "Clear filters"},
       "choice": {

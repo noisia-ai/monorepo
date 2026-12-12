@@ -980,3 +980,25 @@
   padding: var(--ui-space-3) var(--ui-space-2);
   overflow-wrap: anywhere;
 }
+
+.ui-quote {
+  margin: 0;
+  display: grid;
+  gap: var(--ui-space-1);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.ui-quote__source {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: var(--ui-space-1);
+  font-size: var(--ui-text-xs);
+  color: var(--ui-color-muted);
+}
+
+.ui-quote__source:focus-visible {
+  outline: thin solid var(--ui-color-teal);
+  box-shadow: var(--ui-shadow-focus);
+}

@@ -126,7 +126,7 @@ for (const locale of ["en-US", "es-MX"]) {
     try {
       const text = page.element.textContent ?? "";
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
-      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 18);
+      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 19);
       assert.equal(page.element.querySelectorAll(".ui-skeleton[aria-busy=true] [aria-hidden]").length, 3);
       assert.ok(page.element.querySelector(".ui-stack > .ui-section__description[role=status]"));
       const row = page.element.querySelector(".ui-list__row > button");
@@ -134,6 +134,8 @@ for (const locale of ["en-US", "es-MX"]) {
       await click(row);
       assert.equal(row?.getAttribute("aria-expanded"), "true");
       assert.ok(page.element.querySelector(".ui-list__row > button[disabled]"));
+      assert.equal(page.element.querySelectorAll(".ui-quote").length, 2);
+      assert.equal(page.element.querySelector(".ui-quote a")?.getAttribute("rel"), "noreferrer noopener");
       // What is to be chosen: four questions, two options each, the first marked as recommended.
       const choices = [...page.element.querySelectorAll(".ui-doc__choice")];
       assert.equal(choices.length, 4);
