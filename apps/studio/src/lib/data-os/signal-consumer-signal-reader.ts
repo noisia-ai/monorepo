@@ -29,10 +29,14 @@ export function monitoringOverviewForReaderV1<T extends object | null>(overview:
   const base = overviewForReaderV1(overview, team);
   if (team || !base) return base;
   const rest = { ...base } as Record<string, unknown>;
-  delete rest.membership_population;
   if (rest.coverage && typeof rest.coverage === "object") {
+    // What the counts told a screen about the kind of map travels in words: a page that drew its narratives, or named
+    // its groups, because a count was there goes on drawing them.
+    const noise = (rest.coverage as { noise?: unknown }).noise;
+    rest.reader_cut = { membership: Boolean(rest.membership_population), consolidated: noise !== null && noise !== undefined };
     rest.coverage = Object.fromEntries(Object.keys(rest.coverage).map(key => [key, null]));
   }
+  delete rest.membership_population;
   if ("interpretation_coverage" in rest) rest.interpretation_coverage = null;
   if (Array.isArray(rest.series)) {
     rest.series = rest.series.map(point => point && typeof point === "object" && "assigned_unique" in point ? { ...point, assigned_unique: null } : point);

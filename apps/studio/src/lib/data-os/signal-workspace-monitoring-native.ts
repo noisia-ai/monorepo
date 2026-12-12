@@ -53,7 +53,8 @@ export function buildNativeSignalMonitoringV1(
     state: metricState
   }));
   const imported = native.source === "workspace_imported";
-  const hasEditorialConsolidation = native.coverage.noise !== null;
+  // Read from the count when the reader has it, and from what the server says of it when it kept the count.
+  const hasEditorialConsolidation = native.reader_cut ? native.reader_cut.consolidated : native.coverage.noise !== null;
   const monitoring = native.monitoring?.contract_version === "signal-workspace-monitoring-v1"
     && native.monitoring.scope_digest === native.scope_digest
     && native.monitoring.denominator === native.denominator

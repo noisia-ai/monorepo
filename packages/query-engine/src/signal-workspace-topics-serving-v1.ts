@@ -43,6 +43,10 @@ export type SignalWorkspaceTopicsOverviewV1 = {
   population_segments?: {all: number; conversation: number; advertising: number; hashtags: number};
   /** `mixed` only for a brand whose subject is a matter of position: the mentions that support it and oppose it at once.
    * There trigger is support and barrier is opposition, read from the brand's two questions of position. */
+  /** Only in an answer whose counts of what was processed were taken out for its reader. Screens told two things from
+   * those counts: whether the brand is served from a map with memberships, and whether its topics were consolidated
+   * by an editor. The two are said here in words, so a screen draws the same parts without the counts. */
+  reader_cut?: { membership: boolean; consolidated: boolean };
   consumer_indicators?: {eligible: number; category_matched?: number; category_excluded?: number; processed: number; trigger: number; barrier: number; mixed?: number; none: number; intermediate: number; unresolved: number};
   quality: "not_calibrated";
   terms: Array<{

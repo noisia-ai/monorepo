@@ -160,8 +160,13 @@ test("the Monitoring page's answer reaches a client with the collected conversat
   assert.equal(read.monitoring, answer.monitoring);
   assert.equal(read.terms, answer.terms);
   assert.deepEqual(read.limitations, answer.limitations);
-  // The answer keeps its shape, so a screen that reads it finds every key it knows.
-  assert.deepEqual(Object.keys(read).sort(), Object.keys(answer).filter(key => key !== "consumer_indicators" && key !== "membership_population").sort());
+  // The answer keeps its shape, so a screen that reads it finds every key it knows. What the counts told a screen about
+  // the kind of map travels in words: this one has memberships and was not consolidated by an editor.
+  assert.deepEqual(Object.keys(read).sort(), [...Object.keys(answer).filter(key => key !== "consumer_indicators" && key !== "membership_population"), "reader_cut"].sort());
+  assert.deepEqual((read as { reader_cut?: unknown }).reader_cut, { membership: true, consolidated: false });
+  const edited = monitoringOverviewForReaderV1({ ...answer, membership_population: undefined, coverage: { ...answer.coverage, noise: 40 } }, client);
+  assert.deepEqual((edited as { reader_cut?: unknown }).reader_cut, { membership: false, consolidated: true });
+  assert.equal(JSON.stringify(edited).includes("40,") || JSON.stringify(edited.coverage).includes("40"), false);
   // The team reads it as it came, and so does the same person's bundle.
   assert.equal(monitoringOverviewForReaderV1(answer, readsConsumerSignalV1({ primaryRole: "noisia_admin", userType: "noisia_internal" })), answer);
   assert.equal(monitoringOverviewForReaderV1(null, false), null);
