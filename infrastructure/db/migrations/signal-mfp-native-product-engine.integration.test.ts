@@ -76,7 +76,16 @@ for (const variant of variants) test(`the native product engine worker admits a 
       }) }), actor);
     const created = await response.json();
     assert.equal(response.status, 201, JSON.stringify(created));
-    assert.equal(created.brand_context_policy.status, "provisioned");
+    assert.equal("brand_context_policy" in created, false);
+    assert.equal(created.brand_context_preparation.preparation, null);
+    assert.equal((await database.query("SELECT 1 FROM signal_processing_policy_versions WHERE organization_id=$1",
+      [organization])).rowCount, 0);
+    // Provision separately in the server fixture. The initiator identifies who created
+    // the brand. The policy creator comes from the configured internal account.
+    const { provisionSignalBrandContextPolicyV1 } = await import("../signal-brand-context-policy-provisioning");
+    const provisioned = await provisionSignalBrandContextPolicyV1({ database, workspace_id: created.signal_workspace.id,
+      brand_id: created.data.id, initiator_user_id: clientActor });
+    assert.equal(provisioned.status, "provisioned");
     const workspace = created.signal_workspace.id as string;
     const access = { database, workspace_id: workspace, actor_user_id: clientActor };
     const capability = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: database, ...access });
