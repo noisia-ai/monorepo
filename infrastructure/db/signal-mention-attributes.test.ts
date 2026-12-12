@@ -57,18 +57,23 @@ test("one row per mention of the map, with its country, the step that gave it, a
   assert.match(sql, /LEFT JOIN \(SELECT DISTINCT listed\.root_id FROM unnest\(\$8::uuid\[\]\) listed\(root_id\)\) leaving ON leaving\.root_id=item\.root_id/u);
   assert.match(sql, /answer\.question_id=\$3::bigint AND answer\.root_id=mention\.id AND answer\.workspace_id=\$1::uuid/u, "the brand's market question");
   assert.match(sql, /\$6::jsonb->>regexp_replace\(lower\(array_to_string\(regexp_match\(mention\.url,\$5::text,'i'\)/u, "the pages");
-  assert.match(sql, /WHERE answer\.question_id=\$7::bigint AND answer\.root_id=item\.root_id AND answer\.workspace_id=item\.workspace_id\s+AND answer\.choice IN\('about','passing','other_sense'\) LIMIT 1\) focus ON true/u);
+  assert.match(sql, /WHERE answer\.question_id=ANY\(\$7::bigint\[\]\) AND answer\.root_id=item\.root_id AND answer\.workspace_id=item\.workspace_id\s+AND answer\.choice IN\('about','passing','other_sense'\) ORDER BY array_position\(\$7::bigint\[\],answer\.question_id\) LIMIT 1\) focus ON true/u);
   assert.match(sql, /WHERE item\.workspace_id=\$1::uuid AND item\.map_id=\$2::uuid$/u);
   // Joined to a statement that already has parameters, its own follow theirs.
   assert.match(signalMentionAttributesSqlV1(9), /WHERE item\.workspace_id=\$9::uuid AND item\.map_id=\$10::uuid$/u);
-  assert.match(signalMentionAttributesSqlV1(9), /answer\.question_id=\$15::bigint AND answer\.root_id=item\.root_id/u);
+  assert.match(signalMentionAttributesSqlV1(9), /answer\.question_id=ANY\(\$15::bigint\[\]\) AND answer\.root_id=item\.root_id/u);
+  // Of the two questions about the category, the first of the list is read where a mention has both answers.
+  assert.match(signalMentionAttributesSqlV1(9), /answer\.choice IN\('about','passing','other_sense'\) ORDER BY array_position\(\$15::bigint\[\],answer\.question_id\) LIMIT 1\) focus ON true/u);
   assert.match(signalMentionAttributesSqlV1(9), /unnest\(\$16::uuid\[\]\) listed/u);
-  assert.deepEqual(signalMentionAttributeParamsV1(sources), [workspace, map, 41, JSON.stringify({ mexico: "MX", chile: "CL" }), SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify({ "x.com/somebody": "MX" }), 52, []]);
+  assert.deepEqual(signalMentionAttributeParamsV1(sources), [workspace, map, 41, JSON.stringify({ mexico: "MX", chile: "CL" }), SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify({ "x.com/somebody": "MX" }), [-1, 52], []]);
+  // The question of comments read with their publication goes first: where a mention has that answer, it is its label.
+  assert.deepEqual(signalMentionAttributeParamsV1({ ...sources, focus_thread_question_id: 53 })[6], [53, 52]);
+  assert.deepEqual(signalMentionAttributeParamsV1({ ...sources, focus_thread_question_id: null })[6], [-1, 52]);
   assert.deepEqual(signalMentionAttributeParamsV1({ ...sources, focus_leaving: [one] }).at(-1), [one]);
   // A brand with no market question, no study that placed pages and no pass about the category: no question matches,
   // so the provider's country is all there is and every mention is undetermined.
   assert.deepEqual(signalMentionAttributeParamsV1({ workspace_id: workspace, map_id: map, market: null, pages: {}, pages_study_id: null, focus_question_id: null, focus_leaving: [], focus_lines: null }),
-    [workspace, map, -1, "{}", SIGNAL_STUDY_PAGE_PATTERN_V1, "{}", -1, []]);
+    [workspace, map, -1, "{}", SIGNAL_STUDY_PAGE_PATTERN_V1, "{}", [-1, -1], []]);
 });
 
 test("a screen filters by country and by label with one condition, and a null filter keeps everything", () => {

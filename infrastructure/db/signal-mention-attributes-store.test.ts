@@ -66,7 +66,9 @@ test("what the attributes are read from is one value, which changes when any of 
   assert.match(base, /^sha256:[0-9a-f]{64}$/u);
   assert.equal(signalMentionAttributeSourcesDigestV1({ ...sources, pages: {} }), base, "the pages are named by the study that kept them");
   for (const other of [{ ...sources, market: null }, { ...sources, market: { ...sources.market!, countries: { mexico: "CL" } } }, { ...sources, market: { ...sources.market!, question_id: 42 } },
-    { ...sources, pages_study_id: null }, { ...sources, focus_question_id: null }]) assert.notEqual(signalMentionAttributeSourcesDigestV1(other), base);
+    { ...sources, pages_study_id: null }, { ...sources, focus_question_id: null }, { ...sources, focus_thread_question_id: 53 }]) assert.notEqual(signalMentionAttributeSourcesDigestV1(other), base);
+  // A brand whose comments were never asked keeps the value it had before that question existed.
+  assert.equal(signalMentionAttributeSourcesDigestV1({ ...sources, focus_thread_question_id: null }), base);
   // The lines of the label about the category are part of it: turned on, applied to another kind, or leaving other mentions.
   const lines = { exclusion: { tweet: 0.9 }, exclusion_skipped: {}, activation_digest: "sha256:a", leaving_digest: "sha256:l" };
   const on = signalMentionAttributeSourcesDigestV1({ ...sources, focus_lines: lines });

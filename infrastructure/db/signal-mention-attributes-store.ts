@@ -37,6 +37,8 @@ export type SignalMentionAttributeRefreshV1 = { map_id: string; mentions: number
 export const signalMentionAttributeSourcesDigestV1 = (sources: SignalMentionAttributeSourcesV1) => digest({ contract_version: "mention-attributes-sources-v1",
   market: sources.market ? { question_id: sources.market.question_id, countries: sources.market.countries } : null,
   pages_study_id: sources.pages_study_id, focus_question_id: sources.focus_question_id,
+  // Named only once it was asked: a brand whose comments were never asked keeps the value it had.
+  ...(sources.focus_thread_question_id == null ? {} : { focus_thread_question_id: sources.focus_thread_question_id }),
   focus_lines: sources.focus_lines ? { exclusion: sources.focus_lines.exclusion, activation_digest: sources.focus_lines.activation_digest, leaving_digest: sources.focus_lines.leaving_digest } : null });
 
 /**

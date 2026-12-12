@@ -1,5 +1,5 @@
 import type { PoolClient } from "pg";
-import { compileSignalListeningConfigurationV1, signalCategoryFocusQuestionV1, signalListeningMarketQuestionV1, SIGNAL_STUDY_PAGE_PATTERN_V1,
+import { compileSignalListeningConfigurationV1, signalCategoryFocusQuestionV1, signalCategoryFocusThreadQuestionV1, signalListeningMarketQuestionV1, SIGNAL_STUDY_PAGE_PATTERN_V1,
   type SignalCategoryUniverseV1 } from "@noisia/query-engine";
 import { readSignalCategoryFocusActivationV1, resolveSignalCategoryBaseOfV1 } from "./signal-category-focus";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
@@ -35,6 +35,12 @@ export type SignalMentionAttributeSourcesV1 = { workspace_id: string; map_id: st
   /** The question of the pass that labels the mentions of the category, when it was ever asked for this category. */
   focus_question_id: number | null;
   /**
+   * The question of the pass over the comments the lexicon does not reach, under a publication it does, when it was
+   * ever asked for this category: such a comment is read with its publication in front, and asked a question of its
+   * own. Absent or null: never asked. Where a mention has an answer to it, that is its label.
+   */
+  focus_thread_question_id?: number | null;
+  /**
    * The mentions that leave the category by the lines the brand turned on, exactly as a loop and a study count them
    * (`resolveSignalCategoryBaseOfV1`): labelled as not about the category, of a kind of text with an applied line, at or
    * over it. Only these are shown as «in passing» or «another sense». Empty while no line is applied.
@@ -55,10 +61,12 @@ export async function resolveSignalMentionAttributeSourcesV1(database: Queryable
     const asked = market && Object.keys(market.countries).length
       ? compileSignalListeningConfigurationV1(configuration).choices.find(choice => choice.label === `question:${market.key}`) : undefined;
     const focus = signalCategoryFocusQuestionV1(configuration.model, configuration.category).question_digest;
-    const ids = await shared.questionIds(database, args.workspace_id, [focus, ...(asked ? [asked.question_digest] : [])]);
-    const market_id = asked ? ids.get(asked.question_digest) : undefined, focus_id = ids.get(focus);
+    const thread = signalCategoryFocusThreadQuestionV1(configuration.model, configuration.category).question_digest;
+    const ids = await shared.questionIds(database, args.workspace_id, [focus, thread, ...(asked ? [asked.question_digest] : [])]);
+    const market_id = asked ? ids.get(asked.question_digest) : undefined, focus_id = ids.get(focus), thread_id = ids.get(thread);
     if (market && market_id !== undefined) sources.market = { key: market.key, question_id: Number(market_id), countries: market.countries };
     if (focus_id !== undefined) sources.focus_question_id = Number(focus_id);
+    if (thread_id !== undefined) sources.focus_thread_question_id = Number(thread_id);
     // One rule for what is not about the category: a mention is shown as such only if it leaves the base a loop and a
     // study count on. A brand with no line turned on loses nothing, and its mentions are not read to find that out.
     if (focus_id !== undefined && await (parts.activation ?? readSignalCategoryFocusActivationV1)(database, args.workspace_id)) {
@@ -76,14 +84,18 @@ export async function resolveSignalMentionAttributeSourcesV1(database: Queryable
 
 /** The parameters of the statement below, in its order, from `$first`. */
 export const signalMentionAttributeParamsV1 = (sources: SignalMentionAttributeSourcesV1): unknown[] => [sources.workspace_id, sources.map_id,
-  sources.market?.question_id ?? -1, JSON.stringify(sources.market?.countries ?? {}), SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify(sources.pages), sources.focus_question_id ?? -1,
+  sources.market?.question_id ?? -1, JSON.stringify(sources.market?.countries ?? {}), SIGNAL_STUDY_PAGE_PATTERN_V1, JSON.stringify(sources.pages), [sources.focus_thread_question_id ?? -1, sources.focus_question_id ?? -1],
   sources.focus_leaving];
 /**
  * One row per mention of the map: `root_id`, `country`, `country_source`, `category_focus`, `category_focus_probability`.
  * To be read as it is or joined, as a CTE, to the population a screen counts. Eight parameters, from `$first`:
- * workspace, map, the market question's id, the country of each of its options, the page pattern, the pages, the id of
- * the question about the category, and the mentions that leave the category by the brand's lines
- * (`signalMentionAttributeParamsV1`). A question that does not exist is -1.
+ * workspace, map, the market question's id, the country of each of its options, the page pattern, the pages, the ids of
+ * the two questions about the category (the one of comments read with their publication, then the one of a mention read
+ * alone), and the mentions that leave the category by the brand's lines (`signalMentionAttributeParamsV1`). A question
+ * that does not exist is -1.
+ *
+ * A mention has one label. A comment the lexicon does not reach was asked with its publication in front, and that
+ * answer is its label; where a mention has both answers, that one is read: it was given with more in sight.
  *
  * `category_focus` is `about` as the classifier said it. `passing` and `other_sense` are said only of a mention that
  * leaves the category by a line the brand turned on: one labelled so under its line, or of a kind of text with no
@@ -102,8 +114,8 @@ export const signalMentionAttributesSqlV1 = (first = 1) => {
   CROSS JOIN LATERAL (SELECT ${signalMentionBrandCountrySqlV1({ workspace: `${$(0)}::uuid`, map: `${$(1)}::uuid`, question: `${$(2)}::bigint`, countries: $(3) })} brand,
     ${SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1} provider,${signalMentionPageCountrySqlV1({ pattern: `${$(4)}::text`, pages: $(5) })} page_country) place
   LEFT JOIN LATERAL (SELECT answer.choice,(answer.probabilities->>answer.choice)::float8 probability FROM signal_listening_answers answer
-    WHERE answer.question_id=${$(6)}::bigint AND answer.root_id=item.root_id AND answer.workspace_id=item.workspace_id
-      AND answer.choice IN('about','passing','other_sense') LIMIT 1) focus ON true
+    WHERE answer.question_id=ANY(${$(6)}::bigint[]) AND answer.root_id=item.root_id AND answer.workspace_id=item.workspace_id
+      AND answer.choice IN('about','passing','other_sense') ORDER BY array_position(${$(6)}::bigint[],answer.question_id) LIMIT 1) focus ON true
   LEFT JOIN (SELECT DISTINCT listed.root_id FROM unnest(${$(7)}::uuid[]) listed(root_id)) leaving ON leaving.root_id=item.root_id
   WHERE item.workspace_id=${$(0)}::uuid AND item.map_id=${$(1)}::uuid`;
 };
