@@ -45,14 +45,17 @@ test("the condition is written from a closed set and stops at anything else", ()
   assert.equal(SIGNAL_MENTION_FOCUS_RULE_V1, "undetermined-names-category-v1");
   // Whether a mention names the category: the lexicon put it there, at the brand's settings of today.
   assert.equal(signalMentionNamesCategorySqlV1({ workspace: "$1::uuid", root: "root.root_id" }).replace(/\s+/gu, " "),
-    "EXISTS(SELECT 1 FROM signal_mass_labeling_category_matches named WHERE named.workspace_id=$1::uuid AND named.root_id=root.root_id AND named.matched "
-    + "AND named.policy_revision=(SELECT max(policy.revision) FROM signal_mass_labeling_study_policies policy WHERE policy.workspace_id=$1::uuid))");
+    "(EXISTS(SELECT 1 FROM signal_mass_labeling_category_matches named WHERE named.workspace_id=$1::uuid AND named.root_id=root.root_id AND named.matched "
+    + "AND named.policy_revision=(SELECT max(policy.revision) FROM signal_mass_labeling_study_policies policy WHERE policy.workspace_id=$1::uuid)) "
+    // A brand whose lexicon matched nothing cannot say which mentions name its category: for it the rule leaves nothing out.
+    + "OR NOT EXISTS(SELECT 1 FROM signal_mass_labeling_category_matches any_named WHERE any_named.workspace_id=$1::uuid AND any_named.matched "
+    + "AND any_named.policy_revision=(SELECT max(policy.revision) FROM signal_mass_labeling_study_policies policy WHERE policy.workspace_id=$1::uuid)))");
   // The topic map and the list of mentions write the rule with the mention and the workspace each of them has at hand.
   const byMap = signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }, { countries: ["", "MX"], category_focus: ["about", "undetermined"] });
-  assert.ok(byMap.includes("COALESCE(kept.country,'') IN ('','MX') AND (COALESCE(kept.category_focus,'undetermined') IN ('about') OR (COALESCE(kept.category_focus,'undetermined')='undetermined' AND EXISTS("));
+  assert.ok(byMap.includes("COALESCE(kept.country,'') IN ('','MX') AND (COALESCE(kept.category_focus,'undetermined') IN ('about') OR (COALESCE(kept.category_focus,'undetermined')='undetermined' AND (EXISTS("));
   // With nobody choosing, the topic map shows the default labels under the same rule.
   assert.equal(signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }), signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }, { category_focus: ["about", "undetermined"] }));
-  assert.ok(signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }).includes("WHERE (COALESCE(kept.category_focus,'undetermined') IN ('about') OR (COALESCE(kept.category_focus,'undetermined')='undetermined' AND EXISTS("));
+  assert.ok(signalMentionKeptFilterJoinSqlV1({ map: "$2", root: "member.root_id" }).includes("WHERE (COALESCE(kept.category_focus,'undetermined') IN ('about') OR (COALESCE(kept.category_focus,'undetermined')='undetermined' AND (EXISTS("));
   assert.throws(() => signalMentionKeptConditionSqlV1(columns, { category_focus: [] }), /mention_attribute_filter_invalid/u);
   for (const unsafe of [{ countries: ["MX' OR '1'='1"] }, { countries: ["mx"] }, { countries: ["M;"] }, { category_focus: ["about') OR ('1'='1" as never] }])
     assert.throws(() => signalMentionKeptConditionSqlV1(columns, unsafe), /mention_attribute_filter_invalid/u, JSON.stringify(unsafe));
@@ -64,8 +67,8 @@ test("the list joins what is kept for the map only when there is a filter, and n
   assert.doesNotMatch(plain, /LEFT JOIN signal_mass_labeling_root_attributes kept/u);
   const filtered = signalMentionsPopulationSqlV1(flags, map.toUpperCase(), { countries: ["", "MX"], category_focus: ["about", "undetermined"] });
   assert.match(filtered, new RegExp(`LEFT JOIN signal_mass_labeling_root_attributes kept ON kept\\.map_id='${map}'::uuid AND kept\\.root_id=root\\.root_id`, "u"));
-  assert.match(filtered, /AND COALESCE\(kept\.country,''\) IN \('','MX'\) AND \(COALESCE\(kept\.category_focus,'undetermined'\) IN \('about'\) OR \(COALESCE\(kept\.category_focus,'undetermined'\)='undetermined' AND EXISTS\(SELECT 1 FROM signal_mass_labeling_category_matches named WHERE named\.workspace_id=\$1::uuid AND named\.root_id=root\.root_id AND named\.matched/u);
-  assert.match(filtered, /policy\.workspace_id=\$1::uuid\)\)\)\)\n\)$/u);
+  assert.match(filtered, /AND COALESCE\(kept\.country,''\) IN \('','MX'\) AND \(COALESCE\(kept\.category_focus,'undetermined'\) IN \('about'\) OR \(COALESCE\(kept\.category_focus,'undetermined'\)='undetermined' AND \(EXISTS\(SELECT 1 FROM signal_mass_labeling_category_matches named WHERE named\.workspace_id=\$1::uuid AND named\.root_id=root\.root_id AND named\.matched/u);
+  assert.match(filtered, /policy\.workspace_id=\$1::uuid\)\)\)\)\)\n\)$/u);
   assert.deepEqual(named(filtered), named(plain), "the filter is written into the statement: no parameter is added, so none can be misnumbered");
   assert.ok(Math.max(...named(filtered)) <= 8);
   // The join sits in the list the page, its total and its cursor are read from.

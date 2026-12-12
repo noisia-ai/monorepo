@@ -140,11 +140,20 @@ export const SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1: readonly SignalMentionCateg
  * screen under one rule is not served under another.
  */
 export const SIGNAL_MENTION_FOCUS_RULE_V1 = "undetermined-names-category-v1";
-/** Whether a mention of a map names the category: the lexicon put it there, at the brand's settings of today. Over the
- * expressions of a statement for the workspace and for the mention. */
+/**
+ * Whether a mention of a map names the category: the lexicon put it there, at the brand's settings of today. Over the
+ * expressions of a statement for the workspace and for the mention.
+ *
+ * A brand whose lexicon matched nothing at those settings (it has no lexicon yet, or it was never read against its
+ * mentions) cannot say which mentions name its category. For it every mention counts as naming it, so the rule leaves
+ * nothing out and its screens show what they showed: an empty page would say there is no conversation.
+ */
 export function signalMentionNamesCategorySqlV1(p: { workspace: string; root: string }): string {
-  return `EXISTS(SELECT 1 FROM signal_mass_labeling_category_matches named WHERE named.workspace_id=${p.workspace} AND named.root_id=${p.root} AND named.matched
-    AND named.policy_revision=(SELECT max(policy.revision) FROM signal_mass_labeling_study_policies policy WHERE policy.workspace_id=${p.workspace}))`;
+  const today = `(SELECT max(policy.revision) FROM signal_mass_labeling_study_policies policy WHERE policy.workspace_id=${p.workspace})`;
+  return `(EXISTS(SELECT 1 FROM signal_mass_labeling_category_matches named WHERE named.workspace_id=${p.workspace} AND named.root_id=${p.root} AND named.matched
+    AND named.policy_revision=${today})
+    OR NOT EXISTS(SELECT 1 FROM signal_mass_labeling_category_matches any_named WHERE any_named.workspace_id=${p.workspace} AND any_named.matched
+      AND any_named.policy_revision=${today}))`;
 }
 /** The two filters over what is kept for a mention. Countries are codes in upper case; the empty string is «no country».
  * Without `category_focus` the labels shown are the default ones; the four labels together leave nothing out. */
