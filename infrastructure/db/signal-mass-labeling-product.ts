@@ -181,7 +181,7 @@ export async function loadMassLabelingProductCategoryContextV2(args: {
 }) {
   return transaction(args.database, async client => {
     const caps = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client, ...args });
-    if (!caps.can_request_processing || !caps.can_edit_topics) fail("mass_labeling_forbidden", 403);
+    if (!caps.can_edit_topics) fail("mass_labeling_forbidden", 403);
     const policy = await loadMassLabelingStudyPolicyWithClientV1(client, args.workspace_id);
     const brandOs = await loadSignalWorkspaceMassLabelingSeedsV1({ queryable: client, workspace_id: args.workspace_id });
     return { category: policy.category, terms: [...new Set([policy.category, ...brandOs.seeds.flatMap(seed => seed.names)])].filter(Boolean).slice(0, 200) };
@@ -209,7 +209,7 @@ export async function applyMassLabelingEditorialLexiconV1(args: {
   const sha = `sha256:${createHash("sha256").update(args.consolidation_raw).digest("hex")}`;
   const verified = await transaction(args.database, async client => {
     const caps = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client, ...args });
-    if (!caps.can_request_processing || !caps.can_edit_topics) fail("mass_labeling_forbidden", 403);
+    if (!caps.can_edit_topics) fail("mass_labeling_forbidden", 403);
     const receipt=(await client.query<{call_id:string;metadata:Record<string,unknown>}>(`SELECT call.id call_id,artifact.metadata FROM analysis_artifacts artifact JOIN engine_cost_events call
       ON call.id::text=artifact.metadata->>'call_id' AND call.workspace_id=artifact.workspace_id AND call.catalog_execution_id=artifact.engine_execution_id
       WHERE artifact.workspace_id=$1 AND artifact.engine_execution_id=$2 AND artifact.id=$3

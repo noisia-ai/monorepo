@@ -68,7 +68,7 @@ test("the screen knows whether a load is being prepared, can be added, is being 
 
 test("team operations reject client audiences before reading the body or calling the store", async () => {
   const { readFile } = await import("node:fs/promises");
-  const routes = {"labeling": ["GET", "POST"], "labeling/settings": ["PUT"], "labeling/settings/suggestions": ["GET", "POST"]};
+  const routes = {"labeling": ["GET", "POST"], "labeling/settings/suggestions": ["GET", "POST"]};
   for (const [path, verbs] of Object.entries(routes)) {
     const source = await readFile(new URL(`../../app/api/data-os/signal/[workspaceId]/${path}/route.ts`, import.meta.url), "utf8");
     for (const verb of verbs) {

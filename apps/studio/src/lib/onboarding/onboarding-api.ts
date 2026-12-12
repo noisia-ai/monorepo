@@ -2,10 +2,9 @@ import { appendBrandOnboardingEventsV1, BrandOnboardingError, existingOnboarding
 
 import { forbidden, unauthorized } from "@/lib/api/responses";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
-import { slugify } from "@/lib/slug";
 import { pool } from "@/lib/db";
 import { APP_NEW_BRAND_PATH, appSessionAudience } from "@/lib/navigation/app-navigation";
-import { createBrandForActorV1 } from "@/lib/data-os/brand-creation-service";
+import { createBrandForActorV1, organizationSlug } from "@/lib/data-os/brand-creation-service";
 import { createOnboardingBrand } from "@/lib/onboarding/brand-payload";
 import { OnboardingActionError, type OnboardingDeps } from "@/lib/onboarding/conversation-service";
 
@@ -53,7 +52,7 @@ export const onboardingDeps = (appUser: AppUser): OnboardingDeps => ({
       const existing = await existingOnboardingBrandSlugV1(pool, {
         actor_user_id: appUser.id, conversation_id: args.conversation_id, slug: body.slug,
         organization_id: typeof body.organization_id === "string" ? body.organization_id : null,
-        organization_slug: typeof body.organization_name === "string" ? slugify(body.organization_name) : null
+        organization_slug: typeof body.organization_name === "string" ? organizationSlug(body.organization_name) : null
       });
       if (existing) throw new ExistingOnboardingBrand(existing);
     }
