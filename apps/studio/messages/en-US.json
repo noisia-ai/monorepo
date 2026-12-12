@@ -824,7 +824,7 @@
     },
     "title": "Brand monitoring",
     "subtitle": "What people are saying, how it changes, and which conversations explain it.",
-    "status": { "beta": "V2 beta" },
+    "status": { "beta": "Beta" },
     "emptyWorkspace": {
       "subtitle": "Signal for {brand}, without requiring a study.",
       "source": {
@@ -2157,7 +2157,7 @@
     "stateShort": {
       "fresh": "Live",
       "pending": "In progress",
-      "partial": "Partial",
+      "partial": "Partial data",
       "stale": "Out of date",
       "notAvailable": "No data"
     },

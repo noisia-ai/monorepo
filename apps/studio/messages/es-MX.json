@@ -822,7 +822,7 @@
     },
     "title": "Monitoreo de marca",
     "subtitle": "Qué se está diciendo, cómo cambia y qué conversaciones lo explican.",
-    "status": { "beta": "V2 beta" },
+    "status": { "beta": "Beta" },
     "emptyWorkspace": {
       "subtitle": "Signal para {brand}, sin depender de un estudio.",
       "source": {
@@ -2018,12 +2018,12 @@
         "median": "Mediana por publicación",
         "p90": "Percentil 90",
         "active": "Publicaciones con interacción",
-        "views": "Views observadas",
-        "viewedPosts": "Publicaciones con views",
+        "views": "Vistas observadas",
+        "viewedPosts": "Publicaciones con vistas",
         "coverage": "{value} de cobertura",
         "noComparableBaseline": "Sin referencia comparable",
         "vsPrevious": "vs. anterior",
-        "note": "Calculado sólo sobre {count} publicaciones raíz; los comentarios no inflan engagement ni views.",
+        "note": "Calculado sólo sobre {count} publicaciones raíz; los comentarios no inflan las interacciones ni las vistas.",
         "help": {
           "title": "Rendimiento de publicaciones raíz",
           "body": "Mide la atención que recibieron sólo las publicaciones originales. Los comentarios se excluyen para que una discusión larga no haga parecer más fuerte a la publicación que la inició.",
@@ -2046,7 +2046,7 @@
         "columnName": "Tópico / narrativa",
         "columnType": "Tipo",
         "columnMentions": "Menciones",
-        "columnShare": "Share",
+        "columnShare": "Participación",
         "topic": "Tópico",
         "narrative": "Narrativa",
         "help": {
@@ -2153,9 +2153,9 @@
       "notAvailable": "Esta métrica todavía no está disponible para el periodo seleccionado."
     },
     "stateShort": {
-      "fresh": "Live",
+      "fresh": "Al día",
       "pending": "En proceso",
-      "partial": "Parcial",
+      "partial": "Datos parciales",
       "stale": "Desactualizado",
       "notAvailable": "Sin datos"
     },
@@ -2336,7 +2336,7 @@
     "roles": { "admin": "Admin Noisia", "analyst": "Analista" },
     "context": {
       "label": "Navegación del workspace de marca", "eyebrow": "Marca", "title": "Workspace", "compactLabel": "Vista de marca",
-      "items": { "overview": "Overview", "data": "Datos y fuentes", "data-mentions": "Menciones", "data-review": "Revisión semántica", "data-discovery-review": "Diagnóstico de descubrimiento", "brand-os": "Brand OS", "topics": "Topics", "reports": "Reportes", "settings": "Acceso y configuración" }
+      "items": { "overview": "Overview", "data": "Datos y fuentes", "data-mentions": "Menciones", "data-review": "Revisión semántica", "data-discovery-review": "Diagnóstico de descubrimiento", "brand-os": "Brand OS", "topics": "Tópicos", "reports": "Reportes", "settings": "Acceso y configuración" }
     },
     "studyContext": {
       "label": "Navegación del estudio", "eyebrow": "Estudio", "title": "Workspace de análisis", "compactLabel": "Vista del estudio",
@@ -2518,7 +2518,7 @@
     "brandOs": {
       "eyebrow": "Workspace de marca", "title": "Brand OS de {brand}", "subtitle": "Identidad, competencia y contexto que ayudan a interpretar las conversaciones de tu marca.", "back": "Volver al overview",
       "compatibility": { "title": "Estudios · Avanzado", "subtitle": "Accede a estudios independientes cuando los necesites.", "newStudy": "Nuevo estudio", "emptyTitle": "Sin estudios", "emptyBody": "Esta marca puede operar Signal sin crear un estudio.", "study": "Estudio", "method": "Método", "status": "Estado", "open": "Abrir Engine", "unnamed": "Estudio sin título" },
-      "topics": { "title": "Topics", "subtitle": "La marca aporta contexto; los tópicos se gestionan en su propio flujo.", "body": "Crea, incorpora descubrimientos, prueba pertenencia y publica resultados verificables en Signal.", "action": "Gestionar tópicos" },
+      "topics": { "title": "Tópicos", "subtitle": "La marca aporta contexto; los tópicos se gestionan en su propio flujo.", "body": "Crea, incorpora descubrimientos, prueba pertenencia y publica resultados verificables en Signal.", "action": "Gestionar tópicos" },
       "mfpContext": { "title": "Contexto guardado para tus conversaciones", "body": "Tu identidad, competencia y conocimiento guardados aportan contexto al análisis. Continúa en Datos para preparar el texto y los vectores de tus conversaciones.", "openData": "Ir a Datos" },
       "semanticContext": {
         "eyebrow": "Contexto semántico", "title": "Vocabulario y límites de la marca", "subtitle": "Organiza los conceptos, nombres y límites de tu marca. Puedes editar el resultado y resolver sólo las excepciones que necesitan atención.",
@@ -2892,7 +2892,7 @@
         "errors": { "title": "La revisión de candidatos no está disponible", "load": "No se pudo cargar la revisión de candidatos.", "command": "No se pudo guardar el cambio del candidato." }
       }
     },
-    "monitoringJourney": {"label": "Recorrido de monitorización", "title": "Monitorización de tu marca", "body": "Gestiona el contexto y los tópicos; revisa los datos recibidos y su preparación.", "steps": {"brand-os": "Contexto de marca", "topics": "Topics e intereses", "data": "Importar menciones", "signal": "Signal"}},
+    "monitoringJourney": {"label": "Recorrido de monitorización", "title": "Monitorización de tu marca", "body": "Gestiona el contexto y los tópicos; revisa los datos recibidos y su preparación.", "steps": {"brand-os": "Contexto de marca", "topics": "Tópicos e intereses", "data": "Importar menciones", "signal": "Signal"}},
     "topics": {
       "analysis": {
         "operatorCli": "El editorial del piloto requiere que el operador continúe desde CLI. El ajuste numérico gratuito y el progreso guardado se conservan.",
@@ -3145,7 +3145,7 @@
         },
         "newQuote": "Calcular nueva versión"
       },
-      "eyebrow": "Topics",
+      "eyebrow": "Tópicos",
       "definedInterestDecision": {
         "title": "Clasificación de este interés",
         "body": "Evalúa las menciones de este interés con decisiones y citas verificables. Los candidatos de búsqueda no se convierten en pertenencias automáticamente.",
@@ -3459,7 +3459,7 @@
           }
         }
       },
-      "title": "Topics e intereses",
+      "title": "Tópicos e intereses",
       "subtitle": "Define las conversaciones que te importan, incorpora temas descubiertos y decide qué seguir en Signal.",
       "back": "Importar menciones",
       "search": "Buscar tópicos",
@@ -3900,7 +3900,7 @@
       "destinations": {
         "title": "Gestionar los datos del workspace",
         "subtitle": "Abre cada recurso en su espacio de trabajo; esta vista conserva fuentes, imports y gobernanza.",
-        "topicsTitle": "Topics",
+        "topicsTitle": "Tópicos",
         "topicsDescription": "Crea tópicos, incorpora descubrimientos y corrige qué menciones llegan a Signal.",
         "mentionsDescription": "Consulta el registro canónico completo, filtra y abre el detalle enriquecido.",
         "reviewDescription": "Revisa o corrige las clasificaciones que determinan la población operativa.",
