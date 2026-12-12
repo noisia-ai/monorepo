@@ -100,11 +100,11 @@ function shown(text: string, positions: number[], lexicon_terms: string[], rule:
 export const SIGNAL_CATEGORY_FOCUS_THREAD_LABELS_V1 = Object.freeze({ publication: "Publication the comment replies to:", comment: "Comment:" });
 /**
  * What the classifier reads of a comment that does not name the category and replies to a publication that does, for
- * the same question, and the digest that ties its answer to it.
+ * the question of such comments (`signalCategoryFocusThreadQuestionV1`), and the digest that ties its answer to it.
  *
  * Alone, such a comment says nothing of the category: «how much is it?» is about whatever the publication is about.
  * So it is read as a study reads it, with the publication in front and each under its label, and the question is
- * answered of the two together: a comment is about the category when the conversation it belongs to is.
+ * asked of the comment read as a reply to it.
  *
  * The publication is read the way a text is read for this question, by the same rule: whole when it is short, and
  * otherwise from its beginning or through a window around the term, so the passage that names the category is always
@@ -135,6 +135,30 @@ export function signalCategoryFocusQuestionV1(model: string, category: string): 
       passing: `The text is about something else and ${subject} appears in passing: one ingredient or item among many, a loose mention, a list, an example, a comparison.`,
       other_sense: `${subject} does not appear in the text, or the word is used with another meaning that has nothing to do with ${subject}.` } };
   return { request_key: "focus", label: "category_focus", wire, kind: wire.type, question_digest: signalListeningQuestionIdentityV1(model, wire) };
+}
+/**
+ * The question for a comment read with the publication it replies to. It is another question, with the same three
+ * labels, so its answer is read as the label of the mention like the other's.
+ *
+ * Asked the question above of the two texts together, the classifier answered for the publication: of 300 such
+ * comments it called 187 «about», and two judges who read the comment called 133 and 139 so; it agreed with them on 72 %
+ * of the comments and with their label of the publication on 90 %. A comment under a publication about the category
+ * may be about anything else. So this one asks of the comment, and says what the publication is there for; its
+ * criteria are the ones those judges were given, on which they agreed with each other on 93 %.
+ */
+export function signalCategoryFocusThreadQuestionV1(model: string, category: string): SignalListeningAskedQuestionV1 {
+  const subject = category.trim();
+  if (!subject) throw new Error("category_focus_invalid");
+  const wire: JevQuestionV1 = { type: "choice",
+    instructions: { rules: MASS_LABELING_JEV_WIRES_V2.instructions,
+      question: `The text is a comment and, in front of it, the publication it replies to, each under its label. Is the comment, read as a reply to that publication, about ${subject}? `
+        + "Judge the comment: the publication is only there to say what the comment replies to. "
+        + "A long publication may be shown as its beginning and a later passage, separated by […]; the last line, after ---, is a note about the full publication and not part of it." },
+    criteria: {
+      about: `The publication is about ${subject} (its subject, or a substantial part of it) and the comment takes part in that conversation: it reacts to it, gives an opinion, asks, agrees or disagrees, jokes or complains about it, even briefly.`,
+      passing: `The comment is about something else: the publication is about another matter and ${subject} only appears in it in passing, or the publication is about ${subject} but the comment goes to another subject (another topic, a personal quarrel, spam, an advert, a greeting, something unrelated).`,
+      other_sense: `Neither the publication nor the comment has to do with ${subject}: the words are used with another meaning.` } };
+  return { request_key: "focus_thread", label: "category_focus_thread", wire, kind: wire.type, question_digest: signalListeningQuestionIdentityV1(model, wire) };
 }
 /** Reads an answer. Anything that is not one of the three labels is no answer. */
 export function readSignalCategoryFocusV1(choice: string | null | undefined): SignalCategoryFocusLabelV1 | null {

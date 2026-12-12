@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { signalCategoryFocusQuestionV1, signalCategoryFocusThreadStateV1, signalListeningBaseConfigurationV1, signalListeningCostMicroUsdV1, SIGNAL_CATEGORY_FOCUS_RULE_V1 } from "@noisia/query-engine";
+import { signalCategoryFocusQuestionV1, signalCategoryFocusThreadQuestionV1, signalCategoryFocusThreadStateV1, signalListeningBaseConfigurationV1, signalListeningCostMicroUsdV1, SIGNAL_CATEGORY_FOCUS_RULE_V1 } from "@noisia/query-engine";
 import { createSignalCategoryFocusCommentsSourceV1, estimateSignalCategoryFocusCommentsV1, requestSignalCategoryFocusCommentsV1, signalCategoryFocusCommentsEstimatedTokensV1,
   SIGNAL_CATEGORY_FOCUS_COMMENTS_ESTIMATE_V1, SIGNAL_CATEGORY_FOCUS_COMMENTS_SQL_V1 } from "./signal-category-focus-comments";
 import { SIGNAL_CATEGORY_ASKED_WHOLE_SQL_V1, SIGNAL_CATEGORY_FOCUS_TEXT_SQL_V1 } from "./signal-category-focus";
@@ -13,7 +13,7 @@ const root = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0
 const may = { workspace_status: "active", brand_status: "active", organization_status: "active", brand_same_organization: true, actor_status: "active",
   user_type: "noisia_internal", primary_role: "noisia_admin", same_organization: true, brand_access_level: null };
 const configuration = signalListeningBaseConfigurationV1({ category: "sparkling water", lexicon_terms: ["seltzer", "seltzer"], candidate_language: "en", defined_topics: [] });
-const question = signalCategoryFocusQuestionV1(configuration.model, configuration.category);
+const question = signalCategoryFocusThreadQuestionV1(configuration.model, configuration.category);
 /** A database that answers by the shape of the statement and keeps every statement it was sent. */
 function store(route: (sql: string, params: unknown[]) => unknown[] | undefined) {
   const calls: Call[] = [];
@@ -96,7 +96,8 @@ test("each such comment is asked once, with its publication in front, and skippe
   assert.deepEqual(items.map(item => item.root_id), [root(2), root(3)], "the answered one is skipped, and a comment listed twice is asked once");
   assert.equal(items[0]!.request.state, read(root(2)).state);
   assert.ok(String(items[0]!.request.state).startsWith(`Publication the comment replies to:\n${publication}\n\nComment:\nmy cousin would love this`));
-  // The same question as every mention of the category: one label for a mention, read by whoever reads the label.
+  // The question of such comments, not the one a mention read alone is asked: that one was answered for the publication.
+  assert.notEqual(question.question_digest, signalCategoryFocusQuestionV1(configuration.model, configuration.category).question_digest);
   assert.deepEqual([items[0]!.input_digest, items[0]!.request.model, Object.keys(items[0]!.request.questions)], [read(root(2)).input_digest, configuration.model, ["q0"]]);
   assert.deepEqual(items[0]!.questions.map(asked => [asked.request_key, asked.question_digest]), [["q0", question.question_digest]]);
   assert.deepEqual(items[0]!.request.questions.q0, question.wire);
