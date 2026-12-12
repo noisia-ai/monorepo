@@ -84,12 +84,16 @@ test("a client's Monitoring page keeps its narratives when the counts of what wa
   const result = buildNativeSignalMonitoringV1(base, forClient);
   assert.equal(result.narratives.state, "fresh", "the narratives are not taken for pending");
   assert.deepEqual(result.narratives.buckets.map(bucket => [bucket.label, bucket.value]), [["Alexa+ changes routines", 41]]);
-  // The page a client is drawn is the one the team is drawn, less the one count of what was processed the page carried:
-  // how many units were interpreted.
-  const withoutProcessed = (page: ReturnType<typeof buildNativeSignalMonitoringV1>) => JSON.parse(JSON.stringify(page, (key, value) => key === "coverage" && value && typeof value === "object"
-    && "interpreted_unit_count" in value ? null : value));
+  // The page a client is drawn is the one the team is drawn, less what the page carried about the processing: how many
+  // units were interpreted, and which run of the engine the map came from.
+  const withoutProcessed = (page: ReturnType<typeof buildNativeSignalMonitoringV1>) => JSON.parse(JSON.stringify(page, (key, value) => key === "source_engine_execution_id" ? null
+    : key === "coverage" && value && typeof value === "object" && "interpreted_unit_count" in value ? null : value));
   assert.deepEqual(JSON.parse(JSON.stringify(result)), withoutProcessed(buildNativeSignalMonitoringV1(base, consolidated)));
   assert.equal(JSON.stringify(result).includes("interpreted_unit_count"), false);
+  assert.equal(result.freshness.interpretation.source_engine_execution_id, null);
+  assert.equal(JSON.stringify(result).includes(native.source_engine_execution_id!), false, "the run of the engine does not travel in the page");
+  assert.equal(buildNativeSignalMonitoringV1(base, consolidated).freshness.interpretation.source_engine_execution_id, native.source_engine_execution_id, "the team's page keeps it");
+  assert.equal(result.freshness.data.generation_id, native.generation_id, "the id pages navigate with stays");
   // A map that no editor consolidated is told so too, and its page is the same for both readers.
   assert.deepEqual(JSON.parse(JSON.stringify(buildNativeSignalMonitoringV1(base, monitoringOverviewForReaderV1(native, false)))), withoutProcessed(buildNativeSignalMonitoringV1(base, native)));
 });
