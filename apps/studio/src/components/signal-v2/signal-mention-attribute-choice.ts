@@ -59,3 +59,14 @@ export function signalAttributeFilterShownV1(args: { reading: boolean; picked: {
   const applying = args.reading && args.picked !== null;
   return { applying, country: applying ? args.picked?.country ?? args.country : args.country, focus: applying ? args.picked?.focus ?? args.focus : args.focus };
 }
+
+/**
+ * Which line goes under the two filters. A brand whose relevance was never calculated says so; one whose labels are
+ * being brought up to date says that; otherwise the line says what the chosen relevance leaves out. «Undetermined»
+ * has a line of its own: it shows the mentions that name the category and were not judged yet, not every unjudged one.
+ */
+export function signalFocusNoteKeyV1(options: { category_focus_asked: boolean; current: boolean }, focus: string): "focusNotAsked" | "behind" | "focusUndeterminedHelp" | "focusDefaultHelp" {
+  if (!options.category_focus_asked) return "focusNotAsked";
+  if (!options.current) return "behind";
+  return focus === "undetermined" ? "focusUndeterminedHelp" : "focusDefaultHelp";
+}
