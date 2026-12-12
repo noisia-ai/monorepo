@@ -352,7 +352,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
       disabled={!labelingSettingsReady} refreshSignal={String(labelingRefresh)} onAccessDenied={clearAccess} />
     <ListeningQuestions refreshSignal={String(labelingRefresh)} workspaceId={workspaceId} onAccessDenied={clearAccess} />
     <ListeningCycle workspaceId={workspaceId} onAccessDenied={clearAccess} />
-    <Studies brandId={brandId} workspaceId={workspaceId} onAccessDenied={clearAccess} />
+    <Studies brandId={brandId} workspaceId={workspaceId} timezone={data.workspace.timezone ?? "UTC"} onAccessDenied={clearAccess} />
   </div>;
   return <div className="topics-manager">
     {mfpEnabled ? <MfpFacetWorkspace workspaceId={workspaceId} dataHref={dataHref} signalHref={signalHref} onAccessDenied={clearAccess} onFacetsChanged={setFacetsReceipt}/> : navigation ? <ClientProcessingJourney workspaceId={workspaceId} onAccessDenied={clearAccess}

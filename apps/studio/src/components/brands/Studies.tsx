@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyBriefChoiceV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1,
+import { studyBriefChoiceV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyCreatedLabelV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1, studyPeriodFromDaysV1,
   studyNeedsNewOneV1, type StudyContinueKindV1, type StudyQuoteV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
@@ -52,9 +52,11 @@ function StudyControl({ action, kind, endpoint, onAccessDenied, onDone }: {
     {go.error ? <small className="team-msg team-msg--error" role="alert"> {t(action === "cancel" ? "cancelError" : "continueError")}</small> : null}</>;
 }
 const usd = (micro: number) => (micro / 1e6).toFixed(2);
-export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
+export function Studies({ brandId, workspaceId, timezone = "UTC", onAccessDenied, onPromoted }: {
   /** With it, the form offers the brand's approved briefs to start the study from. */
-  brandId?: string; workspaceId: string; onAccessDenied?: () => void; onPromoted?: () => void;
+  brandId?: string; workspaceId: string;
+  /** The brand's time zone: the days of a study's period start and end in it. */
+  timezone?: string; onAccessDenied?: () => void; onPromoted?: () => void;
 }) {
   const t = useTranslations("Studies"), locale = useLocale();
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
@@ -113,14 +115,19 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
     }).catch(() => undefined);
     return () => { live = false; };
   }, [brandId, briefId, briefRevision, workspaceId]);
+  // The period is optional: with no days the study reads everything collected, as it always did.
+  const [days, setDays] = useState({ from: "", to: "" });
+  const chosenPeriod = useMemo(() => studyPeriodFromDaysV1(days.from, days.to, timezone), [days, timezone]);
   const input = useMemo(() => {
+    if (chosenPeriod.error) return null;
     const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,
+      ...(chosenPeriod.period ? { period: chosenPeriod.period } : {}),
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
         alternatives: studyNamesFromTextV1(form.alternatives), ...(form.kind === "alternative" ? { conventional_category: form.conventional_category } : {}) },
       ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}),
       ...(chosenBrief ? { engagement: { id: chosenBrief.id, revision: chosenBrief.revision } } : {}) });
     return parsed.success ? parsed.data : null;
-  }, [form, chosenBrief]);
+  }, [form, chosenBrief, chosenPeriod]);
   if (!list) return resource.loading ? <p role="status">{t("loading")}</p>
     // The feature being off answers 404 and shows nothing; any other failure is said out loud.
     : resource.error && resource.error !== "forbidden" && resource.error !== "listening_not_enabled" ? <p className="team-msg team-msg--error" role="alert">{t("unavailable")}</p> : null;
@@ -146,7 +153,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
             {/* What its first pass should cost, said before it spends. It is of the pass that asks the questions, not of the whole study. */}
             {study.quote && study.status !== "completed" ? <><br /><small>{t("quote", { cost: usd(study.quote.estimated_micro_usd), toAsk: study.quote.mentions_to_ask,
               cut: study.quote.cut_mentions, paid: study.quote.answers_already_paid })}</small></> : null}</td>
-          <td>{signalPublishedDayV1(study.created_at, locale) ?? study.created_at.slice(0, 10)}</td>
+          <td>{studyCreatedLabelV1(study, list.studies, signalPublishedDayV1(study.created_at, locale))}</td>
           <td><button className="admin-button" type="button" disabled={study.status !== "completed"} aria-expanded={open === study.id}
             onClick={() => setOpen(current => current === study.id ? null : study.id)}>{t(open === study.id ? "close" : "open")}</button></td>
         </tr>)}</tbody></table>}
@@ -171,6 +178,12 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
         {form.kind === "alternative" ? field("conventional_category", 240) : null}
         {names("competitors")}{names("alternatives")}{names("lexicon")}
         <p className="admin-drawer-form__hint">{t("form.lexiconHelp")}</p>
+        <label>{t("form.periodFrom")}<input type="date" value={days.from} max={days.to || undefined} disabled={create.busy}
+          onChange={event => setDays(current => ({ ...current, from: event.target.value }))} /></label>
+        <label>{t("form.periodTo")}<input type="date" value={days.to} min={days.from || undefined} disabled={create.busy}
+          onChange={event => setDays(current => ({ ...current, to: event.target.value }))} /></label>
+        <p className="admin-drawer-form__hint">{t("form.periodHelp", { timezone })}</p>
+        {chosenPeriod.error ? <p className="team-msg team-msg--error" role="alert">{t(`form.periodError.${chosenPeriod.error}`)}</p> : null}
         <div className="admin-form-actions">
           <button className="admin-button admin-button--primary" type="button" disabled={create.busy || !create.pending && !input}
             onClick={() => void create.send(create.pending ? undefined : input ?? undefined).then(result => { if (result) void resource.read(); })}>

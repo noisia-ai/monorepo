@@ -42,8 +42,10 @@ export function signalStudyStopReasonV1(error_code: string | null | undefined): 
  * What the button of the listening says. A pass that stopped for lack of balance goes on with what is pending once the
  * provider is paid; one that failed is tried again. Both ask only what is not answered, and both say what it costs.
  */
-export function listeningRunButtonKeyV1(args: { active: boolean; resend: boolean; status: string | null; error_code: string | null; pending: number }):
-  "running" | "retry" | "continue" | "retryPending" | "update" {
+export function listeningRunButtonKeyV1(args: { active: boolean; resend: boolean; status: string | null; error_code: string | null; pending: number;
+  /** The click was sent and has not been answered yet: the button says so instead of only going grey. */
+  sending?: boolean }): "asking" | "running" | "retry" | "continue" | "retryPending" | "update" {
+  if (args.sending) return "asking";
   if (args.active) return "running";
   if (args.resend) return "retry";
   if (args.pending > 0 && args.status === "cap_reached") return "continue";

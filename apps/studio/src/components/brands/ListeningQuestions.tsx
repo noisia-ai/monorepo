@@ -149,7 +149,7 @@ export function ListeningQuestions({ workspaceId, refreshSignal, onAccessDenied 
         <button className="admin-button admin-button--primary" type="button"
           disabled={active || run.busy || !run.pending && (dirty || pending === 0)}
           onClick={() => void run.send(run.pending ? undefined : {}).then(result => { if (result) void resource.read(); })}>
-          {t(listeningRunButtonKeyV1({ active, resend: run.pending, status: state.run?.status ?? null, error_code: state.run?.error_code ?? null, pending }),
+          {t(listeningRunButtonKeyV1({ active, resend: run.pending, status: state.run?.status ?? null, error_code: state.run?.error_code ?? null, pending, sending: run.busy }),
             { cost: (estimate.estimated_micro_usd / 1e6).toFixed(2) })}</button>
       </div> : null}
       {state.can_run && state.population && estimate && pending > 0 && !active ? <p className="admin-drawer-form__hint">{t("ceiling")}</p> : null}
