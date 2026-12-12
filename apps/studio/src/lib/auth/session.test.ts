@@ -105,3 +105,29 @@ test("an email or a domain alone never bootstraps a privileged role", async () =
   assert.equal(bootstrapRoleForEmail("owner@example.invalid"), "client_viewer");
   assert.equal(bootstrapRoleForEmail("member@example.invalid"), "client_viewer");
 });
+
+test("a unique bound Kinde subject can sign in without fresh email or issuer claims", async () => {
+  const { boundAccount } = await import("./verified-identity");
+  const issuer = "https://identity.invalid";
+  const link = { subject: "subject", issuer, user_id: "account" };
+  assert.equal(boundAccount(link.subject, null, undefined, [link]), link.user_id);
+  assert.equal(boundAccount(link.subject, { email_verified: false }, issuer, [link]), link.user_id);
+  assert.equal(boundAccount(link.subject, { iss: issuer }, undefined, [link]), link.user_id);
+  assert.equal(boundAccount(link.subject, { iss: "https://other.invalid" }, undefined, [link]), null);
+  assert.equal(boundAccount(link.subject, { sub: "other" }, issuer, [link]), null);
+  assert.equal(boundAccount(link.subject, null, "https://other.invalid", [link]), null);
+  assert.equal(boundAccount(link.subject, null, undefined, [link, link]), null);
+  assert.equal(boundAccount(link.subject, null, undefined, []), null);
+});
+
+test("only a verified exact founder with a still-open bootstrap may become the first admin", async () => {
+  const { initialRole } = await import("./verified-identity");
+  const issuer = "https://identity.invalid";
+  const email = "owner@example.invalid";
+  const identity = { email, issuer, subject: "first" };
+  assert.equal(await initialRole(identity, "Owner@example.invalid", async () => true), "noisia_admin");
+  assert.equal(await initialRole(identity, email, async () => false), "client_viewer");
+  assert.equal(await initialRole(identity, "other@example.invalid", assert.fail), "client_viewer");
+  assert.equal(await initialRole(null, email, assert.fail), "client_viewer");
+  assert.equal(await initialRole(identity, undefined, assert.fail), "client_viewer");
+});

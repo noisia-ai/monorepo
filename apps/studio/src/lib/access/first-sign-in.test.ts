@@ -57,3 +57,45 @@ test("a stale mixed-case suspended account refreshes by ID and never inserts a s
   assert.equal(result.session?.appUser.status, "suspended");
   assert.equal(updated, true);
 });
+
+test("the real session resolves a bound subject first and gates only new mailbox claims and the one-time admin", async () => {
+  const { default: ts } = await import("typescript");
+  const { createRequire } = await import("node:module");
+  const load = createRequire(new URL("../auth/session.ts", import.meta.url));
+  const js = ts.transpileModule(session, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+  const issuer = "https://identity.invalid", email = "owner@example.invalid", subject = "subject";
+  const verified = { email, sub: subject, iss: issuer, email_verified: true };
+  async function signIn(bound: boolean, configured: string | undefined, claims: object | null, open = false) {
+    const account = { id: "account", status: "active", primaryRole: "client_viewer", userType: "client",
+      fullName: null, lastLoginAt: new Date(), email };
+    const queries = bound ? [[{ user_id: account.id, issuer, subject }]] : [[], [], [], [], [{ available: open }], []];
+    const query = { from: () => query, where: () => query, limit: async () => bound ? [account] : [] };
+    const tx = {
+      execute: async () => ({ rows: queries.shift() ?? assert.fail("unexpected data access") }),
+      select: () => query,
+      insert: () => ({ values: (values: object) => ({ onConflictDoNothing: () => ({
+        returning: async () => [{ ...account, ...values }]
+      }) }) })
+    };
+    const sdk = { isAuthenticated: () => true, getUser: () => ({ id: subject, email }),
+      getOrganization: () => null, getRoles: () => [], getIdToken: () => claims };
+    const mocks: Record<string, unknown> = {
+      "@/lib/db": { db: { transaction: (callback: (db: typeof tx) => unknown) => callback(tx) } },
+      "@/lib/auth/local-auth": { isLocalAuthOverrideEnabled: () => false },
+      "@/lib/auth/session-lifecycle": { resolveKindeSessionSnapshot: async (options: { authenticate_valid_snapshot: () => unknown }) =>
+        ({ session: await options.authenticate_valid_snapshot() }) },
+      "@kinde-oss/kinde-auth-nextjs/server": { getKindeServerSession: () => sdk }
+    };
+    const api = {} as typeof import("../auth/session");
+    new Function("require", "exports", "process", js.outputText)((id: string) => mocks[id] ?? load(id), api,
+      { env: { KINDE_ISSUER_URL: configured, NOISIA_BOOTSTRAP_FOUNDER_EMAILS: email } });
+    return (await api.resolveAuthenticatedAppSession()).session?.appUser.primaryRole ?? null;
+  }
+  assert.equal(await signIn(true, undefined, null), "client_viewer");
+  assert.equal(await signIn(true, issuer, { sub: subject }), "client_viewer");
+  assert.equal(await signIn(true, issuer, { sub: "other" }), null);
+  assert.equal(await signIn(false, undefined, verified), null);
+  assert.equal(await signIn(false, issuer, { ...verified, email_verified: false }), null);
+  assert.equal(await signIn(false, issuer, verified, true), "noisia_admin");
+  assert.equal(await signIn(false, issuer, verified, false), "client_viewer");
+});

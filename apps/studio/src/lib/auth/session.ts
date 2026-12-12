@@ -1,10 +1,9 @@
-import { matchesBinding, verifiedIdentity, type Binding } from "./verified-identity";
+import { boundAccount, initialRole, matchesBinding, verifiedIdentity, type Binding } from "./verified-identity";
 import { and, eq, sql } from "drizzle-orm";
 
 import { acceptInvitationBrandGrantsV1, invitations, users } from "@noisia/db";
 import { db, pool } from "@/lib/db";
 import {
-  bootstrapRoleForEmail,
   getUserType,
   isInternalRole,
   normalizeRole
@@ -42,10 +41,27 @@ export async function resolveAuthenticatedAppSession() {
       const kindeOrganization = await session.getOrganization();
       const kindeRoles = await session.getRoles();
 
-      const identity = verifiedIdentity(kindeUser, await session.getIdToken(), process.env.KINDE_ISSUER_URL);
-      if (!identity || !kindeUser?.email) return null;
-      const { email, issuer, subject } = identity;
+      if (!kindeUser?.id) return null;
+      const claims = await session.getIdToken();
+      const configured = process.env.KINDE_ISSUER_URL;
       const resolved = await db.transaction(async tx => {
+        const existingLinks = await tx.execute<Binding>(sql`
+          SELECT user_id, issuer, subject FROM public.studio_identity_bindings
+          WHERE subject = ${kindeUser.id} LIMIT 2`);
+        if (existingLinks.rows.length) {
+          const id = boundAccount(kindeUser.id, claims, configured, existingLinks.rows);
+          if (!id) return null;
+          const [linked] = await tx.select().from(users).where(eq(users.id, id)).limit(1);
+          if (!linked) return null;
+          const fullName = [kindeUser.given_name, kindeUser.family_name].filter(Boolean).join(" ") || null;
+          if (!sessionUserNeedsWriteV1(linked, fullName)) return { appUser: linked, invitation: null };
+          const [updated] = await tx.update(users).set({ fullName, lastLoginAt: new Date() })
+            .where(eq(users.id, linked.id)).returning();
+          return updated ? { appUser: updated, invitation: null } : null;
+        }
+        const identity = verifiedIdentity(kindeUser, claims, configured);
+        if (!identity) return null;
+        const { email, issuer, subject } = identity;
         // Serialize first claims without holding a row lock on every ordinary page read.
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 17))`);
         const candidates = await tx.select().from(users)
@@ -83,7 +99,16 @@ export async function resolveAuthenticatedAppSession() {
         // rol y la organización se administran desde Studio, no desde el token de Kinde.
         const existingRole = normalizeRole(existingUser?.primaryRole);
         const invitedRole = normalizeRole(invitation?.primaryRole);
-        const primaryRole = existingRole ?? invitedRole ?? bootstrapRoleForEmail(email);
+        const primaryRole = existingRole ?? invitedRole ?? (existingUser || invitation ? "client_viewer"
+          : await initialRole(identity, process.env.NOISIA_BOOTSTRAP_FOUNDER_EMAILS, async () => {
+            // Serialize against both the one-shot script and concurrent account creation.
+            await tx.execute(sql`LOCK TABLE public.users IN SHARE ROW EXCLUSIVE MODE`);
+            const open = await tx.execute<{ available: boolean }>(sql`
+              SELECT NOT EXISTS (SELECT FROM public.studio_admin_bootstrap)
+                AND NOT EXISTS (SELECT FROM public.users WHERE status='active'
+                  AND primary_role IN ('noisia_admin','founder','admin','kam')) AS available`);
+            return open.rows[0]?.available === true;
+          }));
         const userType = getUserType(primaryRole);
         const fullName = [kindeUser.given_name, kindeUser.family_name]
           .filter(Boolean)
