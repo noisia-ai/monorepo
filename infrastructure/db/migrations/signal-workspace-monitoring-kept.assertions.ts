@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { Pool } from "pg";
 import { SIGNAL_STUDY_STANCE_WRITE_SQL_V1 } from "../signal-study-stance";
 import { findSignalWorkspaceMonitoringBehindV1, loadSignalWorkspaceTopicsOverviewV1, refreshSignalWorkspaceMonitoringAggregateV1,
-  SIGNAL_MONITORING_SEGMENTS_V1 } from "../signal-workspace-topics-serving";
+  SIGNAL_MONITORING_SEGMENTS_V1, SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1 } from "../signal-workspace-topics-serving";
 
 /**
  * The default view of the Monitoring page, kept: on the migrated schema, what is kept is what a visit computes, a view
@@ -76,6 +76,23 @@ export async function assertSignalWorkspaceMonitoringKeptV1(input: {
     const back = await read() as typeof meanwhile;
     assert.equal(back.observed_at, kept[0]!.observed_at);
     assert.equal(back.kept_view, undefined);
+
+    // The digest of rights is read from the sources, their licences and their retention alone, with no mention read,
+    // and it is the one the kept view was written with. When a retention ends it is another digest from that moment:
+    // what was kept under the earlier one is no longer there to serve.
+    await query("SAVEPOINT rights_end");
+    try {
+      const rightsOf = async () => (await query(SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1, [access.workspace_id])).rows[0]!.digest as string;
+      const allowed = await rightsOf();
+      assert.equal(allowed, rights, "the digest read without the mentions is the one the view carries");
+      const ended = (await query(`UPDATE signal_retention_policies SET status='retired',effective_to=now(),updated_at=now()
+        WHERE workspace_id=$1 AND status='active' RETURNING id`, [access.workspace_id])).rows.length;
+      assert.ok(ended > 0, "the brand's sources are kept under a retention");
+      assert.notEqual(await rightsOf(), allowed, "a retention that ended leaves another digest of rights");
+    } finally {
+      await query("ROLLBACK TO SAVEPOINT rights_end");
+      await query("RELEASE SAVEPOINT rights_end");
+    }
 
     // A person takes a mention out by hand. The kept view may show it among its conversations, so it is not served, not
     // even as a view being updated: the visit computes the page and the step keeps it again.
