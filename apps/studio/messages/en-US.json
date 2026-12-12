@@ -5244,6 +5244,8 @@
       "title": "New Triggers & Barriers study",
       "brief": "Starts from a brief",
       "fromBrief": "The empty fields were filled with what the brief says. Check them before creating the study.",
+      "fromBriefBrandCategory": "The empty fields were filled with what the brief says. The category is the one in the brand's labeling settings, which is the one the cut uses. Check them before creating the study.",
+      "fromBriefOwnCategory": "The empty fields were filled with what the brief says. The brand has no category in its labeling settings, so the category is also the brief's. Check them before creating the study.",
       "briefNone": "No brief",
       "briefOption": "{title} · revision {revision}",
       "briefOptionDraft": "{title} · revision {revision} · not approved",
@@ -6044,7 +6046,7 @@
     },
     "proposal": {
       "title": "Propose the listening setup",
-      "subtitle": "The agent reads this approved brief and proposes the category, the words people use, topics and questions. You accept or discard each one.",
+      "subtitle": "The agent reads this approved brief and proposes the category, how people talk about the subject, the words people use, topics and questions. You accept or discard each one.",
       "needsApproval": "Approve the latest revision of the brief first. The agent only reads what a person approved.",
       "estimate": "See what it would cost",
       "estimating": "Counting…",

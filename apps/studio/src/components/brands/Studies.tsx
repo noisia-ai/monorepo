@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyBriefChoiceV1, studyCreateInputSchemaV1, studyFormFromBriefV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefChoiceV1, studyCreateInputSchemaV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
@@ -72,21 +72,30 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
   const chosenBrief = briefs.find(item => item.id === brief) ?? null;
   // Choosing a brief fills what the brief already says. It reads the revision the study will start from, and it never
   // replaces what the person wrote: only the fields still empty are filled.
-  const [filledFrom, setFilledFrom] = useState<string | null>(null);
+  const [filledFrom, setFilledFrom] = useState<{ id: string; category: "brand" | "brief" | null } | null>(null);
   const briefId = chosenBrief?.id ?? null, briefRevision = chosenBrief?.revision ?? null;
+  const written = useRef(form);
+  written.current = form;
   useEffect(() => {
     setFilledFrom(null);
     if (!brandId || !briefId) return;
     let live = true;
-    void fetch(`/api/brands/${encodeURIComponent(brandId)}/engagements/${encodeURIComponent(briefId)}`).then(response => response.ok ? response.json() : null)
-      .then((json: { data?: { engagement: { title: string }; revisions: Array<{ revision: number; answers: Record<string, unknown> }> } } | null) => {
-        const read = json?.data?.revisions.find(item => item.revision === briefRevision);
-        if (!live || !json?.data || !read) return;
-        setForm(current => studyFormFromBriefV1(current, { title: json.data!.engagement.title, answers: read.answers }));
-        setFilledFrom(briefId);
-      }).catch(() => undefined);
+    const json = (response: Response) => response.ok ? response.json() : null;
+    // The category of a study is the one the brand's cut is made with, so it is read from the brand's labeling settings.
+    // A brand that has none yet, or settings that cannot be read, leave the brief's category as the starting point.
+    void Promise.all([
+      fetch(`/api/brands/${encodeURIComponent(brandId)}/engagements/${encodeURIComponent(briefId)}`).then(json),
+      fetch(`/api/data-os/signal/${encodeURIComponent(workspaceId)}/labeling/settings`, { cache: "no-store" }).then(json).catch(() => null)
+    ]).then(([engagement, settings]: [{ data?: { engagement: { title: string }; revisions: Array<{ revision: number; answers: Record<string, unknown> }> } } | null,
+      { category?: string } | null]) => {
+      const read = engagement?.data?.revisions.find(item => item.revision === briefRevision);
+      if (!live || !engagement?.data || !read) return;
+      const from = { title: engagement.data.engagement.title, answers: read.answers }, brandCategory = settings?.category ?? null;
+      setFilledFrom({ id: briefId, category: studyFormCategoryFromV1(written.current, from, brandCategory) });
+      setForm(current => studyFormFromBriefV1(current, from, brandCategory));
+    }).catch(() => undefined);
     return () => { live = false; };
-  }, [brandId, briefId, briefRevision]);
+  }, [brandId, briefId, briefRevision, workspaceId]);
   const input = useMemo(() => {
     const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
@@ -127,7 +136,8 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
         {briefs.length > 0 ? <label>{t("form.brief")}<select value={brief} onChange={event => setBrief(event.target.value)}>
           <option value="">{t("form.briefNone")}</option>
           {briefs.map(item => <option key={item.id} value={item.id}>{t(item.approved ? "form.briefOption" : "form.briefOptionDraft", { title: item.title, revision: item.revision })}</option>)}</select></label> : null}
-        {filledFrom && filledFrom === brief ? <p className="admin-drawer-form__hint" role="status">{t("form.fromBrief")}</p> : null}
+        {filledFrom && filledFrom.id === brief ? <p className="admin-drawer-form__hint" role="status">
+          {t(filledFrom.category === "brand" ? "form.fromBriefBrandCategory" : filledFrom.category === "brief" ? "form.fromBriefOwnCategory" : "form.fromBrief")}</p> : null}
         {field("name", 200)}
         <label>{t("form.kind")}<select value={form.kind} onChange={event => setForm(current => ({ ...current, kind: event.target.value as typeof KINDS[number] }))}>
           {KINDS.map(kind => <option key={kind} value={kind}>{t(`kind.${kind}`)}</option>)}</select></label>

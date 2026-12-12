@@ -45,8 +45,10 @@ export type StudyFormSubjectV1 = { name: string; kind: "category" | "own_brand" 
  * What the form of a new study takes from the brief it starts from, so nobody types again what the brief already says:
  * the name of the engagement, what the work is about, its category and the competitors it names. Only what the person
  * left empty is filled: something already written is theirs. The kind follows the brief only while nothing was written.
+ * The category is the one in the brand's labeling settings, which is the one the cut of a study is made with; the brief's
+ * is taken only for a brand that has none.
  */
-export function studyFormFromBriefV1<T extends StudyFormSubjectV1>(form: T, brief: { title: string; answers: Record<string, unknown> }): T {
+export function studyFormFromBriefV1<T extends StudyFormSubjectV1>(form: T, brief: { title: string; answers: Record<string, unknown> }, brandCategory?: string | null): T {
   const said = (key: string, max: number) => { const value = brief.answers[key]; return typeof value === "string" ? value.replace(/\s+/gu, " ").trim().slice(0, max) : ""; };
   const keep = (written: string, fromBrief: string) => written.trim() ? written : fromBrief;
   const untouched = ![form.name, form.subject, form.category, form.own_brand, form.competitors].some(value => value.trim());
@@ -57,7 +59,16 @@ export function studyFormFromBriefV1<T extends StudyFormSubjectV1>(form: T, brie
   const named = typeof brief.answers.competitors === "string" ? brief.answers.competitors : "";
   const competitors = [...new Set(named.split(/[\n,;]+|\s+(?:y|e|and)\s+/u).map(item => item.trim().slice(0, 80)).filter(Boolean))].slice(0, 20).join("\n");
   return { ...form, kind, name: keep(form.name, brief.title.trim().slice(0, 200)), subject: keep(form.subject, said("brand_subject", 240)),
-    category: keep(form.category, said("industry", 240)), own_brand: keep(form.own_brand, said("brand_subject", 240)),
+    category: keep(form.category, studyBrandCategoryV1(brandCategory) || said("industry", 240)), own_brand: keep(form.own_brand, said("brand_subject", 240)),
     competitors: keep(form.competitors, competitors) };
 }
-
+const studyBrandCategoryV1 = (category: string | null | undefined) => typeof category === "string" ? category.replace(/\s+/gu, " ").trim().slice(0, 240) : "";
+/**
+ * Where the category the form was filled with came from, so the form can say it: the brand's labeling settings, the
+ * brief when the brand has none, or nowhere when the person had already written one or neither has any.
+ */
+export function studyFormCategoryFromV1(form: { category: string }, brief: { answers: Record<string, unknown> }, brandCategory?: string | null): "brand" | "brief" | null {
+  if (form.category.trim()) return null;
+  if (studyBrandCategoryV1(brandCategory)) return "brand";
+  return typeof brief.answers.industry === "string" && brief.answers.industry.trim() ? "brief" : null;
+}

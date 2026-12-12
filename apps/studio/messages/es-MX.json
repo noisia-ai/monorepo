@@ -5244,6 +5244,8 @@
       "title": "Nuevo estudio de Triggers & Barriers",
       "brief": "Arranca de un encargo",
       "fromBrief": "Se llenó con lo que dice el encargo en los campos que estaban vacíos. Revísalo antes de crear el estudio.",
+      "fromBriefBrandCategory": "Se llenó con lo que dice el encargo en los campos que estaban vacíos. La categoría es la de la configuración de etiquetado de la marca, que es la que usa el corte. Revísalo antes de crear el estudio.",
+      "fromBriefOwnCategory": "Se llenó con lo que dice el encargo en los campos que estaban vacíos. La marca no tiene categoría en su configuración de etiquetado, así que la categoría también es la del encargo. Revísalo antes de crear el estudio.",
       "briefNone": "Sin encargo",
       "briefOption": "{title} · revisión {revision}",
       "briefOptionDraft": "{title} · revisión {revision} · sin aprobar",
@@ -6044,7 +6046,7 @@
     },
     "proposal": {
       "title": "Proponer la configuración de escucha",
-      "subtitle": "El agente lee este brief aprobado y propone la categoría, las palabras que usa la gente, tópicos y preguntas. Tú aceptas o descartas cada una.",
+      "subtitle": "El agente lee este brief aprobado y propone la categoría, cómo se habla del tema, las palabras que usa la gente, tópicos y preguntas. Tú aceptas o descartas cada una.",
       "needsApproval": "Primero aprueba la última revisión del brief. El agente sólo lee lo que una persona aprobó.",
       "estimate": "Ver cuánto costaría",
       "estimating": "Contando…",
