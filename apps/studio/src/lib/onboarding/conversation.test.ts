@@ -388,13 +388,13 @@ test("a collision in the requested organization stops the real creation service 
   const sheet = applyBrandOnboardingSheetChangesV1({}, "person", [
     { key: "name", value: "Taller Nube" }, { key: "organization_name", value: "Grupo Ficticio" }
   ], 1).sheet;
-  let attempts = 0, reads = 0;
+  let attempts = 0, reads = 0, expectedOrganization = "grupo-ficticio";
   const duplicate = Object.assign(new Error("synthetic conflict"), { code: "23505", constraint: "brands_slug_unique" });
   // Avoid expanding the entire Drizzle schema when inferring the mockable keys.
   t.mock.method(db as Pick<typeof db, "transaction">, "transaction", async () => { attempts++; throw new Error("wrapped", { cause: duplicate }); });
   t.mock.method(pool, "query", async (_text: string, values: unknown[]) => {
     reads++;
-    assert.deepEqual(values, [actor, id, null, "grupo-ficticio", "taller-nube"]);
+    assert.deepEqual(values, [actor, id, null, expectedOrganization, "taller-nube"]);
     return { rows: [{ slug: "taller-nube" }] };
   });
   const response = await onboardingResponse(() => onboardingDeps(person).createBrand({ actor_user_id: actor, conversation_id: id, sheet }));
@@ -406,4 +406,12 @@ test("a collision in the requested organization stops the real creation service 
   assert.equal(unrelated.status, 409);
   assert.deepEqual(await unrelated.json(), { error: "brand_creation_conflict" });
   assert.deepEqual([attempts, reads], [2, 1]);
+  duplicate.constraint = "brands_slug_unique";
+  for (const [name, slug] of [["a".repeat(79) + " b", "a".repeat(79) + "-"], ["青空", "organizacion"]] as const) {
+    expectedOrganization = slug;
+    const updated = applyBrandOnboardingSheetChangesV1(sheet, "person", [{ key: "organization_name", value: name }], 2).sheet;
+    const hit = await onboardingResponse(() => onboardingDeps(person).createBrand({ actor_user_id: actor, conversation_id: id, sheet: updated }));
+    assert.deepEqual(await hit.json(), { error: "brand_already_exists", existing_slug: "taller-nube" });
+  }
+  assert.deepEqual([attempts, reads], [4, 3]);
 });

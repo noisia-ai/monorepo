@@ -37,17 +37,26 @@ test("a conversation reuses its own creation and only links collisions in the ch
     const { onboardingDeps, onboardingResponse } = await import(new URL("../../../apps/studio/src/lib/onboarding/onboarding-api.ts", import.meta.url).href);
     const deps = onboardingDeps({ id: actor, userType: "noisia_internal", primaryRole: "noisia_admin", status: "active" });
     const open = () => openBrandOnboardingConversationV1({ database, actor_user_id: actor, locale: "en-US" });
-    const create = (id: string, name: string, byName = false) => onboardingResponse(() => deps.createBrand({
+    const create = (id: string, name: string, byName: string | null = null) => onboardingResponse(() => deps.createBrand({
       actor_user_id: actor, conversation_id: id,
       sheet: { name: { value: name }, countries: { value: ["CL"] }, timezone: { value: "UTC" },
-        ...(byName ? { organization_name: { value: "Grupo Ficticio" } } : { organization_id: { value: own } }) }
+        ...(byName ? { organization_name: { value: byName } } : { organization_id: { value: own } }) }
     }));
 
     const first = await open();
-    for (const byName of [false, true]) {
+    for (const byName of [null, "Grupo Ficticio"]) {
       const duplicate = await create(first.id, "Taller Nube", byName);
       assert.equal(duplicate.status, 409);
       assert.deepEqual(await duplicate.json(), { error: "brand_already_exists", existing_slug: "taller-nube" });
+    }
+    for (const [orgName, brand] of [["a".repeat(79) + " b", "Luna Clara"], ["青空", "Luna Azul"]] as const) {
+      const original = await create((await open()).id, brand, orgName);
+      assert.equal(original.status, 200);
+      const { data } = await original.json();
+      const collision = await create(first.id, brand, orgName);
+      assert.equal(collision.status, 409);
+      assert.deepEqual(await collision.json(), { error: "brand_already_exists", existing_slug: data.slug });
+      assert.equal((await database.query("SELECT 1 FROM brands WHERE name=$1", [brand])).rowCount, 1);
     }
     const lookup = { actor_user_id: actor, conversation_id: first.id, organization_id: own, organization_slug: null, slug: "taller-nube" };
     assert.equal(await existingOnboardingBrandSlugV1(database, { ...lookup, slug: "rueda-gris" }), null);
