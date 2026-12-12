@@ -1,3 +1,4 @@
+import { readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { continueMassLabelingV1, enableMassLabelingProductV2, loadMassLabelingProductStatusV2, requestMassLabelingProductV2,
   retryMassLabelingProductV2, signalAutomaticCeilingMicroUsdV1, signalContinuedCeilingMicroUsdV1, signalWorkspaceFeatureEnabledV1,
   SIGNAL_UNESTIMATED_CEILING_MICRO_USD_V1, enqueueMassLabelingExtensionV2 } from "@noisia/db";
@@ -12,6 +13,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "mass_labeling_forbidden" }, 403);
   if (new URL(request.url).search) return topicResponse({ error: "mass_labeling_request_invalid" }, 422);
   try {
     const [status, enabled] = await Promise.all([
@@ -26,6 +28,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "mass_labeling_forbidden" }, 403);
   try {
     const body = studyLabelingRequestSchemaV2.parse(await request.json());
     const access = { database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id };

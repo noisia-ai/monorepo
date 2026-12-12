@@ -65,3 +65,16 @@ test("the screen knows whether a load is being prepared, can be added, is being 
   assert.equal(studyLabelingLoadStateV2({ map: { id: "map-1", root_count: 10, topic_count: 3 }, run }), "none");
 });
 
+
+test("team operations reject client audiences before reading the body or calling the store", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const routes = {"labeling": ["GET", "POST"], "labeling/settings": ["PUT"], "labeling/settings/suggestions": ["GET", "POST"]};
+  for (const [path, verbs] of Object.entries(routes)) {
+    const source = await readFile(new URL(`../../app/api/data-os/signal/[workspaceId]/${path}/route.ts`, import.meta.url), "utf8");
+    for (const verb of verbs) {
+      const handler = source.split(`export async function ${verb}(`)[1]!.split("export async function")[0]!;
+      const guard = handler.search(/if \(!(?:readsWholeListeningSetup\(loaded.session.appUser\)|resolved.whole)\) return topicResponse\(.*403/u);
+      assert.ok(guard >= 0 && guard < handler.indexOf("try {"), `${verb} ${path}`);
+    }
+  }
+});
