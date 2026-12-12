@@ -49,7 +49,7 @@ import { SignalV2BrandMonitoring } from "@/components/signal-v2/SignalV2BrandMon
 import { SignalAppShellProvider, type SignalAppShell } from "@/components/signal-v2/SignalAppShellContext";
 import { appBrandPath, appSessionAudience } from "@/lib/navigation/app-navigation";
 import { loadNativeSignalTopicsPageV1 } from "@/lib/data-os/signal-workspace-topics-native";
-import { bundleForReaderV1, readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
+import { bundleForReaderV1, monitoringBundleForReaderV1, readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import { buildNativeSignalMonitoringV1 } from "@/lib/data-os/signal-workspace-monitoring-native";
 import { loadNativeSignalMentionsV1 } from "@/lib/data-os/signal-workspace-mentions-native";
 
@@ -169,8 +169,9 @@ async function SignalV2WorkspaceContent({
       defer_mass_inspection: true,
       ...(activeModule === "monitoring" && !activeReportKey ? { surface: "monitoring" as const } : {})
     });
-    // What the page sends to the browser is what its reader may have: the consumers' signal box is the team's.
-    const readerBundle = bundleForReaderV1(bundle, readsConsumerSignalV1(session.appUser));
+    // What the page sends to the browser is what its reader may have: the consumers' signal box is the team's, and so
+    // are the counts of what was processed when the page is Monitoring, which shows the collected conversation.
+    const readerBundle = (activeModule === "monitoring" && !activeReportKey ? monitoringBundleForReaderV1 : bundleForReaderV1)(bundle, readsConsumerSignalV1(session.appUser));
     const native = readerBundle?.overview;
     // Deliverables of a brand served from a map are its finished studies: the page is drawn whether or not the map has
     // the signal box of consumers. Only a brand that is not served from a map goes on to the earlier reports.

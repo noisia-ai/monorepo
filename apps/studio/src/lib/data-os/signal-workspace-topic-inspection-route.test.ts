@@ -3,7 +3,8 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 // These routes are tested here for authority and scope. The reader's cut of the consumers' signal has its own test;
 // here the reader is the team, so an answer passes through as it was read.
-const readerAsTeam = { readsConsumerSignalV1: () => true, overviewForReaderV1: (overview: unknown) => overview, bundleForReaderV1: (bundle: unknown) => bundle };
+const readerAsTeam = { readsConsumerSignalV1: () => true, overviewForReaderV1: (overview: unknown) => overview, bundleForReaderV1: (bundle: unknown) => bundle,
+  monitoringOverviewForReaderV1: (overview: unknown) => overview, monitoringBundleForReaderV1: (bundle: unknown) => bundle };
 import ts from "typescript";
 function fixture(denied = 0, failure = false) {
   const calls: string[] = [];
