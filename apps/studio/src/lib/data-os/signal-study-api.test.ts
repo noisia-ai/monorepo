@@ -232,3 +232,32 @@ test("a working study says it is building its cut until its quote exists, and on
     assert.doesNotMatch(messages.Studies.step.buildingCut!, /\d/u, "no figure: the cut has no cost to show");
   }
 });
+
+test("client studies contain only completed deliverables and no processing details at any depth", async () => {
+  const { finishedStudiesForClient } = await import("./signal-study-api");
+  const wording = { name: "Ease", definition: "Simple", prompt: "private" };
+  const motive = { motive_key: "ease", wording: { en: wording, es: wording }, layer: "use", permission: "allow",
+    mentions: 17, mentions_with_trigger_signal: 12, mentions_with_barrier_signal: 5,
+    verbatims: [{ quote: "", url: "https://example.test", platform: null, published_at: null, root_id: "private" }] };
+  const row = { id: "study", status: "completed", name: "Study", completed_at: null,
+    output: { motives: [motive, { ...motive, motive_key: "other", mentions: 20 }], cut: { mentions: 39 } },
+    spent_micro_usd: 9, cap_micro_usd: 10, quote: {}, error_code: "private" };
+  const result = finishedStudiesForClient([row, { ...row, status: "running" }, { ...row, status: "failed" }]);
+  assert.equal(result.studies.length, 1);
+  assert.deepEqual(result.studies[0]?.output?.motives.map(item => [item.motive_key, item.lean]), [["other", "trigger"], ["ease", "trigger"]]);
+  // A stored output cannot prove current text and mention-list permissions for any of its excerpts.
+  assert.deepEqual(result.studies[0]?.output?.motives[0]?.verbatims, []);
+  assert.doesNotMatch(JSON.stringify(result), /example\.test|private|mentions|micro_usd|prompt|root_id|error_code|cut/);
+  assert.deepEqual(finishedStudiesForClient([{ ...row, output: null }]), {
+    studies: [{ id: row.id, name: row.name, status: row.status, completed_at: null, output: null }]
+  });
+});
+
+test("both study reads project client results and all study writes require team audience", async () => {
+  const { readFile } = await import("node:fs/promises");
+  for (const suffix of ["", "[studyId]/", "[studyId]/promotions/"]) {
+    const source = await readFile(new URL(`../../app/api/data-os/signal/[workspaceId]/studies/${suffix}route.ts`, import.meta.url), "utf8");
+    if (!suffix.endsWith("promotions/")) assert.match(source, /finishedStudiesForClient\(result.studies\)/);
+    assert.match(source.split("export async function POST")[1]!, /studies_forbidden/);
+  }
+});

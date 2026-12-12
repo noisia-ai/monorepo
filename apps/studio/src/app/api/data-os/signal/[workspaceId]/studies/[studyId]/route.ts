@@ -1,6 +1,6 @@
 import { cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
-import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
-import { studyActionInputSchemaV1 } from "@/lib/data-os/signal-study-api";
+import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
+import { finishedStudiesForClient, studyActionInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../topics/_lib";
 
@@ -16,7 +16,8 @@ export async function GET(_request: Request, context: { params: Promise<{ worksp
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(studyId)) return topicResponse({ error: "study_request_invalid" }, 422);
   try {
     const result = await readSignalStudiesV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, study_id: studyId });
-    return result.studies.length ? topicResponse(result) : topicResponse({ error: "study_unavailable" }, 404);
+    const visible = readsWholeListeningSetup(loaded.session.appUser) ? result : finishedStudiesForClient(result.studies);
+    return visible.studies.length ? topicResponse(visible) : topicResponse({ error: "study_unavailable" }, 404);
   } catch (error) { return topicError(error, "study_unavailable"); }
 }
 
@@ -26,6 +27,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   if (!isSignalListeningEnabled()) return topicResponse({ error: "listening_not_enabled" }, 404);
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "studies_forbidden" }, 403);
   try {
     const input = studyActionInputSchemaV1.parse(await request.json());
     // The server checks that who asks may run studies of this brand, for both actions.

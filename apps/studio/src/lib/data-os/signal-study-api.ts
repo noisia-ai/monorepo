@@ -150,3 +150,29 @@ export function studyCreatedLabelV1(study: { name: string; created_at: string },
   return twice && !Number.isNaN(moment.getTime()) ? `${shown}, ${moment.toISOString().slice(11, 16)} UTC` : shown;
 }
 
+
+const wordingForClient = z.object({ name: z.string(), definition: z.string() });
+const clientOutput = z.object({
+  motives: z.array(z.object({
+    motive_key: z.string(), layer: z.string(), permission: z.string(),
+    wording: z.object({ en: wordingForClient, es: wordingForClient }),
+    mentions: z.number(), mentions_with_trigger_signal: z.number(), mentions_with_barrier_signal: z.number()
+  }))
+});
+
+/** Deliverables only. Compute order and direction here so the underlying counts never leave the server. */
+export function finishedStudiesForClient(rows: readonly {
+  id: string; name: string; status: string; completed_at: string | null; output: unknown
+}[]) {
+  return { studies: rows.filter(row => row.status === "completed").map(({ id, name, status, completed_at, output }) => {
+    const parsed = clientOutput.safeParse(output);
+    const motives = parsed.success ? parsed.data.motives.sort((a, b) => b.mentions - a.mentions)
+      .map(({ motive_key, layer, permission, wording, mentions_with_trigger_signal: triggers, mentions_with_barrier_signal: barriers }) => ({
+        motive_key, layer, permission, wording,
+        // Stored excerpts have no source IDs to recheck current display rights. Keep them internal.
+        verbatims: [],
+        lean: triggers > barriers ? "trigger" : barriers > triggers ? "barrier" : null
+      })) : null;
+    return { id, name, status, completed_at, output: motives ? { motives } : null };
+  }) };
+}

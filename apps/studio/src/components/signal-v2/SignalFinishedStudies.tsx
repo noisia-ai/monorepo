@@ -6,10 +6,11 @@ import { useLocale, useTranslations } from "next-intl";
 import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 
 type Wording = { name: string; definition: string };
-type Motive = { motive_key: string; wording: { original: Wording; en: Wording; es: Wording }; layer: string; permission: string; mentions: number;
+type Motive = { motive_key: string; wording: { original?: Wording; en: Wording; es: Wording }; layer: string; permission: string; mentions: number;
   mentions_with_trigger_signal: number; mentions_with_barrier_signal: number;
   verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> };
-type Study = { id: string; name: string; status: string; completed_at: string | null; output?: { motives: Motive[] } | null };
+type ReaderMotive = Omit<Motive, "mentions" | "mentions_with_trigger_signal" | "mentions_with_barrier_signal"> & { lean: "trigger" | "barrier" | null };
+type Study = { id: string; name: string; status: string; completed_at: string | null; output?: { motives: (Motive | ReaderMotive)[] } | null };
 
 /** The studies a reader of the deliverables can open: the finished ones, in the order they came (newest first). */
 export function signalFinishedStudiesV1<T extends { status: string }>(studies: readonly T[]): T[] {
@@ -67,8 +68,8 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
         : shown.failed || !shown.study?.output ? <p className="signal-v2-error" role="alert">{t("unavailable")}</p>
         : <div className="signal-v2-listening__edit">
           <p className="signal-v2-listening__note">{t("directional")}</p>
-          {[...shown.study.output.motives].sort((a, b) => b.mentions - a.mentions).map(motive => {
-            const lean = signalStudyMotiveLeanV1(motive);
+          {[...shown.study.output.motives].sort((a, b) => "mentions" in a && "mentions" in b ? b.mentions - a.mentions : 0).map(motive => {
+            const lean = "lean" in motive ? motive.lean : signalStudyMotiveLeanV1(motive);
             return <details key={motive.motive_key}>
               <summary>{motive.wording[language].name}</summary>
               <p className="signal-v2-listening__note">{[labels(`layer.${motive.layer}`), labels(`permission.${motive.permission}`), lean ? t(`lean.${lean}`) : null]

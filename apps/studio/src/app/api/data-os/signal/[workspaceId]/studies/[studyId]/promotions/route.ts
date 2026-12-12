@@ -1,5 +1,5 @@
 import { promoteSignalStudyMotivesV1 } from "@noisia/db";
-import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
+import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { studyPromotionInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../../topics/_lib";
@@ -13,6 +13,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   if (!isSignalListeningEnabled()) return topicResponse({ error: "listening_not_enabled" }, 404);
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "studies_forbidden" }, 403);
   try {
     const input = studyPromotionInputSchemaV1.parse(await request.json());
     return topicResponse({ contract_version: "signal-study-promotion-v1", ...await promoteSignalStudyMotivesV1({ database: pool, workspace_id: workspaceId,
