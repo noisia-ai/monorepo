@@ -76,12 +76,12 @@ test("a study that shows the publication counts it, a study of position asks fou
 
 test("the study says its quote once, before its questions are asked, and waits for nobody", () => {
   const job = readFileSync(new URL("../../services/workers/src/workers/signal-study-job.ts", import.meta.url), "utf8");
-  const quoted = job.indexOf('await advanceSignalStudyV1(database, study, "created", { quote: await quoteSignalStudyAxesV1(database, study) });');
+  const quoted = job.indexOf('await advanceSignalStudyV1(database, study, "created", { quote: await timedSignalStudyStepV1(study.id, "quote of the first pass", () => quoteSignalStudyAxesV1(database, study),');
   const asked = job.indexOf('if (await jevPass(database, study, "study_axes_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";');
   assert.ok(quoted > 0 && asked > quoted, "the figure is kept before the pass is requested");
   assert.match(job.slice(quoted - 80, quoted), /if \(study\.state\.quote === undefined\) \{\s+$/u);
   // Nothing between the two stops the study or asks a person anything.
-  assert.match(job.slice(quoted, asked), /^[^\n]*\n\s+return "continue";\n\s+\}\n\s+$/u);
+  assert.match(job.slice(quoted, asked), /^[^\n]*\n[^\n]*\n\s+return "continue";\n\s+\}\n\s+$/u);
 });
 
 test("the list of studies carries each one's quote and what the brand's last finished study cost, read as kept", async () => {

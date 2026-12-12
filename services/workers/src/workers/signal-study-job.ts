@@ -92,6 +92,24 @@ export async function runSignalStudyPassV1(database: Database, study: SignalStud
 }
 const jevPass = runSignalStudyPassV1;
 /**
+ * Runs one step of a study and says in the worker's log what it was and how long it took, with a count when the step
+ * has one. Working out the cut of a large brand takes minutes before anything is asked, and it left no trace: a study
+ * that was only slow could not be told from one that was stuck. The line carries the id of the study, the name of the
+ * step and numbers: no text of a mention and no name.
+ */
+export async function timedSignalStudyStepV1<T>(study_id: string, name: string, work: () => Promise<T>,
+  options: { counted?: (value: T) => number | null | undefined; quiet_under_ms?: number; log?: Pick<Console, "log" | "warn">; now?: () => number } = {}): Promise<T> {
+  const now = options.now ?? Date.now, log = options.log ?? console, started = now();
+  try {
+    const value = await work(), ms = now() - started, counted = options.counted?.(value);
+    if (ms >= (options.quiet_under_ms ?? 0)) log.log(`[study] ${study_id} ${name}: ${ms} ms${typeof counted === "number" ? `, ${counted}` : ""}`);
+    return value;
+  } catch (error) {
+    log.warn(`[study] ${study_id} ${name}: stopped after ${now() - started} ms`);
+    throw error;
+  }
+}
+/**
  * The code a study ends with when a step of its own stops on an error it did not raise: the cause when the database or
  * the model's provider gave it, so the study says what stopped it and can go on once that is well again. Anything else
  * keeps the general code.
@@ -128,7 +146,8 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
   const system = (part: keyof typeof template.editorial) => `${template.editorial.base}\n\n${template.editorial[part]}`;
 
   // A study that counts on the base of the category fixes it before anything reads its cut, and keeps it until it ends.
-  await fixSignalStudyBaseV1(database, study);
+  // Asked on every turn and answered at once when the base is already fixed: only the turn that fixes it is worth a line.
+  await timedSignalStudyStepV1(study.id, "cut: base of the category", () => fixSignalStudyBaseV1(database, study), { quiet_under_ms: 1000 });
 
   if (study.step === "created") {
     // A scoped cut is worked out first and kept with the study; one that uses the brand's lexicon over private people
@@ -137,18 +156,19 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     if (signalStudyCutIsScopedV1(study.cut) && state.lexicon_matched === undefined) {
       const heartbeat = () => renewSignalStudyV1(database, study);
       if (state.scope_lexicon === undefined) {
-        const scope_lexicon = await matchSignalStudyScopeLexiconV1(database, study, heartbeat);
+        const scope_lexicon = await timedSignalStudyStepV1(study.id, "cut: lexicon", () => matchSignalStudyScopeLexiconV1(database, study, heartbeat), { counted: matched => matched });
         await advanceSignalStudyV1(database, study, "created", study.cut.or_category_topic || study.cut.or_parent_names_category
           ? { scope_lexicon } : { scope_lexicon, lexicon_matched: scope_lexicon });
         return "continue";
       }
       if (study.cut.or_parent_names_category && state.scope_parent === undefined) {
-        const scope_parent = { added: await matchSignalStudyParentV1(database, study, heartbeat) - state.scope_lexicon };
+        const scope_parent = { added: await timedSignalStudyStepV1(study.id, "cut: comments under publications that name the category",
+          () => matchSignalStudyParentV1(database, study, heartbeat), { counted: matched => matched - state.scope_lexicon! }) - state.scope_lexicon };
         await advanceSignalStudyV1(database, study, "created", study.cut.or_category_topic ? { scope_parent } : { scope_parent, lexicon_matched: state.scope_lexicon + scope_parent.added });
         return "continue";
       }
       const before = state.scope_lexicon + (state.scope_parent?.added ?? 0);
-      const topics = await matchSignalStudyCategoryTopicsV1(database, study, heartbeat);
+      const topics = await timedSignalStudyStepV1(study.id, "cut: topics of the category", () => matchSignalStudyCategoryTopicsV1(database, study, heartbeat), { counted: found => found.matched });
       await advanceSignalStudyV1(database, study, "created", { lexicon_matched: topics.matched,
         category_topics: topics.source && { ...topics.source, added: topics.matched - before } });
       return "continue";
@@ -156,7 +176,8 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     // Last, what the reviewed map places only in topics outside the brand's subject leaves the study's list. Once: a
     // restart finds it done and takes nothing more out.
     if (study.cut.without_outside_topics && state.scope_outside === undefined) {
-      const outside = await leaveSignalStudyOutsideTopicsV1(database, study, () => renewSignalStudyV1(database, study));
+      const outside = await timedSignalStudyStepV1(study.id, "cut: outside the brand's subject", () => leaveSignalStudyOutsideTopicsV1(database, study, () => renewSignalStudyV1(database, study)),
+        { counted: left => left.matched });
       await advanceSignalStudyV1(database, study, "created", { scope_outside: outside.source, lexicon_matched: outside.matched });
       return "continue";
     }
@@ -165,7 +186,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     // the market is probably not the brand's: the study stops there, before the classifier is paid, and says so.
     const market = signalStudyCutMarketV1(study.cut);
     if (market && study.state.market_pages === undefined) {
-      const provider = (await countSignalStudyMarketProviderV1(database, study))!;
+      const provider = (await timedSignalStudyStepV1(study.id, "cut: market, as the provider places it", () => countSignalStudyMarketProviderV1(database, study), { counted: found => found?.placed }))!;
       if (signalStudyMarketStopsV1(market, provider)) {
         await finishSignalStudyV1(database, study, { status: "failed", error_code: "study_market_mismatch", output: { error: { code: "study_market_mismatch",
           message: `${provider.elsewhere} of the ${provider.placed} posts the provider places are outside ${market.names.join(", ")}. Are the brand's countries configured right?`,
@@ -173,7 +194,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
           countries: market.countries, provider } } });
         return "done";
       }
-      const placed = (await placeSignalStudyMarketPagesV1(database, study))!;
+      const placed = (await timedSignalStudyStepV1(study.id, "cut: market, by page", () => placeSignalStudyMarketPagesV1(database, study)))!;
       // Countries the request named are not doubted: the study goes on, and its receipt says the market was confirmed.
       await advanceSignalStudyV1(database, study, "created", { market_pages: placed.pages, market_placement: placed.placement, market_provider: provider,
         ...(signalStudyMarketMismatchV1(market, provider) && market.source === "request" ? { market_confirmed: true } : {}) });
@@ -186,14 +207,16 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     const next = (market_pass: boolean) => signalStudyBeforeAxesV1(market, { market_pass, local_placed: study.state.market_local !== undefined });
     if (next(false) === "ask_market" && await jevPass(database, study, "study_market_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
     if (next(true) === "place_local") {
-      await advanceSignalStudyV1(database, study, "created", { market_local: await placeSignalStudyMarketLocalV1(database, study, () => renewSignalStudyV1(database, study)) });
+      await advanceSignalStudyV1(database, study, "created", { market_local: await timedSignalStudyStepV1(study.id, "cut: market, by local sign",
+        () => placeSignalStudyMarketLocalV1(database, study, () => renewSignalStudyV1(database, study))) });
       return "continue";
     }
     // The cut is what it will be. Before the study asks its questions it says what asking them costs on that cut, and
     // goes on: nobody is waited for, the figure shows in the study's row, and a person who reads it can stop the study.
     // Said once: a study that goes on later keeps the figure it started with.
     if (study.state.quote === undefined) {
-      await advanceSignalStudyV1(database, study, "created", { quote: await quoteSignalStudyAxesV1(database, study) });
+      await advanceSignalStudyV1(database, study, "created", { quote: await timedSignalStudyStepV1(study.id, "quote of the first pass", () => quoteSignalStudyAxesV1(database, study),
+        { counted: quote => quote.cut_mentions }) });
       return "continue";
     }
     if (await jevPass(database, study, "study_axes_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
