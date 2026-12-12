@@ -80,7 +80,8 @@ test("the state a row is computed from covers what the page depends on", () => {
   assert.ok(state.includes("await client.query<{ events: number; last: string | null }>(SIGNAL_MONITORING_MENTION_DECISIONS_SQL_V1, [args.workspace_id])"));
   assert.ok(state.includes("focus_rule: SIGNAL_MENTION_FOCUS_RULE_V1, ...(decided.events ? { mention_decisions: decided } : {}) });"));
   // The labels kept per mention, and the answers there are to the two questions of a brand of position.
-  assert.ok(state.includes("FROM signal_mass_labeling_attribute_states WHERE map_id=$1::uuid"));
+  // By what they are read from and when they last changed: a read that wrote no row is no change, and moves no view.
+  assert.ok(state.includes("SELECT state.sources_digest,${SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1}::text changed_at FROM signal_mass_labeling_attribute_states state WHERE state.map_id=$1::uuid"));
   assert.ok(state.includes("SELECT count(*)::int answers,max(created_at)::text last FROM signal_listening_answers WHERE workspace_id=$1::uuid AND question_id=ANY($2::bigint[])"));
   // No reader is part of it: the same row serves every reader the server lets in.
   assert.equal(state.includes("actor"), false);
@@ -109,7 +110,7 @@ test("the worker looks at a brand when something its page is computed from is ne
   // What moves the page: the topics selected, the brand's settings, how its subject is talked about, a pass that ended, the labels kept per mention.
   for (const part of ["selection.selected_at", "workspace.updated_at", "COALESCE(stance.updated_at,'-infinity')",
     "SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id",
-    "SELECT state.refreshed_at FROM signal_mass_labeling_attribute_states state WHERE state.map_id=selection.map_id",
+    "SELECT COALESCE((to_jsonb(state)->>'changed_at')::timestamptz,state.refreshed_at) FROM signal_mass_labeling_attribute_states state WHERE state.map_id=selection.map_id",
     // A study that ended moves the page too: it was the one thing that left a view behind with nothing saying so.
     "SELECT max(study.updated_at) FROM signal_studies study WHERE study.workspace_id=selection.workspace_id",
     // And a mention a person took out or put back.

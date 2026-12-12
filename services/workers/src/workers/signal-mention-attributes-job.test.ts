@@ -5,7 +5,7 @@ import { SIGNAL_MENTION_ATTRIBUTES_RETRY_MS_V1, SIGNAL_MENTION_ATTRIBUTES_TURN_V
 const database = (ready: boolean) => ({ query: async () => ({ rows: [{ ready }] }) }) as never;
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 const map = (n: number) => ({ workspace_id: "w", map_id: `map-${n}` });
-const done = (map_id: string) => ({ map_id, mentions: 10, written: 3, sources_digest: "sha256:0", refreshed_at: "now" });
+const done = (map_id: string) => ({ map_id, mentions: 10, written: 3, sources_digest: "sha256:0", refreshed_at: "now", changed: true });
 
 test("the worker refreshes the maps whose kept attributes are behind, a few each turn, until none is", async () => {
   const behind = [map(1), map(2)], refreshed: string[] = [];

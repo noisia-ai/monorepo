@@ -3,22 +3,24 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { signalMentionAttributeParamsV1, signalMentionAttributesSqlV1, type SignalMentionAttributeSourcesV1 } from "./signal-mention-attributes";
 import { findSignalMentionAttributesBehindV1, loadSignalMentionAttributeStateV1, refreshSignalMentionAttributesV1, SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1,
-  SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, signalMentionAttributesBehindSqlV1, signalMentionAttributeSourcesDigestV1,
+  SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1, SIGNAL_MENTION_ATTRIBUTES_CHANGED_COLUMN_SQL_V1, SIGNAL_MENTION_ATTRIBUTES_CHANGED_SQL_V1, SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, signalMentionAttributesBehindSqlV1, signalMentionAttributeSourcesDigestV1,
   signalMentionKeptFilterJoinSqlV1 } from "./signal-mention-attributes-store";
 
 const workspace = "00000000-0000-4000-8000-000000000002", map = "00000000-0000-4000-8000-000000000003", study = "00000000-0000-4000-8000-000000000009";
 const sources: SignalMentionAttributeSourcesV1 = { workspace_id: workspace, map_id: map, market: { key: "market", question_id: 41, countries: { mexico: "MX" } },
   pages: { "x.com/somebody": "MX" }, pages_study_id: study, focus_question_id: 52, focus_leaving: [], focus_lines: null };
 type Call = { sql: string; params: unknown[] };
-function fake(options: { map?: boolean } = {}) {
+function fake(options: { map?: boolean; before?: { sources_digest: string; refreshed_at: string }; written?: number; column?: boolean } = {}) {
   const calls: Call[] = [];
   const query = async (sql: string, params: unknown[] = []) => {
     calls.push({ sql, params });
     if (sql.startsWith("SELECT 1 FROM signal_mass_labeling_maps")) return { rows: options.map === false ? [] : [{}] };
-    if (sql === SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1) return { rows: [{ mentions: 100, written: 12 }] };
+    if (sql === SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1) return { rows: [{ mentions: 100, written: options.written ?? 12 }] };
     if (sql.startsWith("SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes")) return { rows: [
       { country: "MX", country_source: "brand", category_focus: "about", mentions: 60 }, { country: null, country_source: null, category_focus: "undetermined", mentions: 40 }] };
     if (sql.startsWith("INSERT INTO signal_mass_labeling_attribute_states")) return { rows: [{ refreshed_at: "2026-12-11 05:00:00+00" }] };
+    if (sql.startsWith("SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states")) return { rows: options.before ? [options.before] : [] };
+    if (sql === SIGNAL_MENTION_ATTRIBUTES_CHANGED_COLUMN_SQL_V1) return { rows: [{ there: options.column !== false }] };
     return { rows: [] };
   };
   return { calls, database: { query, connect: async () => ({ query, release: () => undefined }) } as never };
@@ -27,10 +29,11 @@ function fake(options: { map?: boolean } = {}) {
 test("the attributes of a map are kept by reading them as the reader would, all of them or none, one refresh at a time", async () => {
   const db = fake();
   const done = await refreshSignalMentionAttributesV1({ database: db.database, workspace_id: workspace, map_id: map, parts: { sources: async () => sources } });
-  assert.deepEqual(done, { map_id: map, mentions: 100, written: 12, sources_digest: signalMentionAttributeSourcesDigestV1(sources), refreshed_at: "2026-12-11 05:00:00+00" });
+  assert.deepEqual(done, { map_id: map, mentions: 100, written: 12, sources_digest: signalMentionAttributeSourcesDigestV1(sources), refreshed_at: "2026-12-11 05:00:00+00", changed: true });
   const steps = ["BEGIN", "SET LOCAL search_path=", "SET LOCAL statement_timeout='5min'", "SELECT pg_advisory_xact_lock(hashtextextended('mfp-mention-attributes:'||$1,0))",
     "SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 AND id=$2", "WITH fresh AS MATERIALIZED (", "SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes",
-    "INSERT INTO signal_mass_labeling_attribute_states", "COMMIT"];
+    "SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states WHERE map_id=$1",
+    "INSERT INTO signal_mass_labeling_attribute_states", "SELECT EXISTS(SELECT 1 FROM information_schema.columns", "UPDATE signal_mass_labeling_attribute_states", "COMMIT"];
   assert.equal(db.calls.length, steps.length);
   steps.forEach((step, index) => assert.ok(db.calls[index]!.sql.startsWith(step), `step ${index}: ${step}`));
   assert.deepEqual(db.calls[3]!.params, [map], "one refresh at a time per map");
@@ -44,6 +47,38 @@ test("the attributes of a map are kept by reading them as the reader would, all 
   // Written at the moment the read began: whatever changes after it leaves them behind again.
   assert.match(state.sql, /VALUES\(\$1,\$2,\$3,\$4,\$5,\$6::jsonb,\$7::jsonb,\$8::jsonb,\$9,now\(\)\)/u);
   assert.match(state.sql, /ON CONFLICT \(map_id\) DO UPDATE SET sources_digest=EXCLUDED\.sources_digest/u);
+});
+
+test("a read that writes no row is no change, and the state says when what is kept last changed", async () => {
+  const digest = signalMentionAttributeSourcesDigestV1(sources), earlier = { sources_digest: digest, refreshed_at: "2026-12-10 09:00:00+00" };
+  const moved = (db: ReturnType<typeof fake>) => db.calls.find(call => call.sql === SIGNAL_MENTION_ATTRIBUTES_CHANGED_SQL_V1)?.params;
+  const refresh = (db: ReturnType<typeof fake>) => refreshSignalMentionAttributesV1({ database: db.database, workspace_id: workspace, map_id: map, parts: { sources: async () => sources } });
+  // Read again from the same sources, and no row said anything else: nothing changed, and what was said before stands
+  // (or, the first time the table can say it, the moment of the read before this one).
+  const same = fake({ before: earlier, written: 0 });
+  assert.equal((await refresh(same)).changed, false);
+  assert.deepEqual(moved(same), [map, false, "2026-12-10 09:00:00+00"]);
+  // A row was written, or the sources are others, or nothing was kept before: it changed, at the moment of this read.
+  const wrote = fake({ before: earlier, written: 3 });
+  assert.equal((await refresh(wrote)).changed, true);
+  assert.deepEqual(moved(wrote), [map, true, "2026-12-10 09:00:00+00"]);
+  const others = fake({ before: { ...earlier, sources_digest: "sha256:other" }, written: 0 });
+  assert.equal((await refresh(others)).changed, true);
+  const first = fake({ written: 0 });
+  assert.equal((await refresh(first)).changed, true);
+  assert.deepEqual(moved(first), [map, true, null]);
+  assert.equal(SIGNAL_MENTION_ATTRIBUTES_CHANGED_SQL_V1.replace(/\s+/gu, " "), "UPDATE signal_mass_labeling_attribute_states "
+    + "SET changed_at=CASE WHEN $2::boolean THEN refreshed_at ELSE COALESCE(changed_at,$3::timestamptz,refreshed_at) END WHERE map_id=$1");
+  // Before the table can say it (the migration is not applied yet), the read does what it did and writes no such thing.
+  const before = fake({ before: earlier, written: 0, column: false });
+  assert.equal((await refresh(before)).changed, false);
+  assert.equal(moved(before), undefined);
+  // Whoever reads it reads the same whether or not the column is there: what the table says, else when it was last read.
+  assert.equal(SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1, "COALESCE((to_jsonb(state)->>'changed_at')::timestamptz,state.refreshed_at)");
+  const migration = readFileSync(new URL("./migrations/0310_signal_mass_labeling_attribute_states_changed.sql", import.meta.url), "utf8").replace(/--.*$/gmu, "");
+  assert.match(migration, /ALTER TABLE signal_mass_labeling_attribute_states ADD COLUMN IF NOT EXISTS changed_at timestamptz;/u);
+  assert.match(migration, /ALTER TABLE signal_mass_labeling_attribute_states ADD COLUMN IF NOT EXISTS focus_base jsonb;/u);
+  assert.equal(/CREATE TABLE|DROP |NOT NULL/u.test(migration), false, "additive: two columns that may be null, and nothing else");
 });
 
 test("a map that is not the workspace's is not written, and nothing is left half done", async () => {
