@@ -5,8 +5,8 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 
-import { setSignalMentionAttributeParamsV1, signalAttributeFilterShownV1, signalCountryChoiceV1, signalFocusChoiceV1,
-  signalMentionCountryChoicesV1 } from "../../components/signal-v2/signal-mention-attribute-choice";
+import { setSignalMentionAttributeParamsV1, signalAttributeFilterShownV1, signalBrandCountryCodesV1, signalCountryChoiceV1, signalFocusChoiceV1,
+  signalMentionCountryChoicesV1, signalMentionCountryGroupsV1 } from "../../components/signal-v2/signal-mention-attribute-choice";
 import esMessages from "../../../messages/es-MX.json";
 import enMessages from "../../../messages/en-US.json";
 
@@ -84,4 +84,28 @@ test("while the page reads a choice, the control keeps the choice and says it is
   assert.match(source, /\{shown\.applying \? <small role="status">\{t\("applying"\)\}<\/small> : null\}/u);
   assert.match(esMessages.SignalV2.attributeFilters.applying, /Aplicando el filtro.*cerca de un minuto/u);
   assert.match(enMessages.SignalV2.attributeFilters.applying, /Applying the filter.*about a minute/u);
+});
+
+test("the brand's own markets are offered first, and only the ones the map places mentions in", async () => {
+  const available = ["US", "MX", "ES", "CO", "BR", ""];
+  // In the brand's order, not the map's; a market with no mentions placed is not offered.
+  assert.deepEqual(signalMentionCountryGroupsV1(available, "", ["MX", "BR", "CL"]), { brand: ["MX", "BR"], rest: ["US", "ES", "CO", "none"] });
+  // The country already chosen stays in its own control, in the group it belongs to.
+  assert.deepEqual(signalMentionCountryGroupsV1(["US"], "CL", ["MX", "CL"]), { brand: ["CL"], rest: ["US"] });
+  assert.deepEqual(signalMentionCountryGroupsV1(["US"], "AR", ["MX"]), { brand: [], rest: ["US", "AR"] });
+  // A brand without markets, or with none placed, has one list as before.
+  assert.deepEqual(signalMentionCountryGroupsV1(available, "", []), { brand: [], rest: signalMentionCountryChoicesV1(available, "") });
+  assert.deepEqual(signalBrandCountryCodesV1(["mx", " BR ", "MX", "Mexico", "", null, 3, "cl"]), ["MX", "BR", "CL"]);
+  assert.deepEqual(signalBrandCountryCodesV1([]), []);
+
+  const source = await readFile(new URL("../../components/signal-v2/SignalMentionAttributeFilters.tsx", import.meta.url), "utf8");
+  assert.match(source, /\{countries\.brand\.length \? <><optgroup label=\{t\("brandMarkets"\)\}>\{countries\.brand\.map\(option\)\}<\/optgroup>/u);
+  assert.match(source, /<optgroup label=\{t\("otherCountries"\)\}>\{countries\.rest\.map\(option\)\}<\/optgroup><\/> : countries\.rest\.map\(option\)\}/u);
+  const route = await readFile(new URL("../../app/api/data-os/signal/[workspaceId]/mentions/attributes/route.ts", import.meta.url), "utf8");
+  // The markets are read only after the options, which is where the reader's right to the workspace is checked.
+  assert.ok(route.indexOf("loadSignalWorkspaceMentionAttributeOptionsV1({") < route.indexOf("brand.countries::text[]"));
+  assert.match(route, /const brand = options \? \(await pool\.query/u);
+  assert.match(route, /return topicResponse\(\{ options, brand_countries: signalBrandCountryCodesV1\(brand\) \}\);/u);
+  assert.equal(typeof esMessages.SignalV2.attributeFilters.brandMarkets, "string");
+  assert.equal(typeof enMessages.SignalV2.attributeFilters.otherCountries, "string");
 });

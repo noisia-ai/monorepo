@@ -670,7 +670,7 @@
       "highlights": "There are no highlighted conversations for this period yet. You can explore the mentions."
     },
     "finishedStudies": { "title": "Studies", "help": "Open a study to read its motives, with their definition and the quotes that hold them.", "empty": "There are no finished studies for this brand yet.", "loading": "Loading the studies…", "loadingStudy": "Loading the study…", "unavailable": "It could not be opened. Try again in a moment.", "directional": "Directional reading: it points to where to look.", "lean": { "trigger": "More trigger than barrier", "barrier": "More barrier than trigger" } },
-    "attributeFilters": { "applying": "Applying the filter… With many mentions it takes about a minute.", "countryLabel": "Country", "allCountries": "All countries", "noCountry": "No country", "focusLabel": "Relevance", "focus": { "default": "About the category", "all": "Everything, in passing too", "about": "Only confirmed as about it", "passing": "Only in passing", "other_sense": "Only in another sense", "undetermined": "Only undetermined" }, "focusDefaultHelp": "By default, mentions that only name the category in passing or in another sense are not shown.", "focusNotAsked": "Relevance has not been calculated for this brand yet: for now every mention counts as undetermined and is shown.", "behind": "The country and the relevance of the mentions are being brought up to date; in a moment they will reflect the latest." },
+    "attributeFilters": { "brandMarkets": "The brand's markets", "otherCountries": "Other countries", "applying": "Applying the filter… With many mentions it takes about a minute.", "countryLabel": "Country", "allCountries": "All countries", "noCountry": "No country", "focusLabel": "Relevance", "focus": { "default": "About the category", "all": "Everything, in passing too", "about": "Only confirmed as about it", "passing": "Only in passing", "other_sense": "Only in another sense", "undetermined": "Only undetermined" }, "focusDefaultHelp": "By default, mentions that only name the category in passing or in another sense are not shown.", "focusNotAsked": "Relevance has not been calculated for this brand yet: for now every mention counts as undetermined and is shown.", "behind": "The country and the relevance of the mentions are being brought up to date; in a moment they will reflect the latest." },
     "workspaceTopics": {
       "selectedInterests": "Selected interests",
       "corpusOriginal": "Corpus original ({language})",
@@ -5118,6 +5118,7 @@
       "themeInside": "Bring the whole theme back",
       "topicOutside": "Leave this topic outside the subject",
       "topicInside": "Bring this topic back to the subject",
+      "leftOutByPerson": "{count, plural, one {# of them was left outside the subject by a person.} other {# of them were left outside the subject by a person.}}",
       "outByPerson": "outside the subject, marked by a person",
       "outByLoop": "outside the subject, as the loop read it",
       "scopeWhy": "Reason: {reason}",
@@ -5241,6 +5242,7 @@
     "form": {
       "title": "New Triggers & Barriers study",
       "brief": "Starts from a brief",
+      "fromBrief": "The empty fields were filled with what the brief says. Check them before creating the study.",
       "briefNone": "No brief",
       "briefOption": "{title} · revision {revision}",
       "briefOptionDraft": "{title} · revision {revision} · not approved",
