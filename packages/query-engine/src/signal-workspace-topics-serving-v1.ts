@@ -41,7 +41,9 @@ export type SignalWorkspaceTopicsOverviewV1 = {
   membership_population?: { relevant: number; unrelated: number; spam: number; unknown: number; without_concept: number };
   interpretation_coverage: { interpreted_unit_count: number; expected_unit_count: number; complete: boolean } | null;
   population_segments?: {all: number; conversation: number; advertising: number; hashtags: number};
-  consumer_indicators?: {eligible: number; category_matched?: number; category_excluded?: number; processed: number; trigger: number; barrier: number; none: number; intermediate: number; unresolved: number};
+  /** `mixed` only for a brand whose subject is a matter of position: the mentions that support it and oppose it at once.
+   * There trigger is support and barrier is opposition, read from the brand's two questions of position. */
+  consumer_indicators?: {eligible: number; category_matched?: number; category_excluded?: number; processed: number; trigger: number; barrier: number; mixed?: number; none: number; intermediate: number; unresolved: number};
   quality: "not_calibrated";
   terms: Array<{
     term_key: string;

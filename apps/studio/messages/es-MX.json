@@ -692,6 +692,8 @@
         "processed": "Revisados",
         "trigger": "Motivadores",
         "barrier": "Barreras",
+        "mixed": "Ambos a la vez",
+        "position": { "title": "Posturas a favor y en contra", "trigger": "A favor", "barrier": "En contra", "triggerExamples": "Ver ejemplos a favor", "barrierExamples": "Ver ejemplos en contra" },
         "none": "Ninguno",
         "intermediate": "Intermedios",
         "unresolved": "Pendientes"

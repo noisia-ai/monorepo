@@ -694,6 +694,8 @@
         "processed": "Reviewed",
         "trigger": "Motivators",
         "barrier": "Barriers",
+        "mixed": "Both at once",
+        "position": { "title": "Positions for and against", "trigger": "In favor", "barrier": "Against", "triggerExamples": "See examples in favor", "barrierExamples": "See examples against" },
         "none": "Neither",
         "intermediate": "Intermediate",
         "unresolved": "Pending"

@@ -10,7 +10,8 @@ import { inspectFacetContextChangeV1 } from "./signal-mention-facets";
 import { createHash } from "node:crypto";
 import { SIGNAL_MENTION_CATEGORY_FOCUS_V1, type SignalMentionCategoryFocusV1 } from "./signal-mention-attributes";
 import { loadSignalMentionAttributeStateV1, signalMentionKeptConditionSqlV1 } from "./signal-mention-attributes-store";
-import { rankSignalLexiconEvidenceV1 } from "@noisia/query-engine";
+import { compileSignalPositionListeningV1, rankSignalLexiconEvidenceV1, signalStudyPositionDirectionSqlV1, SIGNAL_POSITION_DIRECTION_V1 } from "@noisia/query-engine";
+import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import type { Pool, PoolClient } from "pg";
 import {
   signalTopicDefinitionSchemaV1,
@@ -102,6 +103,8 @@ type Context = { generation: Generation | null; topics: CatalogTerm[]; selection
   new_data_pending?: boolean;
   native: boolean; consolidated: boolean; consolidation_revision_id?: string; imported?: ImportedPopulation;
   facet_enabled?: boolean;
+  /** The brand's subject is a matter of position: the ids of its two questions (0 before they were ever asked) and their one line. */
+  mass_position?: { support: number; opposition: number; line: number };
   mass_product?:boolean; mass_consumer_category_current?:boolean; mass_interest_keys?: Set<string>; mass_r13_state?: unknown; mass_study_policy?: MassLabelingStudyPolicyV1;
   /** Private proof produced only after context() in the same RR transaction. */
   checked_projection_source?: { generation_id: string; current: boolean };
@@ -388,6 +391,7 @@ async function context(client: PoolClient, args: Args): Promise<Context> {
       WHERE mass.workspace_id=$1 AND mass.map_id=$2`,[args.workspace_id,mass.map.id])).rows[0];
     const firstPolicy=(await client.query<{category:string}>("SELECT category FROM signal_mass_labeling_study_policies WHERE workspace_id=$1 ORDER BY revision LIMIT 1",[args.workspace_id])).rows[0];
     const sourceCategory=productRun?.product?productRun.category:firstPolicy?.category??studyPolicy.category;
+    const massPosition = await positionRead(client, args.workspace_id, studyPolicy.category);
     const r13State = (await client.query(`SELECT count(*)::int reviewed,max(created_at)::text last_reviewed
       FROM signal_mass_labeling_r13_results WHERE workspace_id=$1 AND map_id=$2`,[args.workspace_id,mass.map.id])).rows[0];
     const catalog = [...mass.map.catalog,...interests.map(i => ({topic_key:i.interest_key,name:i.name,definition:i.definition,
@@ -405,6 +409,7 @@ async function context(client: PoolClient, args: Args): Promise<Context> {
       native:true,consolidated:false,concept_membership:true,membership_concept_keys:new Set(topics.map(topic=>topic.term_key)),
       membership_run_id:mass.run_id,membership_state_digest:mass.state_digest,mass_labeling:mass.map,
       mass_interest_keys:new Set(interests.map(i=>i.interest_key)),mass_r13_state:{...r13State,study_interests:studyInterestState},mass_study_policy:studyPolicy,mass_product:productRun?.product??false,mass_consumer_category_current:sourceCategory===studyPolicy.category,
+      ...(massPosition?{mass_position:massPosition}:{}),
       imported:{receipt_digest:mass.map.map_digest,input_revision:mass.map.input_revision},facet_enabled:false};
   }
   const base = await signalWorkspaceFeatureEnabledV1({queryable:client,workspace_id:args.workspace_id,feature:"concept_membership"})
@@ -858,12 +863,50 @@ function populationParams(args: Args, ctx: Context) {
 /** Evidence uses the same immutable scope inputs without recomputing counts. */
 /** The population statement as it is sent. Exported so its text and the numbering of its parameters are tested. */
 export const signalWorkspacePopulationSqlV1 = populationSql;
+/**
+ * How a brand of position is read, or null for a brand of consumers. The two questions are the ones the pass of
+ * position asks with the brand's category today: after a change of category they are other questions, with no answers
+ * yet, and the screens say so instead of showing answers about another category.
+ */
+async function positionRead(client: PoolClient, workspace_id: string, category: string): Promise<Context["mass_position"] | null> {
+  if ((await readSignalStudyStanceV1(client, workspace_id)).stance_kind !== "position" || !category.trim()) return null;
+  const asked = compileSignalPositionListeningV1("jev-1.13.0", category);
+  const ids = new Map((await client.query<{ id: string; question_digest: string }>(`SELECT id::text,question_digest FROM signal_listening_questions
+    WHERE workspace_id=$1 AND question_digest=ANY($2::text[])`, [workspace_id, [asked.support.question_digest, asked.opposition.question_digest]])).rows
+    .map(row => [row.question_digest, Number(row.id)]));
+  return { support: ids.get(asked.support.question_digest) ?? 0, opposition: ids.get(asked.opposition.question_digest) ?? 0, line: SIGNAL_POSITION_DIRECTION_V1.line };
+}
+/**
+ * The answer the screens read trigger and barrier from, for a mention under the alias `root`, with the joins it needs
+ * and the two comparisons that read it.
+ *
+ * A brand of consumers: the mass classifier's answer, counted above 0.7, exactly as before. A brand of position: the
+ * same shape worked out from its two answers of support and opposition for what the mention reads on this map. Support
+ * alone is a trigger, opposition alone a barrier, both mixed, neither none; a yes counts at the line of the two
+ * questions. `none` is sure from the same line (neither side above one minus it); between the two the mention is
+ * intermediate. A mention without the two answers is unresolved: the classifier's answer for consumers is never shown
+ * for it.
+ */
+export function signalConsumerAnswerSqlV1(ctx: Pick<Context, "mass_position" | "mass_product" | "mass_consumer_category_current">, root: string): { answer: string; joins: string; over: string; under: string } {
+  const position = ctx.mass_position;
+  if (!position) return { answer: `COALESCE(${ctx.mass_consumer_category_current?"review.trigger_barrier":"NULL::jsonb"},${ctx.mass_product&&ctx.mass_consumer_category_current?"prior.probabilities->'trigger_barrier'":"NULL::jsonb"})`, joins: "", over: ">0.7", under: "<=0.7" };
+  if (![position.support, position.opposition].every(id => Number.isSafeInteger(id) && id >= 0)) throw new Error("workspace_topics_position_invalid");
+  const read = signalStudyPositionDirectionSqlV1(position.line), highest = "GREATEST(support.probability,opposition.probability)";
+  return { answer: `(CASE WHEN support.root_id IS NULL OR opposition.root_id IS NULL THEN NULL ELSE jsonb_build_object('choice',${read.choice},'probabilities',jsonb_build_object(`
+      + `'trigger',support.probability,'barrier',opposition.probability,'mixed',LEAST(support.probability,opposition.probability),'none',1-${highest}::numeric)) END)`,
+    joins: ` LEFT JOIN signal_mass_labeling_items read_item ON read_item.workspace_id=$1::uuid AND read_item.map_id=$2::uuid AND read_item.root_id=${root}.root_id`
+      + ` LEFT JOIN signal_listening_answers support ON support.question_id=${position.support} AND support.root_id=${root}.root_id AND support.workspace_id=$1::uuid AND support.input_sha=decode(substr(read_item.input_digest,8),'hex')`
+      + ` LEFT JOIN signal_listening_answers opposition ON opposition.question_id=${position.opposition} AND opposition.root_id=${root}.root_id AND opposition.workspace_id=$1::uuid AND opposition.input_sha=support.input_sha`,
+    over: `>=${position.line}`, under: `<${position.line}` };
+}
 function massScopeDigest(args: Args, ctx: Context, rights: string) {
   return hash({ contract_version: "mass-labeling-evidence-sample-v1", workspace: args.workspace_id,
     actor: args.actor_user_id, current: ctx.is_current, selection: ctx.selection,
     imported: ctx.imported, mass_r13_state: ctx.mass_r13_state, mass_study_policy: ctx.mass_study_policy,
     topics: displayedTopics(ctx,args.include_unselected), filters: ctx.filters, rights,
-    membership_state: ctx.membership_state_digest, membership_run: ctx.membership_run_id });
+    membership_state: ctx.membership_state_digest, membership_run: ctx.membership_run_id,
+    // Only a brand of position adds to it: the scope of a brand of consumers is the one it was.
+    ...(ctx.mass_position ? { mass_position: ctx.mass_position } : {}) });
 }
 async function massEvidenceScope(client: PoolClient, args: Args, ctx: Context) {
   const rights=(await client.query<{digest:string}>(`${populationSql(true)}
@@ -885,6 +928,7 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
   if (interestOnly) params.push(ctx.defined_interests!.map(item => item.generation_id));
   if(ctx.mass_labeling)params.push(ctx.mass_study_policy?.revision??0);
   if(monitoring)params.push(ctx.is_current);
+  const consumer = signalConsumerAnswerSqlV1(ctx, "eligible");
   // The mass overview reuses each root's complete provenance path and paid result
   // instead of joining the same rights, facet and concept evidence again.
   const summary = (await client.query<Aggregate>(`${populationSql(Boolean(ctx.imported),Boolean(ctx.defined_interests?.length),ctx.consolidated,ctx.concept_membership,ctx.facet_enabled,checkedProjectionSource(ctx),Boolean(ctx.mass_labeling),populationScope(ctx),true,Boolean(ctx.mass_labeling),false,monitoring)}${monitoring ? nativeMonitoringCtesV1 : ""}
@@ -902,20 +946,21 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
       'hashtags',count(*) FILTER(WHERE conversation_segment='hashtags')) FROM period_all_roots WHERE metrics) population_segments,
       (WITH consumer_base AS MATERIALIZED (
        SELECT eligible.root_id,COALESCE(lexical.matched,false) matched,
-         COALESCE(${ctx.mass_consumer_category_current?"review.trigger_barrier":"NULL::jsonb"},${ctx.mass_product&&ctx.mass_consumer_category_current?"prior.probabilities->'trigger_barrier'":"NULL::jsonb"}) answer
+         ${consumer.answer} answer
        FROM period_roots eligible
        LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=$1::uuid AND lexical.policy_revision=$7::int AND lexical.root_id=eligible.root_id
        JOIN signal_mass_labeling_results prior ON prior.map_id=$2::uuid AND prior.root_id=eligible.root_id
-       LEFT JOIN signal_mass_labeling_r13_results review ON review.workspace_id=$1::uuid AND review.map_id=$2::uuid AND review.root_id=eligible.root_id
+       LEFT JOIN signal_mass_labeling_r13_results review ON review.workspace_id=$1::uuid AND review.map_id=$2::uuid AND review.root_id=eligible.root_id${consumer.joins}
        WHERE eligible.metrics AND eligible.conversation_segment='conversation'
         AND prior.probabilities#>>'{voice,choice}'='individual' AND (prior.probabilities#>>'{promotion,noul}')::double precision<=0.7
       ) SELECT jsonb_build_object('eligible',count(*),
         'category_matched',count(*) FILTER(WHERE matched),'category_excluded',count(*) FILTER(WHERE NOT matched),
         'processed',count(*) FILTER(WHERE matched AND answer IS NOT NULL),
-        'trigger',count(*) FILTER(WHERE matched AND answer->>'choice'='trigger' AND (answer#>>'{probabilities,trigger}')::double precision>0.7),
-        'barrier',count(*) FILTER(WHERE matched AND answer->>'choice'='barrier' AND (answer#>>'{probabilities,barrier}')::double precision>0.7),
-        'none',count(*) FILTER(WHERE matched AND answer->>'choice'='none' AND (answer#>>'{probabilities,none}')::double precision>0.7),
-        'intermediate',count(*) FILTER(WHERE matched AND answer IS NOT NULL AND (answer->'probabilities'->>(answer->>'choice'))::double precision<=0.7),
+        'trigger',count(*) FILTER(WHERE matched AND answer->>'choice'='trigger' AND (answer#>>'{probabilities,trigger}')::double precision${consumer.over}),
+        'barrier',count(*) FILTER(WHERE matched AND answer->>'choice'='barrier' AND (answer#>>'{probabilities,barrier}')::double precision${consumer.over}),${ctx.mass_position ? `
+        'mixed',count(*) FILTER(WHERE matched AND answer->>'choice'='mixed' AND (answer#>>'{probabilities,mixed}')::double precision${consumer.over}),` : ""}
+        'none',count(*) FILTER(WHERE matched AND answer->>'choice'='none' AND (answer#>>'{probabilities,none}')::double precision${consumer.over}),
+        'intermediate',count(*) FILTER(WHERE matched AND answer IS NOT NULL AND (answer->'probabilities'->>(answer->>'choice'))::double precision${consumer.under}),
         'unresolved',count(*) FILTER(WHERE matched AND answer IS NULL)) FROM consumer_base) consumer_indicators,` : ""}
       ${ctx.concept_membership ? `jsonb_build_object(
         'relevant',count(*) FILTER(WHERE root.metrics AND root.relevance='relevant'),
@@ -1377,21 +1422,22 @@ export async function loadMassLabelingConsumerEvidenceV1(args:Omit<Args,"include
         after=c.root_id;sample=c.sample_key;
       }catch(error){if(error instanceof SignalWorkspaceTopicsServingError)throw error;return fail("workspace_topics_cursor_invalid",422);}
     }
+    const consumer=signalConsumerAnswerSqlV1(ctx,"root");
     const rows=(await client.query<MassLabelingConsumerEvidencePageV1["items"][number]&{sample_key:string}>(
       `${populationSql(true,false,false,false,false,undefined,true,populationScope(ctx),false)},
        reviewed_consumers AS MATERIALIZED(
         SELECT root.root_id,
-          (COALESCE(${ctx.mass_consumer_category_current?"review.trigger_barrier":"NULL::jsonb"},${ctx.mass_product&&ctx.mass_consumer_category_current?"prior.probabilities->'trigger_barrier'":"NULL::jsonb"})->'probabilities'->>$7)::double precision probability
+          (${consumer.answer}->'probabilities'->>$7)::double precision probability
         FROM period_roots root
         JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=$1::uuid AND lexical.policy_revision=$11::int AND lexical.root_id=root.root_id AND lexical.matched
         JOIN signal_mass_labeling_results prior ON prior.map_id=$2::uuid AND prior.root_id=root.root_id
-        LEFT JOIN signal_mass_labeling_r13_results review ON review.workspace_id=$1::uuid AND review.map_id=$2::uuid AND review.root_id=root.root_id
+        LEFT JOIN signal_mass_labeling_r13_results review ON review.workspace_id=$1::uuid AND review.map_id=$2::uuid AND review.root_id=root.root_id${consumer.joins}
         WHERE root.metrics AND root.evidence AND root.conversation_segment='conversation'
           AND prior.probabilities#>>'{voice,choice}'='individual' AND (prior.probabilities#>>'{promotion,noul}')::double precision<=0.7
-          AND COALESCE(${ctx.mass_consumer_category_current?"review.trigger_barrier":"NULL::jsonb"},${ctx.mass_product&&ctx.mass_consumer_category_current?"prior.probabilities->'trigger_barrier'":"NULL::jsonb"})->>'choice'=$7
+          AND ${consumer.answer}->>'choice'=$7
        ), selected_consumers AS MATERIALIZED (
         SELECT root_id,md5($12::text||root_id::text) sample_key
-        FROM reviewed_consumers WHERE probability>0.7 AND ($8::uuid IS NULL OR (md5($12::text||root_id::text),root_id)>($9::text,$8::uuid))
+        FROM reviewed_consumers WHERE probability${consumer.over} AND ($8::uuid IS NULL OR (md5($12::text||root_id::text),root_id)>($9::text,$8::uuid))
         ORDER BY sample_key,root_id LIMIT $10
        ) SELECT selected.root_id mention_id,mention.text_clean text,mention.platform,
          to_char(mention.published_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') occurred_at,mention.url,selected.sample_key
