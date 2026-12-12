@@ -26,12 +26,14 @@ test("the row is written when the write changes something", () => {
   assert.equal(sessionUserNeedsWriteV1(row({ lastLoginAt: new Date(Number.NaN) }), "Ana Torres", now), true);
 });
 
-test("a suspended administrator cannot read identity, manage invitations or change organizations", async () => {
+test("a suspended administrator cannot read identity, manage invitations, change organizations or change a user", async () => {
   const { readFile } = await import("node:fs/promises");
   const { default: ts } = await import("typescript");
   for (const [path, verbs] of Object.entries({
     "auth/me": ["GET"], "team/invitations": ["GET", "POST"], "team/invitations/[id]": ["DELETE"],
-    organizations: ["POST"], "organizations/[id]": ["PATCH", "DELETE"]
+    organizations: ["POST"], "organizations/[id]": ["PATCH", "DELETE"],
+    // Changing a user includes changing its status: a suspended administrator could set itself active again.
+    "team/users/[id]": ["PATCH"]
   })) {
     const source = await readFile(new URL(`../../app/api/${path}/route.ts`, import.meta.url), "utf8");
     const handlers: Record<string, () => Promise<Response>> = {};

@@ -12,6 +12,8 @@ import { updateUserSchema } from "@/lib/validation/team";
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
+  // Un admin suspendido no administra: sin esto podía reactivarse a sí mismo.
+  if (session.appUser.status !== "active") return forbidden();
   if (!canManageTeam(session.appUser.primaryRole)) return forbidden();
 
   const { id } = await params;
