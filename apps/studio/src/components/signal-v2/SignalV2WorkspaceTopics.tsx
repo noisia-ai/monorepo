@@ -124,9 +124,17 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
   const consumedInitial = useRef<SignalWorkspaceTopicReadBundleV1 | null>(null);
   const request = useRef<AbortController | null>(null), sequence = useRef(0);
   const mfp = data.membership_population;
-  const consolidated = data.coverage.noise !== null;
-  const sections: readonly NativeTopicSection[] = data.population_segments
+  // The kind of map, read from its counts when the reader has them and from what the server says of them when it kept
+  // them for itself.
+  const cut = data.reader_cut;
+  const membership = Boolean(mfp) || Boolean(cut?.membership);
+  const consolidated = cut ? cut.consolidated : data.coverage.noise !== null;
+  // The totals of what was processed (put in a topic, left out, pending, the groups of the map) are the team's. Anyone
+  // else is shown the collected conversation and its topics, each with its mentions.
+  const processedShown = teamView && !cut;
+  const everySection: readonly NativeTopicSection[] = data.population_segments
     ? ["topics", "interests", "narratives", "noise", "unresolved"] : baseSections;
+  const sections: readonly NativeTopicSection[] = processedShown ? everySection : everySection.filter(key => key !== "noise" && key !== "unresolved");
   const sectionKind = section === "narratives" ? "narrative" : "topic";
   const sectionTerms = useMemo(() => workspaceTermsForSectionV1(data, section === "narratives" ? "narratives" : section === "interests" ? "interests" : "topics")
     .map(item => localizedSignalTopic(item, locale)), [data, section, locale]);
@@ -284,13 +292,13 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
           event.preventDefault(); selectSection(sections[next]!); tabButtons.current[next]?.focus();
         }}>{t(mfp && key === "noise" ? "mfp.unrelated" : mfp && key === "unresolved" ? "mfp.without_concept" : `sections.${key}`)}<span>{key === "topics" ? number(workspaceTermsForSectionV1(data, "topics").length)
           : key === "interests" ? number(workspaceTermsForSectionV1(data, "interests").length)
-          : key === "narratives" ? consolidated || mfp ? number(workspaceTermsForSectionV1(data, "narratives").length) : t("sections.unavailable")
+          : key === "narratives" ? consolidated || membership ? number(workspaceTermsForSectionV1(data, "narratives").length) : t("sections.unavailable")
           : key === "noise" ? mfp ? number(mfp.unrelated) : data.coverage.noise === null ? t("sections.unavailable") : number(data.coverage.noise)
           : mfp ? number(mfp.without_concept) : data.coverage.unresolved === null ? t("sections.unavailable") : number(data.coverage.unresolved)}</span></button>)}
     </div> : null}
     <div id={`${tabsId}-panel`} role={surface === "topics" ? "tabpanel" : undefined}
       aria-labelledby={surface === "topics" ? `${tabsId}-${section}` : undefined} tabIndex={surface === "topics" ? 0 : undefined}>
-    {surface === "topics" && (section === "noise" || section === "unresolved" || section === "narratives" && !consolidated && !mfp)
+    {surface === "topics" && (section === "noise" || section === "unresolved" || section === "narratives" && !consolidated && !membership)
       ? <SignalWorkspaceTopicDisposition section={section} data={data} />
       : !sectionTerms.length ? <section className="signal-v2-tn__empty"><Quotes size={24} />
         <strong>{t(data.is_processing ? "emptyPreparing" : section === "narratives" ? "emptyNarratives" : "empty")}</strong>
@@ -344,24 +352,27 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
       </section>
     </div>}
     </div>
-    {(section === "topics" || section === "interests" || section === "narratives" || surface === "summary") && data.series.length ? <section className="signal-v2-card"><header className="signal-v2-card__heading"><h2>{t(consolidated ? "editorialTrend" : "trend")}</h2></header>
+    {processedShown && (section === "topics" || section === "interests" || section === "narratives" || surface === "summary") && data.series.length ? <section className="signal-v2-card"><header className="signal-v2-card__heading"><h2>{t(consolidated ? "editorialTrend" : "trend")}</h2></header>
       <SignalEChart ariaLabel={t(consolidated ? "editorialTrend" : "trend")} option={buildSignalTopicTrendOption(data.series.map(item => ({
         label: formatTopicDate(item.date, locale), value: item.assigned_unique
       })), t(consolidated ? "assignedEditorial" : "assigned"), false)} />
     </section> : null}
-    <section aria-label={t(mfp ? "mfp.source" : data.source === "workspace_defined_interest" ? "definedSource" : "computed")} className="signal-v2-tn__operations">
-      <div className="signal-v2-tn__coverage-note" role="status"><div><strong>{t(mfp ? "mfp.source" : data.source === "workspace_defined_interest" ? "definedSource" : "computed")}</strong><p>{t(mfp ? "mfp.quality" : data.source === "workspace_defined_interest" ? "definedQuality" : "quality")}</p>
+    <section aria-label={t(membership ? "mfp.source" : data.source === "workspace_defined_interest" ? "definedSource" : "computed")} className="signal-v2-tn__operations">
+      <div className="signal-v2-tn__coverage-note" role="status"><div><strong>{t(membership ? "mfp.source" : data.source === "workspace_defined_interest" ? "definedSource" : "computed")}</strong><p>{t(membership ? "mfp.quality" : data.source === "workspace_defined_interest" ? "definedQuality" : "quality")}</p>
         {!data.is_current ? <p>{t("staleBody")}</p> : null}
         {data.is_current && newDataPending ? <p role="status">{t("newDataBody")}</p> : null}
-        {data.interpretation_coverage ? <p>{t(data.interpretation_coverage.complete ? "interpretationComplete" : "interpretationPartial", {
+        {processedShown && data.interpretation_coverage ? <p>{t(data.interpretation_coverage.complete ? "interpretationComplete" : "interpretationPartial", {
           done: data.interpretation_coverage.interpreted_unit_count, total: data.interpretation_coverage.expected_unit_count })}</p>
-          : data.generation_id ? <p>{t("interpretationUnknown")}</p> : null}
-        {!mfp && data.coverage.unresolved !== null && data.coverage.unresolved > 0
+          : data.generation_id && processedShown ? <p>{t("interpretationUnknown")}</p> : null}
+        {processedShown && !mfp && data.coverage.unresolved !== null && data.coverage.unresolved > 0
           ? <p>{t(consolidated ? "unresolvedCoverage" : "pendingCoverage", { count: data.coverage.unresolved })}</p> : null}
         {data.is_processing ? <p>{t("processing")}</p> : null}
       </div></div>
       <div className="signal-v2-tn__kpis">
-        {mfp ? ([["denominator", data.denominator], ["selected", data.coverage.assigned_unique],
+        {!processedShown ? <SignalTopicsKpi label={t(membership ? "mfp.denominator" : "denominator")} value={number(data.denominator)}
+            secondary={t(membership ? "mfp.rootUnit" : "metricCaption.denominator")}
+            help={{ title: t(membership ? "mfp.denominator" : "denominator"), body: t(membership ? "mfp.help.denominator" : "metricHelp.denominator") }} />
+          : mfp ? ([["denominator", data.denominator], ["selected", data.coverage.assigned_unique],
           ["relevant", mfp.relevant], ["unrelated", mfp.unrelated], ["spam", mfp.spam], ["unknown", mfp.unknown],
           ["without_concept", mfp.without_concept]] as const).map(([key, value]) => <SignalTopicsKpi key={key}
             label={t(`mfp.${key}`)} secondary={t("mfp.rootUnit")} value={value === null ? "—" : number(value)}
@@ -371,9 +382,9 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
           .map(([label, value]) => <SignalTopicsKpi key={label} label={t(label)} value={value === null ? "—" : number(value)}
             help={{ title: t(label), body: t(`metricHelp.${label}`) }} secondary={t(`metricCaption.${label}`)} />)}
       </div>
-      <p className="signal-v2-tn__evidence-intro">{t(mfp ? "mfp.denominatorHelp" : consolidated ? "denominatorHelpEditorial" : "denominatorHelp")}{data.coverage.withheld > 0 ? ` ${t("withheld", { count: data.coverage.withheld })}` : ""}</p>
+      {processedShown ? <p className="signal-v2-tn__evidence-intro">{t(mfp ? "mfp.denominatorHelp" : consolidated ? "denominatorHelpEditorial" : "denominatorHelp")}{data.coverage.withheld > 0 ? ` ${t("withheld", { count: data.coverage.withheld })}` : ""}</p> : null}
     </section>
-    {!consolidated && !mfp ? <p className="signal-v2-tn__evidence-intro">{t("noNarratives")}</p> : null}
+    {!consolidated && !membership ? <p className="signal-v2-tn__evidence-intro">{t("noNarratives")}</p> : null}
     </div>
     {drawer && term && term.evidence_available !== false ? <SignalEvidenceDrawer ariaLabel={t("evidence")} closeLabel={t("close")} eyebrow={t(term.basis !== "computed_cluster" ? "membershipEvidence" : "computed")} title={term.label} intro={t(term.basis === "concept_membership" ? "mfp.quality" : term.basis === "defined_interest" ? "definedQuality" : "quality")}
       timeZone={workspaceTimezone}

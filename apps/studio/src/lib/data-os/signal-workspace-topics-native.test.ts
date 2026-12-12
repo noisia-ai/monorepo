@@ -174,6 +174,10 @@ test("the Monitoring page's answer reaches a client with the collected conversat
   assert.equal(monitoringBundleForReaderV1(bundle, true).overview, answer);
   assert.deepEqual(monitoringBundleForReaderV1(bundle, false).overview, read);
   assert.equal(monitoringBundleForReaderV1(null, false), null);
+  // Every page's answer leaves the same way: the Topics page, its bundle and the inspection of a topic go through this cut too.
+  assert.deepEqual(overviewForReaderV1(answer, client), read);
+  assert.deepEqual(bundleForReaderV1(bundle, client).overview, read);
+  assert.equal(overviewForReaderV1(answer, true), answer);
   // An answer for a brand that is not served from a map has fewer keys: the cut does not invent any.
   assert.deepEqual(monitoringOverviewForReaderV1({ denominator: 3 }, false), { denominator: 3 });
 });

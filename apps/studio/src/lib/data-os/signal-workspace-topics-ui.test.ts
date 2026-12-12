@@ -8,6 +8,7 @@ import ts from "typescript";
 import {localizedSignalTopic} from "../../components/signal-v2/signal-topic-localization";
 import * as attributeChoice from "../../components/signal-v2/signal-mention-attribute-choice";
 import * as positionWording from "../../components/signal-v2/signal-position-wording";
+import { overviewForReaderV1 } from "./signal-consumer-signal-reader";
 import {validNativeTopicDetail} from "../../components/signal-v2/SignalWorkspaceTopicDetail";
 import type { SignalWorkspaceTopicReadBundleV1 } from "@noisia/db";
 import type { SignalWorkspaceTopicsOverviewV1, SignalWorkspaceOverviewV1, SignalWorkspaceImportedOverviewV1,
@@ -767,3 +768,50 @@ test("consumer examples abort during filtering and retained pagination cannot st
     (loadedDrawer.props.onLoadMore as () => void)(); assert.equal(requests.length, 2);
   } finally { fixture.cleanup(); globalThis.fetch = prior; }
 });
+
+// A client is shown the collected conversation and its topics. The totals of what was processed (put in a topic, left
+// out, pending, the groups of the map) are the team's: they do not leave the server for a client, and the screen does
+// not draw them for one.
+const processedFigures = ["9,051", "7,043", "613", "411", "977", "6,001", "502", "317", "2,203", "1,409", "5,551", "3,299", "3,571"];
+const countedMap: SignalWorkspaceTopicsOverviewV1 = { ...data, denominator: 12_345, population_segments: { all: 13_000, conversation: 12_345, advertising: 600, hashtags: 55 },
+  coverage: { processed: 9_051, assigned_unique: 7_043, abstained: 613, noise: 411, unresolved: 977, withheld: 0 },
+  membership_population: { relevant: 6_001, unrelated: 502, spam: 317, unknown: 2_203, without_concept: 1_409 },
+  interpretation_coverage: { interpreted_unit_count: 3_299, expected_unit_count: 3_571, complete: false },
+  series: [{ date: "2026-09-07", mention_count: 800, assigned_unique: 5_551 }],
+  terms: [{ ...data.terms[0]!, mention_count: 4_321, share_of_corpus: 0.35 }, { ...data.terms[1]!, term_key: "a-narrative", kind: "narrative", label: "A narrative", mention_count: 2_468, share_of_corpus: 0.2 }] };
+const renderFor = async (payload: SignalWorkspaceOverviewV1, teamView: boolean) => {
+  const messages = JSON.parse(await readFile(new URL("../../../messages/en-US.json", import.meta.url), "utf8"));
+  return renderToStaticMarkup(createElement(NextIntlClientProvider, { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+    createElement(SignalV2WorkspaceTopics, { brandName: "QA", data: payload, loading: false, surface: "topics", teamView, onRefresh: async () => true,
+      onOpenMentions() {}, onApplyFilter: async () => true, manageTopicsHref: null, workspaceTimezone: "UTC" })));
+};
+for (const [name, payload] of [["a map with memberships", countedMap], ["topics an editor consolidated", { ...countedMap, membership_population: undefined, population_segments: undefined }]] as const) {
+  test(`a client's Topics screen of ${name} draws the conversation and its topics, and no total of what was processed`, async () => {
+    // The team is drawn the totals: the figures below are on the screen, so their absence for a client means something.
+    const team = await renderFor(payload, true);
+    assert.ok(team.includes("7,043") && (team.includes("977") || team.includes("1,409")), "the team reads how many mentions are in a topic and how many are not");
+    assert.match(team, /-unresolved"/u);
+    // What a client receives, and what the screen does with it.
+    const received = overviewForReaderV1(payload, false);
+    const client = await renderFor(received, false);
+    for (const figure of processedFigures) assert.equal(client.includes(figure), false, `${figure} is not drawn for a client`);
+    assert.equal(JSON.stringify(received).includes("7043") || JSON.stringify(received).includes("1409"), false, "and does not travel");
+    assert.doesNotMatch(client, /-noise"/u);
+    assert.doesNotMatch(client, /-unresolved"/u);
+    if (payload.population_segments) {
+      // A client of a brand served from a map is shown its map of topics: none of the totals was ever part of that.
+      assert.ok(client.includes("Loading the topic map"));
+    } else {
+      // The collected conversation and each topic with its mentions are there.
+      assert.ok(client.includes("12,345"), "how many mentions were collected");
+      assert.ok(client.includes("4,321"), "the mentions of a topic");
+      // No tab for what was left out or is pending; the narratives are still offered, with how many there are, because
+      // the answer says in words that an editor consolidated them.
+      assert.match(client, /-narratives"[^>]*>[^<]*<span>1<\/span>/u);
+      assert.match(client, /-topics"/u);
+    }
+    // The same screen, were the totals to reach it for a client: it still does not draw them.
+    const leaked = await renderFor(payload, false);
+    for (const figure of processedFigures) assert.equal(leaked.includes(figure), false, `${figure} is not drawn for a client even if it arrived`);
+  });
+}
