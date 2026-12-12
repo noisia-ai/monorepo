@@ -1,3 +1,4 @@
+import { readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { applySignalListeningHumanEditV1 } from "@noisia/db";
 import { isSignalListeningEnabled, listeningMapEditSchemaV1 } from "@/lib/data-os/signal-listening-api";
 import { pool } from "@/lib/db";
@@ -12,6 +13,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   if (!isSignalListeningEnabled()) return topicResponse({ error: "listening_not_enabled" }, 404);
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "listening_forbidden" }, 403);
   try {
     // The retry key of the mutation hook travels with the correction: the same attempt sent twice is recorded once.
     const { idempotency_key, ...edit } = listeningMapEditSchemaV1.parse(await request.json());

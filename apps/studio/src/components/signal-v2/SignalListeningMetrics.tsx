@@ -26,6 +26,8 @@ export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { works
     void fetch(base, { cache: "no-store", signal: controller.signal }).then(async response => {
       if (!response.ok) return;
       const state = await response.json() as SignalListeningStateV1;
+      // Only the team response carries the setup revision. Client readers have no analysis totals.
+      if (state.revision === undefined) return;
       const active = state.configuration.questions.filter(question => question.active);
       setQuestions(active); setSelected(active[0]?.key ?? "");
     }).catch(() => undefined);

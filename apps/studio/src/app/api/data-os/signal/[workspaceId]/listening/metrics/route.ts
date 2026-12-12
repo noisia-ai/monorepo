@@ -1,3 +1,4 @@
+import { readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { readSignalListeningQuestionMetricsV1 } from "@noisia/db";
 import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
 import { pool } from "@/lib/db";
@@ -12,6 +13,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   if (!isSignalListeningEnabled()) return topicResponse({ error: "listening_not_enabled" }, 404);
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "listening_forbidden" }, 403);
   const question = new URL(request.url).searchParams.get("question") ?? "";
   if (!/^[a-z][a-z0-9_]{0,63}$/u.test(question)) return topicResponse({ error: "listening_question_invalid" }, 422);
   try {
