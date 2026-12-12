@@ -58,3 +58,22 @@ test("the page asks with the brand's time zone in its canonical spelling", () =>
   // One that cannot be read is asked as it is: the reader falls back for it the same way the page's does.
   assert.equal(signalMonitoringTimezoneV1("Not/A_Zone"), "Not/A_Zone");
 });
+
+test("while the labels kept per mention are being written again in this worker, no view is computed", async () => {
+  let busy = true, looked = 0; const computed: string[] = [];
+  const drainer = startSignalMonitoringAggregatesDrainerV1({ database: database(true), interval_ms: 15, busy_elsewhere: () => busy,
+    find: async () => { looked++; return behind("w1"); }, refresh: async args => { computed.push(args.workspace_id); return kept(args); } });
+  for (let waits = 0; waits < 5; waits++) await settle();
+  // Not even the look is made: the other read has the sessions.
+  assert.deepEqual([looked, computed.length], [0, 0]);
+  busy = false;
+  for (let waits = 0; waits < 100 && !computed.length; waits++) await settle();
+  await drainer.close();
+  assert.ok(computed.length >= 1 && computed.every(workspace => workspace === "w1"));
+  // One that starts while this step was looking is waited for too.
+  let asked = 0; const late: string[] = [];
+  const other = startSignalMonitoringAggregatesDrainerV1({ database: database(true), interval_ms: 60_000, busy_elsewhere: () => asked++ > 0,
+    find: async () => behind("w2"), refresh: async args => { late.push(args.workspace_id); return kept(args); } });
+  await settle(); await other.close();
+  assert.deepEqual(late, []);
+});

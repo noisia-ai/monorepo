@@ -19,15 +19,20 @@ export function signalMonitoringTimezoneV1(stored: string | null | undefined): s
  */
 export function startSignalMonitoringAggregatesDrainerV1(options: {
   database?: Parameters<typeof refreshSignalWorkspaceMonitoringAggregateV1>[0]["database"]; interval_ms?: number; now?: () => number;
-  find?: typeof findSignalWorkspaceMonitoringBehindV1; refresh?: typeof refreshSignalWorkspaceMonitoringAggregateV1 } = {}) {
+  find?: typeof findSignalWorkspaceMonitoringBehindV1; refresh?: typeof refreshSignalWorkspaceMonitoringAggregateV1;
+  /** True while another heavy read of this same worker is at work (the labels kept per mention being written again):
+   * this turn is then left for the next minute. It is the read that once took every session of the worker. */
+  busy_elsewhere?: () => boolean } = {}) {
   let active: Promise<void> | undefined;
   const failed = new Map<string, number>(), now = options.now ?? Date.now;
   const tick = async () => {
     const database = options.database ?? (await import("../db/client")).pool;
     if (!(await database.query<{ ready: boolean }>("SELECT to_regclass('signal_workspace_monitoring_aggregates') IS NOT NULL ready")).rows[0]?.ready) return;
     for (const [key, at] of failed) if (now() - at >= SIGNAL_MONITORING_AGGREGATES_RETRY_MS_V1) failed.delete(key);
+    if (options.busy_elsewhere?.()) return;
     const behind = await (options.find ?? findSignalWorkspaceMonitoringBehindV1)(database, [...failed.keys()]);
-    if (!behind) return;
+    // Asked again after the look, which took a moment: nothing heavy starts beside another heavy read.
+    if (!behind || options.busy_elsewhere?.()) return;
     const key = `${behind.workspace_id}:${behind.conversation_segment}`;
     try {
       const written = await (options.refresh ?? refreshSignalWorkspaceMonitoringAggregateV1)({ database, workspace_id: behind.workspace_id,

@@ -162,7 +162,7 @@ export function startDataOsWorker() {
   const massLabelingDrainer = startMassLabelingJevDrainerV1();
   const massLabelingExtensionDrainer = startMassLabelingExtensionDrainerV2();
   const mentionAttributesDrainer = startSignalMentionAttributesDrainerV1();
-  const monitoringAggregatesDrainer = startSignalMonitoringAggregatesDrainerV1();
+  const monitoringAggregatesDrainer = startSignalMonitoringAggregatesDrainerV1({ busy_elsewhere: () => mentionAttributesDrainer.refreshing() });
   const listeningDrainer = startSignalListeningDrainerV1();
   const listeningCycleDrainer = startSignalListeningCycleDrainerV1();
   const studyDrainer = startSignalStudyDrainerV1();
