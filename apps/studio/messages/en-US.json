@@ -2532,7 +2532,7 @@
         "summary": { "state": "State", "version": "Generation v{version}", "pending": "Exceptions", "pendingHint": "Require focused review", "approved": "Ready", "approvedHint": "Editable governed vocabulary", "coverage": "Primary language", "markets": "{count} governed markets" },
         "states": { "missing": "Not prepared", "draft": "Draft", "published": "Published", "pending": "Pending", "approved": "Approved", "rejected": "Rejected", "merged": "Merged", "archived": "Archived", "ready": "Ready", "exception": "Needs review", "resolved": "Resolved" },
         "drift": { "title": "The authority changed", "body": "Brand OS, Knowledge, or market context no longer matches this draft. Generation and publication remain blocked until a new generation is reconciled." },
-        "generation": { "title": "Generate structured context", "body": "The service receives only a compact Brand OS and Knowledge pack, with no mentions. The server makes ordinary governed results ready and leaves genuine exceptions for review.", "model": "Model", "calls": "Maximum calls", "minimumUseful": "Useful minimum", "targetProposals": "Target proposals", "maximumProposals": "Maximum proposals", "outputTokenBudget": "Output token budget", "pricingVersion": "Pricing version", "inputRate": "Input rate", "outputRate": "Output rate", "perMillionTokens": "{rate} per 1M tokens", "estimate": "Maximum estimated cost", "hardCap": "Authorized cap", "runtime": "Execution and recovery", "runtimeReady": "Worker and recovery ready", "runtimeBlocked": "Runtime unavailable", "loadingPreflight": "Calculating the free preflight…", "capacityExplanation": "Capacity is calculated from {aliases} aliases, {products} products, {competitors} competitors, {locales} language variants, {markets} markets, {structured} structured terms, and {knowledge} Knowledge blocks. The target is not a quota: outputs without evidence must be omitted.", "blocked": "Resolve before generating", "confirmation": "I authorize this generation with a maximum estimated cost of {estimate} and a cap of {hardCap}." },
+        "generation": { "title": "Generate structured context", "body": "The service receives only a compact Brand OS and Knowledge pack, with no mentions. The server makes ordinary governed results ready and leaves genuine exceptions for review.", "model": "Model", "calls": "Maximum calls", "minimumUseful": "Useful minimum", "targetProposals": "Target proposals", "maximumProposals": "Maximum proposals", "outputTokenBudget": "Output token budget", "pricingVersion": "Pricing version", "inputRate": "Input rate", "outputRate": "Output rate", "perMillionTokens": "{rate} per 1M tokens", "estimate": "Maximum estimated cost", "hardCap": "Automatic cap", "runtime": "Execution and recovery", "runtimeReady": "Worker and recovery ready", "runtimeBlocked": "Runtime unavailable", "loadingPreflight": "Calculating the free preflight…", "capacityExplanation": "Capacity is calculated from {aliases} aliases, {products} products, {competitors} competitors, {locales} language variants, {markets} markets, {structured} structured terms, and {knowledge} Knowledge blocks. The target is not a quota: outputs without evidence must be omitted.", "blocked": "Resolve before generating" },
         "blockers": { "semantic_context_draft_required": "Prepare a draft first.", "semantic_context_generation_run_exists": "This generation already has a run. Prepare a new generation before calculating another spend.", "provider_lineage_required": "This draft has no current model lineage and needs reconciliation.", "provider_lineage_drift": "The model or pricing changed after this draft was prepared.", "semantic_context_draft_stale": "Brand OS, Knowledge, or locale changed after this draft was prepared.", "provider_configuration_unavailable": "The server-owned generation configuration is incomplete.", "proposal_queue_unavailable": "The proposal queue is unavailable.", "proposal_worker_unavailable": "The proposal Worker is not ready.", "proposal_recovery_unavailable": "The recovery drainer is not ready.", "semantic_context_input_token_budget_exceeded": "The sealed context exceeds the input bound.", "semantic_context_capacity_contract_insufficient": "The complexity exceeds the closed proposal contract; coverage will not be reduced silently.", "semantic_context_model_output_capacity_unsupported": "The configured model does not support the calculated output budget.", "semantic_context_configured_output_capacity_insufficient": "The server-owned output limit does not cover the calculated capacity.", "platform_hard_cap_insufficient": "The platform cap does not cover the maximum reservation.", "hard_cap_insufficient": "The configured cap does not cover the estimate.", "unknown": "Generation requires another operational decision." },
         "run": { "queued": "Generation queued", "processing": "Building structured vocabulary", "validating": "Validating the contract and authority", "completed": "Vocabulary result ready", "failed": "Generation failed", "stale": "Context changed during generation", "dead_letter": "Ambiguous outcome; manual review required", "progress": "Operational progress: {progress}%", "proposals": "{count} results", "ready": "{count} ready", "exceptions": "{count} exceptions", "completedDetail": "Governed results are ready; only genuine exceptions require review.", "staleDetail": "No results were saved because the context authority changed.", "deadLetterDetail": "The call will not be repeated automatically. The result requires technical review.", "truncatedDetail": "The response reached the output limit and was incomplete. No results were saved and the call will not be repeated.", "validationFailedDetail": "The response did not satisfy the contract. No results were saved and the call will not be repeated automatically.", "retryableFailedDetail": "The paid call did not start. You can retry without duplicating cost.", "revalidationCompleted": "Response recovered", "revalidationCompletedDetail": "The paid response was revalidated without another call and left {count} exceptions for review.", "revalidationRejected": "Revalidation rejected", "revalidationRejectedDetail": "The paid response contained {received} results; revalidation safely retained and normalized {retained}, then appended {appended}. No second provider call was made.", "badges": { "queued": "Queued", "processing": "Processing", "validating": "Validating", "completed": "Completed", "failed": "Failed", "stale": "Out of date", "dead_letter": "Manual review" } },
         "filters": { "search": "Search elements", "searchPlaceholder": "Search term or canonical key", "status": "Status", "allStatuses": "All statuses", "type": "Type", "allTypes": "All types", "results": "{count} results", "emptyTitle": "No elements match these filters", "emptyBody": "Clear the search or change the filters." },
@@ -2570,7 +2570,7 @@
         "publish": { "explainer": "Publication requires resolving every pending item and retaining at least one approved element.", "publishedAt": "Published {date}", "title": "Publish Semantic Context Pack", "message": "You will publish {approved} approved elements as one auditable generation.", "body": "Discovery may consume this pack as governed context. Publication creates no topics or assignments.", "confirm": "Publish generation" },
         "errors": { "title": "Semantic context could not be loaded", "load": "The Semantic Context Pack could not be loaded.", "run": "The generation status could not be recovered.", "draft": "The draft could not be prepared.", "reconcile": "The current context could not be reconciled.", "quoteChanged": "The quote expired or changed. The new one is now shown; review the cap and continue again.", "preflight": "The preflight could not be calculated.", "generate": "Generation could not be started.", "decision": "The decision could not be saved.", "edit": "The correction could not be saved.", "publish": "The generation could not be published." },
         "kinds": { "identity_term": "Identity term", "alias": "Alias", "product": "Product", "feature": "Feature", "surface": "Surface", "category": "Category", "need": "Need", "benefit": "Benefit", "friction": "Friction", "usage_occasion": "Usage occasion", "competitor_term": "Competitor term", "locale_variant": "Locale variant", "exclusion": "Exclusion", "homonym": "Homonym", "ambiguous_term": "Ambiguous term", "abstention_rule": "Abstention rule", "positive_anchor": "Positive anchor", "negative_anchor": "Negative anchor", "boundary_anchor": "Boundary anchor", "typed_relation": "Typed relation", "other": "Other governed type" },
-        "automatic": {"statusUnavailable":"Preparation status could not be loaded. Refresh its status before continuing.","subtitle":"Context is generated from Brand OS and your knowledge bases. Review exceptions when needed.","draft":"Generated, awaiting activation","published":"Active","exceptions":"Exceptions","exceptionsHint":"You can edit or delete these elements.","ready":"Ready","readyHint":"Valid elements in the generated context.","completedDetail":"Context generated. Valid elements and exceptions are shown separately.","regenerate":"Update context","resultDetails":"Generation details","filters":"More filters","continue":"Continue preparation","readyBody":"Valid context is active and its examples are prepared. Exceptions remain available for editing.","awaitingBody":"Your changes are saved. To prepare context, confirm the action with the shown cap.","failedBody":"Preparation stopped. Previous context is preserved; check its status before trying again.","preparationBody":"Context and its examples are prepared in stages. Previous results are preserved.","preparation":{"awaiting_authorization":"Preparation awaiting authorization","queued":"Preparation queued","generating":"Generating context","activating":"Activating valid context","preparing_prototypes":"Preparing context examples","ready":"Context prepared","failed":"Preparation stopped","stale":"Context has pending changes"}}
+        "automatic": {"statusUnavailable":"Preparation status could not be loaded. Refresh its status before continuing.","subtitle":"Context is generated from Brand OS and your knowledge bases. Review exceptions when needed.","draft":"Generated, awaiting activation","published":"Active","exceptions":"Exceptions","exceptionsHint":"You can edit or delete these elements.","ready":"Ready","readyHint":"Valid elements in the generated context.","completedDetail":"Context generated. Valid elements and exceptions are shown separately.","regenerate":"Update context","resultDetails":"Generation details","filters":"More filters","continue":"Continue preparation","readyBody":"Valid context is active and its examples are prepared. Exceptions remain available for editing.","awaitingBody":"Your changes are saved. You can prepare the context with the automatic server limit.","failedBody":"Preparation stopped. Previous context is preserved; check its status before trying again.","preparationBody":"Context and its examples are prepared in stages. Previous results are preserved.","preparation":{"awaiting_authorization":"Context ready for preparation","queued":"Preparation queued","generating":"Generating context","activating":"Activating valid context","preparing_prototypes":"Preparing context examples","ready":"Context prepared","failed":"Preparation stopped","stale":"Context has pending changes"}}
       },
       "topicEvaluation": {
         "historical": { "title": "Historical evaluation · prior attempt", "body": "This record belongs to the earlier evaluation, not the imported full-evidence result below. Its counts, cost and outcome are preserved for reference. No new attempt can be launched here.", "checking": "Checking current result provenance. Launch controls remain hidden until this finishes; if it fails, refresh the candidate panel below." },
@@ -4485,20 +4485,20 @@
     "refresh": "Refresh",
     "loadError": "We could not load semantic preparation.",
     "refreshError": "We could not refresh it. The last visible reading is preserved.",
-    "requestError": "We could not confirm the request. Retrying will check the same request to prevent duplicates.",
+    "requestError": "Preparation could not start. Retrying checks the same request to prevent duplicates.",
     "forbidden": "Your access to this brand is no longer available.",
     "maximum": "Maximum for this preparation",
     "availableToday": "Available today",
     "expires": "Quote valid until {time}.",
     "informational": "This reading is informational. It does not start processing, reserve budget, or send information to models.",
-    "authorization": "You authorize up to {maximum}. Available today: {available}.",
-    "authorizationPrototypes": "The context is ready. You authorize up to {maximum} to prepare the interests for this version. Available today: {available}.",
-    "authorizationRenewal": "You explicitly renew permission to retry the same preparation up to {maximum}. Available today: {available}.",
-    "authorizationRetry": "You retry the same preparation under the current permission and cap of {maximum}. Available today: {available}.",
-    "confirm": "Confirm and prepare",
-    "confirming": "Confirming…",
-    "renew": "Renew and retry",
-    "renewing": "Renewing…",
+    "authorization": "Processing pauses at {maximum}. Available today, {available}.",
+    "authorizationPrototypes": "Interest preparation has an automatic limit of {maximum}. Available today, {available}.",
+    "authorizationRenewal": "Continue the same preparation with a limit of {maximum}. Available today, {available}.",
+    "authorizationRetry": "Retry with the current limit of {maximum}. Available today, {available}.",
+    "confirm": "Prepare context",
+    "confirming": "Preparing context…",
+    "renew": "Continue",
+    "renewing": "Resuming preparation…",
     "retry": "Retry preparation",
     "retrying": "Retrying…",
     "states": {
@@ -4517,16 +4517,16 @@
       "queued": "Request saved",
       "running": "Preparing context",
       "recovering": "Recovering preparation",
-      "awaiting_authorization": "Interests ready to authorize",
+      "awaiting_authorization": "Interests ready for preparation",
       "completed": "Context ready",
       "stale": "Context update required",
       "failed": "Preparation interrupted"
     },
     "help": {
       "guides_pending": "Brand context is ready. Interests changed; prepare their guides for upcoming analyses. Mentions are uploaded separately.",
-      "quote_available": "The system calculated the maximum cap. Activation from your account is still pending.",
+      "quote_available": "The server calculated the limit for this preparation.",
       "access_required": "You can keep and view existing context, but your current access cannot request processing.",
-      "configuration_required": "The complete processing policy for this preparation has not been configured.",
+      "configuration_required": "Preparation is unavailable. The team needs to check the service configuration.",
       "configuration_expired": "Configuration for new processing has expired. Saved context remains available.",
       "processing_paused": "External preparation is paused. No calls or reservations will be created.",
       "daily_limit_reached": "The available daily balance does not cover the full cap for this preparation.",
@@ -4536,11 +4536,11 @@
       "preparation_required": "Interests still need a complete semantic foundation before you continue.",
       "temporarily_unavailable": "Refresh the reading when preparation becomes available again.",
       "queued": "The request was saved and is waiting for processing capacity.",
-      "running": "Preparation is progressing within the cap you confirmed.",
+      "running": "Preparation is running with the automatic limit.",
       "recovering": "The system is checking the same request. It does not need another authorization.",
-      "awaiting_authorization": "Brand context is ready. Authorize its interest preparation within the current cap to complete this version.",
+      "awaiting_authorization": "Context is ready. Continue with the interests for this version.",
       "completed": "Context and interests are prepared for the next analyses.",
-      "stale": "Your changes require a new context version. The previous result remains available; when the current quote appears, review it and confirm preparation.",
+      "stale": "Your changes require a new context version. The previous result stays available while the server calculates the new limit.",
       "failed": "The request was interrupted. Saved progress and results remain available."
     },
     "reconciliation": {
@@ -4551,10 +4551,10 @@
       "exhausted": "The previous request may still be finishing. Select Refresh to check again; your changes and previous result remain available."
     },
     "renewal": {
-      "available": "The previous request was not sent and settled at zero cost. The server offers an explicit renewal; review the new cap before retrying."
+      "available": "The previous request cost nothing. Continue with the new automatic limit."
     },
     "semanticRetry": {
-      "available": "The previous request was not sent and permission is still current. Review the current cap before retrying."
+      "available": "The previous request was not sent. Retry with the current limit."
     },
     "failureNoAction": "Preparation was interrupted. Refresh only reads saved status and does not send another request.",
     "phases": {

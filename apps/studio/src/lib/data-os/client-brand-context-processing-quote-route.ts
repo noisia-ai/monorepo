@@ -5,9 +5,9 @@ import {
   type ClientBrandContextProcessingViewV1
 } from "./client-brand-context-processing-quote";
 
-type ReadWorkspaceContext = { workspace: { id: string }; session: { appUser: { id: string } } } | { response: Response };
+type ReadWorkspaceContext = { workspace: { id: string }; session: { appUser: { id: string; userType: string } } } | { response: Response };
 type MutationWorkspaceContext = { workspace: { id: string; organizationId: string; subject: { type: string; id: string } };
-  session: { appUser: { id: string } } } | { response: Response };
+  session: { appUser: { id: string; userType: string } } } | { response: Response };
 
 const headers = { "Cache-Control": "private, no-store" };
 function rejected(status: number, code = "brand_context_processing_quote") {
@@ -32,6 +32,7 @@ export function createClientBrandContextProcessingQuoteGetV1(dependencies: {
     try {
       const loaded = await dependencies.loadWorkspaceContext(workspaceId);
       if ("response" in loaded) return rejected(loaded.response.status);
+      if (loaded.session.appUser.userType !== "noisia_internal") return rejected(403);
       const quote = await dependencies.loadQuote({
         workspaceId: loaded.workspace.id,
         actorUserId: loaded.session.appUser.id
@@ -67,6 +68,7 @@ export function createClientBrandContextProcessingPostV1(dependencies: {
     try {
       const loaded = await dependencies.loadWorkspaceContext(workspaceId);
       if ("response" in loaded) return rejected(loaded.response.status);
+      if (loaded.session.appUser.userType !== "noisia_internal") return rejected(403);
       if (loaded.workspace.subject.type !== "brand") return rejected(404);
       const view = await dependencies.start({
         workspace: { id: loaded.workspace.id, organizationId: loaded.workspace.organizationId,

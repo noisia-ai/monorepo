@@ -71,7 +71,7 @@ function fixture(options: Options = {}) {
     if (sql.startsWith("INSERT INTO signal_processing_policy_actions")) {
       if (options.failActions) throw new Error("synthetic_action_failure");
       if (typeof values[1]==="string" && !uuidLike(values[1])) activeActions.add(values[1]);
-      for(const action of ["corpus_preparation","topic_fit_incremental","topic_consolidation_numeric","topic_interpretation","topic_consolidation"])
+      for(const action of ["corpus_preparation","topic_fit_incremental","topic_consolidation_numeric","topic_interpretation","topic_consolidation","mass_labeling_jev"])
         if(sql.includes(`'${action}'`)) activeActions.add(action);
     }
     if (sql.startsWith("UPDATE signal_processing_policy_versions")) { state = ["active"]; return { rows: [{ id: id(5) }] }; }
@@ -286,4 +286,47 @@ test("ordinary product creation provisions the pinned unified actions for a clie
   const unified = f.calls.find(call => call.sql.includes("VALUES($1::uuid,'mass_labeling_jev'"));
   assert.equal(JSON.parse(String(unified?.values[1])).contract_version, "mass-labeling-jev-v2");
   assert.ok(!f.activeActions.includes("mention_facets"));
+});
+
+test("internal mass-labeling creation also installs the bounded Brand OS pair without spending", async () => {
+  for (const prior of [false, true]) {
+    const f = fixture({ massEnabled: true, userType: "noisia_internal", history: prior ? ["active"] : [],
+      activeActions: prior ? ["corpus_preparation", "corpus_embeddings", "topic_interpretation", "mass_labeling_jev"] : [] });
+    assert.equal((await provisionSignalBrandContextPolicyV1({ ...request, database: f.database })).status, "provisioned");
+    const action = (name: string) => f.calls.find(call => call.values[1] === name)?.values;
+    assert.deepEqual(action("brand_context_proposal")?.slice(5), ["1000000", false]);
+    assert.deepEqual(action("topic_prototype_embeddings")?.slice(5), ["100000", true]);
+    assert.ok(f.activeActions.includes("corpus_embeddings"));
+    assert.equal((await provisionSignalBrandContextPolicyV1({ ...request, database: f.database })).status, "existing_policy");
+  }
+});
+
+test("mass-labeling preparation derives a server ceiling from token limits when there is no stricter cap", async () => {
+  const f = fixture({ massEnabled: true, userType: "noisia_internal" });
+  const configured = { ...env, NOISIA_SEMANTIC_CONTEXT_HARD_CAP_MICRO_USD: undefined };
+  assert.equal((await provisionSignalBrandContextPolicyV1({ ...request, env: configured, database: f.database })).status, "provisioned");
+  assert.equal(f.calls.find(call => call.values[1] === "brand_context_proposal")?.values[5], "1020000");
+});
+
+test("a stopped policy, a client creation or missing pricing never expands paid Brand OS actions", async () => {
+  for (const [options, config] of [
+    [{ userType: "noisia_internal", history: ["revoked"] }, env],
+    [{ userType: "client" }, env],
+    [{ userType: "noisia_internal" }, { ...env, NOISIA_SEMANTIC_CONTEXT_PRICING_VERSION: "" }]
+  ] as const) {
+    const f = fixture({ massEnabled: true, userType: options.userType,
+      history: "history" in options ? [...options.history] : [] });
+    await provisionSignalBrandContextPolicyV1({ ...request, database: f.database, env: config });
+    assert.ok(!f.calls.some(call => ["brand_context_proposal", "topic_prototype_embeddings"].includes(String(call.values[1]))));
+  }
+});
+
+test("completing Brand OS never raises an existing or configured daily limit", async () => {
+  for (const prior of [true, false]) {
+    const f = fixture({ massEnabled: true, userType: "noisia_internal", history: prior ? ["active"] : [], activeActions: [] });
+    const config = { ...env, NOISIA_MFP_PROCESSING_DAILY_CAP_MICRO_USD: prior ? "2000000" : "1099999",
+      NOISIA_WORKSPACE_EMBEDDINGS_MAX_COST_MICRO_USD: prior ? "100001" : "100000" };
+    assert.equal((await provisionSignalBrandContextPolicyV1({ ...request, database: f.database, env: config })).status, "configuration_required");
+    assert.equal(f.calls.some(call => call.sql.startsWith("INSERT INTO signal_processing_policy")), false);
+  }
 });

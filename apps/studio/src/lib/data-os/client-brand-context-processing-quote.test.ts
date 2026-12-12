@@ -236,7 +236,7 @@ test("workspace-scoped POST accepts only allowlisted confirmations and returns p
       calls.push(requested);
       return { workspace: { id: workspaceId, organizationId: "00000000-0000-4000-8000-000000000002",
         subject: { type: "brand", id: "00000000-0000-4000-8000-000000000003" } },
-      session: { appUser: { id: "00000000-0000-4000-8000-000000000004" } } };
+      session: { appUser: { id: "00000000-0000-4000-8000-000000000004", userType: "noisia_internal" } } };
     },
     start: async input => { calls.push(input); return operationView("queued", "waiting"); }
   });
@@ -533,7 +533,7 @@ test("workspace-scoped GET uses resolved authority, no-store and sanitized error
   const get = createClientBrandContextProcessingQuoteGetV1({
     loadWorkspaceContext: async requested => {
       calls.push(requested);
-      return { workspace: { id: workspaceId }, session: { appUser: { id: "actor" } } };
+      return { workspace: { id: workspaceId }, session: { appUser: { id: "actor", userType: "noisia_internal" } } };
     },
     loadQuote: async args => { calls.push(args); return view; }
   });
@@ -561,7 +561,7 @@ test("workspace-scoped GET uses resolved authority, no-store and sanitized error
   assert.deepEqual(await thrown.json(), { error: "brand_context_processing_quote_unavailable" });
 
   const failedGet = createClientBrandContextProcessingQuoteGetV1({
-    loadWorkspaceContext: async () => ({ workspace: { id: workspaceId }, session: { appUser: { id: "actor" } } }),
+    loadWorkspaceContext: async () => ({ workspace: { id: workspaceId }, session: { appUser: { id: "actor", userType: "noisia_internal" } } }),
     loadQuote: async () => { throw new Error("secret provider failure"); }
   });
   const failed = await failedGet(new Request("https://noisia.test"), { params: Promise.resolve({ workspaceId }) });
@@ -569,7 +569,7 @@ test("workspace-scoped GET uses resolved authority, no-store and sanitized error
   assert.deepEqual(await failed.json(), { error: "brand_context_processing_quote_unavailable" });
 
   const wrongWorkspaceGet = createClientBrandContextProcessingQuoteGetV1({
-    loadWorkspaceContext: async () => ({ workspace: { id: workspaceId }, session: { appUser: { id: "actor" } } }),
+    loadWorkspaceContext: async () => ({ workspace: { id: workspaceId }, session: { appUser: { id: "actor", userType: "noisia_internal" } } }),
     loadQuote: async () => ({ ...view, workspace_id: "00000000-0000-4000-8000-000000000099" })
   });
   const wrongWorkspace = await wrongWorkspaceGet(new Request("https://noisia.test"), {
@@ -683,7 +683,16 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.doesNotMatch(retry, /qv1_|quote_reference/u);
   });
 
-  test(`${locale}: confirmation renders once only with server availability and an authorizer`, () => {
+  test(`${locale}: Brand OS offers a direct action with a visible ceiling and no extra confirmation`, () => {
+    const html = render("compact", availableView, async () => operationView("queued", "waiting"), { allowCompactAuthorization: true });
+    assert.ok(html.includes(copy.maximum));
+    assert.equal(html.includes(locale === "es-MX" ? "Preparar contexto" : "Prepare context"), true);
+    assert.doesNotMatch(html, /type="checkbox"|type="number"|Confirmar y|Confirm and|Autorizas|You authorize/iu);
+    const paused = render("compact", renewalView, async () => operationView("queued", "waiting"), { allowCompactAuthorization: true });
+    assert.equal(paused.includes(locale === "es-MX" ? "Continuar" : "Continue"), true);
+  });
+
+  test(`${locale}: the direct action appears once with a fresh server quote and a submitter`, () => {
     const authorizer = async () => operationView("queued", "waiting");
     const blocked = render("full", { ...availableView, can_start: false }, authorizer);
     const missingAuthorizer = render("full", availableView);
@@ -742,4 +751,24 @@ test('optional strict maxima remain null through public quote, confirmation and 
   assert.equal(body.expected_quote.maximum_micro_usd,null);
   assert.equal(body.expected_quote.available_today_micro_usd,null);
   assert.equal(validClientBrandContextProcessingConfirmationV1({...body,expected_quote:{...body.expected_quote,maximum_micro_usd:undefined}}),false);
+});
+
+test("Brand OS quote and start handlers deny client actors before any read or reservation", async () => {
+  for (const primaryRole of ["client_admin", "client_viewer"]) {
+    let touched = 0;
+    const loadWorkspaceContext = async () => ({
+      workspace: { id: workspaceId, organizationId: "org", subject: { type: "brand", id: "brand" } },
+      session: { appUser: { id: "actor", userType: "client", primaryRole, status: "active" } }
+    });
+    const loadQuote = async () => { touched++; return availableView; };
+    const get = createClientBrandContextProcessingQuoteGetV1({ loadWorkspaceContext, loadQuote });
+    const post = createClientBrandContextProcessingPostV1({ loadWorkspaceContext, start: loadQuote });
+    const ctx = { params: Promise.resolve({ workspaceId }) };
+    const body = clientBrandContextProcessingConfirmationV1(
+      clientBrandContextProcessingRequestV1(null, availableView, () => "brand-os-001"));
+    const read = await get(new Request("https://studio.invalid"), ctx);
+    const write = await post(new Request("https://studio.invalid", { method: "POST",
+      headers: { "Idempotency-Key": "brand-os-001" }, body: JSON.stringify(body) }), ctx);
+    assert.deepEqual([read.status, write.status, touched], [403, 403, 0]);
+  }
 });

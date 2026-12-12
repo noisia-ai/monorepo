@@ -101,8 +101,8 @@ type Preflight = {
   estimated_input_tokens_upper_bound: number | null;
   max_output_tokens: number | null;
   estimated_max_cost_micro_usd: string;
-  recommended_hard_cap_micro_usd: string;
-  platform_hard_cap_micro_usd: string;
+  recommended_hard_cap_micro_usd: string | null;
+  platform_hard_cap_micro_usd: string | null;
   runtime: { queue_configured: boolean; worker_alive: boolean; recovery_alive: boolean };
   drift: { state?: string; reasons?: string[] };
   readiness: "ready" | "blocked";
@@ -111,6 +111,25 @@ type Preflight = {
   provider_calls: 0;
   preflight_digest: string;
 };
+
+export function brandContextGenerationCommand(
+  preview: Pick<Preflight, "generation_key" | "readiness" | "preflight_digest" | "estimated_max_cost_micro_usd"
+    | "recommended_hard_cap_micro_usd" | "platform_hard_cap_micro_usd"> | null,
+  key: string | undefined
+) {
+  if (!key || !preview || preview.generation_key !== key || preview.readiness !== "ready" || !preview.preflight_digest) return null;
+  const estimate = preview.estimated_max_cost_micro_usd;
+  const cap = preview.recommended_hard_cap_micro_usd ?? estimate;
+  const platform = preview.platform_hard_cap_micro_usd ?? cap;
+  if (![estimate, cap, platform].every(value => /^[1-9][0-9]{0,17}$/u.test(value))
+    || BigInt(estimate) > BigInt(cap) || BigInt(cap) > BigInt(platform)) return null;
+  return {
+    generation_key: key,
+    preflight_digest: preview.preflight_digest,
+    confirmation: "GENERATE_PENDING_SEMANTIC_CONTEXT_PROPOSALS",
+    hard_cap_micro_usd: cap
+  };
+}
 
 type ProposalRun = {
   run_key: string;
@@ -229,13 +248,28 @@ export function SemanticContextPackManager({ workspaceId, allowProcessingAuthori
   const [boundRun, setBoundRun] = useState<GenerationBoundRun | null>(null);
   const [drawer, setDrawer] = useState<DrawerState>(null);
   const [terminalSuccessorOpen, setTerminalSuccessorOpen] = useState(false);
-  const [budgetConfirmed, setBudgetConfirmed] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const preflightOpenerRef = useRef<HTMLButtonElement | null>(null);
   const activeGenerationKey = generation?.generation_key ?? null;
   const run = boundRun?.generationKey === activeGenerationKey ? boundRun.value : null;
+  const [estimate, setEstimate] = useState<{ workspace: string; generation: string; amount: string } | null>(null);
+  const estimateGeneration = allowProcessingAuthorization && preparation?.state === "awaiting_authorization"
+    && !run && preparation.generation_key === activeGenerationKey ? activeGenerationKey : null;
+  useEffect(() => {
+    setEstimate(null);
+    if (!estimateGeneration) return;
+    const controller = new AbortController();
+    // A read-only preview of the semantic stage. The combined quote below owns admission and both ceilings.
+    void requestJson<Preflight>(`${base}/preflight`, { signal: controller.signal }).then(preview => {
+      if (!controller.signal.aborted && preview.generation_key === estimateGeneration
+          && /^[1-9]\d*$/u.test(preview.estimated_max_cost_micro_usd)) {
+        setEstimate({ workspace: workspaceId, generation: estimateGeneration, amount: preview.estimated_max_cost_micro_usd });
+      }
+    }).catch(() => { /* Keep the server quote and never fabricate a zero estimate. */ });
+    return () => controller.abort();
+  }, [base, estimateGeneration, workspaceId]);
   const automaticMode = Boolean(run?.automatic_disposition || preparation?.generation_key === activeGenerationKey);
   const emptyState = signalSemanticContextPackEmptyStateV1({
     initialLoading,
@@ -385,7 +419,7 @@ export function SemanticContextPackManager({ workspaceId, allowProcessingAuthori
         ...(reasonOverride ? { expected_generation_key: activeGenerationKey } : {}) }) });
       preparationIntent.accepted(action);
       window.sessionStorage.removeItem(runStorageKey);
-      setBoundRun(null); setDrawer(null); setPreflight(null); setBudgetConfirmed(false);
+      setBoundRun(null); setDrawer(null); setPreflight(null);
       setTerminalSuccessorOpen(false); await Promise.all([load(), loadPreparation()]);
     } catch (reconcileError) {
       const code = reconcileError && typeof reconcileError === "object" && "code" in reconcileError
@@ -396,17 +430,18 @@ export function SemanticContextPackManager({ workspaceId, allowProcessingAuthori
   }
 
   async function loadPreflight() {
-    setBusy("preflight"); setError(null); setBudgetConfirmed(false);
+    setBusy("preflight"); setError(null);
     try { setPreflight(await requestJson<Preflight>(`${base}/preflight`)); setDrawer({ mode: "generate" }); }
     catch (preflightError) { setError(preflightError instanceof Error ? preflightError.message : t("errors.preflight")); }
     finally { setBusy(null); }
   }
 
+  const command = brandContextGenerationCommand(preflight, generation?.generation_key);
   async function startProposalRun() {
-    if (!preflight || !generation) return;
+    if (!command || !generation || busy) return;
     setBusy("generate"); setError(null);
     try {
-      const nextRun = await requestJson<ProposalRun>(`${base}/proposals`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey("generate") }, body: JSON.stringify({ generation_key: generation.generation_key, preflight_digest: preflight.preflight_digest, confirmation: "GENERATE_PENDING_SEMANTIC_CONTEXT_PROPOSALS", hard_cap_micro_usd: preflight.recommended_hard_cap_micro_usd }) });
+      const nextRun = await requestJson<ProposalRun>(`${base}/proposals`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey("generate") }, body: JSON.stringify(command) });
       setBoundRun({ generationKey: generation.generation_key, value: nextRun });
       window.sessionStorage.setItem(runStorageKey,
         serializeSignalSemanticContextRunSessionReferenceV1(generation.generation_key, nextRun.run_key));
@@ -445,6 +480,8 @@ export function SemanticContextPackManager({ workspaceId, allowProcessingAuthori
           <div><strong>{t(`automatic.preparation.${preparation.state}`)}</strong>
             <p>{t(preparation.state === "ready" ? "automatic.readyBody" : preparation.state === "awaiting_authorization" ? "automatic.awaitingBody" : preparation.state === "failed" ? "automatic.failedBody" : "automatic.preparationBody")}</p></div>
         </div> : null}
+        {estimate && estimate.workspace === workspaceId && estimate.generation === estimateGeneration
+          ? <PreflightRow label={t("generation.estimate")} value={microUsd(estimate.amount)}/> : null}
         {!preparationPending && preparation?.state === "awaiting_authorization" && allowProcessingAuthorization ?
           <ClientBrandContextProcessingQuote workspaceId={workspaceId} variant="compact" allowCompactAuthorization
             authorizeFromEndpoint disabled={Boolean(busy)}
@@ -476,7 +513,7 @@ export function SemanticContextPackManager({ workspaceId, allowProcessingAuthori
       </> : null}
     </AdminResourceSection>
 
-    {drawer?.mode === "generate" && preflight ? <WorkspaceDrawer ariaLabel={t("generation.title")} closeLabel={t("actions.close")} eyebrow={t("eyebrow")} onClose={() => { if (!busy) { setBudgetConfirmed(false); setDrawer(null); } }} returnFocusRef={preflightOpenerRef} title={t("generation.title")}><div className="admin-drawer-form"><p className="admin-drawer-form__intro">{t("generation.body")}</p><div className="semantic-context-pack__preflight"><PreflightRow label={t("generation.model")} value={preflight.provider.model}/><PreflightRow label={t("generation.calls")} value={String(preflight.maximum_provider_calls)}/>{preflight.capacity ? <><PreflightRow label={t("generation.minimumUseful")} value={formatAdminNumber(preflight.capacity.minimum_useful_proposals, locale)}/><PreflightRow label={t("generation.targetProposals")} value={formatAdminNumber(preflight.capacity.target_proposals, locale)}/><PreflightRow label={t("generation.maximumProposals")} value={formatAdminNumber(preflight.capacity.maximum_proposals, locale)}/><PreflightRow label={t("generation.outputTokenBudget")} value={formatAdminNumber(preflight.capacity.output_token_budget, locale)}/></> : null}<PreflightRow label={t("generation.pricingVersion")} value={preflight.provider.pricing_version}/><PreflightRow label={t("generation.inputRate")} value={t("generation.perMillionTokens", { rate: formatSignalSemanticContextUsdPerMillionTokensV1(preflight.provider.input_usd_per_million_tokens, locale) })}/><PreflightRow label={t("generation.outputRate")} value={t("generation.perMillionTokens", { rate: formatSignalSemanticContextUsdPerMillionTokensV1(preflight.provider.output_usd_per_million_tokens, locale) })}/><PreflightRow label={t("generation.estimate")} value={microUsd(preflight.estimated_max_cost_micro_usd)}/><PreflightRow label={t("generation.hardCap")} value={microUsd(preflight.recommended_hard_cap_micro_usd)}/><PreflightRow label={t("generation.runtime")} value={preflight.runtime.queue_configured && preflight.runtime.worker_alive && preflight.runtime.recovery_alive ? t("generation.runtimeReady") : t("generation.runtimeBlocked")}/></div>{preflight.capacity ? <p className="admin-drawer-form__hint">{t("generation.capacityExplanation", { aliases: preflight.capacity.counts.aliases, products: preflight.capacity.counts.products, competitors: preflight.capacity.counts.competitors, locales: preflight.capacity.counts.locale_variants, markets: preflight.capacity.counts.markets, structured: preflight.capacity.counts.structured_terms, knowledge: preflight.capacity.counts.knowledge_blocks })}</p> : null}{preflight.blockers.length ? <div className="semantic-context-pack__notice" data-tone="warning"><Warning aria-hidden size={18}/><div><strong>{t("generation.blocked")}</strong>{preflight.blockers.map((blocker) => <p key={blocker}>{blockerLabel(blocker, t)}</p>)}{preflight.blockers.some((blocker) => ["provider_lineage_required", "provider_lineage_drift", "semantic_context_draft_stale"].includes(blocker)) ? <button className="admin-button" disabled={Boolean(busy)} onClick={() => void reconcileContext()} type="button">{busy === "reconcile" ? t("actions.reconciling") : t("actions.reconcile")}</button> : null}</div></div> : null}<label className="semantic-context-pack__confirmation"><input checked={budgetConfirmed} onChange={(event) => setBudgetConfirmed(event.target.checked)} type="checkbox"/><span>{t("generation.confirmation", { estimate: microUsd(preflight.estimated_max_cost_micro_usd), hardCap: microUsd(preflight.recommended_hard_cap_micro_usd) })}</span></label>{error ? <p className="workspace-form__error" role="alert">{error}</p> : null}<button className="admin-button admin-button--primary" disabled={preflight.readiness !== "ready" || !budgetConfirmed || busy === "generate"} onClick={() => void startProposalRun()} type="button">{busy === "generate" ? <CircleNotch aria-hidden className="workspace-shell__nav-pending" size={15}/> : <MagicWand aria-hidden size={15}/>} {t("actions.confirmGenerate")}</button></div></WorkspaceDrawer> : null}
+    {drawer?.mode === "generate" && preflight ? <WorkspaceDrawer ariaLabel={t("generation.title")} closeLabel={t("actions.close")} eyebrow={t("eyebrow")} onClose={() => { if (!busy) { setDrawer(null); } }} returnFocusRef={preflightOpenerRef} title={t("generation.title")}><div className="admin-drawer-form"><p className="admin-drawer-form__intro">{t("generation.body")}</p><div className="semantic-context-pack__preflight"><PreflightRow label={t("generation.model")} value={preflight.provider.model}/><PreflightRow label={t("generation.calls")} value={String(preflight.maximum_provider_calls)}/>{preflight.capacity ? <><PreflightRow label={t("generation.minimumUseful")} value={formatAdminNumber(preflight.capacity.minimum_useful_proposals, locale)}/><PreflightRow label={t("generation.targetProposals")} value={formatAdminNumber(preflight.capacity.target_proposals, locale)}/><PreflightRow label={t("generation.maximumProposals")} value={formatAdminNumber(preflight.capacity.maximum_proposals, locale)}/><PreflightRow label={t("generation.outputTokenBudget")} value={formatAdminNumber(preflight.capacity.output_token_budget, locale)}/></> : null}<PreflightRow label={t("generation.pricingVersion")} value={preflight.provider.pricing_version}/><PreflightRow label={t("generation.inputRate")} value={t("generation.perMillionTokens", { rate: formatSignalSemanticContextUsdPerMillionTokensV1(preflight.provider.input_usd_per_million_tokens, locale) })}/><PreflightRow label={t("generation.outputRate")} value={t("generation.perMillionTokens", { rate: formatSignalSemanticContextUsdPerMillionTokensV1(preflight.provider.output_usd_per_million_tokens, locale) })}/><PreflightRow label={t("generation.estimate")} value={microUsd(preflight.estimated_max_cost_micro_usd)}/><PreflightRow label={t("generation.hardCap")} value={microUsd(preflight.recommended_hard_cap_micro_usd ?? preflight.estimated_max_cost_micro_usd)}/><PreflightRow label={t("generation.runtime")} value={preflight.runtime.queue_configured && preflight.runtime.worker_alive && preflight.runtime.recovery_alive ? t("generation.runtimeReady") : t("generation.runtimeBlocked")}/></div>{preflight.capacity ? <p className="admin-drawer-form__hint">{t("generation.capacityExplanation", { aliases: preflight.capacity.counts.aliases, products: preflight.capacity.counts.products, competitors: preflight.capacity.counts.competitors, locales: preflight.capacity.counts.locale_variants, markets: preflight.capacity.counts.markets, structured: preflight.capacity.counts.structured_terms, knowledge: preflight.capacity.counts.knowledge_blocks })}</p> : null}{preflight.blockers.length ? <div className="semantic-context-pack__notice" data-tone="warning"><Warning aria-hidden size={18}/><div><strong>{t("generation.blocked")}</strong>{preflight.blockers.map((blocker) => <p key={blocker}>{blockerLabel(blocker, t)}</p>)}{preflight.blockers.some((blocker) => ["provider_lineage_required", "provider_lineage_drift", "semantic_context_draft_stale"].includes(blocker)) ? <button className="admin-button" disabled={Boolean(busy)} onClick={() => void reconcileContext()} type="button">{busy === "reconcile" ? t("actions.reconciling") : t("actions.reconcile")}</button> : null}</div></div> : null}{error ? <p className="workspace-form__error" role="alert">{error}</p> : null}<button className="admin-button admin-button--primary" disabled={!command || Boolean(busy)} onClick={() => void startProposalRun()} type="button">{busy === "generate" ? <CircleNotch aria-hidden className="workspace-shell__nav-pending" size={15}/> : <MagicWand aria-hidden size={15}/>} {t("actions.confirmGenerate")}</button></div></WorkspaceDrawer> : null}
 
     <WorkspaceConfirmDialog busy={busy === "terminal-successor"} cancelLabel={t("actions.cancel")} confirmDisabled={!canPrepareTerminalSuccessor} confirmLabel={t("terminalSuccessor.confirm")} message={t("terminalSuccessor.message")} onClose={() => setTerminalSuccessorOpen(false)} onConfirm={() => void reconcileContext("terminal_provider_run")} open={terminalSuccessorOpen} title={t("terminalSuccessor.title")}><div className="semantic-context-pack__publish-summary"><TreeStructure aria-hidden size={20}/><p>{t("terminalSuccessor.body")}</p></div></WorkspaceConfirmDialog>
   </>;

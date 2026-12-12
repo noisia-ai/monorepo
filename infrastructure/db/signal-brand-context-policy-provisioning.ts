@@ -1,7 +1,8 @@
 import type { Pool } from "pg";
-import { SIGNAL_WORKSPACE_EMBEDDING_DEFAULT_MAX_COST_MICRO_USD_V1,
+import { signalSemanticContextProposalCostMicroUsdV1, SIGNAL_WORKSPACE_EMBEDDING_DEFAULT_MAX_COST_MICRO_USD_V1,
   SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1, SIGNAL_WORKSPACE_INTERPRETATION_MULTILINGUAL_CONFIGURATION_V1, SIGNAL_WORKSPACE_MASS_LABELING_PRODUCT_CONFIGURATION_V2 } from "@noisia/query-engine";
 import { signalSemanticContextProposalRuntimeConfigurationFromEnvV1 } from "./signal-semantic-context-proposal";
+import { signalClassicPolicyCompletionConfigurationV1 } from "./signal-classic-processing-configuration";
 import {signalWorkspaceFeatureEnabledV1} from "./signal-workspace-features";
 
 export type SignalBrandContextPolicyProvisioningV1 = {
@@ -51,6 +52,21 @@ function configuredPolicy(env: Record<string, string | undefined>) {
       max_output_tokens: semantic.max_output_tokens, input_usd_per_million_tokens: semantic.input_usd_per_million_tokens,
       output_usd_per_million_tokens: semantic.output_usd_per_million_tokens
     } };
+}
+
+// New internal workspaces use mass labeling and still serve Brand OS. Keep
+// both actions together. Existing provider limits take precedence over defaults.
+function brandContextDefaults(env: Record<string, string | undefined>) {
+  const config = signalClassicPolicyCompletionConfigurationV1(env);
+  const semantic = config.semanticConfiguration;
+  if (!config.available || semantic.model !== "claude-sonnet-4-6" || semantic.model_version !== semantic.model) return null;
+  const estimate = signalSemanticContextProposalCostMicroUsdV1({
+    ...semantic, input_tokens: semantic.max_input_tokens, output_tokens: semantic.max_output_tokens
+  });
+  const ceiling = config.semanticCap === null ? estimate.toString() : config.semanticCap;
+  const prototype = config.prototypeCap ?? String(SIGNAL_WORKSPACE_EMBEDDING_DEFAULT_MAX_COST_MICRO_USD_V1);
+  if (!money(ceiling) || !money(prototype) || estimate === 0n) return null;
+  return { semantic, ceiling, prototype };
 }
 
 /** Bootstrap for a committed brand creation, including an exact creation replay.
@@ -109,8 +125,13 @@ export async function provisionSignalBrandContextPolicyV1(args: {
     const required=massEnabled ? ["corpus_preparation","corpus_embeddings","topic_interpretation","mass_labeling_jev"] : mfpEnabled ? ["corpus_preparation","corpus_embeddings","topic_fit_incremental",
       "topic_interpretation","topic_consolidation_numeric","topic_consolidation","mention_facets","concept_membership"]
       : ["brand_context_proposal","topic_prototype_embeddings"];
+    const context = massEnabled && authority.user_type === "noisia_internal"
+      ? brandContextDefaults(args.env ?? process.env) : null;
+    if (context) required.push("brand_context_proposal", "topic_prototype_embeddings");
     const requestedCap=mfpEnabled ? (args.env??process.env).NOISIA_MFP_PROCESSING_DAILY_CAP_MICRO_USD : undefined;
     if(requestedCap!==undefined && money(requestedCap)===null) return await commit("configuration_required");
+    if (!prior && context && requestedCap !== undefined && BigInt(requestedCap) < BigInt(context.ceiling) + BigInt(context.prototype))
+      return await commit("configuration_required");
     if (prior) {
       const existing = (await client.query<{action:string;max_execution_micro_usd:string|null}>(
         "SELECT action,max_execution_micro_usd::text FROM signal_processing_policy_actions WHERE policy_version_id=$1::uuid",[prior.id])).rows;
@@ -119,7 +140,12 @@ export async function provisionSignalBrandContextPolicyV1(args: {
       // cover the legacy Brand Context pair used by sibling workspaces.
       const legacyMinimum=existing.filter(row=>["brand_context_proposal","topic_prototype_embeddings"].includes(row.action))
         .reduce((sum,row)=>sum+BigInt(row.max_execution_micro_usd??"0"),0n);
-      if(requestedCap!==undefined && BigInt(requestedCap)<legacyMinimum)
+      const missingCost = context
+        ? (actions.has("brand_context_proposal") ? 0n : BigInt(context.ceiling))
+          + (actions.has("topic_prototype_embeddings") ? 0n : BigInt(context.prototype)) : 0n;
+      if (missingCost && prior.daily_cap_micro_usd !== null && BigInt(prior.daily_cap_micro_usd) < legacyMinimum + missingCost)
+        return await commit("configuration_required");
+      if(requestedCap!==undefined && BigInt(requestedCap)<legacyMinimum + missingCost)
         return await commit("configuration_required");
       const capAlreadyBinding=requestedCap===undefined || prior.daily_cap_micro_usd!==null
         && BigInt(prior.daily_cap_micro_usd)<=BigInt(requestedCap);
@@ -153,7 +179,7 @@ export async function provisionSignalBrandContextPolicyV1(args: {
       EXISTS(SELECT 1 FROM pg_timezone_names WHERE name=$2) timezone_valid,
       (($5::boolean OR signal_processing_configuration_allows_v1('brand_context_proposal',$3::jsonb,$3::jsonb))
         AND signal_brand_context_prototype_configuration_v1($4::jsonb)) configuration_valid`,
-    [configuration.until, authority.timezone, JSON.stringify(configuration.semanticConfiguration), JSON.stringify(SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1), configuration.mfp,prior?.valid_until??"infinity"])).rows[0];
+    [configuration.until, authority.timezone, JSON.stringify(context?.semantic ?? configuration.semanticConfiguration), JSON.stringify(SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1), configuration.mfp && !context,prior?.valid_until??"infinity"])).rows[0];
     if (!compatible?.deadline_valid || !compatible.timezone_valid || !compatible.configuration_valid) return await commit("configuration_required");
     const policy = (await client.query<{ id: string }>(`INSERT INTO signal_processing_policy_versions(
       organization_id,version,status,valid_from,valid_until,budget_timezone,daily_cap_micro_usd,created_by_user_id)
@@ -171,6 +197,10 @@ export async function provisionSignalBrandContextPolicyV1(args: {
       FROM signal_processing_policy_actions WHERE policy_version_id=$2::uuid`,[policy.id,prior.id]);
     for (const [action, provider, model, policyConfiguration, cap, automatic] of (configuration.mfp ? [
       ["corpus_embeddings", "voyage", "voyage-4-large", SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1, configuration.prototypeCap, false],
+      ...(context ? [
+        ["brand_context_proposal", "anthropic", context.semantic.model, context.semantic, context.ceiling, false],
+        ["topic_prototype_embeddings", "voyage", "voyage-4-large", SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1, context.prototype, true]
+      ] : []),
       ...(massEnabled ? [] : [
         ["mention_facets", "anthropic", "claude-sonnet-5-5", {}, null, false],
         ["concept_membership", "anthropic", "claude-sonnet-5-5", {}, null, false]

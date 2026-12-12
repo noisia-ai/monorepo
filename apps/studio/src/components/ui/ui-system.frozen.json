@@ -57,7 +57,7 @@
   "components/brands/MfpFacetWorkspace.tsx": 23,
   "components/brands/MfpMembershipConfiguration.tsx": 4,
   "components/brands/MfpMembershipControls.tsx": 16,
-  "components/brands/SemanticContextPackManager.tsx": 12,
+  "components/brands/SemanticContextPackManager.tsx": 11,
   "components/brands/SemanticContextReviewWorkbench.tsx": 63,
   "components/brands/Studies.tsx": 12,
   "components/brands/StudyLabelingControls.tsx": 7,
