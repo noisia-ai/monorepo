@@ -1,5 +1,5 @@
 import type { SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
-import { compileSignalStudyPositionQuestionsV1, type SignalStudySubjectV1 } from "./signal-study-v1";
+import { compileSignalStudyPositionQuestionsV1, SIGNAL_STUDY_TB_TEMPLATE_V3_13, type SignalStudySubjectV1 } from "./signal-study-v1";
 
 /**
  * How the people who talk about a brand's subject stand toward it. `consumption`: they consume it or not, and a study
@@ -44,6 +44,17 @@ export type SignalPositionDirectionQuestionsV1 = Record<"support" | "opposition"
  */
 export function compileSignalPositionDirectionV1(args: { model: string; rules: string; subject: SignalStudySubjectV1; label: string }): SignalPositionDirectionQuestionsV1 {
   return compileSignalStudyPositionQuestionsV1({ ...args, wording: SIGNAL_POSITION_DIRECTION_V1 });
+}
+
+/**
+ * The two questions as the listening asks them of the mentions that name a brand's category, for the screens. They are
+ * the ones a study of that category asks: the same rules (those of template r16b-v3.13, named here by its version so a
+ * later template does not move them) and the category as the subject. Same questions and same reading of a mention,
+ * so the answer is one: what the screens show and what such a study counts cannot differ for a mention.
+ */
+export function compileSignalPositionListeningV1(model: string, category: string): SignalPositionDirectionQuestionsV1 {
+  return compileSignalPositionDirectionV1({ model, rules: SIGNAL_STUDY_TB_TEMPLATE_V3_13.instructions, label: "listening",
+    subject: { kind: "category", name: category, category, own_brand: category, competitors: [], alternatives: [] } });
 }
 
 /**
