@@ -85,3 +85,32 @@ test("builds one stable T&B report navigation item across analysis corpora", () 
     "triggers-barriers"
   );
 });
+
+test("release history and current expose only the published client deliverable", async t => {
+  process.env.DATABASE_URL = "postgresql://localhost/unused";
+  const { pool } = await import("../db");
+  const { loadSignalStrategicReleasesV1 } = await import("../data-os/signal-strategic-releases");
+  const row = { ...release, snapshot_id: "private", release_key: "private", extra: "private",
+    artifacts: [{ artifact_id: "visible", artifact_revision: 1, title: "Insight", summary: "Result",
+      artifact_type: "finding", review_status: "private", artifact_key: "private" }] };
+  t.mock.method(pool, "query", async (sql: string) => ({
+    rows: sql.includes("to_regclass") ? [{ available: true }] : [row]
+  }));
+  const client = await loadSignalStrategicReleasesV1(workspace, false);
+  assert.equal(client.current?.artifacts[0]?.title, "Insight");
+  assert.deepEqual(client.current, client.history[0]);
+  const [visible] = buildSignalStrategicStudyNavigation({ workspace, releases: client.history });
+  assert.equal(visible?.legacyOutputId, workspace.corpora[1]?.outputId);
+  const foreign = { ...workspace, corpora: workspace.corpora.slice(2) };
+  const [unrelated] = buildSignalStrategicStudyNavigation({ workspace: foreign, releases: client.history });
+  assert.equal(unrelated?.legacyOutputId, null);
+  assert.doesNotMatch(JSON.stringify(client), /private|snapshot_id|movement_counts|metric_count|corpus_revision|study_corpus_id|analysis_id|approved_at/);
+  assert.equal((await loadSignalStrategicReleasesV1(workspace, true)).current?.snapshot_id, "private");
+});
+
+test("a withheld comparison stays distinct from a published empty comparison", async () => {
+  const { releaseMovements } = await import("./workspace-navigation");
+  assert.equal(releaseMovements(undefined), null);
+  assert.deepEqual(releaseMovements({ unchanged: 0 }), []);
+  assert.deepEqual(releaseMovements({ moved: 2, added: 3 }), [["added", 3], ["moved", 2]]);
+});

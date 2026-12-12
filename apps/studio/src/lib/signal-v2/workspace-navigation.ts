@@ -27,7 +27,9 @@ export function buildSignalStrategicStudyNavigation(args: {
     ?? releases.find((release) => release.status === "published")
     ?? releases[0]
     ?? null;
-  const executionCorpus = strategicCorpora.find((corpus) => (
+  const executionCorpus = currentRelease && !currentRelease.study_corpus_id
+    ? strategicCorpora.find(corpus => corpus.outputId && corpus.outputId === currentRelease.published_output_id)
+    : strategicCorpora.find((corpus) => (
     corpus.id === currentRelease?.study_corpus_id
   )) ?? strategicCorpora.sort((left, right) => (
     right.validFrom.localeCompare(left.validFrom)
@@ -70,4 +72,9 @@ function compareReleases(
   return right.period_end.localeCompare(left.period_end)
     || (right.published_at ?? "").localeCompare(left.published_at ?? "")
     || right.release_id.localeCompare(left.release_id);
+}
+
+/** Withheld comparison data cannot establish that a release was the first. */
+export function releaseMovements(counts?: Record<string, number>) {
+  return counts ? Object.entries(counts).filter(([, count]) => count > 0).sort((a, b) => b[1] - a[1]) : null;
 }

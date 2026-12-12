@@ -50,7 +50,7 @@ import type {
 } from "@/lib/signal-v2/brand-monitoring";
 import type { SignalWorkspaceOption } from "@/lib/data-os/signal-workspace";
 import type { SignalMentionRecordV1 } from "@/lib/data-os/signal-workspace-serving";
-import type { SignalStrategicStudyNavigationItem } from "@/lib/signal-v2/workspace-navigation";
+import { releaseMovements, type SignalStrategicStudyNavigationItem } from "@/lib/signal-v2/workspace-navigation";
 import type { SignalTriggersBarriersOverviewV2 } from "@/lib/data-os/signal-triggers-barriers-serving";
 import type { SignalClientSettingsV1 } from "@/lib/data-os/signal-client-settings";
 import { buildNativeSignalMonitoringV1, isNativeSignalTopicsOverviewV1 } from "@/lib/data-os/signal-workspace-monitoring-native";
@@ -2038,11 +2038,7 @@ function StrategicStudyContent({
   const t = useTranslations("SignalV2");
   const locale = useLocale();
   const release = study.currentRelease;
-  const movementEntries = release
-    ? Object.entries(release.movement_counts)
-      .filter(([, count]) => count > 0)
-      .sort((left, right) => right[1] - left[1])
-    : [];
+  const movementEntries = releaseMovements(release?.movement_counts);
 
   return (
     <div className="signal-v2-strategic-page">
@@ -2069,6 +2065,7 @@ function StrategicStudyContent({
                 })}
               </p>
             </div>
+            {release.temporal_metric_count !== undefined && release.artifact_count !== undefined && release.corpus_revision !== undefined ? (
             <div className="signal-v2-strategic-hero__metrics">
               <div>
                 <strong>{formatNumber(release.artifact_count)}</strong>
@@ -2082,7 +2079,7 @@ function StrategicStudyContent({
                 <strong>{formatNumber(release.corpus_revision)}</strong>
                 <span>{t("strategicStudy.corpusRevision")}</span>
               </div>
-            </div>
+            </div>) : null}
           </section>
 
           <section className="signal-v2-strategic-grid">
@@ -2103,7 +2100,7 @@ function StrategicStudyContent({
                         <strong>{artifact.title ?? prettify(artifact.artifact_type)}</strong>
                         {artifact.summary ? <p>{artifact.summary}</p> : null}
                       </div>
-                      <span>{prettify(artifact.review_status)}</span>
+                      {artifact.review_status ? <span>{prettify(artifact.review_status)}</span> : null}
                     </li>
                   ))}
                 </ul>
@@ -2112,25 +2109,27 @@ function StrategicStudyContent({
               )}
             </article>
 
-            <aside className="signal-v2-strategic-card">
-              <div className="signal-v2-strategic-card__heading">
-                <div>
-                  <small>{t("strategicStudy.temporalReading")}</small>
-                  <h2>{t("strategicStudy.movements")}</h2>
+            {movementEntries || study.legacyOutputId ? <aside className="signal-v2-strategic-card">
+              {movementEntries ? <>
+                <div className="signal-v2-strategic-card__heading">
+                  <div>
+                    <small>{t("strategicStudy.temporalReading")}</small>
+                    <h2>{t("strategicStudy.movements")}</h2>
+                  </div>
                 </div>
-              </div>
-              {movementEntries.length > 0 ? (
-                <dl className="signal-v2-strategic-movements">
-                  {movementEntries.map(([movement, count]) => (
-                    <div key={movement}>
-                      <dt>{prettify(movement)}</dt>
-                      <dd>{formatNumber(count)}</dd>
-                    </div>
-                  ))}
-                </dl>
-              ) : (
-                <p className="signal-v2-strategic-empty">{t("strategicStudy.noComparison")}</p>
-              )}
+                {movementEntries.length > 0 ? (
+                  <dl className="signal-v2-strategic-movements">
+                    {movementEntries.map(([movement, count]) => (
+                      <div key={movement}>
+                        <dt>{prettify(movement)}</dt>
+                        <dd>{formatNumber(count)}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                ) : (
+                  <p className="signal-v2-strategic-empty">{t("strategicStudy.noComparison")}</p>
+                )}
+              </> : null}
               {study.legacyOutputId ? (
                 <Link
                   className="signal-v2-primary-link"
@@ -2140,7 +2139,7 @@ function StrategicStudyContent({
                   {t("strategicStudy.openCurrentView")} <ArrowRight size={14} />
                 </Link>
               ) : null}
-            </aside>
+            </aside> : null}
           </section>
         </>
       ) : (
