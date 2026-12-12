@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { SignalWorkspaceTopicsOverviewV1 } from "@noisia/query-engine";
 import { SignalEvidenceDrawer } from "./SignalEvidenceDrawer";
+import { signalConsumerMessageKeyV1, signalIndicatorsOfPositionV1 } from "./signal-position-wording";
 
 type Choice = "trigger" | "barrier";
 export type ConsumerEvidencePageV1 = {
@@ -65,13 +66,14 @@ export function SignalConsumerEvidence({ data, loading, workspaceTimezone, onOpe
   }, [data.filters.conversation_segment, data.filters.date_from, data.filters.date_to, data.filters.countries, data.filters.category_focus, data.is_current, data.scope_digest, data.workspace_id, workspaceTimezone]);
   if (!data.consumer_indicators) return null;
   const close = () => { request.current?.abort(); sequence.current++; setChoice(null); setReading(false); };
+  const ofPosition = signalIndicatorsOfPositionV1(data.consumer_indicators);
   return <>
     <div className="signal-v2-tn__detail-actions">{(["trigger", "barrier"] as const).map(selected => <button
       className="signal-v2-tn__button" type="button" key={selected}
       disabled={loading || !data.is_current || data.consumer_indicators![selected] === 0}
-      onClick={() => { setChoice(selected); setPage(null); void read(selected); }}>{t(`consumers.${selected}Examples`)}</button>)}</div>
-    {choice ? <SignalEvidenceDrawer ariaLabel={t(`consumers.${choice}Examples`)} closeLabel={t("close")}
-      eyebrow={t("consumers.title")} title={t(`consumers.${choice}`)} intro={t("consumers.lexiconScope")}
+      onClick={() => { setChoice(selected); setPage(null); void read(selected); }}>{t(signalConsumerMessageKeyV1(`${selected}Examples`, ofPosition))}</button>)}</div>
+    {choice ? <SignalEvidenceDrawer ariaLabel={t(signalConsumerMessageKeyV1(`${choice}Examples`, ofPosition))} closeLabel={t("close")}
+      eyebrow={t(signalConsumerMessageKeyV1("title", ofPosition))} title={t(signalConsumerMessageKeyV1(choice, ofPosition))} intro={t("consumers.lexiconScope")}
       records={(page?.items ?? []).map(item => ({ id: item.mention_id, body: item.text,
         occurredAt: item.occurred_at, platform: item.platform, originalUrl: item.url }))}
       loading={reading} loadingLabel={t("loading")} emptyLabel={t("noEvidence")}

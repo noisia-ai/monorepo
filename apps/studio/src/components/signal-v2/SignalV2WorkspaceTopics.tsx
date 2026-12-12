@@ -21,6 +21,7 @@ import { SignalEvidenceDrawer } from "./SignalEvidenceDrawer";
 import { SignalConsumerEvidence } from "./SignalConsumerEvidence";
 import { SignalTopicsKpi, SignalTopicsRankingCard, SignalTopicsRankingList } from "./SignalTopicsPrimitives";
 import { buildSignalTopicTrendOption } from "./SignalTopicChartOptions";
+import { signalConsumerMessageKeyV1, signalIndicatorsOfPositionV1 } from "./signal-position-wording";
 
 const baseSections = ["topics", "narratives", "noise", "unresolved"] as const;
 type NativeTopicSection = typeof baseSections[number] | "interests";
@@ -393,12 +394,12 @@ export function SignalWorkspaceConsumerIndicators({ data, loading, showHeading =
   data: ComputedTopics; loading: boolean; showHeading?: boolean; workspaceTimezone?: string; onOpenMention?: (id: string) => void;
 }) {
   const t = useTranslations("SignalV2.workspaceTopics"), locale = useLocale();
-  const indicators = data.consumer_indicators;
-  return <section className="signal-v2-card signal-v2-tn__consumers" aria-label={t("consumers.title")} aria-busy={loading}>
-    {showHeading ? <header className="signal-v2-card__heading"><div><h2>{t("consumers.title")}</h2><p>{t("consumers.scope")}</p></div></header> : null}
+  const indicators = data.consumer_indicators, ofPosition = signalIndicatorsOfPositionV1(indicators), title = t(signalConsumerMessageKeyV1("title", ofPosition));
+  return <section className="signal-v2-card signal-v2-tn__consumers" aria-label={title} aria-busy={loading}>
+    {showHeading ? <header className="signal-v2-card__heading"><div><h2>{title}</h2><p>{t("consumers.scope")}</p></div></header> : null}
     {/* A brand whose subject is a matter of position also counts the mentions that support it and oppose it at once. */}
     {indicators ? <><div className="signal-v2-tn__term-metrics">{(["trigger", "barrier", ...(indicators.mixed === undefined ? [] : ["mixed" as const]), "none", "intermediate"] as const).map(key =>
-      <article key={key}><small>{t(`consumers.${key}`)}</small><strong>{(indicators[key] ?? 0).toLocaleString(locale)}</strong></article>)}</div>
+      <article key={key}><small>{key === "trigger" || key === "barrier" ? t(signalConsumerMessageKeyV1(key, ofPosition)) : t(`consumers.${key}`)}</small><strong>{(indicators[key] ?? 0).toLocaleString(locale)}</strong></article>)}</div>
       {/* These numbers count a subset, so they never stand without what they are counted over. */}
       <p className="signal-v2-tn__consumers-base" role="note">{t("consumers.teamBase", { processed: indicators.processed, eligible: indicators.eligible })}</p></>
       : <p>{t("consumers.pending")}</p>}
