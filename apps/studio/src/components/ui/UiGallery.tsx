@@ -1,0 +1,122 @@
+"use client";
+
+import { useState, type CSSProperties, type ReactNode } from "react";
+import { useTranslations } from "next-intl";
+
+import {
+  UI_ICON_NAMES, UiAddChip, UiButton, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiSection, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
+} from "./index";
+
+/**
+ * The system's own page: every piece, in every variant and state, with when to use it. It is the documentation and
+ * the way to look at a change of style at once: change a value and every use of it is here. At the top, what is
+ * still to be chosen, each option drawn beside the other with the recommended one marked.
+ */
+
+/** A small sample of the system, drawn under a set of overridden values so two options can be compared by eye. */
+function Sample({ t }: { t: ReturnType<typeof useTranslations> }) {
+  const [name, setName] = useState("Synthetic Fryers");
+  return <UiSheet>
+    <UiSection title={t("sample.title")} description={t("sample.description")}>
+      <UiField label={t("sample.field")} htmlFor={undefined}><UiTextInput value={name} onChange={setName} /></UiField>
+      <UiChipRow><UiAddChip label={t("sample.optional")} onOpen={() => undefined} /><UiTag tone="finding">{t("sample.tag")}</UiTag></UiChipRow>
+      <UiChipRow><UiButton variant="primary">{t("sample.primary")}</UiButton><UiButton>{t("sample.secondary")}</UiButton></UiChipRow>
+    </UiSection>
+  </UiSheet>;
+}
+
+/** What is still to be chosen. Each option is the same sample under other values; the first is the recommended one. */
+const CHOICES: ReadonlyArray<{ key: string; options: ReadonlyArray<{ key: string; values: Record<string, string> }> }> = [
+  { key: "radius", options: [{ key: "site", values: {} }, { key: "shopify", values: { "--ui-radius-control": "8px", "--ui-radius-surface": "12px", "--ui-radius-float": "16px" } }] },
+  { key: "button", options: [{ key: "pill", values: {} }, { key: "rounded", values: { "--ui-radius-pill": "var(--ui-radius-control)" } }] },
+  { key: "background", options: [{ key: "soft", values: {} }, { key: "white", values: { "--ui-color-work": "var(--ui-color-canvas)" } }] },
+  { key: "typeface", options: [{ key: "google", values: {} }, { key: "product", values: { "--ui-font-family": "\"Product Sans\", system-ui, sans-serif" } }] }
+];
+
+function Piece({ name, use, children }: { name: string; use: string; children: ReactNode }) {
+  return <section className="ui-doc__piece" aria-label={name}>
+    <header><h2 className="ui-doc__name">{name}</h2><p className="ui-doc__use">{use}</p></header>
+    <div className="ui-doc__stage">{children}</div>
+  </section>;
+}
+
+export function UiGallery() {
+  const t = useTranslations("UiSystem");
+  const [text, setText] = useState(""), [notes, setNotes] = useState(""), [on, setOn] = useState(true), [opened, setOpened] = useState(false);
+  const [panel, setPanel] = useState<"conversation" | "sheet">("conversation"), [editing, setEditing] = useState(false), [brand, setBrand] = useState("Synthetic Fryers");
+  const piece = (key: string, children: ReactNode) => <Piece name={t(`pieces.${key}.name`)} use={t(`pieces.${key}.use`)}>{children}</Piece>;
+
+  return <div className="ui-scope ui-doc">
+    <header className="ui-doc__intro"><h1 className="ui-doc__title">{t("title")}</h1><p>{t("intro")}</p></header>
+
+    <section className="ui-doc__choices" aria-label={t("choices.title")}>
+      <header><h2 className="ui-doc__name">{t("choices.title")}</h2><p className="ui-doc__use">{t("choices.intro")}</p></header>
+      {CHOICES.map(choice => <div key={choice.key} className="ui-doc__choice">
+        <h3 className="ui-doc__question">{t(`choices.${choice.key}.question`)}</h3>
+        <div className="ui-doc__options">
+          {choice.options.map((option, index) => <div key={option.key} className="ui-scope ui-doc__option" style={option.values as CSSProperties}>
+            <p className="ui-doc__option-name">{t(`choices.${choice.key}.${option.key}`)} {index === 0 ? <UiTag tone="finding">{t("choices.recommended")}</UiTag> : null}</p>
+            <div className="ui-doc__canvas"><Sample t={t} /></div>
+          </div>)}
+        </div>
+      </div>)}
+    </section>
+
+    {piece("button", <>
+      <UiChipRow><UiButton variant="primary">{t("demo.save")}</UiButton><UiButton>{t("demo.cancel")}</UiButton><UiButton variant="quiet">{t("demo.skip")}</UiButton><UiButton variant="danger">{t("demo.remove")}</UiButton></UiChipRow>
+      <UiChipRow><UiButton variant="primary" busy>{t("demo.saving")}</UiButton><UiButton disabled>{t("demo.cancel")}</UiButton><UiButton icon="add">{t("demo.add")}</UiButton>
+        <UiLinkButton href="/studio/ui" iconAfter="arrow-right">{t("demo.open")}</UiLinkButton></UiChipRow>
+      <UiButton variant="primary" block>{t("demo.send")}</UiButton>
+    </>)}
+    {piece("iconButton", <UiChipRow><UiIconButton icon="edit" label={t("demo.edit")} /><UiIconButton icon="close" label={t("demo.close")} /><UiIconButton icon="attach" label={t("demo.attach")} /></UiChipRow>)}
+    {piece("field", <div className="ui-doc__grid">
+      <UiField label={t("demo.brand")} htmlFor="ui-doc-brand" required><UiTextInput id="ui-doc-brand" value={text} onChange={setText} placeholder={t("demo.brandPlaceholder")} /></UiField>
+      <UiField label={t("demo.handle")} htmlFor="ui-doc-handle" hint={t("demo.handleHint")}><UiTextInput id="ui-doc-handle" value="noisia" onChange={() => undefined} prefix="@" /></UiField>
+      <UiField label={t("demo.slug")} htmlFor="ui-doc-slug" error={t("demo.slugError")}><UiTextInput id="ui-doc-slug" value="synthetic fryers" onChange={() => undefined} invalid /></UiField>
+      <UiField label={t("demo.organization")} htmlFor="ui-doc-organization"><UiTextInput id="ui-doc-organization" value="Synthetic Org" onChange={() => undefined} disabled /></UiField>
+    </div>)}
+    {piece("textArea", <UiField label={t("demo.notes")} htmlFor="ui-doc-notes"><UiTextArea id="ui-doc-notes" value={notes} onChange={setNotes} placeholder={t("demo.notesPlaceholder")} /></UiField>)}
+    {piece("switch", <UiChipRow><UiSwitch label={t("demo.share")} checked={on} onChange={setOn} /><UiSwitch label={t("demo.paused")} checked={false} onChange={() => undefined} disabled /></UiChipRow>)}
+    {piece("addChip", opened
+      ? <UiField label={t("demo.competitors")} htmlFor="ui-doc-competitors"><UiTextInput id="ui-doc-competitors" value="" onChange={() => undefined} placeholder={t("demo.competitorsPlaceholder")} /></UiField>
+      : <UiChipRow><UiAddChip label={t("demo.competitors")} onOpen={() => setOpened(true)} /><UiAddChip label={t("demo.aliases")} onOpen={() => setOpened(true)} /><UiAddChip label={t("demo.notes")} onOpen={() => setOpened(true)} /></UiChipRow>)}
+    {piece("tag", <UiChipRow><UiTag>{t("demo.you")}</UiTag><UiTag tone="finding" evidence={t("demo.quote")}>{t("demo.call")}</UiTag><UiTag tone="barrier">{t("demo.barrier")}</UiTag>
+      <UiTag tone="positive">{t("demo.positive")}</UiTag><UiTag tone="warning">{t("demo.pending")}</UiTag></UiChipRow>)}
+    {piece("sheet", <UiSheet label={t("demo.sheet")}>
+      <UiSection title={t("demo.identity")} description={t("demo.identityDescription")} actions={<UiButton variant="quiet" icon="edit">{t("demo.edit")}</UiButton>}>
+        <UiProperties>
+          {editing
+            ? <UiProperty label={t("demo.brand")} editing>
+                <UiField label={t("demo.brand")} htmlFor="ui-doc-edit"><UiTextInput id="ui-doc-edit" value={brand} onChange={setBrand} /></UiField>
+                <UiChipRow><UiButton variant="primary" onClick={() => setEditing(false)}>{t("demo.save")}</UiButton><UiButton onClick={() => setEditing(false)}>{t("demo.cancel")}</UiButton></UiChipRow>
+              </UiProperty>
+            : <UiProperty label={t("demo.brand")} action={<UiIconButton icon="edit" label={t("demo.edit")} onClick={() => setEditing(true)} />}>{brand} <UiTag>{t("demo.you")}</UiTag></UiProperty>}
+          <UiProperty label={t("demo.markets")}>Mexico, Colombia <UiTag tone="finding" evidence={t("demo.quote")}>{t("demo.call")}</UiTag></UiProperty>
+          <UiProperty label={t("demo.industry")} empty>{t("demo.empty")}</UiProperty>
+        </UiProperties>
+      </UiSection>
+      <UiSection title={t("demo.context")}><UiChipRow><UiAddChip label={t("demo.competitors")} onOpen={() => undefined} /><UiAddChip label={t("demo.aliases")} onOpen={() => undefined} /></UiChipRow></UiSection>
+    </UiSheet>)}
+    {piece("tabs", <UiTabs label={t("demo.panels")} value={panel} onChange={setPanel}
+      items={[{ id: "conversation", label: t("demo.conversation"), panelId: "ui-doc-panel" }, { id: "sheet", label: t("demo.sheet"), panelId: "ui-doc-panel", count: 6 }]} />)}
+    {piece("message", <div className="ui-doc__stack" id="ui-doc-panel"><UiMessage author="agent">{t("demo.agentSays")}</UiMessage><UiMessage author="person">{t("demo.personSays")}</UiMessage></div>)}
+    {piece("step", <div className="ui-doc__stack">
+      <UiStep state="working" title={t("demo.reading")} detail={t("demo.estimate")} notes={[t("demo.note1"), t("demo.note2")]} />
+      <UiStep state="done" title={t("demo.created")} detail={t("demo.cost")} />
+      <UiStep state="failed" title={t("demo.failed")} action={<UiButton>{t("demo.retry")}</UiButton>} />
+      <UiStep state="paused" title={t("demo.pausedStep")} action={<UiButton variant="primary">{t("demo.continue")}</UiButton>} />
+    </div>)}
+    {piece("notice", <div className="ui-doc__stack"><UiNotice>{t("demo.info")}</UiNotice><UiNotice tone="success">{t("demo.success")}</UiNotice><UiNotice tone="warning">{t("demo.warning")}</UiNotice><UiNotice tone="error">{t("demo.error")}</UiNotice></div>)}
+    {piece("layout", <UiStack gap={4}>
+      <UiFormGrid>
+        <UiField label={t("demo.brand")} htmlFor="ui-doc-grid-1"><UiTextInput id="ui-doc-grid-1" value="" onChange={() => undefined} /></UiField>
+        <UiField label={t("demo.organization")} htmlFor="ui-doc-grid-2"><UiTextInput id="ui-doc-grid-2" value="" onChange={() => undefined} /></UiField>
+        <UiFormGridWide><UiField label={t("demo.notes")} htmlFor="ui-doc-grid-3"><UiTextInput id="ui-doc-grid-3" value="" onChange={() => undefined} /></UiField></UiFormGridWide>
+      </UiFormGrid>
+      <UiSplit shown="main" main={<UiSheet><UiSection title={t("demo.conversation")} description={t("demo.agentSays")} /></UiSheet>}
+        aside={<UiSheet><UiSection title={t("demo.sheet")} description={t("demo.identityDescription")} /></UiSheet>} />
+    </UiStack>)}
+    {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
+  </div>;
+}

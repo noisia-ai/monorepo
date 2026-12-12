@@ -1,9 +1,10 @@
-import type {
-  appendBrandOnboardingEventsV1, BrandOnboardingConversationV1, BrandOnboardingEventV1, readBrandOnboardingConversationV1
+import {
+  applyBrandOnboardingSheetChangesV1, type appendBrandOnboardingEventsV1, type BrandOnboardingConversationV1, type BrandOnboardingEventInputV1,
+  type BrandOnboardingEventV1, type BrandOnboardingSheetV1, type readBrandOnboardingConversationV1
 } from "@noisia/db";
 
 import { emptyOnboardingView, foldOnboardingEvents, type OnboardingView } from "@/lib/onboarding/conversation-view";
-import { onboardingScriptNext } from "@/lib/onboarding/script";
+import { ONBOARDING_SCRIPT_CREATES_ON, onboardingScriptNext } from "@/lib/onboarding/script";
 import { onboardingSheetChanges, type OnboardingValueIssue } from "@/lib/onboarding/sheet-values";
 
 /**
@@ -17,6 +18,12 @@ type Actor = { actor_user_id: string };
 export type OnboardingDeps = {
   read: (args: Actor & { conversation_id: string; after_seq?: number }) => ReturnType<typeof readBrandOnboardingConversationV1>;
   append: (args: Actor & Omit<Parameters<typeof appendBrandOnboardingEventsV1>[0], "database" | "actor_user_id">) => ReturnType<typeof appendBrandOnboardingEventsV1>;
+  /**
+   * Creates the conversation's brand from its sheet, with the service that creates every brand, and ties the
+   * conversation to it. A refusal is thrown as an `OnboardingActionError`. Asked again for the same conversation, it
+   * creates nothing and gives the same brand.
+   */
+  createBrand: (args: Actor & { conversation_id: string; sheet: BrandOnboardingSheetV1 }) => Promise<{ brand_id: string; slug: string; name: string }>;
 };
 
 export class OnboardingActionError extends Error {
@@ -38,13 +45,15 @@ export type OnboardingActionResult = {
 /** The whole conversation, however long: the log is read page by page until there is no more. */
 export async function readWholeOnboardingConversation(args: Actor & { conversation_id: string }, deps: Pick<OnboardingDeps, "read">) {
   let view: OnboardingView = emptyOnboardingView(), conversation: BrandOnboardingConversationV1 | null = null;
+  const events: BrandOnboardingEventV1[] = [];
   for (let page = 0; page < 200; page += 1) {
     const answer = await deps.read({ ...args, after_seq: view.last_seq });
     conversation = answer.conversation;
+    events.push(...answer.events);
     view = foldOnboardingEvents(view, answer.events);
     if (!answer.more) break;
   }
-  return { conversation: conversation!, view };
+  return { conversation: conversation!, view, events };
 }
 
 /** The kind of the conversation's engagement, once the sheet says it: it decides which brief its answers belong to. */
@@ -68,7 +77,7 @@ export async function sendOnboardingPersonAction(args: Actor & { conversation_id
   const before = await readWholeOnboardingConversation(args, deps);
   if (before.conversation.status !== "open") throw new OnboardingActionError("onboarding_closed", 409);
   const kind = engagementKind(before.conversation);
-  let events: Array<{ author: "person"; kind: "message" | "form_sent"; payload: Record<string, unknown> }> = [];
+  let events: BrandOnboardingEventInputV1[] = [];
   let sheet: Parameters<OnboardingDeps["append"]>[0]["sheet"];
 
   if (action.type === "message") {
@@ -84,6 +93,14 @@ export async function sendOnboardingPersonAction(args: Actor & { conversation_id
     if ("issues" in checked) throw new OnboardingActionError("onboarding_values_invalid", 422, checked.issues);
     events = [{ author: "person", kind: "form_sent", payload: { form_id: form.form_id, fields: checked.changes.map(change => change.key) } }];
     if (checked.changes.length) sheet = { source: "person", changes: checked.changes };
+    // The last card before the brand: the brand is created first, from the sheet as this form leaves it. If it cannot
+    // be created nothing is kept, the form stays open and the person is told what to correct. If an earlier try of
+    // this request created it and then could not keep the form, the creation gives the same brand and the form is kept now.
+    if (form.form_id === ONBOARDING_SCRIPT_CREATES_ON && !before.view.items.some(item => item.type === "step" && item.step_id === "create_brand")) {
+      const filled = applyBrandOnboardingSheetChangesV1(before.conversation.sheet, "person", checked.changes, before.conversation.last_seq + 2).sheet;
+      const brand = await deps.createBrand({ actor_user_id: args.actor_user_id, conversation_id: args.conversation_id, sheet: filled });
+      events.push({ author: "system", kind: "step", payload: { step_id: "create_brand", tool: "create_brand", state: "completed", brand } });
+    }
   } else if (action.type === "sheet") {
     const checked = onboardingSheetChanges(action.values, { source: "person", engagementKind: kind });
     if ("issues" in checked) throw new OnboardingActionError("onboarding_values_invalid", 422, checked.issues);

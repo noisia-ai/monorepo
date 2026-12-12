@@ -15,21 +15,27 @@ import { ONBOARDING_BRAND_FIELDS } from "@/lib/onboarding/field-catalog";
 const fieldsOf = (step: string, except: readonly string[] = []) =>
   ONBOARDING_BRAND_FIELDS.filter(field => field.step === step && !except.includes(field.key)).map(field => field.key);
 
-/** The cards of the script, in order. `after`: the card that must be sent first. `needsBrand`: only once the brand exists. */
-export const ONBOARDING_SCRIPT_FORMS: ReadonlyArray<{ form_id: string; fields: readonly string[]; after?: string; needsBrand?: true }> = [
+/** The cards of the script, in order. `after`: the card that must be sent first. */
+export const ONBOARDING_SCRIPT_FORMS: ReadonlyArray<{ form_id: string; fields: readonly string[]; after?: string }> = [
   // Who the brand is. Choosing an organization that already exists is offered inside the organization field.
   { form_id: "identity", fields: fieldsOf("identity") },
-  // What is known of it: asked once the brand exists, so that nothing here holds its creation back.
-  { form_id: "context", fields: fieldsOf("research"), after: "identity", needsBrand: true }
+  // What is known of it. Every field is optional: a person in a hurry sends it empty.
+  { form_id: "context", fields: fieldsOf("research"), after: "identity" }
 ];
+/**
+ * The card whose sending creates the brand. The brand is created once, with everything known of it, because that is
+ * how it is prepared today: its aliases, its competitors and its notes are written with it, and its context starts
+ * being prepared from them. Created earlier, each of those would be a separate correction afterwards.
+ */
+export const ONBOARDING_SCRIPT_CREATES_ON = "context";
 
 /** What the script does next for a conversation: the form to ask for now, if any. Asked for once, in order, one at a time. */
-export function onboardingScriptNext(conversation: Pick<BrandOnboardingConversationV1, "brand_id" | "status">, view: OnboardingView): BrandOnboardingEventInputV1[] {
+export function onboardingScriptNext(conversation: Pick<BrandOnboardingConversationV1, "status">, view: OnboardingView): BrandOnboardingEventInputV1[] {
   if (conversation.status !== "open") return [];
   const forms = new Map(view.items.flatMap(item => item.type === "form" ? [[item.form_id, item.state] as const] : []));
   // One card at a time: while one waits for the person, the script asks for nothing else.
   if ([...forms.values()].includes("pending")) return [];
   const next = ONBOARDING_SCRIPT_FORMS.find(form => !forms.has(form.form_id));
-  if (!next || (next.after && forms.get(next.after) !== "sent") || (next.needsBrand && !conversation.brand_id)) return [];
+  if (!next || (next.after && forms.get(next.after) !== "sent")) return [];
   return [{ author: "system", kind: "form", payload: { form_id: next.form_id, fields: [...next.fields] } }];
 }

@@ -1,0 +1,64 @@
+/* Generated from packages/ui-tokens/tokens.json by packages/ui-tokens/build.mjs. Do not edit: change the token. */
+:root {
+  --ui-color-canvas: #ffffff;
+  --ui-color-work: #f4f4f4;
+  --ui-color-soft: #fafafa;
+  --ui-color-fill: #ebebeb;
+  --ui-color-line: #eeeeee;
+  --ui-color-line-strong: #dadada;
+  --ui-color-ink: #0a0a0a;
+  --ui-color-text: #2b2b2b;
+  --ui-color-muted: #6d6d6d;
+  --ui-color-faint: #999999;
+  --ui-color-inverse: #ffffff;
+  --ui-color-teal: #008a8a;
+  --ui-color-teal-text: #007a7a;
+  --ui-color-teal-soft: #e6f7f7;
+  --ui-color-coral: #e2543c;
+  --ui-color-coral-text: #b83a25;
+  --ui-color-coral-soft: #fdece8;
+  --ui-color-positive: #008f66;
+  --ui-color-positive-soft: #e5f5ef;
+  --ui-color-warning: #8a4b08;
+  --ui-color-warning-soft: #fdf3e3;
+  --ui-color-danger: #b42318;
+  --ui-color-danger-soft: #fdecea;
+  --ui-font-family: "Google Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ui-font-regular: 400;
+  --ui-font-medium: 500;
+  --ui-font-bold: 700;
+  --ui-text-xs: 13px;
+  --ui-text-sm: 15px;
+  --ui-text-md: 17px;
+  --ui-text-lg: 20px;
+  --ui-text-field-phone: 16px;
+  --ui-leading-tight: 1.25;
+  --ui-leading-body: 1.5;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-5: 24px;
+  --ui-space-6: 32px;
+  --ui-radius-control: 12px;
+  --ui-radius-surface: 16px;
+  --ui-radius-float: 24px;
+  --ui-radius-pill: 999px;
+  --ui-shadow-rest: 0 1px 2px rgba(10, 10, 10, 0.03);
+  --ui-shadow-float: 0 8px 28px rgba(10, 10, 10, 0.12), 0 1px 3px rgba(10, 10, 10, 0.06);
+  --ui-shadow-focus: 0 0 0 3px #e6f7f7;
+  --ui-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-motion-fast: 160ms;
+  --ui-motion-base: 280ms;
+  --ui-touch: 44px;
+}
+
+@media (min-width: 980px) {
+  :root {
+    --ui-text-xs: 12px;
+    --ui-text-sm: 13px;
+    --ui-text-md: 15px;
+    --ui-text-lg: 18px;
+    --ui-touch: 32px;
+  }
+}

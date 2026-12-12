@@ -8,7 +8,7 @@ import type { SignalMentionRecordV1 } from "./signal-workspace-serving";
 import type { SignalMentionsViewData, SignalNativeMentionsMetadata } from "@/components/signal-v2/SignalV2Mentions";
 import { nativeTopicsViewV1 } from "./signal-workspace-topics-native";
 
-type ActorScope = { workspace_id: string; actor_user_id: string; imported_fallback?: boolean; timezone?: string };
+type ActorScope = { team?: boolean; workspace_id: string; actor_user_id: string; imported_fallback?: boolean; timezone?: string };
 type ReadArgs = Omit<SignalWorkspaceMentionsArgsV1, "database">;
 type Query = Omit<ReadArgs, keyof ActorScope>;
 export type NativeSignalMentionsViewData = SignalMentionsViewData & {
@@ -108,7 +108,8 @@ function originalMentionUrl(value: string | null) {
 
 export function nativeMentionsViewDataV1(page: SignalWorkspaceMentionsResultV1, limit: number,
   focusedMentionId?: string, validatedPageCursor?: string | null, workspaceTimezone = page.filters.timezone ?? "UTC",
-  choice: { country_choice: string; focus_choice: string } = { country_choice: "", focus_choice: "default" }): NativeSignalMentionsViewData {
+  choice: { country_choice: string; focus_choice: string } = { country_choice: "", focus_choice: "default" },
+  team = false): NativeSignalMentionsViewData {
   const record = (item: SignalWorkspaceMentionsResultV1["items"][number]): SignalMentionRecordV1 => ({
     subject_id: item.mention_id,
     // Empty means undated in the shared table; never synthesize a publication date.
@@ -148,13 +149,14 @@ export function nativeMentionsViewDataV1(page: SignalWorkspaceMentionsResultV1, 
       ...(page.filters.search_query ? { search_query: page.filters.search_query } : {}) },
     comparison: { mode: "none", date_range: null },
     native: { ...("source" in page && page.source === "workspace_imported" ? { source: page.source, classification_state: page.classification_state } : {}), workspace_id: page.workspace_id, generation_id: page.generation_id, scope_digest: page.scope_digest,
-      is_current: page.is_current, is_processing: page.is_processing, available_dates: page.available_dates,
+      is_current: page.is_current, available_dates: page.available_dates,
       available_platforms: page.available_platforms,
       page_cursor: validatedPageCursor ?? null,
       filters: { ...page.filters, ...choice }, mention_attributes: page.mention_attributes ?? null, served_from_map: page.served_from_map === true,
-      sort_direction: page.sort.direction, metric_denominator: page.metric_denominator,
+      sort_direction: page.sort.direction,
+      ...(team ? { is_processing: page.is_processing, metric_denominator: page.metric_denominator,
       evidence_visible_total: page.evidence_visible_total, withheld_evidence_count: page.withheld_evidence_count,
-      integrity_withheld_count: page.integrity_withheld_count },
+      integrity_withheld_count: page.integrity_withheld_count } : {}) },
     ...(focused ? { record: focused } : {}) };
 }
 
@@ -168,14 +170,15 @@ export async function loadNativeSignalMentionsV1(scope: ActorScope, params = new
   let query: Query | null = null, error: unknown;
   try { query = nativeMentionsQueryV1(params); } catch (caught) { error = caught; }
   // Probe only for the native/legacy distinction. Invalid native filters never reach a broader response.
-  const page = await read({ ...scope, timezone: scope.timezone ?? "UTC", ...(query ?? { limit: 1 }) });
+  const { team, ...identity } = scope;
+  const page = await read({ ...identity, timezone: scope.timezone ?? "UTC", ...(query ?? { limit: 1 }) });
   if (!page) return null;
   if (error) throw error;
   if (page.workspace_id !== scope.workspace_id || !page.is_current) throw Object.assign(new Error("Mention view changed."), {
     code: "workspace_mentions_scope_changed", status: 409
   });
   return nativeMentionsViewDataV1(page, query?.limit ?? 50, query?.focus_mention_id ?? undefined, query?.cursor,
-    page.filters.timezone ?? scope.timezone ?? "UTC", nativeMentionAttributeChoiceV1(params));
+    page.filters.timezone ?? scope.timezone ?? "UTC", nativeMentionAttributeChoiceV1(params), team);
 }
 
 export function nativeMentionsErrorResponseV1(error: unknown) {
