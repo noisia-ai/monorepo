@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ workspaceId: string }> };
 export async function GET(request: Request, context: Context) {
   const { workspaceId } = await context.params;
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   if ("response" in loaded) return loaded.response;
   const key = new URL(request.url).searchParams.get("idempotency_key") ?? undefined;
   if (key !== undefined && !/^[A-Za-z0-9._:-]{8,200}$/u.test(key)) {
@@ -19,7 +19,7 @@ export async function GET(request: Request, context: Context) {
 }
 export async function POST(request: Request, context: Context) {
   const { workspaceId } = await context.params;
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   if ("response" in loaded) return loaded.response;
   let body: unknown;
   try { body = await request.json(); } catch { body = null; }

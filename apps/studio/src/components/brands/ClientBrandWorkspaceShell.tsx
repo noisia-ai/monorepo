@@ -25,7 +25,6 @@ export function ClientBrandWorkspaceShell({ entry, current, children, userName }
           ? <WorkspaceNavLink href={entry.navigation.brandOsHref} active={active === "brand-os"} label={t("brandOs")} />
           : null}
         <WorkspaceNavLink href={entry.navigation.topicsHref} active={active === "topics"} label={t("topics")} />
-        <WorkspaceNavLink href={entry.navigation.dataHref} active={active === "data"} label={t("data")} />
         <WorkspaceNavLink href={entry.navigation.signalHref} label="Signal" />
         <WorkspaceNavLink href="/signal" label={t("allBrands")} />
       </WorkspaceNavigation>

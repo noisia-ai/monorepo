@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request, context: { params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await context.params;
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   if ("response" in loaded) return loaded.response;
   const query = new URL(request.url).searchParams;
   const executionId = query.get("execution_id");
@@ -22,7 +22,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
 
 export async function POST(request: Request, context: { params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await context.params;
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   if ("response" in loaded) return loaded.response;
   const idempotencyKey = requireIdempotencyKey(request);
   if (!editorialKey(idempotencyKey)) return topicResponse({ error: "idempotency_key_required" }, 400);

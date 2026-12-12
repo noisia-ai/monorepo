@@ -8,13 +8,13 @@ import { loadSignalWorkspaceContextWithDependencies,
 import { resolveSignalWorkspaceForUser } from "@/lib/data-os/signal-workspace";
 
 /** Resolve tenant access first. Each product operation then checks its specific DB capability. */
-export function loadSignalWorkspaceContextForTopics(workspaceId: string) {
+export function loadSignalWorkspaceContextForTopics(workspaceId: string, audience?: "team") {
   return loadSignalWorkspaceContextWithDependencies(workspaceId, {
     getSession: getAuthenticatedAppUser as () => Promise<SignalWorkspaceSession | null>,
     isEnabled: isSignalWorkspaceApiEnabled,
     canView: canViewClientOutputs,
     resolveWorkspace: resolveSignalWorkspaceForUser
-  });
+  }, { audience });
 }
 
 export function requireIdempotencyKey(request: Request) {

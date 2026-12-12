@@ -698,3 +698,72 @@ test("mass start derives its profile from the exact requested embedding receipt 
   await t.test("revocation after the cheap read still prevents locked admission", () => request({ revoked: true }));
   await t.test("provider availability remains required before beginning", () => request({ provider: false }));
 });
+
+test("processing, balances, preparation and quote handlers reject both client roles before loading work", async t => {
+  const { createRequire } = await import("node:module");
+  const load = createRequire(import.meta.url);
+
+  const id = "11111111-1111-4111-8111-111111111111";
+  const user = { id, email: "reader@example.invalid", primaryRole: "client_admin", userType: "client", status: "active", organizationId: id };
+  const env = { DATABASE_URL: "postgresql://localhost/unused", NOISIA_LOCAL_AUTH_EMAIL: user.email, NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE: "true", NODE_ENV: "test",
+    RAILWAY_ENVIRONMENT: "test", VERCEL_ENV: "test", NOISIA_SIGNAL_WORKSPACE_API_ENABLED: "false" };
+  const previous = { ...process.env };
+  Object.assign(process.env, env);
+  t.after(() => {
+    for (const name of Object.keys(env)) {
+      if (previous[name] === undefined) delete process.env[name];
+      else process.env[name] = previous[name];
+    }
+  });
+  const { db, pool } = load("../db");
+  const chain = { from: () => chain, where: () => chain, limit: async () => [user] };
+  t.mock.method(db, "select", () => chain);
+  const block = () => { throw new Error("unexpected processing"); };
+  t.mock.method(pool, "query", block);
+  t.mock.method(pool, "connect", block);
+  t.mock.method(globalThis, "fetch", block);
+  let checked = 0;
+  for (const endpoint of [
+    "brand-context/processing-quote",
+    "corpus/embeddings/quote",
+    "corpus/embeddings",
+    "corpus/preparation",
+    "corpus/readiness",
+    "processing-policy/completion",
+    "processing-policy",
+    "topics/analysis",
+    "topics/computation",
+    "topics/consolidation/census",
+    "topics/consolidation/editorial/outcomes/legacy",
+    "topics/consolidation/editorial/outcomes",
+    "topics/consolidation/editorial/renewal",
+    "topics/consolidation/editorial",
+    "topics/consolidation/members",
+    "topics/consolidation",
+    "topics/executions/[executionId]/results/[rootId]",
+    "topics/executions/[executionId]/results",
+    "topics/preparation/quote",
+    "topics/preparation",
+  ]) {
+    const handlers = load("../../app/api/data-os/signal/[workspaceId]/" + endpoint + "/route.ts");
+    for (const verb of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
+      if (typeof handlers[verb] !== "function") continue;
+      for (const role of ["client_viewer", "client_admin"]) {
+        user.primaryRole = role;
+        const request = new Request("https://studio.invalid/api/" + endpoint, { method: verb,
+          headers: { "Idempotency-Key": id, "Content-Type": "application/json" },
+          body: verb === "GET" ? undefined : JSON.stringify({
+            contract_version: "client-brand-context-processing-request-v1",
+            confirmation: "prepare_brand_context_within_shown_cap", expected_quote: { maximum_micro_usd: null,
+              available_today_micro_usd: null, observed_at: "2026-01-01T00:00:00.000Z", expires_at: "2026-01-02T00:00:00.000Z",
+              reference: "qv1_" + "0".repeat(64) }
+          }) });
+        const result = await handlers[verb](request, { params: Promise.resolve({ workspaceId: id, executionId: id, rootId: id }) });
+        assert.equal(result.status, 403, role + " " + verb + " " + endpoint);
+        checked++;
+      }
+    }
+  }
+  t.diagnostic("client checks: " + checked);
+  assert.ok(checked >= 40);
+});

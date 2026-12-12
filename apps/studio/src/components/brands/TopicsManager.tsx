@@ -16,7 +16,6 @@ import { DefinedInterestDecisionControls } from "./DefinedInterestDecisionContro
 import { MfpFacetWorkspace } from "./MfpFacetWorkspace";
 import { MfpMembershipControls } from "./MfpMembershipControls";
 import { MfpDiscoveryAdoption } from "./MfpDiscoveryAdoption";
-import { ClientProcessingJourney } from "./ClientProcessingJourney";
 import { LabelingStudySettings } from "./LabelingStudySettings";
 import { ListeningCycle } from "./ListeningCycle";
 import { ListeningQuestions } from "./ListeningQuestions";
@@ -79,12 +78,14 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
   const [consolidationGroupCount, setConsolidationGroupCount] = useState<number | null>(null);
   const selected = data.topics.find((item) => item.term_key === selectedKey) ?? null;
   const selectedIsDiscovery = selected?.origin === "workspace_discovery";
-  const processingVisible = !navigation || data.capabilities.can_execute;
-  const computation = useWorkspaceTopicComputation({ workspaceId, enabled: !mfpEnabled && !massLabelingEnabled,
+  // Only the internal page omits the client navigation. A stale grant must
+  // never mount the team's processing hooks in this shell.
+  const processingVisible = !navigation;
+  const computation = useWorkspaceTopicComputation({ workspaceId, enabled: processingVisible && !mfpEnabled && !massLabelingEnabled,
     termKey: !mfpEnabled && !massLabelingEnabled && processingVisible && !selectedIsDiscovery ? selectedKey : null,
     catalogVersion: `${data.profile?.id ?? "empty"}:${data.profile?.version ?? 0}`, initial: initialComputation });
-  const workspaceSearch = !mfpEnabled && !massLabelingEnabled && computation.data?.mode === "workspace";
-  const legacySearch = !mfpEnabled && !massLabelingEnabled && computation.data?.mode === "legacy";
+  const workspaceSearch = processingVisible && !mfpEnabled && !massLabelingEnabled && computation.data?.mode === "workspace";
+  const legacySearch = processingVisible && !mfpEnabled && !massLabelingEnabled && computation.data?.mode === "legacy";
 
   const editorDirty = selected ? stableClientJson(editorPayload(editor)) !== stableClientJson(topicPayload(selected)) : creating && stableClientJson(editorPayload(editor)) !== stableClientJson(editorPayload(emptyEditor()));
   const requiresRecompute = data.requires_recompute;
@@ -341,7 +342,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
   }
 
   if (!data.capabilities.can_view) return <p className="team-msg team-msg--error" role="alert">{t("requestErrors.forbidden")}</p>;
-  if (massLabelingEnabled) return <div className="topics-manager">
+  if (massLabelingEnabled && processingVisible) return <div className="topics-manager">
     <LabelingStudySettings workspaceId={workspaceId} onAccessDenied={clearAccess}
       onReadyChange={setLabelingSettingsReady} onSaved={() => setLabelingRefresh(value => value + 1)} />
     {data.capabilities.can_request_processing ? <WorkspaceAnalysisControls brandId={brandId} workspaceId={workspaceId}
@@ -355,11 +356,9 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
     <Studies brandId={brandId} workspaceId={workspaceId} timezone={data.workspace.timezone ?? "UTC"} onAccessDenied={clearAccess} />
   </div>;
   return <div className="topics-manager">
-    {mfpEnabled ? <MfpFacetWorkspace workspaceId={workspaceId} dataHref={dataHref} signalHref={signalHref} onAccessDenied={clearAccess} onFacetsChanged={setFacetsReceipt}/> : navigation ? <ClientProcessingJourney workspaceId={workspaceId} onAccessDenied={clearAccess}
-      allowInterestPreparation={data.capabilities.can_request_processing}
-      preparationDisabled={editorDirty || busy !== null}
-      catalogVersion={`${data.profile?.id ?? "empty"}:${data.profile?.version ?? 0}`} /> : null}
-    {data.readiness.state !== "ready" && (!processingVisible || legacySearch || data.readiness.state === "awaiting_import")
+    {processingVisible && mfpEnabled ? <MfpFacetWorkspace workspaceId={workspaceId} dataHref={dataHref} signalHref={signalHref}
+      onAccessDenied={clearAccess} onFacetsChanged={setFacetsReceipt}/> : null}
+    {processingVisible && data.readiness.state !== "ready" && (legacySearch || data.readiness.state === "awaiting_import")
       ? <section className="topics-manager__preparation">
       <div><strong>{t(`readiness.${data.readiness.state}.title`)}</strong><p>{t(`readiness.${data.readiness.state}.body`)}</p></div>
       {data.readiness.next_action === "prepare_mentions"
@@ -372,9 +371,9 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
       ? <a className="topics-manager__jump" href="#defined-interests">{t("consolidation.definedCatalogJump")}</a> : null}
     {mfpEnabled ? <MfpDiscoveryAdoption workspaceId={workspaceId} canAdopt={data.capabilities.can_adopt}
       sources={data.topics.map(topic=>topic.source)} onAdopted={refresh} onAccessDenied={clearAccess}/> : null}
-    <WorkspaceTopicConsolidationControls disabled={editorDirty || busy !== null} workspaceId={workspaceId} actorId={actorId}
+    {processingVisible ? <WorkspaceTopicConsolidationControls disabled={editorDirty || busy !== null} workspaceId={workspaceId} actorId={actorId}
       mentionsHref={`/signal/${encodeURIComponent(data.workspace.slug)}/mentions`} onCatalogAvailable={refreshAvailableCatalog}
-      onGroupCount={setConsolidationGroupCount} />
+      onGroupCount={setConsolidationGroupCount} /> : null}
     <WorkspaceTopicConsolidationActivationControls disabled={editorDirty || busy !== null}
       signalHref={signalHref} workspaceId={workspaceId} onServingChange={setConsolidatedServing} />
     {consolidatedServing ? <p className="topics-manager__previous-catalog-notice" role="status">
@@ -404,7 +403,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
       }} type="button"><Plus aria-hidden size={15} />{t("actions.create")}</button>
     </section>
 
-    {processingVisible || (mfpEnabled && data.capabilities.can_request_processing) ? <WorkspaceAnalysisControls brandId={brandId} workspaceId={workspaceId}
+    {processingVisible ? <WorkspaceAnalysisControls brandId={brandId} workspaceId={workspaceId}
       facetsReceipt={scopedFacetsReceipt}
       catalogVersion={`${data.profile?.id ?? "empty"}:${data.profile?.version ?? 0}`}
       suppressLegacyActions={consolidationGroupCount === null || consolidationGroupCount > 0}
@@ -533,7 +532,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
             {!mfpEnabled && processingVisible && !creating && !selectedIsDiscovery ? <button className="admin-button" disabled={computation.reading || computation.submitting}
               onClick={() => void computation.read()} type="button"><ArrowClockwise aria-hidden size={15} />{t("computation.refresh")}</button> : null}
           </div>
-          {mfpEnabled && (creating || selected?.lifecycle !== "archived") ? <MfpMembershipControls
+          {processingVisible && mfpEnabled && (creating || selected?.lifecycle !== "archived") ? <MfpMembershipControls
             key={selectedKey ?? "new-concept"} workspaceId={workspaceId} concept={{...editorPayload(editor),
               concept_key:selected?.term_key ?? "preview-definition",definition_digest:selected?.definition_digest ?? `sha256:${"0".repeat(64)}`}}
             dirty={Boolean(creating || editorDirty)} canEdit={canEdit} mentionHref="" signalHref={signalHref} onAccessDenied={clearAccess} facetsReceipt={scopedFacetsReceipt}/> : null}
