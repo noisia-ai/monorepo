@@ -2,18 +2,20 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import test from "node:test";
 import ts from "typescript";
+import { appSessionAudience } from "../navigation/app-navigation";
 
 const workspaceId="11111111-1111-4111-8111-111111111111";
 const payload={contract_version:"signal-incremental-discovery-candidates-v1",workspace_id:workspaceId,candidates:[]};
-function fixture({deniedStatus,enabled=true,failFlag=false}:{deniedStatus?:number;enabled?:boolean;failFlag?:boolean}={}) {
+function fixture({deniedStatus,enabled=true,failFlag=false,client=false}:{deniedStatus?:number;enabled?:boolean;failFlag?:boolean;client?:boolean}={}) {
   const calls:string[]=[];
   const denied=deniedStatus?Response.json({error:"not_found"},{status:deniedStatus}):null;
   const pool={};
   const dependencies:Record<string,unknown>={
+    "@/lib/navigation/app-navigation":{appSessionAudience},
     "../_lib":{
       loadSignalWorkspaceContextForTopics:async(id:string)=>{
         assert.equal(id,workspaceId);calls.push("access");
-        return denied?{response:denied}:{session:{appUser:{id:"actor"}}};
+        return denied?{response:denied}:{session:{appUser:{id:"actor",primaryRole:client?"client_viewer":"analyst",userType:client?"client":"noisia_internal"}}};
       },
       topicResponse:(body:unknown,status=200)=>Response.json(body,{status,headers:{"Cache-Control":"private, no-store"}}),
       topicError:(_error:unknown,code:string)=>Response.json({error:code},{status:503})
@@ -58,4 +60,29 @@ test("a failed flag lookup remains a technical error rather than empty success o
   const f=fixture({failFlag:true}),response=await f.read();
   assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:"topic_incremental_candidates_unavailable"});
   assert.deepEqual(f.calls,["access","flag"]);
+});
+
+test("a client cannot obtain run keys or inclusion rules even when the feature is on", async () => {
+  const f = fixture({ client: true });
+  const response = await f.read();
+  assert.equal(response.status, 403);
+  assert.deepEqual(f.calls, ["access"]);
+});
+
+test("a delegated client administrator cannot read an editorial quote", async () => {
+  const source = readFileSync(new URL("../../app/api/data-os/signal/[workspaceId]/topics/analysis/incremental-quote/route.ts", import.meta.url), "utf8");
+  const handlers: Record<string, unknown> = {};
+  const deps = {
+    appSessionAudience,
+    loadSignalWorkspaceContextForTopics: async () => ({ session: { appUser: { id: "reader", userType: "client", primaryRole: "client_admin" } } }),
+    topicResponse: (body: unknown, status = 200) => Response.json(body, { status }),
+    quoteWorkspaceIncrementalEditorialForActorV1: async () => ({ estimated_micro_usd: 12 })
+  };
+  new Function("require", "exports", ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText)(() => deps, handlers);
+  const get = handlers.GET as (request: Request, context: object) => Promise<Response>;
+  const response = await get(new Request(`https://example.test/?action=begin_incremental_editorial&run_id=${workspaceId}`),
+    { params: Promise.resolve({ workspaceId }) });
+  assert.equal(response.status, 403);
 });

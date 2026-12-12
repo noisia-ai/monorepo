@@ -1,3 +1,4 @@
+import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../_lib";
 import { quoteWorkspaceIncrementalEditorialForActorV1 } from "@/lib/data-os/signal-workspace-analysis";
 export const runtime = "nodejs";
@@ -6,6 +7,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (appSessionAudience(loaded.session.appUser) !== "team") return topicResponse({ error: "topic_catalog_forbidden" }, 403);
   const query = new URL(request.url).searchParams, action = query.get("action"), runId = query.get("run_id");
   if (!["begin_incremental_editorial", "renew_incremental_editorial"].includes(action ?? "")
     || !runId || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(runId)
