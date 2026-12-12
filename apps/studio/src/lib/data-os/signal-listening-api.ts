@@ -110,7 +110,7 @@ export function listeningMapForReaderV1<T extends {
     out_of_subject?: { by: string; reason: string | null; at: string | null } | null }> }>
 }>(map: T, team: boolean): T & { reviewed?: boolean } {
   if (team) return map;
-  return { ...map, reviewed: map.cycle_id !== null, cycle_id: null, round: null, can_edit: false,
+  return { ...map, reviewed: map.cycle_id !== null, cycle_id: null, round: null,
     themes: map.themes.map(theme => ({ ...theme, topics: theme.topics.map(topic => {
       const plain = { ...topic, probable_mentions: 0 };
       delete plain.under_floor;

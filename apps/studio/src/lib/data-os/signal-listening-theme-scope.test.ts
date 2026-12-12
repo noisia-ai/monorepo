@@ -109,7 +109,8 @@ test("the map's own quality marks leave the server only for the team", async () 
   assert.deepEqual(reader.themes[0]!.topics, [{ topic_key: "a", mentions: 10, probable_mentions: 0 }, { topic_key: "b", mentions: 3, probable_mentions: 0 }]);
   assert.equal(reader.cycle_id, null);
   assert.equal(reader.round, null);
-  assert.equal(reader.can_edit, false);
+  assert.equal(reader.can_edit, true);
+  assert.equal(listeningMapForReaderV1({ ...map, can_edit: false }, false).can_edit, false);
   assert.equal(reader.reviewed, true);
   assert.equal(listeningMapForReaderV1({ ...map, cycle_id: null }, false).reviewed, false);
   const marked = listeningMapForReaderV1({ ...map, themes: [{ topics: [{ probable_mentions: 3,

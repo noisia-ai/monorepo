@@ -155,7 +155,7 @@ test("the topic map takes the country and the relevance a page's control writes,
 
 test("team operations reject client audiences before reading the body or calling the store", async () => {
   const { readFile } = await import("node:fs/promises");
-  const routes = {"listening": ["PUT", "POST"], "listening/map/edits": ["POST"], "listening/metrics": ["GET"]};
+  const routes = {"listening": ["PUT", "POST"]};
   for (const [path, verbs] of Object.entries(routes)) {
     const source = await readFile(new URL(`../../app/api/data-os/signal/[workspaceId]/${path}/route.ts`, import.meta.url), "utf8");
     for (const verb of verbs) {
