@@ -10,7 +10,7 @@ import {
 } from "@/components/ui";
 import { COUNTRY_CATALOG, COUNTRY_OPTIONS } from "@/lib/country-catalog";
 import { INDUSTRY_OPTIONS, INDUSTRY_SEARCH_ALIASES, subindustriesForIndustry } from "@/lib/industry-catalog";
-import { appBrandPath } from "@/lib/navigation/app-navigation";
+import { appBrandPath, isAppBrandSlug } from "@/lib/navigation/app-navigation";
 import { emptyOnboardingView, foldOnboardingEvents, type OnboardingFormItem, type OnboardingStepItem } from "@/lib/onboarding/conversation-view";
 import { ONBOARDING_BRAND_FIELDS, type OnboardingField } from "@/lib/onboarding/field-catalog";
 
@@ -69,6 +69,7 @@ export function OnboardingConversation({ initial, organizationNames = [], classi
   const [conversation, setConversation] = useState(initial.conversation);
   const [view, setView] = useState(() => foldOnboardingEvents(emptyOnboardingView(), initial.events));
   const [failure, setFailure] = useState<string | null>(null);
+  const [existingSlug, setExistingSlug] = useState<string | null>(null);
   // On a phone the conversation and the sheet are two panels, one at a time; on a wide screen both are in view.
   const [panel, setPanel] = useState<"chat" | "sheet">("chat");
   const base = `/api/onboarding/conversations/${conversation.id}`;
@@ -80,9 +81,10 @@ export function OnboardingConversation({ initial, organizationNames = [], classi
   /** Sends a person's action. The answer is the conversation as it stands and what this request wrote. */
   const act: Act = useCallback(async (action) => {
     setFailure(null);
+    setExistingSlug(null);
     try {
       const response = await fetch(`${base}/actions`, { method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": newKey() }, body: JSON.stringify(action) });
-      const body = await response.json().catch(() => null) as { data?: Answer; error?: string; details?: { fields?: Issue[] } } | null;
+      const body = await response.json().catch(() => null) as { data?: Answer; error?: string; existing_slug?: unknown; details?: { fields?: Issue[] } } | null;
       if (response.ok && body?.data) {
         if (body.data.form_already_sent) {
           // Another tab sent this card: this page reads the conversation as it is now.
@@ -92,7 +94,10 @@ export function OnboardingConversation({ initial, organizationNames = [], classi
         return { ok: true };
       }
       const code = body?.error ?? "generic", issues = Array.isArray(body?.details?.fields) ? body.details.fields : [];
-      if (!issues.length) setFailure(code);
+      if (response.status === 409 && code === "brand_already_exists"
+          && typeof body?.existing_slug === "string" && isAppBrandSlug(body.existing_slug)) {
+        setExistingSlug(body.existing_slug);
+      } else if (!issues.length) setFailure(code);
       return { ok: false, code, issues };
     } catch { setFailure("network"); return { ok: false, code: "network", issues: [] }; }
   }, [base, take, view.last_seq]);
@@ -130,6 +135,10 @@ export function OnboardingConversation({ initial, organizationNames = [], classi
         </UiChipRow>
       </UiSection>
     </UiSheet> : null}
+    {existingSlug ? <UiNotice tone="error">
+      {t("Onboarding.errors.brand_already_exists")}{" "}
+      <UiLinkButton href={appBrandPath(existingSlug, "brand-context")}>{t("Onboarding.openExisting")}</UiLinkButton>
+    </UiNotice> : null}
     {failure ? <UiNotice tone="error">{error(failure)}</UiNotice> : null}
     {!created && !closed ? <UiChipRow><UiLinkButton variant="quiet" href={classicHref}>{t("Onboarding.classic")}</UiLinkButton></UiChipRow> : null}
   </UiStack>;

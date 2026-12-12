@@ -6208,6 +6208,7 @@
     }
   },
   "Onboarding": {
+    "openExisting": "Open brand",
     "fields": {
       "organization_id": "Existing organization",
       "status": "Status",
@@ -6314,6 +6315,7 @@
       "network": "The connection dropped. Nothing was lost; try again.",
       "onboarding_closed": "This conversation is closed.",
       "onboarding_not_found": "This conversation is no longer available.",
+      "brand_already_exists": "This brand already exists",
       "brand_duplicate_brand": "A brand already uses that slug. Change the slug on the sheet and send the card again.",
       "brand_validation_error": "Some values need correcting before the brand can be created.",
       "brand_forbidden": "You are not allowed to create brands.",

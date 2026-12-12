@@ -6208,6 +6208,7 @@
     }
   },
   "Onboarding": {
+    "openExisting": "Abrir marca",
     "fields": {
       "organization_id": "Organización existente",
       "status": "Estado",
@@ -6314,6 +6315,7 @@
       "network": "Se cayó la conexión. No se perdió nada; inténtalo de nuevo.",
       "onboarding_closed": "Esta conversación está cerrada.",
       "onboarding_not_found": "Esta conversación ya no está disponible.",
+      "brand_already_exists": "Esta marca ya existe",
       "brand_duplicate_brand": "Ya hay una marca con ese slug. Cambia el slug en la ficha y envía la tarjeta otra vez.",
       "brand_validation_error": "Hay datos que corregir antes de crear la marca.",
       "brand_forbidden": "No tienes permiso para crear marcas.",
