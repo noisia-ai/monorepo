@@ -126,8 +126,8 @@ export function BrandEditForm({
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (isSubmitting) return;
     setError(null);
-    setIsSubmitting(true);
 
     const form = new FormData(event.currentTarget);
     const editablePayload = {
@@ -147,6 +147,7 @@ export function BrandEditForm({
       status: String(form.get("status") ?? "active")
     };
 
+    setIsSubmitting(true);
     try {
       const action = `edit-brand:${brand.id}`;
       const intent = preparation.forUnfundedRequest(action, payload);
@@ -166,6 +167,8 @@ export function BrandEditForm({
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("fallbackSaveError"));
+    } finally {
+      // Refresh can preserve the current form, including its local state.
       setIsSubmitting(false);
     }
   }

@@ -1,0 +1,86 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { createRequire } from "node:module";
+import test from "node:test";
+import { Window } from "happy-dom";
+import React, { act } from "react";
+import { NextIntlClientProvider } from "next-intl";
+
+const browser = new Window({ url: "https://studio.example.test/studio/brands/demo/brand-os" });
+Object.assign(globalThis, {
+  document: browser.document, window: browser, self: browser, navigator: browser.navigator,
+  FormData: browser.FormData, HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true
+});
+const { createRoot } = await import("react-dom/client");
+const { AppRouterContext } = createRequire(import.meta.url)("next/dist/shared/lib/app-router-context.shared-runtime");
+const { BrandEditForm } = await import("../components/brands/BrandEditForm");
+const messages = JSON.parse(await readFile(new URL("../../messages/es-MX.json", import.meta.url), "utf8"));
+const styles = document.createElement("style");
+styles.textContent = await readFile(new URL("../app/workspace-shell.css", import.meta.url), "utf8");
+document.head.appendChild(styles);
+const brand = { id: "demo", organizationId: "org", name: "Demo", slug: "demo", displayName: null, industry: null,
+  industrySub: null, countries: ["MX"], description: null, brandSeedHandles: [], status: "active", timezone: "UTC" };
+
+for (const mode of ["pointer", "keyboard", "client", "rejected"] as const) {
+  test(`editing Brand OS settles without unmounting and submits the chosen status (${mode})`, async t => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    t.after(async () => { await act(async () => root.unmount()); host.remove(); });
+    const destinations: string[] = [];
+    const router = { push: (path: string) => destinations.push(path), refresh() {} };
+    const requests: Record<string, unknown>[] = [];
+    let answer!: (response: Response) => void;
+    t.mock.method(globalThis, "fetch", (url: string, init: RequestInit) => {
+      assert.equal(url, "/api/brands/demo");
+      assert.equal(init.method, "PATCH");
+      requests.push(JSON.parse(String(init.body)));
+      return new Promise<Response>(resolve => { answer = resolve; });
+    });
+    await act(async () => root.render(<AppRouterContext.Provider value={router}>
+      <NextIntlClientProvider locale="es-MX" messages={messages} timeZone="UTC">
+        <BrandEditForm brand={brand} organizations={[{ id: "org", name: "Org" }]}
+          clientContext={mode === "client" ? { workspaceSlug: "demo", organizationName: "Org" } : undefined} />
+      </NextIntlClientProvider>
+    </AppRouterContext.Provider>));
+    const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const status = host.querySelector<HTMLInputElement>('input[name="status"]');
+    if (mode === "client") assert.equal(status, null);
+    if (mode === "pointer" || mode === "keyboard") {
+      assert.ok(status);
+      const trigger = status.parentElement!.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
+      await act(async () => trigger.click());
+      if (mode === "pointer") {
+        const popup = browser.document.querySelector(".workspace-select__popover")!;
+        const style = browser.getComputedStyle(popup);
+        assert.ok(!style.minWidth.includes("100%"), "a fixed menu must not expand to the viewport width");
+        assert.notEqual(style.maxWidth, "");
+        const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
+          .find(el => el.textContent?.includes(messages.BrandEdit.archived))!;
+        const label = option.querySelector<HTMLElement>("span")!;
+        for (const type of ["pointerdown", "pointerup", "click"]) {
+          await act(async () => {
+            label.dispatchEvent(new browser.PointerEvent(type, { bubbles: true, cancelable: true }) as unknown as Event);
+          });
+        }
+      } else {
+        for (const key of ["End", "Enter"]) await act(async () => {
+          trigger.dispatchEvent(new browser.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as unknown as Event);
+        });
+      }
+      assert.equal(status.value, "archived");
+      assert.ok(trigger.textContent?.includes(messages.BrandEdit.archived));
+    }
+    await act(async () => {
+      host.querySelector("form")!.dispatchEvent(new browser.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
+    });
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0]!.status, mode === "client" ? undefined : mode === "rejected" ? "active" : "archived");
+    assert.ok(submit.disabled && submit.textContent?.includes(messages.BrandEdit.saving));
+    await act(async () => answer(Response.json({ data: {} }, { status: mode === "rejected" ? 403 : 200 })));
+    assert.equal(submit.disabled, false);
+    assert.ok(submit.textContent?.includes(messages.BrandEdit.save));
+    assert.deepEqual(destinations, mode === "rejected" ? [] :
+      [mode === "client" ? "/signal/demo/manage/brand-os" : "/studio/brands/demo"]);
+  });
+}
