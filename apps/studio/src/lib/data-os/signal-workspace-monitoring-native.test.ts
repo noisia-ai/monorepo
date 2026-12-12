@@ -4,6 +4,7 @@ import type { SignalWorkspaceTopicsOverviewV1, SignalWorkspaceImportedOverviewV1
 
 import type { SignalBrandMonitoringV1 } from "../signal-v2/brand-monitoring";
 import { buildNativeSignalMonitoringV1, isNativeSignalTopicsOverviewV1 } from "./signal-workspace-monitoring-native";
+import { monitoringOverviewForReaderV1 } from "./signal-consumer-signal-reader";
 
 const workspace = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -70,6 +71,26 @@ test("consolidated native monitoring publishes narrative buckets separately from
   assert.deepEqual(result.topics.buckets.map(bucket => bucket.key), ["early-access"]);
   assert.equal(result.narratives.state, "fresh");
   assert.deepEqual(result.narratives.buckets.map(bucket => [bucket.label, bucket.value]), [["Alexa+ changes routines", 41]]);
+});
+
+test("a client's Monitoring page keeps its narratives when the counts of what was processed stay on the server", () => {
+  const consolidated = { ...native, coverage: { ...native.coverage, noise: 2, unresolved: 3 },
+    terms: [...native.terms, { ...native.terms[0]!, term_key: "routine-change", kind: "narrative" as const,
+      label: "Alexa+ changes routines", mention_count: 41, share_of_corpus: 41 / 43_159 }] };
+  // The answer as a client receives it: the page was told whether an editor consolidated the topics by a count that no longer travels.
+  const forClient = monitoringOverviewForReaderV1(consolidated, false);
+  assert.equal(forClient.coverage.noise, null);
+  const result = buildNativeSignalMonitoringV1(base, forClient);
+  assert.equal(result.narratives.state, "fresh", "the narratives are not taken for pending");
+  assert.deepEqual(result.narratives.buckets.map(bucket => [bucket.label, bucket.value]), [["Alexa+ changes routines", 41]]);
+  // The page a client is drawn is the one the team is drawn, less the one count of what was processed the page carried:
+  // how many units were interpreted.
+  const withoutProcessed = (page: ReturnType<typeof buildNativeSignalMonitoringV1>) => JSON.parse(JSON.stringify(page, (key, value) => key === "coverage" && value && typeof value === "object"
+    && "interpreted_unit_count" in value ? null : value));
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), withoutProcessed(buildNativeSignalMonitoringV1(base, consolidated)));
+  assert.equal(JSON.stringify(result).includes("interpreted_unit_count"), false);
+  // A map that no editor consolidated is told so too, and its page is the same for both readers.
+  assert.deepEqual(JSON.parse(JSON.stringify(buildNativeSignalMonitoringV1(base, monitoringOverviewForReaderV1(native, false)))), withoutProcessed(buildNativeSignalMonitoringV1(base, native)));
 });
 
 test("native monitoring accepts only the exact workspace overview contract", () => {

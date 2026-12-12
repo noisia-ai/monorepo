@@ -8,7 +8,7 @@ import type { SignalWorkspaceTopicsOverviewV1 } from "@noisia/query-engine";
 import { workspaceTopicsInterpretationCoverageV1 } from "@noisia/db";
 import type { SignalWorkspaceTopicSelectionStatusV1, SignalWorkspaceCapabilitiesV1 } from "@noisia/db";
 import { nativeTopicsQueryV1, nativeTopicsViewV1, nativeTopicSelectionViewV1 } from "./signal-workspace-topics-native";
-import { bundleForReaderV1, overviewForReaderV1, readsConsumerSignalV1 } from "./signal-consumer-signal-reader";
+import { bundleForReaderV1, monitoringBundleForReaderV1, monitoringOverviewForReaderV1, overviewForReaderV1, readsConsumerSignalV1 } from "./signal-consumer-signal-reader";
 
 test("native dates are inclusive workspace-local inputs and unsupported filters cannot silently widen a query", () => {
   assert.deepEqual(nativeTopicsQueryV1(new URLSearchParams()), { category_focus: ["about", "undetermined"] });
@@ -121,11 +121,59 @@ test("the consumers' signal leaves the server only for the team", async () => {
   for (const [file, cut] of [["route.ts", "overviewForReaderV1(native, readsConsumerSignalV1(scoped.session.appUser))"],
     ["page/route.ts", "bundleForReaderV1(bundle, readsConsumerSignalV1(scoped.session.appUser))"],
     ["[kind]/[termKey]/inspection/route.ts", "readsConsumerSignalV1(scoped.session.appUser)));"],
-    ["monitoring/route.ts", "overviewForReaderV1(bundle.overview, readsConsumerSignalV1(scoped.session.appUser))"],
+    ["monitoring/route.ts", "monitoringOverviewForReaderV1(bundle.overview, readsConsumerSignalV1(scoped.session.appUser))"],
     ["consumers/evidence/route.ts", "if (!readsConsumerSignalV1(loaded.session.appUser)) return topicResponse({ error: \"consumer_evidence_unavailable\" }, 404);"]] as const)
     assert.ok((await readFile(new URL(`${root}/${file}`, import.meta.url), "utf8")).includes(cut), file);
   const page = await readFile(new URL("../../components/signal-v2/SignalV2WorkspacePage.tsx", import.meta.url), "utf8");
-  assert.match(page, /const readerBundle = bundleForReaderV1\(bundle, readsConsumerSignalV1\(session\.appUser\)\);\n    const native = readerBundle\?\.overview;/);
+  assert.match(page, /const readerBundle = \(activeModule === "monitoring" && !activeReportKey \? monitoringBundleForReaderV1 : bundleForReaderV1\)\(bundle, readsConsumerSignalV1\(session\.appUser\)\);\n    const native = readerBundle\?\.overview;/);
   assert.match(page, /initialNativeTopicBundle=\{readerBundle\}/);
   assert.doesNotMatch(page, /initialNativeTopicBundle=\{bundle\}/);
+});
+
+test("the Monitoring page's answer reaches a client with the collected conversation and no count of what was processed", () => {
+  const answer = { contract_version: "signal-workspace-topics-serving-v1", denominator: 82_013, available_dates: { date_from: "2026-08-31", date_to: "2026-11-29" },
+    population_segments: { all: 89_509, conversation: 82_013, advertising: 6_200, hashtags: 1_296 },
+    consumer_indicators: { eligible: 52_703, processed: 16_803, trigger: 27, barrier: 3_632, none: 8_595, intermediate: 4_549, unresolved: 0 },
+    coverage: { processed: 81_990, assigned_unique: 44_120, abstained: 0, noise: null, unresolved: 37_870, withheld: 12 },
+    membership_population: { relevant: 60_000, unrelated: 1_000, spam: 13, unknown: 21_000, without_concept: 37_870 },
+    interpretation_coverage: { interpreted_unit_count: 10, expected_unit_count: 12, complete: false },
+    terms: [{ term_key: "water", label: "Water", mention_count: 5_000, share_of_corpus: 0.06 }],
+    series: [{ date: "2026-11-28", mention_count: 900, assigned_unique: 480 }, { date: "2026-11-29", mention_count: 700, assigned_unique: 350 }],
+    monitoring: { denominator: 82_013, sentiment: { positive: 816, neutral: 75_334, negative: 13_282, unclassified: 77 }, series: [{ date: "2026-11-29", mentions: 700 }] },
+    limitations: ["current_rights_withhold_mentions"] };
+  // A client: the role of a client held by a client's account. Anyone who is not the team reads the same.
+  const client = readsConsumerSignalV1({ primaryRole: "client_viewer", userType: "client" });
+  assert.equal(client, false);
+  const read = monitoringOverviewForReaderV1(answer, client);
+  // Nothing of what was processed travels: not the consumers' box, not how many were classified or put in a topic, not the groups of the map.
+  assert.equal("consumer_indicators" in read, false);
+  assert.equal("membership_population" in read, false);
+  assert.deepEqual(read.coverage, { processed: null, assigned_unique: null, abstained: null, noise: null, unresolved: null, withheld: null });
+  assert.equal(read.interpretation_coverage, null);
+  assert.deepEqual(read.series, [{ date: "2026-11-28", mention_count: 900, assigned_unique: null }, { date: "2026-11-29", mention_count: 700, assigned_unique: null }]);
+  const travelled = JSON.stringify(read);
+  for (const figure of [16_803, 81_990, 44_120, 37_870, 60_000, 21_000, 480, 350, 3_632, 8_595]) assert.equal(travelled.includes(String(figure)), false, `${figure} stays on the server`);
+  // The collected conversation stays whole: how many mentions, of which days and segments, the page's own aggregates and the names of the topics.
+  assert.equal(read.denominator, 82_013);
+  assert.deepEqual(read.population_segments, answer.population_segments);
+  assert.deepEqual(read.available_dates, answer.available_dates);
+  assert.equal(read.monitoring, answer.monitoring);
+  assert.equal(read.terms, answer.terms);
+  assert.deepEqual(read.limitations, answer.limitations);
+  // The answer keeps its shape, so a screen that reads it finds every key it knows. What the counts told a screen about
+  // the kind of map travels in words: this one has memberships and was not consolidated by an editor.
+  assert.deepEqual(Object.keys(read).sort(), [...Object.keys(answer).filter(key => key !== "consumer_indicators" && key !== "membership_population"), "reader_cut"].sort());
+  assert.deepEqual((read as { reader_cut?: unknown }).reader_cut, { membership: true, consolidated: false });
+  const edited = monitoringOverviewForReaderV1({ ...answer, membership_population: undefined, coverage: { ...answer.coverage, noise: 40 } }, client);
+  assert.deepEqual((edited as { reader_cut?: unknown }).reader_cut, { membership: false, consolidated: true });
+  assert.equal(JSON.stringify(edited).includes("40,") || JSON.stringify(edited.coverage).includes("40"), false);
+  // The team reads it as it came, and so does the same person's bundle.
+  assert.equal(monitoringOverviewForReaderV1(answer, readsConsumerSignalV1({ primaryRole: "noisia_admin", userType: "noisia_internal" })), answer);
+  assert.equal(monitoringOverviewForReaderV1(null, false), null);
+  const bundle = { contract_version: "bundle", overview: answer, detail: null, evidence: null };
+  assert.equal(monitoringBundleForReaderV1(bundle, true).overview, answer);
+  assert.deepEqual(monitoringBundleForReaderV1(bundle, false).overview, read);
+  assert.equal(monitoringBundleForReaderV1(null, false), null);
+  // An answer for a brand that is not served from a map has fewer keys: the cut does not invent any.
+  assert.deepEqual(monitoringOverviewForReaderV1({ denominator: 3 }, false), { denominator: 3 });
 });
