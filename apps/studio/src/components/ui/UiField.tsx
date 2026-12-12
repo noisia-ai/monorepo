@@ -25,7 +25,7 @@ const frame = (invalid?: boolean, disabled?: boolean, area = false) =>
 export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" }) {
   return <span className={frame(invalid, disabled)}>
     {prefix ? <span className="ui-input__affix">{prefix}</span> : null}
-    <input className="ui-input__control" type={type} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange(event.target.value)} {...input} />
+    <input className="ui-input__control" type={type} disabled={disabled} autoComplete="off" aria-invalid={invalid || undefined} onChange={event => onChange(event.target.value)} {...input} />
     {suffix ? <span className="ui-input__affix">{suffix}</span> : null}
   </span>;
 }

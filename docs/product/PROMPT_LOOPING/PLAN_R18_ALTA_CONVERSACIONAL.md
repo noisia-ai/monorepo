@@ -356,6 +356,8 @@ Las de producto que quedaban ya las contestó el fundador (ver el registro de de
 - 12-dic-2026 · La pantalla de H2 se rehízo sobre el sistema de interfaz (`docs/product/81_NOISIA_UI_SYSTEM.md`): ya no tiene estilos propios, sus tarjetas son hojas y secciones del sistema, lo opcional de la segunda tarjeta se ofrece con pastillas «+», la cita de un dato se abre con un toque sobre su origen y en celular las pestañas flotan abajo. Los controles de lista, catálogo y zona horaria siguen siendo los del formulario actual hasta que entren al sistema.
 - 12-dic-2026 · Decisión del fundador: la densidad es la de Shopify en pantalla ancha (texto de 13 px, controles de 32 px); el celular conserva tamaños de dedo.
 
+- **12-dic-2026 · Prueba del fundador en su teléfono.** Veredicto: «se siente amateur». Se corrige en el sistema, no en la pantalla: listas y fichas propias (`UiSelectOne`, `UiSelectMany`, `UiChip`), una sola lista abierta, la lista dentro de la página en celular, valor elegido como ficha, sin acercamiento ni anillo del navegador al tocar un campo, y agente y persona con voces distintas. La tarjeta «quién es la marca» deja de pedir el slug, ofrece nombre visible y zona horaria como pastillas y pide la subindustria sólo cuando hay industria. Se agrega la industria «Toys & Games». Quedan fuera de este cambio y pasan al auditor: la opción «Global» en países (hoy una marca exige al menos un país en `validation/brand.ts`), la barra superior en celular (cascarón compartido) y que el agente investigue y llene con sólo el nombre (requisito del fundador para el ADR 034).
+
 ## Resultado y retrospectiva
 
 Pendiente. Se llena al cerrar H9.

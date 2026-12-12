@@ -187,6 +187,13 @@
   transition: border-color var(--ui-motion-fast) var(--ui-motion-ease), box-shadow var(--ui-motion-fast) var(--ui-motion-ease);
 }
 
+/* The frame shows the focus. The browser's own ring inside it is never drawn, whatever a screen's shell says of inputs. */
+.ui-input .ui-input__control:focus,
+.ui-input .ui-input__control:focus-visible {
+  outline: 0;
+  box-shadow: none;
+}
+
 .ui-input:focus-within {
   border-color: var(--ui-color-teal-text);
   box-shadow: var(--ui-shadow-focus);
@@ -500,20 +507,31 @@
 
 /* ── Message: what the agent or the person said ───────────────────────────── */
 .ui-message {
+  display: grid;
+  gap: var(--ui-space-1);
   max-width: 62ch;
   margin: 0;
-  padding: var(--ui-space-3) var(--ui-space-4);
-  border-radius: var(--ui-radius-surface);
-  background: var(--ui-color-fill);
-  color: var(--ui-color-text);
+  color: var(--ui-color-ink);
+  font-size: var(--ui-text-md);
+  line-height: var(--ui-leading-body);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
+.ui-message__author {
+  color: var(--ui-color-muted);
+  font-size: var(--ui-text-xs);
+  font-weight: var(--ui-font-medium);
+}
+
 .ui-message--person {
   justify-self: end;
+  max-width: min(62ch, 86%);
+  padding: var(--ui-space-3) var(--ui-space-4);
+  border-radius: var(--ui-radius-surface);
   background: var(--ui-color-ink);
   color: var(--ui-color-inverse);
+  font-size: var(--ui-text-sm);
 }
 
 /* ── Step: something being done, and how it ended ─────────────────────────── */
@@ -605,9 +623,127 @@
 }
 
 /* ── A wide screen adds: denser type in fields, names beside values, tabs in place ── */
+/* Choosing from a list: chips for what is chosen, a search, and the list under it. */
+.ui-choice {
+  position: relative;
+  display: grid;
+  gap: var(--ui-space-1);
+  scroll-margin-top: var(--ui-space-4);
+}
+
+.ui-choice__frame {
+  flex-wrap: wrap;
+  padding-block: var(--ui-space-1);
+  cursor: text;
+}
+
+.ui-choice__search {
+  flex: 1 1 96px;
+}
+
+.ui-choice__mark {
+  display: grid;
+  place-items: center;
+  color: var(--ui-color-muted);
+}
+
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ui-space-1);
+  max-width: 100%;
+  min-height: calc(var(--ui-touch) - var(--ui-space-3));
+  padding: 0 var(--ui-space-1) 0 var(--ui-space-3);
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-color-fill);
+  color: var(--ui-color-ink);
+  font-size: var(--ui-text-sm);
+  font-weight: var(--ui-font-medium);
+  line-height: var(--ui-leading-tight);
+}
+
+.ui-chip:not(:has(.ui-chip__remove)) {
+  padding-right: var(--ui-space-3);
+}
+
+.ui-chip__label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ui-chip__remove {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: calc(var(--ui-touch) - var(--ui-space-3));
+  height: calc(var(--ui-touch) - var(--ui-space-3));
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-pill);
+  background: transparent;
+  color: var(--ui-color-muted);
+  cursor: pointer;
+}
+
+.ui-chip__remove:hover {
+  color: var(--ui-color-ink);
+}
+
+.ui-chip__remove:focus-visible {
+  outline: 2px solid var(--ui-color-teal);
+  outline-offset: -2px;
+}
+
+.ui-choice__list {
+  max-height: 264px;
+  margin: 0;
+  padding: var(--ui-space-1);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--ui-color-line);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-color-canvas);
+  box-shadow: var(--ui-shadow-rest);
+  list-style: none;
+}
+
+.ui-choice__option,
+.ui-choice__empty {
+  display: flex;
+  align-items: center;
+  min-height: var(--ui-touch);
+  padding: var(--ui-space-1) var(--ui-space-3);
+  border-radius: var(--ui-radius-control);
+  color: var(--ui-color-ink);
+  font-size: var(--ui-text-sm);
+}
+
+.ui-choice__option {
+  cursor: pointer;
+}
+
+.ui-choice__option--active {
+  background: var(--ui-color-fill);
+}
+
+.ui-choice__empty {
+  color: var(--ui-color-muted);
+}
+
 @media (min-width: 980px) {
   .ui-input__control {
     font-size: var(--ui-text-sm);
+  }
+
+  /* With room to spare the list floats over what follows instead of pushing it. */
+  .ui-choice__list {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + var(--ui-space-1));
+    right: 0;
+    left: 0;
+    box-shadow: var(--ui-shadow-float);
   }
 
   .ui-property {
