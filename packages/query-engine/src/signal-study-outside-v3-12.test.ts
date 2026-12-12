@@ -9,7 +9,7 @@ const subject = { kind: "category" as const, name: "sparkling water", category: 
 test("r16b-v3.12 is r16b-v3.11 without what is outside the brand's subject: one rule of the cut is added", () => {
   assert.equal(template.version, "r16b-v3.12");
   assert.deepEqual(template, validateSignalStudyTemplateV1(seedV312));
-  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, template, "new studies are made with it");
+  assert.deepEqual(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1.rules, template.rules, "the template new studies are made with keeps it");
   const { without_outside_topics, ...cutRest } = template.rules.cut;
   assert.deepEqual([without_outside_topics, cutRest], [true, before.rules.cut]);
   assert.deepEqual({ ...template, version: "", rules: { ...template.rules, cut: null } }, { ...before, version: "", rules: { ...before.rules, cut: null } });

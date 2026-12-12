@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from "pg";
 import { SIGNAL_STUDY_STANCE_DEFAULT_V1, SIGNAL_STUDY_STANCE_KINDS_V1, type SignalStudyStanceKindV1 } from "@noisia/query-engine";
+import { SignalLabelingError } from "./signal-labeling-runs";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
 
 /**
@@ -12,7 +13,7 @@ type Access = { database: Pool; workspace_id: string; actor_user_id: string };
 export type SignalStudyStanceV1 = { workspace_id: string; stance_kind: SignalStudyStanceKindV1;
   /** Who said so: an agent reading the brief, or a person. Null: nobody did, and the brand is read as every brand was. */
   provenance: "agent" | "human" | null; set_by_user_id: string | null; updated_at: string | null };
-function fail(code: string, status = 409): never { throw Object.assign(new Error(code), { status }); }
+function fail(code: string, status = 409): never { throw new SignalLabelingError(code, status); }
 
 /** The stance of a brand. A brand nobody set is `consumption`. For code that has already checked who asks. */
 export async function readSignalStudyStanceV1(client: Queryable, workspace_id: string): Promise<SignalStudyStanceV1> {
