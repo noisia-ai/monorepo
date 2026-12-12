@@ -243,3 +243,20 @@ test("the study form gives no figure that is not of this study, and the answers 
   // A page opened for another brand starts with nothing kept.
   assert.match(metrics, /setMetrics\(null\); answers\.current = new Map\(\);/u);
 });
+
+test("a click that was sent says so on its button, and a finished classification says what it cost", () => {
+  // The answer to asking what is pending took most of half a minute, and the button only went grey.
+  assert.equal(listeningRunButtonKeyV1({ active: false, resend: false, status: null, error_code: null, pending: 5, sending: true }), "asking");
+  assert.equal(listeningRunButtonKeyV1({ active: true, resend: false, status: "running", error_code: null, pending: 5, sending: true }), "asking");
+  assert.equal(listeningRunButtonKeyV1({ active: false, resend: false, status: null, error_code: null, pending: 5, sending: false }), "update");
+  assert.equal(listeningRunButtonKeyV1({ active: false, resend: false, status: null, error_code: null, pending: 5 }), "update");
+  const source = (file: string) => readFileSync(path.resolve(import.meta.dirname, "../../components/brands", file), "utf8");
+  assert.match(source("ListeningQuestions.tsx"), /pending, sending: run\.busy \}\)/u);
+  // The estimate and the real cost of a classification can be far apart: the real one is said once it is finished.
+  assert.match(source("StudyLabelingControls.tsx"), /typeof data\.run!\.spent_micro_usd === "number" \? ` \$\{t\("completedSpent", \{ spent: money\(data\.run!\.spent_micro_usd\) \}\)\}` : ""/u);
+  for (const messages of [es, en]) {
+    assert.match(messages.StudyLabeling.completedSpent, /\{spent\}/u);
+    assert.equal(typeof messages.Listening.asking, "string");
+    assert.notEqual(messages.Listening.asking, messages.Listening.running);
+  }
+});

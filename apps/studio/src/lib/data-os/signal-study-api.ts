@@ -97,3 +97,39 @@ export function studyNeedsNewOneV1(study: { status: string; error_code: string |
   return study.status === "failed" && studyContinueKindV1(study) === null;
 }
 
+/** The instant a calendar day starts in a time zone, in UTC. Null when the day or the zone cannot be read. */
+export function zonedDayStartV1(day: string, timeZone: string): string | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(day);
+  if (!match) return null;
+  const wall = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  if (new Date(wall).toISOString().slice(0, 10) !== day) return null;
+  try {
+    const clock = new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    // How far the zone's clock is from UTC at an instant. Asked twice, so a day on which the clocks change is still right.
+    const ahead = (instant: number) => { const part = (type: string) => Number(clock.formatToParts(new Date(instant)).find(item => item.type === type)!.value);
+      return Date.UTC(part("year"), part("month") - 1, part("day"), part("hour"), part("minute"), part("second")) - instant; };
+    return new Date(wall - ahead(wall - ahead(wall))).toISOString();
+  } catch { return null; }
+}
+/**
+ * The period a study is cut by, from the two days of the form. The engine counts a mention from `start_at` up to, and
+ * not including, `end_at`; a person chooses a first and a last day and means both. So the period ends when the day
+ * after the last one starts, in the brand's time zone. Both days or none: with none the study reads everything collected.
+ */
+export function studyPeriodFromDaysV1(from: string, to: string, timeZone: string):
+  { period: { start_at: string; end_at: string } | null; error: "incomplete" | "order" | "invalid" | null } {
+  if (!from && !to) return { period: null, error: null };
+  if (!from || !to) return { period: null, error: "incomplete" };
+  // The last day has to be a day of the calendar: a date such as the 31st of a month of 30 is not rolled into the next.
+  const next = zonedDayStartV1(to, "UTC") ? new Date(Date.parse(`${to}T00:00:00Z`) + 86_400_000) : null;
+  const start_at = zonedDayStartV1(from, timeZone), end_at = next && !Number.isNaN(next.getTime()) ? zonedDayStartV1(next.toISOString().slice(0, 10), timeZone) : null;
+  if (!start_at || !end_at) return { period: null, error: "invalid" };
+  return from > to ? { period: null, error: "order" } : { period: { start_at, end_at }, error: null };
+}
+/** When a study was asked for, for its row. Two studies of the same name are told apart by the hour as well. */
+export function studyCreatedLabelV1(study: { name: string; created_at: string }, studies: ReadonlyArray<{ name: string }>, day: string | null): string {
+  const shown = day ?? study.created_at.slice(0, 10), moment = new Date(study.created_at);
+  const twice = studies.filter(item => item.name === study.name).length > 1;
+  return twice && !Number.isNaN(moment.getTime()) ? `${shown}, ${moment.toISOString().slice(11, 16)} UTC` : shown;
+}
+

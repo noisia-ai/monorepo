@@ -108,7 +108,9 @@ export function StudyLabelingControls({ workspaceId, signalHref, refreshSignal, 
             disabled={blocked || mutation.pending || data.run!.smoke_metrics?.technical_failure !== false}
             onClick={() => void send({ action: "continue", run_id: data.run!.id })}>{t("continue")}</button>
         </> : null}
-        {ready ? <p role="status">{t("completed")} <Link href={signalHref} prefetch={false}>{t("openSignal")}</Link></p> : null}
+        {/* What it really cost, beside the estimate above: the two can be far apart, and only the estimate used to be said. */}
+        {ready ? <p role="status">{t("completed")}{typeof data.run!.spent_micro_usd === "number" ? ` ${t("completedSpent", { spent: money(data.run!.spent_micro_usd) })}` : ""}{" "}
+          <Link href={signalHref} prefetch={false}>{t("openSignal")}</Link></p> : null}
         {data.run?.status === "failed" ? <>{data.run.paused
           ? <p role="status">{t(data.run.paused_by === "daily" ? "pausedDaily" : "paused", { spent: money(data.run.spent_micro_usd),
             rest: money(data.run.remaining_micro_usd) })}</p>

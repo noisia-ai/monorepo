@@ -160,3 +160,55 @@ test("the server says whether a study can go on or be canceled, and the row acts
   }
 });
 
+
+test("the period of a study is two days a person means in full, sent as the instants the brand's time zone gives them", async () => {
+  const { studyCreatedLabelV1, studyPeriodFromDaysV1, zonedDayStartV1 } = await import("./signal-study-api");
+  // A day starts when the clock of the zone says midnight, not when UTC does.
+  assert.equal(zonedDayStartV1("2026-09-01", "America/Mexico_City"), "2026-09-01T06:00:00.000Z");
+  assert.equal(zonedDayStartV1("2026-09-01", "UTC"), "2026-09-01T00:00:00.000Z");
+  assert.equal(zonedDayStartV1("2026-09-01", "Asia/Tokyo"), "2026-08-31T15:00:00.000Z");
+  // The day the clocks change, and the day after: each starts at its own distance from UTC.
+  assert.equal(zonedDayStartV1("2026-03-08", "America/New_York"), "2026-03-08T05:00:00.000Z");
+  assert.equal(zonedDayStartV1("2026-03-09", "America/New_York"), "2026-03-09T04:00:00.000Z");
+  assert.equal(zonedDayStartV1("2026-11-01", "America/New_York"), "2026-11-01T04:00:00.000Z");
+  assert.equal(zonedDayStartV1("2026-11-02", "America/New_York"), "2026-11-02T05:00:00.000Z");
+  for (const wrong of ["2026-02-30", "2026-13-01", "01/09/2026", ""]) assert.equal(zonedDayStartV1(wrong, "UTC"), null, wrong);
+  assert.equal(zonedDayStartV1("2026-09-01", "Not/AZone"), null);
+
+  // No days: everything collected, as before. One day alone is not a period.
+  assert.deepEqual(studyPeriodFromDaysV1("", "", "America/Mexico_City"), { period: null, error: null });
+  assert.equal(studyPeriodFromDaysV1("2026-09-01", "", "UTC").error, "incomplete");
+  assert.equal(studyPeriodFromDaysV1("", "2026-09-01", "UTC").error, "incomplete");
+  // The last day is meant in full: the period ends when the day after it starts, because the engine leaves the end out.
+  assert.deepEqual(studyPeriodFromDaysV1("2026-09-01", "2026-11-30", "America/Mexico_City"),
+    { period: { start_at: "2026-09-01T06:00:00.000Z", end_at: "2026-12-01T06:00:00.000Z" }, error: null });
+  // One day is a whole day, and the last day of a year rolls into the next.
+  assert.deepEqual(studyPeriodFromDaysV1("2026-12-31", "2026-12-31", "UTC").period, { start_at: "2026-12-31T00:00:00.000Z", end_at: "2027-01-01T00:00:00.000Z" });
+  assert.equal(studyPeriodFromDaysV1("2026-11-30", "2026-09-01", "UTC").error, "order");
+  assert.equal(studyPeriodFromDaysV1("2026-09-01", "2026-09-31", "UTC").error, "invalid");
+  assert.equal(studyPeriodFromDaysV1("2026-09-01", "2026-09-02", "Not/AZone").error, "invalid");
+  // What the form sends with a period is what the server accepts, and a start that is not before its end never leaves the form.
+  const period = studyPeriodFromDaysV1("2026-09-01", "2026-11-30", "America/Mexico_City").period!;
+  assert.equal(studyCreateInputSchemaV1.safeParse({ ...input, period }).success, true);
+  assert.ok(Date.parse(period.start_at) < Date.parse(period.end_at));
+
+  // Two studies of the same name are told apart by the hour; one of its own name shows the day only.
+  const studies = [{ name: "A" }, { name: "A" }, { name: "B" }];
+  assert.equal(studyCreatedLabelV1({ name: "A", created_at: "2026-12-11T21:27:38.000Z" }, studies, "11 dic 2026"), "11 dic 2026, 21:27 UTC");
+  assert.equal(studyCreatedLabelV1({ name: "B", created_at: "2026-12-11T21:27:38.000Z" }, studies, "11 dic 2026"), "11 dic 2026");
+  assert.equal(studyCreatedLabelV1({ name: "B", created_at: "2026-12-11T21:27:38.000Z" }, studies, null), "2026-12-11");
+
+  const { readFile } = await import("node:fs/promises");
+  const screen = await readFile(new URL("../../components/brands/Studies.tsx", import.meta.url), "utf8");
+  assert.match(screen, /if \(chosenPeriod\.error\) return null;/u);
+  assert.match(screen, /\.\.\.\(chosenPeriod\.period \? \{ period: chosenPeriod\.period \} : \{\}\)/u);
+  const manager = await readFile(new URL("../../components/brands/TopicsManager.tsx", import.meta.url), "utf8");
+  assert.match(manager, /<Studies brandId=\{brandId\} workspaceId=\{workspaceId\} timezone=\{data\.workspace\.timezone \?\? "UTC"\}/u);
+  for (const locale of ["es-MX", "en-US"]) {
+    const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+    assert.deepEqual(Object.keys(messages.Studies.form.periodError).sort(), ["incomplete", "invalid", "order"]);
+    assert.match(messages.Studies.form.periodHelp, /\{timezone\}/u);
+    // The form says what the count beside the cut is of, so a period is not read as its base.
+    assert.match(messages.Studies.form.periodHelp, locale === "es-MX" ? /sigue siendo todo lo recolectado, no sólo esas fechas/u : /still everything collected, not only those dates/u);
+  }
+});
