@@ -1,7 +1,8 @@
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SignalStudyV1 } from "@noisia/db";
-import { runSignalStudyPassV1 } from "./signal-study-job";
+import { runSignalStudyPassV1, timedSignalStudyStepV1 } from "./signal-study-job";
 
 type Call = { sql: string; params: unknown[] };
 const market_run = "00000000-0000-4000-8000-0000000000b1";
@@ -40,4 +41,24 @@ test("a pass asked for right after another is given what is left once the first 
   assert.equal(await runSignalStudyPassV1(short.database, poor, "study_market_v1", 1, reserve), "done");
   await assert.rejects(runSignalStudyPassV1(short.database, poor, "study_axes_v1", 1, reserve), /study_cap_reached/u);
   assert.equal(short.calls.some(call => call.sql.startsWith("INSERT INTO signal_listening_runs")), false);
+});
+
+test("each step of working out a study's cut leaves a line with how long it took, and nothing of a mention", async () => {
+  const lines: string[] = [], log = { log: (line: string) => { lines.push(line); }, warn: (line: string) => { lines.push("warn " + line); } };
+  let clock = 1_000; const now = () => clock;
+  const value = await timedSignalStudyStepV1("study-1", "cut: lexicon", async () => { clock += 61_500; return 43_612; }, { counted: matched => matched, log, now });
+  assert.equal(value, 43_612);
+  // A step without a count says only its time; one that answers at once and is asked on every turn says nothing.
+  await timedSignalStudyStepV1("study-1", "cut: market, by page", async () => { clock += 2_000; return { pages: 3 }; }, { log, now });
+  await timedSignalStudyStepV1("study-1", "cut: base of the category", async () => { clock += 12; return null; }, { quiet_under_ms: 1000, log, now });
+  await timedSignalStudyStepV1("study-1", "cut: base of the category", async () => { clock += 4_300; return null; }, { quiet_under_ms: 1000, log, now });
+  // A step that stops says after how long, and its error goes on to whoever decides what the study does with it.
+  await assert.rejects(timedSignalStudyStepV1("study-1", "quote of the first pass", async () => { clock += 120_000; throw new Error("canceling statement due to statement timeout"); }, { log, now }),
+    /statement timeout/u);
+  assert.deepEqual(lines, ["[study] study-1 cut: lexicon: 61500 ms, 43612", "[study] study-1 cut: market, by page: 2000 ms", "[study] study-1 cut: base of the category: 4300 ms",
+    "warn [study] study-1 quote of the first pass: stopped after 120000 ms"]);
+  // Every step of the cut goes through it.
+  const job = readFileSync(new URL("./signal-study-job.ts", import.meta.url), "utf8");
+  for (const name of ["cut: base of the category", "cut: lexicon", "cut: comments under publications that name the category", "cut: topics of the category", "cut: outside the brand's subject",
+    "cut: market, as the provider places it", "cut: market, by page", "cut: market, by local sign", "quote of the first pass"]) assert.ok(job.includes(`timedSignalStudyStepV1(study.id, "${name}"`), name);
 });
