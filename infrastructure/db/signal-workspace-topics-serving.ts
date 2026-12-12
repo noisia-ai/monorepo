@@ -920,12 +920,25 @@ function massScopeDigest(args: Args, ctx: Context, rights: string) {
     // Only a brand of position adds to it: the scope of a brand of consumers is the one it was.
     ...(ctx.mass_position ? { mass_position: ctx.mass_position } : {}) });
 }
-/** The digest of the sources a reader may see today, as every count of a map carries it. */
-async function rightsDigest(client: PoolClient, args: Args, ctx: Context): Promise<string> {
-  return (await client.query<{digest:string}>(`${populationSql(true)}
+/**
+ * The digest of the sources a reader may see today, as every count of a map carries it. One parameter: the workspace.
+ *
+ * It is read from the sources of the brand, their licences and their retention alone: no mention is read. The two
+ * parts it is made of are the ones the population of a map resolves its rights with, taken from that statement
+ * itself, so there is one rule and a count and this digest cannot disagree. It is compared with the hour: the day a
+ * licence or a retention ends, it is another digest from that moment on, and whatever was kept under the earlier one is
+ * no longer what a reader may see.
+ */
+export const SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1 = (() => {
+  const population = populationSql(true), from = population.indexOf("received_imports AS MATERIALIZED ("), to = population.indexOf("), root_rights AS MATERIALIZED (");
+  if (from < 0 || to < from) throw new Error("workspace_rights_statement_unavailable");
+  return `WITH ${population.slice(from, to + 1)}
     SELECT 'sha256:'||encode(sha256(convert_to(COALESCE(string_agg(
       jsonb_build_array(id,data_source_id,metrics,evidence)::text,'' ORDER BY id),''),'UTF8')),'hex') digest
-    FROM authorized_imports`,populationParams(args,ctx))).rows[0]!.digest;
+    FROM authorized_imports`;
+})();
+async function rightsDigest(client: PoolClient, args: Args, _ctx: Context): Promise<string> {
+  return (await client.query<{digest:string}>(SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1, [args.workspace_id])).rows[0]!.digest;
 }
 async function massEvidenceScope(client: PoolClient, args: Args, ctx: Context) {
   return {scope_digest:massScopeDigest(args,ctx,await rightsDigest(client,args,ctx))};

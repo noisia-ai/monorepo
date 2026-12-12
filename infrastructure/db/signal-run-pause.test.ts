@@ -99,6 +99,35 @@ test("a study that already ended is not stopped again, and only who may run a st
   assert.deepEqual(waiting.calls.find(call => call.sql.startsWith("UPDATE signal_studies SET status='canceled'"))!.params, [study_id, "study_canceled", 0, "{}"]);
 });
 
+test("an operator goes on with a study under the ceiling somebody approved, whatever stopped it, and never below what it spent", async () => {
+  for (const error_code of ["study_run_jev_http_402", "study_cap_reached"]) {
+    const { calls, database } = fake(call => call.sql.includes("SELECT status,error_code FROM signal_studies") ? [{ status: "failed", error_code }]
+      : call.sql.includes("SELECT state->'runs' runs FROM signal_studies") ? [{ runs: {} }] : undefined);
+    assert.deepEqual(await continueSignalStudyV1({ database, workspace_id, actor_user_id, study_id, cap_micro_usd: 8_760_000 }), { study_id, continued: true }, error_code);
+    const set = calls.filter(call => call.sql.startsWith("UPDATE signal_studies SET cap_micro_usd="));
+    // One ceiling is set, the one named: not the room the study had left, and not a whole ceiling more.
+    assert.equal(set.length, 1, error_code);
+    assert.equal(set[0]!.sql, "UPDATE signal_studies SET cap_micro_usd=GREATEST(spent_micro_usd,$2::bigint),updated_at=now() WHERE id=$1");
+    assert.deepEqual(set[0]!.params, [study_id, 8_760_000]);
+    assert.ok(calls.indexOf(set[0]!) < calls.findIndex(call => call.sql.includes("UPDATE signal_studies SET status='queued'")), "the ceiling is set before the study is back in the queue");
+  }
+  // A study that cannot go on is not given a ceiling either.
+  const done = fake(call => call.sql.includes("SELECT status,error_code FROM signal_studies") ? [{ status: "completed", error_code: null }] : undefined);
+  assert.deepEqual(await continueSignalStudyV1({ database: done.database, workspace_id, actor_user_id, study_id, cap_micro_usd: 8_760_000 }), { study_id, continued: false });
+  assert.equal(done.calls.some(call => call.sql.startsWith("UPDATE signal_studies")), false);
+  // A ceiling that is not one is refused before anything is read.
+  for (const cap_micro_usd of [0, -1, 200_000_001, 1.5]) {
+    const refused = fake(() => undefined);
+    await assert.rejects(continueSignalStudyV1({ database: refused.database, workspace_id, actor_user_id, study_id, cap_micro_usd }), /study_cap_invalid/u);
+    assert.equal(refused.calls.length, 0);
+  }
+  // No screen names a ceiling: the route goes on as it did.
+  const route = readFileSync(new URL("../../apps/studio/src/app/api/data-os/signal/[workspaceId]/studies/[studyId]/route.ts", import.meta.url), "utf8");
+  assert.equal(route.includes("cap_micro_usd"), false);
+  const script = readFileSync(new URL("../../services/workers/scripts/signal-listening-run.ts", import.meta.url), "utf8");
+  assert.ok(script.includes('mode === "study-continue"') && script.includes('...(flag("cap-usd") ? { cap_micro_usd: Math.round(Number(flag("cap-usd")) * 1e6) } : {})'));
+});
+
 test("only a study that can go on is continued: a failure of its own, a finished study or one of another workspace is left as it is", async () => {
   for (const row of [{ status: "failed", error_code: "study_failed" }, { status: "completed", error_code: null }, { status: "running", error_code: null }]) {
     const { calls, database } = fake(call => call.sql.includes("SELECT status,error_code FROM signal_studies") ? [row] : undefined);
