@@ -177,3 +177,40 @@ test("the Monitoring page's answer reaches a client with the collected conversat
   // An answer for a brand that is not served from a map has fewer keys: the cut does not invent any.
   assert.deepEqual(monitoringOverviewForReaderV1({ denominator: 3 }, false), { denominator: 3 });
 });
+
+test("a kept Monitoring view leaves for a client the same way a computed one does: with no count of what was processed", async () => {
+  // What the server keeps is the whole answer of the page, as the team reads it, and it comes back out of the database as
+  // plain JSON with the reader's own scope digest put back. The reader's cut is applied in the route to whatever the
+  // loader returned, kept or computed.
+  const computed = { contract_version: "signal-workspace-topics-serving-v1", workspace_id: "workspace", scope_digest: "sha256:reader", observed_at: "2026-12-12T02:00:00.000000Z",
+    denominator: 82_013, available_dates: { date_from: "2026-08-31", date_to: "2026-11-29" }, filters: { date_from: null, date_to: null, timezone: "America/Mexico_City",
+      conversation_segment: "conversation", category_focus: ["about", "undetermined"] },
+    population_segments: { all: 89_509, conversation: 82_013, advertising: 6_200, hashtags: 1_296 },
+    consumer_indicators: { eligible: 52_703, category_matched: 16_803, processed: 16_803, trigger: 27, barrier: 3_632, none: 8_595, intermediate: 4_549, unresolved: 0 },
+    coverage: { processed: 81_990, assigned_unique: 44_120, abstained: 0, noise: null, unresolved: 37_870, withheld: 12 },
+    membership_population: { relevant: 60_000, unrelated: 1_000, spam: 13, unknown: 21_000, without_concept: 37_870 },
+    interpretation_coverage: null, terms: [{ term_key: "water", label: "Water", mention_count: 5_000, share_of_corpus: 0.06 }],
+    series: [{ date: "2026-11-29", mention_count: 700, assigned_unique: 350 }],
+    monitoring: { scope_digest: "sha256:reader", denominator: 82_013, sentiment: { positive: 816, neutral: 75_334, negative: 13_282, unclassified: 77 } }, limitations: [] };
+  const kept = JSON.parse(JSON.stringify(computed)) as typeof computed;
+  const client = readsConsumerSignalV1({ primaryRole: "client_viewer", userType: "client" });
+  const read = monitoringOverviewForReaderV1(kept, client);
+  assert.equal("consumer_indicators" in read, false);
+  assert.equal("membership_population" in read, false);
+  assert.deepEqual(read.coverage, { processed: null, assigned_unique: null, abstained: null, noise: null, unresolved: null, withheld: null });
+  assert.deepEqual(read.series, [{ date: "2026-11-29", mention_count: 700, assigned_unique: null }]);
+  const travelled = JSON.stringify(read);
+  for (const figure of [16_803, 81_990, 44_120, 37_870, 60_000, 21_000, 350, 3_632, 8_595, 52_703]) assert.equal(travelled.includes(String(figure)), false, `${figure} stays on the server`);
+  // A kept answer and a computed one are the same to the cut, and what is collected is whole in both.
+  assert.deepEqual(read, monitoringOverviewForReaderV1(computed, client));
+  assert.equal(read.denominator, 82_013);
+  assert.deepEqual(read.monitoring, computed.monitoring);
+  // The team reads the kept answer as it was kept.
+  assert.equal(monitoringOverviewForReaderV1(kept, true), kept);
+  // The route cuts what the loader gave it, and the loader is the one place that reads a kept row: there is no other way out.
+  const route = await readFile(new URL("../../app/api/data-os/signal/[workspaceId]/topics-narratives/monitoring/route.ts", import.meta.url), "utf8");
+  assert.match(route, /const bundle = await loadNativeSignalTopicsPageV1\([\s\S]*?\{ surface: "monitoring" \}\);\s+return bundle \? topicResponse\(monitoringOverviewForReaderV1\(bundle\.overview, readsConsumerSignalV1\(scoped\.session\.appUser\)\)\)/u);
+  const serving = await readFile(new URL("../../../../../infrastructure/db/signal-workspace-topics-serving.ts", import.meta.url), "utf8");
+  assert.equal((serving.match(/FROM signal_workspace_monitoring_aggregates/gu) ?? []).length >= 1, true);
+  assert.equal((serving.match(/SELECT payload FROM signal_workspace_monitoring_aggregates/gu) ?? []).length, 1, "a kept row is read in one place");
+});
