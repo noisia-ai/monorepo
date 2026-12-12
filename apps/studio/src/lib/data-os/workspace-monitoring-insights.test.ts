@@ -20,3 +20,19 @@ test('only definitive domain rejections return 4xx; unknown commits stay opaque 
  assert.equal(uncertain.status,503);
  assert.deepEqual(await uncertain.json(),{error:'monitoring_insights_temporarily_unavailable'});
 });
+
+test("monthly insights expose the published reading without run, billing or request metadata", async () => {
+  const { monthlyInsightsForReader } = await import("./workspace-monitoring-insights");
+  const view = {
+    contract_version: "signal-workspace-monitoring-insights-view-v1", workspace_id: "workspace",
+    request_scope: "private", observed_at: "private", authorization: { can_request: true, max_budget_micro_usd: 15 },
+    run: { id: "private", settled_micro_usd: 10, error_code: "private" },
+    monthly_insights: { candidate_hash: "private", items: [], scope_segment: "conversation" }
+  } as unknown as Parameters<typeof monthlyInsightsForReader>[0];
+  assert.equal(monthlyInsightsForReader(view, true), view);
+  const visible = monthlyInsightsForReader(view, false);
+  assert.equal(visible.monthly_insights.scope_segment, "conversation");
+  assert.equal(visible.authorization.can_request, false);
+  assert.doesNotMatch(JSON.stringify(visible), /private|micro_usd|request_scope|error_code/);
+  assert.equal(view.authorization.can_request, true);
+});

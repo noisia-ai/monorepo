@@ -1,15 +1,17 @@
+import {appSessionAudience} from "@/lib/navigation/app-navigation";
 import {loadWorkspaceMonitoringInsightsV1,requestWorkspaceMonitoringInsightsV1,MonitoringInsightsError} from '@noisia/db';
 import {pool} from '@/lib/db';
 import {loadSignalWorkspaceContextForTopics,requireIdempotencyKey} from '../../topics/_lib';
-import {requireMonitoringInsightManagerV1,monitoringInsightContextV1,monitoringInsightBodyV1,monitoringInsightHeadersV1,monitoringInsightErrorV1} from '@/lib/data-os/workspace-monitoring-insights';
+import {monthlyInsightsForReader,requireMonitoringInsightManagerV1,monitoringInsightContextV1,monitoringInsightBodyV1,monitoringInsightHeadersV1,monitoringInsightErrorV1} from '@/lib/data-os/workspace-monitoring-insights';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 type Context={params:Promise<{workspaceId:string}>};
 export async function GET(request:Request,context:Context){
  const loaded=await loadSignalWorkspaceContextForTopics((await context.params).workspaceId);
  if('response' in loaded)return loaded.response;
- try{return Response.json(await loadWorkspaceMonitoringInsightsV1({database:pool,workspace_id:loaded.workspace.id,
-  actor_user_id:loaded.session.appUser.id,...monitoringInsightContextV1(request)}),{headers:monitoringInsightHeadersV1});}
+ try{const view=await loadWorkspaceMonitoringInsightsV1({database:pool,workspace_id:loaded.workspace.id,
+  actor_user_id:loaded.session.appUser.id,...monitoringInsightContextV1(request)});
+  return Response.json(monthlyInsightsForReader(view,appSessionAudience(loaded.session.appUser)==="team"),{headers:monitoringInsightHeadersV1});}
  catch(error){return monitoringInsightErrorV1(error);}
 }
 export async function POST(request:Request,context:Context){
