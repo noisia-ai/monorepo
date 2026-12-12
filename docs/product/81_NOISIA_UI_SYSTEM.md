@@ -2,6 +2,8 @@
 
 **Estado: propuesta para revisión.** Nada de esto está construido. La revisa el auditor y la ve el fundador. Los valores son provisionales: lo que le toca elegir al fundador se le mostrará lado a lado en la página viva del sistema, con la recomendación marcada.
 
+> La decisión de que este sistema es el único estilo de Studio, la comparación con lo anterior y la especificación de las piezas para las pantallas de datos están en [Studio: un solo estilo](84_STUDIO_ONE_STYLE.md).
+
 ## Por qué existe
 
 Regla del fundador del 12 de diciembre de 2026, la que llamó la más importante del trabajo de producto:
