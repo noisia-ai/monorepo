@@ -1744,6 +1744,8 @@
       }
     },
     "freshness": {
+      "updating": "Actualizando",
+      "updatingBody": "Lo que ves es el último resultado calculado. Se está actualizando con los cambios recientes; vuelve a cargar en un momento.",
       "newData": "Datos nuevos sin procesar",
       "newDataBody": "Hay datos nuevos sin procesar. Lo que ves es el último mapa válido y sigue siendo cierto para sus menciones; se actualiza cuando los datos nuevos se sumen al mapa.",
       "fresh": "Datos actualizados",

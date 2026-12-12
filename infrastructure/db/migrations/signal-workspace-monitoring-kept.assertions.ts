@@ -48,6 +48,35 @@ export async function assertSignalWorkspaceMonitoringKeptV1(input: {
     assert.deepEqual([again.computed, again.kept], [false, true]);
     assert.equal((await rows())[0]!.observed_at, kept[0]!.observed_at);
 
+    // Something the view was computed from moved, and the step has not computed it again yet: the visit reads the kept
+    // view, which says it is being updated and since when it stands. Everything else in it is the kept view.
+    const key = (await query("SELECT state_key FROM signal_workspace_monitoring_aggregates WHERE workspace_id=$1 AND conversation_segment='conversation'", [access.workspace_id])).rows[0]!.state_key as string;
+    const set = (assignment: string, values: unknown[] = []) => query(`UPDATE signal_workspace_monitoring_aggregates SET ${assignment} WHERE workspace_id=$1 AND conversation_segment='conversation'`,
+      [access.workspace_id, ...values]);
+    await set("state_key='sha256:'||repeat('0',64)");
+    const meanwhile = await read() as Awaited<ReturnType<typeof read>> & { kept_view?: { updating: boolean; computed_at: string } };
+    assert.equal(meanwhile.observed_at, kept[0]!.observed_at, "the kept view is served while it is computed again");
+    assert.equal(meanwhile.kept_view?.updating, true);
+    assert.match(meanwhile.kept_view!.computed_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u);
+    assert.deepEqual({ ...meanwhile, kept_view: undefined }, { ...served, kept_view: undefined });
+    // A view the step has not confirmed for longer than it takes to compute them all again is not served: the visit computes.
+    await set("computed_at=clock_timestamp()-interval '7 hours'");
+    const old = await read() as typeof meanwhile;
+    assert.notEqual(old.observed_at, kept[0]!.observed_at);
+    assert.equal(old.kept_view, undefined);
+    await set("computed_at=clock_timestamp()");
+    // Never for other sources than the reader may see today: the visit computes, and says nothing of updating.
+    const rights = (await query("SELECT rights_digest FROM signal_workspace_monitoring_aggregates WHERE workspace_id=$1 AND conversation_segment='conversation'", [access.workspace_id])).rows[0]!.rights_digest as string;
+    await set("rights_digest='sha256:'||repeat('1',64)");
+    const other = await read() as typeof meanwhile;
+    assert.notEqual(other.observed_at, kept[0]!.observed_at, "a view kept for other rights is never served");
+    assert.equal(other.kept_view, undefined);
+    // Back as it was kept: the visit reads the row again, and it says nothing of updating.
+    await set("state_key=$2,rights_digest=$3", [key, rights]);
+    const back = await read() as typeof meanwhile;
+    assert.equal(back.observed_at, kept[0]!.observed_at);
+    assert.equal(back.kept_view, undefined);
+
     // A view that is not the default one is computed for the visit: another segment, or every label.
     const whole = await loadSignalWorkspaceTopicsOverviewV1({ ...page, conversation_segment: "all" }, { surface: "monitoring" });
     assert.notEqual(whole!.observed_at, kept[0]!.observed_at);

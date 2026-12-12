@@ -1746,6 +1746,8 @@
       }
     },
     "freshness": {
+      "updating": "Updating",
+      "updatingBody": "What you see is the last computed result. It is being updated with recent changes; reload in a moment.",
       "newData": "New data not processed",
       "newDataBody": "There is new data not processed yet. What you see is the last valid map and still holds for its mentions; it updates once the new data is added to the map.",
       "fresh": "Data up to date",
