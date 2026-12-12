@@ -17,6 +17,7 @@ const INVITATION_TTL_DAYS = 14;
 export async function GET() {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
+  if (session.appUser.status !== "active") return forbidden();
   if (!canManageTeam(session.appUser.primaryRole)) return forbidden();
 
   return Response.json({ data: await listPendingInvitations() });
@@ -25,6 +26,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
+  if (session.appUser.status !== "active") return forbidden();
   if (!canManageTeam(session.appUser.primaryRole)) return forbidden();
 
   const parsed = createInvitationSchema.safeParse(await request.json().catch(() => ({})));
