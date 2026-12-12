@@ -246,6 +246,25 @@ Tiempos medidos por el auditor el 12 de diciembre de 2026 en UAT, en una marca d
 ocupada por un estudio: Tópicos tardó cerca de 95 s en pintar y 90 s en aplicar un filtro; Monitoreo con todas las
 etiquetas, 75 s. Con la base sin otra carga, Monitoreo abre en unos 10 s desde su vista guardada.
 
+El mismo día la base de UAT pasó a una instancia con 4 GB de memoria. Medido después, con la base sin otra carga y con
+los ajustes con que la página lee (no es una medición en frío: el worker acababa de leer las mismas tablas), para la
+misma marca:
+
+| Lectura | Tiempo |
+|---|---|
+| Tópicos, vista por omisión (34,802 menciones) | 17.8 s |
+| Tópicos, un mes de periodo | 16.3 s |
+| Monitoreo, vista por omisión, desde su fila guardada | 6.4 s |
+| Monitoreo con todas las etiquetas, que se calcula (89,509 menciones) | 27.0 s |
+
+La sentencia de Tópicos sola tarda de 10.8 a 12.0 s; con los recorridos por índice apagados, como ya lee Monitoreo, de
+4.5 a 5.4 s. Al cambiar de instancia el planificador supone ocho veces más caché y elige más uniones por mezcla sobre
+índices.
+
+Una advertencia sobre cómo medir: la página abre su transacción con una sentencia que además apaga los bucles anidados.
+Un ensayo que sustituya esa sentencia y no conserve esos ajustes mide otro plan: dio minutos donde la página tarda
+segundos.
+
 ## Progreso
 
 - [x] Mapa de qué lee hoy cada pantalla (12-dic-2026).
@@ -271,6 +290,9 @@ etiquetas, 75 s. Con la base sin otra carga, Monitoreo abre en unos 10 s desde s
 - 12-dic-2026 · Los cubos se rehacen enteros desde la ficha en vez de mantenerse celda por celda: es una agrupación
   sobre filas angostas y evita una segunda regla de conteo.
 - 12-dic-2026 · La ficha la mantiene el refresco de atributos que ya existe, no un proceso nuevo.
+- 12-dic-2026 · Forma de empezar el paso 1: guardar tal cual la parte de la consulta que arma las menciones del mapa
+  (`all_roots`) y dejar el resto de la consulta igual. La equivalencia sale por construcción y lo que se quita es la
+  lectura de las menciones y de sus derechos.
 
 ## Resultado y retrospectiva
 
