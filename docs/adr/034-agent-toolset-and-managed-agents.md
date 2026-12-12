@@ -25,6 +25,10 @@ El alta actual comprueba equipo en `apps/studio/src/lib/onboarding/onboarding-ap
 5. Responder con `user.custom_tool_result` y `custom_tool_use_id` del evento original. Un uso permitido puede contestarse en cuanto llega. En `session.status_idle` distinguir `stop_reason.type`. Con `requires_action` resolver las llamadas pendientes por identidad, con `end_turn` esperar el siguiente mensaje y con `budget_reached` pausar. Un turno puede producir varias llamadas. Serializar escrituras sobre una misma ficha. Una desconexión del navegador no cancela ni duplica trabajo.
 6. En la reconexión al proveedor abrir primero el flujo y recuperar el historial faltante, deduplicar por evento y reconstruir acciones pendientes. En el navegador reanudar desde la secuencia local. El texto parcial es efímero y nunca ejecuta herramientas. Ver [eventos y recuperación](https://platform.claude.com/docs/en/managed-agents/events-and-streaming).
 
+## Un entregable por versión
+
+El agente de estudio consulta el precedente editorial permitido y sus correcciones antes de componer y tras renderizar. El contrato versionado de 82 separa datos, redacción, fuentes y fragmentos del código del constructor. Un renderizador fijado a una versión del kit produce el HTML que sirve Studio y del que salen los derivados. Reutilizar el exportador del [PR #414](https://github.com/noisia-ai/monorepo/pull/414) cuando esté disponible. Las comprobaciones automáticas y la comparación editorial quedan registradas por separado. No publicar una revisión diferente de la enviada.
+
 ## Persistencia y cierre
 
 La 0311, `infrastructure/db/migrations/0311_brand_onboarding_conversations.sql:21` y `:49`, conserva conversación, ficha y seis tipos de evento. No tiene una columna para la sesión del proveedor ni cubre participantes, revisiones compartidas o entregas pendientes. Hace falta persistencia aditiva privada para vínculos por audiencia, intentos, deduplicación de eventos remotos, recibos, envíos y borrados pendientes. El registro visible se reconstruye con los tipos de 0311. Un cliente nunca descarga el registro interno para filtrarlo en el navegador.

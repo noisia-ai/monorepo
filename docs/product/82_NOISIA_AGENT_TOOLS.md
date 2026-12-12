@@ -40,10 +40,12 @@ A es alta y brief, I es Insights, E es estudio. F es Fuentes. Una marca en la ma
 | `datos.presentar` | — | sí | sí | — | Gráfica y destinos |
 | `estudio.preparar` | — | — | sí | — | Receta y corte |
 | `estudio.ejecutar` | — | — | sí | — | Estado del estudio |
+| `estudio.contrastar` | — | — | sí | — | Precedentes y diferencias editoriales |
 | `estudio.componer` | — | — | sí | — | Informe en borrador |
+| `estudio.renderizar` | — | — | sí | — | Vista previa y revisión por página |
 | `estudio.publicar` | — | — | sí | — | Versión publicada |
 
-## Contrato común de las 24 fichas
+## Contrato común de las 26 fichas
 
 **Quién.** T es equipo activo, `noisia_admin` o `analyst`, incluido `insights_manager` normalizado. N es sólo `noisia_admin`. C es `client_admin`. V es `client_viewer`, exclusivamente lectura. Son máximos, sujetos a permisos de recurso. Se comprueban en `apps/studio/src/lib/auth/roles.ts:28` y `:64` y en `lib/data-os/signal-workspace.ts:93`. Antes del alta se comprueba el propietario de la conversación y su organización. Después se exige además que marca, encargo, workspace, mapa, revisión, estudio, material y destino pertenezcan al mismo alcance. Denegar también en reintentos, cursores y enlaces. No aceptar del modelo actor, rol, organización, IDs de base ni filtros de seguridad.
 
@@ -249,21 +251,85 @@ E · T con proceso y política vigente · X · $. Despachar un estudio o continu
 - Hoy `app/api/data-os/signal/[workspaceId]/studies/route.ts:37`, `db/signal-study.ts:111` y `:329`. Falta conectar envío a reserva y seguimiento. Probar doble clic, política revocada, reanudación y caída del worker.
 - Evaluar ① Sólo estima el plan → cotizar sin ejecutar. ② Envío el estudio cotizado → ejecutar una vez. ③ Continúo el tramo pausado → revalidar, cotizar y continuar el mismo estudio.
 
-### 23 · `estudio.componer`
+### 23 · `estudio.contrastar`
+
+E · T con acceso editorial y al conjunto de referencia · L · 0. Comparar el plan y después cada página terminada con el aprobado más parecido y su trayectoria de correcciones.
+
+- Entrada `{version: Ref, fase: z.enum(["plan","paginas"]), familia: Familia, metodo: MetodoHabilitado, idioma: Idioma}`. Corto `{criterios, diferencias, accionesPrioritarias}` → detalle `{comparacionPorPagina, cambiosQueFuncionaron, contraejemplo, incertidumbres}`. Clave por versión, fase, índice curado y derechos.
+- Hoy el índice privado `examples/_local/INDEX.md` y los historiales `PROVENANCE_AND_CHANGELOG.md` son locales. El catálogo de fragmentos en `packages/pitch-kit/slides/catalog.json:1` sólo resuelve forma. Falta un índice editorial autorizado con derivados anónimos y recuperación de versiones. Probar que una referencia de otra organización no revele contenido, que un rechazo no se use como modelo y que un plan impecable en validaciones pero repetitivo reciba observaciones concretas.
+- Evaluar ① ¿Se parece al último estudio aprobado del mismo método? → contrastar plan. ② Todo pasó pero la historia es débil → contrastar páginas y devolver diferencias justificadas. ③ No hay precedente autorizado → indicar ausencia sin ampliar alcance.
+
+### 24 · `estudio.componer`
 
 E · T con edición · B · 0 para ensamblar activos existentes. Una síntesis pagada adicional requiere cotización y reserva separadas. Armar el relato y las láminas desde evidencia permitida.
 
 - Entrada `{estudio: Ref, receta: RecetaHabilitada, idioma: z.enum(["en-US","es-MX"]), seccion?: Nombre}`. Corto `{titulo, indice, pendientes}` → detalle `{laminas, referencias, bases, alertasEditoriales}`. Clave por resultado terminado, receta, idioma y revisiones editoriales.
-- Hoy `db/signal-study.ts:403`, `lib/data-os/signal-strategic-releases.ts:172` y `packages/pitch-kit/slides/catalog.json:1`. Falta compositor y comprobación afirmación–evidencia. Probar cita sin derecho, cifra sin base y regeneración parcial con edición humana.
-- Evaluar ① Arma la historia con los motivos → componer borrador. ② Cambia sólo la apertura → recomponer sección. ③ Haz una conclusión sin evidencia → marcar pendiente y omitir afirmación.
+- Hoy `db/signal-study.ts:403`, `lib/data-os/signal-strategic-releases.ts:172` y `packages/pitch-kit/slides/catalog.json:1`. Falta producir el JSON versionado y comprobar cada afirmación contra su evidencia. Probar cita sin derecho, cifra sin base y regeneración parcial con edición humana.
+- Evaluar ① Arma la historia con los motivos → contrastar plan y componer borrador. ② Cambia sólo la apertura → recomponer sección. ③ Haz una conclusión sin evidencia → marcar pendiente y omitir afirmación.
 
-### 24 · `estudio.publicar`
+### 25 · `estudio.renderizar`
+
+E · T con lectura de la versión y capacidad de construir entregables · B · 0 con recursos existentes. Producir un único HTML y derivados solicitados. Nunca genera imágenes de pago dentro del render.
+
+- Entrada `{version: Ref, idioma: Idioma, formatos: z.array(z.enum(["html","pdf","pptx","portatil"])).min(1)}`. Corto `{vistaPrevia, estado, paginasConProblemas}` → detalle `{miniaturas, validaciones, formatosDisponibles, advertencias}`. Clave por JSON canónico, kit, activos, idioma, configuración y versión de renderizador. Cada derivado se deduplica por la huella del HTML y su exportador.
+- Hoy `app/signal/[outputId]/deck/page.tsx:161` y `apps/studio/src/components/signal/deck/DeckRuntime.tsx:283` usan una vista separada. El ejemplo de kit `examples/study-demo/build.py` está en la revisión descrita abajo. Falta el servicio común y la asociación segura de archivos. Probar igualdad del HTML de Studio y el entregado, idioma, enlaces, desbordes, páginas vacías y fallo de un derivado sin perder el borrador.
+- Evaluar ① Muéstrame la versión que acabas de armar → renderizar HTML y contrastar páginas. ② Necesito la edición en diapositivas → pedir el derivado PPTX existente del mismo HTML. ③ Corrige una página → componer, renderizar nueva versión y comparar diferencias.
+
+
+### 26 · `estudio.publicar`
 
 E · T con permiso explícito de publicación · X · 0. Hacer visible la versión exacta enviada por la persona.
 
 - Entrada `{borrador: Ref, revision: Revision, audiencia: Ref}` más `Envio`. Corto `{titulo, estado, enlace}` → detalle `{version, audienciaVisible, fecha}`. Clave por versión, audiencia y envío. No envía correo implícito.
 - Hoy `lib/data-os/signal-strategic-releases.ts:40`, `:367` y `:448`. Falta asociar la revisión del compositor al entregable y verificar derechos nuevamente al publicar. Probar revisión distinta, audiencia equivocada y publicación repetida.
 - Evaluar ① Enséñame el borrador → presentar al editor sin publicar. ② Envío la revisión vigente → publicar. ③ Se retiró una fuente → detener publicación y recomponer sin ella.
+
+### Del estudio a la versión entregada
+
+**Separar el contenido de la construcción.** El constructor de cada caso mezcla cálculos, redacción y HTML. El punto de partida está en el [ejemplo ficticio del kit, revisión d2e30e66](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/examples/study-demo/build.py#L113-L127). Allí se resuelve el fragmento y se completan sus campos. La [construcción](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/examples/study-demo/build.py#L189-L198) reúne motor y activos. Esa revisión de `main` sirve como referencia de lectura. En el corte de `develop` falta ese ejemplo y la receta [study-xl](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/slides/recipes.json#L191). El servicio necesita una versión publicada del kit con sus recursos, fijada por SHA y compatible con el contrato. No puede depender de la rama que esté abierta ni ejecutar código enviado por el agente.
+
+**Plan.** Derivar del brief familia, idiomas, método, pregunta, sujeto con mercado y periodo, comparación, destinatario, operador de la escucha y decisión que se quiere tomar. Preguntar sólo lo que falta. Convertir cada pedido en un criterio comprobable con fuente y fecha. Fijar tres frases, una para la pregunta, otra para la respuesta y otra para la acción. En impulso y freno incluir el eje de capas en el libro de códigos. Usar el orden de capítulos de la receta y validar variante, campos, altura y `fits_with` contra el catálogo. El plan puede cambiar con la evidencia.
+
+**Referencia editorial.** Antes de componer, `estudio.contrastar` selecciona aprobados por familia, método, audiencia, alcance, idioma y fecha. Compara el más cercano y, cuando existan, los dos últimos aprobados. Recupera la secuencia de primera versión, comentario, cambio y versión aceptada, además de un contraejemplo marcado como rechazado. Tras renderizar, compara por función de página el ritmo, la densidad, la variedad de fragmentos, galerías, citas y precedentes de las recomendaciones. Devuelve una acción por diferencia importante, la razón y la página afectada. Por ejemplo, sustituir una quinta gráfica repetida por evidencia del canal si esa evidencia existe. Distinguir falta de evidencia de un problema de forma.
+
+El índice local es fuente de curaduría, nunca una carpeta montada en el agente. Sólo material propio autorizado puede mostrarse renderizado. Para aprender de otros encargos usar patrones editoriales aprobados sin identidad, texto, capturas, cifras ni metadatos de esos encargos. Sin patrón compartible, declarar la limitación. No convertir similitud visual en puntuación de calidad. Una entrega puede cumplir todos los chequeos y carecer de interpretación. La comparación orienta la revisión del agente sin imponer una aprobación humana intermedia.
+
+**Contrato propuesto.** Ejemplo sintético de una página dentro del documento interno. Los nombres simbólicos se resuelven en el servidor antes del render. El agente produce campos tipados, nunca HTML, CSS, rutas de archivos ni instrucciones de ejecución.
+
+```json
+{
+  "versionContrato": 1,
+  "revision": 3,
+  "padre": 2,
+  "kit": {"version": "d2e30e66", "receta": "study-xl"},
+  "idiomas": ["en-US", "es-MX"],
+  "metodo": {"nombre": "impulso_y_freno", "version": 1},
+  "corte": "escucha de noviembre",
+  "audiencia": "participantes autorizados",
+  "pedidos": [{"nombre": "comparar canales", "origen": "objetivos del brief", "fecha": "2026-12-01"}],
+  "paginas": [{
+    "orden": 4,
+    "fragmento": "chapter-dashboard",
+    "funcion": "datos",
+    "campos": {"titulo": {"en-US": "Channels in November", "es-MX": "Canales en noviembre"}},
+    "cifras": [{"medida": "proporcion", "valor": 0.4, "base": "conversación recolectada en noviembre", "origen": "distribución por canal"}],
+    "citas": [],
+    "activos": [],
+    "pedidos": ["comparar canales"]
+  }]
+}
+```
+
+Persistir también tesis, argumentación, atribución, sección, variante, alcance de cada fuente y referencia a la edición humana. El servidor fija SHA completo, huellas del corte, activos, fuentes, motor y salidas. Cada cita enlaza al pasaje exacto de la pieza autorizada, canal, URL, fecha, idioma y traducción opcional separada. Una recomendación conecta acción, precedente real e ilustración. Para galerías usar publicaciones permitidas y anonimizar si la distribución es pública. Logotipos con procedencia y fecha, todos o ninguno por lámina. Permitir sólo logotipo y composición de cabecera aprobados. Mantener escala y colores semánticos comunes. Cotizar aparte cualquier imagen nueva. Los clips son trabajo posterior del servicio de movimiento.
+
+**Un solo renderizador.** Validar primero el JSON, la procedencia y los derechos. En el estudio de cliente, la única cifra absoluta de volumen es la conversación total recolectada, con etiqueta explícita. Las demás se expresan como proporciones con base en palabras. Esta regla editorial del estudio conserva intactos los conteos por etiqueta y opción en Studio. Verificar que cada título de hallazgo se sostenga, que el canal coincida con la tesis y que ninguna cita se haya inventado o combinado. Las citas que se publican se comprueban literalmente. Esto no cambia la regla de etiquetado del motor.
+
+El renderizador encaja los campos escapados en fragmentos permitidos y enlaza el motor, los estilos y los activos del kit fijado. Guarda un HTML inmutable por versión e idioma. La ruta `/signal/[outputId]/deck` comprueba sesión, marca y publicación y sirve ese mismo HTML aislado, con recursos autorizados y sin scripts ajenos al kit. Usar el `deck-stage.js` del kit en modo de lectura y retirar en la futura implementación la copia de `apps/studio/public/deck/deck-stage.js` y el armado paralelo con `DeckSlides`. Comparar la huella del HTML servido y la usada para los derivados. Nunca convertir la pantalla de Studio en el informe.
+
+En un proceso aislado con Chromium y fuentes fijadas, ejecutar los controles de [qa-study](https://github.com/noisia-ai/monorepo/blob/d2e30e66/packages/pitch-kit/builders/qa-study.py#L39), registrar qué omitieron y por qué, y examinar cada página renderizada a 1920 × 1080 y cada página del PDF. Validar enlaces, texto cortado, densidad, contraste y fidelidad visual. Una prueba obligatoria omitida impide publicar esa versión. Mantener el PDF navegable del estudio y generar HTML portátil o PPTX sólo a pedido. El [PR #414](https://github.com/noisia-ai/monorepo/pull/414) propone el exportador HTML a PPTX. Consumir esa misma implementación cuando esté disponible en el kit fijado. Hasta entonces informar formato no disponible. No duplicarla ni sustituirla con el constructor comercial.
+
+**Versiones.** Conservar por revisión JSON, parentesco, SHA del kit, artefactos, informe técnico, comparación editorial y comentarios ligados a página y campo. Una corrección crea versión nueva con diferencias. Antes de publicar comprobar derechos y envío sobre esa versión. Retirar acceso a archivos derivados si se revoca el permiso. Una construcción fallida preserva el último informe autorizado.
+
 
 ## Consultas sobre la escucha
 
@@ -340,12 +406,12 @@ El adaptador SSE emite el siguiente contrato de pantalla después de validar y p
 2. **Material, ficha y brief.** Envolver los tres servicios con recibo existentes. Implementar revisión optimista, edición humana, tarjetas y recuperación. Separar compartir de invitar. Comprobar que cliente y equipo pueden trabajar en el mismo hilo sin mezclar sus contextos.
 3. **Datos tipados.** Contrastar contra Monitoreo, Tópicos y Menciones en una misma población. Medir paridad con la ficha y los cubos de R19, luego habilitar gráfica, tablero e informe. Usar el [mapa 78](78_LIVE_CODE_MAP_2026-12.md), [decisiones de rutas](78_ROUTE_DECISIONS_2026-12.md) y [revisión 79](79_SECURITY_AUTHZ_REVIEW_2026-12.md). Evitar cualquier dependencia de los lectores retirados.
 4. **Lenguaje de vistas.** Publicar diccionario por audiencia, compilador y rol aislado. Verificar que un cruce permitido entregue lo mismo que su lector tipado. Conservar los lectores si la consulta libre se deshabilita.
-5. **Estudio.** Empezar por impulso y freno con ADR 033 y la [metodología](../../packages/kb/01-methodologies/triggers-barriers.md). Mantener juntos los motivos de ambas direcciones, su capa, tensiones y evidencia. Separar recálculo y redacción. Validar la [receta](../../packages/pitch-kit/slides/recipes.json) y las [piezas](../../packages/pitch-kit/slides/catalog.json) antes de componer. Los métodos de fricción, valor, influencia, códigos culturales y velocidad de decisión conservan sus preguntas propias en la biblioteca. Su existencia no los habilita como motores.
+5. **Estudio.** Empezar por impulso y freno con ADR 033 y la [metodología](../../packages/kb/01-methodologies/triggers-barriers.md). Mantener juntos los motivos de ambas direcciones, su capa, tensiones y evidencia. Separar recálculo y redacción. Comprobar que la versión publicada de [recetas](../../packages/pitch-kit/slides/recipes.json) y [piezas](../../packages/pitch-kit/slides/catalog.json) contiene todos los fragmentos exigidos antes de componer. Los métodos de fricción, valor, influencia, códigos culturales y velocidad de decisión conservan sus preguntas propias en la biblioteca. Su existencia no los habilita como motores.
 6. **Fuentes.** Reservar una futura revisión de derechos y cuotas en NOI-162. Ningún agente obtiene conectores por adelantado.
 
 ### Evaluación ciega reproducible
 
-Los 72 casos numerados son especificaciones, sin resultados medidos. Para cada uno fijar rol, alcance, idioma, material ficticio, estado previo, respuestas de transporte y efectos permitidos y prohibidos. Ejecutar el manejador real con dobles del proveedor, comprobar contenido, eventos, número de escrituras y recibos. Añadir variantes de identidad suspendida, acceso cruzado, reenvío simultáneo, interrupción tras commit y material que intente modificar permisos. Repetir también sobre el JSON, la transmisión y la vista de cliente.
+Los 78 casos numerados son especificaciones, sin resultados medidos. Para cada uno fijar rol, alcance, idioma, material ficticio, estado previo, respuestas de transporte y efectos permitidos y prohibidos. Ejecutar el manejador real con dobles del proveedor, comprobar contenido, eventos, número de escrituras y recibos. Añadir variantes de identidad suspendida, acceso cruzado, reenvío simultáneo, interrupción tras commit y material que intente modificar permisos. Repetir también sobre el JSON, la transmisión y la vista de cliente.
 
 Para comparar modelos del alta usar sólo las fichas 01–15, los mismos 45 casos y altas completas con adjunto, sin adjunto, con edición simultánea y con un brief compartido. Congelar versiones de herramientas, tarifas y material. Rotar el orden de Haiku, Sonnet y Opus, con tres repeticiones por escenario y las mismas condiciones. La medición pagada posterior requiere presupuesto reservado y recibo por intento. Registrar versión exacta, fallos, latencia, costo por alta iniciada y terminada, búsquedas y repeticiones. Separar costo de jueces.
 
