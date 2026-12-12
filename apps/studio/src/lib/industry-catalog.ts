@@ -124,6 +124,11 @@ export const INDUSTRY_CATALOG = [
     subindustries: ["Public Services", "Civic Programs", "Tourism Boards", "Public Health", "Mobility"]
   },
   {
+    industry: "Toys & Games",
+    aliases: ["juguetes", "juegos", "toys", "games", "juegos de mesa"],
+    subindustries: ["Construction Toys", "Dolls & Action Figures", "Board Games & Puzzles", "Educational Toys", "Collectibles", "Outdoor Toys", "Toy Retail"]
+  },
+  {
     industry: "Sports & Fitness",
     aliases: ["deportes", "fitness", "gimnasios"],
     subindustries: ["Gyms", "Sportswear", "Teams", "Leagues", "Supplements", "Outdoor"]

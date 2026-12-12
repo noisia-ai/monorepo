@@ -85,7 +85,8 @@ Leído de `packages/pitch-kit/engine/` en `main` y de sus guías (LAYOUTS, ICONS
 7. **Palabras de quien usa el producto.** Sin términos internos, sin claves, sin siglas.
 8. **Cada dato dice de dónde viene**, con la misma pieza en todo el producto.
 9. **Lo que ya se dijo no se repite.** Una pieza se dibuja dentro de un contexto, y lo que el contexto ya dice no lo vuelve a decir ella. Una tarjeta dentro de una conversación no lleva título ni subtítulo: el mensaje del agente acaba de decir para qué es. Regla del fundador del 12 de diciembre de 2026: «este componente ya tiene suficiente contexto como para todavía poner más cosas».
-10. **El color significa.** Teal, coral y verde quieren decir lo mismo en el producto, en el sitio y en un estudio.
+10. **Un formulario pide lo que sólo la persona sabe.** Lo que se deriva no se pregunta (un slug sale del nombre); lo que casi nadie cambia se ofrece en una pastilla «+» con su valor por omisión (el nombre visible, la zona horaria); lo que depende de otra respuesta aparece cuando esa respuesta existe (la subindustria). Regla del fundador del 12 de diciembre de 2026: «estás pasando un formulario pensado para una experiencia anterior».
+11. **El color significa.** Teal, coral y verde quieren decir lo mismo en el producto, en el sitio y en un estudio.
 
 ### Lo que no entra, nunca
 
@@ -205,7 +206,9 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 ## Lo construido
 
 - **Primera entrega:** los valores (`packages/ui-tokens/tokens.json` y su generador), la hoja de estilos del sistema, y las piezas botón, botón de ícono, ícono, campo, texto, texto largo, interruptor, pastilla «+», etiqueta, hoja, sección, propiedades, pestañas, mensaje, paso y aviso; la página viva en `/studio/ui` con cuatro elecciones lado a lado (radios, botón principal, fondo y letra); y las tres guardias. Al congelarse había 6,780 reglas en seis hojas de estilo fuera del sistema y 1,052 controles crudos en 125 archivos: esos números sólo pueden bajar.
-- La lista, el buscador con lista y la lista de fichas siguen siendo los controles del formulario actual; entran al sistema en la entrega que rehace el alta conversacional.
+- **Elegir de una lista y ficha (12-dic-2026, tras la prueba del fundador en su teléfono):** `UiSelectOne`, `UiSelectMany` y `UiChip`. Lo elegido es una ficha neutra que se quita entera; lo que se escribe sólo busca. Abrir una lista cierra la que estaba abierta. En celular la lista va bajo su campo, dentro de la página, y empuja lo demás en vez de tapar la pantalla; en pantalla ancha flota. Sustituyen en el alta a los cuatro controles del formulario anterior (catálogo, lista de fichas, texto en fichas y zona horaria), que siguen vivos en las pantallas viejas hasta que se migren.
+- **Dos voces en una conversación:** el agente habla sobre la página, bajo su nombre; lo que dijo la persona es una burbuja oscura de su lado. Una tarjeta enviada se vuelve eso: lo que la persona contestó.
+- **Un campo en celular:** letra de 16 px para que el teléfono no acerque la pantalla al tocarlo, y el foco lo muestra el marco del campo; el anillo propio del navegador no se dibuja dentro, diga lo que diga el cascarón de la pantalla sobre los `input`.
 - El ícono dibuja por ahora el juego que el producto ya trae; pasar a Iconoir es un cambio de ese único componente y necesita agregar la dependencia.
 
 ## Fuentes

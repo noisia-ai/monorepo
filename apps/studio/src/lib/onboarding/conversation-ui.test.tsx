@@ -81,11 +81,36 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     assert.deepEqual([page.element.querySelector("form .ui-section__title"), page.element.querySelector("form .ui-section__description"), page.element.querySelector("form h3")], [null, null, null]);
     assert.equal(page.element.querySelector("form")?.getAttribute("aria-label"), "Who the brand is", "its name is still told to whoever cannot see the conversation");
     assert.ok(page.element.querySelector('a[href="/new/brand?classic=1"]'), "the classic form is still one click away");
-    // What was typed before closing the page is back in the card; the sheet says those fields are still in the card.
+    // What was typed before closing the page is back in the card; a field still in the card says nothing on the sheet.
     const name = named(page.element, "onboarding-name");
     assert.equal(name?.value, "S");
     assert.match(page.text(), /Brand sheet/u);
-    assert.match(page.element.querySelector("#onboarding-panel-sheet")!.textContent ?? "", /In the card/u);
+    assert.doesNotMatch(page.element.querySelector("#onboarding-panel-sheet")!.textContent ?? "", /In the card|Slug/u);
+    // The card asks for what only a person knows. Nobody is asked for a slug; the name a brand is shown under and
+    // its clock are offered, not asked.
+    assert.equal(named(page.element, "onboarding-slug"), null);
+    assert.deepEqual([...page.element.querySelectorAll("form .ui-add-chip")].map(chip => chip.textContent), ["Display name", "Brand timezone"]);
+    assert.equal(page.element.querySelector("form select, form .workspace-combobox, form .workspace-token-input"), null, "every control is the system's");
+
+    // Choosing from a list: what is typed only searches, what is chosen is a chip, and a chip is taken away whole.
+    const search = (key: string) => page.element.querySelector(`form .ui-choice:has([name="onboarding-${key}"]) [role="combobox"]`);
+    const options = () => [...page.element.querySelectorAll('form [role="listbox"] [role="option"]')].map(option => option.textContent);
+    await type(search("countries"), "mexi");
+    assert.deepEqual(options(), ["Mexico"]);
+    await click(page.element.querySelector('form [role="option"]'));
+    assert.equal(named(page.element, "onboarding-countries")?.value, "MX");
+    assert.deepEqual([...page.element.querySelectorAll("form .ui-chip__label")].map(chip => chip.textContent), ["Mexico"]);
+    assert.equal(named(page.element, "onboarding-industry_sub"), null, "a sub-industry is asked for once there is an industry");
+    await type(search("industry"), "juguetes");
+    assert.deepEqual(options(), ["Toys & Games"], "an industry is found by what people call it");
+    assert.equal(page.element.querySelectorAll('form [role="listbox"]').length, 1, "one list is open at a time");
+    await click(page.element.querySelector('form [role="option"]'));
+    assert.equal(named(page.element, "onboarding-industry")?.value, "Toys & Games");
+    assert.equal(search("industry"), null, "a chosen industry is a chip, not text to edit");
+    assert.ok(named(page.element, "onboarding-industry_sub"));
+    await click(page.element.querySelector('form .ui-choice:has([name="onboarding-industry"]) .ui-chip__remove'));
+    assert.equal(named(page.element, "onboarding-industry")?.value, "");
+    assert.ok(search("industry"), "taken away, another can be chosen");
     assert.equal(page.element.querySelectorAll("#onboarding-panel-sheet .ui-icon-button").length, 4, "only what no card is asking for can be edited on the sheet");
     // The field of an organization that already exists is not drawn: it is offered inside the organization's name.
     assert.equal(named(page.element, "onboarding-organization_id"), null);
@@ -106,7 +131,9 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     assert.ok(sent, "the corrected name was sent");
     assert.notEqual(sent.key, calls[0]!.key, "a new attempt is a new request");
     // The page goes on from the answer: the first card is sent, the next one is open, and the sheet says who gave each value.
-    assert.match(page.text(), /Who the brand is ?1 field on the sheet|Who the brand is ?2 fields on the sheet/u);
+    // What the person sent is theirs, on their side: it never looks like what the agent says.
+    assert.match(page.element.querySelector(".ui-message--person")?.textContent ?? "", /^Synthetic Fryers/u);
+    assert.equal(page.element.querySelector(".ui-message:not(.ui-message--person) .ui-message__author")?.textContent, "Noisia");
     assert.match(page.text(), /What else is known about it\?/u);
     assert.equal(page.element.querySelector("form .ui-section__title"), null);
     // What is known of a brand is all optional: the next card offers each field as a chip and opens it when asked.
@@ -186,7 +213,7 @@ test("the page is worded in Spanish too, and a step still working says so", asyn
   const page = await mount(createElement(OnboardingConversation, { classicHref: "/classic", initial: { conversation: conversation({ locale: "es-MX" }),
     events: [identity, event(2, "agent", "step", { step_id: "s1", tool: "read_call", state: "progress", note: "texto extraído" }), event(3, "agent", "message", { text: "Leí la llamada." })] } }), "es-MX");
   try {
-    for (const said of ["Vamos a dar de alta la marca.", "Empecemos por quién es la marca.", "Ficha de la marca", "Trabajando", "texto extraído", "Leí la llamada.", "Usar el formulario clásico", "En la tarjeta"])
+    for (const said of ["Vamos a dar de alta la marca.", "Empecemos por quién es la marca.", "Ficha de la marca", "Trabajando", "texto extraído", "Leí la llamada.", "Usar el formulario clásico", "Noisia"])
       assert.ok(page.text().includes(said), said);
     assert.ok(page.element.querySelector(".ui-step--working .ui-spinner"));
     assert.equal(/Onboarding\.|BrandOs\./u.test(page.text()), false, "no key is shown in place of its wording");
