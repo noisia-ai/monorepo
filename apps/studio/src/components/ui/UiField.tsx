@@ -1,0 +1,48 @@
+import { useId, type ReactNode } from "react";
+
+/**
+ * The frame of every control: its label, its help and its error. The control goes inside; `id` ties the label to it.
+ * An error replaces the help: one line under a control, never two.
+ */
+export function UiField({ label, htmlFor, hint, error, required = false, children }: {
+  label: string; htmlFor?: string; hint?: string; error?: string | null; required?: boolean; children: ReactNode;
+}) {
+  return <div className="ui-field">
+    <label className="ui-field__label" htmlFor={htmlFor}>{label}{required ? <span className="ui-field__required" aria-hidden> *</span> : null}</label>
+    {children}
+    {error ? <small className="ui-field__error" role="alert">{error}</small> : hint ? <small className="ui-field__hint">{hint}</small> : null}
+  </div>;
+}
+
+type Text = {
+  id?: string; name?: string; value: string; onChange: (value: string) => void; placeholder?: string; maxLength?: number;
+  disabled?: boolean; invalid?: boolean; required?: boolean;
+};
+const frame = (invalid?: boolean, disabled?: boolean, area = false) =>
+  `ui-input${area ? " ui-input--area" : ""}${invalid ? " ui-input--invalid" : ""}${disabled ? " ui-input--disabled" : ""}`;
+
+/** A line of text. `prefix` and `suffix` say its unit or its start ("$", "@", "kg"). */
+export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" }) {
+  return <span className={frame(invalid, disabled)}>
+    {prefix ? <span className="ui-input__affix">{prefix}</span> : null}
+    <input className="ui-input__control" type={type} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange(event.target.value)} {...input} />
+    {suffix ? <span className="ui-input__affix">{suffix}</span> : null}
+  </span>;
+}
+
+/** Several lines of text. */
+export function UiTextArea({ rows = 4, invalid, disabled, onChange, ...input }: Text & { rows?: number }) {
+  return <span className={frame(invalid, disabled, true)}>
+    <textarea className="ui-input__control" rows={rows} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange(event.target.value)} {...input} />
+  </span>;
+}
+
+/** On or off, with its name as one piece: the whole pill is the target. */
+export function UiSwitch({ label, checked, onChange, disabled = false }: { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+  const id = useId();
+  return <label className="ui-switch" htmlFor={id}>
+    <span>{label}</span>
+    <input className="ui-switch__input" id={id} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
+    <span className="ui-switch__track" aria-hidden />
+  </label>;
+}

@@ -1,0 +1,190 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+import React, { act, createElement } from "react";
+import { Window } from "happy-dom";
+import { NextIntlClientProvider } from "next-intl";
+
+/**
+ * The guards of the interface system (docs/product/81_NOISIA_UI_SYSTEM.md). A piece of the interface exists once and
+ * is reused everywhere; these keep it that way:
+ *
+ * 1. No appearance outside the system: the system's stylesheet only styles its own pieces from its own values, and
+ *    every other stylesheet of Studio may only shrink.
+ * 2. No raw controls in a screen: a screen uses the system's field and button, not its own. What exists today is
+ *    frozen, file by file, and that list can only shrink.
+ * 3. Every piece is on the system's page, drawn and working.
+ *
+ * `UI_SYSTEM_FREEZE=1` rewrites the frozen list. It is for lowering it after removing something, never for raising it.
+ */
+
+const SRC = path.resolve(import.meta.dirname, "..");
+const UI = path.join(SRC, "components/ui");
+const FROZEN = path.join(UI, "ui-system.frozen.json");
+function files(directory: string, keep: (file: string) => boolean): string[] {
+  return readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
+    const file = path.join(directory, entry.name);
+    return entry.isDirectory() ? files(file, keep) : keep(file) ? [file] : [];
+  }).sort();
+}
+const relative = (file: string) => path.relative(SRC, file);
+const withoutComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//gu, "");
+
+/** How many rules a stylesheet has: what may only go down in the stylesheets that are not the system's. */
+const rules = (css: string) => (withoutComments(css).match(/\{/gu) ?? []).length;
+/** How many controls a screen draws by itself instead of using the system's. */
+const rawControls = (source: string) => (source.match(/<(?:input|select|textarea|button)\b/gu) ?? []).length;
+
+const legacyStyles = Object.fromEntries(files(SRC, file => file.endsWith(".css") && !file.startsWith(UI)).map(file => [relative(file), rules(readFileSync(file, "utf8"))]));
+const screens = Object.fromEntries(files(SRC, file => file.endsWith(".tsx") && !file.startsWith(UI) && !file.endsWith(".test.tsx"))
+  .map(file => [relative(file), rawControls(readFileSync(file, "utf8"))] as const).filter(([, count]) => count > 0));
+if (process.env.UI_SYSTEM_FREEZE === "1") writeFileSync(FROZEN, `${JSON.stringify({ styles: legacyStyles, raw_controls: screens }, null, 1)}\n`);
+const frozen = JSON.parse(readFileSync(FROZEN, "utf8")) as { styles: Record<string, number>; raw_controls: Record<string, number> };
+
+test("the system's variables are the ones its values file gives", async () => {
+  const build = path.resolve(SRC, "../../../packages/ui-tokens/build.mjs");
+  const { tokensCss } = await import(build) as { tokensCss: (tokens: unknown) => string };
+  const tokens = JSON.parse(readFileSync(path.resolve(SRC, "../../../packages/ui-tokens/tokens.json"), "utf8"));
+  assert.equal(readFileSync(path.join(UI, "tokens.css"), "utf8"), tokensCss(tokens), "run `node packages/ui-tokens/build.mjs` after changing a value");
+});
+
+test("the system's stylesheet styles only its own pieces, and only from its values", () => {
+  const css = withoutComments(readFileSync(path.join(UI, "ui.css"), "utf8"));
+  // No colour is written here: every one is a value of the system.
+  assert.deepEqual(css.match(/#[0-9a-f]{3,8}\b|rgba?\(|hsla?\(/giu) ?? [], [], "a colour written by hand");
+  for (const variable of css.match(/var\(--[a-z0-9-]+/gu) ?? []) assert.ok(variable.startsWith("var(--ui-"), `${variable}: not a value of the system`);
+  const tokens = readFileSync(path.join(UI, "tokens.css"), "utf8");
+  for (const variable of new Set(css.match(/--ui-[a-z0-9-]+/gu) ?? [])) assert.ok(tokens.includes(`${variable}:`), `${variable} is not defined in tokens.css`);
+  // Every rule is about a piece of the system (or the page that documents them).
+  for (const selector of css.replace(/@font-face\s*\{[^}]*\}/gu, "").replace(/@keyframes[^{]+\{(?:[^{}]*\{[^}]*\})*\s*\}/gu, "").match(/[^{}]+(?=\{)/gu) ?? []) {
+    const text = selector.trim();
+    if (!text || text.startsWith("@media")) continue;
+    for (const part of text.split(",")) assert.match(part.trim(), /^\.ui-[a-z]/u, `${part.trim()}: only the system's own pieces are styled here`);
+  }
+  // Written for a phone first: a wide screen only adds.
+  assert.doesNotMatch(css, /@media \(max-width/u);
+  assert.match(css, /@media \(min-width: 980px\)/u);
+});
+
+test("no appearance outside the system: every other stylesheet of Studio may only shrink", () => {
+  for (const [file, count] of Object.entries(legacyStyles)) {
+    const allowed = frozen.styles[file];
+    assert.ok(allowed !== undefined, `${file}: a new stylesheet. A screen brings its pieces from components/ui; a new piece is added there.`);
+    assert.ok(count <= allowed, `${file}: ${count} rules, ${allowed} allowed. New styles go in the system (components/ui/ui.css), as a piece every screen can use.`);
+    assert.equal(count, allowed, `${file}: now ${count} rules. Lower its number in ui-system.frozen.json (UI_SYSTEM_FREEZE=1) so it cannot grow back.`);
+  }
+  for (const file of Object.keys(frozen.styles)) assert.ok(file in legacyStyles, `${file}: gone. Remove it from ui-system.frozen.json.`);
+});
+
+test("no raw controls in a screen: what exists today is frozen and can only shrink", () => {
+  for (const [file, count] of Object.entries(screens)) {
+    const allowed = frozen.raw_controls[file] ?? 0;
+    assert.ok(count <= allowed, `${file}: ${count} raw controls, ${allowed} allowed. Use the system's pieces (components/ui): UiField, UiTextInput, UiTextArea, UiSwitch, UiButton.`);
+    assert.equal(count, allowed, `${file}: now ${count} raw controls. Lower its number in ui-system.frozen.json (UI_SYSTEM_FREEZE=1) so it cannot grow back.`);
+  }
+  for (const file of Object.keys(frozen.raw_controls)) assert.ok(file in screens, `${file}: has no raw controls any more. Remove it from ui-system.frozen.json.`);
+});
+
+const browser = new Window({ url: "https://studio.example.test/studio/ui" });
+Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator, HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
+// React decides how it listens to typing when its DOM code is first loaded: it is loaded after the page exists.
+const { createRoot } = await import("react-dom/client");
+const require = createRequire(import.meta.url);
+const { AppRouterContext } = require("next/dist/shared/lib/app-router-context.shared-runtime");
+const router = { back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
+const { UiGallery } = await import("../components/ui/UiGallery");
+const system = await import("../components/ui/index");
+
+async function mount(locale: string) {
+  const messages = JSON.parse(readFileSync(path.resolve(SRC, `../messages/${locale}.json`), "utf8"));
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  await act(async () => { root.render(createElement(AppRouterContext.Provider, { value: router }, createElement(NextIntlClientProvider,
+    { locale, messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>, createElement(UiGallery)))); });
+  return { element, async close() { await act(async () => { root.unmount(); }); element.remove(); } };
+}
+async function click(element: Element | null | undefined) {
+  assert.ok(element);
+  await act(async () => { element.dispatchEvent(new browser.MouseEvent("click", { bubbles: true, cancelable: true }) as unknown as Event); });
+}
+
+test("every piece of the system is on its page", () => {
+  const page = readFileSync(path.join(UI, "UiGallery.tsx"), "utf8");
+  const pieces = Object.keys(system).filter(name => /^Ui[A-Z]/u.test(name));
+  assert.ok(pieces.length >= 18, "and it found the pieces");
+  for (const piece of pieces) assert.match(page, new RegExp(`<${piece}[\\s/>]`, "u"), `${piece} is exported but not drawn on the system's page`);
+  // The page documents; it draws no control of its own.
+  assert.equal(rawControls(page), 0);
+});
+
+for (const locale of ["en-US", "es-MX"]) {
+  test(`${locale}: the system's page draws every piece in its states, worded, with what is to be chosen side by side`, async () => {
+    const page = await mount(locale);
+    try {
+      const text = page.element.textContent ?? "";
+      assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
+      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 13);
+      // What is to be chosen: four questions, two options each, the first marked as recommended.
+      const choices = [...page.element.querySelectorAll(".ui-doc__choice")];
+      assert.equal(choices.length, 4);
+      for (const choice of choices) {
+        const options = [...choice.querySelectorAll(".ui-doc__option")];
+        assert.equal(options.length, 2);
+        assert.deepEqual(options.map(option => option.querySelectorAll(".ui-doc__option-name .ui-tag").length), [1, 0]);
+        // The recommended one is the system as it is; the other only overrides values.
+        assert.deepEqual([options[0]!.getAttribute("style") ?? "", (options[1]!.getAttribute("style") ?? "").includes("--ui-")], ["", true]);
+      }
+      // The states a piece has are all there.
+      assert.equal(page.element.querySelectorAll(".ui-step").length, 4);
+      assert.deepEqual([...page.element.querySelectorAll(".ui-step")].map(step => step.className.replace("ui-step ui-step--", "")), ["working", "done", "failed", "paused"]);
+      assert.equal(page.element.querySelectorAll(".ui-notice").length, 4);
+      assert.equal(page.element.querySelector(".ui-notice--error")?.getAttribute("role"), "alert");
+      assert.ok(page.element.querySelector('.ui-button[aria-busy="true"][disabled]'), "a button that is working cannot be pressed again");
+      assert.ok(page.element.querySelector(".ui-input--invalid input[aria-invalid=true]"));
+      assert.ok(page.element.querySelector(".ui-field__error[role=alert]"));
+      // Every control with a label is tied to it, and an icon alone has a name.
+      for (const label of page.element.querySelectorAll(".ui-doc__piece label.ui-field__label")) assert.ok(page.element.querySelector(`#${label.getAttribute("for")}`), label.textContent ?? "");
+      for (const button of page.element.querySelectorAll(".ui-icon-button")) assert.ok(button.getAttribute("aria-label"));
+    } finally { await page.close(); }
+  });
+}
+
+test("the pieces work: an optional field opens, evidence opens with a tap, a switch and a tab change, a property is edited in place", async () => {
+  const page = await mount("en-US");
+  try {
+    const piece = (name: string) => [...page.element.querySelectorAll(".ui-doc__piece")].find(section => section.getAttribute("aria-label") === name)!;
+    // "+" chip: the field is not there until it is asked for.
+    assert.equal(piece("“+” chip").querySelector("input"), null);
+    await click(piece("“+” chip").querySelector(".ui-add-chip"));
+    assert.ok(piece("“+” chip").querySelector("input"));
+    assert.equal(piece("“+” chip").querySelector(".ui-add-chip"), null);
+    // Tag: its evidence is shown under it with a tap, and hidden with another.
+    const tag = piece("Tag").querySelector("button.ui-tag--opens")!;
+    assert.equal(piece("Tag").querySelector(".ui-evidence"), null);
+    await click(tag);
+    assert.deepEqual([tag.getAttribute("aria-expanded"), piece("Tag").querySelector(".ui-evidence")?.textContent], ["true", "“We sell in Mexico and Colombia.”"]);
+    await click(tag);
+    assert.equal(piece("Tag").querySelector(".ui-evidence"), null);
+    // Switch.
+    const toggle = piece("Switch").querySelector("input[role=switch]") as unknown as HTMLInputElement;
+    assert.equal(toggle.checked, true);
+    await click(toggle);
+    assert.equal(toggle.checked, false);
+    // Tabs: one is selected, and it names the panel it shows.
+    const tabs = [...piece("Tabs").querySelectorAll("[role=tab]")];
+    assert.deepEqual(tabs.map(tab => [tab.getAttribute("aria-selected"), tab.getAttribute("aria-controls")]), [["true", "ui-doc-panel"], ["false", "ui-doc-panel"]]);
+    await click(tabs[1]);
+    assert.deepEqual(tabs.map(tab => tab.getAttribute("aria-selected")), ["false", "true"]);
+    assert.ok(page.element.querySelector("#ui-doc-panel"));
+    // Property: edited in place, then back to its value.
+    const sheet = piece("Sheet, section and properties");
+    assert.equal(sheet.querySelector(".ui-property--editing"), null);
+    await click(sheet.querySelector('.ui-property .ui-icon-button[aria-label="Edit"]'));
+    assert.ok(sheet.querySelector(".ui-property--editing input"));
+    await click([...sheet.querySelectorAll(".ui-property--editing .ui-button")].find(button => button.textContent === "Save"));
+    assert.equal(sheet.querySelector(".ui-property--editing"), null);
+  } finally { await page.close(); }
+});
