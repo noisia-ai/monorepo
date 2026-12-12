@@ -87,7 +87,8 @@ export async function POST(request: Request,
     }, 422);
   }
   try {
-    if (loaded.session.appUser.userType === "client" && reason !== "terminal_provider_run") {
+    if (loaded.session.appUser.userType === "client") {
+      if (reason === "terminal_provider_run") return semanticContextResponse({ error: "forbidden" }, 403);
       return semanticContextResponse(await reconcileClientBrandContextForWorkspaceV1({
         workspaceId,
         actor: loaded.session.appUser,
