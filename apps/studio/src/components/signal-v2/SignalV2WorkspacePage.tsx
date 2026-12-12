@@ -127,6 +127,7 @@ async function SignalV2WorkspaceContent({
       for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) params.append(key, item);
     }
     const scope = { workspace_id: workspace.id, actor_user_id: session.appUser.id, timezone: workspace.timezone,
+      team: appSessionAudience(session.appUser) === "team",
       imported_fallback: allowImportedSignalFallbackV1(workspace) };
     let native = null, focused = null, unavailable = false;
     try {
@@ -147,7 +148,7 @@ async function SignalV2WorkspaceContent({
       return <SignalV2BrandMonitoring activeModule="mentions" activeStudy={null} brandName={workspace.name}
         canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={native ? { ...empty, filter: native.filter, comparison: native.comparison,
           coverage: { date_from: native.native.available_dates.date_from, date_through: native.native.available_dates.date_to,
-            mentions: native.native.metric_denominator } } : empty}
+            mentions: native.native.metric_denominator ?? native.total_count } } : empty}
         initialMention={focused} initialMentions={native ? { ...native, record: focused } : null} initialSettings={null}
         initialNativeMentionsUnavailable={unavailable}
         initialTopicsNarratives={null} initialTriggersBarriers={null} legacyOutputId={null} manageTopicsHref={manageTopicsHref}

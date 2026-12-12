@@ -67,7 +67,7 @@ export type SignalNativeMentionsMetadata = {
   generation_id: string | null;
   scope_digest: string;
   is_current: boolean;
-  is_processing: boolean;
+  is_processing?: boolean;
   observed_at?: string;
   available_dates: { date_from: string | null; date_to: string | null };
   available_platforms?: string[];
@@ -81,10 +81,10 @@ export type SignalNativeMentionsMetadata = {
   /** True when the brand is served from a map: its mentions are classified, and the other pages read that map. */
   served_from_map?: boolean;
   sort_direction: "asc" | "desc";
-  metric_denominator: number;
-  evidence_visible_total: number;
-  withheld_evidence_count: number;
-  integrity_withheld_count: number;
+  metric_denominator?: number;
+  evidence_visible_total?: number;
+  withheld_evidence_count?: number;
+  integrity_withheld_count?: number;
 };
 
 export type SignalMentionsViewData = SignalMentionsPayloadV1 & {
@@ -438,12 +438,12 @@ export function SignalV2Mentions({
       />
 
       {native ? <div className="signal-v2-mentions-native-summary" role="status">
-        <p>{t("mentions.native.counts", { metrics: native.metric_denominator })}</p>
+        <p>{t("mentions.native.counts", { metrics: native.metric_denominator ?? data.total_count })}</p>
         {/* Why this total can differ from the other pages. A brand served from a map has its mentions classified: the
             difference is that this list holds every kind of content, and the other pages show the conversation only. */}
         {signalMentionsTotalNoteV1(native) ? <p>{t(`mentions.native.${signalMentionsTotalNoteV1(native)}`)}</p> : null}
-        {native.withheld_evidence_count > 0 ? <p>{t("mentions.native.withheld", { count: native.withheld_evidence_count })}</p> : null}
-        {native.integrity_withheld_count > 0 ? <p>{t("mentions.native.integrity", { count: native.integrity_withheld_count })}</p> : null}
+        {native.withheld_evidence_count && native.withheld_evidence_count > 0 ? <p>{t("mentions.native.withheld", { count: native.withheld_evidence_count })}</p> : null}
+        {native.integrity_withheld_count && native.integrity_withheld_count > 0 ? <p>{t("mentions.native.integrity", { count: native.integrity_withheld_count })}</p> : null}
         {native.is_processing ? <p>{t("mentions.native.processing")}</p> : null}
         {evidenceInvalidated ? <p role="alert">{t("mentions.native.refreshRequired")}</p> : null}
       </div> : null}
