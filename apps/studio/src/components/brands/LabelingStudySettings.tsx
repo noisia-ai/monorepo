@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { labelingStudySettingsInputV1, setLabelingTopicDisplayNameV1, type LabelingStudySettingsV1 } from "@/lib/data-os/signal-labeling-settings";
 import { LabelingLexiconSuggestions } from "./LabelingLexiconSuggestions";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
+import { StudyStance } from "./StudyStance";
 
 export function LabelingStudySettings({ workspaceId, onAccessDenied, onSaved, onReadyChange }: {
   workspaceId: string; onAccessDenied?: () => void; onSaved?: () => void; onReadyChange?: (ready: boolean) => void;
@@ -46,6 +47,7 @@ export function LabelingStudySettings({ workspaceId, onAccessDenied, onSaved, on
       {state ? <>
         <label>{t("category")}<input value={draft.category} disabled={disabled} maxLength={160}
           onChange={event => edit({ category: event.target.value })} /></label>
+        <StudyStance workspaceId={workspaceId} disabled={!state.can_edit} onAccessDenied={onAccessDenied} />
         <label>{t("lexicon")}<textarea rows={7} value={draft.terms} disabled={disabled}
           onChange={event => edit({ terms: event.target.value })} /></label>
         <p className="admin-drawer-form__hint">{t("lexiconHelp")}</p>

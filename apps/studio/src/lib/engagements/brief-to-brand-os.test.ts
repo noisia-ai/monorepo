@@ -107,3 +107,38 @@ test("only what the person ticked, and only what is verified, is taken from a pr
   const nothing = selectFromBrandOsProposal(proposal, {});
   assert.deepEqual([nothing.category, nothing.lexicon_terms, nothing.topics, nothing.questions], [null, [], [], []]);
 });
+
+test("the agent is asked whether the subject is consumed or is a matter people take a position on, only from the brief", () => {
+  const request = briefToBrandOsRequest({ brandName: "Crisp", kindTitle: "Brand study", lines });
+  assert.match(request.system, /`stance` says how people relate to what the brief is about/u);
+  assert.match(request.system, /`position` when it is a public matter that people support or oppose and nobody consumes/u);
+  // It is proposed from a line of the brief, with its quote, like everything else; without one it is left out.
+  assert.match(request.system, /Propose it only when a line of the brief shows which one it is, and quote that line/u);
+  assert.match(request.system, /leave `stance` out: a brand is read as `consumption` unless someone says otherwise/u);
+  const stance = request.tools[0]!.input_schema.properties.stance;
+  assert.deepEqual(stance.properties.kind.enum, ["consumption", "position"]);
+  assert.deepEqual(stance.required, ["kind", "source_field", "quote"]);
+  // The agent may leave it out: it is not among what an answer must carry.
+  assert.equal((request.tools[0]!.input_schema.required as readonly string[]).includes("stance"), false);
+});
+
+test("a stance is kept with its line, verified by its quote, and taken only when ticked", () => {
+  const sourced = { source_field: "business_question", quote: "What makes people in Mexico try an air fryer" };
+  const read = (stance: unknown) => parseBrandOsProposal({ lexicon_terms: [], topics: [], questions: [], stance }, lines);
+  assert.deepEqual(read({ kind: "consumption", ...sourced }).stance, { kind: "consumption", ...sourced, verified: true });
+  // The quote is not in the line it names: it is shown and cannot be applied.
+  const unverified = read({ kind: "position", source_field: "business_question", quote: "People oppose the new plant in town" });
+  assert.equal(unverified.stance?.verified, false);
+  assert.equal(selectFromBrandOsProposal(unverified, { stance: true }).stance, null);
+  // Not a stance: another kind, no quote, or not an object.
+  for (const wrong of [{ kind: "debate", ...sourced }, { kind: "position" }, "position", null, undefined]) assert.equal(read(wrong).stance, null);
+  const proposal = read({ kind: "position", ...sourced });
+  assert.equal(selectFromBrandOsProposal(proposal, { stance: true }).stance, "position");
+  assert.equal(selectFromBrandOsProposal(proposal, {}).stance, null);
+  assert.equal(selectFromBrandOsProposal(proposal, { category: true }).stance, null);
+  // A proposal that only says the stance is something a person can accept.
+  assert.equal(brandOsProposalIsEmpty(proposal), false);
+  assert.equal(brandOsProposalIsEmpty(read(undefined)), true);
+  // A receipt stored before the agent was asked has no stance at all, and reads as none.
+  assert.equal(selectFromBrandOsProposal({ category: null, lexicon_terms: [], topics: [], questions: [] }, { stance: true }).stance, null);
+});

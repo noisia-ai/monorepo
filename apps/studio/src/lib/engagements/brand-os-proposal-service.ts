@@ -5,7 +5,7 @@ import type {
 import { briefTemplateFor, currentBriefTemplate } from "@/lib/engagements/brief";
 import { makePaidAgentCall } from "@/lib/engagements/paid-agent-call";
 import {
-  BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS, BRIEF_TO_BRAND_OS_MODEL, type BrandOsProposal, type BrandOsSelection, type BriefLabels,
+  BRIEF_TO_BRAND_OS_MAX_OUTPUT_TOKENS, BRIEF_TO_BRAND_OS_MODEL, type BrandOsProposal, type BrandOsSelection, type BriefLabels, type BriefStanceKind,
   type BriefToBrandOsRequest, briefLines, briefToBrandOsRequest, briefToBrandOsRequestDigest, parseBrandOsProposal, selectFromBrandOsProposal
 } from "@/lib/engagements/brief-to-brand-os";
 
@@ -74,6 +74,11 @@ export type BrandOsProposalDeps = {
     limit_micro_usd: number; max_output_tokens: number; model: string; request_digest: string;
   }): Promise<BrandIntakeAgentReservationV1>;
   saveListening(args: { actor_user_id: string; expected_revision: number; questions: ListeningQuestion[]; workspace_id: string }): Promise<unknown>;
+  /**
+   * Proposes how the brand's subject is talked about, as an agent. What a person set stays: `kept` then says so and
+   * nothing is written.
+   */
+  saveStance(args: { actor_user_id: string; stance_kind: BriefStanceKind; workspace_id: string }): Promise<{ kept: boolean }>;
   savePolicy(args: {
     actor_user_id: string; candidate_language: Policy["candidate_language"]; category: string; expected_revision: number;
     interest_threshold: number; interests: Policy["interests"]; lexicon_terms: string[]; workspace_id: string;
@@ -182,6 +187,11 @@ export type BrandOsApplyResult = {
   lexicon_no_room: string[];
   questions_added: string[]; questions_error: string | null;
   questions_skipped: string[]; topics_added: string[]; topics_skipped: string[];
+  /** The stance the person accepted and that was written. Null: none was accepted, or it was not written. */
+  stance_applied: BriefStanceKind | null;
+  /** A person had already said how the brand is talked about, so the agent's proposal changed nothing. */
+  stance_kept: boolean;
+  stance_error: string | null;
 };
 
 const POLICY_LIMITS = { interests: 32, lexicon_terms: 256, questions: 16 } as const;
@@ -266,7 +276,21 @@ export async function applyBrandOsProposal(
 
   for (const topic of newTopics) takenKeys.add(topic.key);
 
+  // The stance hangs from nothing else: it is written whether or not there is a category, and a failure to write it
+  // is said beside what was saved instead of hiding it.
+  const stance = { applied: null as BriefStanceKind | null, kept: false, error: null as string | null };
+  if (accepted.stance) {
+    try {
+      const written = await deps.saveStance({ ...access, stance_kind: accepted.stance });
+      if (written.kept) stance.kept = true; else stance.applied = accepted.stance;
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      stance.error = typeof code === "string" ? code : error instanceof Error && /^[a-z_]+$/u.test(error.message) ? error.message : "study_stance_save_failed";
+    }
+  }
+
   const result: BrandOsApplyResult = {
+    stance_applied: stance.applied, stance_kept: stance.kept, stance_error: stance.error,
     category_applied: Boolean(category), lexicon_added: newTerms.length, lexicon_known: leftOut.known, lexicon_no_room: leftOut.no_room,
     topics_added: newTopics.map((topic) => topic.key),
     topics_skipped: accepted.topics.filter((topic) => !newTopics.includes(topic)).map((topic) => topic.key),
