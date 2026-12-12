@@ -3,7 +3,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { signalMentionAttributeParamsV1, signalMentionAttributesSqlV1, type SignalMentionAttributeSourcesV1 } from "./signal-mention-attributes";
 import { findSignalMentionAttributesBehindV1, loadSignalMentionAttributeStateV1, refreshSignalMentionAttributesV1, SIGNAL_MENTION_ATTRIBUTES_BEHIND_SQL_V1,
-  SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1, SIGNAL_MENTION_ATTRIBUTES_CHANGED_COLUMN_SQL_V1, SIGNAL_MENTION_ATTRIBUTES_CHANGED_SQL_V1, SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, signalMentionAttributesBehindSqlV1, signalMentionAttributeSourcesDigestV1,
+  SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1, SIGNAL_MENTION_ATTRIBUTES_CHANGED_COLUMN_SQL_V1, SIGNAL_MENTION_ATTRIBUTES_CHANGED_SQL_V1, SIGNAL_MENTION_ATTRIBUTES_WRITE_SQL_V1, SIGNAL_MENTION_FOCUS_BASE_WRITE_SQL_V1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, signalMentionAttributesBehindSqlV1, signalMentionAttributeSourcesDigestV1,
   signalMentionKeptFilterJoinSqlV1 } from "./signal-mention-attributes-store";
 
 const workspace = "00000000-0000-4000-8000-000000000002", map = "00000000-0000-4000-8000-000000000003", study = "00000000-0000-4000-8000-000000000009";
@@ -79,6 +79,32 @@ test("a read that writes no row is no change, and the state says when what is ke
   assert.match(migration, /ALTER TABLE signal_mass_labeling_attribute_states ADD COLUMN IF NOT EXISTS changed_at timestamptz;/u);
   assert.match(migration, /ALTER TABLE signal_mass_labeling_attribute_states ADD COLUMN IF NOT EXISTS focus_base jsonb;/u);
   assert.equal(/CREATE TABLE|DROP |NOT NULL/u.test(migration), false, "additive: two columns that may be null, and nothing else");
+});
+
+test("a base of the category that was resolved in the read is kept with the state; one that was taken is left as it is", async () => {
+  const lines = { exclusion: { tweet: 0.9 }, exclusion_skipped: {}, activation_digest: "sha256:a", leaving_digest: "sha256:l" };
+  const refresh = (db: ReturnType<typeof fake>, focus_base: { inputs_digest: string; reused: boolean } | undefined) => refreshSignalMentionAttributesV1({ database: db.database,
+    workspace_id: workspace, map_id: map, parts: { sources: async () => ({ ...sources, focus_lines: lines, ...(focus_base ? { focus_base } : {}) }) } });
+  const kept = (db: ReturnType<typeof fake>) => db.calls.find(call => call.sql === SIGNAL_MENTION_FOCUS_BASE_WRITE_SQL_V1)?.params;
+  const resolved = fake();
+  await refresh(resolved, { inputs_digest: "sha256:i", reused: false });
+  assert.deepEqual(kept(resolved), [map, JSON.stringify({ contract_version: "signal-mention-focus-base-v1", inputs_digest: "sha256:i", lines })]);
+  // It says when it was resolved: the moment this read began.
+  assert.equal(SIGNAL_MENTION_FOCUS_BASE_WRITE_SQL_V1.replace(/\s+/gu, " "),
+    "UPDATE signal_mass_labeling_attribute_states SET focus_base=jsonb_set($2::jsonb,'{resolved_at}',to_jsonb(refreshed_at)) WHERE map_id=$1");
+  const taken = fake();
+  await refresh(taken, { inputs_digest: "sha256:i", reused: true });
+  assert.equal(kept(taken), undefined, "a kept base that was taken keeps the moment it was really resolved");
+  const none = fake();
+  await refresh(none, undefined);
+  assert.equal(kept(none), undefined);
+  // Before the table can keep it, nothing of it is written.
+  const before = fake({ column: false });
+  await refresh(before, { inputs_digest: "sha256:i", reused: false });
+  assert.equal(kept(before), undefined);
+  // Whether it was resolved or taken is no part of what the attributes are read from: the lines are the same.
+  assert.equal(signalMentionAttributeSourcesDigestV1({ ...sources, focus_lines: lines, focus_base: { inputs_digest: "sha256:i", reused: true } }),
+    signalMentionAttributeSourcesDigestV1({ ...sources, focus_lines: lines }));
 });
 
 test("a map that is not the workspace's is not written, and nothing is left half done", async () => {
