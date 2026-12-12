@@ -10,6 +10,7 @@ export async function POST(request: Request) {
   const session = await getAuthenticatedAppUser();
 
   if (!session) return unauthorized();
+  if (session.appUser.status !== "active") return forbidden();
   if (!canCreateBrandOrTheme(session.appUser.primaryRole)) return forbidden();
 
   const parsed = createOrganizationSchema.safeParse(await request.json().catch(() => ({})));
