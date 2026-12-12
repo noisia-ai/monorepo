@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import {
-  advanceSignalStudyV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
+  advanceSignalStudyV1, quoteSignalStudyAxesV1, beginSignalStudyAgentStepV1, chargeSignalStudyV1, claimSignalStudyV1, countSignalStudyCutV1, fixSignalStudyBaseV1, signalStudyBaseReceiptV1, countSignalStudyMarketProviderV1, countSignalStudyMarketV1, countSignalStudyStumbleV1, placeSignalStudyMarketLocalV1, placeSignalStudyMarketPagesV1, finishSignalStudyV1, getSignalStudyV1,
   listSignalStudyMotivesV1, leaveSignalStudyOutsideTopicsV1, matchSignalStudyCategoryTopicsV1, matchSignalStudyParentV1, readSignalStudyBrandAnswersV1, matchSignalStudyScopeLexiconV1, readSignalStudyAxesV1, readSignalStudyMembershipsV1, readSignalStudyPassesV1, readSignalStudyRootsV1, readSignalStudyTopicMembershipsV1,
   recordSignalStudyAgentAnswerV1, releaseSignalStudyV1, renewSignalStudyV1, requestSignalStudyRunV1, rewordSignalStudyMotivesV1, saveSignalStudyMotivesV1, setAsideSignalStudyMotivesV1,
   setSignalStudyMotiveLayersV1, settleSignalStudyRunV1, type SignalStudyV1,
@@ -16,6 +16,7 @@ import {
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
 import { createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
+import { signalListeningCycleErrorCodeV1 } from "./signal-listening-cycle-job";
 
 type Database = Pick<Pool, "connect" | "query">;
 /** Room kept for the agent steps that follow a JEV pass, and the least a step needs to start. */
@@ -60,6 +61,9 @@ async function agentStep(args: { database: Database; study: SignalStudyV1; agent
  * (`study_run_jev_http_402`: out of balance). Otherwise how the pass ended, as before (`study_run_failed`).
  */
 export function signalStudyRunStopCodeV1(run: { status: string; error_code?: string | null }) {
+  // A pass is given what the study has left under its ceiling. One that ran out of it is the study at its ceiling: a
+  // pause a person can go on from, and not a failure.
+  if (run.status === "cap_reached") return "study_cap_reached";
   const cause = /^listening_run_(database_unavailable|statement_timeout)$/u.exec(run.error_code ?? "")?.[1] ?? /^jev_http_\d{3}$/u.exec(run.error_code ?? "")?.[0];
   return `study_run_${cause ?? run.status}`;
 }
@@ -87,6 +91,16 @@ export async function runSignalStudyPassV1(database: Database, study: SignalStud
   return "done";
 }
 const jevPass = runSignalStudyPassV1;
+/**
+ * The code a study ends with when a step of its own stops on an error it did not raise: the cause when the database or
+ * the model's provider gave it, so the study says what stopped it and can go on once that is well again. Anything else
+ * keeps the general code.
+ */
+export function signalStudyErrorCodeV1(error: unknown): string {
+  const cause = signalListeningCycleErrorCodeV1(error);
+  return /^listening_cycle_(?:statement_timeout|database_unavailable)$/u.test(cause) ? cause.replace("listening_cycle_", "study_")
+    : /^listening_review_(?:http_\d{3}|unreachable)$/u.test(cause) ? cause.replace("listening_review_", "study_review_") : "study_failed";
+}
 
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 const count = <T extends string>(values: T[]) => values.reduce<Record<string, number>>((totals, value) => { totals[value] = (totals[value] ?? 0) + 1; return totals; }, {});
@@ -173,6 +187,13 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     if (next(false) === "ask_market" && await jevPass(database, study, "study_market_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
     if (next(true) === "place_local") {
       await advanceSignalStudyV1(database, study, "created", { market_local: await placeSignalStudyMarketLocalV1(database, study, () => renewSignalStudyV1(database, study)) });
+      return "continue";
+    }
+    // The cut is what it will be. Before the study asks its questions it says what asking them costs on that cut, and
+    // goes on: nobody is waited for, the figure shows in the study's row, and a person who reads it can stop the study.
+    // Said once: a study that goes on later keeps the figure it started with.
+    if (study.state.quote === undefined) {
+      await advanceSignalStudyV1(database, study, "created", { quote: await quoteSignalStudyAxesV1(database, study) });
       return "continue";
     }
     if (await jevPass(database, study, "study_axes_v1", 1, AGENT_RESERVE_MICRO_USD) === "waiting") return "waiting";
@@ -567,8 +588,9 @@ export function startSignalStudyDrainerV1(options: { database?: Database; env?: 
         await releaseSignalStudyV1(database, study).catch(() => undefined);
         return;
       }
-      console.warn(`[study] ${study.id} failed: ${known ?? "study_failed"}`);
-      await finishSignalStudyV1(database, study, { status: "failed", error_code: known ?? "study_failed" }).catch(() => undefined);
+      const code = known ?? signalStudyErrorCodeV1(error);
+      console.warn(`[study] ${study.id} failed: ${code}`);
+      await finishSignalStudyV1(database, study, { status: "failed", error_code: code }).catch(() => undefined);
     } finally { clearInterval(beat); }
   };
   const start = () => { active ??= tick().catch(() => console.warn("[study] drainer unavailable")).finally(() => { active = undefined; }); };

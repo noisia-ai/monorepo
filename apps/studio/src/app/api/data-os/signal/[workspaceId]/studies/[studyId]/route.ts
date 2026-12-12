@@ -1,6 +1,6 @@
-import { continueSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
+import { cancelSignalStudyV1, continueSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
 import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
-import { studyContinueInputSchemaV1 } from "@/lib/data-os/signal-study-api";
+import { studyActionInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../topics/_lib";
 
@@ -27,7 +27,12 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
   try {
-    studyContinueInputSchemaV1.parse(await request.json());
+    const input = studyActionInputSchemaV1.parse(await request.json());
+    // The server checks that who asks may run studies of this brand, for both actions.
+    if (input.action === "cancel") {
+      return topicResponse({ contract_version: "signal-study-canceled-v1",
+        ...await cancelSignalStudyV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, study_id: studyId }) }, 200);
+    }
     return topicResponse({ contract_version: "signal-study-continued-v1",
       ...await continueSignalStudyV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, study_id: studyId }) }, 202);
   } catch (error) { return topicError(error, "study_rejected"); }
