@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyBriefChoiceV1, studyCreateInputSchemaV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefChoiceV1, studyCreateInputSchemaV1, studyFormFromBriefV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
@@ -70,6 +70,23 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
   }, [brandId]);
   const list = resource.data?.workspace_id === workspaceId ? resource.data : null;
   const chosenBrief = briefs.find(item => item.id === brief) ?? null;
+  // Choosing a brief fills what the brief already says. It reads the revision the study will start from, and it never
+  // replaces what the person wrote: only the fields still empty are filled.
+  const [filledFrom, setFilledFrom] = useState<string | null>(null);
+  const briefId = chosenBrief?.id ?? null, briefRevision = chosenBrief?.revision ?? null;
+  useEffect(() => {
+    setFilledFrom(null);
+    if (!brandId || !briefId) return;
+    let live = true;
+    void fetch(`/api/brands/${encodeURIComponent(brandId)}/engagements/${encodeURIComponent(briefId)}`).then(response => response.ok ? response.json() : null)
+      .then((json: { data?: { engagement: { title: string }; revisions: Array<{ revision: number; answers: Record<string, unknown> }> } } | null) => {
+        const read = json?.data?.revisions.find(item => item.revision === briefRevision);
+        if (!live || !json?.data || !read) return;
+        setForm(current => studyFormFromBriefV1(current, { title: json.data!.engagement.title, answers: read.answers }));
+        setFilledFrom(briefId);
+      }).catch(() => undefined);
+    return () => { live = false; };
+  }, [brandId, briefId, briefRevision]);
   const input = useMemo(() => {
     const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
@@ -110,6 +127,7 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
         {briefs.length > 0 ? <label>{t("form.brief")}<select value={brief} onChange={event => setBrief(event.target.value)}>
           <option value="">{t("form.briefNone")}</option>
           {briefs.map(item => <option key={item.id} value={item.id}>{t(item.approved ? "form.briefOption" : "form.briefOptionDraft", { title: item.title, revision: item.revision })}</option>)}</select></label> : null}
+        {filledFrom && filledFrom === brief ? <p className="admin-drawer-form__hint" role="status">{t("form.fromBrief")}</p> : null}
         {field("name", 200)}
         <label>{t("form.kind")}<select value={form.kind} onChange={event => setForm(current => ({ ...current, kind: event.target.value as typeof KINDS[number] }))}>
           {KINDS.map(kind => <option key={kind} value={kind}>{t(`kind.${kind}`)}</option>)}</select></label>
