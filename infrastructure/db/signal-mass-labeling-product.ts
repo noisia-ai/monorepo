@@ -7,7 +7,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { labelerDigestV1, massLabelingJevIdentityV2, massLabelingConfigurationV2,
   signalWorkspaceEmbeddingDigestV1 as digest, buildMassLabelingConsolidationRequestV1, parseMassLabelingConsolidationResponseV1,
   type MassLabelingSourceGroupV1, type MassLabelingCategoryContextV2, type SignalWorkspaceInterpretationConfigurationV1 } from "@noisia/query-engine";
-import { readSignalLabelingRunExposureV1, requestMentionFacetsV1, SignalLabelingError } from "./signal-labeling-runs";
+import { requestMentionFacetsV1, SignalLabelingError } from "./signal-labeling-runs";
+import { readMassLabelingRunSpendV1 } from "./signal-mass-labeling-run-spend";
 import type { LabelingDatabaseV1 } from "./signal-mention-facets";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
 import { mapCurrent, selectMassLabelingTopicsV1 } from "./signal-mass-labeling";
@@ -164,11 +165,12 @@ export async function loadMassLabelingProductStatusV2(args: {
       ? estimateMassLabelingProductV2({ roots: preview.pending, characters: preview.pending_characters }, configuration) : null } : null;
     // A run that stopped at its ceiling is paused, not failed: it says what it has spent and what is estimated to be left.
     const pausedBy = run?.status === "failed" ? MASS_LABELING_PAUSED_ERRORS_V2.get(run.error_code ?? "") ?? null : null, paused = pausedBy !== null;
-    const spent = run && paused ? Number(await readSignalLabelingRunExposureV1(client, run.id)) : null;
+    // A run that finished says what it cost too. What is left to spend is only said of a paused one.
+    const spent = run ? await readMassLabelingRunSpendV1(client, run, paused) : null;
     return { contract_version: "mass-labeling-product-status-v2" as const, workspace_id: args.workspace_id, enabled,
       can_request_processing: caps.can_request_processing && caps.can_edit_topics, map, selected_map_id, new_data, load_request,
       run: run ? { ...run, paused, paused_by: pausedBy, spent_micro_usd: spent,
-        remaining_micro_usd: spent === null ? null : Math.max(0, Number(run.estimated_micro_usd) - spent) } : null,
+        remaining_micro_usd: spent === null || !paused ? null : Math.max(0, Number(run.estimated_micro_usd) - spent) } : null,
       estimated_micro_usd:estimate,
       cap_micro_usd: policy?.max_execution_micro_usd === null ? null : policy ? Number(policy.max_execution_micro_usd) : null };
   });
