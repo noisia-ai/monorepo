@@ -236,3 +236,7 @@ Movidos aquí sin cambios el 7 de noviembre de 2026, desde las líneas 7–240 d
 > `docs/product/PROMPT_LOOPING/DELIVERY_BRAND_CONTEXT_E2E_UAT_2026-09-11.md`. Siguiente: un
 > experimento real con otra marca por UI hasta Topics/importación/cómputo/Signal. National es
 > descartable y no tiene lógica propia. No producción, no Opus y no repetir SQL0153 ni gates.
+
+## 12 de diciembre de 2026 · prioridades retiradas
+
+El AGENTS raíz de `a75617ef` abría con R16 y después con la prioridad Data OS Cut 1 sobre Signal Pulse. La cadena data-os de verificación, shadow y revisión de staging correspondía a ese corte. Studio conservaba los avisos de SQL0153 a SQL0160 de septiembre. Los workers y el motor remitían a ramas anteriores. Las reglas de ADR 015, de evidencia para estudios y de autenticación siguen en el AGENTS raíz. Para las instrucciones anteriores completas consultar `git show a75617ef:AGENTS.md` y las rutas anidadas en ese mismo commit.
