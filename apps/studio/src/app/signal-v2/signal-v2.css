@@ -9442,6 +9442,9 @@
 .signal-v2-listening__previous { margin-top: 16px; }
 .signal-v2-listening__previous > summary { padding: 8px 0; color: #616161; font-size: 13px; cursor: pointer; }
 .signal-v2-listening__topic { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; text-decoration: underline dotted; cursor: pointer; }
+/* The button of a row that leaves its topic out or brings it back: the button of the editing block, kept on one line. */
+.signal-v2-listening__row-scope { padding: 4px 8px; border: 1px solid #c9cccf; border-radius: 8px; background: #fff; color: inherit; font-size: 12px; white-space: nowrap; cursor: pointer; }
+.signal-v2-listening__row-scope:disabled { opacity: 0.5; cursor: default; }
 .signal-v2-listening__edit { text-align: left !important; background: #fafafa; }
 .signal-v2-listening__edit ul { margin: 8px 0; padding: 0; list-style: none; display: grid; gap: 8px; }
 .signal-v2-listening__edit li { padding: 8px; border: 1px solid #ebebeb; border-radius: 8px; background: #fff; }
