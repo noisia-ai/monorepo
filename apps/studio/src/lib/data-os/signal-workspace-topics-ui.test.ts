@@ -393,6 +393,20 @@ for (const locale of ["en-US", "es-MX"]) test(`${locale}: translated topics pres
   assert.match(html, locale === "en-US" ? /Consumer motivators and barriers/ : /Motivadores y barreras de consumidores/);
 });
 
+for (const locale of ["en-US", "es-MX"]) test(`${locale}: a brand of position reads for and against, and a brand of consumers still reads motivators and barriers`, async () => {
+  const es = locale === "es-MX";
+  const consumers = await render(locale, localizedPilot);
+  for (const word of es ? ["Motivadores y barreras de consumidores", "<small>Motivadores</small>", "<small>Barreras</small>"]
+    : ["Consumer motivators and barriers", "<small>Motivators</small>", "<small>Barriers</small>"]) assert.ok(consumers.includes(word), word);
+  for (const word of es ? ["Posturas a favor y en contra", "<small>A favor</small>", "<small>En contra</small>"]
+    : ["Positions for and against", "<small>In favor</small>", "<small>Against</small>"]) assert.ok(!consumers.includes(word), word);
+  const position = await render(locale, { ...localizedPilot, consumer_indicators: { ...localizedPilot.consumer_indicators!, mixed: 1 } });
+  for (const word of es ? ["Posturas a favor y en contra", "<small>A favor</small>", "<small>En contra</small>"]
+    : ["Positions for and against", "<small>In favor</small>", "<small>Against</small>"]) assert.ok(position.includes(word), word);
+  for (const word of es ? ["Motivadores y barreras de consumidores", "<small>Motivadores</small>", "<small>Barreras</small>"]
+    : ["Consumer motivators and barriers", "<small>Motivators</small>", "<small>Barriers</small>"]) assert.ok(!position.includes(word), word);
+});
+
 test("localized charts retain topic keys and memberships while presenting the selected interface language", () => {
   const before = structuredClone(localizedPilot);
   const chart = nativeTopicsVolumeChartV1(localizedPilot.terms, "topic0", "Mentions", "en-US");

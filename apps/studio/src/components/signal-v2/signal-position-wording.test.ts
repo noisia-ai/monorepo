@@ -5,9 +5,16 @@ import { signalConsumerMessageKeyV1, signalIndicatorsOfPositionV1, SIGNAL_POSITI
 
 const named = ["title", "trigger", "barrier", "triggerExamples", "barrierExamples"] as const;
 
-test("every brand reads the words of a brand of consumers until the product decides otherwise", () => {
-  assert.equal(SIGNAL_POSITION_WORDING_ON, false);
-  for (const key of named) for (const ofPosition of [true, false]) assert.equal(signalConsumerMessageKeyV1(key, ofPosition), `consumers.${key}`);
+test("a brand of position is named by its own words and a brand of consumers keeps its own", () => {
+  assert.equal(SIGNAL_POSITION_WORDING_ON, true);
+  for (const key of named) {
+    assert.equal(signalConsumerMessageKeyV1(key, true), `consumers.position.${key}`);
+    assert.equal(signalConsumerMessageKeyV1(key, false), `consumers.${key}`);
+  }
+});
+
+test("turned off, every brand reads the words of a brand of consumers", () => {
+  for (const key of named) for (const ofPosition of [true, false]) assert.equal(signalConsumerMessageKeyV1(key, ofPosition, false), `consumers.${key}`);
 });
 
 test("turned on, only a brand of position is named by its own words, and both languages have them", () => {
