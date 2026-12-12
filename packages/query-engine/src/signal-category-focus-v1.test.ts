@@ -4,7 +4,7 @@ import {
   readSignalCategoryFocusV1, signalCategoryBaseV1, signalCategoryFocusActivationDigestV1, signalCategoryFocusEvidenceCompleteV1, signalCategoryFocusGovernedTypesV1, signalCategoryFocusLeavesV1,
   signalCategoryFocusLinesV1, signalCategoryFocusLineV1, signalCategoryFocusNearLineV1, signalCategoryLeavingDigestV1, signalCategoryFocusQuestionV1, signalCategoryFocusReadingV1, signalCategoryFocusStateV1, signalCategoryFocusTermPositionsV1,
   SIGNAL_CATEGORY_FOCUS_EXCLUSION_V1, type SignalCategoryBaseMentionV1, type SignalCategoryFocusActivationV1, type SignalCategoryFocusEvidenceV1,
-  SIGNAL_CATEGORY_FOCUS_GAP_V1, SIGNAL_CATEGORY_FOCUS_RULE_V1 as rule, signalCategoryFocusThreadStateV1,
+  SIGNAL_CATEGORY_FOCUS_GAP_V1, SIGNAL_CATEGORY_FOCUS_RULE_V1 as rule, signalCategoryFocusThreadQuestionV1, signalCategoryFocusThreadStateV1,
 } from "./signal-category-focus-v1";
 import { signalStudyAskedTextV1 } from "./signal-study-v1";
 
@@ -302,4 +302,28 @@ test("a long publication that names the category further down is shown through a
   const long = signalCategoryFocusThreadStateV1({ text: article(5000), parent: "Seltzer is back", lexicon_terms: lexicon });
   const comment = long.state.split("\n\nComment:\n")[1]!.split("\n\n---\n")[0]!;
   assert.ok(comment.length <= rule.read_chars && comment.length > rule.read_chars - 40);
+});
+
+test("a comment read with its publication has a question of its own, about the comment, with the same three labels", () => {
+  const asked = signalCategoryFocusThreadQuestionV1("jev-1", " sparkling water "), wire = asked.wire as { type: string; instructions: { question: string }; criteria: Record<string, string> };
+  assert.deepEqual([asked.request_key, asked.label, asked.kind, wire.type], ["focus_thread", "category_focus_thread", "choice", "choice"]);
+  assert.deepEqual(Object.keys(wire.criteria), ["about", "passing", "other_sense"]);
+  // It asks of the comment, and says what the publication is there for.
+  assert.ok(wire.instructions.question.includes("Is the comment, read as a reply to that publication, about sparkling water?"));
+  assert.ok(wire.instructions.question.includes("Judge the comment: the publication is only there to say what the comment replies to."));
+  // A comment under a publication about the category that goes to another subject is not about it.
+  assert.ok(wire.criteria.passing!.includes("the publication is about sparkling water but the comment goes to another subject"));
+  assert.ok(wire.criteria.about!.includes("the comment takes part in that conversation") && wire.criteria.about!.includes("even briefly"));
+  // It is another question: its answers are never taken for those of a mention read alone, nor the other way.
+  const alone = signalCategoryFocusQuestionV1("jev-1", "sparkling water");
+  assert.notEqual(asked.question_digest, alone.question_digest);
+  assert.deepEqual(Object.keys((alone.wire as { criteria: Record<string, string> }).criteria), Object.keys(wire.criteria));
+  // One for a category and a classifier: the same wording for every comment.
+  assert.equal(asked.question_digest, signalCategoryFocusThreadQuestionV1("jev-1", "sparkling water").question_digest);
+  assert.notEqual(asked.question_digest, signalCategoryFocusThreadQuestionV1("jev-2", "sparkling water").question_digest);
+  assert.notEqual(asked.question_digest, signalCategoryFocusThreadQuestionV1("jev-1", "seltzer").question_digest);
+  assert.throws(() => signalCategoryFocusThreadQuestionV1("jev-1", "  "), /category_focus_invalid/u);
+  // The labels it speaks of are the ones the comment is shown under.
+  const read = signalCategoryFocusThreadStateV1({ text: "how much is it?", parent: "New seltzer flavours are out this week", lexicon_terms: lexicon });
+  assert.ok(read.state.startsWith("Publication the comment replies to:\n") && read.state.includes("\n\nComment:\n"));
 });

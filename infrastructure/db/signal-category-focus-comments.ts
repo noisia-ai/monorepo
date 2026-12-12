@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
-import { signalCategoryFocusQuestionV1, signalCategoryFocusThreadStateV1, signalListeningCostMicroUsdV1, SIGNAL_CATEGORY_FOCUS_RULE_V1, validateSignalListeningConfigurationV1,
+import { signalCategoryFocusThreadQuestionV1, signalCategoryFocusThreadStateV1, signalListeningCostMicroUsdV1, SIGNAL_CATEGORY_FOCUS_RULE_V1, validateSignalListeningConfigurationV1,
   type SignalCategoryFocusRuleV1, type SignalListeningAskedQuestionV1, type SignalListeningConfigurationV1, type SignalListeningItemV1 } from "@noisia/query-engine";
 import { SignalLabelingError } from "./signal-labeling-runs";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
@@ -15,9 +15,10 @@ import { SIGNAL_STUDY_PARENT_TEXT_SQL_V1 } from "./signal-study";
  * names it does not name it itself, so it was never asked, and no screen could say whether it belongs to the
  * conversation about the category. This pass asks it, with the publication in front.
  *
- * It is the same question, so a mention has one label and whoever reads the label reads this one too, with nothing
- * changed: a comment the classifier calls «about» is shown as such. It is another pass, with its own name: the pass
- * over the category is still the only one that says «every mention of the category was asked».
+ * It asks the question of such comments, which is about the comment and not about the two texts together: asked the
+ * question of the category, the classifier answered for the publication. The answer has the same three labels. It is
+ * another pass, with its own name: the pass over the category is still the only one that says «every mention of the
+ * category was asked».
  *
  * Who is asked: the mentions of the map of the brand's last finished loop that are comments, that the lexicon did not
  * put in the category, and whose publication the lexicon does find — the comments a study adds to its cut for their
@@ -135,7 +136,7 @@ function reader(database: Queryable, at: { workspace_id: string; map_id: string;
 export async function createSignalCategoryFocusCommentsSourceV1(database: Database, run: Pick<SignalListeningRunV1, "id" | "workspace_id" | "plan">) {
   const plan = planOf(run.plan);
   const configuration = await configurationOf(database, run.workspace_id, plan.configuration_id);
-  const question = signalCategoryFocusQuestionV1(configuration.model, configuration.category);
+  const question = signalCategoryFocusThreadQuestionV1(configuration.model, configuration.category);
   const id = (await ensureSignalListeningQuestionsV1(database, run.workspace_id, configuration.model, [question])).get(question.question_digest)!;
   const pages = reader(database, { workspace_id: run.workspace_id, map_id: plan.map_id, lexicon_revision: plan.lexicon_revision, ...(plan.roots ? { roots: plan.roots } : {}) },
     configuration, plan.rule, id);
@@ -158,11 +159,11 @@ export async function createSignalCategoryFocusCommentsSourceV1(database: Databa
  * What a request is estimated to weigh: its text and the wording of its question at about 3.2 characters a token, as
  * the listening estimates, and what every request of this question carries besides.
  *
- * That last part is measured, not supposed. The two passes over a real category that asked this very question sent
- * 43,605 requests with 23,073,984 characters of text and were charged 30,793,408 tokens: with the 30 tokens a request
- * the listening supposes, the estimate came to 24,042,150, and the charge was 1.28 times that. With 185 it comes to
- * what was charged. A request of this pass is the same request with a longer text, so the same figure holds for it;
- * were the text lighter than 3.2 characters a token, this estimate would be a few hundredths above the charge.
+ * That last part is measured, not supposed. The two passes over a real category that asked the question of the
+ * category sent 43,605 requests with 23,073,984 characters of text and were charged 30,793,408 tokens: with the 30
+ * tokens a request the listening supposes, the estimate came to 24,042,150, and the charge was 1.28 times that. With
+ * 185 it comes to what was charged. A request of this pass has the same shape, with a longer text and its own wording,
+ * which is counted as it is: a pass over 300 such comments was estimated at 256,845 tokens and charged 257,707.
  */
 export const SIGNAL_CATEGORY_FOCUS_COMMENTS_ESTIMATE_V1 = Object.freeze({ characters_per_token: 3.2, tokens_per_request: 185 });
 export function signalCategoryFocusCommentsEstimatedTokensV1(sizes: { to_ask: number; characters: number }, question: Pick<SignalListeningAskedQuestionV1, "wire">): number {
@@ -188,7 +189,7 @@ export async function estimateSignalCategoryFocusCommentsV1(args: Access & { roo
   const scope = await shared.transaction(args.database, async client => { await shared.authorize(client, args, "process"); return readSignalCategoryScopeV1(client, args.workspace_id); });
   if (!scope) return null;
   const configuration = await configurationOf(args.database, args.workspace_id, scope.configuration_id);
-  const question = signalCategoryFocusQuestionV1(configuration.model, configuration.category);
+  const question = signalCategoryFocusThreadQuestionV1(configuration.model, configuration.category);
   const id = (await shared.questionIds(args.database, args.workspace_id, [question.question_digest])).get(question.question_digest) ?? null;
   const pages = reader(args.database, { workspace_id: args.workspace_id, map_id: scope.map_id, lexicon_revision: scope.lexicon_revision, ...(args.roots ? { roots: [...new Set(args.roots)] } : {}) },
     configuration, SIGNAL_CATEGORY_FOCUS_RULE_V1, id === null ? null : Number(id));
