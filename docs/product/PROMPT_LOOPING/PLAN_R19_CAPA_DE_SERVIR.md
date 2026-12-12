@@ -1,6 +1,6 @@
 # ExecPlan R19 · Capa de servir de Signal
 
-Estado: **diseño, pendiente del visto bueno del auditor**. No hay migraciones ni código de esta capa todavía.
+Estado: **diseño aprobado por el auditor el 12 de diciembre de 2026**. No hay migraciones ni código de esta capa todavía.
 
 ## Por qué
 
@@ -171,28 +171,39 @@ ahora**, y nada cruza los derechos ni una decisión de una persona.
 
 Cada paso es un PR con su migración aditiva, su prueba de igualdad y su medición en frío antes y después.
 
-## Preguntas abiertas
+## Decisiones tomadas sobre las preguntas del diseño
 
-1. **Huso horario.** El día de la ficha se guarda en el huso de la marca, que es el que usan las pantallas. Si una
-   petición llega con otro huso, calcula por el camino actual. ¿Basta?
-2. **Derechos que caducan por fecha.** Si una licencia o una retención vence a media jornada, el digest de derechos del
-   workspace debe cambiar ese día para que la ficha se rehaga. Hay que comprobar que hoy cambia.
-3. **Percentiles.** La mediana y el p90 de interacciones no se pueden sumar: se calculan en la visita sobre la ficha. En
-   90 mil filas es rápido; se mide en el paso 2.
-4. **Tamaño.** Por mapa: una ficha de tantas filas como menciones, las pertenencias que cuentan (37,895 en el mapa
-   medido) y cubos de unas decenas de miles de celdas. Un mapa ampliado es otro mapa. Hay que decidir cuándo se borran
-   las de un mapa que ya no se sirve.
-5. **Tópicos sin segmento.** La navegación de Tópicos no pone segmento por omisión y el primer pintado sí
-   («conversación»). Conviene que digan lo mismo antes de guardar la vista.
+Respondidas por el auditor el 12 de diciembre de 2026.
 
-6. **Digest de derechos sin menciones.** El diseño supone que el digest de derechos del workspace se puede calcular de
-   las fuentes, licencias y retención, sin unir con las menciones. Hoy se calcula dentro de la lectura de la población;
-   hay que separarlo y comprobar que da el mismo valor.
+1. **Huso horario.** El día de la ficha se guarda en el huso de la marca. Una petición con otro huso usa el camino
+   actual.
+2. **Derechos que caducan por fecha.** Es obligatorio que el digest de derechos del workspace cambie el día en que vence
+   una licencia o una retención. Lleva una prueba con una retención que vence a media jornada.
+3. **Percentiles.** La mediana y el p90 de interacciones se calculan en la visita sobre la ficha. Se miden en el paso 2.
+4. **Tamaño.** La ficha y los cubos de un mapa sustituido, o de uno que lleva siete días sin servirse, se borran. Son
+   caché: se rehacen.
+5. **Segmento de Tópicos.** La navegación de Tópicos usa «conversación» por omisión, como el primer pintado. Es igualar
+   un valor por omisión, no una decisión de producto.
+6. **Digest de derechos sin menciones.** Se comprueba antes del paso 1. Si no se puede calcular sin las menciones, se
+   guarda por workspace y se invalida cuando cambia una fuente, una licencia o una retención.
+
+Dos reglas que valen para todos los pasos:
+
+- El corte del cliente y el digest de su alcance se siguen aplicando al final, sobre la respuesta. Nada interno de la
+  capa llega a un cliente.
+- Cada paso lleva la prueba de equivalencia, campo por campo, contra la respuesta que se calcula hoy.
+
+## Línea de partida
+
+Tiempos medidos por el auditor el 12 de diciembre de 2026 en UAT, en una marca de unas 90 mil menciones, con la base
+ocupada por un estudio: Tópicos tardó cerca de 95 s en pintar y 90 s en aplicar un filtro; Monitoreo con todas las
+etiquetas, 75 s. Con la base sin otra carga, Monitoreo abre en unos 10 s desde su vista guardada.
 
 ## Progreso
 
 - [x] Mapa de qué lee hoy cada pantalla (12-dic-2026).
-- [ ] Visto bueno del auditor a este diseño.
+- [x] Visto bueno del auditor a este diseño (12-dic-2026).
+- [ ] Paso 0 · Comprobar que el digest de derechos se calcula sin las menciones, y que cambia el día que vence una licencia o una retención.
 - [ ] Paso 1 · Tópicos.
 - [ ] Paso 2 · Monitoreo.
 - [ ] Paso 3 · Conversaciones.
@@ -209,7 +220,7 @@ Cada paso es un PR con su migración aditiva, su prueba de igualdad y su medici�
 ## Registro de decisiones
 
 - 12-dic-2026 · Tres piezas: ficha por mención como fuente, cubos de conteos por día como lectura de las pantallas, y
-  la ficha misma para lo no aditivo. Un periodo libre es un rango de días del cubo. Pendiente de visto bueno.
+  la ficha misma para lo no aditivo. Un periodo libre es un rango de días del cubo. Aprobado por el auditor.
 - 12-dic-2026 · Los cubos se rehacen enteros desde la ficha en vez de mantenerse celda por celda: es una agrupación
   sobre filas angostas y evita una segunda regla de conteo.
 - 12-dic-2026 · La ficha la mantiene el refresco de atributos que ya existe, no un proceso nuevo.
