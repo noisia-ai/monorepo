@@ -1,0 +1,333 @@
+# Reinicio de producción desde develop
+
+12 de diciembre de 2026 · NOI-140, NOI-141, NOI-59, NOI-142 y NOI-160
+
+**Alcance.** Crear una instalación vacía. No trasladar clientes, marcas, sesiones, archivos de usuarios, colas, informes ni presupuestos desde ambientes anteriores. Conservar una versión recuperable del sitio, del código y del entorno anterior durante el corte. Sólo el auditor opera el cambio de rama con la decisión del fundador. Esta entrega no ejecuta el cambio, crea recursos ni escribe en bases de datos.
+
+**Dos riesgos para el corte.** El sitio que hoy apunta a main usa otro paquete y retiró contenido que sigue en develop. Además, perfil de arranque y migraciones de prueba no garantizan aislamiento de datos. Separar el sitio, cerrar los hallazgos de permisos de NOI-58 y ensayar la restauración antes de admitir tráfico. Una prueba local verde no demuestra disponibilidad de producción.
+
+## 1. Topología y secuencia
+
+| Servicio | Fuente en Git | Preparación del entorno nuevo |
+|---|---|---|
+| Studio | `apps/studio/railway.json`, `apps/studio/package.json` | Railpack. Node 20 y pnpm 10.33.2. Compilar con `corepack pnpm --filter @noisia/studio build` y arrancar con `corepack pnpm --filter @noisia/studio start`. El proceso escucha en PORT. Revisar /api/health y después la variante profunda desde red privada. La básica responde incluso con configuración incompleta. |
+| Worker | `services/workers/railway.json`, `services/workers/Dockerfile`, `services/workers/src/index.ts:44–81` | Usar Dockerfile del repo y `corepack pnpm --filter @noisia/workers start`. Incluye Python, dependencias fijadas y módulos de procesamiento. No usar el perfil UAT. Iniciar una réplica con proveedores desactivados y verificar heartbeat, identidad de cola y recuperación antes de escalar. |
+| Postgres | `supabase/config.toml:27–36`, `.github/workflows/mfp-postgres.yml` | Proyecto nuevo, PostgreSQL 17, vector disponible y pgcrypto en extensions. Base separada, TLS validado y privilegios mínimos. El compose de `infrastructure/docker` usa pg16 para desarrollo. |
+| Redis | `services/workers/src/queues`, `apps/studio/src/lib/queue` | Instancia independiente compatible con BullMQ, transporte cifrado y sin expulsión de trabajos. Separar también barrera de refresh y nombres de colas. No copiar tareas pendientes. |
+| Storage | `apps/studio/src/lib/data-os/workspace-import-storage.ts:31–90`, `lib/engagements/transcript-storage.ts` | Buckets privados separados para imports, archivos y transcripciones. Credencial privilegiada sólo en servidor. Probar enlace de carga limitado a objeto, caducidad, integridad y lectura con actor distinto. |
+| Kinde | `apps/studio/src/lib/auth/session.ts`, `redirects.ts`, `app/api/auth` | Aplicación propia de producción. Registrar el origen HTTPS y callback /api/auth/kinde_callback, retorno /auth/continue y salida al sitio previsto. Verificar titularidad del correo. El rol se resuelve en la DB. Conservar la barrera Redis de refresh y prefetch desactivado en rutas protegidas. |
+| Correo y modelos | `lib/email.ts`, `lib/engagements/paid-agent-call.ts`, `services/workers/src/providers` | Remitente verificado. Credenciales específicas de producción. Para juicio sólo Sonnet 4.6, vectores Voyage y clasificación TypeSafe. Fijar topes y registrar recibos e idempotencia antes de habilitar gasto. |
+
+1. Capturar el SHA de código, versiones de imágenes, inventario de nombres y copia recuperable descrita en §4. Separar el despliegue público de la rama que cambiará. Preparar red, DNS y secretos nuevos sin reutilizar UAT.
+2. Crear DB, storage y Redis vacíos. Construir el esquema y catálogos como en §2. Verificar que el usuario de aplicación no pueda administrar infraestructura. Probar políticas con roles de cliente y equipo. No publicar API de datos genérica sobre tablas internas.
+3. Configurar identidad y levantar Studio en acceso restringido, hacer el primer ingreso, probar suspensión y otorgamiento por marca. Verificar health profundo, lectura con sesión y ninguna credencial en bundles o logs.
+4. Iniciar el worker del mismo SHA. Los consumidores query-engine y tb-analysis y varios drenadores arrancan desde index aun con engine-analysis apagado. Data OS habilita los consumidores adicionales. Reconciliar que no haya ejecuciones previas y que productor y consumidor vean la misma instancia. Mantener desactivados trabajos de prueba, recuperación UAT y shadow. Los targets de `packages/query-engine/src/data-os.ts` son para uso no productivo. No declarar producción como staging.
+5. Hacer la prueba de salida de §6 con presupuestos de producción definidos para esa prueba futura. Pasar tráfico al entorno nuevo gradualmente y vigilar latencia, 401/403, 5xx, backlog, jobs sin heartbeat, costos y reservas sin cierre. Si hay acceso cruzado, pérdida de integridad o gasto duplicado, aislar escrituras y seguir §4.
+
+## 2. Base limpia · NOI-140
+
+Desde la raíz del commit elegido, el operador obtiene la lista y sus huellas sin cargar configuración. El segundo script sólo contiene consultas y se entrega al auditor para usarlo después con acceso de lectura.
+
+```sh
+node scripts/production/reset-inventory.mjs
+git ls-files 'infrastructure/db/migrations/[0-9][0-9][0-9][0-9]_*.sql' | LC_ALL=C sort
+```
+
+En el corte revisado hay **290 archivos** desde 0000 hasta 0309. Hay huecos legítimos. La migración 0000 crea, entre otras, las tablas de identidad y organización. No empezar en 0001. Excluir SQL de pruebas no numerado. El manifiesto calculado con las rutas y SHA-256 de los archivos tiene huella `6c9c666dc0dc8653cc613c6222709cad0498983d7c9bfc1eb2cb1d75962e5448`. Volver a calcular al cambiar el SHA.
+
+1. Usar el trabajo migrated-schema de CI como ensayo desechable. `infrastructure/db/scripts/smoke-migrations.ts:322–360` verifica esquema público vacío, comprueba vector, prepara extensions, instala pgcrypto, fija search_path a public, extensions y pg_temp y aplica en orden léxico, una transacción por archivo. La emulación de roles y la limpieza de esquema pertenecen exclusivamente al Postgres local de CI. La prueba especial de recibos de 0254 usa fixtures.
+2. En un proyecto nuevo, comprobar que existen los roles del proveedor, que public está vacío y que las extensiones y search_path coinciden con el ensayo. Usar un ejecutor de release con privilegios temporales, conexión directa y registro externo de SHA, archivo, digest, inicio, duración y resultado. Aplicar cada SQL numerado completo en una transacción, abortando al primer fallo. Conservar el historial de archivos aplicados fuera del esquema hasta que se cree el registro de release. Verificar tablas e índices de verifySchema y contrastar catálogo y ACL con `scripts/production/reset-audit.sql`. Comparar funciones, triggers, vistas y políticas con la referencia de CI. Revocar privilegios de instalación al terminar.
+3. **Falta el ejecutor para producción.** El smoke puede eliminar public en modo desechable, y `infrastructure/db/seeds/connection.ts:1–5,38–60` excluye production de los destinos de los scripts. No activar opciones de reseteo ni falsear el destino. El trabajo pendiente es empaquetar la secuencia anterior como operación de release con registro duradero y sin reinicio de esquema. El historial de Drizzle está desfasado. No usar generación ni migración automática como sustituto de la lista.
+4. Sembrar únicamente catálogos desde `seeds/methodologies.ts` (manifiestos YAML de `docs/product/10_methodology_seeds`) y `seeds/signal-metric-catalog.ts` (definiciones y fórmulas versionadas). Referencias de ensayo en paquete db, `db:seed:methodologies` y `db:seed:signal-metrics`. Portar esas funciones al ejecutor seguro, comprobar claves y versiones, repetir en el ensayo para demostrar idempotencia y excluir semillas generales, QA, memoria, marcas y demos. Las políticas y permisos por marca deben crearse para la nueva entidad.
+5. Configurar temporalmente sólo el correo verificado del administrador inicial en NOISIA_BOOTSTRAP_FOUNDER_EMAILS. Mantener vacío el bootstrap por dominio. Primer ingreso en Kinde sin invitación o fila previa. Verificar en DB que hay exactamente un administrador interno activo, sin organización cliente. Retirar el bootstrap, reiniciar Studio y verificar un segundo ingreso. Si la fila ya existe prevalece DB. Crear al resto desde equipo y conceder marcas explícitas.
+
+**Consolidación.** Conservar la cadena en el primer corte para mantener equivalencia con CI. Después se puede derivar una base desde un esquema limpio ensayado, comparando objetos, propietarios, extensiones, permisos, políticas, triggers y contenido de catálogos. Un volcado sólo de esquema omite cambios de datos, secuencias inicializadas, verificaciones intermedias y trazabilidad de correcciones. Conservar la cadena original para auditoría y comenzar la serie nueva sólo tras demostrar equivalencia. Identificar las tablas candidatas en un plan separado, sin DDL de borrado aquí.
+
+## 3. Sustituir main · NOI-141
+
+La comparación de `d2e30e66` con `cc8011bd` dio 238 commits exclusivos de main, 176 sin merge y 62 merges. Se revisaron asunto y archivos por commit, incluidos los cambios de merge respecto del primer padre, y la diferencia final de árboles. Ningún parche equivalente en git cherry. No se validó visualmente el sitio ni se revisó manualmente cada línea.
+
+| Área que tocó el commit | Commits, con solapamiento | Decisión |
+|---|---:|---|
+| Studio, worker, db, query-engine | 0 | No se identificó hotfix de producto que rescatar. |
+| apps/website-next | 78 | Preservar el sitio desplegable y su configuración en una rama propia. No existe en el corte de develop. |
+| apps/website | 7 | La diferencia neta elimina 17 archivos y modifica 7. Conservar la retirada de dashboards en la línea de 324147d9 y el cambio de destino de compilación de 86adfd67. No reactivar el sitio anterior de develop. |
+| packages/pitch-kit, packages/motion, packages/kb | 146, 26, 11 | Preservar las versiones de main y dependencias con el sitio. Revisar el traslado comercial por separado. |
+| lockfile, docs, AGENTS y habilidades | 9, 8, 4, 3 | Mantener con su árbol original. No copiar el lockfile a ciegas. |
+
+La versión pública apunta al paquete website-next desde la configuración de website. Antes de mover main, anclar el servicio web a la rama de preservación y al mismo SHA probado, con su lockfile y paquetes compartidos. Desacoplar también cualquier despliegue automático del producto hasta completar el corte. La etiqueta guarda historia y contenido sensible antiguo. Conservar el acceso privado.
+
+**Sólo para el auditor en el corte futuro.** Ejecutar en un shell aislado con permisos de mantenimiento y decisión del fundador. El bloque no forma parte de los scripts de lectura. Si la protección de main impide la sustitución, no saltarla desde CI. Coordinar el movimiento de referencia con el administrador del repo.
+
+```sh
+set -eu
+git fetch origin --prune
+old=$(git rev-parse refs/remotes/origin/main)
+new=$(git rev-parse refs/remotes/origin/develop)
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+tag="archive/main-$stamp"
+site="archive/site-$stamp"
+git rev-list --left-right --count "$old...$new"
+git diff --stat "$old" "$new" -- apps/website apps/website-next packages/motion
+git tag -a "$tag" "$old" -m "Archive production before reset"
+git push --atomic origin "refs/tags/$tag:refs/tags/$tag" "$old:refs/heads/$site"
+test "$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)" = "$old"
+test "$(git ls-remote origin "refs/heads/$site" | cut -f1)" = "$old"
+```
+
+Con el sitio ya fijado a esa rama, desde la misma sesión y conservando las variables anteriores, mover exclusivamente la referencia main. El lease falla si alguien cambió main y la comparación evita promover una punta distinta de la ensayada.
+
+```sh
+test "$(git ls-remote origin refs/heads/develop | cut -f1)" = "$new"
+git push --force-with-lease="refs/heads/main:$old" origin "$new:refs/heads/main"
+test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$new"
+```
+
+Si una referencia cambió, conservar el archivo, revisar la diferencia nueva y ensayar el SHA actualizado. Documentar ambos SHAs, etiqueta y puntero del sitio. No mezclar el historial viejo en el árbol de producto.
+
+## 4. Recuperación · NOI-59
+
+- **Antes del corte.** Registrar identificadores de despliegues de Studio, worker y sitio, inventario de nombres, huellas, DNS, referencia de secreto y hora UTC. Guardar copia cifrada de DB y objetos de storage por separado. Comprobar en el plan contratado qué ventana de restauración y recuperación a un instante existe. Si no existe, programar copias lógicas y réplica de objetos con versiones. Restringir acceso, documentar retención y probar restauración en proyecto aislado. La copia de SQL no contiene por sí misma los bytes de los buckets.
+- **Ensayo de restauración.** Comprobar extensiones, roles, políticas y permisos, conteos agregados, catálogo, checksum de objetos y lectura por usuario sintético. Medir la pérdida de datos posible según el último respaldo recuperable y el tiempo de recuperación real. No afirmar un RPO o RTO sin medirlos. Mantener internet saliente, correo, ingesta y consumo de colas apagados en el ensayo.
+- **Falla de migración.** Revertir la transacción del archivo en curso, registrar código y huella sin datos. Comparar el último éxito con el manifiesto. En una instalación sin tráfico, preferir otro proyecto vacío y repetir la secuencia corregida. Tras abrir escrituras, conservar el historial ya aplicado y preparar corrección hacia adelante en un PR. No reaplicar un archivo de resultado incierto ni ejecutar rollback destructivo.
+- **Falla de aplicación.** Detener admisión y consumidores, guardar las escrituras nuevas, verificar compatibilidad del esquema y volver al despliegue previo de Railway de ambos servicios y su configuración compatible. Si el despliegue no se conserva, redesplegar su SHA archivado. Si los esquemas son incompatibles, conmutar el conjunto completo a su base, buckets y Redis anteriores o a mantenimiento. No conectar código viejo a la DB nueva. Mantener el sitio aislado.
+- **Después del cambio.** Conciliar recibos, ejecuciones de resultado incierto y trabajos en curso antes de reanudar el consumo. No reencolar llamadas pagadas a ciegas. Si hubo usuarios nuevos, resolver sus escrituras en un entorno aislado y conservar los originales. La restauración del servicio no requiere reescribir Git.
+
+## 5. Aviso de errores · NOI-142
+
+Propongo Better Stack mediante un webhook de incidentes HTTPS que acepte el formato del equipo o un adaptador privado. No se creó cuenta. El gancho de worker se entrega por separado en `services/workers/src/process-errors.ts`. Sin NOISIA_WORKER_FATAL_WEBHOOK_URL debe conservar la salida actual y no enviar nada. Con destino configurado envía sólo servicio, severidad y clase de evento, sin excepción, stack, usuario, workspace, cuerpos ni configuración. Establecer deduplicación por servicio y clase y agrupar caídas repetidas. El aviso es de mejor esfuerzo y no reemplaza el reinicio del proceso.
+
+Probar primero contra un receptor sintético, verificar que caída del receptor no prolongue la terminación, y comprobar aparte la compatibilidad con el proveedor. Añadir alerta externa por falta de heartbeat y monitoreo HTTP de Studio. El gancho de proceso no detecta por sí mismo errores recuperados, jobs fallidos ni un proceso que deja de emitir latidos.
+
+## 6. Prueba de salida sin terminal · NOI-160
+
+Una persona del equipo debe poder dar de alta una marca real en el entorno nuevo y llegar al entregable sin consola. No se hizo esa prueba esta noche.
+
+1. Crear organización y marca, iniciar el brief por formulario o transcripción privada y revisar la propuesta de contexto. Verificar idioma inicial en inglés y alternativa es-MX.
+2. Definir categoría, preguntas y postura. `StudyStance.tsx` ya usa GET y PUT de study-stance. Cambiar entre consumo y posición desde el selector y comprobar la persistencia. El modo CLI study-stance es una alternativa. Verificar que el cambio propaga una nueva lectura.
+3. Configurar fuentes, importar CSV, comprobar carga, período y deduplicación. Preparar corpus y mapa, ejecutar escucha, consultar progreso y reanudar desde la UI sin duplicar gasto. El equipo ve límites y recibos.
+4. Verificar relevancia para publicaciones y comentarios, posición, filtros y agregados. En `services/workers/scripts/signal-listening-run.ts:190–218` existen focus, focus-comments-estimate, focus-comments, position y focus-activate. No se encontró una acción equivalente para lanzar cada pasada y activar sus líneas desde la UI del corte. R19 debe demostrar automatización o darles entrada de producto. El filtro de relevancia por sí solo no ejecuta una pasada. focus-universe, focus-labels y focus-activation son herramientas de diagnóstico.
+5. Ejecutar estudio asociado al brief y comprobar que el agente produce el entregable. Invitar lector y administrador cliente. Validar que ven únicamente su marca y la conversación recolectada, más hallazgos terminados, sin estados de procesamiento, topes, muestras ni identificadores de corrida en las respuestas. Probar suspensión, revocación, acceso cruzado y caché tras cambiar de usuario.
+6. Registrar por paso tiempo, estado, versión, errores redactados y si fue necesaria intervención de terminal. Mientras una pasada imprescindible dependa de CLI, la prueba sigue incompleta.
+
+## 7. Configuración por servicio
+
+Inventario estático de referencias a variables en código de runtime y constantes de nombres. Se excluyen scripts, pruebas, seeds y archivos con valores locales. Referencias detectadas en Studio (112), worker (120), db (33) y engine (19). Las dos últimas son bibliotecas dentro de los procesos consumidores. Configurar en el proceso que ejecuta esa función. El ejemplo de Studio también enumera opciones históricas sin lectura comprobada. No transportar el archivo de ejemplo entero. La detección estática no cubre todos los nombres construidos en ejecución o leídos por SDK.
+
+“Sí” indica dependencia de arranque o health. “Por función” depende del módulo habilitado. “Aislamiento” requiere alinear ambos extremos si comparten infraestructura. Usar nombres independientes en producción. “Excluir” deja fuera opciones de pruebas o funciones fuera del corte. No incluir valores en control de versiones. Las credenciales se inyectan desde el gestor de secretos únicamente en servidor.
+
+| Servicio | Variable | Necesidad | Secreta | Origen |
+|---|---|---|---|---|
+| worker | `NOISIA_WORKER_FATAL_WEBHOOK_URL` | Opcional, gancho separado | Sí | Receptor de incidentes |
+| studio, worker, db | `ANTHROPIC_API_KEY` | Proveedor activo | Sí | Credencial de producción de Anthropic |
+| studio | `ANTHROPIC_MODEL_BRAND_OS` | Por función | No | Configuración de modelo y proveedor del motor |
+| studio, worker | `ANTHROPIC_MODEL_DEFAULT` | Por función | No | Configuración de modelo y proveedor del motor |
+| worker | `ANTHROPIC_MODEL_ENGINE` | Por función | No | Configuración de modelo y proveedor del motor |
+| worker | `ANTHROPIC_MODEL_ENGINE_SYNTHESIS` | Por función | No | Configuración de modelo y proveedor del motor |
+| worker | `ANTHROPIC_MODEL_SIGNAL_PULSE` | Por función | No | Configuración de modelo y proveedor del motor |
+| studio | `ANTHROPIC_MODEL_STUDY_INTAKE` | Por función | No | Configuración de modelo y proveedor del motor |
+| studio | `ANTHROPIC_STUDY_INTAKE_MAX_TOKENS` | Opcional | No | Configuración operativa del servicio |
+| studio | `ANTHROPIC_STUDY_INTAKE_TIMEOUT_MS` | Opcional | No | Configuración operativa del servicio |
+| studio | `ANTHROPIC_STUDY_INTAKE_WEB_SEARCH_MAX_USES` | Opcional | No | Configuración operativa del servicio |
+| studio, worker | `DATABASE_SSL` | TLS obligatorio | No | Configuración de conexión de Postgres |
+| studio, worker, db | `DATABASE_URL` | Sí | Sí | Conexión privada de producción de Postgres |
+| engine | `EMBEDDING_DIMENSIONS` | Opcional | No | Configuración operativa del servicio |
+| engine | `EMBEDDING_MODEL` | Por función | No | Configuración de modelo y proveedor del motor |
+| engine | `EMBEDDING_PROVIDER` | Por función | No | Configuración de modelo y proveedor del motor |
+| worker | `ENGINE_ALLOW_DETERMINISTIC_SYNTHESIS` | Excluir | No | Sin uso en este corte |
+| worker | `ENGINE_CODING_BATCH_DELAY_MS` | Opcional | No | Configuración operativa del servicio |
+| worker | `ENGINE_CODING_BATCH_RETRIES` | Opcional | No | Configuración operativa del servicio |
+| worker | `ENGINE_CODING_BATCH_SIZE` | Opcional | No | Configuración operativa del servicio |
+| worker | `ENGINE_CODING_BATCH_TIMEOUT_MS` | Opcional | No | Configuración operativa del servicio |
+| worker | `ENGINE_CODING_MAX_FAILED_FRACTION` | Opcional | No | Configuración operativa del servicio |
+| engine | `ENGINE_DISABLE_LLM_CODING` | Opcional | No | Configuración operativa del servicio |
+| worker | `ENGINE_FIXTURE_BATCH_SIZE` | Excluir | No | Sin uso en este corte |
+| worker | `ENGINE_MAX_UNITS` | Opcional | No | Configuración operativa del servicio |
+| worker | `ENGINE_MAX_UNITS_HARD_CAP` | Opcional | No | Configuración operativa del servicio |
+| worker | `ENGINE_RETRIEVE_STATEMENT_TIMEOUT_MS` | Opcional | No | Configuración operativa del servicio |
+| worker | `HOSTNAME` | Entorno | No | Runtime y plataforma |
+| studio | `KINDE_CLIENT_ID` | Sí | No | Aplicación de identidad de producción y dominio canónico |
+| studio | `KINDE_CLIENT_SECRET` | Sí | Sí | Aplicación de identidad de producción y dominio canónico |
+| studio | `KINDE_ISSUER_URL` | Sí | No | Aplicación de identidad de producción y dominio canónico |
+| studio | `KINDE_POST_LOGIN_REDIRECT_URL` | Sí | No | Aplicación de identidad de producción y dominio canónico |
+| studio | `KINDE_POST_LOGOUT_REDIRECT_URL` | Sí | No | Aplicación de identidad de producción y dominio canónico |
+| studio | `KINDE_SITE_URL` | Sí | No | Aplicación de identidad de producción y dominio canónico |
+| studio | `NEXT_PUBLIC_APP_NAME` | Recomendada | No | Dominio y nombre público del producto |
+| studio | `NEXT_PUBLIC_APP_URL` | Recomendada | No | Dominio y nombre público del producto |
+| studio, worker | `NODE_ENV` | Entorno | No | Runtime y plataforma |
+| studio | `NOISIA_BOOTSTRAP_FOUNDER_EMAILS` | Sólo alta inicial | Restringida | Correo verificado del primer administrador |
+| db | `NOISIA_BRAND_CONTEXT_POLICY_CREATOR_USER_ID` | Por función | No | Tarifario versionado y límites del servicio |
+| db | `NOISIA_BRAND_CONTEXT_POLICY_DAILY_CAP_MICRO_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| db | `NOISIA_BRAND_CONTEXT_POLICY_VALID_UNTIL` | Por función | No | Tarifario versionado y límites del servicio |
+| worker, db | `NOISIA_CONCEPT_MEMBERSHIP_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_CONCEPT_MEMBERSHIP_PROVIDER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio | `NOISIA_CSV_UPLOAD_DIR` | Por función | No | Imagen y almacenamiento temporal privado |
+| worker | `NOISIA_DATA_OS_ANALYZE_ALLOW_REMOTE` | Excluir | No | Sin uso en este corte |
+| worker | `NOISIA_DATA_OS_BACKFILL_ALLOW_REMOTE` | Excluir | No | Sin uso en este corte |
+| studio | `NOISIA_DATA_OS_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_DATA_OS_EVIDENCE_ALLOW_REMOTE` | Excluir | No | Sin uso en este corte |
+| worker | `NOISIA_DATA_OS_PREFLIGHT_ALLOW_REMOTE` | Excluir | No | Sin uso en este corte |
+| studio, worker | `NOISIA_DATA_OS_QUEUE_NAME` | Aislamiento | No | Nombres idénticos entre productor y consumidor |
+| worker | `NOISIA_DATA_OS_REVIEW_QUEUE_ALLOW_REMOTE` | Excluir | No | Sin uso en este corte |
+| studio | `NOISIA_DATA_OS_SERVING_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_DATA_OS_SERVING_SMOKE_ALLOW_REMOTE` | Excluir | No | Sin uso en este corte |
+| worker | `NOISIA_DATA_OS_SHADOW_ALLOW_REMOTE` | Excluir | No | Sin uso en este corte |
+| worker | `NOISIA_DATA_OS_VERIFY_ALLOW_REMOTE` | Excluir | No | Sin uso en este corte |
+| worker | `NOISIA_DATA_OS_WORKER_CONCURRENCY` | Opcional | No | Configuración operativa del servicio |
+| worker, engine | `NOISIA_DATA_OS_WORKER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| engine | `NOISIA_DATA_OS_WORKER_REMOTE_APPROVED` | Excluir | No | Sin uso en este corte |
+| engine | `NOISIA_DATA_OS_WORKER_RUNS_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio | `NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE` | Excluir | No | Sin uso en este corte |
+| engine | `NOISIA_ENGINE_ALLOW_OPUS` | Excluir | No | Sin uso en este corte |
+| engine | `NOISIA_ENGINE_FIXTURE_CODING_ENABLED` | Excluir | No | Sin uso en este corte |
+| worker | `NOISIA_ENGINE_INLINE_SMOKE` | Excluir | No | Sin uso en este corte |
+| engine | `NOISIA_ENGINE_LLM_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_ENGINE_QUEUE_NAME` | Aislamiento | No | Nombres idénticos entre productor y consumidor |
+| worker | `NOISIA_ENGINE_RATE_LIMIT_DURATION_MS` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_ENGINE_RATE_LIMIT_MAX` | Opcional | No | Configuración operativa del servicio |
+| engine | `NOISIA_ENGINE_RUNTIME_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_ENGINE_WORKER_CONCURRENCY` | Opcional | No | Configuración operativa del servicio |
+| studio | `NOISIA_INTERNAL_EMAIL_DOMAINS` | Excluir | No | Sin uso en este corte |
+| worker | `NOISIA_JEV_CONCURRENCY` | Opcional | No | Configuración operativa del servicio |
+| worker, db | `NOISIA_JEV_INPUT_USD_PER_MTOK` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, worker | `NOISIA_JEV_PROVIDER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio | `NOISIA_KINDE_REFRESH_BARRIER_HMAC_KEY` | Por función | Sí | Gestor de secretos del entorno |
+| studio | `NOISIA_KINDE_REFRESH_BARRIER_TTL_SECONDS` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_KNOWLEDGE_ANALYSIS_TIMEOUT_MS` | Opcional | No | Configuración operativa del servicio |
+| studio | `NOISIA_KNOWLEDGE_UPLOAD_DIR` | Por función | No | Imagen y almacenamiento temporal privado |
+| worker | `NOISIA_LISTENING_MAX_IN_FLIGHT` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_LISTENING_PAGE_SIZE` | Opcional | No | Configuración operativa del servicio |
+| studio | `NOISIA_LOCAL_AUTH_EMAIL` | Excluir | No | Sin uso en este corte |
+| studio, worker | `NOISIA_MASS_LABELING_ANTHROPIC_API_KEY` | Proveedor activo | Sí | Credencial de producción de Anthropic |
+| worker, db | `NOISIA_MASS_LABELING_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker, db | `NOISIA_MENTION_FACETS_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_MENTION_FACETS_PROVIDER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio | `NOISIA_MFP_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_MFP_HYBRID_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_MFP_HYBRID_LEDGER_READY` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_MFP_IN_FLIGHT_PAGES` | Opcional | No | Configuración operativa del servicio |
+| db | `NOISIA_MFP_PROCESSING_DAILY_CAP_MICRO_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| worker, db | `NOISIA_MONITORING_INSIGHTS_ANTHROPIC_API_KEY` | Proveedor activo | Sí | Credencial de producción de Anthropic |
+| studio, worker, db | `NOISIA_MONITORING_INSIGHTS_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_QUERY_ENGINE_QUEUE_NAME` | Aislamiento | No | Nombres idénticos entre productor y consumidor |
+| studio | `NOISIA_README_API_KEYS_BY_EMAIL` | Excluir al inicio | Sí | Credenciales por integrador con alcance explícito |
+| studio | `NOISIA_README_DEFAULT_API_KEY` | Excluir al inicio | Sí | Credenciales por integrador con alcance explícito |
+| studio, worker, engine | `NOISIA_REMOTE_DATABASE_TARGET` | Excluir | No | Sin uso en este corte |
+| studio | `NOISIA_REPORTING_API_KEYS` | Excluir al inicio | Sí | Credenciales por integrador con alcance explícito |
+| studio, worker, engine | `NOISIA_RUNTIME_PROFILE` | Opcional | No | Configuración operativa del servicio |
+| db | `NOISIA_SEMANTIC_CONTEXT_HARD_CAP_MICRO_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, db | `NOISIA_SEMANTIC_CONTEXT_HARD_CAP_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, db | `NOISIA_SEMANTIC_CONTEXT_INPUT_USD_PER_MILLION_TOKENS` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, db | `NOISIA_SEMANTIC_CONTEXT_MAX_INPUT_TOKENS` | Opcional | No | Configuración operativa del servicio |
+| studio, db | `NOISIA_SEMANTIC_CONTEXT_MAX_OUTPUT_TOKENS` | Opcional | No | Configuración operativa del servicio |
+| studio, db | `NOISIA_SEMANTIC_CONTEXT_MODEL` | Por función | No | Configuración de modelo y proveedor del motor |
+| studio, db | `NOISIA_SEMANTIC_CONTEXT_MODEL_VERSION` | Por función | No | Configuración de modelo y proveedor del motor |
+| studio, db | `NOISIA_SEMANTIC_CONTEXT_OUTPUT_USD_PER_MILLION_TOKENS` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, db | `NOISIA_SEMANTIC_CONTEXT_PRICING_VERSION` | Por función | No | Tarifario versionado y límites del servicio |
+| studio | `NOISIA_SEMANTIC_CONTEXT_PROVIDER` | Por función | No | Configuración de modelo y proveedor del motor |
+| studio | `NOISIA_SHOW_ENGINE_BETA_PANEL` | Opcional | No | Configuración operativa del servicio |
+| studio | `NOISIA_SIGNAL_ACQUISITION_QUERY_INPUT_USD_PER_MILLION` | Por función | No | Tarifario versionado y límites del servicio |
+| studio | `NOISIA_SIGNAL_ACQUISITION_QUERY_MAX_INPUT_TOKENS` | Opcional | No | Configuración operativa del servicio |
+| studio | `NOISIA_SIGNAL_ACQUISITION_QUERY_MAX_OUTPUT_TOKENS` | Opcional | No | Configuración operativa del servicio |
+| studio | `NOISIA_SIGNAL_ACQUISITION_QUERY_MODEL` | Por función | No | Configuración de modelo y proveedor del motor |
+| studio | `NOISIA_SIGNAL_ACQUISITION_QUERY_OUTPUT_USD_PER_MILLION` | Por función | No | Tarifario versionado y límites del servicio |
+| studio | `NOISIA_SIGNAL_ACQUISITION_QUERY_PRICING_VERSION` | Por función | No | Tarifario versionado y límites del servicio |
+| studio | `NOISIA_SIGNAL_AD_HOC_MATERIALIZATION_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio | `NOISIA_SIGNAL_CHAT_ALLOW_OPUS` | Excluir | No | Sin uso en este corte |
+| studio | `NOISIA_SIGNAL_CHAT_LLM_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_SIGNAL_INTEREST_DECISION_BATCH_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_SIGNAL_INTEREST_DECISION_BATCH_PROVIDER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_SIGNAL_INTEREST_DECISION_MATERIALIZATION_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_SIGNAL_INTEREST_DECISION_PREPARATION_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_SIGNAL_INTEREST_DECISION_V2_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_SIGNAL_INTERPRETATIONS_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_SIGNAL_INTERPRETATIONS_LLM_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_SIGNAL_INTERPRETATION_BUDGET_CAP_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| worker | `NOISIA_SIGNAL_INTERPRETATION_MODEL` | Por función | No | Configuración de modelo y proveedor del motor |
+| studio, worker | `NOISIA_SIGNAL_LISTENING_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio | `NOISIA_SIGNAL_OPERATIONAL_READ_MODE` | Opcional | No | Configuración operativa del servicio |
+| studio | `NOISIA_SIGNAL_PULSE_LIVE_API_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio | `NOISIA_SIGNAL_PULSE_LIVE_RENDER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_SIGNAL_REFRESH_SCHEDULER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_SIGNAL_SEMANTIC_RESOLUTION_QUEUE_NAME` | Aislamiento | No | Nombres idénticos entre productor y consumidor |
+| worker | `NOISIA_SIGNAL_STRATEGIC_OUTBOX_BATCH_SIZE` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_SIGNAL_STRATEGIC_OUTBOX_INTERVAL_MS` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_SIGNAL_STRATEGIC_OUTBOX_LEASE_SECONDS` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_SIGNAL_STRATEGIC_OUTBOX_MAX_ATTEMPTS` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_SIGNAL_STRATEGIC_STEP_BATCH_SIZE` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_SIGNAL_STRATEGIC_STEP_INTERVAL_MS` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_SIGNAL_STRATEGIC_STEP_LEASE_SECONDS` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_SIGNAL_STRATEGIC_STEP_MAX_ATTEMPTS` | Opcional | No | Configuración operativa del servicio |
+| studio | `NOISIA_SIGNAL_TB_INPUT_USD_PER_MTOK` | Por función | No | Tarifario versionado y límites del servicio |
+| studio | `NOISIA_SIGNAL_TB_MAX_BUDGET_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, worker | `NOISIA_SIGNAL_TB_MAX_INPUT_TOKENS_PER_CALL` | Opcional | No | Configuración operativa del servicio |
+| studio | `NOISIA_SIGNAL_TB_MODEL` | Por función | No | Configuración de modelo y proveedor del motor |
+| studio | `NOISIA_SIGNAL_TB_OUTPUT_USD_PER_MTOK` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, worker | `NOISIA_SIGNAL_TB_PAID_RUN_APPROVED` | Excluir | No | Sin uso en este corte |
+| studio | `NOISIA_SIGNAL_TB_PRICING_VERSION` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, worker | `NOISIA_SIGNAL_TOPIC_EDITORIAL_BATCH_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_SIGNAL_TOPIC_EDITORIAL_BATCH_PROVIDER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_SIGNAL_TOPIC_EDITORIAL_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_SIGNAL_TOPIC_EDITORIAL_GLOBAL_STAGE_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_SIGNAL_TOPIC_EDITORIAL_GLOBAL_STAGE_PROVIDER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_SIGNAL_TOPIC_EDITORIAL_PROVIDER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio | `NOISIA_SIGNAL_TOPIC_EDITORIAL_QUOTE_KEY` | Por función | Sí | Gestor de secretos del entorno |
+| studio | `NOISIA_SIGNAL_WORKSPACE_API_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker, engine | `NOISIA_TB_ANALYSIS_QUEUE_NAME` | Aislamiento | No | Nombres idénticos entre productor y consumidor |
+| worker, db, engine | `NOISIA_TOPIC_EVALUATION_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| db | `NOISIA_TOPIC_EVALUATION_ESTIMATED_INPUT_TOKENS` | Opcional | No | Configuración operativa del servicio |
+| db | `NOISIA_TOPIC_EVALUATION_HARD_CAP_MICRO_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| db | `NOISIA_TOPIC_EVALUATION_INPUT_USD_PER_MILLION` | Por función | No | Tarifario versionado y límites del servicio |
+| db | `NOISIA_TOPIC_EVALUATION_MAX_INPUT_TOKENS` | Opcional | No | Configuración operativa del servicio |
+| db | `NOISIA_TOPIC_EVALUATION_MAX_OUTPUT_TOKENS` | Opcional | No | Configuración operativa del servicio |
+| db | `NOISIA_TOPIC_EVALUATION_MODEL` | Por función | No | Configuración de modelo y proveedor del motor |
+| db | `NOISIA_TOPIC_EVALUATION_OUTPUT_USD_PER_MILLION` | Por función | No | Tarifario versionado y límites del servicio |
+| db | `NOISIA_TOPIC_EVALUATION_PRICING_VERSION` | Por función | No | Tarifario versionado y límites del servicio |
+| studio | `NOISIA_TOPIC_RULE_SUGGESTION_BUDGET_MICRO_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, worker | `NOISIA_TOPIC_RULE_SUGGESTION_CANDIDATE_KEY` | Por función | Sí | Gestor de secretos del entorno |
+| studio, worker | `NOISIA_TOPIC_RULE_SUGGESTION_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_TOPIC_RULE_SUGGESTION_RUN_KEY` | Por función | Sí | Gestor de secretos del entorno |
+| studio, worker | `NOISIA_TOPIC_RULE_SUGGESTION_WORKSPACE_ID` | Por función | Restringida | Cuenta técnica o alcance de la función |
+| worker | `NOISIA_TYPESAFE_ACCOUNT_ID` | Por función | Restringida | Cuenta técnica o alcance de la función |
+| worker | `NOISIA_TYPESAFE_ACCOUNT_INPUT_TPS` | Opcional | No | Configuración operativa del servicio |
+| worker | `NOISIA_TYPESAFE_ACCOUNT_RPS` | Opcional | No | Configuración operativa del servicio |
+| studio, worker | `NOISIA_UAT_DATABASE_PROJECT_REF_SHA256` | Excluir | No | Sin uso en este corte |
+| worker | `NOISIA_UAT_RECOVERY_APPROVED` | Excluir | No | Sin uso en este corte |
+| studio, worker | `NOISIA_UAT_REDIS_IDENTITY_SHA256` | Excluir | No | Sin uso en este corte |
+| worker | `NOISIA_UAT_STARTUP_MODE` | Excluir | No | Sin uso en este corte |
+| worker | `NOISIA_WORKER_DB_POOL_MAX` | Opcional | No | Configuración operativa del servicio |
+| studio, db | `NOISIA_WORKSPACE_EMBEDDINGS_MAX_COST_MICRO_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, worker, db | `NOISIA_WORKSPACE_EMBEDDINGS_PROVIDER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_WORKSPACE_ENGINE_MODULE_ROOT` | Por función | No | Imagen y almacenamiento temporal privado |
+| worker | `NOISIA_WORKSPACE_ENGINE_PYTHON` | Por función | No | Imagen y almacenamiento temporal privado |
+| worker | `NOISIA_WORKSPACE_ENGINE_SCRATCH_ROOT` | Por función | No | Imagen y almacenamiento temporal privado |
+| worker | `NOISIA_WORKSPACE_INCREMENTAL_PROJECTION_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio, worker | `NOISIA_WORKSPACE_INTERPRETATION_AUTHORIZED_UNTIL` | Por función | No | Tarifario versionado y límites del servicio |
+| studio | `NOISIA_WORKSPACE_INTERPRETATION_BUDGET_TIMEZONE` | Por función | No | Tarifario versionado y límites del servicio |
+| studio | `NOISIA_WORKSPACE_INTERPRETATION_DAILY_CAP_MICRO_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| studio, worker | `NOISIA_WORKSPACE_INTERPRETATION_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| studio | `NOISIA_WORKSPACE_INTERPRETATION_MAX_COST_MICRO_USD` | Por función | No | Tarifario versionado y límites del servicio |
+| worker | `NOISIA_WORKSPACE_NUMERIC_PRODUCER_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| worker | `NOISIA_WORKSPACE_TOPIC_PROGRESS_ENABLED` | Por función | No | Configuración de la versión y dependencias disponibles |
+| engine | `OPENAI_API_KEY` | Excluir | Sí | Sin uso en este corte |
+| engine | `OPENAI_EMBEDDING_MODEL` | Excluir | No | Sin uso en este corte |
+| studio | `PORT` | Entorno | No | Runtime y plataforma |
+| studio, worker | `RAILWAY_ENVIRONMENT` | Entorno | No | Runtime y plataforma |
+| worker | `RAILWAY_REPLICA_ID` | Entorno | No | Runtime y plataforma |
+| studio | `README_WEBHOOK_SECRET` | Excluir al inicio | Sí | Credenciales por integrador con alcance explícito |
+| studio, worker | `REDIS_URL` | Sí | Sí | Instancia Redis exclusiva de producción |
+| studio | `RESEND_API_KEY` | Invitaciones | Sí | Servicio de correo y remitente verificado |
+| studio | `RESEND_FROM_EMAIL` | Invitaciones | No | Servicio de correo y remitente verificado |
+| worker | `SEMANTIC_MENTION_EMBED_LIMIT` | Opcional | No | Configuración operativa del servicio |
+| studio, worker | `SUPABASE_SERVICE_ROLE_KEY` | Archivos | Sí | Proyecto nuevo y buckets privados de producción |
+| studio, worker | `SUPABASE_STORAGE_BUCKET_CORPUS_FILES` | Archivos | No | Proyecto nuevo y buckets privados de producción |
+| studio, worker | `SUPABASE_STORAGE_BUCKET_IMPORTS` | Archivos | No | Proyecto nuevo y buckets privados de producción |
+| studio | `SUPABASE_STORAGE_BUCKET_TRANSCRIPTS` | Archivos | No | Proyecto nuevo y buckets privados de producción |
+| studio, worker | `SUPABASE_URL` | Archivos | No | Proyecto nuevo y buckets privados de producción |
+| worker | `TB_ALLOW_DUPLICATE_STEP6_SKIP` | Excluir | No | Sin uso en este corte |
+| worker | `TB_OPEN_PASS_MAX_SAMPLE` | Opcional | No | Configuración operativa del servicio |
+| worker | `TB_STEP6_ONLY_SKIP_QUALITY_GATES` | Excluir | No | Sin uso en este corte |
+| studio, worker | `TYPESAFE_API_KEY` | Proveedor activo | Sí | Credencial de producción de TypeSafe |
+| studio, worker | `VERCEL_ENV` | Entorno | No | Runtime y plataforma |
+| studio, worker, db, engine | `VOYAGE_API_KEY` | Proveedor activo | Sí | Credencial de producción de Voyage |
+| engine | `VOYAGE_EMBEDDING_MODEL` | Por función | No | Configuración de modelo y proveedor del motor |
