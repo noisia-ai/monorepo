@@ -4,8 +4,8 @@ import { useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UI_ICON_NAMES, UiAddChip, UiButton, UiChipRow, UiField, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty, UiSection, UiSheet,
-  UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
+  UI_ICON_NAMES, UiAddChip, UiButton, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiSection, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
 /**
@@ -108,6 +108,15 @@ export function UiGallery() {
       <UiStep state="paused" title={t("demo.pausedStep")} action={<UiButton variant="primary">{t("demo.continue")}</UiButton>} />
     </div>)}
     {piece("notice", <div className="ui-doc__stack"><UiNotice>{t("demo.info")}</UiNotice><UiNotice tone="success">{t("demo.success")}</UiNotice><UiNotice tone="warning">{t("demo.warning")}</UiNotice><UiNotice tone="error">{t("demo.error")}</UiNotice></div>)}
+    {piece("layout", <UiStack gap={4}>
+      <UiFormGrid>
+        <UiField label={t("demo.brand")} htmlFor="ui-doc-grid-1"><UiTextInput id="ui-doc-grid-1" value="" onChange={() => undefined} /></UiField>
+        <UiField label={t("demo.organization")} htmlFor="ui-doc-grid-2"><UiTextInput id="ui-doc-grid-2" value="" onChange={() => undefined} /></UiField>
+        <UiFormGridWide><UiField label={t("demo.notes")} htmlFor="ui-doc-grid-3"><UiTextInput id="ui-doc-grid-3" value="" onChange={() => undefined} /></UiField></UiFormGridWide>
+      </UiFormGrid>
+      <UiSplit shown="main" main={<UiSheet><UiSection title={t("demo.conversation")} description={t("demo.agentSays")} /></UiSheet>}
+        aside={<UiSheet><UiSection title={t("demo.sheet")} description={t("demo.identityDescription")} /></UiSheet>} />
+    </UiStack>)}
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;
 }

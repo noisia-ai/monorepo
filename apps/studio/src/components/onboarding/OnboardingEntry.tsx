@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
-import { ArrowRight } from "@phosphor-icons/react";
+
+import { UiButton, UiChipRow, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty, UiSection, UiSheet, UiStack } from "@/components/ui";
 
 /**
  * Where creating a brand starts: a new conversation, or one this person left open. A conversation is only opened when
@@ -26,24 +26,25 @@ export function OnboardingEntry({ open, path, classicHref, notice = null }: {
     const id = body?.data?.conversation?.id;
     if (response?.ok && id) router.push(`${path}?c=${id}`); else { setBusy(false); setFailed(true); }
   };
-  return <div className="onboarding onboarding--entry">
-    <section className="onboarding__chat" aria-label={t("chatLabel")}>
-      {notice ? <p className="team-msg team-msg--warn" role="status">{t("entry.notFound")}</p> : null}
-      <p className="onboarding__message onboarding__message--agent">{t("entry.greeting")}</p>
-      <section className="onboarding__card onboarding__card--start">
-        <h3>{t("entry.startTitle")}</h3><p>{t("entry.startBody")}</p>
-        <footer><button className="admin-button admin-button--primary" type="button" disabled={busy} onClick={() => void start()}>
-          {t(busy ? "entry.starting" : "entry.start")}<ArrowRight aria-hidden size={14} /></button></footer>
-        {failed ? <p className="team-msg team-msg--error" role="alert">{t("errors.generic")}</p> : null}
-      </section>
-      {open.length ? <section className="onboarding__card onboarding__card--open" aria-label={t("entry.openTitle")}>
-        <h3>{t("entry.openTitle")}</h3>
-        <ul>{open.map(item => <li key={item.id}>
-          <Link href={`${path}?c=${item.id}`} prefetch={false}>{item.name ?? t("entry.unnamed")}</Link>
-          <small>{t("entry.updated", { when: format.dateTime(new Date(item.updated_at), { dateStyle: "medium", timeStyle: "short" }) })}</small>
-        </li>)}</ul>
-      </section> : null}
-      <p className="onboarding__aside"><Link href={classicHref} prefetch={false}>{t("classic")}</Link></p>
-    </section>
+  return <div className="ui-scope">
+    <UiStack as="section" label={t("chatLabel")} narrow>
+      {notice ? <UiNotice tone="warning">{t("entry.notFound")}</UiNotice> : null}
+      <UiMessage author="agent">{t("entry.greeting")}</UiMessage>
+      <UiSheet>
+        <UiSection title={t("entry.startTitle")} description={t("entry.startBody")}>
+          <UiButton variant="primary" block busy={busy} iconAfter="arrow-right" onClick={() => void start()}>{t(busy ? "entry.starting" : "entry.start")}</UiButton>
+          {failed ? <UiNotice tone="error">{t("errors.generic")}</UiNotice> : null}
+        </UiSection>
+      </UiSheet>
+      {open.length ? <UiSheet label={t("entry.openTitle")}>
+        <UiSection title={t("entry.openTitle")}>
+          <UiProperties>{open.map(item => <UiProperty key={item.id}
+            label={t("entry.updated", { when: format.dateTime(new Date(item.updated_at), { dateStyle: "medium", timeStyle: "short" }) })}>
+            <UiLinkButton variant="quiet" href={`${path}?c=${item.id}`}>{item.name ?? t("entry.unnamed")}</UiLinkButton>
+          </UiProperty>)}</UiProperties>
+        </UiSection>
+      </UiSheet> : null}
+      <UiChipRow><UiLinkButton variant="quiet" href={classicHref}>{t("classic")}</UiLinkButton></UiChipRow>
+    </UiStack>
   </div>;
 }

@@ -6,6 +6,6 @@ export { UiButton, UiIconButton, UiLinkButton } from "./UiButton";
 export { UiMessage, UiNotice, UiStep, type UiStepState } from "./UiFeedback";
 export { UiField, UiSwitch, UiTextArea, UiTextInput } from "./UiField";
 export { UI_ICON_NAMES, UiIcon, type UiIconName } from "./UiIcon";
-export { UiProperties, UiProperty, UiSection, UiSheet } from "./UiSheet";
+export { UiFormGrid, UiFormGridWide, UiProperties, UiProperty, UiSection, UiSheet, UiSplit, UiStack } from "./UiSheet";
 export { UiTabs } from "./UiTabs";
 export { UiAddChip, UiChipRow, UiTag, type UiTone } from "./UiTag";

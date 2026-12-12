@@ -9,7 +9,7 @@ type Common = {
   variant?: "primary" | "secondary" | "quiet" | "danger";
   icon?: UiIconName;
   iconAfter?: UiIconName;
-  /** Spans its container: the action that sends a card on a phone. */
+  /** Spans its container on a phone: the action that sends a card. On a wide screen it takes its own width. */
   block?: boolean;
 };
 

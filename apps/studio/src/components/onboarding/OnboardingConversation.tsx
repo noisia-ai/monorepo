@@ -1,13 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowRight, CheckCircle, PencilSimple, WarningCircle } from "@phosphor-icons/react";
 import type { BrandOnboardingConversationV1, BrandOnboardingEventV1, BrandOnboardingSheetValueV1 } from "@noisia/db";
 
 import { WorkspaceTimezoneField } from "@/components/admin/WorkspaceTimezoneField";
 import { CatalogCombobox, TokenCatalogField, TokenInputField } from "@/components/brands/BrandOsForm";
+import {
+  UiAddChip, UiButton, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty, UiSection, UiSheet,
+  UiSplit, UiStack, UiStep, UiTabs, UiTag, UiTextArea, UiTextInput, type UiStepState
+} from "@/components/ui";
 import { COUNTRY_OPTIONS } from "@/lib/country-catalog";
 import { INDUSTRY_OPTIONS, INDUSTRY_SEARCH_ALIASES, subindustriesForIndustry } from "@/lib/industry-catalog";
 import { appBrandPath } from "@/lib/navigation/app-navigation";
@@ -17,21 +19,27 @@ import { ONBOARDING_BRAND_FIELDS, type OnboardingField } from "@/lib/onboarding/
 /**
  * The conversation in which a brand is created, and the brand's sheet beside it.
  *
- * Left, what happened, drawn from the conversation's log: the cards a person fills and sends, and the steps taken with
- * them. Right, everything known of the brand so far, with where each value came from. The page that was open and the
- * page opened again draw the same log, so closing it loses nothing; what is being typed into a card is kept as it is
- * typed.
+ * It is drawn from the conversation's log: the cards a person fills and sends, and the steps taken with them; beside
+ * them, everything known of the brand so far, with where each value came from. The page that was open and the page
+ * opened again draw the same log, so closing it loses nothing; what is being typed into a card is kept as it is typed.
+ *
+ * Every piece here is the interface system's (components/ui). This file only says which pieces, in which order.
  */
 
 type Values = Record<string, BrandOnboardingSheetValueV1>;
 type Issue = { key: string; issue: string };
 type Answer = { conversation: BrandOnboardingConversationV1; events: BrandOnboardingEventV1[]; form_already_sent?: boolean };
+type Act = (action: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; code: string; issues: Issue[] }>;
 const industryOptions = INDUSTRY_OPTIONS.map(industry => ({ value: industry, label: industry, keywords: INDUSTRY_SEARCH_ALIASES.get(industry) ?? [] }));
 const fieldOf = (key: string) => ONBOARDING_BRAND_FIELDS.find(field => field.key === key) ?? null;
 const asList = (value: unknown) => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 const asText = (value: unknown) => (typeof value === "string" ? value : "");
 const filled = (value: unknown) => (Array.isArray(value) ? value.length > 0 : typeof value === "string" ? value.trim() !== "" : typeof value === "boolean");
 const newKey = () => (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
+/** What is known of a brand beyond who it is: every field of it is optional, and is offered rather than shown. */
+const optional = (field: OnboardingField) => field.step === "research";
+const wide = (field: OnboardingField) => ["long_text", "list", "countries"].includes(field.kind) || ["industry", "industry_sub"].includes(field.key);
+const STEP_STATES: Record<string, UiStepState> = { started: "working", progress: "working", completed: "done", failed: "failed", unknown: "failed", paused: "paused" };
 
 export function OnboardingConversation({ initial, organizationNames = [], classicHref }: {
   initial: { conversation: BrandOnboardingConversationV1; events: BrandOnboardingEventV1[] };
@@ -52,7 +60,7 @@ export function OnboardingConversation({ initial, organizationNames = [], classi
   }, []);
 
   /** Sends a person's action. The answer is the conversation as it stands and what this request wrote. */
-  const act = useCallback(async (action: Record<string, unknown>): Promise<{ ok: true } | { ok: false; code: string; issues: Issue[] }> => {
+  const act: Act = useCallback(async (action) => {
     setFailure(null);
     try {
       const response = await fetch(`${base}/actions`, { method: "POST", headers: { "content-type": "application/json", "Idempotency-Key": newKey() }, body: JSON.stringify(action) });
@@ -81,73 +89,74 @@ export function OnboardingConversation({ initial, organizationNames = [], classi
     if (response?.ok && body?.data) setConversation(body.data); else setFailure(body?.error ?? "network");
   };
   const error = (code: string) => (t.has(`Onboarding.errors.${code}`) ? t(`Onboarding.errors.${code}`) : t("Onboarding.errors.generic"));
-
   const known = Object.values(conversation.sheet).filter(entry => filled(entry.value)).length;
-  return <div className={`onboarding onboarding--${panel}`}>
-    <div className="onboarding__tabs" role="tablist" aria-label={t("Onboarding.panels")}>
-      <button type="button" role="tab" id="onboarding-tab-chat" aria-controls="onboarding-panel-chat" aria-selected={panel === "chat"} onClick={() => setPanel("chat")}>{t("Onboarding.chatLabel")}</button>
-      <button type="button" role="tab" id="onboarding-tab-sheet" aria-controls="onboarding-panel-sheet" aria-selected={panel === "sheet"} onClick={() => setPanel("sheet")}>
-        {t("Onboarding.sheet.title")}{known ? <span className="onboarding__count">{known}</span> : null}</button>
-    </div>
-    <section className="onboarding__chat" id="onboarding-panel-chat" aria-label={t("Onboarding.chatLabel")}>
-      <p className="onboarding__message onboarding__message--agent">{t("Onboarding.intro")}</p>
-      {view.items.map(item => item.type === "form"
-        ? item.state === "pending" && !closed
-          ? <FormCard key={item.form_id} act={act} base={base} conversation={conversation} form={item} organizationNames={organizationNames} />
-          : <SentCard key={item.form_id} form={item} sheet={conversation.sheet} />
-        : item.type === "step" ? <StepCard key={item.step_id} step={item} />
-        : item.type === "message" ? <p key={item.seq} className={`onboarding__message onboarding__message--${item.author === "person" ? "person" : "agent"}`}>{item.text}</p>
-        : null)}
-      {created && !pending ? <section className="onboarding__card onboarding__card--ready" aria-label={t("Onboarding.ready.title")}>
-        <h3>{t("Onboarding.ready.title")}</h3>
-        <p>{t(closed ? "Onboarding.ready.finished" : "Onboarding.ready.body")}</p>
-        <div className="onboarding__links">
-          <Link className="admin-button admin-button--primary" href={appBrandPath(created.slug, "brand-context")} prefetch={false}>{t("Onboarding.ready.context")}<ArrowRight aria-hidden size={14} /></Link>
-          <Link className="admin-button" href={appBrandPath(created.slug, "sources")} prefetch={false}>{t("Onboarding.ready.sources")}</Link>
-          <Link className="admin-button" href={appBrandPath(created.slug, "briefs")} prefetch={false}>{t("Onboarding.ready.briefs")}</Link>
-          {!closed ? <button className="admin-button" type="button" onClick={() => void finish()}>{t("Onboarding.ready.finish")}</button> : null}
-        </div>
-      </section> : null}
-      {failure ? <p className="team-msg team-msg--error" role="alert">{error(failure)}</p> : null}
-      {!created && !closed ? <p className="onboarding__aside"><Link href={classicHref} prefetch={false}>{t("Onboarding.classic")}</Link></p> : null}
-    </section>
-    <Sheet act={act} conversation={conversation} created={created} editable={!closed && !created} pendingFields={view.items.flatMap(item => item.type === "form" && item.state === "pending" ? item.fields : [])}
-      organizationNames={organizationNames} />
+  const stepTitle = (step: OnboardingStepItem) => step.brand && step.state === "completed" ? t("Onboarding.steps.create_brand.completed", { name: step.brand.name })
+    : t.has(`Onboarding.steps.${step.tool}.${step.state}`) ? t(`Onboarding.steps.${step.tool}.${step.state}`) : t(`Onboarding.stepStates.${step.state in STEP_STATES ? step.state : "progress"}`);
+
+  const chat = <UiStack as="section" label={t("Onboarding.chatLabel")}>
+    <UiMessage author="agent">{t("Onboarding.intro")}</UiMessage>
+    {view.items.map(item => item.type === "form"
+      ? item.state === "pending" && !closed
+        ? <FormCard key={item.form_id} act={act} base={base} conversation={conversation} form={item} organizationNames={organizationNames} />
+        : <SentCard key={item.form_id} form={item} sheet={conversation.sheet} />
+      : item.type === "step" ? <UiStep key={item.step_id} state={STEP_STATES[item.state] ?? "working"} title={stepTitle(item)} notes={item.notes} />
+      : item.type === "message" ? <UiMessage key={item.seq} author={item.author === "person" ? "person" : "agent"}>{item.text}</UiMessage>
+      : null)}
+    {created && !pending ? <UiSheet label={t("Onboarding.ready.title")}>
+      <UiSection title={t("Onboarding.ready.title")} description={t(closed ? "Onboarding.ready.finished" : "Onboarding.ready.body")}>
+        <UiChipRow>
+          <UiLinkButton variant="primary" href={appBrandPath(created.slug, "brand-context")} iconAfter="arrow-right">{t("Onboarding.ready.context")}</UiLinkButton>
+          <UiLinkButton href={appBrandPath(created.slug, "sources")}>{t("Onboarding.ready.sources")}</UiLinkButton>
+          <UiLinkButton href={appBrandPath(created.slug, "briefs")}>{t("Onboarding.ready.briefs")}</UiLinkButton>
+          {!closed ? <UiButton variant="quiet" onClick={() => void finish()}>{t("Onboarding.ready.finish")}</UiButton> : null}
+        </UiChipRow>
+      </UiSection>
+    </UiSheet> : null}
+    {failure ? <UiNotice tone="error">{error(failure)}</UiNotice> : null}
+    {!created && !closed ? <UiChipRow><UiLinkButton variant="quiet" href={classicHref}>{t("Onboarding.classic")}</UiLinkButton></UiChipRow> : null}
+  </UiStack>;
+
+  return <div className="ui-scope">
+    <UiSplit shown={panel === "chat" ? "main" : "aside"} mainId="onboarding-panel-chat" asideId="onboarding-panel-sheet" main={chat}
+      aside={<Sheet act={act} conversation={conversation} created={created} editable={!closed && !created} organizationNames={organizationNames}
+        pendingFields={view.items.flatMap(item => item.type === "form" && item.state === "pending" ? item.fields : [])} />}
+      tabs={<UiTabs dock label={t("Onboarding.panels")} value={panel} onChange={setPanel} items={[
+        { id: "chat", label: t("Onboarding.chatLabel"), panelId: "onboarding-panel-chat" },
+        { id: "sheet", label: t("Onboarding.sheet.title"), panelId: "onboarding-panel-sheet", count: known }]} />} />
   </div>;
 }
 
-/** One field of the catalog as a person fills it: the widgets the creation form already uses. */
-function FieldInput({ field, value, values, onChange, organizationNames, disabled }: {
+/** One field of the catalog as a person fills it. */
+function FieldInput({ field, value, values, onChange, organizationNames, disabled, error }: {
   field: OnboardingField; value: BrandOnboardingSheetValueV1 | undefined; values: Values; onChange: (value: BrandOnboardingSheetValueV1) => void;
-  organizationNames: readonly string[]; disabled: boolean;
+  organizationNames: readonly string[]; disabled: boolean; error?: string | null;
 }) {
   const t = useTranslations();
+  const id = useId();
   const label = t(field.label), name = `onboarding-${field.key}`;
-  if (field.key === "countries") return <TokenCatalogField label={label} name={name} options={COUNTRY_OPTIONS} placeholder={t("BrandOs.form.countryPlaceholder")} values={asList(value)} onChange={onChange} disabled={disabled} />;
-  if (field.key === "industry") return <CatalogCombobox label={label} name={name} options={industryOptions} placeholder={t("BrandOs.form.industryPlaceholder")} value={asText(value)} onChange={onChange} disabled={disabled} />;
-  if (field.key === "industry_sub") {
-    const industry = asText(values.industry);
-    return <TokenCatalogField allowCustom label={label} name={name} options={subindustriesForIndustry(industry).map(item => ({ value: item, label: item }))}
-      placeholder={t("BrandOs.form.subindustryPlaceholder")} values={asList(value)} onChange={onChange} disabled={disabled || !industry.trim()} disabledHint={t("BrandOs.form.subindustryDisabled")} />;
-  }
-  if (field.key === "organization_name") return <CatalogCombobox label={label} name={name} options={organizationNames.map(item => ({ value: item, label: item }))}
-    placeholder={t("Onboarding.organizationPlaceholder")} value={asText(value)} onChange={onChange} disabled={disabled} />;
-  if (field.kind === "timezone") return <WorkspaceTimezoneField value={asText(value)} onChange={onChange} surface="study" disabled={disabled} name={name} />;
-  if (field.kind === "list") return <TokenInputField label={label} name={name} placeholder={t(field.key === "competitors" ? "BrandOs.form.competitorsPlaceholder" : "BrandOs.form.aliasesPlaceholder")}
-    values={asList(value)} onChange={onChange} />;
-  if (field.kind === "long_text") return <label className="new-study-field new-study-field--wide"><span>{label}</span>
-    <textarea className="new-study-textarea onboarding__textarea" name={name} rows={4} maxLength={field.max} value={asText(value)} disabled={disabled}
-      onChange={event => onChange(event.target.value)} /></label>;
-  return <label className="new-study-field"><span>{label}</span>
-    <input className="filter-input new-study-input" name={name} maxLength={field.max} value={asText(value)} disabled={disabled}
-      placeholder={field.key === "slug" ? t("BrandOs.form.slugPlaceholder") : undefined} onChange={event => onChange(event.target.value)} /></label>;
+  // Lists, catalogs and the clock are still the creation form's own controls, which bring their label with them;
+  // they become pieces of the system next, and then this is one branch.
+  const legacy = field.key === "countries" ? <TokenCatalogField label={label} name={name} options={COUNTRY_OPTIONS} placeholder={t("BrandOs.form.countryPlaceholder")} values={asList(value)} onChange={onChange} disabled={disabled} />
+    : field.key === "industry" ? <CatalogCombobox label={label} name={name} options={industryOptions} placeholder={t("BrandOs.form.industryPlaceholder")} value={asText(value)} onChange={onChange} disabled={disabled} />
+    : field.key === "industry_sub" ? <TokenCatalogField allowCustom label={label} name={name} options={subindustriesForIndustry(asText(values.industry)).map(item => ({ value: item, label: item }))}
+        placeholder={t("BrandOs.form.subindustryPlaceholder")} values={asList(value)} onChange={onChange} disabled={disabled || !asText(values.industry).trim()} disabledHint={t("BrandOs.form.subindustryDisabled")} />
+    : field.key === "organization_name" ? <CatalogCombobox label={label} name={name} options={organizationNames.map(item => ({ value: item, label: item }))}
+        placeholder={t("Onboarding.organizationPlaceholder")} value={asText(value)} onChange={onChange} disabled={disabled} />
+    : field.kind === "timezone" ? <WorkspaceTimezoneField value={asText(value)} onChange={onChange} surface="study" disabled={disabled} name={name} />
+    : field.kind === "list" ? <TokenInputField label={label} name={name} placeholder={t(field.key === "competitors" ? "BrandOs.form.competitorsPlaceholder" : "BrandOs.form.aliasesPlaceholder")} values={asList(value)} onChange={onChange} />
+    : null;
+  if (legacy) return <UiStack gap={2}>{legacy}{error ? <UiNotice tone="error">{error}</UiNotice> : null}</UiStack>;
+  // A slug nobody writes is taken from the name, so it is not asked for as if it were missing.
+  return <UiField label={label} htmlFor={id} error={error} required={field.required && field.key !== "slug"}>
+    {field.kind === "long_text"
+      ? <UiTextArea id={id} name={name} value={asText(value)} onChange={onChange} maxLength={field.max} disabled={disabled} invalid={Boolean(error)} />
+      : <UiTextInput id={id} name={name} value={asText(value)} onChange={onChange} maxLength={field.max} disabled={disabled} invalid={Boolean(error)}
+          placeholder={field.key === "slug" ? t("BrandOs.form.slugPlaceholder") : undefined} />}
+  </UiField>;
 }
 
 /** A card the conversation asked for and nobody sent yet. What is typed into it is kept as it is typed. */
-function FormCard({ act, base, conversation, form, organizationNames }: {
-  act: (action: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; code: string; issues: Issue[] }>;
-  base: string; conversation: BrandOnboardingConversationV1; form: OnboardingFormItem; organizationNames: readonly string[];
-}) {
+function FormCard({ act, base, conversation, form, organizationNames }: { act: Act; base: string; conversation: BrandOnboardingConversationV1; form: OnboardingFormItem; organizationNames: readonly string[] }) {
   const t = useTranslations();
   // The fields this page knows how to draw. Choosing an organization that exists is offered inside its name's field.
   const fields = useMemo(() => form.fields.flatMap(key => { const field = fieldOf(key); return field && field.kind !== "organization" ? [field] : []; }), [form.fields]);
@@ -155,6 +164,8 @@ function FormCard({ act, base, conversation, form, organizationNames }: {
     const typed = conversation.form_drafts[form.form_id] ?? {};
     return Object.fromEntries(fields.map(field => [field.key, (field.key in typed ? typed[field.key] : conversation.sheet[field.key]?.value ?? null) as BrandOnboardingSheetValueV1]));
   });
+  // An optional field is offered as a chip; it is open once a person asks for it, or when it already has something.
+  const [opened, setOpened] = useState<string[]>(() => fields.filter(field => optional(field) && filled(values[field.key])).map(field => field.key));
   const [issues, setIssues] = useState<Issue[]>([]);
   const [busy, setBusy] = useState(false);
   const saved = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -178,23 +189,23 @@ function FormCard({ act, base, conversation, form, organizationNames }: {
     setBusy(true);
     const result = await act({ type: "form", form_id: form.form_id, values });
     setBusy(false);
-    if (!result.ok) setIssues(result.issues);
+    if (!result.ok) { setIssues(result.issues); setOpened(current => [...new Set([...current, ...result.issues.map(issue => issue.key)])]); }
   };
-  const worded = (issue: Issue) => { const field = fieldOf(issue.key);
-    return `${field ? t(field.label) : issue.key}: ${t.has(`Onboarding.issues.${issue.issue}`) ? t(`Onboarding.issues.${issue.issue}`) : t("Onboarding.issues.invalid")}`; };
+  const said = (issue: Issue) => (t.has(`Onboarding.issues.${issue.issue}`) ? t(`Onboarding.issues.${issue.issue}`) : t("Onboarding.issues.invalid"));
   const known = t.has(`Onboarding.forms.${form.form_id}.title`) ? form.form_id : "other";
+  const shown = fields.filter(field => !optional(field) || opened.includes(field.key)), offered = fields.filter(field => optional(field) && !opened.includes(field.key));
+  const input = (field: OnboardingField) => <FieldInput field={field} value={values[field.key]} values={values} onChange={value => change(field.key, value)} organizationNames={organizationNames} disabled={busy}
+    error={issues.filter(issue => issue.key === field.key).map(said)[0] ?? null} />;
 
-  return <form className="onboarding__card onboarding__card--form" onSubmit={send} aria-busy={busy} aria-label={t(`Onboarding.forms.${known}.title`)}>
-    <header><h3>{t(`Onboarding.forms.${known}.title`)}</h3><p>{t(`Onboarding.forms.${known}.body`)}</p></header>
-    <div className="onboarding__fields">
-      {fields.map(field => <div key={field.key} className={`onboarding__field${["long_text", "list", "countries"].includes(field.kind) || ["industry", "industry_sub"].includes(field.key) ? " onboarding__field--wide" : ""}`}>
-        <FieldInput field={field} value={values[field.key]} values={values} onChange={value => change(field.key, value)} organizationNames={organizationNames} disabled={busy} />
-        {issues.filter(issue => issue.key === field.key).map(issue => <small key={issue.issue} className="new-study-field-error" role="alert">{worded(issue)}</small>)}
-      </div>)}
-    </div>
-    {issues.filter(issue => !fields.some(field => field.key === issue.key)).map(issue => <p key={`${issue.key}:${issue.issue}`} className="team-msg team-msg--error" role="alert">{worded(issue)}</p>)}
-    <footer><button className="admin-button admin-button--primary" type="submit" disabled={busy}>
-      {t(busy ? `Onboarding.forms.${known}.sending` : `Onboarding.forms.${known}.submit`)}</button></footer>
+  return <form onSubmit={send} aria-busy={busy} aria-label={t(`Onboarding.forms.${known}.title`)}>
+    <UiSheet as="div">
+      <UiSection title={t(`Onboarding.forms.${known}.title`)} description={t(`Onboarding.forms.${known}.body`)}>
+        {shown.length ? <UiFormGrid>{shown.map(field => wide(field) ? <UiFormGridWide key={field.key}>{input(field)}</UiFormGridWide> : <div key={field.key}>{input(field)}</div>)}</UiFormGrid> : null}
+        {offered.length ? <UiChipRow>{offered.map(field => <UiAddChip key={field.key} label={t(field.label)} disabled={busy} onOpen={() => setOpened(current => [...current, field.key])} />)}</UiChipRow> : null}
+        {issues.filter(issue => !fields.some(field => field.key === issue.key)).map(issue => <UiNotice key={`${issue.key}:${issue.issue}`} tone="error">{said(issue)}</UiNotice>)}
+        <UiButton variant="primary" type="submit" block busy={busy}>{t(busy ? `Onboarding.forms.${known}.sending` : `Onboarding.forms.${known}.submit`)}</UiButton>
+      </UiSection>
+    </UiSheet>
   </form>;
 }
 
@@ -202,40 +213,20 @@ function FormCard({ act, base, conversation, form, organizationNames }: {
 function SentCard({ form, sheet }: { form: OnboardingFormItem; sheet: BrandOnboardingConversationV1["sheet"] }) {
   const t = useTranslations();
   const known = t.has(`Onboarding.forms.${form.form_id}.title`) ? form.form_id : "other";
-  const count = form.fields.filter(key => filled(sheet[key]?.value)).length;
-  return <section className="onboarding__card onboarding__card--sent" aria-label={t(`Onboarding.forms.${known}.title`)}>
-    <CheckCircle aria-hidden size={16} weight="fill" /><strong>{t(`Onboarding.forms.${known}.title`)}</strong>
-    <span>{t("Onboarding.sent", { count })}</span>
-  </section>;
-}
-
-/** A step of the journey, with its state. */
-function StepCard({ step }: { step: OnboardingStepItem }) {
-  const t = useTranslations();
-  const failed = step.state === "failed" || step.state === "unknown";
-  const title = step.brand && step.state === "completed" ? t("Onboarding.steps.create_brand.completed", { name: step.brand.name })
-    : t.has(`Onboarding.steps.${step.tool}.${step.state}`) ? t(`Onboarding.steps.${step.tool}.${step.state}`) : t(`Onboarding.stepStates.${["started", "progress", "completed", "failed", "unknown", "paused"].includes(step.state) ? step.state : "progress"}`);
-  return <section className={`onboarding__card onboarding__card--step onboarding__card--${failed ? "failed" : step.state === "completed" ? "done" : "working"}`} role="status">
-    {failed ? <WarningCircle aria-hidden size={16} weight="fill" /> : step.state === "completed" ? <CheckCircle aria-hidden size={16} weight="fill" /> : <span className="onboarding__spinner" aria-hidden />}
-    <strong>{title}</strong>
-    {step.notes.length ? <ul>{step.notes.map((note, index) => <li key={index}>{note}</li>)}</ul> : null}
-  </section>;
+  return <UiStep state="done" title={t(`Onboarding.forms.${known}.title`)} detail={t("Onboarding.sent", { count: form.fields.filter(key => filled(sheet[key]?.value)).length })} />;
 }
 
 /** The brand's sheet: everything known of it so far, and where each value came from. */
 function Sheet({ act, conversation, created, editable, pendingFields, organizationNames }: {
-  act: (action: Record<string, unknown>) => Promise<{ ok: true } | { ok: false; code: string; issues: Issue[] }>;
-  conversation: BrandOnboardingConversationV1; created: { slug: string } | null; editable: boolean; pendingFields: readonly string[]; organizationNames: readonly string[];
+  act: Act; conversation: BrandOnboardingConversationV1; created: { slug: string } | null; editable: boolean; pendingFields: readonly string[]; organizationNames: readonly string[];
 }) {
   const t = useTranslations();
   const [editing, setEditing] = useState<{ key: string; value: BrandOnboardingSheetValueV1 } | null>(null);
   const [issue, setIssue] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // The quote or the address a value was read from, shown under it when its source is tapped: a finger has no hover.
-  const [proof, setProof] = useState<string | null>(null);
   const values = useMemo(() => Object.fromEntries(Object.entries(conversation.sheet).map(([key, entry]) => [key, entry.value])) as Values, [conversation.sheet]);
-  const shown = (field: OnboardingField, value: BrandOnboardingSheetValueV1 | undefined) => !filled(value) ? t("Onboarding.sheet.empty")
-    : field.key === "countries" ? asList(value).map(code => COUNTRY_OPTIONS.find(option => option.value === code)?.label ?? code).join(", ")
+  const shown = (field: OnboardingField, value: BrandOnboardingSheetValueV1 | undefined) =>
+    field.key === "countries" ? asList(value).map(code => COUNTRY_OPTIONS.find(option => option.value === code)?.label ?? code).join(", ")
     : Array.isArray(value) ? value.join(", ") : typeof value === "boolean" ? t(value ? "Onboarding.sheet.yes" : "Onboarding.sheet.no")
     // A clock is written as its place is read.
     : field.kind === "timezone" ? String(value).replace(/_/gu, " ") : String(value);
@@ -249,41 +240,31 @@ function Sheet({ act, conversation, created, editable, pendingFields, organizati
   const groups = [["identity", ONBOARDING_BRAND_FIELDS.filter(field => field.step === "identity" && field.kind !== "organization")],
     ["context", ONBOARDING_BRAND_FIELDS.filter(field => field.step === "research")]] as const;
 
-  return <aside className="onboarding__sheet" id="onboarding-panel-sheet" aria-label={t("Onboarding.sheet.title")}>
-    <header><h2>{t("Onboarding.sheet.title")}</h2><p>{t(created ? "Onboarding.sheet.readOnly" : "Onboarding.sheet.body")}</p>
-      {created ? <Link href={appBrandPath(created.slug, "brand-context")} prefetch={false}>{t("Onboarding.sheet.openContext")}</Link> : null}</header>
-    {groups.map(([group, fields]) => <section key={group} className="onboarding__group">
-      <h3>{t(`Onboarding.sheet.groups.${group}`)}</h3>
-      <dl>{fields.map(field => {
-        const entry = conversation.sheet[field.key];
-        const open = editing?.key === field.key;
+  return <UiSheet as="aside" label={t("Onboarding.sheet.title")}>
+    <UiSection title={t("Onboarding.sheet.title")} description={t(created ? "Onboarding.sheet.readOnly" : "Onboarding.sheet.body")}
+      actions={created ? <UiLinkButton variant="quiet" href={appBrandPath(created.slug, "brand-context")}>{t("Onboarding.sheet.openContext")}</UiLinkButton> : undefined} />
+    {groups.map(([group, fields]) => <UiSection key={group} title={t(`Onboarding.sheet.groups.${group}`)}>
+      <UiProperties>{fields.map(field => {
+        const entry = conversation.sheet[field.key], label = t(field.label);
         // A field waiting in a card is being typed there; it comes to the sheet when the card is sent.
         const waiting = pendingFields.includes(field.key);
-        return <div key={field.key} className={`onboarding__row${open ? " onboarding__row--open" : ""}`}>
-          <dt>{t(field.label)}</dt>
-          {open ? <dd>
-            <FieldInput field={field} value={editing.value} values={{ ...values, [field.key]: editing.value }} onChange={value => setEditing({ key: field.key, value })} organizationNames={organizationNames} disabled={busy} />
-            {issue ? <small className="new-study-field-error" role="alert">{t.has(`Onboarding.issues.${issue}`) ? t(`Onboarding.issues.${issue}`) : t("Onboarding.issues.invalid")}</small> : null}
-            <span className="onboarding__row-actions">
-              <button className="admin-button admin-button--primary" type="button" disabled={busy} onClick={() => void save()}>{t("Onboarding.sheet.save")}</button>
-              <button className="admin-button" type="button" disabled={busy} onClick={() => { setEditing(null); setIssue(null); }}>{t("Onboarding.sheet.cancel")}</button>
-            </span>
-          </dd> : <dd>
-            <span className="onboarding__shown">
-              {/* A slug nobody wrote was taken from the name when the brand was created: the sheet shows the one it has. */}
-              {field.key === "slug" && created && !filled(entry?.value) ? <span className="onboarding__value">{created.slug}</span>
-                : <span className={`onboarding__value${filled(entry?.value) ? "" : " onboarding__value--empty"}`}>{waiting && !entry ? t("Onboarding.sheet.inCard") : shown(field, entry?.value)}</span>}
-              {entry && filled(entry.value) ? (entry.evidence?.quote ?? entry.evidence?.url)
-                ? <button type="button" className={`onboarding__source onboarding__source--${entry.source}`} aria-expanded={proof === field.key}
-                    onClick={() => setProof(current => current === field.key ? null : field.key)}>{t(`Onboarding.sources.${entry.source}`)}</button>
-                : <span className={`onboarding__source onboarding__source--${entry.source}`}>{t(`Onboarding.sources.${entry.source}`)}</span> : null}
-              {proof === field.key && entry?.evidence ? <q className="onboarding__proof">{entry.evidence.quote ?? entry.evidence.url}</q> : null}
-            </span>
-            {editable && !waiting ? <button className="onboarding__edit" type="button" aria-label={t("Onboarding.sheet.edit", { field: t(field.label) })}
-              onClick={() => { setIssue(null); setEditing({ key: field.key, value: entry?.value ?? null }); }}><PencilSimple aria-hidden size={13} /></button> : null}
-          </dd>}
-        </div>;
-      })}</dl>
-    </section>)}
-  </aside>;
+        if (editing?.key === field.key) return <UiProperty key={field.key} label={label} editing>
+          <FieldInput field={field} value={editing.value} values={{ ...values, [field.key]: editing.value }} onChange={value => setEditing({ key: field.key, value })} organizationNames={organizationNames} disabled={busy}
+            error={issue ? (t.has(`Onboarding.issues.${issue}`) ? t(`Onboarding.issues.${issue}`) : t("Onboarding.issues.invalid")) : null} />
+          <UiChipRow>
+            <UiButton variant="primary" busy={busy} onClick={() => void save()}>{t("Onboarding.sheet.save")}</UiButton>
+            <UiButton disabled={busy} onClick={() => { setEditing(null); setIssue(null); }}>{t("Onboarding.sheet.cancel")}</UiButton>
+          </UiChipRow>
+        </UiProperty>;
+        // A slug nobody wrote was taken from the name when the brand was created: the sheet shows the one it has.
+        const derived = field.key === "slug" && created && !filled(entry?.value) ? created.slug : null;
+        const empty = !derived && !filled(entry?.value);
+        return <UiProperty key={field.key} label={label} empty={empty}
+          action={editable && !waiting ? <UiIconButton icon="edit" label={t("Onboarding.sheet.edit", { field: label })} onClick={() => { setIssue(null); setEditing({ key: field.key, value: entry?.value ?? null }); }} /> : undefined}>
+          {derived ?? (empty ? t(waiting && !entry ? "Onboarding.sheet.inCard" : "Onboarding.sheet.empty") : shown(field, entry?.value))}
+          {entry && filled(entry.value) ? <UiTag tone={entry.source === "person" ? "neutral" : "finding"} evidence={entry.evidence?.quote ?? entry.evidence?.url}>{t(`Onboarding.sources.${entry.source}`)}</UiTag> : null}
+        </UiProperty>;
+      })}</UiProperties>
+    </UiSection>)}
+  </UiSheet>;
 }

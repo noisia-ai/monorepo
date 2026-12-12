@@ -204,7 +204,7 @@
 .ui-input__control {
   flex: 1;
   min-width: 0;
-  padding: var(--ui-space-2) 0;
+  padding: var(--ui-space-1) 0;
   border: 0;
   outline: 0;
   background: transparent;
@@ -568,6 +568,42 @@
 .ui-notice--warning { background: var(--ui-color-warning-soft); color: var(--ui-color-warning); }
 .ui-notice--error { background: var(--ui-color-danger-soft); color: var(--ui-color-danger); }
 
+/* ── Layout pieces: a screen places its pieces with these, and writes no CSS of its own ── */
+.ui-stack {
+  display: grid;
+  min-width: 0;
+}
+
+.ui-stack--2 { gap: var(--ui-space-2); }
+.ui-stack--3 { gap: var(--ui-space-3); }
+.ui-stack--4 { gap: var(--ui-space-4); }
+.ui-stack--5 { gap: var(--ui-space-5); }
+.ui-stack--narrow { max-width: 720px; }
+
+.ui-form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-space-4);
+}
+
+.ui-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-space-4);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.ui-split__main,
+.ui-split__aside {
+  min-width: 0;
+}
+
+/* One panel at a time on a phone. */
+.ui-split--main > .ui-split__aside,
+.ui-split--aside > .ui-split__main {
+  display: none;
+}
+
 /* ── A wide screen adds: denser type in fields, names beside values, tabs in place ── */
 @media (min-width: 980px) {
   .ui-input__control {
@@ -587,6 +623,43 @@
 
   .ui-property--editing {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ui-form-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ui-form-grid__wide {
+    grid-column: 1 / -1;
+  }
+
+  .ui-split {
+    grid-template-columns: minmax(0, 1.45fr) minmax(280px, 0.8fr);
+    gap: var(--ui-space-5);
+    align-items: start;
+  }
+
+  .ui-split--main > .ui-split__aside,
+  .ui-split--aside > .ui-split__main {
+    display: block;
+  }
+
+  .ui-split__aside {
+    position: sticky;
+    top: var(--ui-space-3);
+    max-height: calc(100vh - var(--ui-space-5));
+    overflow-y: auto;
+  }
+
+  /* The action that spans a card on a phone takes its own width here, at the card's end. */
+  .ui-button--block {
+    width: auto;
+    justify-self: end;
+  }
+
+  /* Both panels are in view: there is nothing to switch between. */
+  .ui-split > .ui-tabs {
+    display: none;
   }
 
   .ui-tabs--dock {

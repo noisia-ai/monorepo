@@ -6286,7 +6286,7 @@
         "identity": "Identity",
         "context": "Context"
       },
-      "empty": "—",
+      "empty": "Not filled",
       "inCard": "In the card",
       "yes": "Yes",
       "no": "No",
@@ -6405,6 +6405,10 @@
       "notice": {
         "name": "Notice",
         "use": "Something a person should know."
+      },
+      "layout": {
+        "name": "Layout",
+        "use": "How a screen places its pieces: a stack, a form grid, and two panels that become one at a time on a phone. A screen writes no CSS of its own."
       },
       "icon": {
         "name": "Icon",
