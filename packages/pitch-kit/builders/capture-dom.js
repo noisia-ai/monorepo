@@ -92,6 +92,26 @@
           sides, radius: rad, op, rot: rotation(cs), cls: (e.getAttribute('class') || e.tagName).slice(0, 40) });
       };
 
+      // An absolutely positioned ::before/::after with a fill or a border is a mark of its own (the
+      // .rband estimate and its band are drawn this way). Its box comes from its used offsets,
+      // measured from the element's padding box, which is its containing block when it is positioned.
+      const pseudo = (e, cs, r, op) => {
+        if (cs.position === 'static') return;
+        for (const which of ['::before', '::after']) {
+          const ps = getComputedStyle(e, which);
+          if (!ps.content || ps.content === 'none' || ps.display === 'none' || !visible(ps)) continue;
+          if (ps.position !== 'absolute') continue;
+          const w = px(ps.width), h = px(ps.height);
+          if (w < 0.5 || h < 0.5) continue;
+          const pl = r.left + px(cs.borderLeftWidth) * k, pt = r.top + px(cs.borderTopWidth) * k;
+          const pw = r.width - (px(cs.borderLeftWidth) + px(cs.borderRightWidth)) * k;
+          const ph = r.height - (px(cs.borderTopWidth) + px(cs.borderBottomWidth)) * k;
+          const x = ps.left !== 'auto' ? pl + px(ps.left) * k : pl + pw - (px(ps.right) + w) * k;
+          const y = ps.top !== 'auto' ? pt + px(ps.top) * k : pt + ph - (px(ps.bottom) + h) * k;
+          box(e, ps, { left: x, top: y, width: w * k, height: h * k }, op * (+ps.opacity));
+        }
+      };
+
       const textRuns = (e, op) => {
         // Runs of e's inline content. Stops at children that are not inline (they are walked on their own).
         const runs = [], nodes = [], later = [];
@@ -127,7 +147,9 @@
             }
           }
         };
-        walk(e, null);
+        // the element itself may be the link (a .qcta walked on its own), or sit inside one
+        const a0 = e.closest('a[href]');
+        walk(e, a0 && /^https?:/.test(a0.getAttribute('href') || '') ? a0.href : null);
         return { runs, nodes, later };
       };
 
@@ -244,12 +266,15 @@
           const r = e.getBoundingClientRect();
           if (r.width >= 1 && r.height >= 1)
             items.push({ t: 'img', ...R(r), src: e.currentSrc || e.src, fit: cs.objectFit, pos: cs.objectPosition,
-              nw: e.naturalWidth, nh: e.naturalHeight, op, alt: e.alt || '', svgsrc: /\.svg(\?|$)|^data:image\/svg/i.test(e.currentSrc || e.src) });
+              nw: e.naturalWidth, nh: e.naturalHeight, op, alt: e.alt || '', filter: cs.filter && cs.filter !== 'none' ? cs.filter : null, svgsrc: /\.svg(\?|$)|^data:image\/svg/i.test(e.currentSrc || e.src) });
           return;
         }
         if (tag === 'script' || tag === 'style' || tag === 'template') return;
         const r = e.getBoundingClientRect();
-        if (!hidden && cs.display !== 'contents' && r.width >= 0.5 && r.height >= 0.5 && e !== root) box(e, cs, r, op);
+        if (!hidden && cs.display !== 'contents' && r.width >= 0.5 && r.height >= 0.5 && e !== root) {
+          box(e, cs, r, op);
+          pseudo(e, cs, r, op);
+        }
         if (!hidden && isTextContainer(e)) {
           const { runs, nodes, later } = textRuns(e, op);
           if (nodes.length) {

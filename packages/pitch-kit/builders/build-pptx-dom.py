@@ -233,9 +233,32 @@ def img_source(src, deck):
 _SVG_CACHE = {}
 
 
-def svg_png(src, w, h, deck, work):
+def css_filter(im, spec):
+    """Apply the CSS filter functions a deck uses on logos (invert, brightness, grayscale), in order.
+    A white mark on a dark slide is `brightness(0) invert(1)`; without this the PPTX shows it in its
+    original colours. Other functions are left out. Alpha is kept."""
+    if not spec:
+        return im
+    im = im.convert("RGBA")
+    rgb, a = im.convert("RGB"), im.getchannel("A")
+    for fn, arg in re.findall(r"([a-z-]+)\(([^)]*)\)", spec):
+        v = arg.strip()
+        v = float(v[:-1]) / 100 if v.endswith("%") else float(v or 1)
+        if fn == "invert":
+            rgb = rgb.point(lambda c, v=v: int(round(c * (1 - v) + (255 - c) * v)))
+        elif fn == "brightness":
+            rgb = rgb.point(lambda c, v=v: max(0, min(255, int(round(c * v)))))
+        elif fn == "grayscale":
+            g = rgb.convert("L").convert("RGB")
+            rgb = Image.blend(rgb, g, max(0.0, min(1.0, v)))
+    out = rgb.convert("RGBA")
+    out.putalpha(a)
+    return out
+
+
+def svg_png(src, w, h, deck, work, filt=None):
     """An SVG <img> to a transparent PNG with Chrome: drawn once at 800 px and cropped."""
-    key = (src, round(w / max(h, 0.1), 3))
+    key = (src, round(w / max(h, 0.1), 3), filt)
     if key in _SVG_CACHE:
         return _SVG_CACHE[key]
     work = os.path.abspath(work)
@@ -246,8 +269,9 @@ def svg_png(src, w, h, deck, work):
     H = W * h / max(w, 0.1)
     if H > 800:
         H, W = 800.0, 800.0 * w / max(h, 0.1)
+    fcss = ";filter:" + html.escape(filt) if filt else ""
     open(page, "w").write(f'<html><body style="margin:0;background:transparent">'
-                          f'<img src="{html.escape(src)}" style="display:block;width:{W}px;height:{H}px;object-fit:contain"></body></html>')
+                          f'<img src="{html.escape(src)}" style="display:block;width:{W}px;height:{H}px;object-fit:contain{fcss}"></body></html>')
     subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=1",
                     "--window-size=1000,1000", "--default-background-color=00000000",
                     "--allow-file-access-from-files", f"--screenshot={png}", "file://" + page],
@@ -262,7 +286,7 @@ def svg_png(src, w, h, deck, work):
 
 def add_img(s, it, deck, work=None):
     if it.get("svgsrc"):
-        png = svg_png(it["src"], it["w"], it["h"], deck, work or tempfile.mkdtemp())
+        png = svg_png(it["src"], it["w"], it["h"], deck, work or tempfile.mkdtemp(), it.get("filter"))
         if not png:
             return False
         pic = s.shapes.add_picture(png, E(it["x"]), E(it["y"]), E(it["w"]), E(it["h"]))
@@ -275,7 +299,12 @@ def add_img(s, it, deck, work=None):
         nw, nh = im.size
         if isinstance(srcf, io.BytesIO):
             srcf.seek(0)
-        if im.format not in ("PNG", "JPEG", "GIF", "BMP"):
+        if it.get("filter"):
+            buf = io.BytesIO()
+            css_filter(im, it["filter"]).save(buf, "PNG")
+            buf.seek(0)
+            srcf = buf
+        elif im.format not in ("PNG", "JPEG", "GIF", "BMP"):
             buf = io.BytesIO()
             im.convert("RGBA").save(buf, "PNG")
             buf.seek(0)

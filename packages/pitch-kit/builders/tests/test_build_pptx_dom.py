@@ -40,6 +40,26 @@ class Helpers(unittest.TestCase):
         self.assertEqual(bpd.E(1080), Emu(6858000))
 
 
+class Filters(unittest.TestCase):
+    def test_brightness_zero_then_invert_makes_a_white_mark(self):
+        from PIL import Image
+        im = Image.new("RGBA", (4, 4), (200, 30, 30, 255))
+        im.putpixel((0, 0), (0, 0, 0, 0))
+        out = bpd.css_filter(im, "brightness(0) invert(1)")
+        self.assertEqual(out.getpixel((1, 1)), (255, 255, 255, 255))
+        self.assertEqual(out.getpixel((0, 0))[3], 0)
+
+    def test_invert_and_brightness_in_order(self):
+        from PIL import Image
+        im = Image.new("RGB", (1, 1), (10, 10, 10))
+        self.assertEqual(bpd.css_filter(im, "invert(1) brightness(2)").getpixel((0, 0))[:3], (255, 255, 255))
+
+    def test_no_filter_returns_the_image(self):
+        from PIL import Image
+        im = Image.new("RGB", (1, 1), (10, 20, 30))
+        self.assertIs(bpd.css_filter(im, None), im)
+
+
 class Build(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()
@@ -98,6 +118,16 @@ class Build(unittest.TestCase):
         self.assertEqual(stats["line"], 1)
         self.assertEqual(stats["png"], 0)
         self.assertEqual(len(sh), 1)
+
+    def test_filtered_raster_logo_is_drawn_filtered(self):
+        from PIL import Image
+        logo = os.path.join(self.d.name, "logo.png")
+        Image.new("RGBA", (10, 10), (20, 40, 200, 255)).save(logo)
+        _, sh = self.shapes({"t": "img", "x": 0, "y": 0, "w": 10, "h": 10, "src": "logo.png", "op": 1,
+                             "filter": "brightness(0) invert(1)"})
+        from io import BytesIO
+        px = Image.open(BytesIO(sh[0].image.blob)).convert("RGBA").getpixel((5, 5))
+        self.assertEqual(px, (255, 255, 255, 255))
 
     def test_speaker_notes(self):
         bpd.build(capture(), self.index, self.out, {}, notes={"1": "say this"}, work=self.d.name)
