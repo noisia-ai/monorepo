@@ -296,9 +296,9 @@ datos. La compatibilidad mantiene:
 
 También siguen legacy Signal Pulse, Public Reporting, Review/generación TN y el Engine
 T&B corpus-scoped como adapter de ejecución. Fase 5 agrega un contrato workspace-native
-sin retirar ese rollback. Las rutas `/api/signal-v2/{outputId}` permanecen operativas
-sólo durante rollback/compatibilidad; los tres módulos workspace en governed usan
-`/api/data-os/signal/{workspaceId}`.
+para el workspace. Se retiraron las lecturas de menciones, facetas y monitoreo por
+informe. Se conserva `/api/signal-v2/{outputId}/monthly-insights`. Las tres lecturas
+del workspace usan `/api/data-os/signal/{workspaceId}`.
 
 ### 6.4 Evidencia manual local y rendimiento
 
