@@ -3008,12 +3008,12 @@ components:
       type: http
       scheme: bearer
       bearerFormat: API key
-      description: "Preferred auth header: `Authorization: Bearer <NOISIA_REPORTING_API_KEY>`."
+      description: "The configured key requires explicit report IDs or a single explicit wildcard. Missing or empty scopes are rejected with 401. Preferred auth header: `Authorization: Bearer <NOISIA_REPORTING_API_KEY>`."
     noisiaApiKey:
       type: apiKey
       in: header
       name: x-noisia-api-key
-      description: Fallback API key header.
+      description: Fallback API key header. The same explicit report scope is required.
     kindeSession:
       type: apiKey
       in: cookie

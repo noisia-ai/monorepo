@@ -1,19 +1,17 @@
-# Noisia Studio — Product Spec Package v2
+# Studio · índice de producto
 
-Paquete completo de definición de producto para Noisia Studio. Listo para entregar a Codex y arrancar desarrollo.
+## Punto de entrada
 
-**Fecha:** 20 mayo 2026
-**Versión:** 2.0 (decisiones técnicas firmadas + Codex-ready)
+Trabaja en develop y lee el [AGENTS raíz](../../AGENTS.md) y las [ramas](../BRANCHES.md). R18 lleva la experiencia y el alta de marca. R19 lleva motor, workers y datos. El auditor revisa e integra.
 
----
+- [78 · Mapa vivo](78_LIVE_CODE_MAP_2026-12.md) sitúa las rutas, imports y áreas pendientes.
+- [79 · Seguridad](79_SECURITY_AUTHZ_REVIEW_2026-12.md) documenta los permisos y la forma de las respuestas. Contrastar el estado actual de cada arreglo con su PR.
+- [80 · Producción](80_PRODUCTION_RESET_RUNBOOK.md) corresponde al plan de promover UAT y pausar la instalación anterior. No reemplazar main ni cambiar el sitio público.
+- El inventario de campos de Studio se entrega en #419. Las decisiones técnicas están en [ADR](../adr/) y los planes de trabajo en [PROMPT_LOOPING](PROMPT_LOOPING/).
 
-## Cómo entregarlo a Codex
+## Archivo de la especificación de mayo de 2026
 
-Mándale el ZIP `noisia_studio_product_spec.zip` y este mensaje:
-
-> Codex — paquete completo de Noisia Studio. Abre `00_README.md` y lee en orden. Las decisiones técnicas están firmadas (`06_TECHNICAL_DECISIONS.md`). Empieza por el setup (`09_DEV_SETUP_GUIDE.md`) y después la Fase 1 del roadmap (`01_PRODUCT_SPEC_MASTER.md` sección 10 + AC en `14_ACCEPTANCE_CRITERIA.md`). Regla transversal: cada función / módulo / decisión técnica nueva lleva un comentario `// TODO mejora-futura:` cuando hay shortcut MVP — ver `06_TECHNICAL_DECISIONS.md` sección 4.
-
----
+La estructura siguiente conserva la especificación inicial y sus prioridades de entonces. Para el producto actual empieza por los documentos anteriores.
 
 ## Orden de lectura
 
@@ -252,4 +250,4 @@ noisia_studio_product_spec/
 └── 62_SIGNAL_10C2_MULTISCOPE_PREREGISTRATION.md
 ```
 
-Este índice es un paquete vivo; el canon vigente incluye los documentos 00-62 y los YAMLs de metodología.
+El paquete inicial cubría los documentos 00–62 y los YAMLs de metodología.

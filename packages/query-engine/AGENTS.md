@@ -1,41 +1,11 @@
-# AGENTS.md — packages/query-engine (@noisia/query-engine)
+# AGENTS.md — packages/query-engine
 
-Shared engine logic: query packs, retrieval, coding, scoring/aggregation for the analysis
-methodologies. Inherits the root `AGENTS.md`.
+R19 mantiene el motor en develop. Lee AGENTS raíz y los documentos 78–80. Revisa la superficie exportada en `src/index.ts`, sus consumidores en Studio, db y workers y los comandos del paquete. Las lentes de experimentos anteriores son antecedentes.
 
-## Core principle
+- **Ruta de etiquetado:** la de ADR 015. Vectores Voyage, luego BERTopic guiado, luego Claude sólo por grupo (sobre una muestra), luego JEV como clasificador por mención. **No uses Claude por mención ni pongas la precisión de 90% como requisito. Escucha no exige cita literal; la evidencia de T&B se rige por R16.**
+- **Separación R16:** Signal sirve la Escucha genérica configurada en Brand OS; las metodologías son Estudios versionados sobre el mismo corpus. No hay preguntas metodológicas fijas en workers. Sólo Sonnet 4.6 para juicio, sin puertas humanas intermedias; las ediciones posteriores del humano prevalecen. En T&B, R16 exige evidencia literal verificada para capas y verbatims, sin convertirla en requisito de pertenencia temática ni en Claude por mención.
 
-**Opus interprets · SQL scores · Voyage retrieves.** Any number that appears on a dashboard
-must be **deterministic** (computed by SQL/code), never invented by the LLM. The LLM names,
-classifies and writes editorial prose; it does not produce metrics.
-
-## What's here
-
-- `src/lens-query-packs.ts` (+ `.test.ts`) — builds the per-lens / per-scope query packs.
-  `PRIMARY_LENS` defaults to `triggers-barriers`.
-- `src/engine-aggregation.ts` — deterministic scorers. e.g. `scoreSentimentAdvocacy()`
-  computes `advocacy_proxy = %promoters − %detractors` (used by the Entel NPS-bridge idea).
-- `src/index.ts` — package surface.
-- Engine multimethod pieces (methodology specs, registry, per-method scorers, retrieval/coding)
-  largely live on the **`codex/live-intelligence-store` branch**, not on `main`. See
-  `docs/BRANCHES.md` before extending the engine so you build on the branch, not from scratch.
-
-## Reuse, don't reinvent thresholds
-
-Real tuned thresholds already exist — reuse them: `classifyOwnership()` (0.55 / 0.45 / 35%),
-`confidenceFromMentions()` (100 / 30). Don't hardcode new magic numbers for the same concepts.
-
-## Cost & resilience (these are gates, not nice-to-haves)
-
-- Coding costs real money (~$0.0029/mention). Per-method **cluster-first** detection exists in
-  Signal Pulse precisely to keep a run under ~$5 instead of hundreds.
-- Coding must be **resilient**: retry + skip a bad batch, never let one malformed batch tank a
-  whole lens (tolerant parser). See Issue #2 for the incident this came from.
-
-## SQL gotchas
-
-- Qualify columns in Drizzle subqueries (an unqualified `${table.id}` rendered as a bare `"id"`
-  and broke a subquery).
-- `corpus_entities` has **`status`**, not `archived_at` — don't reference columns that don't exist.
-
-Run `pnpm test` (this package has unit tests) and `pnpm typecheck` before committing.
+- SQL y código producen las métricas deterministas. Separa propuesta, clasificación, agregación y presentación. Respeta selecciones humanas posteriores y el alcance de la organización y marca.
+- Comprueba las definiciones de umbrales existentes antes de introducir otros. Prueba casos límite, entradas mal formadas y recuperación por lotes. Usa proveedores sintéticos y topes con recibo. El costo nunca decide si se mide la calidad.
+- Califica columnas de subconsultas Drizzle. `corpus_entities` usa `status`. Conserva el contrato de datos con db y los lectores de R19.
+- Valida con `corepack pnpm --filter @noisia/query-engine test` y typecheck. No lances pasadas reales al verificar un cambio.

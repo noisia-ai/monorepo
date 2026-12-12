@@ -6286,7 +6286,7 @@
         "identity": "Identidad",
         "context": "Contexto"
       },
-      "empty": "—",
+      "empty": "Sin llenar",
       "inCard": "En la tarjeta",
       "yes": "Sí",
       "no": "No",
@@ -6318,6 +6318,160 @@
       "brand_validation_error": "Hay datos que corregir antes de crear la marca.",
       "brand_forbidden": "No tienes permiso para crear marcas.",
       "onboarding_brand_missing": "La marca todavía no se ha creado."
+    }
+  },
+  "UiSystem": {
+    "title": "Sistema de interfaz de Noisia",
+    "intro": "Cada pieza de la interfaz, una sola vez. Una pantalla aporta su acomodo y toma sus piezas de aquí, así que cambiar una la cambia en todos lados.",
+    "choices": {
+      "title": "Para elegir",
+      "intro": "La misma muestra con dos juegos de valores. La primera de cada par es la recomendada y la que se usa por ahora.",
+      "recommended": "Recomendada",
+      "radius": {
+        "question": "Qué tan redondo",
+        "site": "Como el sitio: 12, 16 y 24",
+        "shopify": "Como Shopify: 8, 12 y 16"
+      },
+      "button": {
+        "question": "El botón principal",
+        "pill": "En píldora, como el sitio",
+        "rounded": "Redondeado como un campo"
+      },
+      "background": {
+        "question": "El fondo de trabajo",
+        "soft": "Gris muy suave con hojas blancas",
+        "white": "Todo blanco, como el sitio"
+      },
+      "typeface": {
+        "question": "La letra",
+        "google": "Google Sans, la del sitio",
+        "product": "Product Sans, la del producto hoy"
+      }
+    },
+    "sample": {
+      "title": "Quién es la marca",
+      "description": "Su nombre y sus mercados.",
+      "field": "Marca",
+      "optional": "Competidores",
+      "tag": "Llamada",
+      "primary": "Crear marca",
+      "secondary": "Cancelar"
+    },
+    "pieces": {
+      "button": {
+        "name": "Botón",
+        "use": "Una acción. Una principal por vista; discreta dentro de una fila; de peligro cuando quita o detiene algo."
+      },
+      "iconButton": {
+        "name": "Botón de ícono",
+        "use": "Una acción que se muestra sólo con un ícono, siempre con un nombre para quien no lo ve."
+      },
+      "field": {
+        "name": "Campo y texto",
+        "use": "Todo control va en un campo: su etiqueta, su ayuda o su error. El error sustituye a la ayuda."
+      },
+      "textArea": {
+        "name": "Texto largo",
+        "use": "Varias líneas."
+      },
+      "switch": {
+        "name": "Interruptor",
+        "use": "Sí o no, con su nombre como una sola pieza."
+      },
+      "addChip": {
+        "name": "Pastilla «+»",
+        "use": "Un campo opcional que se ofrece sin mostrarlo. Toca una para abrir su campo."
+      },
+      "tag": {
+        "name": "Etiqueta",
+        "use": "Un estado, o de dónde viene un dato. Si tiene evidencia detrás, se abre con un toque."
+      },
+      "sheet": {
+        "name": "Hoja, sección y propiedades",
+        "use": "Una superficie blanca con secciones separadas por una línea fina. Las propiedades son nombre y valor, y se cambian ahí mismo."
+      },
+      "tabs": {
+        "name": "Pestañas",
+        "use": "Paneles entre los que una persona cambia. En celular pueden flotar abajo."
+      },
+      "message": {
+        "name": "Mensaje",
+        "use": "Lo que dijo el agente o la persona."
+      },
+      "step": {
+        "name": "Paso",
+        "use": "Algo que se está haciendo, y cómo terminó."
+      },
+      "notice": {
+        "name": "Aviso",
+        "use": "Algo que la persona debe saber."
+      },
+      "layout": {
+        "name": "Acomodo",
+        "use": "Cómo una pantalla acomoda sus piezas: una pila, una rejilla de formulario y dos paneles que en celular se ven de uno en uno. Una pantalla no escribe CSS propio."
+      },
+      "icon": {
+        "name": "Ícono",
+        "use": "Se pide por lo que significa, así el juego del que se dibuja cambia en un solo lugar."
+      }
+    },
+    "demo": {
+      "save": "Guardar",
+      "saving": "Guardando",
+      "cancel": "Cancelar",
+      "skip": "Omitir",
+      "remove": "Quitar",
+      "add": "Agregar",
+      "open": "Abrir",
+      "send": "Enviar tarjeta",
+      "edit": "Editar",
+      "close": "Cerrar",
+      "attach": "Adjuntar un archivo",
+      "brand": "Marca",
+      "brandPlaceholder": "El nombre que usa la gente",
+      "handle": "Cuenta",
+      "handleHint": "Sin la arroba.",
+      "slug": "Slug",
+      "slugError": "Sólo minúsculas, números y guiones.",
+      "organization": "Organización",
+      "notes": "Notas",
+      "notesPlaceholder": "Qué vende, qué promete, fricciones conocidas",
+      "share": "Compartido con el cliente",
+      "paused": "En pausa",
+      "competitors": "Competidores",
+      "competitorsPlaceholder": "Uno por línea",
+      "aliases": "Otros nombres",
+      "you": "Tú",
+      "call": "Llamada",
+      "quote": "«Vendemos en México y Colombia.»",
+      "barrier": "Barrera",
+      "positive": "Positivo",
+      "pending": "Pendiente",
+      "sheet": "Ficha de la marca",
+      "identity": "Identidad",
+      "identityDescription": "Quién es la marca.",
+      "context": "Contexto",
+      "markets": "Mercados",
+      "industry": "Industria",
+      "empty": "Sin llenar",
+      "panels": "Conversación y ficha",
+      "conversation": "Conversación",
+      "agentSays": "Leí la llamada. Faltan tres respuestas; la primera es el periodo.",
+      "personSays": "Seis meses, y agrega un competidor.",
+      "reading": "Leyendo la llamada",
+      "estimate": "Cerca de USD 0.12",
+      "note1": "Texto extraído, 42 páginas",
+      "note2": "Buscando los datos de la marca",
+      "created": "Marca creada: Synthetic Fryers",
+      "cost": "Costó USD 0.09 y tardó 48 segundos",
+      "failed": "No se pudo leer la llamada",
+      "retry": "Reintentar",
+      "pausedStep": "En pausa por su techo",
+      "continue": "Continuar",
+      "info": "El contexto de la marca se está preparando.",
+      "success": "El brief se guardó.",
+      "warning": "Todavía faltan dos respuestas.",
+      "error": "Se cayó la conexión. No se perdió nada; inténtalo de nuevo."
     }
   }
 }
