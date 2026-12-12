@@ -871,9 +871,15 @@ export const signalWorkspacePopulationSqlV1 = populationSql;
  * How a brand of position is read, or null for a brand of consumers. The two questions are the ones the pass of
  * position asks with the brand's category today: after a change of category they are other questions, with no answers
  * yet, and the screens say so instead of showing answers about another category.
+ *
+ * A brand of position that has no category yet is still a brand of position: its two questions cannot be written, so
+ * none has an answer, and its screens show every mention as unresolved. It is never read as a brand of consumers for
+ * lack of a category: the first version did, and a view kept for a brand of consumers went on being served after the
+ * brand was marked (found by the test on the migrated schema, whose brand has no category at that point).
  */
 async function positionRead(client: PoolClient, workspace_id: string, category: string): Promise<Context["mass_position"] | null> {
-  if ((await readSignalStudyStanceV1(client, workspace_id)).stance_kind !== "position" || !category.trim()) return null;
+  if ((await readSignalStudyStanceV1(client, workspace_id)).stance_kind !== "position") return null;
+  if (!category.trim()) return { support: 0, opposition: 0, line: SIGNAL_POSITION_DIRECTION_V1.line };
   const asked = compileSignalPositionListeningV1("jev-1.13.0", category);
   const ids = new Map((await client.query<{ id: string; question_digest: string }>(`SELECT id::text,question_digest FROM signal_listening_questions
     WHERE workspace_id=$1 AND question_digest=ANY($2::text[])`, [workspace_id, [asked.support.question_digest, asked.opposition.question_digest]])).rows

@@ -62,3 +62,14 @@ test("the counts, the examples and the scope of the screens all go through that 
   // Suggestions for the lexicon look outside the lexicon, where the two questions are not asked: they are left as they were.
   assert.match(source, /COALESCE\(review\.trigger_barrier, \$\{ctx\.mass_product \? "prior\.probabilities->'trigger_barrier'" : "NULL::jsonb"\}\) answer/u);
 });
+
+test("a brand of position without a category is still read as one: nothing is asked yet, and never the other classifier", () => {
+  const source = readFileSync(new URL("./signal-workspace-topics-serving.ts", import.meta.url), "utf8");
+  const read = source.slice(source.indexOf("async function positionRead("), source.indexOf("export function signalConsumerAnswerSqlV1("));
+  // Only the mark decides the kind of brand.
+  assert.match(read, /if \(\(await readSignalStudyStanceV1\(client, workspace_id\)\)\.stance_kind !== "position"\) return null;/u);
+  assert.match(read, /if \(!category\.trim\(\)\) return \{ support: 0, opposition: 0, line: SIGNAL_POSITION_DIRECTION_V1\.line \};/u);
+  // With no question asked, no answer joins and every mention is unresolved.
+  const unasked = signalConsumerAnswerSqlV1({ mass_position: { support: 0, opposition: 0, line: 0.6 }, mass_consumer_category_current: true, mass_product: true }, "eligible");
+  assert.equal(unasked.answer.includes("trigger_barrier"), false);
+});
