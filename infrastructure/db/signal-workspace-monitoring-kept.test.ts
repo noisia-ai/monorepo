@@ -71,16 +71,20 @@ test("the row is written whole, one per map and segment", () => {
   assert.equal(/\b(DROP|DELETE|TRUNCATE|UPDATE)\b/u.test(table), false, "additive: one new table and nothing else");
 });
 
-test("the worker looks at a brand when something its page is computed from is newer than what is kept, and not while it is at work", async () => {
+test("the worker looks at a brand when something its page is computed from is newer than what is kept, and at none while a heavy job is at work", async () => {
   const sql = flat(SIGNAL_MONITORING_AGGREGATES_BEHIND_SQL_V1);
   // What moves the page: the topics selected, the brand's settings, how its subject is talked about, a pass that ended, the labels kept per mention.
   for (const part of ["selection.selected_at", "workspace.updated_at", "COALESCE(stance.updated_at,'-infinity')",
     "SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id",
     "SELECT state.refreshed_at FROM signal_mass_labeling_attribute_states state WHERE state.map_id=selection.map_id"]) assert.ok(sql.includes(part), part);
   assert.ok(sql.includes("kept.map_id IS NULL OR kept.stance_kind<>served.stance_kind OR kept.computed_at<served.changed_at OR kept.computed_at<now()-interval '6 hours'"));
-  // A brand with a pass or a loop at work waits: what it is writing would leave the row behind again.
-  assert.ok(sql.includes("NOT EXISTS(SELECT 1 FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id AND run.status IN('queued','running'))"));
-  assert.ok(sql.includes("NOT EXISTS(SELECT 1 FROM signal_listening_cycles cycle WHERE cycle.workspace_id=selection.workspace_id AND cycle.status IN('queued','running'))"));
+  // While a pass, a loop or a study is waiting or at work, of any brand, no view is computed: the read is heavy and
+  // the database's sessions are few.
+  assert.ok(sql.includes("NOT EXISTS(SELECT 1 FROM signal_listening_runs run WHERE run.status IN('queued','running'))"));
+  assert.ok(sql.includes("NOT EXISTS(SELECT 1 FROM signal_listening_cycles cycle WHERE cycle.status IN('queued','running'))"));
+  assert.ok(sql.includes("NOT EXISTS(SELECT 1 FROM signal_studies study WHERE study.status IN('queued','running'))"));
+  // None of the three is tied to the brand whose view is behind.
+  assert.equal(/status IN\('queued','running'\)[^)]*workspace_id|workspace_id=selection\.workspace_id AND (?:run|cycle|study)\.status/u.test(sql), false);
   // The page's own segment first, then the others; the ones never kept before the oldest.
   assert.ok(sql.endsWith("ORDER BY kept.computed_at NULLS FIRST,segment.place,served.workspace_id LIMIT 1"));
   const calls: unknown[][] = [];

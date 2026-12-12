@@ -1259,8 +1259,12 @@ export async function refreshSignalWorkspaceMonitoringAggregateV1(args: { databa
  * A brand and a segment whose kept view may be behind: there is none, or something it is computed from is newer than
  * it (a pass that ended, the labels kept per mention, the brand's settings, how its subject is talked about, the
  * topics selected), or it is older than six hours. It is a cheap reason to look, not the rule of what is served: a kept
- * row is served only when its key is today's, whatever this says. A brand with a pass or a loop at work is left for
- * later: what it is writing would leave the row behind again, and the read is heavy.
+ * row is served only when its key is today's, whatever this says.
+ *
+ * Nothing is looked at while a pass of the classifier, a loop or a study is waiting or at work, of this brand or of any
+ * other: the read is heavy, the database is small and its sessions are few, and those jobs come first. It also keeps a
+ * brand from being computed while what would leave its row behind is still being written. A job that starts while a
+ * view is being computed is not held back by it; the next view waits.
  */
 export const SIGNAL_MONITORING_AGGREGATES_BEHIND_SQL_V1 = `WITH served AS (
     SELECT selection.workspace_id,selection.map_id,workspace.timezone,COALESCE(stance.stance_kind,'consumption') stance_kind,GREATEST(
@@ -1269,8 +1273,9 @@ export const SIGNAL_MONITORING_AGGREGATES_BEHIND_SQL_V1 = `WITH served AS (
       COALESCE((SELECT state.refreshed_at FROM signal_mass_labeling_attribute_states state WHERE state.map_id=selection.map_id),'-infinity')) changed_at
     FROM signal_mass_labeling_selections selection JOIN signal_workspaces workspace ON workspace.id=selection.workspace_id
     LEFT JOIN signal_study_stances stance ON stance.workspace_id=selection.workspace_id
-    WHERE NOT EXISTS(SELECT 1 FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id AND run.status IN('queued','running'))
-      AND NOT EXISTS(SELECT 1 FROM signal_listening_cycles cycle WHERE cycle.workspace_id=selection.workspace_id AND cycle.status IN('queued','running')))
+    WHERE NOT EXISTS(SELECT 1 FROM signal_listening_runs run WHERE run.status IN('queued','running'))
+      AND NOT EXISTS(SELECT 1 FROM signal_listening_cycles cycle WHERE cycle.status IN('queued','running'))
+      AND NOT EXISTS(SELECT 1 FROM signal_studies study WHERE study.status IN('queued','running')))
   SELECT served.workspace_id::text workspace_id,segment.name conversation_segment,served.timezone
   FROM served CROSS JOIN unnest($2::text[]) WITH ORDINALITY segment(name,place)
   LEFT JOIN signal_workspace_monitoring_aggregates kept ON kept.map_id=served.map_id AND kept.conversation_segment=segment.name

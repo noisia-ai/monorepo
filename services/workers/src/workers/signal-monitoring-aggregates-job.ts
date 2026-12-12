@@ -12,9 +12,10 @@ export function signalMonitoringTimezoneV1(stored: string | null | undefined): s
 
 /**
  * Keeps the default view of the Monitoring page of each brand served from a map. Every minute it looks for one brand
- * and segment whose kept view may be behind and computes it: one a turn, because each reads a whole map. A brand with a
- * pass or a loop at work is not looked at until it ends. Nobody has to ask for it, and nothing depends on it: a view
- * that is not kept, or is behind, is computed for whoever visits, as before.
+ * and segment whose kept view may be behind and computes it: one a turn, because each reads a whole map. While a pass
+ * of the classifier, a loop or a study is waiting or at work, of any brand, it computes none: those jobs come first on
+ * a small database. Nobody has to ask for it, and nothing depends on it: a view that is not kept, or is behind, is
+ * computed for whoever visits, as before.
  */
 export function startSignalMonitoringAggregatesDrainerV1(options: {
   database?: Parameters<typeof refreshSignalWorkspaceMonitoringAggregateV1>[0]["database"]; interval_ms?: number; now?: () => number;
