@@ -31,20 +31,39 @@ export function rehearse(env, command = run) {
   exec("pg_restore", "-U", "postgres", "--exit-on-error", "--single-transaction", "-d", destination, file);
   console.log("CI restore archive applied");
   sql(destination, "ALTER DATABASE noisia_restore_ci SET search_path = public, extensions, pg_temp");
-  // Compare catalog definitions by identity. Dump headers, ordering and random psql
-  // restriction tokens are not database objects and can differ after a round trip.
+  // Compare visible columns in order. PostgreSQL compacts the attnum holes left by
+  // dropped columns on restore. A null ACL also means the owner's default grants.
   const catalog = db => sql(db, `WITH objects AS (
     SELECT 'relation' kind, c.relname::text name,
-      concat_ws('|',c.relkind,c.relrowsecurity,c.relforcerowsecurity,pg_get_userbyid(c.relowner),
-        (SELECT string_agg(acl::text,',' ORDER BY acl::text) FROM unnest(c.relacl) acl),
-        CASE WHEN c.relkind IN ('v','m') THEN pg_get_viewdef(c.oid) END) definition
+      concat_ws('|',c.relkind,c.relrowsecurity,c.relforcerowsecurity,pg_get_userbyid(c.relowner)) definition
       FROM pg_class c WHERE c.relnamespace='public'::regnamespace
-    UNION ALL SELECT 'column', table_name||'.'||column_name,
-      concat_ws('|',ordinal_position,udt_name,column_default,is_nullable,is_identity,is_generated,generation_expression)
-      FROM information_schema.columns WHERE table_schema='public'
+    UNION ALL SELECT 'grant', c.relname::text,
+      concat_ws('|',g.grantor,g.grantee,g.privilege_type,g.is_grantable)
+      FROM pg_class c CROSS JOIN LATERAL aclexplode(coalesce(c.relacl,
+        acldefault((CASE WHEN c.relkind='S' THEN 's' ELSE 'r' END)::"char",c.relowner))) g
+      WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m','S','f')
+    UNION ALL SELECT 'view', relname, pg_get_viewdef(oid) FROM pg_class
+      WHERE relnamespace='public'::regnamespace AND relkind IN ('v','m')
+    UNION ALL SELECT 'column', c.relname||'.'||a.attname,
+      concat_ws('|',row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum),
+        format_type(a.atttypid,a.atttypmod),a.attnotnull,a.attidentity,a.attgenerated)
+      FROM pg_class c JOIN pg_attribute a ON a.attrelid=c.oid
+      WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p','v','m','f')
+        AND a.attnum>0 AND NOT a.attisdropped
+    UNION ALL SELECT 'default', d.adrelid::regclass::text||'.'||a.attname, pg_get_expr(d.adbin,d.adrelid)
+      FROM pg_attrdef d JOIN pg_attribute a ON a.attrelid=d.adrelid AND a.attnum=d.adnum
+      JOIN pg_class c ON c.oid=d.adrelid WHERE c.relnamespace='public'::regnamespace
     UNION ALL SELECT 'index',indexname,indexdef FROM pg_indexes WHERE schemaname='public'
-    UNION ALL SELECT 'constraint',conrelid::regclass::text||'.'||conname,pg_get_constraintdef(oid)
+    UNION ALL SELECT 'constraint', conrelid::regclass::text||'.'||conname,
+      concat_ws('|',contype,convalidated,condeferrable,condeferred,confupdtype,confdeltype,confmatchtype,
+        NULLIF(confrelid,0)::regclass,
+        (SELECT string_agg(a.attname::text,',' ORDER BY k.pos) FROM unnest(conkey) WITH ORDINALITY k(num,pos)
+         JOIN pg_attribute a ON a.attrelid=conrelid AND a.attnum=k.num),
+        (SELECT string_agg(a.attname::text,',' ORDER BY k.pos) FROM unnest(confkey) WITH ORDINALITY k(num,pos)
+         JOIN pg_attribute a ON a.attrelid=confrelid AND a.attnum=k.num))
       FROM pg_constraint WHERE connamespace='public'::regnamespace
+    UNION ALL SELECT 'check',conrelid::regclass::text||'.'||conname,pg_get_expr(conbin,conrelid)
+      FROM pg_constraint WHERE connamespace='public'::regnamespace AND contype='c'
     UNION ALL SELECT 'routine',oid::regprocedure::text,pg_get_functiondef(oid)
       FROM pg_proc WHERE pronamespace='public'::regnamespace AND prokind IN ('f','p')
     UNION ALL SELECT 'trigger',tgrelid::regclass::text||'.'||tgname,pg_get_triggerdef(oid)
@@ -56,9 +75,10 @@ export function rehearse(env, command = run) {
   ) SELECT kind,count(*),md5(string_agg(json_build_array(name,definition)::text,E'\n' ORDER BY name,definition))
     FROM objects GROUP BY kind ORDER BY kind`);
   const expected = catalog(source), actual = catalog(destination);
+  check(expected.length > 0);
   if (expected !== actual) {
     const missing = expected.split("\n").filter(line => !actual.split("\n").includes(line));
-    console.error("CI restore catalog mismatch", missing.map(line => line.split("|")[0]).join(","));
+    console.error("CI restore catalog mismatch", missing.map(line => line.split("|").slice(0, 2).join(":")).join(","));
     check(false);
   }
   console.log("CI restore schema matched");
