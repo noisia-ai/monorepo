@@ -34,12 +34,9 @@ export function normalizeRole(role: string | null | undefined): NoisiaCanonicalR
   return legacyRoleAliases[normalized] ?? null;
 }
 
-// Rol de arranque (sólo en el PRIMER login). De ahí en adelante la fuente de
-// verdad del rol es nuestra DB, gestionada desde Studio. Los correos internos
-// (dominio noisia.ai o founders configurados) arrancan como noisia_admin; el
-// resto como client_viewer hasta que una invitación les asigne acceso.
-export function bootstrapRoleForEmail(email: string): NoisiaCanonicalRole {
-  return isBootstrapFounderEmail(email) ? "noisia_admin" : "client_viewer";
+// A verified sign-in alone grants no organization or administrative capability.
+export function bootstrapRoleForEmail(_email: string): NoisiaCanonicalRole {
+  return "client_viewer";
 }
 
 export function getUserType(role: NoisiaPrimaryRole | string): NoisiaUserType {
@@ -101,19 +98,4 @@ export function brandAccessLevelForRole(role: string) {
 export function displayRole(role: string) {
   const canonical = normalizeRole(role);
   return canonical ? roleLabels[canonical] : role;
-}
-
-function isBootstrapFounderEmail(email: string) {
-  const configuredEmails = (process.env.NOISIA_BOOTSTRAP_FOUNDER_EMAILS ?? "")
-    .split(",")
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-  const configuredDomains = (process.env.NOISIA_INTERNAL_EMAIL_DOMAINS ?? "")
-    .split(",")
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-  const normalized = email.toLowerCase();
-  const domain = normalized.split("@")[1];
-
-  return configuredEmails.includes(normalized) || (!!domain && configuredDomains.includes(domain));
 }

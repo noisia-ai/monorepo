@@ -76,3 +76,32 @@ test("login paths start on the configured canonical Kinde site", () => {
     );
   });
 });
+
+test("a verified mailbox belongs to the exact authenticated subject and configured issuer", async () => {
+  const { verifiedIdentity, matchesBinding } = await import("./verified-identity");
+  const user = { id: "subject", email: "Person@example.invalid" };
+  const issuer = "https://identity.invalid";
+  const claims = { iss: issuer, sub: user.id, email: "person@example.invalid", email_verified: true };
+  const identity = verifiedIdentity(user, claims, issuer);
+  assert.ok(identity);
+  assert.equal(identity.email, claims.email);
+  for (const override of [{ email_verified: false }, { email_verified: "true" }, { sub: "other" },
+    { iss: "https://other.invalid" }, { email: "other@example.invalid" }, { email: null }]) {
+    assert.equal(verifiedIdentity(user, { ...claims, ...override }, issuer), null);
+  }
+  assert.equal(verifiedIdentity(user, null, issuer), null);
+  assert.equal(verifiedIdentity(user, claims, undefined), null);
+  const link = { subject: user.id, issuer, user_id: "first" };
+  assert.equal(matchesBinding(identity, "first", [link]), true);
+  assert.equal(matchesBinding(identity, "second", [link]), false);
+  assert.equal(matchesBinding({ ...identity, subject: "other" }, "first", [link]), false);
+  assert.equal(matchesBinding(identity, "first", [link, link]), false);
+});
+
+test("an email or a domain alone never bootstraps a privileged role", async () => {
+  const { bootstrapRoleForEmail } = await import("./roles");
+  process.env.NOISIA_BOOTSTRAP_FOUNDER_EMAILS = "owner@example.invalid";
+  process.env.NOISIA_INTERNAL_EMAIL_DOMAINS = "example.invalid";
+  assert.equal(bootstrapRoleForEmail("owner@example.invalid"), "client_viewer");
+  assert.equal(bootstrapRoleForEmail("member@example.invalid"), "client_viewer");
+});
