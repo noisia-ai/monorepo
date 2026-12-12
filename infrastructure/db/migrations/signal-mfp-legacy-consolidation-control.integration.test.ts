@@ -110,7 +110,7 @@ test('0174 + 0175 PostgreSQL: numeric policy, exact authority, source gate, atom
       });
       await t.test('exact client_admin/admin capability never grants can_execute, foreign tenant, revoked grant or alias', async () => {
         const caps = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: scoped, workspace_id: workspace, actor_user_id: actor });
-        assert.equal(caps.can_request_processing, true); assert.equal(caps.can_execute_topics, false);
+        assert.equal(caps.can_request_processing, false); assert.equal(caps.can_execute_topics, false);
         assert.equal((await quote()).status, 'source_required');
         assert.equal((await quote(internal)).status, 'source_required');
         assert.equal((await client.query('SELECT signal_topic_consolidation_quote_v1($1,$2,NULL) body', [foreignWorkspace, actor])).rows[0]!.body.status, 'access_required');

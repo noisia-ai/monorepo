@@ -44,7 +44,7 @@ test("a client creates a brand and admits and consumes the default product pipel
     delete env.NODE_TEST_CONTEXT;
     const child = spawnSync(process.execPath, ["--test", "--import", "tsx", fileURLToPath(import.meta.url)], { env, encoding: "utf8", timeout: 540_000, maxBuffer: 2_000_000 });
     assert.equal(child.status, 0, child.stdout + child.stderr);
-    assert.match(child.stdout,/product_journey_verified roots=5 questions=9 actor=client_admin/,child.stdout+child.stderr);
+    assert.match(child.stdout,/product_journey_verified roots=5 questions=9 actor=noisia_admin/,child.stdout+child.stderr);
     assert.match(child.stdout,/# skipped 0/u,child.stdout+child.stderr);
     console.log("verified isolated client journey: 5 roots, 9 questions, 0 skipped tests");
     return;
@@ -77,9 +77,14 @@ test("a client creates a brand and admits and consumes the default product pipel
     assert.equal(response.status, 201, JSON.stringify(created));
     assert.equal(created.brand_context_policy.status, "provisioned");
     const workspace = created.signal_workspace.id as string;
-    const access = { database, workspace_id: workspace, actor_user_id: clientActor };
+    const customer = await loadSignalWorkspaceCapabilitiesStoreV1({
+      queryable: database, workspace_id: workspace, actor_user_id: clientActor
+    });
+    assert.equal(customer.can_edit_topics, true);
+    assert.equal(customer.can_request_processing, false);
+    const access = { database, workspace_id: workspace, actor_user_id: systemActor };
     const capability = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: database, ...access });
-    assert.equal(capability.can_request_processing, true); assert.equal(capability.can_execute_topics, false);
+    assert.equal(capability.can_request_processing, true); assert.equal(capability.can_execute_topics, true);
     const features = (await database.query("SELECT feature FROM signal_workspace_features WHERE workspace_id=$1", [workspace])).rows.map(row => row.feature);
     assert.ok(features.includes("mass_labeling")); assert.ok(!features.includes("mfp_discovery"));
     const policy = (await database.query(`SELECT a.action,a.configuration FROM signal_processing_policy_actions a
@@ -90,7 +95,7 @@ test("a client creates a brand and admits and consumes the default product pipel
     await updateMassLabelingStudyPolicyV1({ ...access, expected_revision: 0, category: "bicycles", lexicon_terms: [],
       candidate_language: "en", interest_threshold: .85, interests: [] });
     const imported = await syntheticImportedWorkspaceFixtureV1({ database, scoped: client, query: database.query.bind(database), cleanup: async () => {} },
-      { organization_id: organization, brand_id: created.data.id, workspace_id: workspace, actor_user_id: clientActor }, { root_count: 5 });
+      { organization_id: organization, brand_id: created.data.id, workspace_id: workspace, actor_user_id: systemActor }, { root_count: 5 });
     const prep = await requestSignalWorkspaceCorpusPreparationStoreV1({ ...access, idempotency_key: randomUUID() });
     const prepJob = (await database.query("SELECT worker_job_id FROM signal_corpus_preparation_runs WHERE id=$1", [prep.run_id])).rows[0]!.worker_job_id;
     await signalWorkspaceCorpusPreparationJobV1({ id: prepJob, data: { run_id: prep.run_id }, updateProgress: async () => {} }, { database, page_size: 5 });
@@ -115,11 +120,11 @@ test("a client creates a brand and admits and consumes the default product pipel
       onStarted: async execution_id => {
         assert.equal((await database.query("SELECT status FROM signal_topic_catalog_executions WHERE id=$1",[execution_id])).rows[0]!.status,"queued");
         assert.equal(await authorizeMassEngineConsumerV1({database,execution_id}),true);
-        await database.query("UPDATE users SET status='inactive' WHERE id=$1",[clientActor]);
+        await database.query("UPDATE users SET status='inactive' WHERE id=$1",[systemActor]);
         assert.equal(await authorizeMassEngineConsumerV1({database,execution_id}),false);
         assert.deepEqual(await signalWorkspaceEngineJobV1({id:'synthetic-revoked-engine',data:{execution_id},updateProgress:async()=>{}},{database}),{execution_id,operator_required:true});
         assert.equal((await database.query("SELECT status FROM signal_topic_catalog_executions WHERE id=$1",[execution_id])).rows[0]!.status,"queued");
-        await database.query("UPDATE users SET status='active' WHERE id=$1",[clientActor]);
+        await database.query("UPDATE users SET status='active' WHERE id=$1",[systemActor]);
       },
       onClaimed: async execution_id => {
         // The real handler must reach its native lease guard without an operator
@@ -133,7 +138,7 @@ test("a client creates a brand and admits and consumes the default product pipel
         for (const [key, body] of fixture.bodies) bodies.set(key, body);
         const proposals = await Promise.all(fixture.proposals.map(async (packet, index) => { const file = join(directory, `proposal-${index}.json`); await writeFile(file, packet.body); return { artifact_id: packet.artifact_id, file }; }));
         const groups = fixture.proposals.flatMap(packet => JSON.parse(packet.body).clusters);
-        await consolidateMassLabelingGroupsV1({ database, lease: fixture.lease, actor_user_id: clientActor, proposals,
+        await consolidateMassLabelingGroupsV1({ database, lease: fixture.lease, actor_user_id: systemActor, proposals,
           expected_group_ids: groups.map(group => group.cluster_id), expected_cluster_digests: Object.fromEntries(groups.map(group => [group.cluster_id, group.cluster_digest])),
           directory, storage, provider_enabled: true, api_key: "synthetic-not-used", send: async args => {
             const body = JSON.parse(args.batch.request_body), input = JSON.parse(body.messages[0].content);
@@ -150,7 +155,7 @@ test("a client creates a brand and admits and consumes the default product pipel
       } });
     for (const [key, body] of projected.bodies) bodies.set(key, body);
     const execution = (await database.query("SELECT actor_user_id,input_snapshot FROM signal_topic_catalog_executions WHERE id=$1", [projected.engine_execution_id])).rows[0]!;
-    assert.equal(execution.actor_user_id, clientActor); assert.equal(execution.input_snapshot.mass_labeling_product, true);
+    assert.equal(execution.actor_user_id, systemActor); assert.equal(execution.input_snapshot.mass_labeling_product, true);
     assert.equal(execution.input_snapshot.discovery_population, undefined);
     const materialized = await materializeMassLabelingProductMapV2({ database, storage });
     assert.equal(materialized.materialized, true);
@@ -191,7 +196,7 @@ test("a client creates a brand and admits and consumes the default product pipel
     await database.query("DELETE FROM signal_workspace_features WHERE workspace_id=$1 AND feature='mass_labeling'",[workspace]);
     await assert.rejects(signalMassLabelingJevJobV1(job,{database,store,provider,provider_preflight}),/mass_labeling_not_enabled/u);
     assert.equal(sends,0);
-    await database.query("INSERT INTO signal_workspace_features(workspace_id,feature,enabled_by) VALUES($1,'mass_labeling',$2)",[workspace,clientActor]);
+    await database.query("INSERT INTO signal_workspace_features(workspace_id,feature,enabled_by) VALUES($1,'mass_labeling',$2)",[workspace,systemActor]);
     // A run left half-way by the worker before this one: running, held by nobody, with the rest of 30 s it used to take
     // after every page. It is not taken before that time, and it is the same run that goes on once it comes.
     await database.query("UPDATE signal_labeling_runs SET status='running',next_poll_at=clock_timestamp()+interval '30 seconds' WHERE id=$1", [admitted.run_id]);
@@ -225,7 +230,7 @@ test("a client creates a brand and admits and consumes the default product pipel
     assert.equal(overview.terms.filter(term => term.basis === "defined_interest").length, 2);
     assert.ok(overview.terms.filter(term => term.basis === "defined_interest").every(term => term.mention_count === 5));
     const owner = (await database.query("SELECT actor_user_id FROM signal_labeling_runs WHERE id=$1", [admitted.run_id])).rows[0]!;
-    assert.equal(owner.actor_user_id, clientActor);
-    console.log("product_journey_verified roots=5 questions=9 actor=client_admin");
+    assert.equal(owner.actor_user_id, systemActor);
+    console.log("product_journey_verified roots=5 questions=9 actor=noisia_admin");
   } finally { globalThis.fetch = originalFetch; client.release(); await cleanupDatabase(); await rm(directory, { recursive: true, force: true }); }
 });

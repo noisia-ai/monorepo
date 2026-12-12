@@ -181,9 +181,9 @@ test("a scoped entry lookup passes the canonical slug into the bulk query", asyn
 });
 
 
-test("processing requests require exact client admin grant or a financial internal operator", () => {
+test("processing requests require a financial internal operator even with an admin brand grant", () => {
   const admitted = { ...client, brand_access_level: "admin" };
-  assert.equal(resolveSignalWorkspaceCapabilitiesV1(admitted).can_request_processing, true);
+  assert.equal(resolveSignalWorkspaceCapabilitiesV1(admitted).can_request_processing, false);
   assert.equal(resolveSignalWorkspaceCapabilitiesV1(admitted).can_execute_topics, false);
   assert.equal(resolveSignalWorkspaceCapabilitiesV1(admitted).can_adopt_topics, false);
   assert.equal(resolveSignalWorkspaceCapabilitiesV1(admitted,true).can_adopt_topics, true);

@@ -34,7 +34,7 @@ export async function assertSignalProcessingPolicyV1(args:ProcessingPolicyFixtur
  const request=(change:Partial<SignalProcessingAdmitArgsV1>={}):SignalProcessingAdmitArgsV1=>({workspace_id:f.first.workspace_id,
   actor_user_id:f.actors.firstAdmin,action:'corpus_embeddings',target_id:randomUUID(),idempotency_key:randomUUID(),
   request_digest:digest('synthetic request'),execution_cap_micro_usd:'1000',...change});
- const view=(workspace_id=f.first.workspace_id,actor_user_id=f.actors.firstAdmin,available=true)=>read({queryable:scoped,
+ const view=(workspace_id=f.first.workspace_id,actor_user_id=f.actors.internal,available=true)=>read({queryable:scoped,
   workspace_id,actor_user_id,action_availability:Object.fromEntries(actions.map(action=>[action.action,action.kind==='free'||available]))});
  const makePolicy=async(options:{organization_id?:string;creator?:string;version?:number;cap?:string;timezone?:string;
   starts?:string;ends?:string;actions?:PolicyAction[];activate?:boolean}={})=>{
@@ -71,7 +71,7 @@ export async function assertSignalProcessingPolicyV1(args:ProcessingPolicyFixtur
   for(const actor_user_id of [f.actors.firstAdmin,f.actors.secondAdmin]){
    const workspace_id=actor_user_id===f.actors.firstAdmin?f.first.workspace_id:f.second.workspace_id;
    const capability=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:scoped,workspace_id,actor_user_id});
-   assert.equal(capability.can_request_processing,true);assert.equal(capability.can_execute_topics,false);
+   assert.equal(capability.can_request_processing,false);assert.equal(capability.can_execute_topics,false);
   }
   for(const actor_user_id of [f.actors.noGrant,f.actors.readGrant,f.actors.commentGrant,f.actors.alias,f.actors.manager,f.actors.viewer,f.actors.suspended,f.actors.foreignAdmin,f.actors.internal])
    await denied(()=>admit(scoped,request({actor_user_id})),'processing_forbidden');
@@ -97,7 +97,7 @@ export async function assertSignalProcessingPolicyV1(args:ProcessingPolicyFixtur
   await denied(()=>query('UPDATE signal_processing_policy_actions SET max_execution_micro_usd=0 WHERE policy_version_id=$1',[policy]),'processing_policy_action_immutable');
   await denied(()=>query('DELETE FROM signal_processing_policy_versions WHERE id=$1',[policy]),'processing_policy_history_retained');
   assert.equal((await view()).status,'ready');
-  const off=await view(f.first.workspace_id,f.actors.firstAdmin,false);assert.equal(off.status,'provider_unavailable');
+  const off=await view(f.first.workspace_id,f.actors.internal,false);assert.equal(off.status,'provider_unavailable');
   assert.ok(off.actions.filter(row=>row.kind==='free').every(row=>row.available));
   assert.ok(off.actions.filter(row=>row.kind==='provider').every(row=>!row.available));
  });

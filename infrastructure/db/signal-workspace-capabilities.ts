@@ -48,9 +48,7 @@ export function resolveSignalWorkspaceCapabilitiesV1(
     && authority.organization_status === "active" && authority.brand_same_organization === true;
   return { ...denied, can_view: (administrator || viewer) && hasGrant,
     can_edit_topics: canManageTopics, can_adopt_topics: canManageTopics && mfpDiscoveryEnabled,
-    can_import_mentions: canEdit, can_select_signal: canEdit,
-    can_request_processing: authority.primary_role === "client_admin" && authority.brand_access_level === "admin"
-      && authority.organization_status === "active" && authority.brand_same_organization === true };
+    can_import_mentions: canEdit, can_select_signal: canEdit };
 }
 
 export async function loadSignalWorkspaceCapabilitiesStoreV1(args: {

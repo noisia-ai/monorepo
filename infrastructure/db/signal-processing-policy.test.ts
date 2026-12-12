@@ -9,8 +9,8 @@ const workspace = "00000000-0000-4000-8000-000000000001";
 const actor = "00000000-0000-4000-8000-000000000002";
 const target = "00000000-0000-4000-8000-000000000003";
 const digest = `sha256:${"a".repeat(64)}`;
-const authority = { workspace_status: "active", brand_status: "active", actor_status: "active", user_type: "client",
-  primary_role: "client_admin", same_organization: true, brand_access_level: "admin", organization_status: "active", brand_same_organization: true };
+const authority = { workspace_status: "active", brand_status: "active", actor_status: "active", user_type: "noisia_internal",
+  primary_role: "noisia_admin", same_organization: true, brand_access_level: "admin", organization_status: "active", brand_same_organization: true };
 const policy = { id: target, version: "1", status: "active", policy_digest: digest, valid_from: "2026-09-11T00:00:00Z",
   valid_until: "2026-09-12T00:00:00Z", budget_timezone: "America/Mexico_City", daily_cap_micro_usd: "1000",
   budget_date: "2026-09-11", current: true, exposure: { confirmed_micro_usd: "100", reserved_micro_usd: "200",
@@ -53,10 +53,10 @@ test("missing, expired, revoked and exhausted policies preserve read state and f
   }
 });
 test("read grant cannot become execution request and foreign tenant cannot read exposure", async () => {
-  const read = await readSignalProcessingPolicyWithQueryableV1({ ...reader(policy, { brand_access_level: "read" }),
+  const read = await readSignalProcessingPolicyWithQueryableV1({ ...reader(policy, { user_type: "client", primary_role: "client_admin", brand_access_level: "read" }),
     workspace_id: workspace, actor_user_id: actor, action_availability: { corpus_embeddings: true } });
   assert.equal(read.can_request_processing, false); assert.equal(read.actions.some(a => a.available), false);
-  const denied = reader(policy, { same_organization: false });
+  const denied = reader(policy, { user_type: "client", primary_role: "client_admin", same_organization: false });
   await assert.rejects(readSignalProcessingPolicyWithQueryableV1({ ...denied, workspace_id: workspace, actor_user_id: actor }),
     (error: unknown) => error instanceof SignalProcessingPolicyError && error.status === 403);
   assert.equal(denied.queries.length, 1);
@@ -82,7 +82,7 @@ test("invalid action or cap never reaches SQL; SQL guard failures stay typed", a
 });
 test("public reader transaction is read-only, releases on success and rolls back on auth failure", async () => {
   for (const denied of [false, true]) {
-    const statements: string[] = []; const local = reader(policy, denied ? { same_organization: false } : {});
+    const statements: string[] = []; const local = reader(policy, denied ? { user_type: "client", primary_role: "client_admin", same_organization: false } : {});
     const database = { async connect() { return { async query(sql: string, values?: unknown[]) {
       statements.push(sql); if (/^(BEGIN|COMMIT|ROLLBACK)/u.test(sql)) return { rows: [] };
       return local.queryable.query(sql, values);

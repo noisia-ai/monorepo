@@ -26,11 +26,12 @@ test("MFP reads the current server action/configuration and preserves nullable d
  assert.equal((await loadSignalDiscoveryPolicyV1(missing,"workspace")).available,false);
 });
 
-test("discovery catalog bootstrap needs live client authority, active action and the explicit MFP entry",async()=>{
+test("discovery catalog bootstrap needs live operator authority, active action and the explicit MFP entry",async()=>{
  const {ensureSignalTopicCatalogStoreV1}=await import("./signal-topic-catalog");
  const previous=process.env.NOISIA_MENTION_FACETS_ENABLED;process.env.NOISIA_MENTION_FACETS_ENABLED="true";
  const authority={workspace_status:"active",brand_status:"active",actor_status:"active",user_type:"client",primary_role:"client_admin",
   same_organization:true,brand_access_level:"admin",organization_status:"active",brand_same_organization:true};
+ const operator={user_type:"noisia_internal",primary_role:"noisia_admin"};
  const clientFor=(overrides:Record<string,unknown>={},policy=true,mass=false)=>({query:async(sql:string,values:unknown[]=[])=>{
   if(sql.includes("FROM signal_workspace_features"))return {rows:[{enabled:values[1]==="mass_labeling"?mass:true}]};
   if(sql.includes("actor.primary_role"))return {rows:[{...authority,...overrides}]};
@@ -41,13 +42,13 @@ test("discovery catalog bootstrap needs live client authority, active action and
  }}) as unknown as import("pg").PoolClient;
  try{
   const args={workspace_id:"workspace",actor_user_id:"actor",processing_mode:"workspace-discovery-v1" as const};
-  assert.deepEqual(await ensureSignalTopicCatalogStoreV1({...args,client:clientFor()}),{taxonomy_profile_id:"existing-profile",created:false});
-  for(const overrides of [{brand_access_level:null},{actor_status:"suspended"},{same_organization:false},{primary_role:"client_viewer"}])
+  assert.deepEqual(await ensureSignalTopicCatalogStoreV1({...args,client:clientFor(operator)}),{taxonomy_profile_id:"existing-profile",created:false});
+  for(const overrides of [{}, {...operator,actor_status:"suspended"}, {brand_access_level:null},{actor_status:"suspended"},{same_organization:false},{primary_role:"client_viewer"}])
    await assert.rejects(ensureSignalTopicCatalogStoreV1({...args,client:clientFor(overrides)}),/topic_processing_permissions_required/);
-  await assert.rejects(ensureSignalTopicCatalogStoreV1({...args,client:clientFor({},false)}),/topic_processing_permissions_required/);
+  await assert.rejects(ensureSignalTopicCatalogStoreV1({...args,client:clientFor(operator,false)}),/topic_processing_permissions_required/);
   await assert.rejects(ensureSignalTopicCatalogStoreV1({...args,processing_mode:undefined,client:clientFor()}),/topic_processing_permissions_required/);
   process.env.NOISIA_MENTION_FACETS_ENABLED="false";
   await assert.rejects(ensureSignalTopicCatalogStoreV1({...args,client:clientFor()}),/topic_processing_permissions_required/);
-  assert.deepEqual(await ensureSignalTopicCatalogStoreV1({...args,client:clientFor({},true,true)}),{taxonomy_profile_id:"existing-profile",created:false});
+  assert.deepEqual(await ensureSignalTopicCatalogStoreV1({...args,client:clientFor(operator,true,true)}),{taxonomy_profile_id:"existing-profile",created:false});
  }finally{if(previous===undefined)delete process.env.NOISIA_MENTION_FACETS_ENABLED;else process.env.NOISIA_MENTION_FACETS_ENABLED=previous;}
 });

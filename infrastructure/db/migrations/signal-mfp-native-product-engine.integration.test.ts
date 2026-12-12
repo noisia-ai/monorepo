@@ -78,9 +78,14 @@ for (const variant of variants) test(`the native product engine worker admits a 
     assert.equal(response.status, 201, JSON.stringify(created));
     assert.equal(created.brand_context_policy.status, "provisioned");
     const workspace = created.signal_workspace.id as string;
-    const access = { database, workspace_id: workspace, actor_user_id: clientActor };
+    const customer = await loadSignalWorkspaceCapabilitiesStoreV1({
+      queryable: database, workspace_id: workspace, actor_user_id: clientActor
+    });
+    assert.equal(customer.can_edit_topics, true);
+    assert.equal(customer.can_request_processing, false);
+    const access = { database, workspace_id: workspace, actor_user_id: systemActor };
     const capability = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: database, ...access });
-    assert.equal(capability.can_request_processing, true); assert.equal(capability.can_execute_topics, false);
+    assert.equal(capability.can_request_processing, true); assert.equal(capability.can_execute_topics, true);
     const features = (await database.query("SELECT feature FROM signal_workspace_features WHERE workspace_id=$1", [workspace])).rows.map(row => row.feature);
     assert.ok(features.includes("mass_labeling")); assert.ok(!features.includes("mfp_discovery"));
     if (variant === "legacy") {
@@ -115,7 +120,7 @@ for (const variant of variants) test(`the native product engine worker admits a 
     await updateMassLabelingStudyPolicyV1({ ...access, expected_revision: 0, category: "bicycles", lexicon_terms: [],
       candidate_language: "en", interest_threshold: .85, interests: [] });
     const imported = await syntheticImportedWorkspaceFixtureV1({ database, scoped: client, query: database.query.bind(database), cleanup: async () => {} },
-      { organization_id: organization, brand_id: created.data.id, workspace_id: workspace, actor_user_id: clientActor }, { root_count: 80 });
+      { organization_id: organization, brand_id: created.data.id, workspace_id: workspace, actor_user_id: systemActor }, { root_count: 80 });
     const prep = await requestSignalWorkspaceCorpusPreparationStoreV1({ ...access, idempotency_key: randomUUID() });
     const prepJob = (await database.query("SELECT worker_job_id FROM signal_corpus_preparation_runs WHERE id=$1", [prep.run_id])).rows[0]!.worker_job_id;
     await signalWorkspaceCorpusPreparationJobV1({ id: prepJob, data: { run_id: prep.run_id }, updateProgress: async () => {} }, { database, page_size: 80 });
@@ -139,7 +144,7 @@ for (const variant of variants) test(`the native product engine worker admits a 
       interpretation_config: { ...startArguments.interpretation_config, call_configuration: unapprovedConfiguration } }), /workspace_engine_interpretation_config_invalid/u);
     const started = await beginSignalWorkspaceEngineV1(startArguments);
     const queued = (await database.query("SELECT execution.status,execution.actor_user_id,outbox.worker_job_id,execution.input_snapshot,execution.processing_admission_id FROM signal_topic_catalog_executions execution JOIN signal_topic_classification_outbox outbox ON outbox.execution_id=execution.id WHERE execution.id=$1", [started.execution_id])).rows[0]!;
-    assert.equal(queued.status, "queued"); assert.equal(queued.actor_user_id, clientActor); assert.ok(queued.processing_admission_id);
+    assert.equal(queued.status, "queued"); assert.equal(queued.actor_user_id, systemActor); assert.ok(queued.processing_admission_id);
     assert.equal(queued.input_snapshot.mass_labeling_product, true); assert.equal(queued.input_snapshot.discovery_population, undefined);
     await assertMassLabelingProductOutboxV1({ database,client,execution_id:started.execution_id });
     for (const [candidate, expected] of [[currentConfiguration, true], [legacyConfiguration, true],
@@ -195,7 +200,7 @@ for (const variant of variants) test(`the native product engine worker admits a 
           FROM engine_cost_events call JOIN signal_topic_catalog_executions execution ON execution.id=call.catalog_execution_id
           WHERE call.catalog_execution_id=$1 AND call.metadata ? 'placement_repair'`, [started.execution_id])).rows[0];
         const { reserveSignalWorkspaceEngineInterpretationV1 } = await import("../signal-workspace-engine-interpretation");
-        secondRepair = await reserveSignalWorkspaceEngineInterpretationV1({ database, workspace_id: workspace, actor_user_id: clientActor,
+        secondRepair = await reserveSignalWorkspaceEngineInterpretationV1({ database, workspace_id: workspace, actor_user_id: systemActor,
           execution_id: started.execution_id, idempotency_key: `second-repair-${randomUUID()}`, request_digest: hash("another question"),
           configuration: live.call_configuration, reserved_micro_usd: live.reserved, budget_timezone: live.config.budget_timezone,
           daily_cap_micro_usd: live.config.daily_cap_micro_usd, execution_token: live.execution_token, mass_labeling_stage: live.stage,
@@ -269,9 +274,9 @@ for (const variant of variants) test(`the native product engine worker admits a 
       const {resumeWorkspacePaidGlobalConsolidationV2}=await import("../../../apps/studio/src/lib/data-os/workspace-paid-global-replay");
       const {loadSignalWorkspaceMassLabelingGlobalReplaySourceV2}=await import("../signal-mass-labeling-global-recovery");
       const readStored=async(args:{stored:{storage_key:string}})=>{const bytes=bodies.get(args.stored.storage_key);assert.ok(bytes);return bytes.toString('utf8');};
-      const replayArgs={database,workspaceId:workspace,actorUserId:clientActor,executionId:started.execution_id,idempotencyKey:randomUUID()};
-      await assert.rejects(resumeWorkspacePaidGlobalConsolidationV2({...replayArgs,actorUserId:systemActor},{readStored}),/forbidden|invalid/u);
-      await assert.rejects(loadSignalWorkspaceMassLabelingGlobalReplaySourceV2({database,workspace_id:randomUUID(),actor_user_id:clientActor,execution_id:started.execution_id}));
+      const replayArgs={database,workspaceId:workspace,actorUserId:systemActor,executionId:started.execution_id,idempotencyKey:randomUUID()};
+      await assert.rejects(resumeWorkspacePaidGlobalConsolidationV2({...replayArgs,actorUserId:clientActor},{readStored}),/forbidden|invalid/u);
+      await assert.rejects(loadSignalWorkspaceMassLabelingGlobalReplaySourceV2({database,workspace_id:randomUUID(),actor_user_id:systemActor,execution_id:started.execution_id}));
       // Revoke spending only AFTER the exact paid raw is settled. The public
       // guards remain enabled and all clients see the same authority row.
       const spendingPolicy=(await database.query("SELECT policy_version_id FROM signal_processing_admissions WHERE id=$1",[queued.processing_admission_id])).rows[0].policy_version_id;
@@ -280,7 +285,7 @@ for (const variant of variants) test(`the native product engine worker admits a 
       await resumeWorkspacePaidGlobalConsolidationV2(replayArgs,{readStored});
       await resumeWorkspacePaidGlobalConsolidationV2(replayArgs,{readStored});
       const decision=(await database.query("SELECT * FROM signal_mass_labeling_global_receipt_decisions WHERE execution_id=$1",[started.execution_id])).rows[0];assert.ok(decision);
-      assert.equal(decision.created_by_user_id,clientActor);assert.equal(decision.decision.contract_version,"workspace-mass-labeling-receipt-recovery-v2");
+      assert.equal(decision.created_by_user_id,systemActor);assert.equal(decision.decision.contract_version,"workspace-mass-labeling-receipt-recovery-v2");
       await assert.rejects(database.query("UPDATE signal_mass_labeling_global_receipt_decisions SET decision='{}' WHERE id=$1",[decision.id]),/append-only/u);
       await assert.rejects(database.query("DELETE FROM signal_mass_labeling_global_receipt_decisions WHERE id=$1",[decision.id]),/append-only/u);
       await assert.rejects(database.query(`INSERT INTO engine_cost_events SELECT (jsonb_populate_record(NULL::engine_cost_events,to_jsonb(c)||jsonb_build_object('id',$2::uuid,'idempotency_key',$3::text,'call_state','reserved','attempt_token',$4::uuid))).*
@@ -302,7 +307,7 @@ for (const variant of variants) test(`the native product engine worker admits a 
     assert.ok(!("operator_required" in result)); assert.equal(processes, 1); assert.equal(interpretedGroups.size, 4);
     assert.ok(groupRequests >= 1); assert.equal(consolidationRequests, 1); assert.equal(repairRequests, variant === "placement_repair" ? 1 : 0);
     const finished = (await database.query("SELECT status,actor_user_id FROM signal_topic_catalog_executions WHERE id=$1", [started.execution_id])).rows[0]!;
-    assert.equal(finished.status, "ready"); assert.equal(finished.actor_user_id, clientActor);
+    assert.equal(finished.status, "ready"); assert.equal(finished.actor_user_id, systemActor);
     assert.ok("output_catalog_profile_id" in result && result.output_catalog_profile_id);
     const catalogArtifact = (await database.query(`SELECT metadata FROM analysis_artifacts WHERE engine_execution_id=$1
       AND artifact_key='materialization.json' AND metadata->>'contract_version'='workspace-topic-materialization-v1'`, [started.execution_id])).rows[0];
@@ -311,13 +316,13 @@ for (const variant of variants) test(`the native product engine worker admits a 
       FROM engine_cost_events cost JOIN signal_topic_catalog_executions execution ON execution.id=cost.catalog_execution_id
       JOIN signal_processing_admissions admission ON admission.id=execution.processing_admission_id WHERE cost.catalog_execution_id=$1`, [started.execution_id])).rows;
     assert.equal(ledger.length, groupRequests + consolidationRequests + repairRequests);
-    assert.ok(ledger.every(row => row.actor_user_id === clientActor && row.call_state === "settled" && row.processing_admission_id && row.admission_actor === clientActor));
+    assert.ok(ledger.every(row => row.actor_user_id === systemActor && row.call_state === "settled" && row.processing_admission_id && row.admission_actor === systemActor));
     const materialized = await materializeMassLabelingProductMapV2({ database, storage });
     assert.equal(materialized.materialized, true, JSON.stringify(materialized)); assert.ok(materialized.map_id);
     const settings = await getMassLabelingStudyPolicyV1(access);
     assert.equal(settings.lexicon_provenance, "editorial"); assert.equal(settings.category, "bicycles"); assert.ok(settings.lexicon_terms.includes("bicycle"));
     const map = (await database.query("SELECT created_by_user_id,root_count,catalog FROM signal_mass_labeling_maps WHERE id=$1", [materialized.map_id])).rows[0]!;
-    assert.equal(map.created_by_user_id, clientActor); assert.equal(Number(map.root_count), 80); assert.equal(map.catalog.length, variant === "receipt_recovery" ? 2 : variant === "placement_repair" ? 3 : 4);
+    assert.equal(map.created_by_user_id, systemActor); assert.equal(Number(map.root_count), 80); assert.equal(map.catalog.length, variant === "receipt_recovery" ? 2 : variant === "placement_repair" ? 3 : 4);
     if (variant === "placement_repair") {
       // One paid follow-up, bound to the answer it repairs; the published map names it and what it changed.
       const repairs = (await database.query(`SELECT repair.id,repair.metadata->'placement_repair' bound,source.id source_id,source.response_sha256 source_sha
