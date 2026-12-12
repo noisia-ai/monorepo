@@ -32,3 +32,36 @@ export function UiProperty({ label, children, action, empty = false, editing = f
     {editing ? null : action}
   </div>;
 }
+
+/** Things one under another, evenly apart. `gap` is one of the system's spaces. */
+export function UiStack({ children, gap = 3, as: Tag = "div", label, id, narrow = false }: {
+  children: ReactNode; gap?: 2 | 3 | 4 | 5; as?: "div" | "section"; label?: string; id?: string;
+  /** A column of reading width, for a page that is one thing to do. */
+  narrow?: boolean;
+}) {
+  return <Tag className={`ui-stack ui-stack--${gap}${narrow ? " ui-stack--narrow" : ""}`} aria-label={label} id={id}>{children}</Tag>;
+}
+
+/**
+ * Fields side by side on a wide screen, one under another on a phone. A field that needs the whole width (a long
+ * text, a list) is wrapped in `UiFormGridWide`.
+ */
+export function UiFormGrid({ children }: { children: ReactNode }) {
+  return <div className="ui-form-grid">{children}</div>;
+}
+export function UiFormGridWide({ children }: { children: ReactNode }) {
+  return <div className="ui-form-grid__wide">{children}</div>;
+}
+
+/**
+ * Two panels: what a person is working on, and what stays beside it. On a wide screen both are in view, the second
+ * one staying in place while the first scrolls. On a phone only `shown` is drawn; the screen puts a `UiTabs` with
+ * `dock` inside to switch between them.
+ */
+export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: "main" | "aside"; main: ReactNode; aside: ReactNode; tabs?: ReactNode; mainId?: string; asideId?: string }) {
+  return <div className={`ui-split ui-split--${shown}`}>
+    <div className="ui-split__main" id={mainId}>{main}</div>
+    <div className="ui-split__aside" id={asideId}>{aside}</div>
+    {tabs}
+  </div>;
+}

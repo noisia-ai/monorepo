@@ -65,8 +65,8 @@ Leído de `packages/pitch-kit/engine/` en `main` y de sus guías (LAYOUTS, ICONS
 | | Shopify | Sitio | Producto Noisia |
 |---|---|---|---|
 | Fondo de trabajo | Gris `#f1f1f1` con hojas blancas | Blanco | Gris muy suave `#f4f4f4` con hojas blancas: separa sin ensuciar |
-| Texto base | 13 px | 17 px | 15 px; 13 px para etiquetas y notas |
-| Alto de un control | 28 a 32 px | 48 a 52 px | 44 px en celular, 36 px en pantalla ancha |
+| Texto base | 13 px | 17 px | 13 px en pantalla ancha, como Shopify; 15 px en celular |
+| Alto de un control | 28 a 32 px | 48 a 52 px | 32 px en pantalla ancha, como Shopify; 44 px en celular |
 | Radio de un control | 8 px | 12 px | 12 px |
 | Radio de una hoja | 12 px | 16 a 24 px | 16 px; 24 px en lo que flota |
 | Botón principal | Negro, radio 8 | Tinta, píldora | Tinta, píldora |
@@ -113,12 +113,12 @@ Una sola fuente, en `packages/ui-tokens/tokens.json`, de la que salen las variab
 | Superficies | lienzo `#ffffff`, trabajo `#f4f4f4`, suave `#fafafa`, relleno `#ebebeb` (lo que se rellena sobre el fondo de trabajo: interruptor, pestañas, mensaje del agente), línea `#eeeeee`, línea fuerte `#dadada` |
 | Texto | tinta `#0a0a0a`, texto `#2b2b2b`, secundario `#6d6d6d`, tenue `#999999` |
 | Sentido | teal `#008a8a` (texto `#007a7a`, suave `#e6f7f7`), coral `#e2543c` (suave `#fdece8`), verde `#008f66`, peligro `#b42318` |
-| Letra | Google Sans 400, 500 y 700. Tamaños 13, 15, 17 y 20 px. En celular los campos usan 16 px para que el teléfono no acerque la vista |
+| Letra | Google Sans 400, 500 y 700. En celular 13, 15, 17 y 20 px; en pantalla ancha 12, 13, 15 y 18 px, la densidad de Shopify. En celular los campos usan 16 px para que el teléfono no acerque la vista |
 | Espacio | 4, 8, 12, 16, 24 y 32 px |
 | Radio | control 12, hoja 16, flotante 24, píldora |
 | Elevación | reposo (1 px al 3 %), flotante, ventana |
 | Movimiento | 160 y 280 ms con la curva del sitio; respeta «reducir movimiento» |
-| Toque | 44 px en celular, 36 px en pantalla ancha |
+| Toque | 44 px en celular, 32 px en pantalla ancha |
 
 ### 2 · Componentes
 
@@ -196,6 +196,8 @@ El fundador las elige viendo las opciones en la página viva. Mientras tanto se 
 4. **Barra superior.** Oscura, como hoy, o clara, como el sitio. Sin recomendación todavía: conviene verlas.
 5. **Íconos.** El producto usa Phosphor; el sitio y los estudios usan Iconoir. Recomendado: pasar el producto a Iconoir, a través de un único componente de ícono, para que el cambio ocurra en un solo lugar.
 6. **Letra.** El producto usa Product Sans; el sitio, Google Sans. Recomendado: la del sitio. **Licencia verificada el 12 de diciembre de 2026:** Google Sans se publica bajo la SIL Open Font License 1.1 («Copyright 2025 The Google Sans Project Authors», `github.com/googlefonts/googlesans`), que permite usarla y distribuirla con el producto; sus archivos van en `apps/studio/public/fonts/` junto con el texto de la licencia (`GoogleSans-OFL.txt`). Product Sans no tiene licencia abierta, así que cambiar a la del sitio también cierra esa duda.
+
+Decidido por el fundador el 12 de diciembre de 2026: **la densidad es la de Shopify**. «Me gusta la densidad de Shopify, se siente más profesional y además ellos resuelven magistralmente muchas cosas»; Signal ya está basado en ella. En pantalla ancha el texto base es de 13 px y los controles de 32 px; el celular conserva los tamaños que un dedo necesita. Del sitio se toman el carácter (color, letra, radios, movimiento), no su aire.
 
 Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packages/ui-tokens`; los componentes, en `components/ui/` con prefijo `ui-`; la segunda guardia falla desde el primer día; las tres guardias corren en la integración continua.
 

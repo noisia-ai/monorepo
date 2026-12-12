@@ -6286,7 +6286,7 @@
         "identity": "Identidad",
         "context": "Contexto"
       },
-      "empty": "—",
+      "empty": "Sin llenar",
       "inCard": "En la tarjeta",
       "yes": "Sí",
       "no": "No",
@@ -6405,6 +6405,10 @@
       "notice": {
         "name": "Aviso",
         "use": "Algo que la persona debe saber."
+      },
+      "layout": {
+        "name": "Acomodo",
+        "use": "Cómo una pantalla acomoda sus piezas: una pila, una rejilla de formulario y dos paneles que en celular se ven de uno en uno. Una pantalla no escribe CSS propio."
       },
       "icon": {
         "name": "Ícono",

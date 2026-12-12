@@ -289,6 +289,9 @@ Para el fundador, de producto. Las pregunta el auditor; H1 a H3 no dependen de e
 
 - 12-dic-2026 · Regla del fundador: pensar la experiencia en móvil primero, por si el diseño y el código se usan en una app móvil. Se aplica desde H2d a los estilos (base para celular, la pantalla ancha como agregado), a los controles (44 px, sin depender del cursor) y a la separación entre lógica e interfaz.
 
+- 12-dic-2026 · La pantalla de H2 se rehízo sobre el sistema de interfaz (`docs/product/81_NOISIA_UI_SYSTEM.md`): ya no tiene estilos propios, sus tarjetas son hojas y secciones del sistema, lo opcional de la segunda tarjeta se ofrece con pastillas «+», la cita de un dato se abre con un toque sobre su origen y en celular las pestañas flotan abajo. Los controles de lista, catálogo y zona horaria siguen siendo los del formulario actual hasta que entren al sistema.
+- 12-dic-2026 · Decisión del fundador: la densidad es la de Shopify en pantalla ancha (texto de 13 px, controles de 32 px); el celular conserva tamaños de dedo.
+
 ## Resultado y retrospectiva
 
 Pendiente. Se llena al cerrar H9.

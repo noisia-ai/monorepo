@@ -11,7 +11,7 @@ const target = new URL("../../apps/studio/src/components/ui/tokens.css", here);
 export function tokensCss(tokens) {
   const lines = [];
   for (const [group, values] of Object.entries(tokens)) {
-    if (group.startsWith("$") || group === "touch" || group === "breakpoint") continue;
+    if (group.startsWith("$") || group === "touch" || group === "breakpoint" || group === "wide") continue;
     for (const [name, value] of Object.entries(values)) lines.push(`  --ui-${group}-${name}: ${value};`);
   }
   return [
@@ -24,7 +24,8 @@ export function tokensCss(tokens) {
     "",
     `@media (min-width: ${tokens.breakpoint.wide}) {`,
     "  :root {",
-    `    --ui-touch: ${tokens.touch.wide};`,
+    // What a wide screen changes, each named as the value it overrides.
+    ...Object.entries(tokens.wide).filter(([name]) => !name.startsWith("$")).map(([name, value]) => `    --ui-${name}: ${value};`),
     "  }",
     "}",
     ""

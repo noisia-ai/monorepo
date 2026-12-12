@@ -5,7 +5,7 @@
   "app/signal-v2/signal-v2.css": 1417,
   "app/signal/[outputId]/deck/deck.css": 176,
   "app/studio/topic-discovery-review.css": 75,
-  "app/workspace-shell.css": 1696
+  "app/workspace-shell.css": 1616
  },
  "raw_controls": {
   "app/signal/[outputId]/page.tsx": 3,
@@ -94,8 +94,6 @@
   "components/filters/ReportFilterPanel.tsx": 21,
   "components/mentions/MentionResourcePrimitives.tsx": 13,
   "components/mentions/MentionsBrowser.tsx": 6,
-  "components/onboarding/OnboardingConversation.tsx": 10,
-  "components/onboarding/OnboardingEntry.tsx": 1,
   "components/signal-v2/MonthlyInsightCarousel.tsx": 3,
   "components/signal-v2/NativeMonitoringInsightControls.tsx": 4,
   "components/signal-v2/SignalAnalyticsFilter.tsx": 15,
