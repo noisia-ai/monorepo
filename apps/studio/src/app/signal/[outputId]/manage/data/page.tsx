@@ -1,3 +1,4 @@
+import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import Link from "next/link";
 import { ArrowRight, Database } from "@phosphor-icons/react/dist/ssr";
 import { getTranslations } from "next-intl/server";
@@ -22,6 +23,7 @@ export default async function ClientBrandDataPage({ params }: { params: Promise<
   const entry = await loadClientBrandWorkspaceEntryV1(session.appUser, outputId);
   if (!entry) notFound();
   await redirectLegacyBrand(session.appUser, entry.brandId, "sources");
+  if (appSessionAudience(session.appUser) !== "team") notFound();
   const [summaries, readiness] = await Promise.all([
     loadAdminWorkspaceCorpusSummariesV1({ queryable: pool, workspace_ids: [entry.workspaceId], actor_user_id: session.appUser.id }),
     loadWorkspaceCorpusReadinessForActorV1({ queryable: pool, workspaceId: entry.workspaceId, actorUserId: session.appUser.id })

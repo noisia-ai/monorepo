@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: Request, context: { params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await context.params;
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   if ("response" in loaded) return loaded.response;
   try {
     const body: unknown = await request.json();

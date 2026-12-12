@@ -11,7 +11,7 @@ const headers = { "Cache-Control": "private, no-store" };
 export async function GET(_request: Request, context: { params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await context.params;
   const accessStarted = performance.now();
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   if ("response" in loaded) return loaded.response;
   const corpusStarted = performance.now();
   try {

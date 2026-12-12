@@ -20,7 +20,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   };
   const { workspaceId } = await context.params;
   const accessStarted = performance.now();
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   addTiming("workspace_access", performance.now() - accessStarted);
   if ("response" in loaded) return withTimings(loaded.response
     ?? topicResponse({ error: "topic_editorial_outcomes_context_unavailable" }, 503));

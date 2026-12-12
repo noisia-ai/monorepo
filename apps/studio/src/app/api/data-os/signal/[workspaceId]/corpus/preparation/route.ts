@@ -22,7 +22,7 @@ function failed(error: unknown) {
 
 export async function GET(_request: Request, context: Context) {
   const { workspaceId } = await context.params;
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   if ("response" in loaded) return loaded.response;
   try {
     return Response.json(await loadWorkspaceCorpusPreparationForActorV1({
@@ -33,7 +33,7 @@ export async function GET(_request: Request, context: Context) {
 
 export async function POST(request: Request, context: Context) {
   const { workspaceId } = await context.params;
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   if ("response" in loaded) return loaded.response;
   const idempotencyKey = requireIdempotencyKey(request);
   if (!idempotencyKey) return Response.json({ error: "idempotency_key_required" }, { status: 400, headers });

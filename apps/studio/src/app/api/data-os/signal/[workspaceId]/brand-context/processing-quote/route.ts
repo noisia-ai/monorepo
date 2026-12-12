@@ -8,14 +8,14 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const getBrandContextProcessingQuote = createClientBrandContextProcessingQuoteGetV1({
-  loadWorkspaceContext: loadSignalWorkspaceContextForTopics,
+  loadWorkspaceContext: id => loadSignalWorkspaceContextForTopics(id, "team"),
   loadQuote: loadClientBrandContextProcessingViewForActorV1,
   logError: error => console.error("[signal-brand-context-processing-quote] read unavailable", {
     name: error instanceof Error ? error.name : "UnknownError"
   })
 });
 const startBrandContextProcessing = createClientBrandContextProcessingPostV1({
-  loadWorkspaceContext: loadSignalWorkspaceContextForTopics,
+  loadWorkspaceContext: id => loadSignalWorkspaceContextForTopics(id, "team"),
   start: startClientBrandContextProcessingForActorV1,
   logError: error => console.error("[signal-brand-context-processing] request unavailable", {
     name: error instanceof Error ? error.name : "UnknownError",

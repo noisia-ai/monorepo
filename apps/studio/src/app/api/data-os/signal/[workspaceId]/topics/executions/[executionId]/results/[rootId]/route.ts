@@ -9,7 +9,7 @@ export async function POST(request: Request, context: { params: Promise<{
   workspaceId: string; executionId: string; rootId: string;
 }> }) {
   const { workspaceId, executionId, rootId } = await context.params;
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   if ("response" in loaded) return loaded.response;
   const idempotencyKey = requireIdempotencyKey(request);
   if (!idempotencyKey) return topicResponse({ error: "idempotency_key_required",

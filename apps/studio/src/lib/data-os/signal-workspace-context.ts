@@ -1,3 +1,4 @@
+import { appSessionAudience } from "@/lib/navigation/app-navigation";
 import { SignalBackendContractError } from "@noisia/query-engine";
 
 import { forbidden, unauthorized } from "@/lib/api/responses";
@@ -20,11 +21,14 @@ export type SignalWorkspaceContextDependencies = {
 export async function loadSignalWorkspaceContextWithDependencies(
   workspaceId: string,
   dependencies: SignalWorkspaceContextDependencies,
-  _legacyOptions: { requireOperationalCorpus?: boolean } = {}
+  options: { requireOperationalCorpus?: boolean; audience?: "team" } = {}
 ) {
   const session = await dependencies.getSession();
   if (!session) return { response: unauthorized() } as const;
   if (session.appUser.status === "suspended" || !dependencies.canView(session.appUser.primaryRole)) {
+    return { response: forbidden() } as const;
+  }
+  if (options.audience === "team" && appSessionAudience(session.appUser) !== "team") {
     return { response: forbidden() } as const;
   }
   if (!dependencies.isEnabled()) {

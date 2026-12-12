@@ -7,7 +7,7 @@ export const dynamic='force-dynamic';
 const headers={'Cache-Control':'private, no-store'};
 const bodySchema=z.object({}).strict();
 export async function POST(request:Request,context:{params:Promise<{workspaceId:string}>}){
- const loaded=await loadSignalWorkspaceContextForTopics((await context.params).workspaceId);
+ const loaded=await loadSignalWorkspaceContextForTopics((await context.params).workspaceId, 'team');
  if('response' in loaded)return loaded.response;
  if(!bodySchema.safeParse(await request.json().catch(()=>null)).success)
   return Response.json({error:'classic_policy_completion_invalid'},{status:400,headers});
