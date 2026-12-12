@@ -5222,6 +5222,7 @@
       "system": "Failed on a system error"
     },
     "step": {
+      "buildingCut": "building its cut of mentions; it is not asking or spending yet",
       "created": "asking direction, target and use",
       "axes_asked": "grouping mentions",
       "grouped": "naming motives",

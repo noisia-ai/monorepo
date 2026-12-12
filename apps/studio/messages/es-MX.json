@@ -5222,6 +5222,7 @@
       "system": "Falló por un error del sistema"
     },
     "step": {
+      "buildingCut": "armando su corte de menciones; todavía no pregunta ni gasta",
       "created": "preguntando dirección, objeto y uso",
       "axes_asked": "agrupando menciones",
       "grouped": "nombrando motivos",
