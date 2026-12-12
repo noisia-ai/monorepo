@@ -10162,6 +10162,8 @@ body.semantic-review-controls-open .admin-shell__main {
 }
 
 .brief-option input {
+  /* The mark of a box or a choice in the colour the admin screens already use, not the blue of the browser. */
+  accent-color: #202020;
   margin-top: 2px;
 }
 

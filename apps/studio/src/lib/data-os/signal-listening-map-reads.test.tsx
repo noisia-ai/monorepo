@@ -44,3 +44,29 @@ test("a page read again with another country reads the map once; a refresh alone
   await act(async () => root.unmount());
   element.remove();
 });
+
+test("no control of the map, and no box of a brief, is left the way the browser paints it", async () => {
+  const signal = await readFile(new URL("../../app/signal-v2/signal-v2.css", import.meta.url), "utf8");
+  const declarations = (css: string, selector: string) => {
+    const at = css.indexOf(selector);
+    assert.ok(at >= 0, selector);
+    return css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at)).trim();
+  };
+  // The button of a whole theme sits in the caption, outside the editing block: one rule gives both the same look.
+  assert.match(signal, /^\.signal-v2-listening__edit button, \.signal-v2-listening caption button \{/mu);
+  assert.match(signal, /^\.signal-v2-listening__edit button:disabled, \.signal-v2-listening caption button:disabled \{/mu);
+  // The field of the reason takes the border and the radius of the list the head of the map already has.
+  const field = declarations(signal, "div.signal-v2-listening__edit input {");
+  const list = declarations(signal, ".signal-v2-listening__head select {");
+  for (const value of ["padding: 6px 8px", "border: 1px solid #c9cccf", "border-radius: 8px", "background: #fff", "font-size: 13px"]) {
+    assert.ok(list.includes(value), value);
+    assert.ok(field.includes(value), value);
+  }
+  // Only the block above the tables stacks its label: the one inside an opened topic keeps its list on the line.
+  assert.match(signal, /^div\.signal-v2-listening__edit label \{ display: grid;/mu);
+  assert.doesNotMatch(signal, /^\.signal-v2-listening__edit label \{/mu);
+  assert.match(declarations(signal, ".signal-v2-listening__toggle input {"), /accent-color: #303030/u);
+  // The boxes and choices of a brief are marked in the colour the admin screens use.
+  const shell = await readFile(new URL("../../app/workspace-shell.css", import.meta.url), "utf8");
+  assert.match(declarations(shell, ".brief-option input {"), /accent-color: #202020;/u);
+});
