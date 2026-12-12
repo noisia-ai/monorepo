@@ -83,8 +83,7 @@ export async function assertMassLabelingJevLostSendReleaseV1(args: {
   });
 
   await scenario("lost_send_asked_by_a_client", async () => {
-    // The search found nothing, but the one who asks is the client's own administrator, who may ask for a Retry and
-    // is not a Noisia user: nothing is given up, so the Retry still asks for the recovery.
+    // Even an administrator of this brand cannot initiate a paid retry or learn recovery state.
     assert.deepEqual(await recoverMassLabelingJevReceiptsV1({ database: args.database, run_id, storage: empty }), { recovered: 0, absent: 1 });
     const client = randomUUID();
     await query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
@@ -92,7 +91,7 @@ export async function assertMassLabelingJevLostSendReleaseV1(args: {
       FROM signal_workspaces workspace WHERE workspace.id=$3::uuid`,
       [client, `${client}@lost-send.example.test`, args.workspace_id]);
     await query("INSERT INTO user_brand_access(user_id,brand_id,access_level) SELECT $1::uuid,brand_id,'admin' FROM signal_workspaces WHERE id=$2::uuid", [client, args.workspace_id]);
-    await assert.rejects(retryMassLabelingProductV2({ ...args, actor_user_id: client, run_id }), /receipt_recovery_required/);
+    await assert.rejects(retryMassLabelingProductV2({ ...args, actor_user_id: client, run_id }), /mass_labeling_forbidden/);
     assert.equal((await call()).status, "unknown");
     assert.deepEqual(await books(), booked);
   });

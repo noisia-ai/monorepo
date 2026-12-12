@@ -176,9 +176,14 @@ test("MFP real corpus: client begin/outbox/claim, synthetic fit and ledger remai
     const engine = await import("../signal-workspace-engine"), money = await import("../signal-workspace-engine-interpretation");
     const { createHash } = await import("node:crypto");
     const sha = (value: string) => `sha256:${createHash("sha256").update(value).digest("hex")}`;
-    const access = { database, workspace_id: identity.workspace_id, actor_user_id: clientActor };
+    const customer = await loadSignalWorkspaceCapabilitiesStoreV1({
+      queryable: database, workspace_id: identity.workspace_id, actor_user_id: clientActor
+    });
+    assert.equal(customer.can_edit_topics, true);
+    assert.equal(customer.can_request_processing, false);
+    const access = { database, workspace_id: identity.workspace_id, actor_user_id: identity.internal_user_id };
     const capabilities = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: database, ...access });
-    assert.equal(capabilities.can_request_processing, true); assert.equal(capabilities.can_execute_topics, false);
+    assert.equal(capabilities.can_request_processing, true); assert.equal(capabilities.can_execute_topics, true);
     const deny = async (work: () => Promise<unknown>, pattern: RegExp) => {
       await raw.query("SAVEPOINT negative");
       try { await assert.rejects(work, pattern); }
@@ -212,21 +217,21 @@ test("MFP real corpus: client begin/outbox/claim, synthetic fit and ledger remai
         engine_config: { fixture: "mocked-transition-no-fit" }, parent_execution_id: null, claude_cap_micro_usd: cap,
         discovery_request_intent_digest: sha(`synthetic-client-intent-${cap}`),
         interpretation_config: { call_configuration: configuration, budget_timezone: policy.budget_timezone, daily_cap_micro_usd: policy.daily_cap_micro_usd } };
-      const beforeAdmissions = (await raw.query("SELECT count(*)::int n FROM signal_processing_admissions WHERE actor_user_id=$1", [clientActor])).rows[0].n;
+      const beforeAdmissions = (await raw.query("SELECT count(*)::int n FROM signal_processing_admissions WHERE actor_user_id=$1", [identity.internal_user_id])).rows[0].n;
       tamperPopulation=true;
       try { await assert.rejects(engine.beginSignalWorkspaceEngineV1({...request,idempotency_key:randomUUID()}),/Engine discovery population is stale/); }
       finally { tamperPopulation=false; }
       failOutbox = true;
       try { await assert.rejects(engine.beginSignalWorkspaceEngineV1({ ...request, idempotency_key: randomUUID() }), /synthetic_outbox_failure/); }
       finally { failOutbox = false; }
-      assert.equal((await raw.query("SELECT count(*)::int n FROM signal_processing_admissions WHERE actor_user_id=$1", [clientActor])).rows[0].n, beforeAdmissions);
-      assert.equal((await raw.query("SELECT count(*)::int n FROM signal_topic_catalog_executions WHERE actor_user_id=$1", [clientActor])).rows[0].n, 0);
+      assert.equal((await raw.query("SELECT count(*)::int n FROM signal_processing_admissions WHERE actor_user_id=$1", [identity.internal_user_id])).rows[0].n, beforeAdmissions);
+      assert.equal((await raw.query("SELECT count(*)::int n FROM signal_topic_catalog_executions WHERE actor_user_id=$1", [identity.internal_user_id])).rows[0].n, 0);
       const started = await engine.beginSignalWorkspaceEngineV1(request);
       assert.equal((await engine.beginSignalWorkspaceEngineV1(request)).execution_id, started.execution_id);
       const receipt = (await raw.query(`SELECT e.actor_user_id,e.processing_admission_id,a.target_id,a.actor_user_id admission_actor,
         a.execution_cap_micro_usd::text cap,(SELECT count(*)::int FROM signal_topic_classification_outbox o WHERE o.execution_id=e.id) outboxes
         FROM signal_topic_catalog_executions e JOIN signal_processing_admissions a ON a.id=e.processing_admission_id WHERE e.id=$1`, [started.execution_id])).rows[0];
-      assert.equal(receipt.actor_user_id, clientActor); assert.equal(receipt.admission_actor, clientActor);
+      assert.equal(receipt.actor_user_id, identity.internal_user_id); assert.equal(receipt.admission_actor, identity.internal_user_id);
       assert.equal(receipt.target_id, started.execution_id); assert.equal(receipt.outboxes, 1); assert.equal(receipt.cap, cap === null ? null : String(cap));
       const replayArgs = { ...access, idempotency_key: request.idempotency_key, request_intent_digest: request.discovery_request_intent_digest };
       await raw.query("SAVEPOINT policy_replay");
@@ -247,7 +252,7 @@ test("MFP real corpus: client begin/outbox/claim, synthetic fit and ledger remai
       await deny(() => engine.replaySignalWorkspaceDiscoveryRequestV1({ ...replayArgs, request_intent_digest: sha("contradictory intent") }), /idempotency_conflict/);
       await deny(() => engine.beginSignalWorkspaceEngineV1({ ...request, claude_cap_micro_usd: cap === null ? 1 : 999 }), /idempotency_conflict/);
       assert.equal((await raw.query("SELECT count(*)::int n FROM signal_topic_classification_outbox WHERE execution_id=$1", [started.execution_id])).rows[0].n, 1);
-      assert.equal((await raw.query("SELECT count(*)::int n FROM signal_processing_admissions WHERE actor_user_id=$1", [clientActor])).rows[0].n, beforeAdmissions + 1);
+      assert.equal((await raw.query("SELECT count(*)::int n FROM signal_processing_admissions WHERE actor_user_id=$1", [identity.internal_user_id])).rows[0].n, beforeAdmissions + 1);
       await raw.query("ROLLBACK TO SAVEPOINT policy_replay"); await raw.query("RELEASE SAVEPOINT policy_replay");
       const lease = await engine.claimSignalWorkspaceEngineV1({ database, ...started, worker_job_id: "synthetic-discovery-transition" }); assert.ok(lease);
       assert.ok(lease.snapshot.discovery_population); assert.ok(lease.snapshot.expected_roots > 0);
@@ -266,7 +271,7 @@ test("MFP real corpus: client begin/outbox/claim, synthetic fit and ledger remai
       if(cap===null){
         await raw.query('SAVEPOINT projection_fixture');
         await (await import('./signal-discovery-projection.synthetic.fixture')).exerciseDiscoveryProjectionV1({database,lease,
-          actor_user_id:clientActor,budget_timezone:policy.budget_timezone,daily_cap_micro_usd:policy.daily_cap_micro_usd});
+          actor_user_id:identity.internal_user_id,budget_timezone:policy.budget_timezone,daily_cap_micro_usd:policy.daily_cap_micro_usd});
         await raw.query('SET CONSTRAINTS ALL IMMEDIATE');
         await raw.query('ROLLBACK TO SAVEPOINT projection_fixture');await raw.query('RELEASE SAVEPOINT projection_fixture');
       }
@@ -276,10 +281,10 @@ test("MFP real corpus: client begin/outbox/claim, synthetic fit and ledger remai
       if (cap !== null) await deny(() => reserve(cap + 1), /cap_exceeded/);
       const call = await reserve(500), attempt = { database, call_id: call.call_id, attempt_token: call.attempt_token, execution_token: lease.execution_token };
       const ledger = (await raw.query("SELECT actor_user_id,processing_organization_id,budget_daily_cap_micro_usd::text daily FROM engine_cost_events WHERE id=$1", [call.call_id])).rows[0];
-      assert.equal(ledger.actor_user_id, clientActor); assert.equal(ledger.processing_organization_id, scope.organization_id);
+      assert.equal(ledger.actor_user_id, identity.internal_user_id); assert.equal(ledger.processing_organization_id, scope.organization_id);
       assert.equal(ledger.daily, policy.daily_cap_micro_usd === null ? null : String(policy.daily_cap_micro_usd));
       await raw.query("SAVEPOINT revoke");
-      await raw.query("UPDATE user_brand_access SET revoked_at=clock_timestamp() WHERE user_id=$1 AND brand_id=$2", [clientActor, scope.brand_id]);
+      await raw.query("UPDATE users SET status='suspended' WHERE id=$1", [identity.internal_user_id]);
       await deny(() => engine.beginSignalWorkspaceEngineV1(request), /forbidden/);
       await deny(() => engine.replaySignalWorkspaceDiscoveryRequestV1(replayArgs), /forbidden/);
       await deny(() => money.markSignalWorkspaceEngineInterpretationSentV1(attempt), /forbidden/);

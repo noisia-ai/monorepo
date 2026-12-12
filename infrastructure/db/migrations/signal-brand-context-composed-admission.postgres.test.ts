@@ -329,7 +329,7 @@ test("0156 serializes same-key starts into one bundle and deferred commit reject
         await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
         await client.query(
           "SELECT authorize_signal_brand_context_processing_v1($1::uuid,$2::uuid,$3,$4,$5)",
-          [incomplete.workspaceId, incomplete.clientActorId, "incomplete-bundle-request",
+          [incomplete.workspaceId, incomplete.internalActorId, "incomplete-bundle-request",
             incompleteQuote.quote_digest, "prepare_brand_context_within_shown_cap"]
         );
         await assert.rejects(client.query("COMMIT"),
@@ -454,8 +454,7 @@ test("0156 composes the client Claude bundle, rolls back drift and preserves pai
       await pool.query(`UPDATE signal_semantic_context_proposal_runs SET status='processing',
         started_at=clock_timestamp(),provider_call_state='in_flight',provider_call_count=1
         WHERE id=$1::uuid`, [bundle.run_id]);
-      await pool.query(`UPDATE user_brand_access SET revoked_at=clock_timestamp()
-        WHERE user_id=$1::uuid AND brand_id=$2::uuid`, [fixture.clientActorId, fixture.brandId]);
+      await pool.query(`UPDATE users SET status='suspended' WHERE id=$1::uuid`, [fixture.internalActorId]);
       const response = "{\"synthetic\":true}";
       await pool.query(`UPDATE signal_semantic_context_proposal_runs SET provider_call_state='response_persisted',
         provider_response_private=$2,provider_response_digest=$3 WHERE id=$1::uuid`,
@@ -480,8 +479,7 @@ test("0156 composes the client Claude bundle, rolls back drift and preserves pai
       const blocked = await seedComposedFixture(pool, "revoked-before-send");
       const blockedQuote = await quoteComposedFixture(pool, blocked);
       const blockedRun = await startComposedFixture(pool, blocked, blockedQuote.quote_digest!, "blocked-send-request");
-      await pool.query(`UPDATE user_brand_access SET revoked_at=clock_timestamp()
-        WHERE user_id=$1::uuid AND brand_id=$2::uuid`, [blocked.clientActorId, blocked.brandId]);
+      await pool.query(`UPDATE users SET status='suspended' WHERE id=$1::uuid`, [blocked.internalActorId]);
       await assert.rejects(pool.query(`UPDATE signal_semantic_context_proposal_runs SET status='processing',
         started_at=clock_timestamp(),provider_call_state='in_flight',provider_call_count=1
         WHERE id=$1::uuid`, [blockedRun.run_id]),

@@ -38,11 +38,12 @@ test('active consolidation uses common rights/population reader with exact selec
  const client={async query(sql:string){queries.push(sql);
   if(/^(BEGIN|COMMIT|ROLLBACK)/u.test(sql))return{rows:[]};
   if(sql.includes("SELECT input_snapshot->'discovery_population'->'root_ids' root_ids"))return{rows:[]};
+  if(sql.includes('signal_workspace_features'))return{rows:[{enabled:false}]};
   if(sql.includes('brand_access_level'))return{rows:[authority]};
   if(sql.includes('signal_topic_consolidation_binding_v1'))return{rows:[{binding,snapshot}]};
   if(sql.includes('FROM signal_defined_interest_selections selected'))return{rows:[]};
   if(sql.includes('WITH source_generation AS MATERIALIZED')){
-   assert.match(sql,/signal_topic_consolidation_snapshot_roots_v1/u);
+   assert.match(sql,/signal_topic_consolidation_snapshot_current_v1\(snapshot.id\)/u);
    assert.match(sql,/signal_topic_consolidation_snapshot_memberships_v1/u);
    for(const fence of ['client-derived-metrics','client-mention-list','client-text-or-excerpt','signal_mention_import_memberships','retain_until>now()'])assert.ok(sql.includes(fence));
    return{rows:[{denominator:4,processed:4,assigned_unique:2,abstained:0,noise:1,unresolved:2,unresolved_exclusive:1,withheld:0,rights_digest:sha('d'),
@@ -62,6 +63,7 @@ test('narrative detail and evidence preserve editorial kind through the same rig
  const client={async query(sql:string){queries.push(sql);
   if(/^(BEGIN|COMMIT|ROLLBACK)/u.test(sql))return{rows:[]};
   if(sql.includes("SELECT input_snapshot->'discovery_population'->'root_ids' root_ids"))return{rows:[]};
+  if(sql.includes('signal_workspace_features'))return{rows:[{enabled:false}]};
   if(sql.includes('brand_access_level'))return{rows:[authority]};
   if(sql.includes('signal_topic_consolidation_binding_v1'))return{rows:[{binding,snapshot}]};
   if(sql.includes('FROM signal_defined_interest_selections selected'))return{rows:[]};
@@ -102,11 +104,14 @@ test('activation requires every CAS fence and explicit concepts; invalid command
 });
 test('activation service checks actor before mutation and preserves committed replay receipt',async()=>{
  let allowed=false,mutations=0,commits=0;
+ let role='client_viewer';
  const client={async query(sql:string){
   if(sql.startsWith('COMMIT'))commits++;
   if(/^(BEGIN|COMMIT|ROLLBACK)/u.test(sql))return{rows:[]};
   if(sql.includes("SELECT input_snapshot->'discovery_population'->'root_ids' root_ids"))return{rows:[]};
-  if(sql.includes('brand_access_level'))return{rows:[{...authority,actor_status:allowed?'active':'suspended'}]};
+  if(sql.includes('brand_access_level'))return{rows:[{...authority,actor_status:allowed?'active':'suspended',
+    user_type:'client',primary_role:role,brand_access_level:'admin'}]};
+  if(sql.includes('signal_workspace_features'))return{rows:[]};
   if(sql.includes('mutate_signal_topic_consolidation_binding_v1')){mutations++;return{rows:[{value:{operation_id:id(8),binding,replayed:true}}]};}
   throw Error('Unexpected SQL');
  },release(){}};
@@ -114,7 +119,9 @@ test('activation service checks actor before mutation and preserves committed re
   action:'activate',snapshot_id:id(3),snapshot_digest:sha('c'),revision_digest:sha('b'),selected_concept_keys:['topic-real'],
   expected_binding_revision:0,expected_selection_revision:7,expected_snapshot_id:null,expected_legacy_generation_id:id(9)}};
  await assert.rejects(mutateSignalTopicConsolidationBindingV1(args),/forbidden/u);assert.equal(mutations,0);
- allowed=true;const result=await mutateSignalTopicConsolidationBindingV1(args);assert.equal(result.replayed,true);assert.equal(result.operation_id,id(8));assert.equal(commits,1);
+ allowed=true;
+ await assert.rejects(mutateSignalTopicConsolidationBindingV1(args),/forbidden/u);assert.equal(mutations,0);
+ role='client_admin';const result=await mutateSignalTopicConsolidationBindingV1(args);assert.equal(result.replayed,true);assert.equal(result.operation_id,id(8));assert.equal(commits,1);
 });
 
 test('existing selector replays durable successor commands and rejects cross-catalog idempotency collision',async()=>{
@@ -176,7 +183,7 @@ test('lazy entity drift marks activation stale and rolls back new mutations, whi
   if(sql.includes("SELECT 'primary_brand'::text AS scope"))return{rows:[{scope:'primary_brand',entity_id:'brand',entity_label:'Example',aliases:['Example','New Alias'],disambiguation:null}]};
   if(sql.includes("SELECT 'brand_objective' AS kind"))return{rows:[]};
   if(sql.includes('SELECT context,digest,version_no'))return{rows:[{context:previous,digest:entityContextDigestV1(previous),version_no:1}]};
-  if(sql.includes('SELECT root_id,title,full_text,facets'))return{rows:[{root_id:affected?'selected':'outside',title:null,full_text:'New Alias discussion',facets:{entities:{value:[{entity_id:'brand'}]}}}]};
+  if(sql.includes('WITH labeled_entities AS ('))return{rows:[{root_id:affected?'selected':'outside',title:null,full_text:'New Alias discussion',entity_ids:['brand']}]};
   throw Error(`Unexpected SQL ${sql.slice(0,80)}`);
  },release(){}};
  const scope={database:{connect:async()=>client as never},workspace_id:id(1),actor_user_id:id(2)};

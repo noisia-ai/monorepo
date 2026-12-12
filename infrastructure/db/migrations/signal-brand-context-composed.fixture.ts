@@ -169,7 +169,7 @@ export async function composedBundleCounts(pool: pg.Pool, workspaceId: string) {
 
 export async function quoteComposedFixture(pool: pg.Pool, fixture: ComposedFixture) {
   return loadSignalBrandContextProcessingQuoteV1({ database: pool, workspace_id: fixture.workspaceId,
-    actor_user_id: fixture.clientActorId,
+    actor_user_id: fixture.internalActorId,
     action_availability: { brand_context_proposal: true, topic_prototype_embeddings: true } });
 }
 
@@ -178,7 +178,7 @@ export async function startComposedFixture(pool: pg.Pool, fixture: ComposedFixtu
   runtime = composedRuntime) {
   return startSignalBrandContextComposedSemanticRunV1({ pool,
     workspace: { id: fixture.workspaceId, organization_id: fixture.organizationId, brand_id: fixture.brandId },
-    actor: { id: fixture.clientActorId }, idempotency_key: idempotencyKey,
+    actor: { id: fixture.internalActorId }, idempotency_key: idempotencyKey,
     quote_digest: quoteDigest, confirmation: "prepare_brand_context_within_shown_cap",
     configuration, runtime });
 }

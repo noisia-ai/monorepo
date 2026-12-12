@@ -35,7 +35,7 @@ export async function editSignalTopicConsolidationConceptV1(args: {
     await client.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", [`signal-taxonomy:${args.workspace_id}:topic`]);
     const capabilities = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client,
       workspace_id: args.workspace_id, actor_user_id: args.actor_user_id, lock_authority: true });
-    if (!capabilities.can_edit_topics || !capabilities.can_request_processing) fail("topic_consolidation_forbidden");
+    if (!capabilities.can_edit_topics) fail("topic_consolidation_forbidden");
     const runRef = (await client.query<{ consolidation_run_id: string }>(`
       SELECT consolidation_run_id FROM signal_topic_consolidation_revisions
       WHERE id=$1::uuid AND workspace_id=$2::uuid`,[args.expected_revision_id,args.workspace_id])).rows[0];

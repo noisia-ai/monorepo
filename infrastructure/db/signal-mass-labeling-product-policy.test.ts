@@ -7,7 +7,7 @@ const workspace_id = "00000000-0000-4000-8000-000000000002", actor_user_id = "00
 const organization_id = "00000000-0000-4000-8000-00000000000a", prior = "00000000-0000-4000-8000-00000000000b";
 const configuration = { contract_version: "mass-labeling-jev-v2", provider: "typesafe", model: "jev-1.13.0" };
 const capabilities = [{ workspace_status: "active", brand_status: "active", organization_status: "active", brand_same_organization: true, actor_status: "active",
-  user_type: "client", primary_role: "client_admin", same_organization: true, brand_access_level: "admin" }];
+  user_type: "noisia_internal", primary_role: "noisia_admin", same_organization: true, brand_access_level: "admin" }];
 
 /** A database that answers what the step reads: the organization, its active policy, the person, and the classifier's action in that policy. */
 function fake(action: { max_execution_micro_usd: string | null } | null, internal = false) {
@@ -30,7 +30,7 @@ function fake(action: { max_execution_micro_usd: string | null } | null, interna
 }
 const wrote = (calls: Call[]) => calls.filter(call => /^(INSERT INTO signal_processing_policy|UPDATE signal_processing_policy)/u.test(call.sql.trim()));
 
-test("a person of the client goes on with a paused classification: a policy that leaves its ceiling open asks for no new version, whatever the run's new ceiling", async () => {
+test("an internal operator goes on with a paused classification: a policy that leaves its ceiling open asks for no new version, whatever the run's new ceiling", async () => {
   const { calls, database } = fake({ max_execution_micro_usd: null });
   const result = await enableMassLabelingProductV2({ database, workspace_id, actor_user_id, cap_micro_usd: 150_000_000 });
   assert.equal(result.policy_id, prior);

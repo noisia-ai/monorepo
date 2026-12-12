@@ -111,7 +111,7 @@ export async function assertSignalBrandContextSemanticRenewalPostgresV1(args: {
   const counters = { dnc_transport_simulations: 0, paid_response_simulations: 0, uncertain_simulations: 0,
     assertion_groups: 0 };
   const scopeFor = (fixture: ComposedFixture, receipt: string): Scope => ({ database,
-    parent_receipt_id: receipt, actor_user_id: fixture.clientActorId,
+    parent_receipt_id: receipt, actor_user_id: fixture.internalActorId,
     configuration: semanticConfiguration, runtime: composedRuntime });
   const request = (scope: Scope, quote: Quote, idempotencyKey = randomUUID()) => ({ ...scope,
     idempotency_key: idempotencyKey, expected_quote_digest: quote.quote_digest,
@@ -207,7 +207,7 @@ export async function assertSignalBrandContextSemanticRenewalPostgresV1(args: {
       signal_semantic_context_digest_json_v2(jsonb_build_object('parent_receipt_id',$1::uuid,
         'actor_user_id',$2::uuid,'quote_digest',q,'confirmation','renew_brand_context_semantic_within_shown_cap')),
       q,s,'renew_brand_context_semantic_within_shown_cap' FROM input`,
-    [accepted.receipt_id, fixture.clientActorId, randomUUID()]);
+    [accepted.receipt_id, fixture.internalActorId, randomUUID()]);
     assert.equal(inserted.rowCount, 1, "the grant itself must pass every immediate quote/identity constraint");
     assert.equal((await recorded(database, accepted.receipt_id)).run.status, "failed");
     await assert.rejects(() => client.query("SET CONSTRAINTS bc_semantic_renewal_complete IMMEDIATE"),
@@ -226,7 +226,7 @@ export async function assertSignalBrandContextSemanticRenewalPostgresV1(args: {
   for (const [name, mutate] of [
     ["source_changed", async () => { await database.query("UPDATE brands SET description='Changed synthetic authority' WHERE id=$1::uuid", [fixture.brandId]); }],
     ["policy_changed", async () => { await replacePolicy(database, fixture, true); }],
-    ["actor_revoked", async () => { await database.query("UPDATE user_brand_access SET revoked_at=clock_timestamp() WHERE user_id=$1::uuid AND brand_id=$2::uuid", [fixture.clientActorId, fixture.brandId]); }]
+    ["actor_revoked", async () => { await database.query("UPDATE users SET status='suspended' WHERE id=$1::uuid", [fixture.internalActorId]); }]
   ] as const) await branch(client, name, async () => {
     await mutate(); const before = await recorded(database, accepted.receipt_id);
     await assert.rejects(() => seams.quote(scope), closedDenial);

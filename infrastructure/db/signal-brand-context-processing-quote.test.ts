@@ -13,8 +13,8 @@ const brand = "10000000-0000-4000-8000-000000000004";
 const profile = "10000000-0000-4000-8000-000000000005";
 const policyId = "10000000-0000-4000-8000-000000000006";
 const hash = (letter: string) => `sha256:${letter.repeat(64)}`;
-const authority = { workspace_status: "active", brand_status: "active", actor_status: "active", user_type: "client",
-  primary_role: "client_admin", same_organization: true, brand_access_level: "admin", organization_status: "active", brand_same_organization: true };
+const authority = { workspace_status: "active", brand_status: "active", actor_status: "active", user_type: "noisia_internal",
+  primary_role: "noisia_admin", same_organization: true, brand_access_level: "admin", organization_status: "active", brand_same_organization: true };
 const semantic = { action: "brand_context_proposal", kind: "provider", provider: "anthropic", model: "claude-sonnet-4-6",
   configuration_digest: hash("a"), max_execution_micro_usd: "500000", automatic_allowed: false };
 const prototype = { action: "topic_prototype_embeddings", kind: "provider", provider: "voyage", model: "voyage-4-large",
@@ -151,10 +151,10 @@ test("missing, revoked and expired policy preserve read state with no admissible
 });
 
 test("read-only roles and revoked processing authority cannot become processing permission", async () => {
-  for (const overrides of [ { primary_role: "client_viewer", brand_access_level: "read" }, { brand_access_level: "comment" },
+  for (const overrides of [ {}, { primary_role: "client_viewer", brand_access_level: "read" }, { brand_access_level: "comment" },
     { primary_role: "brand_manager" }, { organization_status: "suspended" },
     { user_type: "noisia_internal", primary_role: "analyst" } ]) {
-    const value = await read({ authority: overrides });
+    const value = await read({ authority: { user_type: "client", primary_role: "client_admin", ...overrides } });
     assert.equal(value.can_request_processing, false); assert.equal(value.quote_status, "processing_forbidden");
     assert.equal(value.quote_digest, null); assert.equal(value.can_start, false);
   }
@@ -162,7 +162,7 @@ test("read-only roles and revoked processing authority cannot become processing 
 
 test("foreign tenant, revoked grant and inactive actor stop before policy/source reads", async () => {
   for (const overrides of [{ same_organization: false }, { brand_access_level: "none" }, { actor_status: "suspended" }]) {
-    const f = fixture({ authority: overrides });
+    const f = fixture({ authority: { user_type: "client", primary_role: "client_admin", ...overrides } });
     await assert.rejects(readSignalBrandContextProcessingQuoteWithQueryableV1({ ...f, workspace_id: workspace, actor_user_id: actor }),
       (error: unknown) => error instanceof SignalProcessingPolicyError && error.code === "processing_forbidden" && error.status === 403);
     assert.equal(f.statements.length, 1);

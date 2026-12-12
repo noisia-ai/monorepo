@@ -50,7 +50,7 @@ export async function assertSignalBrandContextPrototypeAdmissionPostgresV1(args:
   let resultRunId = "";
   try {
     const caps = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client, workspace_id: args.workspace_id, actor_user_id: args.actor_user_id });
-    assert.equal(caps.can_request_processing, true);
+    assert.equal(caps.can_request_processing, false);
     assert.equal(caps.can_execute_topics, false);
     const before = await snapshot();
     const beforeCounts = await counts();

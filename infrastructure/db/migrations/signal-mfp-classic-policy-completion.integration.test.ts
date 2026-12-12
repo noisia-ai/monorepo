@@ -47,8 +47,8 @@ test('explicit classic completion preserves a sibling policy and live actor auth
    FROM signal_processing_policy_versions p WHERE organization_id=$1 AND status='active'`;
   const original=(await raw.query(snapshotSql,[f.first.organization_id])).rows[0];
   assert.equal(original.actions.length,8);assert.equal(original.valid_until,'infinity');assert.equal(original.daily_cap_micro_usd,null);
-  assert.equal((await loadSignalWorkspaceCapabilitiesStoreV1({queryable:raw,workspace_id:f.second.workspace_id,actor_user_id:f.actors.secondAdmin})).can_request_processing,true,
-   'a client admin may request processing but cannot replace an organization-wide policy');
+  assert.equal((await loadSignalWorkspaceCapabilitiesStoreV1({queryable:raw,workspace_id:f.second.workspace_id,actor_user_id:f.actors.secondAdmin})).can_request_processing,false,
+   'a client admin cannot request processing or replace an organization-wide policy');
   const invoke=(actor_user_id:string,configuration:Record<string,string>=env)=>completeSignalClassicPolicyV1({database,workspace_id:f.second.workspace_id,brand_id:f.second.brand_id,actor_user_id,env:configuration});
   for(const actor of [f.actors.noGrant,f.actors.firstAdmin,f.actors.secondAdmin,f.actors.foreignAdmin,f.actors.suspended,f.actors.viewer]){
    assert.equal((await invoke(actor)).status,'not_eligible');

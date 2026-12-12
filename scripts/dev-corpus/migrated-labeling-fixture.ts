@@ -8,7 +8,7 @@ export async function createMigratedLabelingFixture(
  kind:"facets"|"membership"="facets"){
  const identity=await createProcessingPolicyIdentitiesV1({database:pool,scoped:client});
  const workspaceId=identity.first.workspace_id,organizationId=identity.first.organization_id;
- const actorId=identity.actors.firstAdmin,preparationId=randomUUID(),labelerId=randomUUID(),runId=randomUUID(),lease=randomUUID();
+ const actorId=identity.actors.internal,preparationId=randomUUID(),labelerId=randomUUID(),runId=randomUUID(),lease=randomUUID();
  await client.query(`INSERT INTO signal_corpus_preparation_runs
   (id,workspace_id,actor_user_id,worker_job_id,status,phase,input_revision,completed_at)
   VALUES($1,$2,$3,$4,'completed','complete',1,now())`,

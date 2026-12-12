@@ -39,7 +39,7 @@ test("only an active client admin with a DB organization can start self-service 
   ]) assert.deepEqual(clientBrandCreationDecisionV1(actor), { allowed: false });
 });
 
-test("the new brand creator can request processing and adopt editorial topics without internal execution rights", () => {
+test("the brand creator can adopt editorial topics without processing or execution rights", () => {
   const creation = clientBrandCreationDecisionV1(clientAdmin);
   assert.equal(creation.allowed, true);
   if (!creation.allowed) throw new Error("expected creation authority");
@@ -50,7 +50,7 @@ test("the new brand creator can request processing and adopt editorial topics wi
     organization_status: "active", brand_same_organization: true
   };
   const capability = resolveSignalWorkspaceCapabilitiesV1(authority);
-  assert.equal(capability.can_request_processing, true);
+  assert.equal(capability.can_request_processing, false);
   assert.equal(capability.can_execute_topics, false);
   assert.equal(capability.can_adopt_topics, false);
   assert.equal(resolveSignalWorkspaceCapabilitiesV1(authority,true).can_adopt_topics, true);
