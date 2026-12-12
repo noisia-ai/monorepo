@@ -2,7 +2,7 @@ import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 
 import { Icon } from "@/components/ui/Icon";
-import { getAuthenticatedAppUser } from "@/lib/auth/session";
+import { resolveAuthenticatedAppSession } from "@/lib/auth/session";
 import { canAccessPortal, displayRole } from "@/lib/auth/roles";
 import { getSearchParam, resolveSearchParams, type StudioSearchParams } from "@/lib/url/search";
 
@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 
 export default async function UnauthorizedPage({ searchParams }: { searchParams?: StudioSearchParams }) {
   const t = await getTranslations("Unauthorized");
-  const session = await getAuthenticatedAppUser();
+  const { session } = await resolveAuthenticatedAppSession();
   const params = await resolveSearchParams(searchParams);
   const next = getSearchParam(params, "next") ?? "/studio";
   const role = session?.appUser.primaryRole ? displayRole(session.appUser.primaryRole) : t("noSession");

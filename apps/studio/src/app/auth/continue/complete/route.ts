@@ -2,17 +2,21 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { getLocaleFromPreferences, localeCookieName } from "@/i18n/locales";
 import { canonicalAppUrl, loginPath, postLoginPath } from "@/lib/auth/redirects";
-import { getAuthenticatedAppUser } from "@/lib/auth/session";
+import { resolveAuthenticatedAppSession } from "@/lib/auth/session";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const session = await getAuthenticatedAppUser();
+  const { session } = await resolveAuthenticatedAppSession();
   const next = request.nextUrl.searchParams.get("next");
 
   if (!session) {
     const loginUrl = new URL(canonicalAppUrl(loginPath(next || "/studio")), request.url);
     return noStoreRedirect(loginUrl);
+  }
+
+  if (session.appUser.status !== "active") {
+    return noStoreRedirect(new URL(canonicalAppUrl("/unauthorized?reason=suspended"), request.url));
   }
 
   const destination = new URL(
