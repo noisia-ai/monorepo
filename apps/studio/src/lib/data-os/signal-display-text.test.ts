@@ -98,3 +98,27 @@ test("a date on the team's screens is written as the reader's language writes it
   assert.match(studies, /signalPlatformNameV1\(item\.platform\)/u);
   assert.doesNotMatch(studies, /published_at\?\.slice\(0, 10\)/u);
 });
+
+test("the controls of a drawer form that carry no class take the admin look, and weigh nothing against a class", async () => {
+  const css = await readFile(new URL("../../app/workspace-shell.css", import.meta.url), "utf8");
+  const declarations = (selector: string) => {
+    const at = css.indexOf(selector);
+    assert.ok(at >= 0, selector);
+    return css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at)).split(";").map(item => item.trim()).filter(Boolean);
+  };
+  // Value for value what the admin fields and the admin table already use: no new size and no new colour.
+  const admin = declarations(".admin-field input,");
+  const bare = declarations(':where(.admin-drawer-form) :where(input:not([type="checkbox"]');
+  assert.deepEqual(bare, admin);
+  assert.deepEqual(declarations(':where(.admin-drawer-form) :where(table:not([class]) td)'), declarations(".admin-table td {"));
+  assert.deepEqual(declarations(':where(.admin-drawer-form) :where(table:not([class]))'), declarations(".admin-table {"));
+  // Every rule of the base is written inside :where(): a control with a class of its own keeps what it had.
+  const base = css.slice(css.indexOf("The controls of a drawer form that carry no class"), css.indexOf(".admin-drawer-form__intro"))
+    .replace(/^[^]*?\*\//u, "").replace(/\/\*[^]*?\*\//gu, "");
+  const selectors = base.split("}").map(rule => rule.split("{")[0]!.trim()).filter(Boolean);
+  assert.ok(selectors.length >= 7);
+  for (const selector of selectors) assert.match(selector, /^:where\(\.admin-drawer-form\) :where\(.+\)$/u, selector);
+  // A label is stacked, and its type is left alone: the control inherits it.
+  const label = declarations(":where(.admin-drawer-form) :where(label:has(");
+  assert.deepEqual(label, ["display: grid", "gap: 5px"]);
+});
