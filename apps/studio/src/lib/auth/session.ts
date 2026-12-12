@@ -92,29 +92,24 @@ export async function resolveAuthenticatedAppSession() {
         // persona la sostiene con candado compartido hasta terminar: con una escritura en cada visita,
         // todas sus pantallas fallaban mientras ese paso corría. Leer no espera. Sólo se escribe cuando
         // la escritura cambia algo (ver `sessionUserNeedsWriteV1`).
-        const [appUser] = existingUser && !sessionUserNeedsWriteV1(existingUser, fullName) ? [existingUser] : await tx
-          .insert(users)
-          .values({
-            email,
-            fullName,
-            userType,
-            primaryRole,
-            organizationId,
+        // A case-insensitive match must never fall through to a case-sensitive insert.
+        // If the account changed while waiting for the lock, reject this snapshot.
+        const [appUser] = existingUser
+          ? !sessionUserNeedsWriteV1(existingUser, fullName) ? [existingUser] : await tx
+            .update(users)
+            .set({
+              fullName,
+              status: sql`CASE WHEN ${users.status} = 'suspended' THEN 'suspended'
+                WHEN ${users.status} = 'invited' THEN 'active' ELSE ${users.status} END`,
+              lastLoginAt: new Date()
+            })
+            .where(and(eq(users.id, existingUser.id), eq(users.email, existingUser.email)))
+            .returning()
+          : await tx.insert(users).values({
+            email, fullName, userType, primaryRole, organizationId,
             status: "active",
             invitedByUserId: invitation?.invitedByUserId ?? null
-          })
-          .onConflictDoUpdate({
-            target: users.email,
-            // No sobrescribimos primaryRole ni organizationId aquí: son fuente de verdad
-            // de nuestra DB. El status conserva 'suspended' si el admin dio de baja a la
-            // persona (un login de Kinde no la reactiva); cualquier otro estado pasa a 'active'.
-            set: {
-              fullName,
-              status: sql`CASE WHEN ${users.status} = 'suspended' THEN 'suspended' ELSE 'active' END`,
-              lastLoginAt: new Date()
-            }
-          })
-          .returning();
+          }).onConflictDoNothing().returning();
 
         if (!appUser) {
           throw new Error("Could not resolve app user.");
