@@ -400,10 +400,11 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(html, /signal-v2-conversation-columns/);
     assert.ok(html.includes(locale === "es-MX" ? "1 señal positiva" : "1 positive signal"));
   });
-  test(`${locale}: a highlighted conversation is dated on the workspace's clock, not on the clock of whoever renders it`, async () => {
+  test(`${locale}: a highlighted conversation is dated on the workspace's clock, in the language of the page`, async () => {
     // 02:30 UTC on the 27th is still the 26th in Mexico City and already the 27th in Tokyo. Read on the
     // renderer's own clock, the server and the browser disagree and the page fails to hydrate.
-    for (const [timezone, day] of [["America/Mexico_City", "26 nov 2026"], ["Asia/Tokyo", "27 nov 2026"]] as const) {
+    const written = locale === "es-MX" ? (day: number) => `${day} nov 2026` : (day: number) => `Nov ${day}, 2026`;
+    for (const [timezone, day] of [["America/Mexico_City", written(26)], ["Asia/Tokyo", written(27)]] as const) {
       const data = computed();
       data.workspace.timezone = timezone;
       data.highlights.positive = [{ id: "synthetic-evidence", occurred_at: "2026-11-27T02:30:00.000Z", title: null,
@@ -413,6 +414,17 @@ for (const locale of ["es-MX", "en-US"]) {
       const dated = html.match(/<small>Web · ([^<]*)<\/small>/u)?.[1];
       assert.equal(dated, day);
     }
+  });
+  test(`${locale}: the period the data covers is written in the language of the page`, async () => {
+    const data = computed();
+    data.coverage.date_from = "2026-10-01";
+    data.coverage.date_through = "2026-11-26";
+    const html = await render(locale, data);
+    const [start, end] = locale === "es-MX" ? ["1 oct 2026", "26 nov 2026"] : ["Oct 1, 2026", "Nov 26, 2026"];
+    assert.ok(html.includes(start), `the start of the period reads ${start}`);
+    assert.ok(html.includes(end), `the end of the period reads ${end}`);
+    const [other] = locale === "es-MX" ? ["Nov 26, 2026"] : ["26 nov 2026"];
+    assert.ok(!html.includes(other), "no date is left in the other language");
   });
   test(`${locale}: legacy monitoring retains its current breakdowns and evidence presentation`, async () => {
     const html = await render(locale, base);
