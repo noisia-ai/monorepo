@@ -12,6 +12,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const session = await getAuthenticatedAppUser();
 
   if (!session) return unauthorized();
+  if (session.appUser.status !== "active") return forbidden();
   if (!canManageTeam(session.appUser.primaryRole)) return forbidden();
 
   const { id } = await params;
@@ -55,6 +56,7 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   const session = await getAuthenticatedAppUser();
 
   if (!session) return unauthorized();
+  if (session.appUser.status !== "active") return forbidden();
   if (!canManageTeam(session.appUser.primaryRole)) return forbidden();
 
   const { id } = await params;

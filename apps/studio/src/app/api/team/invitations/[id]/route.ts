@@ -10,6 +10,7 @@ import { forbidden, unauthorized } from "@/lib/api/responses";
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const session = await getAuthenticatedAppUser();
   if (!session) return unauthorized();
+  if (session.appUser.status !== "active") return forbidden();
   if (!canManageTeam(session.appUser.primaryRole)) return forbidden();
 
   const { id } = await params;

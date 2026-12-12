@@ -25,3 +25,33 @@ test("the row is written when the write changes something", () => {
   assert.equal(sessionUserNeedsWriteV1(row({ lastLoginAt: new Date(now + 60_000) }), "Ana Torres", now), true, "a time in the future is not trusted");
   assert.equal(sessionUserNeedsWriteV1(row({ lastLoginAt: new Date(Number.NaN) }), "Ana Torres", now), true);
 });
+
+test("a suspended administrator cannot read identity, manage invitations or change organizations", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const { default: ts } = await import("typescript");
+  for (const [path, verbs] of Object.entries({
+    "auth/me": ["GET"], "team/invitations": ["GET", "POST"], "team/invitations/[id]": ["DELETE"],
+    organizations: ["POST"], "organizations/[id]": ["PATCH", "DELETE"]
+  })) {
+    const source = await readFile(new URL(`../../app/api/${path}/route.ts`, import.meta.url), "utf8");
+    const handlers: Record<string, () => Promise<Response>> = {};
+    const deps = {
+      getAuthenticatedAppUser: async () => ({ appUser: { status: "suspended", primaryRole: "noisia_admin", userType: "noisia_internal" } }),
+      canManageTeam: () => true, canCreateBrandOrTheme: () => true, forbidden: () => new Response(null, { status: 403 })
+    };
+    const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } });
+    new Function("require", "exports", js.outputText)(() => deps, handlers);
+    for (const verb of verbs) {
+      const call = handlers[verb] as unknown as (request: Request, context: object) => Promise<Response>;
+      const result = await call(new Request("https://example.test/"), { params: Promise.resolve({ id: "unused" }) });
+      assert.equal(result.status, 403, `${verb} ${path}`);
+    }
+  }
+});
+
+test("self profile requires the brand grant and the user's organization together", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const source = await readFile(new URL("../../app/api/auth/me/route.ts", import.meta.url), "utf8");
+  assert.match(source, /eq\(brands.organizationId, appUser.organizationId\)/);
+  assert.match(source, /isNull\(userBrandAccess.revokedAt\)/);
+});
