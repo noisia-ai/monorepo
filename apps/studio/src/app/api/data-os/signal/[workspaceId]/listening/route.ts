@@ -39,6 +39,7 @@ export async function GET(request: Request, context: Context) {
 export async function PUT(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  if (!resolved.whole) return topicResponse({ error: "listening_forbidden" }, 403);
   try {
     const input = listeningSaveInputSchemaV1.parse(await request.json());
     return topicResponse({ contract_version: "signal-listening-saved-v1", ...await saveSignalListeningQuestionsV1({ ...resolved.access, ...input }) });
@@ -49,6 +50,7 @@ export async function PUT(request: Request, context: Context) {
 export async function POST(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  if (!resolved.whole) return topicResponse({ error: "listening_forbidden" }, 403);
   try {
     const input = listeningRunInputSchemaV1.parse(await request.json());
     return topicResponse({ contract_version: "signal-listening-run-v1", ...await requestSignalListeningV1({ ...resolved.access, ...input }) }, 202);

@@ -88,7 +88,7 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   const t = useTranslations("Listening.map");
   const language = useLocale().toLowerCase().startsWith("es") ? "es" : "en";
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/listening/map`;
-  const [map, setMap] = useState<SignalListeningMapV1 | null>(null);
+  const [map, setMap] = useState<(SignalListeningMapV1 & { reviewed?: boolean }) | null>(null);
   const [outside, setOutside] = useState(false);
   const [open, setOpen] = useState<string | null>(null);
   const [mentions, setMentions] = useState<SignalListeningTopicMentionsV1 | null>(null);
@@ -115,7 +115,7 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
     const response = await fetch(query.size ? `${endpoint}?${query}` : endpoint, { cache: "no-store", signal });
     if (response.ok) setMap(await response.json() as SignalListeningMapV1);
   }, [endpoint, when]);
-  const available = Boolean(map?.cycle_id);
+  const available = map?.reviewed ?? Boolean(map?.cycle_id);
   useEffect(() => { onAvailable?.(available); }, [available, onAvailable]);
   const [settled, setSettled] = useState(false);
   const state: SignalListeningMapStateV1 = !settled ? "loading" : map && signalListeningMapShownV1(map) ? "shown" : "absent";
@@ -164,7 +164,7 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   // A map can be corrected before any loop has reviewed it: it is shown as soon as it has topics, and says that nobody
   // reviewed it yet. With no topics there is nothing to show.
   if (!map || !signalListeningMapShownV1(map)) return null;
-  const reviewed = map.cycle_id !== null;
+  const reviewed = map.reviewed ?? (map.cycle_id !== null);
 
   // What stays hidden until asked for is what the loop read as outside and nobody brought back. A topic a person brought
   // back to the subject is shown with the rest, whatever the loop read; one a person left outside stays in sight, marked.

@@ -101,13 +101,21 @@ test("the earlier list is never taken for the map, and a client of a brand serve
 });
 
 test("the map's own quality marks leave the server only for the team", async () => {
-  const map = { cycle_id: "c", themes: [{ theme_key: "t", topics: [
+  const map = { cycle_id: "c", round: 4, can_edit: true, themes: [{ theme_key: "t", topics: [
     { topic_key: "a", mentions: 10, probable_mentions: 4, under_floor: { judged: 5, yes: 1, measured_in_round: 2 } },
     { topic_key: "b", mentions: 3, probable_mentions: 0 }] }] };
   assert.equal(listeningMapForReaderV1(map, true), map, "the team reads it as it came");
   const reader = listeningMapForReaderV1(map, false);
   assert.deepEqual(reader.themes[0]!.topics, [{ topic_key: "a", mentions: 10, probable_mentions: 0 }, { topic_key: "b", mentions: 3, probable_mentions: 0 }]);
-  assert.equal(reader.cycle_id, "c");
+  assert.equal(reader.cycle_id, null);
+  assert.equal(reader.round, null);
+  assert.equal(reader.can_edit, true);
+  assert.equal(listeningMapForReaderV1({ ...map, can_edit: false }, false).can_edit, false);
+  assert.equal(reader.reviewed, true);
+  assert.equal(listeningMapForReaderV1({ ...map, cycle_id: null }, false).reviewed, false);
+  const marked = listeningMapForReaderV1({ ...map, themes: [{ topics: [{ probable_mentions: 3,
+    out_of_subject: { by: "person", reason: "private", at: "private" } }] }] }, false);
+  assert.doesNotMatch(JSON.stringify(marked), /private/);
   assert.equal(map.themes[0]!.topics[0]!.probable_mentions, 4, "what was read is not changed");
   const root = "../../app/api/data-os/signal/[workspaceId]/listening/map";
   assert.ok((await readFile(new URL(`${root}/route.ts`, import.meta.url), "utf8")).includes("readsConsumerSignalV1(loaded.session.appUser)));"));

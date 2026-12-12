@@ -104,11 +104,17 @@ export function signalListeningAttributesV1(query: URLSearchParams): { countries
  * probable but does not confirm, and the topics whose members do not fit their definition — are the team's working
  * notes: for anyone else they do not leave the server.
  */
-export function listeningMapForReaderV1<T extends { themes: Array<{ topics: Array<{ probable_mentions: number; under_floor?: unknown }> }> }>(map: T, team: boolean): T {
+export function listeningMapForReaderV1<T extends {
+  cycle_id: string | null; round: number | null; can_edit: boolean;
+  themes: Array<{ topics: Array<{ probable_mentions: number; under_floor?: unknown;
+    out_of_subject?: { by: string; reason: string | null; at: string | null } | null }> }>
+}>(map: T, team: boolean): T & { reviewed?: boolean } {
   if (team) return map;
-  return { ...map, themes: map.themes.map(theme => ({ ...theme, topics: theme.topics.map(topic => {
-    const plain = { ...topic, probable_mentions: 0 };
-    delete plain.under_floor;
-    return plain;
-  }) })) };
+  return { ...map, reviewed: map.cycle_id !== null, cycle_id: null, round: null,
+    themes: map.themes.map(theme => ({ ...theme, topics: theme.topics.map(topic => {
+      const plain = { ...topic, probable_mentions: 0 };
+      delete plain.under_floor;
+      if (plain.out_of_subject) plain.out_of_subject = { by: plain.out_of_subject.by, reason: null, at: null };
+      return plain;
+    }) })) };
 }
