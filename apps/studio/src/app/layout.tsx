@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale } from "next-intl/server";
 import type { ReactNode } from "react";
@@ -12,6 +12,12 @@ export const metadata: Metadata = {
   title: "Noisia Studio",
   description: "Internal research operations platform for Noisia."
 };
+
+/**
+ * A phone's browser paints its own strip above the page. It takes the colour of the top bar (workspace-shell.css), so
+ * the bar and the strip read as one piece instead of a black bar under a white band.
+ */
+export const viewport: Viewport = { themeColor: "#0a0a0a" };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const locale = await getLocale();
