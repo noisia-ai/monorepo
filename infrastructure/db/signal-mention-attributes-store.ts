@@ -31,7 +31,9 @@ export type SignalMentionAttributeStateV1 = Pick<SignalMentionAttributeCountsV1,
   & { map_id: string; refreshed_at: string; current: boolean };
 export type SignalMentionAttributeRefreshV1 = { map_id: string; mentions: number;
   /** The rows written: the ones that were not there or said something else. */
-  written: number; sources_digest: string; refreshed_at: string };
+  written: number; sources_digest: string; refreshed_at: string;
+  /** Whether what is kept is another thing after this read: a row was written, or what they are read from changed. */
+  changed: boolean };
 
 /** What the attributes are read from, as one value: it changes when any of it does. */
 export const signalMentionAttributeSourcesDigestV1 = (sources: SignalMentionAttributeSourcesV1) => digest({ contract_version: "mention-attributes-sources-v1",
@@ -110,6 +112,9 @@ export async function refreshSignalMentionAttributesV1(args: { database: Labelin
     const counts = summarizeSignalMentionAttributesV1((await client.query<Parameters<typeof summarizeSignalMentionAttributesV1>[0][number]>(
       `SELECT country,country_source,category_focus,count(*)::int mentions FROM signal_mass_labeling_root_attributes WHERE map_id=$1 GROUP BY 1,2,3`, [args.map_id])).rows);
     const sources_digest = signalMentionAttributeSourcesDigestV1(sources);
+    const before = (await client.query<{ sources_digest: string; refreshed_at: string }>(
+      "SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states WHERE map_id=$1", [args.map_id])).rows[0] ?? null;
+    const changed = done.written > 0 || before?.sources_digest !== sources_digest;
     const refreshed_at = (await client.query<{ refreshed_at: string }>(`INSERT INTO signal_mass_labeling_attribute_states AS state
         (map_id,workspace_id,sources_digest,pages_study_id,mentions,countries,country_sources,category_focus,focus_asked,refreshed_at)
       VALUES($1,$2,$3,$4,$5,$6::jsonb,$7::jsonb,$8::jsonb,$9,now())
@@ -118,9 +123,24 @@ export async function refreshSignalMentionAttributesV1(args: { database: Labelin
         refreshed_at=EXCLUDED.refreshed_at
       RETURNING refreshed_at::text`, [args.map_id, args.workspace_id, sources_digest, sources.pages_study_id, counts.mentions, JSON.stringify(counts.countries),
       JSON.stringify(counts.country_sources), JSON.stringify(counts.category_focus), counts.focus_asked])).rows[0]!.refreshed_at;
-    return { map_id: args.map_id, mentions: done.mentions, written: done.written, sources_digest, refreshed_at };
+    // When what is kept last changed, where the table can say it (migration 0310): this read's moment when it changed
+    // something, and otherwise what was said before, or, the first time, when it was last read.
+    if ((await client.query<{ there: boolean }>(SIGNAL_MENTION_ATTRIBUTES_CHANGED_COLUMN_SQL_V1)).rows[0]?.there) {
+      await client.query(SIGNAL_MENTION_ATTRIBUTES_CHANGED_SQL_V1, [args.map_id, changed, before?.refreshed_at ?? null]);
+    }
+    return { map_id: args.map_id, mentions: done.mentions, written: done.written, sources_digest, refreshed_at, changed };
   });
 }
+export const SIGNAL_MENTION_ATTRIBUTES_CHANGED_COLUMN_SQL_V1 = `SELECT EXISTS(SELECT 1 FROM information_schema.columns
+  WHERE table_schema='public' AND table_name='signal_mass_labeling_attribute_states' AND column_name='changed_at') there`;
+export const SIGNAL_MENTION_ATTRIBUTES_CHANGED_SQL_V1 = `UPDATE signal_mass_labeling_attribute_states
+  SET changed_at=CASE WHEN $2::boolean THEN refreshed_at ELSE COALESCE(changed_at,$3::timestamptz,refreshed_at) END WHERE map_id=$1`;
+/**
+ * When what is kept for the mentions of a map last changed, over a row of the state named `state`: what the table
+ * says, and before it can say it (or before the first read that says it), when the attributes were last read. Written
+ * so that it reads the same whether or not the column is there yet.
+ */
+export const SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1 = "COALESCE((to_jsonb(state)->>'changed_at')::timestamptz,state.refreshed_at)";
 
 /** What is kept for a map, for the controls of a screen and for the line that says when it was written. Null before
  * the map's attributes were ever written. One row is read: nothing is counted. */

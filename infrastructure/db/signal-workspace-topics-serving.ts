@@ -9,7 +9,7 @@ import {signalDiscoveryProjectionContextCurrentV1} from "./signal-workspace-disc
 import { inspectFacetContextChangeV1 } from "./signal-mention-facets";
 import { createHash } from "node:crypto";
 import { SIGNAL_MENTION_CATEGORY_FOCUS_V1, type SignalMentionCategoryFocusV1 } from "./signal-mention-attributes";
-import { loadSignalMentionAttributeStateV1, signalMentionKeptConditionSqlV1, signalMentionNamesCategoryJoinSqlV1, signalMentionNamesCategorySqlV1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, SIGNAL_MENTION_FOCUS_RULE_V1 } from "./signal-mention-attributes-store";
+import { loadSignalMentionAttributeStateV1, SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1, signalMentionKeptConditionSqlV1, signalMentionNamesCategoryJoinSqlV1, signalMentionNamesCategorySqlV1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, SIGNAL_MENTION_FOCUS_RULE_V1 } from "./signal-mention-attributes-store";
 import { compileSignalPositionListeningV1, rankSignalLexiconEvidenceV1, signalStudyPositionDirectionSqlV1, SIGNAL_POSITION_DIRECTION_V1 } from "@noisia/query-engine";
 import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import type { Pool, PoolClient } from "pg";
@@ -1199,8 +1199,10 @@ export const SIGNAL_MONITORING_MENTION_DECISIONS_SQL_V1 =
   "SELECT count(*)::int events,max(created_at)::text last FROM signal_mention_governance_events WHERE workspace_id=$1::uuid";
 async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
   const map = ctx.mass_labeling!, rights = await rightsDigest(client, args, ctx), rule = signalMonitoringDirectionRuleV1(ctx.mass_position);
-  const attributes = (await client.query<{ sources_digest: string; refreshed_at: string }>(
-    "SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states WHERE map_id=$1::uuid", [map.id])).rows[0] ?? null;
+  // What is kept per mention, by what it is read from and when it last changed: a read that wrote no row is no change.
+  const attributes = (await client.query<{ sources_digest: string; changed_at: string }>(
+    `SELECT state.sources_digest,${SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1}::text changed_at FROM signal_mass_labeling_attribute_states state WHERE state.map_id=$1::uuid`,
+    [map.id])).rows[0] ?? null;
   const asked = ctx.mass_position ? [ctx.mass_position.support, ctx.mass_position.opposition].filter(id => id > 0) : [];
   const position_answers = asked.length ? (await client.query<{ answers: number; last: string | null }>(
     "SELECT count(*)::int answers,max(created_at)::text last FROM signal_listening_answers WHERE workspace_id=$1::uuid AND question_id=ANY($2::bigint[])", [args.workspace_id, asked])).rows[0]! : null;
@@ -1327,7 +1329,7 @@ export const SIGNAL_MONITORING_AGGREGATES_BEHIND_SQL_V1 = `WITH served AS (
     SELECT selection.workspace_id,selection.map_id,workspace.timezone,COALESCE(stance.stance_kind,'consumption') stance_kind,GREATEST(
       selection.selected_at,workspace.updated_at,COALESCE(stance.updated_at,'-infinity'),
       COALESCE((SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id),'-infinity'),
-      COALESCE((SELECT state.refreshed_at FROM signal_mass_labeling_attribute_states state WHERE state.map_id=selection.map_id),'-infinity'),
+      COALESCE((SELECT ${SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1} FROM signal_mass_labeling_attribute_states state WHERE state.map_id=selection.map_id),'-infinity'),
       COALESCE((SELECT max(study.updated_at) FROM signal_studies study WHERE study.workspace_id=selection.workspace_id),'-infinity'),
       COALESCE((SELECT max(decided.created_at) FROM signal_mention_governance_events decided WHERE decided.workspace_id=selection.workspace_id),'-infinity')) changed_at
     FROM signal_mass_labeling_selections selection JOIN signal_workspaces workspace ON workspace.id=selection.workspace_id
