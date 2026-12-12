@@ -401,7 +401,7 @@ export function SignalV2BrandMonitoring({
     setMentionsData(next);
     setData(current => ({ ...current, filter: next.filter, comparison: next.comparison,
       ...(next.native ? { coverage: { date_from: next.native.available_dates.date_from,
-        date_through: next.native.available_dates.date_to, mentions: next.native.metric_denominator } } : {}) }));
+        date_through: next.native.available_dates.date_to, mentions: next.native.metric_denominator ?? next.total_count } } : {}) }));
   }, [beginContentArrival]);
 
   const invalidateNativeTopicEvidence = useCallback(() => {
