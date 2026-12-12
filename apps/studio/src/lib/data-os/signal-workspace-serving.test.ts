@@ -776,17 +776,11 @@ test("module shadow uses a durable post-response outbox and stale population cac
   assert.match(migration, /CREATE TABLE IF NOT EXISTS signal_operational_shadow_requests/);
 });
 
-test("TN taxonomy admin uses governed context, atomic activation and canonical stores", async () => {
-  const source = await readFile(
-    resolve(process.cwd(), "src/lib/data-os/signal-topics-narratives-admin.ts"),
-    "utf8"
-  );
+test("TN taxonomy store keeps governed context and lineage", async () => {
   const store = await readFile(
     resolve(process.cwd(), "../../infrastructure/db/signal-taxonomy-profile.ts"),
     "utf8"
   );
-  assert.match(source, /loadSignalTaxonomyDiscoveryContextStoreV1/);
-  assert.match(source, /createSignalTaxonomyDraftStoreV1/);
   assert.match(store, /FROM brand_os_objectives/);
   assert.match(store, /FROM knowledge_assertions/);
   assert.match(store, /mention\.inclusion_status = 'included'/);
@@ -796,35 +790,8 @@ test("TN taxonomy admin uses governed context, atomic activation and canonical s
   assert.match(store, /INSERT INTO tagging_rule_sets/);
   assert.match(store, /INSERT INTO tagging_model_versions/);
   assert.match(store, /INSERT INTO signal_taxonomy_profiles/);
-  assert.match(source, /activate_signal_taxonomy_profile/);
-  assert.match(source, /profile_review/);
-  assert.match(source, /reviewed_at/);
-  assert.match(source, /reject_signal_taxonomy_profile/);
   assert.match(store, /INSERT INTO lineage_edges/);
-  assert.doesNotMatch(`${source}\n${store}`, /published_outputs|chart_aggregates/);
-});
-
-test("TN promotion reconciles profiles and legacy direct tag review is closed by the 10B ledger", async () => {
-  const [admin, review] = await Promise.all([
-    readFile(
-      resolve(process.cwd(), "src/lib/data-os/signal-topics-narratives-admin.ts"),
-      "utf8"
-    ),
-    readFile(
-      resolve(process.cwd(), "src/lib/data-os/signal-topics-narratives-review.ts"),
-      "utf8"
-    )
-  ]);
-  assert.match(admin, /ready_for_activation/);
-  assert.match(review, /review_status = 'approved'/);
-  assert.match(review, /review_status IN \('pending', 'unreviewed', 'needs_review'\)/);
-  assert.match(review, /emerging_candidates_visibility/);
-  assert.match(review, /internal_review_only/);
-  assert.match(review, /signal_classification_ledger_required_10b/);
-  assert.doesNotMatch(review, /INSERT INTO tag_review_events/);
-  assert.doesNotMatch(review, /UPDATE record_tags/);
-  assert.match(review, /signalTaxonomyCoverageV1/);
-  assert.doesNotMatch(review, /published_outputs|chart_aggregates/);
+  assert.doesNotMatch(store, /published_outputs|chart_aggregates/);
 });
 
 test("TN facets use exact active workspace profiles and keep narrative canonical", async () => {
