@@ -2,14 +2,17 @@
 
 import { useEffect, useMemo, useState, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { studyBriefChoiceV1, studyCreateInputSchemaV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1 } from "@/lib/data-os/signal-study-api";
+import { studyBriefChoiceV1, studyContinueKindV1, studyControlBodyV1, studyCreateInputSchemaV1, studyFormCategoryFromV1, studyFormFromBriefV1, studyNamesFromTextV1,
+  studyNeedsNewOneV1, type StudyContinueKindV1, type StudyQuoteV1 } from "@/lib/data-os/signal-study-api";
 import { signalStudyStopReasonV1 } from "@/lib/data-os/signal-listening-stop-reason";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 import { signalPlatformNameV1, signalPublishedDayV1 } from "../signal-v2/signal-display-text";
 
 type Wording = { name: string; definition: string };
 type StudyRow = { id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; spent_micro_usd: number;
-  cap_micro_usd: number; created_at: string; error_code: string | null; methodology_key: string; output: StudyOutput | null };
+  cap_micro_usd: number; created_at: string; error_code: string | null; methodology_key: string; output: StudyOutput | null;
+  /** Said by the server: whether the study can go on and why, whether it can be canceled, and what its first pass should cost. */
+  can_continue?: StudyContinueKindV1 | null; can_cancel?: boolean; quote?: StudyQuoteV1 | null };
 type StudyOutput = { status: string; cut: { mentions: number; corpus_mentions: number };
   directed: { mentions: number; about_the_subject: number; with_a_motive: number; without_a_motive: number };
   layer_stability: { kappa: number | null } | null;
@@ -18,24 +21,37 @@ type StudyOutput = { status: string; cut: { mentions: number; corpus_mentions: n
     share_of_directed: number; mentions_with_trigger_signal: number; mentions_with_barrier_signal: number; mentions_with_tension: number;
     verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> }> };
 type List = { contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
-  promotions: Array<{ motive_key: string; defined_topic_key: string }>; latest?: { status: string } | null };
+  promotions: Array<{ motive_key: string; defined_topic_key: string }>; latest?: { status: string } | null;
+  /** The last study of the brand that finished: what it spent and how many mentions its cut had. */
+  last_completed?: { study_id: string; spent_micro_usd: number; cut_mentions: number | null; completed_at: string } | null };
 const KINDS = ["category", "own_brand", "alternative"] as const;
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 
 /** Brand OS: the studies of this brand. A study applies a methodology to a cut of the same corpus the report listens to. */
-/** A study that reached its ceiling is paused: it kept what it paid for and goes on with one click. */
-const paused = (study: { status: string; error_code: string | null }) => study.status === "failed" && study.error_code === "study_cap_reached";
-/** What the row says of the study. One that failed says why: "failed" alone leaves the person without a next step. */
-export function studyStatusKeyV1(study: { status: string; error_code: string | null }): string {
-  if (paused(study)) return "status.paused";
+type Stopped = { status: string; error_code: string | null; can_continue?: StudyContinueKindV1 | null };
+/**
+ * What the row says of the study. One that reached its ceiling is paused, not failed. One that failed says why, also
+ * when it can be tried again: "failed" alone leaves the person without a next step.
+ */
+export function studyStatusKeyV1(study: Stopped): string {
+  if (studyContinueKindV1(study) === "ceiling") return "status.paused";
   return study.status === "failed" ? `stopped.${signalStudyStopReasonV1(study.error_code)}` : `status.${study.status}`;
 }
-function ContinueStudy({ endpoint, onAccessDenied, onDone }: { endpoint: string; onAccessDenied?: () => void; onDone: () => void }) {
+/**
+ * The two things a person can do to a study from its row: go on with it, or cancel it. Both are sent to the study of
+ * the row, so trying again never asks for a new study and never pays again what was answered. A second click while the
+ * first is unanswered sends the same request.
+ */
+function StudyControl({ action, kind, endpoint, onAccessDenied, onDone }: {
+  action: "continue" | "cancel"; kind?: StudyContinueKindV1; endpoint: string; onAccessDenied?: () => void; onDone: () => void }) {
   const t = useTranslations("Studies");
   const go = useMfpMutation(endpoint, onAccessDenied);
-  return <button className="admin-button" type="button" disabled={go.busy}
-    onClick={() => void go.send(go.pending ? undefined : { action: "continue" }).then(result => { if (result) onDone(); })}>{t(go.busy ? "continuing" : "continue")}</button>;
+  const label = action === "cancel" ? go.busy ? "canceling" : "cancel" : go.busy ? "continuing" : kind === "retry" ? "retry" : "continue";
+  return <><button className="admin-button" type="button" disabled={go.busy}
+    onClick={() => void go.send(go.pending ? undefined : studyControlBodyV1(action)).then(result => { if (result) onDone(); })}>{t(label)}</button>
+    {go.error ? <small className="team-msg team-msg--error" role="alert"> {t(action === "cancel" ? "cancelError" : "continueError")}</small> : null}</>;
 }
+const usd = (micro: number) => (micro / 1e6).toFixed(2);
 export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
   /** With it, the form offers the brand's approved briefs to start the study from. */
   brandId?: string; workspaceId: string; onAccessDenied?: () => void; onPromoted?: () => void;
@@ -122,18 +138,27 @@ export function Studies({ brandId, workspaceId, onAccessDenied, onPromoted }: {
         <tbody>{list.studies.map(study => <tr key={study.id}>
           <td>{study.name}</td>
           <td>{t(studyStatusKeyV1(study))}{study.status === "running" ? ` · ${t(`step.${study.step}`)}` : ""}
-            {paused(study) && list.can_run ? <>{" "}<ContinueStudy endpoint={`${endpoint}/${study.id}`} onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></> : null}</td>
-          <td>{`USD ${(study.spent_micro_usd / 1e6).toFixed(2)} / ${(study.cap_micro_usd / 1e6).toFixed(2)}`}</td>
+            {studyContinueKindV1(study) && list.can_run ? <>{" "}<StudyControl action="continue" kind={studyContinueKindV1(study)!} endpoint={`${endpoint}/${study.id}`}
+              onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></> : null}
+            {study.can_cancel === true && list.can_run ? <>{" "}<StudyControl action="cancel" endpoint={`${endpoint}/${study.id}`}
+              onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></> : null}</td>
+          <td>{`USD ${usd(study.spent_micro_usd)} / ${usd(study.cap_micro_usd)}`}
+            {/* What its first pass should cost, said before it spends. It is of the pass that asks the questions, not of the whole study. */}
+            {study.quote && study.status !== "completed" ? <><br /><small>{t("quote", { cost: usd(study.quote.estimated_micro_usd), toAsk: study.quote.mentions_to_ask,
+              cut: study.quote.cut_mentions, paid: study.quote.answers_already_paid })}</small></> : null}</td>
           <td>{signalPublishedDayV1(study.created_at, locale) ?? study.created_at.slice(0, 10)}</td>
           <td><button className="admin-button" type="button" disabled={study.status !== "completed"} aria-expanded={open === study.id}
             onClick={() => setOpen(current => current === study.id ? null : study.id)}>{t(open === study.id ? "close" : "open")}</button></td>
         </tr>)}</tbody></table>}
-      {list.can_run && list.studies.some(study => study.status === "failed" && !paused(study)) ? <p className="admin-drawer-form__hint">{t("failedHint")}</p> : null}
+      {list.can_run && list.studies.some(studyNeedsNewOneV1) ? <p className="admin-drawer-form__hint">{t("failedHint")}</p> : null}
       {open ? <StudyReport key={open} endpoint={`${endpoint}/${open}`} canPromote={list.can_edit} onAccessDenied={onAccessDenied} onPromoted={onPromoted} /> : null}
 
       {list.can_run ? <fieldset disabled={create.busy}>
         <legend>{t("form.title")}</legend>
-        <p className="admin-drawer-form__hint">{t("form.help")}</p>
+        <p className="admin-drawer-form__hint">{t("form.help")}
+          {/* The only figure the form gives is of a study of this brand that already finished: what it cost and how large its cut was. */}
+          {list.last_completed ? ` ${list.last_completed.cut_mentions === null ? t("form.lastCompletedCost", { cost: usd(list.last_completed.spent_micro_usd) })
+            : t("form.lastCompleted", { cost: usd(list.last_completed.spent_micro_usd), mentions: list.last_completed.cut_mentions })}` : ""}</p>
         {briefs.length > 0 ? <label>{t("form.brief")}<select value={brief} onChange={event => setBrief(event.target.value)}>
           <option value="">{t("form.briefNone")}</option>
           {briefs.map(item => <option key={item.id} value={item.id}>{t(item.approved ? "form.briefOption" : "form.briefOptionDraft", { title: item.title, revision: item.revision })}</option>)}</select></label> : null}

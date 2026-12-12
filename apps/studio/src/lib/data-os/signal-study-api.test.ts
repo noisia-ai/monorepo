@@ -96,3 +96,67 @@ test("the category of a study is the one in the brand's labeling settings; the b
   // The rest of the form is filled the same with or without the brand's category.
   assert.equal(studyFormFromBriefV1(empty, brief, "Sparkling water").subject, "Brand One");
 });
+
+test("the server says whether a study can go on or be canceled, and the row acts on that study and on no other", async () => {
+  const { studyContinueKindV1, studyControlBodyV1, studyNeedsNewOneV1 } = await import("./signal-study-api");
+  const { studyStatusKeyV1 } = await import("../../components/brands/Studies");
+  const failed = { status: "failed", error_code: "study_run_database_unavailable" };
+  // What the server says is what the row offers: nothing is worked out again from the code of the stop.
+  assert.equal(studyContinueKindV1({ ...failed, can_continue: "retry" }), "retry");
+  assert.equal(studyContinueKindV1({ ...failed, can_continue: null }), null);
+  assert.equal(studyContinueKindV1({ status: "failed", error_code: "study_cap_reached", can_continue: "ceiling" }), "ceiling");
+  assert.equal(studyContinueKindV1({ status: "failed", error_code: "study_cap_reached", can_continue: null }), null, "the server's word wins over the old rule");
+  assert.equal(studyContinueKindV1({ ...failed, can_continue: "something_else" as never }), null);
+  // A server that does not say it yet is read as before: only the ceiling goes on.
+  assert.equal(studyContinueKindV1({ status: "failed", error_code: "study_cap_reached" }), "ceiling");
+  assert.equal(studyContinueKindV1(failed), null);
+  assert.equal(studyContinueKindV1({ status: "running", error_code: null }), null);
+
+  // Going on and canceling say only what to do. The study is the one of the address, so trying again never creates
+  // another study, and the answers already paid for belong to the one that goes on.
+  assert.deepEqual(studyControlBodyV1("continue"), { action: "continue" });
+  assert.deepEqual(studyControlBodyV1("cancel"), { action: "cancel" });
+  assert.equal(studyContinueInputSchemaV1.safeParse({ ...studyControlBodyV1("continue"), idempotency_key }).success, true);
+  // What each button sends is what the route accepts for that action, and nothing the route would take for the other.
+  const { studyActionInputSchemaV1, studyCancelInputSchemaV1 } = await import("./signal-study-api");
+  assert.equal(studyCancelInputSchemaV1.safeParse({ ...studyControlBodyV1("cancel"), idempotency_key }).success, true);
+  assert.equal(studyCancelInputSchemaV1.safeParse({ ...studyControlBodyV1("continue"), idempotency_key }).success, false);
+  for (const action of ["continue", "cancel"] as const) assert.equal(studyActionInputSchemaV1.safeParse({ ...studyControlBodyV1(action), idempotency_key }).success, true);
+
+  // A study that can be tried again still says why it stopped; one at its ceiling is a pause; a canceled one says so.
+  assert.equal(studyStatusKeyV1({ ...failed, can_continue: "retry" }), "stopped.database");
+  assert.equal(studyStatusKeyV1({ status: "failed", error_code: "study_cap_reached", can_continue: "ceiling" }), "status.paused");
+  assert.equal(studyStatusKeyV1({ status: "failed", error_code: "study_run_cap_reached", can_continue: "ceiling" }), "status.paused", "a pass that used up what the study had left is a pause too");
+  assert.equal(studyStatusKeyV1({ status: "canceled", error_code: "study_canceled", can_continue: null }), "status.canceled");
+  // Only a failed study that cannot go on has to be created again.
+  assert.equal(studyNeedsNewOneV1({ ...failed, can_continue: null }), true);
+  assert.equal(studyNeedsNewOneV1({ ...failed, can_continue: "retry" }), false);
+  assert.equal(studyNeedsNewOneV1({ status: "canceled", error_code: "study_canceled", can_continue: null }), false);
+  assert.equal(studyNeedsNewOneV1({ status: "completed", error_code: null }), false);
+
+  const { readFile } = await import("node:fs/promises");
+  const screen = await readFile(new URL("../../components/brands/Studies.tsx", import.meta.url), "utf8");
+  // Both buttons post to the address of the study of the row, with the body above; neither posts to the list, which is
+  // what creates a study.
+  assert.match(screen, /go\.send\(go\.pending \? undefined : studyControlBodyV1\(action\)\)/u);
+  assert.equal((screen.match(/<StudyControl action="(?:continue|cancel)"[^>]*endpoint=\{`\$\{endpoint\}\/\$\{study\.id\}`\}/gu) ?? []).length, 2);
+  assert.match(screen, /study\.can_cancel === true && list\.can_run/u);
+  // The rule of the pause is no longer written on the screen.
+  assert.equal(/error_code === "study_cap_reached"/u.test(screen), false);
+  // The quote of a row is said to be of the question pass, and the form gives a figure only of a study that finished.
+  assert.match(screen, /study\.quote && study\.status !== "completed" \?/u);
+  assert.match(screen, /list\.last_completed \? ` \$\{list\.last_completed\.cut_mentions === null \? t\("form\.lastCompletedCost"/u);
+  for (const locale of ["es-MX", "en-US"]) {
+    const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+    for (const key of ["retry", "cancel", "canceling", "cancelError", "continueError", "quote"]) assert.equal(typeof messages.Studies[key], "string", key);
+    assert.match(messages.Studies.quote, /\{cost\}.*\{toAsk, number\}.*\{cut, number\}.*\{paid, number\}/u);
+    assert.match(messages.Studies.quote, locale === "es-MX" ? /No es el costo del estudio entero/u : /not the cost of the whole study/u);
+    assert.match(messages.Studies.form.lastCompleted, /\{cost\}.*\{mentions, number\}/u);
+    // A finished study whose cut was not kept still says what it cost, without a number of mentions.
+    assert.match(messages.Studies.form.lastCompletedCost, /\{cost\}/u);
+    assert.doesNotMatch(messages.Studies.form.lastCompletedCost, /mentions/u);
+    // The fixed sentence gives no figure of a study; only the ceiling.
+    assert.equal(/USD 2(?!0)/u.test(messages.Studies.form.help), false);
+  }
+});
+
