@@ -32,3 +32,16 @@ for (const primaryRole of ["client_admin", "client_viewer"]) {
     assert.equal(source.population.map_id, "internal-map");
   });
 }
+
+for (const primaryRole of ["client_admin", "client_viewer"]) {
+  test(`the run of the engine a map came from does not reach ${primaryRole}, and the id pages navigate with does`, () => {
+    const team = readsConsumerSignalV1({ userType: "client", primaryRole });
+    const overview = { generation_id: "generation-to-navigate", source_engine_execution_id: "internal-engine-run", denominator: 87 };
+    const expected = { generation_id: "generation-to-navigate", source_engine_execution_id: null, denominator: 87 };
+    assert.deepEqual(overviewForReaderV1(overview, team), expected);
+    assert.deepEqual(bundleForReaderV1({ overview }, team).overview, expected);
+    assert.equal(JSON.stringify(bundleForReaderV1({ overview: { ...overview, coverage: { processed: 87 } } }, team)).includes("internal-engine-run"), false);
+    assert.equal(overviewForReaderV1(overview, true), overview, "the team reads it");
+    assert.equal(overview.source_engine_execution_id, "internal-engine-run", "what was read is not changed");
+  });
+}
