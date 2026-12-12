@@ -6233,19 +6233,19 @@
     "forms": {
       "identity": {
         "title": "Who the brand is",
-        "body": "Its name, the organization that hires Noisia, its markets and its clock.",
+        "ask": "Let’s start with who the brand is.",
         "submit": "Continue",
         "sending": "Saving…"
       },
       "context": {
         "title": "What is already known",
-        "body": "Other names and handles, competitors, and anything worth knowing. All optional: send it empty if you are in a hurry.",
+        "ask": "What else is known about it? All of it is optional: if you are in a hurry, create the brand as it is.",
         "submit": "Create brand",
         "sending": "Creating the brand…"
       },
       "other": {
         "title": "More about the brand",
-        "body": "A few more details.",
+        "ask": "A few more details are missing.",
         "submit": "Send",
         "sending": "Saving…"
       }

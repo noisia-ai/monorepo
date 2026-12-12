@@ -76,7 +76,10 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     initial: { conversation: conversation({ form_drafts: { identity: { name: "S" } } }), events: [identity] } }));
   try {
     assert.match(page.text(), /Let’s set up the brand\./u);
-    assert.match(page.text(), /Who the brand is/u);
+    // The agent asks; the card carries its fields and its action, with no title or description of its own.
+    assert.match(page.text(), /Let’s start with who the brand is\./u);
+    assert.deepEqual([page.element.querySelector("form .ui-section__title"), page.element.querySelector("form .ui-section__description"), page.element.querySelector("form h3")], [null, null, null]);
+    assert.equal(page.element.querySelector("form")?.getAttribute("aria-label"), "Who the brand is", "its name is still told to whoever cannot see the conversation");
     assert.ok(page.element.querySelector('a[href="/new/brand?classic=1"]'), "the classic form is still one click away");
     // What was typed before closing the page is back in the card; the sheet says those fields are still in the card.
     const name = named(page.element, "onboarding-name");
@@ -104,7 +107,8 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     assert.notEqual(sent.key, calls[0]!.key, "a new attempt is a new request");
     // The page goes on from the answer: the first card is sent, the next one is open, and the sheet says who gave each value.
     assert.match(page.text(), /Who the brand is ?1 field on the sheet|Who the brand is ?2 fields on the sheet/u);
-    assert.match(page.text(), /What is already known/u);
+    assert.match(page.text(), /What else is known about it\?/u);
+    assert.equal(page.element.querySelector("form .ui-section__title"), null);
     // What is known of a brand is all optional: the next card offers each field as a chip and opens it when asked.
     assert.deepEqual([...page.element.querySelectorAll("form .ui-add-chip")].map(chip => chip.textContent), ["Aliases / handles", "Competitors", "Strategic description", "Knowledge Base notes"]);
     assert.equal(named(page.element, "onboarding-description"), null);
@@ -182,7 +186,7 @@ test("the page is worded in Spanish too, and a step still working says so", asyn
   const page = await mount(createElement(OnboardingConversation, { classicHref: "/classic", initial: { conversation: conversation({ locale: "es-MX" }),
     events: [identity, event(2, "agent", "step", { step_id: "s1", tool: "read_call", state: "progress", note: "texto extraído" }), event(3, "agent", "message", { text: "Leí la llamada." })] } }), "es-MX");
   try {
-    for (const said of ["Vamos a dar de alta la marca.", "Quién es la marca", "Ficha de la marca", "Trabajando", "texto extraído", "Leí la llamada.", "Usar el formulario clásico", "En la tarjeta"])
+    for (const said of ["Vamos a dar de alta la marca.", "Empecemos por quién es la marca.", "Ficha de la marca", "Trabajando", "texto extraído", "Leí la llamada.", "Usar el formulario clásico", "En la tarjeta"])
       assert.ok(page.text().includes(said), said);
     assert.ok(page.element.querySelector(".ui-step--working .ui-spinner"));
     assert.equal(/Onboarding\.|BrandOs\./u.test(page.text()), false, "no key is shown in place of its wording");
