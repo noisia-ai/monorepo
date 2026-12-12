@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
-  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
+  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, type SignalStudyBrandQuestionV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   signalCategoryLeavingDigestV1, type SignalCategoryBaseV1, type SignalCategoryUniverseV1,
@@ -12,6 +12,7 @@ import { SignalLabelingError } from "./signal-labeling-runs";
 import { isSignalSpendCeilingV1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1 } from "./signal-spend-ceiling";
 import { ensureSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1, type SignalListeningRunV1 } from "./signal-listening";
 import { resolveSignalCategoryBaseV1 } from "./signal-category-focus";
+import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
 import { SIGNAL_MENTION_PROVIDER_COUNTRY_SQL_V1, signalMentionBrandCountrySqlV1, signalMentionCountrySqlV1, signalMentionPageCountrySqlV1 } from "./signal-mention-country";
 import { SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
@@ -57,10 +58,37 @@ export type SignalStudyCutV1 = { voice: "individual"; promotion_max: number; exc
   direction_lines?: SignalStudyDirectionLinesV1;
   /** The market the study counts (template r16b-v3.6 on): the rule of the template with the countries frozen at creation.
    * Without countries nothing is left out for its country. */
-  market?: Partial<SignalStudyCutMarketV1> };
+  market?: Partial<SignalStudyCutMarketV1>;
+  /** The brand's subject was a matter of public debate when the study was made (template r16b-v3.13 on): direction is
+   * asked as support and opposition, and read with the one line of those two questions. Frozen: what the brand says
+   * later does not move a study already made. Without it the study asks consumers, as every study did. */
+  stance?: "position" };
+/** The rules of a template as a cut reads them: its own, or the ones of its two questions when the study is of position. */
+function templateRulesOf(template: Pick<SignalStudyTemplateV1, "rules" | "position_direction">, cut: Pick<SignalStudyCutV1, "stance">): SignalStudyTemplateV1["rules"] {
+  return cut.stance === "position" ? signalStudyPositionRulesV1(template) : template.rules;
+}
 /** The rules a study counts with: its template's, with the lines it raised for itself. */
 export function signalStudyRulesOfV1(study: Pick<SignalStudyV1, "methodology" | "cut">): SignalStudyTemplateV1["rules"] {
-  return signalStudyRulesWithLinesV1(study.methodology.rules, study.cut.direction_lines);
+  return signalStudyRulesWithLinesV1(templateRulesOf(study.methodology, study.cut), study.cut.direction_lines);
+}
+/**
+ * The relation a study reads the direction of its posts from, joined as `direction` after the post it is read for,
+ * `item`. A study of consumers reads the answers to its question of direction. A study of position has two answers
+ * per post and reads them as one: the same columns, with the direction and its probability worked out from both.
+ *
+ * The two answers are looked up post by post (`LATERAL`, and `OFFSET 0` so the planner keeps it that way). Left free,
+ * it took the pair of answers first and worked the whole cut out again for each of them: rehearsed on a real brand,
+ * a read that takes half a minute did not end in two.
+ */
+function directionAnswersSql(study: Pick<SignalStudyV1, "methodology" | "cut">, ids: { direction: number | string; opposition?: number | string }): string {
+  if (study.cut.stance !== "position") return "signal_listening_answers";
+  const position = study.methodology.position_direction, support = Number(ids.direction), opposition = Number(ids.opposition);
+  if (!position || ![support, opposition].every(id => Number.isSafeInteger(id) && id > 0)) throw new Error("study_position_invalid");
+  const read = signalStudyPositionDirectionSqlV1(position.line);
+  return `LATERAL (SELECT support.question_id,support.workspace_id,support.root_id,support.input_sha,${read.choice} choice,${read.probability} probability
+    FROM signal_listening_answers support JOIN signal_listening_answers opposition ON opposition.question_id=${opposition} AND opposition.root_id=support.root_id
+      AND opposition.workspace_id=support.workspace_id AND opposition.input_sha=support.input_sha
+    WHERE support.question_id=${support} AND support.root_id=item.root_id OFFSET 0)`;
 }
 export type SignalStudyStepV1 = "created" | "axes_asked" | "grouped" | "motives_named" | "layers_coded" | "motives_asked" | "members_confirmed" | "checked" | "published";
 export type SignalStudyV1 = {
@@ -121,7 +149,12 @@ export async function requestSignalStudyV1(args: { database: Database; workspace
         JOIN brands brand ON brand.id=workspace.brand_id WHERE workspace.id=$1`, [args.workspace_id])).rows[0]?.countries ?? [];
       try { market = validateSignalStudyCountriesV1(countries); } catch { fail("study_countries_invalid", 422); }
     }
+    // A brand whose subject is a matter of public debate is asked for support and opposition, when the template knows how.
+    const position = Boolean(template.position_direction) && (await readSignalStudyStanceV1(client, args.workspace_id)).stance_kind === "position";
+    // Its lines are the one of its two questions, so a line the request raises is checked against that one.
+    if (position && lines) { try { validateSignalStudyDirectionLinesV1(lines, signalStudyPositionRulesV1(template)); } catch { fail("study_request_invalid", 422); } }
     const cut: SignalStudyCutV1 = { ...signalStudyCutRulesV1(template.rules.cut, Boolean(lexicon)), start_at: period?.start_at ?? null, end_at: period?.end_at ?? null, ...(lexicon ? { lexicon_terms: lexicon } : {}), ...(lines ? { direction_lines: lines } : {}),
+      ...(position ? { stance: "position" as const } : {}),
       ...(template.rules.cut.market ? { market: signalStudyCutMarketOfRequestV1(template.rules.cut.market, requested, market) } : {}) };
     // The cut is read from the base listening answers (who speaks, and whether it is promotion). Without them it would be
     // empty and the study would finish with nothing in it, so the brand is asked to listen first.
@@ -168,11 +201,11 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     try {
       // The study's own template unless another one is passed. One whose questions differ is refused just below.
       template = validateSignalStudyTemplateV1(args.template ?? source.methodology);
-      lines = args.direction_lines === undefined || args.direction_lines === null ? null : validateSignalStudyDirectionLinesV1(args.direction_lines, template.rules);
+      lines = args.direction_lines === undefined || args.direction_lines === null ? null : validateSignalStudyDirectionLinesV1(args.direction_lines, templateRulesOf(template, source.cut));
     } catch { fail("study_request_invalid", 422); }
     // Every question has to be the one already answered, read the same way, or the motives and their members would not be these.
-    const before = compileSignalStudyAxesV1(source.methodology, source.subject, source.cut.market), now = compileSignalStudyAxesV1(template, source.subject, source.cut.market);
-    const same = (["direction", "target", "use", "market"] as const).every(role => before[role]?.question_digest === now[role]?.question_digest)
+    const before = compileSignalStudyAxesV1(source.methodology, source.subject, source.cut.market, source.cut.stance), now = compileSignalStudyAxesV1(template, source.subject, source.cut.market, source.cut.stance);
+    const same = (["direction", "opposition", "target", "use", "market"] as const).every(role => before[role]?.question_digest === now[role]?.question_digest)
       && sameJson(template.motive_question, source.methodology.motive_question) && template.instructions === source.methodology.instructions
       && template.rules.direction_probability_of === source.methodology.rules.direction_probability_of
       && sameJson(cutRulesLike(template.rules.cut, source.methodology.rules.cut), source.methodology.rules.cut);
@@ -189,7 +222,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
     }
     // A line of direction can only leave posts out. One lower than the study ran with would count posts that were
     // never asked their motives, so it is refused: that change needs a study of its own.
-    const ran = signalStudyRulesOfV1(source), asked = signalStudyRulesWithLinesV1(template.rules, lines);
+    const ran = signalStudyRulesOfV1(source), asked = signalStudyRulesWithLinesV1(templateRulesOf(template, source.cut), lines);
     if (["trigger", "barrier", "mixed"].some(direction => (signalStudyDirectionLineV1(asked, direction) ?? 0) < (signalStudyDirectionLineV1(ran, direction) ?? 0))
       || JSON.stringify(signalStudyGroupUsesV1(asked)) !== JSON.stringify(signalStudyGroupUsesV1(ran))) fail("study_recount_widens_the_count", 422);
     // What the count was made from and with: the template of the study it comes from and its own, and the line of each.
@@ -672,12 +705,13 @@ export async function setSignalStudyMotiveLayersV1(database: Database, study: Pi
       WHERE motive.study_id=$1 AND motive.motive_key=coded.motive_key`, [study.id, json(layers)]);
   });
 }
-/** Registers the questions of the study (three, and where the speaker is when it counts a market) and remembers their ids. */
+/** Registers the questions of the study (three, four in a study of position, and where the speaker is when it counts a
+ * market) and remembers their ids. In a study of position `direction` is the question of support. */
 export async function ensureSignalStudyAxesV1(database: Database, study: SignalStudyV1) {
-  const axes = compileSignalStudyAxesV1(study.methodology, study.subject, signalStudyCutMarketV1(study.cut));
+  const axes = compileSignalStudyAxesV1(study.methodology, study.subject, signalStudyCutMarketV1(study.cut), study.cut.stance);
   const ids = await ensureSignalListeningQuestionsV1(database, study.workspace_id, study.methodology.model, Object.values(axes));
   return { axes, ids: { direction: ids.get(axes.direction.question_digest)!, target: ids.get(axes.target.question_digest)!, use: ids.get(axes.use.question_digest)!,
-    ...(axes.market ? { market: ids.get(axes.market.question_digest)! } : {}) } };
+    ...(axes.market ? { market: ids.get(axes.market.question_digest)! } : {}), ...(axes.opposition ? { opposition: ids.get(axes.opposition.question_digest)! } : {}) } };
 }
 
 export type SignalStudyRunPlanV1 = { planner: "study_market_v1" | "study_axes_v1" | "study_motives_v1"; study_id: string; input_usd_per_mtok: number; pass: number };
@@ -749,12 +783,14 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
   const motiveQuestions = new Map(motives.map(motive => [motive.motive_key, signalStudyMotiveQuestionV1(template, study.subject, { key: motive.motive_key,
     ...(language === "en" ? motive.wording.en : motive.wording.original) })]));
   const motiveIds = new Map(motives.flatMap(motive => motive.question_id === null ? [] : [[motive.motive_key, motive.question_id] as const]));
-  const fixed: SignalListeningAskedQuestionV1[] = [axes.direction, axes.target, axes.use];
+  const fixed: SignalListeningAskedQuestionV1[] = [axes.direction, ...(axes.opposition ? [axes.opposition] : []), axes.target, axes.use];
+  const counted = signalStudyRulesOfV1(study), directionAnswers = directionAnswersSql(study, axisIds);
   // In a study that counts the thread every question is asked with the publication in front of the comment. Its
   // questions say so, and so they are not the ones an earlier template asked: no answer of theirs is taken for these.
   const parentSql = cut_rules.or_parent_names_category ? `,${SIGNAL_STUDY_PARENT_TEXT_SQL_V1} parent` : "";
   const parentJoin = cut_rules.or_parent_names_category ? " JOIN mentions mention ON mention.workspace_id=item.workspace_id AND mention.id=item.root_id" : "";
   const fixedIds = new Map([[axes.direction.question_digest, axisIds.direction], [axes.target.question_digest, axisIds.target], [axes.use.question_digest, axisIds.use],
+    ...(axes.opposition && axisIds.opposition !== undefined ? [[axes.opposition.question_digest, axisIds.opposition] as const] : []),
     ...(axes.market && axisIds.market !== undefined ? [[axes.market.question_digest, axisIds.market] as const] : [])]);
   const wanted = plan.planner === "study_market_v1" ? [axisIds.market!] : plan.planner === "study_axes_v1" ? [...fixedIds.values()] : [...motiveIds.values()];
   let cursor: string | null = null;
@@ -780,8 +816,8 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
                 ORDER BY 2,1 LIMIT $${page + 4}) closest) candidates
             FROM (${cut.sql}) included
             JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
-            JOIN signal_listening_answers direction ON direction.question_id=$${page + 5} AND direction.root_id=item.root_id AND direction.workspace_id=$1
-              AND direction.choice<>'none' AND ${signalStudyDirectionProbabilitySqlV1(template.rules)}>=COALESCE(($${page + 9}::jsonb->>direction.choice)::real,$${page + 8}::real) AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
+            JOIN ${directionAnswers} direction ON direction.question_id=$${page + 5} AND direction.root_id=item.root_id AND direction.workspace_id=$1
+              AND direction.choice<>'none' AND ${signalStudyDirectionProbabilitySqlV1(counted)}>=COALESCE(($${page + 9}::jsonb->>direction.choice)::real,$${page + 8}::real) AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
             JOIN signal_listening_answers use_ ON use_.question_id=$${page + 6} AND use_.root_id=item.root_id AND use_.workspace_id=$1
               AND use_.choice=ANY($${page + 7}::text[]) AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
             JOIN signal_mass_labeling_maps map ON map.id=item.map_id AND map.workspace_id=item.workspace_id
@@ -789,7 +825,7 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
               AND embedding.chunk_sha256=item.chunk_sha256
             WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`,
             [...cut.params, cursor, limit, study.id, template.rules.motive_candidates, axisIds.direction, axisIds.use, signalStudyGroupUsesV1(template.rules),
-              template.rules.direction_min_probability ?? 0, JSON.stringify(signalStudyRulesOfV1(study).direction_min_probability_by ?? {})])).rows;
+              counted.direction_min_probability ?? 0, JSON.stringify(counted.direction_min_probability_by ?? {})])).rows;
         if (!rows.length) return [];
         cursor = rows.at(-1)!.root_id;
         const digests = new Map(rows.map(row => [row.root_id, row.input_digest])), answered = new Map<string, Set<number>>();
@@ -822,9 +858,9 @@ export type SignalStudyPoolRowV1 = { root_id: string; direction: string; target:
 /** Every root of the cut with its three answers. One read: identifiers and choices only. */
 export async function readSignalStudyAxesV1(database: Database, study: SignalStudyV1): Promise<SignalStudyPoolRowV1[]> {
   const cut = await cutOf(database, study), { ids } = await ensureSignalStudyAxesV1(database, study), n = cut.params.length;
-  return (await database.query<SignalStudyPoolRowV1>(`SELECT item.root_id,direction.choice direction,target.choice target,use_.choice use,${signalStudyDirectionProbabilitySqlV1(study.methodology.rules)}::float8 direction_probability
+  return (await database.query<SignalStudyPoolRowV1>(`SELECT item.root_id,direction.choice direction,target.choice target,use_.choice use,${signalStudyDirectionProbabilitySqlV1(signalStudyRulesOfV1(study))}::float8 direction_probability
     FROM (${cut.sql}) included JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
-    JOIN signal_listening_answers direction ON direction.question_id=$${n + 1} AND direction.root_id=item.root_id AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
+    JOIN ${directionAnswersSql(study, ids)} direction ON direction.question_id=$${n + 1} AND direction.root_id=item.root_id AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers target ON target.question_id=$${n + 2} AND target.root_id=item.root_id AND target.input_sha=decode(substr(item.input_digest,8),'hex')
     JOIN signal_listening_answers use_ ON use_.question_id=$${n + 3} AND use_.root_id=item.root_id AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
     ORDER BY item.root_id`, [...cut.params, ids.direction, ids.target, ids.use])).rows;
@@ -1127,7 +1163,7 @@ export async function readSignalStudyMembershipsV1(database: Database, study: Si
   // a higher line keeps the answers of the one it comes from, and they include posts that no longer count.
   return (await database.query<SignalStudyMembershipV1>(`SELECT item.root_id,motive.motive_key FROM (${cut.sql}) included
     JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id
-    JOIN signal_listening_answers direction ON direction.question_id=$${n + 3} AND direction.root_id=item.root_id AND direction.workspace_id=$1
+    JOIN ${directionAnswersSql(study, ids)} direction ON direction.question_id=$${n + 3} AND direction.root_id=item.root_id AND direction.workspace_id=$1
       AND direction.input_sha=decode(substr(item.input_digest,8),'hex') AND direction.choice<>'none'
       AND ${signalStudyDirectionProbabilitySqlV1(rules)}>=COALESCE(($${n + 5}::jsonb->>direction.choice)::real,$${n + 4}::real)
     JOIN signal_study_motives motive ON motive.study_id=$${n + 1}

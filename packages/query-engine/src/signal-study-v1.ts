@@ -14,6 +14,7 @@ import seedV39 from "./data/study-templates/triggers-barriers.r16b-v3.9.json";
 import seedV310 from "./data/study-templates/triggers-barriers.r16b-v3.10.json";
 import seedV311 from "./data/study-templates/triggers-barriers.r16b-v3.11.json";
 import seedV312 from "./data/study-templates/triggers-barriers.r16b-v3.12.json";
+import seedV313 from "./data/study-templates/triggers-barriers.r16b-v3.13.json";
 import type { JevQuestionV1 } from "./signal-mention-facets-jev-v1";
 import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
 
@@ -35,6 +36,7 @@ export const SIGNAL_STUDY_MARKET_CHOICES_V1 = ["in_market", "elsewhere", "no_sig
 export const SIGNAL_STUDY_EXTRA_VOICES_V1 = ["unknown", "creator", "media", "brand_official", "retail_promo", "institution"] as const;
 export type SignalStudyLayerV1 = typeof SIGNAL_STUDY_LAYERS_V1[number];
 export type SignalStudyPermissionV1 = typeof SIGNAL_STUDY_PERMISSIONS_V1[number];
+const positionSide = z.object({ question: text(600), true: text(1600), false: text(600) }).strict();
 const templateSchema = z.object({
   contract_version: z.literal("signal-study-template-v1"), key, version: text(80), model: z.literal("jev-1.13.0"), instructions: text(2000),
   /** The three questions of every study and, with a market, the question of where the speaker is: asked only of the
@@ -42,6 +44,11 @@ const templateSchema = z.object({
    * with them instead of the template's: the market question does, so it does not depend on the subject. */
   axes: z.array(z.object({ key, role: z.enum(["direction", "target", "use", "market"]), text: text(1600), options: z.array(option).min(2).max(12),
     instructions: text(1200).optional() }).strict()).min(3).max(4),
+  /** From r16b-v3.13: how direction is asked when the brand's subject is a matter of public debate and not something
+   * people consume. Two questions with a yes or a no each, in the same request as the others and in place of the
+   * question of direction: does the speaker support the subject, does the speaker oppose it. One line reads both. */
+  position_direction: z.object({ contract_version: z.literal("signal-position-direction-v1"), line: z.number().min(0).max(1), shared: text(1600),
+    support: positionSide, opposition: positionSide }).strict().optional(),
   motive_question: z.object({ text: text(600), negative: text(600) }).strict(),
   layers: z.array(z.object({ key: z.enum(SIGNAL_STUDY_LAYERS_V1), permission: z.enum(SIGNAL_STUDY_PERMISSIONS_V1) }).strict()).length(5),
   diagnostics: z.array(z.object({ key, layer: z.enum(SIGNAL_STUDY_LAYERS_V1), question: text(1600) }).strict()).min(1).max(8),
@@ -303,8 +310,18 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_11: Readonly<SignalStudyTemplateV1> = v
  * study's own map nothing leaves, and the study says so. The questions are the ones of r16b-v3.10.
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_12: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV312);
+/**
+ * The template new studies are made with (r16b-v3.13): r16b-v3.12 with a second way of asking direction. A study asks
+ * consumers for what pulls them to a subject and what holds them back. On a subject people support or oppose (an
+ * industry, a project, a policy) that question read support as no direction most of the time. A brand now says which
+ * of the two its subject is; when it is a matter of position, the study asks two questions with a yes or a no each
+ * (support, opposition) and reads both with one line, the same for the two sides. Support alone is a trigger,
+ * opposition alone a barrier, both mixed, neither none: everything after the questions counts them as it always did.
+ * A brand of consumers is asked exactly what r16b-v3.12 asks.
+ */
+export const SIGNAL_STUDY_TB_TEMPLATE_V3_13: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV313);
 /** The template a study is made with when its request names none. */
-export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_12;
+export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_13;
 /** How much of the publication a comment replies to is put in front of it. */
 export const SIGNAL_STUDY_PARENT_CHARS_V1 = 600;
 /**
@@ -440,18 +457,65 @@ export function interpolateSignalStudyTextV1(value: string, subject: SignalStudy
 function asked(model: string, request_key: string, label: string, wire: JevQuestionV1): SignalListeningAskedQuestionV1 {
   return { request_key, label, wire, kind: wire.type, question_digest: signalListeningQuestionIdentityV1(model, wire) };
 }
-export type SignalStudyAxesQuestionsV1 = Record<"direction" | "target" | "use", SignalListeningAskedQuestionV1> & { market?: SignalListeningAskedQuestionV1 };
+export type SignalStudyAxesQuestionsV1 = Record<"direction" | "target" | "use", SignalListeningAskedQuestionV1> & { market?: SignalListeningAskedQuestionV1;
+  /** Only in a study of position: direction is two questions there. `direction` is then the one of support and this
+   * one the one of opposition. */
+  opposition?: SignalListeningAskedQuestionV1 };
 /** The market a study counts: ISO codes and their English names, as the study froze them. */
 export type SignalStudyMarketV1 = { countries: string[]; names: string[] };
-/** The questions of the study, written with its exact subject. The market question only when the study has a market. */
-export function compileSignalStudyAxesV1(template: SignalStudyTemplateV1, subject: SignalStudySubjectV1, market?: Partial<SignalStudyMarketV1> | null): SignalStudyAxesQuestionsV1 {
+/** The wording of the two questions of position, as a template or a listening question holds it. */
+export type SignalStudyPositionWordingV1 = Pick<NonNullable<SignalStudyTemplateV1["position_direction"]>, "shared" | "support" | "opposition">;
+/**
+ * The two questions of position, written with the exact subject. `rules` are the instructions every question of the
+ * asker carries; what is particular to a subject of public debate follows them. Both go in one request.
+ */
+export function compileSignalStudyPositionQuestionsV1(args: { model: string; rules: string; subject: SignalStudySubjectV1; label: string;
+  wording: SignalStudyPositionWordingV1 }): Record<"support" | "opposition", SignalListeningAskedQuestionV1> {
+  const fill = (value: string) => interpolateSignalStudyTextV1(value, args.subject), rules = `${fill(args.rules)} ${fill(args.wording.shared)}`;
+  const one = (side: "support" | "opposition") => asked(args.model, `position_${side}`, `${args.label}:position_${side}`, { type: "noul",
+    instructions: { rules, question: fill(args.wording[side].question) }, criteria: { true: fill(args.wording[side].true), false: fill(args.wording[side].false) } });
+  return { support: one("support"), opposition: one("opposition") };
+}
+/**
+ * The rules a study of position reads its direction with: the template's, with the one line of its two questions as
+ * the line of every direction. A line of its own per direction would tilt the balance between support and opposition,
+ * which is what the single line is for. Nothing below the line enters motive discovery: the template's rule for that
+ * was measured on the question for consumers.
+ */
+export function signalStudyPositionRulesV1(template: Pick<SignalStudyTemplateV1, "rules" | "position_direction">): SignalStudyTemplateV1["rules"] {
+  if (!template.position_direction) throw new Error("study_template_has_no_position");
+  const { direction_min_probability_by: _by, direction_probability_of: _of, direction_discovery_min_probability: _discovery, ...rules } = template.rules;
+  return { ...rules, direction_min_probability: template.position_direction.line };
+}
+/**
+ * The direction of a post in a study of position, as SQL over the probability of a yes to each of its two questions:
+ * the same reading as `readSignalPositionDirectionV1`. The probability is the one of the side it took, and the lower
+ * of the two when it took both, so a line a study raises for itself leaves out what it should.
+ */
+export function signalStudyPositionDirectionSqlV1(line: number, support = "support.probability", opposition = "opposition.probability"): { choice: string; probability: string } {
+  if (typeof line !== "number" || !Number.isFinite(line) || line < 0 || line > 1) throw new Error("position_direction_invalid");
+  const yes = (side: string) => `${side}>=${line}::real`;
+  return { choice: `CASE WHEN ${yes(support)} AND ${yes(opposition)} THEN 'mixed' WHEN ${yes(support)} THEN 'trigger' WHEN ${yes(opposition)} THEN 'barrier' ELSE 'none' END`,
+    probability: `CASE WHEN ${yes(support)} AND ${yes(opposition)} THEN LEAST(${support},${opposition}) WHEN ${yes(support)} THEN ${support} WHEN ${yes(opposition)} THEN ${opposition} END` };
+}
+/**
+ * The questions of the study, written with its exact subject. The market question only when the study has a market.
+ * In a study of position (`stance`), the two questions of support and opposition take the place of the one of direction.
+ */
+export function compileSignalStudyAxesV1(template: SignalStudyTemplateV1, subject: SignalStudySubjectV1, market?: Partial<SignalStudyMarketV1> | null,
+  stance?: "consumption" | "position" | null): SignalStudyAxesQuestionsV1 {
   const rules = interpolateSignalStudyTextV1(template.instructions, subject);
   const country = market?.names?.length ? { country: market.names.join(" or ") } : null;
   const entries = template.axes.flatMap(axis => axis.role === "market" && !country ? [] : [[axis.role, asked(template.model, axis.key, `study:${template.key}:${axis.key}`, { type: "choice",
     instructions: { rules: axis.instructions ? interpolateSignalStudyTextV1(axis.instructions, subject, country ?? {}) : rules,
       question: interpolateSignalStudyTextV1(axis.text, subject, country ?? {}) },
     criteria: Object.fromEntries(axis.options.map(item => [item.key, interpolateSignalStudyTextV1(item.definition, subject, country ?? {})])) })] as const]);
-  return Object.fromEntries(entries) as SignalStudyAxesQuestionsV1;
+  const axes = Object.fromEntries(entries) as SignalStudyAxesQuestionsV1;
+  if (stance !== "position") return axes;
+  if (!template.position_direction) throw new Error("study_template_has_no_position");
+  const position = compileSignalStudyPositionQuestionsV1({ model: template.model, rules: template.instructions, subject, label: `study:${template.key}`,
+    wording: template.position_direction });
+  return { ...axes, direction: position.support, opposition: position.opposition };
 }
 const regionNames = new Intl.DisplayNames(["en"], { type: "region", fallback: "code" });
 /** As many countries as a brand may have: a study inherits the brand's countries when it names none of its own. */

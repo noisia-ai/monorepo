@@ -1,5 +1,5 @@
-import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
-import { interpolateSignalStudyTextV1, type SignalStudySubjectV1 } from "./signal-study-v1";
+import type { SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
+import { compileSignalStudyPositionQuestionsV1, type SignalStudySubjectV1 } from "./signal-study-v1";
 
 /**
  * How the people who talk about a brand's subject stand toward it. `consumption`: they consume it or not, and a study
@@ -43,13 +43,7 @@ export type SignalPositionDirectionQuestionsV1 = Record<"support" | "opposition"
  * question of its own; what is particular to a subject of public debate follows them. Both go in one request.
  */
 export function compileSignalPositionDirectionV1(args: { model: string; rules: string; subject: SignalStudySubjectV1; label: string }): SignalPositionDirectionQuestionsV1 {
-  const fill = (text: string) => interpolateSignalStudyTextV1(text, args.subject), rules = `${fill(args.rules)} ${fill(SIGNAL_POSITION_DIRECTION_V1.shared)}`;
-  const one = (side: "support" | "opposition"): SignalListeningAskedQuestionV1 => {
-    const wire = { type: "noul" as const, instructions: { rules, question: fill(SIGNAL_POSITION_DIRECTION_V1[side].question) },
-      criteria: { true: fill(SIGNAL_POSITION_DIRECTION_V1[side].true), false: fill(SIGNAL_POSITION_DIRECTION_V1[side].false) } };
-    return { request_key: `position_${side}`, label: `${args.label}:position_${side}`, wire, kind: wire.type, question_digest: signalListeningQuestionIdentityV1(args.model, wire) };
-  };
-  return { support: one("support"), opposition: one("opposition") };
+  return compileSignalStudyPositionQuestionsV1({ ...args, wording: SIGNAL_POSITION_DIRECTION_V1 });
 }
 
 /**

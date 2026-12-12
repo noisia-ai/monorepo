@@ -50,9 +50,9 @@ import {
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
-  activateSignalCategoryFocusV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
+  activateSignalCategoryFocusV1, getSignalStudyStanceV1, setSignalStudyStanceV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
 } from "@noisia/db";
-import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11, SIGNAL_STUDY_TB_TEMPLATE_V3_12 } from "@noisia/query-engine";
+import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_13, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11, SIGNAL_STUDY_TB_TEMPLATE_V3_12 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
 import { createJevPacedClientV1, createLocalJevRateLimiterV1 } from "../src/providers/jev-paced-client";
 import { createListeningRawStoreV1, processSignalListeningRunV1, readListeningJevSettingsV1 } from "../src/workers/signal-listening-job";
@@ -106,8 +106,8 @@ async function cycleStatus(cycle_id: string) {
 /** Counts and decisions only: no post text, no brand name and no motive wording is printed. */
 /** The template a recount names by its version. Only those a finished study can be counted again with. */
 function recountTemplate(version: string) {
-  const known = [SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11, SIGNAL_STUDY_TB_TEMPLATE_V3_12].find(template => template.version === version);
-  if (!known) throw new Error(`unknown template ${version}: r16b-v3.6, r16b-v3.7, r16b-v3.8, r16b-v3.9, r16b-v3.10, r16b-v3.11 or r16b-v3.12`);
+  const known = [SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11, SIGNAL_STUDY_TB_TEMPLATE_V3_12, SIGNAL_STUDY_TB_TEMPLATE_V3_13].find(template => template.version === version);
+  if (!known) throw new Error(`unknown template ${version}: r16b-v3.6, r16b-v3.7, r16b-v3.8, r16b-v3.9, r16b-v3.10, r16b-v3.11, r16b-v3.12 or r16b-v3.13`);
   return known;
 }
 async function studyStatus(study_id: string) {
@@ -189,6 +189,10 @@ try {
       cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6), idempotency_key: flag("key") ?? randomUUID(), ...(roots ? { roots } : {}) })));
   } else if (mode === "focus-activation") {
     console.log(JSON.stringify(await readSignalCategoryFocusActivationV1(pool, required("workspace")), null, 1));
+  } else if (mode === "study-stance") {
+    // Reads how the brand's subject is talked about, or sets it as a person: `--set consumption` or `--set position`.
+    const access = { database: pool, workspace_id: required("workspace"), actor_user_id: required("actor") }, set = flag("set");
+    console.log(JSON.stringify(set ? await setSignalStudyStanceV1({ ...access, stance_kind: set as "consumption" | "position", provenance: "human" }) : await getSignalStudyStanceV1(access)));
   } else if (mode === "focus-activate") {
     console.log(JSON.stringify(await activateSignalCategoryFocusV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
       exclusion: JSON.parse(readFileSync(required("file"), "utf8")) })));
