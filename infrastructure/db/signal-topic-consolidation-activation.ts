@@ -16,7 +16,7 @@ async function tx<T>(args:Scope,readOnly:boolean,work:(client:PoolClient,capabil
  try{
   await client.query(`${readOnly?'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY':'BEGIN'}; SET LOCAL search_path=public,extensions,pg_temp`);
   const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:client,...args});
-  if(!caps.can_view||!readOnly&&!caps.can_request_processing)fail('topic_consolidation_activation_forbidden',403);
+  if(!caps.can_view||!readOnly&&!caps.can_edit_topics)fail('topic_consolidation_activation_forbidden',403);
   const result=await work(client,caps);await client.query('COMMIT');return result;
  }catch(error){await client.query('ROLLBACK').catch(()=>undefined);
   if(error instanceof SignalTopicConsolidationActivationError)throw error;
@@ -104,6 +104,6 @@ export async function loadSignalTopicConsolidationActivationStatusV1(args:Scope)
    SELECT r.revision FROM signal_topic_consolidation_snapshots s JOIN signal_topic_consolidation_revisions r ON r.id=s.revision_id
    WHERE s.workspace_id=$1::uuid AND s.id=$2::uuid`,[args.workspace_id,binding.snapshot_id])).rows[0]?.revision??null:null;
   return signalTopicConsolidationActivationStatusSchemaV1.parse({contract_version:'signal-topic-consolidation-activation-status-v1',
-   workspace_id:args.workspace_id,can_activate:capabilities.can_request_processing,active_revision:activeRevision,binding,revisions:currentRevisions});
+   workspace_id:args.workspace_id,can_activate:capabilities.can_edit_topics,active_revision:activeRevision,binding,revisions:currentRevisions});
  });
 }
