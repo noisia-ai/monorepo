@@ -7,6 +7,7 @@ import { createTranslator } from "next-intl";
 import { SIGNAL_SEMANTIC_CONTEXT_PROPOSAL_PROMPT_DIGEST_V3 } from "@noisia/query-engine";
 
 import {
+  brandContextGenerationCommand,
   formatSignalSemanticContextUsdPerMillionTokensV1,
   isRecoverableBrandContextAuthorityErrorV1,
   signalSemanticContextPackEmptyStateV1
@@ -227,7 +228,6 @@ test("Brand OS canonical semantic context manager keeps authority server-side",a
   assert.doesNotMatch(page,/ClientBrandContextProcessingQuote/u);
   assert.match(manager,/WorkspaceDrawer/u);
   assert.match(manager,/WorkspaceConfirmDialog/u);
-  assert.match(manager,/GENERATE_PENDING_SEMANTIC_CONTEXT_PROPOSALS/u);
   assert.match(manager,/SemanticContextReviewWorkbench/u);
   assert.match(manager,/automatic_disposition/u,
     "the generation result consumes the server-owned automatic disposition summary");
@@ -378,9 +378,6 @@ test("Semantic Context flight card exposes server pricing and remains keyboard-s
 
   assert.match(manager,/aria-busy="true" aria-live="polite"[\s\S]+role="status"/u);
   assert.match(styles,/\.semantic-context-pack__preflight-loading[\s\S]+justify-content: center/u);
-  assert.match(manager,/const \[budgetConfirmed, setBudgetConfirmed\] = useState\(false\)/u);
-  assert.match(manager,/preflight\.readiness !== "ready" \|\| !budgetConfirmed \|\| busy === "generate"/u);
-  assert.match(manager,/setBudgetConfirmed\(false\); setDrawer\(null\)/u);
 
   for(const messages of [JSON.parse(esMx),JSON.parse(enUs)]){
     const generation=messages.AdminWorkspace.brandOs.semanticContext.generation;
@@ -447,4 +444,21 @@ test("canonical drawer cycles live focusables and restores its captured opener",
   opener.isConnected = false;
   assert.equal(restoreWorkspaceDrawerFocusV1(opener as unknown as HTMLElement), false,
     "detached openers fail safely instead of sending focus to BODY or stale DOM");
+});
+
+test("generation uses only a current server quote and never increases a ceiling", () => {
+  const quote = { generation_key: "g1", readiness: "ready", preflight_digest: "digest",
+    estimated_max_cost_micro_usd: "100", recommended_hard_cap_micro_usd: "110", platform_hard_cap_micro_usd: "120" } as const;
+  assert.deepEqual(brandContextGenerationCommand(quote, "g1"), {
+    generation_key: "g1", preflight_digest: "digest", confirmation: "GENERATE_PENDING_SEMANTIC_CONTEXT_PROPOSALS",
+    hard_cap_micro_usd: "110"
+  });
+  assert.equal(brandContextGenerationCommand({ ...quote, recommended_hard_cap_micro_usd: null,
+    platform_hard_cap_micro_usd: null }, "g1")?.hard_cap_micro_usd, "100");
+  assert.equal(brandContextGenerationCommand(quote, "g2"), null);
+  assert.equal(brandContextGenerationCommand(null, "g1"), null);
+  for (const override of [{ readiness: "blocked" }, { preflight_digest: "" }, { estimated_max_cost_micro_usd: "111" },
+    { recommended_hard_cap_micro_usd: "0" }, { recommended_hard_cap_micro_usd: "121" }, { estimated_max_cost_micro_usd: "x" }] as const) {
+    assert.equal(brandContextGenerationCommand({ ...quote, ...override }, "g1"), null);
+  }
 });
