@@ -367,6 +367,27 @@ export async function cancelSignalStudyV1(args: { database: Database; workspace_
     return { study_id: args.study_id, canceled: true };
   });
 }
+/**
+ * Sets a study that failed or was stopped aside, so it no longer stands in the list offering to be tried again. Nothing
+ * is deleted and nothing of the study changes: what it spent, its passes, its answers and its result stay as they are.
+ * The study only keeps who set it aside and when. A study that is waiting, at work or finished is not set aside: the
+ * first two are stopped first, and a finished one is a result. Asked twice, it is the same.
+ */
+export async function discardSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; study_id: string }) {
+  if (!uuid.test(args.study_id)) fail("study_request_invalid", 422);
+  return shared.transaction(args.database, async client => {
+    await shared.authorize(client, args, "process");
+    const study = (await client.query<{ status: string; discarded: boolean }>(
+      "SELECT status,receipt ? 'discarded' discarded FROM signal_studies WHERE id=$1 AND workspace_id=$2 FOR UPDATE", [args.study_id, args.workspace_id])).rows[0];
+    if (!study) fail("study_unavailable", 404);
+    if (study.status !== "failed" && study.status !== "canceled") return { study_id: args.study_id, discarded: false };
+    if (!study.discarded) {
+      await client.query(`UPDATE signal_studies SET receipt=receipt||jsonb_build_object('discarded',jsonb_build_object('at',clock_timestamp()::text,'by',$2::text)),updated_at=now()
+        WHERE id=$1`, [args.study_id, args.actor_user_id]);
+    }
+    return { study_id: args.study_id, discarded: true };
+  });
+}
 export async function getSignalStudyV1(database: Queryable, study_id: string): Promise<SignalStudyV1 | null> {
   return (await database.query<SignalStudyV1>(`SELECT ${STUDY} FROM signal_studies WHERE id=$1`, [study_id])).rows[0] ?? null;
 }
@@ -1317,11 +1338,13 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
     await client.query("SET TRANSACTION READ ONLY");
     const caps = await shared.authorize(client, access, "view");
     const studies = (await client.query<Pick<SignalStudyV1, "id" | "name" | "status" | "step" | "subject" | "cut" | "spent_micro_usd" | "cap_micro_usd" | "created_at"
-      | "completed_at" | "error_code" | "output"> & { methodology_key: string; methodology_version: string; quote: SignalStudyQuoteV1 | null }>(
+      | "completed_at" | "error_code" | "output"> & { methodology_key: string; methodology_version: string; quote: SignalStudyQuoteV1 | null; discarded: boolean }>(
       `SELECT id,name,status,step,subject,cut,spent_micro_usd::float8 spent_micro_usd,cap_micro_usd::float8 cap_micro_usd,created_at::text,completed_at::text,error_code,
-        state->'quote' quote,
+        state->'quote' quote,receipt ? 'discarded' discarded,
         CASE WHEN $2::uuid IS NULL THEN NULL ELSE output END output,methodology->>'key' methodology_key,methodology->>'version' methodology_version
-       FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2) ORDER BY created_at DESC LIMIT 50`, [access.workspace_id, access.study_id ?? null])).rows;
+       FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2)
+         -- A study set aside leaves the list; asked for by its id it is still read.
+         AND ($2::uuid IS NOT NULL OR NOT receipt ? 'discarded') ORDER BY created_at DESC LIMIT 50`, [access.workspace_id, access.study_id ?? null])).rows;
     const promotions = access.study_id ? (await client.query<{ motive_key: string; defined_topic_key: string }>(
       "SELECT motive_key,defined_topic_key FROM signal_study_promotions WHERE study_id=$1 AND workspace_id=$2", [access.study_id, access.workspace_id])).rows : [];
     // What the brand's last finished study cost and how many mentions it counted, as they were kept: nothing is worked
@@ -1334,6 +1357,8 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
       // What can be asked of each study now, said here so no screen works the rule out again: why it can go on (its
       // ceiling, or something outside it that stopped it), and whether it is still waiting or at work and can be stopped.
       studies: studies.map(study => ({ ...study, can_continue: signalStudyContinuableV1(study.status, study.error_code),
-        can_cancel: study.status === "queued" || study.status === "running" })), promotions };
+        can_cancel: study.status === "queued" || study.status === "running",
+        // A study that failed or was stopped can be set aside, once.
+        can_discard: (study.status === "failed" || study.status === "canceled") && !study.discarded })), promotions };
   });
 }

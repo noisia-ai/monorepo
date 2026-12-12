@@ -1,4 +1,4 @@
-import { cancelSignalStudyV1, continueSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
+import { cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
 import { isSignalListeningEnabled } from "@/lib/data-os/signal-listening-api";
 import { studyActionInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
@@ -32,6 +32,10 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
     if (input.action === "cancel") {
       return topicResponse({ contract_version: "signal-study-canceled-v1",
         ...await cancelSignalStudyV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, study_id: studyId }) }, 200);
+    }
+    if (input.action === "discard") {
+      return topicResponse({ contract_version: "signal-study-discarded-v1",
+        ...await discardSignalStudyV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, study_id: studyId }) }, 200);
     }
     return topicResponse({ contract_version: "signal-study-continued-v1",
       ...await continueSignalStudyV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, study_id: studyId }) }, 202);

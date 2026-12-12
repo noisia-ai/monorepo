@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { continueSignalListeningCycleV1 } from "./signal-listening-cycle";
-import { cancelSignalStudyV1, continueSignalStudyV1, readSignalStudiesV1, signalStudyContinuableV1 } from "./signal-study";
+import { cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1, signalStudyContinuableV1 } from "./signal-study";
 import { SIGNAL_LISTENING_CYCLE_CEILING_MICRO_USD_V1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1 } from "./signal-spend-ceiling";
 
 type Call = { sql: string; params: unknown[] };
@@ -142,4 +142,45 @@ test("the list of studies says of each one whether it can go on, and why, and wh
   const read = await readSignalStudiesV1({ database, workspace_id, actor_user_id });
   assert.deepEqual(read.studies.map(study => [study.id, study.can_continue, study.can_cancel]),
     [["a", "ceiling", false], ["b", "retry", false], ["c", null, false], ["d", null, true], ["e", null, true], ["f", null, false], ["g", null, false]]);
+});
+
+test("a failed or stopped study is set aside without touching it, once, and nothing else is", async () => {
+  for (const status of ["failed", "canceled"]) {
+    const { calls, database } = fake(call => call.sql.startsWith("SELECT status,receipt ? 'discarded' discarded") ? [{ status, discarded: false }] : undefined);
+    assert.deepEqual(await discardSignalStudyV1({ database, workspace_id, actor_user_id, study_id }), { study_id, discarded: true });
+    const written = calls.filter(call => call.sql.startsWith("UPDATE"));
+    assert.equal(written.length, 1);
+    // Only who set it aside and when is kept: not its status, its spend, its passes or its result.
+    assert.match(written[0]!.sql.replace(/\s+/gu, " "), /^UPDATE signal_studies SET receipt=receipt\|\|jsonb_build_object\('discarded',jsonb_build_object\('at',clock_timestamp\(\)::text,'by',\$2::text\)\),updated_at=now\(\) WHERE id=\$1$/u);
+    assert.deepEqual(written[0]!.params, [study_id, actor_user_id]);
+  }
+  // Asked twice it is the same, and nothing is written again.
+  const again = fake(call => call.sql.startsWith("SELECT status,receipt ? 'discarded' discarded") ? [{ status: "failed", discarded: true }] : undefined);
+  assert.deepEqual(await discardSignalStudyV1({ database: again.database, workspace_id, actor_user_id, study_id }), { study_id, discarded: true });
+  assert.equal(again.calls.some(call => call.sql.startsWith("UPDATE")), false);
+  // A study that is waiting, at work or finished is not set aside.
+  for (const status of ["queued", "running", "completed"]) {
+    const { calls, database } = fake(call => call.sql.startsWith("SELECT status,receipt ? 'discarded' discarded") ? [{ status, discarded: false }] : undefined);
+    assert.deepEqual(await discardSignalStudyV1({ database, workspace_id, actor_user_id, study_id }), { study_id, discarded: false });
+    assert.equal(calls.some(call => call.sql.startsWith("UPDATE")), false, status);
+  }
+  const missing = fake(() => undefined);
+  await assert.rejects(discardSignalStudyV1({ database: missing.database, workspace_id, actor_user_id, study_id }), /study_unavailable/u);
+  assert.deepEqual(missing.calls.find(call => call.sql.startsWith("SELECT status,receipt ? 'discarded' discarded"))!.params, [study_id, workspace_id]);
+  await assert.rejects(discardSignalStudyV1({ database: missing.database, workspace_id, actor_user_id, study_id: "not-a-study" }), /study_request_invalid/u);
+});
+
+test("a study set aside leaves the list, and the list says which studies can be", async () => {
+  const rows = [{ id: "a", status: "failed", error_code: "study_run_statement_timeout", discarded: false }, { id: "b", status: "canceled", error_code: "study_canceled", discarded: false },
+    { id: "c", status: "running", error_code: null, discarded: false }, { id: "d", status: "completed", error_code: null, discarded: false },
+    { id: "e", status: "failed", error_code: "study_failed", discarded: true }];
+  const { calls, database } = fake(call => call.sql.includes("FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2)") ? rows : undefined);
+  const read = await readSignalStudiesV1({ database, workspace_id, actor_user_id });
+  assert.deepEqual(read.studies.map(study => [study.id, study.can_discard]), [["a", true], ["b", true], ["c", false], ["d", false], ["e", false]]);
+  // The list leaves out what was set aside; a study asked for by its id is read all the same.
+  const list = calls.find(call => call.sql.includes("($2::uuid IS NULL OR id=$2)"))!;
+  assert.ok(list.sql.includes("AND ($2::uuid IS NOT NULL OR NOT receipt ? 'discarded') ORDER BY created_at DESC LIMIT 50"));
+  assert.ok(list.sql.includes("receipt ? 'discarded' discarded"));
+  // What the brand's last finished study cost does not depend on it: only a failed or stopped study is ever set aside.
+  assert.ok(calls.some(call => call.sql.includes("status='completed' ORDER BY completed_at DESC LIMIT 1")));
 });

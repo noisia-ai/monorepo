@@ -32,7 +32,9 @@ export const studyContinueInputSchemaV1 = z.object({ action: z.literal("continue
 /** Stopping a study that is waiting or running, for good. It takes nothing else: who may do it is decided by the server. */
 export const studyCancelInputSchemaV1 = z.object({ action: z.literal("cancel"), idempotency_key: z.string().min(8).max(200) }).strict();
 /** What a person may ask of a study that exists: to go on with it, or to stop it. */
-export const studyActionInputSchemaV1 = z.discriminatedUnion("action", [studyContinueInputSchemaV1, studyCancelInputSchemaV1]);
+/** Setting a failed or stopped study aside, so it leaves the list. Nothing is deleted. */
+export const studyDiscardInputSchemaV1 = z.object({ action: z.literal("discard"), idempotency_key: z.string().min(8).max(200) }).strict();
+export const studyActionInputSchemaV1 = z.discriminatedUnion("action", [studyContinueInputSchemaV1, studyCancelInputSchemaV1, studyDiscardInputSchemaV1]);
 /**
  * The revision of a brief a new study is offered to start from: the approved one, or the latest when nobody approved
  * it yet, because the approval does not hold a study back. Nothing for an archived brief or one with no revision.
