@@ -5,8 +5,10 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 
-import { setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1,
+import { setSignalMentionAttributeParamsV1, signalAttributeFilterShownV1, signalCountryChoiceV1, signalFocusChoiceV1,
   signalMentionCountryChoicesV1 } from "../../components/signal-v2/signal-mention-attribute-choice";
+import esMessages from "../../../messages/es-MX.json";
+import enMessages from "../../../messages/en-US.json";
 
 // The components are compiled with the classic JSX runtime under the test loader, so they read React from the global.
 Object.assign(globalThis, { React });
@@ -62,4 +64,24 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: before its options arr
   assert.ok(chosen.includes(locale === "es-MX" ? "Sin país" : "No country"));
   assert.ok(chosen.includes(locale === "es-MX" ? "Sólo lo de paso" : "Only in passing"));
   assert.deepEqual(Object.keys(messages.SignalV2.attributeFilters.focus).sort(), ["about", "all", "default", "other_sense", "passing", "undetermined"]);
+});
+
+test("while the page reads a choice, the control keeps the choice and says it is being applied", async () => {
+  const shown = signalAttributeFilterShownV1;
+  // The page is reading what was just chosen: the control shows it, not what the page was read with.
+  assert.deepEqual(shown({ reading: true, picked: { country: "MX" }, country: "", focus: "default" }), { applying: true, country: "MX", focus: "default" });
+  assert.deepEqual(shown({ reading: true, picked: { focus: "passing" }, country: "MX", focus: "default" }), { applying: true, country: "MX", focus: "passing" });
+  // Choosing "all countries" is a choice too: the empty value is kept, not replaced by the old one.
+  assert.deepEqual(shown({ reading: true, picked: { country: "" }, country: "MX", focus: "all" }), { applying: true, country: "", focus: "all" });
+  // The page reads for another reason (its dates): nothing was chosen here, nothing is said.
+  assert.deepEqual(shown({ reading: true, picked: null, country: "MX", focus: "default" }), { applying: false, country: "MX", focus: "default" });
+  // The reading ended, or the page never started it: what the page was read with is the truth.
+  assert.deepEqual(shown({ reading: false, picked: { country: "BR" }, country: "MX", focus: "default" }), { applying: false, country: "MX", focus: "default" });
+
+  const source = await readFile(new URL("../../components/signal-v2/SignalMentionAttributeFilters.tsx", import.meta.url), "utf8");
+  assert.match(source, /const choose = \(choice: \{ country\?: string; focus\?: string \}\) => \{ setPicked\(choice\); onChange\(choice\); \};/u);
+  assert.match(source, /useEffect\(\(\) => \{ if \(!disabled && picked\) setPicked\(null\); \}, \[disabled, picked\]\);/u);
+  assert.match(source, /\{shown\.applying \? <small role="status">\{t\("applying"\)\}<\/small> : null\}/u);
+  assert.match(esMessages.SignalV2.attributeFilters.applying, /Aplicando el filtro.*cerca de un minuto/u);
+  assert.match(enMessages.SignalV2.attributeFilters.applying, /Applying the filter.*about a minute/u);
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SignalListeningQuestionMetricsV1, SignalListeningStateV1 } from "@noisia/db";
 import { signalKeyAsWordsV1 } from "./signal-display-text";
@@ -16,10 +16,13 @@ export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { works
   const [selected, setSelected] = useState("");
   const [metrics, setMetrics] = useState<Metrics | null>(null);
   const [failed, setFailed] = useState(false);
+  // Reading one question of a large brand takes about half a minute. What was read is kept while the page is open, so
+  // going back to a question already seen does not wait again. A page opened again reads again: nothing here gets old.
+  const answers = useRef(new Map<string, Metrics>());
 
   useEffect(() => {
     const controller = new AbortController();
-    setQuestions([]); setSelected(""); setMetrics(null);
+    setQuestions([]); setSelected(""); setMetrics(null); answers.current = new Map();
     void fetch(base, { cache: "no-store", signal: controller.signal }).then(async response => {
       if (!response.ok) return;
       const state = await response.json() as SignalListeningStateV1;
@@ -30,11 +33,14 @@ export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { works
   }, [base]);
   useEffect(() => {
     if (!selected) return;
+    const kept = answers.current.get(selected), read = answers.current;
+    setFailed(false); setMetrics(kept ?? null);
+    if (kept) return;
     const controller = new AbortController();
-    setMetrics(null); setFailed(false);
     void fetch(`${base}/metrics?question=${encodeURIComponent(selected)}`, { cache: "no-store", signal: controller.signal }).then(async response => {
       if (!response.ok) { setFailed(true); return; }
-      setMetrics(await response.json() as Metrics);
+      const body = await response.json() as Metrics;
+      read.set(selected, body); setMetrics(body);
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
   }, [base, selected]);

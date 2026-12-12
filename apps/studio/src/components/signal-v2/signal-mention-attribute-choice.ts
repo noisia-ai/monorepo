@@ -37,3 +37,14 @@ export function signalMentionCountryChoicesV1(available: readonly string[], chos
   const codes = available.filter(value => value !== ""), none = available.includes("") || chosen === "none";
   return [...new Set([...codes, ...(chosen && chosen !== "none" ? [chosen] : [])]), ...(none ? ["none"] : [])];
 }
+
+/**
+ * What the two controls show while the page reads what a choice asked for. The page hands back the filters it was read
+ * with, so until the new reading arrives the control would go back to the old choice and look as if nothing happened:
+ * a reading of a large brand takes about a minute. The choice just made is kept on the control, and said to be applying.
+ */
+export function signalAttributeFilterShownV1(args: { reading: boolean; picked: { country?: string; focus?: string } | null; country: string; focus: string }):
+  { applying: boolean; country: string; focus: string } {
+  const applying = args.reading && args.picked !== null;
+  return { applying, country: applying ? args.picked?.country ?? args.country : args.country, focus: applying ? args.picked?.focus ?? args.focus : args.focus };
+}

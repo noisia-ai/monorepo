@@ -21,3 +21,23 @@ export function signalKeyAsWordsV1(key: string, locale = "es"): string {
   const words = key.replace(/[_-]+/gu, " ").trim();
   return words ? words.charAt(0).toLocaleUpperCase(locale) + words.slice(1) : key;
 }
+
+/** The names of the platforms as they write themselves. Any other is shown as words, with each one's first letter raised. */
+const PLATFORM: Array<[RegExp, string]> = [[/^(x|twitter)$/u, "X"], [/facebook/u, "Facebook"], [/instagram/u, "Instagram"], [/tiktok/u, "TikTok"],
+  [/youtube/u, "YouTube"], [/reddit/u, "Reddit"], [/linkedin/u, "LinkedIn"]];
+
+/** A platform as a reader expects to see it written: «facebook» is «Facebook», «x» is «X», «audio_video» is «Audio Video». */
+export function signalPlatformNameV1(platform: string): string {
+  const stored = platform.trim().toLowerCase();
+  return PLATFORM.find(([pattern]) => pattern.test(stored))?.[1] ?? stored.replace(/[_-]+/gu, " ").replace(/(^|\s)\p{L}/gu, letter => letter.toUpperCase());
+}
+
+/**
+ * The day a post was published, written as the reader's language writes a date. The day is the one the provider gave,
+ * read in UTC, so every reader sees the same day.
+ */
+export function signalPublishedDayV1(published_at: string, locale: string): string | null {
+  const day = new Date(published_at);
+  return Number.isNaN(day.getTime()) ? null : day.toLocaleDateString(locale, { dateStyle: "medium", timeZone: "UTC" });
+}
+
