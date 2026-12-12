@@ -18,6 +18,7 @@ test("who may edit the map leaves one topic out, or brings it back, from its row
   const sent: Array<Record<string, unknown>> = [];
   let canEdit = true;
   globalThis.fetch = (async (url: string, init?: { method?: string; body?: string }) => {
+    if (url.includes("/listening/map/mentions?")) return Response.json({ mentions: [], total: 0 });
     if (url.includes("/listening/map/edits")) { sent.push(JSON.parse(init?.body ?? "{}") as Record<string, unknown>); return Response.json({ ok: true }); }
     return Response.json({ cycle_id: "00000000-0000-4000-8000-0000000000c1", can_edit: canEdit,
       themes: [{ theme_key: "theme-a", name: { es: "Tema A", en: "Theme A" }, topics: [topic("inside", null), topic("outside", { by: "person", reason: null })] }] });
@@ -32,7 +33,10 @@ test("who may edit the map leaves one topic out, or brings it back, from its row
     await new Promise((resolve) => setTimeout(resolve, 10));
   });
   await show("first");
-  const buttons = () => [...element.querySelectorAll("button.signal-v2-listening__row-scope")] as unknown as Array<{ textContent: string | null; click(): void }>;
+  const buttons = () => [...element.querySelectorAll("tr.ui-table__row td:last-child button.ui-button")] as unknown as Array<{ textContent: string | null; click(): void }>;
+  assert.ok(element.querySelector(".ui-field input.ui-input__control[maxlength='400']"));
+  assert.ok(element.querySelector(".ui-table caption .ui-button"));
+  assert.equal(element.querySelectorAll(".ui-table__row th button[aria-expanded=false]").length, 2);
   // One button a row, in sight without opening the topic, and it says what it will do to that row.
   assert.deepEqual(buttons().map(button => button.textContent), ["Dejar fuera", "Regresar al tema"]);
   assert.equal(element.querySelectorAll("thead th").length, 4);
@@ -49,7 +53,15 @@ test("who may edit the map leaves one topic out, or brings it back, from its row
   canEdit = false;
   await show("second");
   assert.equal(buttons().length, 0);
+  assert.equal(element.querySelectorAll(".ui-field").length, 0);
+  assert.equal(element.querySelectorAll(".ui-table__row th button[aria-expanded=false]").length, 2);
   assert.equal(element.querySelectorAll("thead th").length, 3);
+  const topicButton = element.querySelector<HTMLButtonElement>(".ui-table__row th button")!;
+  await act(async () => { topicButton.click(); });
+  assert.equal(topicButton.getAttribute("aria-expanded"), "true");
+  assert.match(element.textContent ?? "", /Definición/u);
+  assert.equal(element.querySelectorAll(".ui-field, td[colspan] button").length, 0);
+  assert.equal(sent.length, 2);
   await act(async () => root.unmount());
   element.remove();
 });
@@ -95,20 +107,8 @@ test("no control of the map, and no box of a brief, is left the way the browser 
     assert.ok(at >= 0, selector);
     return css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at)).trim();
   };
-  // The button of a whole theme sits in the caption, outside the editing block: one rule gives both the same look.
-  assert.match(signal, /^\.signal-v2-listening__edit button, \.signal-v2-listening caption button \{/mu);
-  assert.match(signal, /^\.signal-v2-listening__edit button:disabled, \.signal-v2-listening caption button:disabled \{/mu);
-  // The field of the reason takes the border and the radius of the list the head of the map already has.
-  const field = declarations(signal, "div.signal-v2-listening__edit input {");
-  const list = declarations(signal, ".signal-v2-listening__head select {");
-  for (const value of ["padding: 6px 8px", "border: 1px solid #c9cccf", "border-radius: 8px", "background: #fff", "font-size: 13px"]) {
-    assert.ok(list.includes(value), value);
-    assert.ok(field.includes(value), value);
-  }
-  // Only the block above the tables stacks its label: the one inside an opened topic keeps its list on the line.
-  assert.match(signal, /^div\.signal-v2-listening__edit label \{ display: grid;/mu);
-  assert.doesNotMatch(signal, /^\.signal-v2-listening__edit label \{/mu);
-  assert.match(declarations(signal, ".signal-v2-listening__toggle input {"), /accent-color: #303030/u);
+  // The controls mounted above inherit the shared UI. Retired selectors must stay gone.
+  assert.doesNotMatch(signal, /signal-v2-listening__(edit|toggle|row-scope|topic|previous)\b/u);
   // The boxes and choices of a brief are marked in the colour the admin screens use.
   const shell = await readFile(new URL("../../app/workspace-shell.css", import.meta.url), "utf8");
   assert.match(declarations(shell, ".brief-option input {"), /accent-color: #202020;/u);

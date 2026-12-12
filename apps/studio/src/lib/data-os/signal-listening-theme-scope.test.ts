@@ -51,8 +51,8 @@ test("a topics page serving the last valid map says that newer data waits, and o
 test("anyone who sees the map can open a topic and read its mentions; only who may edit gets the corrections", async () => {
   const source = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
   // The topic is a button for every reader, not only for who can edit.
-  assert.doesNotMatch(source, /map\.can_edit \? <button type="button" className="signal-v2-listening__topic"/);
-  assert.match(source, /<button type="button" className="signal-v2-listening__topic" aria-expanded=\{open === topic\.topic_key\}/);
+  assert.doesNotMatch(source, /map\.can_edit \? <UiButton variant="quiet" expanded=/);
+  assert.match(source, /<UiButton variant="quiet" expanded=\{open === topic\.topic_key\}/);
   // Every correction, and its error, sits behind the permission to edit.
   for (const operation of ["merge_topics", "remove_label", "move_label"]) {
     const at = source.indexOf(`operation: "${operation}"`);
@@ -129,7 +129,7 @@ test("the head of the map says how many topics a person left outside, and the re
   assert.equal(signalListeningLeftOutByPersonV1({ themes: [] }), 0);
   const source = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
   // Nothing is said when nobody left anything outside.
-  assert.match(source, /\{leftOut \? ` \$\{t\("leftOutByPerson", \{ count: leftOut \}\)\}` : ""\}/u);
+  assert.match(source, /\(leftOut \? ` \$\{t\("leftOutByPerson", \{ count: leftOut \}\)\}` : ""\)/u);
   // The reason a person wrote is shown where the mark is, to who may correct the map; the loop's reading has none to show.
   assert.match(source, /map\.can_edit && topic\.out_of_subject\.by === "person" && topic\.out_of_subject\.reason \? ` \(\$\{t\("scopeWhy", \{ reason: topic\.out_of_subject\.reason \}\)\}\)` : ""/u);
   for (const locale of ["es-MX", "en-US"]) {
