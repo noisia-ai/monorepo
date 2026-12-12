@@ -159,6 +159,7 @@ export * from "./signal-listening-edits";
 export * from "./signal-category-focus";
 export * from "./signal-study";
 export * from "./signal-study-stance";
+export * from "./signal-position-direction";
 export * from "./brand-common";
 export * from "./brand-engagements";
 export * from "./brand-intake-agent-runs";

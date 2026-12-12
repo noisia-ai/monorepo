@@ -13,6 +13,8 @@
  *   listen   --workspace <uuid> --actor <uuid> --cap-usd <n>             queue a listening pass (asks only what is pending)
  *   metrics  --workspace <uuid> --actor <uuid> --question <key>          distribution of one question
  *   focus    --workspace <uuid> --actor <uuid> --cap-usd <n> [--key <text>] [--roots-file <file>]   queue the pass that labels each mention of the category as about it or in passing
+ *   position --workspace <uuid> --actor <uuid> --cap-usd <n> [--key <text>] [--roots-file <file>]   queue the pass that asks support and opposition of each mention of the category (a brand marked as position)
+ *   study-stance --workspace <uuid> --actor <uuid> [--set consumption|position]   how the brand's subject is talked about: read it, or set it as a person
  *   focus-universe --workspace <uuid>                                    how many mentions of the category carry each label, and the universe a count is made on
  *   focus-labels --workspace <uuid> --roots-file <file> --out <file>     write the label of the given mentions to a private file
  *   focus-activation --workspace <uuid>                                  the lines the brand turned on, with their evidence
@@ -50,7 +52,7 @@ import {
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
-  activateSignalCategoryFocusV1, getSignalStudyStanceV1, setSignalStudyStanceV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
+  activateSignalCategoryFocusV1, getSignalStudyStanceV1, setSignalStudyStanceV1, requestSignalPositionDirectionV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
 } from "@noisia/db";
 import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_13, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11, SIGNAL_STUDY_TB_TEMPLATE_V3_12 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
@@ -186,6 +188,12 @@ try {
     const file = flag("roots-file"), listed = file ? readFileSync(file, "utf8").trim() : null;
     const roots = listed === null ? undefined : listed.startsWith("[") ? JSON.parse(listed) as string[] : listed.split(/\s+/u).filter(Boolean);
     console.log(JSON.stringify(await requestSignalCategoryFocusV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
+      cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6), idempotency_key: flag("key") ?? randomUUID(), ...(roots ? { roots } : {}) })));
+  } else if (mode === "position") {
+    // Support and opposition for the screens, of a brand marked as position. A roots file only for a pilot.
+    const file = flag("roots-file"), listed = file ? readFileSync(file, "utf8").trim() : null;
+    const roots = listed === null ? undefined : listed.startsWith("[") ? JSON.parse(listed) as string[] : listed.split(/\s+/u).filter(Boolean);
+    console.log(JSON.stringify(await requestSignalPositionDirectionV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"),
       cap_micro_usd: Math.round(Number(required("cap-usd")) * 1e6), idempotency_key: flag("key") ?? randomUUID(), ...(roots ? { roots } : {}) })));
   } else if (mode === "focus-activation") {
     console.log(JSON.stringify(await readSignalCategoryFocusActivationV1(pool, required("workspace")), null, 1));
