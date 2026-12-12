@@ -8,32 +8,32 @@ import type { ResolvedSignalWorkspace } from "@/lib/data-os/signal-workspace";
 
 export type SignalStrategicReleaseSummary = {
   release_id: string;
-  study_corpus_id: string;
+  study_corpus_id?: string;
   report_key: string;
-  report_revision: number;
-  release_key: string;
+  report_revision?: number;
+  release_key?: string;
   title: string;
   status: string;
-  visibility: string;
+  visibility?: string;
   period_start: string;
   period_end: string;
-  corpus_revision: number;
-  snapshot_id: string;
-  comparison_base_analysis_id: string | null;
-  approved_at: string | null;
+  corpus_revision?: number;
+  snapshot_id?: string;
+  comparison_base_analysis_id?: string | null;
+  approved_at?: string | null;
   published_at: string | null;
   is_current: boolean;
-  artifact_count: number;
-  temporal_metric_count: number;
-  movement_counts: Record<string, number>;
+  artifact_count?: number;
+  temporal_metric_count?: number;
+  movement_counts?: Record<string, number>;
   artifacts: Array<{
     artifact_id: string;
-    artifact_key: string;
+    artifact_key?: string;
     artifact_type: string;
     artifact_revision: number;
     title: string | null;
     summary: string | null;
-    review_status: string;
+    review_status?: string;
   }>;
 };
 
@@ -139,7 +139,7 @@ export async function loadSignalStrategicReleasesV1(
      ORDER BY release.period_end DESC, release.created_at DESC, release.id`,
     [workspace.id, isInternalUser]
   );
-  const releases = result.rows.map(normalizeRelease);
+  const releases = result.rows.map(normalizeRelease).map(release => isInternalUser ? release : clientDeliverable(release));
   return {
     contract_version: "signal-backend-v1" as const,
     strategic_release_contract_version: "tb-temporal-v1" as const,
@@ -564,6 +564,17 @@ async function snapshotHasClientEvidenceAuthority(client: PoolClient, args: {
     [args.workspaceId, args.snapshotId]
   );
   return result.rows[0]?.allowed === true;
+}
+
+// Apply once before history, current, SSR and the workspace home share the result.
+function clientDeliverable(release: SignalStrategicReleaseSummary): SignalStrategicReleaseSummary {
+  return {
+    release_id: release.release_id, report_key: release.report_key, title: release.title,
+    status: release.status, period_start: release.period_start, period_end: release.period_end,
+    published_at: release.published_at, is_current: release.is_current,
+    artifacts: release.artifacts.map(({ artifact_id, artifact_type, artifact_revision, title, summary }) =>
+      ({ artifact_id, artifact_type, artifact_revision, title, summary }))
+  };
 }
 
 function normalizeRelease(row: ReleaseRow): SignalStrategicReleaseSummary {

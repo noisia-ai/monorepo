@@ -2038,7 +2038,7 @@ function StrategicStudyContent({
   const t = useTranslations("SignalV2");
   const locale = useLocale();
   const release = study.currentRelease;
-  const movementEntries = release
+  const movementEntries = release?.movement_counts
     ? Object.entries(release.movement_counts)
       .filter(([, count]) => count > 0)
       .sort((left, right) => right[1] - left[1])
@@ -2069,6 +2069,7 @@ function StrategicStudyContent({
                 })}
               </p>
             </div>
+            {release.temporal_metric_count !== undefined && release.artifact_count !== undefined && release.corpus_revision !== undefined ? (
             <div className="signal-v2-strategic-hero__metrics">
               <div>
                 <strong>{formatNumber(release.artifact_count)}</strong>
@@ -2082,7 +2083,7 @@ function StrategicStudyContent({
                 <strong>{formatNumber(release.corpus_revision)}</strong>
                 <span>{t("strategicStudy.corpusRevision")}</span>
               </div>
-            </div>
+            </div>) : null}
           </section>
 
           <section className="signal-v2-strategic-grid">
@@ -2103,7 +2104,7 @@ function StrategicStudyContent({
                         <strong>{artifact.title ?? prettify(artifact.artifact_type)}</strong>
                         {artifact.summary ? <p>{artifact.summary}</p> : null}
                       </div>
-                      <span>{prettify(artifact.review_status)}</span>
+                      {artifact.review_status ? <span>{prettify(artifact.review_status)}</span> : null}
                     </li>
                   ))}
                 </ul>

@@ -27,7 +27,7 @@ export function buildSignalStrategicStudyNavigation(args: {
     ?? releases.find((release) => release.status === "published")
     ?? releases[0]
     ?? null;
-  const executionCorpus = strategicCorpora.find((corpus) => (
+  const executionCorpus = currentRelease && !currentRelease.study_corpus_id ? undefined : strategicCorpora.find((corpus) => (
     corpus.id === currentRelease?.study_corpus_id
   )) ?? strategicCorpora.sort((left, right) => (
     right.validFrom.localeCompare(left.validFrom)
