@@ -9451,3 +9451,10 @@
 /* The two per-mention filters of a page: two selects and one line that says what they can be trusted for. */
 .signal-v2-attribute-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .signal-v2-attribute-filters small { flex-basis: 100%; color: #616161; font-size: 12px; }
+
+/* A list inside a filter pill. The pill already draws the border, the radius and the background; the list inside it kept
+   the browser's own box, so a reader saw a grey square inside a rounded control. It now shows only its text and its
+   arrow, in the pill's own type and colour, as the pill's buttons do. Country, relevance and content are such lists. */
+.signal-v2-filter select { min-width: 0; max-width: 220px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.signal-v2-filter select:disabled { cursor: progress; }
+.signal-v2-filter select:focus-visible { outline: 2px solid #005bd3; outline-offset: 1px; }
