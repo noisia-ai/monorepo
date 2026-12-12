@@ -213,6 +213,8 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 - **Un campo en celular:** letra de 16 px para que el teléfono no acerque la pantalla al tocarlo, y el foco lo muestra el marco del campo; el anillo propio del navegador no se dibuja dentro, diga lo que diga el cascarón de la pantalla sobre los `input`.
 - El ícono dibuja por ahora el juego que el producto ya trae; pasar a Iconoir es un cambio de ese único componente y necesita agregar la dependencia.
 
+- `UiEmpty` muestra una frase y una acción opcional. `UiSkeleton` conserva el espacio con líneas y anuncia la carga. Ejemplos en `/studio/ui`, según 84 `4.10.
+
 ## Fuentes
 
 - Regla del fundador, 12 de diciembre de 2026.

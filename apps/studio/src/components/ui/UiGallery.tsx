@@ -4,7 +4,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiEmpty, UiSkeleton, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
@@ -126,6 +126,11 @@ export function UiGallery() {
       </UiFormGrid>
       <UiSplit shown="main" main={<UiSheet><UiSection title={t("demo.conversation")} description={t("demo.agentSays")} /></UiSheet>}
         aside={<UiSheet><UiSection title={t("demo.sheet")} description={t("demo.identityDescription")} /></UiSheet>} />
+    </UiStack>)}
+    {piece("contentStates", <UiStack>
+      <UiEmpty>{t("pieces.contentStates.empty")}</UiEmpty>
+      <UiEmpty action={<UiButton variant="quiet">{t("pieces.contentStates.label")}</UiButton>}>{t("pieces.contentStates.empty")}</UiEmpty>
+      <UiSkeleton label={t("pieces.contentStates.loading")} />
     </UiStack>)}
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;

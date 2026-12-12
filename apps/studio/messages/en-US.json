@@ -6365,6 +6365,7 @@
       "empty": "Nothing matches"
     },
     "pieces": {
+      "contentStates": {"name": "Empty and loading", "use": "Say what is missing. Keep the reading space while loading.", "empty": "No results for these filters.", "loading": "Loading results", "label": "Clear filters"},
       "choice": {
         "name": "Choice from a list",
         "use": "One value or several from a list. What is chosen is a chip; what is typed only searches. One list open at a time; on a phone it sits under its field instead of covering the screen."

@@ -925,3 +925,14 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.ui-skeleton {
+  display: grid;
+  gap: var(--ui-space-2);
+}
+
+.ui-skeleton > [aria-hidden] {
+  height: var(--ui-text-sm);
+  background: var(--ui-color-fill);
+  border-radius: var(--ui-radius-control);
+}
