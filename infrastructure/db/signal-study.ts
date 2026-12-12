@@ -319,16 +319,25 @@ export function signalStudyContinuableV1(status: string, error_code: string | nu
  * the queue with its finished steps and paid answers. Only when it stopped at its ceiling does the ceiling move, to
  * what it has spent plus another whole ceiling. Asked twice, it is the same: a study that is no longer stopped is left
  * as it is.
+ *
+ * `cap_micro_usd` is the operator's, as when a study is asked for from the terminal: the ceiling the study goes on
+ * under, whatever stopped it. A study has a budget somebody approved, and neither of the two rules above keeps to it: a
+ * study stopped from outside comes back with the room it had left, which may not pay for the pass it was in, and one
+ * stopped at its ceiling comes back with a whole ceiling more. It is never set below what the study has spent. No
+ * screen sends it.
  */
-export async function continueSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; study_id: string }) {
+export async function continueSignalStudyV1(args: { database: Database; workspace_id: string; actor_user_id: string; study_id: string; cap_micro_usd?: number }) {
   if (!uuid.test(args.study_id)) fail("study_request_invalid", 422);
+  if (args.cap_micro_usd !== undefined && !isSignalSpendCeilingV1(args.cap_micro_usd)) fail("study_cap_invalid", 422);
   const goes = await shared.transaction(args.database, async client => {
     await shared.authorize(client, args, "process");
     const study = (await client.query<{ status: string; error_code: string | null }>(
       "SELECT status,error_code FROM signal_studies WHERE id=$1 AND workspace_id=$2 FOR UPDATE", [args.study_id, args.workspace_id])).rows[0];
     if (!study) fail("study_unavailable", 404);
     const reason = signalStudyContinuableV1(study.status, study.error_code);
-    if (reason === "ceiling") {
+    if (reason !== null && args.cap_micro_usd !== undefined) {
+      await client.query("UPDATE signal_studies SET cap_micro_usd=GREATEST(spent_micro_usd,$2::bigint),updated_at=now() WHERE id=$1", [args.study_id, args.cap_micro_usd]);
+    } else if (reason === "ceiling") {
       await client.query("UPDATE signal_studies SET cap_micro_usd=LEAST($2::bigint,spent_micro_usd+$3::bigint),updated_at=now() WHERE id=$1",
         [args.study_id, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1]);
     }
