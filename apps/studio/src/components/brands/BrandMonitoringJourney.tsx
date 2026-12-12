@@ -7,7 +7,7 @@ type Step = "brand-os" | "topics" | "data" | "signal";
 export function BrandMonitoringJourney({ brandId, current, destinations }: { brandId: string; current?: Step;
   destinations?: { topics: string; data: string; signal?: string; brandOs?: string | null }; }) {
   const t = useTranslations("AdminWorkspace.monitoringJourney");
-  const steps: Step[] = destinations ? [...(destinations.brandOs ? ["brand-os" as const] : []), "topics", "data", ...(destinations.signal ? ["signal" as const] : [])] : ["brand-os", "topics", "data"];
+  const steps: Step[] = destinations ? [...(destinations.brandOs ? ["brand-os" as const] : []), "topics", ...(destinations.signal ? ["signal" as const] : [])] : ["brand-os", "topics", "data"];
   const href = (step: Step) => destinations ? (step === "brand-os" ? destinations.brandOs! : destinations[step]!) : `/studio/brands/${encodeURIComponent(brandId)}/${step}`;
   return <nav className="brand-monitoring-journey" aria-label={t("label")}>
     <div><strong>{t("title")}</strong><p>{t("body")}</p></div>

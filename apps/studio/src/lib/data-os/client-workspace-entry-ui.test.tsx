@@ -36,7 +36,8 @@ for (const locale of ["es-MX", "en-US"]) {
     const other = { ...entry, workspaceId: "abcdef03-0000-4000-8000-000000000003", name: "Second assigned brand", navigation: {
       brandOsHref: "/signal/second-brand/manage/brand-os", topicsHref: "/signal/second-brand/manage/topics", dataHref: "/signal/second-brand/manage/data", signalHref: "/signal/second-brand" } };
     const html = render(<ClientBrandWorkspaceList entries={[entry, other]} canCreateBrand />);
-    for (const target of [entry, other]) for (const href of Object.values(target.navigation)) assert.ok(html.includes(`href="${href}"`));
+    for (const target of [entry, other]) for (const href of [target.navigation.topicsHref, target.navigation.brandOsHref, target.navigation.signalHref]) assert.ok(html.includes(`href="${href}"`));
+    assert.ok(!html.includes("/manage/data"));
     assert.doesNotMatch(html, /\/studio|client_admin|published_outputs|ANALYZE/u);
     assert.ok(html.includes('href="/signal/brands/new"'));
     const empty = render(<ClientBrandWorkspaceList entries={[]} />);
@@ -46,13 +47,19 @@ for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: scoped journey uses client destinations without editable Brand OS`, () => {
     const html = render(<BrandMonitoringJourney brandId={entry.brandId} current="topics" destinations={{ topics: entry.navigation.topicsHref,
         data: entry.navigation.dataHref, signal: entry.navigation.signalHref, brandOs: null }} />);
-    assert.doesNotMatch(html, /\/studio|brand-os/u);
+    assert.doesNotMatch(html, /\/studio|brand-os|\/manage\/data/u);
     assert.equal((html.match(/aria-current="step"/gu) ?? []).length, 1);
   });
   test(`${locale}: Topics keeps draft authoring but hides processing for server-incapable client`, () => {
     const html = render(<TopicsManager brandId={entry.brandId} workspaceId={entry.workspaceId} actorId="00000000-0000-4000-8000-000000000001" initial={catalog}
       requestScope={entry.requestScope} navigation={entry.navigation} />);
-    assert.ok(html.includes(`href="${entry.navigation.dataHref}"`));
+    // A stale processing grant cannot mount operator effects in the client shell.
+    for (const variant of [{}, { mfpEnabled: true }, { massLabelingEnabled: true }]) {
+      const markup = render(<TopicsManager {...variant} brandId={entry.brandId} workspaceId={entry.workspaceId}
+        actorId="00000000-0000-4000-8000-000000000001" initial={catalog} navigation={entry.navigation} />);
+      assert.doesNotMatch(markup, /role="alert"|client-processing-journey|mfp-journey|topics-manager__preparation|\/manage\/data|admin-topic-analysis/u);
+      assert.ok(markup.includes(messages.AdminWorkspace.topics.actions.create));
+    }
     assert.ok(html.includes(messages.AdminWorkspace.topics.actions.create));
     assert.doesNotMatch(html, /data-analysis-receipt|data-incremental-editorial|\/studio|admin-topic-analysis/u);
     assert.ok(!html.includes(messages.AdminWorkspace.topics.actions.search));

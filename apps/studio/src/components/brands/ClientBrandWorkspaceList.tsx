@@ -17,7 +17,6 @@ export function ClientBrandWorkspaceList({ entries, canCreateBrand = false }: {
       <div className="admin-form-actions">
         {entry.canManageBrandContext ? <Link prefetch={false} className="admin-button" href={entry.navigation.brandOsHref}>{t("brandOs")}</Link> : null}
         <Link prefetch={false} className="admin-button" href={entry.navigation.topicsHref}>{t("topics")}</Link>
-        <Link prefetch={false} className="admin-button" href={entry.navigation.dataHref}>{t("data")}</Link>
         <Link prefetch={false} className="admin-button" href={entry.navigation.signalHref}>Signal</Link>
       </div>
     </article>)}</div> : <div className="signal-empty"><div><h3>{t("emptyTitle")}</h3><p>{t("emptyBody")}</p></div></div>}

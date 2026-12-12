@@ -1,5 +1,4 @@
-import Link from "next/link";
-import { ArrowRight, Pulse } from "@phosphor-icons/react/dist/ssr";
+import { Pulse } from "@phosphor-icons/react/dist/ssr";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { BrandMonitoringJourney } from "@/components/brands/BrandMonitoringJourney";
@@ -28,9 +27,7 @@ export default async function ClientBrandTopicsPage({ params }: { params: Promis
     signalWorkspaceFeatureEnabledV1({queryable:pool,workspace_id:entry.workspaceId,feature:"mass_labeling"})
   ]);
   return <div className="topics-workspace-page">
-    <SignalV2ModuleHeader title={t("title")} subtitle={t("subtitle")} icon={<Pulse aria-hidden size={21} weight="fill" />}
-      aside={<Link className="admin-button" href={entry.navigation.dataHref} prefetch={false}>
-        {t("back")}<ArrowRight aria-hidden size={14} /></Link>} />
+    <SignalV2ModuleHeader title={t("title")} subtitle={t("subtitle")} icon={<Pulse aria-hidden size={21} weight="fill" />} />
     <BrandMonitoringJourney brandId={entry.brandId} current="topics" destinations={{
       topics: entry.navigation.topicsHref, data: entry.navigation.dataHref, signal: entry.navigation.signalHref,
       brandOs: entry.navigation.brandOsHref }} />

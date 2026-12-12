@@ -4,13 +4,13 @@ import { loadWorkspaceTopicConsolidationActivationV1, mutateWorkspaceTopicConsol
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function GET(_request:Request,context:{params:Promise<{workspaceId:string}>}){
- const {workspaceId}=await context.params,loaded=await loadSignalWorkspaceContextForTopics(workspaceId, "team");
+ const {workspaceId}=await context.params,loaded=await loadSignalWorkspaceContextForTopics(workspaceId);
  if('response' in loaded)return loaded.response;
  try{return topicResponse(await loadWorkspaceTopicConsolidationActivationV1({workspaceId,actorUserId:loaded.session.appUser.id}));}
  catch(error){return topicError(error,'topic_consolidation_activation_unavailable');}
 }
 export async function POST(request:Request,context:{params:Promise<{workspaceId:string}>}){
- const {workspaceId}=await context.params,loaded=await loadSignalWorkspaceContextForTopics(workspaceId, "team");
+ const {workspaceId}=await context.params,loaded=await loadSignalWorkspaceContextForTopics(workspaceId);
  if('response' in loaded)return loaded.response;
  const idempotency_key=requireIdempotencyKey(request);
  if(!idempotency_key)return topicResponse({error:'idempotency_key_required'},400);
