@@ -536,7 +536,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
             key={selectedKey ?? "new-concept"} workspaceId={workspaceId} concept={{...editorPayload(editor),
               concept_key:selected?.term_key ?? "preview-definition",definition_digest:selected?.definition_digest ?? `sha256:${"0".repeat(64)}`}}
             dirty={Boolean(creating || editorDirty)} canEdit={canEdit} mentionHref="" signalHref={signalHref} onAccessDenied={clearAccess} facetsReceipt={scopedFacetsReceipt}/> : null}
-          {processingVisible && !mfpEnabled && requiresRecompute ? <div className="topics-manager__cost-notice" role="status">
+          {!mfpEnabled && requiresRecompute ? <div className="topics-manager__cost-notice" role="status">
             <strong>{t("editor.pendingTitle")}</strong><p>{t("editor.pendingBody")}</p>
             {signalHref ? <Link className="admin-button" href={signalHref} prefetch={false}>{t("signalSelection.openSignal")}</Link> : null}
           </div> : null}
