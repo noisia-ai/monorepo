@@ -25,17 +25,36 @@ function databaseSslConfig() {
 // statement_timeout. The worker connects via the DIRECT connection
 // (db.<ref>.supabase.co, see services/workers/.env which env/load applies last),
 // where node-postgres' `statement_timeout` option is honored reliably for every
-// pool.query() — no connect-event race needed. NOTE: this option is silently
-// dropped by the Supabase POOLER (pooler.supabase.com), so it only works because
-// the worker uses the direct host.
-function createWorkerPool(max: number) {
+// pool.query(). NOTE: this option is silently dropped by the Supabase POOLER
+// (pooler.supabase.com). Where the worker goes through the pooler in session
+// mode, as in the test environment, every statement ran under the pooler's own
+// two minutes, and a read of a large brand that takes half a minute had little
+// room left. So each new session is also told the limit itself, as its first
+// statement: a session of the pooler keeps it, and on the direct host it says
+// again what the option already said.
+const WORKER_STATEMENT_TIMEOUT_MS = 600_000;
+/**
+ * Sessions of the shared lane. Two starved a long job: it held one for a slow read while a pass, a heartbeat and a
+ * drainer waited for the other, and the wait ended a run that had nothing wrong. Four by default; the environment may
+ * set another number (`NOISIA_WORKER_DB_POOL_MAX`, 2 to 16) where the pooler allows more or fewer. Anything else is four.
+ */
+export function workerPoolMaxV1(value: string | undefined = process.env.NOISIA_WORKER_DB_POOL_MAX): number {
+  const asked = value === undefined || !/^\d{1,2}$/u.test(value.trim()) ? Number.NaN : Number(value.trim());
+  return Number.isSafeInteger(asked) && asked >= 2 && asked <= 16 ? asked : 4;
+}
+function createWorkerPool(max: number, lane: "control" | "numeric") {
   return new pg.Pool({
     connectionString: process.env.DATABASE_URL,
     ssl: databaseSslConfig(), max,
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 10_000,
-    statement_timeout: 600_000,
-  });
+    statement_timeout: WORKER_STATEMENT_TIMEOUT_MS,
+    // The pool waits for this before it hands the new session to whoever asked for it. If the session refuses, it is
+    // used with the limit it came with and the log says so: no job fails for it.
+    onConnect: async (client: Pick<pg.PoolClient, "query">) => {
+      try { await client.query(`SET statement_timeout=${WORKER_STATEMENT_TIMEOUT_MS}`); } catch { console.warn(`[worker-db:${lane}] statement_timeout_not_set`); }
+    },
+  } as pg.PoolConfig);
 }
 
 function observeWorkerPool(database: pg.Pool, lane: "control" | "numeric") {
@@ -48,10 +67,10 @@ function observeWorkerPool(database: pg.Pool, lane: "control" | "numeric") {
   observed.add(database);
 }
 
-// Preserve the existing total budget of three sessions. A long numeric
-// transaction and its waiting heartbeat leave one shared session for drainers.
-export const pool = globalThis.noisiaWorkerPgPool ??= createWorkerPool(2);
-export const numericPool = globalThis.noisiaWorkerNumericPgPool ??= createWorkerPool(1);
+// A long numeric transaction keeps its own session, apart from the shared lane
+// of the jobs, their heartbeats and the drainers.
+export const pool = globalThis.noisiaWorkerPgPool ??= createWorkerPool(workerPoolMaxV1(), "control");
+export const numericPool = globalThis.noisiaWorkerNumericPgPool ??= createWorkerPool(1, "numeric");
 observeWorkerPool(pool, "control");
 observeWorkerPool(numericPool, "numeric");
 
