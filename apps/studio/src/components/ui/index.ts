@@ -11,3 +11,4 @@ export { UiFormGrid, UiFormGridWide, UiProperties, UiProperty, UiSection, UiShee
 export { UiTabs } from "./UiTabs";
 export { UiAddChip, UiChipRow, UiTag, type UiTone } from "./UiTag";
 export { UiEmpty, UiSkeleton } from "./UiEmpty";
+export { UiList } from "./UiList";

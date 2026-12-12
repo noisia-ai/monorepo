@@ -6365,6 +6365,7 @@
       "empty": "Sin coincidencias"
     },
     "pieces": {
+      "list": {"name": "Lista de objetos", "use": "Abre una fila para ver el detalle. Para comparar cifras usa una tabla.", "empty": "No disponible", "loading": "Elegido", "label": "Leer el estudio", "detail": "Detalle del estudio", "other": "Estudios anteriores"},
       "contentStates": {"name": "Vacío y carga", "use": "Di qué falta. Conserva el espacio de lectura mientras carga.", "empty": "No hay resultados con estos filtros.", "loading": "Cargando resultados", "label": "Quitar filtros"},
       "choice": {
         "name": "Elegir de una lista",

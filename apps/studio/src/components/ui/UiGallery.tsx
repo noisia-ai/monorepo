@@ -4,7 +4,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiEmpty, UiSkeleton, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiEmpty, UiSkeleton, UiList, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
@@ -45,6 +45,7 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const [openRow, setOpenRow] = useState(true);
   const [one, setOne] = useState("Retail"), [many, setMany] = useState<string[]>(["Fashion"]);
   const choiceWords = useMemo(() => ({ remove: (item: string) => t("choice.remove", { name: item }), custom: (typed: string) => t("choice.custom", { text: typed }), empty: t("choice.empty") }), [t]);
   const [text, setText] = useState(""), [notes, setNotes] = useState(""), [on, setOn] = useState(true), [opened, setOpened] = useState(false);
@@ -132,6 +133,11 @@ export function UiGallery() {
       <UiEmpty action={<UiButton variant="quiet">{t("pieces.contentStates.label")}</UiButton>}>{t("pieces.contentStates.empty")}</UiEmpty>
       <UiSkeleton label={t("pieces.contentStates.loading")} />
     </UiStack>)}
+    {piece("list", <UiList label={t("pieces.list.name")} items={[
+      { id: "first", title: t("pieces.list.label"), description: t("pieces.list.detail"), detail: t("demo.context") },
+      { id: "second", title: t("pieces.list.other"), expanded: openRow, trailing: <UiTag>{t("pieces.list.loading")}</UiTag>, detail: t("demo.context"), onToggle: () => setOpenRow(!openRow) },
+      { id: "third", title: t("pieces.list.empty"), disabled: true, detail: t("demo.context") }
+    ]} />)}
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;
 }

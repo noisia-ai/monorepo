@@ -215,6 +215,8 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 
 - `UiEmpty` muestra una frase y una acción opcional. `UiSkeleton` conserva el espacio con líneas y anuncia la carga. Ejemplos en `/studio/ui`, según 84 `4.10.
 
+- `UiList` abre objetos en su lugar. Cada fila recibe título, línea secundaria y dato opcionales, detalle y estado deshabilitado. La pantalla puede controlar qué fila está abierta o dejar que se abran varias. Ver 84 `4.6.
+
 ## Fuentes
 
 - Regla del fundador, 12 de diciembre de 2026.
