@@ -10,7 +10,7 @@ import {
 import { OnboardingActionError, readWholeOnboardingConversation, runOnboardingScript, sendOnboardingPersonAction, type OnboardingDeps } from "./conversation-service";
 import { emptyOnboardingView, foldOnboardingEvents, pendingOnboardingForms } from "./conversation-view";
 import { ONBOARDING_BRAND_FIELDS, onboardingField } from "./field-catalog";
-import { onboardingBrandCreationOutcome, onboardingBrandCreationRequest } from "./brand-payload";
+import { createOnboardingBrand, ONBOARDING_SLUG_ATTEMPTS, onboardingBrandCreationOutcome, onboardingBrandCreationRequest } from "./brand-payload";
 import { ONBOARDING_SCRIPT_CREATES_ON, ONBOARDING_SCRIPT_FORMS, onboardingScriptNext } from "./script";
 import { onboardingSheetChanges, onboardingSheetValue } from "./sheet-values";
 import { createBrandSchema } from "../validation/brand";
@@ -329,4 +329,53 @@ test("every route of the conversation is behind its switch and identifies a team
   assert.match(guard, /if \(!session\) return \{ response: unauthorized\(/u);
   assert.match(guard, /if \(appSessionAudience\(session\.appUser\) !== "team"\) return \{ response: forbidden\(\) \}/u);
   assert.match(api, /return env\.NOISIA_CONVERSATIONAL_ONBOARDING === "true";/u);
+});
+
+test("nobody is asked for a slug: the name's is tried, and the next one when another brand has it", async () => {
+  const sheet = applyBrandOnboardingSheetChangesV1({}, "person", [{ key: "name", value: "Synthetic Fryers" }, { key: "organization_name", value: "Synthetic Org" },
+    { key: "countries", value: ["MX"] }, { key: "timezone", value: "America/Mexico_City" }], 1).sheet;
+  const asked: Array<Record<string, unknown>> = [];
+  const answering = (answer: (slug: string, body: Record<string, unknown>) => { status: number; body: unknown }) => async (body: Record<string, unknown>) => { asked.push(body); return answer(String(body.slug), body); };
+  const made = (slug: string, body: Record<string, unknown>) => ({ status: 201, body: { data: { id: brandId, slug, name: body.name } } });
+  const refusal = (code: string, status = 409) => ({ status, body: { error: code } });
+  const slugs = () => asked.map(body => body.slug);
+  const refused = (work: () => Promise<unknown>, code: string) => assert.rejects(work, (error: unknown) => error instanceof OnboardingActionError && error.code === code);
+
+  // Two brands already have the name's slug and the next one: the third is this brand's.
+  const taken = new Set(["synthetic-fryers", "synthetic-fryers-2"]);
+  assert.deepEqual(await createOnboardingBrand(id, sheet, answering((slug, body) => taken.has(slug) ? refusal("duplicate_brand") : made(slug, body))),
+    { brand_id: brandId, slug: "synthetic-fryers-3", name: "Synthetic Fryers" });
+  assert.deepEqual(slugs(), ["synthetic-fryers", "synthetic-fryers-2", "synthetic-fryers-3"]);
+  // Every attempt is the same request under another slug, and the creation's own schema takes it.
+  for (const body of asked) {
+    const { onboarding_conversation_id: conversation, slug, ...rest } = body;
+    const { onboarding_conversation_id: first, slug: firstSlug, ...firstRest } = asked[0]!;
+    assert.deepEqual([conversation, rest], [first, firstRest]);
+    assert.equal(createBrandSchema.safeParse(JSON.parse(JSON.stringify({ ...rest, slug }))).success, true, String(slug) + " / " + String(firstSlug));
+  }
+
+  // Asked again, the brand this conversation made under a later slug is found: the first slug is now another creation's.
+  asked.length = 0;
+  assert.equal((await createOnboardingBrand(id, sheet, answering((slug, body) => slug === "synthetic-fryers-2" ? made(slug, body) : refusal("idempotency_conflict")))).slug, "synthetic-fryers-2");
+  assert.deepEqual(slugs(), ["synthetic-fryers", "synthetic-fryers-2"]);
+
+  // A slug a person wrote is theirs: it is asked for once, and the clash is told.
+  asked.length = 0;
+  const own = applyBrandOnboardingSheetChangesV1(sheet, "person", [{ key: "slug", value: "synthetic-fryers" }], 2).sheet;
+  await refused(() => createOnboardingBrand(id, own, answering(() => refusal("duplicate_brand"))), "brand_duplicate_brand");
+  assert.deepEqual(slugs(), ["synthetic-fryers"]);
+
+  // It does not try forever, and it tries again for nothing but a slug that is taken.
+  asked.length = 0;
+  await refused(() => createOnboardingBrand(id, sheet, answering(() => refusal("duplicate_brand"))), "brand_duplicate_brand");
+  assert.equal(asked.length, ONBOARDING_SLUG_ATTEMPTS);
+  asked.length = 0;
+  await refused(() => createOnboardingBrand(id, sheet, answering(() => refusal("validation_error", 422))), "brand_validation_error");
+  assert.equal(asked.length, 1);
+
+  // A long name's slug keeps its limit with the number at its end.
+  asked.length = 0;
+  const long = applyBrandOnboardingSheetChangesV1(sheet, "person", [{ key: "name", value: "Synthetic " + "fryers ".repeat(20) }], 3).sheet;
+  const second = await createOnboardingBrand(id, long, answering((slug, body) => asked.length === 1 ? refusal("duplicate_brand") : made(slug, body)));
+  assert.ok(second.slug.length <= 80 && /[a-z0-9]-2$/u.test(second.slug) && !second.slug.includes("--"), second.slug);
 });
