@@ -61,7 +61,7 @@ export function onboardingSheetValue(field: OnboardingField, value: unknown): { 
       const list = Array.isArray(value) ? items(value)?.map(code => code.toUpperCase()) : null;
       if (!list) return { issue: "invalid" };
       const codes = [...new Set(list)];
-      if (!codes.length) return { value: null };
+      if (!codes.length) return { value: [] }; // Explicit Global is a human choice.
       if (codes.some(code => !countryCodes.has(code))) return { issue: "option_invalid" };
       return field.maxItems !== undefined && codes.length > field.maxItems ? { issue: "too_many" } : { value: codes };
     }

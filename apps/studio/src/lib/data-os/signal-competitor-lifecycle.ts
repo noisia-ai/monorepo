@@ -8,7 +8,7 @@ type WorkspaceRow={id:string;organization_id:string;slug:string;name:string;time
 
 export async function createOrReactivateSignalCompetitorsV1(args:{
   brandId:string;actor:SignalWorkspaceUser;idempotencyKey:string;names:string[];
-  vertical:string|null;subVertical:string|null;country:string;
+  vertical:string|null;subVertical:string|null;country:string|null;
 },dependencies:{database?:Pick<Pool,"connect">}={}){
  return transaction(async(client)=>{
   const workspace=await resolveWorkspace(client,args.brandId,args.actor);

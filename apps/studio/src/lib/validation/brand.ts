@@ -10,6 +10,8 @@ import { COUNTRY_CATALOG } from "@/lib/country-catalog";
 const countryCodes = new Set<string>(COUNTRY_CATALOG.map((country) => country.code));
 const countryCodeSchema = z.string().regex(/^[a-z]{2}$/iu).transform((value) => value.toUpperCase())
   .refine((value) => countryCodes.has(value), "Selecciona un código de país ISO alpha-2 válido.");
+// An empty list means Global. Missing markets on PATCH leave the existing list alone.
+export const brandMarketsSchema = z.array(countryCodeSchema).max(32).transform(codes => [...new Set(codes)]);
 const optionalText = (max: number, min = 0) =>
   z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
@@ -46,12 +48,12 @@ export const createBrandSchema = z.object({
   display_name: optionalText(160),
   industry: optionalText(80, 2),
   industry_sub: optionalText(500, 2),
-  countries: z.array(countryCodeSchema).min(1).max(32).default(["MX"]),
+  countries: brandMarketsSchema.default([]),
   description: optionalText(12000),
   brand_seed_handles: z.array(shortListItem(240)).max(100).default([]),
   competitors: z.array(shortListItem(240, 2)).max(100).default([]),
   knowledge_notes: optionalText(BRAND_KNOWLEDGE_NOTES_MAX_CHARS),
-  timezone: timezoneSchema.default("America/Mexico_City"),
+  timezone: timezoneSchema.default("UTC"),
   status: z.enum(["active", "paused", "archived"]).default("active"),
   primary_brand_manager_user_id: z.string().uuid().optional(),
   mfp_opt_in: z.boolean().optional(),
@@ -68,7 +70,7 @@ export const updateBrandSchema = z.object({
   display_name: optionalText(160),
   industry: optionalText(80, 2),
   industry_sub: optionalText(500, 2),
-  countries: z.array(countryCodeSchema).min(1).max(32).default(["MX"]),
+  countries: brandMarketsSchema.optional(),
   description: optionalText(12000),
   brand_seed_handles: z.array(shortListItem(240)).max(100).default([]),
   timezone: timezoneSchema,

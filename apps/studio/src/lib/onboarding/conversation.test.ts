@@ -87,7 +87,7 @@ test("a value is kept on the sheet as its field takes it, and refused for what i
   assert.deepEqual(value("industry_sub", Array.from({ length: 60 }, (_, index) => `Subindustry ${index}`)), { issue: "too_long" });
   // Countries are codes the product knows.
   assert.deepEqual(value("countries", ["mx", "MX", " co "]), { value: ["MX", "CO"] });
-  assert.deepEqual([value("countries", ["ZZ"]), value("countries", "MX"), value("countries", [])], [{ issue: "option_invalid" }, { issue: "invalid" }, { value: null }]);
+  assert.deepEqual([value("countries", ["ZZ"]), value("countries", "MX"), value("countries", [])], [{ issue: "option_invalid" }, { issue: "invalid" }, { value: [] }]);
   assert.deepEqual([value("timezone", "America/Mexico_City"), value("timezone", "Mars/Olympus")], [{ value: "America/Mexico_City" }, { issue: "invalid" }]);
   assert.deepEqual([value("organization_id", "00000000-0000-4000-8000-0000000000AB"), value("organization_id", "nope")],
     [{ value: "00000000-0000-4000-8000-0000000000ab" }, { issue: "invalid" }]);
