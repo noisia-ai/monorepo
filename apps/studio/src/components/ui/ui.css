@@ -534,6 +534,40 @@
   font-size: var(--ui-text-sm);
 }
 
+/* What a person answered in a card: a question and its answer per row, a list as its items. */
+.ui-answers {
+  gap: var(--ui-space-2);
+  width: min(62ch, 86%);
+  white-space: normal;
+}
+
+.ui-answers__row {
+  display: grid;
+  grid-template-columns: minmax(0, 0.42fr) minmax(0, 1fr);
+  gap: var(--ui-space-3);
+  align-items: baseline;
+}
+
+.ui-answers__label {
+  color: var(--ui-color-faint);
+  font-size: var(--ui-text-xs);
+}
+
+.ui-answers__value {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-1);
+  min-width: 0;
+  margin: 0;
+  font-weight: var(--ui-font-medium);
+}
+
+.ui-answers__item {
+  padding: 2px var(--ui-space-2);
+  border-radius: var(--ui-radius-pill);
+  background: color-mix(in srgb, var(--ui-color-inverse) 16%, transparent);
+}
+
 /* ── Step: something being done, and how it ended ─────────────────────────── */
 .ui-step {
   display: grid;

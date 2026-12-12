@@ -17,6 +17,12 @@ test("an industry written in other words gets the closest one of the catalog as 
   assert.equal(closestIndustry("Servicios financieros y seguros"), "Financial Services");
   assert.equal(closestIndustry("Industria automotriz"), "Automotive & Mobility");
   assert.equal(closestIndustry("telecomunicaciones"), "Telecom & Media");
+  // The catalog covers what a consumer brand is usually in, found by what people call it.
+  assert.equal(closestIndustry("Juguetes"), "Toys & Games");
+  assert.equal(closestIndustry("Cerveza artesanal"), "Alcoholic Beverages");
+  assert.equal(closestIndustry("Casa de apuestas"), "Sports Betting & iGaming");
+  assert.equal(closestIndustry("Videojuegos"), "Gaming & Esports");
+  assert.equal(new Set(INDUSTRY_OPTIONS).size, INDUSTRY_OPTIONS.length, "no industry is listed twice");
   for (const industry of INDUSTRY_OPTIONS) assert.equal(closestIndustry(industry), industry, industry);
 });
 

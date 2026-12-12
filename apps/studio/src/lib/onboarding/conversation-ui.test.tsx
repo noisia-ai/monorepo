@@ -132,7 +132,9 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     assert.notEqual(sent.key, calls[0]!.key, "a new attempt is a new request");
     // The page goes on from the answer: the first card is sent, the next one is open, and the sheet says who gave each value.
     // What the person sent is theirs, on their side: it never looks like what the agent says.
-    assert.match(page.element.querySelector(".ui-message--person")?.textContent ?? "", /^Synthetic Fryers/u);
+    // Each answer is under its question, and a list is its items: nothing is strung together.
+    const answers = [...page.element.querySelectorAll(".ui-message--person.ui-answers .ui-answers__row")].map(row => [row.querySelector("dt")?.textContent, [...row.querySelectorAll("dd .ui-answers__item")].map(item => item.textContent).join("|") || row.querySelector("dd")?.textContent]);
+    assert.deepEqual(answers.slice(0, 2), [["Brand", "Synthetic Fryers"], ["Countries / markets", "Mexico"]]);
     assert.equal(page.element.querySelector(".ui-message:not(.ui-message--person) .ui-message__author")?.textContent, "Noisia");
     assert.match(page.text(), /What else is known about it\?/u);
     assert.equal(page.element.querySelector("form .ui-section__title"), null);

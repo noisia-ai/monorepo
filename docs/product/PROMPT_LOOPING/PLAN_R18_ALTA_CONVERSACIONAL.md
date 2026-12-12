@@ -358,6 +358,8 @@ Las de producto que quedaban ya las contestó el fundador (ver el registro de de
 
 - **12-dic-2026 · Prueba del fundador en su teléfono.** Veredicto: «se siente amateur». Se corrige en el sistema, no en la pantalla: listas y fichas propias (`UiSelectOne`, `UiSelectMany`, `UiChip`), una sola lista abierta, la lista dentro de la página en celular, valor elegido como ficha, sin acercamiento ni anillo del navegador al tocar un campo, y agente y persona con voces distintas. La tarjeta «quién es la marca» deja de pedir el slug, ofrece nombre visible y zona horaria como pastillas y pide la subindustria sólo cuando hay industria. Se agrega la industria «Toys & Games». Quedan fuera de este cambio y pasan al auditor: la opción «Global» en países (hoy una marca exige al menos un país en `validation/brand.ts`), la barra superior en celular (cascarón compartido) y que el agente investigue y llene con sólo el nombre (requisito del fundador para el ADR 034).
 
+- **12-dic-2026 · Segunda vuelta del fundador sobre el #437.** Dos correcciones. Lo que la persona envió se veía como texto pegado con puntos: ahora es la pieza `UiAnswers`, cada respuesta bajo su pregunta. Y agregar una sola industria era un parche: el catálogo pasa de 25 a 38 industrias y de 207 a 440 subindustrias, revisado contra las categorías habituales de consumo (electrónica, bebidas alcohólicas, bebés, salud del consumidor, videojuegos, apuestas, tabaco, restaurantes, seguros, transporte, agro, construcción y política), con sus nombres en español para encontrarlas; en el alta se listan por orden alfabético. No se acepta valor libre de industria (decisión del auditor).
+
 ## Resultado y retrospectiva
 
 Pendiente. Se llena al cerrar H9.
