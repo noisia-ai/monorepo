@@ -6233,19 +6233,19 @@
     "forms": {
       "identity": {
         "title": "Quién es la marca",
-        "body": "Su nombre, la organización que contrata a Noisia, sus mercados y su zona horaria.",
+        "ask": "Empecemos por quién es la marca.",
         "submit": "Continuar",
         "sending": "Guardando…"
       },
       "context": {
         "title": "Lo que ya se sabe",
-        "body": "Otros nombres y cuentas, competidores y lo que valga la pena saber. Todo es opcional: envíala vacía si tienes prisa.",
+        "ask": "¿Qué más se sabe de ella? Todo es opcional: si tienes prisa, crea la marca así.",
         "submit": "Crear marca",
         "sending": "Creando la marca…"
       },
       "other": {
         "title": "Más sobre la marca",
-        "body": "Algunos datos más.",
+        "ask": "Faltan algunos datos.",
         "submit": "Enviar",
         "sending": "Guardando…"
       }

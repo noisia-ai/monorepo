@@ -197,16 +197,21 @@ function FormCard({ act, base, conversation, form, organizationNames }: { act: A
   const input = (field: OnboardingField) => <FieldInput field={field} value={values[field.key]} values={values} onChange={value => change(field.key, value)} organizationNames={organizationNames} disabled={busy}
     error={issues.filter(issue => issue.key === field.key).map(said)[0] ?? null} />;
 
-  return <form onSubmit={send} aria-busy={busy} aria-label={t(`Onboarding.forms.${known}.title`)}>
+  // The agent has just said what this card is for: the card does not say it again. It carries its fields and its
+  // action, and its name is only told to whoever cannot see the conversation above it.
+  return <>
+    <UiMessage author="agent">{t(`Onboarding.forms.${known}.ask`)}</UiMessage>
+    <form onSubmit={send} aria-busy={busy} aria-label={t(`Onboarding.forms.${known}.title`)}>
     <UiSheet as="div">
-      <UiSection title={t(`Onboarding.forms.${known}.title`)} description={t(`Onboarding.forms.${known}.body`)}>
+      <UiSection>
         {shown.length ? <UiFormGrid>{shown.map(field => wide(field) ? <UiFormGridWide key={field.key}>{input(field)}</UiFormGridWide> : <div key={field.key}>{input(field)}</div>)}</UiFormGrid> : null}
         {offered.length ? <UiChipRow>{offered.map(field => <UiAddChip key={field.key} label={t(field.label)} disabled={busy} onOpen={() => setOpened(current => [...current, field.key])} />)}</UiChipRow> : null}
         {issues.filter(issue => !fields.some(field => field.key === issue.key)).map(issue => <UiNotice key={`${issue.key}:${issue.issue}`} tone="error">{said(issue)}</UiNotice>)}
         <UiButton variant="primary" type="submit" block busy={busy}>{t(busy ? `Onboarding.forms.${known}.sending` : `Onboarding.forms.${known}.submit`)}</UiButton>
       </UiSection>
     </UiSheet>
-  </form>;
+    </form>
+  </>;
 }
 
 /** A card already sent: what it left on the sheet, in one line. It can still be corrected on the sheet. */

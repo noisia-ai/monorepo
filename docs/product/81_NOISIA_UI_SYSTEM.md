@@ -84,7 +84,8 @@ Leído de `packages/pitch-kit/engine/` en `main` y de sus guías (LAYOUTS, ICONS
 6. **Nada depende del cursor.** Lo que se descubre al pasar el ratón también se abre con un toque.
 7. **Palabras de quien usa el producto.** Sin términos internos, sin claves, sin siglas.
 8. **Cada dato dice de dónde viene**, con la misma pieza en todo el producto.
-9. **El color significa.** Teal, coral y verde quieren decir lo mismo en el producto, en el sitio y en un estudio.
+9. **Lo que ya se dijo no se repite.** Una pieza se dibuja dentro de un contexto, y lo que el contexto ya dice no lo vuelve a decir ella. Una tarjeta dentro de una conversación no lleva título ni subtítulo: el mensaje del agente acaba de decir para qué es. Regla del fundador del 12 de diciembre de 2026: «este componente ya tiene suficiente contexto como para todavía poner más cosas».
+10. **El color significa.** Teal, coral y verde quieren decir lo mismo en el producto, en el sitio y en un estudio.
 
 ### Lo que no entra, nunca
 
