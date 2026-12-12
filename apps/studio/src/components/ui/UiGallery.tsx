@@ -4,7 +4,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiEmpty, UiSkeleton, UiList,   UiQuote, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
@@ -45,6 +45,8 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const [selectedRow, setSelectedRow] = useState(1);
+  const [ascending, setAscending] = useState(true);
   const [openRow, setOpenRow] = useState(true);
   const [one, setOne] = useState("Retail"), [many, setMany] = useState<string[]>(["Fashion"]);
   const choiceWords = useMemo(() => ({ remove: (item: string) => t("choice.remove", { name: item }), custom: (typed: string) => t("choice.custom", { text: typed }), empty: t("choice.empty") }), [t]);
@@ -141,6 +143,17 @@ export function UiGallery() {
     {piece("quote", <UiStack>
       <UiQuote source={t("pieces.quote.empty")} href="https://example.invalid/" platform={t("pieces.quote.label")}>{t("pieces.quote.loading")}</UiQuote>
       <UiQuote source={t("pieces.quote.empty")}>{t("pieces.quote.loading")}</UiQuote>
+    </UiStack>)}
+    {piece("dataTable", <UiStack>
+      <UiTable caption={t("pieces.dataTable.name")} columns={[{ label: t("pieces.dataTable.label") },
+        { label: t("pieces.dataTable.detail"), numeric: true, order: ascending ? "ascending" : "descending", sort: () => setAscending(!ascending) }]}
+        rows={(ascending ? [1, 2] : [2, 1]).map(n => ({ key: String(n), selected: n === selectedRow,
+          cells: [<UiButton key={n} variant="quiet" expanded={n === selectedRow} onClick={() => setSelectedRow(n === selectedRow ? 0 : n)}>{t("pieces.dataTable.label")} {n}</UiButton>, n],
+          detail: n === selectedRow ? t("demo.context") : null }))} />
+      {[<UiSkeleton key="load" label={t("pieces.dataTable.loading")} />, <UiEmpty key="empty">{t("pieces.dataTable.empty")}</UiEmpty>,
+        <UiNotice key="error" tone="error">{t("pieces.dataTable.other")} <UiButton variant="quiet">{t("pieces.dataTable.retry")}</UiButton></UiNotice>]
+        .map(state => <UiTable key={state.key} caption={t("pieces.dataTable.name")}
+          columns={[{ label: t("pieces.dataTable.label") }]} rows={[]} state={state} />)}
     </UiStack>)}
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;

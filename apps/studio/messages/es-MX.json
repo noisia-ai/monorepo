@@ -6365,6 +6365,7 @@
       "empty": "Sin coincidencias"
     },
     "pieces": {
+      "dataTable": {"name": "Tabla de datos", "use": "Ordena por una columna. En celular cada fila conserva sus etiquetas.", "empty": "Sin filas.", "loading": "Cargando filas", "label": "Tema", "detail": "Menciones", "other": "No se pudo cargar la tabla.", "retry": "Reintentar"},
       "quote": {"name": "Evidencia", "use": "Conserva juntos el texto y su fuente disponible.", "empty": "Fuente", "loading": "Texto de ejemplo", "label": "Web"},
       "list": {"name": "Lista de objetos", "use": "Abre una fila para ver el detalle. Para comparar cifras usa una tabla.", "empty": "No disponible", "loading": "Elegido", "label": "Leer el estudio", "detail": "Detalle del estudio", "other": "Estudios anteriores"},
       "contentStates": {"name": "Vacío y carga", "use": "Di qué falta. Conserva el espacio de lectura mientras carga.", "empty": "No hay resultados con estos filtros.", "loading": "Cargando resultados", "label": "Quitar filtros"},

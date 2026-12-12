@@ -219,6 +219,8 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 
 - `UiQuote` conserva el texto y el origen. Recibe plataforma, fecha y enlace si están disponibles. Reutiliza el ícono de plataforma existente y sólo enlaza a HTTP o HTTPS.
 
+- `UiTable` presenta hasta siete columnas, con orden y detalle opcionales. En el teléfono cada registro conserva su título y sus pares de etiqueta y valor. La galería muestra también carga, vacío y error. Ver 84 `4.5.
+
 ## Fuentes
 
 - Regla del fundador, 12 de diciembre de 2026.

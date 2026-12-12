@@ -1002,3 +1002,121 @@
   outline: thin solid var(--ui-color-teal);
   box-shadow: var(--ui-shadow-focus);
 }
+
+/* 84 `4.5. The first cell names a mobile record, with each value under its own label. */
+.ui-table,
+.ui-table caption,
+.ui-table tbody,
+.ui-table tr,
+.ui-table td,
+.ui-table th {
+  display: block;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.ui-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: inherit;
+}
+
+.ui-table caption,
+.ui-table th {
+  font-weight: var(--ui-font-medium);
+}
+
+.ui-table thead:has(.ui-button) {
+  display: block;
+}
+
+.ui-table thead:has(.ui-button) tr {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.ui-table thead:not(:has(.ui-button)),
+.ui-table thead th:not(:has(.ui-button)) {
+  position: absolute;
+  clip-path: inset(50%);
+  overflow: hidden;
+  width: 0;
+  height: 0;
+}
+
+.ui-table tbody tr {
+  padding: var(--ui-space-3) 0;
+  border-bottom: thin solid var(--ui-color-line);
+}
+
+.ui-table__row:hover {
+  background: var(--ui-color-soft);
+}
+
+.ui-table__row[data-selected="true"] {
+  background: var(--ui-color-fill);
+}
+
+.ui-table__row td {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: var(--ui-space-2);
+  padding-block: var(--ui-space-1);
+}
+
+.ui-table__label,
+.ui-table thead th {
+  font-size: var(--ui-text-xs);
+  color: var(--ui-color-muted);
+}
+
+.ui-table [data-numeric="true"] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-table__label {
+  text-align: start;
+}
+
+.ui-table .ui-button {
+  white-space: normal;
+  text-align: start;
+  max-width: 100%;
+}
+
+@media (min-width: 980px) {
+  .ui-table { display: table; }
+  .ui-table caption { display: table-caption; }
+  .ui-table thead:has(.ui-button) tr { display: table-row; }
+  .ui-table thead th:not(:has(.ui-button)) {
+    position: static;
+    clip-path: none;
+    overflow: visible;
+    width: auto;
+    height: auto;
+  }
+  .ui-table thead:has(.ui-button),
+  .ui-table thead:not(:has(.ui-button)) {
+    display: table-header-group;
+    position: sticky;
+    top: 0;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    overflow: visible;
+    background: var(--ui-color-canvas);
+  }
+  .ui-table tbody { display: table-row-group; }
+  .ui-table tr { display: table-row; }
+  .ui-table th,
+  .ui-table td,
+  .ui-table__row td {
+    display: table-cell;
+    padding: var(--ui-space-2) var(--ui-space-3);
+    height: calc(var(--ui-space-6) + var(--ui-space-1));
+  }
+  .ui-table__label { display: none; }
+}

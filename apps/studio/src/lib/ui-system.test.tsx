@@ -126,8 +126,8 @@ for (const locale of ["en-US", "es-MX"]) {
     try {
       const text = page.element.textContent ?? "";
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
-      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 19);
-      assert.equal(page.element.querySelectorAll(".ui-skeleton[aria-busy=true] [aria-hidden]").length, 3);
+      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 20);
+      assert.equal(page.element.querySelectorAll(".ui-skeleton[aria-busy=true] [aria-hidden]").length, 6);
       assert.ok(page.element.querySelector(".ui-stack > .ui-section__description[role=status]"));
       const row = page.element.querySelector(".ui-list__row > button");
       assert.equal(row?.getAttribute("aria-expanded"), "false");
@@ -136,6 +136,11 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.ok(page.element.querySelector(".ui-list__row > button[disabled]"));
       assert.equal(page.element.querySelectorAll(".ui-quote").length, 2);
       assert.equal(page.element.querySelector(".ui-quote a")?.getAttribute("rel"), "noreferrer noopener");
+      const header = page.element.querySelector(".ui-table th[aria-sort]");
+      assert.equal(header?.getAttribute("aria-sort"), "ascending");
+      await click(header?.querySelector("button"));
+      assert.equal(header?.getAttribute("aria-sort"), "descending");
+      assert.equal(page.element.querySelectorAll(".ui-table__label").length, 2);
       // What is to be chosen: four questions, two options each, the first marked as recommended.
       const choices = [...page.element.querySelectorAll(".ui-doc__choice")];
       assert.equal(choices.length, 4);
@@ -149,7 +154,7 @@ for (const locale of ["en-US", "es-MX"]) {
       // The states a piece has are all there.
       assert.equal(page.element.querySelectorAll(".ui-step").length, 4);
       assert.deepEqual([...page.element.querySelectorAll(".ui-step")].map(step => step.className.replace("ui-step ui-step--", "")), ["working", "done", "failed", "paused"]);
-      assert.equal(page.element.querySelectorAll(".ui-notice").length, 4);
+      assert.equal(page.element.querySelectorAll(".ui-notice").length, 5);
       assert.equal(page.element.querySelector(".ui-notice--error")?.getAttribute("role"), "alert");
       assert.ok(page.element.querySelector('.ui-button[aria-busy="true"][disabled]'), "a button that is working cannot be pressed again");
       assert.ok(page.element.querySelector(".ui-input--invalid input[aria-invalid=true]"));
