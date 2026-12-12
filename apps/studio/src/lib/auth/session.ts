@@ -14,7 +14,10 @@ import { sessionUserNeedsWriteV1 } from "@/lib/auth/session-user-write";
 
 export async function getAuthenticatedAppUser() {
   const { session } = await resolveAuthenticatedAppSession();
-  return session?.appUser.status === "active" ? session : null;
+  if (session?.appUser.status !== "active") return null;
+  const role = normalizeRole(session.appUser.primaryRole);
+  if (!role || typeof role !== "string" || getUserType(role) !== session.appUser.userType) return null;
+  return session;
 }
 
 export async function resolveAuthenticatedAppSession() {

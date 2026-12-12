@@ -4,59 +4,122 @@ import { createRequire } from "node:module";
 import path from "node:path";
 import test from "node:test";
 import { NextRequest } from "next/server";
+import { apiGuardPolicies } from "./api-guard-policies.test-data";
 
 const load = createRequire(import.meta.url);
 const root = path.resolve(import.meta.dirname, "../../app/api");
 const id = "11111111-1111-4111-8111-111111111111";
+const policies = new Map<string, string>();
+for (const [policy, entries] of Object.entries(apiGuardPolicies)) {
+  for (const key of entries) {
+    assert.ok(!policies.has(key), "Duplicate API policy for " + key);
+    policies.set(key, policy);
+  }
+}
 
-// This file runs in its own node:test process. Only the session's database row is supplied.
-test("every protected mutation rejects a suspended administrator before accessing business data", async t => {
+function policyFor(key: string) {
+  const policy = policies.get(key);
+  assert.ok(policy, "Classify the API method before it ships: " + key);
+  return policy;
+}
+
+test("an unknown endpoint or method cannot inherit an exception", () => {
+  assert.throws(() => policyFor("POST health"), /Classify/);
+  assert.throws(() => policyFor("GET public/unregistered"), /Classify/);
+});
+
+function input(route: string, method: string) {
+  const params = Object.fromEntries([...route.matchAll(/\[(\w+)\]/gu)].map(match => [match[1], id]));
+  if ("kind" in params) params.kind = "topic";
+  const body = route.endsWith("/brand-context/processing-quote") ? {
+    contract_version: "client-brand-context-processing-request-v1",
+    confirmation: "prepare_brand_context_within_shown_cap",
+    expected_quote: { available_today_micro_usd: null, maximum_micro_usd: null,
+      observed_at: "2026-01-01T00:00:00.000Z", expires_at: "2026-01-02T00:00:00.000Z", reference: "qv1_" + "0".repeat(64) }
+  } : { email: "test@example.invalid", question: "synthetic" };
+  const request = new NextRequest("https://studio.invalid/api/" + route.replace(/\[\w+\]/gu, id) + "?view=all_conversations", {
+    method, headers: { "Content-Type": "application/json", "Idempotency-Key": id },
+    body: ["GET", "HEAD"].includes(method) ? undefined : JSON.stringify(body)
+  });
+  return [request, { params: Promise.resolve(params) }] as const;
+}
+
+test("API handlers reject inactive and inconsistent identities before any business data", async t => {
   Object.assign(process.env, {
     NODE_ENV: "test", RAILWAY_ENVIRONMENT: "test", VERCEL_ENV: "test",
     NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE: "true", NOISIA_LOCAL_AUTH_EMAIL: "actor@example.invalid",
-    NOISIA_SIGNAL_LISTENING_ENABLED: "true", README_WEBHOOK_SECRET: crypto.randomUUID(), DATABASE_URL: "postgresql://localhost/unused"
+    NOISIA_CONVERSATIONAL_ONBOARDING: "true", NOISIA_SIGNAL_LISTENING_ENABLED: "true",
+    NOISIA_DATA_OS_ENABLED: "true", NOISIA_DATA_OS_SERVING_ENABLED: "true", NOISIA_SIGNAL_WORKSPACE_API_ENABLED: "true",
+    README_WEBHOOK_SECRET: crypto.randomUUID(), DATABASE_URL: "postgresql://localhost/unused"
   });
   const { db, pool } = load("../db");
-  const unexpected = () => { throw new Error("unexpected side effect"); };
-  t.mock.method(pool, "query", unexpected);
-  t.mock.method(pool, "connect", unexpected);
+  let effects = 0;
+  const unexpected = () => { effects++; throw new Error("unexpected side effect"); };
+  for (const method of ["query", "connect"]) t.mock.method(pool, method, unexpected);
+  for (const method of ["update", "insert", "delete", "transaction"]) t.mock.method(db, method, unexpected);
   t.mock.method(globalThis, "fetch", unexpected);
   let reads = 0;
-  const actor = { id, status: "suspended", primaryRole: "noisia_admin", userType: "noisia_internal", email: "actor@example.invalid" };
+  const admin = { primaryRole: "noisia_admin", userType: "noisia_internal", status: "active" };
+  const actor = { ...admin, id, organizationId: id, email: "actor@example.invalid" };
   const chain = { from: () => chain, where: () => chain, limit: async () => { reads++; return [actor]; } };
-  t.mock.method(db, "select", () => chain);
+  t.mock.method(db, "select", () => reads ? unexpected() : chain);
+
+  // Test dispatch to the SDK without making an OIDC request.
+  const sdk = load.cache[load.resolve("@kinde-oss/kinde-auth-nextjs/server")] ??
+    (load("@kinde-oss/kinde-auth-nextjs/server"), load.cache[load.resolve("@kinde-oss/kinde-auth-nextjs/server")]);
+  assert.ok(sdk);
+  const original = sdk.exports;
+  let dispatched = 0;
+  sdk.exports = { ...original, handleAuth: () => async () => { dispatched++; return new Response(null, { status: 204 }); } };
+  t.after(() => { sdk.exports = original; });
+
   const session = load("./session");
-  const routes = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(f => f.endsWith("/route.ts")).sort();
+  const suspended = { ...admin, status: "suspended" };
+  const viewer = { primaryRole: "client_viewer", userType: "client", status: "active" };
+  const invalid = [suspended, { ...admin, status: "invited" }, { ...viewer, primaryRole: "unknown" },
+    { ...admin, userType: "client" }, { ...viewer, userType: "noisia_internal" }];
+  const routes = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(f => /(^|\/)route\.[jt]sx?$/u.test(f)).sort();
   const failures: string[] = [];
-  let checked = 0;
+  let checked = 0, requests = 0;
   for (const file of routes) {
-    if (["auth/[kindeAuth]/route.ts", "auth/kinde_callback/route.ts"].includes(file)) continue; // SDK login and logout only.
+    const route = path.dirname(file).split(path.sep).join("/");
     const handlers = load(path.join(root, file));
-    for (const method of ["POST", "PUT", "PATCH", "DELETE", ...(file.startsWith("brands/") ? ["GET"] : [])]) {
+    for (const method of ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]) {
       if (typeof handlers[method] !== "function") continue;
-      const params = Object.fromEntries([...file.matchAll(/\[(\w+)\]/gu)].map(match => [match[1], id]));
-      const body = file.endsWith("/brand-context/processing-quote/route.ts") ? {
-        contract_version: "client-brand-context-processing-request-v1",
-        confirmation: "prepare_brand_context_within_shown_cap",
-        expected_quote: { available_today_micro_usd: null, maximum_micro_usd: null,
-          observed_at: "2026-01-01T00:00:00.000Z", expires_at: "2026-01-02T00:00:00.000Z", reference: "qv1_" + "0".repeat(64) }
-      } : {};
-      const request = new NextRequest("https://studio.invalid/api/" + file.replace(/\[\w+\]/gu, id).slice(0, -9), {
-        method, headers: { "Content-Type": "application/json", "Idempotency-Key": id }, body: method === "GET" ? undefined : JSON.stringify(body)
-      });
-      reads = 0;
-      try {
-        const response = await handlers[method](request, { params: Promise.resolve(params) });
-        if (![401, 403].includes(response.status) || (!reads && file !== "readme/personalized-docs/route.ts")) failures.push(method + " " + file + " " + response.status + "/" + reads);
-      } catch (error) { failures.push(method + " " + file + " " + (error as Error).name); }
+      const key = method + " " + route;
+      const policy = policyFor(key);
+      const special = ["protocol", "credential", "open", "closed"].includes(policy);
+      const cases = special ? [suspended] : [...invalid];
+      if (policy === "manager" || policy === "team") cases.push(viewer);
+      if (policy === "team") cases.push({ ...viewer, primaryRole: "client_admin" });
+      for (const identity of cases) {
+        Object.assign(actor, identity);
+        reads = effects = dispatched = 0;
+        requests++;
+        try {
+          const response = await handlers[method](...input(route, method));
+          const allowed = policy === "protocol" ? [204] : policy === "closed" ? [404] :
+            policy === "open" ? (route === "health" ? [200, 503] : [200]) : [401, 403];
+          if (!allowed.includes(response.status) || effects || reads !== Number(!special) || dispatched !== Number(policy === "protocol")) {
+            failures.push([key, identity.primaryRole, identity.status, response.status, reads, effects, dispatched].join(" "));
+          }
+        } catch (error) { failures.push(key + " " + (error as Error).name); }
+      }
       checked++;
     }
   }
-  t.diagnostic("mutations and brand reads checked: " + checked);
-  assert.ok(checked > 80);
-  assert.deepEqual(failures, []);
-  assert.equal(await session.getAuthenticatedAppUser(), null);
+  t.diagnostic(JSON.stringify({ files: routes.length, methods: checked, requests, failures: failures.length }));
+  assert.ok(checked >= routes.length);
+  assert.deepEqual(failures.slice(0, 20), []);
+  async function resolve(row: typeof admin) {
+    reads = 0;
+    Object.assign(actor, row);
+    return session.getAuthenticatedAppUser();
+  }
+  assert.equal(await resolve(suspended), null);
+  reads = 0;
   assert.equal((await session.resolveAuthenticatedAppSession()).session.appUser.status, "suspended");
-  actor.status = "active";
-  assert.equal((await session.getAuthenticatedAppUser()).appUser.id, id);
+  for (const row of [admin, viewer, { ...viewer, primaryRole: "client_admin" }]) {
+    assert.equal((await resolve(row)).appUser.id, id);
+  }
 });
