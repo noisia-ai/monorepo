@@ -1,14 +1,19 @@
 import type {PoolClient} from "pg";
-import {massLabelingConfigurationV2,type MassLabelingConfigurationV2} from "@noisia/query-engine";
+import {massLabelingConfigurationV2,massLabelingFixedRequestCharactersV2,MASS_LABELING_ESTIMATE_V2,type MassLabelingConfigurationV2} from "@noisia/query-engine";
 import {SignalLabelingError} from "./signal-labeling-runs";
 
-/** The same conservative estimate is shown before admission and sealed on the run. */
+/**
+ * The same estimate is shown before admission and sealed on the run. It counts what a pass sends: for every mention
+ * the fixed part of its request, and of the size kept for the map (text and whole packets of candidates) the share
+ * that is sent. Both figures and the passes they were measured on are with `MASS_LABELING_ESTIMATE_V2`. `characters`
+ * is the size kept for the map, as before.
+ */
 export function estimateMassLabelingProductV2(input:{roots:number;characters:number},configuration:MassLabelingConfigurationV2){
   const config=massLabelingConfigurationV2(configuration);
   if(!Number.isSafeInteger(input.roots)||input.roots<0||!Number.isSafeInteger(input.characters)||input.characters<0)
     throw new SignalLabelingError("mass_labeling_quote_invalid",409);
-  const interestsSize=JSON.stringify(config.interests).length;
-  return Math.ceil((input.characters/3.5+input.roots*(600+interestsSize/3.5))*.042);
+  const sent=input.roots*massLabelingFixedRequestCharactersV2(config)+input.characters*MASS_LABELING_ESTIMATE_V2.sent_share_of_kept_characters;
+  return Math.ceil(sent/MASS_LABELING_ESTIMATE_V2.characters_per_token*.042);
 }
 
 /** How many mentions of the map have no result: what a pass would ask. Counted on the indexes, without opening a text. */
