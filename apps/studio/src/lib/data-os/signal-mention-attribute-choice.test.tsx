@@ -108,6 +108,28 @@ test("the brand's own markets are offered first, and only the ones the map place
   assert.equal(typeof enMessages.SignalV2.attributeFilters.otherCountries, "string");
 });
 
+test("the line under the filters says what the chosen relevance leaves out, and how to see it", async () => {
+  const { signalFocusNoteKeyV1 } = await import("../../components/signal-v2/signal-mention-attribute-choice");
+  const ready = { category_focus_asked: true, current: true };
+  // A brand never asked says so first; one being brought up to date says that; both whatever was chosen.
+  assert.equal(signalFocusNoteKeyV1({ category_focus_asked: false, current: true }, "undetermined"), "focusNotAsked");
+  assert.equal(signalFocusNoteKeyV1({ category_focus_asked: true, current: false }, "undetermined"), "behind");
+  // «Undetermined» alone shows what names the category and was not judged yet, not every unjudged mention: it says so.
+  assert.equal(signalFocusNoteKeyV1(ready, "undetermined"), "focusUndeterminedHelp");
+  for (const focus of ["default", "all", "about", "passing", "other_sense"]) assert.equal(signalFocusNoteKeyV1(ready, focus), "focusDefaultHelp");
+  for (const messages of [esMessages, enMessages]) {
+    const texts = messages.SignalV2.attributeFilters as unknown as Record<string, string> & { focus: Record<string, string> };
+    // Each line names the choice that shows everything by the words of that choice, so a person finds it in the list.
+    for (const key of ["focusDefaultHelp", "focusUndeterminedHelp", "focusNotAsked"]) assert.ok(texts[key]!.includes(texts.focus.all!), key);
+    assert.ok(texts.focusUndeterminedHelp!.includes(texts.focus.undetermined!));
+  }
+  // By default the comments that do not name the category are left out, and the line no longer says all are shown.
+  assert.match(esMessages.SignalV2.attributeFilters.focusDefaultHelp, /comentarios que no la nombran/u);
+  assert.doesNotMatch(esMessages.SignalV2.attributeFilters.focusNotAsked, /todas las menciones cuentan como sin determinar y se muestran/u);
+  const source = await readFile(new URL("../../components/signal-v2/SignalMentionAttributeFilters.tsx", import.meta.url), "utf8");
+  assert.match(source, /t\(signalFocusNoteKeyV1\(options, shown\.focus\)\)/u);
+});
+
 test("a list inside a filter pill takes the pill's look instead of the browser's own box", async () => {
   const css = await readFile(new URL("../../app/signal-v2/signal-v2.css", import.meta.url), "utf8");
   const rule = /\.signal-v2-filter select \{([^}]*)\}/u.exec(css)?.[1] ?? "";
