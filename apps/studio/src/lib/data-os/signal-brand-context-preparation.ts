@@ -210,17 +210,13 @@ async function reconcileClientBrandContextAfterCommittedMutationV1(args: {
       WHERE brand_id=$1::uuid AND status='active'
     `, [args.brandId]);
     if (lookup.rowCount !== 1) return {
-      preparation: null, advancement: [], error_code: "brand_context_workspace_unavailable"
+      preparation: null, advancement: [], error_code: "brand_context_reconciliation_unavailable"
     };
     workspaceId = lookup.rows[0]!.workspace_id;
     return reconcileClientBrandContextForWorkspaceV1({ workspaceId,
       actor: args.actor, idempotencyKey: args.idempotencyKey });
-  } catch (error) {
-    const code = error instanceof Error && "code" in error
-      ? String((error as Error & { code: unknown }).code)
-      : error instanceof Error && /^(brand_context|processing)_[a-z_]+$/u.test(error.message)
-        ? error.message : "brand_context_reconciliation_unavailable";
-    return { preparation: null, advancement: [], error_code: code };
+  } catch {
+    return { preparation: null, advancement: [], error_code: "brand_context_reconciliation_unavailable" };
   }
 }
 
@@ -251,22 +247,13 @@ export async function reconcileClientBrandContextForWorkspaceV1(args: {
       expected_generation_id: head.rows[0]?.generation_id ?? null,
       configuration
     });
-    const loaded = await loadSignalBrandContextPreparationV1({
-      database: pool,
-      workspace_id: args.workspaceId,
-      actor_user_id: args.actor.id
-    }).catch(() => null);
     return {
-      preparation: loaded?.request ?? loaded?.current ?? null,
+      preparation: null,
       advancement: [],
       error_code: reconciliation.state === "awaiting_settlement"
-        ? "brand_context_reconciliation_awaiting_settlement" : null
+        ? "brand_context_reconciliation_unavailable" : null
     };
-  } catch (error) {
-    const code = error instanceof Error && "code" in error
-      ? String((error as Error & { code: unknown }).code)
-      : error instanceof Error && /^(brand_context|processing)_[a-z_]+$/u.test(error.message)
-        ? error.message : "brand_context_reconciliation_unavailable";
-    return { preparation: null, advancement: [], error_code: code };
+  } catch {
+    return { preparation: null, advancement: [], error_code: "brand_context_reconciliation_unavailable" };
   }
 }

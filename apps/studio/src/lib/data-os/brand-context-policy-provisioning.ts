@@ -27,10 +27,12 @@ export async function provisionBrandContextPolicyAfterCreationV1(
     >[0]["database"];
     provision?: typeof provisionSignalBrandContextPolicyV1;
   } = {},
-): Promise<ProvisioningState> {
+): Promise<ProvisioningState | undefined> {
+  // Only the team provisions policy. Omit the property from client JSON, even on retries.
+  if (args.actor.userType === "client") return undefined;
   if (
     !args.enabled ||
-    !["noisia_internal", "client"].includes(args.actor.userType)
+    args.actor.userType !== "noisia_internal"
   )
     return {
       contract_version: "brand-context-policy-provisioning-v1",
