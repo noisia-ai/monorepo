@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
+import { UiEmpty, UiList, UiNotice, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
 import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 
 type Wording = { name: string; definition: string };
@@ -55,31 +56,42 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
     return () => controller.abort();
   }, [endpoint, open]);
 
-  if (studies === null) return <section className="signal-v2-card signal-v2-listening" aria-busy="true"><p role="status">{t("loading")}</p></section>;
-  if (failed) return <section className="signal-v2-card signal-v2-listening"><p className="signal-v2-error" role="alert">{t("unavailable")}</p></section>;
   const shown = detail && detail.id === open ? detail : null;
-  return <section className="signal-v2-card signal-v2-listening" aria-label={t("title")}>
-    <header className="signal-v2-listening__head"><div><h3>{t("title")}</h3><p>{t(studies.length ? "help" : "empty")}</p></div></header>
-    {studies.map(study => <article key={study.id}>
-      <button type="button" className="signal-v2-listening__topic" aria-expanded={open === study.id}
-        onClick={() => setOpen(current => current === study.id ? null : study.id)}>
-        {study.name}{study.completed_at ? ` · ${new Date(study.completed_at).toLocaleDateString(locale, { dateStyle: "medium" })}` : ""}</button>
-      {open === study.id ? !shown ? <p className="signal-v2-listening__note" role="status">{t("loadingStudy")}</p>
-        : shown.failed || !shown.study?.output ? <p className="signal-v2-error" role="alert">{t("unavailable")}</p>
-        : <div className="signal-v2-listening__edit">
-          <p className="signal-v2-listening__note">{t("directional")}</p>
-          {[...shown.study.output.motives].sort((a, b) => "mentions" in a && "mentions" in b ? b.mentions - a.mentions : 0).map(motive => {
-            const lean = "lean" in motive ? motive.lean : signalStudyMotiveLeanV1(motive);
-            return <details key={motive.motive_key}>
-              <summary>{motive.wording[language].name}</summary>
-              <p className="signal-v2-listening__note">{[labels(`layer.${motive.layer}`), labels(`permission.${motive.permission}`), lean ? t(`lean.${lean}`) : null]
-                .filter(Boolean).join(" · ")}</p>
-              <p>{motive.wording[language].definition}</p>
-              {motive.verbatims.map(item => <blockquote key={item.url + item.quote}>{signalDisplayTextV1(item.quote)} <a href={item.url} target="_blank" rel="noreferrer noopener">
-                {[item.platform ? signalPlatformNameV1(item.platform) : null, item.published_at ? signalPublishedDayV1(item.published_at, locale) : null].filter(Boolean).join(" · ") || labels("source")}</a></blockquote>)}
-            </details>;
-          })}
-        </div> : null}
-    </article>)}
-  </section>;
+  const content = !shown ? <UiSkeleton label={t("loadingStudy")} />
+    : shown.failed || !shown.study?.output ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
+    : <UiStack>
+      <UiNotice>{t("directional")}</UiNotice>
+      <UiList label={shown.study.name} items={[...shown.study.output.motives]
+        .sort((a, b) => "mentions" in a && "mentions" in b ? b.mentions - a.mentions : 0)
+        .map(motive => {
+          const lean = "lean" in motive ? motive.lean : signalStudyMotiveLeanV1(motive);
+          return { id: motive.motive_key, title: motive.wording[language].name,
+            detail: <UiStack>
+              <UiSection title={[labels(`layer.${motive.layer}`), labels(`permission.${motive.permission}`),
+                lean ? t(`lean.${lean}`) : null].filter(Boolean).join(" · ")}
+                description={motive.wording[language].definition} />
+              {motive.verbatims.map(item => <UiQuote key={item.url + item.quote} href={item.url} source={labels("source")}
+                platform={item.platform ? signalPlatformNameV1(item.platform) : null}
+                date={item.published_at ? signalPublishedDayV1(item.published_at, locale) : null}>
+                {signalDisplayTextV1(item.quote)}
+              </UiQuote>)}
+            </UiStack> };
+        })} />
+    </UiStack>;
+
+  return <div className="ui-scope">
+    <UiSheet label={t("title")}>
+      <UiSection title={t("title")} description={studies?.length ? t("help") : undefined}>
+        {studies === null ? <UiSkeleton label={t("loading")} />
+          : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
+          : !studies.length ? <UiEmpty>{t("empty")}</UiEmpty>
+          : <UiList label={t("title")} items={studies.map(study => ({
+            id: study.id, title: study.name,
+            description: study.completed_at ? new Date(study.completed_at).toLocaleDateString(locale, { dateStyle: "medium" }) : undefined,
+            expanded: open === study.id, onToggle: () => setOpen(current => current === study.id ? null : study.id),
+            detail: open === study.id ? content : null
+          }))} />}
+      </UiSection>
+    </UiSheet>
+  </div>;
 }
