@@ -146,7 +146,11 @@ test("the log folds into what a person sees: one step with its last state, one f
   assert.deepEqual(attachment, { type: "attachment", seq: 1, attachment_id: "a1", state: "ready", file_name: "call.pdf", size_bytes: 2048,
     transcript_id: "00000000-0000-4000-8000-0000000000e1", reason: null, at: "2026-12-12T12:00:01.000Z" });
   assert.deepEqual(step, { type: "step", seq: 3, step_id: "s1", tool: "read_call", state: "completed", notes: ["text extracted", "quotes checked"], estimated_micro_usd: 120_000,
-    cost_micro_usd: 98_000, run_id: null, started_at: "2026-12-12T12:00:03.000Z", updated_at: "2026-12-12T12:00:05.000Z" });
+    cost_micro_usd: 98_000, run_id: null, started_at: "2026-12-12T12:00:03.000Z", updated_at: "2026-12-12T12:00:05.000Z", brand: null });
+  // A step that created a brand names it, so the page can open it.
+  const made = foldOnboardingEvents(emptyOnboardingView(), [event(1, "system", "step", { step_id: "create_brand", tool: "create_brand", state: "completed",
+    brand: { brand_id: "00000000-0000-4000-8000-0000000000b1", slug: "synthetic-fryers", name: "Synthetic Fryers", extra: "dropped" } })]).items[0];
+  assert.deepEqual(made?.type === "step" ? made.brand : null, { brand_id: "00000000-0000-4000-8000-0000000000b1", slug: "synthetic-fryers", name: "Synthetic Fryers" });
   assert.deepEqual(message, { type: "message", seq: 6, author: "agent", text: "I read the call.", at: "2026-12-12T12:00:06.000Z" });
   assert.deepEqual(form, { type: "form", seq: 7, form_id: "identity", fields: ["name", "countries"], state: "sent", sent_seq: 9, at: "2026-12-12T12:00:07.000Z" });
   assert.deepEqual(view.sheet_changes.at(-1), { seq: 11, source: "research", applied: ["competitors"], kept: ["name"] });

@@ -6212,6 +6212,112 @@
       "organization_id": "Existing organization",
       "status": "Status",
       "primary_brand_manager_user_id": "Brand manager"
+    },
+    "panels": "Conversation and sheet",
+    "chatLabel": "Conversation",
+    "classic": "Use the classic form instead",
+    "intro": "Let’s set up the brand. Fill each card and send it; everything you send appears on the sheet, where you can correct it.",
+    "organizationPlaceholder": "Search or type the client’s organization",
+    "sent": "{count, plural, =0 {sent empty} one {# field on the sheet} other {# fields on the sheet}}",
+    "entry": {
+      "greeting": "Hi. I’ll help you create a brand, one card at a time. Nothing is lost if you close this page: you can come back to it.",
+      "startTitle": "Start with the brand’s name",
+      "startBody": "Who the brand is, then what is already known about it. The brand is created when you send the second card.",
+      "start": "New brand",
+      "starting": "Opening…",
+      "openTitle": "Pick up where you left off",
+      "unnamed": "Brand without a name yet",
+      "updated": "last touched {when}",
+      "notFound": "That conversation is not yours to open, or it no longer exists. Start a new one or pick one below."
+    },
+    "forms": {
+      "identity": {
+        "title": "Who the brand is",
+        "body": "Its name, the organization that hires Noisia, its markets and its clock.",
+        "submit": "Continue",
+        "sending": "Saving…"
+      },
+      "context": {
+        "title": "What is already known",
+        "body": "Other names and handles, competitors, and anything worth knowing. All optional: send it empty if you are in a hurry.",
+        "submit": "Create brand",
+        "sending": "Creating the brand…"
+      },
+      "other": {
+        "title": "More about the brand",
+        "body": "A few more details.",
+        "submit": "Send",
+        "sending": "Saving…"
+      }
+    },
+    "steps": {
+      "create_brand": {
+        "completed": "Brand created: {name}",
+        "started": "Creating the brand",
+        "progress": "Creating the brand",
+        "failed": "The brand could not be created",
+        "unknown": "The brand could not be confirmed",
+        "paused": "Creating the brand is paused"
+      }
+    },
+    "stepStates": {
+      "started": "Working",
+      "progress": "Working",
+      "completed": "Done",
+      "failed": "It did not finish",
+      "unknown": "Its result is unknown",
+      "paused": "Paused"
+    },
+    "ready": {
+      "title": "The brand is ready",
+      "body": "It exists with everything on the sheet, and its context is being prepared. Next: connect its sources, or open its first engagement.",
+      "finished": "This conversation is closed and kept with the brand.",
+      "context": "Open brand context",
+      "sources": "Connect sources",
+      "briefs": "Engagements and briefs",
+      "finish": "Close this conversation"
+    },
+    "sheet": {
+      "title": "Brand sheet",
+      "body": "Everything known so far. What you send appears here; correct any value with its pencil.",
+      "readOnly": "The brand exists now. From here on, changes are made in its brand context.",
+      "openContext": "Open brand context",
+      "groups": {
+        "identity": "Identity",
+        "context": "Context"
+      },
+      "empty": "—",
+      "inCard": "In the card",
+      "yes": "Yes",
+      "no": "No",
+      "edit": "Edit {field}",
+      "save": "Save",
+      "cancel": "Cancel"
+    },
+    "sources": {
+      "person": "You",
+      "call": "Call",
+      "research": "Research",
+      "agent": "Agent"
+    },
+    "issues": {
+      "unknown_field": "this field cannot be set here",
+      "person_only": "only a person can fill this",
+      "invalid": "this value is not valid",
+      "too_short": "too short",
+      "too_long": "too long",
+      "too_many": "too many items",
+      "option_invalid": "not one of the options"
+    },
+    "errors": {
+      "generic": "That did not go through. Try again.",
+      "network": "The connection dropped. Nothing was lost; try again.",
+      "onboarding_closed": "This conversation is closed.",
+      "onboarding_not_found": "This conversation is no longer available.",
+      "brand_duplicate_brand": "A brand already uses that slug. Change the slug on the sheet and send the card again.",
+      "brand_validation_error": "Some values need correcting before the brand can be created.",
+      "brand_forbidden": "You are not allowed to create brands.",
+      "onboarding_brand_missing": "The brand has not been created yet."
     }
   }
 }

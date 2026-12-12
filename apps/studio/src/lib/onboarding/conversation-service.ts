@@ -45,13 +45,15 @@ export type OnboardingActionResult = {
 /** The whole conversation, however long: the log is read page by page until there is no more. */
 export async function readWholeOnboardingConversation(args: Actor & { conversation_id: string }, deps: Pick<OnboardingDeps, "read">) {
   let view: OnboardingView = emptyOnboardingView(), conversation: BrandOnboardingConversationV1 | null = null;
+  const events: BrandOnboardingEventV1[] = [];
   for (let page = 0; page < 200; page += 1) {
     const answer = await deps.read({ ...args, after_seq: view.last_seq });
     conversation = answer.conversation;
+    events.push(...answer.events);
     view = foldOnboardingEvents(view, answer.events);
     if (!answer.more) break;
   }
-  return { conversation: conversation!, view };
+  return { conversation: conversation!, view, events };
 }
 
 /** The kind of the conversation's engagement, once the sheet says it: it decides which brief its answers belong to. */

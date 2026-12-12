@@ -88,6 +88,7 @@ Reglas de los componentes:
 - **La edición de la persona gana.** Un campo que la persona escribió o corrigió no lo vuelve a tocar el agente. Si el agente cree que conviene otro valor, lo dice en un mensaje.
 - **Cada dato dice de dónde viene.** Persona, llamada (con cita), investigación (con fuente) o agente.
 - **Lo que se está tecleando no se pierde.** Un formulario a medio llenar se guarda solo, campo por campo.
+- **Primero el celular.** Regla del fundador del 12 de diciembre de 2026: la experiencia se piensa para móvil primero, por si ese diseño y ese código se usan después en una app. La pantalla nace en una columna, con la conversación y la ficha como dos paneles entre los que se cambia; los botones miden lo que un dedo necesita; nada depende de pasar el cursor (la cita de un dato se abre con un toque). La pantalla ancha es lo que se agrega: los dos paneles a la vista. La lógica (catálogo de campos, reglas de valores, guion, vista del registro) vive en módulos sin interfaz, que una app móvil puede usar tal cual contra las mismas rutas.
 - **Accesible y bilingüe.** Inglés primero y español disponible, todo en `messages/*.json`. El agente contesta en el idioma de la pantalla. Navegable por teclado; los pasos anuncian su estado a lectores de pantalla.
 
 ## Qué dato llena cada paso
@@ -260,7 +261,7 @@ Para el fundador, de producto. Las pregunta el auditor; H1 a H3 no dependen de e
 
 - [x] H0: recorrido, componentes, mapa de datos, agente, costo, regreso y orden escritos. Visto bueno del auditor el 12 de diciembre de 2026.
 - [ ] H1: migración 0311 (`brand_onboarding_conversations`, `brand_onboarding_events`), funciones en `infrastructure/db/brand-onboarding-conversations.ts` y pruebas. En revisión; la migración la aplica el auditor en UAT.
-- [ ] H2: en cuatro PR. H2a (#402) catálogo de campos y la prueba que impide perder uno. H2b (#404) rutas tras el interruptor `NOISIA_CONVERSATIONAL_ONBOARDING`, reglas de valores, guion sin modelo y vista. H2c crear la marca desde la conversación con el servicio actual. H2d la pantalla.
+- [ ] H2: en cuatro PR. H2a (#402) catálogo de campos y la prueba que impide perder uno. H2b (#404) rutas tras el interruptor `NOISIA_CONVERSATIONAL_ONBOARDING`, reglas de valores, guion sin modelo y vista. H2c (#405) crear la marca desde la conversación con el servicio actual. H2d la pantalla: entrada, conversación con sus tarjetas y la ficha al lado, en los dos idiomas; el formulario clásico queda en `?classic=1`.
 - [ ] H3 a H9: sin empezar.
 
 ## Sorpresas y descubrimientos
@@ -285,6 +286,8 @@ Para el fundador, de producto. Las pregunta el auditor; H1 a H3 no dependen de e
 
 - 12-dic-2026 · H2: la marca se crea al enviar la tarjeta de contexto, no la de identidad. Motivo: la creación de hoy escribe en una sola transacción los alias, los competidores y las notas, y desde ellos arranca la preparación del contexto de la marca; crearla antes obligaría a cuatro correcciones separadas después y a preparar el contexto dos veces. El recorrido queda: identidad, contexto (o investigación, cuando entre el agente) y entonces la marca. Todos los campos de la tarjeta de contexto son opcionales, así que quien tiene prisa la envía vacía. Si la marca no se puede crear (dirección repetida, dato inválido), no se guarda nada, la tarjeta sigue abierta y se dice qué corregir.
 - 12-dic-2026 · H2: el identificador de la conversación es la clave de idempotencia de la creación y, por cómo funciona hoy ese servicio, el identificador de la marca. Una conversación crea una sola marca y repetir la solicitud no crea nada. La conversación se enlaza a la marca dentro de la misma transacción que la crea.
+
+- 12-dic-2026 · Regla del fundador: pensar la experiencia en móvil primero, por si el diseño y el código se usan en una app móvil. Se aplica desde H2d a los estilos (base para celular, la pantalla ancha como agregado), a los controles (44 px, sin depender del cursor) y a la separación entre lógica e interfaz.
 
 ## Resultado y retrospectiva
 
