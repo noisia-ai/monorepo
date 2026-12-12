@@ -107,12 +107,15 @@ test("restore refuses a remote host, alternate Docker context or nonempty databa
 test("a successful restore still requires matching catalog and table counts", () => {
   const env = { GITHUB_ACTIONS: "true", NOISIA_MFP_PG_CI: "true", GITHUB_REPOSITORY: "noisia-ai/monorepo",
     DATABASE_URL: "postgresql://127.0.0.1:5432/noisia_mfp_ci" };
-  function simulate(schema, counts) {
+  function simulate(schema, counts, reference) {
     const replies = ["0123456789ab", "noisia_mfp_ci", "", "0", "1", "", "", "",
-      "column|1|first", schema, "public|fixture|2", counts];
+      "column|1|first", schema, "original", reference ? "reparsed" : "original",
+      ...(reference ? ["", "", "", "", reference] : []), "public|fixture|2", counts];
     return rehearse(env, () => replies.shift());
   }
   assert.equal(simulate("column|1|first", "public|fixture|2"), 1);
+  assert.equal(simulate("column|1|first", "public|fixture|2", "reparsed"), 1);
+  assert.throws(() => simulate("column|1|first", "public|fixture|2", "different"));
   assert.throws(() => simulate("column|1|second", "public|fixture|2"));
   assert.throws(() => simulate("column|1|first", "public|fixture|1"));
 });

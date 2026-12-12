@@ -62,8 +62,6 @@ export function rehearse(env, command = run) {
         (SELECT string_agg(a.attname::text,',' ORDER BY k.pos) FROM unnest(confkey) WITH ORDINALITY k(num,pos)
          JOIN pg_attribute a ON a.attrelid=confrelid AND a.attnum=k.num))
       FROM pg_constraint WHERE connamespace='public'::regnamespace
-    UNION ALL SELECT 'check',conrelid::regclass::text||'.'||conname,pg_get_expr(conbin,conrelid)
-      FROM pg_constraint WHERE connamespace='public'::regnamespace AND contype='c'
     UNION ALL SELECT 'routine',oid::regprocedure::text,pg_get_functiondef(oid)
       FROM pg_proc WHERE pronamespace='public'::regnamespace AND prokind IN ('f','p')
     UNION ALL SELECT 'trigger',tgrelid::regclass::text||'.'||tgname,pg_get_triggerdef(oid)
@@ -80,6 +78,23 @@ export function rehearse(env, command = run) {
     const missing = expected.split("\n").filter(line => !actual.split("\n").includes(line));
     console.error("CI restore catalog mismatch", missing.map(line => line.split("|").slice(0, 2).join(":")).join(","));
     check(false);
+  }
+  // A dump reparses CHECK expressions. If their printed forms differ, compare
+  // against an independent schema-only restore with the same parser and path.
+  const checks = db => sql(db, `SELECT md5(string_agg(json_build_array(
+    conrelid::regclass::text,conname,pg_get_expr(conbin,conrelid))::text,
+    E'\n' ORDER BY conrelid::regclass::text,conname))
+    FROM pg_constraint WHERE connamespace='public'::regnamespace AND contype='c'`);
+  const before = checks(source), after = checks(destination);
+  check(before.length > 0 && after.length > 0);
+  if (before !== after) {
+    const reference = "noisia_reference_ci", schema = "/tmp/noisia-ci-schema.dump";
+    exec("createdb", "-U", "postgres", "-T", "template0", reference);
+    exec("pg_dump", "-U", "postgres", "--schema-only", "-Fc", "-f", schema, source);
+    exec("pg_restore", "-U", "postgres", "--exit-on-error", "--single-transaction", "-d", reference, schema);
+    sql(reference, "ALTER DATABASE noisia_reference_ci SET search_path = public, extensions, pg_temp");
+    check(checks(reference) === after);
+    console.log("CI restore CHECK expressions matched independent schema dump");
   }
   console.log("CI restore schema matched");
   const counts = db => sql(db, `select schemaname,tablename,
