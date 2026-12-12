@@ -24,6 +24,7 @@ export async function PUT(request: Request, context: { params: Promise<{ workspa
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "mass_labeling_forbidden" }, 403);
   try {
     const input = labelingStudySettingsInputSchemaV1.parse(await request.json());
     return topicResponse(await updateMassLabelingStudyPolicyV1({ database: pool,

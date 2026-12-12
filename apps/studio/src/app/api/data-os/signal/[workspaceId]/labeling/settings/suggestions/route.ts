@@ -1,3 +1,4 @@
+import { readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { dismissMassLabelingLexiconSuggestionV1, loadMassLabelingLexiconSuggestionsV1 } from "@noisia/db";
 import { z } from "zod";
 import { pool } from "@/lib/db";
@@ -11,6 +12,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "mass_labeling_forbidden" }, 403);
   if (new URL(request.url).search) return topicResponse({ error: "lexicon_suggestion_invalid" }, 422);
   try {
     return topicResponse(await loadMassLabelingLexiconSuggestionsV1({ database: pool,
@@ -22,6 +24,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const { workspaceId } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
+  if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "mass_labeling_forbidden" }, 403);
   try {
     return topicResponse(await dismissMassLabelingLexiconSuggestionV1({ database: pool,
       workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, ...dismissal.parse(await request.json()) }));
