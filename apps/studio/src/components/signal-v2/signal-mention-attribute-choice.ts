@@ -39,6 +39,17 @@ export function signalMentionCountryChoicesV1(available: readonly string[], chos
 }
 
 /**
+ * The same choices in two groups: the brand's own markets first, in the brand's order, and every other country after
+ * them. Only a market the map places mentions in is offered, and «no country» stays last. With no market among the
+ * choices there is one group, as before.
+ */
+export function signalMentionCountryGroupsV1(available: readonly string[], chosen: string, brand: readonly string[]): { brand: string[]; rest: string[] } {
+  const choices = signalMentionCountryChoicesV1(available, chosen), offered = new Set(choices);
+  const first = brand.filter(code => offered.has(code)), own = new Set(first);
+  return { brand: first, rest: choices.filter(code => !own.has(code)) };
+}
+
+/**
  * What the two controls show while the page reads what a choice asked for. The page hands back the filters it was read
  * with, so until the new reading arrives the control would go back to the old choice and look as if nothing happened:
  * a reading of a large brand takes about a minute. The choice just made is kept on the control, and said to be applying.

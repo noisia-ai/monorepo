@@ -68,6 +68,10 @@ const themeScope = signalListeningThemeScopeV1;
 export function signalListeningMapShownV1(map: { themes: ReadonlyArray<{ topics: ReadonlyArray<unknown> }> }): boolean {
   return map.themes.some(theme => theme.topics.length > 0);
 }
+/** How many topics a person left outside the subject. They stay in sight and in the map's count, marked. */
+export function signalListeningLeftOutByPersonV1(map: { themes: ReadonlyArray<{ topics: ReadonlyArray<{ out_of_subject: { by: "loop" | "person" } | null }> }> }): number {
+  return map.themes.reduce((sum, theme) => sum + theme.topics.filter(topic => topic.out_of_subject?.by === "person").length, 0);
+}
 /** Whether a topic is kept out of sight until asked for: only the ones the loop read as outside the subject. */
 export function signalListeningHiddenTopicV1(topic: { out_of_subject: { by: "loop" | "person" } | null }): boolean {
   return topic.out_of_subject?.by === "loop";
@@ -126,16 +130,21 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
     const page = response.ok ? await response.json() as SignalListeningTopicMentionsV1 : null;
     if (shown.current === topic) setMentions(page);
   }, [endpoint, when]);
+  // A page read again with another country arrives with both things changed at once: what the map is read for, and the
+  // value that says the page was refreshed. The first is already a reading of the map, so it also counts as the refresh:
+  // without that the map was read twice, half a minute each, for one choice.
+  const refreshed = useRef(refreshKey), latestRefresh = useRef(refreshKey);
+  latestRefresh.current = refreshKey;
   useEffect(() => {
     const controller = new AbortController();
     setMap(null); setOpen(null); setSettled(false);
+    refreshed.current = latestRefresh.current;
     // Read or failed, the page is told: it must not wait for a map that is not coming.
     void readMap(controller.signal).catch(() => undefined).finally(() => { if (!controller.signal.aborted) setSettled(true); });
     return () => controller.abort();
   }, [readMap]);
   // Refreshing the page reads the map again, so a correction by someone else or a cycle that just finished shows up.
   // What is on screen stays until the new reading arrives.
-  const refreshed = useRef(refreshKey);
   useEffect(() => {
     if (refreshed.current === refreshKey) return;
     refreshed.current = refreshKey;
@@ -160,6 +169,7 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   // What stays hidden until asked for is what the loop read as outside and nobody brought back. A topic a person brought
   // back to the subject is shown with the rest, whatever the loop read; one a person left outside stays in sight, marked.
   const hidden = map.themes.reduce((sum, theme) => sum + theme.topics.filter(signalListeningHiddenTopicV1).length, 0);
+  const leftOut = signalListeningLeftOutByPersonV1(map);
   const themes = map.themes.map(theme => ({ ...theme, topics: theme.topics.filter(topic => outside || !signalListeningHiddenTopicV1(topic)) })).filter(theme => theme.topics.length);
   const send = (body: Record<string, unknown>, merged = false) => void edit.send(edit.pending ? undefined : body).then(result => {
     if (!result) return;
@@ -175,7 +185,9 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
 
   return <section className="signal-v2-card signal-v2-card--full signal-v2-listening" aria-label={t("title")} aria-busy={edit.busy}>
     <header className="signal-v2-listening__head">
-      <div><h3>{t("title")}</h3><p>{t(reviewed ? "body" : "bodyUnreviewed", { themes: themes.filter(theme => theme.theme_key !== null).length, topics: themes.reduce((sum, theme) => sum + theme.topics.length, 0) })}</p></div>
+      <div><h3>{t("title")}</h3><p>{t(reviewed ? "body" : "bodyUnreviewed", { themes: themes.filter(theme => theme.theme_key !== null).length, topics: themes.reduce((sum, theme) => sum + theme.topics.length, 0) })}
+        {/* What a person left outside stays in sight and in the count above, so the head says how many of them there are. */}
+        {leftOut ? ` ${t("leftOutByPerson", { count: leftOut })}` : ""}</p></div>
       {hidden ? <label className="signal-v2-listening__toggle"><input type="checkbox" checked={outside} onChange={event => setOutside(event.target.checked)} />
         {t("showOutside", { count: hidden })}</label> : null}
     </header>
@@ -196,7 +208,9 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
           <button type="button" className="signal-v2-listening__topic" aria-expanded={open === topic.topic_key}
             onClick={() => setOpen(current => current === topic.topic_key ? null : topic.topic_key)}>{topic.name[language]}</button>
           {topic.merged_from.length ? <small> · {t("mergedFrom", { count: topic.merged_from.length })}</small> : null}
-          {topic.out_of_subject ? <small title={topic.out_of_subject.reason ?? undefined}> · {t(topic.out_of_subject.by === "person" ? "outByPerson" : "outByLoop")}</small> : null}
+          {topic.out_of_subject ? <small title={topic.out_of_subject.reason ?? undefined}> · {t(topic.out_of_subject.by === "person" ? "outByPerson" : "outByLoop")}
+            {/* The reason a person wrote is read where the mark is, by who may correct the map: it used to show only on hover. */}
+            {map.can_edit && topic.out_of_subject.by === "person" && topic.out_of_subject.reason ? ` (${t("scopeWhy", { reason: topic.out_of_subject.reason })})` : ""}</small> : null}
           {/* For the team only: the loop found that the topic's own members do not fit its definition. */}
           {map.can_edit && topic.under_floor ? <small title={t("underFloorHelp", { yes: topic.under_floor.yes, judged: topic.under_floor.judged })}> · {t("underFloor")}</small> : null}</th>
         <td>{t(`domain.${topic.domain}`)}</td>

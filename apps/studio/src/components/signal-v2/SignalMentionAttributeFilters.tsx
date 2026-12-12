@@ -3,9 +3,9 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { SIGNAL_FOCUS_CHOICES_V1, signalAttributeFilterShownV1, signalMentionCountryChoicesV1 } from "./signal-mention-attribute-choice";
+import { SIGNAL_FOCUS_CHOICES_V1, signalAttributeFilterShownV1, signalMentionCountryGroupsV1 } from "./signal-mention-attribute-choice";
 
-type Options = { countries: string[]; category_focus_asked: boolean; current: boolean };
+type Options = { countries: string[]; category_focus_asked: boolean; current: boolean; brand_countries?: string[] };
 
 function countryName(code: string, locale: string) {
   try { return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code; } catch { return code; }
@@ -39,14 +39,17 @@ export function SignalMentionAttributeFilters({ workspaceId, country, focus, dis
     }).catch(() => undefined);
     return () => controller.abort();
   }, [workspaceId]);
+  const countries = signalMentionCountryGroupsV1(options?.countries ?? [], shown.country, Array.isArray(options?.brand_countries) ? options.brand_countries : []);
+  const option = (value: string) => <option key={value} value={value}>{value === "none" ? t("noCountry") : countryName(value, locale)}</option>;
   // Until the options arrive the controls show only what was already chosen; with nothing chosen and nothing kept, nothing.
   if (!options && !country && (focus === "default" || focus === "all")) return null;
   return <div className="signal-v2-attribute-filters">
     <label className="signal-v2-filter"><span>{t("countryLabel")}</span>
       <select aria-label={t("countryLabel")} value={shown.country} disabled={disabled} onChange={event => choose({ country: event.target.value })}>
         <option value="">{t("allCountries")}</option>
-        {signalMentionCountryChoicesV1(options?.countries ?? [], shown.country).map(value =>
-          <option key={value} value={value}>{value === "none" ? t("noCountry") : countryName(value, locale)}</option>)}
+        {/* The brand's own markets come first, under their name: the map places mentions in more than a hundred countries. */}
+        {countries.brand.length ? <><optgroup label={t("brandMarkets")}>{countries.brand.map(option)}</optgroup>
+          <optgroup label={t("otherCountries")}>{countries.rest.map(option)}</optgroup></> : countries.rest.map(option)}
       </select></label>
     <label className="signal-v2-filter"><span>{t("focusLabel")}</span>
       <select aria-label={t("focusLabel")} value={shown.focus} disabled={disabled} onChange={event => choose({ focus: event.target.value })}>

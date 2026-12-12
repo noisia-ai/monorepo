@@ -1670,7 +1670,16 @@ export type SignalWorkspaceMentionAttributeOptionsV1 = { contract_version: "sign
   /** The countries the mentions of the map are placed in, the most frequent first. The empty string is «no country». */
   countries: string[]; category_focus: SignalMentionCategoryFocusV1[]; category_focus_asked: boolean;
   /** False while something the kept values are read from changed after they were written; a worker rewrites them shortly. */
-  current: boolean };
+  current: boolean;
+  /** The brand's own markets, as the codes a mention is placed with and in the brand's order, so a control can offer them first. */
+  brand_countries: string[] };
+/** The countries a brand says it works in. Read only after the reader's right to see the workspace was checked. */
+export const SIGNAL_WORKSPACE_BRAND_COUNTRIES_SQL_V1 = `SELECT brand.countries::text[] countries FROM signal_workspaces workspace
+  JOIN brands brand ON brand.id=workspace.brand_id WHERE workspace.id=$1::uuid`;
+/** A brand's markets as country codes: two letters, upper case, each once, in the brand's order. Anything else is left out. */
+export function signalBrandCountryCodesV1(countries: readonly unknown[] | null | undefined): string[] {
+  return [...new Set((countries ?? []).flatMap(value => typeof value === "string" && /^[a-z]{2}$/iu.test(value.trim()) ? [value.trim().toUpperCase()] : []))];
+}
 /**
  * What the two per-mention filters of a screen can offer for the map the brand is served from, read from the one row
  * kept for that map: nothing is counted here. Null when the brand is not served from a map or nothing is kept for it
@@ -1687,7 +1696,8 @@ export async function loadSignalWorkspaceMentionAttributeOptionsV1(args: { datab
       ? (await loadMassLabelingServingContextV1(client, workspace_id))?.map ?? null : null;
     const kept = map ? await loadSignalMentionAttributeStateV1(client, { workspace_id, map_id: map.id }) : null;
     if (!kept) return null;
-    return { contract_version: "signal-workspace-mention-attribute-options-v1", workspace_id,
+    const brand = (await client.query<{ countries: string[] | null }>(SIGNAL_WORKSPACE_BRAND_COUNTRIES_SQL_V1, [workspace_id])).rows[0]?.countries;
+    return { contract_version: "signal-workspace-mention-attribute-options-v1", workspace_id, brand_countries: signalBrandCountryCodesV1(brand),
       countries: [...kept.countries].sort((a, b) => b.mentions - a.mentions || (a.country ?? "").localeCompare(b.country ?? "")).map(row => row.country ?? ""),
       category_focus: SIGNAL_MENTION_CATEGORY_FOCUS_V1.filter(label => kept.category_focus[label] > 0), category_focus_asked: kept.focus_asked, current: kept.current };
   });

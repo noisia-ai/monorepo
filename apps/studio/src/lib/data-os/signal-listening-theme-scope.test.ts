@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { signalListeningHiddenTopicV1, signalListeningMapShownV1, signalListeningThemeScopeV1, signalReviewedTopicsBelowV1 } from "../../components/signal-v2/SignalListeningMap";
+import { signalListeningHiddenTopicV1, signalListeningLeftOutByPersonV1, signalListeningMapShownV1, signalListeningThemeScopeV1, signalReviewedTopicsBelowV1 } from "../../components/signal-v2/SignalListeningMap";
 import { listeningMapForReaderV1 } from "./signal-listening-api";
 
 const inside = { out_of_subject: null };
@@ -113,4 +113,28 @@ test("the map's own quality marks leave the server only for the team", async () 
   assert.ok((await readFile(new URL(`${root}/route.ts`, import.meta.url), "utf8")).includes("readsConsumerSignalV1(loaded.session.appUser)));"));
   assert.ok((await readFile(new URL(`${root}/mentions/route.ts`, import.meta.url), "utf8"))
     .includes(`if (level === "probable" && !readsConsumerSignalV1(loaded.session.appUser)) return topicResponse({ error: "listening_mentions_unavailable" }, 404);`));
+});
+
+test("the head of the map says how many topics a person left outside, and the reason is read beside the mark", async () => {
+  assert.equal(signalListeningLeftOutByPersonV1({ themes: [{ topics: [inside, person, loop] }, { topics: [person, person] }, { topics: [] }] }), 3);
+  assert.equal(signalListeningLeftOutByPersonV1({ themes: [{ topics: [inside, loop] }] }), 0);
+  assert.equal(signalListeningLeftOutByPersonV1({ themes: [] }), 0);
+  const source = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
+  // Nothing is said when nobody left anything outside.
+  assert.match(source, /\{leftOut \? ` \$\{t\("leftOutByPerson", \{ count: leftOut \}\)\}` : ""\}/u);
+  // The reason a person wrote is shown where the mark is, to who may correct the map; the loop's reading has none to show.
+  assert.match(source, /map\.can_edit && topic\.out_of_subject\.by === "person" && topic\.out_of_subject\.reason \? ` \(\$\{t\("scopeWhy", \{ reason: topic\.out_of_subject\.reason \}\)\}\)` : ""/u);
+  for (const locale of ["es-MX", "en-US"]) {
+    const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+    assert.match(messages.Listening.map.leftOutByPerson, /\{count, plural, one \{# .*\} other \{# .*\}\}/u);
+  }
+});
+
+test("a page read again with another country reads the map once, not once for the country and once for the refresh", async () => {
+  const source = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
+  // The reading that follows a change of what the map is read for also counts as the refresh that came with it.
+  assert.match(source, /const refreshed = useRef\(refreshKey\), latestRefresh = useRef\(refreshKey\);\n  latestRefresh\.current = refreshKey;/u);
+  assert.match(source, /setMap\(null\); setOpen\(null\); setSettled\(false\);\n    refreshed\.current = latestRefresh\.current;/u);
+  // The effect that reads for a new period, segment, country or relevance comes before the one that reads for a refresh.
+  assert.ok(source.indexOf("refreshed.current = latestRefresh.current;") < source.indexOf("if (refreshed.current === refreshKey) return;"));
 });

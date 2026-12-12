@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { signalMentionKeptConditionSqlV1, signalMentionKeptFilterJoinSqlV1 } from "./signal-mention-attributes-store";
-import { signalMentionAttributeFilterValuesV1, signalMentionsPopulationSqlV1, signalWorkspacePopulationSqlV1 } from "./signal-workspace-topics-serving";
+import { readFile } from "node:fs/promises";
+import { SIGNAL_WORKSPACE_BRAND_COUNTRIES_SQL_V1, signalBrandCountryCodesV1, signalMentionAttributeFilterValuesV1, signalMentionsPopulationSqlV1,
+  signalWorkspacePopulationSqlV1 } from "./signal-workspace-topics-serving";
 
 const map = "00000000-0000-4000-8000-000000000003";
 const flags = { imported: true, facet_enabled: false, search: false, segment: "all" as const, mass_labeling: true };
@@ -81,4 +83,22 @@ test("every statement of a page reads the same filtered population, with the par
   const legacy = signalWorkspacePopulationSqlV1(false, false, false, false, false, true, false, { segment: "all", attributes: condition } as never);
   assert.doesNotMatch(legacy, /signal_mass_labeling_root_attributes|attribute_country/u);
   assert.equal(legacy, signalWorkspacePopulationSqlV1(false, false, false, false, false, true, false, "all"));
+});
+
+test("the options of the filters carry the brand's own markets, read after the reader was checked and without a count", async () => {
+  assert.deepEqual(signalBrandCountryCodesV1(["mx", " BR ", "MX", "Mexico", "", null, 3, "cl"]), ["MX", "BR", "CL"]);
+  assert.deepEqual(signalBrandCountryCodesV1([]), []);
+  assert.deepEqual(signalBrandCountryCodesV1(null), []);
+  assert.deepEqual(signalBrandCountryCodesV1(undefined), []);
+  // One brand, the one of the workspace asked for: the statement names a single parameter and counts nothing.
+  assert.deepEqual(named(SIGNAL_WORKSPACE_BRAND_COUNTRIES_SQL_V1), [1]);
+  assert.match(SIGNAL_WORKSPACE_BRAND_COUNTRIES_SQL_V1, /JOIN brands brand ON brand\.id=workspace\.brand_id WHERE workspace\.id=\$1::uuid/u);
+  assert.doesNotMatch(SIGNAL_WORKSPACE_BRAND_COUNTRIES_SQL_V1, /count\(/iu);
+  const source = await readFile(new URL("./signal-workspace-topics-serving.ts", import.meta.url), "utf8");
+  const body = source.slice(source.indexOf("export async function loadSignalWorkspaceMentionAttributeOptionsV1"));
+  const checked = body.indexOf('if (!capabilities.can_view) return fail("workspace_topics_forbidden", 403);');
+  const read = body.indexOf("SIGNAL_WORKSPACE_BRAND_COUNTRIES_SQL_V1");
+  assert.ok(checked > 0 && read > checked, "the brand is read only for a reader who may see the workspace");
+  // A brand with nothing kept for its map still gets no control: the markets are read after that, not before.
+  assert.ok(read > body.indexOf("if (!kept) return null;"));
 });

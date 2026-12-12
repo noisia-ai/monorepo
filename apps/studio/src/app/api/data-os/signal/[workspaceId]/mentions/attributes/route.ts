@@ -17,6 +17,7 @@ export async function GET(_request: Request, context: { params: Promise<{ worksp
     return scoped.response;
   }
   try {
+    // The options carry the brand's own markets too: they are read with the rest, where the reader's right is checked.
     return topicResponse({ options: await loadSignalWorkspaceMentionAttributeOptionsV1({ database: pool, workspace_id: scoped.workspace.id,
       actor_user_id: scoped.session.appUser.id, imported_fallback: allowImportedSignalFallbackV1(scoped.workspace) }) });
   } catch (error) { return nativeMentionsErrorResponseV1(error); }
