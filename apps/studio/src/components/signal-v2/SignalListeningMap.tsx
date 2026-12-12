@@ -201,7 +201,7 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
         {map.can_edit && theme.theme_key !== null && themeScope(theme.topics) ? <>{" "}<button type="button" disabled={edit.busy}
           onClick={() => scope({ theme_key: theme.theme_key! }, themeScope(theme.topics) === "outside")}>
           {t(themeScope(theme.topics) === "outside" ? "themeOutside" : "themeInside")}</button></> : null}</caption>
-      <thead><tr><th>{t("topic")}</th><th>{t("scope")}</th><th>{t("mentions")}</th></tr></thead>
+      <thead><tr><th>{t("topic")}</th><th>{t("scope")}</th><th>{t("mentions")}</th>{map.can_edit ? <th>{t("rowScope")}</th> : null}</tr></thead>
       <tbody>{theme.topics.flatMap(topic => [<tr key={topic.topic_key}>
         <th scope="row" title={topic.definition[language]}>
           {/* Anyone who can see the map can open a topic and read its mentions. Only who may edit gets the corrections. */}
@@ -214,8 +214,13 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
           {/* For the team only: the loop found that the topic's own members do not fit its definition. */}
           {map.can_edit && topic.under_floor ? <small title={t("underFloorHelp", { yes: topic.under_floor.yes, judged: topic.under_floor.judged })}> · {t("underFloor")}</small> : null}</th>
         <td>{t(`domain.${topic.domain}`)}</td>
-        <td>{topic.mentions.toLocaleString()}{topic.probable_mentions ? <small title={t("probableHelp")}> · {t("probable", { count: topic.probable_mentions.toLocaleString() })}</small> : null}</td></tr>,
-      open === topic.topic_key ? <tr key={`${topic.topic_key}:edit`}><td colSpan={3} className="signal-v2-listening__edit">
+        <td>{topic.mentions.toLocaleString()}{topic.probable_mentions ? <small title={t("probableHelp")}> · {t("probable", { count: topic.probable_mentions.toLocaleString() })}</small> : null}</td>
+        {/* Leaving one topic out, or bringing it back, is done from its row: it used to be found only after opening the
+            topic. It is the same correction, with the reason written above, and it is undone with the same button. */}
+        {map.can_edit ? <td><button type="button" className="signal-v2-listening__row-scope" disabled={edit.busy}
+          title={t(topic.out_of_subject ? "topicInside" : "topicOutside")} onClick={() => scope({ topic_key: topic.topic_key }, !topic.out_of_subject)}>
+          {t(topic.out_of_subject ? "rowInside" : "rowOutside")}</button></td> : null}</tr>,
+      open === topic.topic_key ? <tr key={`${topic.topic_key}:edit`}><td colSpan={map.can_edit ? 4 : 3} className="signal-v2-listening__edit">
         <p className="signal-v2-listening__note">{topic.definition[language]}</p>
         {map.can_edit ? <><label>{t("destination")}<select value={destination} disabled={edit.busy} onChange={event => setDestination(event.target.value)}>
           <option value="">{t("choose")}</option>{others.map(choice => <option key={choice.key} value={choice.key}>{choice.name}</option>)}</select></label>
