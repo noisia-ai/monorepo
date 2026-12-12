@@ -379,3 +379,30 @@ test("nobody is asked for a slug: the name's is tried, and the next one when ano
   const second = await createOnboardingBrand(id, long, answering((slug, body) => asked.length === 1 ? refusal("duplicate_brand") : made(slug, body)));
   assert.ok(second.slug.length <= 80 && /[a-z0-9]-2$/u.test(second.slug) && !second.slug.includes("--"), second.slug);
 });
+
+test("a collision in the requested organization stops the real creation service and returns only a local link target", async t => {
+  process.env.DATABASE_URL ??= "postgresql://localhost/unused";
+  const { db, pool } = await import("../db");
+  const { onboardingDeps, onboardingResponse } = await import("./onboarding-api");
+  const person = { id: actor, userType: "noisia_internal", primaryRole: "noisia_admin", status: "active" } as Parameters<typeof onboardingDeps>[0];
+  const sheet = applyBrandOnboardingSheetChangesV1({}, "person", [
+    { key: "name", value: "Taller Nube" }, { key: "organization_name", value: "Grupo Ficticio" }
+  ], 1).sheet;
+  let attempts = 0, reads = 0;
+  const duplicate = Object.assign(new Error("synthetic conflict"), { code: "23505", constraint: "brands_slug_unique" });
+  t.mock.method(db, "transaction", async () => { attempts++; throw new Error("wrapped", { cause: duplicate }); });
+  t.mock.method(pool, "query", async (_text: string, values: unknown[]) => {
+    reads++;
+    assert.deepEqual(values, [actor, id, null, "grupo-ficticio", "taller-nube"]);
+    return { rows: [{ slug: "taller-nube" }] };
+  });
+  const response = await onboardingResponse(() => onboardingDeps(person).createBrand({ actor_user_id: actor, conversation_id: id, sheet }));
+  assert.equal(response.status, 409);
+  assert.deepEqual(await response.json(), { error: "brand_already_exists", existing_slug: "taller-nube" });
+  assert.deepEqual([attempts, reads], [1, 1]);
+  duplicate.constraint = "other_unique_constraint";
+  const unrelated = await onboardingResponse(() => onboardingDeps(person).createBrand({ actor_user_id: actor, conversation_id: id, sheet }));
+  assert.equal(unrelated.status, 409);
+  assert.deepEqual(await unrelated.json(), { error: "brand_creation_conflict" });
+  assert.deepEqual([attempts, reads], [2, 1]);
+});

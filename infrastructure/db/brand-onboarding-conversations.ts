@@ -340,3 +340,24 @@ export async function closeBrandOnboardingConversationV1(args: { database: Datab
        WHERE id=$1::uuid RETURNING ${COLUMNS}`, [row.id, args.outcome])).rows[0]!);
   });
 }
+
+/** Only the active author can follow a conflict in their open conversation.
+ * An absent organization and a slug outside it both return null. */
+export async function existingOnboardingBrandSlugV1(database: Queryable, args: {
+  actor_user_id: string; conversation_id: string; organization_id: string | null; organization_slug: string | null; slug: string;
+}): Promise<string | null> {
+  if (!UUID.test(args.actor_user_id) || !UUID.test(args.conversation_id)
+      || (args.organization_id !== null && !UUID.test(args.organization_id))
+      || (!args.organization_id && !args.organization_slug)) fail("onboarding_scope_invalid", 422);
+  const row = (await database.query<{ slug: string | null }>(
+    `SELECT b.slug
+       FROM brand_onboarding_conversations c
+       JOIN users u ON u.id=c.opened_by_user_id AND u.status='active' AND u.user_type='noisia_internal'
+         AND u.primary_role IN (${NOISIA_TEAM_ROLES_SQL_V1})
+       LEFT JOIN organizations o ON o.id=$3::uuid OR ($3::uuid IS NULL AND o.slug=$4)
+       LEFT JOIN brands b ON b.organization_id=o.id AND b.slug=$5
+      WHERE c.opened_by_user_id=$1::uuid AND c.id=$2::uuid AND c.status='open'`,
+    [args.actor_user_id, args.conversation_id, args.organization_id, args.organization_slug, args.slug])).rows[0];
+  if (!row) fail("onboarding_not_found", 404);
+  return row.slug;
+}
