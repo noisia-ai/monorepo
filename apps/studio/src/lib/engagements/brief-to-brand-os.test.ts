@@ -115,6 +115,10 @@ test("the agent is asked whether the subject is consumed or is a matter people t
   // It is proposed from a line of the brief, with its quote, like everything else; without one it is left out.
   assert.match(request.system, /Propose it only when a line of the brief shows which one it is, and quote that line/u);
   assert.match(request.system, /leave `stance` out: a brand is read as `consumption` unless someone says otherwise/u);
+  // The line quoted has to be the one that shows it: a line that is in the brief but only names the subject proves nothing.
+  assert.match(request.system, /quote that line: the line where people are seen supporting or opposing it, or buying, using or choosing it/u);
+  assert.match(request.system, /A line that only names the subject, its category or the scope of the work does not show it, even though it is in the brief; do not quote such a line for `stance`/u);
+  assert.match(request.system, /When no line shows it, leave `stance` out/u);
   const stance = request.tools[0]!.input_schema.properties.stance;
   assert.deepEqual(stance.properties.kind.enum, ["consumption", "position"]);
   assert.deepEqual(stance.required, ["kind", "source_field", "quote"]);

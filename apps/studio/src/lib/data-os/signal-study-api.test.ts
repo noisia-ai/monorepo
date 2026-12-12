@@ -57,11 +57,38 @@ test("choosing a brief fills what the brief already says, and never what the per
   const { readFile } = await import("node:fs/promises");
   const screen = await readFile(new URL("../../components/brands/Studies.tsx", import.meta.url), "utf8");
   // It reads the revision the study will start from, and says that it filled the form.
-  assert.match(screen, /const read = json\?\.data\?\.revisions\.find\(item => item\.revision === briefRevision\);/u);
-  assert.match(screen, /setForm\(current => studyFormFromBriefV1\(current, \{ title: json\.data!\.engagement\.title, answers: read\.answers \}\)\);/u);
-  assert.match(screen, /\{filledFrom && filledFrom === brief \? <p className="admin-drawer-form__hint" role="status">\{t\("form\.fromBrief"\)\}<\/p> : null\}/u);
+  assert.match(screen, /const read = engagement\?\.data\?\.revisions\.find\(item => item\.revision === briefRevision\);/u);
+  assert.match(screen, /setForm\(current => studyFormFromBriefV1\(current, from, brandCategory\)\);/u);
+  // The category is asked of the brand's labeling settings; if they cannot be read the brief's is the starting point.
+  assert.match(screen, /fetch\(`\/api\/data-os\/signal\/\$\{encodeURIComponent\(workspaceId\)\}\/labeling\/settings`, \{ cache: "no-store" \}\)\.then\(json\)\.catch\(\(\) => null\)/u);
+  assert.match(screen, /t\(filledFrom\.category === "brand" \? "form\.fromBriefBrandCategory" : filledFrom\.category === "brief" \? "form\.fromBriefOwnCategory" : "form\.fromBrief"\)/u);
   for (const locale of ["es-MX", "en-US"]) {
     const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
-    assert.equal(typeof messages.Studies.form.fromBrief, "string");
+    for (const key of ["fromBrief", "fromBriefBrandCategory", "fromBriefOwnCategory"]) assert.equal(typeof messages.Studies.form[key], "string", key);
+    // The form says which of the two the category is.
+    assert.notEqual(messages.Studies.form.fromBriefBrandCategory, messages.Studies.form.fromBriefOwnCategory);
   }
+});
+
+test("the category of a study is the one in the brand's labeling settings; the brief's only when the brand has none", async () => {
+  const { studyFormCategoryFromV1, studyFormFromBriefV1 } = await import("./signal-study-api");
+  const empty = { name: "", kind: "category" as const, subject: "", category: "", own_brand: "", competitors: "" };
+  const brief = { title: "Sparkling water", answers: { brand_subject: "Brand One", industry: "Drinks and refreshments" } };
+  // The cut of a study is made with the brand's category, so that is the one the form starts from.
+  assert.equal(studyFormFromBriefV1(empty, brief, "  Sparkling   water ").category, "Sparkling water");
+  assert.equal(studyFormCategoryFromV1(empty, brief, "Sparkling water"), "brand");
+  // A brand with no category yet, or settings that could not be read: the brief's, and the form says so.
+  for (const none of [null, undefined, "", "   "]) {
+    assert.equal(studyFormFromBriefV1(empty, brief, none).category, "Drinks and refreshments");
+    assert.equal(studyFormCategoryFromV1(empty, brief, none), "brief");
+  }
+  // Neither has one: nothing is filled and nothing is said about it.
+  assert.equal(studyFormFromBriefV1(empty, { title: "A", answers: {} }, null).category, "");
+  assert.equal(studyFormCategoryFromV1(empty, { answers: {} }, null), null);
+  // A category the person already wrote stays, and the form does not claim to have filled it.
+  const written = { ...empty, category: "Soft drinks" };
+  assert.equal(studyFormFromBriefV1(written, brief, "Sparkling water").category, "Soft drinks");
+  assert.equal(studyFormCategoryFromV1(written, brief, "Sparkling water"), null);
+  // The rest of the form is filled the same with or without the brand's category.
+  assert.equal(studyFormFromBriefV1(empty, brief, "Sparkling water").subject, "Brand One");
 });

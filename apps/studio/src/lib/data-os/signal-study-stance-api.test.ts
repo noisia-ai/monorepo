@@ -49,5 +49,7 @@ test("the control sits beside the category, says who set it, and both languages 
     // The brief panel names the two kinds with the same words as the settings.
     assert.deepEqual(messages.Engagements.proposal.stanceKind, messages.StudyStance.kind);
     for (const key of ["stance", "stanceHelp", "stanceApplied", "stanceKept", "stanceError"]) assert.equal(typeof messages.Engagements.proposal[key], "string", key);
+    // The panel says, before anything is paid for, that the agent also proposes how the subject is talked about.
+    assert.match(messages.Engagements.proposal.subtitle, locale === "es-MX" ? /cómo se habla del tema/u : /how people talk about the subject/u);
   }
 });
