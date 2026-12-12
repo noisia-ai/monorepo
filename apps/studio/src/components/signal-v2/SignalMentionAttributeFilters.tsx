@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { SIGNAL_FOCUS_CHOICES_V1, signalAttributeFilterShownV1, signalMentionCountryGroupsV1 } from "./signal-mention-attribute-choice";
+import { SIGNAL_FOCUS_CHOICES_V1, signalAttributeFilterShownV1, signalFocusNoteKeyV1, signalMentionCountryGroupsV1 } from "./signal-mention-attribute-choice";
 
 type Options = { countries: string[]; category_focus_asked: boolean; current: boolean; brand_countries?: string[] };
 
@@ -56,6 +56,6 @@ export function SignalMentionAttributeFilters({ workspaceId, country, focus, dis
         {SIGNAL_FOCUS_CHOICES_V1.map(value => <option key={value} value={value}>{t(`focus.${value}`)}</option>)}
       </select></label>
     {shown.applying ? <small role="status">{t("applying")}</small> : null}
-    {options ? <small role="note">{t(!options.category_focus_asked ? "focusNotAsked" : !options.current ? "behind" : "focusDefaultHelp")}</small> : null}
+    {options ? <small role="note">{t(signalFocusNoteKeyV1(options, shown.focus))}</small> : null}
   </div>;
 }
