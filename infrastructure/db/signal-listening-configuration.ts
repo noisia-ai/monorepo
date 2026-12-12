@@ -440,20 +440,23 @@ export async function readSignalListeningQuestionMetricsV1(access: Access & { qu
       WHERE answer.workspace_id=$1 AND answer.question_id=$3 AND answer.choice IS NOT NULL
         ${consumerOnly ? `AND answer.root_id IN (${consumerRootsSql(4)})` : ""})`;
     const args = [access.workspace_id, target.map_id, id, ...(consumerOnly ? cutArgs : [])];
-    const distribution = (await client.query<{ option: string; roots: number }>(
-      `WITH ${current} SELECT choice option,count(*)::int roots FROM current GROUP BY 1 ORDER BY 2 DESC,1`, args)).rows;
-    const by_topic = (await client.query<{ topic_key: string; option: string; roots: number }>(`WITH ${current}
+    // One statement: the answers the question covers today are read once and counted three ways. They were read three
+    // times, once for each count, and on a large brand each reading is most of the wait.
+    const read = (await client.query<Pick<SignalListeningQuestionMetricsV1, "distribution" | "by_topic" | "trend">>(`WITH ${current}
+      , distribution AS (SELECT choice option,count(*)::int roots FROM current GROUP BY 1)
       , crossed AS MATERIALIZED (SELECT membership.concept_key topic_key,current.choice option,count(*)::int roots FROM current
         JOIN signal_mass_labeling_memberships_v1 membership ON membership.workspace_id=$1 AND membership.map_id=$2
           AND membership.root_id=current.root_id AND membership.belongs GROUP BY 1,2)
       -- Whole topics are kept or dropped, so the shares within a topic stay correct.
-      SELECT crossed.topic_key,crossed.option,crossed.roots FROM crossed
-      JOIN (SELECT topic_key FROM crossed GROUP BY 1 ORDER BY sum(roots) DESC,1 LIMIT 15) top USING(topic_key)
-      ORDER BY 3 DESC,1,2`, args)).rows;
-    const trend = (await client.query<{ period: string; option: string; roots: number }>(`WITH ${current}
-      SELECT to_char(date_trunc('month',mention.published_at),'YYYY-MM') period,current.choice option,count(*)::int roots FROM current
-      JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=current.root_id
-      WHERE mention.published_at IS NOT NULL GROUP BY 1,2 ORDER BY 1,2`, args)).rows;
+      , by_topic AS (SELECT crossed.topic_key,crossed.option,crossed.roots FROM crossed
+        JOIN (SELECT topic_key FROM crossed GROUP BY 1 ORDER BY sum(roots) DESC,1 LIMIT 15) top USING(topic_key))
+      , trend AS (SELECT to_char(date_trunc('month',mention.published_at),'YYYY-MM') period,current.choice option,count(*)::int roots FROM current
+        JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=current.root_id
+        WHERE mention.published_at IS NOT NULL GROUP BY 1,2)
+      SELECT (SELECT COALESCE(jsonb_agg(jsonb_build_object('option',option,'roots',roots) ORDER BY roots DESC,option),'[]'::jsonb) FROM distribution) distribution,
+        (SELECT COALESCE(jsonb_agg(jsonb_build_object('topic_key',topic_key,'option',option,'roots',roots) ORDER BY roots DESC,topic_key,option),'[]'::jsonb) FROM by_topic) by_topic,
+        (SELECT COALESCE(jsonb_agg(jsonb_build_object('period',period,'option',option,'roots',roots) ORDER BY period,option),'[]'::jsonb) FROM trend) trend`, args)).rows[0]!;
+    const { distribution, by_topic, trend } = read;
     return { ...empty, answered: distribution.reduce((sum, row) => sum + row.roots, 0), distribution, by_topic, trend };
   });
 }
