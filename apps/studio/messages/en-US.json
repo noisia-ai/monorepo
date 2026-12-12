@@ -6286,7 +6286,7 @@
         "identity": "Identity",
         "context": "Context"
       },
-      "empty": "—",
+      "empty": "Not filled",
       "inCard": "In the card",
       "yes": "Yes",
       "no": "No",
@@ -6318,6 +6318,160 @@
       "brand_validation_error": "Some values need correcting before the brand can be created.",
       "brand_forbidden": "You are not allowed to create brands.",
       "onboarding_brand_missing": "The brand has not been created yet."
+    }
+  },
+  "UiSystem": {
+    "title": "Noisia interface system",
+    "intro": "Every piece of the interface, once. A screen brings its layout and takes its pieces from here, so changing one changes it everywhere.",
+    "choices": {
+      "title": "To choose",
+      "intro": "The same sample under two sets of values. The first of each pair is the recommended one and the one in use for now.",
+      "recommended": "Recommended",
+      "radius": {
+        "question": "How round",
+        "site": "As the website: 12, 16 and 24",
+        "shopify": "As Shopify: 8, 12 and 16"
+      },
+      "button": {
+        "question": "The main button",
+        "pill": "A pill, as the website",
+        "rounded": "Rounded like a field"
+      },
+      "background": {
+        "question": "The work background",
+        "soft": "Very soft grey with white sheets",
+        "white": "All white, as the website"
+      },
+      "typeface": {
+        "question": "The typeface",
+        "google": "Google Sans, the website's",
+        "product": "Product Sans, the product's today"
+      }
+    },
+    "sample": {
+      "title": "Who the brand is",
+      "description": "Its name and its markets.",
+      "field": "Brand",
+      "optional": "Competitors",
+      "tag": "Call",
+      "primary": "Create brand",
+      "secondary": "Cancel"
+    },
+    "pieces": {
+      "button": {
+        "name": "Button",
+        "use": "An action. One primary per view; quiet inside a row; danger when it removes or stops something."
+      },
+      "iconButton": {
+        "name": "Icon button",
+        "use": "An action shown as an icon alone, always with a name for whoever cannot see it."
+      },
+      "field": {
+        "name": "Field and text",
+        "use": "Every control sits in a field: its label, its help or its error. An error replaces the help."
+      },
+      "textArea": {
+        "name": "Long text",
+        "use": "Several lines."
+      },
+      "switch": {
+        "name": "Switch",
+        "use": "On or off, with its name as one piece."
+      },
+      "addChip": {
+        "name": "“+” chip",
+        "use": "An optional field, offered without showing it. Tap one to open its field."
+      },
+      "tag": {
+        "name": "Tag",
+        "use": "A state, or where a value came from. With evidence behind it, a tap opens it."
+      },
+      "sheet": {
+        "name": "Sheet, section and properties",
+        "use": "One white surface with sections separated by a hairline. Properties are name and value, changed in place."
+      },
+      "tabs": {
+        "name": "Tabs",
+        "use": "Panels a person switches between. On a phone they can float at the bottom."
+      },
+      "message": {
+        "name": "Message",
+        "use": "What the agent or the person said."
+      },
+      "step": {
+        "name": "Step",
+        "use": "Something being done, and how it ended."
+      },
+      "notice": {
+        "name": "Notice",
+        "use": "Something a person should know."
+      },
+      "layout": {
+        "name": "Layout",
+        "use": "How a screen places its pieces: a stack, a form grid, and two panels that become one at a time on a phone. A screen writes no CSS of its own."
+      },
+      "icon": {
+        "name": "Icon",
+        "use": "Asked for by what it means, so the set it is drawn from changes in one place."
+      }
+    },
+    "demo": {
+      "save": "Save",
+      "saving": "Saving",
+      "cancel": "Cancel",
+      "skip": "Skip",
+      "remove": "Remove",
+      "add": "Add",
+      "open": "Open",
+      "send": "Send card",
+      "edit": "Edit",
+      "close": "Close",
+      "attach": "Attach a file",
+      "brand": "Brand",
+      "brandPlaceholder": "The name people use",
+      "handle": "Handle",
+      "handleHint": "Without the at sign.",
+      "slug": "Slug",
+      "slugError": "Only lowercase letters, numbers and hyphens.",
+      "organization": "Organization",
+      "notes": "Notes",
+      "notesPlaceholder": "What it sells, what it promises, known frictions",
+      "share": "Shared with the client",
+      "paused": "Paused",
+      "competitors": "Competitors",
+      "competitorsPlaceholder": "One per line",
+      "aliases": "Other names",
+      "you": "You",
+      "call": "Call",
+      "quote": "“We sell in Mexico and Colombia.”",
+      "barrier": "Barrier",
+      "positive": "Positive",
+      "pending": "Pending",
+      "sheet": "Brand sheet",
+      "identity": "Identity",
+      "identityDescription": "Who the brand is.",
+      "context": "Context",
+      "markets": "Markets",
+      "industry": "Industry",
+      "empty": "Not filled",
+      "panels": "Conversation and sheet",
+      "conversation": "Conversation",
+      "agentSays": "I read the call. Three answers are missing; the first is the period.",
+      "personSays": "Six months, and add one competitor.",
+      "reading": "Reading the call",
+      "estimate": "About USD 0.12",
+      "note1": "Text extracted, 42 pages",
+      "note2": "Looking for the brand’s data",
+      "created": "Brand created: Synthetic Fryers",
+      "cost": "It cost USD 0.09 and took 48 seconds",
+      "failed": "The call could not be read",
+      "retry": "Try again",
+      "pausedStep": "Paused at its ceiling",
+      "continue": "Continue",
+      "info": "The brand’s context is being prepared.",
+      "success": "The brief was saved.",
+      "warning": "Two answers are still missing.",
+      "error": "The connection dropped. Nothing was lost; try again."
     }
   }
 }

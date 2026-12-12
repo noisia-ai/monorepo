@@ -33,7 +33,7 @@ test("a kept row is served only for the same map, segment, kind of brand, rule a
   const load = source.slice(source.indexOf("export async function loadSignalWorkspaceTopicsOverviewV1(args: Args, options"));
   const checked = load.indexOf("const ctx = await context(client, args);"), kept = load.indexOf("await keptMonitoring(client, args, ctx) ?? monitoringWithin(client, args, ctx)");
   assert.ok(checked > 0 && kept > checked);
-  assert.match(load.slice(checked, kept), /if \(options\?\.surface !== "monitoring"\) return overview\(client, args, ctx\);/u);
+  assert.match(load.slice(checked, kept), /if \(options\?\.surface !== "monitoring"\) return topicsWithin\(client, args, ctx\);/u);
   // The only caller that reads the context without a reader is the step that keeps the row.
   assert.equal((source.match(/"none_the_server_itself"\)/gu) ?? []).length, 1);
   assert.match(source, /const ctx = await context\(client, reader, "none_the_server_itself"\);/u);
