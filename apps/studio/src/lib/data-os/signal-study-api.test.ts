@@ -245,7 +245,9 @@ test("client studies contain only completed deliverables and no processing detai
   const result = finishedStudiesForClient([row, { ...row, status: "running" }, { ...row, status: "failed" }]);
   assert.equal(result.studies.length, 1);
   assert.deepEqual(result.studies[0]?.output?.motives.map(item => [item.motive_key, item.lean]), [["other", "trigger"], ["ease", "trigger"]]);
-  assert.doesNotMatch(JSON.stringify(result), /private|mentions|micro_usd|prompt|root_id|error_code|cut/);
+  // A stored output cannot prove current text and mention-list permissions for any of its excerpts.
+  assert.deepEqual(result.studies[0]?.output?.motives[0]?.verbatims, []);
+  assert.doesNotMatch(JSON.stringify(result), /example\.test|private|mentions|micro_usd|prompt|root_id|error_code|cut/);
   assert.deepEqual(finishedStudiesForClient([{ ...row, output: null }]), {
     studies: [{ id: row.id, name: row.name, status: row.status, completed_at: null, output: null }]
   });

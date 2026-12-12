@@ -156,9 +156,6 @@ const clientOutput = z.object({
   motives: z.array(z.object({
     motive_key: z.string(), layer: z.string(), permission: z.string(),
     wording: z.object({ en: wordingForClient, es: wordingForClient }),
-    verbatims: z.array(z.object({
-      quote: z.string(), url: z.string(), platform: z.string().nullable(), published_at: z.string().nullable()
-    })),
     mentions: z.number(), mentions_with_trigger_signal: z.number(), mentions_with_barrier_signal: z.number()
   }))
 });
@@ -170,8 +167,10 @@ export function finishedStudiesForClient(rows: readonly {
   return { studies: rows.filter(row => row.status === "completed").map(({ id, name, status, completed_at, output }) => {
     const parsed = clientOutput.safeParse(output);
     const motives = parsed.success ? parsed.data.motives.sort((a, b) => b.mentions - a.mentions)
-      .map(({ motive_key, layer, permission, wording, verbatims, mentions_with_trigger_signal: triggers, mentions_with_barrier_signal: barriers }) => ({
-        motive_key, layer, permission, wording, verbatims,
+      .map(({ motive_key, layer, permission, wording, mentions_with_trigger_signal: triggers, mentions_with_barrier_signal: barriers }) => ({
+        motive_key, layer, permission, wording,
+        // Stored excerpts have no source IDs to recheck current display rights. Keep them internal.
+        verbatims: [],
         lean: triggers > barriers ? "trigger" : barriers > triggers ? "barrier" : null
       })) : null;
     return { id, name, status, completed_at, output: motives ? { motives } : null };
