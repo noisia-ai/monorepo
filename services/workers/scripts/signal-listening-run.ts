@@ -34,6 +34,7 @@
  *   map-extend --workspace <uuid> --actor <uuid>                          after a new load, extend the map the brand listens on to today's corpus: same topics, old mentions kept as they are, new ones added
  *   map-add-load --workspace <uuid> --actor <uuid> [--key <text>] [--cap-usd <n>]   the same, and its new mentions are sent to be classified; the extended map becomes the brand's when that finishes
  *   map-status --workspace <uuid> --actor <uuid>                          the latest map, its classification, the map the brand is served from, and what a load not yet added would bring
+ *   monitoring-keep --workspace <uuid> [--segment <name>]                keep the default view of the Monitoring page of the brand's served map (without --segment: its four segments)
  *   map-attributes --workspace <uuid> [--map <uuid>]                     keep the country and the label of every mention of a map (without --map: of the brand's served maps that are behind)
  *   map-attributes-status --workspace <uuid> --map <uuid>               what is kept for a map: counts by country and label, when it was written, whether it is up to date
  *   carry-answers --workspace <uuid> --actor <uuid> --from-map <uuid>     hand over to the map the brand listens on today the answers its mentions have on an earlier map, where their text is the same
@@ -52,7 +53,7 @@ import {
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
-  activateSignalCategoryFocusV1, getSignalStudyStanceV1, setSignalStudyStanceV1, requestSignalPositionDirectionV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
+  activateSignalCategoryFocusV1, refreshSignalWorkspaceMonitoringAggregateV1, SIGNAL_MONITORING_SEGMENTS_V1, type SignalMonitoringSegmentV1, getSignalStudyStanceV1, setSignalStudyStanceV1, requestSignalPositionDirectionV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
 } from "@noisia/db";
 import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_13, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11, SIGNAL_STUDY_TB_TEMPLATE_V3_12 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
@@ -61,6 +62,7 @@ import { createListeningRawStoreV1, processSignalListeningRunV1, readListeningJe
 import { createSonnetListeningReviewerV1, stepSignalListeningCycleV1 } from "../src/workers/signal-listening-cycle-job";
 import { createSonnetJsonAgentV1 } from "../src/providers/sonnet-json-agent";
 import { stepSignalStudyV1 } from "../src/workers/signal-study-job";
+import { signalMonitoringTimezoneV1 } from "../src/workers/signal-monitoring-aggregates-job";
 
 const [mode, ...rest] = process.argv.slice(2);
 const flag = (name: string) => { const index = rest.indexOf(`--${name}`); return index >= 0 ? rest[index + 1] : undefined; };
@@ -304,6 +306,15 @@ try {
       if (!behind) break;
       done.push(behind.map_id);
       if (behind.workspace_id === workspace_id) console.log(JSON.stringify(await refreshSignalMentionAttributesV1({ database: pool, ...behind })));
+    }
+  } else if (mode === "monitoring-keep") {
+    // The default view of the Monitoring page, kept for the brand's served map. The worker does this by itself when
+    // what the page is computed from changes; this is the same step by hand. Without --segment: the four of them.
+    const workspace_id = required("workspace"), one = flag("segment");
+    const timezone = signalMonitoringTimezoneV1((await pool.query<{ timezone: string | null }>("SELECT timezone FROM signal_workspaces WHERE id=$1", [workspace_id])).rows[0]?.timezone);
+    for (const conversation_segment of one ? [one as SignalMonitoringSegmentV1] : SIGNAL_MONITORING_SEGMENTS_V1) {
+      const started = Date.now();
+      console.log(JSON.stringify({ ...await refreshSignalWorkspaceMonitoringAggregateV1({ database: pool, workspace_id, conversation_segment, timezone }), ms: Date.now() - started }));
     }
   } else if (mode === "map-attributes-status") {
     console.log(JSON.stringify(await loadSignalMentionAttributeStateV1(pool, { workspace_id: required("workspace"), map_id: required("map") })));

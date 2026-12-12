@@ -45,3 +45,18 @@ test("before the tables exist the worker does nothing", async () => {
   await settle(); await drainer.close();
   assert.equal(asked, 0);
 });
+
+test("the worker says when it is reading a whole map, and only then", async () => {
+  let release: () => void = () => undefined; const seen: boolean[] = [];
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const queue = [map(1)];
+  const drainer = startSignalMentionAttributesDrainerV1({ database: database(true), interval_ms: 60_000,
+    find: async () => { seen.push(drainer?.refreshing() ?? false); return queue.shift() ?? null; },
+    refresh: async args => { seen.push(drainer.refreshing()); await held; return done(args.map_id); } });
+  await settle();
+  assert.equal(drainer.refreshing(), true);
+  release(); await settle(); await drainer.close();
+  assert.equal(drainer.refreshing(), false);
+  // Looking for a map that is behind is not reading one.
+  assert.deepEqual(seen, [false, true, false]);
+});

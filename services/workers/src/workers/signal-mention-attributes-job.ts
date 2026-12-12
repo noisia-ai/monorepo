@@ -15,7 +15,7 @@ export const SIGNAL_MENTION_ATTRIBUTES_TURN_V1 = 3;
 export function startSignalMentionAttributesDrainerV1(options: {
   database?: Parameters<typeof refreshSignalMentionAttributesV1>[0]["database"]; interval_ms?: number; now?: () => number;
   find?: typeof findSignalMentionAttributesBehindV1; refresh?: typeof refreshSignalMentionAttributesV1 } = {}) {
-  let active: Promise<void> | undefined;
+  let active: Promise<void> | undefined, refreshing = false;
   const failed = new Map<string, number>(), now = options.now ?? Date.now;
   const tick = async () => {
     const database = options.database ?? (await import("../db/client")).pool;
@@ -25,12 +25,13 @@ export function startSignalMentionAttributesDrainerV1(options: {
       const behind = await (options.find ?? findSignalMentionAttributesBehindV1)(database, [...failed.keys()]);
       if (!behind) return;
       try {
+        refreshing = true;
         const written = await (options.refresh ?? refreshSignalMentionAttributesV1)({ database, ...behind });
         console.log(`[mention-attributes] map ${behind.map_id}: ${written.mentions} mentions, ${written.written} written`);
       } catch {
         failed.set(behind.map_id, now());
         console.warn(`[mention-attributes] map ${behind.map_id} could not be refreshed`);
-      }
+      } finally { refreshing = false; }
     }
   };
   const start = () => {
@@ -39,5 +40,7 @@ export function startSignalMentionAttributesDrainerV1(options: {
   const timer = setInterval(start, options.interval_ms ?? 60_000);
   timer.unref?.();
   start();
-  return { async close() { clearInterval(timer); if (active) await active; } };
+  return { async close() { clearInterval(timer); if (active) await active; },
+    /** Whether a map is being read whole right now. Another heavy read of the same worker can wait for it. */
+    refreshing: () => refreshing };
 }

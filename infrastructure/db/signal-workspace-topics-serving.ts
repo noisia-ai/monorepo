@@ -9,7 +9,7 @@ import {signalDiscoveryProjectionContextCurrentV1} from "./signal-workspace-disc
 import { inspectFacetContextChangeV1 } from "./signal-mention-facets";
 import { createHash } from "node:crypto";
 import { SIGNAL_MENTION_CATEGORY_FOCUS_V1, type SignalMentionCategoryFocusV1 } from "./signal-mention-attributes";
-import { loadSignalMentionAttributeStateV1, signalMentionKeptConditionSqlV1 } from "./signal-mention-attributes-store";
+import { loadSignalMentionAttributeStateV1, signalMentionKeptConditionSqlV1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1 } from "./signal-mention-attributes-store";
 import { compileSignalPositionListeningV1, rankSignalLexiconEvidenceV1, signalStudyPositionDirectionSqlV1, SIGNAL_POSITION_DIRECTION_V1 } from "@noisia/query-engine";
 import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import type { Pool, PoolClient } from "pg";
@@ -332,9 +332,13 @@ async function membershipContext(client: PoolClient, args: Args, filters: CivilF
     ...(base.generation || base.imported ? {} : {imported:{receipt_digest:hash({revision:state?.input_revision,selections:concepts.map(r=>r.selection_digest)}),input_revision:state?.input_revision??null}}),
     concept_membership:true,membership_concept_keys:keys,membership_run_id:state?.run_id??null,membership_state_digest:hash({membershipState,context:change.digest})};
 }
-async function context(client: PoolClient, args: Args): Promise<Context> {
-  const capabilities = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client, ...args });
-  if (!capabilities.can_view || args.include_unselected && !capabilities.can_edit_topics) return fail("workspace_topics_forbidden", 403);
+async function context(client: PoolClient, args: Args, reader: "checked_here" | "none_the_server_itself" = "checked_here"): Promise<Context> {
+  // The server keeping the default view of Monitoring has no reader: what it writes is only ever served through this
+  // same function, to a reader checked here.
+  if (reader === "checked_here") {
+    const capabilities = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client, ...args });
+    if (!capabilities.can_view || args.include_unselected && !capabilities.can_edit_topics) return fail("workspace_topics_forbidden", 403);
+  }
   const filters: CivilFilters = { date_from: parseDate(args.date_from), date_to: parseDate(args.date_to), timezone: parseTimezone(args.timezone) };
   if (filters.date_from && filters.date_to && filters.date_from > filters.date_to) return fail("workspace_topics_date_invalid", 422);
   const mass = await signalWorkspaceFeatureEnabledV1({queryable:client,workspace_id:args.workspace_id,feature:"mass_labeling"})
@@ -867,9 +871,15 @@ export const signalWorkspacePopulationSqlV1 = populationSql;
  * How a brand of position is read, or null for a brand of consumers. The two questions are the ones the pass of
  * position asks with the brand's category today: after a change of category they are other questions, with no answers
  * yet, and the screens say so instead of showing answers about another category.
+ *
+ * A brand of position that has no category yet is still a brand of position: its two questions cannot be written, so
+ * none has an answer, and its screens show every mention as unresolved. It is never read as a brand of consumers for
+ * lack of a category: the first version did, and a view kept for a brand of consumers went on being served after the
+ * brand was marked (found by the test on the migrated schema, whose brand has no category at that point).
  */
 async function positionRead(client: PoolClient, workspace_id: string, category: string): Promise<Context["mass_position"] | null> {
-  if ((await readSignalStudyStanceV1(client, workspace_id)).stance_kind !== "position" || !category.trim()) return null;
+  if ((await readSignalStudyStanceV1(client, workspace_id)).stance_kind !== "position") return null;
+  if (!category.trim()) return { support: 0, opposition: 0, line: SIGNAL_POSITION_DIRECTION_V1.line };
   const asked = compileSignalPositionListeningV1("jev-1.13.0", category);
   const ids = new Map((await client.query<{ id: string; question_digest: string }>(`SELECT id::text,question_digest FROM signal_listening_questions
     WHERE workspace_id=$1 AND question_digest=ANY($2::text[])`, [workspace_id, [asked.support.question_digest, asked.opposition.question_digest]])).rows
@@ -908,12 +918,15 @@ function massScopeDigest(args: Args, ctx: Context, rights: string) {
     // Only a brand of position adds to it: the scope of a brand of consumers is the one it was.
     ...(ctx.mass_position ? { mass_position: ctx.mass_position } : {}) });
 }
-async function massEvidenceScope(client: PoolClient, args: Args, ctx: Context) {
-  const rights=(await client.query<{digest:string}>(`${populationSql(true)}
+/** The digest of the sources a reader may see today, as every count of a map carries it. */
+async function rightsDigest(client: PoolClient, args: Args, ctx: Context): Promise<string> {
+  return (await client.query<{digest:string}>(`${populationSql(true)}
     SELECT 'sha256:'||encode(sha256(convert_to(COALESCE(string_agg(
       jsonb_build_array(id,data_source_id,metrics,evidence)::text,'' ORDER BY id),''),'UTF8')),'hex') digest
     FROM authorized_imports`,populationParams(args,ctx))).rows[0]!.digest;
-  return {scope_digest:massScopeDigest(args,ctx,rights)};
+}
+async function massEvidenceScope(client: PoolClient, args: Args, ctx: Context) {
+  return {scope_digest:massScopeDigest(args,ctx,await rightsDigest(client,args,ctx))};
 }
 type Aggregate = { monitoring?: Omit<SignalWorkspaceMonitoringV1, "scope_digest" | "population" | "limitations">; population_segments?: SignalWorkspaceTopicsOverviewV1["population_segments"];
   consumer_indicators?: SignalWorkspaceTopicsOverviewV1["consumer_indicators"]; denominator: number; processed: number; assigned_unique: number; abstained: number; noise: number; unresolved: number;
@@ -1056,7 +1069,10 @@ export async function loadSignalWorkspaceTopicsOverviewV1(args: Args, options?: 
   return transaction(args.database, async client => {
     const ctx = await context(client, args);
     if (!ctx.native) return null;
-    return options?.surface === "monitoring" ? monitoringWithin(client, args, ctx) : overview(client, args, ctx);
+    if (options?.surface !== "monitoring") return overview(client, args, ctx);
+    // The default view of the page is kept. It is served only when it was computed from exactly what the page would be
+    // computed from now, for the sources this reader may see; anything else is computed as before.
+    return await keptMonitoring(client, args, ctx) ?? monitoringWithin(client, args, ctx);
   });
 }
 
@@ -1146,6 +1162,137 @@ export async function loadSignalWorkspaceMonitoringOverviewWithClientV1(
   return ctx.native ? monitoringWithin(client, access, ctx) : null;
 }
 
+/** The contract of what is kept of the Monitoring page. Another way of keeping it is another contract: rows of this one are then never served. */
+export const SIGNAL_MONITORING_STORED_CONTRACT_V1 = "signal-workspace-monitoring-stored-v1";
+export const SIGNAL_MONITORING_SEGMENTS_V1 = ["conversation", "all", "advertising", "hashtags"] as const;
+export type SignalMonitoringSegmentV1 = typeof SIGNAL_MONITORING_SEGMENTS_V1[number];
+/** The kind of brand and the rule its trigger and barrier counts are read with. A kept row says both, and a row of
+ * another kind or another rule is never served. */
+export function signalMonitoringDirectionRuleV1(position: { line: number } | null | undefined): { stance_kind: "consumption" | "position"; direction_rule: string } {
+  return position ? { stance_kind: "position", direction_rule: `${SIGNAL_POSITION_DIRECTION_V1.contract_version}@${position.line}` }
+    : { stance_kind: "consumption", direction_rule: "mass-trigger-barrier@0.7" };
+}
+/**
+ * Whether a request is the default view of the Monitoring page of a brand served from a map: no period, no country,
+ * the labels the page shows when nobody chose (`about` and `undetermined`) and only the selected topics. The segment and
+ * the time zone are part of what a kept row was computed for, so they are compared there.
+ */
+function monitoringDefaultView(args: Pick<Args, "include_unselected">, ctx: Context): boolean {
+  const filters = ctx.filters;
+  return Boolean(ctx.mass_labeling) && !args.include_unselected && filters.date_from === null && filters.date_to === null && filters.countries === undefined
+    && JSON.stringify(filters.category_focus ?? null) === JSON.stringify([...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1].sort());
+}
+/**
+ * Everything the default view is computed from, as two digests and the kind of brand. `rights` is what the reader may
+ * see today (the same for every reader of the brand: it comes from the sources, their licences and their retention).
+ * `key` is the rest: the map and its state, the topics shown and their selection, the brand's settings, the filters, the
+ * labels kept per mention, how trigger and barrier are read and, for a brand of position, the answers there are to its
+ * two questions (so a pass that is writing them, or a study that asked them, leaves a kept row behind).
+ */
+async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
+  const map = ctx.mass_labeling!, rights = await rightsDigest(client, args, ctx), rule = signalMonitoringDirectionRuleV1(ctx.mass_position);
+  const attributes = (await client.query<{ sources_digest: string; refreshed_at: string }>(
+    "SELECT sources_digest,refreshed_at::text refreshed_at FROM signal_mass_labeling_attribute_states WHERE map_id=$1::uuid", [map.id])).rows[0] ?? null;
+  const asked = ctx.mass_position ? [ctx.mass_position.support, ctx.mass_position.opposition].filter(id => id > 0) : [];
+  const position_answers = asked.length ? (await client.query<{ answers: number; last: string | null }>(
+    "SELECT count(*)::int answers,max(created_at)::text last FROM signal_listening_answers WHERE workspace_id=$1::uuid AND question_id=ANY($2::bigint[])", [args.workspace_id, asked])).rows[0]! : null;
+  const key = hash({ contract_version: SIGNAL_MONITORING_STORED_CONTRACT_V1, workspace: args.workspace_id, map: [map.id, map.map_digest, map.input_revision],
+    current: ctx.is_current, new_data_pending: Boolean(ctx.new_data_pending), processing: ctx.is_processing, selection: ctx.selection, imported: ctx.imported,
+    mass_r13_state: ctx.mass_r13_state, mass_study_policy: ctx.mass_study_policy, topics: displayedTopics(ctx), filters: ctx.filters,
+    membership_state: ctx.membership_state_digest, membership_run: ctx.membership_run_id,
+    direction: { ...rule, position: ctx.mass_position ?? null, product: Boolean(ctx.mass_product), category_current: Boolean(ctx.mass_consumer_category_current) },
+    attributes, position_answers });
+  return { map_id: map.id, key, rights, ...rule };
+}
+/** A kept answer with what belongs to one reader put back: the digest of their scope, in the two places that carry it. */
+function monitoringForReader(payload: SignalWorkspaceOverviewV1, scope_digest: string): SignalWorkspaceOverviewV1 {
+  const kept = payload as SignalWorkspaceTopicsOverviewV1;
+  return { ...kept, scope_digest, ...(kept.monitoring ? { monitoring: { ...kept.monitoring, scope_digest } } : {}) };
+}
+/** The kept default view, for a reader `context` already checked, when it is exactly what would be computed now. Null otherwise. */
+async function keptMonitoring(client: PoolClient, args: Args, ctx: Context): Promise<SignalWorkspaceOverviewV1 | null> {
+  if (!monitoringDefaultView(args, ctx)) return null;
+  // Before the table exists there is nothing kept: the page is computed.
+  if (!(await client.query<{ ready: boolean }>("SELECT to_regclass('signal_workspace_monitoring_aggregates') IS NOT NULL ready")).rows[0]?.ready) return null;
+  const state = await monitoringState(client, args, ctx);
+  const row = (await client.query<{ payload: SignalWorkspaceOverviewV1 }>(`SELECT payload FROM signal_workspace_monitoring_aggregates
+    WHERE map_id=$1::uuid AND conversation_segment=$2 AND workspace_id=$3::uuid AND stance_kind=$4 AND direction_rule=$5 AND state_key=$6 AND rights_digest=$7`,
+    [state.map_id, ctx.filters.conversation_segment ?? "all", args.workspace_id, state.stance_kind, state.direction_rule, state.key, state.rights])).rows[0];
+  return row ? monitoringForReader(row.payload, massScopeDigest(args, ctx, state.rights)) : null;
+}
+/** The reader of a kept view while it is computed: nobody. The digest of a scope is never kept, so no id of a person is. */
+const NO_READER = "00000000-0000-0000-0000-000000000000";
+export const SIGNAL_MONITORING_AGGREGATE_WRITE_SQL_V1 = `INSERT INTO signal_workspace_monitoring_aggregates AS kept
+    (workspace_id,map_id,conversation_segment,stance_kind,direction_rule,state_key,rights_digest,payload,compute_ms)
+  VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8::jsonb,$9)
+  ON CONFLICT(map_id,conversation_segment) DO UPDATE SET stance_kind=EXCLUDED.stance_kind,direction_rule=EXCLUDED.direction_rule,state_key=EXCLUDED.state_key,
+    rights_digest=EXCLUDED.rights_digest,payload=EXCLUDED.payload,compute_ms=EXCLUDED.compute_ms,computed_at=clock_timestamp()`;
+/**
+ * Computes the default view of the Monitoring page for one segment of the map a brand is served from, and keeps it.
+ * It is the page's own read, in the page's own transaction settings: what is kept is what a visit would have computed.
+ * When the kept row was already computed from what there is now, nothing is computed again and only its date moves.
+ * `timezone` is the brand's: the page asks with it, and a row computed for another one would never be served.
+ */
+export async function refreshSignalWorkspaceMonitoringAggregateV1(args: { database: Database & Pick<Pool, "query">; workspace_id: string; conversation_segment: SignalMonitoringSegmentV1; timezone: string }) {
+  if (!SIGNAL_MONITORING_SEGMENTS_V1.includes(args.conversation_segment)) return fail("workspace_topics_segment_invalid", 422);
+  const started = Date.now();
+  const reader: Args = { database: args.database, workspace_id: args.workspace_id, actor_user_id: NO_READER, timezone: args.timezone,
+    conversation_segment: args.conversation_segment, category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1] };
+  const computed = await transaction(args.database, async client => {
+    const ctx = await context(client, reader, "none_the_server_itself");
+    if (!ctx.native || !ctx.mass_labeling || !monitoringDefaultView(reader, ctx)) return null;
+    const state = await monitoringState(client, reader, ctx);
+    const kept = (await client.query<{ state_key: string; rights_digest: string; stance_kind: string; direction_rule: string }>(
+      "SELECT state_key,rights_digest,stance_kind,direction_rule FROM signal_workspace_monitoring_aggregates WHERE map_id=$1::uuid AND conversation_segment=$2",
+      [state.map_id, args.conversation_segment])).rows[0];
+    if (kept && kept.state_key === state.key && kept.rights_digest === state.rights && kept.stance_kind === state.stance_kind && kept.direction_rule === state.direction_rule) {
+      return { state, payload: null };
+    }
+    return { state, payload: monitoringForReader(await monitoringWithin(client, reader, ctx), "") };
+  });
+  if (!computed) return { workspace_id: args.workspace_id, conversation_segment: args.conversation_segment, map_id: null, computed: false, kept: false };
+  const { state, payload } = computed;
+  if (!payload) {
+    await args.database.query("UPDATE signal_workspace_monitoring_aggregates SET computed_at=clock_timestamp() WHERE map_id=$1::uuid AND conversation_segment=$2 AND state_key=$3",
+      [state.map_id, args.conversation_segment, state.key]);
+    return { workspace_id: args.workspace_id, conversation_segment: args.conversation_segment, map_id: state.map_id, computed: false, kept: true };
+  }
+  await args.database.query(SIGNAL_MONITORING_AGGREGATE_WRITE_SQL_V1, [args.workspace_id, state.map_id, args.conversation_segment, state.stance_kind, state.direction_rule,
+    state.key, state.rights, JSON.stringify(payload), Date.now() - started]);
+  return { workspace_id: args.workspace_id, conversation_segment: args.conversation_segment, map_id: state.map_id, computed: true, kept: true };
+}
+/**
+ * A brand and a segment whose kept view may be behind: there is none, or something it is computed from is newer than
+ * it (a pass that ended, the labels kept per mention, the brand's settings, how its subject is talked about, the
+ * topics selected), or it is older than six hours. It is a cheap reason to look, not the rule of what is served: a kept
+ * row is served only when its key is today's, whatever this says.
+ *
+ * Nothing is looked at while a pass of the classifier, a loop or a study is waiting or at work, of this brand or of any
+ * other: the read is heavy, the database is small and its sessions are few, and those jobs come first. It also keeps a
+ * brand from being computed while what would leave its row behind is still being written. A job that starts while a
+ * view is being computed is not held back by it; the next view waits.
+ */
+export const SIGNAL_MONITORING_AGGREGATES_BEHIND_SQL_V1 = `WITH served AS (
+    SELECT selection.workspace_id,selection.map_id,workspace.timezone,COALESCE(stance.stance_kind,'consumption') stance_kind,GREATEST(
+      selection.selected_at,workspace.updated_at,COALESCE(stance.updated_at,'-infinity'),
+      COALESCE((SELECT max(run.completed_at) FROM signal_listening_runs run WHERE run.workspace_id=selection.workspace_id),'-infinity'),
+      COALESCE((SELECT state.refreshed_at FROM signal_mass_labeling_attribute_states state WHERE state.map_id=selection.map_id),'-infinity')) changed_at
+    FROM signal_mass_labeling_selections selection JOIN signal_workspaces workspace ON workspace.id=selection.workspace_id
+    LEFT JOIN signal_study_stances stance ON stance.workspace_id=selection.workspace_id
+    WHERE NOT EXISTS(SELECT 1 FROM signal_listening_runs run WHERE run.status IN('queued','running'))
+      AND NOT EXISTS(SELECT 1 FROM signal_listening_cycles cycle WHERE cycle.status IN('queued','running'))
+      AND NOT EXISTS(SELECT 1 FROM signal_studies study WHERE study.status IN('queued','running')))
+  SELECT served.workspace_id::text workspace_id,segment.name conversation_segment,served.timezone
+  FROM served CROSS JOIN unnest($2::text[]) WITH ORDINALITY segment(name,place)
+  LEFT JOIN signal_workspace_monitoring_aggregates kept ON kept.map_id=served.map_id AND kept.conversation_segment=segment.name
+  WHERE (kept.map_id IS NULL OR kept.stance_kind<>served.stance_kind OR kept.computed_at<served.changed_at OR kept.computed_at<now()-interval '6 hours')
+    AND NOT (served.workspace_id::text||':'||segment.name)=ANY($1::text[])
+  ORDER BY kept.computed_at NULLS FIRST,segment.place,served.workspace_id LIMIT 1`;
+export async function findSignalWorkspaceMonitoringBehindV1(database: Pick<Pool, "query">, skip: string[] = []):
+  Promise<{ workspace_id: string; conversation_segment: SignalMonitoringSegmentV1; timezone: string | null } | null> {
+  return (await database.query<{ workspace_id: string; conversation_segment: SignalMonitoringSegmentV1; timezone: string | null }>(
+    SIGNAL_MONITORING_AGGREGATES_BEHIND_SQL_V1, [skip, [...SIGNAL_MONITORING_SEGMENTS_V1]])).rows[0] ?? null;
+}
 async function monitoringWithin(client: PoolClient, args: Args, ctx: Context): Promise<SignalWorkspaceOverviewV1> {
   if (!ctx.mass_labeling) return overview(client, args, ctx);
   const setting = (await client.query<{ enable_indexscan: string }>("SHOW enable_indexscan")).rows[0]!.enable_indexscan;
