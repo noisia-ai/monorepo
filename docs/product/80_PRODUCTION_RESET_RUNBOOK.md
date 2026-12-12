@@ -1,10 +1,48 @@
-# Reinicio de producción desde develop
+# Producción de Studio · 12 de diciembre de 2026
 
-12 de diciembre de 2026 · NOI-140, NOI-141, NOI-59, NOI-142 y NOI-160
+## Promover UAT
 
-**Alcance.** Crear una instalación vacía. No trasladar clientes, marcas, sesiones, archivos de usuarios, colas, informes ni presupuestos desde ambientes anteriores. Conservar una versión recuperable del sitio, del código y del entorno anterior durante el corte. Sólo el auditor opera el cambio de rama con la decisión del fundador. Esta entrega no ejecuta el cambio, crea recursos ni escribe en bases de datos.
+**Procedimiento vigente para NOI-140, 141, 59, 142 y 160.** Studio y worker siguen en `studio-uat` y `workers-uat`. Se conserva su Postgres, Storage y Redis. Es el único ambiente de producto hasta el primer cliente. El sitio público queda en su servicio y revisión actuales. La producción anterior queda pausada durante unas dos semanas, sin borrar proyectos, datos ni código. Ninguno de estos pasos se ejecutó en ambientes para preparar el documento.
 
-**Dos riesgos para el corte.** El sitio que hoy apunta a main usa otro paquete y retiró contenido que sigue en develop. Además, perfil de arranque y migraciones de prueba no garantizan aislamiento de datos. Separar el sitio, cerrar los hallazgos de permisos de NOI-58 y ensayar la restauración antes de admitir tráfico. Una prueba local verde no demuestra disponibilidad de producción.
+### 1. Preparar el corte
+
+1. **Auditor.** Registrar en el inventario privado el SHA de cada despliegue activo, proyecto, ambiente, servicios, dominios, DNS y TTL, aplicación de identidad, conexión a datos, nombres de buckets y colas, versión de configuración y última migración aplicada. Sólo referencias al gestor de secretos. Anotar también el SHA de rescate y el último momento en que ambos sistemas admitieron escrituras. Comprobar los dos checks del SHA elegido de develop.
+2. **Fundador con Railway y DNS.** Contrastar las referencias del repo con la consola. El origen mencionado para pruebas es `studio-uat-uat.up.railway.app`, el destino previsto es `studio.noisia.ai`. El dominio raíz `noisia.ai` y su alias `www` deben seguir sirviendo exactamente la web actual. Guardar los destinos DNS originales y reducir previamente el TTL de Studio. Si un nombre difiere, usar los registros reales en todo el procedimiento. Nunca cambiar el dominio raíz para promover Studio.
+3. **Fundador con GitHub y Railway.** Mantener main y sus protecciones. Desconectar los despliegues automáticos de Studio y workers antiguos desde main y de los promovidos desde cualquier rama mientras haya un solo ambiente. Registrar la revisión del sitio y conservar su fuente y sus reglas independientes. No sustituir main por develop. Para desacoplar la web en el futuro, crear una rama de preservación desde el SHA exacto de la web con su lockfile y paquetes. Comparar antes de apuntar el servicio a ella. El sitio sigue donde está durante este corte.
+4. **Auditor.** Desde el checkout de integración, ejecutar `node scripts/release/site.mjs origin/main origin/main` como control y `node scripts/release/site.mjs "$SITE_BEFORE" "$SITE_AFTER"` con referencias reales antes y después de cualquier cambio de fuente. Exige igualdad de rutas de App Router (incluidos patrones dinámicos), árbol web, configuración de build, paquetes y dependencias. No prueba slugs publicados ni contenido de CMS. Comparar además sitemap, portada en ambos idiomas, rutas retiradas, un detalle y un recurso estático por HTTP. En el corte d2e30e66 frente a 0811ce4c el control dio 25 frente a 18 patrones, 24 bajas y 17 altas. El cambio de paquete en `apps/website/railway.json` explica por qué una sustitución es peligrosa.
+5. **Fundador con Supabase.** Verificar respaldo recuperable y retención de ambos proyectos, guardar también objetos de buckets privados y su inventario de tamaños y hashes. Los [respaldos de la base](https://supabase.com/docs/guides/platform/backups) no incluyen esos objetos. Ampliar el cómputo del proyecto UAT con margen de conexiones y disco, conservar los endpoints y comprobar reconexión del pool. Asegurar que los usuarios, organizaciones, datos de prueba e invitaciones existentes tienen un destino conocido. Desactivar accesos de prueba y aislar material ajeno al lanzamiento sin borrar nada. No ejecutar semillas ni recrear public.
+6. **Auditor.** Suspender temporalmente importaciones, altas, automatismos y nuevas admisiones pagadas en el origen. Dejar terminar los trabajos activos, reconciliar recibos ambiguos, contar pendientes y verificar que sólo un grupo de consumidores usará esas colas. Guardar el punto de recuperación de Redis y el inventario de trabajos por estado. Nunca conectar simultáneamente los dos stacks al mismo Redis.
+
+### 2. Identidad, correo y configuración
+
+| Quién | Cambiar o verificar | Conservar |
+|---|---|---|
+| Fundador con Kinde | Añadir en la aplicación del stack promovido la [callback y salida exactas](https://docs.kinde.com/get-started/connect/callback-urls/) de ambos orígenes durante la transición. Callback `https://studio.noisia.ai/api/auth/kinde_callback`, salida al origen HTTPS configurado con su ruta exacta. Registrar también la variante del origen UAT, sin comodines. | Mismo emisor, cliente, secreto y sujetos de UAT. Validar que el token incluye correo verificado. No intercambiar el emisor con el de la producción vieja. |
+| Fundador con Railway | Cambiar `KINDE_SITE_URL` y `NEXT_PUBLIC_APP_URL` al origen canónico. Revisar `KINDE_POST_LOGIN_REDIRECT_URL` hacia `/auth/continue` y `KINDE_POST_LOGOUT_REDIRECT_URL` hacia la salida registrada. Reconstruir Studio después de todo cambio NEXT_PUBLIC. | `NEXT_PUBLIC_APP_NAME` si no cambia. Sólo valores públicos en ese prefijo. Mantener `KINDE_ISSUER_URL`, `KINDE_CLIENT_ID`, `KINDE_CLIENT_SECRET` y la barrera de refresh del mismo ambiente. |
+| Fundador con Railway y auditor | Revisar que NODE_ENV sea de producción, eliminar overrides locales y direcciones de prueba, revisar allowlists y los flags de gasto, límites y recibos. Verificar qué configuración de compilación usa realmente el worker, incluido `services/workers/railway.uat.json`. | DATABASE_URL, DATABASE_SSL, REDIS_URL, las cuatro colas, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY y buckets de UAT. Preservar las referencias de proveedor sólo si son las destinadas al servicio. No copiar secretos de la producción vieja. |
+| Fundador con DNS y correo | Configurar `RESEND_FROM_EMAIL` del dominio verificado y su `RESEND_API_KEY`. Verificar SPF, DKIM, DMARC y que los enlaces de una invitación controlada usen Studio canónico. | Mantener el remitente y DNS de la web independientes. |
+| Auditor | Conectar `NOISIA_WORKER_FATAL_WEBHOOK_URL` a un receptor HTTPS privado. Probar con incidente sintético y comprobar recepción, ausencia de datos de negocio y cierre. Configurar monitor externo de `/api/health`, 5xx y backlog. | El gancho #385 no envía nada si falta la variable. No provocar una caída real para probarlo. |
+
+Las cookies anteriores no deben viajar entre hosts. Invalidar sesiones antiguas, retirar cookies de dominio compartido y verificar Secure, HttpOnly y SameSite en el navegador. Exigir nueva autenticación en ventana limpia y probar también una sesión antigua, refresh concurrente, ruta profunda y logout. No añadir middleware de Kinde ni prefetch protegido. Tras estabilizar, quitar del cliente promovido las URLs de prueba que ya no se utilicen. Conservar el inventario para revertir.
+
+### 3. Release y prueba de salida
+
+1. **Auditor.** `git fetch origin`, seleccionar el SHA de develop con CI verde y ejecutar `node scripts/release/plan.mjs --through 0310` sustituyendo el número por la última migración **realmente aplicada**. El valor inicial sólo refleja el informe de la mañana. Comparar la lista con el historial y las huellas SQL, incluidos huecos y ramas pendientes. Aplicar únicamente los archivos faltantes compatibles, en orden y por transacción, con el propietario habitual. Verificar objetos, privilegios y RLS después de cada archivo. Si falla, revertir la transacción, detener el avance, mantener el código compatible y preparar una corrección hacia adelante. Nunca ejecutar el reset de CI aquí.
+2. **Auditor.** Con el checkout limpio en la raíz, fijar en un entorno protegido `RELEASE_TARGET` a `promote-uat`, `RELEASE_SHA`, `RELEASE_PROJECT_ID`, `RELEASE_ENVIRONMENT_ID`, `RELEASE_APPLIED_THROUGH` y el token de proyecto `RAILWAY_TOKEN` limitado al ambiente promovido. Comparar IDs con el inventario privado. Ejecutar en el corte futuro `node scripts/release/plan.mjs --through "$RELEASE_APPLIED_THROUGH" --execute --target promote-uat`. Sólo el auditor aplica SQL. El ejecutor rechaza pendientes, discrepancias con origin/develop y destinos implícitos. Usa [railway up](https://docs.railway.com/cli/up) sobre un archivo del commit, sin archivos locales. Espera el SUCCESS del despliegue identificado por mensaje único antes de avanzar del worker a Studio. Si la CLI cambia su formato o expira la espera, inspeccionar el despliegue existente antes de repetir. No cambia DNS. Comprobar las versiones, health y consumo único de colas.
+3. **Auditor.** En UAT ya debe existir un administrador. Comprobar su sesión y no volverlo a crear. Sólo en una instalación sin administrador y con el esquema de #410, primer ingreso verificado sin invitación ni organización. Fijar `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_SUBJECT`, `KINDE_ISSUER_URL`, `DATABASE_URL` directa con TLS verificable, sin parámetros y puerto explícito, y los pines `RELEASE_DB_HOST`, `RELEASE_DB_PORT`, `RELEASE_DB_NAME`, `RELEASE_DB_USER` además de RELEASE_TARGET. `node scripts/release/admin.mjs` muestra el plan. Con `--execute --target promote-uat` promueve sólo al titular vinculado sin grants en una transacción y comprueba el cierre persistente. Retirar la configuración temporal. Una suspensión posterior no reabre el alta. No usar listas de correos ni dominios como bootstrap.
+4. **Fundador con Railway y DNS.** En ventana de mantenimiento, liberar únicamente el dominio de Studio del servicio antiguo, añadirlo a studio-uat y seguir los [registros de verificación y destino](https://docs.railway.com/networking/domains/working-with-domains) que indique Railway. Comprobar resolución, certificado, HTTPS y callback antes de reabrir escrituras. El worker no necesita dominio público. Confirmar que la web sigue en su servicio y comparar las rutas de nuevo.
+5. **Auditor.** `node scripts/release/smoke.mjs` imprime el plan. Para la lectura sin gasto usar `--execute --target promote-uat`, RELEASE_TARGET, `SMOKE_ORIGIN` idéntico a KINDE_SITE_URL, una sesión efímera `SMOKE_COOKIE` y los identificadores sintéticos `SMOKE_BRAND_ID`, `SMOKE_WORKSPACE_ID`. Usa siete GET sin redirecciones. Comprueba el alta existente por la asociación marca-workspace, fuentes, preguntas, Tópicos, Monitoreo y el detalle de un estudio terminado. La fixture debe tener datos y permisos de lectura. Sólo con servidor sintético local en loopback con proveedores simulados, `--create` y `SMOKE_ORGANIZATION_ID` sustituyen los dos IDs y permiten un único POST de alta. El simulador aporta los resultados. Una marca nueva vacía no tiene estudio terminado. La prueba sin gasto no valida una corrida real. Para NOI-160 queda demostrar en la interfaz todo el recorrido de §6, incluyendo las pasadas pendientes, sin usar scripts.
+6. **Auditor.** Abrir a una cuenta interna y una de cliente, comprobar organización, permisos, suspensión, mensajes de error y cierre de sesión, luego habilitar trabajo de forma gradual. Ante un cruce de datos, loop de login, gasto inesperado o duplicación de trabajos cerrar admisión y pasar a recuperación.
+
+### 4. Pausa, restauración y regreso
+
+- **Fundador con Railway y Supabase.** Retirar tráfico del producto antiguo y desactivar sus tareas programadas. Tras drenar, detener sus despliegues activos conservando servicios, variables y revisiones. Usar las [acciones del despliegue](https://docs.railway.com/deployments/deployment-actions), sin eliminar el servicio. Pausar el proyecto de base antiguo sólo si el plan lo permite y ningún consumidor, incluida la web, lo requiere. En otro caso dejarlo aislado, sin escritores y con respaldo vigente. Registrar la fecha de revisión a catorce días. No programar borrado.
+- **Auditor en CI.** `node --test scripts/release/*.test.mjs` verifica los límites. La suite migrada invoca `scripts/release/restore.mjs` en el contenedor efímero de PG17. Crea otra base desde template0, verifica que esté vacía, restaura pg_dump en una transacción y compara DDL, ACL y conteos de cada tabla pública. Un nombre ocupado aborta. No prueba objetos de Storage, Redis, secretos ni restauración administrada. Para un incidente real restaurar en destino aislado, comprobar también esos objetos y los recibos posteriores al respaldo antes de admitir tráfico.
+- **Auditor y fundador.** Si sólo falla código, volver a las revisiones compatibles anteriores de ambos servicios y sus variables, reconstruir si cambió el origen público y repetir humo. Si falla la promoción, detener escrituras y consumidores nuevos, conservar el delta de datos y recibos, reactivar primero base y Redis antiguos, luego servicios antiguos con configuración original. Reponer DNS, dominio y retornos originales, invalidar sesiones y verificar login, web y colas. Si ya hubo escrituras en el stack promovido, mantener sólo lectura hasta reconciliarlas. No reproducir trabajos pagados por defecto. Documentar el punto recuperado y la pérdida potencial antes de reabrir.
+
+---
+
+**Archivo histórico del plan de instalación vacía.** Las secciones siguientes conservan el inventario y los motivos del cambio. Sólo la sección Promover UAT dirige el corte. Se retiraron los comandos de sustitución de main y el alta automática por correo.
 
 ## 1. Topología y secuencia
 
@@ -37,9 +75,7 @@ En el corte revisado hay **290 archivos** desde 0000 hasta 0309. Hay huecos leg�
 
 1. Usar el trabajo migrated-schema de CI como ensayo desechable. `infrastructure/db/scripts/smoke-migrations.ts:322–360` verifica esquema público vacío, comprueba vector, prepara extensions, instala pgcrypto, fija search_path a public, extensions y pg_temp y aplica en orden léxico, una transacción por archivo. La emulación de roles y la limpieza de esquema pertenecen exclusivamente al Postgres local de CI. La prueba especial de recibos de 0254 usa fixtures.
 2. En un proyecto nuevo, comprobar que existen los roles del proveedor, que public está vacío y que las extensiones y search_path coinciden con el ensayo. Usar un ejecutor de release con privilegios temporales, conexión directa y registro externo de SHA, archivo, digest, inicio, duración y resultado. Aplicar cada SQL numerado completo en una transacción, abortando al primer fallo. Conservar el historial de archivos aplicados fuera del esquema hasta que se cree el registro de release. Verificar tablas e índices de verifySchema y contrastar catálogo y ACL con `scripts/production/reset-audit.sql`. Comparar funciones, triggers, vistas y políticas con la referencia de CI. Revocar privilegios de instalación al terminar.
-3. **Falta el ejecutor para producción.** El smoke puede eliminar public en modo desechable, y `infrastructure/db/seeds/connection.ts:1–5,38–60` excluye production de los destinos de los scripts. No activar opciones de reseteo ni falsear el destino. El trabajo pendiente es empaquetar la secuencia anterior como operación de release con registro duradero y sin reinicio de esquema. El historial de Drizzle está desfasado. No usar generación ni migración automática como sustituto de la lista.
 4. Sembrar únicamente catálogos desde `seeds/methodologies.ts` (manifiestos YAML de `docs/product/10_methodology_seeds`) y `seeds/signal-metric-catalog.ts` (definiciones y fórmulas versionadas). Referencias de ensayo en paquete db, `db:seed:methodologies` y `db:seed:signal-metrics`. Portar esas funciones al ejecutor seguro, comprobar claves y versiones, repetir en el ensayo para demostrar idempotencia y excluir semillas generales, QA, memoria, marcas y demos. Las políticas y permisos por marca deben crearse para la nueva entidad.
-5. Configurar temporalmente sólo el correo verificado del administrador inicial en NOISIA_BOOTSTRAP_FOUNDER_EMAILS. Mantener vacío el bootstrap por dominio. Primer ingreso en Kinde sin invitación o fila previa. Verificar en DB que hay exactamente un administrador interno activo, sin organización cliente. Retirar el bootstrap, reiniciar Studio y verificar un segundo ingreso. Si la fila ya existe prevalece DB. Crear al resto desde equipo y conceder marcas explícitas.
 
 **Consolidación.** Conservar la cadena en el primer corte para mantener equivalencia con CI. Después se puede derivar una base desde un esquema limpio ensayado, comparando objetos, propietarios, extensiones, permisos, políticas, triggers y contenido de catálogos. Un volcado sólo de esquema omite cambios de datos, secuencias inicializadas, verificaciones intermedias y trazabilidad de correcciones. Conservar la cadena original para auditoría y comenzar la serie nueva sólo tras demostrar equivalencia. Identificar las tablas candidatas en un plan separado, sin DDL de borrado aquí.
 
@@ -56,34 +92,6 @@ La comparación de `d2e30e66` con `cc8011bd` dio 238 commits exclusivos de main,
 | lockfile, docs, AGENTS y habilidades | 9, 8, 4, 3 | Mantener con su árbol original. No copiar el lockfile a ciegas. |
 
 La versión pública apunta al paquete website-next desde la configuración de website. Antes de mover main, anclar el servicio web a la rama de preservación y al mismo SHA probado, con su lockfile y paquetes compartidos. Desacoplar también cualquier despliegue automático del producto hasta completar el corte. La etiqueta guarda historia y contenido sensible antiguo. Conservar el acceso privado.
-
-**Sólo para el auditor en el corte futuro.** Ejecutar en un shell aislado con permisos de mantenimiento y decisión del fundador. El bloque no forma parte de los scripts de lectura. Si la protección de main impide la sustitución, no saltarla desde CI. Coordinar el movimiento de referencia con el administrador del repo.
-
-```sh
-set -eu
-git fetch origin --prune
-old=$(git rev-parse refs/remotes/origin/main)
-new=$(git rev-parse refs/remotes/origin/develop)
-stamp=$(date -u +%Y%m%dT%H%M%SZ)
-tag="archive/main-$stamp"
-site="archive/site-$stamp"
-git rev-list --left-right --count "$old...$new"
-git diff --stat "$old" "$new" -- apps/website apps/website-next packages/motion
-git tag -a "$tag" "$old" -m "Archive production before reset"
-git push --atomic origin "refs/tags/$tag:refs/tags/$tag" "$old:refs/heads/$site"
-test "$(git ls-remote origin "refs/tags/$tag^{}" | cut -f1)" = "$old"
-test "$(git ls-remote origin "refs/heads/$site" | cut -f1)" = "$old"
-```
-
-Con el sitio ya fijado a esa rama, desde la misma sesión y conservando las variables anteriores, mover exclusivamente la referencia main. El lease falla si alguien cambió main y la comparación evita promover una punta distinta de la ensayada.
-
-```sh
-test "$(git ls-remote origin refs/heads/develop | cut -f1)" = "$new"
-git push --force-with-lease="refs/heads/main:$old" origin "$new:refs/heads/main"
-test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$new"
-```
-
-Si una referencia cambió, conservar el archivo, revisar la diferencia nueva y ensayar el SHA actualizado. Documentar ambos SHAs, etiqueta y puntero del sitio. No mezclar el historial viejo en el árbol de producto.
 
 ## 4. Recuperación · NOI-59
 
@@ -155,7 +163,6 @@ Inventario estático de referencias a variables en código de runtime y constant
 | studio | `NEXT_PUBLIC_APP_NAME` | Recomendada | No | Dominio y nombre público del producto |
 | studio | `NEXT_PUBLIC_APP_URL` | Recomendada | No | Dominio y nombre público del producto |
 | studio, worker | `NODE_ENV` | Entorno | No | Runtime y plataforma |
-| studio | `NOISIA_BOOTSTRAP_FOUNDER_EMAILS` | Sólo alta inicial | Restringida | Correo verificado del primer administrador |
 | db | `NOISIA_BRAND_CONTEXT_POLICY_CREATOR_USER_ID` | Por función | No | Tarifario versionado y límites del servicio |
 | db | `NOISIA_BRAND_CONTEXT_POLICY_DAILY_CAP_MICRO_USD` | Por función | No | Tarifario versionado y límites del servicio |
 | db | `NOISIA_BRAND_CONTEXT_POLICY_VALID_UNTIL` | Por función | No | Tarifario versionado y límites del servicio |
