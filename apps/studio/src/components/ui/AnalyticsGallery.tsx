@@ -15,7 +15,7 @@ import { UiAudienceFilters, type Selection } from "./UiAudienceFilters";
 import { Segments } from "./primitives/inputs";
 
 export function AnalyticsGallery() {
-  const { t } = useLabels();
+  const { t, lang } = useLabels();
   const [phone, setPhone] = useState(false);
   useEffect(() => {
     const wide = window.matchMedia("(min-width: 980px)");
@@ -36,6 +36,7 @@ export function AnalyticsGallery() {
   });
   const states = [t("total"), t("loading"), t("empty"), t("failed"), t("noCompare")];
   const [state, change] = useState(states[0]!);
+  const [correction, indicate] = useState("");
   const [order, sort] = useState("recent");
   const daily = [5, 8, 3, 9].map((mentions, i) => ({
     day: "2026-12-" + (10 + i),
@@ -71,9 +72,19 @@ export function AnalyticsGallery() {
     groups: [group],
     current,
     previous,
-    mentions: [],
+    mentions: [
+      {
+        text: topic.description[lang],
+        author: null,
+        platform: "Web",
+        published: "2026-12-12T12:00:00Z",
+        interactions: 4,
+        url: null,
+        editKey: "example",
+      },
+    ],
     more: false,
-    editable: false,
+    editable: true,
     first: null,
     last: null,
     options: { networks: ["Web"], countries: ["MX"], languages: ["es"] },
@@ -134,9 +145,12 @@ export function AnalyticsGallery() {
                   sort={order}
                   href="/studio/ui"
                   change={sort}
+                  canMove
+                  correct={(action) => indicate(t(action === "move" ? "moveMention" : "removeMention"))}
                   more={() => {}}
                   timezone="UTC"
                 />
+                <span role="status">{correction}</span>
               </UiReportDetail>
             )}
           </UiExplorer>

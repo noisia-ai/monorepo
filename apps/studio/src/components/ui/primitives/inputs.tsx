@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { item, popup, layer } from "./surfaces";
 
 const control =
-  "tw:font-sans tw:text-ui-sm tw:min-h-touch tw:min-w-0 tw:w-full tw:rounded-control tw:px-3 tw:py-1 tw:bg-background tw:text-foreground tw:border tw:border-solid tw:border-input tw:focus-visible:outline-ring tw:disabled:opacity-50";
+  "tw:font-sans tw:text-ui-sm tw:min-h-touch tw:min-w-0 tw:w-full tw:rounded-control tw:px-3 tw:py-1 tw:bg-background tw:text-foreground tw:border tw:border-solid tw:border-input tw:focus-visible:outline-ring tw:focus-visible:outline-2 tw:focus-visible:-outline-offset-2 tw:disabled:opacity-50";
 const pair = "tw:flex tw:items-center tw:min-h-touch tw:gap-2 tw:cursor-pointer";
 const check =
   "tw:flex tw:size-4 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-sm tw:border tw:border-solid tw:border-input tw:bg-background tw:data-checked:bg-primary tw:data-checked:text-background tw:data-checked:border-primary";

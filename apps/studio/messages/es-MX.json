@@ -64,7 +64,9 @@
     "date": "Periodo",
     "compare": "Comparar con",
     "group": "Grupo",
-    "editError": "No se pudo guardar el cambio."
+    "editError": "No se pudo guardar el cambio.",
+    "moveMention": "Mover mención",
+    "removeMention": "Quitar del tópico"
   },
   "Controls": {
     "today": "Hoy",

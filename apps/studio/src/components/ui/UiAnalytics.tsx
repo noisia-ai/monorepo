@@ -563,7 +563,8 @@ export function UiDirectory({
                   )}
                   style={{
                     minHeight: "var(--ui-layout-row)",
-                    boxShadow: selected === topic.key ? "inset var(--ui-layout-indicator) 0 " + color : undefined,
+                    boxShadow:
+                      selected === topic.key ? "inset var(--ui-layout-indicator) 0 " + color : undefined,
                   }}
                   onClick={() => pick(g, topic)}
                 >
@@ -663,6 +664,8 @@ export function UiEvidence({
   sort,
   change,
   more,
+  correct,
+  canMove,
   timezone,
 }: {
   data: TopicDashboard;
@@ -670,6 +673,8 @@ export function UiEvidence({
   sort: string;
   change: (next: string) => void;
   more: () => void;
+  correct?: (operation: "move" | "remove", mention: TopicDashboard["mentions"][number]) => void;
+  canMove?: boolean;
   timezone: string;
 }) {
   const { t, number, locale } = useLabels();
@@ -705,13 +710,32 @@ export function UiEvidence({
           );
           const classes =
             "tw:grid tw:gap-2 tw:min-w-0 tw:text-foreground tw:no-underline tw:py-2 tw:border-x-0 tw:border-b-0 tw:border-t tw:border-solid tw:border-border";
-          return m.url ? (
-            <a key={i} className={classes} target="_blank" rel="noreferrer noopener" href={m.url}>
-              {content}
-            </a>
-          ) : (
-            <div key={i} className={classes}>
-              {content}
+          return (
+            <div key={m.editKey ?? i} className={classes}>
+              {m.url ? (
+                <a
+                  className="tw:grid tw:gap-2 tw:min-w-0 tw:text-foreground tw:no-underline"
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  href={m.url}
+                >
+                  {content}
+                </a>
+              ) : (
+                content
+              )}
+              {data.editable && correct && m.editKey && (
+                <div className={cn(row, "tw:flex-wrap")}>
+                  {canMove && (
+                    <Button variant="quiet" onClick={() => correct("move", m)}>
+                      {t("moveMention")}
+                    </Button>
+                  )}
+                  <Button variant="quiet" onClick={() => correct("remove", m)}>
+                    {t("removeMention")}
+                  </Button>
+                </div>
+              )}
             </div>
           );
         })}

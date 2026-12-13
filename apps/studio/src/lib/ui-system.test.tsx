@@ -295,13 +295,15 @@ test("the topic dashboard preserves repeated filters, custom comparisons and cal
   assert.deepEqual(readSelection(selectionParams(custom), "2026-12-13"), custom);
 });
 
-test("the actual dashboard requests one overview, scopes detail to the first topic and clears it on denial", async () => {
+test("the actual dashboard requests one overview, honors a shared group and clears it on denial", async () => {
   const { TopicDashboardPage } = await import("../components/signal-v2/TopicDashboardPage");
   const saved = globalThis.fetch;
   const calls:URL[] = [];
   const name={en:"Delivery",es:"Entrega"}, current={mentions:3,interactions:10,networks:[{name:"Web",value:3,daily:[]}],share:1,daily:[]};
   const topic={key:"t"+"a".repeat(32),name,description:{en:"Synthetic description",es:"Descripción ficticia"},current,previous:null};
-  const payload={groups:[{name,key:"g"+"a".repeat(32),topics:[topic],current,previous:null}],current,previous:null,more:false,editable:false,options:{networks:["Web"],countries:[],languages:[]},mentions:[]};
+  const group={name,key:"g"+"a".repeat(32),topics:[topic],current,previous:null};
+  const other={...group,key:"g"+"b".repeat(32),topics:[{...topic,key:"t"+"b".repeat(32)}]};
+  const payload={groups:[other,group],current,previous:null,more:false,editable:false,options:{networks:["Web"],countries:[],languages:[]},mentions:[]};
   const element = document.createElement("div");
   document.body.appendChild(element);
   const root=createRoot(element);
@@ -309,10 +311,10 @@ test("the actual dashboard requests one overview, scopes detail to the first top
   const priorWidth=browser.innerWidth,priorPath=browser.location.href;
   try {
     browser.happyDOM.setInnerWidth(1440);
-    browser.history.replaceState(null,"","/brands/test/knowledge/topics?red=Web&comparar=none");
+    browser.history.replaceState(null,"","/brands/test/knowledge/topics?red=Web&comparar=none&grupo="+group.key);
     globalThis.fetch=async url=>{
       calls.push(new URL(String(url),browser.location.href));
-      return calls.length>2?Response.json({error:"private-error"},{status:403}):Response.json(payload);
+      return calls.length>2?Response.json({error:"private-error"},{status:403}):Response.json(calls.length===2 ? {...payload,groups:[group]} : payload);
     };
     await act(async()=>root.render(createElement(AppRouterContext.Provider,{value:router},createElement(NextIntlClientProvider,
       {locale:"en-US",messages,timeZone:"UTC"} as React.ComponentProps<typeof NextIntlClientProvider>,
@@ -333,5 +335,42 @@ test("the actual dashboard requests one overview, scopes detail to the first top
   } finally {
     await act(async()=>root.unmount());element.remove();
     globalThis.fetch=saved;browser.happyDOM.setInnerWidth(priorWidth);browser.history.replaceState(null,"",priorPath);
+  }
+});
+
+test("evidence actions only target an editable excerpt and never follow its source link", async () => {
+  const { UiEvidence } = await import("../components/ui/UiAnalytics");
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  const messages = JSON.parse(readFileSync(path.resolve(SRC, "../messages/en-US.json"), "utf8"));
+  const editKey = "m" + "a".repeat(32);
+  const edits: string[] = [];
+  const draw = async (editable: boolean) => {
+    const quote = { text: "Example", url: "https://example.invalid/", published: "2026-12-12", platform: "Web", author: null, interactions: 2 };
+    const props: React.ComponentProps<typeof UiEvidence> = {
+      data: { editable, groups: [], first: null, last: null, previous: null, more: false,
+        current: { mentions: 2, interactions: 4, daily: [], networks: [], share: 1 },
+        options: { countries: [], languages: [], networks: [] }, mentions: [quote, { ...quote, editKey }] },
+      sort: "recent", timezone: "UTC", href: "/studio/ui", change() {}, more() {}, canMove: true,
+      correct(action, item) { edits.push(action + "-" + item.editKey); },
+    };
+    await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router },
+      createElement(NextIntlClientProvider, { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+        createElement(UiEvidence, props)))));
+  };
+  try {
+    const buttons = () => Array.from(element.querySelectorAll("button")).filter(b => ["Move mention", "Remove from topic"].includes(b.textContent ?? ""));
+    await draw(true);
+    assert.equal(buttons().length, 2);
+    assert.equal(element.querySelector("a button"), null);
+    assert.ok(!element.innerHTML.includes(editKey));
+    for (const button of buttons()) await click(button);
+    assert.deepEqual(edits, ["move-" + editKey, "remove-" + editKey]);
+    await draw(false);
+    assert.equal(buttons().length, 0);
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
   }
 });

@@ -64,7 +64,9 @@
     "date": "Period",
     "compare": "Compare to",
     "group": "Group",
-    "editError": "We couldn’t save that change."
+    "editError": "We couldn’t save that change.",
+    "moveMention": "Move mention",
+    "removeMention": "Remove from topic"
   },
   "Controls": {
     "today": "Today",

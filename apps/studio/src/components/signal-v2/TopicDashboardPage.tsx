@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { TopicDashboard, TopicGroup, TopicRow } from "@noisia/db/signal-topics-dashboard";
+import type { TopicDashboard, TopicExcerpt, TopicGroup, TopicRow } from "@noisia/db/signal-topics-dashboard";
 import {
   UiActionRow,
   UiAnalysisLayout,
@@ -143,7 +143,7 @@ export function TopicDashboardPage({
   const group = groups.find((g) => g.key === p.get("grupo"));
   const chosen =
     groups.flatMap((g) => g.topics).find((t) => t.key === p.get("topico")) ??
-    (!phone ? groups[0]?.topics[0] : undefined);
+    (!phone ? (group ?? groups[0])?.topics[0] : undefined);
   const owner = chosen ? groups.find((g) => g.topics.includes(chosen)) : group;
   const screen = !phone ? "wide" : (chosen?.key ?? owner?.key ?? "overview");
   const period =
@@ -301,17 +301,37 @@ function Focus({
   const labels = alternatives.map((v, i) => i + 1 + ". " + v.name[lang]);
   const destination = alternatives[labels.indexOf(target)]?.key;
   const restore = group.key === "person" || group.key === "loop";
+  const [excerpt, setExcerpt] = useState<TopicExcerpt>();
+  const needsTarget = action === "merge" || action === "move";
+  const start = (operation: string, mention?: TopicExcerpt) => {
+    setTarget("");
+    setExcerpt(mention);
+    choose(operation);
+  };
+  const changes = () => {
+    switch (action) {
+      case "move":
+        return {
+          operation: "move_label",
+          root_id: excerpt?.editKey,
+          from_topic_key: topic.key,
+          to_topic_key: destination,
+        };
+      case "remove":
+        return { operation: "remove_label", root_id: excerpt?.editKey, topic_key: topic.key };
+      case "merge":
+        return { operation: "merge_topics", source_topic_key: topic.key, target_topic_key: destination };
+      case "scope":
+        return { operation: "set_topic_scope", topic_key: topic.key, outside: !restore };
+    }
+  };
   const submit = () => {
+    if ((action === "move" || action === "remove") && !excerpt?.editKey) return;
     remember(action);
-    return edit.send(
-      edit.pending
-        ? undefined
-        : action === "merge"
-          ? { operation: "merge_topics", source_topic_key: topic.key, target_topic_key: destination }
-          : { operation: "set_topic_scope", topic_key: topic.key, outside: !restore },
-      "POST",
-      (_, sent) => onEdit(sent.target_topic_key as string | undefined),
-    );
+    return edit.send(edit.pending ? undefined : changes(), "POST", (_, sent) => {
+      const correcting = sent.operation === "move_label" || sent.operation === "remove_label";
+      onEdit(correcting ? topic.key : (sent.target_topic_key as string | undefined));
+    });
   };
   const actions = (
     <UiActionRow>
@@ -319,13 +339,14 @@ function Focus({
         {t("open")}
       </UiLinkButton>
       {editable &&
+        data?.editable &&
         (edit.pending ? (
           <Button onClick={() => choose(pendingAction)}>{t("retry")}</Button>
         ) : (
           <Actions
             items={[
-              ...(alternatives.length ? [{ label: t("merge"), run: () => choose("merge") }] : []),
-              { label: t(restore ? "restore" : "outside"), danger: !restore, run: () => choose("scope") },
+              ...(alternatives.length ? [{ label: t("merge"), run: () => start("merge") }] : []),
+              { label: t(restore ? "restore" : "outside"), danger: !restore, run: () => start("scope") },
             ]}
           />
         ))}
@@ -347,6 +368,8 @@ function Focus({
       <UiEvidence
         data={{ ...data, mentions: [...priorPages, ...data.mentions] }}
         sort={sort}
+        correct={editable && data.editable && !edit.pending ? start : undefined}
+        canMove={alternatives.length > 0}
         href={href}
         timezone={timezone}
         change={(v) => {
@@ -361,27 +384,38 @@ function Focus({
           page(offset + 10);
         }}
       />
-      {editable && (
+      {editable && data?.editable && (
         <Overlay
           kind={phone ? "drawer" : "dialog"}
           open={!!action}
-          title={t(action === "merge" ? "merge" : restore ? "restore" : "outside")}
+          title={t(
+            action === "move"
+              ? "moveMention"
+              : action === "remove"
+                ? "removeMention"
+                : action === "merge"
+                  ? "merge"
+                  : restore
+                    ? "restore"
+                    : "outside",
+          )}
           onOpenChange={(open) => {
             if (!open && !edit.busy) choose("");
           }}
           footer={
             <Button
-              variant={action === "scope" && !restore ? "danger" : "primary"}
-              disabled={edit.busy || (action === "merge" && !destination)}
+              variant={action === "remove" || (action === "scope" && !restore) ? "danger" : "primary"}
+              disabled={edit.busy || (needsTarget && !destination)}
               onClick={() => void submit()}
             >
               {t(edit.pending ? "retry" : "save")}
             </Button>
           }
         >
-          {action === "merge" && edit.pending ? (
+          {excerpt && <p>{excerpt.text}</p>}
+          {needsTarget && edit.pending ? (
             target
-          ) : action === "merge" ? (
+          ) : needsTarget ? (
             <Picker label={t("target")} items={labels} value={target} change={setTarget} search />
           ) : (
             topic.name[lang]
