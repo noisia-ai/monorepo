@@ -592,7 +592,10 @@ export function SignalV2BrandMonitoring({
     historyMode: "push" | "none" = "push",
     requestedQuery?: URLSearchParams
   ) => {
-    if (pendingModule === target || (target === currentModule && !pendingModule && historyMode !== "none")) return;
+    const restoringTopic = target === "mentions" && requestedQuery?.has("mapTopic");
+    const leavingTopic = target === "mentions" && Boolean(mapQuery) && !restoringTopic;
+    if ((pendingModule === target && !restoringTopic)
+      || (target === currentModule && !pendingModule && historyMode === "push" && !leavingTopic)) return;
     filterRequestRef.current?.abort(); filterSequenceRef.current++; setLoading(false);
     navigationRequestRef.current?.abort();
     const controller = new AbortController();
@@ -612,6 +615,11 @@ export function SignalV2BrandMonitoring({
       setPendingModule(null);
       setInitialModuleState("complete");
       return;
+    }
+    if (leavingTopic) {
+      // Clearing a same-page selection keeps this shell mounted. Hide the old evidence during the new read.
+      setMapQuery(null);
+      setMentionsData(null);
     }
     const previousModule = currentModule;
     const previousQuery = previousModule === "study"
@@ -648,7 +656,7 @@ export function SignalV2BrandMonitoring({
     // workspace contract and current authorization are revalidated.
     const cachedPayload = nativeTarget ? undefined : moduleCacheRef.current.get(moduleCacheKey(target, query));
     setPendingModule(target);
-    if (initialModuleState !== "complete") setInitialModuleState("pending");
+    if (leavingTopic || initialModuleState !== "complete") setInitialModuleState("pending");
     setSidebarOpen(false);
     setError(null);
 
@@ -708,7 +716,7 @@ export function SignalV2BrandMonitoring({
       failedNavigationRef.current = { target, query: query.toString() };
       controller.abort();
       setError(t("errors.load"));
-      if (initialModuleState !== "complete") setInitialModuleState("failed");
+      if (leavingTopic || initialModuleState !== "complete") setInitialModuleState("failed");
       if (nativeTarget && target === "mentions") {
         setNativeMentionsUnavailable(true); setCurrentModule("mentions");
       } else if (!cachedPayload && historyMode === "push") {
@@ -732,6 +740,7 @@ export function SignalV2BrandMonitoring({
     invalidateNativeTopicEvidence,
     routes,
     mentionsData,
+    mapQuery,
     pendingModule,
     t,
     topicsNarrativesData,
@@ -1450,7 +1459,7 @@ export function SignalV2BrandMonitoring({
         <div className={`signal-v2-module-content${contentArriving ? " signal-v2-module-content--arriving" : ""}`}>
         {currentModule === "mentions" && mapQuery ? (
           <SignalMapMentions key={mapQuery} workspaceId={data.workspace.id} query={mapQuery}
-            clear={signalWorkspaceModuleHref(routes, "mentions", new URLSearchParams({ view: "all_conversations" }))} />
+            onClear={() => void navigateToModule("mentions", "push", new URLSearchParams({ view: "all_conversations" }))} />
         ) : currentModule === "settings" && initialSettings ? (
           <SignalV2Settings data={initialSettings} />
         ) : currentModule === "topics" && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" ? (

@@ -3,11 +3,11 @@
 import { useState, useEffect } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SignalListeningTopicMentionsV1 } from "@noisia/db";
-import { UiButton, UiChipRow, UiEmpty, UiLinkButton, UiNotice, UiPageHeader, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
+import { UiButton, UiChipRow, UiEmpty, UiNotice, UiPageHeader, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
 import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 
 type Page = Pick<SignalListeningTopicMentionsV1, "total" | "mentions"> & { name: { en: string; es: string } };
-export function SignalMapMentions({ workspaceId, query, clear }: { workspaceId: string; query: string; clear: string }) {
+export function SignalMapMentions({ workspaceId, query, onClear }: { workspaceId: string; query: string; onClear: () => void }) {
   const t = useTranslations("Listening.map"), locale = useLocale();
   const [offset, setOffset] = useState(0);
   const [page, setPage] = useState<Page | null>();
@@ -25,7 +25,7 @@ export function SignalMapMentions({ workspaceId, query, clear }: { workspaceId: 
   const last = offset + (page?.mentions.length ?? 0);
   return <UiStack>
     <UiPageHeader title={t("mentions")} context={page?.name[locale.startsWith("es") ? "es" : "en"]}
-      action={<UiLinkButton href={clear}>{t("clear")}</UiLinkButton>} />
+      action={<UiButton onClick={onClear}>{t("clear")}</UiButton>} />
     <UiSheet><UiSection><UiStack>
       {page === undefined ? <UiSkeleton label={t("loadingMentions")} /> :
         page === null ? <UiNotice tone="error">{t("failed")} <UiButton onClick={() => setRetry(n => n + 1)}>{t("retry")}</UiButton></UiNotice> :
