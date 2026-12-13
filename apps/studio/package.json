@@ -62,6 +62,7 @@
     "dotenv": "^16.6.1",
     "drizzle-orm": "^0.44.0",
     "echarts": "^6.1.0",
+    "fflate": "0.8.4",
     "ioredis": "^5.10.1",
     "next": "^15.5.15",
     "next-intl": "^4.12.0",
@@ -73,7 +74,8 @@
     "recharts": "^3.8.1",
     "tus-js-client": "^4.3.1",
     "unpdf": "1.7.0",
-    "xlsx": "^0.18.5",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
+    "yauzl": "3.4.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {

@@ -2,11 +2,12 @@ import { z } from "zod";
 import { canCreateBrandOrTheme, getUserType, normalizeRole } from "@/lib/auth/roles";
 import { clientBrandCreationDecisionV1 } from "@/lib/auth/client-brand-self-service";
 import { check, digest, messages, Refusal, type Actor, type Draft, type Grant } from "./contract";
+import { surveys } from "./surveys";
 import { reads } from "./material";
 import { authorizeReview, reviews } from "./reviews";
 import { editorial } from "./editorial";
 
-const registry = Object.freeze({ ...reads, ...editorial, ...reviews });
+const registry = Object.freeze({ ...surveys, ...reads, ...editorial, ...reviews });
 type Tool = keyof typeof registry;
 const names = Object.keys(registry) as [Tool, ...Tool[]];
 const call = z.object({ herramienta: z.enum(names), entrada: z.unknown() }).strict();
@@ -62,9 +63,10 @@ export function simulatedConversation(draft: Draft, server: Server) {
       authorizeReview(actor, grant, draft, herramienta);
       const spec = registry[herramienta];
       const parsed = spec.entrada.parse(entrada);
+      const survey = herramienta.startsWith("datos.");
       const key = digest([draft.thread, actor.id, z.string().trim().min(1).max(200).parse(eventKey), herramienta]);
       const permiso = digest([actor.id, actor.primaryRole, actor.userType, actor.organizationId, grant.epoch, grant.review?.brand, grant.review?.link, grant.materials.map(m => [m.title, m.version, m.mayQuote]), grant.directory]);
-      const huella = digest(parsed);
+      const huella = digest(survey ? [grant.survey?.workspace, grant.survey?.brand, parsed] : parsed);
       const saved = ledger.get(key);
       if (saved) {
         if (herramienta === "brief.compartir_revision") {
@@ -73,7 +75,8 @@ export function simulatedConversation(draft: Draft, server: Server) {
         }
         check(saved.permiso === permiso, "sin_acceso");
         check(saved.huella === huella, "revision_cambio");
-        return structuredClone(saved.result);
+        // Survey reads must see withdrawals. Writes resume using the scoped durable checkpoints.
+        if (!survey) return structuredClone(saved.result);
       }
       const copy = structuredClone(draft);
       const tick = draft.reviews?.tick;
@@ -96,12 +99,12 @@ export function simulatedConversation(draft: Draft, server: Server) {
       if (spec.event !== "step") eventos.push(event(2, spec.event, "done", short));
       eventos.push(event(eventos.length + 1, "step", "done", short));
       const result: Response = { estado: "done", resultado: parsed.modo === "conciso" ? short : full, eventos };
-      if (spec.writes) {
+      if (spec.writes && !survey) {
         Object.assign(draft, copy);
         if (!copy.submission) delete draft.submission;
       }
       sequences.set(permiso, seq + eventos.length);
-      ledger.set(key, { link: herramienta === "brief.compartir_revision" && "enlace" in full ? digest(full.enlace) : undefined, huella, permiso, microUsd: spec.costMicroUsd, result });
+      ledger.set(key, { link: herramienta === "brief.compartir_revision" && "enlace" in full ? digest(full.enlace) : undefined, huella, permiso, microUsd: spec.costMicroUsd, result: survey ? { estado: "done", resultado: null, eventos: [] } : result });
       return structuredClone(result);
     } catch (error) {
       const code = error instanceof Refusal ? error.code : error instanceof z.ZodError ? "entrada_invalida" : "estado_incierto";
