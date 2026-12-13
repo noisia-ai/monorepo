@@ -223,7 +223,7 @@ export function StrategicReportLauncher({
               className="admin-form"
               id="strategic-report-run-form"
               onChange={(event) => {
-                const field = (event.target as HTMLInputElement).name;
+                const field = event.target.getAttribute("name") ?? "";
                 if (field !== "budget_confirmed") idempotencyRef.current = null;
                 if (!new Set(["budget_confirmed", "business_question", "decision_to_inform"]).has(field)) {
                   setPreflight(null);
