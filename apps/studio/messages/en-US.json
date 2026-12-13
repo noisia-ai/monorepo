@@ -6365,7 +6365,14 @@
       "custom": "Use “{text}”",
       "empty": "Nothing matches"
     },
+    "panel": {"close": "Close", "unsaved": "Discard unsaved changes?", "keep": "Keep editing", "discard": "Discard", "view": "View post", "more": "More", "filters": "Filters", "clear": "Clear filters"},
     "pieces": {
+      "filters": {"name": "Filters and groups", "use": "Filter now or fold a group.", "empty": "Other sources", "loading": "Filtering", "label": "Sources", "detail": "Two results", "other": "One result"},
+      "index": {"name": "Index and details", "use": "Keep the list in place while reading a detail.", "empty": "Open detail", "loading": "Unsaved changes", "label": "Reading", "detail": "Two results", "other": "Edit"},
+      "dataTable": {"name": "Data table", "use": "Sort by a column. On a phone each row keeps its labels.", "empty": "No rows.", "loading": "Loading rows", "label": "Topic", "detail": "Mentions", "other": "The table could not load.", "retry": "Retry"},
+      "quote": {"name": "Evidence", "use": "Keep the text and its available source together.", "empty": "Source", "loading": "Sample text", "label": "Web"},
+      "list": {"name": "Object list", "use": "Open a row to see its contents. Compare numbers in a table instead.", "empty": "Unavailable", "loading": "Selected", "label": "Read the study", "detail": "Study details", "other": "Previous studies"},
+      "contentStates": {"name": "Empty and loading", "use": "Say what is missing. Keep the reading space while loading.", "empty": "No results for these filters.", "loading": "Loading results", "label": "Clear filters"},
       "choice": {
         "name": "Choice from a list",
         "use": "One value or several from a list. What is chosen is a chip; what is typed only searches. One list open at a time; on a phone it sits under its field instead of covering the screen."

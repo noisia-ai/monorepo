@@ -6365,7 +6365,14 @@
       "custom": "Usar «{text}»",
       "empty": "Sin coincidencias"
     },
+    "panel": {"close": "Cerrar", "unsaved": "¿Descartar los cambios sin guardar?", "keep": "Seguir editando", "discard": "Descartar", "view": "Ver post", "more": "Más", "filters": "Filtros", "clear": "Quitar filtros"},
     "pieces": {
+      "filters": {"name": "Filtros y grupos", "use": "Filtra al elegir o pliega un grupo.", "empty": "Otras fuentes", "loading": "Filtrando", "label": "Fuentes", "detail": "Dos resultados", "other": "Un resultado"},
+      "index": {"name": "Índice y detalle", "use": "Conserva la lista mientras lees el detalle.", "empty": "Abrir detalle", "loading": "Cambios sin guardar", "label": "Lectura", "detail": "Dos resultados", "other": "Editar"},
+      "dataTable": {"name": "Tabla de datos", "use": "Ordena por una columna. En celular cada fila conserva sus etiquetas.", "empty": "Sin filas.", "loading": "Cargando filas", "label": "Tema", "detail": "Menciones", "other": "No se pudo cargar la tabla.", "retry": "Reintentar"},
+      "quote": {"name": "Evidencia", "use": "Conserva juntos el texto y su fuente disponible.", "empty": "Fuente", "loading": "Texto de ejemplo", "label": "Web"},
+      "list": {"name": "Lista de objetos", "use": "Abre una fila para ver el detalle. Para comparar cifras usa una tabla.", "empty": "No disponible", "loading": "Elegido", "label": "Leer el estudio", "detail": "Detalle del estudio", "other": "Estudios anteriores"},
+      "contentStates": {"name": "Vacío y carga", "use": "Di qué falta. Conserva el espacio de lectura mientras carga.", "empty": "No hay resultados con estos filtros.", "loading": "Cargando resultados", "label": "Quitar filtros"},
       "choice": {
         "name": "Elegir de una lista",
         "use": "Un valor o varios de una lista. Lo elegido es una ficha; lo que se escribe sólo busca. Una lista abierta a la vez; en celular va bajo su campo en vez de tapar la pantalla."

@@ -126,7 +126,43 @@ for (const locale of ["en-US", "es-MX"]) {
     try {
       const text = page.element.textContent ?? "";
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
-      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 16);
+      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 22);
+      assert.equal(page.element.querySelectorAll(".ui-skeleton[aria-busy=true] [aria-hidden]").length, 6);
+      assert.ok(page.element.querySelector(".ui-stack > .ui-section__description[role=status]"));
+      const row = page.element.querySelector(".ui-list__row > button");
+      assert.equal(row?.getAttribute("aria-expanded"), "false");
+      await click(row);
+      assert.equal(row?.getAttribute("aria-expanded"), "true");
+      assert.ok(page.element.querySelector(".ui-list__row > button[disabled]"));
+      assert.equal(page.element.querySelectorAll(".ui-quote").length, 2);
+      assert.equal(page.element.querySelector(".ui-quote a")?.getAttribute("rel"), "noreferrer noopener");
+      assert.ok(page.element.querySelector(".ui-quote__actions .ui-button--danger"));
+      await click(page.element.querySelector(".ui-table__row:last-child td"));
+      assert.equal(page.element.querySelector(".ui-table__row:last-child")?.getAttribute("data-selected"), "true");
+      assert.equal(page.element.querySelector(".ui-table td[colspan] .ui-quote"), null);
+      const header = page.element.querySelector(".ui-table th[aria-sort]");
+      assert.equal(header?.getAttribute("aria-sort"), "ascending");
+      await click(header?.querySelector("button"));
+      assert.equal(header?.getAttribute("aria-sort"), "descending");
+      assert.equal(page.element.querySelectorAll(".ui-table__label").length, 2);
+      const opener = page.element.querySelector<HTMLButtonElement>(".ui-index .ui-list button")!;
+      opener.focus();
+      await click(opener);
+      const panel = page.element.querySelector("dialog[open]")!;
+      assert.ok(panel.contains(document.activeElement));
+      await click(panel.querySelector(".ui-icon-button"));
+      assert.ok(panel.querySelector("footer[role=alert]"));
+      await click(panel.querySelector(".ui-button--danger"));
+      assert.equal(document.activeElement, opener);
+      assert.equal(page.element.querySelector("dialog"), null);
+      await click(page.element.querySelector(".ui-filters .ui-add-chip"));
+      assert.ok(page.element.querySelector(".ui-filters .ui-chip"));
+      await click(page.element.querySelector(".ui-filters .ui-chip__remove"));
+      assert.equal(page.element.querySelector(".ui-filters .ui-chip"), null);
+      await click(page.element.querySelector(".ui-group__head > button:last-child"));
+      assert.ok(page.element.querySelector(".ui-group__menu .ui-button--danger"));
+      await click(page.element.querySelector(".ui-group__head > button"));
+      assert.ok(page.element.querySelector(".ui-group > [hidden]"));
       // What is to be chosen: four questions, two options each, the first marked as recommended.
       const choices = [...page.element.querySelectorAll(".ui-doc__choice")];
       assert.equal(choices.length, 4);
@@ -140,7 +176,7 @@ for (const locale of ["en-US", "es-MX"]) {
       // The states a piece has are all there.
       assert.equal(page.element.querySelectorAll(".ui-step").length, 4);
       assert.deepEqual([...page.element.querySelectorAll(".ui-step")].map(step => step.className.replace("ui-step ui-step--", "")), ["working", "done", "failed", "paused"]);
-      assert.equal(page.element.querySelectorAll(".ui-notice").length, 4);
+      assert.equal(page.element.querySelectorAll(".ui-notice").length, 5);
       assert.equal(page.element.querySelector(".ui-notice--error")?.getAttribute("role"), "alert");
       assert.ok(page.element.querySelector('.ui-button[aria-busy="true"][disabled]'), "a button that is working cannot be pressed again");
       assert.ok(page.element.querySelector(".ui-input--invalid input[aria-invalid=true]"));
