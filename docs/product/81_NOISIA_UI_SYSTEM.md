@@ -215,11 +215,19 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 
 - `UiEmpty` muestra una frase y una acción opcional. `UiSkeleton` conserva el espacio con líneas y anuncia la carga. Ejemplos en `/studio/ui`, según 84 `4.10.
 
-- `UiList` abre objetos en su lugar. Cada fila recibe título, línea secundaria y dato opcionales, detalle y estado deshabilitado. La pantalla puede controlar qué fila está abierta o dejar que se abran varias. Ver 84 `4.6.
+- `UiList` marca el objeto seleccionado. El título, la línea secundaria y el dato opcional abren el mismo panel. Las filas deshabilitadas conservan su sitio.
 
-- `UiQuote` conserva el texto y el origen. Recibe plataforma, fecha y enlace si están disponibles. Reutiliza el ícono de plataforma existente y sólo enlaza a HTTP o HTTPS.
+- `UiQuote` conserva el texto y el origen. Recibe plataforma, fecha y enlace si están disponibles. Reutiliza el ícono de plataforma existente y sólo enlaza a HTTP o HTTPS. La variante con `actions` conserva «Ver post» junto a la fecha y ubica las acciones de la mención dentro de la cita.
 
-- `UiTable` presenta hasta siete columnas, con orden y detalle opcionales. En el teléfono cada registro conserva su título y sus pares de etiqueta y valor. La galería muestra también carga, vacío y error. Ver 84 `4.5.
+- `UiTable` presenta hasta siete columnas, con orden y apertura opcionales. El nombre queda como texto, enfocable por teclado. Toda la fila abre el panel. En el teléfono cada registro conserva su título y sus pares de etiqueta y valor. La galería muestra también carga, vacío y error. Ver 84, sección 4.5.
+
+### Índice y detalle
+
+`UiIndex` reúne `UiPageHeader`, filtros opcionales y una hoja centrada de hasta 1120 px. Al seleccionar una fila, `UiPanel` recibe título, contenido, acciones y cierre. A la derecha ocupa 420 px. En teléfono es una hoja modal de hasta 90 % de la altura con pie fijo. El foco entra y vuelve al origen. Escape permite cerrar y `dirty` ofrece conservar la edición o descartarla. En la galería se puede abrir un detalle con cambios pendientes. Ver el patrón del [84](84_STUDIO_ONE_STYLE.md#51-el-índice-con-panel-de-detalle).
+
+### Filtros y grupos
+
+`UiFilterBar` aplica filtros binarios al tocarlos. En teléfono reúne las opciones en una hoja, con la cuenta activa y fichas desplazables. Durante la actualización sustituye la cuenta por un giro. `UiGroup` pliega el grupo desde el nombre, muestra sus cuentas y reserva «Más» para las acciones colectivas. El encabezado permanece visible al recorrer las fichas en teléfono.
 
 ## Fuentes
 

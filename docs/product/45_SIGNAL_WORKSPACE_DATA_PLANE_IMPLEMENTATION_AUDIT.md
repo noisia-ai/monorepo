@@ -486,7 +486,7 @@ El runtime smoke del reader real devolvió `contract_version=signal-triggers-bar
 revisiones `[1,2]`, current `2`, `finding_count=1`, `evidence_count=1` y el mention ID
 canónico. El adapter legacy resolvió la misma current release.
 
-### 8.5 Navegación, rollback y límites
+### 8.5 Navegación y límites del ensayo
 
 La navegación contiene una sola entrada `triggers-barriers` y la URL estable es
 `/signal/{workspaceSlug}/reports/triggers-barriers`. Los fetches cliente ya no anexan
@@ -494,8 +494,12 @@ La navegación contiene una sola entrada `triggers-barriers` y la URL estable es
 conserva filtros no relacionados; las APIs aceptan el parámetro sólo como adapter
 temporal y reconcilian el corpus server-side.
 
-El rollback conserva la ruta corpus de inicio, readers legacy, published outputs y
-punteros heredados. No se ejecutó staging, cutover, migración remota, LLM ni un T&B real.
+En diciembre de 2026, el PR #424 retiró las lecturas por informe de menciones,
+facetas y monitoreo. Para estas tres consultas se usa el workspace (`6.3).
+Los datos publicados se conservan. Para volver a los lectores anteriores habría
+que restaurar el código de una versión que los incluya.
+
+En este ensayo no se ejecutó staging, cutover, migración remota, LLM ni un T&B real.
 Phase 4A primary-brand permanece cerrada; exploration competitor/category sigue fuera
 de ese contrato y de esta entrega. La verificación manual de navegador y las suites finales se
 registran abajo sólo después de ejecutarse contra el Postgres desechable.

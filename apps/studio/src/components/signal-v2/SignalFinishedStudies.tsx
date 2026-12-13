@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { UiEmpty, UiList, UiNotice, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
+import { UiChipRow, UiTag, UiEmpty, UiGroup, UiIndex, UiPageHeader, UiPanel, UiList, UiNotice, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
 import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 
 type Wording = { name: string; definition: string };
@@ -24,7 +24,7 @@ export function signalStudyMotiveLeanV1(motive: { mentions_with_trigger_signal: 
 }
 
 /**
- * Deliverables: the finished studies of the brand, each opened in place. It shows what a study found — its motives, in
+ * Deliverables: the finished studies of the brand, one detail next to the list. It shows what a study found — its motives, in
  * the order of their weight, with their definition and the quotes that hold them — and none of the counts of the cut it
  * was read from: those are the team's.
  */
@@ -61,37 +61,42 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
     : shown.failed || !shown.study?.output ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
     : <UiStack>
       <UiNotice>{t("directional")}</UiNotice>
-      <UiList label={shown.study.name} items={[...shown.study.output.motives]
+      {[...shown.study.output.motives]
         .sort((a, b) => "mentions" in a && "mentions" in b ? b.mentions - a.mentions : 0)
         .map(motive => {
           const lean = "lean" in motive ? motive.lean : signalStudyMotiveLeanV1(motive);
-          return { id: motive.motive_key, title: motive.wording[language].name,
-            detail: <UiStack>
-              <UiSection title={[labels(`layer.${motive.layer}`), labels(`permission.${motive.permission}`),
-                lean ? t(`lean.${lean}`) : null].filter(Boolean).join(" · ")}
-                description={motive.wording[language].definition} />
+          return <UiGroup key={motive.motive_key} title={motive.wording[language].name} collapsed>
+            <UiStack>
+              <UiChipRow>
+                <UiTag>{labels(`layer.${motive.layer}`)}</UiTag>
+                <UiTag>{labels(`permission.${motive.permission}`)}</UiTag>
+                {lean ? <UiTag>{t(`lean.${lean}`)}</UiTag> : null}
+              </UiChipRow>
+              {motive.wording[language].definition}
               {motive.verbatims.map(item => <UiQuote key={item.url + item.quote} href={item.url} source={labels("source")}
                 platform={item.platform ? signalPlatformNameV1(item.platform) : null}
                 date={item.published_at ? signalPublishedDayV1(item.published_at, locale) : null}>
                 {signalDisplayTextV1(item.quote)}
               </UiQuote>)}
-            </UiStack> };
-        })} />
+            </UiStack>
+          </UiGroup>;
+        })}
     </UiStack>;
 
-  return <div className="ui-scope">
+  const selected = studies?.find(study => study.id === open);
+  return <UiIndex header={<UiPageHeader title={t("title")} />}
+    panel={selected ? <UiPanel key={selected.id} title={selected.name} onClose={() => setOpen(null)}>{content}</UiPanel> : null}>
     <UiSheet label={t("title")}>
-      <UiSection title={t("title")} description={studies?.length ? t("help") : undefined}>
+      <UiSection>
         {studies === null ? <UiSkeleton label={t("loading")} />
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
           : !studies.length ? <UiEmpty>{t("empty")}</UiEmpty>
           : <UiList label={t("title")} items={studies.map(study => ({
             id: study.id, title: study.name,
             description: study.completed_at ? new Date(study.completed_at).toLocaleDateString(locale, { dateStyle: "medium" }) : undefined,
-            expanded: open === study.id, onToggle: () => setOpen(current => current === study.id ? null : study.id),
-            detail: open === study.id ? content : null
+            expanded: open === study.id, onToggle: () => setOpen(study.id)
           }))} />}
       </UiSection>
     </UiSheet>
-  </div>;
+  </UiIndex>;
 }
