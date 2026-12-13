@@ -152,6 +152,7 @@ export function UiGallery() {
       <UiTable caption={t("pieces.dataTable.name")} columns={[{ label: t("pieces.dataTable.label") },
         { label: t("pieces.dataTable.detail"), numeric: true, order: ascending ? "ascending" : "descending", sort: () => setAscending(!ascending) }]}
         rows={(ascending ? [1, 2] : [2, 1]).map(n => ({ key: String(n), selected: n === selectedRow,
+          tags: n === selectedRow ? <UiTag>{t("pieces.list.loading")}</UiTag> : null,
           cells: [`${t("pieces.dataTable.label")} ${n}`, n], onOpen: () => setSelectedRow(n) }))} />
       {[<UiSkeleton key="load" label={t("pieces.dataTable.loading")} />, <UiEmpty key="empty">{t("pieces.dataTable.empty")}</UiEmpty>,
         <UiNotice key="error" tone="error">{t("pieces.dataTable.other")} <UiButton variant="quiet">{t("pieces.dataTable.retry")}</UiButton></UiNotice>]

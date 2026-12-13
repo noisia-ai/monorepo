@@ -55,7 +55,7 @@ export function UiGroup({ title, counts, children, actions, collapsed = false }:
       <UiButton variant="quiet" expanded={shown} onClick={() => { setShown(!shown); setMenu(false); }}>
         {title}{counts ? <span className="ui-section__description">{counts}</span> : null}
       </UiButton>
-      {actions ? <UiButton variant="quiet" expanded={menu} onClick={() => setMenu(!menu)}>{t("more")}</UiButton> : null}
+      {actions ? <UiButton variant="secondary" iconAfter="chevron-down" expanded={menu} onClick={() => setMenu(!menu)}>{t("more")}</UiButton> : null}
     </div>
     {menu && actions ? <div className="ui-group__menu">{actions}</div> : null}
     <div hidden={!shown}>{children}</div>

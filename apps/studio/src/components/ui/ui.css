@@ -978,6 +978,10 @@
 
 .ui-quote {
   margin: 0;
+  padding: var(--ui-space-3);
+  border: thin solid var(--ui-color-line-strong);
+  border-radius: var(--ui-radius-surface);
+  background: var(--ui-color-canvas);
   display: grid;
   gap: var(--ui-space-1);
   overflow-wrap: anywhere;
@@ -1068,7 +1072,7 @@
 }
 
 .ui-table [data-numeric="true"] {
-  text-align: end;
+  text-align: start;
   font-variant-numeric: tabular-nums;
 }
 
@@ -1114,6 +1118,7 @@
     height: calc(var(--ui-space-6) + var(--ui-space-1));
   }
   .ui-table__label { display: none; }
+  .ui-table [data-numeric="true"] { text-align: end; }
 }
 
 /* 84 `5.1, `5.4. The index owns the width and lets the list yield to its detail. */
@@ -1246,7 +1251,7 @@
 
 .ui-quote__actions { white-space: normal; margin-top: var(--ui-space-2); }
 .ui-table__row[data-opens="true"] { cursor: pointer; }
-.ui-table__row[data-opens="true"] th > .ui-button {
+.ui-table__row[data-opens="true"] th .ui-button {
   padding: 0;
   border: none;
   border-radius: 0;
@@ -1257,4 +1262,6 @@
 }
 @media (min-width: 980px) {
   .ui-table__row td { width: 1%; white-space: nowrap; }
+  .ui-table thead th { overflow-wrap: normal; }
+  .ui-panel .ui-choice__list { position: static; }
 }
