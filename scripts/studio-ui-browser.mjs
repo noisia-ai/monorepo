@@ -1,0 +1,129 @@
+// Exercise the real gallery page without a Studio session or network access.
+// Only this in-memory test bundle substitutes the auth boundary.
+import assert from "node:assert/strict";
+import { mkdir, readFile } from "node:fs/promises";
+import { resolve, join } from "node:path";
+import { test, after } from "node:test";
+import { build } from "esbuild";
+import { chromium } from "playwright";
+
+const studio = resolve("apps/studio");
+const output = resolve(process.env.RUNNER_TEMP || ".data", "studio-ui");
+await mkdir(output, { recursive: true });
+const path = "/studio/ui";
+const origin = "https://studio.example.test";
+const bundle = await build({
+  write: false, bundle: true, platform: "browser", jsx: "automatic",
+  tsconfig: join(studio, "tsconfig.json"),
+  define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
+  plugins: [{
+    name: "synthetic-gallery-actor",
+    setup(builder) {
+      builder.onResolve({ filter: /^@\/lib\/auth\/guards$/ }, () => ({ path: "actor", namespace: "fixture" }));
+      builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+        contents: 'export async function requireStudioUser(route) { if (route !== "/studio/ui") throw Error("Unexpected page"); }'
+      }));
+    }
+  }],
+  stdin: { loader: "tsx", resolveDir: studio, contents: `
+    import { createRoot } from "react-dom/client";
+    import { NextIntlClientProvider } from "next-intl";
+    import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+    import Page from "./src/app/studio/ui/page";
+    import en from "./messages/en-US.json";
+    import es from "./messages/es-MX.json";
+    const locale = document.documentElement.lang;
+    Page().then(page => createRoot(document.getElementById("root")).render(
+      <AppRouterContext.Provider value={{}}>
+        <NextIntlClientProvider messages={locale === "es-MX" ? es : en} locale={locale} timeZone="UTC">
+          {page}
+        </NextIntlClientProvider>
+      </AppRouterContext.Provider>
+    ));
+  ` }
+});
+const css = (await Promise.all(["app/globals", "app/workspace-shell", "components/ui/tokens", "components/ui/ui"]
+  .map(name => readFile(join(studio, "src", name + ".css"), "utf8")))).join("\n");
+const browser = await chromium.launch({ ...(process.platform === "darwin" ? { channel: "chrome" } : {}) });
+after(() => browser.close());
+
+for (const width of [1440, 390]) for (const touch of [false, true]) {
+  const mode = width + (touch ? "-touch" : "-mouse");
+  test("Studio gallery " + mode, { timeout: 60000 }, async t => {
+    const phone = width === 390;
+    const context = await browser.newContext({ viewport: { width, height: phone ? 640 : 940 },
+      isMobile: phone, hasTouch: touch, serviceWorkers: "block" });
+    t.after(() => context.close());
+    const page = await context.newPage();
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await context.route("**/*", async route => {
+      const url = new URL(route.request().url());
+      if (url.origin !== origin) return route.abort();
+      if (url.pathname === path) return route.fulfill({ contentType: "text/html", body:
+        `<!doctype html><html lang="${touch ? "es-MX" : "en-US"}"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>${css}</style><body><div id="root"></div><script src="/gallery.js"></script></body></html>` });
+      if (url.pathname === "/gallery.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
+      if (/^\/fonts\/GoogleSans-[a-zA-Z]+\.woff2$/u.test(url.pathname))
+        return route.fulfill({ path: join(studio, "public", url.pathname), contentType: "font/woff2" });
+      return route.abort();
+    });
+    const index = page.locator(".ui-index").first();
+    const head = index.locator(".ui-group__head").first();
+    const row = index.locator(".ui-list button").nth(1);
+    const back = index.locator(".ui-panel header button");
+    const capture = async name => {
+      await page.screenshot({ path: join(output, mode + "-" + name + ".png"), animations: "disabled" });
+      assert.deepEqual(errors, []);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "horizontal overflow");
+      assert.doesNotMatch(await page.locator("body").innerText(), /\b[a-z0-9]+(?:_[a-z0-9]+){2,}\b/iu);
+    };
+    const press = async (locator, state) => {
+      if (touch) await locator.tap(); else await locator.click();
+      await capture(state);
+      assert.equal(await page.evaluate(() => {
+        const style = getComputedStyle(document.activeElement);
+        return style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+      }), false, state + " left a pointer outline");
+    };
+    await page.goto(origin + path);
+    await head.waitFor({ timeout: 8000 }).catch(error => { throw new Error(errors.join(", ") || error.message); });
+    await page.evaluate(() => document.fonts.ready);
+    if (!phone) await index.locator(".ui-panel").waitFor();
+    await index.scrollIntoViewIfNeeded();
+    await capture("index");
+    const left = await page.locator(".ui-doc__title").evaluate(el => el.getBoundingClientRect().left);
+    for (const selector of [".ui-page", ".ui-index__list", ".ui-sheet"]) {
+      const x = await index.locator(selector).first().evaluate(el => el.getBoundingClientRect().left);
+      assert.ok(Math.abs(x - left) <= 1, selector + " must align with the page title");
+    }
+    if (phone) {
+      await head.evaluate(el => scrollBy({ top: el.getBoundingClientRect().top + 8, behavior: "instant" }));
+      await capture("sticky");
+      assert.ok(await head.evaluate(el => {
+        const { backgroundColor, position } = getComputedStyle(el);
+        const { x, y } = el.getBoundingClientRect();
+        return position === "sticky" && Math.abs(y) <= 1 && /^rgb\(/u.test(backgroundColor)
+          && el.contains(document.elementFromPoint(x + 8, y + 8));
+      }), "group heading must stay opaque and on top");
+    }
+    if (!touch) { await head.hover(); await capture("heading"); await row.hover(); await capture("row"); }
+    const toggle = head.locator(".ui-icon-button");
+    await press(toggle, "folded");
+    assert.equal(await row.isVisible(), false);
+    await press(toggle, "expanded");
+    await press(row, "selected");
+    assert.equal(new URL(page.url()).searchParams.get("example"), "two");
+    if (phone) {
+      await press(back, "back");
+      await row.waitFor();
+    }
+    await press(head.locator(".ui-button"), "group");
+    assert.equal(new URL(page.url()).searchParams.get("example"), "group");
+    if (phone) { await page.goBack(); await row.waitFor(); await capture("history"); }
+    await press(page.locator(".ui-index + .ui-button"), "edit");
+    await press(page.locator("dialog .ui-icon-button"), "confirm");
+    await press(page.locator("dialog .ui-button--danger"), "discard");
+  });
+}
