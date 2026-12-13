@@ -11,7 +11,7 @@ import {
   SiX,
   SiYoutube
 } from "@icons-pack/react-simple-icons";
-import { GlobeHemisphereWest, Newspaper, Rss, Star } from "@phosphor-icons/react";
+import { GlobeHemisphereWest, Newspaper, Rss, Star } from "@phosphor-icons/react/ssr";
 import type { ReactNode } from "react";
 
 export function SignalSourceIcon({
