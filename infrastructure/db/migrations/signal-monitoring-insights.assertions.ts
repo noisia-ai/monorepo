@@ -197,7 +197,7 @@ export async function assertNativeMonitoringInsightsV1(args:{database:Pool;query
   await insights.completeMonitoringInsightRunV1({database:args.database,lease:thirdLease,call_id:thirdCall.id});
   const hidden=await insights.loadWorkspaceMonitoringInsightsV1(access);
   assert.equal(hidden.run?.status,'completed');assert.equal(hidden.monthly_insights.items.length,0);assert.equal(hidden.authorization.can_request,false);
-  await rejectedSql(args.database,'SET LOCAL ROLE authenticated; SELECT response_body FROM signal_monitoring_insight_calls',[],/permission denied/);
+  await rejectedSql(args.database,'SET LOCAL ROLE authenticated; SELECT response_body FROM public.signal_monitoring_insight_calls',[],/permission denied/);
   await rejectedSql(args.database,`UPDATE signal_monitoring_insight_calls SET state='definitely_not_sent',settled_micro_usd=NULL WHERE id=$1`,[thirdCall.id],/monitoring_insights_call_immutable/);
   const beforeDelete=await readMonitoringInsightProofV1(args.database,args.workspace_id);
   await query('DELETE FROM record_feature_values WHERE id=$1',[feature]);
