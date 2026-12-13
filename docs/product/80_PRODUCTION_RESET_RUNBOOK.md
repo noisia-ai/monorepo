@@ -13,6 +13,14 @@
 5. **Fundador con Supabase.** Verificar respaldo recuperable y retención de ambos proyectos, guardar también objetos de buckets privados y su inventario de tamaños y hashes. Los [respaldos de la base](https://supabase.com/docs/guides/platform/backups) no incluyen esos objetos. Ampliar el cómputo del proyecto UAT con margen de conexiones y disco, conservar los endpoints y comprobar reconexión del pool. Asegurar que los usuarios, organizaciones, datos de prueba e invitaciones existentes tienen un destino conocido. Desactivar accesos de prueba y aislar material ajeno al lanzamiento sin borrar nada. No ejecutar semillas ni recrear public.
 6. **Auditor.** Suspender temporalmente importaciones, altas, automatismos y nuevas admisiones pagadas en el origen. Dejar terminar los trabajos activos, reconciliar recibos ambiguos, contar pendientes y verificar que sólo un grupo de consumidores usará esas colas. Guardar el punto de recuperación de Redis y el inventario de trabajos por estado. Nunca conectar simultáneamente los dos stacks al mismo Redis.
 
+#### Verificación de permisos antes de promover
+
+El auditor ejecuta [verify-public-schema.sql](../../scripts/release/verify-public-schema.sql) en una sesión privada de sólo lectura con visibilidad del catálogo de la base a promover. El archivo contiene un único SELECT. Con un perfil local ya configurado puede usar `psql -X --set ON_ERROR_STOP=on --file scripts/release/verify-public-schema.sql`. Verificar antes el destino del perfil y registrar el commit y el número de hallazgos sin incluir la cadena de conexión.
+
+El resultado esperado es **cero filas**. Si falla la consulta o devuelve filas, conservar el entorno actual e investigar el objeto y el rol indicados antes de promover. Comprueba esquema no vacío, presencia de ambos roles, RLS en tablas de public, acceso efectivo a relaciones, columnas y secuencias, concesiones a PUBLIC y permisos predeterminados explícitos. No prueba la semántica de las políticas, el contenido de la base, otros esquemas ni una restauración de archivos.
+
+En CI, `mfp-postgres.yml` arranca PostgreSQL 17 desechable con pgvector. `db:smoke:migrations` exige esquema vacío, aplica los archivos numerados en orden y registra cada nombre. Después `signal-mfp-release-schema.integration.test.ts` corre el mismo SELECT en una transacción de lectura y comprueba que detecta desviaciones creadas en otra transacción que se revierte. Sólo el SELECT es para el auditor. Nunca ejecutar el ensayo de creación de esquema sobre el ambiente a promover.
+
 ### 2. Identidad, correo y configuración
 
 | Quién | Cambiar o verificar | Conservar |
