@@ -1,0 +1,372 @@
+import type { Pool } from "pg";
+import { listeningWords, mapHandle } from "./signal-listening-public";
+import { SignalLabelingError } from "./signal-labeling-runs";
+import { signalListeningInternalsV1 as shared } from "./signal-listening-configuration";
+import { signalListeningEditsInternalsV1 as edits } from "./signal-listening-edits";
+import { SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
+import { SIGNAL_LISTENING_RIGHTS_SQL_V1 } from "./signal-workspace-topics-serving";
+import {
+  signalMentionKeptConditionSqlV1,
+  signalMentionNamesCategoryJoinSqlV1,
+  SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1,
+} from "./signal-mention-attributes-store";
+
+type Range = { from: string; to: string };
+type Words = { en: string; es: string };
+export type DashboardQuery = {
+  database: Pick<Pool, "connect" | "query">;
+  workspace_id: string;
+  actor_user_id: string;
+  timezone: string;
+  range: Range | null;
+  compare: Range | null;
+  networks?: string[];
+  countries?: string[];
+  language?: string;
+  author?: string;
+  passing?: boolean;
+  detail?: string;
+  offset?: number;
+  sort?: "recent" | "engagement";
+};
+export type DailyVolume = { day: string; mentions: number; interactions: number };
+export type Volume = {
+  mentions: number;
+  interactions: number;
+  share: number;
+  daily: DailyVolume[];
+  networks: { name: string; value: number; daily: DailyVolume[] }[];
+};
+type Pair = { current: Volume; previous: Volume | null };
+export type TopicRow = Pair & { key: string; name: Words; description: Words };
+export type TopicGroup = Pair & { key: string; name: Words | null; topics: TopicRow[] };
+export type TopicExcerpt = {
+  text: string;
+  platform: string;
+  author: string | null;
+  published: string;
+  interactions: number;
+  url: string | null;
+};
+export type TopicDashboard = Pair & {
+  groups: TopicGroup[];
+  editable: boolean;
+  first: string | null;
+  last: string | null;
+  options: { networks: string[]; countries: string[]; languages: string[] };
+  mentions: TopicExcerpt[];
+  more: boolean;
+};
+function invalid(): never {
+  throw new SignalLabelingError("listening_request_invalid", 422);
+}
+function unavailable(): never {
+  throw new SignalLabelingError("listening_topic_unavailable", 404);
+}
+function validDate(value: string) {
+  return (
+    /^\d{4}-\d{2}-\d{2}$/u.test(value) &&
+    Number.isFinite(Date.parse(value)) &&
+    new Date(value).toISOString().slice(0, 10) === value
+  );
+}
+function check(q: DashboardQuery) {
+  for (const window of [q.range, q.compare])
+    if (window && (!validDate(window.from) || !validDate(window.to) || window.from > window.to)) invalid();
+  if (!/^[A-Za-z0-9_+\-/]{1,64}$/u.test(q.timezone)) invalid();
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: q.timezone });
+  } catch {
+    invalid();
+  }
+  if (
+    (q.networks && (q.networks.length > 60 || q.networks.some((v) => !v || v.length > 100))) ||
+    (q.countries && (q.countries.length > 60 || q.countries.some((v) => !/^[A-Z]{2,3}$/u.test(v)))) ||
+    (q.author?.length ?? 0) > 120 ||
+    (q.language?.length ?? 0) > 12 ||
+    !Number.isSafeInteger(q.offset ?? 0) ||
+    (q.offset ?? 0) < 0 ||
+    (q.offset ?? 0) > 10000000
+  )
+    invalid();
+}
+
+function accumulator() {
+  const byDay = new Map<string, DailyVolume>();
+  const platforms = new Map<string, { value: number; days: Map<string, DailyVolume> }>();
+  let count = 0,
+    total = 0;
+  function addDay(days: Map<string, DailyVolume>, day: string, mentions: number, interactions: number) {
+    const entry = days.get(day) ?? { day, mentions: 0, interactions: 0 };
+    entry.mentions += mentions;
+    entry.interactions += interactions;
+    days.set(day, entry);
+  }
+  function sorted(days: Map<string, DailyVolume>) {
+    return [...days.values()].sort((a, b) => a.day.localeCompare(b.day));
+  }
+  return {
+    add(row: Bucket, granularity: "detail" | "group" | "total" | "topic") {
+      const n = Number(row.n),
+        value = Number(row.amount);
+      count += n;
+      total += value;
+      if (granularity === "topic") return;
+      addDay(byDay, row.day, n, value);
+      const net = platforms.get(row.platform) ?? { value: 0, days: new Map<string, DailyVolume>() };
+      net.value += n;
+      if (granularity === "detail") addDay(net.days, row.day, n, value);
+      platforms.set(row.platform, net);
+    },
+    finish(population = count): Volume {
+      return {
+        mentions: count,
+        interactions: total,
+        share: population ? count / population : 0,
+        daily: sorted(byDay),
+        networks: [...platforms]
+          .map(([name, d]) => ({ name, value: d.value, daily: sorted(d.days) }))
+          .sort((a, b) => b.value - a.value || a.name.localeCompare(b.name)),
+      };
+    },
+  };
+}
+type Bucket = {
+  kind: "bin";
+  keys: string[];
+  day: string;
+  platform: string;
+  n: number;
+  amount: string;
+  now: boolean;
+  prior: boolean;
+};
+type Result =
+  | Bucket
+  | {
+      kind: "options";
+      first: string | null;
+      last: string | null;
+      networks: string[] | null;
+      countries: string[] | null;
+      languages: string[] | null;
+    }
+  | {
+      kind: "excerpt";
+      text: string;
+      platform: string;
+      author: string | null;
+      published: string;
+      amount: string;
+      url: string | null;
+    };
+function safeLink(url: string | null) {
+  if (url)
+    try {
+      const parsed = new URL(url);
+      if (["https:", "http:"].includes(parsed.protocol) && !parsed.username && !parsed.password)
+        return parsed.href;
+    } catch {
+      /* no public link */
+    }
+  return null;
+}
+
+// Imported totals may be a JSON number, a decimal string, or a counter object.
+// Reject invalid values before casting and never add component counts to an explicit total.
+const numberSql = (
+  expr: string,
+) => `CASE WHEN btrim(${expr}) ~ '^(?:[0-9]{1,15}|[0-9]{1,3}(?:,[0-9]{3}){1,4})(?:[.]0+)?$'
+ THEN replace(btrim(${expr}),',','')::numeric END`;
+const amount = `COALESCE(${numberSql("COALESCE(m.engagement->>'interactions',m.engagement->>'total_interactions',m.engagement->>'total',m.engagement #>> '{}')")},
+ ${["likes", "comments", "shares", "reposts", "saves"].map((key) => `COALESCE(${numberSql(`m.engagement->>'${key}'`)},0)`).join("+")})`;
+
+// One row per canonical root before summing. Identical membership sets, day and network can
+// share a bucket. No texts cross the SQL boundary except the requested page with evidence rights.
+function statement(q: DashboardQuery) {
+  const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "member.root_id" });
+  const condition = signalMentionKeptConditionSqlV1(
+    {
+      country: "kept.country",
+      category_focus: "COALESCE(kept.category_focus,'undetermined')",
+      names_category: named.names,
+    },
+    { category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, ...(q.passing ? ["passing" as const] : [])] },
+  );
+  const order = q.sort === "engagement" ? "amount DESC," : "";
+  return `WITH ${edits.EFFECTIVE}, ${SIGNAL_LISTENING_RIGHTS_SQL_V1},
+ member AS MATERIALIZED (
+   SELECT root_id,array_agg(DISTINCT topic_key ORDER BY topic_key) keys
+   FROM effective WHERE topic_key=ANY($7::text[]) GROUP BY root_id
+ ), visible AS MATERIALIZED (
+   SELECT member.root_id,member.keys,rights.evidence,m.published_at,
+     (m.published_at AT TIME ZONE $8)::date AS day,
+     COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web') platform,
+     kept.country,trim(m.language::text) lang,CASE WHEN rights.evidence THEN m.source_author_label END AS author,
+     ${amount} amount
+   FROM member JOIN root_rights rights ON rights.root_id=member.root_id AND rights.metrics
+   JOIN mentions m ON m.workspace_id=$1 AND m.id=member.root_id AND m.canonical_mention_id=m.id AND m.inclusion_status='included'
+   LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=member.root_id
+   ${named.join}
+   WHERE ${condition} AND m.published_at IS NOT NULL
+ ), filtered AS MATERIALIZED (
+   SELECT *,($9::date IS NULL OR day BETWEEN $9 AND $10::date) AS current_period,
+     ($11::date IS NOT NULL AND day BETWEEN $11 AND $12::date) AS prior
+   FROM visible WHERE ($13::text[] IS NULL OR platform=ANY($13)) AND ($14::text[] IS NULL OR country=ANY($14))
+     AND ($15::text IS NULL OR lang=$15) AND ($16::text IS NULL OR strpos(lower(author),lower($16))>0)
+ ), bins AS (
+   SELECT CASE WHEN $17::text IS NULL THEN keys WHEN $17=ANY(keys) THEN ARRAY[$17] ELSE '{}'::text[] END AS keys,
+     day::text AS day,platform,count(*)::int n,sum(amount)::text amount,current_period AS now,prior
+   FROM filtered WHERE current_period OR prior GROUP BY 1,2,3,6,7
+ ), page AS (
+   SELECT root_id,platform,author,published_at,amount FROM filtered
+   WHERE $17 IS NOT NULL AND evidence AND current_period AND $17=ANY(keys)
+   ORDER BY ${order} published_at DESC,root_id LIMIT 11 OFFSET $18
+ ), excerpts AS (
+   SELECT left(item.text,600) AS text,p.platform,p.author,p.published_at AS published,p.amount,m.url,
+     row_number() OVER (ORDER BY ${order} p.published_at DESC,p.root_id) AS position
+   FROM page p JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
+   JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id
+ )
+ SELECT 'options' kind,jsonb_build_object('first',min(day),'last',max(day),
+   'networks',array_agg(DISTINCT platform),'countries',array_agg(DISTINCT country) FILTER(WHERE country IS NOT NULL AND country<>''),
+   'languages',array_agg(DISTINCT lang) FILTER(WHERE lang IS NOT NULL AND lang<>'')) payload,0 AS position FROM visible WHERE $17 IS NULL
+ UNION ALL SELECT 'bin',to_jsonb(bins),0 FROM bins
+ UNION ALL SELECT 'excerpt',to_jsonb(excerpts),position FROM excerpts ORDER BY position`;
+}
+
+export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashboard> {
+  check(q);
+  return shared.transaction(q.database, async (client) => {
+    await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
+    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    await client.query("SET LOCAL jit=off");
+    const caps = await shared.authorize(client, q, "view");
+    const map = await edits.finalMap(client, q.workspace_id);
+    const result: TopicDashboard = {
+      editable: caps.can_edit_topics,
+      first: null,
+      last: null,
+      groups: [],
+      mentions: [],
+      more: false,
+      options: { networks: [], countries: [], languages: [] },
+      current: accumulator().finish(),
+      previous: q.compare ? accumulator().finish() : null,
+    };
+    if (!map) {
+      if (q.detail) unavailable();
+      return result;
+    }
+    const shown = map.catalog.filter((t) => !map.merged.has(t.topic_key));
+    const key = (k: string) => mapHandle(q.workspace_id, "t", k);
+    const selected = q.detail ? shown.find((t) => key(t.topic_key) === q.detail) : null;
+    if (q.detail !== undefined && !selected) unavailable();
+    const outside = await edits.outOfSubject(client, q.workspace_id, map);
+    const names = new Map(map.themes.map((t) => [t.theme_key, t.name]));
+    const groups = new Map<string, TopicGroup>();
+    const parent = new Map<string, string>();
+    const counts = new Map<string, [ReturnType<typeof accumulator>, ReturnType<typeof accumulator>]>();
+    const totals = [accumulator(), accumulator()] as const;
+    const register = (id: string) => {
+      counts.set(id, [accumulator(), accumulator()]);
+      return { key: id, current: accumulator().finish(), previous: null };
+    };
+    for (const t of shown) {
+      if (selected && selected !== t) continue;
+      const name = t.theme_key && names.get(t.theme_key);
+      const group =
+        outside.get(t.topic_key)?.by ??
+        (name && t.theme_key ? mapHandle(q.workspace_id, "g", t.theme_key) : "ungrouped");
+      if (!groups.has(group))
+        groups.set(group, {
+          ...register(group),
+          name: name && !outside.has(t.topic_key) ? listeningWords(name) : null,
+          topics: [],
+        });
+      const { en, es } = t.localization;
+      groups
+        .get(group)!
+        .topics.push({
+          ...register(key(t.topic_key)),
+          name: listeningWords({ es: es.name, en: en.name }),
+          description: listeningWords({ es: es.definition, en: en.definition }),
+        });
+      parent.set(t.topic_key, group);
+    }
+    const handles = new Map([...parent.keys()].map((k) => [k, key(k)]));
+    const { rows } = await client.query<{ kind: Result["kind"]; payload: Omit<Result, "kind"> }>(statement(q), [
+      q.workspace_id,
+      map.base_map_id,
+      map.round_id,
+      map.policy.approval,
+      ...edits.pairs(map.merged),
+      shown.map((t) => t.topic_key),
+      q.timezone,
+      q.range?.from ?? null,
+      q.range?.to ?? null,
+      q.compare?.from ?? null,
+      q.compare?.to ?? null,
+      q.networks?.length ? q.networks : null,
+      q.countries?.length ? q.countries : null,
+      q.language || null,
+      q.author?.trim() || null,
+      selected?.topic_key ?? null,
+      q.offset ?? 0,
+    ]);
+    for (const record of rows) {
+      const row = { ...record.payload, kind: record.kind } as Result;
+      if (row.kind === "options") {
+        result.first = row.first;
+        result.last = row.last;
+        result.options = {
+          networks: row.networks ?? [],
+          countries: row.countries ?? [],
+          languages: row.languages ?? [],
+        };
+        continue;
+      }
+      if (row.kind === "excerpt") {
+        if (result.mentions.length === 10) {
+          result.more = true;
+          continue;
+        }
+        result.mentions.push({
+          text: row.text,
+          platform: row.platform,
+          author: row.author,
+          published: row.published,
+          interactions: Number(row.amount),
+          url: safeLink(row.url),
+        });
+        continue;
+      }
+      for (const i of [0, 1] as const) {
+        if (!(i ? row.prior : row.now)) continue;
+        totals[i].add(row, "total");
+        const unique = new Set<string>();
+        for (const raw of row.keys) {
+          counts.get(handles.get(raw)!)![i].add(row, selected ? "detail" : "topic");
+          unique.add(parent.get(raw)!);
+        }
+        for (const id of unique) counts.get(id)![i].add(row, "group");
+      }
+    }
+    result.current = totals[0].finish();
+    result.previous = q.compare ? totals[1].finish() : null;
+    const fill = (item: Pair & { key: string }) => {
+      const [current, previous] = counts.get(item.key)!;
+      item.current = current.finish(result.current.mentions);
+      item.previous = result.previous ? previous.finish(result.previous.mentions) : null;
+    };
+    const rank = (a: Pair, b: Pair) => b.current.mentions - a.current.mentions;
+    for (const group of groups.values()) {
+      fill(group);
+      group.topics.forEach(fill);
+      group.topics.sort(rank);
+    }
+    const last = (id: string) => (id === "person" ? 2 : id === "loop" ? 1 : 0);
+    result.groups = [...groups.values()].sort((a, b) => last(a.key) - last(b.key) || rank(a, b));
+    return result;
+  });
+}
