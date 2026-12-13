@@ -235,3 +235,9 @@ El detalle muestra menciones, parte del mapa, red principal, evolución, redes, 
 - **Barra superior y lateral en celular.** El fundador propuso quitar el logotipo y dejar el botón flotando en claro; es una migración propia del cascarón.
 - **Las cuatro elecciones abiertas en `/studio/ui`** (redondeo, botón principal, fondo y letra): mientras el fundador no elija, vale la recomendada.
 - **Iconoir:** falta agregar la dependencia y cambiar `UiIcon`. Los nombres de ícono acordados con Pitch Kit entran al documento 81 con ese cambio; hasta entonces una pieza pide su ícono por significado a `UiIcon` y no importa un juego por su cuenta.
+
+## 6 · Base de Studio del 13 de diciembre
+
+`components/ui/primitives` contiene el código que genera shadcn con Base UI. Las adaptaciones ahí dan el comportamiento de teclado, foco y paneles y conectan las variantes al tema. `components/ui/Ui*` compone esas primitivas en las piezas del producto. Una pantalla importa la composición, no mantiene otra versión. Por ejemplo `UiButton` y `UiLinkButton` comparten las variantes del botón y el enlace protegido sigue sin precarga.
+
+Ejecutamos `shadcn init --base base --preset nova` en una copia de configuración desechable para importar el manifiesto y el botón sin sobrescribir estilos. Conservamos Phosphor y la fuente del producto. `packages/ui-tokens/tokens.json` genera las propiedades de shadcn y el tema Tailwind v4 al ejecutar `node packages/ui-tokens/build.mjs`. La generación de utilidades se limita a este directorio con prefijo `tw:`. No se importa Preflight. En la galería se verifica el CSS compilado y la navegación con teclado y puntero. La introducción de Preflight queda para después de retirar las hojas antiguas.
