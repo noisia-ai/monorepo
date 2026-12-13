@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { UiChipRow, UiTag, UiEmpty, UiGroup, UiIndex, UiPageHeader, UiPanel, UiList, UiNotice, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
+import { UiChipRow, UiTag, UiEmpty, UiGroup, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiList, UiNotice, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
 import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 
 type Wording = { name: string; definition: string };
@@ -34,7 +34,7 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const [studies, setStudies] = useState<Study[] | null>(null);
   const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useUiIndexSelection("study", studies?.map(study => study.id) ?? []);
   const [detail, setDetail] = useState<{ id: string; study: Study | null; failed: boolean } | null>(null);
 
   useEffect(() => {
@@ -65,12 +65,11 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
         .sort((a, b) => "mentions" in a && "mentions" in b ? b.mentions - a.mentions : 0)
         .map(motive => {
           const lean = "lean" in motive ? motive.lean : signalStudyMotiveLeanV1(motive);
-          return <UiGroup key={motive.motive_key} title={motive.wording[language].name} collapsed>
+          return <UiGroup key={motive.motive_key} title={motive.wording[language].name} counts={lean ? t(`lean.${lean}`) : undefined} collapsed>
             <UiStack>
               <UiChipRow>
                 <UiTag>{labels(`layer.${motive.layer}`)}</UiTag>
                 <UiTag>{labels(`permission.${motive.permission}`)}</UiTag>
-                {lean ? <UiTag>{t(`lean.${lean}`)}</UiTag> : null}
               </UiChipRow>
               {motive.wording[language].definition}
               {motive.verbatims.map(item => <UiQuote key={item.url + item.quote} href={item.url} source={labels("source")}
@@ -85,7 +84,7 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
 
   const selected = studies?.find(study => study.id === open);
   return <UiIndex header={<UiPageHeader title={t("title")} />}
-    panel={selected ? <UiPanel key={selected.id} title={selected.name} onClose={() => setOpen(null)}>{content}</UiPanel> : null}>
+    panel={selected ? <UiPanel key={selected.id} title={selected.name} onBack={() => setOpen(null)}>{content}</UiPanel> : null}>
     <UiSheet label={t("title")}>
       <UiSection>
         {studies === null ? <UiSkeleton label={t("loading")} />

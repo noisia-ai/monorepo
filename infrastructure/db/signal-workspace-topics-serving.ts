@@ -920,6 +920,14 @@ function massScopeDigest(args: Args, ctx: Context, rights: string) {
     // Only a brand of position adds to it: the scope of a brand of consumers is the one it was.
     ...(ctx.mass_position ? { mass_position: ctx.mass_position } : {}) });
 }
+/** Reuse the same active licenses, retention and import precedence for listening reads. */
+export const SIGNAL_LISTENING_RIGHTS_SQL_V1 = (() => {
+  const population = populationSql(true);
+  const start = population.indexOf("received_imports AS MATERIALIZED ("), end = population.indexOf("), received_roots AS MATERIALIZED (");
+  if (start < 0 || end <= start) throw new Error("workspace_rights_statement_unavailable");
+  return population.slice(start, end + 1);
+})();
+
 /**
  * The digest of the sources a reader may see today, as every count of a map carries it. One parameter: the workspace.
  *

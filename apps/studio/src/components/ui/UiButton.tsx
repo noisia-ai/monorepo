@@ -32,6 +32,6 @@ export function UiLinkButton({ children, variant = "secondary", icon, iconAfter,
 }
 
 /** An action shown as an icon alone. Its name is said to whoever cannot see the icon. */
-export function UiIconButton({ icon, label, disabled = false, onClick }: { icon: UiIconName; label: string; disabled?: boolean; onClick?: () => void }) {
-  return <button className="ui-icon-button" type="button" aria-label={label} disabled={disabled} onClick={onClick}><UiIcon name={icon} /></button>;
+export function UiIconButton({ icon, label, disabled = false, onClick, expanded }: { expanded?: boolean; icon: UiIconName; label: string; disabled?: boolean; onClick?: () => void }) {
+  return <button className="ui-icon-button" aria-expanded={expanded} type="button" aria-label={label} disabled={disabled} onClick={onClick}><UiIcon name={icon} /></button>;
 }

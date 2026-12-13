@@ -355,3 +355,44 @@ test("the explicit native entry authorizes before returning a lightweight shell 
   assert.match(source.slice(end), /await loadNativeSignalMentionsV1/u);
   assert.match(source.slice(end), /await loadNativeSignalTopicsPageV1/u);
 });
+
+test("the Mentions link preserves the cut until Clear, then Back restores the filtered list", async () => {
+  const saved = globalThis.fetch, calls: string[] = [];
+  const ref = "t" + "a".repeat(32);
+  browser.history.replaceState(null, "", `/brands/synthetic/knowledge/mentions?view=all_conversations&mapTopic=${ref}&start=2026-12-01&country=CA&focus=about&segment=conversation`);
+  globalThis.fetch = async input => {
+    calls.push(String(input));
+    if (!String(input).includes("/listening/map/")) return response();
+    const offset = Number(new URL(String(input), browser.location.origin).searchParams.get("offset"));
+    return Response.json({ total: 31, name: { en: "Pickup" }, mentions: Array.from({ length: offset ? 1 : 30 }, (_, i) =>
+      ({ root_id: "row" + (i + offset), text: "Example " + (i + offset) })) });
+  };
+  const app = await mount();
+  try {
+    await until(() => Boolean(app.element.querySelector(".ui-quote")));
+    assert.equal(app.element.querySelectorAll(".ui-quote").length, 30);
+    assert.match(app.element.textContent!, /Pickup/u);
+    await click([...app.element.querySelectorAll("button")].find(item => item.textContent === "Next") ?? null);
+    await until(() => app.element.querySelector(".ui-quote")?.textContent?.includes("Example 30") === true);
+    for (const url of calls) {
+      assert.match(url, /listening\/map\/mentions\?/u);
+      const query = new URL(url, browser.location.origin).searchParams;
+      assert.deepEqual(["topic", "start", "country", "focus", "segment"].map(k => query.get(k)), [ref, "2026-12-01", "CA", "about", "conversation"]);
+    }
+    assert.ok(calls.at(-1)?.includes("offset=30"));
+    const filtered = browser.location.href;
+    await click(app.element.querySelector(".ui-page .ui-button"));
+    assert.match(calls.at(-1)!, /workspace\/mentions\?/u);
+    assert.ok(!calls.at(-1)?.includes("mapTopic"));
+    await until(isEvidenceVisible);
+    assert.equal(app.element.querySelector(".ui-quote"), null);
+    assert.equal(new URL(browser.location.href).searchParams.has("mapTopic"), false);
+    await act(async () => {
+      browser.history.replaceState(null, "", filtered);
+      browser.dispatchEvent(new browser.PopStateEvent("popstate"));
+    });
+    await until(() => Boolean(app.element.querySelector(".ui-quote")));
+    assert.equal(isEvidenceVisible(), false);
+    assert.match(calls.at(-1)!, /listening\/map\/mentions\?/u);
+  } finally { await app.close(); globalThis.fetch = saved; }
+});

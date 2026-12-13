@@ -4,7 +4,8 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiMetric, UiMetrics, UiChartFrame, UiTrend, UiNetworkBars,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
@@ -45,8 +46,13 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const [retry, setRetry] = useState(false);
+  const trend = [12, 20, 16, 26, 18].map((value, i) => ({ value, tick: String(i + 1), date: t("charts.date", { day: i + 1 }) }));
   const [filtered, setFiltered] = useState(false);
+  const [chosen, choose] = useUiIndexSelection("example", ["one", "two", "group"]);
   const [sample, setSample] = useState(false);
+  const [study, setStudy] = useState(t("panel.group"));
+  const [draftName, setDraftName] = useState(study);
   const [selectedRow, setSelectedRow] = useState(1);
   const [ascending, setAscending] = useState(true);
   const [openRow, setOpenRow] = useState("second");
@@ -142,6 +148,25 @@ export function UiGallery() {
       { id: "second", title: t("pieces.list.other"), expanded: openRow === "second", trailing: <UiTag>{t("pieces.list.loading")}</UiTag>, onToggle: () => setOpenRow("second") },
       { id: "third", title: t("pieces.list.empty"), disabled: true, onToggle: () => {} }
     ]} />)}
+    {piece("metric", <UiMetrics>
+      <UiMetric label={t("charts.mentions")} value="92" base={t("charts.base")}
+        change={{ direction: "up", text: t("charts.change"), meaning: "better" }} />
+      <UiMetric label={t("charts.share")} value="23" unit="%" base={t("charts.base")} />
+      <UiMetric label={t("charts.networks")} base={t("charts.empty")} />
+      <UiMetric label={t("charts.mentions")} base={t("charts.loading")} loading />
+    </UiMetrics>)}
+    {piece("chart", <UiStack>
+      {(["ready", "loading", "empty", "sparse", "error"] as const).map(state =>
+        <UiChartFrame key={state} state={state === "error" && retry ? "ready" : state}
+          title={t("charts.byDay")} legend={t("charts.mentions")} source={t("charts.source")}
+          summary={t("charts.summary")} onRetry={() => setRetry(true)}>
+          <UiTrend data={trend} label={t("charts.mentions")} />
+        </UiChartFrame>)}
+      <UiChartFrame title={t("charts.networks")} legend={t("charts.mentions")}
+        source={t("charts.source")} summary={t("charts.leading")}>
+        <UiNetworkBars rows={[{ label: t("charts.blogs"), value: 30 }, { label: "Web", value: 62 }]} total={92} />
+      </UiChartFrame>
+    </UiStack>)}
     {piece("quote", <UiStack>
       <UiQuote source={t("pieces.quote.empty")} href="https://example.invalid/" platform={t("pieces.quote.label")}
         actions={<UiChipRow><UiButton variant="quiet">{t("demo.edit")}</UiButton>
@@ -149,27 +174,38 @@ export function UiGallery() {
       <UiQuote source={t("pieces.quote.empty")}>{t("pieces.quote.loading")}</UiQuote>
     </UiStack>)}
     {piece("dataTable", <UiStack>
-      <UiTable caption={t("pieces.dataTable.name")} columns={[{ label: t("pieces.dataTable.label") },
+      <UiTable caption={t("pieces.dataTable.caption")} columns={[{ label: t("pieces.dataTable.label") },
         { label: t("pieces.dataTable.detail"), numeric: true, order: ascending ? "ascending" : "descending", sort: () => setAscending(!ascending) }]}
         rows={(ascending ? [1, 2] : [2, 1]).map(n => ({ key: String(n), selected: n === selectedRow,
           tags: n === selectedRow ? <UiTag>{t("pieces.list.loading")}</UiTag> : null,
-          cells: [`${t("pieces.dataTable.label")} ${n}`, n], onOpen: () => setSelectedRow(n) }))} />
+          cells: [t(n === 1 ? "pieces.dataTable.first" : "pieces.dataTable.second"), n * 12], onOpen: () => setSelectedRow(n) }))} />
       {[<UiSkeleton key="load" label={t("pieces.dataTable.loading")} />, <UiEmpty key="empty">{t("pieces.dataTable.empty")}</UiEmpty>,
         <UiNotice key="error" tone="error">{t("pieces.dataTable.other")} <UiButton variant="quiet">{t("pieces.dataTable.retry")}</UiButton></UiNotice>]
-        .map(state => <UiTable key={state.key} caption={t("pieces.dataTable.name")}
+        .map(state => <UiTable key={state.key} caption={t("pieces.dataTable.caption")}
           columns={[{ label: t("pieces.dataTable.label") }]} rows={[]} state={state} />)}
     </UiStack>)}
-    {piece("index", <UiIndex header={<UiPageHeader title={t("pieces.index.label")} context={t("pieces.index.detail")} />}
-      panel={sample ? <UiPanel title={t("pieces.index.loading")} dirty onClose={() => setSample(false)}
-        actions={<UiButton variant="primary" onClick={() => setSample(false)}>{t("demo.save")}</UiButton>}>{t("demo.context")}</UiPanel> : null}>
-      <UiList label={t("pieces.index.label")} items={[{ id: "sample", title: t("pieces.index.empty"), expanded: sample, onToggle: () => setSample(true) }]} />
-    </UiIndex>)}
+    {piece("index", <UiStack>
+      <UiIndex header={<UiPageHeader title={t("panel.topics")} context={t("panel.summary")} />}
+        panel={chosen ? <UiPanel key={chosen} title={chosen === "group" ? study : t(`panel.${chosen}`)} onBack={() => choose(null)}>
+          {t(chosen === "group" ? "panel.summary" : "panel.copy")}</UiPanel> : null}>
+        <UiSheet><UiGroup title={study} onSelect={() => choose("group")} selected={chosen === "group"}>
+          <UiList label={t("panel.topics")} items={["one", "two"].map((id, i) => ({
+            id, title: t(`panel.${id}`), expanded: chosen === id, trailing: (i + 1) * 12, onToggle: () => choose(id)
+          }))} />
+        </UiGroup><UiGroup title={t("panel.outside")} collapsed>{t("panel.two")}</UiGroup></UiSheet>
+      </UiIndex>
+      <UiButton onClick={() => { setDraftName(study); setSample(true); }}>{t("panel.edit")}</UiButton>
+      {sample ? <UiPanel title={t("panel.edit")} dirty={draftName !== study} onClose={() => setSample(false)}
+        actions={<UiButton variant="primary" disabled={!draftName.trim()} onClick={() => { setStudy(draftName.trim()); setSample(false); }}>{t("demo.save")}</UiButton>}>
+        <UiField label={t("panel.group")} htmlFor="ui-study-name"><UiTextInput id="ui-study-name" value={draftName} onChange={setDraftName} /></UiField>
+      </UiPanel> : null}
+    </UiStack>)}
     {piece("filters", <UiStack>
       <UiFilterBar filters={[{ label: t("pieces.filters.empty"), active: filtered, onChange: setFiltered }]}
         count={t(filtered ? "pieces.filters.other" : "pieces.filters.detail")} onClear={() => setFiltered(false)} />
       <UiFilterBar filters={[]} applying count={t("pieces.filters.loading")} />
-      <UiGroup title={t("pieces.filters.label")} counts={t("pieces.filters.detail")}
-        actions={<UiButton variant="danger">{t("demo.remove")}</UiButton>}>{t("demo.context")}</UiGroup>
+      <UiGroup title={t("pieces.filters.label")} counts={t(filtered ? "pieces.filters.other" : "pieces.filters.detail")}
+        actions={<UiButton variant="danger">{t("demo.remove")}</UiButton>}>{filtered ? t("pieces.filters.second") : [t("pieces.filters.first"), t("pieces.filters.second")].join(" · ")}</UiGroup>
     </UiStack>)}
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;

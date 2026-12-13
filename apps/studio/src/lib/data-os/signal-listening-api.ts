@@ -26,8 +26,8 @@ const topic = z.string().regex(/^[a-z][a-z0-9_]{0,119}$/u), retry = z.string().m
 const scopeReason = z.string().trim().min(1).max(400).optional();
 /** A correction a person makes on the reviewed map. Corrections are appended, so a retried click is harmless. */
 export const listeningMapEditSchemaV1 = z.discriminatedUnion("operation", [
-  z.object({ operation: z.literal("remove_label"), topic_key: topic, root_id: z.string().uuid(), idempotency_key: retry }).strict(),
-  z.object({ operation: z.literal("move_label"), root_id: z.string().uuid(), from_topic_key: topic, to_topic_key: topic, idempotency_key: retry }).strict(),
+  z.object({ operation: z.literal("remove_label"), topic_key: topic, root_id: z.string().regex(/^m[a-f0-9]{32}$/u), idempotency_key: retry }).strict(),
+  z.object({ operation: z.literal("move_label"), root_id: z.string().regex(/^m[a-f0-9]{32}$/u), from_topic_key: topic, to_topic_key: topic, idempotency_key: retry }).strict(),
   z.object({ operation: z.literal("merge_topics"), source_topic_key: topic, target_topic_key: topic, idempotency_key: retry }).strict(),
   // Leaves a topic, or every topic shown under a theme, outside the brand's subject, or brings it back. Nothing is
   // deleted: a study stops counting the mentions the map places only in topics that are outside.
@@ -97,24 +97,4 @@ export function signalListeningAttributesV1(query: URLSearchParams): { countries
   if (focus !== undefined && focus !== "all" && !(LISTENING_CATEGORY_FOCUS as readonly string[]).includes(focus)) return null;
   return { ...(country === undefined ? {} : { countries: [country === "none" ? "" : country.toUpperCase()] }),
     ...(focus === undefined ? {} : { category_focus: focus === "all" ? [...LISTENING_CATEGORY_FOCUS] : [focus as typeof LISTENING_CATEGORY_FOCUS[number]] }) };
-}
-
-/**
- * The topic map as its reader may have it. The marks of the map's own quality — the mentions the classifier sees as
- * probable but does not confirm, and the topics whose members do not fit their definition — are the team's working
- * notes: for anyone else they do not leave the server.
- */
-export function listeningMapForReaderV1<T extends {
-  cycle_id: string | null; round: number | null; can_edit: boolean;
-  themes: Array<{ topics: Array<{ probable_mentions: number; under_floor?: unknown;
-    out_of_subject?: { by: string; reason: string | null; at: string | null } | null }> }>
-}>(map: T, team: boolean): T & { reviewed?: boolean } {
-  if (team) return map;
-  return { ...map, reviewed: map.cycle_id !== null, cycle_id: null, round: null,
-    themes: map.themes.map(theme => ({ ...theme, topics: theme.topics.map(topic => {
-      const plain = { ...topic, probable_mentions: 0 };
-      delete plain.under_floor;
-      if (plain.out_of_subject) plain.out_of_subject = { by: plain.out_of_subject.by, reason: null, at: null };
-      return plain;
-    }) })) };
 }

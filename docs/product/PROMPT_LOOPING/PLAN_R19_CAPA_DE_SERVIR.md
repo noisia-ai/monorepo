@@ -297,3 +297,7 @@ segundos.
 ## Resultado y retrospectiva
 
 Pendiente.
+
+### Mapa de tópicos · detalle de la selección (13-dic)
+
+El cubo de Tópicos necesita **plataforma por tópico** y fecha civil para reemplazar la lectura de `readSignalTopicDetailStatsV1` sin cambiar `SignalTopicDetailStatsV1`. Conservar segmento, país, foco, zona horaria, vigencia de derechos y las correcciones. Para el grupo y el denominador del mapa se cuentan raíces únicas, incluidas una sola vez aunque compartan etiquetas. Conservar la posibilidad de deduplicar por raíz. La suma de las celdas por tópico sobrecontaría esas menciones. El porcentaje usa como base todas las raíces visibles con algún tópico del mapa, también las de los grupos excluidos. El permiso de extractos se vuelve a comprobar al pedir citas.

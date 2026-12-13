@@ -88,7 +88,7 @@ test("no raw controls in a screen: what exists today is frozen and can only shri
 });
 
 const browser = new Window({ url: "https://studio.example.test/studio/ui" });
-Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator, HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, { window: browser, ResizeObserver: browser.ResizeObserver, self: browser, document: browser.document, navigator: browser.navigator, HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
 // React decides how it listens to typing when its DOM code is first loaded: it is loaded after the page exists.
 const { createRoot } = await import("react-dom/client");
 const require = createRequire(import.meta.url);
@@ -126,9 +126,15 @@ for (const locale of ["en-US", "es-MX"]) {
     try {
       const text = page.element.textContent ?? "";
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
-      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 22);
-      assert.equal(page.element.querySelectorAll(".ui-skeleton[aria-busy=true] [aria-hidden]").length, 6);
+      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 24);
+      assert.equal(page.element.querySelectorAll(".ui-skeleton[aria-busy=true] [aria-hidden]").length, 10);
       assert.ok(page.element.querySelector(".ui-stack > .ui-section__description[role=status]"));
+      assert.deepEqual([...page.element.querySelectorAll(".ui-chart")].map(el => el.getAttribute("data-state")),
+        ["ready", "loading", "empty", "sparse", "error", "ready"]);
+      assert.equal(page.element.querySelectorAll(".ui-metric").length, 4);
+      assert.match(page.element.querySelector(".ui-bars li")!.textContent!, /62/u);
+      await click(page.element.querySelector(".ui-chart .ui-notice button"));
+      assert.equal(page.element.querySelectorAll(".ui-trend").length, 2);
       const row = page.element.querySelector(".ui-list__row > button");
       assert.equal(row?.getAttribute("aria-expanded"), "false");
       await click(row);
@@ -147,11 +153,26 @@ for (const locale of ["en-US", "es-MX"]) {
       await click(header?.querySelector("button"));
       assert.equal(header?.getAttribute("aria-sort"), "descending");
       assert.equal(page.element.querySelectorAll(".ui-table__label").length, 2);
-      const opener = page.element.querySelector<HTMLButtonElement>(".ui-index .ui-list button")!;
+      const group = page.element.querySelector(".ui-index .ui-group__head")!;
+      await click(group.querySelector("button"));
+      assert.ok(page.element.querySelector(".ui-index .ui-group > [hidden]"));
+      await click(group.querySelector("button"));
+      await click(group.querySelector(".ui-button"));
+      assert.equal(group.getAttribute("data-selected"), "true");
+      await click(page.element.querySelector(".ui-index .ui-list button"));
+      assert.ok(page.element.querySelector(".ui-panel--detail"));
+      assert.equal(browser.location.search, "?example=one");
+      const opener = page.element.querySelector<HTMLButtonElement>(".ui-index + .ui-button")!;
       opener.focus();
       await click(opener);
       const panel = page.element.querySelector("dialog[open]")!;
       assert.ok(panel.contains(document.activeElement));
+      const input = panel.querySelector<HTMLInputElement>("#ui-study-name")!;
+      assert.equal(input.value, group.querySelector(".ui-button")?.textContent);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(browser.HTMLInputElement.prototype, "value")!.set!.call(input, "Editorial");
+        input.dispatchEvent(new browser.Event("input", { bubbles: true }) as unknown as Event);
+      });
       await click(panel.querySelector(".ui-icon-button"));
       assert.ok(panel.querySelector("footer[role=alert]"));
       await click(panel.querySelector(".ui-button--danger"));
@@ -161,14 +182,11 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.ok(page.element.querySelector(".ui-filters .ui-chip"));
       await click(page.element.querySelector(".ui-filters .ui-chip__remove"));
       assert.equal(page.element.querySelector(".ui-filters .ui-chip"), null);
-      const more = page.element.querySelector(".ui-group__head > button:last-child");
-      assert.equal(more?.getAttribute("aria-expanded"), "false");
-      assert.ok(more?.querySelector("svg"));
-      await click(more);
-      assert.equal(more?.getAttribute("aria-expanded"), "true");
-      assert.ok(page.element.querySelector(".ui-group__menu .ui-button--danger"));
-      await click(page.element.querySelector(".ui-group__head > button"));
-      assert.ok(page.element.querySelector(".ui-group > [hidden]"));
+      const single = page.element.querySelector(".ui-filters ~ .ui-group")!;
+      assert.equal(single.querySelectorAll(".ui-group__head button").length, 1, "one action cannot create a menu");
+      assert.ok(single.querySelector(".ui-group__menu .ui-button--danger"));
+      await click(single.querySelector(".ui-group__head > button"));
+      assert.ok(single.querySelector("[hidden]"));
       // What is to be chosen: four questions, two options each, the first marked as recommended.
       const choices = [...page.element.querySelectorAll(".ui-doc__choice")];
       assert.equal(choices.length, 4);

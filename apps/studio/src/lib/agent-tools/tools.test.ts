@@ -31,7 +31,11 @@ test("default off, no delegation through model arguments or a mismatched grant",
   assert.equal(catalog().length, 0);
   assert.equal((await run("marca.buscar", { nombre: "Cirro" })).estado, "failed");
   process.env[flag] = "true";
-  assert.equal(catalog().length, 9);
+  const tools = catalog().map(item => item.nombre);
+  assert.equal(new Set(tools).size, tools.length);
+  for (const required of ["material.leer", "material.buscar", "marca.buscar", "marca.proponer_valores",
+    "marca.pedir_tarjeta", "marca.crear", "brief.leer", "brief.escribir_seccion", "brief.marcar_hueco"] as const)
+    assert.ok(tools.includes(required));
   assert.equal((await run("marca.buscar", { nombre: "Cirro", actor })).estado, "failed");
   actor.primaryRole = "client_viewer";
   assert.equal((await run("marca.proponer_valores", change)).estado, "failed");

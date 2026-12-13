@@ -17,11 +17,13 @@ export default async function BrandKnowledgeTopicsPage({
   const { slug } = await params;
   const { brand, navigation } = await requireBrandSection(slug, "knowledge-topics");
   if (!brand.workspace) notFound();
+  const filters = { ...await searchParams };
+  delete filters.mapSelection;
   return (
     <SignalV2WorkspacePage
       activeModule="topics"
       app={{ brandSlug: brand.slug, navigation }}
-      searchParams={searchParams}
+      searchParams={Promise.resolve(filters)}
       workspaceId={brand.workspace.id}
     />
   );
