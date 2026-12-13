@@ -355,3 +355,29 @@ test("the explicit native entry authorizes before returning a lightweight shell 
   assert.match(source.slice(end), /await loadNativeSignalMentionsV1/u);
   assert.match(source.slice(end), /await loadNativeSignalTopicsPageV1/u);
 });
+
+test("the Mentions link keeps the selected topic, cut and pagination without opening the whole corpus", async () => {
+  const saved = globalThis.fetch, calls: string[] = [];
+  const ref = "t" + "a".repeat(32);
+  browser.history.replaceState(null, "", `/brands/synthetic/knowledge/mentions?view=all_conversations&mapTopic=${ref}&start=2026-12-01&country=CA&focus=about&segment=conversation`);
+  globalThis.fetch = async input => {
+    calls.push(String(input));
+    const offset = Number(new URL(String(input), browser.location.origin).searchParams.get("offset"));
+    return Response.json({ total: 31, name: { en: "Pickup" }, mentions: Array.from({ length: offset ? 1 : 30 }, (_, i) =>
+      ({ root_id: "row" + (i + offset), text: "Example " + (i + offset) })) });
+  };
+  const app = await mount();
+  try {
+    await until(() => Boolean(app.element.querySelector(".ui-quote")));
+    assert.equal(app.element.querySelectorAll(".ui-quote").length, 30);
+    assert.match(app.element.textContent!, /Pickup/u);
+    await click([...app.element.querySelectorAll("button")].find(item => item.textContent === "Next") ?? null);
+    await until(() => app.element.querySelector(".ui-quote")?.textContent?.includes("Example 30") === true);
+    for (const url of calls) {
+      assert.match(url, /listening\/map\/mentions\?/u);
+      const query = new URL(url, browser.location.origin).searchParams;
+      assert.deepEqual(["topic", "start", "country", "focus", "segment"].map(k => query.get(k)), [ref, "2026-12-01", "CA", "about", "conversation"]);
+    }
+    assert.ok(calls.at(-1)?.includes("offset=30"));
+  } finally { await app.close(); globalThis.fetch = saved; }
+});

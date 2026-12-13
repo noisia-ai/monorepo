@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { Pool, PoolClient } from "pg";
+import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
+import { mapHandle } from "../signal-listening-public";
+import { readSignalDisplayMapV1, readSignalDisplayMentionsV1, readSignalTopicDetailStatsV1 } from "../signal-listening-display";
+
+test("topic detail uses the map's cut and live display rights, deduplicates and isolates workspaces", {
+  skip: process.env.NOISIA_MFP_PG_CI !== "true"
+}, async () => {
+  const { openDatabase } = await import(new URL("../../../scripts/dev-corpus/guard.mjs", import.meta.url).href);
+  const pool: Pool = await openDatabase();
+  const raw = await pool.connect();
+  try {
+    await raw.query("BEGIN");
+    const { first, second, actors } = await createProcessingPolicyIdentitiesV1({ database: pool, scoped: raw });
+    // Real workspace and grants. Shadow only the generated inputs and their provenance, in this session.
+    await raw.query("CREATE TEMP TABLE fixture AS SELECT $1::uuid w,gen_random_uuid() m,gen_random_uuid() c,gen_random_uuid() r,gen_random_uuid() b,gen_random_uuid() q", [first.workspace_id]);
+    await raw.query(`
+      CREATE TEMP TABLE signal_mass_labeling_maps AS SELECT w workspace_id,m id,NULL::uuid family_map_id FROM fixture;
+      CREATE TEMP TABLE signal_mass_labeling_selections(workspace_id uuid,map_id uuid);
+      CREATE TEMP TABLE signal_listening_cycles AS SELECT w workspace_id,c id,m base_map_id,now() completed_at,'completed' status,'{"approval":0.5}'::jsonb policy FROM fixture;
+      CREATE TEMP TABLE signal_listening_rounds AS SELECT c cycle_id,r id,1 round_no,NULL::jsonb review,
+        '[{"theme_key":"group","name":{"en":"Group","es":"Grupo"}}]'::jsonb themes,
+        (SELECT jsonb_agg(jsonb_build_object('topic_key',k,'theme_key','group','domain','category','localization',
+          '{"original":{"name":"A","definition":"A"},"en":{"name":"A","definition":"A"},"es":{"name":"A","definition":"A"}}'::jsonb))
+          FROM unnest(ARRAY['one','two']) k) catalog FROM fixture;
+      CREATE TEMP TABLE signal_listening_round_topics AS SELECT r round_id,q question_id,'one' topic_key FROM fixture;
+      CREATE TEMP TABLE signal_listening_answer_overrides(cycle_id uuid,question_id uuid,root_id uuid,input_sha bytea,belongs boolean);
+      CREATE TEMP TABLE signal_listening_human_edits(id uuid,workspace_id uuid,root_id uuid,topic_key text,operation text,payload jsonb,created_at timestamptz);
+      CREATE TEMP TABLE mentions AS SELECT n, w workspace_id,md5(n::text)::uuid id,md5(n::text)::uuid canonical_mention_id,
+        CASE WHEN n%4=0 THEN 'Web' ELSE 'Other' END platform,NULL::text resolved_platform,'included' inclusion_status,
+        timestamptz '2026-12-02 02:00:00+00' + (n%2) * interval '1 day' published_at,NULL::text url FROM fixture,generate_series(1,4001) n;
+      CREATE TEMP TABLE signal_mass_labeling_items AS SELECT workspace_id,m map_id,id root_id,'sha256:aa' input_digest,'Text' text FROM mentions,fixture;
+      CREATE TEMP TABLE signal_listening_answers AS SELECT workspace_id,q question_id,id root_id,decode('aa','hex') input_sha,0.9::real probability FROM mentions,fixture WHERE n<=4000;
+      INSERT INTO signal_listening_human_edits SELECT gen_random_uuid(),workspace_id,id,'two','add_label','{}',now() FROM mentions WHERE n IN (1,4001);
+      CREATE TEMP TABLE signal_mass_labeling_root_attributes AS SELECT m map_id,id root_id,CASE WHEN n<=2000 THEN 'MX' ELSE 'CA' END country,
+        CASE WHEN n<=1000 THEN 'about' ELSE 'passing' END category_focus FROM mentions,fixture;
+      CREATE TEMP TABLE signal_mass_labeling_root_segments AS SELECT workspace_id,m map_id,id root_id,CASE WHEN n<=500 THEN 'conversation' ELSE 'advertising' END conversation_segment FROM mentions,fixture;
+      CREATE TEMP TABLE data_sources AS SELECT w workspace_id,q id,'active' status FROM fixture;
+      CREATE TEMP TABLE import_batches AS SELECT w workspace_id,b id,q data_source_id,'completed' status FROM fixture;
+      CREATE TEMP TABLE signal_mention_import_memberships AS SELECT w workspace_id,b import_batch_id,q data_source_id,id mention_id FROM mentions,fixture;
+      CREATE TEMP TABLE signal_provenance_policy_bindings AS SELECT w workspace_id,c id,q data_source_id,b import_batch_id,r licensing_policy_id,m retention_policy_id,
+        'active' status,now() effective_from,NULL::timestamptz effective_to,1 binding_version FROM fixture;
+      CREATE TEMP TABLE signal_licensing_policies AS SELECT w workspace_id,r id,'active' status,now() effective_from,NULL::timestamptz effective_to FROM fixture;
+      CREATE TEMP TABLE signal_retention_policies AS SELECT w workspace_id,m id,'active' status,'allowed' retention_state,'indefinite' retention_mode,
+        NULL::timestamptz retain_until,now() effective_from,NULL::timestamptz effective_to FROM fixture;
+      CREATE TEMP TABLE signal_licensing_policy_usages AS SELECT w workspace_id,r licensing_policy_id,p usage_purpose,'allowed' decision
+        FROM fixture,unnest(ARRAY['client-derived-metrics','client-mention-list','client-text-or-excerpt']) p;`);
+    // Keep each entrypoint inside the outer rollback, with temporary relations first.
+    const query = (sql: string, values?: unknown[]) => {
+      if (sql.startsWith("SET LOCAL search_path")) return raw.query("SET LOCAL search_path=pg_temp,public,extensions");
+      if (/^(BEGIN|COMMIT|ROLLBACK|SET TRANSACTION)/u.test(sql)) return raw.query("SELECT 1");
+      return raw.query(sql, values);
+    };
+    const scoped = { query, release() {} } as unknown as PoolClient;
+    const database = { connect: async () => scoped, query } as unknown as Pool;
+    const detail = mapHandle(first.workspace_id, "t", "one");
+    const access = { database, workspace_id: first.workspace_id, actor_user_id: actors.firstAdmin, detail,
+      attributes: { category_focus: ["about" as const, "passing" as const] } };
+    const start = performance.now();
+    const stats = await readSignalTopicDetailStatsV1(access);
+    const elapsed = performance.now() - start;
+    console.log("MAP_DETAIL_MS", elapsed.toFixed(1));
+    assert.equal(stats.total, 4000);
+    assert.equal(stats.shareOfMap, 4000 / 4001);
+    assert.deepEqual(stats.platforms, [{ label: "Other", value: 3000 }, { label: "Web", value: 1000 }]);
+    assert.equal(stats.daily.length, 2);
+    assert.equal((await readSignalDisplayMapV1({ ...access, team: false })).themes[0]!.topics[0]!.mentions, stats.total);
+    assert.equal((await readSignalTopicDetailStatsV1({ ...access, detail: mapHandle(first.workspace_id, "g", "group") })).total, 4001);
+    assert.equal((await readSignalTopicDetailStatsV1({ ...access, attributes: { ...access.attributes, countries: ["MX"] } })).total, 2000);
+    assert.equal((await readSignalTopicDetailStatsV1({ ...access, attributes: { category_focus: ["about"] } })).total, 1000);
+    assert.equal((await readSignalTopicDetailStatsV1({ ...access, segment: "conversation",
+      period: { date_from: "2026-12-01", date_to: "2026-12-01", timezone: "America/Mexico_City" } })).total, 250);
+    for (const actor_user_id of [actors.secondAdmin, actors.foreignAdmin, actors.suspended])
+      await assert.rejects(readSignalTopicDetailStatsV1({ ...access, actor_user_id }), /listening_forbidden/);
+    await assert.rejects(readSignalTopicDetailStatsV1({ ...access, workspace_id: second.workspace_id }), /listening_forbidden/);
+    assert.equal((await readSignalTopicDetailStatsV1({ ...access, workspace_id: second.workspace_id, actor_user_id: actors.secondAdmin })).total, 0);
+    const page = () => readSignalDisplayMentionsV1({ ...access, topic_key: detail, offset: 3999 });
+    assert.equal((await page()).mentions.length, 1);
+    await raw.query("UPDATE pg_temp.signal_licensing_policy_usages SET decision='denied' WHERE usage_purpose='client-text-or-excerpt'");
+    assert.equal((await page()).total, 0);
+    assert.equal((await readSignalTopicDetailStatsV1(access)).total, 4000);
+    await raw.query("UPDATE pg_temp.signal_retention_policies SET retention_state='blocked'");
+    assert.deepEqual(await readSignalTopicDetailStatsV1(access), { total: 0, shareOfMap: null, daily: [], platforms: [] });
+    assert.ok(elapsed < 1000, "4000 mentions must take less than one second");
+  } finally {
+    await raw.query("ROLLBACK");
+    raw.release();
+    await pool.end();
+  }
+});

@@ -1,4 +1,4 @@
-import { readSignalListeningTopicMentionsV1 } from "@noisia/db";
+import { readSignalDisplayMentionsV1 } from "@noisia/db/signal-listening-display";
 import { isSignalListeningEnabled, signalListeningAttributesV1 } from "@/lib/data-os/signal-listening-api";
 import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import { pool } from "@/lib/db";
@@ -19,11 +19,12 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const attributes = signalListeningAttributesV1(query);
   // The mentions a topic does not confirm are the team's working notes.
   if (level === "probable" && !readsConsumerSignalV1(loaded.session.appUser)) return topicResponse({ error: "listening_mentions_unavailable" }, 404);
-  if (!topic || !segment || !attributes || (level !== "confirmed" && level !== "probable") || [...query.keys()].some(name => !["topic", "level", "start", "end", "tz", "segment", "country", "focus"].includes(name))) {
+  if (!topic || !/^t[a-f0-9]{32}$/u.test(topic) || !segment || !attributes || (level !== "confirmed" && level !== "probable") || [...query.keys()].some(name => !["offset", "topic", "level", "start", "end", "tz", "segment", "country", "focus"].includes(name))) {
     return topicResponse({ error: "listening_request_invalid" }, 422);
   }
   try {
-    return topicResponse(await readSignalListeningTopicMentionsV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, topic_key: topic, level,
-      period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes }));
+    const { mentions, total, name } = await readSignalDisplayMentionsV1({ offset: Number(query.get("offset") ?? 0), database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, topic_key: topic, level,
+      period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes });
+    return topicResponse({ mentions, total, name });
   } catch (error) { return topicError(error, "listening_mentions_unavailable"); }
 }

@@ -65,6 +65,7 @@ import {
   SignalMetricHelp as MetricHelp,
   type SignalMetricHelpContent as MetricHelpContent
 } from "@/components/signal-v2/SignalMetricHelp";
+import { SignalMapMentions } from "./SignalMapMentions";
 import type { SignalMentionsViewData } from "@/components/signal-v2/SignalV2Mentions";
 import { MonthlyInsightCarousel } from "@/components/signal-v2/MonthlyInsightCarousel";
 import { useNativeMonitoringInsights } from "@/components/signal-v2/useNativeMonitoringInsights";
@@ -241,6 +242,7 @@ export function SignalV2BrandMonitoring({
   const [nativeTopicBundle, setNativeTopicBundle] = useState(initialNativeTopicBundle);
   const [triggersBarriersData, setTriggersBarriersData] = useState(initialTriggersBarriers);
   const [currentStudy, setCurrentStudy] = useState(activeStudy);
+  const [mapQuery, setMapQuery] = useState<string | null>(null);
   const [currentModule, setCurrentModule] = useState<SignalWorkspaceModule>(
     activeStudy ? "study" : activeModule
   );
@@ -598,6 +600,19 @@ export function SignalV2BrandMonitoring({
     const sequence = navigationSequenceRef.current + 1;
     navigationSequenceRef.current = sequence;
 
+    // Map membership uses the same permissioned evidence reader as the selected topic.
+    // Never silently fall back to an unfiltered corpus if a stale map link has expired.
+    if (target === "mentions" && requestedQuery?.has("mapTopic")) {
+      const params = new URLSearchParams({ topic: requestedQuery.get("mapTopic") ?? "" });
+      for (const key of ["start", "end", "tz", "segment", "country", "focus"]) {
+        if (requestedQuery.has(key)) params.set(key, requestedQuery.get(key)!);
+      }
+      setMapQuery(params.toString());
+      setCurrentModule("mentions");
+      setPendingModule(null);
+      setInitialModuleState("complete");
+      return;
+    }
     const previousModule = currentModule;
     const previousQuery = previousModule === "study"
       ? buildStudyQuery(window.location.search)
@@ -654,6 +669,7 @@ export function SignalV2BrandMonitoring({
             ? `/api/data-os/signal/${data.workspace.id}/topics-narratives/monitoring`
             : `/api/data-os/signal/${data.workspace.id}/brand-monitoring`;
       const requestQuery = new URLSearchParams(query);
+      requestQuery.delete("mapSelection");
       const focus = nativeTarget && target === "mentions" ? requestQuery.get("mention") : null;
       const { response, payload } = await readSignalModule(`${endpoint}?${requestQuery}`, controller.signal,
         () => preloadSignalWorkspaceModule(target, nativeTarget));
@@ -681,6 +697,7 @@ export function SignalV2BrandMonitoring({
         }
       }
       moduleCacheRef.current.set(moduleCacheKey(target, query), modulePayload);
+      setMapQuery(null);
       applyModulePayload(target, modulePayload);
       setCurrentModule(target);
       failedNavigationRef.current = null;
@@ -1431,7 +1448,10 @@ export function SignalV2BrandMonitoring({
           />
         ) : (
         <div className={`signal-v2-module-content${contentArriving ? " signal-v2-module-content--arriving" : ""}`}>
-        {currentModule === "settings" && initialSettings ? (
+        {currentModule === "mentions" && mapQuery ? (
+          <SignalMapMentions key={mapQuery} workspaceId={data.workspace.id} query={mapQuery}
+            clear={signalWorkspaceModuleHref(routes, "mentions", new URLSearchParams({ view: "all_conversations" }))} />
+        ) : currentModule === "settings" && initialSettings ? (
           <SignalV2Settings data={initialSettings} />
         ) : currentModule === "topics" && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" ? (
           <SignalV2WorkspaceTopics initialBundle={nativeTopicBundle} brandName={brandName} data={topicsNarrativesData} loading={loading || Boolean(pendingModule)}

@@ -1344,10 +1344,12 @@
   outline: thin solid var(--ui-color-teal);
   outline-offset: calc(-1 * var(--ui-space-1));
 }
-.ui-list__copy { flex: 1; overflow-wrap: anywhere; }
+.ui-list__copy .ui-tag { justify-self: start; }
 .ui-list__value { font-variant-numeric: tabular-nums; margin-inline-start: auto; }
 .ui-list__row > .ui-button { border-radius: 0; font-weight: var(--ui-font-regular); }
 .ui-group { min-width: 0; }
+/* The workspace scrollport has one inset above its content. Cover it while rows scroll past. */
+.ui-index:where(.workspace-shell__main *) .ui-group__head { top: calc(-1 * var(--ui-space-3)); }
 .ui-group__head { gap: 0; isolation: isolate; }
 .ui-group__head:hover { background: var(--ui-color-work); }
 .ui-group__head[data-selected=true] { background: var(--ui-color-fill); }
