@@ -11,7 +11,8 @@ const mode = z.enum(["leer", "editar"]);
 type Proposal = { campo: string; valor: z.infer<typeof answer>; origen: z.infer<typeof origin>; base: number;
   author: string; link?: string };
 type Snapshot = { revision: number; sheet: BrandOnboardingSheetV1 };
-type Share = Snapshot & { hash: string; recipient: string; access: z.infer<typeof mode> };
+const shareLifetimeMs = 30 * 86400000;
+type Share = Snapshot & { expiresAt: number; hash: string; recipient: string; access: z.infer<typeof mode> };
 export type ReviewState = {
   scope: string; tick: number; proposals: Record<string, Proposal>; history: Snapshot[]; links: Share[];
 };
@@ -33,6 +34,7 @@ function sharedCopy(actor: Actor, grant: Grant, draft: Draft) {
   check(link && draft.reviews?.scope === scope(draft, grant), "sin_acceso");
   const copy = draft.reviews.links.find(s => s.hash === digest(link) && s.recipient === actor.id);
   check(copy, "sin_acceso");
+  check(Number.isFinite(copy.expiresAt) && copy.expiresAt > Date.now(), "enlace_caducado");
   return copy;
 }
 
@@ -147,7 +149,7 @@ export const reviews = {
     // Older editorial tools can advance the draft too. Keep the approved copy independently of its links.
     if (!s.history.some(v => v.revision === selected.revision)) s.history.push(selected);
     const enlace = "#brief=" + randomBytes(32).toString("base64url");
-    s.links.push({ ...selected, hash: digest(enlace), recipient: target.actor.id, access: i.acceso });
+    s.links.push({ ...selected, expiresAt: Date.now() + shareLifetimeMs, hash: digest(enlace), recipient: target.actor.id, access: i.acceso });
     s.tick++;
     return { revision: i.revision, acceso: i.acceso, enlace };
   }),

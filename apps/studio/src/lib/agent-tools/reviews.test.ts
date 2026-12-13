@@ -151,3 +151,37 @@ test("a shared revision remains available to another recipient after an editoria
   assert.equal(data.revision, 1);
   assert.equal(data.respuestas.company, "Visible");
 });
+
+test("expiry invalidates reads and receipts, a fresh send renews access and remains revocable", async t => {
+  const clock = t.mock.method(Date, "now", () => 1800000000000);
+  const { draft, client, grant, server, share, run, connect, team } = fixture();
+  const old = await share();
+  const read = (fragment: string) => sharedBriefResponse(draft, server(client), fragment);
+  grant.review!.link = old;
+  const cached = connect(client);
+  const open = () => cached("brief.leer", { encargo: draft.brief }, "open");
+  assert.equal((await open()).estado, "done");
+  const deadline = Date.now() + 30 * 86400000;
+  clock.mock.mockImplementation(() => deadline - 1);
+  assert.equal((await read(old)).status, 200);
+  clock.mock.mockImplementation(() => deadline);
+  const expired = await read(old);
+  assert.equal(expired.status, 410);
+  const body = await expired.text();
+  assert.match(body, /caducó/u);
+  assert.doesNotMatch(body, /TRANSCRIPT|PRIVATE_NOTE|Visible|#brief/u);
+  assert.equal((await open()).estado, "failed");
+  assert.equal((await sharedBriefResponse(draft, server({ ...client, id: "other" }), old)).status, 404);
+  delete grant.review!.link;
+  const args = { brief: draft.brief, revision: 1, destinatario: "Participante", acceso: "editar" as const };
+  assert.equal((await run("brief.compartir_revision", { ...args, modo: "detallado" }, "publish")).estado, "failed");
+  grant.review!.humanIntent = shareIntent(team, draft, "brand", client.id, args);
+  const next = await run("brief.compartir_revision", { ...args, modo: "detallado" }, "renew");
+  assert.equal(next.estado, "done");
+  const enlace = (next.resultado as { enlace: string }).enlace;
+  assert.notEqual(enlace, old);
+  assert.equal((await read(enlace)).status, 200);
+  assert.equal((await read(old)).status, 410);
+  assert.equal((await run("brief.revocar", { brief: draft.brief, enlace })).estado, "done");
+  assert.equal((await read(enlace)).status, 404);
+});

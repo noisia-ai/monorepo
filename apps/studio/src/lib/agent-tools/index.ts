@@ -69,7 +69,7 @@ export function simulatedConversation(draft: Draft, server: Server) {
       if (saved) {
         if (herramienta === "brief.compartir_revision") {
           check(grant.review?.mayShare && actor.userType === "noisia_internal" &&
-            draft.reviews?.links.some(link => link.hash === saved.link), "sin_acceso");
+            draft.reviews?.links.some(link => link.hash === saved.link && Number.isFinite(link.expiresAt) && link.expiresAt > Date.now()), "sin_acceso");
         }
         check(saved.permiso === permiso, "sin_acceso");
         check(saved.huella === huella, "revision_cambio");
@@ -133,6 +133,8 @@ export async function sharedBriefResponse(draft: Draft, server: Server, fragment
   });
   const result = await reader.run("open", { herramienta: "brief.leer", entrada: { encargo: draft.brief, modo: "detallado" } });
   const headers = { "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer" };
+  if (result.estado === "failed" && result.codigo === "enlace_caducado")
+    return Response.json({ error: result.mensaje }, { status: 410, headers });
   return result.estado === "done" ? Response.json(result.resultado, { headers })
     : Response.json({ error: "unavailable" }, { status: 404, headers });
 }

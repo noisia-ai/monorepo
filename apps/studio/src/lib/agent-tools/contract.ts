@@ -24,6 +24,7 @@ export const page = z.number().int().positive().max(10000).default(1);
 export const list = z.array(z.string());
 const mode = z.enum(["conciso", "detallado"]).default("conciso");
 export const messages = {
+  enlace_caducado: "Este enlace caducó. Pide al equipo que vuelva a compartir la revisión.",
   sin_acceso: "No está disponible en esta marca. Elige una opción de la lista.",
   revision_cambio: "La ficha cambió. Vuelve a leer la versión actual.",
   entrada_invalida: "Revisa los campos y las opciones de la tarjeta.",
