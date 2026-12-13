@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { unzipSync, zipSync } from "fflate";
 import * as xlsx from "xlsx";
 import type { SurveyBatch, SurveyStore } from "@noisia/db/agent-survey-batches";
 import type { Actor, Draft, Grant } from "./contract";
@@ -133,4 +134,34 @@ test("fresh brand and import access, explicit confirmation and withdrawal apply 
   assert.equal((await run("proponer_mapeo")).estado, "failed");
   assert.equal((await run("subir", { archivo })).estado, "failed");
   assert.deepEqual(draft.sheet, {});
+});
+
+test("workbook limits cover actual bytes across entries and reject inconsistent sizes", async () => {
+  setup();
+  const book = xlsx.utils.book_new();
+  xlsx.utils.book_append_sheet(book, xlsx.utils.aoa_to_sheet([["Texto"], ["Ejemplo"]]), "Encuesta");
+  const parts = unzipSync(xlsx.write(book, { type: "buffer", bookType: "xlsx" }));
+  const archive = (n: number) => Buffer.from(zipSync({ ...parts, "folder/one": new Uint8Array(n),
+    "folder/two": new Uint8Array(n) }, { level: 1 }));
+  const read = (bytes: Buffer) => surveyFile("ejemplo.xlsx", bytes);
+  assert.deepEqual((await read(archive(100))).pending, [["Ejemplo"]]);
+  const large = archive(8 * 1024 * 1024);
+  await assert.rejects(read(large));
+  const inconsistent = archive(100);
+  const directory = inconsistent.readUInt32LE(inconsistent.length - 6);
+  inconsistent.writeUInt32LE(1, directory + 24);
+  await assert.rejects(read(inconsistent));
+});
+
+test("open answers with contact details cannot reach a confirmed block", async () => {
+  for (const text of ["Correo test@example.invalid", "Llamar al +52 (55) 0000-0000", "tel 555.010.1234", "5550000000"]) {
+    const { grant, run, approve, current } = setup();
+    grant.survey!.upload!.bytes = Buffer.from("Respuesta,NPS\n" + text + ",3");
+    assert.equal((await run("subir", { archivo })).estado, "done");
+    approve(mapeo);
+    const result = await run("confirmar_mapeo", { mapeo });
+    assert.equal(result.estado, "failed");
+    assert.ok(!JSON.stringify(result).includes(text));
+    assert.equal(current().state, "staged");
+  }
 });

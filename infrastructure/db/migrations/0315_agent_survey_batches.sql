@@ -3,6 +3,9 @@ SET lock_timeout = '5s';
 CREATE TABLE IF NOT EXISTS public.agent_survey_batches (
   organization_id uuid NOT NULL REFERENCES public.organizations(id),
   brand_id uuid NOT NULL REFERENCES public.brands(id),
+  -- 0047 provides PK(id) and a partial unique index on (organization_id, brand_id).
+  -- Neither can serve as a composite FK to (id, brand_id). The store validates
+  -- all three keys while holding the workspace, brand and organization locks.
   workspace_id uuid NOT NULL REFERENCES public.signal_workspaces(id),
   batch_key text NOT NULL CHECK (batch_key ~ '^[a-f0-9]{64}$'),
   payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),

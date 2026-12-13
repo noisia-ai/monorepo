@@ -48,7 +48,9 @@ function validate(row: Active, proposed: z.infer<typeof mapping>) {
     check(!/email|e-mail|correo|phone|tel[eé]fono|contacto|nombre|^id$/iu.test(row.headers[index]!));
   return (cells: string[]) => {
     const value = cells[text]!, rating = cells[score];
-    check(value && !/\S+@\S+\.\S+/u.test(value));
+    const normalized = value.normalize("NFKC");
+    check(!/(?:[0-9][()+. \t-]{0,4}){9}[0-9]/u.test(normalized));
+    check(value && !/\S+@\S+\.\S+/u.test(normalized));
     check(!rating || /^(?:[0-9]|10)$/u.test(rating));
     return { text: value, ...(rating ? { score: Number(rating) } : {}) };
   };
