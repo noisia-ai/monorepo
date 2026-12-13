@@ -1,3 +1,4 @@
+import { readableBrief } from "./reviews";
 import { z } from "zod";
 import { applyBrandOnboardingSheetChangesV1, brandOnboardingEventInputV1 } from "@noisia/db";
 import { briefTemplateFor, briefAnswerIssues } from "@/lib/engagements/brief";
@@ -95,13 +96,13 @@ export const editorial = {
   "brief.leer": tool("Leer brief", "read", "step", { encargo: name, revision: revision.optional(), seccion: name.optional() },
     { titulo: name, revision, faltantes: list }, { secciones: list, respuestas: answers, procedenciaPermitida: list },
     (ctx, i) => {
-      const { draft } = ctx;
+      const draft = readableBrief(ctx);
       const sections = template(ctx, i.encargo).sections.filter(s => !i.seccion || s.key === i.seccion);
       check(sections.length, "sin_acceso");
       check(i.revision === undefined || i.revision === draft.revision, "revision_cambio");
       const fields = sections.flatMap(s => s.fields.map(f => f.key));
       const filled = fields.filter(k => present(draft.sheet["brief." + k]?.value));
-      return { titulo: draft.brief, revision: draft.revision, faltantes: fields.filter(k => !filled.includes(k)),
+      return { titulo: ctx.draft.brief, revision: draft.revision, faltantes: fields.filter(k => !filled.includes(k)),
         secciones: sections.map(s => s.key), respuestas: Object.fromEntries(filled.map(k => [k, draft.sheet["brief." + k]!.value])),
         procedenciaPermitida: filled.map(k => draft.sheet["brief." + k]!.source) };
     }),
