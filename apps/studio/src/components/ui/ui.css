@@ -175,6 +175,7 @@
 /* ── Text and long text ───────────────────────────────────────────────────── */
 .ui-input {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--ui-space-2);
   min-height: var(--ui-touch);
