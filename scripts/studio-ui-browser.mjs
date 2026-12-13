@@ -99,14 +99,23 @@ for (const width of [1440, 390]) for (const touch of [false, true]) {
       assert.ok(Math.abs(x - left) <= 1, selector + " must align with the page title");
     }
     if (phone) {
-      await head.evaluate(el => scrollBy({ top: el.getBoundingClientRect().top + 8, behavior: "instant" }));
+      // Anchor to the normal-flow group. The sticky child's coordinates depend on prior scrolling.
+      await head.evaluate(async el => {
+        const group = el.closest(".ui-group");
+        group.scrollIntoView({ block: "start", behavior: "instant" });
+        await new Promise(requestAnimationFrame);
+        window.scrollTo({ top: window.scrollY + group.getBoundingClientRect().top + 12, behavior: "instant" });
+        await new Promise(requestAnimationFrame);
+      });
       await capture("sticky");
-      assert.ok(await head.evaluate(el => {
+      const pinned = await head.evaluate(el => {
         const { backgroundColor, position } = getComputedStyle(el);
         const { x, y } = el.getBoundingClientRect();
-        return position === "sticky" && Math.abs(y) <= 1 && /^rgb\(/u.test(backgroundColor)
-          && el.contains(document.elementFromPoint(x + 8, y + 8));
-      }), "group heading must stay opaque and on top");
+        return { position, backgroundColor, y, groupY: el.closest(".ui-group").getBoundingClientRect().top,
+          onTop: el.contains(document.elementFromPoint(x + 8, y + 8)) };
+      });
+      assert.ok(pinned.position === "sticky" && pinned.groupY < 0 && Math.abs(pinned.y) <= 1
+        && /^rgb\(/u.test(pinned.backgroundColor) && pinned.onTop, JSON.stringify(pinned));
     }
     if (!touch) { await head.hover(); await capture("heading"); await row.hover(); await capture("row"); }
     const toggle = head.locator(".ui-icon-button");
@@ -123,6 +132,7 @@ for (const width of [1440, 390]) for (const touch of [false, true]) {
     assert.equal(new URL(page.url()).searchParams.get("example"), "group");
     if (phone) { await page.goBack(); await row.waitFor(); await capture("history"); }
     await press(page.locator(".ui-index + .ui-button"), "edit");
+    await page.locator("dialog input").fill("Editorial");
     await press(page.locator("dialog .ui-icon-button"), "confirm");
     await press(page.locator("dialog .ui-button--danger"), "discard");
   });
