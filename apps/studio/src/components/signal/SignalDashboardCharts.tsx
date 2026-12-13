@@ -8,19 +8,7 @@ import {
   MessageCircle,
   TrendingUp,
 } from "react-feather";
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceDot,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { UiChart } from "@/components/ui/UiChart";
 
 import { useSignalDateRange, useSignalUiLanguage, type SignalUiLanguage } from "@/components/signal/SignalReportShell";
 
@@ -443,78 +431,12 @@ function SignalDashboardChartsInner({
           <span>{topTemporalFindings.length} {copy.findingsWithActivity}</span>
           <span>{filteredPolarityTimeline.reduce((sum, row) => sum + row.trigger, 0)} triggers · {filteredPolarityTimeline.reduce((sum, row) => sum + row.barrier, 0)} barriers</span>
         </div>
-        <div className="signal-hero-chart signal-recharts-frame">
-          <ResponsiveContainer width="100%" height="100%">
-            <AreaChart data={timeline} margin={{ top: 14, right: 18, bottom: 10, left: 0 }}>
-              <defs>
-                <linearGradient id="signalVolumeFill" x1="0" x2="0" y1="0" y2="1">
-                  <stop offset="0%" stopColor={COLORS.signal} stopOpacity={0.22} />
-                  <stop offset="100%" stopColor={COLORS.signal} stopOpacity={0.02} />
-                </linearGradient>
-                <pattern id="signalHatch" width="8" height="8" patternTransform="rotate(135)" patternUnits="userSpaceOnUse">
-                  <line x1="0" x2="0" y1="0" y2="8" stroke="rgba(37,38,42,0.28)" strokeWidth="2" />
-                </pattern>
-              </defs>
-              <CartesianGrid stroke={COLORS.grid} strokeDasharray="2 8" vertical={false} />
-              <XAxis
-                axisLine={false}
-                dataKey="label"
-                minTickGap={28}
-                tick={{ fill: COLORS.quiet, fontSize: 12 }}
-                tickLine={false}
-              />
-              <YAxis hide domain={[0, "dataMax + 10"]} />
-              <Tooltip content={<SignalTooltip />} cursor={{ stroke: "rgba(37,38,42,0.18)", strokeWidth: 1 }} />
-              <Area
-                activeDot={{ r: 6, fill: COLORS.ink, stroke: "#fff", strokeWidth: 3 }}
-                dataKey="mentions"
-                dot={{ r: 4, fill: COLORS.ink, stroke: "#fff", strokeWidth: 2 }}
-                fill="url(#signalVolumeFill)"
-                fillOpacity={1}
-                name={copy.mentions}
-                stroke={COLORS.ink}
-                strokeWidth={2}
-                type="monotone"
-              />
-              <Area
-                dataKey="barriers"
-                fill="rgba(217,20,65,0.08)"
-                name="Barriers T&B"
-                stroke={COLORS.tension}
-                strokeDasharray="5 5"
-                strokeWidth={1.5}
-                type="monotone"
-              />
-              <Area
-                dataKey="triggers"
-                fill="rgba(0,169,179,0.08)"
-                name="Triggers T&B"
-                stroke={COLORS.signalDark}
-                strokeDasharray="3 6"
-                strokeWidth={1.5}
-                type="monotone"
-              />
-              {markers.map((marker) => (
-                <ReferenceDot
-                  fill={marker.tone === "trigger" ? COLORS.signalDark : COLORS.tension}
-                  ifOverflow="extendDomain"
-                  key={`${marker.label}-${marker.x}`}
-                  r={5}
-                  stroke="#fff"
-                  strokeWidth={3}
-                  x={marker.x}
-                  y={marker.y}
-                  label={{
-                    value: marker.label,
-                    position: "top",
-                    fill: COLORS.ink,
-                    fontSize: 11,
-                    fontWeight: 700,
-                  }}
-                />
-              ))}
-            </AreaChart>
-          </ResponsiveContainer>
+        <div className="signal-hero-chart signal-plot-frame">
+          <UiChart fill label={copy.mentions} plot={{kind:"area",labels:timeline.map(t=>t.label),
+            tracks:[{name:copy.mentions,data:timeline.map(t=>t.mentions),color:COLORS.ink},
+              {name:"Barriers T&B",data:timeline.map(t=>t.barriers),color:COLORS.tension,dashed:true},
+              {name:"Triggers T&B",data:timeline.map(t=>t.triggers),color:COLORS.signalDark,dashed:true}],
+            markers:markers.map(m=>({...m,color:m.tone==="trigger"?COLORS.signalDark:COLORS.tension}))}}/>
         </div>
         {topTemporalFindings.length > 0 && (
           <div className="signal-temporal-findings">
@@ -535,25 +457,8 @@ function SignalDashboardChartsInner({
         </ChartPanel>
 
         <ChartPanel eyebrow={copy.layers} title={copy.tensionLives} icon={<BarChart2 size={15} />} span="third">
-          <div className="signal-recharts-frame signal-recharts-frame--md">
-            <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={layers} layout="vertical" margin={{ top: 6, right: 18, left: 8, bottom: 0 }}>
-                  <CartesianGrid horizontal={false} stroke={COLORS.grid} />
-                  <XAxis axisLine={false} hide type="number" />
-                  <YAxis
-                    axisLine={false}
-                    dataKey="label"
-                    tick={{ fill: COLORS.quiet, fontSize: 12 }}
-                    tickLine={false}
-                    type="category"
-                    width={96}
-                  />
-                  <Tooltip content={<SignalTooltip />} />
-                  <Bar dataKey="count" name={copy.findings} radius={[0, 10, 10, 0]}>
-                    {layers.map((entry) => <Cell fill={entry.color} key={entry.key} />)}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
+          <div className="signal-plot-frame signal-plot-frame--md">
+            <UiChart fill label={copy.findings} plot={{kind:"bars",rows:layers.map(l=>({name:l.label,value:l.count}))}}/>
           </div>
         </ChartPanel>
 
@@ -766,24 +671,6 @@ function EmptyChartNote({ label }: { label: string }) {
   return <div className="signal-chart-empty-note">{label}</div>;
 }
 
-function SignalTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ name?: string; value?: unknown; payload?: ChartRecord; color?: string }>; label?: unknown }) {
-  const { uiLanguage } = useSignalUiLanguage();
-  const copy = chartCopy[uiLanguage];
-  if (!active || !payload?.length) return null;
-  const first = payload[0]?.payload;
-  return (
-    <div className="signal-chart-tooltip">
-      <strong>{stringValue(first?.tooltipTitle) || stringValue(label) || stringValue(first?.label) || copy.data}</strong>
-      {payload.slice(0, 3).map((item, index) => (
-        <span key={`${item.name ?? "value"}-${index}`}>
-          <i style={{ background: item.color ?? stringValue(first?.color) ?? COLORS.ink }} />
-          {item.name ?? copy.value}: {formatNumber(Number(item.value ?? 0))}
-        </span>
-      ))}
-      {stringValue(first?.hint) ? <em>{stringValue(first?.hint)}</em> : null}
-    </div>
-  );
-}
 
 function MiniLegend({ items }: { items: Array<{ label: string; value: number | string; color: string }> }) {
   return (

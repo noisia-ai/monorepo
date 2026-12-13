@@ -138,7 +138,7 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.equal(page.element.querySelectorAll(".ui-metric").length, 4);
       assert.match(page.element.querySelector(".ui-bars li")!.textContent!, /62/u);
       await click(page.element.querySelector(".ui-chart .ui-notice button"));
-      assert.equal(page.element.querySelectorAll(".ui-trend").length, 2);
+      assert.equal(page.element.querySelectorAll('[data-plot="line"]').length, 2);
       const row = page.element.querySelector(".ui-list__row > button");
       assert.equal(row?.getAttribute("aria-expanded"), "false");
       await click(row);

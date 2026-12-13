@@ -1,12 +1,13 @@
 "use client";
 
+import { ChartGallery } from "./ChartGallery";
 import { ControlsGallery } from "./UiControls";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
   UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
-  UiMetric, UiMetrics, UiChartFrame, UiTrend, UiNetworkBars,
+  UiMetric, UiMetrics, UiChartFrame, UiChart, UiNetworkBars,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
@@ -161,7 +162,7 @@ export function UiGallery() {
         <UiChartFrame key={state} state={state === "error" && retry ? "ready" : state}
           title={t("charts.byDay")} legend={t("charts.mentions")} source={t("charts.source")}
           summary={t("charts.summary")} onRetry={() => setRetry(true)}>
-          <UiTrend data={trend} label={t("charts.mentions")} />
+          <UiChart label={t("charts.mentions")} plot={{kind:"line",labels:trend.map(p=>p.date),ticks:trend.map(p=>p.tick),tracks:[{name:t("charts.mentions"),data:trend.map(p=>p.value)}]}}/>
         </UiChartFrame>)}
       <UiChartFrame title={t("charts.networks")} legend={t("charts.mentions")}
         source={t("charts.source")} summary={t("charts.leading")}>
@@ -209,6 +210,7 @@ export function UiGallery() {
         actions={<UiButton variant="danger">{t("demo.remove")}</UiButton>}>{filtered ? t("pieces.filters.second") : [t("pieces.filters.first"), t("pieces.filters.second")].join(" · ")}</UiGroup>
     </UiStack>)}
     <ControlsGallery/>
+    <ChartGallery/>
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;
 }

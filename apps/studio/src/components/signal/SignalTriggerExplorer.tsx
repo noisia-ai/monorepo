@@ -2,15 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { MessageCircle } from "react-feather";
-import {
-  Area,
-  AreaChart,
-  CartesianGrid,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
+import { UiChart } from "@/components/ui/UiChart";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -19,15 +11,6 @@ type SignalTriggerExplorerProps = {
   mentionsSample: JsonRecord[];
   volumeTimeline: JsonRecord[];
   corpusTotal: number;
-};
-
-const COLORS = {
-  ink: "#25262a",
-  quiet: "#8d9094",
-  grid: "rgba(37, 38, 42, 0.08)",
-  signal: "#007e89",
-  signalDark: "#01535f",
-  tension: "#d91441",
 };
 
 export function SignalTriggerExplorer({
@@ -105,24 +88,8 @@ export function SignalTriggerExplorer({
             </div>
             <p className="signal-trigger-copy">{selectedNarrative}</p>
             <div className="signal-trigger-chart">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={timeline} margin={{ top: 8, right: 12, bottom: 0, left: 0 }}>
-                  <CartesianGrid stroke={COLORS.grid} strokeDasharray="2 8" vertical={false} />
-                  <XAxis axisLine={false} dataKey="label" minTickGap={26} tick={{ fill: COLORS.quiet, fontSize: 11 }} tickLine={false} />
-                  <YAxis hide />
-                  <Tooltip content={<MiniTooltip />} />
-                  <Area
-                    activeDot={{ r: 5, fill: COLORS.signalDark, stroke: "#fff", strokeWidth: 2 }}
-                    dataKey="mentions"
-                    dot={false}
-                    fill="rgba(0,126,137,0.08)"
-                    name="Volumen"
-                    stroke={COLORS.signalDark}
-                    strokeWidth={2}
-                    type="monotone"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
+              <UiChart fill label="Volumen" plot={{kind:"area",labels:timeline.map(p=>p.label),
+                tracks:[{name:"Volumen",data:timeline.map(p=>p.mentions)}]}}/>
             </div>
           </div>
         )}
@@ -161,15 +128,6 @@ function Metric({ label, value }: { label: string; value: string }) {
   );
 }
 
-function MiniTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ value?: unknown }>; label?: unknown }) {
-  if (!active || !payload?.length) return null;
-  return (
-    <div className="signal-chart-tooltip">
-      <strong>{stringValue(label)}</strong>
-      <span><i style={{ background: COLORS.signal }} /> Volumen: {formatNumber(Number(payload[0]?.value ?? 0))}</span>
-    </div>
-  );
-}
 
 function normalizeTimeline(rows: JsonRecord[]) {
   if (rows.length === 0) return [{ label: "Sin datos", mentions: 0 }];
@@ -183,10 +141,6 @@ function normalizeTimeline(rows: JsonRecord[]) {
       mentions: Number(row.count ?? 0),
     };
   });
-}
-
-function formatNumber(value: number) {
-  return new Intl.NumberFormat("es-MX").format(Number.isFinite(value) ? value : 0);
 }
 
 function prettifyKey(key: string): string {

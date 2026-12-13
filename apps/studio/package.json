@@ -77,7 +77,6 @@
     "react-day-picker": "^9.14.0",
     "react-dom": "^19.3.1",
     "react-feather": "^2.0.10",
-    "recharts": "^3.8.1",
     "tailwind-merge": "^3.7.3",
     "tus-js-client": "^4.3.1",
     "unpdf": "1.7.0",
