@@ -156,7 +156,10 @@ export async function PATCH(request: Request, context: Context) {
     (await context.params).workspaceId,
   );
   if ("response" in loaded) return loaded.response;
-  if (appSessionAudience(loaded.session.appUser) !== "team") return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
+  const actor = loaded.session.appUser;
+  const team = appSessionAudience(actor) === "team";
+  if (!team && !(actor.userType === "client" && actor.primaryRole === "client_admin"))
+    return Response.json({ error: "membership_forbidden" }, { status: 403, headers });
   const body = patchSchema.safeParse(await request.json().catch(() => null));
   if (!body.success)
     return Response.json(
@@ -168,13 +171,17 @@ export async function PATCH(request: Request, context: Context) {
     actor_user_id: loaded.session.appUser.id,
   };
   try {
-    return Response.json(
-      "overrides" in body.data
-        ? await overrideMembershipsForActorV1({ ...access, ...body.data })
-        : await selectMembershipForActorV1({ ...access, ...body.data }),
-      { headers },
-    );
+    if ("overrides" in body.data) {
+      if (!team && body.data.overrides.some(row => row.decided_via !== "human_ui"))
+        return Response.json({ error: "memberships_override_invalid" }, { status: 400, headers });
+      const { updated } = await overrideMembershipsForActorV1({ ...access, ...body.data });
+      return Response.json({ updated }, { headers });
+    }
+    const result = await selectMembershipForActorV1({ ...access, ...body.data });
+    return Response.json(team ? result : { selected: result.selected, selection_revision: result.selection_revision }, { headers });
   } catch (e) {
+    if (!team) return Response.json({ error: "membership_edit_rejected" },
+      { status: e instanceof SignalLabelingError ? e.status : 503, headers });
     return errorResponse(e);
   }
 }

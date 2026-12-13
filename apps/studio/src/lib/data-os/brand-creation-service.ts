@@ -94,7 +94,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
           let expectedOrganizationId = parsed.data.organization_id ?? null;
           if (!expectedOrganizationId && parsed.data.organization_name) {
             const [existingOrganization] = await tx.select({ id: organizations.id }).from(organizations)
-              .where(eq(organizations.slug, slugify(parsed.data.organization_name.trim()))).limit(1);
+              .where(eq(organizations.slug, organizationSlug(parsed.data.organization_name.trim()))).limit(1);
             expectedOrganizationId = existingOrganization?.id ?? null;
           }
           if (!expectedOrganizationId || !sameCreatedBrandRequest(existingBrand, expectedOrganizationId, parsed.data)) {
@@ -121,7 +121,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
 
       if (!organizationId && parsed.data.organization_name) {
         const orgName = parsed.data.organization_name.trim();
-        const orgSlug = slugify(orgName);
+        const orgSlug = organizationSlug(orgName);
         const [org] = await tx
           .insert(organizations)
           .values({
@@ -621,7 +621,7 @@ async function initializeBrandSignalWorkspace(
   return workspace;
 }
 
-function slugify(value: string) {
+export function organizationSlug(value: string) {
   return value
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")

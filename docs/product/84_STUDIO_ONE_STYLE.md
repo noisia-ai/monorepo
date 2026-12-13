@@ -2,7 +2,7 @@
 
 Fecha: 12 de diciembre de 2026. Responsable: R18. Pedido por el fundador a través del auditor.
 
-Este documento es la definición con la que se migra cualquier pantalla de Studio. Complementa al [sistema de interfaz](81_NOISIA_UI_SYSTEM.md), que explica el porqué y las referencias; aquí está la decisión, qué gana en cada diferencia, los valores compartidos con el sitio y el Pitch Kit, y la especificación de las piezas que faltan para las pantallas de Signal.
+Este documento es la definición con la que se migra cualquier pantalla de Studio. Complementa al [sistema de interfaz](81_NOISIA_UI_SYSTEM.md), que explica el porqué y las referencias; aquí está la decisión, qué gana en cada diferencia, los valores compartidos con el sitio y el Pitch Kit, la especificación de las piezas que faltan para las pantallas de Signal y los patrones con los que se compone una pantalla.
 
 Quien migre una pantalla construye cada pieza **una vez**, en `apps/studio/src/components/ui/`, la dibuja en `/studio/ui` y la reutiliza. No se resuelve una pantalla con estilos propios.
 
@@ -165,11 +165,132 @@ Cada pieza se construye una vez. Entre paréntesis, su nombre propuesto. «Ancho
 
 `UiButton`, `UiIconButton`, `UiLinkButton`, `UiField`, `UiTextInput`, `UiTextArea`, `UiSwitch`, `UiSelectOne`, `UiSelectMany`, `UiChip`, `UiAddChip`, `UiTag`, `UiSheet`, `UiSection`, `UiProperties`, `UiTabs`, `UiMessage`, `UiAnswers`, `UiStep`, `UiNotice`, `UiStack`, `UiFormGrid`, `UiSplit`.
 
+## 5 · Patrones de pantalla
+
+Tener las piezas no basta: una pantalla armada con las piezas correctas puede seguir sin parecerse a nada. El 12 de diciembre de 2026 el fundador rechazó la primera migración del «Mapa de temas» por eso: era un formulario encima de una tabla, con el detalle derramado bajo la fila y siete botones iguales. Esta sección dice cómo se **compone** una pantalla. Lo que se toma de cada referencia: de Shopify, la estructura (índice, detalle, acciones); del sitio, la calma (aire, una sola cosa importante por vista); del Pitch Kit, cómo se muestra un dato (cifra con su base, cita con su origen).
+
+### 5.1 El índice con panel de detalle
+
+Es el patrón de toda pantalla que lista objetos y deja actuar sobre ellos: temas y tópicos, menciones, estudios, encargos, fuentes.
+
+```
+Pantalla ancha                                         Celular
+┌──────────────────────────────────────────────┐      ┌──────────────────┐
+│ Encabezado de página              [Acción]   │      │ Encabezado       │
+│ Barra de filtros                  124 result.│      │ [Filtros · 2]    │
+├───────────────────────────┬──────────────────┤      ├──────────────────┤
+│ Hoja con la tabla o lista │ Panel de detalle │      │ Lista de fichas  │
+│  fila                     │  título · cerrar │      │  ficha           │
+│  fila seleccionada  ────► │  qué es          │      │  ficha  ──► abre │
+│  fila                     │  sus datos       │      │  ficha     hoja  │
+│                           │  sus citas       │      ├──────────────────┤
+│ Paginación                │  pie: acciones   │      │ Hoja inferior    │
+└───────────────────────────┴──────────────────┘      │  detalle y pie   │
+                                                      └──────────────────┘
+```
+
+- **Tocar una fila abre su detalle en el panel**, a la derecha (420 px). La lista no se mueve ni se empuja: la fila queda marcada como seleccionada. En celular el detalle es una hoja inferior.
+- **El detalle nunca se derrama bajo la fila.** Una fila que se expande en la tabla rompe las columnas, mezcla lectura con edición y no existe en celular.
+- La pantalla tiene **un solo lugar donde se actúa sobre un objeto**: su panel. La fila sólo lo abre y, como mucho, ofrece una acción (5.2).
+- Sin objeto elegido el panel no se dibuja: la hoja de la lista ocupa su ancho máximo (5.4).
+
+### 5.2 Jerarquía de acciones
+
+| Dónde | Cuántas | Cómo se ven |
+|---|---|---|
+| Encabezado de página | Una principal como máximo | Botón principal (tinta). Lo demás, en un botón «Más» |
+| Fila de una tabla o lista | **Una**, la más frecuente, y sólo si se puede hacer sin más datos | Botón discreto o de ícono; aparece con el cursor en pantalla ancha y siempre en celular |
+| Pie del panel de detalle | Una principal y, a su lado, las secundarias | Principal en tinta; secundarias con borde |
+| Lo que quita, deja fuera o detiene | Separado de las demás, al final | Variante de peligro. Nunca del mismo aspecto que «Guardar» o «Mover» |
+
+- **Una acción existe una sola vez en la pantalla.** Si está en la fila, no se repite en el panel con otro nombre.
+- Un botón dice lo que hace con su objeto a la vista: «Dejar fuera», no «Dejar este tópico fuera del tema», porque el panel ya dice de qué tópico se trata.
+- Un botón que todavía no puede usarse dice por qué, o no se dibuja. No se dejan grises sin explicación.
+- Más de tres acciones secundarias van a un menú «Más».
+
+### 5.3 Lo que una acción necesita se pide junto a ella
+
+- Un motivo, una confirmación o un destino («¿a qué tópico lo fusiono?») se piden **al hacer la acción**, en el mismo lugar: dentro del panel, bajo el botón que la inició, con «Confirmar» y «Cancelar».
+- **Nunca un campo global arriba de la pantalla** que se aplique a la siguiente acción que alguien haga: nadie sabe a qué se refiere ni si sigue vigente.
+- Lo opcional se dice opcional y no bloquea. Lo que se puede deshacer se hace sin preguntar y se ofrece «Deshacer»; sólo lo que no se puede deshacer pide confirmación.
+- Lo que una regla hace («no borra nada, sólo deja de contar») cabe en una línea junto a la acción, o en una ayuda que se abre con un toque. No en un párrafo al inicio.
+
+### 5.4 Ancho de la hoja y columnas
+
+- La hoja de trabajo tiene **ancho máximo de 1120 px**, centrada. Con el panel abierto, la lista cede ancho; no se desplaza en horizontal.
+- Un campo nunca mide más de **480 px**; un texto de lectura, no más de 62 caracteres por línea. Un campo de 700 px para un motivo de cinco palabras es un defecto.
+- **Columnas proporcionadas al dato:** el nombre toma lo que sobra; una cifra mide lo que su número más ancho y va pegada a la columna anterior, no al borde opuesto de la pantalla; un estado mide lo que su etiqueta.
+- **En una tabla, un nombre es texto.** Ni píldora ni fondo: eso lo lee cualquiera como botón o como valor elegido. El peso medio basta para distinguirlo.
+- **Un estado y su origen son dos etiquetas**, cada una con su pieza: «Fuera del tema» (`UiTag`) y «Persona» (la etiqueta de origen). Nunca una frase dentro de una etiqueta.
+
+### 5.5 Encabezado de grupo
+
+Cuando una tabla se agrupa (tópicos por tema, menciones por fuente):
+
+```
+Experiencia            2 tópicos · 24 menciones                    [⋯]
+────────────────────────────────────────────────────────────────────────
+```
+
+- Nombre del grupo en peso medio · sus cuentas en gris · a la derecha, un menú «Más» con las acciones sobre el grupo entero.
+- **Una acción sobre todo el grupo no es un botón junto al nombre**: es poco frecuente y de mucho efecto, y va en el menú, con su confirmación (5.3).
+- El grupo se pliega tocando su encabezado. En celular el encabezado queda fijo al desplazar sus filas.
+
+### 5.6 Ejemplo trabajado: el Mapa de temas
+
+```
+Mapa de temas                                                    
+1 tema · 2 tópicos · revisado tras la última clasificación
+
+[Relación: De la categoría ×]  [+ Fuera del tema]                2 tópicos
+┌─────────────────────────────────────────────┬────────────────────────────┐
+│ Experiencia   2 tópicos · 24 menciones  [⋯] │ Opciones de compra      ✕  │
+│ ─────────────────────────────────────────── │ Qué facilita comparar dos  │
+│ Tópico              Relación      Menciones │ opciones antes de elegir.  │
+│ Opciones de compra  De la categ.         12 │                            │
+│ Facilidad de uso    De la categ.         12 │ Relación   De la categoría │
+│   [Fuera del tema] [Persona]                │ Menciones  12              │
+│                                             │                            │
+│                                             │ Menciones                  │
+│                                             │ ┌────────────────────────┐ │
+│                                             │ │ «Texto de la mención»  │ │
+│                                             │ │ ◎ Web · 10 dic · Ver   │ │
+│                                             │ └────────────────────────┘ │
+│                                             │ ────────────────────────── │
+│                                             │ [Fusionar con otro…]       │
+│                                             │ [Dejar fuera del tema]     │
+└─────────────────────────────────────────────┴────────────────────────────┘
+```
+
+Qué cambia respecto de la primera migración, punto por punto:
+
+1. **Patrón:** índice con panel (5.1). El detalle del tópico deja de derramarse bajo la fila.
+2. **Motivo:** el campo global «Motivo al dejar fuera» desaparece. Al tocar «Dejar fuera del tema», bajo el botón se abre «Motivo (opcional)» con «Confirmar» y «Cancelar» (5.3).
+3. **Acciones:** de siete botones iguales a dos en el pie del panel. «Dejar fuera del tema» va separado y como acción que quita. En un tópico que ya está fuera, la única acción es «Regresar al tema». «Dejar todo el tema fuera» pasa al menú del grupo. Ninguna se repite (5.2).
+4. **Fusionar y mover:** «Fusionar con otro…» abre ahí mismo la lista de tópicos (`UiSelectOne`) y su «Confirmar». Mover o quitar una mención es una acción de esa mención, en su cita, no un botón suelto del tópico.
+5. **Nombre del tópico:** texto, sin píldora (5.4).
+6. **Etiquetas:** «Fuera del tema» y «Persona», dos piezas (5.4).
+7. **Mención:** la pieza de cita, con el logo de su plataforma, la fecha y «Ver».
+8. **Filtro:** «Mostrar tópicos fuera de la categoría» deja de ser un interruptor suelto y es un filtro de la barra.
+9. **Explicación:** el párrafo sobre lo que hace «dejar fuera» se reduce a una línea junto a esa acción.
+10. **Ancho y grupo:** hoja con ancho máximo, cifras junto a su columna, y encabezado de grupo con sus cuentas (5.4 y 5.5).
+
+En celular: la lista de tópicos como fichas (nombre, relación, menciones y etiquetas); tocar una abre la hoja inferior con el mismo contenido del panel y su pie fijo.
+
+### 5.7 Antes de dar por buena una pantalla
+
+- ¿Se entiende qué es lo importante en tres segundos? Una sola cosa principal por vista.
+- ¿Cada acción existe una vez, con su jerarquía, y lo que quita se distingue?
+- ¿Algo se pide antes de saber para qué? Entonces está en el lugar equivocado.
+- ¿Algún campo, columna o texto mide más de lo que su contenido necesita?
+- ¿Hay texto que explica la pantalla en vez de que la pantalla se explique?
+- ¿Funciona a 390 px con el pulgar, sin desplazamiento horizontal?
+
 ## Cómo se entrega una pantalla migrada
 
 1. Las piezas nuevas que necesita, cada una en su propio cambio pequeño: pieza, estilos en `ui.css`, dibujo en `/studio/ui` con todos sus estados, palabras en inglés y español, y prueba montada.
 2. La pantalla, sólo con piezas. Se borran sus reglas de las hojas anteriores y se baja la lista congelada (`UI_SYSTEM_FREEZE=1`, sólo para bajar números).
-3. Revisión a 390 px y a 1280 px, con el teclado abierto donde haya campos. Lo que el cliente ve sigue la regla de datos: sólo la conversación recolectada y los resultados visibles.
+3. Revisión a 390 px y a 1280 px, con el teclado abierto donde haya campos, y contra las preguntas de 5.7. Una pantalla que usa las piezas pero no sigue un patrón de la sección 5 no está migrada. Lo que el cliente ve sigue la regla de datos: sólo la conversación recolectada y los resultados visibles.
 
 ## Lo que falta decidir
 

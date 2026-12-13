@@ -3,10 +3,10 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SignalListeningMapV1, SignalListeningTopicMentionsV1 } from "@noisia/db";
-import { UiButton, UiChipRow, UiEmpty, UiField, UiList, UiNotice, UiQuote, UiSection, UiSelectOne, UiSheet, UiSkeleton,
-  UiStack, UiSwitch, UiTable, UiTag, UiTextInput } from "@/components/ui";
+import { UiButton, UiChipRow, UiEmpty, UiField, UiFilterBar, UiGroup, UiIndex, UiPageHeader, UiPanel, UiProperties, UiProperty, UiNotice, UiQuote, UiSection, UiSelectOne, UiSheet, UiSkeleton,
+  UiStack, UiTable, UiTag, UiTextInput } from "@/components/ui";
 import { useMfpMutation } from "../brands/useMfpResource";
-import { signalDisplayTextV1 } from "./signal-display-text";
+import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 import { setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1, type SignalMentionAttributeFilters } from "./signal-mention-attribute-choice";
 
 type Period = { date_from: string | null; date_to: string | null; timezone: string };
@@ -35,7 +35,7 @@ export function SignalReviewedTopics({ enabled, workspaceId, period, segment, fi
     {below === "loading" || below === "loadingFolded" ? <UiSkeleton label={t("loadingMap")} /> : null}
     {below === "loading" ? null
       : below === "notReady" ? <UiEmpty>{t("mapNotReady")}</UiEmpty>
-      : below === "folded" || below === "loadingFolded" ? <UiList label={t("previousMap")} items={[{ id: "previous", title: t("previousMap"), detail: children }]} />
+      : below === "folded" || below === "loadingFolded" ? <UiGroup title={t("previousMap")} collapsed>{children}</UiGroup>
       : below === "open" ? children : null}
   </>;
 }
@@ -90,7 +90,9 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   const t = useTranslations("Listening.map");
   const choice = useTranslations("UiSystem.choice");
   const reasonId = useId(), destinationId = useId();
-  const language = useLocale().toLowerCase().startsWith("es") ? "es" : "en";
+  const locale = useLocale();
+  const [action, setAction] = useState<string | null>(null);
+  const language = locale.toLowerCase().startsWith("es") ? "es" : "en";
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/listening/map`;
   const [map, setMap] = useState<(SignalListeningMapV1 & { reviewed?: boolean }) | null>(null);
   const [outside, setOutside] = useState(false);
@@ -141,6 +143,7 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   latestRefresh.current = refreshKey;
   useEffect(() => {
     const controller = new AbortController();
+    setAction(null); setReason("");
     setMap(null); setOpen(null); setSettled(false);
     refreshed.current = latestRefresh.current;
     // Read or failed, the page is told: it must not wait for a map that is not coming.
@@ -175,101 +178,128 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   const hidden = map.themes.reduce((sum, theme) => sum + theme.topics.filter(signalListeningHiddenTopicV1).length, 0);
   const leftOut = signalListeningLeftOutByPersonV1(map);
   const themes = map.themes.map(theme => ({ ...theme, topics: theme.topics.filter(topic => outside || !signalListeningHiddenTopicV1(topic)) })).filter(theme => theme.topics.length);
-  const send = (body: Record<string, unknown>, merged = false) => void edit.send(edit.pending ? undefined : body).then(result => {
-    if (!result) return;
-    if (merged) setOpen(null); else if (open) void readMentions(open).catch(() => undefined);
-    void readMap().catch(() => undefined);
-  });
+  const visible = themes.flatMap(theme => theme.topics);
+  const topic = visible.find(item => item.topic_key === open);
   const others = choices.filter(choice => choice.key !== open);
-  // Leaving a topic or a whole theme outside the subject, or bringing it back, is the same correction with the other value:
-  // it is undone the way it was done. The reason is sent only when one was written.
+  const reset = () => { setAction(null); setDestination(""); setReason(""); };
+  const select = (key: string | null) => {
+    if (key === open) return;
+    reset();
+    setOpen(key);
+    setMentions(null);
+  };
+  const send = (body?: Record<string, unknown>) => {
+    if (!map.can_edit || edit.busy || (edit.pending && body)) return;
+    void edit.send(body, "POST", (_, submitted) => {
+      reset();
+      if (submitted.operation === "merge_topics") setOpen(null);
+      else if (shown.current) void readMentions(shown.current).catch(() => undefined);
+      void readMap().catch(() => undefined);
+    });
+  };
   const scope = (target: { topic_key: string } | { theme_key: string }, isOutside: boolean) => send({
     operation: "topic_key" in target ? "set_topic_scope" : "set_theme_scope", ...target, outside: isOutside,
     ...(isOutside && reason.trim() ? { reason: reason.trim().slice(0, 400) } : {}) });
-
+  const begin = (key: string) => { reset(); setAction(key); };
+  const confirm = (accept: () => void, needs: "reason" | "destination" | "none", restoring = false) => <UiStack gap={2}>
+    {needs === "reason" ? <UiField label={t("scopeReason")} hint={t("scopeHelp")} htmlFor={reasonId}>
+      <UiTextInput id={reasonId} maxLength={400} value={reason} disabled={edit.busy} onChange={setReason} />
+    </UiField> : needs === "destination" ? <UiField label={t("destination")} htmlFor={destinationId}>
+      <UiSelectOne id={destinationId} placeholder={t("choose")} value={destination} disabled={edit.busy}
+        onChange={setDestination} options={others.map(item => ({ value: item.key, label: item.name }))}
+        words={{ remove: name => choice("remove", { name }), custom: text => choice("custom", { text }), empty: choice("empty") }} />
+    </UiField> : null}
+    <UiChipRow>
+      {needs !== "destination" || others.some(item => item.key === destination)
+        ? <UiButton variant={needs === "destination" || restoring ? "primary" : "danger"} busy={edit.busy} onClick={accept}>{t("confirm")}</UiButton> : null}
+      <UiButton disabled={edit.busy} onClick={reset}>{t("cancel")}</UiButton>
+    </UiChipRow>
+  </UiStack>;
+  const failure = map.can_edit && edit.error ? <UiNotice tone="error">{t("editError")}
+    {edit.pending ? <UiButton onClick={() => send()} busy={edit.busy}>{t("retry")}</UiButton> : null}
+  </UiNotice> : null;
   const summary = t(reviewed ? "body" : "bodyUnreviewed", {
-    themes: themes.filter(theme => theme.theme_key !== null).length,
-    topics: themes.reduce((sum, theme) => sum + theme.topics.length, 0)
+    themes: themes.filter(theme => theme.theme_key !== null).length, topics: visible.length
   });
-  return <div className="ui-scope" aria-busy={edit.busy}>
-    <UiSheet label={t("title")}>
-      <UiSection title={t("title")} description={summary + (leftOut ? ` ${t("leftOutByPerson", { count: leftOut })}` : "")}>
-        {hidden ? <UiChipRow><UiSwitch checked={outside} onChange={setOutside} label={t("showOutside", { count: hidden })} /></UiChipRow> : null}
-        {map.can_edit ? <UiStack narrow><UiField label={t("scopeReason")} hint={t("scopeHelp")} htmlFor={reasonId}>
-          <UiTextInput id={reasonId} maxLength={400} value={reason} placeholder={t("scopeReasonExample")}
-            disabled={edit.busy} onChange={setReason} />
-        </UiField></UiStack> : null}
-      </UiSection>
-      {themes.map(theme => <UiSection key={theme.theme_key ?? "none"}>
-        <UiTable caption={<UiChipRow>
-          {theme.name ? theme.name[language] : t("noTheme")}
-          {map.can_edit && theme.theme_key !== null && themeScope(theme.topics) ?
-            <UiButton disabled={edit.busy} onClick={() => scope({ theme_key: theme.theme_key! }, themeScope(theme.topics) === "outside")}>
-              {t(themeScope(theme.topics) === "outside" ? "themeOutside" : "themeInside")}
-            </UiButton> : null}
-        </UiChipRow>} columns={[{ label: t("topic") }, { label: t("scope") }, { label: t("mentions"), numeric: true },
-          ...(map.can_edit ? [{ label: t("rowScope") }] : [])]}
-        rows={theme.topics.map(topic => ({
-          key: topic.topic_key, selected: open === topic.topic_key,
-          cells: [
-            <UiChipRow key="name">
-              <UiButton variant="quiet" expanded={open === topic.topic_key} title={topic.definition[language]}
-                onClick={() => setOpen(current => current === topic.topic_key ? null : topic.topic_key)}>
-                {topic.name[language]}
-              </UiButton>
-              {topic.merged_from.length ? <UiTag>{t("mergedFrom", { count: topic.merged_from.length })}</UiTag> : null}
-              {topic.out_of_subject ? <UiTag>{t(topic.out_of_subject.by === "person" ? "outByPerson" : "outByLoop")}
-                {map.can_edit && topic.out_of_subject.by === "person" && topic.out_of_subject.reason ? ` (${t("scopeWhy", { reason: topic.out_of_subject.reason })})` : ""}</UiTag> : null}
-              {map.can_edit && topic.under_floor ? <UiTag evidence={t("underFloorHelp", { yes: topic.under_floor.yes,
-                judged: topic.under_floor.judged })}>{t("underFloor")}</UiTag> : null}
-            </UiChipRow>,
-            t(`domain.${topic.domain}`),
-            <UiStack key="mentions" gap={2}>{topic.mentions.toLocaleString()}
-              {topic.probable_mentions ? <UiTag evidence={t("probableHelp")}>
-                {t("probable", { count: topic.probable_mentions.toLocaleString() })}</UiTag> : null}
-            </UiStack>,
-            ...(map.can_edit ? [<UiButton key="scope" disabled={edit.busy}
-              title={t(topic.out_of_subject ? "topicInside" : "topicOutside")}
-              onClick={() => scope({ topic_key: topic.topic_key }, !topic.out_of_subject)}>
-              {t(topic.out_of_subject ? "rowInside" : "rowOutside")}
-            </UiButton>] : [])
-          ],
-          detail: open === topic.topic_key ? <UiStack>
-            {topic.definition[language]}
-            {map.can_edit ? <>
-              <UiStack narrow><UiField label={t("destination")} htmlFor={destinationId}>
-                <UiSelectOne id={destinationId} placeholder={t("choose")} value={destination} disabled={edit.busy}
-                  onChange={setDestination} options={others.map(item => ({ value: item.key, label: item.name }))}
-                  words={{ remove: name => choice("remove", { name }), custom: text => choice("custom", { text }), empty: choice("empty") }} />
-              </UiField></UiStack>
+  const showOutside = (value: boolean) => {
+    if (!value && topic && signalListeningHiddenTopicV1(topic)) select(null);
+    setOutside(value);
+  };
+  const panel = topic ? <UiPanel key={topic.topic_key} title={topic.name[language]} onClose={() => select(null)}
+    dirty={Boolean(reason.trim() || destination)}
+    actions={map.can_edit && !edit.pending && (!action || action === "merge" || action === "outside") ? <UiStack gap={2}>
+      {topic.out_of_subject
+        ? <UiButton variant="primary" disabled={edit.busy} onClick={() => scope({ topic_key: topic.topic_key }, false)}>{t("rowInside")}</UiButton>
+        : <>
+          {others.length && action !== "outside" ? <UiButton variant={action === "merge" ? "secondary" : "primary"} expanded={action === "merge"} disabled={edit.busy} onClick={() => action === "merge" ? reset() : begin("merge")}>{t("merge")}</UiButton> : null}
+          {action === "merge" ? confirm(() => send({ operation: "merge_topics", source_topic_key: topic.topic_key, target_topic_key: destination }), "destination")
+            : <UiButton variant="danger" expanded={action === "outside"} disabled={edit.busy} onClick={() => action === "outside" ? reset() : begin("outside")}>{t("topicOutside")}</UiButton>}
+          {action === "outside" ? confirm(() => scope({ topic_key: topic.topic_key }, true), "reason") : null}
+        </>}
+    </UiStack> : undefined}>
+    <UiStack>
+      {topic.definition[language]}
+      <UiProperties>
+        <UiProperty label={t("scope")}>{t(`domain.${topic.domain}`)}</UiProperty>
+        <UiProperty label={t("mentions")}>{topic.mentions.toLocaleString(locale)}</UiProperty>
+      </UiProperties>
+      {map.can_edit && topic.out_of_subject?.by === "person" && topic.out_of_subject.reason ?
+        <UiNotice>{t("scopeWhy", { reason: topic.out_of_subject.reason })}</UiNotice> : null}
+      {map.can_edit && topic.under_floor ? <UiTag evidence={t("underFloorHelp", { yes: topic.under_floor.yes,
+        judged: topic.under_floor.judged })}>{t("underFloor")}</UiTag> : null}
+      {topic.probable_mentions ? <UiTag evidence={t("probableHelp")}>{t("probable", { count: topic.probable_mentions.toLocaleString(locale) })}</UiTag> : null}
+      {failure}
+      <UiSection title={t("mentions")}>
+        {!mentions ? <UiSkeleton label={t("loadingMentions")} /> : !mentions.mentions.length ? <UiEmpty>{t("noMentions")}</UiEmpty>
+          : mentions.mentions.map(mention => <UiQuote key={mention.root_id} href={mention.url}
+            platform={mention.platform ? signalPlatformNameV1(mention.platform) : null}
+            date={mention.published_at ? signalPublishedDayV1(mention.published_at, locale) : null} source={t("source")}
+            actions={map.can_edit && !edit.pending ? <UiStack gap={2}>
+              {mention.by_person ? <UiTag>{t("byPerson")}</UiTag> : null}
               <UiChipRow>
-                <UiButton disabled={edit.busy || !destination} onClick={() => send({ operation: "merge_topics", source_topic_key: topic.topic_key, target_topic_key: destination }, true)}>
-                  {t("merge")}</UiButton>
-                <UiButton disabled={edit.busy} onClick={() => scope({ topic_key: topic.topic_key }, !topic.out_of_subject)}>
-                  {t(topic.out_of_subject ? "topicInside" : "topicOutside")}</UiButton>
+                {others.length ? <UiButton variant="quiet" disabled={edit.busy} onClick={() => begin(`move:${mention.root_id}`)}>{t("move")}</UiButton> : null}
+                <UiButton variant="danger" disabled={edit.busy} onClick={() => begin(`remove:${mention.root_id}`)}>{t("remove")}</UiButton>
               </UiChipRow>
-            </> : null}
-            {topic.out_of_subject?.reason ? <UiNotice>{t("scopeWhy", { reason: topic.out_of_subject.reason })}</UiNotice> : null}
-            {!mentions ? <UiSkeleton label={t("loadingMentions")} /> : !mentions.mentions.length ? <UiEmpty>{t("noMentions")}</UiEmpty>
-              : mentions.mentions.map(mention => <UiStack key={mention.root_id} gap={2}>
-                <UiQuote href={mention.url} platform={mention.platform} date={mention.published_at?.slice(0, 10)}
-                  source={t("source")}>{signalDisplayTextV1(mention.text)}</UiQuote>
-                {mention.by_person && map.can_edit ? <UiTag>{t("byPerson")}</UiTag> : null}
-                {map.can_edit ? <>
-                  <UiChipRow>
-                    <UiButton disabled={edit.busy} onClick={() => send({ operation: "remove_label", topic_key: topic.topic_key, root_id: mention.root_id })}>
-                      {t("remove")}</UiButton>
-                    <UiButton disabled={edit.busy || !destination} onClick={() => send({ operation: "move_label", root_id: mention.root_id, from_topic_key: topic.topic_key, to_topic_key: destination })}>
-                      {t("move")}</UiButton>
-                  </UiChipRow>
-                </> : null}
-              </UiStack>)}
-            {mentions && mentions.total > mentions.mentions.length ?
-              <UiNotice>{t("showing", { shown: mentions.mentions.length, total: mentions.total.toLocaleString() })}</UiNotice> : null}
-            {map.can_edit && edit.error ? <UiNotice tone="error">{t("editError")}</UiNotice> : null}
-          </UiStack> : null
-        }))} />
-      </UiSection>)}
+              {action === `move:${mention.root_id}` ? confirm(() => send({ operation: "move_label", root_id: mention.root_id,
+                from_topic_key: topic.topic_key, to_topic_key: destination }), "destination") : null}
+              {action === `remove:${mention.root_id}` ? confirm(() => send({ operation: "remove_label", topic_key: topic.topic_key, root_id: mention.root_id }), "none") : null}
+            </UiStack> : undefined}>{signalDisplayTextV1(mention.text)}</UiQuote>)}
+        {mentions && mentions.total > mentions.mentions.length ?
+          <UiNotice>{t("showing", { shown: mentions.mentions.length, total: mentions.total.toLocaleString(locale) })}</UiNotice> : null}
+      </UiSection>
+    </UiStack>
+  </UiPanel> : null;
+  return <UiIndex busy={edit.busy} panel={panel}
+    header={<UiPageHeader title={t("title")} context={summary + (leftOut ? ` · ${t("leftOutByPerson", { count: leftOut })}` : "")} />}
+    filters={hidden ? <UiFilterBar count={t("results", { count: visible.length })}
+      filters={[{ label: t("showOutside", { count: hidden }), active: outside, onChange: showOutside }]} onClear={() => showOutside(false)} /> : null}>
+    <UiSheet label={t("title")}>
+      {!panel ? failure : null}
+      {!themes.length ? <UiSection><UiEmpty>{t("results", { count: 0 })}</UiEmpty></UiSection> : null}
+      {themes.map(theme => {
+        const key = theme.theme_key;
+        const direction = themeScope(theme.topics);
+        const name = theme.name ? theme.name[language] : t("noTheme");
+        return <UiSection key={key ?? "none"}>
+          <UiGroup title={name} counts={t("counts", { count: theme.topics.length,
+            total: theme.topics.reduce((sum, item) => sum + item.mentions, 0) })}
+            actions={map.can_edit && !edit.pending && key && direction ? <UiStack gap={2}>
+              <UiButton variant={direction === "outside" ? "danger" : "secondary"} disabled={edit.busy}
+                onClick={() => { select(null); begin(`group:${key}`); }}>{t(direction === "outside" ? "themeOutside" : "themeInside")}</UiButton>
+              {action === `group:${key}` ? confirm(() => scope({ theme_key: key }, direction === "outside"), direction === "outside" ? "reason" : "none", direction === "inside") : null}
+            </UiStack> : undefined}>
+            <UiTable label={name} columns={[{ label: t("topic") }, { label: t("scope") }, { label: t("mentions"), numeric: true }]}
+              rows={theme.topics.map(item => ({
+                key: item.topic_key, selected: open === item.topic_key, onOpen: () => select(item.topic_key),
+                tags: <>
+                  {item.merged_from.length ? <UiTag>{t("mergedFrom", { count: item.merged_from.length })}</UiTag> : null}
+                  {item.out_of_subject ? <><UiTag>{t("outside")}</UiTag><UiTag>{t(item.out_of_subject.by === "person" ? "person" : "automatic")}</UiTag></> : null}
+                </>,
+                cells: [item.name[language], t(`domain.${item.domain}`), item.mentions.toLocaleString(locale)]
+              }))} />
+          </UiGroup>
+        </UiSection>;
+      })}
     </UiSheet>
-  </div>;
+  </UiIndex>;
 }

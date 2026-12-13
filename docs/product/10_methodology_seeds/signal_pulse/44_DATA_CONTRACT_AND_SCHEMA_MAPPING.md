@@ -195,32 +195,12 @@ Run = `engine_analyses` con `methodology_slug='signal-pulse'`. Steps (job names 
 
 Presupuesto objetivo por corrida (12 meses, corpus ~13k): **< $5** (cluster-first; ver doc 43 G2). El cap se pasa como param del run y se muestra ANTES de correr (lección Issue #2).
 
-## 4. APIs (contratos mínimos para las 3 pantallas críticas)
+## 4. Estado de las lecturas de Pulse en diciembre de 2026
 
-Patrón: `/api/pulse/[outputId]/...`, mismas convenciones de auth/no-store que `/api/signal/[outputId]/*`.
-
-### `GET /api/pulse/[outputId]/overview?period=&compare=`
-```jsonc
-{
-  "periods": [{ "id", "label", "comparable", "coverage", "confidence" }],
-  "active_period": "...",
-  "executive_read": { "headline", "reading", "limitations": [] },   // del corte si published, live si draft
-  "kpis": { "signals_active": n, "new_this_period": n, "risks": n, "confidence": "media" },
-  "charts": { "galaxy": "data_ref", "impact_polarity": "data_ref", "momentum": "data_ref", "coverage": "data_ref" },
-  "top_signals": [ /* SignalCard compactas: title, lifecycle, impact, delta, emotion, confidence, evidence_count */ ],
-  "top_moves": [ /* move cards aprobadas/candidatas según modo */ ],
-  "mode": "live|published|compare", "warnings": []
-}
-```
-
-### `GET /api/pulse/[outputId]/signals?lifecycle=&period=&...`
-Lista de señales con `signal_period_metrics` embebidos por periodo (sparkline), lifecycle, evidence pack ref. Drawer: `GET /api/pulse/[outputId]/signals/[signalId]` → métricas por periodo + evidencia (protagonist/support/counter) + moves relacionados + provenance.
-
-### `GET/POST /api/pulse/[outputId]/moves`
-GET: board por move_type/status. POST (interno): aprobar/ocultar/editar — escribe en `marketing_moves.status` + `signal_composer_edits`.
-
-### Charts
-`GET /api/pulse/[outputId]/chart/[dataRef]` → payload del aggregate + computed_at + stale. El front nunca calcula agregados.
+El PR #422 retiró las cinco rutas de resumen, señales, detalle de señal, movimientos
+y gráficas por informe. Los contratos de datos anteriores explican cómo se armaba
+el informe. Para identificar las rutas que sigue usando Studio, consultar el
+[mapa de código vivo](../../78_LIVE_CODE_MAP_2026-12.md).
 
 ### Composer/publish
 Reusar `POST /api/signal/[outputId]/composer` (ya soporta selection/draft) extendiendo el draft shape con `promoted_signals`, `approved_moves`, `period_id`. Publish pasa por `validateEnginePublishReadiness` + gates SP.

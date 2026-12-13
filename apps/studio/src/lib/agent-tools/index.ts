@@ -1,0 +1,114 @@
+import { z } from "zod";
+import { canCreateBrandOrTheme, getUserType, normalizeRole } from "@/lib/auth/roles";
+import { clientBrandCreationDecisionV1 } from "@/lib/auth/client-brand-self-service";
+import { check, digest, messages, Refusal, type Actor, type Draft, type Grant } from "./contract";
+import { reads } from "./material";
+import { editorial } from "./editorial";
+
+const registry = Object.freeze({ ...reads, ...editorial });
+type Tool = keyof typeof registry;
+const names = Object.keys(registry) as [Tool, ...Tool[]];
+const call = z.object({ herramienta: z.enum(names), entrada: z.unknown() }).strict();
+const common = { version: z.literal(1), seq: z.number().int().positive(), paso: z.number().int().positive(),
+  herramienta: z.enum(names), titulo: z.string() };
+export const screenEvent = z.object({ ...common, tipo: z.enum(["step", "form", "sheet"]),
+  estado: z.enum(["working", "done", "failed", "paused"]), resultado: z.unknown().optional() }).strict();
+type Event = z.infer<typeof screenEvent>;
+type Response = { estado: "done"; resultado: unknown; eventos: Event[] };
+type Receipt = { huella: string; permiso: string; microUsd: 0; result: Response };
+
+export const toolsEnabled = () => typeof window === "undefined" && process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
+export function catalog() {
+  return toolsEnabled() ? names.map(nombre => {
+    const { title, permission, event, writes, entrada, conciso, detallado, costMicroUsd } = registry[nombre];
+    return { nombre, title, permission, event, writes, entrada, conciso, detallado, costMicroUsd };
+  }) : [];
+}
+const appActor = async () => (await (await import("@/lib/auth/session")).getAuthenticatedAppUser())?.appUser ?? null;
+type Server = { actor?: () => Promise<Actor | null>; access: (actor: Actor, thread: string) => Promise<Grant | null> };
+
+function authorize(actor: Actor, grant: Grant | null, draft: Draft, tool: Tool): asserts grant is Grant {
+  const role = normalizeRole(actor.primaryRole);
+  const spec = registry[tool];
+  check(actor.status === "active" && role && getUserType(role) === actor.userType && grant &&
+    grant.thread === draft.thread && grant.actorId === actor.id && grant.organizationId === draft.organizationId, "sin_acceso");
+  if (actor.userType === "client") {
+    check(actor.organizationId === draft.organizationId && grant.shared, "sin_acceso");
+    if (spec.writes || spec.permission === "material") check(actor.primaryRole === "client_admin", "sin_acceso");
+    if (spec.permission === "send") check(clientBrandCreationDecisionV1(actor).allowed, "sin_acceso");
+  } else check(canCreateBrandOrTheme(role), "sin_acceso");
+  if (spec.writes) check(grant.edit, "sin_acceso");
+}
+
+/**
+ * One simulated conversation, owned by the server. The transport supplies a fresh, actor-specific
+ * grant and visible resources inside each turn. No HTTP handler, provider or paid worker is wired.
+ * A persistent transport must lock the draft, send and receipt together before leaving simulation.
+ */
+export function simulatedConversation(draft: Draft, server: Server) {
+  const ledger = new Map<string, Receipt>();
+  const sequences = new Map<string, number>();
+  let queue = Promise.resolve();
+  async function dispatch(eventKey: string, raw: unknown) {
+    let failure: ((message: string) => Event[]) | undefined;
+    try {
+      check(toolsEnabled(), "sin_acceso");
+      const actor = await (server.actor ?? appActor)();
+      check(actor && actor.status === "active", "sin_acceso");
+      const { herramienta, entrada } = call.parse(raw);
+      const grant = await server.access(actor, draft.thread);
+      authorize(actor, grant, draft, herramienta);
+      const spec = registry[herramienta];
+      const parsed = spec.entrada.parse(entrada);
+      const key = digest([draft.thread, actor.id, z.string().trim().min(1).max(200).parse(eventKey), herramienta]);
+      const permiso = digest([actor.id, actor.primaryRole, actor.userType, actor.organizationId, grant.epoch, grant.materials.map(m => [m.title, m.version, m.mayQuote]), grant.directory]);
+      const huella = digest(parsed);
+      const saved = ledger.get(key);
+      if (saved) {
+        check(saved.permiso === permiso, "sin_acceso");
+        check(saved.huella === huella, "revision_cambio");
+        return structuredClone(saved.result);
+      }
+      const copy = structuredClone(draft);
+      const revision = draft.revision;
+      const seq = sequences.get(permiso) ?? 0;
+      const base = { version: 1, herramienta, paso: seq + 1, titulo: spec.title };
+      const event = (offset: number, tipo: Event["tipo"], estado: Event["estado"], resultado?: unknown) =>
+        screenEvent.parse({ ...base, seq: seq + offset, estado, tipo, resultado });
+      const eventos = [event(1, "step", "working")];
+      failure = message => {
+        sequences.set(permiso, seq + 2);
+        return [eventos[0]!, event(2, "step", "failed", { mensaje: message })];
+      };
+      const { full, short } = await spec.invoke({ actor, grant, draft: copy, client: actor.userType === "client" }, parsed);
+      check(revision === draft.revision, "revision_cambio");
+      if (actor.userType === "client") {
+        // The per-tool schemas above already remove metadata. Reject embedded internal references too.
+        check(!/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/iu.test(JSON.stringify(full)), "sin_acceso");
+      }
+      if (spec.event !== "step") eventos.push(event(2, spec.event, "done", short));
+      eventos.push(event(eventos.length + 1, "step", "done", short));
+      const result: Response = { estado: "done", resultado: parsed.modo === "conciso" ? short : full, eventos };
+      if (spec.writes) {
+        Object.assign(draft, copy);
+        if (!copy.submission) delete draft.submission;
+      }
+      sequences.set(permiso, seq + eventos.length);
+      ledger.set(key, { huella, permiso, microUsd: spec.costMicroUsd, result });
+      return structuredClone(result);
+    } catch (error) {
+      const code = error instanceof Refusal ? error.code : error instanceof z.ZodError ? "entrada_invalida" : "estado_incierto";
+      return { estado: "failed" as const, codigo: code, mensaje: messages[code], eventos: failure?.(messages[code]) ?? [] };
+    }
+  }
+  return {
+    // Keys are assigned by the server, outside of model arguments.
+    run(eventKey: string, raw: unknown) {
+      const pending = queue.then(() => dispatch(eventKey, raw));
+      queue = pending.then(() => undefined, () => undefined);
+      return pending;
+    },
+    // Private accounting only. Never passed to the model or serialized into a screen event.
+    accounting: () => Array.from(ledger, ([key, { microUsd, huella }]) => ({ key, microUsd, huella }))
+  };
+}

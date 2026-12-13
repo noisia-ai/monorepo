@@ -79,6 +79,24 @@ export async function getMassLabelingStudyPolicyV1(args:Access){
     return {...policy,can_edit:caps.can_edit_topics,topics:rows};
   });
 }
+/** An editor may change only the category and terms. Resolve every other field on the server. */
+export async function mapEditorialSettingsV1(args: Access, edit?: {
+  category: string; lexicon_terms: string[]; expected_revision: number;
+}) {
+  return transaction(args.database, async client => {
+    await authorize(client, args.workspace_id, args.actor_user_id, true);
+    const current = await loadMassLabelingStudyPolicyWithClientV1(client, args.workspace_id);
+    let policy = current;
+    if (edit) {
+      const next = { ...current, ...args, category: edit.category, lexicon_terms: edit.lexicon_terms,
+        expected_revision: edit.expected_revision };
+      validate(next);
+      policy = await savePolicy(client, next, "analyst", null, true);
+    }
+    return { category: policy.category, lexicon_terms: policy.lexicon_terms, revision: policy.revision, can_edit: true };
+  });
+}
+
 export async function updateMassLabelingStudyPolicyV1(args:Access&Writable&{expected_revision:number}){
   validate(args);
   return transaction(args.database,async client=>{
@@ -97,7 +115,7 @@ export async function proposeMassLabelingStudyLexiconV1(args:Access&{expected_re
     return savePolicy(client,proposed,"editorial",args.source_digest);
   });
 }
-async function savePolicy(client:PoolClient,args:Access&Writable&{expected_revision:number},provenance:"editorial"|"analyst",source:string|null){
+async function savePolicy(client:PoolClient,args:Access&Writable&{expected_revision:number},provenance:"editorial"|"analyst",source:string|null,explicitTerms=false){
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('mass-study-policy:'||$1,0))",[args.workspace_id]);
   const current=await loadMassLabelingStudyPolicyWithClientV1(client,args.workspace_id);
   if(!Number.isSafeInteger(args.expected_revision)||current.revision!==args.expected_revision)fail("study_policy_conflict");
@@ -107,8 +125,8 @@ async function savePolicy(client:PoolClient,args:Access&Writable&{expected_revis
     WHERE workspace_id=$1 AND topic_key=ANY($2::text[])`,[args.workspace_id,keys])).rows.map(t=>t.topic_key);
   if(args.interests.some(i=>topics.includes(i.key))||Object.keys(display).some(k=>!topics.includes(k)))fail("study_policy_topic_conflict",422);
   const terms=[...new Set(args.lexicon_terms.map(t=>t.trim()))];
-  const unchangedTerms=digest([...terms].sort())===digest([...current.lexicon_terms].sort())
-    ||terms.length===0&&current.lexicon_provenance==="brand_os";
+  const unchangedTerms=!explicitTerms&&(digest([...terms].sort())===digest([...current.lexicon_terms].sort())
+    ||terms.length===0&&current.lexicon_provenance==="brand_os");
   const resolvedProvenance=provenance==="analyst"&&unchangedTerms?current.lexicon_provenance:provenance;
   const resolvedSource=provenance==="analyst"&&unchangedTerms?current.source_digest:source;
   const policy:MassLabelingStudyPolicyV1={contract_version:"mass-labeling-study-policy-v1",workspace_id:args.workspace_id,

@@ -50,16 +50,13 @@ test("a topics page serving the last valid map says that newer data waits, and o
 
 test("anyone who sees the map can open a topic and read its mentions; only who may edit gets the corrections", async () => {
   const source = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
-  // The topic is a button for every reader, not only for who can edit.
-  assert.doesNotMatch(source, /map\.can_edit \? <UiButton variant="quiet" expanded=/);
-  assert.match(source, /<UiButton variant="quiet" expanded=\{open === topic\.topic_key\}/);
-  // Every correction, and its error, sits behind the permission to edit.
+  // The mounted panel test exercises both roles and their actual controls. Also guard the shared send boundary.
+  assert.match(source, /onOpen: \(\) => select\(item\.topic_key\)/u);
+  assert.match(source, /if \(!map\.can_edit \|\| edit\.busy/u);
   for (const operation of ["merge_topics", "remove_label", "move_label"]) {
-    const at = source.indexOf(`operation: "${operation}"`);
-    assert.ok(at > 0, operation);
-    assert.match(source.slice(source.lastIndexOf("map.can_edit", at), at), /^map\.can_edit \? <>/, operation);
+    assert.ok(source.includes(`send({ operation: "${operation}"`), operation);
   }
-  assert.match(source, /\{map\.can_edit && edit\.error \?/);
+  assert.match(source, /const failure = map\.can_edit && edit\.error/u);
 });
 
 test("the map and the mentions of a topic are read for the country and the relevance of the page they are on", async () => {
@@ -129,9 +126,9 @@ test("the head of the map says how many topics a person left outside, and the re
   assert.equal(signalListeningLeftOutByPersonV1({ themes: [] }), 0);
   const source = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
   // Nothing is said when nobody left anything outside.
-  assert.match(source, /\(leftOut \? ` \$\{t\("leftOutByPerson", \{ count: leftOut \}\)\}` : ""\)/u);
-  // The reason a person wrote is shown where the mark is, to who may correct the map; the loop's reading has none to show.
-  assert.match(source, /map\.can_edit && topic\.out_of_subject\.by === "person" && topic\.out_of_subject\.reason \? ` \(\$\{t\("scopeWhy", \{ reason: topic\.out_of_subject\.reason \}\)\}\)` : ""/u);
+  assert.match(source, /\(leftOut \? ` · \$\{t\("leftOutByPerson", \{ count: leftOut \}\)\}` : ""\)/u);
+  // Only the editable panel can show the reason. The mounted test checks the actual reader output.
+  assert.match(source, /map\.can_edit && topic\.out_of_subject\?\.by === "person" && topic\.out_of_subject\.reason/u);
   for (const locale of ["es-MX", "en-US"]) {
     const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
     assert.match(messages.Listening.map.leftOutByPerson, /\{count, plural, one \{# .*\} other \{# .*\}\}/u);

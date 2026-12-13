@@ -11,17 +11,19 @@ Object.assign(globalThis, { window: browser, self: browser, document: browser.do
   HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
 const { SignalListeningMap } = await import("../../components/signal-v2/SignalListeningMap");
 
-test("who may edit the map leaves one topic out, or brings it back, from its row; who may not has no such button", async () => {
+test("who may edit the map leaves one topic out, or brings it back, from its panel; who may not has no such button", async () => {
   const messages = JSON.parse(await readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"));
   const topic = (key: string, out: { by: "loop" | "person"; reason: string | null } | null) => ({ topic_key: key, name: { es: `Tópico ${key}`, en: `Topic ${key}` },
     definition: { es: "Definición", en: "Definition" }, merged_from: [], out_of_subject: out, under_floor: null, domain: "category", mentions: 12, probable_mentions: 0 });
   const sent: Array<Record<string, unknown>> = [];
   let canEdit = true;
   globalThis.fetch = (async (url: string, init?: { method?: string; body?: string }) => {
-    if (url.includes("/listening/map/mentions?")) return Response.json({ mentions: [], total: 0 });
+    if (url.includes("/listening/map/mentions?")) return Response.json({ mentions: [{
+      root_id: "root-one", text: "A &amp; B", platform: "Web", published_at: "2026-12-01", url: "https://example.invalid/post"
+    }], total: 1 });
     if (url.includes("/listening/map/edits")) { sent.push(JSON.parse(init?.body ?? "{}") as Record<string, unknown>); return Response.json({ ok: true }); }
     return Response.json({ cycle_id: "00000000-0000-4000-8000-0000000000c1", can_edit: canEdit,
-      themes: [{ theme_key: "theme-a", name: { es: "Tema A", en: "Theme A" }, topics: [topic("inside", null), topic("outside", { by: "person", reason: null })] }] });
+      themes: [{ theme_key: "theme-a", name: { es: "Tema A", en: "Theme A" }, topics: [topic("inside", null), topic("outside", { by: "person", reason: "Motivo privado" })] }] });
   }) as never;
   const element = document.createElement("div");
   document.body.appendChild(element);
@@ -33,34 +35,65 @@ test("who may edit the map leaves one topic out, or brings it back, from its row
     await new Promise((resolve) => setTimeout(resolve, 10));
   });
   await show("first");
-  const buttons = () => [...element.querySelectorAll("tr.ui-table__row td:last-child button.ui-button")] as unknown as Array<{ textContent: string | null; click(): void }>;
-  assert.ok(element.querySelector(".ui-field input.ui-input__control[maxlength='400']"));
-  assert.ok(element.querySelector(".ui-table caption .ui-button"));
-  assert.equal(element.querySelectorAll(".ui-table__row th button[aria-expanded=false]").length, 2);
-  // One button a row, in sight without opening the topic, and it says what it will do to that row.
-  assert.deepEqual(buttons().map(button => button.textContent), ["Dejar fuera", "Regresar al tema"]);
-  assert.equal(element.querySelectorAll("thead th").length, 4);
-  await act(async () => { buttons()[0]!.click(); await new Promise((resolve) => setTimeout(resolve, 10)); });
+  const click = async (selector: string, label?: string) => {
+    const button = [...element.querySelectorAll<HTMLElement>(selector)].find(el => !label || el.textContent === label);
+    assert.ok(button, selector + " " + label);
+    await act(async () => { button.click(); await new Promise(resolve => setTimeout(resolve, 10)); });
+  };
+  const first = "tr.ui-table__row:first-child th button";
+  const second = "tr.ui-table__row:last-child th button";
+  const foot = "dialog footer button";
+  const close = "dialog .ui-icon-button";
+  assert.equal(element.querySelectorAll("thead th").length, 3);
+  assert.equal(element.querySelectorAll(".ui-table__row button[aria-expanded=false]").length, 2);
+  assert.equal(element.querySelectorAll("dialog, .ui-field, .ui-table td button").length, 0);
+  assert.match(element.querySelector(".ui-group__head")!.textContent!, /2 tópicos · 24 menciones/u);
+  assert.deepEqual([...element.querySelectorAll(".ui-table .ui-tag")].map(tag => tag.textContent), ["Fuera del tema", "Persona"]);
+  await click(first);
+  assert.equal(element.querySelector(first)?.getAttribute("aria-expanded"), "true");
+  assert.ok(element.querySelector(".ui-index__body > dialog[open]"));
+  assert.equal(element.querySelectorAll("td[colspan], .ui-field").length, 0);
+  assert.match(element.querySelector("dialog .ui-quote")!.textContent!, /A & B/u);
+  assert.equal(element.querySelectorAll(".ui-quote__actions button").length, 2);
+  await click(".ui-quote__actions button", "Mover");
+  assert.ok(element.querySelector(".ui-quote .ui-choice"));
+  await click(".ui-quote button", "Cancelar");
+  await click(foot, "Fusionar con otro…");
+  assert.ok(element.querySelector("footer .ui-choice"));
+  await click(foot, "Cancelar");
+  await click(foot, "Dejar fuera del tema");
+  assert.ok(element.querySelector("dialog footer .ui-field input[maxlength='400']"));
+  assert.equal(sent.length, 0);
+  await click(foot, "Confirmar");
   assert.equal(sent.length, 1);
   assert.equal(sent[0]!.operation, "set_topic_scope");
   assert.equal(sent[0]!.topic_key, "inside");
   assert.equal(sent[0]!.outside, true);
-  await act(async () => { buttons()[1]!.click(); await new Promise((resolve) => setTimeout(resolve, 10)); });
+  assert.equal(sent[0]!.reason, undefined);
+  await click(close);
+  await click(second);
+  assert.match(element.querySelector("dialog")!.textContent!, /Motivo privado/u);
+  assert.equal(element.querySelectorAll(foot).length, 1);
+  await click(foot, "Regresar al tema");
   assert.equal(sent.length, 2);
   assert.equal(sent[1]!.topic_key, "outside");
   assert.equal(sent[1]!.outside, false);
-  // A reader who may not edit sees the map with its three columns and no button.
+  await click(close);
+  await click(".ui-group__head button", "Más");
+  await click(".ui-group__menu button", "Dejar todo el tema fuera");
+  assert.ok(element.querySelector(".ui-group__menu input"));
+  await click(".ui-group__menu button", "Cancelar");
+  assert.equal(sent.length, 2);
   canEdit = false;
   await show("second");
-  assert.equal(buttons().length, 0);
-  assert.equal(element.querySelectorAll(".ui-field").length, 0);
+  assert.equal(element.querySelectorAll(".ui-group__menu, .ui-field").length, 0);
   assert.equal(element.querySelectorAll(".ui-table__row th button[aria-expanded=false]").length, 2);
   assert.equal(element.querySelectorAll("thead th").length, 3);
-  const topicButton = element.querySelector<HTMLButtonElement>(".ui-table__row th button")!;
-  await act(async () => { topicButton.click(); });
-  assert.equal(topicButton.getAttribute("aria-expanded"), "true");
+  await click(second);
+  assert.equal(element.querySelector(second)?.getAttribute("aria-expanded"), "true");
   assert.match(element.textContent ?? "", /Definición/u);
-  assert.equal(element.querySelectorAll(".ui-field, td[colspan] button").length, 0);
+  assert.doesNotMatch(element.textContent ?? "", /Motivo privado/u);
+  assert.equal(element.querySelectorAll(".ui-field, dialog footer, .ui-quote__actions").length, 0);
   assert.equal(sent.length, 2);
   await act(async () => root.unmount());
   element.remove();

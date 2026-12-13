@@ -976,11 +976,6 @@
   font-weight: var(--ui-font-regular);
 }
 
-.ui-list__detail {
-  padding: var(--ui-space-3) var(--ui-space-2);
-  overflow-wrap: anywhere;
-}
-
 .ui-quote {
   margin: 0;
   display: grid;
@@ -1119,4 +1114,149 @@
     height: calc(var(--ui-space-6) + var(--ui-space-1));
   }
   .ui-table__label { display: none; }
+}
+
+/* 84 `5.1, `5.4. The index owns the width and lets the list yield to its detail. */
+.ui-index,
+.ui-index__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-space-4);
+  align-items: start;
+  width: 100%;
+  max-width: var(--ui-layout-index);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.ui-index__list,
+.ui-index .ui-section { min-width: 0; }
+.ui-index .ui-field { max-width: var(--ui-layout-field); }
+.ui-index p,
+.ui-index .ui-quote { max-width: var(--ui-layout-reading); }
+
+.ui-page,
+.ui-panel > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ui-space-3);
+}
+
+.ui-page { flex-direction: column; align-items: start; }
+.ui-page h2,
+.ui-panel h3 {
+  margin: 0;
+  font-size: var(--ui-text-lg);
+  font-weight: var(--ui-font-medium);
+  line-height: var(--ui-leading-tight);
+  color: var(--ui-color-ink);
+}
+
+.ui-panel[open] {
+  position: fixed;
+  inset: auto 0 0;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: 100%;
+  max-height: var(--ui-layout-sheet);
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: var(--ui-radius-float) var(--ui-radius-float) 0 0;
+  background: var(--ui-color-canvas);
+  box-shadow: var(--ui-shadow-float);
+  color: inherit;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.ui-panel > header,
+.ui-panel__body,
+.ui-panel > footer { padding: var(--ui-space-4); }
+.ui-panel > header { border-bottom: thin solid var(--ui-color-line); }
+.ui-panel__body,
+.ui-panel > footer { overflow-y: auto; overscroll-behavior: contain; }
+.ui-panel > footer { border-top: thin solid var(--ui-color-line); max-height: calc(var(--ui-layout-sheet) / 2); }
+.ui-panel .ui-button { white-space: normal; }
+.ui-panel .ui-section { padding: 0; }
+
+@media (min-width: 980px) {
+  .ui-page { flex-direction: row; align-items: center; }
+  .ui-index__body:has(> .ui-panel) {
+    grid-template-columns: minmax(0, 1fr) var(--ui-layout-detail);
+  }
+  .ui-panel[open] {
+    position: sticky;
+    inset: var(--ui-space-4) auto auto;
+    border-radius: var(--ui-radius-float);
+  }
+}
+
+.ui-filters,
+.ui-filters__active,
+.ui-group__head {
+  display: flex;
+  align-items: center;
+  gap: var(--ui-space-2);
+  flex-wrap: wrap;
+}
+
+.ui-filters__active {
+  order: 1;
+  flex-basis: 100%;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  min-width: 0;
+}
+.ui-filters__active > .ui-chip { flex-shrink: 0; }
+.ui-filters__count { margin-inline-start: auto; color: var(--ui-color-muted); font-size: var(--ui-text-xs); }
+.ui-filters__count[aria-busy="true"] { padding-inline: var(--ui-space-1); }
+.ui-filters__wide,
+.ui-filters__active:empty { display: none; }
+
+.ui-group__head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--ui-color-canvas);
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  border-bottom: thin solid var(--ui-color-line);
+}
+.ui-group__head > .ui-button:first-child {
+  flex: 1;
+  flex-wrap: wrap;
+  white-space: normal;
+  justify-content: start;
+  padding-inline: 0;
+  text-align: start;
+}
+.ui-group__menu { max-width: var(--ui-layout-field); margin-block: var(--ui-space-2); }
+
+@media (min-width: 980px) {
+  .ui-filters__phone { display: none; }
+  .ui-filters__wide { display: contents; }
+  .ui-filters__active { order: initial; flex-basis: auto; flex-wrap: wrap; overflow: visible; }
+  .ui-group__head { position: static; }
+}
+
+.ui-quote__actions { white-space: normal; margin-top: var(--ui-space-2); }
+.ui-table__row[data-opens="true"] { cursor: pointer; }
+.ui-table__row[data-opens="true"] th .ui-button {
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  justify-content: start;
+  min-height: auto;
+}
+@media (min-width: 980px) {
+  .ui-table__row td { width: 1%; white-space: nowrap; }
+  .ui-table thead th { overflow-wrap: normal; }
+  .ui-panel .ui-choice__list { position: static; }
 }

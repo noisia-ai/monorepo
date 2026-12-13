@@ -1,17 +1,18 @@
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { UiChipRow } from "./UiTag";
 import { UiButton } from "./UiButton";
 
 type Column = { label: string; numeric?: boolean; order?: "ascending" | "descending"; sort?: () => void };
-type Row = { key: string; cells: ReactNode[]; detail?: ReactNode; selected?: boolean };
+type Row = { key: string; cells: ReactNode[]; tags?: ReactNode; onOpen?: () => void; selected?: boolean };
 
-/** One DOM for both widths, including expanded content and its form state. */
-export function UiTable({ caption, columns, rows, state }: {
-  caption: ReactNode; columns: Column[]; rows: Row[]; state?: ReactNode;
+/** One DOM for both widths, with an accessible opener and a full-row pointer target. */
+export function UiTable({ caption, label, columns, rows, state }: {
+  caption?: ReactNode; label?: string; columns: Column[]; rows: Row[]; state?: ReactNode;
 }) {
   if (!columns.length || columns.length > 7 || rows.some(row => row.cells.length !== columns.length))
     throw Error("Invalid Studio table shape");
-  return <table className="ui-table" role="table">
-    <caption>{caption}</caption>
+  return <table className="ui-table" role="table" aria-label={label}>
+    {caption ? <caption>{caption}</caption> : null}
     <thead role="rowgroup"><tr role="row">{columns.map((col, index) =>
       <th role="columnheader" key={index} scope="col" aria-sort={col.order} data-numeric={col.numeric}>
         {col.sort ? <UiButton variant="quiet" onClick={col.sort}>{col.label}
@@ -19,15 +20,20 @@ export function UiTable({ caption, columns, rows, state }: {
         </UiButton> : col.label}
       </th>)}</tr></thead>
     <tbody role="rowgroup">{state ? <tr role="row"><td role="cell" colSpan={columns.length}>{state}</td></tr>
-      : rows.map(row => <Fragment key={row.key}>
-        <tr className="ui-table__row" role="row" data-selected={row.selected}>
-          <th role="rowheader" scope="row">{row.cells[0]}</th>
+      : rows.map(row => <tr key={row.key} className="ui-table__row" role="row" data-selected={row.selected}
+          data-opens={!!row.onOpen} onClick={event => {
+            if (!(event.target as Element).closest("button, a")) {
+              event.currentTarget.querySelector<HTMLButtonElement>("th button")?.focus({ preventScroll: true });
+              row.onOpen?.();
+            }
+          }}>
+          <th role="rowheader" scope="row">{row.onOpen ?
+            <UiChipRow><UiButton variant="quiet" expanded={!!row.selected} onClick={row.onOpen}>{row.cells[0]}</UiButton>
+              {row.tags}</UiChipRow> : row.cells[0]}</th>
           {row.cells.slice(1).map((cell, i) => <td key={i} role="cell" data-numeric={columns[i + 1]!.numeric}>
             <span className="ui-table__label" aria-hidden>{columns[i + 1]!.label}</span>
             <div>{cell}</div>
           </td>)}
-        </tr>
-        {row.detail != null ? <tr role="row"><td role="cell" colSpan={columns.length}>{row.detail}</td></tr> : null}
-      </Fragment>)}</tbody>
+        </tr>)}</tbody>
   </table>;
 }
