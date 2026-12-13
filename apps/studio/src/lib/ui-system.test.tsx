@@ -136,6 +136,10 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.ok(page.element.querySelector(".ui-list__row > button[disabled]"));
       assert.equal(page.element.querySelectorAll(".ui-quote").length, 2);
       assert.equal(page.element.querySelector(".ui-quote a")?.getAttribute("rel"), "noreferrer noopener");
+      assert.ok(page.element.querySelector(".ui-quote__actions .ui-button--danger"));
+      await click(page.element.querySelector(".ui-table__row:last-child td"));
+      assert.equal(page.element.querySelector(".ui-table__row:last-child")?.getAttribute("data-selected"), "true");
+      assert.equal(page.element.querySelector(".ui-table td[colspan] .ui-quote"), null);
       const header = page.element.querySelector(".ui-table th[aria-sort]");
       assert.equal(header?.getAttribute("aria-sort"), "ascending");
       await click(header?.querySelector("button"));

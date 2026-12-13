@@ -215,11 +215,11 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 
 - `UiEmpty` muestra una frase y una acción opcional. `UiSkeleton` conserva el espacio con líneas y anuncia la carga. Ejemplos en `/studio/ui`, según 84 `4.10.
 
-- `UiList` abre objetos en su lugar. Cada fila recibe título, línea secundaria y dato opcionales, detalle y estado deshabilitado. La pantalla puede controlar qué fila está abierta o dejar que se abran varias. Ver 84 `4.6.
+- `UiList` marca el objeto seleccionado. El título, la línea secundaria y el dato opcional abren el mismo panel. Las filas deshabilitadas conservan su sitio.
 
-- `UiQuote` conserva el texto y el origen. Recibe plataforma, fecha y enlace si están disponibles. Reutiliza el ícono de plataforma existente y sólo enlaza a HTTP o HTTPS.
+- `UiQuote` conserva el texto y el origen. Recibe plataforma, fecha y enlace si están disponibles. Reutiliza el ícono de plataforma existente y sólo enlaza a HTTP o HTTPS. La variante con `actions` conserva «Ver post» junto a la fecha y ubica las acciones de la mención dentro de la cita.
 
-- `UiTable` presenta hasta siete columnas, con orden y detalle opcionales. En el teléfono cada registro conserva su título y sus pares de etiqueta y valor. La galería muestra también carga, vacío y error. Ver 84 `4.5.
+- `UiTable` presenta hasta siete columnas, con orden y apertura opcionales. El nombre queda como texto, enfocable por teclado. Toda la fila abre el panel. En el teléfono cada registro conserva su título y sus pares de etiqueta y valor. La galería muestra también carga, vacío y error. Ver 84, sección 4.5.
 
 ### Índice y detalle
 
