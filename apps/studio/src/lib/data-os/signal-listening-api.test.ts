@@ -40,7 +40,7 @@ test("a run always carries a bounded spending cap and the feature is off by defa
 });
 
 test("a correction of the map is one of three operations, with or without the retry key of the mutation hook", () => {
-  const root_id = "00000000-0000-4000-8000-000000000002", key = "00000000-0000-4000-8000-000000000001";
+  const root_id = "m" + "a".repeat(32), key = "00000000-0000-4000-8000-000000000001";
   assert.equal(listeningMapEditSchemaV1.safeParse(mfpIntent({ operation: "remove_label", topic_key: "price", root_id }, "POST", key).body).success, true);
   assert.equal(listeningMapEditSchemaV1.safeParse({ operation: "move_label", root_id, from_topic_key: "price", to_topic_key: "taste" }).success, true);
   assert.equal(listeningMapEditSchemaV1.safeParse({ operation: "merge_topics", source_topic_key: "price", target_topic_key: "taste" }).success, true);

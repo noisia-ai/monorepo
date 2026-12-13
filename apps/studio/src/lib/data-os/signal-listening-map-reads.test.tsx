@@ -18,6 +18,7 @@ test("who may edit the map leaves one topic out, or brings it back, from its pan
   const sent: Array<Record<string, unknown>> = [];
   let canEdit = true;
   globalThis.fetch = (async (url: string, init?: { method?: string; body?: string }) => {
+    if (url.includes("detail=")) return Response.json({ total: 12, shareOfMap: 0.25, daily: [], platforms: [] });
     if (url.includes("/listening/map/mentions?")) return Response.json({ mentions: [{
       root_id: "root-one", text: "A &amp; B", platform: "Web", published_at: "2026-12-01", url: "https://example.invalid/post"
     }], total: 1 });
@@ -40,20 +41,23 @@ test("who may edit the map leaves one topic out, or brings it back, from its pan
     assert.ok(button, selector + " " + label);
     await act(async () => { button.click(); await new Promise(resolve => setTimeout(resolve, 10)); });
   };
-  const first = "tr.ui-table__row:first-child th button";
-  const second = "tr.ui-table__row:last-child th button";
-  const foot = "dialog footer button";
-  const close = "dialog .ui-icon-button";
-  assert.equal(element.querySelectorAll("thead th").length, 3);
-  assert.equal(element.querySelectorAll(".ui-table__row button[aria-expanded=false]").length, 2);
-  assert.equal(element.querySelectorAll("dialog, .ui-field, .ui-table td button").length, 0);
-  assert.match(element.querySelector(".ui-group__head")!.textContent!, /2 tópicos · 24 menciones/u);
-  assert.deepEqual([...element.querySelectorAll(".ui-table .ui-tag")].map(tag => tag.textContent), ["Fuera del tema", "Persona"]);
+  const first = ".ui-group:first-child .ui-list button";
+  const second = ".ui-group:last-child .ui-list button";
+  const foot = ".ui-panel footer button";
+  const close = ".ui-panel header button";
+  assert.equal(element.querySelectorAll("thead,dialog,.ui-field,.ui-group__menu").length, 0);
+  assert.equal(element.querySelectorAll(".ui-list button[aria-expanded=false]").length, 1);
+  assert.match(element.querySelector(".ui-page")!.textContent!, /1 grupo · 1 tópico/u);
+  assert.match(element.querySelector(".ui-group:last-child")!.textContent!, /Dejados fuera · 1/u);
+  assert.equal(element.querySelectorAll(".ui-group__head .ui-icon-button[aria-expanded=false]").length, 2);
   await click(first);
   assert.equal(element.querySelector(first)?.getAttribute("aria-expanded"), "true");
-  assert.ok(element.querySelector(".ui-index__body > dialog[open]"));
+  assert.ok(element.querySelector(".ui-index__body > .ui-panel"));
   assert.equal(element.querySelectorAll("td[colspan], .ui-field").length, 0);
-  assert.match(element.querySelector("dialog .ui-quote")!.textContent!, /A & B/u);
+  assert.equal(element.querySelectorAll(".ui-metric").length, 3);
+  assert.match(element.querySelector("a.ui-button")!.getAttribute("href")!, /knowledge\/mentions.*segment=conversation.*mapTopic=inside/u);
+  assert.doesNotMatch(element.innerHTML, /probable|Relación/u);
+  assert.match(element.querySelector(".ui-panel .ui-quote")!.textContent!, /A & B/u);
   assert.equal(element.querySelectorAll(".ui-quote__actions button").length, 2);
   await click(".ui-quote__actions button", "Mover");
   assert.ok(element.querySelector(".ui-quote .ui-choice"));
@@ -61,8 +65,8 @@ test("who may edit the map leaves one topic out, or brings it back, from its pan
   await click(foot, "Fusionar con otro…");
   assert.ok(element.querySelector("footer .ui-choice"));
   await click(foot, "Cancelar");
-  await click(foot, "Dejar fuera del tema");
-  assert.ok(element.querySelector("dialog footer .ui-field input[maxlength='400']"));
+  await click(foot, "Dejar fuera");
+  assert.ok(element.querySelector(".ui-panel footer .ui-field input[maxlength='400']"));
   assert.equal(sent.length, 0);
   await click(foot, "Confirmar");
   assert.equal(sent.length, 1);
@@ -71,29 +75,32 @@ test("who may edit the map leaves one topic out, or brings it back, from its pan
   assert.equal(sent[0]!.outside, true);
   assert.equal(sent[0]!.reason, undefined);
   await click(close);
+  await click(".ui-group:last-child .ui-icon-button");
   await click(second);
-  assert.match(element.querySelector("dialog")!.textContent!, /Motivo privado/u);
+  assert.match(element.querySelector(".ui-panel")!.textContent!, /Motivo privado/u);
   assert.equal(element.querySelectorAll(foot).length, 1);
-  await click(foot, "Regresar al tema");
+  await click(foot, "Regresar");
   assert.equal(sent.length, 2);
   assert.equal(sent[1]!.topic_key, "outside");
   assert.equal(sent[1]!.outside, false);
   await click(close);
   assert.doesNotMatch(element.querySelector(".ui-group__head")!.textContent!, /Más/u);
-  await click(".ui-group__menu button", "Dejar todo el tema fuera");
-  assert.ok(element.querySelector(".ui-group__menu input"));
-  await click(".ui-group__menu button", "Cancelar");
+  await click(".ui-group__head .ui-button");
+  await click(foot, "Dejar fuera el grupo");
+  assert.ok(element.querySelector(".ui-panel footer input"));
+  await click(foot, "Cancelar");
+  await click(close);
   assert.equal(sent.length, 2);
   canEdit = false;
   await show("second");
   assert.equal(element.querySelectorAll(".ui-group__menu, .ui-field").length, 0);
-  assert.equal(element.querySelectorAll(".ui-table__row th button[aria-expanded=false]").length, 2);
-  assert.equal(element.querySelectorAll("thead th").length, 3);
+  assert.equal(element.querySelectorAll(".ui-index__list .ui-list button[aria-expanded=false]").length, 2);
+  assert.equal(element.querySelectorAll(".ui-group__head").length, 3);
   await click(second);
   assert.equal(element.querySelector(second)?.getAttribute("aria-expanded"), "true");
   assert.match(element.textContent ?? "", /Definición/u);
   assert.doesNotMatch(element.textContent ?? "", /Motivo privado/u);
-  assert.equal(element.querySelectorAll(".ui-field, dialog footer, .ui-quote__actions").length, 0);
+  assert.equal(element.querySelectorAll(".ui-field, .ui-panel footer, .ui-quote__actions").length, 0);
   assert.equal(sent.length, 2);
   await act(async () => root.unmount());
   element.remove();
@@ -145,4 +152,17 @@ test("no control of the map, and no box of a brief, is left the way the browser 
   // The boxes and choices of a brief are marked in the colour the admin screens use.
   const shell = await readFile(new URL("../../app/workspace-shell.css", import.meta.url), "utf8");
   assert.match(declarations(shell, ".brief-option input {"), /accent-color: #202020;/u);
+});
+
+test("civil days include gaps, 90 days remain daily and one observation never draws a line", async () => {
+  const { mapSeries } = await import("../../components/signal-v2/SignalMapDetail");
+  const daily = [{ date: "2026-01-01", value: 4 }, { date: "2026-01-09", value: 3 }];
+  const days = mapSeries(daily, null, "2026-03-31", "en-US");
+  assert.equal(days.weekly, false);
+  assert.equal(days.points.length, 90);
+  assert.equal(days.points[1]!.value, 0);
+  const weeks = mapSeries(daily, null, "2026-04-01", "es-MX");
+  assert.ok(weeks.weekly);
+  assert.deepEqual(weeks.points.slice(0, 2).map(row => row.value), [4, 3]);
+  assert.deepEqual(mapSeries(daily.slice(0, 1), null, null, "en-US").points, []);
 });

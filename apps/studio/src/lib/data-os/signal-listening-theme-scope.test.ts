@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { signalListeningHiddenTopicV1, signalListeningLeftOutByPersonV1, signalListeningMapShownV1, signalListeningThemeScopeV1, signalReviewedTopicsBelowV1 } from "../../components/signal-v2/SignalListeningMap";
-import { listeningMapForReaderV1 } from "./signal-listening-api";
+import { listeningMapForReaderV1 } from "@noisia/db/signal-listening-public";
 
 const inside = { out_of_subject: null };
 const person = { out_of_subject: { by: "person" as const } };
@@ -51,7 +51,7 @@ test("a topics page serving the last valid map says that newer data waits, and o
 test("anyone who sees the map can open a topic and read its mentions; only who may edit gets the corrections", async () => {
   const source = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
   // The mounted panel test exercises both roles and their actual controls. Also guard the shared send boundary.
-  assert.match(source, /onOpen: \(\) => select\(item\.topic_key\)/u);
+  assert.match(source, /onToggle: \(\) => select\(item\.topic_key\)/u);
   assert.match(source, /if \(!map\.can_edit \|\| edit\.busy/u);
   for (const operation of ["merge_topics", "remove_label", "move_label"]) {
     assert.ok(source.includes(`send({ operation: "${operation}"`), operation);
@@ -98,22 +98,26 @@ test("the earlier list is never taken for the map, and a client of a brand serve
 });
 
 test("the map's own quality marks leave the server only for the team", async () => {
-  const map = { cycle_id: "c", round: 4, can_edit: true, themes: [{ theme_key: "t", topics: [
-    { topic_key: "a", mentions: 10, probable_mentions: 4, under_floor: { judged: 5, yes: 1, measured_in_round: 2 } },
-    { topic_key: "b", mentions: 3, probable_mentions: 0 }] }] };
-  assert.equal(listeningMapForReaderV1(map, true), map, "the team reads it as it came");
+  const name = { original: "private", en: "Example", es: "Ejemplo" };
+  const topic = { topic_key: "example_topic_one", mentions: 10, probable_mentions: 4, domain: "category" as const, name,
+    definition: { ...name, es: "Ejemplo (ver example_topic_two). Otro (ver unknown_topic_key)." }, merged_from: ["old_topic_name"],
+    under_floor: { judged: 5, yes: 1, measured_in_round: 2 }, out_of_subject: { by: "person" as const, reason: "private", at: "private" } };
+  const map = { contract_version: "signal-listening-map-v1" as const, workspace_id: "hidden", cycle_id: "secret", round: 4, completed_at: null,
+    can_edit: true, themes: [{ theme_key: "example_group_key", name, topics: [topic, { ...topic, topic_key: "example_topic_two" }] }] };
+  const team = listeningMapForReaderV1(map, true);
+  assert.equal(team.themes[0]!.topics[0]!.probable_mentions, 4);
   const reader = listeningMapForReaderV1(map, false);
-  assert.deepEqual(reader.themes[0]!.topics, [{ topic_key: "a", mentions: 10, probable_mentions: 0 }, { topic_key: "b", mentions: 3, probable_mentions: 0 }]);
-  assert.equal(reader.cycle_id, null);
-  assert.equal(reader.round, null);
+  const [first, second] = reader.themes[0]!.topics;
+  assert.equal(first!.mentions, 10);
+  assert.equal(first!.definition.es, "Ejemplo. Otro.");
+  assert.deepEqual(first!.references.es, [second!.topic_key]);
+  assert.doesNotMatch(JSON.stringify(reader), /private|secret|hidden|probable|under_floor|round|cycle_id/);
+  for (const result of [team, reader]) assert.doesNotMatch(JSON.stringify(result), /example_topic|old_topic|unknown_topic|example_group/);
   assert.equal(reader.can_edit, true);
   assert.equal(listeningMapForReaderV1({ ...map, can_edit: false }, false).can_edit, false);
   assert.equal(reader.reviewed, true);
   assert.equal(listeningMapForReaderV1({ ...map, cycle_id: null }, false).reviewed, false);
-  const marked = listeningMapForReaderV1({ ...map, themes: [{ topics: [{ probable_mentions: 3,
-    out_of_subject: { by: "person", reason: "private", at: "private" } }] }] }, false);
-  assert.doesNotMatch(JSON.stringify(marked), /private/);
-  assert.equal(map.themes[0]!.topics[0]!.probable_mentions, 4, "what was read is not changed");
+  assert.equal(map.themes[0]!.topics[0]!.probable_mentions, 4);
   const root = "../../app/api/data-os/signal/[workspaceId]/listening/map";
   assert.ok((await readFile(new URL(`${root}/route.ts`, import.meta.url), "utf8")).includes("readsConsumerSignalV1(loaded.session.appUser)));"));
   assert.ok((await readFile(new URL(`${root}/mentions/route.ts`, import.meta.url), "utf8"))
@@ -125,13 +129,10 @@ test("the head of the map says how many topics a person left outside, and the re
   assert.equal(signalListeningLeftOutByPersonV1({ themes: [{ topics: [inside, loop] }] }), 0);
   assert.equal(signalListeningLeftOutByPersonV1({ themes: [] }), 0);
   const source = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
-  // Nothing is said when nobody left anything outside.
-  assert.match(source, /\(leftOut \? ` · \$\{t\("leftOutByPerson", \{ count: leftOut \}\)\}` : ""\)/u);
-  // Only the editable panel can show the reason. The mounted test checks the actual reader output.
   assert.match(source, /map\.can_edit && topic\.out_of_subject\?\.by === "person" && topic\.out_of_subject\.reason/u);
   for (const locale of ["es-MX", "en-US"]) {
     const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
-    assert.match(messages.Listening.map.leftOutByPerson, /\{count, plural, one \{# .*\} other \{# .*\}\}/u);
+    for (const key of ["loop", "person"]) assert.ok(messages.Listening.map[key].includes("{count}"));
   }
 });
 
@@ -139,7 +140,7 @@ test("a page read again with another country reads the map once, not once for th
   const source = await readFile(new URL("../../components/signal-v2/SignalListeningMap.tsx", import.meta.url), "utf8");
   // The reading that follows a change of what the map is read for also counts as the refresh that came with it.
   assert.match(source, /const refreshed = useRef\(refreshKey\), latestRefresh = useRef\(refreshKey\);\n  latestRefresh\.current = refreshKey;/u);
-  assert.match(source, /setMap\(null\); setOpen\(null\); setSettled\(false\);\n    refreshed\.current = latestRefresh\.current;/u);
+  assert.match(source, /setMap\(null\); setSettled\(false\);\n    refreshed\.current = latestRefresh\.current;/u);
   // The effect that reads for a new period, segment, country or relevance comes before the one that reads for a refresh.
   assert.ok(source.indexOf("refreshed.current = latestRefresh.current;") < source.indexOf("if (refreshed.current === refreshKey) return;"));
 });
