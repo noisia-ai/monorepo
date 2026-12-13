@@ -2,6 +2,8 @@
  * Noisia's interface components. A screen imports its pieces from here and brings only its layout.
  * Every piece exported here is drawn on the system's page (/studio/ui): a test fails otherwise.
  */
+export { UiMetric, UiMetrics } from "./UiMetric";
+export { UiChartFrame, UiTrend, UiNetworkBars, type ChartState } from "./UiChartFrame";
 export { UiButton, UiIconButton, UiLinkButton } from "./UiButton";
 export { UiChip, UiSelectMany, UiSelectOne, type UiChoiceWords, type UiOption } from "./UiChoice";
 export { UiAnswers, UiMessage, UiNotice, UiStep, type UiStepState } from "./UiFeedback";

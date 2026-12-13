@@ -937,6 +937,71 @@
   border-radius: var(--ui-radius-control);
 }
 
+.ui-metrics {
+  display: grid;
+  gap: var(--ui-space-3);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+@media (min-width: 980px) {
+  .ui-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .ui-metrics:has(> :nth-child(3):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.ui-metric,
+.ui-chart {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--ui-space-2);
+  min-width: 0;
+  padding: var(--ui-space-3);
+  border: thin solid var(--ui-color-line);
+  border-radius: var(--ui-radius-surface);
+  background: var(--ui-color-canvas);
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.ui-metric strong {
+  color: var(--ui-color-ink);
+  font-size: var(--ui-text-lg);
+  font-weight: var(--ui-font-bold);
+  line-height: var(--ui-leading-tight);
+  font-variant-numeric: tabular-nums;
+}
+.ui-metric small { font-size: var(--ui-text-sm); }
+.ui-metric [data-change=better] { color: var(--ui-color-positive); }
+.ui-metric [data-change=worse] { color: var(--ui-color-coral-text); }
+.ui-chart figcaption { font-size: var(--ui-text-md); font-weight: var(--ui-font-bold); }
+.ui-chart__legend { display: flex; align-items: center; gap: var(--ui-space-2); flex-wrap: wrap; }
+.ui-chart__legend::before {
+  content: "";
+  width: var(--ui-space-3);
+  height: var(--ui-space-2);
+  background: var(--ui-color-teal);
+  border-radius: var(--ui-radius-control);
+}
+.ui-trend { height: var(--ui-layout-chart); min-width: 0; font-size: var(--ui-text-xs); }
+.ui-trend [tabindex]:focus-visible { outline: thin solid var(--ui-color-teal); }
+.ui-trend[data-pointer=true] [tabindex]:focus,
+.ui-trend [tabindex]:focus:not(:focus-visible) { outline: none; }
+.ui-trend__point {
+  padding: var(--ui-space-2);
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-color-ink);
+  color: var(--ui-color-inverse);
+}
+.ui-chart__summary { position: absolute; clip-path: inset(50%); width: var(--ui-space-1); height: var(--ui-space-1); overflow: hidden; }
+.ui-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ui-space-3); }
+.ui-bars li {
+  display: grid;
+  align-items: center;
+  gap: var(--ui-space-1) var(--ui-space-2);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  font-variant-numeric: tabular-nums;
+}
+.ui-bars__track { grid-column: 2 / -1; }
+.ui-bars__track > span { display: block; height: var(--ui-space-2); background: var(--ui-color-teal); border-radius: var(--ui-radius-control); }
+
+
 .ui-list {
   list-style: none;
   padding: 0;

@@ -51,6 +51,7 @@
   --ui-layout-detail: 420px;
   --ui-layout-field: 480px;
   --ui-layout-reading: 62ch;
+  --ui-layout-chart: 200px;
   --ui-layout-sheet: 90dvh;
   --ui-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-motion-fast: 160ms;
@@ -64,6 +65,7 @@
     --ui-text-sm: 13px;
     --ui-text-md: 15px;
     --ui-text-lg: 18px;
+    --ui-layout-chart: 240px;
     --ui-touch: 32px;
   }
 }
