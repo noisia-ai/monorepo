@@ -55,6 +55,7 @@ export async function readSignalDisplayMapV1(access: Access & {
     await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
     // Every read below joins the answers of the whole map: see the note on the setting.
     await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    await client.query("SET LOCAL jit=off");
     const caps = await shared.authorize(client, access, "view");
     const empty: SignalListeningMapV1 = { contract_version: "signal-listening-map-v1", workspace_id: access.workspace_id, cycle_id: null, round: null, completed_at: null,
       can_edit: caps.can_edit_topics, themes: [] };
@@ -105,6 +106,7 @@ export async function readSignalDisplayMentionsV1(access: Access & {
   return shared.transaction(access.database, async client => {
     await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    await client.query("SET LOCAL jit=off");
     await shared.authorize(client, access, "view");
     const map = await finalMap(client, access.workspace_id);
     const topic = map?.catalog.find(item => mapHandle(access.workspace_id, "t", item.topic_key) === access.topic_key);
@@ -162,6 +164,7 @@ async function resolveEdit(client: Queryable, workspace: string, map: FinalMap, 
     default: {
       const from = topic(edit.operation === "move_label" ? edit.from_topic_key : edit.topic_key);
       await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+      await client.query("SET LOCAL jit=off");
       const root_id = (await client.query<{ root_id: string }>(`WITH ${EFFECTIVE}, ${displayRights}
         SELECT member.root_id FROM effective member ${metrics}
         WHERE allowed.evidence AND member.topic_key=$7
@@ -188,6 +191,7 @@ export async function readSignalTopicDetailStatsV1(access: Access & { detail: st
   return shared.transaction(access.database, async client => {
     await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    await client.query("SET LOCAL jit=off");
     await shared.authorize(client, access, "view");
     const map = await finalMap(client, access.workspace_id);
     if (!map) return { total: 0, shareOfMap: null, daily: [], platforms: [] };
@@ -201,21 +205,21 @@ export async function readSignalTopicDetailStatsV1(access: Access & { detail: st
         ? mapHandle(access.workspace_id, "g", item.theme_key) === access.detail : access.detail === "ungrouped";
     });
     if (!selected.length && !["loop", "person"].includes(access.detail)) fail("listening_topic_unavailable", 404);
-    const rows = (await client.query<{ kind: number; day: string | null; platform: string | null; amount: number; population: number }>(`
+    const rows = (await client.query<{ kind: number; civil_date: string | null; platform: string | null; amount: number; population: number }>(`
       WITH ${EFFECTIVE}, ${displayRights}, eligible AS MATERIALIZED (
         SELECT member.root_id, bool_or(member.topic_key=ANY($7::text[])) selected,
-          (visible.published_at AT TIME ZONE $8::text)::date day,
-          COALESCE(NULLIF(trim(visible.resolved_platform),''),NULLIF(trim(visible.platform),''),'') platform
+          (visible.published_at AT TIME ZONE $8::text)::date AS civil_date,
+          COALESCE(NULLIF(trim(visible.resolved_platform::text),''),NULLIF(trim(visible.platform::text),''),'') platform
         FROM effective member ${metrics} ${when.join}
         WHERE member.topic_key=ANY($9::text[])
         GROUP BY 1,3,4)
-      SELECT grouping(day,platform) kind,day::text,platform,count(*) FILTER (WHERE selected)::int amount,count(*)::int population
-      FROM eligible GROUP BY GROUPING SETS ((),(day),(platform))`,
+      SELECT grouping(civil_date,platform) AS kind,civil_date::text AS civil_date,platform,count(*) FILTER (WHERE selected)::int amount,count(*)::int population
+      FROM eligible GROUP BY GROUPING SETS ((),(civil_date),(platform))`,
       [access.workspace_id, map.base_map_id, map.round_id, map.policy.approval, ...pairs(map.merged), selected.map(item => item.topic_key),
         access.period?.timezone ?? "UTC", shown.map(item => item.topic_key), ...when.params])).rows;
     const counts = rows.find(row => row.kind === 3)!;
     return { total: counts.amount, shareOfMap: counts.population ? counts.amount / counts.population : null,
-      daily: rows.flatMap(row => row.kind === 1 && row.day && row.amount ? [{ date: row.day, value: row.amount }] : [])
+      daily: rows.flatMap(row => row.kind === 1 && row.civil_date && row.amount ? [{ date: row.civil_date, value: row.amount }] : [])
         .sort((a, b) => a.date.localeCompare(b.date)),
       platforms: rows.flatMap(row => row.kind === 2 && row.amount ? [{ label: row.platform ?? "", value: row.amount }] : [])
         .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label)) };
