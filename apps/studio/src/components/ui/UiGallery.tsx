@@ -1,5 +1,6 @@
 "use client";
 
+import { SignalSourceIcon } from "./SignalSourceIcon";
 import { MotionGallery } from "./UiMotion";
 import { ChartGallery } from "./ChartGallery";
 import { ControlsGallery } from "./UiControls";
@@ -213,6 +214,10 @@ export function UiGallery() {
     <ControlsGallery/>
     <ChartGallery/>
     <MotionGallery/>
+    <div data-platforms="" className="tw:flex tw:items-center tw:gap-4 tw:flex-wrap">
+      {["Instagram", "Facebook", "X", "YouTube", "TikTok", "Reddit", "Web"].map(platform =>
+        <SignalSourceIcon key={platform} platform={platform} size={20}/>)}
+    </div>
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;
 }

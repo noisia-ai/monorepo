@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 
 import { useSignalDateRange, useSignalUiLanguage, type SignalUiLanguage } from "@/components/signal/SignalReportShell";
 import { Icon } from "@/components/ui/Icon";
-import { SourceToken } from "@/components/ui/SourceIcon";
+import { SourceToken } from "@/components/ui/SignalSourceIcon";
 
 type Mention = Record<string, unknown>;
 

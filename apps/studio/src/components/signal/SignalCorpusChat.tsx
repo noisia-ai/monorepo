@@ -3,7 +3,7 @@
 import { useState } from "react";
 
 import { Icon } from "@/components/ui/Icon";
-import { SourceToken } from "@/components/ui/SourceIcon";
+import { SourceToken } from "@/components/ui/SignalSourceIcon";
 
 type ChatEvidence = {
   source_type: "knowledge_source" | "mention";

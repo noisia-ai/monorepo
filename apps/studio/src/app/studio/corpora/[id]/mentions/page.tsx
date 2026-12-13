@@ -5,7 +5,7 @@ import { getLocale, getTranslations } from "next-intl/server";
 import { AdminStatus, AdminWorkspaceHeader } from "@/components/admin/AdminWorkspacePrimitives";
 import type { FilterControl } from "@/components/filters/ReportFilterPanel";
 import { MentionsBrowser } from "@/components/mentions/MentionsBrowser";
-import { SourceToken, sourceLabel } from "@/components/ui/SourceIcon";
+import { SourceToken, sourceLabel } from "@/components/ui/SignalSourceIcon";
 import { StatusPill } from "@/components/ui/StatusPill";
 import { requireStudioUser } from "@/lib/auth/guards";
 import {

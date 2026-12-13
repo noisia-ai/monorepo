@@ -1,13 +1,7 @@
 "use client";
 
 import { Component, useEffect, useState, type CSSProperties, type ErrorInfo, type ReactNode } from "react";
-import {
-  Activity,
-  BarChart2,
-  Grid,
-  MessageCircle,
-  TrendingUp,
-} from "react-feather";
+import { Pulse as Activity, ChartBar as BarChart2, SquaresFour as Grid, ChatCircle as MessageCircle, TrendUp as TrendingUp } from "@phosphor-icons/react/ssr";
 import { UiChart } from "@/components/ui/UiChart";
 
 import { useSignalDateRange, useSignalUiLanguage, type SignalUiLanguage } from "@/components/signal/SignalReportShell";

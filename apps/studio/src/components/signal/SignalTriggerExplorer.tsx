@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { MessageCircle } from "react-feather";
+import { ChatCircle as MessageCircle } from "@phosphor-icons/react/ssr";
 import { UiChart } from "@/components/ui/UiChart";
 
 type JsonRecord = Record<string, unknown>;
