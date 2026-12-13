@@ -33,10 +33,15 @@ test("curated views isolate the cut, cap rows and enforce a database timeout", {
   assert.deepEqual(await queryMonitoringSeries(client, scope, series, { ...input, dimensiones: ["mes"] }),
     [{ grupo: ["2026-01"], valor: 3 }]);
   const state = (await client.query(`SELECT current_user AS reader, current_setting('transaction_read_only') AS ro,
-    has_table_privilege(current_user,'public.users','SELECT') AS raw,
-    has_table_privilege(current_user,'public.agent_monitoring_days','INSERT') AS can_write`)).rows[0];
-  assert.deepEqual(state, { reader: "noisia_agent_reader", ro: "on", raw: false, can_write: false });
+    has_schema_privilege(current_user,'public','USAGE') AS exposed,
+    has_schema_privilege(current_user,'agent_read','USAGE') AS allowed,
+    has_schema_privilege(current_user,'agent_read','CREATE') AS can_create,
+    has_table_privilege(current_user,'agent_read.agent_monitoring_days','INSERT') AS can_write`)).rows[0];
+  assert.deepEqual(state, { reader: "noisia_agent_reader", ro: "on", exposed: false, allowed: true, can_create: false, can_write: false });
   await client.query("SELECT set_config('noisia.monitoring_scope','different',true)");
-  assert.deepEqual((await client.query("SELECT * FROM public.agent_monitoring_calendar")).rows, []);
+  assert.deepEqual((await client.query("SELECT * FROM agent_read.agent_monitoring_calendar")).rows, []);
+  await client.query("SAVEPOINT access_probe");
+  await assert.rejects(client.query("SELECT * FROM public.users LIMIT 0"), { code: "42501" });
+  await client.query("ROLLBACK TO SAVEPOINT access_probe");
   await assert.rejects(client.query("SELECT pg_sleep(3)"), { code: "57014" });
 });

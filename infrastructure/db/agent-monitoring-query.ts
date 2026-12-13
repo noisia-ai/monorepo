@@ -37,7 +37,7 @@ export function compileMonitoringQuery(input: MonitoringQuery) {
   requireValid(span >= 0 && span <= 365 * 86400000 && Number.isInteger(limite) && limite >= 1 && limite <= 100);
   const parts = dimensiones.map(key => groups[key]);
   const relation = days.length || dimensiones.some(d => d !== "dia")
-    ? "public.agent_monitoring_calendar" : "public.agent_monitoring_days";
+    ? "agent_read.agent_monitoring_calendar" : "agent_read.agent_monitoring_days";
   const predicate = days.length ? "weekday = ANY($3::integer[])" : "cardinality($3::integer[]) = 0";
   return {
     text: `SELECT ARRAY[${parts.join(",")}]::text[] AS grupo, sum(${measures[metrica]})::bigint AS valor
@@ -57,6 +57,9 @@ export async function queryMonitoringSeries(client: PoolClient, scope: Monitorin
   const days = series.map(({ period_start, mentions, comments, root_posts }) =>
     ({ day: period_start, mentions, comments, roots: root_posts }));
   await client.query("SET LOCAL ROLE noisia_agent_reader");
+  await client.query("SET LOCAL search_path = pg_catalog, agent_read, pg_temp");
+  const scopeCheck = await client.query("SELECT has_schema_privilege(current_user,'public','USAGE') AS exposed");
+  requireValid(scopeCheck.rows[0]?.exposed === false);
   await client.query("SET LOCAL statement_timeout = '2s'");
   await client.query("SELECT set_config('noisia.monitoring_scope',$1,true), set_config('noisia.monitoring_cut',$2,true)",
     [key, JSON.stringify({ scope: key, days })]);
