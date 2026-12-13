@@ -295,8 +295,8 @@ test("the largest groups that hold most of the orphans must get a destination, a
   // Words of the category used in another sense get an outside topic, not nothing; and a new topic is never the category in general.
   assert.doesNotMatch(SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, /Vocabulary of the category alone is not a topic/u);
   assert.match(SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, /outside: the posts use the words of the category in another sense/u);
-  for (const system of [SIGNAL_LISTENING_REVIEW_SYSTEM_V1, SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1])
-    assert.match(system, /in sentence case in every language/u);
+  assert.match(SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, /in sentence case in every language/u);
+  assert.doesNotMatch(SIGNAL_LISTENING_REVIEW_SYSTEM_V1, /sentence case/u, "loops stored before orphan destinations keep their prompt byte for byte");
   assert.match(SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, /A new topic names a specific theme or use; it is never the category in general/u);
   assert.deepEqual(signalListeningReviewPromptV1(policy), { system: SIGNAL_LISTENING_REVIEW_SYSTEM_ORPHANS_V1, schema: SIGNAL_LISTENING_REVIEW_SCHEMA_ORPHANS_V1 });
 });
