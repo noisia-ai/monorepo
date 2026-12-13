@@ -1120,3 +1120,83 @@
   }
   .ui-table__label { display: none; }
 }
+
+/* 84 `5.1, `5.4. The index owns the width and lets the list yield to its detail. */
+.ui-index,
+.ui-index__body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--ui-space-4);
+  align-items: start;
+  width: 100%;
+  max-width: var(--ui-layout-index);
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+
+.ui-index__list,
+.ui-index .ui-section { min-width: 0; }
+.ui-index .ui-field { max-width: var(--ui-layout-field); }
+.ui-index p,
+.ui-index .ui-quote { max-width: var(--ui-layout-reading); }
+
+.ui-page,
+.ui-panel > header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--ui-space-3);
+}
+
+.ui-page { flex-direction: column; align-items: start; }
+.ui-page h2,
+.ui-panel h3 {
+  margin: 0;
+  font-size: var(--ui-text-lg);
+  font-weight: var(--ui-font-medium);
+  line-height: var(--ui-leading-tight);
+  color: var(--ui-color-ink);
+}
+
+.ui-panel[open] {
+  position: fixed;
+  inset: auto 0 0;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  width: 100%;
+  max-width: 100%;
+  max-height: var(--ui-layout-sheet);
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: var(--ui-radius-float) var(--ui-radius-float) 0 0;
+  background: var(--ui-color-canvas);
+  box-shadow: var(--ui-shadow-float);
+  color: inherit;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.ui-panel > header,
+.ui-panel__body,
+.ui-panel > footer { padding: var(--ui-space-4); }
+.ui-panel > header { border-bottom: thin solid var(--ui-color-line); }
+.ui-panel__body,
+.ui-panel > footer { overflow-y: auto; overscroll-behavior: contain; }
+.ui-panel > footer { border-top: thin solid var(--ui-color-line); max-height: calc(var(--ui-layout-sheet) / 2); }
+.ui-panel .ui-button { white-space: normal; }
+.ui-panel .ui-section { padding: 0; }
+
+@media (min-width: 980px) {
+  .ui-page { flex-direction: row; align-items: center; }
+  .ui-index__body:has(> .ui-panel) {
+    grid-template-columns: minmax(0, 1fr) var(--ui-layout-detail);
+  }
+  .ui-panel[open] {
+    position: sticky;
+    inset: var(--ui-space-4) auto auto;
+    border-radius: var(--ui-radius-float);
+  }
+}

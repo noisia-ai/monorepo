@@ -4,7 +4,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiEmpty, UiSkeleton, UiList, UiQuote, UiTable,   UiIndex, UiPageHeader, UiPanel, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
@@ -45,6 +45,7 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const [sample, setSample] = useState(false);
   const [selectedRow, setSelectedRow] = useState(1);
   const [ascending, setAscending] = useState(true);
   const [openRow, setOpenRow] = useState(true);
@@ -155,6 +156,11 @@ export function UiGallery() {
         .map(state => <UiTable key={state.key} caption={t("pieces.dataTable.name")}
           columns={[{ label: t("pieces.dataTable.label") }]} rows={[]} state={state} />)}
     </UiStack>)}
+    {piece("index", <UiIndex header={<UiPageHeader title={t("pieces.index.label")} context={t("pieces.index.detail")} />}
+      panel={sample ? <UiPanel title={t("pieces.index.loading")} dirty onClose={() => setSample(false)}
+        actions={<UiButton variant="primary" onClick={() => setSample(false)}>{t("demo.save")}</UiButton>}>{t("demo.context")}</UiPanel> : null}>
+      <UiList label={t("pieces.index.label")} items={[{ id: "sample", title: t("pieces.index.empty"), expanded: sample, onToggle: () => setSample(true) }]} />
+    </UiIndex>)}
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;
 }
