@@ -72,6 +72,7 @@ test("a finished study opens in a single panel and keeps the collected quote wit
     await click(".ui-list__row button");
     assert.ok(element.querySelector(".ui-list button[aria-expanded=true]"));
     assert.equal(element.querySelector(".ui-list .ui-quote"), null);
+    assert.equal(element.querySelector("dialog .ui-group__head .ui-section__description")?.textContent, messages.SignalV2.finishedStudies.lean.trigger);
     await click("dialog .ui-group__head button");
     assert.match(element.querySelector("dialog .ui-quote")!.textContent!, /A & B/u);
     assert.equal(element.querySelector("dialog .ui-quote a")!.getAttribute("href"), "https://example.invalid/post");

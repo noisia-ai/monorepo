@@ -1150,7 +1150,7 @@
 
 .ui-page { flex-direction: column; align-items: start; }
 .ui-page h2,
-.ui-panel h3 {
+.ui-panel > header > h3 {
   margin: 0;
   font-size: var(--ui-text-lg);
   font-weight: var(--ui-font-medium);
@@ -1240,6 +1240,10 @@
   padding-inline: 0;
   text-align: start;
 }
+.ui-group__head .ui-section__description {
+  font-weight: var(--ui-font-regular);
+  margin: 0;
+}
 .ui-group__menu { max-width: var(--ui-layout-field); margin-block: var(--ui-space-2); }
 
 @media (min-width: 980px) {
@@ -1264,4 +1268,17 @@
   .ui-table__row td { width: 1%; white-space: nowrap; }
   .ui-table thead th { overflow-wrap: normal; }
   .ui-panel .ui-choice__list { position: static; }
+}
+
+.ui-source-icon {
+  display: inline-grid;
+  flex: none;
+  overflow: visible;
+  place-items: center;
+  line-height: 1;
+}
+
+.ui-source-icon > svg {
+  display: block;
+  overflow: visible;
 }
