@@ -1,3 +1,4 @@
+import { assertAgentMonitoringSeries } from "./agent-monitoring.assertions";
 import assert from "node:assert/strict";
 import type { Pool } from "pg";
 import { SIGNAL_STUDY_STANCE_WRITE_SQL_V1 } from "../signal-study-stance";
@@ -34,6 +35,7 @@ export async function assertSignalWorkspaceMonitoringKeptV1(input: {
     assert.ok(topics && topics.denominator >= 0, "the Topics page is read");
     assert.equal((await query("SHOW enable_indexscan")).rows[0]!.enable_indexscan, scans, "a read of Topics leaves index scans as it found them");
     const computed = await read();
+    await assertAgentMonitoringSeries(access, computed.monitoring!.series);
     const first = await refresh();
     assert.deepEqual([first.computed, first.kept], [true, true]);
     const kept = await rows();

@@ -5,9 +5,10 @@ import { check, digest, messages, Refusal, type Actor, type Draft, type Grant } 
 import { surveys } from "./surveys";
 import { reads } from "./material";
 import { authorizeReview, reviews } from "./reviews";
+import { allowedQueryActor, queries } from "./query";
 import { editorial } from "./editorial";
 
-const registry = Object.freeze({ ...surveys, ...reads, ...editorial, ...reviews });
+const registry = Object.freeze({ ...queries, ...surveys, ...reads, ...editorial, ...reviews });
 type Tool = keyof typeof registry;
 const names = Object.keys(registry) as [Tool, ...Tool[]];
 const call = z.object({ herramienta: z.enum(names), entrada: z.unknown() }).strict();
@@ -20,8 +21,8 @@ type Response = { estado: "done"; resultado: unknown; eventos: Event[] };
 type Receipt = { link?: string; huella: string; permiso: string; microUsd: 0; result: Response };
 
 export const toolsEnabled = () => typeof window === "undefined" && process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
-export function catalog() {
-  return toolsEnabled() ? names.map(nombre => {
+export function catalog(actor?: Actor) {
+  return toolsEnabled() ? names.filter(n => n !== "consulta.ejecutar" || allowedQueryActor(actor)).map(nombre => {
     const { title, permission, event, writes, entrada, conciso, detallado, costMicroUsd } = registry[nombre];
     return { nombre, title, permission, event, writes, entrada, conciso, detallado, costMicroUsd };
   }) : [];
@@ -34,6 +35,7 @@ function authorize(actor: Actor, grant: Grant | null, draft: Draft, tool: Tool):
   const spec = registry[tool];
   check(actor.status === "active" && role && getUserType(role) === actor.userType && grant &&
     grant.thread === draft.thread && grant.actorId === actor.id && grant.organizationId === draft.organizationId, "sin_acceso");
+  if (tool === "consulta.ejecutar") check(allowedQueryActor(actor), "sin_acceso");
   if (actor.userType === "client") {
     check(actor.organizationId === draft.organizationId && grant.shared, "sin_acceso");
     if (spec.writes || spec.permission === "material") check(actor.primaryRole === "client_admin", "sin_acceso");
@@ -66,7 +68,9 @@ export function simulatedConversation(draft: Draft, server: Server) {
       const survey = herramienta.startsWith("datos.");
       const key = digest([draft.thread, actor.id, z.string().trim().min(1).max(200).parse(eventKey), herramienta]);
       const permiso = digest([actor.id, actor.primaryRole, actor.userType, actor.organizationId, grant.epoch, grant.review?.brand, grant.review?.link, grant.materials.map(m => [m.title, m.version, m.mayQuote]), grant.directory]);
-      const huella = digest(survey ? [grant.survey?.workspace, grant.survey?.brand, parsed] : parsed);
+      const query = herramienta === "consulta.ejecutar";
+      const huella = digest(survey ? [grant.survey?.workspace, grant.survey?.brand, parsed]
+        : query ? [draft.monitoring, grant.query?.workspace, grant.query?.brand, parsed] : parsed);
       const saved = ledger.get(key);
       if (saved) {
         if (herramienta === "brief.compartir_revision") {
@@ -76,7 +80,7 @@ export function simulatedConversation(draft: Draft, server: Server) {
         check(saved.permiso === permiso, "sin_acceso");
         check(saved.huella === huella, "revision_cambio");
         // Survey reads must see withdrawals. Writes resume using the scoped durable checkpoints.
-        if (!survey) return structuredClone(saved.result);
+        if (!survey && !query) return structuredClone(saved.result);
       }
       const copy = structuredClone(draft);
       const tick = draft.reviews?.tick;
@@ -104,7 +108,7 @@ export function simulatedConversation(draft: Draft, server: Server) {
         if (!copy.submission) delete draft.submission;
       }
       sequences.set(permiso, seq + eventos.length);
-      ledger.set(key, { link: herramienta === "brief.compartir_revision" && "enlace" in full ? digest(full.enlace) : undefined, huella, permiso, microUsd: spec.costMicroUsd, result: survey ? { estado: "done", resultado: null, eventos: [] } : result });
+      ledger.set(key, { link: herramienta === "brief.compartir_revision" && "enlace" in full ? digest(full.enlace) : undefined, huella, permiso, microUsd: spec.costMicroUsd, result: survey || query ? { estado: "done", resultado: null, eventos: [] } : result });
       return structuredClone(result);
     } catch (error) {
       const code = error instanceof Refusal ? error.code : error instanceof z.ZodError ? "entrada_invalida" : "estado_incierto";
