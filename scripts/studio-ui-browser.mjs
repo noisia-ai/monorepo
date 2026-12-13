@@ -53,7 +53,8 @@ const css = (await Promise.all(["app/globals", "app/workspace-shell", "component
     if (name !== "components/ui/tokens") return source;
     const result = await postcss([tailwind({ base: studio })]).process(source + '\n@source inline("tw:bg-chart-1");', { from });
     assert.match(result.css, /background-color:\s*var\(--chart-1\)/u);
-    assert.doesNotMatch(result.css, /@import|preflight|\*,\s*::(?:before|after)/u);
+    assert.doesNotMatch(source, /@import\s+["']tailwindcss(?:["']|\/preflight)/u);
+    assert.doesNotMatch(result.css, /@import|preflight|\*,\s*::before[^{}]*\{[^}]*box-sizing/u);
     return result.css;
   }))).join("\n");
 const browser = await chromium.launch();

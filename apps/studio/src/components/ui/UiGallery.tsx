@@ -1,5 +1,6 @@
 "use client";
 
+import { ControlsGallery } from "./UiControls";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
@@ -207,6 +208,7 @@ export function UiGallery() {
       <UiGroup title={t("pieces.filters.label")} counts={t(filtered ? "pieces.filters.other" : "pieces.filters.detail")}
         actions={<UiButton variant="danger">{t("demo.remove")}</UiButton>}>{filtered ? t("pieces.filters.second") : [t("pieces.filters.first"), t("pieces.filters.second")].join(" · ")}</UiGroup>
     </UiStack>)}
+    <ControlsGallery/>
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;
 }

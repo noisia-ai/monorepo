@@ -1,0 +1,224 @@
+"use client";
+
+import { CalendarBlank, ClockCounterClockwise, CaretLeft, CaretRight, Check } from "@phosphor-icons/react";
+import { DayPicker, type DateRange } from "react-day-picker";
+import { es, enUS } from "react-day-picker/locale";
+import {
+  addDays,
+  addMonths,
+  format,
+  parseISO,
+  startOfMonth,
+  startOfQuarter,
+  subYears,
+  differenceInCalendarDays,
+} from "date-fns";
+import { useLocale, useTranslations } from "next-intl";
+import { useState } from "react";
+import { cn } from "@/lib/utils";
+import { Button } from "./primitives/button";
+import { FilterPill, item, Divider } from "./primitives/surfaces";
+
+export type Period = { from: string; to: string };
+export type Comparison = "none" | "previous" | "year" | "custom";
+export const civil = (date: Date) => format(date, "yyyy-MM-dd");
+const presets = [
+  "today",
+  "yesterday",
+  "week",
+  "month",
+  "quarter",
+  "thisMonth",
+  "lastMonth",
+  "thisQuarter",
+  "all",
+  "custom",
+] as const;
+export function shortcut(key: (typeof presets)[number], today: string, earliest: string): Period {
+  const end = parseISO(today);
+  if (key === "yesterday") return { from: civil(addDays(end, -1)), to: civil(addDays(end, -1)) };
+  if (key === "lastMonth")
+    return { from: civil(startOfMonth(addMonths(end, -1))), to: civil(addDays(startOfMonth(end), -1)) };
+  const start =
+    key === "thisQuarter"
+      ? startOfQuarter(end)
+      : key === "thisMonth"
+        ? startOfMonth(end)
+        : addDays(end, key === "week" ? -6 : key === "month" ? -29 : key === "quarter" ? -89 : 0);
+  return { from: key === "all" ? earliest : civil(start), to: today };
+}
+export function referencePeriod(period: Period, mode: Comparison, custom?: Period): Period | null {
+  if (mode === "none") return null;
+  if (mode === "custom") return custom ?? null;
+  const a = parseISO(period.from),
+    b = parseISO(period.to);
+  if (mode === "year") return { from: civil(subYears(a, 1)), to: civil(subYears(b, 1)) };
+  return { from: civil(addDays(a, -1 - differenceInCalendarDays(b, a))), to: civil(addDays(a, -1)) };
+}
+export function formatPeriod(range: Period, locale: string) {
+  const fmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
+  return fmt.formatRange(parseISO(range.from), parseISO(range.to));
+}
+
+type Editor = {
+  value: Period;
+  earliest: string;
+  today: string;
+  timezone: string;
+  phone?: boolean;
+  compare?: Comparison;
+  onApply: (value: Period, mode?: Comparison) => void;
+  onCancel: () => void;
+};
+export function UiPeriodEditor({
+  value,
+  earliest,
+  today,
+  timezone,
+  phone,
+  compare,
+  onApply,
+  onCancel,
+}: Editor) {
+  const t = useTranslations("Controls"),
+    locale = useLocale();
+  const [choice, setChoice] = useState<string>(compare ?? "custom");
+  const [range, setRange] = useState<DateRange>({ from: parseISO(value.from), to: parseISO(value.to) });
+  const [month, setMonth] = useState(() => addMonths(parseISO(value.to), phone ? 0 : -1));
+  const options = compare ? (["none", "previous", "year", "custom"] as const) : presets;
+  const valid = range.from && range.to && range.from <= range.to && civil(range.to) <= today;
+  const fmt = (d?: Date) =>
+    d?.toLocaleDateString(locale, { day: "numeric", month: "short", year: "numeric" }) ?? "—";
+  const calendar = !compare || choice === "custom";
+  return (
+    <div className={cn("tw:flex tw:min-w-0", calendar && !phone && "tw:w-[45rem]", phone && "tw:flex-col")}>
+      <div
+        className={cn(
+          "tw:flex tw:gap-0.5 tw:p-2 tw:flex-col tw:min-w-40",
+          calendar && "tw:bg-soft",
+          phone && "tw:grid tw:grid-cols-2 tw:rounded-control",
+        )}
+      >
+        {options.map((key) => (
+          <button
+            type="button"
+            key={key}
+            aria-pressed={choice === key}
+            className={cn(item, "tw:justify-between tw:aria-pressed:bg-selected tw:aria-pressed:font-medium")}
+            onClick={() => {
+              setChoice(key);
+              if (compare) {
+                if (key !== "custom") onApply(value, key as Comparison);
+              } else if (key !== "custom") {
+                const next = shortcut(key as (typeof presets)[number], today, earliest);
+                setRange({ from: parseISO(next.from), to: parseISO(next.to) });
+                setMonth(addMonths(parseISO(next.to), phone ? 0 : -1));
+              }
+            }}
+          >
+            {t(key)}
+            {choice === key && <Check size={14} />}
+          </button>
+        ))}
+      </div>
+      {calendar && (
+        <div className="tw:min-w-0 tw:flex-1 tw:p-3">
+          <div className="tw:flex tw:items-center tw:gap-2 tw:mb-2">
+            {[range.from, range.to].map((day, i) => (
+              <span
+                className="tw:flex-1 tw:rounded-control tw:border tw:border-solid tw:border-input tw:px-3 tw:py-2 tw:text-ui-xs"
+                key={i}
+              >
+                {t(i ? "end" : "start")} · {fmt(day)}
+              </span>
+            ))}
+          </div>
+          <DayPicker
+            mode="range"
+            resetOnSelect
+            selected={range}
+            locale={locale.startsWith("es") ? es : enUS}
+            disabled={{ after: parseISO(today) }}
+            today={parseISO(today)}
+            numberOfMonths={phone ? 1 : 2}
+            month={month}
+            onMonthChange={setMonth}
+            onSelect={(r) => {
+              setChoice("custom");
+              setRange(r ?? { from: undefined });
+            }}
+            components={{
+              Chevron: ({ orientation }) =>
+                orientation === "left" ? <CaretLeft size={16} /> : <CaretRight size={16} />,
+            }}
+            classNames={{
+              root: "tw:relative",
+              months: "tw:flex tw:gap-4",
+              month: "tw:flex-1 tw:min-w-0",
+              month_caption:
+                "tw:flex tw:h-touch tw:items-center tw:justify-center tw:font-semibold tw:text-ui-xs",
+              nav: "tw:absolute tw:inset-x-0 tw:flex tw:justify-between tw:pointer-events-none",
+              button_next: cn(item, "tw:pointer-events-auto tw:bg-card tw:p-2"),
+              button_previous: cn(item, "tw:pointer-events-auto tw:bg-card tw:p-2"),
+              month_grid: "tw:w-full tw:border-collapse tw:table-fixed tw:text-center tw:text-ui-xs",
+              weekday: "tw:text-muted-foreground tw:font-normal tw:h-8",
+              day: "tw:p-0 tw:text-center",
+              day_button: cn(item, "tw:justify-center tw:px-0 tw:w-full tw:rounded-none tw:font-medium"),
+              range_start: "tw:bg-primary tw:text-primary-foreground tw:rounded-l-control tw:overflow-hidden",
+              range_end: "tw:bg-primary tw:text-primary-foreground tw:rounded-r-control tw:overflow-hidden",
+              range_middle: "tw:bg-accent tw:text-accent-foreground",
+              disabled: "tw:opacity-40",
+              today: "tw:underline",
+            }}
+          />
+          <Divider />
+          <div className="tw:flex tw:items-center tw:gap-2 tw:flex-wrap">
+            <span className="tw:text-ui-xs tw:text-muted-foreground tw:mr-auto">{timezone}</span>
+            <Button onClick={onCancel} variant="quiet">
+              {t("cancel")}
+            </Button>
+            <Button
+              disabled={!valid}
+              variant="primary"
+              onClick={() => {
+                if (range.from && range.to && valid)
+                  onApply({ from: civil(range.from), to: civil(range.to) }, compare ? "custom" : undefined);
+              }}
+            >
+              {t("apply")}
+            </Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function UiPeriod(props: Omit<Editor, "onCancel">) {
+  const t = useTranslations("Controls"),
+    locale = useLocale();
+  const [open, setOpen] = useState(false);
+  const title = props.compare ? t("compare") : t("period");
+  return (
+    <FilterPill
+      icon={props.compare ? <ClockCounterClockwise size={16} /> : <CalendarBlank size={16} />}
+      label={title}
+      value={
+        props.compare && props.compare !== "custom" ? t(props.compare) : formatPeriod(props.value, locale)
+      }
+      open={open}
+      onOpenChange={setOpen}
+    >
+      <>
+        <UiPeriodEditor
+          {...props}
+          onCancel={() => setOpen(false)}
+          onApply={(r, mode) => {
+            props.onApply(r, mode);
+            setOpen(false);
+          }}
+        />
+      </>
+    </FilterPill>
+  );
+}

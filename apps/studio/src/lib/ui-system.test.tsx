@@ -88,7 +88,11 @@ test("no raw controls in a screen: what exists today is frozen and can only shri
 });
 
 const browser = new Window({ url: "https://studio.example.test/studio/ui" });
-Object.assign(globalThis, { window: browser, ResizeObserver: browser.ResizeObserver, self: browser, document: browser.document, navigator: browser.navigator, HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, {
+  Element: browser.Element, Node: browser.Node, MutationObserver: browser.MutationObserver,
+  HTMLInputElement: browser.HTMLInputElement, HTMLButtonElement: browser.HTMLButtonElement, ShadowRoot: browser.ShadowRoot,
+  getComputedStyle: browser.getComputedStyle.bind(browser), requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
+  cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser), window: browser, ResizeObserver: browser.ResizeObserver, self: browser, document: browser.document, navigator: browser.navigator, HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
 // React decides how it listens to typing when its DOM code is first loaded: it is loaded after the page exists.
 const { createRoot } = await import("react-dom/client");
 const require = createRequire(import.meta.url);
@@ -246,5 +250,35 @@ test("the pieces work: an optional field opens, evidence opens with a tap, a swi
     assert.ok(sheet.querySelector(".ui-property--editing input"));
     await click([...sheet.querySelectorAll(".ui-property--editing .ui-button")].find(button => button.textContent === "Save"));
     assert.equal(sheet.querySelector(".ui-property--editing"), null);
+  } finally { await page.close(); }
+});
+
+test("the period shortcuts and comparison use inclusive local calendar dates across month and leap boundaries", async () => {
+  const { shortcut, referencePeriod } = await import("../components/ui/UiPeriod");
+  const first = "2023-01-01", today = "2024-03-01";
+  const last = shortcut("lastMonth", today, first);
+  assert.deepEqual(last, {from:"2024-02-01",to:"2024-02-29"});
+  assert.deepEqual(referencePeriod(last,"previous"), {from:"2024-01-03",to:"2024-01-31"});
+  assert.deepEqual(referencePeriod(last,"year"), {from:"2023-02-01",to:"2023-02-28"});
+  assert.deepEqual(shortcut("week",today,first), {from:"2024-02-24",to:today});
+  assert.deepEqual(shortcut("thisQuarter",today,first), {from:"2024-01-01",to:today});
+  assert.equal(referencePeriod(last,"none"),null);
+  assert.deepEqual(referencePeriod(last,"custom",last),last);
+});
+
+test("the library provides a sortable table, editable fields, and a keyboard command", async () => {
+  const page=await mount("en-US");
+  try {
+    const section=page.element.querySelector("[data-library]")!;
+    assert.ok(section.querySelector("textarea"));
+    assert.ok(section.querySelector("[role=combobox]"));
+    assert.ok(section.querySelector("[role=radio]"));
+    const count=section.querySelector("th:last-child")!;
+    await click(count.querySelector("button"));
+    assert.equal(count.getAttribute("aria-sort"),"descending");
+    await click(count.querySelector("button"));
+    assert.equal(count.getAttribute("aria-sort"),"ascending");
+    assert.equal(section.querySelector("tbody td:last-child")?.textContent,"67");
+    assert.ok(section.textContent?.includes("⌘K"));
   } finally { await page.close(); }
 });
