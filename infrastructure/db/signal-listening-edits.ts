@@ -1,3 +1,4 @@
+import { correctTopicFact, requestTopicFacts, topicFactStamp } from "./signal-topic-facts";
 import type { Pool, PoolClient } from "pg";
 import { signalListeningUnderFloorTopicsV1, type SignalListeningCatalogTopicV1, type SignalListeningCyclePolicyV1, type SignalListeningPurityTopicV1,
   type SignalListeningThemeV1 } from "@noisia/query-engine";
@@ -392,6 +393,7 @@ export async function applySignalListeningHumanEditV1(access: Access & { edit: S
     if (!map) fail("listening_map_required");
     // Only topics the map shows today can be corrected: one that was folded into another is no longer there.
     const shown = (key: string) => topicKey.test(key) && !map.merged.has(key) && map.catalog.some(topic => topic.topic_key === key);
+    const prior = await topicFactStamp(client, access.workspace_id, map);
     const insert = (operation: string, topic_key: string, root_id: string | null, payload: Record<string, unknown>) => client.query(
       "INSERT INTO signal_listening_human_edits(workspace_id,operation,topic_key,root_id,payload,created_by_user_id) VALUES($1,$2,$3,$4,$5::jsonb,$6)",
       [access.workspace_id, operation, topic_key, root_id, JSON.stringify({ ...payload, cycle_id: map.cycle_id, applied: edit.operation, ...(intent ? { intent_key: intent } : {}) }),
@@ -409,6 +411,7 @@ export async function applySignalListeningHumanEditV1(access: Access & { edit: S
       const now = edit.operation === "set_theme_scope" ? await outOfSubject(client, access.workspace_id, map) : null;
       const keys = !now ? under : under.filter(key => edit.outside ? !now.has(key) : now.get(key)?.by === "person");
       for (const key of keys) await insert("set_topic_scope", key, null, { outside: edit.outside, ...(reason ? { reason } : {}), ...(edit.operation === "set_theme_scope" ? { theme_key: edit.theme_key } : {}) });
+      if (keys.length) await correctTopicFact(client, access.workspace_id, map, prior);
       return { applied: edit.operation, topics: keys.length };
     }
     if (edit.operation === "merge_topics") {
@@ -416,6 +419,7 @@ export async function applySignalListeningHumanEditV1(access: Access & { edit: S
       if (map.merged.get(edit.source_topic_key) === edit.target_topic_key) return { applied: "merge_topics" as const };
       if (edit.source_topic_key === edit.target_topic_key || !shown(edit.source_topic_key) || !shown(edit.target_topic_key)) fail("listening_edit_invalid", 422);
       await insert("merge_topics", edit.target_topic_key, null, { source_topic_key: edit.source_topic_key });
+      if (prior) await requestTopicFacts(client, access.workspace_id);
       return { applied: "merge_topics" as const };
     }
     if (!uuid.test(edit.root_id) || !(await client.query("SELECT 1 FROM signal_mass_labeling_items WHERE workspace_id=$1 AND map_id=$2 AND root_id=$3",
@@ -423,12 +427,14 @@ export async function applySignalListeningHumanEditV1(access: Access & { edit: S
     if (edit.operation === "remove_label") {
       if (!shown(edit.topic_key)) fail("listening_edit_invalid", 422);
       await insert("remove_label", edit.topic_key, edit.root_id, {});
+      await correctTopicFact(client, access.workspace_id, map, prior, {root:edit.root_id, remove:edit.topic_key});
       return { applied: "remove_label" as const };
     }
     if (edit.from_topic_key === edit.to_topic_key || !shown(edit.from_topic_key) || !shown(edit.to_topic_key)) fail("listening_edit_invalid", 422);
     // A move is the two corrections together: out of one topic and into the other.
     await insert("remove_label", edit.from_topic_key, edit.root_id, { moved_to: edit.to_topic_key });
     await insert("add_label", edit.to_topic_key, edit.root_id, { moved_from: edit.from_topic_key });
+    await correctTopicFact(client, access.workspace_id, map, prior, {root:edit.root_id, remove:edit.from_topic_key, add:edit.to_topic_key});
     return { applied: "move_label" as const };
   });
 }

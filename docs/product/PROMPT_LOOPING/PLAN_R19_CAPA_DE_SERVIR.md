@@ -1,6 +1,6 @@
 # ExecPlan R19 · Capa de servir de Signal
 
-Estado: **diseño aprobado por el auditor el 12 de diciembre de 2026**. No hay migraciones ni código de esta capa todavía.
+Estado: **diseño aprobado por el auditor el 12 de diciembre de 2026**. El paso 1 se implementa para readTopicsDashboard en cinco PR. El auditor aplica 0317.
 
 ## Por qué
 
@@ -269,7 +269,7 @@ segundos.
 
 - [x] Mapa de qué lee hoy cada pantalla (12-dic-2026).
 - [x] Visto bueno del auditor a este diseño (12-dic-2026).
-- [ ] Paso 0 · Comprobar que el digest de derechos se calcula sin las menciones, y que cambia el día que vence una licencia o una retención.
+- [x] Paso 0 · Comprobar que el digest de derechos se calcula sin las menciones, y que cambia el día que vence una licencia o una retención.
 - [ ] Paso 1 · Tópicos.
 - [ ] Paso 2 · Monitoreo.
 - [ ] Paso 3 · Conversaciones.
@@ -301,3 +301,10 @@ Pendiente.
 ### Mapa de tópicos · detalle de la selección (13-dic)
 
 El cubo de Tópicos necesita **plataforma por tópico** y fecha civil para reemplazar la lectura de `readSignalTopicDetailStatsV1` sin cambiar `SignalTopicDetailStatsV1`. Conservar segmento, país, foco, zona horaria, vigencia de derechos y las correcciones. Para el grupo y el denominador del mapa se cuentan raíces únicas, incluidas una sola vez aunque compartan etiquetas. Conservar la posibilidad de deduplicar por raíz. La suma de las celdas por tópico sobrecontaría esas menciones. El porcentaje usa como base todas las raíces visibles con algún tópico del mapa, también las de los grupos excluidos. El permiso de extractos se vuelve a comprobar al pedir citas.
+
+### 13-dic · Tópicos v4, primera entrega
+
+- Progreso. Escritura de 0317 y ensayo en PostgreSQL 17 de CI. El lector de referencia es ahora readTopicsDashboard. La prueba de 90 000 raíces, 47 tópicos, 7 grupos, 10 rondas y 3 150 000 respuestas mide primero el camino original y luego la reconstrucción y una edición.
+- Sorpresa. Con una respuesta por raíz, la prueba de 30 000 no detectaba el coste de valid. El auditor midió en UAT 22,7 s para resumen y 10,5 s para detalle. No son mediciones de esta sesión.
+- Decisión. Guardar published_at y resolver el día al leer. Deduplicar por raíz con las claves efectivas ordenadas, incluso si no queda ninguna. Separar el digest de ediciones del resto para actualizar una sola raíz al mover o quitar. Un cambio de alcance no requiere tocar cada raíz. Una fusión puede cambiar miles de pertenencias y las correcciones sobre el destino prevalecen. Se invalida y se lee el respaldo hasta reconstruir.
+- Derechos. SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1 sólo recorre importaciones y políticas y compara el instante, no el día civil. Las revisiones de 0314 invalidan al cambiar entradas masivas. El acuse de la cola no cambia el digest. Pendiente demostrar caducidad y paridad en el lector y decidir sobre cubos con mediciones.

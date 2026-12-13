@@ -1,3 +1,5 @@
+import { rebuildTopicFacts } from "../signal-topic-facts";
+import { applySignalListeningHumanEditV1 } from "../signal-listening-edits";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Pool, PoolClient } from "pg";
@@ -145,6 +147,69 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal(focused.mentions.length,10);
     assert.ok(startDetail-startOverview<2000,"overview under two seconds");
     assert.ok(end-startDetail<1000,"detail including excerpts under one second");
+    // Exercise the actual expensive join before any fact exists. Each root gets 35 distinct
+    // questions from the 47-topic catalog. One or two answers are positive, not all 35.
+    await raw.query(`
+      SET LOCAL statement_timeout='180s';
+      ALTER TABLE pg_temp.signal_listening_human_edits ADD COLUMN created_by_user_id uuid,
+        ALTER COLUMN id SET DEFAULT gen_random_uuid(), ALTER COLUMN created_at SET DEFAULT clock_timestamp();
+      INSERT INTO pg_temp.mentions SELECT n,w,md5(n::text)::uuid,md5(n::text)::uuid,
+        (ARRAY['Web','News','Other','x','Forum'])[1+n%5],NULL,'included',
+        timestamptz '2026-10-01 02:00:00+00'+(n%90)*interval '1 day',NULL,
+        CASE WHEN n%7=0 THEN 'en' ELSE 'es' END,'Ficticio','"3"'::jsonb
+        FROM fixture,generate_series(30001,90000) n;
+      INSERT INTO pg_temp.signal_mass_labeling_items SELECT workspace_id,m,id,'sha256:aa','Synthetic' FROM pg_temp.mentions,fixture WHERE n>30000;
+      INSERT INTO pg_temp.signal_mass_labeling_root_attributes SELECT m,id,'MX','about' FROM pg_temp.mentions,fixture WHERE n>30000;
+      INSERT INTO pg_temp.signal_mention_import_memberships SELECT w,b,q,id FROM pg_temp.mentions,fixture WHERE n>30000;
+      CREATE UNIQUE INDEX ON pg_temp.mentions(workspace_id,id);
+      CREATE UNIQUE INDEX ON pg_temp.signal_mass_labeling_items(map_id,root_id);
+      UPDATE pg_temp.signal_listening_rounds SET round_no=10,
+        themes=(SELECT jsonb_agg(jsonb_build_object('theme_key','group'||g,'name',jsonb_build_object('en','Group '||g,'es','Grupo '||g))) FROM generate_series(0,6) g),
+        catalog=(SELECT jsonb_agg(jsonb_build_object('topic_key','topic'||k,'theme_key','group'||(k%7),'domain','category',
+          'localization',jsonb_build_object('en',jsonb_build_object('name','Topic '||k,'definition','A'),
+            'es',jsonb_build_object('name','Tema '||k,'definition','A')))) FROM generate_series(0,46) k);
+      INSERT INTO pg_temp.signal_listening_rounds SELECT c,gen_random_uuid(),i,NULL,'[]','[]' FROM fixture,generate_series(1,9) i;
+      TRUNCATE pg_temp.signal_listening_round_topics,pg_temp.signal_listening_answers;
+      INSERT INTO pg_temp.signal_listening_round_topics SELECT r,md5('q'||i)::uuid,'topic'||i FROM fixture,generate_series(0,46) i;
+      INSERT INTO pg_temp.signal_listening_answers
+        SELECT workspace_id,md5('q'||((n+i)%47))::uuid,id,decode('aa','hex'),
+          CASE WHEN i=0 OR (i=3 AND n%11=0) THEN 0.9 ELSE 0.1 END
+        FROM pg_temp.mentions CROSS JOIN generate_series(0,34) i;
+      CREATE UNIQUE INDEX ON pg_temp.signal_listening_answers(question_id,root_id);
+      CREATE INDEX ON pg_temp.signal_listening_answers(workspace_id,root_id);
+      INSERT INTO pg_temp.signal_listening_human_edits(workspace_id,topic_key,operation,payload)
+        SELECT w,'topic0','merge_topics','{"source_topic_key":"topic46"}' FROM fixture;
+      INSERT INTO pg_temp.signal_listening_human_edits(workspace_id,topic_key,root_id,operation,payload)
+        SELECT workspace_id,'topic1',id,'add_label','{}' FROM pg_temp.mentions WHERE n%997=0;
+      ANALYZE pg_temp.mentions;
+      ANALYZE pg_temp.signal_listening_answers;
+      ANALYZE pg_temp.signal_listening_rounds;
+      ANALYZE pg_temp.signal_listening_round_topics;
+      ANALYZE pg_temp.signal_mass_labeling_items;
+      ANALYZE pg_temp.signal_mass_labeling_root_attributes;
+      ANALYZE pg_temp.signal_mention_import_memberships;`);
+    assert.equal((await raw.query("SELECT count(*)::int n FROM pg_temp.signal_listening_answers")).rows[0].n,3150000);
+    const large = {...bench,range:{from:"2026-10-01",to:"2026-12-31"}};
+    const selected = {...large,detail:mapHandle(first.workspace_id,"t","topic0")};
+    const baseline = performance.now();
+    const expected = await readTopicsDashboard(large);
+    const split = performance.now();
+    const example = await readTopicsDashboard(selected);
+    const rebuild = performance.now();
+    console.log("TOPICS_3150000_BASE_MS",(split-baseline).toFixed(1),(rebuild-split).toFixed(1));
+    assert.equal(expected.current.mentions,90000);
+    assert.equal(expected.groups.length,7);
+    assert.equal(example.mentions.length,10);
+    assert.ok(split-baseline>1000,"the fixture must reproduce the expensive membership join");
+    assert.equal(await rebuildTopicFacts(raw,first.workspace_id),"built");
+    console.log("TOPICS_REBUILD_MS",(performance.now()-rebuild).toFixed(1));
+    assert.equal((await raw.query("SELECT count(*)::int n FROM signal_topic_facts WHERE workspace_id=$1",[first.workspace_id])).rows[0].n,90000);
+    const root=(await raw.query("SELECT id FROM pg_temp.mentions WHERE n=47")).rows[0].id;
+    const startEdit=performance.now();
+    await applySignalListeningHumanEditV1({...request,edit:{operation:"move_label",root_id:root,from_topic_key:"topic0",to_topic_key:"topic1"}});
+    console.log("TOPICS_EDIT_MS",(performance.now()-startEdit).toFixed(1));
+    assert.deepEqual((await raw.query("SELECT topic_keys FROM signal_topic_facts WHERE workspace_id=$1 AND root_id=$2",[first.workspace_id,root])).rows[0].topic_keys,["topic1"]);
+    assert.equal(await rebuildTopicFacts(raw,first.workspace_id),"current");
     await raw.query("ROLLBACK TO SAVEPOINT large_cut");
     await raw.query("UPDATE pg_temp.signal_licensing_policy_usages SET decision='denied' WHERE usage_purpose='client-text-or-excerpt'");
     assert.equal((await page()).total, 0);

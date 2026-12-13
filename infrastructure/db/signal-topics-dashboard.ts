@@ -1,3 +1,4 @@
+import { topicAmountSql as amount } from "./signal-topic-facts";
 import type { Pool } from "pg";
 import { listeningWords, mapHandle } from "./signal-listening-public";
 import { SignalLabelingError } from "./signal-labeling-runs";
@@ -174,15 +175,6 @@ function safeLink(url: string | null) {
     }
   return null;
 }
-
-// Imported totals may be a JSON number, a decimal string, or a counter object.
-// Reject invalid values before casting and never add component counts to an explicit total.
-const numberSql = (
-  expr: string,
-) => `CASE WHEN btrim(${expr}) ~ '^(?:[0-9]{1,15}|[0-9]{1,3}(?:,[0-9]{3}){1,4})(?:[.]0+)?$'
- THEN replace(btrim(${expr}),',','')::numeric END`;
-const amount = `COALESCE(${numberSql("COALESCE(m.engagement->>'interactions',m.engagement->>'total_interactions',m.engagement->>'total',m.engagement #>> '{}')")},
- ${["likes", "comments", "shares", "reposts", "saves"].map((key) => `COALESCE(${numberSql(`m.engagement->>'${key}'`)},0)`).join("+")})`;
 
 // One row per canonical root before summing. Identical membership sets, day and network can
 // share a bucket. No texts cross the SQL boundary except the requested page with evidence rights.
