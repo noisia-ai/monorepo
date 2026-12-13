@@ -1,3 +1,4 @@
+import './map-edits.test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -78,7 +79,9 @@ test('clients cannot read internal populations or operate membership processing'
     const handle = handlers[verb];
     if (!handle) continue;
     const response = await handle(new Request('https://example.test/', { method: verb }), { params: Promise.resolve({ workspaceId: workspace }) });
-    assert.equal(response.status, 403, `${primaryRole} ${verb} ${suffix}`);
+    // Only the manual editor can reach validation of this empty PATCH.
+    const edit = !suffix && primaryRole === 'client_admin' && verb === 'PATCH';
+    assert.equal(response.status, edit ? 400 : 403, `${primaryRole} ${verb} ${suffix}`);
    }
   }
  }
