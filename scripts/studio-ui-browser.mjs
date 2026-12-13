@@ -44,7 +44,7 @@ const bundle = await build({
 });
 const css = (await Promise.all(["app/globals", "app/workspace-shell", "components/ui/tokens", "components/ui/ui"]
   .map(name => readFile(join(studio, "src", name + ".css"), "utf8")))).join("\n");
-const browser = await chromium.launch({ ...(process.platform === "darwin" ? { channel: "chrome" } : {}) });
+const browser = await chromium.launch();
 after(() => browser.close());
 
 for (const width of [1440, 390]) for (const touch of [false, true]) {
@@ -52,7 +52,7 @@ for (const width of [1440, 390]) for (const touch of [false, true]) {
   test("Studio gallery " + mode, { timeout: 60000 }, async t => {
     const phone = width === 390;
     const context = await browser.newContext({ viewport: { width, height: phone ? 640 : 940 },
-      isMobile: phone, hasTouch: touch, serviceWorkers: "block" });
+      hasTouch: touch, serviceWorkers: "block" });
     t.after(() => context.close());
     const page = await context.newPage();
     const errors = [];
@@ -74,7 +74,7 @@ for (const width of [1440, 390]) for (const touch of [false, true]) {
     const row = index.locator(".ui-list button").nth(1);
     const back = index.locator(".ui-panel header button");
     const capture = async name => {
-      await page.screenshot({ path: join(output, mode + "-" + name + ".png"), animations: "disabled" });
+      await page.screenshot({ path: join(output, mode + "-" + name + ".png") });
       assert.deepEqual(errors, []);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "horizontal overflow");
       assert.doesNotMatch(await page.locator("body").innerText(), /\b[a-z0-9]+(?:_[a-z0-9]+){2,}\b/iu);
@@ -99,21 +99,26 @@ for (const width of [1440, 390]) for (const touch of [false, true]) {
       assert.ok(Math.abs(x - left) <= 1, selector + " must align with the page title");
     }
     if (phone) {
-      // Anchor to the normal-flow group. The sticky child's coordinates depend on prior scrolling.
+      // Position the normal-flow group after font/layout work. A sticky child cannot be used as a scroll anchor.
       await head.evaluate(async el => {
         const group = el.closest(".ui-group");
-        group.scrollIntoView({ block: "start", behavior: "instant" });
-        await new Promise(requestAnimationFrame);
-        window.scrollTo({ top: window.scrollY + group.getBoundingClientRect().top + 12, behavior: "instant" });
-        await new Promise(requestAnimationFrame);
+        const frame = () => new Promise(requestAnimationFrame);
+        const scroller = document.scrollingElement;
+        for (let pass = 0; pass < 4; pass++) {
+          scroller.scrollTop += group.getBoundingClientRect().top + 12;
+          await frame();
+          await frame();
+          if (Math.abs(group.getBoundingClientRect().top + 12) <= 1) break;
+        }
       });
-      await capture("sticky");
       const pinned = await head.evaluate(el => {
         const { backgroundColor, position } = getComputedStyle(el);
         const { x, y } = el.getBoundingClientRect();
-        return { position, backgroundColor, y, groupY: el.closest(".ui-group").getBoundingClientRect().top,
+        return { position, backgroundColor, y, scrollY, height: innerHeight, width: innerWidth, pageHeight: document.scrollingElement.scrollHeight,
+          groupY: el.closest(".ui-group").getBoundingClientRect().top,
           onTop: el.contains(document.elementFromPoint(x + 8, y + 8)) };
       });
+      await capture("sticky");
       assert.ok(pinned.position === "sticky" && pinned.groupY < 0 && Math.abs(pinned.y) <= 1
         && /^rgb\(/u.test(pinned.backgroundColor) && pinned.onTop, JSON.stringify(pinned));
     }
