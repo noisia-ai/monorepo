@@ -16,6 +16,7 @@ import {
 import { useLocale, useTranslations } from "next-intl";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { UiPeriodChange } from "./UiMotion";
 import { Button } from "./primitives/button";
 import { FilterPill, item, Divider } from "./primitives/surfaces";
 
@@ -133,44 +134,47 @@ export function UiPeriodEditor({
               </span>
             ))}
           </div>
-          <DayPicker
-            mode="range"
-            resetOnSelect
-            selected={range}
-            locale={locale.startsWith("es") ? es : enUS}
-            disabled={{ after: parseISO(today) }}
-            today={parseISO(today)}
-            numberOfMonths={phone ? 1 : 2}
-            month={month}
-            onMonthChange={setMonth}
-            onSelect={(r) => {
-              setChoice("custom");
-              setRange(r ?? { from: undefined });
-            }}
-            components={{
-              Chevron: ({ orientation }) =>
-                orientation === "left" ? <CaretLeft size={16} /> : <CaretRight size={16} />,
-            }}
-            classNames={{
-              root: "tw:relative",
-              months: "tw:flex tw:gap-4",
-              month: "tw:flex-1 tw:min-w-0",
-              month_caption:
-                "tw:flex tw:h-touch tw:items-center tw:justify-center tw:font-semibold tw:text-ui-xs",
-              nav: "tw:absolute tw:inset-x-0 tw:flex tw:justify-between tw:pointer-events-none",
-              button_next: cn(item, "tw:pointer-events-auto tw:bg-card tw:p-2"),
-              button_previous: cn(item, "tw:pointer-events-auto tw:bg-card tw:p-2"),
-              month_grid: "tw:w-full tw:border-collapse tw:table-fixed tw:text-center tw:text-ui-xs",
-              weekday: "tw:text-muted-foreground tw:font-normal tw:h-8",
-              day: "tw:p-0 tw:text-center",
-              day_button: cn(item, "tw:justify-center tw:px-0 tw:w-full tw:rounded-none tw:font-medium"),
-              range_start: "tw:bg-primary tw:text-primary-foreground tw:rounded-l-control tw:overflow-hidden",
-              range_end: "tw:bg-primary tw:text-primary-foreground tw:rounded-r-control tw:overflow-hidden",
-              range_middle: "tw:bg-accent tw:text-accent-foreground",
-              disabled: "tw:opacity-40",
-              today: "tw:underline",
-            }}
-          />
+          <UiPeriodChange period={civil(month)}>
+            <DayPicker
+              mode="range"
+              resetOnSelect
+              selected={range}
+              locale={locale.startsWith("es") ? es : enUS}
+              disabled={{ after: parseISO(today) }}
+              today={parseISO(today)}
+              numberOfMonths={phone ? 1 : 2}
+              month={month}
+              onMonthChange={setMonth}
+              onSelect={(r) => {
+                setChoice("custom");
+                setRange(r ?? { from: undefined });
+              }}
+              components={{
+                Chevron: ({ orientation }) =>
+                  orientation === "left" ? <CaretLeft size={16} /> : <CaretRight size={16} />,
+              }}
+              classNames={{
+                root: "tw:relative",
+                months: "tw:flex tw:gap-4",
+                month: "tw:flex-1 tw:min-w-0",
+                month_caption:
+                  "tw:flex tw:h-touch tw:items-center tw:justify-center tw:font-semibold tw:text-ui-xs",
+                nav: "tw:absolute tw:inset-x-0 tw:flex tw:justify-between tw:pointer-events-none",
+                button_next: cn(item, "tw:pointer-events-auto tw:bg-card tw:p-2"),
+                button_previous: cn(item, "tw:pointer-events-auto tw:bg-card tw:p-2"),
+                month_grid: "tw:w-full tw:border-collapse tw:table-fixed tw:text-center tw:text-ui-xs",
+                weekday: "tw:text-muted-foreground tw:font-normal tw:h-8",
+                day: "tw:p-0 tw:text-center",
+                day_button: cn(item, "tw:justify-center tw:px-0 tw:w-full tw:rounded-none tw:font-medium"),
+                range_start:
+                  "tw:bg-primary tw:text-primary-foreground tw:rounded-l-control tw:overflow-hidden",
+                range_end: "tw:bg-primary tw:text-primary-foreground tw:rounded-r-control tw:overflow-hidden",
+                range_middle: "tw:bg-accent tw:text-accent-foreground",
+                disabled: "tw:opacity-40",
+                today: "tw:underline",
+              }}
+            />
+          </UiPeriodChange>
           <Divider />
           <div className="tw:flex tw:items-center tw:gap-2 tw:flex-wrap">
             <span className="tw:text-ui-xs tw:text-muted-foreground tw:mr-auto">{timezone}</span>

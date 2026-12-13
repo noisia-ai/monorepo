@@ -1404,3 +1404,33 @@
   .ui-panel--detail .ui-panel__body { overflow-y: auto; }
   .ui-panel--detail > footer { max-height: calc(var(--ui-layout-sheet) / 2); overflow-y: auto; }
 }
+
+.ui-stack { min-width: 0; overflow-x: clip; }
+.ui-stack__screen, .ui-period-change { min-width: 0; }
+.ui-stack button, .ui-stack a, .ui-drawer button { -webkit-tap-highlight-color: transparent; }
+.ui-stack button:focus:not(:focus-visible), .ui-stack a:focus:not(:focus-visible) { outline: none; }
+.ui-stack button:focus-visible, .ui-stack a:focus-visible { outline: medium solid var(--ui-color-teal); }
+.ui-stack button:active, .ui-stack a:active { scale: .98; filter: brightness(.95); }
+@keyframes ui-forward {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@keyframes ui-return {
+  from { transform: translateX(-32%); opacity: .5; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes ui-period {
+  from { opacity: .45; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-stack__screen { animation: ui-forward var(--ui-motion-slide) var(--ui-motion-ease); }
+  .ui-stack__screen[data-backward=true] { animation-name: ui-return; }
+  .ui-period-change { animation: ui-period var(--ui-motion-slide) var(--ui-motion-ease); }
+  .ui-drawer { transition: transform var(--ui-motion-slide) var(--ui-motion-ease); }
+  .ui-drawer[data-swiping] { transition: none; }
+  .ui-drawer[data-starting-style], .ui-drawer[data-ending-style] { transform: translateY(100%); }
+}
+@media (min-width: 980px) {
+  .ui-stack__screen { animation: none; }
+}

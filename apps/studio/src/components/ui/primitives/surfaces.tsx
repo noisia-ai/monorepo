@@ -107,7 +107,7 @@ export function Overlay({
               aria-describedby={undefined}
               className={cn(
                 surface,
-                "ui-drawer tw:flex tw:w-full tw:max-h-(--ui-layout-drawer) tw:flex-col tw:rounded-b-none tw:px-3 tw:pb-[max(1rem,env(safe-area-inset-bottom))] tw:outline-none",
+                "ui-drawer tw:[transform:translateY(var(--drawer-swipe-movement-y,0px))] tw:flex tw:w-full tw:max-h-(--ui-layout-drawer) tw:flex-col tw:rounded-b-none tw:px-3 tw:pb-[max(1rem,env(safe-area-inset-bottom))] tw:outline-none",
               )}
             >
               <div className="tw:mx-auto tw:mt-2 tw:h-1 tw:w-10 tw:shrink-0 tw:rounded-full tw:bg-input" />

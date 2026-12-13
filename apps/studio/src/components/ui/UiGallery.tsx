@@ -1,5 +1,6 @@
 "use client";
 
+import { MotionGallery } from "./UiMotion";
 import { ChartGallery } from "./ChartGallery";
 import { ControlsGallery } from "./UiControls";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
@@ -211,6 +212,7 @@ export function UiGallery() {
     </UiStack>)}
     <ControlsGallery/>
     <ChartGallery/>
+    <MotionGallery/>
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;
 }
