@@ -1,3 +1,4 @@
+import { consumeTopicRefresh, seedTopicRefresh, nextTopicRefresh } from "../signal-topic-refresh";
 import { rebuildTopicFacts } from "../signal-topic-facts";
 import { applySignalDisplayEditV1 } from "../signal-listening-display";
 import assert from "node:assert/strict";
@@ -147,6 +148,22 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.deepEqual(denied.mentions,[]);
     assert.equal(slowReads,beforeCached+1);
     await raw.query("ROLLBACK TO SAVEPOINT parity");
+    await raw.query("SAVEPOINT queue_check");
+    await seedTopicRefresh(database);
+    const workspace = first.workspace_id;
+    assert.equal(await nextTopicRefresh(database,[],[]),workspace);
+    assert.equal(await consumeTopicRefresh(raw,workspace),"built");
+    assert.equal(await nextTopicRefresh(database,[],[workspace]),undefined);
+    await raw.query("UPDATE signal_map_refresh_queue SET revision=revision+1 WHERE workspace_id=$1",[workspace]);
+    assert.equal(await nextTopicRefresh(database,[],[workspace]),workspace);
+    assert.equal(await consumeTopicRefresh(raw,workspace),"built");
+    assert.equal(await consumeTopicRefresh(raw,workspace),"current");
+    await raw.query("UPDATE signal_topic_fact_states SET served_at=now()-interval '8 days' WHERE workspace_id=$1",[workspace]);
+    assert.equal(await consumeTopicRefresh(raw,workspace),"expired");
+    assert.equal((await raw.query("SELECT 1 FROM signal_topic_facts WHERE workspace_id=$1",[workspace])).rows.length,0);
+    await seedTopicRefresh(database);
+    assert.equal(await nextTopicRefresh(database,[],[]),undefined);
+    await raw.query("ROLLBACK TO SAVEPOINT queue_check");
 
     // Same temporary workspace, input and rights for both readers. Keep the smaller fixture intact afterwards.
     await raw.query("SAVEPOINT large_cut");

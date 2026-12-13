@@ -87,11 +87,15 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
   if (stamp.current) return "current";
   await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
   await client.query("SET LOCAL jit=off");
-  await client.query("DELETE FROM signal_topic_fact_states WHERE workspace_id=$1", [workspace]);
+  const old = await client.query(
+    "DELETE FROM signal_topic_fact_states WHERE workspace_id=$1 RETURNING map_id,served_at",
+    [workspace],
+  );
+  const served = old.rows[0]?.map_id === map.base_map_id ? old.rows[0].served_at : null;
   await client.query(
-    `INSERT INTO signal_topic_fact_states(workspace_id,map_id,source_digest,edits_digest)
-    VALUES($1,$2,$3,$4)`,
-    [workspace, map.base_map_id, stamp.source, stamp.edits],
+    `INSERT INTO signal_topic_fact_states(workspace_id,map_id,source_digest,edits_digest,served_at)
+    VALUES($1,$2,$3,$4,coalesce($5::timestamptz,clock_timestamp()))`,
+    [workspace, map.base_map_id, stamp.source, stamp.edits, served],
   );
   const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "m.id" });
   // Keep empty memberships too. Moving the last label on a root is still a one-row change.

@@ -314,3 +314,9 @@ El cubo de Tópicos necesita **plataforma por tópico** y fecha civil para reemp
 - La rama de lectura cambia sólo el origen de visible. El mismo filtro de categoría, la misma zona horaria al leer y las mismas agrupaciones, página y proyección se aplican a ambos. El detalle de edición también resuelve la referencia opaca en la ficha vigente con permiso de evidencia.
 - El lector sigue en una transacción de sólo lectura. Al salir solicita la reconstrucción si falta la ficha o quedó inválida, o actualiza la fecha de uso como máximo una vez por hora. Una instalación aún sin 0317 usa el camino anterior.
 - El ensayo contrasta la respuesta entera en 16 cortes y comprueba que la ruta cambió. Una retención que pasa de un minuto en el futuro a uno en el pasado debe eliminar inmediatamente cifras y citas. En el corte grande se mide la edición desde la referencia pública, incluyendo la comprobación del permiso.
+
+### 13-dic · Consumidor de 0314
+
+- Un turno cada 15 s en el worker de Data OS, como máximo un mapa y sin proveedor. El arranque crea el aviso inicial para ciclos terminados sin avisos previos. Los cambios de fuente se consolidan por sentencia y espacio. Las tres razones de 0314 se atienden juntas. Completar aquí significa actualizar la lectura de Tópicos, no efectuar ningún reproceso pagado.
+- El worker toma un bloqueo asesor transaccional por espacio y publica bajo REPEATABLE READ. Acusa sólo las revisiones observadas. Si una escritura concurrente impide confirmar, la transacción entera se revierte. La siguiente revisión conserva su turno. Los fallos se apartan un minuto. Las revisiones de estado sin aviso detectan cambios por hora o versión de reglas.
+- Se conserva la fecha de último uso durante la reconstrucción de un mismo mapa. La sustitución quita las filas antiguas en la misma transacción. La caducidad de siete días deja el aviso ya atendido para evitar un recalentamiento por reinicio. La próxima visita encola la ficha.
