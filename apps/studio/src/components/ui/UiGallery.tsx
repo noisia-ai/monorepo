@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 
 import {
   UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiMetric, UiMetrics, UiChartFrame, UiTrend, UiNetworkBars,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
@@ -45,6 +46,8 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const [retry, setRetry] = useState(false);
+  const trend = [12, 20, 16, 26, 18].map((value, i) => ({ value, tick: String(i + 1), date: t("charts.date", { day: i + 1 }) }));
   const [filtered, setFiltered] = useState(false);
   const [chosen, choose] = useUiIndexSelection("example", ["one", "two", "group"]);
   const [sample, setSample] = useState(false);
@@ -143,6 +146,25 @@ export function UiGallery() {
       { id: "second", title: t("pieces.list.other"), expanded: openRow === "second", trailing: <UiTag>{t("pieces.list.loading")}</UiTag>, onToggle: () => setOpenRow("second") },
       { id: "third", title: t("pieces.list.empty"), disabled: true, onToggle: () => {} }
     ]} />)}
+    {piece("metric", <UiMetrics>
+      <UiMetric label={t("charts.mentions")} value="92" base={t("charts.base")}
+        change={{ direction: "up", text: t("charts.change"), meaning: "better" }} />
+      <UiMetric label={t("charts.share")} value="23" unit="%" base={t("charts.base")} />
+      <UiMetric label={t("charts.networks")} base={t("charts.empty")} />
+      <UiMetric label={t("charts.mentions")} base={t("charts.loading")} loading />
+    </UiMetrics>)}
+    {piece("chart", <UiStack>
+      {(["ready", "loading", "empty", "sparse", "error"] as const).map(state =>
+        <UiChartFrame key={state} state={state === "error" && retry ? "ready" : state}
+          title={t("charts.byDay")} legend={t("charts.mentions")} source={t("charts.source")}
+          summary={t("charts.summary")} onRetry={() => setRetry(true)}>
+          <UiTrend data={trend} label={t("charts.mentions")} />
+        </UiChartFrame>)}
+      <UiChartFrame title={t("charts.networks")} legend={t("charts.mentions")}
+        source={t("charts.source")} summary={t("charts.leading")}>
+        <UiNetworkBars rows={[{ label: t("charts.blogs"), value: 30 }, { label: "Web", value: 62 }]} total={92} />
+      </UiChartFrame>
+    </UiStack>)}
     {piece("quote", <UiStack>
       <UiQuote source={t("pieces.quote.empty")} href="https://example.invalid/" platform={t("pieces.quote.label")}
         actions={<UiChipRow><UiButton variant="quiet">{t("demo.edit")}</UiButton>

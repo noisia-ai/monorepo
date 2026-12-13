@@ -6374,7 +6374,10 @@
       "empty": "Sin coincidencias"
     },
     "panel": {"back": "Atrás", "expand": "Desplegar {name}", "collapse": "Plegar {name}", "topics": "Mapa de tópicos", "summary": "1 grupo · 2 tópicos", "group": "Experiencia de compra", "one": "Tiempos de entrega", "two": "Selección de productos", "copy": "La entrega a tiempo influye en la elección.", "outside": "Fuera de la categoría · 1", "edit": "Editar grupo", "close": "Cerrar", "unsaved": "¿Descartar los cambios sin guardar?", "keep": "Seguir editando", "discard": "Descartar", "view": "Ver post", "more": "Más", "filters": "Filtros", "clear": "Quitar filtros"},
+    "charts": {"loading": "Cargando", "empty": "No hay menciones en este periodo.", "error": "No se pudo cargar la gráfica.", "retry": "Reintentar", "sparse": "Hay muy pocas fechas para mostrar una tendencia.", "mentions": "Menciones", "share": "Parte del mapa", "networks": "Redes", "base": "En el periodo y los filtros elegidos", "change": "12 % más que en el periodo anterior", "byDay": "Menciones por día", "source": "Fuente · Conversación recolectada", "summary": "92 menciones. El cuarto día tuvo el máximo, con 26.", "leading": "Web encabeza la lista con 62 menciones.", "blogs": "Blogs", "date": "{day} dic"},
     "pieces": {
+      "metric": {"name": "Cifra", "use": "Cada valor incluye su base."},
+      "chart": {"name": "Gráfica", "use": "Incluye la fuente y un resumen en palabras."},
       "filters": {"name": "Filtros y grupos", "use": "Filtra al elegir o pliega un grupo.", "empty": "Otras fuentes", "loading": "Filtrando", "label": "Fuentes", "detail": "Dos resultados", "other": "Un resultado"},
       "index": {"name": "Índice y detalle", "use": "Conserva la lista mientras lees el detalle.", "empty": "Abrir detalle", "loading": "Cambios sin guardar", "label": "Lectura", "detail": "Dos resultados", "other": "Editar"},
       "dataTable": {"name": "Tabla de datos", "use": "Ordena por una columna. En celular cada fila conserva sus etiquetas.", "empty": "Sin filas.", "loading": "Cargando filas", "label": "Tema", "detail": "Menciones", "other": "No se pudo cargar la tabla.", "retry": "Reintentar"},
