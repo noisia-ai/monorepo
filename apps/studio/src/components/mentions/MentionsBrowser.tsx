@@ -8,7 +8,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 
 import { ReportFilterPanel, type FilterControl } from "@/components/filters/ReportFilterPanel";
 import { Icon } from "@/components/ui/Icon";
-import { SourceToken } from "@/components/ui/SourceIcon";
+import { SourceToken } from "@/components/ui/SignalSourceIcon";
 import { StatusPill, SuccessPill } from "@/components/ui/StatusPill";
 
 export type BrowserMention = {

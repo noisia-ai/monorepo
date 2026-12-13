@@ -88,7 +88,11 @@ test("no raw controls in a screen: what exists today is frozen and can only shri
 });
 
 const browser = new Window({ url: "https://studio.example.test/studio/ui" });
-Object.assign(globalThis, { window: browser, ResizeObserver: browser.ResizeObserver, self: browser, document: browser.document, navigator: browser.navigator, HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
+Object.assign(globalThis, {
+  Element: browser.Element, Node: browser.Node, MutationObserver: browser.MutationObserver,
+  HTMLInputElement: browser.HTMLInputElement, HTMLButtonElement: browser.HTMLButtonElement, ShadowRoot: browser.ShadowRoot,
+  getComputedStyle: browser.getComputedStyle.bind(browser), requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
+  cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser), window: browser, ResizeObserver: browser.ResizeObserver, self: browser, document: browser.document, navigator: browser.navigator, HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
 // React decides how it listens to typing when its DOM code is first loaded: it is loaded after the page exists.
 const { createRoot } = await import("react-dom/client");
 const require = createRequire(import.meta.url);
@@ -134,7 +138,7 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.equal(page.element.querySelectorAll(".ui-metric").length, 4);
       assert.match(page.element.querySelector(".ui-bars li")!.textContent!, /62/u);
       await click(page.element.querySelector(".ui-chart .ui-notice button"));
-      assert.equal(page.element.querySelectorAll(".ui-trend").length, 2);
+      assert.equal(page.element.querySelectorAll('[data-plot="line"]').length, 2);
       const row = page.element.querySelector(".ui-list__row > button");
       assert.equal(row?.getAttribute("aria-expanded"), "false");
       await click(row);
@@ -247,4 +251,126 @@ test("the pieces work: an optional field opens, evidence opens with a tap, a swi
     await click([...sheet.querySelectorAll(".ui-property--editing .ui-button")].find(button => button.textContent === "Save"));
     assert.equal(sheet.querySelector(".ui-property--editing"), null);
   } finally { await page.close(); }
+});
+
+test("the period shortcuts and comparison use inclusive local calendar dates across month and leap boundaries", async () => {
+  const { shortcut, referencePeriod } = await import("../components/ui/UiPeriod");
+  const first = "2023-01-01", today = "2024-03-01";
+  const last = shortcut("lastMonth", today, first);
+  assert.deepEqual(last, {from:"2024-02-01",to:"2024-02-29"});
+  assert.deepEqual(referencePeriod(last,"previous"), {from:"2024-01-03",to:"2024-01-31"});
+  assert.deepEqual(referencePeriod(last,"year"), {from:"2023-02-01",to:"2023-02-28"});
+  assert.deepEqual(shortcut("week",today,first), {from:"2024-02-24",to:today});
+  assert.deepEqual(shortcut("thisQuarter",today,first), {from:"2024-01-01",to:today});
+  assert.equal(referencePeriod(last,"none"),null);
+  assert.deepEqual(referencePeriod(last,"custom",last),last);
+});
+
+test("the library provides a sortable table, editable fields, and a keyboard command", async () => {
+  const page=await mount("en-US");
+  try {
+    const section=page.element.querySelector("[data-library]")!;
+    assert.ok(section.querySelector("textarea"));
+    assert.ok(section.querySelector("[role=combobox]"));
+    assert.ok(section.querySelector("[role=radio]"));
+    const count=section.querySelector("th:last-child")!;
+    await click(count.querySelector("button"));
+    assert.equal(count.getAttribute("aria-sort"),"descending");
+    await click(count.querySelector("button"));
+    assert.equal(count.getAttribute("aria-sort"),"ascending");
+    assert.equal(section.querySelector("tbody td:last-child")?.textContent,"67");
+    assert.ok(section.textContent?.includes("⌘K"));
+  } finally { await page.close(); }
+});
+
+test("the topic dashboard preserves repeated filters, custom comparisons and calendar boundaries", async () => {
+  const { dashboardParams, readSelection, selectionParams } = await import("../components/signal-v2/topic-filters");
+  const query = new URLSearchParams("desde=2024-03-01&hasta=2024-03-02&red=Web&red=News&pais=MX&pais=CA&idioma=es&autor=A%26B&paso=1");
+  const current = readSelection(query, "2026-12-13");
+  assert.equal(dashboardParams(current).get("inicioRef"), "2024-02-28");
+  assert.equal(dashboardParams(current).get("finRef"), "2024-02-29");
+  assert.deepEqual(readSelection(selectionParams(current), "2026-12-13"), current);
+  assert.equal(dashboardParams({ ...current, comparison: "none" }).has("inicioRef"), false);
+  const custom = { ...current, comparison: "custom" as const, custom: { from: "2023-01-01", to: "2023-01-10" } };
+  assert.deepEqual(readSelection(selectionParams(custom), "2026-12-13"), custom);
+});
+
+test("the actual dashboard requests one overview, honors a shared group and clears it on denial", async () => {
+  const { TopicDashboardPage } = await import("../components/signal-v2/TopicDashboardPage");
+  const saved = globalThis.fetch;
+  const calls:URL[] = [];
+  const name={en:"Delivery",es:"Entrega"}, current={mentions:3,interactions:10,networks:[{name:"Web",value:3,daily:[]}],share:1,daily:[]};
+  const topic={key:"t"+"a".repeat(32),name,description:{en:"Synthetic description",es:"Descripción ficticia"},current,previous:null};
+  const group={name,key:"g"+"a".repeat(32),topics:[topic],current,previous:null};
+  const other={...group,key:"g"+"b".repeat(32),topics:[{...topic,key:"t"+"b".repeat(32)}]};
+  const payload={groups:[other,group],current,previous:null,more:false,editable:false,options:{networks:["Web"],countries:[],languages:[]},mentions:[]};
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root=createRoot(element);
+  const messages=JSON.parse(readFileSync(path.resolve(SRC,"../messages/en-US.json"),"utf8"));
+  const priorWidth=browser.innerWidth,priorPath=browser.location.href;
+  try {
+    browser.happyDOM.setInnerWidth(1440);
+    browser.history.replaceState(null,"","/brands/test/knowledge/topics?red=Web&comparar=none&grupo="+group.key);
+    globalThis.fetch=async url=>{
+      calls.push(new URL(String(url),browser.location.href));
+      return calls.length>2?Response.json({error:"private-error"},{status:403}):Response.json(calls.length===2 ? {...payload,groups:[group]} : payload);
+    };
+    await act(async()=>root.render(createElement(AppRouterContext.Provider,{value:router},createElement(NextIntlClientProvider,
+      {locale:"en-US",messages,timeZone:"UTC"} as React.ComponentProps<typeof NextIntlClientProvider>,
+      createElement(TopicDashboardPage,{workspaceId:"synthetic",timezone:"UTC",mentionsPath:"/brands/test/knowledge/mentions"})))));
+    assert.equal(calls.length,2);
+    assert.equal(calls[0]?.searchParams.get("red"),"Web");
+    assert.equal(calls[1]?.searchParams.get("detail"),topic.key);
+    assert.match(element.textContent??"",/Synthetic description/u);
+    assert.equal(element.querySelector('[aria-haspopup="menu"]'),null);
+    assert.equal(element.querySelector("[data-detail] a")?.getAttribute("href")?.includes("red=Web"),true);
+    await act(async()=>{
+      browser.history.replaceState(null,"","?red=News");
+      browser.dispatchEvent(new browser.PopStateEvent("popstate"));
+    });
+    assert.equal(calls.length,3);
+    assert.ok(element.querySelector('[role="alert"]'));
+    assert.doesNotMatch(element.textContent??"",/private-error|Synthetic description/u);
+  } finally {
+    await act(async()=>root.unmount());element.remove();
+    globalThis.fetch=saved;browser.happyDOM.setInnerWidth(priorWidth);browser.history.replaceState(null,"",priorPath);
+  }
+});
+
+test("evidence actions only target an editable excerpt and never follow its source link", async () => {
+  const { UiEvidence } = await import("../components/ui/UiAnalytics");
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  const messages = JSON.parse(readFileSync(path.resolve(SRC, "../messages/en-US.json"), "utf8"));
+  const editKey = "m" + "a".repeat(32);
+  const edits: string[] = [];
+  const draw = async (editable: boolean) => {
+    const quote = { text: "Example", url: "https://example.invalid/", published: "2026-12-12", platform: "Web", author: null, interactions: 2 };
+    const props: React.ComponentProps<typeof UiEvidence> = {
+      data: { editable, groups: [], first: null, last: null, previous: null, more: false,
+        current: { mentions: 2, interactions: 4, daily: [], networks: [], share: 1 },
+        options: { countries: [], languages: [], networks: [] }, mentions: [quote, { ...quote, editKey }] },
+      sort: "recent", timezone: "UTC", href: "/studio/ui", change() {}, more() {}, canMove: true,
+      correct(action, item) { edits.push(action + "-" + item.editKey); },
+    };
+    await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router },
+      createElement(NextIntlClientProvider, { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+        createElement(UiEvidence, props)))));
+  };
+  try {
+    const buttons = () => Array.from(element.querySelectorAll("button")).filter(b => ["Move mention", "Remove from topic"].includes(b.textContent ?? ""));
+    await draw(true);
+    assert.equal(buttons().length, 2);
+    assert.equal(element.querySelector("a button"), null);
+    assert.ok(!element.innerHTML.includes(editKey));
+    for (const button of buttons()) await click(button);
+    assert.deepEqual(edits, ["move-" + editKey, "remove-" + editKey]);
+    await draw(false);
+    assert.equal(buttons().length, 0);
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
 });

@@ -65,6 +65,7 @@ import {
   SignalMetricHelp as MetricHelp,
   type SignalMetricHelpContent as MetricHelpContent
 } from "@/components/signal-v2/SignalMetricHelp";
+import { TopicDashboardPage } from "./TopicDashboardPage";
 import { SignalMapMentions } from "./SignalMapMentions";
 import type { SignalMentionsViewData } from "@/components/signal-v2/SignalV2Mentions";
 import { MonthlyInsightCarousel } from "@/components/signal-v2/MonthlyInsightCarousel";
@@ -603,12 +604,22 @@ export function SignalV2BrandMonitoring({
     const sequence = navigationSequenceRef.current + 1;
     navigationSequenceRef.current = sequence;
 
+    if (target === "topics" && appBrandSlug) {
+      if (historyMode === "push") window.history.pushState(null,"",routes.topics);
+      setCurrentModule("topics"); setPendingModule(null); setInitialModuleState("complete");
+      setMapQuery(null); setError(null); setSidebarOpen(false);
+      return;
+    }
     // Map membership uses the same permissioned evidence reader as the selected topic.
     // Never silently fall back to an unfiltered corpus if a stale map link has expired.
     if (target === "mentions" && requestedQuery?.has("mapTopic")) {
       const params = new URLSearchParams({ topic: requestedQuery.get("mapTopic") ?? "" });
       for (const key of ["start", "end", "tz", "segment", "country", "focus"]) {
         if (requestedQuery.has(key)) params.set(key, requestedQuery.get(key)!);
+      }
+      if(requestedQuery.get("dashboard")==="1"){
+        for(const key of ["dashboard","desde","hasta","comparar","inicioRef","finRef","red","pais","idioma","autor","paso","sort"])
+          for(const value of requestedQuery.getAll(key)) params.append(key,value);
       }
       setMapQuery(params.toString());
       setCurrentModule("mentions");
@@ -741,6 +752,7 @@ export function SignalV2BrandMonitoring({
     routes,
     mentionsData,
     mapQuery,
+    appBrandSlug,
     pendingModule,
     t,
     topicsNarrativesData,
@@ -1439,7 +1451,9 @@ export function SignalV2BrandMonitoring({
         className={`signal-v2-main${loading ? " signal-v2-main--loading" : ""}${pendingModule ? " signal-v2-main--updating" : ""}`}
         id="signal-v2-content"
       >
-        {initialModuleState === "failed" ? (
+        {currentModule==="topics" && appBrandSlug && !pendingModule ? (
+          <TopicDashboardPage key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
+        ) : initialModuleState === "failed" ? (
           <section className="signal-v2-error" role="alert">
             <p>{t("errors.load")}</p>
             <button className="signal-v2-filter" type="button" onClick={() => {

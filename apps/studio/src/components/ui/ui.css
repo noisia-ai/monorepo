@@ -980,16 +980,6 @@
   background: var(--ui-color-teal);
   border-radius: var(--ui-radius-control);
 }
-.ui-trend { height: var(--ui-layout-chart); min-width: 0; font-size: var(--ui-text-xs); }
-.ui-trend [tabindex]:focus-visible { outline: thin solid var(--ui-color-teal); }
-.ui-trend[data-pointer=true] [tabindex]:focus,
-.ui-trend [tabindex]:focus:not(:focus-visible) { outline: none; }
-.ui-trend__point {
-  padding: var(--ui-space-2);
-  border-radius: var(--ui-radius-control);
-  background: var(--ui-color-ink);
-  color: var(--ui-color-inverse);
-}
 .ui-chart__summary { position: absolute; clip-path: inset(50%); width: var(--ui-space-1); height: var(--ui-space-1); overflow: hidden; }
 .ui-bars { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ui-space-3); }
 .ui-bars li {
@@ -1413,4 +1403,34 @@
   .ui-panel--detail > header .ui-button { display: none; }
   .ui-panel--detail .ui-panel__body { overflow-y: auto; }
   .ui-panel--detail > footer { max-height: calc(var(--ui-layout-sheet) / 2); overflow-y: auto; }
+}
+
+.ui-stack { min-width: 0; overflow-x: clip; }
+.ui-stack__screen, .ui-period-change { min-width: 0; }
+.ui-stack button, .ui-stack a, .ui-drawer button { -webkit-tap-highlight-color: transparent; }
+.ui-stack button:focus:not(:focus-visible), .ui-stack a:focus:not(:focus-visible) { outline: none; }
+.ui-stack button:focus-visible, .ui-stack a:focus-visible { outline: medium solid var(--ui-color-teal); }
+.ui-stack button:active, .ui-stack a:active { scale: .98; filter: brightness(.95); }
+@keyframes ui-forward {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+@keyframes ui-return {
+  from { transform: translateX(-32%); opacity: .5; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes ui-period {
+  from { opacity: .45; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-stack__screen { animation: ui-forward var(--ui-motion-slide) var(--ui-motion-ease); }
+  .ui-stack__screen[data-backward=true] { animation-name: ui-return; }
+  .ui-period-change { animation: ui-period var(--ui-motion-slide) var(--ui-motion-ease); }
+  .ui-drawer { transition: transform var(--ui-motion-slide) var(--ui-motion-ease); }
+  .ui-drawer[data-swiping] { transition: none; }
+  .ui-drawer[data-starting-style], .ui-drawer[data-ending-style] { transform: translateY(100%); }
+}
+@media (min-width: 980px) {
+  .ui-stack__screen { animation: none; }
 }

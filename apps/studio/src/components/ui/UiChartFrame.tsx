@@ -1,9 +1,8 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { CartesianGrid, LineChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { SourceIcon } from "./SourceIcon";
+import { SignalSourceIcon } from "./SignalSourceIcon";
 import { UiButton } from "./UiButton";
 import { UiEmpty, UiSkeleton } from "./UiEmpty";
 import { UiNotice } from "./UiFeedback";
@@ -28,30 +27,6 @@ export function UiChartFrame({ title, legend, source, summary, state = "ready", 
   </figure>;
 }
 
-/** The label includes the full civil day or week. Ticks may use a shorter form. */
-export function UiTrend({ data, label }: { data: { date: string; tick: string; value: number }[]; label: string }) {
-  const locale = useLocale();
-  const [touch, setTouch] = useState(false);
-  const [pointer, setPointer] = useState(false);
-  return <div className="ui-trend" data-pointer={pointer} onKeyDown={() => setPointer(false)}
-    onBlur={() => setPointer(false)} onPointerDown={event => { setPointer(true); setTouch(event.pointerType === "touch"); }}>
-    <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-      <LineChart data={data}>
-        <CartesianGrid vertical={false} stroke="var(--ui-color-line)" />
-        <XAxis dataKey="date" tickFormatter={date => data.find(row => row.date === date)?.tick ?? date}
-          stroke="var(--ui-color-muted)" tickLine={false} axisLine={false} />
-        <YAxis width="auto" allowDecimals={false} stroke="var(--ui-color-muted)" axisLine={false} tickLine={false} />
-        <Tooltip trigger={touch ? "click" : "hover"} isAnimationActive={false}
-          content={({ active, payload }) => {
-            const point = payload?.[0]?.payload;
-            return active && point ? <div className="ui-trend__point">{point.date} · {label} {point.value.toLocaleString(locale)}</div> : null;
-          }} />
-        <Line dataKey="value" stroke="var(--ui-color-teal)" dot={false} isAnimationActive={false} />
-      </LineChart>
-    </ResponsiveContainer>
-  </div>;
-}
-
 export function UiNetworkBars({ rows, total }: {
   rows: { label: string; value: number }[]; total: number;
 }) {
@@ -60,7 +35,7 @@ export function UiNetworkBars({ rows, total }: {
   const percent = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 });
   return <ul className="ui-bars">{ordered.map(({ label, value }, index) =>
     <li key={index}>
-      <SourceIcon value={label} />
+      <SignalSourceIcon platform={label} />
       <span>{label}</span>
       <span>{value.toLocaleString(locale)} · {total ? percent.format(value / total) : "—"}</span>
       <span className="ui-bars__track"><span style={{ width: percentWidth(value, ordered[0]!.value) }} /></span>

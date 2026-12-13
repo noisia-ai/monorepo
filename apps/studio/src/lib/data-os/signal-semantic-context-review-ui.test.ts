@@ -164,7 +164,7 @@ test("ordinary editing rejects invalid applicability before network and closes l
   assert.equal(calls,3);
 });
 
-function findElement(root: ReactNode, predicate: (element: ReactElement)=>boolean,
+function findElement(root: ReactNode, predicate: (element: ReactElement<{ children?: ReactNode; className?: string }>)=>boolean,
   visited=new WeakSet<object>()): ReactElement | null {
   if(Array.isArray(root)){
     if(visited.has(root))return null;

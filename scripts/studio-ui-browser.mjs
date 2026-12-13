@@ -1,5 +1,6 @@
 // Exercise the real gallery page without a Studio session or network access.
 // Only this in-memory test bundle substitutes the auth boundary.
+import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
@@ -42,8 +43,20 @@ const bundle = await build({
     ));
   ` }
 });
+const fromStudio = createRequire(join(studio, "package.json"));
+const postcss = fromStudio("postcss");
+const tailwind = fromStudio("@tailwindcss/postcss");
 const css = (await Promise.all(["app/globals", "app/workspace-shell", "components/ui/tokens", "components/ui/ui"]
-  .map(name => readFile(join(studio, "src", name + ".css"), "utf8")))).join("\n");
+  .map(async name => {
+    const from = join(studio, "src", name + ".css");
+    const source = await readFile(from, "utf8");
+    if (name !== "components/ui/tokens") return source;
+    const result = await postcss([tailwind({ base: studio })]).process(source + '\n@source inline("tw:bg-chart-1");', { from });
+    assert.match(result.css, /background-color:\s*var\(--chart-1\)/u);
+    assert.doesNotMatch(source, /@import\s+["']tailwindcss(?:["']|\/preflight)/u);
+    assert.doesNotMatch(result.css, /@import|preflight|\*,\s*::before[^{}]*\{[^}]*box-sizing/u);
+    return result.css;
+  }))).join("\n");
 const browser = await chromium.launch();
 after(() => browser.close());
 

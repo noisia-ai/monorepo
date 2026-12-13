@@ -12,7 +12,11 @@ import { UiAddChip } from "./UiTag";
 type Filter = { label: string; active: boolean; onChange: (active: boolean) => void };
 
 /** Binary filters take effect immediately, including on the phone's filter sheet. */
-export function UiFilterBar({ filters, count, applying, onClear }: {
+export function UiFilterBar(props: {children:ReactNode} | Parameters<typeof BinaryFilters>[0]) {
+ if("children" in props)return <div className="tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:min-w-0">{props.children}</div>;
+ return <BinaryFilters {...props}/>;
+}
+function BinaryFilters({ filters, count, applying, onClear }: {
   filters: readonly Filter[]; count: string; applying?: boolean; onClear?: () => void;
 }) {
   const [open, setOpen] = useState(false);

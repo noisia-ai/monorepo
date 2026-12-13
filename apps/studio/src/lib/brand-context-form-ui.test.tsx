@@ -264,7 +264,7 @@ for (const locale of ["es-MX", "en-US"]) {
   });
   test(`${locale}: timezone is a searchable catalog choice with a single submitted value`, () => {
     const html = render(<WorkspaceTimezoneField value="America/Mexico_City" onChange={() => { throw new Error("must not select on render"); }} />);
-    assert.match(html, /name="timezone" type="hidden" value="America\/Mexico_City"/u);
+    assert.match(html, /<input\b(?=[^>]* name="timezone")(?=[^>]* type="hidden")[^>]* value="America\/Mexico_City"/u);
     assert.match(html, /role="combobox"/u);
     assert.ok(html.includes(messages.BrandOs.form.timezoneHelp));
     assert.match(html, /America\/Mexico City/u);
@@ -275,7 +275,7 @@ for (const locale of ["es-MX", "en-US"]) {
     const created = render(<BrandOsForm />);
     assert.ok(created.includes(messages.BrandOs.form.countryPlaceholder));
     assert.match(created, /name="countries" value=""/u);
-    assert.match(created, /name="timezone" type="hidden" value="UTC"/u);
+    assert.match(created, /<input\b(?=[^>]* name="timezone")(?=[^>]* type="hidden")[^>]* value="UTC"/u);
     assert.match(created, /name="slug"/u);
     assert.ok(created.includes(messages.BrandOs.form.create));
     assert.ok(created.includes(messages.BrandOs.form.competitorsPlaceholder));
@@ -294,13 +294,13 @@ for (const locale of ["es-MX", "en-US"]) {
     const edited = render(<BrandEditForm brand={{ id: "brand-one", organizationId: "org-one", slug: "brand-one", name: "Client brand", displayName: null,
       industry: null, industrySub: null, countries: ["MX"], description: null, brandSeedHandles: null, status: "active", timezone: "Asia/Tokyo" }}
       organizations={[{ id: "org-one", name: "Client organization" }]} />);
-    assert.match(edited, /name="timezone" type="hidden" value="Asia\/Tokyo"/u);
+    assert.match(edited, /<input\b(?=[^>]* name="timezone")(?=[^>]* type="hidden")[^>]* value="Asia\/Tokyo"/u);
     assert.doesNotMatch(edited, /name="timezone"[^>]*maxLength/u);
     assert.doesNotMatch(edited, /brand-context-preparation-notice|USD 101/u);
     const invalid = render(<BrandEditForm brand={{ id: "brand-one", organizationId: "org-one", slug: "brand-one", name: "Client brand", displayName: null,
       industry: null, industrySub: null, countries: ["MX"], description: null, brandSeedHandles: null, status: "active", timezone: "invalid/legacy" }}
       organizations={[{ id: "org-one", name: "Client organization" }]} />);
-    assert.match(invalid, /name="timezone" type="hidden" value="UTC"/u);assert.ok(!invalid.includes("invalid/legacy"));
+    assert.match(invalid, /<input\b(?=[^>]* name="timezone")(?=[^>]* type="hidden")[^>]* value="UTC"/u);assert.ok(!invalid.includes("invalid/legacy"));
   });
   test(`${locale}: client admin Brand OS is organization-scoped and never renders paid preparation`, () => {
     const created = render(<BrandOsForm clientContext={{ organizationId: "org-one", organizationName: "Client organization" }} />);
@@ -349,6 +349,6 @@ for (const locale of ["es-MX", "en-US"]) {
 test("existing non-searchable select remains closed with its original submitted value", () => {
   const html = renderToStaticMarkup(<WorkspaceSelect ariaLabel="Status" name="status" value="active" onChange={() => { throw new Error(); }}
     options={[{ value: "active", label: "Active" }, { value: "archived", label: "Archived" }]} />);
-  assert.match(html, /name="status" type="hidden" value="active"/u);
+  assert.match(html, /<input\b(?=[^>]* name="status")(?=[^>]* type="hidden")[^>]* value="active"/u);
   assert.doesNotMatch(html, /workspace-select__search|role="listbox"/u);
 });

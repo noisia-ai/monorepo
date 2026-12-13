@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SignalTopicDetailStatsV1 } from "@noisia/db/signal-listening-display";
-import { UiChartFrame, UiMetric, UiMetrics, UiNetworkBars, UiTrend } from "@/components/ui";
+import { UiChartFrame, UiMetric, UiMetrics, UiNetworkBars, UiChart } from "@/components/ui";
 import { signalPlatformNameV1 } from "./signal-display-text";
 
 const day = 86400000;
@@ -67,7 +67,7 @@ export function SignalMapDetail({ url, start, end, probable }: {
     </UiMetrics>
     <UiChartFrame title={t(weekly ? "week" : "day")} {...chart} state={state === "ready" && !points.length ? "sparse" : state}
       summary={t("trend", { count: total ?? "", start: points[0]?.date ?? "", end: points.at(-1)?.date ?? "" })}>
-      <UiTrend data={points} label={t("mentions")} />
+      <UiChart label={t("mentions")} plot={{kind:"line",labels:points.map(p=>p.date),ticks:points.map(p=>p.tick),tracks:[{name:t("mentions"),data:points.map(p=>p.value)}]}}/>
     </UiChartFrame>
     {state !== "error" ? <UiChartFrame title={t("networks")} {...chart} state={state}
       summary={platforms.map(row => row.label + " " + row.value.toLocaleString(locale)).join(", ")}>

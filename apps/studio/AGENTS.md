@@ -18,7 +18,7 @@ Exige estado activo y alcance por organización y marca antes de consultar o mut
 
 ## Interfaz
 
-Inglés por omisión, traducciones en en-US y es-MX. Usa CSS global en globals.css, workspace-shell.css y signal-v2/signal-v2.css. Reutiliza los campos y controles compartidos. El entregable lo arma un agente. Conserva los lectores compactos y paginados.
+Inglés por omisión, traducciones en en-US y es-MX. Para las interfaces nuevas usa sólo las piezas del registro @noisia (doc 84 `7). Las primitivas viven en `src/components/ui/primitives` y las composiciones en `src/components/ui`. Reutiliza una pieza antes de ampliarla. Agrega cada pieza nueva a la galería y a registry.json con sus estados. Usa el tema generado desde packages/ui-tokens. No crees archivos CSS ni estilos por pantalla. Las hojas antiguas sólo pueden reducirse. No dibujes íconos a mano. Usa Phosphor y SignalSourceIcon para redes. ECharts mediante UiChart es el único motor de gráficas. Verifica en Chromium y WebKit a 1440 con ratón y 390 con toque. El entregable lo arma un agente. Conserva los lectores compactos y paginados.
 
 ## Signal V2 — preserve the shared system
 
