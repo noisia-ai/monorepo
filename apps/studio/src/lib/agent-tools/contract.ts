@@ -4,11 +4,12 @@ import type { BrandOnboardingSheetV1 } from "@noisia/db";
 import type { SignalWorkspaceStoreRow } from "@/lib/data-os/signal-workspace";
 
 export type Actor = { id: string; primaryRole: string; userType: string; organizationId: string | null; status: string };
-export type Grant = { actorId: string; organizationId: string; thread: string; edit: boolean; shared: boolean;
+export type Grant = { review?: import("./reviews").ReviewGrant; actorId: string; organizationId: string; thread: string; edit: boolean; shared: boolean;
   // Increment on a grant, sharing or citation change, including revocation and re-grant.
   epoch: number; directory: (SignalWorkspaceStoreRow & { name: string; countries: string[]; industry: string })[];
   materials: { title: string; lines: string[]; version: number; mayQuote: boolean }[] };
 export type Draft = {
+  reviews?: import("./reviews").ReviewState;
   thread: string; organizationId: string; revision: number; sheet: BrandOnboardingSheetV1;
   brief: string; template: string; version: number; form?: string[];
   gaps: Record<string, string>; created?: string;
@@ -23,6 +24,7 @@ export const page = z.number().int().positive().max(10000).default(1);
 export const list = z.array(z.string());
 const mode = z.enum(["conciso", "detallado"]).default("conciso");
 export const messages = {
+  enlace_caducado: "Este enlace caducó. Pide al equipo que vuelva a compartir la revisión.",
   sin_acceso: "No está disponible en esta marca. Elige una opción de la lista.",
   revision_cambio: "La ficha cambió. Vuelve a leer la versión actual.",
   entrada_invalida: "Revisa los campos y las opciones de la tarjeta.",
