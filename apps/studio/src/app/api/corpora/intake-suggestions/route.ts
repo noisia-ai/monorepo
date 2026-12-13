@@ -39,7 +39,7 @@ const bodySchema = z.object({
   known_triggers: z.array(z.string().min(1).max(220)).max(24).default([]),
   strategic_constraints: z.array(z.string().min(1).max(220)).max(24).default([]),
   success_criteria: z.array(z.string().min(1).max(260)).max(24).default([]),
-  geo_focus: z.array(z.string().length(2)).min(1).max(6).default(["MX"]),
+  geo_focus: z.array(z.string().length(2)).max(6).default([]),
   target_window_months: z.coerce.number().int().min(1).max(36).default(12),
   refine_instruction: z.string().max(700).optional()
 }).refine((data) => {

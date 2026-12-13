@@ -53,7 +53,7 @@ export const createBrandSchema = z.object({
   brand_seed_handles: z.array(shortListItem(240)).max(100).default([]),
   competitors: z.array(shortListItem(240, 2)).max(100).default([]),
   knowledge_notes: optionalText(BRAND_KNOWLEDGE_NOTES_MAX_CHARS),
-  timezone: timezoneSchema.default("UTC"),
+  timezone: timezoneSchema.default("America/Mexico_City"),
   status: z.enum(["active", "paused", "archived"]).default("active"),
   primary_brand_manager_user_id: z.string().uuid().optional(),
   mfp_opt_in: z.boolean().optional(),
@@ -84,7 +84,7 @@ export const createThemeSchema = z.object({
   name: z.string().min(2).max(180),
   description: z.string().max(3000).optional(),
   industry_focus: z.array(z.string().min(2).max(80)).default([]),
-  geo_focus: z.array(countryCodeSchema).min(1).default(["MX"]),
+  geo_focus: z.array(countryCodeSchema).default([]),
   status: z.enum(["draft", "active", "published", "archived"]).default("draft"),
   is_public: z.boolean().default(false)
 });
@@ -132,7 +132,7 @@ export const createStudySchema = z.object({
   known_triggers: optionalText(24000),
   strategic_constraints: optionalText(12000),
   success_criteria: optionalText(12000),
-  geo_focus: z.array(countryCodeSchema).min(1).max(6).default(["MX"]),
+  geo_focus: z.array(countryCodeSchema).max(6).default([]),
   target_window_months: z.coerce.number().int().min(1).max(36).default(12)
 }).refine((data) => Number(Boolean(data.brand_id)) + Number(Boolean(data.theme_id)) === 1, {
   path: ["brand_id"],

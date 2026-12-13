@@ -352,7 +352,7 @@ export function NewStudyForm({ brands, themes, baselineCorpora, methodologies, d
     knownTriggers: "",
     strategicConstraints: "",
     successCriteria: "",
-    geoFocus: "MX",
+    geoFocus: "",
     targetWindowMonths: "12",
     sourceKind: "spreadsheet_archive",
     activeCampaigns: "",
@@ -367,7 +367,7 @@ export function NewStudyForm({ brands, themes, baselineCorpora, methodologies, d
     slug: "",
     industry: "",
     industrySub: "",
-    countries: "MX",
+    countries: "",
     seedHandles: "",
     competitors: "",
     knowledgeNotes: ""
@@ -377,7 +377,7 @@ export function NewStudyForm({ brands, themes, baselineCorpora, methodologies, d
     slug: "",
     description: "",
     industryFocus: "",
-    geoFocus: "MX"
+    geoFocus: ""
   });
   const [files, setFiles] = useState<File[]>([]);
   const [fileNotice, setFileNotice] = useState<string | null>(null);
@@ -439,8 +439,8 @@ export function NewStudyForm({ brands, themes, baselineCorpora, methodologies, d
             : [],
       geoFocus:
         subjectType === "brand" && brandMode === "existing"
-          ? splitCountryList(draft.geoFocus || selectedBrand?.countries?.join(",") || "MX").map((item) => item.toUpperCase())
-          : splitCountryList(draft.geoFocus || inlineBrand.countries || "MX").map((item) => item.toUpperCase())
+          ? splitCountryList(draft.geoFocus || selectedBrand?.countries?.join(",") || "").map((item) => item.toUpperCase())
+          : splitCountryList(draft.geoFocus || inlineBrand.countries).map((item) => item.toUpperCase())
     }),
     [
       brandMode,
@@ -601,7 +601,7 @@ export function NewStudyForm({ brands, themes, baselineCorpora, methodologies, d
           known_triggers: tokenValues(draft.knownTriggers),
           strategic_constraints: tokenValues(draft.strategicConstraints),
           success_criteria: tokenValues(draft.successCriteria),
-          geo_focus: splitList(draft.geoFocus).map((item) => item.toUpperCase()),
+          geo_focus: splitCountryList(draft.geoFocus).map((item) => item.toUpperCase()),
           target_window_months: Number(draft.targetWindowMonths),
           refine_instruction: refineInstruction.trim() || undefined
         })
@@ -1430,7 +1430,7 @@ export function NewStudyForm({ brands, themes, baselineCorpora, methodologies, d
                 label={t("objective.countries")}
                 name="geo_focus"
                 options={COUNTRY_OPTIONS}
-                placeholder="Mexico (MX)"
+                placeholder="Global"
                 values={countryTokenValues(draft.geoFocus)}
                 onChange={(values) => updateDraft("geoFocus", values.join(", "))}
               />
@@ -2302,7 +2302,7 @@ function BaselineCorpusField({
               {t("selected", {
                 count: selectedBaselineCorpus.includedCount,
                 methodology: `${selectedBaselineCorpus.methodologyName} · ${selectedBaselineCorpus.methodologyVersion}`,
-                markets: selectedBaselineCorpus.geoFocus.join(", ") || "MX"
+                markets: selectedBaselineCorpus.geoFocus.join(", ") || "Global"
               })}
             </small>
           </div>
@@ -2767,7 +2767,7 @@ async function createInlineBrand(
     display_name: brand.displayName || brand.name,
     industry: brand.industry,
     industry_sub: brand.industrySub,
-    countries: splitCountryList(brand.countries || "MX").map((item) => item.toUpperCase()),
+    countries: splitCountryList(brand.countries).map((item) => item.toUpperCase()),
     brand_seed_handles: extractSeeds(brand.seedHandles, 32),
     competitors: extractSeeds(brand.competitors, 24),
     knowledge_notes: withRawContext(brand.knowledgeNotes, "Competidores / research pegado", brand.competitors),
@@ -2792,7 +2792,7 @@ async function createInlineTheme(
     name: theme.name,
     description: theme.description,
     industry_focus: splitList(theme.industryFocus),
-    geo_focus: splitList(theme.geoFocus || "MX").map((item) => item.toUpperCase()),
+    geo_focus: splitCountryList(theme.geoFocus).map((item) => item.toUpperCase()),
     status: "active",
     is_public: false
   };
@@ -2818,7 +2818,7 @@ function buildStudyPayload(
   const isSignalPulse = primaryMethodologySlug === "signal-pulse";
   const budgetCapUsd = Number(draft.runBudgetUsd || 5);
   const sourceManifest = buildSourceManifest(files, draft.sourceKind, sourcePreviews);
-  const geoFocus = splitList(draft.geoFocus).map((item) => item.toUpperCase());
+  const geoFocus = splitCountryList(draft.geoFocus).map((item) => item.toUpperCase());
   const targetWindowMonths = Number(draft.targetWindowMonths);
   const dataOsFieldSpecs = buildStudyDataOsFieldSpecs({
     submittedSpecs: submittedFieldSpecs,
@@ -3154,7 +3154,7 @@ function tokenValues(value: string) {
 function countryTokenValues(value: string) {
   const countryByValue = new Map(COUNTRY_OPTIONS.map((option) => [option.value.toUpperCase(), option.value]));
   return uniqueInOrder(
-    splitCountryList(value || "MX").map((item) => {
+    splitCountryList(value).map((item) => {
       const normalized = item.toUpperCase();
       return countryByValue.get(normalized) ?? normalized;
     })

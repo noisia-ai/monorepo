@@ -31,7 +31,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         ...(parsed.data.slug ? { slug: parsed.data.slug } : {}),
         ...(parsed.data.legal_name ? { legalName: parsed.data.legal_name } : {}),
         ...(parsed.data.display_name !== undefined ? { displayName: emptyToNull(parsed.data.display_name) } : {}),
-        ...(parsed.data.hq_country ? { hqCountry: parsed.data.hq_country } : {}),
+        ...(parsed.data.hq_country !== undefined ? { hqCountry: parsed.data.hq_country } : {}),
         ...(parsed.data.industry_primary !== undefined ? { industryPrimary: emptyToNull(parsed.data.industry_primary) } : {}),
         ...(parsed.data.status ? { status: parsed.data.status } : {}),
         ...(parsed.data.notes !== undefined ? { notes: emptyToNull(parsed.data.notes) } : {}),

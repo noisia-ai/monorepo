@@ -42,3 +42,17 @@ test("Global is the empty scope, never a synthetic country or an implicit market
   assert.deepEqual(brandResearchInputSchema.parse({ brand: "Taller", countries: [], industry: "Repair", subindustries: ["Bikes"] }).countries, []);
   assert.match(buildAutomaticBrandContextText({ name: "Taller", countries: [], aliases: [], competitors: [] }), /Mercados: Global/u);
 });
+
+test("Global study and theme keep an empty market list independently of timezone and HQ", async () => {
+  const { createThemeSchema, createStudySchema } = await import("./brand");
+  const { updateOrganizationSchema } = await import("./team");
+  assert.equal(createBrandSchema.parse({ ...input, timezone: undefined }).timezone, "America/Mexico_City");
+  assert.equal(updateOrganizationSchema.parse({ hq_country: null }).hq_country, null);
+  assert.equal(updateOrganizationSchema.parse({ notes: "test" }).hq_country, undefined);
+  const study = { ...input, brand_id: input.organization_id, methodology_id: input.organization_id, business_question: "How do preferences change?" };
+  for (const schema of [createThemeSchema, createStudySchema]) {
+    assert.deepEqual(schema.parse(study).geo_focus, []);
+    assert.deepEqual(schema.parse({ ...study, geo_focus: [] }).geo_focus, []);
+    assert.deepEqual(schema.parse({ ...study, geo_focus: ["br"] }).geo_focus, ["BR"]);
+  }
+});
