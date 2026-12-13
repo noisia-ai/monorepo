@@ -18,6 +18,20 @@ ALTER ROLE noisia_agent_reader SET default_transaction_read_only = on;
 -- Existing explicit grants are preserved. Before application, inventory service
 -- logins relying only on the implicit public schema grant (see release notes).
 GRANT USAGE ON SCHEMA public TO CURRENT_USER;
+-- Auditor, 13-dic: every existing role except the reader keeps the access it has
+-- today. The implicit PUBLIC grant becomes an explicit grant before it is withdrawn,
+-- so platform logins (authenticator, pgbouncer, storage, auth, realtime) are unchanged.
+DO $preserve$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT rolname FROM pg_roles
+    WHERE rolname <> 'noisia_agent_reader' AND rolname NOT LIKE 'pg\_%' AND NOT rolsuper
+      AND has_schema_privilege(oid, 'public', 'USAGE')
+  LOOP
+    EXECUTE format('GRANT USAGE ON SCHEMA public TO %I', r.rolname);
+  END LOOP;
+END
+$preserve$;
 REVOKE USAGE ON SCHEMA public FROM PUBLIC;
 REVOKE ALL ON SCHEMA public FROM noisia_agent_reader;
 CREATE SCHEMA IF NOT EXISTS agent_read;
