@@ -132,3 +132,22 @@ test("a link cannot impersonate its recipient, revive a suspended user or grant 
   grant.directory[0]!.hasBrandAccess = false;
   assert.equal((await sharedBriefResponse(draft, server(client), link)).status, 404);
 });
+
+test("a shared revision remains available to another recipient after an editorial change", async () => {
+  const { draft, team, client, grant, run, share, server } = fixture();
+  const first = await share();
+  const gap = await run("brief.marcar_hueco", { brief: draft.brief, base: 1, campo: "needed_by", motivo: "ambiguo" });
+  assert.equal(gap.estado, "done");
+  assert.equal(draft.revision, 2);
+  const other = { ...client, id: "second" };
+  grant.review!.participants!.push({ actor: other, label: "Segunda", brand: "brand", canEdit: false });
+  const input = { brief: draft.brief, revision: 1, destinatario: "Segunda", acceso: "leer" as const };
+  grant.review!.humanIntent = shareIntent(team, draft, "brand", other.id, input);
+  const next = await run("brief.compartir_revision", { ...input, modo: "detallado" });
+  assert.equal(next.estado, "done");
+  const link = (next.resultado as { enlace: string }).enlace;
+  assert.notEqual(first, link);
+  const data = await (await sharedBriefResponse(draft, server(other), link)).json();
+  assert.equal(data.revision, 1);
+  assert.equal(data.respuestas.company, "Visible");
+});

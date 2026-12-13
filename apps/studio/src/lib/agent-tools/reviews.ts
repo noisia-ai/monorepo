@@ -120,7 +120,7 @@ export const reviews = {
     human(ctx, "brief.resolver_revision", i);
     if (i.decision !== "rechazar") {
       const changes = validated(ctx.draft, p.campo, i.decision === "editar" ? i.valor : p.valor);
-      s.history.push(snapshot(ctx.draft));
+      if (!s.history.some(v => v.revision === ctx.draft.revision)) s.history.push(snapshot(ctx.draft));
       const next = applyBrandOnboardingSheetChangesV1(ctx.draft.sheet, "person", changes, ++ctx.draft.revision);
       ctx.draft.sheet = next.sheet;
       delete ctx.draft.gaps["brief." + p.campo];
@@ -144,6 +144,8 @@ export const reviews = {
     const selected = i.revision === ctx.draft.revision ? snapshot(ctx.draft) : s.history.find(v => v.revision === i.revision);
     check(selected, "revision_cambio");
     check(g.humanIntent === shareIntent(ctx.actor, ctx.draft, g.brand, target.actor.id, i), "requiere_envio");
+    // Older editorial tools can advance the draft too. Keep the approved copy independently of its links.
+    if (!s.history.some(v => v.revision === selected.revision)) s.history.push(selected);
     const enlace = "#brief=" + randomBytes(32).toString("base64url");
     s.links.push({ ...selected, hash: digest(enlace), recipient: target.actor.id, access: i.acceso });
     s.tick++;
