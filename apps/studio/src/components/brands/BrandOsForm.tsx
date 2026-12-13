@@ -4,6 +4,7 @@ import { type ClipboardEvent, type FormEvent, type KeyboardEvent, type ReactNode
 import { useRouter } from "next/navigation";
 import { useLocale, useTranslations } from "next-intl";
 
+import { BrandMarkets } from "./BrandMarkets";
 import { useBrandContextPreparation } from "./BrandContextPreparationNotice";
 import { CallIntake, forgetRememberedCall, type CallBrandFields } from "@/components/engagements/CallIntake";
 import { emptyFirstEngagement, firstEngagementIntake } from "@/lib/engagements/first-engagement";
@@ -82,7 +83,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
   const [brandValue, setBrandValue] = useState("");
   const [displayNameValue, setDisplayNameValue] = useState("");
   const [organizationValue, setOrganizationValue] = useState("");
-  const [countryValues, setCountryValues] = useState(["MX"]);
+  const [countryValues, setCountryValues] = useState<string[]>([]);
   const [industryValue, setIndustryValue] = useState("");
   const [subindustryValues, setSubindustryValues] = useState<string[]>([]);
   // What the call said the industry is, when the catalog has no such name. Shown until the person chooses one.
@@ -388,14 +389,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
         </div>
 
         <div className="new-study-grid">
-          <TokenCatalogField
-            label={t("countries")}
-            name="countries"
-            options={COUNTRY_OPTIONS}
-            placeholder={t("countryPlaceholder")}
-            values={countryValues}
-            onChange={setCountryValues}
-          />
+          <BrandMarkets values={countryValues} onChange={setCountryValues} />
           <CatalogCombobox
             label={t("industry")}
             name="industry"

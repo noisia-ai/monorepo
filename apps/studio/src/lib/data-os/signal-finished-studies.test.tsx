@@ -45,3 +45,40 @@ test("the section shows what a study found and none of the counts of the cut it 
     assert.deepEqual(Object.keys(messages.SignalV2.finishedStudies.lean).sort(), ["barrier", "trigger"]);
   }
 });
+
+test("a finished study opens in a single panel and keeps the collected quote with its source", async t => {
+  const { Window } = await import("happy-dom");
+  const browser = new Window();
+  const { act } = React;
+  Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
+    HTMLElement: browser.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+  const { createRoot } = await import("react-dom/client");
+  const messages = JSON.parse(await readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"));
+  const study = { id: "example", status: "completed", name: "Estudio de prueba" };
+  t.mock.method(globalThis, "fetch", async (url: string) => Response.json({ studies: url.endsWith("/example")
+    ? [{ ...study, output: { motives: [{ motive_key: "one", wording: { es: { name: "Acceso", definition: "Opciones" } },
+      layer: Object.keys(messages.Studies.layer)[0], permission: Object.keys(messages.Studies.permission)[0], lean: "trigger",
+      verbatims: [{ quote: "A &amp; B", platform: "Web", url: "https://example.invalid/post", published_at: "2026-12-01" }] }] } }]
+    : [study, { ...study, id: "pending", status: "running" }] }));
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<NextIntlClientProvider locale="es-MX" messages={messages} timeZone="UTC">
+      <SignalFinishedStudies workspaceId="synthetic" />
+    </NextIntlClientProvider>));
+    const click = async (selector: string) => act(async () => element.querySelector<HTMLButtonElement>(selector)!.click());
+    assert.equal(element.querySelectorAll(".ui-list__row").length, 1);
+    await click(".ui-list__row button");
+    assert.ok(element.querySelector(".ui-list button[aria-expanded=true]"));
+    assert.equal(element.querySelector(".ui-list .ui-quote"), null);
+    await click("dialog .ui-group__head button");
+    assert.match(element.querySelector("dialog .ui-quote")!.textContent!, /A & B/u);
+    assert.equal(element.querySelector("dialog .ui-quote a")!.getAttribute("href"), "https://example.invalid/post");
+    await click("dialog .ui-icon-button");
+    assert.equal(element.querySelector("dialog"), null);
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
+});

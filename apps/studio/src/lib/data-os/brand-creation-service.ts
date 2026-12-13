@@ -128,7 +128,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
             slug: orgSlug,
             legalName: orgName,
             displayName: orgName,
-            hqCountry: parsed.data.countries[0] ?? "MX",
+            hqCountry: null,
             industryPrimary: parsed.data.industry,
             isHolding: false,
             status: "active"
@@ -242,7 +242,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
           detectionPatterns: brandDetectionPatterns,
           vertical: parsed.data.industry,
           subVertical: parsed.data.industry_sub,
-          country: parsed.data.countries[0] ?? "MX",
+          country: null,
           notes: "Created from Brand OS setup as the canonical owned brand seed.",
           active: true
         })
@@ -265,7 +265,7 @@ export async function createBrandForActorV1(request: Request, actor: BrandCreati
             detectionPatterns: [competitorName],
             vertical: parsed.data.industry,
             subVertical: parsed.data.industry_sub,
-            country: parsed.data.countries[0] ?? "MX",
+            country: null,
             active: true
           })
           .onConflictDoNothing({ target: brandSeeds.canonicalName })

@@ -101,7 +101,6 @@
   "components/signal-v2/SignalDataScopeFilter.tsx": 2,
   "components/signal-v2/SignalEvidenceDrawer.tsx": 2,
   "components/signal-v2/SignalFilterControls.tsx": 8,
-  "components/signal-v2/SignalFinishedStudies.tsx": 1,
   "components/signal-v2/SignalListeningMetrics.tsx": 1,
   "components/signal-v2/SignalMentionAttributeFilters.tsx": 2,
   "components/signal-v2/SignalMetricHelp.tsx": 1,

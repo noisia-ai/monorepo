@@ -60,7 +60,7 @@ export const ONBOARDING_BRAND_FIELDS: readonly OnboardingField[] = [
   // An organization that already exists. The form only lets one be typed; the chat also offers the ones there are.
   { key: "organization_id", kind: "organization", step: "identity", label: "Onboarding.fields.organization_id", personOnly: true },
   { key: "slug", kind: "text", step: "identity", label: "BrandOs.form.slug", required: true, min: 2, max: 80 },
-  { key: "countries", kind: "countries", step: "identity", label: "BrandOs.form.countries", required: true, maxItems: 32 },
+  { key: "countries", kind: "countries", step: "identity", label: "BrandOs.form.countries", maxItems: 32 },
   { key: "industry", kind: "text", step: "identity", label: "BrandOs.form.industry", min: 2, max: 80 },
   { key: "industry_sub", kind: "list", step: "identity", label: "BrandOs.form.subindustry", min: 2, max: 500 },
   { key: "timezone", kind: "timezone", step: "identity", label: "BrandOs.form.timezone", required: true, max: 120 },

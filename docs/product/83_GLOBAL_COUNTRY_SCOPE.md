@@ -4,6 +4,14 @@
 
 El cambio atraviesa el plan de adquisición, la generación de contexto, contratos SQL y los workers. Hoy un alta que sólo relajara la validación podría guardar una sede equivocada y fallar al preparar contexto. La propuesta queda para implementación coordinada. Este documento no cambia código ni esquema.
 
+## Tanda 3 · Studio
+
+El alta clásica y la edición usan Global como opción explícita. La lista vacía conserva el alcance sin restricción. En el chat, dejar la selección vacía o borrar el último país equivale a Global y la ayuda lo indica en ambos idiomas. La pantalla de conversación queda a cargo de R18 para incorporar también el atajo de un solo toque. La sede de una organización nueva y el país de una semilla no se deducen del mercado.
+
+La sede admite limpieza explícita. La zona horaria mantiene su valor anterior porque define los cortes diarios. En adquisición, Studio explica la limitación en lugar de enviar un brief que el contrato actual rechaza. R19 debe admitir la lista vacía tanto en la ruta del brief como en su servicio antes de retirar el aviso.
+
+El inventario inferior refleja el corte anterior. Siguen pendientes para R19 los contratos SQL de autoridad e herencia, la generación semántica, la adquisición, los workers y las pruebas de compatibilidad de los apartados 1, 2, 4 y 5 del plan. No inferir de un alta exitosa que una corrida global ya esté soportada. Conservar el país histórico y no lanzar un proceso pagado para comprobarlo.
+
 ## Contrato recomendado
 
 | Lugar | Global | Al elegir países |

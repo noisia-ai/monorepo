@@ -48,7 +48,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return Response.json({error:"idempotency_key_mismatch"},{status:422});
   const result=await createOrReactivateSignalCompetitorsV1({brandId:brand.id,actor:session.appUser,
     idempotencyKey,names,vertical:brand.industry,subVertical:brand.industrySub,
-    country:brand.countries?.[0]??"MX"});
+    country:null});
 
   const preparation = await prepareAfterCompetitorMutation({ brandId: brand.id,
     actor: session.appUser, preparation: client.allowed ? { idempotency_key: idempotencyKey } : parsedPreparation.data, idempotencyKey });

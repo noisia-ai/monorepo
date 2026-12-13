@@ -45,7 +45,18 @@ for (const mode of ["pointer", "keyboard", "client", "rejected"] as const) {
     </AppRouterContext.Provider>));
     const submit = host.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     const status = host.querySelector<HTMLInputElement>('input[name="status"]');
-    if (mode === "client") assert.equal(status, null);
+    if (mode === "client") {
+      assert.equal(status, null);
+      const countries = host.querySelector<HTMLInputElement>('input[name="countries"]')!;
+      assert.equal(countries.value, "MX");
+      const search = countries.parentElement!.querySelector<HTMLInputElement>('[role="combobox"]')!;
+      await act(async () => search.focus());
+      const global = host.querySelector<HTMLElement>('[role="option"]')!;
+      assert.equal(global.textContent, "Global");
+      await act(async () => global.click());
+      assert.equal(countries.value, "");
+      assert.ok(search.placeholder.includes("Global"));
+    }
     if (mode === "pointer" || mode === "keyboard") {
       assert.ok(status);
       const trigger = status.parentElement!.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
@@ -75,6 +86,7 @@ for (const mode of ["pointer", "keyboard", "client", "rejected"] as const) {
       host.querySelector("form")!.dispatchEvent(new browser.Event("submit", { bubbles: true, cancelable: true }) as unknown as Event);
     });
     assert.equal(requests.length, 1);
+    assert.deepEqual(requests[0]!.countries, mode === "client" ? [] : ["MX"]);
     assert.equal(requests[0]!.status, mode === "client" ? undefined : mode === "rejected" ? "active" : "archived");
     assert.ok(submit.disabled && submit.textContent?.includes(messages.BrandEdit.saving));
     await act(async () => answer(Response.json({ data: {} }, { status: mode === "rejected" ? 403 : 200 })));

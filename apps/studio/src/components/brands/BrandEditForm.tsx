@@ -4,12 +4,12 @@ import { type FormEvent, type KeyboardEvent, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
+import { BrandMarkets } from "./BrandMarkets";
 import { useBrandContextPreparation } from "./BrandContextPreparationNotice";
 import { DEFAULT_WORKSPACE_TIMEZONE, isIanaTimezone } from "@/lib/timezone-catalog";
 import { WorkspaceTimezoneField } from "@/components/admin/WorkspaceTimezoneField";
 import { Icon } from "@/components/ui/Icon";
 import { WorkspaceSelect, WorkspaceSelectField } from "@/components/admin/WorkspaceSelect";
-import { COUNTRY_OPTIONS } from "@/lib/country-catalog";
 import { INDUSTRY_OPTIONS, INDUSTRY_SEARCH_ALIASES, subindustriesForIndustry } from "@/lib/industry-catalog";
 import { slugify } from "@/lib/slug";
 import { CatalogCombobox, ExpandableTextareaField, TokenCatalogField, TokenInputField, type ComboOption } from "./BrandOsForm";
@@ -65,7 +65,7 @@ export function BrandEditForm({
   const [timezoneValue, setTimezoneValue] = useState(isIanaTimezone(brand.timezone) ? brand.timezone : DEFAULT_WORKSPACE_TIMEZONE);
   const [statusValue, setStatusValue] = useState(brand.status);
   const [subindustryValues, setSubindustryValues] = useState(splitList(brand.industrySub ?? ""));
-  const [countryValues, setCountryValues] = useState(brand.countries ?? ["MX"]);
+  const [countryValues, setCountryValues] = useState(brand.countries ?? []);
   const [aliasValues, setAliasValues] = useState(brand.brandSeedHandles ?? []);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -97,7 +97,7 @@ export function BrandEditForm({
           slug,
           legal_name: legalName,
           display_name: displayName,
-          hq_country: (brand.countries?.[0] ?? "MX").toUpperCase(),
+          hq_country: null,
           industry_primary: industryValue || brand.industry || "",
           status: "active"
         })
@@ -328,15 +328,7 @@ export function BrandEditForm({
         </header>
         <div className="workspace-form__body">
         <div className="workspace-form__grid">
-          <TokenCatalogField
-            label={brandT("countries")}
-            name="countries"
-            options={COUNTRY_OPTIONS}
-            placeholder={brandT("countryPlaceholder")}
-            surface="workspace"
-            values={countryValues}
-            onChange={setCountryValues}
-          />
+          <BrandMarkets values={countryValues} onChange={setCountryValues} />
           <TokenInputField
             label={brandT("aliases")}
             name="brand_seed_handles"

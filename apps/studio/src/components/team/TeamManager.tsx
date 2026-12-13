@@ -369,7 +369,7 @@ function CreateOrganizationForm({ t, onDone, onClose }: { t: T; onDone: () => vo
       slug: String(form.get("slug") ?? "").trim(),
       legal_name: String(form.get("legal_name") ?? "").trim(),
       display_name: String(form.get("display_name") ?? "").trim(),
-      hq_country: String(form.get("hq_country") ?? "MX").trim().toUpperCase(),
+      hq_country: String(form.get("hq_country") ?? "").trim().toUpperCase() || null,
       industry_primary: String(form.get("industry_primary") ?? "").trim(),
       status: String(form.get("status") ?? "active")
     };
@@ -418,7 +418,7 @@ function CreateOrganizationForm({ t, onDone, onClose }: { t: T; onDone: () => vo
           <div className="admin-form__row">
             <label className="admin-form-field">
               <span>{t("organizations.country")}</span>
-              <input name="hq_country" defaultValue="MX" maxLength={2} minLength={2} />
+              <input name="hq_country" defaultValue="" maxLength={2} minLength={2} />
             </label>
             <WorkspaceSelectField ariaLabel={t("organizations.status")} label={t("organizations.status")} name="status" onChange={setStatus} options={organizationStatusOptions(t)} value={status} />
           </div>
@@ -458,7 +458,7 @@ function OrganizationEditForm({
       slug: String(form.get("slug") ?? "").trim(),
       legal_name: String(form.get("legal_name") ?? "").trim(),
       display_name: String(form.get("display_name") ?? "").trim(),
-      hq_country: String(form.get("hq_country") ?? "MX").trim().toUpperCase(),
+      hq_country: String(form.get("hq_country") ?? "").trim().toUpperCase() || null,
       industry_primary: String(form.get("industry_primary") ?? "").trim(),
       status: String(form.get("status") ?? "active")
     };
@@ -506,7 +506,7 @@ function OrganizationEditForm({
       <div className="admin-form__row">
         <label className="admin-form-field">
           <span>{t("organizations.country")}</span>
-          <input defaultValue={organization.hqCountry ?? "MX"} maxLength={2} minLength={2} name="hq_country" />
+          <input defaultValue={organization.hqCountry ?? ""} maxLength={2} minLength={2} name="hq_country" />
         </label>
         <WorkspaceSelectField ariaLabel={t("organizations.status")} label={t("organizations.status")} name="status" onChange={setStatus} options={organizationStatusOptions(t)} value={status} />
       </div>

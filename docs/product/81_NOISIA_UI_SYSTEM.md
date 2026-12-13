@@ -217,7 +217,7 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 
 - `UiList` marca el objeto seleccionado. El título, la línea secundaria y el dato opcional abren el mismo panel. Las filas deshabilitadas conservan su sitio.
 
-- `UiQuote` conserva el texto y el origen. Recibe plataforma, fecha y enlace si están disponibles. Reutiliza el ícono de plataforma existente y sólo enlaza a HTTP o HTTPS. La variante con `actions` conserva «Ver post» junto a la fecha y ubica las acciones de la mención dentro de la cita.
+- `UiQuote` enmarca juntos el texto y el origen con el borde y el radio de superficie del sistema. Recibe plataforma, fecha y enlace si están disponibles. Reutiliza el ícono de plataforma existente y sólo enlaza a HTTP o HTTPS. La variante con `actions` conserva «Ver post» junto a la fecha y ubica las acciones de la mención dentro de la cita.
 
 - `UiTable` presenta hasta siete columnas, con orden y apertura opcionales. El nombre queda como texto, enfocable por teclado. Toda la fila abre el panel. Las etiquetas de `tags` quedan junto al nombre, fuera del botón. En grupos, `label` permite nombrar la tabla sin repetir el encabezado. Los selectores dentro del panel reservan espacio para su lista en la zona desplazable. En el teléfono cada registro conserva su título y sus pares de etiqueta y valor. La galería muestra también carga, vacío y error. Ver 84, sección 4.5.
 
@@ -227,7 +227,7 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 
 ### Filtros y grupos
 
-`UiFilterBar` aplica filtros binarios al tocarlos. En teléfono reúne las opciones en una hoja, con la cuenta activa y fichas desplazables. Durante la actualización sustituye la cuenta por un giro. `UiGroup` pliega el grupo desde el nombre, muestra sus cuentas y reserva «Más» para las acciones colectivas. El encabezado permanece visible al recorrer las fichas en teléfono.
+`UiFilterBar` aplica filtros binarios al tocarlos. En teléfono reúne las opciones en una hoja, con la cuenta activa y fichas desplazables. Durante la actualización sustituye la cuenta por un giro. `UiGroup` pliega el grupo desde el nombre, muestra sus cuentas y reserva el botón secundario «Más» con flecha para las acciones colectivas. El encabezado permanece visible al recorrer las fichas en teléfono.
 
 ## Fuentes
 

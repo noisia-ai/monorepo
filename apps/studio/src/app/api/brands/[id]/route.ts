@@ -203,7 +203,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
             description: parsed.data.description,
             industry: parsed.data.industry,
             industrySub: parsed.data.industry_sub,
-            countries: parsed.data.countries,
+            countries: row.countries ?? [],
             aliases: parsed.data.brand_seed_handles,
             competitors: competitorRows.map((competitor) => competitor.name),
             notes: confirmedContext
