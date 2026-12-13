@@ -18,6 +18,8 @@ export default async function BrandKnowledgeTopicsPage({
   const { brand, navigation } = await requireBrandSection(slug, "knowledge-topics");
   if (!brand.workspace) notFound();
   const filters = { ...await searchParams };
+  // Authorize the workspace and render the lightweight shell. The dashboard reads its own cut.
+  filters.view = "all_conversations";
   delete filters.mapSelection;
   return (
     <SignalV2WorkspacePage

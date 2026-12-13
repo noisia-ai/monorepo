@@ -20594,7 +20594,7 @@ body:has(.signal-report)::before { display: none; }
 }
 
 .signal-chat-evidence small {
-  color: var(--muted);
+  color: var(--ui-color-muted);
   font-size: 11px;
   font-weight: 800;
   text-transform: uppercase;
@@ -20624,7 +20624,7 @@ body:has(.signal-report)::before { display: none; }
 }
 
 .signal-chat-composer label span {
-  color: var(--muted);
+  color: var(--ui-color-muted);
   font-size: 11px;
   font-weight: 900;
   letter-spacing: 0;

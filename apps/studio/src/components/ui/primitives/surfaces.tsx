@@ -178,7 +178,7 @@ export function FilterPill({
 export function Hint({ label, children }: { label: string; children: ReactNode }) {
   return (
     <Tooltip.Root>
-      <Tooltip.Trigger className={cn(item, "tw:min-h-0 tw:px-0 tw:text-ui-xs")}>{children}</Tooltip.Trigger>
+      <Tooltip.Trigger className={cn(item, "tw:min-h-0 tw:p-0 tw:text-ui-xs")}>{children}</Tooltip.Trigger>
       <Tooltip.Portal>
         <Tooltip.Positioner className={layer} sideOffset={4}>
           <Tooltip.Popup

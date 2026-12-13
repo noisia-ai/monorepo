@@ -282,3 +282,56 @@ test("the library provides a sortable table, editable fields, and a keyboard com
     assert.ok(section.textContent?.includes("⌘K"));
   } finally { await page.close(); }
 });
+
+test("the topic dashboard preserves repeated filters, custom comparisons and calendar boundaries", async () => {
+  const { dashboardParams, readSelection, selectionParams } = await import("../components/signal-v2/topic-filters");
+  const query = new URLSearchParams("desde=2024-03-01&hasta=2024-03-02&red=Web&red=News&pais=MX&pais=CA&idioma=es&autor=A%26B&paso=1");
+  const current = readSelection(query, "2026-12-13");
+  assert.equal(dashboardParams(current).get("inicioRef"), "2024-02-28");
+  assert.equal(dashboardParams(current).get("finRef"), "2024-02-29");
+  assert.deepEqual(readSelection(selectionParams(current), "2026-12-13"), current);
+  assert.equal(dashboardParams({ ...current, comparison: "none" }).has("inicioRef"), false);
+  const custom = { ...current, comparison: "custom" as const, custom: { from: "2023-01-01", to: "2023-01-10" } };
+  assert.deepEqual(readSelection(selectionParams(custom), "2026-12-13"), custom);
+});
+
+test("the actual dashboard requests one overview, scopes detail to the first topic and clears it on denial", async () => {
+  const { TopicDashboardPage } = await import("../components/signal-v2/TopicDashboardPage");
+  const saved = globalThis.fetch;
+  const calls:URL[] = [];
+  const name={en:"Delivery",es:"Entrega"}, current={mentions:3,interactions:10,networks:[{name:"Web",value:3,daily:[]}],share:1,daily:[]};
+  const topic={key:"t"+"a".repeat(32),name,description:{en:"Synthetic description",es:"Descripción ficticia"},current,previous:null};
+  const payload={groups:[{name,key:"g"+"a".repeat(32),topics:[topic],current,previous:null}],current,previous:null,more:false,editable:false,options:{networks:["Web"],countries:[],languages:[]},mentions:[]};
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root=createRoot(element);
+  const messages=JSON.parse(readFileSync(path.resolve(SRC,"../messages/en-US.json"),"utf8"));
+  const priorWidth=browser.innerWidth,priorPath=browser.location.href;
+  try {
+    browser.happyDOM.setInnerWidth(1440);
+    browser.history.replaceState(null,"","/brands/test/knowledge/topics?red=Web&comparar=none");
+    globalThis.fetch=async url=>{
+      calls.push(new URL(String(url),browser.location.href));
+      return calls.length>2?Response.json({error:"private-error"},{status:403}):Response.json(payload);
+    };
+    await act(async()=>root.render(createElement(AppRouterContext.Provider,{value:router},createElement(NextIntlClientProvider,
+      {locale:"en-US",messages,timeZone:"UTC"} as React.ComponentProps<typeof NextIntlClientProvider>,
+      createElement(TopicDashboardPage,{workspaceId:"synthetic",timezone:"UTC",mentionsPath:"/brands/test/knowledge/mentions"})))));
+    assert.equal(calls.length,2);
+    assert.equal(calls[0]?.searchParams.get("red"),"Web");
+    assert.equal(calls[1]?.searchParams.get("detail"),topic.key);
+    assert.match(element.textContent??"",/Synthetic description/u);
+    assert.equal(element.querySelector('[aria-haspopup="menu"]'),null);
+    assert.equal(element.querySelector("[data-detail] a")?.getAttribute("href")?.includes("red=Web"),true);
+    await act(async()=>{
+      browser.history.replaceState(null,"","?red=News");
+      browser.dispatchEvent(new browser.PopStateEvent("popstate"));
+    });
+    assert.equal(calls.length,3);
+    assert.ok(element.querySelector('[role="alert"]'));
+    assert.doesNotMatch(element.textContent??"",/private-error|Synthetic description/u);
+  } finally {
+    await act(async()=>root.unmount());element.remove();
+    globalThis.fetch=saved;browser.happyDOM.setInnerWidth(priorWidth);browser.history.replaceState(null,"",priorPath);
+  }
+});

@@ -37,3 +37,20 @@ test("zero interactions are plottable without changing the reported total", () =
   assert.deepEqual(options.series[0].data[0].value, [50, 1]);
   assert.equal(options.tooltip.formatter({ dataIndex: 0 }), "A\nX  50\nY  0");
 });
+
+test("a day without neighbours remains visible without joining gaps", () => {
+  const option = chartOptions(
+    {
+      kind: "line",
+      labels: ["a", "b", "c"],
+      tracks: [
+        { name: "Count", data: [null, 2, null] },
+        { name: "Daily", data: [1, 2, 3] },
+      ],
+    },
+    "en-US",
+  );
+  const tracks = option.series as { showSymbol: boolean }[];
+  assert.equal(tracks[0]?.showSymbol, true);
+  assert.equal(tracks[1]?.showSymbol, false);
+});

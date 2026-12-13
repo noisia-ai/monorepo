@@ -2,6 +2,7 @@
 
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { MotionGallery } from "./UiMotion";
+import { AnalyticsGallery } from "./AnalyticsGallery";
 import { ChartGallery } from "./ChartGallery";
 import { ControlsGallery } from "./UiControls";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
@@ -214,6 +215,7 @@ export function UiGallery() {
     <ControlsGallery/>
     <ChartGallery/>
     <MotionGallery/>
+    <AnalyticsGallery/>
     <div data-platforms="" className="tw:flex tw:items-center tw:gap-4 tw:flex-wrap">
       {["Instagram", "Facebook", "X", "YouTube", "TikTok", "Reddit", "Web"].map(platform =>
         <SignalSourceIcon key={platform} platform={platform} size={20}/>)}

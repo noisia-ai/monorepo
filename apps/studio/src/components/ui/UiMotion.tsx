@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { CaretLeft, CaretRight } from "@phosphor-icons/react";
 import { Card, item } from "./primitives/surfaces";
@@ -41,8 +41,16 @@ export function UiStackScreen({
   );
 }
 export function UiPeriodChange({ period, children }: { period: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // Keep calendar focus across month boundaries, including arrow-key navigation.
+    for (const animation of ref.current?.getAnimations?.() ?? []) {
+      animation.cancel();
+      animation.play();
+    }
+  }, [period]);
   return (
-    <div key={period} className="ui-period-change">
+    <div ref={ref} className="ui-period-change">
       {children}
     </div>
   );

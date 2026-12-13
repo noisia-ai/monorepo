@@ -28,7 +28,7 @@ type Point = { name: string; value: number; color?: string; extra?: string };
 export type Plot =
   | Timeline
   | { kind: "bars" | "stacked" | "treemap"; rows: Point[] }
-  | { kind: "heat"; cols: string[]; rows: string[]; cells: [number, number, number][] }
+  | { kind: "heat"; compact?: boolean; cols: string[]; rows: string[]; cells: [number, number, number][] }
   | { kind: "bubbles"; points: (Point & { interactions: number; share: number })[]; x: string; y: string };
 const { color } = tokens;
 const axis = {
@@ -72,7 +72,15 @@ export function chartOptions(plot: Plot, locale: string): EChartsCoreOption {
           inverse: true,
           show: !stacked,
           data: stacked ? [""] : plot.rows.map((p) => p.name),
-          axisLabel: { ...axis.axisLabel, width: 120, overflow: "truncate" },
+          axisLabel: {
+            ...axis.axisLabel,
+            width: 120,
+            overflow: "break",
+            lineHeight: 14,
+            height: 28,
+            lineOverflow: "truncate",
+            interval: 0,
+          },
         },
         series: stacked
           ? plot.rows.map((p, i) => ({
@@ -120,14 +128,20 @@ export function chartOptions(plot: Plot, locale: string): EChartsCoreOption {
     case "heat":
       return {
         ...base,
+        grid: plot.compact ? { left: 0, right: 0, bottom: 0, top: 0 } : grid,
         tooltip: {
           ...tooltip,
           formatter: ({ value: [x, y, v] }: { value: number[] }) =>
             plot.rows[y!] + " · " + plot.cols[x!] + "  " + n(v!) + "%",
         },
-        xAxis: { ...axis, type: "category", data: plot.cols, position: "top" },
-        yAxis: { ...axis, type: "category", data: plot.rows, inverse: true },
-        visualMap: { show: false, min: 0, max: 100, inRange: { color: [color["teal-soft"], color.teal] } },
+        xAxis: { ...axis, type: "category", data: plot.cols, show: !plot.compact, position: "top" },
+        yAxis: { ...axis, type: "category", data: plot.rows, show: !plot.compact, inverse: true },
+        visualMap: {
+          show: false,
+          min: 0,
+          max: Math.max(30, ...plot.cells.map((c) => c[2])),
+          inRange: { color: [color["teal-soft"], color.teal] },
+        },
         series: [
           {
             type: "heatmap",
@@ -153,11 +167,16 @@ export function chartOptions(plot: Plot, locale: string): EChartsCoreOption {
         yAxis: {
           ...y,
           type: "log",
-          min: 0.1,
+          min: plot.points.length
+            ? Math.max(0.1, plot.points.reduce((m, p) => Math.min(m, p.interactions + 1), Infinity) * 0.4)
+            : 0.1,
           name: plot.y,
           nameLocation: "middle",
           nameGap: 40,
-          axisLabel: { ...axis.axisLabel, formatter: (v: number) => v < 1 ? "" : compact(v - 1) },
+          axisLabel: {
+            ...axis.axisLabel,
+            formatter: (v: number) => (v < 1 ? "" : compact(v >= 1000 ? v : v - 1)),
+          },
         },
         series: [
           {
@@ -194,7 +213,10 @@ export function chartOptions(plot: Plot, locale: string): EChartsCoreOption {
             name: t.name,
             data: t.data,
             smooth: 0.28,
-            showSymbol: false,
+            showSymbol: t.data.some((v, j) => v !== null && t.data[j - 1] == null && t.data[j + 1] == null),
+            showAllSymbol: true,
+            symbolSize: (_: unknown, point: { dataIndex: number }) =>
+              t.data[point.dataIndex - 1] == null && t.data[point.dataIndex + 1] == null ? 6 : 0,
             symbol: "circle",
             yAxisIndex: t.secondary ? 1 : 0,
             ...(t.format ? { tooltip: { valueFormatter: t.format } } : {}),
@@ -241,6 +263,14 @@ export function UiChart({
   const ref = useRef<HTMLDivElement>(null),
     locale = useLocale();
   const [chart, setChart] = useState<EChartsType>();
+  const [cursor, point] = useState<number | null>(null);
+  const timeline = plot.kind === "area" || plot.kind === "line" ? plot : null;
+  const focusPoint = (i: number) => {
+    if (!timeline?.labels.length) return;
+    const index = Math.max(0, Math.min(i, timeline.labels.length - 1));
+    point(index);
+    chart?.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: index });
+  };
   const pick = useRef(onPick);
   pick.current = onPick;
   useEffect(() => {
@@ -290,18 +320,46 @@ export function UiChart({
         ref={ref}
         role="img"
         aria-label={label}
+        tabIndex={timeline?.labels.length ? 0 : undefined}
+        onFocus={(event) => {
+          if (event.currentTarget.matches(":focus-visible")) focusPoint(0);
+        }}
+        onBlur={() => {
+          point(null);
+          chart?.dispatchAction({ type: "hideTip" });
+        }}
+        onKeyDown={(event) => {
+          if (!timeline) return;
+          const step = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : 0;
+          if (step) {
+            event.preventDefault();
+            focusPoint((cursor ?? 0) + step);
+          }
+        }}
         data-plot={plot.kind}
         className={cn(
-          "tw:min-w-0 tw:w-full",
+          "tw:min-w-0 tw:w-full tw:focus-visible:outline-ring tw:focus:not-focus-visible:outline-none",
           fill
             ? "tw:h-full"
             : plot.kind === "spark"
-              ? "tw:h-10"
+              ? "tw:h-(--ui-layout-spark)"
               : plot.kind === "stacked"
                 ? "tw:h-3 tw:rounded-full tw:overflow-hidden"
                 : "tw:h-(--ui-layout-chart)",
         )}
       />
+      {timeline && (
+        <span className="tw:sr-only" aria-live="polite" aria-atomic="true">
+          {cursor !== null &&
+            [
+              timeline.labels[cursor],
+              ...timeline.tracks.map((t) => {
+                const v = t.data[cursor];
+                return t.name + " " + (v == null ? "—" : (t.format?.(v) ?? v.toLocaleString(locale)));
+              }),
+            ].join(" · ")}
+        </span>
+      )}
       {networks && (
         <div className="tw:flex tw:flex-wrap tw:gap-3 tw:text-ui-xs">
           {networks.map(({ name, extra, color }, i) => (

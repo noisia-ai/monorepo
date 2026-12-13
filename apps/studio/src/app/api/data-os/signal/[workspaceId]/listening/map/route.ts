@@ -1,3 +1,4 @@
+import { readTopicsDashboard } from "@noisia/db/signal-topics-dashboard";
 import { readSignalDisplayMapV1, readSignalTopicDetailStatsV1, listeningMapForReaderV1 } from "@noisia/db/signal-listening-display";
 import { isSignalListeningEnabled, signalListeningAttributesV1 } from "@/lib/data-os/signal-listening-api";
 import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
@@ -16,6 +17,24 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
   const query = new URL(request.url).searchParams;
+  if (query.get("dashboard") === "1") {
+    const allowed = ["dashboard","desde","hasta","comparar","inicioRef","finRef","red","pais","idioma","autor","paso","detail","offset","sort"];
+    const detail = query.get("detail"), sort = query.get("sort") ?? "recent";
+    if ([...query.keys()].some(k=>!allowed.includes(k)) || detail !== null && !/^t[a-f0-9]{32}$/u.test(detail)
+        || sort !== "engagement" && sort !== "recent") return topicResponse({error:"listening_request_invalid"},422);
+    try {
+      return topicResponse(await readTopicsDashboard({
+        database:pool,workspace_id:workspaceId,actor_user_id:loaded.session.appUser.id,timezone:loaded.workspace.timezone,
+        range:{from:query.get("desde")??"",to:query.get("hasta")??""},
+        compare:query.get("comparar")==="none"?null:{from:query.get("inicioRef")??"",to:query.get("finRef")??""},
+        networks:query.getAll("red"),countries:query.getAll("pais"),language:query.get("idioma")??"",author:query.get("autor")??"",
+        passing:query.get("paso")==="1",sort,detail:detail??undefined,offset:Number(query.get("offset")??0)
+      }));
+    } catch (error) {
+      const status=error instanceof Error && "status" in error ? Number(error.status) : 500;
+      return topicResponse({error:"listening_map_unavailable"},[403,404,422].includes(status)?status:500);
+    }
+  }
   const segment = segmentOf(query.get("segment")), attributes = signalListeningAttributesV1(query);
   if (!segment || !attributes || [...query.keys()].some(name => !["detail", "start", "end", "tz", "segment", "country", "focus"].includes(name))) return topicResponse({ error: "listening_request_invalid" }, 422);
   try {

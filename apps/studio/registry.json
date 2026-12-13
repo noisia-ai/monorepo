@@ -218,6 +218,21 @@
           "path": "src/components/ui/useUiIndexSelection.ts",
           "target": "src/components/ui/useUiIndexSelection.ts",
           "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiAnalytics.tsx",
+          "target": "src/components/ui/UiAnalytics.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/AnalyticsGallery.tsx",
+          "target": "src/components/ui/AnalyticsGallery.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiAudienceFilters.tsx",
+          "target": "src/components/ui/UiAudienceFilters.tsx",
+          "type": "registry:file"
         }
       ]
     }
