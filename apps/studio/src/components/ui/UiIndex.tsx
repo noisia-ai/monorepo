@@ -52,7 +52,9 @@ export function UiPanel({ title, children, actions, onClose, dirty = false }: {
     onCancel={event => { event.preventDefault(); close(); }}
     onKeyDown={event => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
+      const choosing = (event.target as Element).closest(".ui-choice")?.querySelector("[role=listbox]");
       event.preventDefault();
+      if (choosing) return;
       if (discard) setDiscard(false); else close();
     }}>
     <header><h3 id={id}>{title}</h3><UiIconButton icon="close" label={t("close")} onClick={close} /></header>

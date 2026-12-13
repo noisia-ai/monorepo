@@ -139,6 +139,8 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.ok(page.element.querySelector(".ui-quote__actions .ui-button--danger"));
       await click(page.element.querySelector(".ui-table__row:last-child td"));
       assert.equal(page.element.querySelector(".ui-table__row:last-child")?.getAttribute("data-selected"), "true");
+      assert.ok(page.element.querySelector(".ui-table__row[data-selected=true] th .ui-tag"));
+      assert.equal(page.element.querySelector(".ui-table th button .ui-tag"), null);
       assert.equal(page.element.querySelector(".ui-table td[colspan] .ui-quote"), null);
       const header = page.element.querySelector(".ui-table th[aria-sort]");
       assert.equal(header?.getAttribute("aria-sort"), "ascending");
@@ -165,7 +167,11 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.ok(page.element.querySelector(".ui-filters .ui-chip"));
       await click(page.element.querySelector(".ui-filters .ui-chip__remove"));
       assert.equal(page.element.querySelector(".ui-filters .ui-chip"), null);
-      await click(page.element.querySelector(".ui-group__head > button:last-child"));
+      const more = page.element.querySelector(".ui-group__head > button:last-child");
+      assert.equal(more?.getAttribute("aria-expanded"), "false");
+      assert.ok(more?.querySelector("svg"));
+      await click(more);
+      assert.equal(more?.getAttribute("aria-expanded"), "true");
       assert.ok(page.element.querySelector(".ui-group__menu .ui-button--danger"));
       await click(page.element.querySelector(".ui-group__head > button"));
       assert.ok(page.element.querySelector(".ui-group > [hidden]"));

@@ -58,7 +58,7 @@ export function SignalSourceIcon({
 
   return (
     <span
-      className="signal-v2-source-icon"
+      className="ui-source-icon"
       style={{ height: size, width: size }}
     >
       {icon}

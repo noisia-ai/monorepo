@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SignalListeningMapV1, SignalListeningTopicMentionsV1 } from "@noisia/db";
+import { UiButton, UiChipRow, UiEmpty, UiField, UiFilterBar, UiGroup, UiIndex, UiPageHeader, UiPanel, UiProperties, UiProperty, UiNotice, UiQuote, UiSection, UiSelectOne, UiSheet, UiSkeleton,
+  UiStack, UiTable, UiTag, UiTextInput } from "@/components/ui";
 import { useMfpMutation } from "../brands/useMfpResource";
-import { signalDisplayTextV1 } from "./signal-display-text";
+import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 import { setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1, type SignalMentionAttributeFilters } from "./signal-mention-attribute-choice";
 
 type Period = { date_from: string | null; date_to: string | null; timezone: string };
@@ -30,10 +32,10 @@ export function SignalReviewedTopics({ enabled, workspaceId, period, segment, fi
   const below = signalReviewedTopicsBelowV1({ state: !servedFromMap && state === "loading" ? "absent" : state, reviewed, clientView, servedFromMap });
   return <>
     <SignalListeningMap workspaceId={workspaceId} period={period} segment={segment} filters={filters} refreshKey={refreshKey} onAvailable={setReviewed} onState={setState} />
-    {below === "loading" || below === "loadingFolded" ? <p className="signal-v2-listening__note" role="status">{t("loadingMap")}</p> : null}
+    {below === "loading" || below === "loadingFolded" ? <UiSkeleton label={t("loadingMap")} /> : null}
     {below === "loading" ? null
-      : below === "notReady" ? <p className="signal-v2-listening__note">{t("mapNotReady")}</p>
-      : below === "folded" || below === "loadingFolded" ? <details className="signal-v2-listening__previous"><summary>{t("previousMap")}</summary>{children}</details>
+      : below === "notReady" ? <UiEmpty>{t("mapNotReady")}</UiEmpty>
+      : below === "folded" || below === "loadingFolded" ? <UiGroup title={t("previousMap")} collapsed>{children}</UiGroup>
       : below === "open" ? children : null}
   </>;
 }
@@ -86,7 +88,11 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   filters?: SignalMentionAttributeFilters;
   onAvailable?: (available: boolean) => void; onState?: (state: SignalListeningMapStateV1) => void }) {
   const t = useTranslations("Listening.map");
-  const language = useLocale().toLowerCase().startsWith("es") ? "es" : "en";
+  const choice = useTranslations("UiSystem.choice");
+  const reasonId = useId(), destinationId = useId();
+  const locale = useLocale();
+  const [action, setAction] = useState<string | null>(null);
+  const language = locale.toLowerCase().startsWith("es") ? "es" : "en";
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/listening/map`;
   const [map, setMap] = useState<(SignalListeningMapV1 & { reviewed?: boolean }) | null>(null);
   const [outside, setOutside] = useState(false);
@@ -137,6 +143,7 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   latestRefresh.current = refreshKey;
   useEffect(() => {
     const controller = new AbortController();
+    setAction(null); setReason("");
     setMap(null); setOpen(null); setSettled(false);
     refreshed.current = latestRefresh.current;
     // Read or failed, the page is told: it must not wait for a map that is not coming.
@@ -171,76 +178,128 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   const hidden = map.themes.reduce((sum, theme) => sum + theme.topics.filter(signalListeningHiddenTopicV1).length, 0);
   const leftOut = signalListeningLeftOutByPersonV1(map);
   const themes = map.themes.map(theme => ({ ...theme, topics: theme.topics.filter(topic => outside || !signalListeningHiddenTopicV1(topic)) })).filter(theme => theme.topics.length);
-  const send = (body: Record<string, unknown>, merged = false) => void edit.send(edit.pending ? undefined : body).then(result => {
-    if (!result) return;
-    if (merged) setOpen(null); else if (open) void readMentions(open).catch(() => undefined);
-    void readMap().catch(() => undefined);
-  });
+  const visible = themes.flatMap(theme => theme.topics);
+  const topic = visible.find(item => item.topic_key === open);
   const others = choices.filter(choice => choice.key !== open);
-  // Leaving a topic or a whole theme outside the subject, or bringing it back, is the same correction with the other value:
-  // it is undone the way it was done. The reason is sent only when one was written.
+  const reset = () => { setAction(null); setDestination(""); setReason(""); };
+  const select = (key: string | null) => {
+    if (key === open) return;
+    reset();
+    setOpen(key);
+    setMentions(null);
+  };
+  const send = (body?: Record<string, unknown>) => {
+    if (!map.can_edit || edit.busy || (edit.pending && body)) return;
+    void edit.send(body, "POST", (_, submitted) => {
+      reset();
+      if (submitted.operation === "merge_topics") setOpen(null);
+      else if (shown.current) void readMentions(shown.current).catch(() => undefined);
+      void readMap().catch(() => undefined);
+    });
+  };
   const scope = (target: { topic_key: string } | { theme_key: string }, isOutside: boolean) => send({
     operation: "topic_key" in target ? "set_topic_scope" : "set_theme_scope", ...target, outside: isOutside,
     ...(isOutside && reason.trim() ? { reason: reason.trim().slice(0, 400) } : {}) });
-
-  return <section className="signal-v2-card signal-v2-card--full signal-v2-listening" aria-label={t("title")} aria-busy={edit.busy}>
-    <header className="signal-v2-listening__head">
-      <div><h3>{t("title")}</h3><p>{t(reviewed ? "body" : "bodyUnreviewed", { themes: themes.filter(theme => theme.theme_key !== null).length, topics: themes.reduce((sum, theme) => sum + theme.topics.length, 0) })}
-        {/* What a person left outside stays in sight and in the count above, so the head says how many of them there are. */}
-        {leftOut ? ` ${t("leftOutByPerson", { count: leftOut })}` : ""}</p></div>
-      {hidden ? <label className="signal-v2-listening__toggle"><input type="checkbox" checked={outside} onChange={event => setOutside(event.target.checked)} />
-        {t("showOutside", { count: hidden })}</label> : null}
-    </header>
-    {map.can_edit ? <div className="signal-v2-listening__edit">
-      <p className="signal-v2-listening__note">{t("scopeHelp")}</p>
-      <label>{t("scopeReason")}<input maxLength={400} value={reason} placeholder={t("scopeReasonExample")} disabled={edit.busy}
-        onChange={event => setReason(event.target.value)} /></label>
-    </div> : null}
-    {themes.map(theme => <table key={theme.theme_key ?? "none"}>
-      <caption>{theme.name ? theme.name[language] : t("noTheme")}
-        {map.can_edit && theme.theme_key !== null && themeScope(theme.topics) ? <>{" "}<button type="button" disabled={edit.busy}
-          onClick={() => scope({ theme_key: theme.theme_key! }, themeScope(theme.topics) === "outside")}>
-          {t(themeScope(theme.topics) === "outside" ? "themeOutside" : "themeInside")}</button></> : null}</caption>
-      <thead><tr><th>{t("topic")}</th><th>{t("scope")}</th><th>{t("mentions")}</th>{map.can_edit ? <th>{t("rowScope")}</th> : null}</tr></thead>
-      <tbody>{theme.topics.flatMap(topic => [<tr key={topic.topic_key}>
-        <th scope="row" title={topic.definition[language]}>
-          {/* Anyone who can see the map can open a topic and read its mentions. Only who may edit gets the corrections. */}
-          <button type="button" className="signal-v2-listening__topic" aria-expanded={open === topic.topic_key}
-            onClick={() => setOpen(current => current === topic.topic_key ? null : topic.topic_key)}>{topic.name[language]}</button>
-          {topic.merged_from.length ? <small> · {t("mergedFrom", { count: topic.merged_from.length })}</small> : null}
-          {topic.out_of_subject ? <small title={topic.out_of_subject.reason ?? undefined}> · {t(topic.out_of_subject.by === "person" ? "outByPerson" : "outByLoop")}
-            {/* The reason a person wrote is read where the mark is, by who may correct the map: it used to show only on hover. */}
-            {map.can_edit && topic.out_of_subject.by === "person" && topic.out_of_subject.reason ? ` (${t("scopeWhy", { reason: topic.out_of_subject.reason })})` : ""}</small> : null}
-          {/* For the team only: the loop found that the topic's own members do not fit its definition. */}
-          {map.can_edit && topic.under_floor ? <small title={t("underFloorHelp", { yes: topic.under_floor.yes, judged: topic.under_floor.judged })}> · {t("underFloor")}</small> : null}</th>
-        <td>{t(`domain.${topic.domain}`)}</td>
-        <td>{topic.mentions.toLocaleString()}{topic.probable_mentions ? <small title={t("probableHelp")}> · {t("probable", { count: topic.probable_mentions.toLocaleString() })}</small> : null}</td>
-        {/* Leaving one topic out, or bringing it back, is done from its row: it used to be found only after opening the
-            topic. It is the same correction, with the reason written above, and it is undone with the same button. */}
-        {map.can_edit ? <td><button type="button" className="signal-v2-listening__row-scope" disabled={edit.busy}
-          title={t(topic.out_of_subject ? "topicInside" : "topicOutside")} onClick={() => scope({ topic_key: topic.topic_key }, !topic.out_of_subject)}>
-          {t(topic.out_of_subject ? "rowInside" : "rowOutside")}</button></td> : null}</tr>,
-      open === topic.topic_key ? <tr key={`${topic.topic_key}:edit`}><td colSpan={map.can_edit ? 4 : 3} className="signal-v2-listening__edit">
-        <p className="signal-v2-listening__note">{topic.definition[language]}</p>
-        {map.can_edit ? <><label>{t("destination")}<select value={destination} disabled={edit.busy} onChange={event => setDestination(event.target.value)}>
-          <option value="">{t("choose")}</option>{others.map(choice => <option key={choice.key} value={choice.key}>{choice.name}</option>)}</select></label>
-        <button type="button" disabled={edit.busy || !destination} onClick={() => send({ operation: "merge_topics", source_topic_key: topic.topic_key, target_topic_key: destination }, true)}>
-          {t("merge")}</button>{" "}
-        <button type="button" disabled={edit.busy} onClick={() => scope({ topic_key: topic.topic_key }, !topic.out_of_subject)}>
-          {t(topic.out_of_subject ? "topicInside" : "topicOutside")}</button></> : null}
-        {topic.out_of_subject?.reason ? <p className="signal-v2-listening__note">{t("scopeWhy", { reason: topic.out_of_subject.reason })}</p> : null}
-        {!mentions ? <p role="status">{t("loadingMentions")}</p> : mentions.mentions.length === 0 ? <p>{t("noMentions")}</p> : <ul>
-          {mentions.mentions.map(mention => <li key={mention.root_id}>
-            <span>{signalDisplayTextV1(mention.text)}</span>{" "}
-            {mention.url ? <a href={mention.url} target="_blank" rel="noreferrer noopener">{[mention.platform, mention.published_at?.slice(0, 10)].filter(Boolean).join(" · ") || t("source")}</a> : null}
-            {mention.by_person && map.can_edit ? <small> · {t("byPerson")}</small> : null}
-            {map.can_edit ? <>{" "}<button type="button" disabled={edit.busy} onClick={() => send({ operation: "remove_label", topic_key: topic.topic_key, root_id: mention.root_id })}>{t("remove")}</button>{" "}
-            <button type="button" disabled={edit.busy || !destination}
-              onClick={() => send({ operation: "move_label", root_id: mention.root_id, from_topic_key: topic.topic_key, to_topic_key: destination })}>{t("move")}</button></> : null}
-          </li>)}</ul>}
-        {mentions && mentions.total > mentions.mentions.length ? <p className="signal-v2-listening__note">{t("showing", { shown: mentions.mentions.length, total: mentions.total.toLocaleString() })}</p> : null}
-        {map.can_edit && edit.error ? <p role="alert">{t("editError")}</p> : null}
-      </td></tr> : null])}</tbody>
-    </table>)}
-  </section>;
+  const begin = (key: string) => { reset(); setAction(key); };
+  const confirm = (accept: () => void, needs: "reason" | "destination" | "none", restoring = false) => <UiStack gap={2}>
+    {needs === "reason" ? <UiField label={t("scopeReason")} hint={t("scopeHelp")} htmlFor={reasonId}>
+      <UiTextInput id={reasonId} maxLength={400} value={reason} disabled={edit.busy} onChange={setReason} />
+    </UiField> : needs === "destination" ? <UiField label={t("destination")} htmlFor={destinationId}>
+      <UiSelectOne id={destinationId} placeholder={t("choose")} value={destination} disabled={edit.busy}
+        onChange={setDestination} options={others.map(item => ({ value: item.key, label: item.name }))}
+        words={{ remove: name => choice("remove", { name }), custom: text => choice("custom", { text }), empty: choice("empty") }} />
+    </UiField> : null}
+    <UiChipRow>
+      {needs !== "destination" || others.some(item => item.key === destination)
+        ? <UiButton variant={needs === "destination" || restoring ? "primary" : "danger"} busy={edit.busy} onClick={accept}>{t("confirm")}</UiButton> : null}
+      <UiButton disabled={edit.busy} onClick={reset}>{t("cancel")}</UiButton>
+    </UiChipRow>
+  </UiStack>;
+  const failure = map.can_edit && edit.error ? <UiNotice tone="error">{t("editError")}
+    {edit.pending ? <UiButton onClick={() => send()} busy={edit.busy}>{t("retry")}</UiButton> : null}
+  </UiNotice> : null;
+  const summary = t(reviewed ? "body" : "bodyUnreviewed", {
+    themes: themes.filter(theme => theme.theme_key !== null).length, topics: visible.length
+  });
+  const showOutside = (value: boolean) => {
+    if (!value && topic && signalListeningHiddenTopicV1(topic)) select(null);
+    setOutside(value);
+  };
+  const panel = topic ? <UiPanel key={topic.topic_key} title={topic.name[language]} onClose={() => select(null)}
+    dirty={Boolean(reason.trim() || destination)}
+    actions={map.can_edit && !edit.pending && (!action || action === "merge" || action === "outside") ? <UiStack gap={2}>
+      {topic.out_of_subject
+        ? <UiButton variant="primary" disabled={edit.busy} onClick={() => scope({ topic_key: topic.topic_key }, false)}>{t("rowInside")}</UiButton>
+        : <>
+          {others.length && action !== "outside" ? <UiButton variant={action === "merge" ? "secondary" : "primary"} expanded={action === "merge"} disabled={edit.busy} onClick={() => action === "merge" ? reset() : begin("merge")}>{t("merge")}</UiButton> : null}
+          {action === "merge" ? confirm(() => send({ operation: "merge_topics", source_topic_key: topic.topic_key, target_topic_key: destination }), "destination")
+            : <UiButton variant="danger" expanded={action === "outside"} disabled={edit.busy} onClick={() => action === "outside" ? reset() : begin("outside")}>{t("topicOutside")}</UiButton>}
+          {action === "outside" ? confirm(() => scope({ topic_key: topic.topic_key }, true), "reason") : null}
+        </>}
+    </UiStack> : undefined}>
+    <UiStack>
+      {topic.definition[language]}
+      <UiProperties>
+        <UiProperty label={t("scope")}>{t(`domain.${topic.domain}`)}</UiProperty>
+        <UiProperty label={t("mentions")}>{topic.mentions.toLocaleString(locale)}</UiProperty>
+      </UiProperties>
+      {map.can_edit && topic.out_of_subject?.by === "person" && topic.out_of_subject.reason ?
+        <UiNotice>{t("scopeWhy", { reason: topic.out_of_subject.reason })}</UiNotice> : null}
+      {map.can_edit && topic.under_floor ? <UiTag evidence={t("underFloorHelp", { yes: topic.under_floor.yes,
+        judged: topic.under_floor.judged })}>{t("underFloor")}</UiTag> : null}
+      {topic.probable_mentions ? <UiTag evidence={t("probableHelp")}>{t("probable", { count: topic.probable_mentions.toLocaleString(locale) })}</UiTag> : null}
+      {failure}
+      <UiSection title={t("mentions")}>
+        {!mentions ? <UiSkeleton label={t("loadingMentions")} /> : !mentions.mentions.length ? <UiEmpty>{t("noMentions")}</UiEmpty>
+          : mentions.mentions.map(mention => <UiQuote key={mention.root_id} href={mention.url}
+            platform={mention.platform ? signalPlatformNameV1(mention.platform) : null}
+            date={mention.published_at ? signalPublishedDayV1(mention.published_at, locale) : null} source={t("source")}
+            actions={map.can_edit && !edit.pending ? <UiStack gap={2}>
+              {mention.by_person ? <UiTag>{t("byPerson")}</UiTag> : null}
+              <UiChipRow>
+                {others.length ? <UiButton variant="quiet" disabled={edit.busy} onClick={() => begin(`move:${mention.root_id}`)}>{t("move")}</UiButton> : null}
+                <UiButton variant="danger" disabled={edit.busy} onClick={() => begin(`remove:${mention.root_id}`)}>{t("remove")}</UiButton>
+              </UiChipRow>
+              {action === `move:${mention.root_id}` ? confirm(() => send({ operation: "move_label", root_id: mention.root_id,
+                from_topic_key: topic.topic_key, to_topic_key: destination }), "destination") : null}
+              {action === `remove:${mention.root_id}` ? confirm(() => send({ operation: "remove_label", topic_key: topic.topic_key, root_id: mention.root_id }), "none") : null}
+            </UiStack> : undefined}>{signalDisplayTextV1(mention.text)}</UiQuote>)}
+        {mentions && mentions.total > mentions.mentions.length ?
+          <UiNotice>{t("showing", { shown: mentions.mentions.length, total: mentions.total.toLocaleString(locale) })}</UiNotice> : null}
+      </UiSection>
+    </UiStack>
+  </UiPanel> : null;
+  return <UiIndex busy={edit.busy} panel={panel}
+    header={<UiPageHeader title={t("title")} context={summary + (leftOut ? ` · ${t("leftOutByPerson", { count: leftOut })}` : "")} />}
+    filters={hidden ? <UiFilterBar count={t("results", { count: visible.length })}
+      filters={[{ label: t("showOutside", { count: hidden }), active: outside, onChange: showOutside }]} onClear={() => showOutside(false)} /> : null}>
+    <UiSheet label={t("title")}>
+      {!panel ? failure : null}
+      {!themes.length ? <UiSection><UiEmpty>{t("results", { count: 0 })}</UiEmpty></UiSection> : null}
+      {themes.map(theme => {
+        const key = theme.theme_key;
+        const direction = themeScope(theme.topics);
+        const name = theme.name ? theme.name[language] : t("noTheme");
+        return <UiSection key={key ?? "none"}>
+          <UiGroup title={name} counts={t("counts", { count: theme.topics.length,
+            total: theme.topics.reduce((sum, item) => sum + item.mentions, 0) })}
+            actions={map.can_edit && !edit.pending && key && direction ? <UiStack gap={2}>
+              <UiButton variant={direction === "outside" ? "danger" : "secondary"} disabled={edit.busy}
+                onClick={() => { select(null); begin(`group:${key}`); }}>{t(direction === "outside" ? "themeOutside" : "themeInside")}</UiButton>
+              {action === `group:${key}` ? confirm(() => scope({ theme_key: key }, direction === "outside"), direction === "outside" ? "reason" : "none", direction === "inside") : null}
+            </UiStack> : undefined}>
+            <UiTable label={name} columns={[{ label: t("topic") }, { label: t("scope") }, { label: t("mentions"), numeric: true }]}
+              rows={theme.topics.map(item => ({
+                key: item.topic_key, selected: open === item.topic_key, onOpen: () => select(item.topic_key),
+                tags: <>
+                  {item.merged_from.length ? <UiTag>{t("mergedFrom", { count: item.merged_from.length })}</UiTag> : null}
+                  {item.out_of_subject ? <><UiTag>{t("outside")}</UiTag><UiTag>{t(item.out_of_subject.by === "person" ? "person" : "automatic")}</UiTag></> : null}
+                </>,
+                cells: [item.name[language], t(`domain.${item.domain}`), item.mentions.toLocaleString(locale)]
+              }))} />
+          </UiGroup>
+        </UiSection>;
+      })}
+    </UiSheet>
+  </UiIndex>;
 }
