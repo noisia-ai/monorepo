@@ -147,7 +147,16 @@ for (const locale of ["en-US", "es-MX"]) {
       await click(header?.querySelector("button"));
       assert.equal(header?.getAttribute("aria-sort"), "descending");
       assert.equal(page.element.querySelectorAll(".ui-table__label").length, 2);
-      const opener = page.element.querySelector<HTMLButtonElement>(".ui-index .ui-list button")!;
+      const group = page.element.querySelector(".ui-index .ui-group__head")!;
+      await click(group.querySelector("button"));
+      assert.ok(page.element.querySelector(".ui-index .ui-group > [hidden]"));
+      await click(group.querySelector("button"));
+      await click(group.querySelector(".ui-button"));
+      assert.equal(group.getAttribute("data-selected"), "true");
+      await click(page.element.querySelector(".ui-index .ui-list button"));
+      assert.ok(page.element.querySelector(".ui-panel--detail"));
+      assert.equal(browser.location.search, "?example=one");
+      const opener = page.element.querySelector<HTMLButtonElement>(".ui-index + .ui-button")!;
       opener.focus();
       await click(opener);
       const panel = page.element.querySelector("dialog[open]")!;
@@ -161,14 +170,11 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.ok(page.element.querySelector(".ui-filters .ui-chip"));
       await click(page.element.querySelector(".ui-filters .ui-chip__remove"));
       assert.equal(page.element.querySelector(".ui-filters .ui-chip"), null);
-      const more = page.element.querySelector(".ui-group__head > button:last-child");
-      assert.equal(more?.getAttribute("aria-expanded"), "false");
-      assert.ok(more?.querySelector("svg"));
-      await click(more);
-      assert.equal(more?.getAttribute("aria-expanded"), "true");
-      assert.ok(page.element.querySelector(".ui-group__menu .ui-button--danger"));
-      await click(page.element.querySelector(".ui-group__head > button"));
-      assert.ok(page.element.querySelector(".ui-group > [hidden]"));
+      const single = page.element.querySelector(".ui-filters ~ .ui-group")!;
+      assert.equal(single.querySelectorAll(".ui-group__head button").length, 1, "one action cannot create a menu");
+      assert.ok(single.querySelector(".ui-group__menu .ui-button--danger"));
+      await click(single.querySelector(".ui-group__head > button"));
+      assert.ok(single.querySelector("[hidden]"));
       // What is to be chosen: four questions, two options each, the first marked as recommended.
       const choices = [...page.element.querySelectorAll(".ui-doc__choice")];
       assert.equal(choices.length, 4);

@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { UiButton } from "./UiButton";
+import { UiButton, UiIconButton } from "./UiButton";
 import { UiChip } from "./UiChoice";
 import { UiSwitch } from "./UiField";
 import { UiPanel } from "./UiIndex";
@@ -43,21 +43,24 @@ export function UiFilterBar({ filters, count, applying, onClear }: {
   </div>;
 }
 
-/** A disclosure for a whole group. All object detail belongs in the index panel. */
-export function UiGroup({ title, counts, children, actions, collapsed = false }: {
+/** Selecting a group is separate from expanding it. A single action needs no menu. */
+export function UiGroup({ title, counts, children, actions, collapsed = false, onSelect, selected, expanded, onExpand }: {
   title: string; counts?: string; children: ReactNode; actions?: ReactNode; collapsed?: boolean;
+  onSelect?: () => void; selected?: boolean; expanded?: boolean; onExpand?: (open: boolean) => void;
 }) {
-  const [shown, setShown] = useState(!collapsed);
-  const [menu, setMenu] = useState(false);
+  const [local, setLocal] = useState(!collapsed);
+  const shown = expanded ?? local;
+  const toggle = () => { setLocal(!shown); onExpand?.(!shown); };
   const t = useTranslations("UiSystem.panel");
   return <div className="ui-group">
-    <div className="ui-group__head">
-      <UiButton variant="quiet" expanded={shown} onClick={() => { setShown(!shown); setMenu(false); }}>
-        {title}{counts ? <span className="ui-section__description">{counts}</span> : null}
+    <div className="ui-group__head" data-selected={selected} data-open={shown}>
+      {onSelect ? <UiIconButton icon="chevron-down" label={t(shown ? "collapse" : "expand", { name: title })}
+        expanded={shown} onClick={toggle} /> : null}
+      <UiButton variant="quiet" icon={onSelect ? undefined : "chevron-down"} expanded={onSelect ? undefined : shown}
+        onClick={onSelect ?? toggle}>
+        <span>{title}{counts ? <span className="ui-section__description">{counts}</span> : null}</span>
       </UiButton>
-      {actions ? <UiButton variant="secondary" iconAfter="chevron-down" expanded={menu} onClick={() => setMenu(!menu)}>{t("more")}</UiButton> : null}
     </div>
-    {menu && actions ? <div className="ui-group__menu">{actions}</div> : null}
-    <div hidden={!shown}>{children}</div>
+    <div hidden={!shown}>{actions ? <div className="ui-group__menu">{actions}</div> : null}{children}</div>
   </div>;
 }

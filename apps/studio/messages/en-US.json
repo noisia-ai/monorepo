@@ -6373,7 +6373,7 @@
       "custom": "Use “{text}”",
       "empty": "Nothing matches"
     },
-    "panel": {"close": "Close", "unsaved": "Discard unsaved changes?", "keep": "Keep editing", "discard": "Discard", "view": "View post", "more": "More", "filters": "Filters", "clear": "Clear filters"},
+    "panel": {"back": "Back", "expand": "Expand {name}", "collapse": "Collapse {name}", "topics": "Topic map", "summary": "1 group · 2 topics", "group": "Shopping experience", "one": "Delivery times", "two": "Product selection", "copy": "Timely delivery makes a difference when choosing.", "outside": "Outside the category · 1", "edit": "Edit group", "close": "Close", "unsaved": "Discard unsaved changes?", "keep": "Keep editing", "discard": "Discard", "view": "View post", "more": "More", "filters": "Filters", "clear": "Clear filters"},
     "pieces": {
       "filters": {"name": "Filters and groups", "use": "Filter now or fold a group.", "empty": "Other sources", "loading": "Filtering", "label": "Sources", "detail": "Two results", "other": "One result"},
       "index": {"name": "Index and details", "use": "Keep the list in place while reading a detail.", "empty": "Open detail", "loading": "Unsaved changes", "label": "Reading", "detail": "Two results", "other": "Edit"},

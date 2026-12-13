@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { wideIndex } from "./useUiIndexSelection";
+import { useLayoutEffect, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { UiButton, UiIconButton } from "./UiButton";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
@@ -16,14 +17,60 @@ export function UiPageHeader({ title, context, action }: { title: string; contex
 export function UiIndex({ header, filters, children, panel, busy }: {
   header: ReactNode; filters?: ReactNode; children: ReactNode; panel?: ReactNode; busy?: boolean;
 }) {
-  return <div className="ui-index ui-scope" aria-busy={busy}>
+  const root = useRef<HTMLDivElement>(null);
+  const saved = useRef<{ node: HTMLElement; y: number }[]>([]);
+  const opener = useRef<HTMLElement | null>(null);
+  const remember = () => {
+    if (panel || window.matchMedia(wideIndex).matches) return;
+    saved.current = [];
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    for (let node: HTMLElement | null = root.current; node; node = node.parentElement)
+      if (node.scrollTop) saved.current.push({ node, y: node.scrollTop });
+  };
+  const showing = Boolean(panel);
+  useLayoutEffect(() => {
+    if (!showing && (opener.current || saved.current.length)) {
+      const positions = saved.current;
+      const restore = () => { for (const { node, y } of positions) node.scrollTop = y; };
+      opener.current?.focus({ preventScroll: true });
+      opener.current = null;
+      saved.current = [];
+      restore();
+      const frame = window.requestAnimationFrame(restore);
+      return () => window.cancelAnimationFrame(frame);
+    }
+  }, [showing]);
+  return <div ref={root} className="ui-index ui-scope" aria-busy={busy} onClickCapture={remember}>
     {header}{filters}
     <div className="ui-index__body"><div className="ui-index__list">{children}</div>{panel}</div>
   </div>;
 }
 
-/** The same live form is a modal bottom sheet on a phone and a nonmodal column on wide screens. */
-export function UiPanel({ title, children, actions, onClose, dirty = false }: {
+type Panel = { title: string; children: ReactNode; actions?: ReactNode };
+
+export function UiPanel(props: Panel & ({ onBack: () => void } | { onClose: () => void; dirty?: boolean })) {
+  return "onBack" in props ? <Detail {...props} /> : <Overlay {...props} />;
+}
+
+function Detail({ title, children, actions, onBack }: Panel & { onBack: () => void }) {
+  const id = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const t = useTranslations("UiSystem.panel");
+  useLayoutEffect(() => {
+    if (window.matchMedia(wideIndex).matches) return;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.closest(".ui-panel")?.scrollIntoView?.({ block: "start", behavior: "instant" });
+  }, []);
+  return <section className="ui-panel ui-panel--detail" aria-labelledby={id}>
+    <header><UiButton variant="quiet" icon="arrow-right" onClick={onBack}>{t("back")}</UiButton>
+      <h3 tabIndex={-1} ref={heading} id={id}>{title}</h3></header>
+    <div className="ui-panel__body">{children}</div>
+    {actions ? <footer>{actions}</footer> : null}
+  </section>;
+}
+
+/** A temporary dialog for filters and dismissible forms. */
+function Overlay({ title, children, actions, onClose, dirty = false }: {
   title: string; children: ReactNode; actions?: ReactNode; onClose: () => void; dirty?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -38,7 +85,7 @@ export function UiPanel({ title, children, actions, onClose, dirty = false }: {
     const display = () => {
       if (node.open) node.close();
       if (wide.matches) node.show(); else node.showModal();
-      node.querySelector("button")?.focus({ preventScroll: true });
+      node.focus({ preventScroll: true });
     };
     display();
     wide.addEventListener("change", display);

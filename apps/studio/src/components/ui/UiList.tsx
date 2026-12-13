@@ -5,18 +5,18 @@ import { UiButton } from "./UiButton";
 
 type Item = {
   id: string; title: string; description?: string; trailing?: ReactNode; disabled?: boolean;
-  expanded?: boolean; onToggle?: () => void;
+  tag?: ReactNode; expanded?: boolean; onToggle?: () => void;
 };
 
 function Row({ item }: { item: Item }) {
   const expanded = item.expanded;
-  const label = <><span className="ui-list__copy">{item.title}
+  const label = <><span className="ui-list__copy">{item.title}{item.tag}
     {item.description ? <span className="ui-section__description">{item.description}</span> : null}
-  </span>{item.trailing}</>;
+  </span>{item.trailing ? <span className="ui-list__value">{item.trailing}</span> : null}</>;
   return <li className="ui-list__row">
     {item.onToggle ? <UiButton variant="quiet" disabled={item.disabled} expanded={expanded}
       onClick={item.onToggle}
-      iconAfter="arrow-right">{label}</UiButton> : label}
+      iconAfter={item.trailing ? undefined : "arrow-right"}>{label}</UiButton> : label}
   </li>;
 }
 

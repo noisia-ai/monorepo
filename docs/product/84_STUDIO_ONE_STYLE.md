@@ -151,7 +151,7 @@ Cada pieza se construye una vez. Entre paréntesis, su nombre propuesto. «Ancho
 
 - **Anatomía:** título · cerrar · contenido con desplazamiento propio · pie con las acciones.
 - **Estados:** cerrado; abierto; con cambios sin guardar (pregunta antes de cerrar).
-- **Densidad:** ancho, panel a la derecha de 420 px para ver detalle sin perder la lista, o ventana centrada de 560 px para una decisión. Celular, **hoja inferior** que sube desde abajo y ocupa hasta el 90 % del alto, con el pie fijo.
+- **Densidad:** el detalle sigue la sección 5.1. Una ventana temporal para decidir o filtrar puede usar una hoja inferior en celular.
 - **Sí:** el foco entra al abrir y vuelve a donde estaba al cerrar; Escape cierra. **No:** panel sobre panel, formulario largo en una ventana.
 - **Parte de:** `UiSheet` (radio flotante de 24 px y sombra flotante).
 
@@ -171,28 +171,11 @@ Tener las piezas no basta: una pantalla armada con las piezas correctas puede se
 
 ### 5.1 El índice con panel de detalle
 
-Es el patrón de toda pantalla que lista objetos y deja actuar sobre ellos: temas y tópicos, menciones, estudios, encargos, fuentes.
+En escritorio se lee de izquierda a derecha. El título, los filtros y la lista comparten borde inicial. Con resultados se elige al cargar el primer objeto disponible o la selección válida de la URL. El detalle siempre ocupa la derecha, sin botón de cierre. Cambiar de fila sustituye el detalle, mantiene la lista y actualiza la URL. El detalle tiene su propio desplazamiento.
 
-```
-Pantalla ancha                                         Celular
-┌──────────────────────────────────────────────┐      ┌──────────────────┐
-│ Encabezado de página              [Acción]   │      │ Encabezado       │
-│ Barra de filtros                  124 result.│      │ [Filtros · 2]    │
-├───────────────────────────┬──────────────────┤      ├──────────────────┤
-│ Hoja con la tabla o lista │ Panel de detalle │      │ Lista de fichas  │
-│  fila                     │  título · cerrar │      │  ficha           │
-│  fila seleccionada  ────► │  qué es          │      │  ficha  ──► abre │
-│  fila                     │  sus datos       │      │  ficha     hoja  │
-│                           │  sus citas       │      ├──────────────────┤
-│ Paginación                │  pie: acciones   │      │ Hoja inferior    │
-└───────────────────────────┴──────────────────┘      │  detalle y pie   │
-                                                      └──────────────────┘
-```
+En celular primero se ve la lista. Al elegir se abre una página de detalle con Atrás, contenido y acciones al final del flujo. Atrás y el historial del navegador recuperan la lista en la posición que tenía. Una URL de detalle también permite volver a la lista. Una ventana temporal de edición conserva su protección de cambios pendientes.
 
-- **Tocar una fila abre su detalle en el panel**, a la derecha (420 px). La lista no se mueve ni se empuja: la fila queda marcada como seleccionada. En celular el detalle es una hoja inferior.
-- **El detalle nunca se derrama bajo la fila.** Una fila que se expande en la tabla rompe las columnas, mezcla lectura con edición y no existe en celular.
-- La pantalla tiene **un solo lugar donde se actúa sobre un objeto**: su panel. La fila sólo lo abre y, como mucho, ofrece una acción (5.2).
-- Sin objeto elegido el panel no se dibuja: la hoja de la lista ocupa su ancho máximo (5.4).
+El resaltado cubre el renglón entero. Al tocar y al mover el foco desde la aplicación no se dibuja contorno. Con teclado el foco sigue visible.
 
 ### 5.2 Jerarquía de acciones
 
@@ -217,65 +200,17 @@ Pantalla ancha                                         Celular
 
 ### 5.4 Ancho de la hoja y columnas
 
-- La hoja de trabajo tiene **ancho máximo de 1120 px**, centrada. Con el panel abierto, la lista cede ancho; no se desplaza en horizontal.
-- Un campo nunca mide más de **480 px**; un texto de lectura, no más de 62 caracteres por línea. Un campo de 700 px para un motivo de cinco palabras es un defecto.
-- **Columnas proporcionadas al dato:** el nombre toma lo que sobra; una cifra mide lo que su número más ancho y va pegada a la columna anterior, no al borde opuesto de la pantalla; un estado mide lo que su etiqueta.
-- **En una tabla, un nombre es texto.** Ni píldora ni fondo: eso lo lee cualquiera como botón o como valor elegido. El peso medio basta para distinguirlo.
-- **Un estado y su origen son dos etiquetas**, cada una con su pieza: «Fuera del tema» (`UiTag`) y «Persona» (la etiqueta de origen). Nunca una frase dentro de una etiqueta.
+`UiIndex` ocupa el ancho disponible desde el inicio. La lista usa el valor `layout.detail` de 420 px y cede hasta el 44 % del espacio si hace falta. El panel crece. Un campo llega hasta 480 px y un párrafo de lectura hasta 62 caracteres. En ambos anchos el nombre puede envolver y la cifra se alinea a la derecha en su misma fila.
 
 ### 5.5 Encabezado de grupo
 
-Cuando una tabla se agrupa (tópicos por tema, menciones por fuente):
+El nombre lleva mayor peso y tamaño que las filas. El chevrón izquierdo pliega o despliega. El nombre selecciona el grupo cuando tiene detalle. El fondo opaco y la línea inferior separan las filas al desplazar en celular. El resaltado ocupa todo el ancho con las mismas esquinas que las filas. Una sola acción nunca forma un menú. La acción colectiva se ofrece en el pie del detalle.
 
-```
-Experiencia            2 tópicos · 24 menciones                    [⋯]
-────────────────────────────────────────────────────────────────────────
-```
+### 5.6 Ejemplo trabajado. Mapa de tópicos
 
-- Nombre del grupo en peso medio · sus cuentas en gris · a la derecha, un menú «Más» con las acciones sobre el grupo entero.
-- **Una acción sobre todo el grupo no es un botón junto al nombre**: es poco frecuente y de mucho efecto, y va en el menú, con su confirmación (5.3).
-- El grupo se pliega tocando su encabezado. En celular el encabezado queda fijo al desplazar sus filas.
+El resumen cuenta grupos y tópicos. Al entrar en escritorio se elige el primer tópico del primer grupo. Cada fila muestra nombre y menciones. Se omite Relación. Sólo un tópico cercano lleva la etiqueta «Cercano a la categoría» y la explicación en su detalle. Al final siempre aparecen plegados «Fuera de la categoría» para decisiones automáticas y «Dejados fuera» para decisiones de personas, con opción de regresar para quien puede editar.
 
-### 5.6 Ejemplo trabajado: el Mapa de temas
-
-```
-Mapa de temas                                                    
-1 tema · 2 tópicos · revisado tras la última clasificación
-
-[Relación: De la categoría ×]  [+ Fuera del tema]                2 tópicos
-┌─────────────────────────────────────────────┬────────────────────────────┐
-│ Experiencia   2 tópicos · 24 menciones  [⋯] │ Opciones de compra      ✕  │
-│ ─────────────────────────────────────────── │ Qué facilita comparar dos  │
-│ Tópico              Relación      Menciones │ opciones antes de elegir.  │
-│ Opciones de compra  De la categ.         12 │                            │
-│ Facilidad de uso    De la categ.         12 │ Relación   De la categoría │
-│   [Fuera del tema] [Persona]                │ Menciones  12              │
-│                                             │                            │
-│                                             │ Menciones                  │
-│                                             │ ┌────────────────────────┐ │
-│                                             │ │ «Texto de la mención»  │ │
-│                                             │ │ ◎ Web · 10 dic · Ver   │ │
-│                                             │ └────────────────────────┘ │
-│                                             │ ────────────────────────── │
-│                                             │ [Fusionar con otro…]       │
-│                                             │ [Dejar fuera del tema]     │
-└─────────────────────────────────────────────┴────────────────────────────┘
-```
-
-Qué cambia respecto de la primera migración, punto por punto:
-
-1. **Patrón:** índice con panel (5.1). El detalle del tópico deja de derramarse bajo la fila.
-2. **Motivo:** el campo global «Motivo al dejar fuera» desaparece. Al tocar «Dejar fuera del tema», bajo el botón se abre «Motivo (opcional)» con «Confirmar» y «Cancelar» (5.3).
-3. **Acciones:** de siete botones iguales a dos en el pie del panel. «Dejar fuera del tema» va separado y como acción que quita. En un tópico que ya está fuera, la única acción es «Regresar al tema». «Dejar todo el tema fuera» pasa al menú del grupo. Ninguna se repite (5.2).
-4. **Fusionar y mover:** «Fusionar con otro…» abre ahí mismo la lista de tópicos (`UiSelectOne`) y su «Confirmar». Mover o quitar una mención es una acción de esa mención, en su cita, no un botón suelto del tópico.
-5. **Nombre del tópico:** texto, sin píldora (5.4).
-6. **Etiquetas:** «Fuera del tema» y «Persona», dos piezas (5.4).
-7. **Mención:** la pieza de cita, con el logo de su plataforma, la fecha y «Ver».
-8. **Filtro:** «Mostrar tópicos fuera de la categoría» deja de ser un interruptor suelto y es un filtro de la barra.
-9. **Explicación:** el párrafo sobre lo que hace «dejar fuera» se reduce a una línea junto a esa acción.
-10. **Ancho y grupo:** hoja con ancho máximo, cifras junto a su columna, y encabezado de grupo con sus cuentas (5.4 y 5.5).
-
-En celular: la lista de tópicos como fichas (nombre, relación, menciones y etiquetas); tocar una abre la hoja inferior con el mismo contenido del panel y su pie fijo.
+El detalle muestra menciones, parte del mapa, red principal, evolución, redes, descripción sin claves técnicas y citas. Las menciones probables se explican sólo al equipo y se excluyen de las cifras. El grupo permite abrir sus tópicos y dejar fuera el conjunto con motivo opcional. La acción principal del tópico es fusionarlo. Lo que se quita se confirma donde se pidió.
 
 ### 5.7 Antes de dar por buena una pantalla
 
@@ -290,7 +225,9 @@ En celular: la lista de tópicos como fichas (nombre, relación, menciones y eti
 
 1. Las piezas nuevas que necesita, cada una en su propio cambio pequeño: pieza, estilos en `ui.css`, dibujo en `/studio/ui` con todos sus estados, palabras en inglés y español, y prueba montada.
 2. La pantalla, sólo con piezas. Se borran sus reglas de las hojas anteriores y se baja la lista congelada (`UI_SYSTEM_FREEZE=1`, sólo para bajar números).
-3. Revisión a 390 px y a 1280 px, con el teclado abierto donde haya campos, y contra las preguntas de 5.7. Una pantalla que usa las piezas pero no sigue un patrón de la sección 5 no está migrada. Lo que el cliente ve sigue la regla de datos: sólo la conversación recolectada y los resultados visibles.
+3. Usar la pantalla en navegador real a 1440 y 390 px con ratón y toque. Cargar, pasar el cursor, elegir y cambiar, plegar, desplegar, abrir y cerrar, ir y volver, llegar al final y probar cada acción hasta su confirmación. Revisar el teclado cuando haya campos.
+4. Dejar una captura por estado en `CAPTURAS.md` y en el PR. Comparar con el encabezado de la página, la letra y los espacios del sistema.
+5. Contestar 5.7 en el PR y decir si hay contenido centrado o desalineado, resaltados o bordes indebidos, menús de una opción, texto técnico o superposiciones al desplazar. Explicitar qué no se probó. Comprobar la proyección del cliente en los datos y en pantalla.
 
 ## Lo que falta decidir
 

@@ -79,7 +79,7 @@ test("who may edit the map leaves one topic out, or brings it back, from its pan
   assert.equal(sent[1]!.topic_key, "outside");
   assert.equal(sent[1]!.outside, false);
   await click(close);
-  await click(".ui-group__head button", "Más");
+  assert.doesNotMatch(element.querySelector(".ui-group__head")!.textContent!, /Más/u);
   await click(".ui-group__menu button", "Dejar todo el tema fuera");
   assert.ok(element.querySelector(".ui-group__menu input"));
   await click(".ui-group__menu button", "Cancelar");
