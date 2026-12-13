@@ -1,0 +1,225 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "noisia",
+  "homepage": "http://127.0.0.1:4178",
+  "items": [
+    {
+      "name": "foundation",
+      "type": "registry:block",
+      "title": "Tema, iconos y primitivas de Base UI",
+      "description": "Tema, iconos y primitivas de Base UI · Studio",
+      "dependencies": [
+        "@phosphor-icons/react@^2.1.10",
+        "@icons-pack/react-simple-icons@13.13.0",
+        "@base-ui/react@^1.9.0",
+        "clsx@^2.1.1",
+        "class-variance-authority@^0.7.1",
+        "tailwind-merge@^3.7.3",
+        "next-intl@^4.12.0"
+      ],
+      "registryDependencies": [],
+      "files": [
+        {
+          "path": "src/components/ui/Icon.tsx",
+          "target": "src/components/ui/Icon.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/SignalSourceIcon.tsx",
+          "target": "src/components/ui/SignalSourceIcon.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiIcon.tsx",
+          "target": "src/components/ui/UiIcon.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/primitives/button.tsx",
+          "target": "src/components/ui/primitives/button.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/primitives/inputs.tsx",
+          "target": "src/components/ui/primitives/inputs.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/primitives/surfaces.tsx",
+          "target": "src/components/ui/primitives/surfaces.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/tokens.css",
+          "target": "src/components/ui/tokens.css",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/ui.css",
+          "target": "src/components/ui/ui.css",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/lib/utils.ts",
+          "target": "src/lib/utils.ts",
+          "type": "registry:file"
+        }
+      ]
+    },
+    {
+      "name": "charts",
+      "type": "registry:block",
+      "title": "Gráficas de ECharts",
+      "description": "Gráficas de ECharts · Studio",
+      "dependencies": [
+        "echarts@^6.1.0"
+      ],
+      "registryDependencies": [
+        "@noisia/foundation"
+      ],
+      "files": [
+        {
+          "path": "src/components/ui/UiChart.tsx",
+          "target": "src/components/ui/UiChart.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/chart-runtime.ts",
+          "target": "src/components/ui/chart-runtime.ts",
+          "type": "registry:file"
+        }
+      ]
+    },
+    {
+      "name": "studio",
+      "type": "registry:block",
+      "title": "Controles, calendario, movimiento y galería",
+      "description": "Controles, calendario, movimiento y galería · Studio",
+      "dependencies": [
+        "react-day-picker@^9.14.0",
+        "date-fns@^4.4.0",
+        "@tanstack/react-table@^8.21.3"
+      ],
+      "registryDependencies": [
+        "@noisia/charts"
+      ],
+      "files": [
+        {
+          "path": "src/components/ui/ChartGallery.tsx",
+          "target": "src/components/ui/ChartGallery.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/StatusPill.tsx",
+          "target": "src/components/ui/StatusPill.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiButton.tsx",
+          "target": "src/components/ui/UiButton.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiChartFrame.tsx",
+          "target": "src/components/ui/UiChartFrame.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiChoice.tsx",
+          "target": "src/components/ui/UiChoice.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiControls.tsx",
+          "target": "src/components/ui/UiControls.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiEmpty.tsx",
+          "target": "src/components/ui/UiEmpty.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiFeedback.tsx",
+          "target": "src/components/ui/UiFeedback.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiField.tsx",
+          "target": "src/components/ui/UiField.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiFilterBar.tsx",
+          "target": "src/components/ui/UiFilterBar.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiGallery.tsx",
+          "target": "src/components/ui/UiGallery.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiIndex.tsx",
+          "target": "src/components/ui/UiIndex.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiList.tsx",
+          "target": "src/components/ui/UiList.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiMetric.tsx",
+          "target": "src/components/ui/UiMetric.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiMotion.tsx",
+          "target": "src/components/ui/UiMotion.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiPeriod.tsx",
+          "target": "src/components/ui/UiPeriod.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiQuote.tsx",
+          "target": "src/components/ui/UiQuote.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiSheet.tsx",
+          "target": "src/components/ui/UiSheet.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiTable.tsx",
+          "target": "src/components/ui/UiTable.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiTabs.tsx",
+          "target": "src/components/ui/UiTabs.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiTag.tsx",
+          "target": "src/components/ui/UiTag.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/index.ts",
+          "target": "src/components/ui/index.ts",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/useUiIndexSelection.ts",
+          "target": "src/components/ui/useUiIndexSelection.ts",
+          "type": "registry:file"
+        }
+      ]
+    }
+  ]
+}

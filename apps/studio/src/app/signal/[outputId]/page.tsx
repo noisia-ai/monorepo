@@ -24,7 +24,7 @@ import {
 } from "@/components/signal/SignalReportShell";
 import { SignalTriggerExplorer } from "@/components/signal/SignalTriggerExplorer";
 import { Icon } from "@/components/ui/Icon";
-import { SourceIcon } from "@/components/ui/SourceIcon";
+import { SignalSourceIcon } from "@/components/ui/SignalSourceIcon";
 import { requirePortalUser } from "@/lib/auth/guards";
 import { redirectLegacySignalWorkspace } from "@/lib/navigation/legacy-redirects";
 import { canManageCorpus } from "@/lib/auth/roles";
@@ -1052,7 +1052,7 @@ function KnowledgeImpactPanel({
             <div className="knowledge-source-logo-row" aria-label="Sources used by the analysis">
               {visibleSourceTypes.map((source) => (
                 <span className="knowledge-source-logo" key={source.value} title={source.label}>
-                  <SourceIcon value={source.value} />
+                  <SignalSourceIcon platform={source.value} />
                 </span>
               ))}
               {sourceOverflow > 0 ? <span className="knowledge-source-more">+{sourceOverflow} more</span> : null}

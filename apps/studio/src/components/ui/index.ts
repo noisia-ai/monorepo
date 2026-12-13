@@ -3,7 +3,8 @@
  * Every piece exported here is drawn on the system's page (/studio/ui): a test fails otherwise.
  */
 export { UiMetric, UiMetrics } from "./UiMetric";
-export { UiChartFrame, UiTrend, UiNetworkBars, type ChartState } from "./UiChartFrame";
+export { UiChart } from "./UiChart";
+export { UiChartFrame, UiNetworkBars, type ChartState } from "./UiChartFrame";
 export { UiButton, UiIconButton, UiLinkButton } from "./UiButton";
 export { UiChip, UiSelectMany, UiSelectOne, type UiChoiceWords, type UiOption } from "./UiChoice";
 export { UiAnswers, UiMessage, UiNotice, UiStep, type UiStepState } from "./UiFeedback";

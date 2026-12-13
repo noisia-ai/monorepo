@@ -1,39 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import * as echarts from "echarts/core";
+import type * as echarts from "echarts/core";
 import type { EChartsCoreOption } from "echarts/core";
-import {
-  BarChart,
-  GraphChart,
-  LineChart,
-  PieChart,
-  ScatterChart
-} from "echarts/charts";
-import {
-  AriaComponent,
-  DatasetComponent,
-  GraphicComponent,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent
-} from "echarts/components";
-import { CanvasRenderer } from "echarts/renderers";
-
-echarts.use([
-  AriaComponent,
-  BarChart,
-  CanvasRenderer,
-  DatasetComponent,
-  GraphicComponent,
-  GraphChart,
-  GridComponent,
-  LegendComponent,
-  LineChart,
-  PieChart,
-  ScatterChart,
-  TooltipComponent
-]);
+import { init } from "../ui/chart-runtime";
 
 export function SignalEChartRuntime({
   ariaLabel,
@@ -88,7 +58,7 @@ export function SignalEChartRuntime({
     const element = elementRef.current;
     if (!element || !shouldRender) return;
 
-    const chart = echarts.init(element, undefined, {
+    const chart = init(element, undefined, {
       renderer: "canvas",
       // Deferred animated charts must repaint fully without requiring a resize.
       useDirtyRect: false

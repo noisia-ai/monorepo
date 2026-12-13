@@ -14,9 +14,34 @@ export function tokensCss(tokens) {
     if (group.startsWith("$") || group === "touch" || group === "breakpoint" || group === "wide") continue;
     for (const [name, value] of Object.entries(values)) lines.push(`  --ui-${group}-${name}: ${value};`);
   }
+  const colors = {
+    background: "canvas", foreground: "ink", card: "canvas", "card-foreground": "ink",
+    popover: "canvas", "popover-foreground": "ink", primary: "ink", "primary-foreground": "inverse",
+    secondary: "work", "secondary-foreground": "text", muted: "work", "muted-foreground": "muted",
+    accent: "teal-soft", "accent-foreground": "teal-text", destructive: "danger", border: "line",
+    input: "line-strong", ring: "teal", selected: "fill", positive: "positive", soft: "soft"
+  };
+  const aliases = Object.fromEntries(Object.entries(colors).map(([key, name]) => [key, "color-" + name]));
+  for (const key of Object.keys(tokens.chart)) aliases["chart-" + key] = "chart-" + key;
   return [
     "/* Generated from packages/ui-tokens/tokens.json by packages/ui-tokens/build.mjs. Do not edit: change the token. */",
+    '@import "tailwindcss/theme.css" layer(theme) prefix(tw);',
+    '@import "tailwindcss/utilities.css" prefix(tw) source(none);',
+    '@source "./";',
+    "@theme inline {",
+    ...Object.keys(aliases).map(name => `  --color-${name}: var(--${name});`),
+    "  --font-sans: var(--ui-font-family);",
+    `  --breakpoint-wide: ${tokens.breakpoint.wide};`,
+    "  --radius-control: var(--radius);",
+    "  --radius-surface: var(--ui-radius-surface);",
+    "  --shadow-float: var(--ui-shadow-float);",
+    "  --shadow-rest: var(--ui-shadow-rest);",
+    "  --spacing-touch: var(--ui-touch);",
+    ...Object.keys(tokens.text).map(key => `  --text-ui-${key}: var(--ui-text-${key});`),
+    "}",
     ":root {",
+    "  --radius: var(--ui-radius-control);",
+    ...Object.entries(aliases).map(([name, alias]) => `  --${name}: var(--ui-${alias});`),
     ...lines,
     // What a finger hits: the phone's size is the base, a wide screen makes it denser.
     `  --ui-touch: ${tokens.touch.phone};`,

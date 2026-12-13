@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Pool, PoolClient } from "pg";
 import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
+import { readTopicsDashboard } from "../signal-topics-dashboard";
 import { mapHandle } from "../signal-listening-public";
 import { readSignalDisplayMapV1, readSignalDisplayMentionsV1, readSignalTopicDetailStatsV1 } from "../signal-listening-display";
 
@@ -31,12 +32,16 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
       CREATE TEMP TABLE signal_listening_human_edits(id uuid,workspace_id uuid,root_id uuid,topic_key text,operation text,payload jsonb,created_at timestamptz);
       CREATE TEMP TABLE mentions AS SELECT n, w workspace_id,md5(n::text)::uuid id,md5(n::text)::uuid canonical_mention_id,
         CASE WHEN n%4=0 THEN 'Web' ELSE 'Other' END platform,NULL::text resolved_platform,'included' inclusion_status,
-        timestamptz '2026-12-02 02:00:00+00' + (n%2) * interval '1 day' published_at,NULL::text url FROM fixture,generate_series(1,4001) n;
+        timestamptz '2026-12-02 02:00:00+00' + (n%2) * interval '1 day' published_at,CASE WHEN n=1 THEN 'javascript:forbidden' END url,
+        'es'::text language,'Ficticio'::text source_author_label,
+        CASE WHEN n=1 THEN '{"interactions":"14","likes":50}'::jsonb WHEN n=2 THEN '"bad"'::jsonb ELSE '{"likes":1,"shares":1}'::jsonb END engagement FROM fixture,generate_series(1,4001) n;
       CREATE TEMP TABLE signal_mass_labeling_items AS SELECT workspace_id,m map_id,id root_id,'sha256:aa' input_digest,'Text' text FROM pg_temp.mentions,fixture;
       CREATE TEMP TABLE signal_listening_answers AS SELECT workspace_id,q question_id,id root_id,decode('aa','hex') input_sha,0.9::real probability FROM pg_temp.mentions,fixture WHERE n<=4000;
       INSERT INTO pg_temp.signal_listening_human_edits SELECT gen_random_uuid(),workspace_id,id,'two','add_label','{}',now() FROM pg_temp.mentions WHERE n IN (1,4001);
       CREATE TEMP TABLE signal_mass_labeling_root_attributes AS SELECT m map_id,id root_id,CASE WHEN n<=2000 THEN 'MX' ELSE 'CA' END country,
         CASE WHEN n<=1000 THEN 'about' ELSE 'passing' END category_focus FROM pg_temp.mentions,fixture;
+      -- Match the actual primary key in 0307. Otherwise the legacy lateral join scans a heap once per root.
+      ALTER TABLE pg_temp.signal_mass_labeling_root_attributes ADD PRIMARY KEY(map_id,root_id);
       CREATE TEMP TABLE signal_mass_labeling_root_segments AS SELECT workspace_id,m map_id,id root_id,CASE WHEN n<=500 THEN 'conversation' ELSE 'advertising' END conversation_segment FROM pg_temp.mentions,fixture;
       CREATE TEMP TABLE data_sources AS SELECT w workspace_id,q id,'active' status FROM fixture;
       CREATE TEMP TABLE import_batches AS SELECT w workspace_id,b id,q data_source_id,'completed' status FROM fixture;
@@ -79,11 +84,69 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal((await readSignalTopicDetailStatsV1({ ...access, workspace_id: second.workspace_id, actor_user_id: actors.secondAdmin })).total, 0);
     const page = () => readSignalDisplayMentionsV1({ ...access, topic_key: detail, offset: 3999 });
     assert.equal((await page()).mentions.length, 1);
+    const request = {database, workspace_id:first.workspace_id,actor_user_id:actors.firstAdmin,timezone:"UTC",
+      range:{from:"2026-12-02",to:"2026-12-03"},compare:{from:"2026-12-02",to:"2026-12-02"},passing:true};
+    const dashboard=await readTopicsDashboard(request);
+    assert.equal(dashboard.current.mentions,4001);
+    assert.equal(dashboard.groups[0]!.current.mentions,4001);
+    assert.equal(dashboard.groups[0]!.topics[0]!.current.mentions,4000);
+    assert.equal(dashboard.previous?.mentions,2000);
+    assert.equal(dashboard.current.interactions,4000 * 2 + 12);
+    assert.equal((await readTopicsDashboard({...request,passing:false})).current.mentions,1000);
+    assert.equal((await readTopicsDashboard({...request,countries:["MX"],networks:["Web"],language:"es",author:"Ficticio"})).current.mentions,500);
+    const sorted=await readTopicsDashboard({...request,detail,sort:"engagement"});
+    assert.equal(sorted.mentions[0]!.interactions,14);
+    assert.equal(sorted.mentions[0]!.url,null);
+    assert.equal(sorted.more,true);
+    assert.equal((await readTopicsDashboard({...request,detail,offset:3999})).mentions.length,1);
+    assert.doesNotMatch(JSON.stringify(sorted),/workspace_id|topic_key|cycle_id|root_id|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-/u);
+    await assert.rejects(readTopicsDashboard({...request,detail:mapHandle(second.workspace_id,"t","one")}),/listening_topic_unavailable/);
+    for (const actor_user_id of [actors.suspended,actors.foreignAdmin,actors.secondAdmin])
+      await assert.rejects(readTopicsDashboard({...request,actor_user_id}),/listening_forbidden/);
+
+    // Same temporary workspace, input and rights for both readers. Keep the smaller fixture intact afterwards.
+    await raw.query("SAVEPOINT large_cut");
+    await raw.query(`
+      INSERT INTO pg_temp.mentions SELECT n,w,md5(n::text)::uuid,md5(n::text)::uuid,
+        CASE n%3 WHEN 0 THEN 'Web' WHEN 1 THEN 'Other' ELSE 'News' END,NULL,'included',
+        timestamptz '2026-12-02 02:00:00+00'+(n%30)*interval '1 day',NULL,'es','Ficticio','"2"'::jsonb
+        FROM fixture,generate_series(4002,30000) n;
+      INSERT INTO pg_temp.signal_mass_labeling_items SELECT workspace_id,m,id,'sha256:aa','Synthetic' FROM pg_temp.mentions,fixture WHERE n>4001;
+      INSERT INTO pg_temp.signal_listening_answers SELECT workspace_id,q,id,decode('aa','hex'),0.9 FROM pg_temp.mentions,fixture WHERE n>4001;
+      INSERT INTO pg_temp.signal_mass_labeling_root_attributes SELECT m,id,'MX','about' FROM pg_temp.mentions,fixture WHERE n>4001;
+      INSERT INTO pg_temp.signal_mention_import_memberships SELECT w,b,q,id FROM pg_temp.mentions,fixture WHERE n>4001;
+      ANALYZE pg_temp.mentions;
+      ANALYZE pg_temp.signal_listening_answers;
+      ANALYZE pg_temp.signal_mass_labeling_items;
+      ANALYZE pg_temp.signal_mass_labeling_root_attributes;
+      ANALYZE pg_temp.signal_mention_import_memberships;`);
+    const bench={...request,range:{from:"2026-12-02",to:"2026-12-31"},compare:{from:"2026-11-02",to:"2026-12-01"}};
+    const before=performance.now();
+    const old=await readSignalDisplayMapV1({...access,team:false});
+    const beforeDetail=performance.now();
+    const oldStats=await readSignalTopicDetailStatsV1(access);
+    await readSignalDisplayMentionsV1({...access,topic_key:detail});
+    const startOverview=performance.now();
+    const overview=await readTopicsDashboard(bench);
+    const startDetail=performance.now();
+    const focused=await readTopicsDashboard({...bench,detail});
+    const end=performance.now();
+    console.log("TOPICS_30000_MS",...[beforeDetail-before,startOverview-beforeDetail,startDetail-startOverview,end-startDetail].map(v=>v.toFixed(1)));
+    assert.equal(overview.current.mentions,30000);
+    assert.equal(overview.groups[0]!.topics[0]!.current.mentions,old.themes[0]!.topics[0]!.mentions);
+    assert.equal(focused.groups[0]!.topics[0]!.current.mentions,oldStats.total);
+    assert.equal(focused.mentions.length,10);
+    assert.ok(startDetail-startOverview<2000,"overview under two seconds");
+    assert.ok(end-startDetail<1000,"detail including excerpts under one second");
+    await raw.query("ROLLBACK TO SAVEPOINT large_cut");
     await raw.query("UPDATE pg_temp.signal_licensing_policy_usages SET decision='denied' WHERE usage_purpose='client-text-or-excerpt'");
     assert.equal((await page()).total, 0);
+    assert.deepEqual((await readTopicsDashboard({...request,detail})).mentions,[]);
+    assert.equal((await readTopicsDashboard({...request,author:"Ficticio"})).current.mentions,0);
     assert.equal((await readSignalTopicDetailStatsV1(access)).total, 4000);
     await raw.query("UPDATE pg_temp.signal_retention_policies SET retention_state='blocked'");
     assert.deepEqual(await readSignalTopicDetailStatsV1(access), { total: 0, shareOfMap: null, daily: [], platforms: [] });
+    assert.equal((await readTopicsDashboard(request)).current.mentions,0);
     assert.ok(elapsed < 1000, "4000 mentions must take less than one second");
   } finally {
     await raw.query("ROLLBACK");

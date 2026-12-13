@@ -1,15 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis
-} from "recharts";
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { UiChart } from "@/components/ui/UiChart";
 
 import { useSignalUiLanguage } from "@/components/signal/SignalReportShell";
 import { Icon } from "@/components/ui/Icon";
@@ -64,23 +57,10 @@ export function SignalDataOsTimeline({ model }: { model: SignalDataOsTimelineMod
       </header>
 
       <div className="signal-data-os-timeline__chart">
-        <ResponsiveContainer width="100%" height="100%">
-          <LineChart data={chartData} margin={{ top: 18, right: 18, bottom: 8, left: 4 }}>
-            <CartesianGrid stroke="rgba(37, 38, 42, 0.08)" strokeDasharray="2 8" vertical={false} />
-            <XAxis axisLine={false} dataKey="label" minTickGap={24} tick={{ fill: "#8d9094", fontSize: 12 }} tickLine={false} />
-            <YAxis axisLine={false} tick={{ fill: "#8d9094", fontSize: 11 }} tickLine={false} yAxisId="mentions" width={48} />
-            <YAxis axisLine={false} orientation="right" tick={{ fill: "#8d9094", fontSize: 11 }} tickFormatter={(value) => compactNumber(Number(value))} tickLine={false} width={54} yAxisId="metric" />
-            <Tooltip
-              contentStyle={{ border: "1px solid rgba(37,38,42,.1)", borderRadius: 8, boxShadow: "0 18px 42px rgba(37,38,42,.12)" }}
-              formatter={(value, name) => [
-                name === metric.label ? formatMetric(Number(value), metric.unit, language) : compactNumber(Number(value)),
-                name
-              ]}
-            />
-            <Line activeDot={{ r: 5 }} dataKey="mentions" dot={{ r: 3 }} name={copy.mentions} stroke="#25262a" strokeWidth={2} type="monotone" yAxisId="mentions" />
-            <Line activeDot={{ r: 5 }} connectNulls={false} dataKey="metric" dot={{ r: 3 }} name={metric.label} stroke="#007e89" strokeWidth={2.5} type="monotone" yAxisId="metric" />
-          </LineChart>
-        </ResponsiveContainer>
+        <UiChart fill label={metric.label} plot={{kind:"line",labels:chartData.map(p=>p.label),tracks:[
+          {name:copy.mentions,data:chartData.map(p=>p.mentions),format:compactNumber,color:tokens.color.ink},
+          {name:metric.label,data:chartData.map(p=>p.metric ?? null),color:tokens.color.teal,secondary:true,format:v=>formatMetric(v,metric.unit,language)}
+        ]}}/>
       </div>
 
       <footer>

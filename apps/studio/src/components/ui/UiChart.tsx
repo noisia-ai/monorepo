@@ -1,0 +1,321 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useLocale } from "next-intl";
+import type { EChartsCoreOption, EChartsType } from "echarts/core";
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { SignalSourceIcon } from "./SignalSourceIcon";
+import { cn } from "@/lib/utils";
+
+export const palette = [tokens.color.teal, ...Object.values(tokens.chart).slice(1)];
+export const seriesColor = (index: number) => palette[index % palette.length]!;
+type Track = {
+  name: string;
+  data: (number | null)[];
+  dashed?: boolean;
+  color?: string;
+  secondary?: boolean;
+  format?: (n: number) => string;
+};
+type Timeline = {
+  kind: "area" | "line" | "spark";
+  labels: string[];
+  ticks?: string[];
+  tracks: Track[];
+  markers?: { x: string; y: number; label: string; color: string }[];
+};
+type Point = { name: string; value: number; color?: string; extra?: string };
+export type Plot =
+  | Timeline
+  | { kind: "bars" | "stacked" | "treemap"; rows: Point[] }
+  | { kind: "heat"; cols: string[]; rows: string[]; cells: [number, number, number][] }
+  | { kind: "bubbles"; points: (Point & { interactions: number; share: number })[]; x: string; y: string };
+const { color } = tokens;
+const axis = {
+  axisLine: { show: false },
+  axisTick: { show: false },
+  axisLabel: { color: color.muted, fontSize: 11, hideOverlap: true },
+};
+const numeric = {
+  ...axis,
+  type: "value",
+  splitNumber: 4,
+  minInterval: 1,
+  splitLine: { lineStyle: { color: color.line } },
+};
+export function chartOptions(plot: Plot, locale: string): EChartsCoreOption {
+  const n = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format;
+  const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format;
+  const y = { ...numeric, axisLabel: { ...axis.axisLabel, formatter: compact } };
+  const tooltip = {
+    renderMode: "richText",
+    confine: true,
+    backgroundColor: color.ink,
+    borderWidth: 0,
+    padding: 10,
+    textStyle: { color: color.inverse, fontSize: 12 },
+    valueFormatter: (v: number) => n(v),
+  };
+  const grid = { left: 6, right: 12, bottom: 6, top: 12, containLabel: true };
+  const base = { color: palette, tooltip, grid };
+  switch (plot.kind) {
+    case "bars":
+    case "stacked": {
+      const stacked = plot.kind === "stacked";
+      return {
+        ...base,
+        grid: stacked ? { left: 0, right: 0, top: 0, bottom: 0 } : { ...grid, right: 92 },
+        xAxis: { type: "value", show: false, ...(stacked ? { max: "dataMax" } : {}) },
+        yAxis: {
+          ...axis,
+          type: "category",
+          inverse: true,
+          show: !stacked,
+          data: stacked ? [""] : plot.rows.map((p) => p.name),
+          axisLabel: { ...axis.axisLabel, width: 120, overflow: "truncate" },
+        },
+        series: stacked
+          ? plot.rows.map((p, i) => ({
+              type: "bar",
+              name: p.name,
+              stack: "total",
+              data: [{ name: p.name, value: p.value }],
+              barWidth: "100%",
+              itemStyle: { color: p.color ?? seriesColor(i) },
+            }))
+          : [
+              {
+                type: "bar",
+                barMaxWidth: 17,
+                label: {
+                  show: true,
+                  position: "right",
+                  color: color.text,
+                  formatter: ({ dataIndex: i }: { dataIndex: number }) =>
+                    plot.rows[i]?.extra ?? n(plot.rows[i]!.value),
+                },
+                data: plot.rows.map((p, i) => ({
+                  ...p,
+                  itemStyle: { color: p.color ?? seriesColor(i), borderRadius: [0, 5, 5, 0] },
+                })),
+              },
+            ],
+      };
+    }
+    case "treemap":
+      return {
+        ...base,
+        series: [
+          {
+            type: "treemap",
+            width: "100%",
+            height: "100%",
+            roam: false,
+            nodeClick: false,
+            breadcrumb: { show: false },
+            data: plot.rows.map((p) => ({ ...p, itemStyle: { color: p.color } })),
+          },
+        ],
+      };
+    case "heat":
+      return {
+        ...base,
+        tooltip: {
+          ...tooltip,
+          formatter: ({ value: [x, y, v] }: { value: number[] }) =>
+            plot.rows[y!] + " · " + plot.cols[x!] + "  " + n(v!) + "%",
+        },
+        xAxis: { ...axis, type: "category", data: plot.cols, position: "top" },
+        yAxis: { ...axis, type: "category", data: plot.rows, inverse: true },
+        visualMap: { show: false, min: 0, max: 100, inRange: { color: [color["teal-soft"], color.teal] } },
+        series: [
+          {
+            type: "heatmap",
+            data: plot.cells,
+            label: { show: true, formatter: ({ value }: { value: number[] }) => n(value[2]!) + "%" },
+            itemStyle: { borderColor: color.canvas, borderWidth: 2, borderRadius: 6 },
+          },
+        ],
+      };
+    case "bubbles":
+      return {
+        ...base,
+        grid: { ...grid, left: 26, bottom: 26, top: 25, right: 24 },
+        tooltip: {
+          ...tooltip,
+          formatter: ({ dataIndex: i }: { dataIndex: number }) => {
+            const p = plot.points[i]!;
+            return [p.name, plot.x + "  " + n(p.value), plot.y + "  " + n(p.interactions)].join("\n");
+          },
+        },
+        xAxis: { ...y, name: plot.x, nameLocation: "middle", nameGap: 27 },
+        // log(1+x) keeps zero-interaction topics visible.
+        yAxis: {
+          ...y,
+          type: "log",
+          min: 0.1,
+          name: plot.y,
+          nameLocation: "middle",
+          nameGap: 40,
+          axisLabel: { ...axis.axisLabel, formatter: (v: number) => v < 1 ? "" : compact(v - 1) },
+        },
+        series: [
+          {
+            type: "scatter",
+            data: plot.points.map((p) => ({
+              name: p.name,
+              value: [p.value, p.interactions + 1],
+              symbolSize: Math.max(9, Math.sqrt(p.share) * 54),
+              itemStyle: { color: p.color, opacity: 0.78, borderColor: color.canvas, borderWidth: 1 },
+            })),
+          },
+        ],
+      };
+    default: {
+      const mini = plot.kind === "spark";
+      return {
+        ...base,
+        grid: mini ? { left: 2, right: 2, bottom: 2, top: 2 } : grid,
+        tooltip: mini ? { show: false } : { ...tooltip, trigger: "axis" },
+        xAxis: {
+          ...axis,
+          show: !mini,
+          type: "category",
+          boundaryGap: false,
+          data: plot.labels,
+          axisLabel: { ...axis.axisLabel, formatter: (v: string, i: number) => plot.ticks?.[i] ?? v },
+        },
+        yAxis: plot.tracks.some((t) => t.secondary)
+          ? [y, { ...y, splitLine: { show: false } }]
+          : { ...y, show: !mini },
+        series: [
+          ...plot.tracks.map((t, i) => ({
+            type: "line",
+            name: t.name,
+            data: t.data,
+            smooth: 0.28,
+            showSymbol: false,
+            symbol: "circle",
+            yAxisIndex: t.secondary ? 1 : 0,
+            ...(t.format ? { tooltip: { valueFormatter: t.format } } : {}),
+            color: t.color ?? seriesColor(t.dashed ? 0 : i),
+            lineStyle: {
+              width: mini ? 1.6 : 2.4,
+              type: t.dashed ? "dashed" : "solid",
+              opacity: t.dashed ? 0.5 : 1,
+            },
+            areaStyle: plot.kind === "area" && !t.dashed ? { opacity: 0.08 } : undefined,
+          })),
+          ...(plot.markers?.length
+            ? [
+                {
+                  type: "scatter",
+                  label: { show: true, formatter: "{b}", position: "top" },
+                  data: plot.markers.map((m) => ({
+                    value: [m.x, m.y],
+                    name: m.label,
+                    itemStyle: { color: m.color },
+                  })),
+                },
+              ]
+            : []),
+        ],
+      };
+    }
+  }
+}
+
+export function UiChart({
+  label,
+  plot,
+  fill,
+  onPick,
+  networks,
+}: {
+  label: string;
+  plot: Plot;
+  fill?: boolean;
+  onPick?: (name: string, index: number) => void;
+  networks?: Point[];
+}) {
+  const ref = useRef<HTMLDivElement>(null),
+    locale = useLocale();
+  const [chart, setChart] = useState<EChartsType>();
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    let closed = false,
+      loading = false,
+      instance: EChartsType | undefined;
+    const observer = new ResizeObserver(() => {
+      if (closed || !node.clientWidth || !node.clientHeight) return;
+      if (instance) {
+        instance.resize();
+        return;
+      }
+      if (loading) return;
+      loading = true;
+      void import("./chart-runtime").then(({ init }) => {
+        if (closed) return;
+        instance = init(node);
+        instance.on("click", (event) => pick.current?.(event.name, event.dataIndex));
+        setChart(instance);
+      });
+    });
+    observer.observe(node);
+    return () => {
+      closed = true;
+      observer.disconnect();
+      instance?.dispose();
+    };
+  }, []);
+  useEffect(() => {
+    if (!chart || chart.isDisposed()) return;
+    chart.setOption(
+      {
+        ...chartOptions(plot, locale),
+        textStyle: { fontFamily: getComputedStyle(ref.current!).fontFamily },
+        animation: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+        animationDuration: 240,
+        animationDurationUpdate: 240,
+      },
+      { notMerge: true },
+    );
+  }, [chart, locale, plot]);
+  return (
+    <>
+      <div
+        ref={ref}
+        role="img"
+        aria-label={label}
+        data-plot={plot.kind}
+        className={cn(
+          "tw:min-w-0 tw:w-full",
+          fill
+            ? "tw:h-full"
+            : plot.kind === "spark"
+              ? "tw:h-10"
+              : plot.kind === "stacked"
+                ? "tw:h-3 tw:rounded-full tw:overflow-hidden"
+                : "tw:h-(--ui-layout-chart)",
+        )}
+      />
+      {networks && (
+        <div className="tw:flex tw:flex-wrap tw:gap-3 tw:text-ui-xs">
+          {networks.map(({ name, extra, color }, i) => (
+            <span key={name} className="tw:flex tw:gap-1 tw:items-center">
+              <span
+                className="tw:size-2 tw:rounded-full"
+                style={{ backgroundColor: color ?? seriesColor(i) }}
+              />
+              <SignalSourceIcon platform={name} />
+              {name} {extra}
+            </span>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}

@@ -4,17 +4,7 @@
    PDF page. Content is sized to fill the 1080px canvas without cutting. */
 
 import type { ReactNode } from "react";
-import {
-  AlertTriangle,
-  BarChart2,
-  Hash,
-  Info,
-  Layers,
-  Move,
-  PieChart,
-  Search,
-  Zap,
-} from "react-feather";
+import { Pulse as Activity, Warning as AlertTriangle, ChartBar as BarChart2, Hash, Info, Stack as Layers, ArrowsOutCardinal as Move, ChartPie as PieChart, MagnifyingGlass as Search, Lightning as Zap } from "@phosphor-icons/react/ssr";
 
 import { DeckBars, DeckDonut, DeckLegend, type DeckSlice } from "@/components/signal/deck/DeckCharts";
 import type { TbDashboardViewModel } from "@/lib/signal/adapters/tb";
@@ -770,16 +760,6 @@ function Metric({
       <b>{value}</b>
       <span>{label}</span>
     </div>
-  );
-}
-
-/* react-feather has no default "Activity" import alias here; declare it lazily */
-function Activity(props: { size?: number }) {
-  const size = props.size ?? 18;
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
-    </svg>
   );
 }
 

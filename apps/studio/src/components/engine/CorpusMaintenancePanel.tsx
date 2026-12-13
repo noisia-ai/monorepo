@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 
 import { Icon } from "@/components/ui/Icon";
-import { SourceToken } from "@/components/ui/SourceIcon";
+import { SourceToken } from "@/components/ui/SignalSourceIcon";
 import { StatusPill, SuccessPill } from "@/components/ui/StatusPill";
 
 /* ============================================================

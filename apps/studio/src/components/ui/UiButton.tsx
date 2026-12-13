@@ -1,6 +1,9 @@
+"use client";
+
 import type { ReactNode } from "react";
 import Link from "next/link";
 
+import { Button, buttonVariants } from "./primitives/button";
 import { UiIcon, type UiIconName } from "./UiIcon";
 
 type Common = {
@@ -13,20 +16,19 @@ type Common = {
   block?: boolean;
 };
 
-const classes = (variant: Common["variant"], block?: boolean) => `ui-button${variant && variant !== "secondary" ? ` ui-button--${variant}` : ""}${block ? " ui-button--block" : ""}`;
 
 /** An action. While it is working it says so and cannot be pressed again. */
 export function UiButton({ children, variant = "secondary", icon, iconAfter, block, busy = false, disabled = false, type = "button", expanded, title, onClick }: Common & {
   expanded?: boolean; title?: string; busy?: boolean; disabled?: boolean; type?: "button" | "submit"; onClick?: () => void;
 }) {
-  return <button className={classes(variant, block)} type={type} title={title} aria-expanded={expanded} disabled={disabled || busy} aria-busy={busy || undefined} onClick={onClick}>
+  return <Button variant={variant} block={block} type={type} title={title} aria-expanded={expanded} disabled={disabled || busy} aria-busy={busy || undefined} onClick={onClick}>
     {busy ? <span className="ui-spinner" aria-hidden /> : icon ? <UiIcon name={icon} /> : null}{children}{iconAfter ? <UiIcon name={iconAfter} /> : null}
-  </button>;
+  </Button>;
 }
 
 /** The same piece when the action is going somewhere. Never prefetched: a protected page is opened when it is asked for. */
 export function UiLinkButton({ children, variant = "secondary", icon, iconAfter, block, href }: Common & { href: string }) {
-  return <Link className={classes(variant, block)} href={href} prefetch={false}>
+  return <Link className={buttonVariants({ variant, block })} href={href} prefetch={false}>
     {icon ? <UiIcon name={icon} /> : null}{children}{iconAfter ? <UiIcon name={iconAfter} /> : null}
   </Link>;
 }

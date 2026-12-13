@@ -5358,114 +5358,6 @@ code {
   gap: 5px;
 }
 
-.source-icon {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 7px;
-  background: rgba(7, 1, 19, 0.05);
-  color: var(--ink);
-}
-
-.source-token--compact .source-icon {
-  width: 16px;
-  height: 16px;
-  border-radius: 6px;
-}
-
-.source-icon svg {
-  width: 12px;
-  height: 12px;
-}
-
-.source-icon > svg:not(.icon) {
-  fill: currentColor;
-}
-
-.source-icon .icon {
-  width: 12px;
-  height: 12px;
-}
-
-.source-icon--x {
-  background: #0f0a19;
-  color: var(--canvas);
-}
-
-.source-icon--comment {
-  background: rgba(0, 126, 137, 0.1);
-  color: var(--signal-dark);
-}
-
-.source-icon--post {
-  background: rgba(7, 1, 19, 0.06);
-  color: var(--neutral-12);
-}
-
-.source-icon--video,
-.source-icon--reels {
-  background: rgba(216, 27, 96, 0.08);
-  color: var(--color-noisia-magenta-ink);
-}
-
-.source-icon--tiktok {
-  background: #0f0a19;
-  color: var(--canvas);
-}
-
-.source-icon--youtube {
-  background: rgba(216, 27, 96, 0.1);
-  color: var(--color-noisia-magenta-ink);
-}
-
-.source-icon--instagram {
-  background:
-    radial-gradient(circle at 72% 22%, #ffd46a 0 12%, transparent 13%),
-    linear-gradient(135deg, #6f3ff5 0%, #d81b60 48%, #ff7a1a 100%);
-  color: white;
-}
-
-.source-icon--facebook {
-  background: rgba(0, 126, 137, 0.1);
-  color: var(--signal-dark);
-}
-
-.source-icon--reddit,
-.source-icon--table,
-.source-icon--file {
-  background: rgba(35, 35, 39, 0.07);
-  color: var(--neutral-12);
-}
-
-.source-icon--instagram > svg,
-.source-icon--reddit > svg {
-  fill: none;
-  stroke: currentColor;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-width: 2;
-}
-
-.source-icon--table {
-  background: rgba(0, 126, 137, 0.1);
-  color: var(--signal-dark);
-}
-
-.source-icon--table strong {
-  font-family: var(--font-mono);
-  font-size: 6px;
-  font-weight: 900;
-  letter-spacing: -0.02em;
-}
-
-.source-icon--youtube > svg path,
-.source-icon--youtube > svg rect {
-  fill: currentColor;
-}
-
 /* Pagination redesigned */
 .pagination-v2 {
   display: flex;
@@ -19143,24 +19035,24 @@ body:has(.signal-report)::before { display: none; }
   min-height: 340px;
 }
 
-.signal-recharts-frame {
+.signal-plot-frame {
   width: 100%;
   min-width: 0;
   height: 100%;
   min-height: 260px;
 }
 
-.signal-recharts-frame--sm {
+.signal-plot-frame--sm {
   height: 210px;
   min-height: 210px;
 }
 
-.signal-recharts-frame--md {
+.signal-plot-frame--md {
   height: 250px;
   min-height: 250px;
 }
 
-.signal-recharts-frame--lg {
+.signal-plot-frame--lg {
   height: 340px;
   min-height: 340px;
 }

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 
 import { Icon, type IconName } from "@/components/ui/Icon";
-import { SourceIcon } from "@/components/ui/SourceIcon";
+import { SignalSourceIcon } from "@/components/ui/SignalSourceIcon";
 
 export type FilterOption = {
   label: string;
@@ -242,7 +242,7 @@ export function ReportFilterPanel({
                   type="button"
                 >
                   <span className="report-filter-trigger-label">
-                    {selected?.source ? <SourceIcon value={selected.source} /> : null}
+                    {selected?.source ? <SignalSourceIcon platform={selected.source} /> : null}
                     <span>{selected?.label ?? control.allLabel}</span>
                   </span>
                   {selected?.count !== undefined ? <strong>{formatCount(selected.count)}</strong> : null}
@@ -271,7 +271,7 @@ export function ReportFilterPanel({
                         type="button"
                       >
                         <span className="report-filter-option-label">
-                          {option.source ? <SourceIcon value={option.source} /> : null}
+                          {option.source ? <SignalSourceIcon platform={option.source} /> : null}
                           <span>{option.label}</span>
                         </span>
                         {option.count !== undefined ? <strong>{formatCount(option.count)}</strong> : null}

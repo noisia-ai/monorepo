@@ -58,7 +58,7 @@ for (const locale of ["es-MX", "en-US"]) {
       { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>,
       createElement(TimezoneForm, { busy: false, error: null, initial: "America/Mexico_City",
         submit: async () => {} })));
-    assert.match(html, /name="timezone" type="hidden" value="America\/Mexico_City"/u);
+    assert.match(html, /<input\b(?=[^>]* name="timezone")(?=[^>]* type="hidden")[^>]* value="America\/Mexico_City"/u);
     assert.match(html, /role="combobox"/u);
     assert.equal((html.match(/name="timezone"/gu) ?? []).length, 1);
     assert.doesNotMatch(html, /<input(?=[^>]*name="timezone")(?=[^>]*type="text")[^>]*>/u);
