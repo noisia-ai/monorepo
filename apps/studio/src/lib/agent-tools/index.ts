@@ -3,9 +3,10 @@ import { canCreateBrandOrTheme, getUserType, normalizeRole } from "@/lib/auth/ro
 import { clientBrandCreationDecisionV1 } from "@/lib/auth/client-brand-self-service";
 import { check, digest, messages, Refusal, type Actor, type Draft, type Grant } from "./contract";
 import { reads } from "./material";
+import { allowedQueryActor, queries } from "./query";
 import { editorial } from "./editorial";
 
-const registry = Object.freeze({ ...reads, ...editorial });
+const registry = Object.freeze({ ...reads, ...queries, ...editorial });
 type Tool = keyof typeof registry;
 const names = Object.keys(registry) as [Tool, ...Tool[]];
 const call = z.object({ herramienta: z.enum(names), entrada: z.unknown() }).strict();
@@ -18,8 +19,8 @@ type Response = { estado: "done"; resultado: unknown; eventos: Event[] };
 type Receipt = { huella: string; permiso: string; microUsd: 0; result: Response };
 
 export const toolsEnabled = () => typeof window === "undefined" && process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
-export function catalog() {
-  return toolsEnabled() ? names.map(nombre => {
+export function catalog(actor?: Actor) {
+  return toolsEnabled() ? names.filter(n => n !== "consulta.ejecutar" || allowedQueryActor(actor)).map(nombre => {
     const { title, permission, event, writes, entrada, conciso, detallado, costMicroUsd } = registry[nombre];
     return { nombre, title, permission, event, writes, entrada, conciso, detallado, costMicroUsd };
   }) : [];
@@ -32,6 +33,7 @@ function authorize(actor: Actor, grant: Grant | null, draft: Draft, tool: Tool):
   const spec = registry[tool];
   check(actor.status === "active" && role && getUserType(role) === actor.userType && grant &&
     grant.thread === draft.thread && grant.actorId === actor.id && grant.organizationId === draft.organizationId, "sin_acceso");
+  if (tool === "consulta.ejecutar") check(allowedQueryActor(actor), "sin_acceso");
   if (actor.userType === "client") {
     check(actor.organizationId === draft.organizationId && grant.shared, "sin_acceso");
     if (spec.writes || spec.permission === "material") check(actor.primaryRole === "client_admin", "sin_acceso");
@@ -62,12 +64,13 @@ export function simulatedConversation(draft: Draft, server: Server) {
       const parsed = spec.entrada.parse(entrada);
       const key = digest([draft.thread, actor.id, z.string().trim().min(1).max(200).parse(eventKey), herramienta]);
       const permiso = digest([actor.id, actor.primaryRole, actor.userType, actor.organizationId, grant.epoch, grant.materials.map(m => [m.title, m.version, m.mayQuote]), grant.directory]);
-      const huella = digest(parsed);
+      const query = herramienta === "consulta.ejecutar";
+      const huella = digest(query ? [draft.monitoring, grant.query?.workspace, grant.query?.brand, parsed] : parsed);
       const saved = ledger.get(key);
       if (saved) {
         check(saved.permiso === permiso, "sin_acceso");
         check(saved.huella === huella, "revision_cambio");
-        return structuredClone(saved.result);
+        if (!query) return structuredClone(saved.result);
       }
       const copy = structuredClone(draft);
       const revision = draft.revision;
@@ -94,7 +97,8 @@ export function simulatedConversation(draft: Draft, server: Server) {
         if (!copy.submission) delete draft.submission;
       }
       sequences.set(permiso, seq + eventos.length);
-      ledger.set(key, { huella, permiso, microUsd: spec.costMicroUsd, result });
+      ledger.set(key, { huella, permiso, microUsd: spec.costMicroUsd,
+        result: query ? { estado: "done", resultado: null, eventos: [] } : result });
       return structuredClone(result);
     } catch (error) {
       const code = error instanceof Refusal ? error.code : error instanceof z.ZodError ? "entrada_invalida" : "estado_incierto";

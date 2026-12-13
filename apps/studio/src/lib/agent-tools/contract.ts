@@ -7,10 +7,12 @@ export type Actor = { id: string; primaryRole: string; userType: string; organiz
 export type Grant = { actorId: string; organizationId: string; thread: string; edit: boolean; shared: boolean;
   // Increment on a grant, sharing or citation change, including revocation and re-grant.
   epoch: number; directory: (SignalWorkspaceStoreRow & { name: string; countries: string[]; industry: string })[];
+  query?: import("./query").QueryGrant;
   materials: { title: string; lines: string[]; version: number; mayQuote: boolean }[] };
 export type Draft = {
   thread: string; organizationId: string; revision: number; sheet: BrandOnboardingSheetV1;
   brief: string; template: string; version: number; form?: string[];
+  monitoring?: { workspace: string; brand: string };
   gaps: Record<string, string>; created?: string;
   // Only the server handling a person's send can populate this. Never a model argument.
   submission?: { actorId: string; thread: string; revision: number; fingerprint: string };
