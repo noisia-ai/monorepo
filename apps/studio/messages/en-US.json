@@ -6366,6 +6366,7 @@
     },
     "panel": {"close": "Close", "unsaved": "Discard unsaved changes?", "keep": "Keep editing", "discard": "Discard", "view": "View post", "more": "More", "filters": "Filters", "clear": "Clear filters"},
     "pieces": {
+      "filters": {"name": "Filters and groups", "use": "Filter now or fold a group.", "empty": "Other sources", "loading": "Filtering", "label": "Sources", "detail": "Two results", "other": "One result"},
       "index": {"name": "Index and details", "use": "Keep the list in place while reading a detail.", "empty": "Open detail", "loading": "Unsaved changes", "label": "Reading", "detail": "Two results", "other": "Edit"},
       "dataTable": {"name": "Data table", "use": "Sort by a column. On a phone each row keeps its labels.", "empty": "No rows.", "loading": "Loading rows", "label": "Topic", "detail": "Mentions", "other": "The table could not load.", "retry": "Retry"},
       "quote": {"name": "Evidence", "use": "Keep the text and its available source together.", "empty": "Source", "loading": "Sample text", "label": "Web"},

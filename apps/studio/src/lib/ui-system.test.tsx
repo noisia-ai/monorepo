@@ -126,7 +126,7 @@ for (const locale of ["en-US", "es-MX"]) {
     try {
       const text = page.element.textContent ?? "";
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
-      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 21);
+      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 22);
       assert.equal(page.element.querySelectorAll(".ui-skeleton[aria-busy=true] [aria-hidden]").length, 6);
       assert.ok(page.element.querySelector(".ui-stack > .ui-section__description[role=status]"));
       const row = page.element.querySelector(".ui-list__row > button");
@@ -151,6 +151,14 @@ for (const locale of ["en-US", "es-MX"]) {
       await click(panel.querySelector(".ui-button--danger"));
       assert.equal(document.activeElement, opener);
       assert.equal(page.element.querySelector("dialog"), null);
+      await click(page.element.querySelector(".ui-filters .ui-add-chip"));
+      assert.ok(page.element.querySelector(".ui-filters .ui-chip"));
+      await click(page.element.querySelector(".ui-filters .ui-chip__remove"));
+      assert.equal(page.element.querySelector(".ui-filters .ui-chip"), null);
+      await click(page.element.querySelector(".ui-group__head > button:last-child"));
+      assert.ok(page.element.querySelector(".ui-group__menu .ui-button--danger"));
+      await click(page.element.querySelector(".ui-group__head > button"));
+      assert.ok(page.element.querySelector(".ui-group > [hidden]"));
       // What is to be chosen: four questions, two options each, the first marked as recommended.
       const choices = [...page.element.querySelectorAll(".ui-doc__choice")];
       assert.equal(choices.length, 4);

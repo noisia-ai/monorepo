@@ -15,3 +15,4 @@ export { UiList } from "./UiList";
 export { UiQuote } from "./UiQuote";
 export { UiTable } from "./UiTable";
 export { UiIndex, UiPageHeader, UiPanel } from "./UiIndex";
+export { UiFilterBar, UiGroup } from "./UiFilterBar";

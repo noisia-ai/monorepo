@@ -225,6 +225,10 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 
 `UiIndex` reúne `UiPageHeader`, filtros opcionales y una hoja centrada de hasta 1120 px. Al seleccionar una fila, `UiPanel` recibe título, contenido, acciones y cierre. A la derecha ocupa 420 px. En teléfono es una hoja modal de hasta 90 % de la altura con pie fijo. El foco entra y vuelve al origen. Escape permite cerrar y `dirty` ofrece conservar la edición o descartarla. En la galería se puede abrir un detalle con cambios pendientes. Ver el patrón del [84](84_STUDIO_ONE_STYLE.md#51-el-índice-con-panel-de-detalle).
 
+### Filtros y grupos
+
+`UiFilterBar` aplica filtros binarios al tocarlos. En teléfono reúne las opciones en una hoja, con la cuenta activa y fichas desplazables. Durante la actualización sustituye la cuenta por un giro. `UiGroup` pliega el grupo desde el nombre, muestra sus cuentas y reserva «Más» para las acciones colectivas. El encabezado permanece visible al recorrer las fichas en teléfono.
+
 ## Fuentes
 
 - Regla del fundador, 12 de diciembre de 2026.
