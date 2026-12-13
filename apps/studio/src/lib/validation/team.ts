@@ -43,7 +43,7 @@ export const createOrganizationSchema = z.object({
   slug: z.string().min(2).max(80).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
   legal_name: z.string().trim().min(2).max(180),
   display_name: z.string().trim().max(180).optional(),
-  hq_country: z.string().length(2).transform((value) => value.toUpperCase()).default("MX"),
+  hq_country: z.string().length(2).transform((value) => value.toUpperCase()).nullable().default(null),
   industry_primary: z.string().trim().max(80).optional(),
   status: z.enum(["active", "paused", "archived"]).default("active"),
   notes: z.string().trim().max(3000).optional()

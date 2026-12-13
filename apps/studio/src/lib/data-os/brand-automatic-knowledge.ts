@@ -16,7 +16,7 @@ export function buildAutomaticBrandContextText(args: {
     args.description?.trim() ? `Descripción: ${args.description.trim()}` : null,
     args.industry?.trim() ? `Industria: ${args.industry.trim()}` : null,
     args.industrySub?.trim() ? `Subindustria: ${args.industrySub.trim()}` : null,
-    `Mercados: ${args.countries.join(", ")}`,
+    `Mercados: ${args.countries.join(", ") || "Global"}`,
     args.aliases.length ? `Alias y handles: ${args.aliases.join(", ")}` : null,
     args.competitors.length ? `Competidores: ${args.competitors.join(", ")}` : null,
     args.notes?.trim() ? `Contexto adicional confirmado por el usuario:\n${args.notes.trim()}` : null

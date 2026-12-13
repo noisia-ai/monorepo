@@ -3,13 +3,13 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NextIntlClientProvider } from "next-intl";
+import { NextIntlClientProvider, useTranslations } from "next-intl";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { ClientBrandWorkspaceList } from "../../components/brands/ClientBrandWorkspaceList";
 import { ClientBrandWorkspaceData } from "../../components/brands/ClientBrandWorkspaceData";
 import { BrandMonitoringJourney } from "../../components/brands/BrandMonitoringJourney";
 import { TopicsManager } from "../../components/brands/TopicsManager";
-import { AcquisitionPlanManager } from "../../components/admin/AcquisitionPlanManager";
+import { AcquisitionPlanManager, AcquisitionBriefForm } from "../../components/admin/AcquisitionPlanManager";
 import type { ClientBrandWorkspaceEntryV1 } from "./workspace-management-entry";
 import type { SignalTopicsManagementProductV1 } from "./signal-topics-management";
 Object.assign(globalThis, { React });
@@ -32,6 +32,16 @@ for (const locale of ["es-MX", "en-US"]) {
   const render = (children: React.ReactNode) => renderToStaticMarkup(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={messages} onError={(error) => { throw error; }}>
     <AppRouterContext.Provider value={router}>{children}</AppRouterContext.Provider>
   </NextIntlClientProvider>);
+  test(`${locale}: Global acquisition explains availability without a failing form`, () => {
+    function GlobalBrief() {
+      const t = useTranslations("AdminWorkspace.data.acquisition");
+      const brief = { options: { countries: [] } } as unknown as React.ComponentProps<typeof AcquisitionBriefForm>["brief"];
+      return <AcquisitionBriefForm t={t} brief={brief} busy={false} error="raw_failure" locale={locale} onSubmit={() => assert.fail()} />;
+    }
+    const html = render(<GlobalBrief />);
+    assert.match(html, locale === "es-MX" ? /sin restricción de país/u : /without a country restriction/u);
+    assert.doesNotMatch(html, /raw_failure|<form|<select|<button/u);
+  });
   test(`${locale}: brand inventory does not require published outputs or expose global administration`, () => {
     const other = { ...entry, workspaceId: "abcdef03-0000-4000-8000-000000000003", name: "Second assigned brand", navigation: {
       brandOsHref: "/signal/second-brand/manage/brand-os", topicsHref: "/signal/second-brand/manage/topics", dataHref: "/signal/second-brand/manage/data", signalHref: "/signal/second-brand" } };

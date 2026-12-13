@@ -10,6 +10,8 @@ import { COUNTRY_CATALOG } from "@/lib/country-catalog";
 const countryCodes = new Set<string>(COUNTRY_CATALOG.map((country) => country.code));
 const countryCodeSchema = z.string().regex(/^[a-z]{2}$/iu).transform((value) => value.toUpperCase())
   .refine((value) => countryCodes.has(value), "Selecciona un código de país ISO alpha-2 válido.");
+// An empty list means Global. Missing markets on PATCH leave the existing list alone.
+export const brandMarketsSchema = z.array(countryCodeSchema).max(32).transform(codes => [...new Set(codes)]);
 const optionalText = (max: number, min = 0) =>
   z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? undefined : value),
@@ -46,7 +48,7 @@ export const createBrandSchema = z.object({
   display_name: optionalText(160),
   industry: optionalText(80, 2),
   industry_sub: optionalText(500, 2),
-  countries: z.array(countryCodeSchema).min(1).max(32).default(["MX"]),
+  countries: brandMarketsSchema.default([]),
   description: optionalText(12000),
   brand_seed_handles: z.array(shortListItem(240)).max(100).default([]),
   competitors: z.array(shortListItem(240, 2)).max(100).default([]),
@@ -68,7 +70,7 @@ export const updateBrandSchema = z.object({
   display_name: optionalText(160),
   industry: optionalText(80, 2),
   industry_sub: optionalText(500, 2),
-  countries: z.array(countryCodeSchema).min(1).max(32).default(["MX"]),
+  countries: brandMarketsSchema.optional(),
   description: optionalText(12000),
   brand_seed_handles: z.array(shortListItem(240)).max(100).default([]),
   timezone: timezoneSchema,
@@ -82,7 +84,7 @@ export const createThemeSchema = z.object({
   name: z.string().min(2).max(180),
   description: z.string().max(3000).optional(),
   industry_focus: z.array(z.string().min(2).max(80)).default([]),
-  geo_focus: z.array(countryCodeSchema).min(1).default(["MX"]),
+  geo_focus: z.array(countryCodeSchema).default([]),
   status: z.enum(["draft", "active", "published", "archived"]).default("draft"),
   is_public: z.boolean().default(false)
 });
@@ -130,7 +132,7 @@ export const createStudySchema = z.object({
   known_triggers: optionalText(24000),
   strategic_constraints: optionalText(12000),
   success_criteria: optionalText(12000),
-  geo_focus: z.array(countryCodeSchema).min(1).max(6).default(["MX"]),
+  geo_focus: z.array(countryCodeSchema).max(6).default([]),
   target_window_months: z.coerce.number().int().min(1).max(36).default(12)
 }).refine((data) => Number(Boolean(data.brand_id)) + Number(Boolean(data.theme_id)) === 1, {
   path: ["brand_id"],

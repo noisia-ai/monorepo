@@ -273,6 +273,8 @@ for (const locale of ["es-MX", "en-US"]) {
   });
   test(`${locale}: creation has deterministic UTC SSR while edit preserves saved timezone`, () => {
     const created = render(<BrandOsForm />);
+    assert.ok(created.includes(messages.BrandOs.form.countryPlaceholder));
+    assert.match(created, /name="countries" value=""/u);
     assert.match(created, /name="timezone" type="hidden" value="UTC"/u);
     assert.match(created, /name="slug"/u);
     assert.ok(created.includes(messages.BrandOs.form.create));

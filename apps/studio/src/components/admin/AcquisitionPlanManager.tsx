@@ -1,5 +1,6 @@
 "use client";
 
+import { UiNotice } from "../ui/UiFeedback";
 import {
   ArrowsClockwise,
   BookmarkSimple,
@@ -473,6 +474,7 @@ export function AcquisitionPlanManager({
   const openBrief = async () => {
     setBusy("brief-load");setError(null);
     try{
+      if (brief?.options.countries.length === 0) { setDrawer({mode:"brief"}); return; }
       let next=plan;
       if(!next?.draft_plan||next.state==="stale"||brief?.status==="stale")next=await reconcile();
       if(!next?.draft_plan)return;
@@ -482,7 +484,7 @@ export function AcquisitionPlanManager({
   };
 
   const saveBrief = async (form:FormData) => {
-    if(!brief)return;
+    if (!brief?.options.countries.length) return;
     const start=String(form.get("period_start")??"");
     const end=String(form.get("period_end")??"");
     if((start&&!end)||(!start&&end)||start>end){setError(t("errors.periodPair"));return;}
@@ -967,10 +969,11 @@ function QueryGenerationFlightCard({confirmed,locale,onConfirmedChange,preflight
   </div>;
 }
 
-function AcquisitionBriefForm({brief,busy,error,locale,onSubmit,t}:{
+export function AcquisitionBriefForm({brief,busy,error,locale,onSubmit,t}:{
   brief:AcquisitionBriefContext;busy:boolean;error:string|null;locale:string;
   onSubmit:(form:FormData)=>void;t:ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
 }){
+  if (!brief.options.countries.length) return <UiNotice>{t("errors.globalAcquisition")}</UiNotice>;
   const regionNames=new Intl.DisplayNames([locale],{type:"region"});
   const market=(brief.options.countries.some((item)=>item.code===brief.values.market_country)
     ?brief.values.market_country:brief.options.countries[0]?.code)??"";

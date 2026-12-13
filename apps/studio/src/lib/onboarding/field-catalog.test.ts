@@ -42,7 +42,7 @@ test("the catalog's limits are the ones the creation of a brand enforces", () =>
   // The shortest: one character less than the catalog's minimum is refused.
   for (const key of ["name", "slug"]) assert.equal(takes({ [key]: "x".repeat(field(key).min! - 1) }), false, `${key} needs ${field(key).min} characters`);
   // Lists: as many items as the catalog allows, and not one more.
-  assert.equal(takes({ countries: [] }), false, "a brand has at least one country");
+  assert.equal(takes({ countries: [] }), true, "an empty list is Global");
   for (const key of ["brand_seed_handles", "competitors"]) {
     const items = (count: number) => Array.from({ length: count }, (_, index) => `item ${index}`);
     assert.equal(takes({ [key]: items(field(key).maxItems!) }), true);

@@ -25,7 +25,7 @@ export function onboardingBrandCreationRequest(conversation_id: string, sheet: B
     ...(text("organization_id") ? { organization_id: text("organization_id") } : { organization_name: text("organization_name") }),
     // A slug nobody wrote is the name's, as the form does it.
     slug: text("slug") ?? (name ? slugify(name) : undefined),
-    countries: list("countries"),
+    countries: list("countries") ?? [],
     industry: text("industry"),
     // The brand keeps its subindustries as one text.
     industry_sub: list("industry_sub")?.join(", "),

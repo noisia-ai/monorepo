@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import type { AnthropicToolRequest } from "@/lib/anthropic/messages";
 import { buildAnthropicWebSearchTool } from "@/lib/anthropic/web-search";
+import { brandMarketsSchema } from "@/lib/validation/brand";
 import { describeCountryCodes } from "@/lib/country-catalog";
 
 /**
@@ -19,7 +20,7 @@ export const brandResearchInputSchema = z.object({
   brand: z.string().min(2).max(160),
   display_name: z.string().max(160).optional(),
   organization_name: z.string().max(180).optional(),
-  countries: z.array(z.string().length(2)).min(1).max(12),
+  countries: brandMarketsSchema,
   industry: z.string().min(2).max(120),
   subindustries: z.array(z.string().min(2).max(160)).min(1).max(16),
   description: z.string().max(12000).optional(),
@@ -121,6 +122,7 @@ function buildPrompt(input: BrandResearchInput) {
         organization_name: input.organization_name,
         countries: input.countries,
         country_labels: describeCountryCodes(input.countries),
+        ...(input.countries.length ? {} : { market_scope: "Global, without geographic restriction" }),
         industry: input.industry,
         subindustries: input.subindustries,
         current_description: input.description,
@@ -259,7 +261,7 @@ function fallbackKnowledgeNotes(input: BrandResearchInput) {
   if (input.locale === "en-US") {
     return [
       `- Initial intake: ${input.display_name || input.brand} / ${input.organization_name || input.brand}.`,
-      `- Captured market: ${countryLabels || input.countries.join(", ")}.`,
+      `- Captured market: ${countryLabels || "Global"}.`,
       `- Initial taxonomy: ${input.industry}${input.subindustries.length ? ` / ${input.subindustries.join(", ")}` : ""}.`,
       "- Validate next: official site, sales channels, app, social profiles, public claims, recent news, and direct competitors.",
       "- Main research challenges: disambiguate mentions, separate generic category noise, map actual competitors, validate purchase barriers and triggers, and connect findings to Data OS.",
@@ -268,7 +270,7 @@ function fallbackKnowledgeNotes(input: BrandResearchInput) {
   }
   return [
     `- Intake inicial: ${input.display_name || input.brand} / ${input.organization_name || input.brand}.`,
-    `- Mercado capturado: ${countryLabels || input.countries.join(", ")}.`,
+    `- Mercado capturado: ${countryLabels || "Global"}.`,
     `- Taxonomia inicial: ${input.industry}${input.subindustries.length ? ` / ${input.subindustries.join(", ")}` : ""}.`,
     "- Pendiente validar: sitio oficial, canales de venta, app, perfiles sociales, claims publicos, notas recientes y competidores directos.",
     "- Principales retos de investigacion: desambiguar menciones, separar ruido generico de categoria, mapear competidores reales, validar barreras/triggers de compra y conectar hallazgos con Data OS.",
