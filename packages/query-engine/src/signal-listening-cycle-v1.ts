@@ -467,6 +467,7 @@ Rules:
 - A topic marked locked was edited by a person. Keep it exactly: do not merge, rename or redefine it.
 - Mark each resulting topic: category (about the category the brand listens to), adjacent (related, but about something next to it), or outside (unrelated to the category, such as other products, auctions or games). Outside topics stay in the map, hidden by default.
 - Group the resulting topics into about ten themes. A theme is a plain, short name a brand manager would use. Do not force a theme that the topics do not support.
+- Write every name, of themes and of topics, in sentence case in every language: only the first word, proper nouns and acronyms start with a capital letter. "Impacto ambiental de los centros de datos en España", not "Impacto Ambiental de los Centros de Datos en España"; "Water use of data centers in Spain", not "Water Use of Data Centers in Spain". A translation never copies the capitals of English titles.
 - A definition is one or two sentences that a classifier can apply to a single post without any other context. Write each changed topic in the original language of the posts, in English and in Spanish. Be brief.
 - Keys are lowercase snake_case in English. A kept or redefined topic keeps its key. A merged topic may reuse the key of one of its sources.
 - Use only the evidence given. Do not invent counts, quotes or topics.`;
