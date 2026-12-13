@@ -15,6 +15,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     await raw.query("BEGIN");
     const { first, second, actors } = await createProcessingPolicyIdentitiesV1({ database: pool, scoped: raw });
     // Real workspace and grants. Shadow only the generated inputs and their provenance, in this session.
+    await raw.query("SET LOCAL search_path=pg_temp,public,extensions");
     await raw.query("CREATE TEMP TABLE fixture AS SELECT $1::uuid w,gen_random_uuid() m,gen_random_uuid() c,gen_random_uuid() r,gen_random_uuid() b,gen_random_uuid() q", [first.workspace_id]);
     await raw.query(`
       CREATE TEMP TABLE signal_mass_labeling_maps AS SELECT w workspace_id,m id,NULL::uuid family_map_id FROM fixture;
@@ -31,15 +32,15 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
       CREATE TEMP TABLE mentions AS SELECT n, w workspace_id,md5(n::text)::uuid id,md5(n::text)::uuid canonical_mention_id,
         CASE WHEN n%4=0 THEN 'Web' ELSE 'Other' END platform,NULL::text resolved_platform,'included' inclusion_status,
         timestamptz '2026-12-02 02:00:00+00' + (n%2) * interval '1 day' published_at,NULL::text url FROM fixture,generate_series(1,4001) n;
-      CREATE TEMP TABLE signal_mass_labeling_items AS SELECT workspace_id,m map_id,id root_id,'sha256:aa' input_digest,'Text' text FROM mentions,fixture;
-      CREATE TEMP TABLE signal_listening_answers AS SELECT workspace_id,q question_id,id root_id,decode('aa','hex') input_sha,0.9::real probability FROM mentions,fixture WHERE n<=4000;
-      INSERT INTO signal_listening_human_edits SELECT gen_random_uuid(),workspace_id,id,'two','add_label','{}',now() FROM mentions WHERE n IN (1,4001);
+      CREATE TEMP TABLE signal_mass_labeling_items AS SELECT workspace_id,m map_id,id root_id,'sha256:aa' input_digest,'Text' text FROM pg_temp.mentions,fixture;
+      CREATE TEMP TABLE signal_listening_answers AS SELECT workspace_id,q question_id,id root_id,decode('aa','hex') input_sha,0.9::real probability FROM pg_temp.mentions,fixture WHERE n<=4000;
+      INSERT INTO pg_temp.signal_listening_human_edits SELECT gen_random_uuid(),workspace_id,id,'two','add_label','{}',now() FROM pg_temp.mentions WHERE n IN (1,4001);
       CREATE TEMP TABLE signal_mass_labeling_root_attributes AS SELECT m map_id,id root_id,CASE WHEN n<=2000 THEN 'MX' ELSE 'CA' END country,
-        CASE WHEN n<=1000 THEN 'about' ELSE 'passing' END category_focus FROM mentions,fixture;
-      CREATE TEMP TABLE signal_mass_labeling_root_segments AS SELECT workspace_id,m map_id,id root_id,CASE WHEN n<=500 THEN 'conversation' ELSE 'advertising' END conversation_segment FROM mentions,fixture;
+        CASE WHEN n<=1000 THEN 'about' ELSE 'passing' END category_focus FROM pg_temp.mentions,fixture;
+      CREATE TEMP TABLE signal_mass_labeling_root_segments AS SELECT workspace_id,m map_id,id root_id,CASE WHEN n<=500 THEN 'conversation' ELSE 'advertising' END conversation_segment FROM pg_temp.mentions,fixture;
       CREATE TEMP TABLE data_sources AS SELECT w workspace_id,q id,'active' status FROM fixture;
       CREATE TEMP TABLE import_batches AS SELECT w workspace_id,b id,q data_source_id,'completed' status FROM fixture;
-      CREATE TEMP TABLE signal_mention_import_memberships AS SELECT w workspace_id,b import_batch_id,q data_source_id,id mention_id FROM mentions,fixture;
+      CREATE TEMP TABLE signal_mention_import_memberships AS SELECT w workspace_id,b import_batch_id,q data_source_id,id mention_id FROM pg_temp.mentions,fixture;
       CREATE TEMP TABLE signal_provenance_policy_bindings AS SELECT w workspace_id,c id,q data_source_id,b import_batch_id,r licensing_policy_id,m retention_policy_id,
         'active' status,now() effective_from,NULL::timestamptz effective_to,1 binding_version FROM fixture;
       CREATE TEMP TABLE signal_licensing_policies AS SELECT w workspace_id,r id,'active' status,now() effective_from,NULL::timestamptz effective_to FROM fixture;
