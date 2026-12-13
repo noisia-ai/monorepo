@@ -241,3 +241,21 @@ El detalle muestra menciones, parte del mapa, red principal, evolución, redes, 
 `components/ui/primitives` contiene el código que genera shadcn con Base UI. Las adaptaciones ahí dan el comportamiento de teclado, foco y paneles y conectan las variantes al tema. `components/ui/Ui*` compone esas primitivas en las piezas del producto. Una pantalla importa la composición, no mantiene otra versión. Por ejemplo `UiButton` y `UiLinkButton` comparten las variantes del botón y el enlace protegido sigue sin precarga.
 
 Ejecutamos `shadcn init --base base --preset nova` en una copia de configuración desechable para importar el manifiesto y el botón sin sobrescribir estilos. Conservamos Phosphor y la fuente del producto. `packages/ui-tokens/tokens.json` genera las propiedades de shadcn y el tema Tailwind v4 al ejecutar `node packages/ui-tokens/build.mjs`. La generación de utilidades se limita a este directorio con prefijo `tw:`. No se importa Preflight. En la galería se verifica el CSS compilado y la navegación con teclado y puntero. La introducción de Preflight queda para después de retirar las hojas antiguas.
+
+## 7 · Registro privado de Studio
+
+El registro pertenece al monorepo y presupone el layout, los mensajes de next-intl y el generador de tokens de Studio. La fuente son los archivos de la galería en la misma revisión. El manifiesto de `apps/studio/registry.json` reparte las dependencias entre `@noisia/foundation` (tema y primitivas), `@noisia/charts` (UiChart y ECharts) y `@noisia/studio` (composiciones). Phosphor ya se usa en UiIcon y funciona en servidor. Las redes se dibujan con SignalSourceIcon.
+
+Desde `apps/studio`, ejecuta `node registry.mjs --check` y después `node registry.mjs`. El proceso lee exclusivamente los archivos permitidos al arrancar y responde en loopback. Reinícialo al cambiar el código y ciérralo al terminar. No publica los fuentes en el sitio ni requiere credenciales. No expongas ese puerto por un túnel.
+
+En otra terminal situada en la misma carpeta verifica el manifiesto y consulta el catálogo local.
+
+```sh
+corepack pnpm dlx shadcn@4.24.1 build -o ../../.data/registry-check
+corepack pnpm dlx shadcn@4.24.1 view @noisia/studio
+corepack pnpm dlx shadcn@4.24.1 add @noisia/studio --dry-run
+```
+
+Para Codex abre el proyecto en `apps/studio` y usa `codex mcp add shadcn -- npx -y shadcn@4.24.1 mcp`. Para Claude Code, desde el mismo directorio, usa `claude mcp add --scope local shadcn -- npx -y shadcn@4.24.1 mcp`. Si el cliente se abre en la raíz, configura el directorio de trabajo del servidor en `apps/studio` para que encuentre components.json. Reinicia el cliente y pide que consulte `@noisia/charts`. Debe mostrar UiChart y su dependencia foundation. La instalación se hace con `add` sólo para piezas ausentes y tras revisar el diff. Evita sobrescribir cambios locales. Visita `/studio/ui` con ambos tamaños para verificar estados y foco.
+
+Referencias de [registros por espacio de nombres](https://ui.shadcn.com/docs/registry/namespace) y [servidor MCP de shadcn](https://ui.shadcn.com/docs/mcp).
