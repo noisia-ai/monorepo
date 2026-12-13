@@ -7,6 +7,7 @@ export type Actor = { id: string; primaryRole: string; userType: string; organiz
 export type Grant = { actorId: string; organizationId: string; thread: string; edit: boolean; shared: boolean;
   // Increment on a grant, sharing or citation change, including revocation and re-grant.
   epoch: number; directory: (SignalWorkspaceStoreRow & { name: string; countries: string[]; industry: string })[];
+  survey?: import("./surveys").SurveyGrant;
   materials: { title: string; lines: string[]; version: number; mayQuote: boolean }[] };
 export type Draft = {
   thread: string; organizationId: string; revision: number; sheet: BrandOnboardingSheetV1;
