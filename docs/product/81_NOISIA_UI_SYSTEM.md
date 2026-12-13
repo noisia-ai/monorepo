@@ -223,11 +223,11 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 
 ### Índice y detalle
 
-`UiIndex` reúne `UiPageHeader`, filtros opcionales y una hoja centrada de hasta 1120 px. Al seleccionar una fila, `UiPanel` recibe título, contenido, acciones y cierre. A la derecha ocupa 420 px. En teléfono es una hoja modal de hasta 90 % de la altura con pie fijo. El foco entra y vuelve al origen. Escape permite cerrar y `dirty` ofrece conservar la edición o descartarla. En la galería se puede editar un nombre de estudio y probar el cierre con o sin cambios pendientes. El grupo de motivos usa el mismo encabezado que los demás grupos y presenta la dirección en texto secundario. Ver el patrón del [84](84_STUDIO_ONE_STYLE.md#51-el-índice-con-panel-de-detalle).
+`UiIndex` alinea título y lista al inicio. `useUiIndexSelection` sincroniza la elección con la URL. `UiPanel` con `onBack` mantiene el detalle a la derecha en escritorio y lo abre en pila en teléfono. `onClose` queda para diálogos temporales. Ver el [patrón 84](84_STUDIO_ONE_STYLE.md#51-el-índice-con-panel-de-detalle).
 
 ### Filtros y grupos
 
-`UiFilterBar` aplica filtros binarios al tocarlos. En teléfono reúne las opciones en una hoja, con la cuenta activa y fichas desplazables. Durante la actualización sustituye la cuenta por un giro. `UiGroup` pliega el grupo desde el nombre, muestra sus cuentas y reserva el botón secundario «Más» con flecha para las acciones colectivas. El encabezado permanece visible al recorrer las fichas en teléfono.
+`UiFilterBar` aplica filtros binarios al tocarlos. En teléfono reúne las opciones en una hoja, con la cuenta activa y fichas desplazables. Durante la actualización sustituye la cuenta por un giro. `UiGroup` separa el chevrón que pliega del nombre que selecciona el grupo. Su encabezado opaco queda visible al desplazar en teléfono.
 
 ## Fuentes
 

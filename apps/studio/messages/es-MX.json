@@ -6373,7 +6373,7 @@
       "custom": "Usar «{text}»",
       "empty": "Sin coincidencias"
     },
-    "panel": {"close": "Cerrar", "unsaved": "¿Descartar los cambios sin guardar?", "keep": "Seguir editando", "discard": "Descartar", "view": "Ver post", "more": "Más", "filters": "Filtros", "clear": "Quitar filtros"},
+    "panel": {"back": "Atrás", "expand": "Desplegar {name}", "collapse": "Plegar {name}", "topics": "Mapa de tópicos", "summary": "1 grupo · 2 tópicos", "group": "Experiencia de compra", "one": "Tiempos de entrega", "two": "Selección de productos", "copy": "La entrega a tiempo influye en la elección.", "outside": "Fuera de la categoría · 1", "edit": "Editar grupo", "close": "Cerrar", "unsaved": "¿Descartar los cambios sin guardar?", "keep": "Seguir editando", "discard": "Descartar", "view": "Ver post", "more": "Más", "filters": "Filtros", "clear": "Quitar filtros"},
     "pieces": {
       "filters": {"name": "Filtros y grupos", "use": "Filtra al elegir o pliega un grupo.", "empty": "Otras fuentes", "loading": "Filtrando", "label": "Canales", "detail": "Dos resultados", "other": "Un resultado", "first": "Web", "second": "Foros"},
       "index": {"name": "Índice y detalle", "use": "Conserva la lista mientras lees el detalle.", "empty": "Experiencia de compra", "loading": "Editar estudio", "label": "Estudios", "detail": "Un estudio terminado", "other": "Nombre del estudio"},

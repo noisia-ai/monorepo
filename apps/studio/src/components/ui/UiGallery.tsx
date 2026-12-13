@@ -4,7 +4,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
@@ -46,8 +46,9 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 export function UiGallery() {
   const t = useTranslations("UiSystem");
   const [filtered, setFiltered] = useState(false);
+  const [chosen, choose] = useUiIndexSelection("example", ["one", "two", "group"]);
   const [sample, setSample] = useState(false);
-  const [study, setStudy] = useState(t("pieces.index.empty"));
+  const [study, setStudy] = useState(t("panel.group"));
   const [draftName, setDraftName] = useState(study);
   const [selectedRow, setSelectedRow] = useState(1);
   const [ascending, setAscending] = useState(true);
@@ -161,13 +162,22 @@ export function UiGallery() {
         .map(state => <UiTable key={state.key} caption={t("pieces.dataTable.caption")}
           columns={[{ label: t("pieces.dataTable.label") }]} rows={[]} state={state} />)}
     </UiStack>)}
-    {piece("index", <UiIndex header={<UiPageHeader title={t("pieces.index.label")} context={t("pieces.index.detail")} />}
-      panel={sample ? <UiPanel title={t("pieces.index.loading")} dirty={draftName !== study} onClose={() => setSample(false)}
+    {piece("index", <UiStack>
+      <UiIndex header={<UiPageHeader title={t("panel.topics")} context={t("panel.summary")} />}
+        panel={chosen ? <UiPanel key={chosen} title={chosen === "group" ? study : t(`panel.${chosen}`)} onBack={() => choose(null)}>
+          {t(chosen === "group" ? "panel.summary" : "panel.copy")}</UiPanel> : null}>
+        <UiSheet><UiGroup title={study} onSelect={() => choose("group")} selected={chosen === "group"}>
+          <UiList label={t("panel.topics")} items={["one", "two"].map((id, i) => ({
+            id, title: t(`panel.${id}`), expanded: chosen === id, trailing: (i + 1) * 12, onToggle: () => choose(id)
+          }))} />
+        </UiGroup><UiGroup title={t("panel.outside")} collapsed>{t("panel.two")}</UiGroup></UiSheet>
+      </UiIndex>
+      <UiButton onClick={() => { setDraftName(study); setSample(true); }}>{t("panel.edit")}</UiButton>
+      {sample ? <UiPanel title={t("panel.edit")} dirty={draftName !== study} onClose={() => setSample(false)}
         actions={<UiButton variant="primary" disabled={!draftName.trim()} onClick={() => { setStudy(draftName.trim()); setSample(false); }}>{t("demo.save")}</UiButton>}>
-        <UiField label={t("pieces.index.other")} htmlFor="ui-study-name"><UiTextInput id="ui-study-name" value={draftName} onChange={setDraftName} /></UiField>
-      </UiPanel> : null}>
-      <UiList label={t("pieces.index.label")} items={[{ id: "sample", title: study, expanded: sample, onToggle: () => { setDraftName(study); setSample(true); } }]} />
-    </UiIndex>)}
+        <UiField label={t("panel.group")} htmlFor="ui-study-name"><UiTextInput id="ui-study-name" value={draftName} onChange={setDraftName} /></UiField>
+      </UiPanel> : null}
+    </UiStack>)}
     {piece("filters", <UiStack>
       <UiFilterBar filters={[{ label: t("pieces.filters.empty"), active: filtered, onChange: setFiltered }]}
         count={t(filtered ? "pieces.filters.other" : "pieces.filters.detail")} onClear={() => setFiltered(false)} />

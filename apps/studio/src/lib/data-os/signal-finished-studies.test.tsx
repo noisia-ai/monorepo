@@ -48,7 +48,7 @@ test("the section shows what a study found and none of the counts of the cut it 
 
 test("a finished study opens in a single panel and keeps the collected quote with its source", async t => {
   const { Window } = await import("happy-dom");
-  const browser = new Window();
+  const browser = new Window({ width: 390 });
   const { act } = React;
   Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
     HTMLElement: browser.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
@@ -72,12 +72,12 @@ test("a finished study opens in a single panel and keeps the collected quote wit
     await click(".ui-list__row button");
     assert.ok(element.querySelector(".ui-list button[aria-expanded=true]"));
     assert.equal(element.querySelector(".ui-list .ui-quote"), null);
-    assert.equal(element.querySelector("dialog .ui-group__head .ui-section__description")?.textContent, messages.SignalV2.finishedStudies.lean.trigger);
-    await click("dialog .ui-group__head button");
-    assert.match(element.querySelector("dialog .ui-quote")!.textContent!, /A & B/u);
-    assert.equal(element.querySelector("dialog .ui-quote a")!.getAttribute("href"), "https://example.invalid/post");
-    await click("dialog .ui-icon-button");
-    assert.equal(element.querySelector("dialog"), null);
+    assert.equal(element.querySelector(".ui-panel .ui-group__head .ui-section__description")?.textContent, messages.SignalV2.finishedStudies.lean.trigger);
+    await click(".ui-panel .ui-group__head button");
+    assert.match(element.querySelector(".ui-panel .ui-quote")!.textContent!, /A & B/u);
+    assert.equal(element.querySelector(".ui-panel .ui-quote a")!.getAttribute("href"), "https://example.invalid/post");
+    await click(".ui-panel header button");
+    assert.equal(element.querySelector(".ui-panel"), null);
   } finally {
     await act(async () => root.unmount());
     element.remove();
