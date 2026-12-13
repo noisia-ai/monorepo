@@ -1,4 +1,4 @@
-import { topicAmountSql as amount } from "./signal-topic-facts";
+import { topicAmountSql as amount, topicFactStamp, requestTopicFacts } from "./signal-topic-facts";
 import type { Pool } from "pg";
 import { listeningWords, mapHandle } from "./signal-listening-public";
 import { SignalLabelingError } from "./signal-labeling-runs";
@@ -178,18 +178,30 @@ function safeLink(url: string | null) {
 
 // One row per canonical root before summing. Identical membership sets, day and network can
 // share a bucket. No texts cross the SQL boundary except the requested page with evidence rights.
-function statement(q: DashboardQuery) {
+function statement(q: DashboardQuery, cached: boolean) {
   const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "member.root_id" });
   const condition = signalMentionKeptConditionSqlV1(
     {
       country: "kept.country",
       category_focus: "COALESCE(kept.category_focus,'undetermined')",
-      names_category: named.names,
+      names_category: cached ? "kept.names_category" : named.names,
     },
-    { category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, ...(q.passing ? ["passing" as const] : [])] },
+    {
+      category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, ...(q.passing ? ["passing" as const] : [])],
+    },
   );
   const order = q.sort === "engagement" ? "amount DESC," : "";
-  return `WITH ${edits.EFFECTIVE}, ${SIGNAL_LISTENING_RIGHTS_SQL_V1},
+  // Keep the bind positions and the entire downstream query identical for both sources.
+  const visible = cached
+    ? `input_types AS (SELECT $3::uuid,$4::real,$5::text[],$6::text[],$7::text[]),
+   visible AS NOT MATERIALIZED (
+     SELECT root_id,topic_keys AS keys,evidence,published_at,(published_at AT TIME ZONE $8)::date AS day,
+       platform,country,lang,author,amount
+     FROM signal_topic_facts kept
+     WHERE workspace_id=$1 AND map_id=$2 AND metrics AND published_at IS NOT NULL
+       AND cardinality(topic_keys)>0 AND ${condition}
+   )`
+    : `${edits.EFFECTIVE}, ${SIGNAL_LISTENING_RIGHTS_SQL_V1},
  member AS MATERIALIZED (
    SELECT root_id,array_agg(DISTINCT topic_key ORDER BY topic_key) keys
    FROM effective WHERE topic_key=ANY($7::text[]) GROUP BY root_id
@@ -204,7 +216,8 @@ function statement(q: DashboardQuery) {
    LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=member.root_id
    ${named.join}
    WHERE ${condition} AND m.published_at IS NOT NULL
- ), filtered AS MATERIALIZED (
+ )`;
+  return `WITH ${visible}, filtered AS MATERIALIZED (
    SELECT *,($9::date IS NULL OR day BETWEEN $9 AND $10::date) AS current_period,
      ($11::date IS NOT NULL AND day BETWEEN $11 AND $12::date) AS prior
    FROM visible WHERE ($13::text[] IS NULL OR platform=ANY($13)) AND ($14::text[] IS NULL OR country=ANY($14))
@@ -232,9 +245,10 @@ function statement(q: DashboardQuery) {
 
 export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashboard> {
   check(q);
-  return shared.transaction(q.database, async (client) => {
+  let refresh = false,
+    touch: string | undefined;
+  const dashboard = await shared.transaction(q.database, async (client) => {
     await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
     await client.query("SET LOCAL jit=off");
     const caps = await shared.authorize(client, q, "view");
     const map = await edits.finalMap(client, q.workspace_id);
@@ -257,6 +271,15 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     const key = (k: string) => mapHandle(q.workspace_id, "t", k);
     const selected = q.detail ? shown.find((t) => key(t.topic_key) === q.detail) : null;
     if (q.detail !== undefined && !selected) unavailable();
+    const stamp = await topicFactStamp(client, q.workspace_id, map);
+    const cached = stamp?.current === true;
+    if (cached) {
+      if (stamp.touch) touch = map.base_map_id;
+      await client.query("SET LOCAL work_mem='32MB'");
+    } else {
+      refresh = stamp !== null;
+      await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    }
     const outside = await edits.outOfSubject(client, q.workspace_id, map);
     const names = new Map(map.themes.map((t) => [t.theme_key, t.name]));
     const groups = new Map<string, TopicGroup>();
@@ -280,35 +303,36 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
           topics: [],
         });
       const { en, es } = t.localization;
-      groups
-        .get(group)!
-        .topics.push({
-          ...register(key(t.topic_key)),
-          name: listeningWords({ es: es.name, en: en.name }),
-          description: listeningWords({ es: es.definition, en: en.definition }),
-        });
+      groups.get(group)!.topics.push({
+        ...register(key(t.topic_key)),
+        name: listeningWords({ es: es.name, en: en.name }),
+        description: listeningWords({ es: es.definition, en: en.definition }),
+      });
       parent.set(t.topic_key, group);
     }
     const handles = new Map([...parent.keys()].map((k) => [k, key(k)]));
-    const { rows } = await client.query<{ kind: Result["kind"]; payload: Omit<Result, "kind"> }>(statement(q), [
-      q.workspace_id,
-      map.base_map_id,
-      map.round_id,
-      map.policy.approval,
-      ...edits.pairs(map.merged),
-      shown.map((t) => t.topic_key),
-      q.timezone,
-      q.range?.from ?? null,
-      q.range?.to ?? null,
-      q.compare?.from ?? null,
-      q.compare?.to ?? null,
-      q.networks?.length ? q.networks : null,
-      q.countries?.length ? q.countries : null,
-      q.language || null,
-      q.author?.trim() || null,
-      selected?.topic_key ?? null,
-      q.offset ?? 0,
-    ]);
+    const { rows } = await client.query<{ kind: Result["kind"]; payload: Omit<Result, "kind"> }>(
+      statement(q, cached),
+      [
+        q.workspace_id,
+        map.base_map_id,
+        map.round_id,
+        map.policy.approval,
+        ...edits.pairs(map.merged),
+        shown.map((t) => t.topic_key),
+        q.timezone,
+        q.range?.from ?? null,
+        q.range?.to ?? null,
+        q.compare?.from ?? null,
+        q.compare?.to ?? null,
+        q.networks?.length ? q.networks : null,
+        q.countries?.length ? q.countries : null,
+        q.language || null,
+        q.author?.trim() || null,
+        selected?.topic_key ?? null,
+        q.offset ?? 0,
+      ],
+    );
     for (const record of rows) {
       const row = { ...record.payload, kind: record.kind } as Result;
       if (row.kind === "options") {
@@ -365,4 +389,19 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     result.groups = [...groups.values()].sort((a, b) => last(a.key) - last(b.key) || rank(a, b));
     return result;
   });
+  // No writes in the authorized snapshot. A failed maintenance hint cannot discard a valid answer.
+  if (refresh || touch) {
+    try {
+      if (refresh) await requestTopicFacts(q.database, q.workspace_id);
+      else
+        await q.database.query(
+          `UPDATE signal_topic_fact_states SET served_at=clock_timestamp()
+        WHERE workspace_id=$1 AND map_id=$2 AND served_at<now()-interval '1 hour'`,
+          [q.workspace_id, touch],
+        );
+    } catch {
+      console.warn("topic_facts_maintenance_unavailable");
+    }
+  }
+  return dashboard;
 }

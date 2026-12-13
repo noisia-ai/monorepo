@@ -308,3 +308,9 @@ El cubo de Tópicos necesita **plataforma por tópico** y fecha civil para reemp
 - Sorpresa. Con una respuesta por raíz, la prueba de 30 000 no detectaba el coste de valid. El auditor midió en UAT 22,7 s para resumen y 10,5 s para detalle. No son mediciones de esta sesión.
 - Decisión. Guardar published_at y resolver el día al leer. Deduplicar por raíz con las claves efectivas ordenadas, incluso si no queda ninguna. Separar el digest de ediciones del resto para actualizar una sola raíz al mover o quitar. Un cambio de alcance no requiere tocar cada raíz. Una fusión puede cambiar miles de pertenencias y las correcciones sobre el destino prevalecen. Se invalida y se lee el respaldo hasta reconstruir.
 - Derechos. SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1 sólo recorre importaciones y políticas y compara el instante, no el día civil. Las revisiones de 0314 invalidan al cambiar entradas masivas. El acuse de la cola no cambia el digest. Pendiente demostrar caducidad y paridad en el lector y decidir sobre cubos con mediciones.
+
+### 13-dic · Lectura y equivalencia
+
+- La rama de lectura cambia sólo el origen de visible. El mismo filtro de categoría, la misma zona horaria al leer y las mismas agrupaciones, página y proyección se aplican a ambos. El detalle de edición también resuelve la referencia opaca en la ficha vigente con permiso de evidencia.
+- El lector sigue en una transacción de sólo lectura. Al salir solicita la reconstrucción si falta la ficha o quedó inválida, o actualiza la fecha de uso como máximo una vez por hora. Una instalación aún sin 0317 usa el camino anterior.
+- El ensayo contrasta la respuesta entera en 16 cortes y comprueba que la ruta cambió. Una retención que pasa de un minuto en el futuro a uno en el pasado debe eliminar inmediatamente cifras y citas. En el corte grande se mide la edición desde la referencia pública, incluyendo la comprobación del permiso.

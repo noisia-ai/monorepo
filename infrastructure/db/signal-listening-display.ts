@@ -1,3 +1,4 @@
+import { topicFactStamp } from "./signal-topic-facts";
 import type { Pool, PoolClient } from "pg";
 import { mapHandle, listeningWords } from "./signal-listening-public";
 import { SIGNAL_LISTENING_RIGHTS_SQL_V1 as displayRights } from "./signal-workspace-topics-serving";
@@ -163,6 +164,16 @@ async function resolveEdit(client: Queryable, workspace: string, map: FinalMap, 
     case "merge_topics": return { ...edit, source_topic_key: topic(edit.source_topic_key), target_topic_key: topic(edit.target_topic_key) };
     default: {
       const from = topic(edit.operation === "move_label" ? edit.from_topic_key : edit.topic_key);
+      if ((await topicFactStamp(client, workspace, map))?.current) {
+        const match = await client.query<{root_id:string}>(`SELECT root_id FROM signal_topic_facts
+          WHERE workspace_id=$1 AND map_id=$2 AND metrics AND evidence AND $3=ANY(topic_keys)
+          AND 'm'||left(encode(sha256(convert_to($1::uuid::text||':m:'||root_id::text,'UTF8')),'hex'),32)=$4`,
+          [workspace,map.base_map_id,from,edit.root_id]);
+        const root_id = match.rows[0]?.root_id;
+        if (!root_id) fail("listening_edit_invalid",422);
+        return edit.operation === "move_label" ? { ...edit, root_id, from_topic_key:from, to_topic_key:topic(edit.to_topic_key) }
+          : { ...edit, root_id, topic_key:from };
+      }
       await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
       await client.query("SET LOCAL jit=off");
       const root_id = (await client.query<{ root_id: string }>(`WITH ${EFFECTIVE}, ${displayRights}

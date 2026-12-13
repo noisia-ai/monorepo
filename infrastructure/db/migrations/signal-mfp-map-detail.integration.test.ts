@@ -1,5 +1,5 @@
 import { rebuildTopicFacts } from "../signal-topic-facts";
-import { applySignalListeningHumanEditV1 } from "../signal-listening-edits";
+import { applySignalDisplayEditV1 } from "../signal-listening-display";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Pool, PoolClient } from "pg";
@@ -56,7 +56,12 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
       CREATE TEMP TABLE signal_licensing_policy_usages AS SELECT w workspace_id,r licensing_policy_id,p usage_purpose,'allowed' decision
         FROM fixture,unnest(ARRAY['client-derived-metrics','client-mention-list','client-text-or-excerpt']) p;`);
     // Keep each entrypoint inside the outer rollback, with temporary relations first.
+    let cachedReads=0,slowReads=0;
     const query = (sql: string, values?: unknown[]) => {
+      if (sql.includes("filtered AS MATERIALIZED")) {
+        if (sql.includes("signal_topic_facts")) cachedReads++;
+        else slowReads++;
+      }
       if (sql.startsWith("SET LOCAL search_path")) return raw.query("SET LOCAL search_path=pg_temp,public,extensions");
       if (/^(BEGIN|COMMIT|ROLLBACK|SET TRANSACTION)/u.test(sql)) return raw.query("SELECT 1");
       return raw.query(sql, values);
@@ -112,6 +117,36 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     await assert.rejects(readTopicsDashboard({...request,detail:mapHandle(second.workspace_id,"t","one")}),/listening_topic_unavailable/);
     for (const actor_user_id of [actors.suspended,actors.foreignAdmin,actors.secondAdmin])
       await assert.rejects(readTopicsDashboard({...request,actor_user_id}),/listening_forbidden/);
+
+    await raw.query("SAVEPOINT parity");
+    const checks = [
+      {...request,passing:false,compare:null}, {...request,range:null}, {...request,timezone:"America/Mexico_City"},
+      {...request,range:{from:"2026-12-01",to:"2026-12-02"}}, {...request,compare:{from:"2026-11-30",to:"2026-12-03"}},
+      {...request,networks:["Web"]}, {...request,countries:["MX"]}, {...request,language:"es"},
+      {...request,author:"Ficticio"}, {...request,author:"missing"}, request, {...request,detail},
+      {...request,detail,sort:"engagement" as const}, {...request,detail,offset:10},
+      {...request,detail,actor_user_id:actors.viewer}, {...request,actor_user_id:actors.viewer},
+    ];
+    const reference=[];
+    for(const input of checks) reference.push(await readTopicsDashboard(input));
+    assert.equal(cachedReads,0);
+    assert.ok((await raw.query("SELECT 1 FROM signal_map_refresh_queue WHERE workspace_id=$1 AND revision>completed_revision",[first.workspace_id])).rows.length);
+    assert.equal(await rebuildTopicFacts(raw,first.workspace_id),"built");
+    await raw.query("SET LOCAL enable_nestloop=on");
+    const beforeCached=slowReads;
+    for (const [i,input] of checks.entries()) assert.deepEqual(await readTopicsDashboard(input),reference[i]);
+    assert.equal(cachedReads,checks.length);
+    assert.equal(slowReads,beforeCached);
+    await assert.rejects(readTopicsDashboard({...request,actor_user_id:actors.secondAdmin}), /listening_forbidden/);
+    await raw.query("UPDATE pg_temp.signal_retention_policies SET retention_mode='until',retain_until=now()+interval '1 minute'");
+    assert.equal((await readTopicsDashboard(request)).current.mentions,4001);
+    assert.equal(slowReads,beforeCached);
+    await raw.query("UPDATE pg_temp.signal_retention_policies SET retain_until=now()-interval '1 minute'");
+    const denied=await readTopicsDashboard({...request,detail});
+    assert.equal(denied.current.mentions,0);
+    assert.deepEqual(denied.mentions,[]);
+    assert.equal(slowReads,beforeCached+1);
+    await raw.query("ROLLBACK TO SAVEPOINT parity");
 
     // Same temporary workspace, input and rights for both readers. Keep the smaller fixture intact afterwards.
     await raw.query("SAVEPOINT large_cut");
@@ -205,11 +240,25 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     console.log("TOPICS_REBUILD_MS",(performance.now()-rebuild).toFixed(1));
     assert.equal((await raw.query("SELECT count(*)::int n FROM signal_topic_facts WHERE workspace_id=$1",[first.workspace_id])).rows[0].n,90000);
     const root=(await raw.query("SELECT id FROM pg_temp.mentions WHERE n=47")).rows[0].id;
+    await raw.query("SET LOCAL enable_nestloop=on");
+    const cold=performance.now();
+    const served=await readTopicsDashboard(large);
+    const tapped=performance.now();
+    const opened=await readTopicsDashboard(selected);
+    const done=performance.now();
+    console.log("TOPICS_3150000_FACT_MS",(tapped-cold).toFixed(1),(done-tapped).toFixed(1));
+    assert.deepEqual(served,expected);
+    assert.deepEqual(opened,example);
+    assert.ok(tapped-cold<1000,"90k overview under one second");
+    assert.ok(done-tapped<500,"90k detail under half a second");
     const startEdit=performance.now();
-    await applySignalListeningHumanEditV1({...request,edit:{operation:"move_label",root_id:root,from_topic_key:"topic0",to_topic_key:"topic1"}});
+    await applySignalDisplayEditV1({...request,edit:{operation:"move_label",root_id:mapHandle(first.workspace_id,"m",root),
+      from_topic_key:selected.detail,to_topic_key:mapHandle(first.workspace_id,"t","topic1")}});
     console.log("TOPICS_EDIT_MS",(performance.now()-startEdit).toFixed(1));
     assert.deepEqual((await raw.query("SELECT topic_keys FROM signal_topic_facts WHERE workspace_id=$1 AND root_id=$2",[first.workspace_id,root])).rows[0].topic_keys,["topic1"]);
     assert.equal(await rebuildTopicFacts(raw,first.workspace_id),"current");
+    const afterEdit=await readTopicsDashboard(selected);
+    assert.equal(afterEdit.groups[0]!.topics[0]!.current.mentions,example.groups[0]!.topics[0]!.current.mentions-1);
     await raw.query("ROLLBACK TO SAVEPOINT large_cut");
     await raw.query("UPDATE pg_temp.signal_licensing_policy_usages SET decision='denied' WHERE usage_purpose='client-text-or-excerpt'");
     assert.equal((await page()).total, 0);
