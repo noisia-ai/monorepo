@@ -98,6 +98,13 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal(sorted.mentions[0]!.interactions,14);
     assert.equal(sorted.mentions[0]!.url,null);
     assert.equal(sorted.more,true);
+    const mention = (await raw.query("SELECT id FROM pg_temp.mentions WHERE n=1")).rows[0].id;
+    assert.equal(sorted.mentions[0]!.editKey,mapHandle(first.workspace_id,"m",mention));
+    const reader = await readTopicsDashboard({...request,detail,sort:"engagement",actor_user_id:actors.viewer});
+    assert.equal(reader.editable,false);
+    assert.equal(reader.mentions.length,10);
+    assert.ok(reader.mentions.every(m => !("editKey" in m)));
+    assert.doesNotMatch(JSON.stringify(reader),/root_id|editKey|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-/u);
     assert.equal((await readTopicsDashboard({...request,detail,offset:3999})).mentions.length,1);
     assert.doesNotMatch(JSON.stringify(sorted),/workspace_id|topic_key|cycle_id|root_id|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-/u);
     await assert.rejects(readTopicsDashboard({...request,detail:mapHandle(second.workspace_id,"t","one")}),/listening_topic_unavailable/);

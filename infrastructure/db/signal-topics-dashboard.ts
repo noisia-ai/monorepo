@@ -41,6 +41,8 @@ type Pair = { current: Volume; previous: Volume | null };
 export type TopicRow = Pair & { key: string; name: Words; description: Words };
 export type TopicGroup = Pair & { key: string; name: Words | null; topics: TopicRow[] };
 export type TopicExcerpt = {
+  /** Workspace-bound handle for an editable excerpt. Never a mention ID. */
+  editKey?: string;
   text: string;
   platform: string;
   author: string | null;
@@ -153,6 +155,7 @@ type Result =
     }
   | {
       kind: "excerpt";
+      root_id: string;
       text: string;
       platform: string;
       author: string | null;
@@ -223,7 +226,7 @@ function statement(q: DashboardQuery) {
    WHERE $17 IS NOT NULL AND evidence AND current_period AND $17=ANY(keys)
    ORDER BY ${order} published_at DESC,root_id LIMIT 11 OFFSET $18
  ), excerpts AS (
-   SELECT left(item.text,600) AS text,p.platform,p.author,p.published_at AS published,p.amount,m.url,
+   SELECT p.root_id,left(item.text,600) AS text,p.platform,p.author,p.published_at AS published,p.amount,m.url,
      row_number() OVER (ORDER BY ${order} p.published_at DESC,p.root_id) AS position
    FROM page p JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
    JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id
@@ -332,6 +335,7 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
           continue;
         }
         result.mentions.push({
+          ...(caps.can_edit_topics ? { editKey: mapHandle(q.workspace_id, "m", row.root_id) } : {}),
           text: row.text,
           platform: row.platform,
           author: row.author,
