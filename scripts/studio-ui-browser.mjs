@@ -76,7 +76,14 @@ for (const width of [1440, 390]) for (const touch of [false, true]) {
     const capture = async name => {
       await page.screenshot({ path: join(output, mode + "-" + name + ".png") });
       assert.deepEqual(errors, []);
-      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "horizontal overflow");
+      const geometry = await page.evaluate(() => {
+        const scroll = document.documentElement.scrollWidth;
+        const outside = scroll <= innerWidth ? [] : [...document.querySelectorAll("body *")]
+          .map(el => ({ right: Math.round(el.getBoundingClientRect().right), tag: el.tagName, css: el.getAttribute("class") }))
+          .filter(el => el.right > innerWidth).sort((a,b) => b.right - a.right).slice(0, 6);
+        return { width: innerWidth, scroll, outside };
+      });
+      assert.ok(geometry.width === width && geometry.scroll <= width, JSON.stringify(geometry));
       assert.doesNotMatch(await page.locator("body").innerText(), /\b[a-z0-9]+(?:_[a-z0-9]+){2,}\b/iu);
     };
     const press = async (locator, state) => {
