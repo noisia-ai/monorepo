@@ -150,6 +150,12 @@ for (const locale of ["en-US", "es-MX"]) {
       await click(opener);
       const panel = page.element.querySelector("dialog[open]")!;
       assert.ok(panel.contains(document.activeElement));
+      const input = panel.querySelector<HTMLInputElement>("#ui-study-name")!;
+      assert.equal(input.value, opener.textContent);
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(browser.HTMLInputElement.prototype, "value")!.set!.call(input, "Editorial");
+        input.dispatchEvent(new browser.Event("input", { bubbles: true }) as unknown as Event);
+      });
       await click(panel.querySelector(".ui-icon-button"));
       assert.ok(panel.querySelector("footer[role=alert]"));
       await click(panel.querySelector(".ui-button--danger"));

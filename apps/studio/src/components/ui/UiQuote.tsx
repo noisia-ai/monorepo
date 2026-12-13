@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
-import { SignalSourceIcon } from "../signal-v2/SignalSourceIcon";
+import { SignalSourceIcon } from "./SignalSourceIcon";
 
 /** Collected text and its source stay together even when the original has no public link. */
 export function UiQuote({ children, platform, date, href, source, actions }: {

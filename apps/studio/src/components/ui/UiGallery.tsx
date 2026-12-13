@@ -47,6 +47,8 @@ export function UiGallery() {
   const t = useTranslations("UiSystem");
   const [filtered, setFiltered] = useState(false);
   const [sample, setSample] = useState(false);
+  const [study, setStudy] = useState(t("pieces.index.empty"));
+  const [draftName, setDraftName] = useState(study);
   const [selectedRow, setSelectedRow] = useState(1);
   const [ascending, setAscending] = useState(true);
   const [openRow, setOpenRow] = useState("second");
@@ -149,26 +151,28 @@ export function UiGallery() {
       <UiQuote source={t("pieces.quote.empty")}>{t("pieces.quote.loading")}</UiQuote>
     </UiStack>)}
     {piece("dataTable", <UiStack>
-      <UiTable caption={t("pieces.dataTable.name")} columns={[{ label: t("pieces.dataTable.label") },
+      <UiTable caption={t("pieces.dataTable.caption")} columns={[{ label: t("pieces.dataTable.label") },
         { label: t("pieces.dataTable.detail"), numeric: true, order: ascending ? "ascending" : "descending", sort: () => setAscending(!ascending) }]}
         rows={(ascending ? [1, 2] : [2, 1]).map(n => ({ key: String(n), selected: n === selectedRow,
-          cells: [`${t("pieces.dataTable.label")} ${n}`, n], onOpen: () => setSelectedRow(n) }))} />
+          cells: [t(n === 1 ? "pieces.dataTable.first" : "pieces.dataTable.second"), n * 12], onOpen: () => setSelectedRow(n) }))} />
       {[<UiSkeleton key="load" label={t("pieces.dataTable.loading")} />, <UiEmpty key="empty">{t("pieces.dataTable.empty")}</UiEmpty>,
         <UiNotice key="error" tone="error">{t("pieces.dataTable.other")} <UiButton variant="quiet">{t("pieces.dataTable.retry")}</UiButton></UiNotice>]
-        .map(state => <UiTable key={state.key} caption={t("pieces.dataTable.name")}
+        .map(state => <UiTable key={state.key} caption={t("pieces.dataTable.caption")}
           columns={[{ label: t("pieces.dataTable.label") }]} rows={[]} state={state} />)}
     </UiStack>)}
     {piece("index", <UiIndex header={<UiPageHeader title={t("pieces.index.label")} context={t("pieces.index.detail")} />}
-      panel={sample ? <UiPanel title={t("pieces.index.loading")} dirty onClose={() => setSample(false)}
-        actions={<UiButton variant="primary" onClick={() => setSample(false)}>{t("demo.save")}</UiButton>}>{t("demo.context")}</UiPanel> : null}>
-      <UiList label={t("pieces.index.label")} items={[{ id: "sample", title: t("pieces.index.empty"), expanded: sample, onToggle: () => setSample(true) }]} />
+      panel={sample ? <UiPanel title={t("pieces.index.loading")} dirty={draftName !== study} onClose={() => setSample(false)}
+        actions={<UiButton variant="primary" disabled={!draftName.trim()} onClick={() => { setStudy(draftName.trim()); setSample(false); }}>{t("demo.save")}</UiButton>}>
+        <UiField label={t("pieces.index.other")} htmlFor="ui-study-name"><UiTextInput id="ui-study-name" value={draftName} onChange={setDraftName} /></UiField>
+      </UiPanel> : null}>
+      <UiList label={t("pieces.index.label")} items={[{ id: "sample", title: study, expanded: sample, onToggle: () => { setDraftName(study); setSample(true); } }]} />
     </UiIndex>)}
     {piece("filters", <UiStack>
       <UiFilterBar filters={[{ label: t("pieces.filters.empty"), active: filtered, onChange: setFiltered }]}
         count={t(filtered ? "pieces.filters.other" : "pieces.filters.detail")} onClear={() => setFiltered(false)} />
       <UiFilterBar filters={[]} applying count={t("pieces.filters.loading")} />
-      <UiGroup title={t("pieces.filters.label")} counts={t("pieces.filters.detail")}
-        actions={<UiButton variant="danger">{t("demo.remove")}</UiButton>}>{t("demo.context")}</UiGroup>
+      <UiGroup title={t("pieces.filters.label")} counts={t(filtered ? "pieces.filters.other" : "pieces.filters.detail")}
+        actions={<UiButton variant="danger">{t("demo.remove")}</UiButton>}>{filtered ? t("pieces.filters.second") : [t("pieces.filters.first"), t("pieces.filters.second")].join(" · ")}</UiGroup>
     </UiStack>)}
     {piece("icon", <UiChipRow>{UI_ICON_NAMES.map(name => <span key={name} className="ui-doc__icon"><UiIcon name={name} size={20} />{name}</span>)}</UiChipRow>)}
   </div>;

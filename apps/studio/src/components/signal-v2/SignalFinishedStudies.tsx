@@ -65,12 +65,11 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
         .sort((a, b) => "mentions" in a && "mentions" in b ? b.mentions - a.mentions : 0)
         .map(motive => {
           const lean = "lean" in motive ? motive.lean : signalStudyMotiveLeanV1(motive);
-          return <UiGroup key={motive.motive_key} title={motive.wording[language].name} collapsed>
+          return <UiGroup key={motive.motive_key} title={motive.wording[language].name} counts={lean ? t(`lean.${lean}`) : undefined} collapsed>
             <UiStack>
               <UiChipRow>
                 <UiTag>{labels(`layer.${motive.layer}`)}</UiTag>
                 <UiTag>{labels(`permission.${motive.permission}`)}</UiTag>
-                {lean ? <UiTag>{t(`lean.${lean}`)}</UiTag> : null}
               </UiChipRow>
               {motive.wording[language].definition}
               {motive.verbatims.map(item => <UiQuote key={item.url + item.quote} href={item.url} source={labels("source")}
