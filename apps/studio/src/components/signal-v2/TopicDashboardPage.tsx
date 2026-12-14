@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TopicDashboard, TopicExcerpt, TopicGroup, TopicRow } from "@noisia/db/signal-topics-dashboard";
 import {
   UiActionRow,
@@ -39,7 +39,7 @@ function useLocation() {
   const restore = useRef<number | null>(null);
   const last = useRef(query);
   last.current = query;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const media = window.matchMedia("(min-width: 980px)"),
       root = main();
     const sync = () => resize(!media.matches),
