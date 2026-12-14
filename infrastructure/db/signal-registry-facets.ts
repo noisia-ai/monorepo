@@ -1,3 +1,4 @@
+import { rebuildPlainImportFacts } from "./signal-workspace-topics-serving";
 import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL } from "./admin-workspace-corpus-summary";
 import type { Pool, PoolClient } from "pg";
 
@@ -120,10 +121,11 @@ export async function refreshRegistryFacets(db: Reader, workspaceId: string) {
   const values = await liveRegistryFacets(db, workspaceId);
   const receipt = await db.query(ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, [[workspaceId]]);
   if (!receipt.rows[0]) return false;
+  const digest = await rebuildPlainImportFacts(db, workspaceId);
   const saved = await db.query(
-    `UPDATE public.signal_registry_facets SET facets=$3::jsonb,receipt=$4::jsonb,built_revision=revision
+    `UPDATE public.signal_registry_facets SET facets=$3::jsonb,receipt=$4::jsonb,rights_digest=$5,built_revision=revision
     WHERE workspace_id=$1 AND revision=$2 AND built_revision<revision`,
-    [workspaceId, pending.rows[0]!.revision, JSON.stringify(values), JSON.stringify(receipt.rows[0])],
+    [workspaceId, pending.rows[0]!.revision, JSON.stringify(values), JSON.stringify(receipt.rows[0]), digest],
   );
   return saved.rowCount === 1;
 }

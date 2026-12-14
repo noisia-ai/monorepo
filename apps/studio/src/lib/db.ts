@@ -9,9 +9,9 @@ declare global {
 
 /** Per Next process. A smaller connection budget may be assigned per replica. */
 export function studioPoolSize(value?: string) {
-  if (!value?.trim()) return 20;
+  if (!value?.trim()) return 32;
   const parsed = Number(value);
-  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 20)
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 32)
     throw new Error("Invalid NOISIA_STUDIO_DB_POOL_MAX");
   return parsed;
 }

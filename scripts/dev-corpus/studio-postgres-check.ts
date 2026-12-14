@@ -181,12 +181,14 @@ async function main() {
     if (name === "registry") assert.ok(await admin.getAdminBrandRegistryHeader(actor, f.brand));
     await read[name](new URLSearchParams());
   };
+  let factReads = 0;
   let queries = 0,
     queued = 0;
   pool.on("connect", (client) => {
     const query = client.query;
     client.query = function (...args: unknown[]) {
       queries++;
+      if (typeof args[0] === "string" && args[0].includes("FROM public.signal_import_root_facts")) factReads++;
       return Reflect.apply(query, client, args);
     } as typeof query;
   });
@@ -212,6 +214,16 @@ async function main() {
       "../../infrastructure/db/signal-registry-facets"
     );
     const { refreshQueuedTopicFacts } = await import("../../infrastructure/db/signal-topic-refresh");
+    async function importCut() {
+      const period = new URLSearchParams("date_from=2026-08-01&date_to=2026-08-02");
+      const bundle = await monitoring.loadNativeSignalTopicsPageV1(scope, period, { surface: "monitoring" });
+      assert.ok(bundle);
+      const list = await mentions.loadNativeSignalMentionsV1(scope, period);
+      assert.ok(list);
+      return { overview: bundle.overview, list };
+    }
+    const original = await importCut();
+    assert.equal(factReads, 0);
     const before = await liveRegistryFacets(pool, f.workspace);
     assert.ok(before.some((row) => row.count === 100_000));
     await refreshQueuedTopicFacts(pool, f.workspace);
@@ -247,6 +259,9 @@ async function main() {
         await measure(name, "filter", () => read[name](new URLSearchParams(range)));
       }
     }
+    const initialReads = factReads;
+    assert.deepEqual(await importCut(), original);
+    assert.equal(factReads - initialReads, 2);
     await measure("pool", "parallel", () =>
       Promise.all(Array.from({ length: 20 }, () => brand.loadAppBrandForUser(actor, slug))),
     );
@@ -255,8 +270,15 @@ async function main() {
     await measure("mixed", "parallel", () =>
       Promise.all(Array.from({ length: 20 }, (_, i) => open(screens[i % screens.length]!))),
     );
+    assert.equal(queued, 0);
     assert.equal(pool.waitingCount, 0);
     assert.equal(pool.idleCount, pool.totalCount);
+    // Even with an otherwise current revision, an out-of-date rights proof
+    // must force the live reader. Only the disposable fixture is modified.
+    await pool.query("UPDATE signal_registry_facets SET rights_digest=NULL WHERE workspace_id=$1", [f.workspace]);
+    const used = factReads;
+    assert.deepEqual(await importCut(), original);
+    assert.equal(factReads, used);
   } finally {
     await pool.end();
   }

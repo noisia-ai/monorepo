@@ -9,9 +9,9 @@ process.env.DATABASE_URL ??= "postgres://unit:test@localhost:5432/noisia_test";
 const { studioPoolSize, resolveDatabaseSsl, createStudioPool, pool: studioPool } = await import("./db");
 
 test("the process connection budget is bounded even with a replica override", () => {
-  assert.equal(studioPoolSize(), 20);
+  assert.equal(studioPoolSize(), 32);
   assert.equal(studioPoolSize("5"), 5);
-  for (const value of ["0", "21", "-1", "2.5", "invalid"]) assert.throws(() => studioPoolSize(value));
+  for (const value of ["0", "33", "-1", "2.5", "invalid"]) assert.throws(() => studioPoolSize(value));
 });
 
 test("database SSL can be disabled for local smoke databases", () => {
@@ -31,7 +31,7 @@ test("production module evaluations share one bounded Studio pool", () => {
     const second = await import(${JSON.stringify(second)});
     try {
       assert.equal(first.pool === second.pool, true, 'separate production module evaluations must reuse one pool');
-      assert.equal(first.pool.options.max, 20);
+      assert.equal(first.pool.options.max, 32);
       assert.equal(first.pool.options.connectionTimeoutMillis, 10000);
       assert.equal(first.pool.options.idleTimeoutMillis, 10000);
       assert.equal(first.pool.options.query_timeout, undefined);

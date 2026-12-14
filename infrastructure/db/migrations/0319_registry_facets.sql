@@ -7,10 +7,27 @@ CREATE TABLE IF NOT EXISTS public.signal_registry_facets (
   changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   facets jsonb,
   receipt jsonb,
+  rights_digest text,
   CHECK (built_revision <= revision)
 );
 ALTER TABLE public.signal_registry_facets ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.signal_registry_facets FROM PUBLIC;
+
+-- Before classification only. No text, profiles or prepared assets are copied.
+CREATE TABLE IF NOT EXISTS public.signal_import_root_facts (
+  workspace_id uuid NOT NULL REFERENCES public.signal_registry_facets(workspace_id) ON DELETE CASCADE,
+  root_id uuid NOT NULL,
+  published_at timestamptz,
+  lang text,
+  platform text,
+  metrics boolean NOT NULL,
+  evidence boolean NOT NULL,
+  text_valid boolean NOT NULL,
+  population_hash bigint NOT NULL,
+  PRIMARY KEY (workspace_id, root_id)
+);
+ALTER TABLE public.signal_import_root_facts ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.signal_import_root_facts FROM PUBLIC;
 
 CREATE OR REPLACE FUNCTION public.dirty_registry_facets_v1() RETURNS trigger
 LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public,pg_temp AS $body$
@@ -35,6 +52,7 @@ BEGIN
   FOREACH r IN ARRAY ARRAY['anon','authenticated'] LOOP
     IF EXISTS (SELECT FROM pg_roles WHERE rolname=r) THEN
       EXECUTE format('REVOKE ALL ON TABLE public.signal_registry_facets FROM %I',r);
+      EXECUTE format('REVOKE ALL ON TABLE public.signal_import_root_facts FROM %I',r);
       EXECUTE format('REVOKE ALL ON FUNCTION public.dirty_registry_facets_v1() FROM %I',r);
     END IF;
   END LOOP;
