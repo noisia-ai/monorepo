@@ -590,6 +590,12 @@ for (const locale of ["es-MX", "en-US"] as const) {
       workspaceId, variant, initial, authorize, ...extra
     })));
 
+  test(`${locale}: the active quote uses the same responsive amount rows and one named action`, () => {
+    const html = render("full", availableView, async () => operationView("queued","waiting"));
+    assert.match(html, /class="ui-properties"/u);
+    assert.equal(html.match(/ui-button--primary/gu)?.length, 1);
+    assert.match(html, /aria-describedby="client-brand-context-confirmation-help"/u);
+  });
   test(`${locale}: absent strict maxima render without a fabricated zero`,()=>{
     const html=render("full",{...availableView,quote:{...availableView.quote!,maximum_micro_usd:null,available_today_micro_usd:null}});
     assert.ok(html.includes(copy.noStrictMaximum));
@@ -602,7 +608,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
       assert.ok(html.includes(copy.informational));
       assert.match(html, /data-quote-can-start="false"/u);
       assert.doesNotMatch(html, /anthropic|private-model|private-policy|sha256:|qv1_|quote_reference|data-processing-stage=/u);
-      assert.doesNotMatch(html, /<form|admin-button--primary/u);
+      assert.doesNotMatch(html, /<form|ui-button--primary/u);
     }
     assert.ok(render("full").includes(copy.body));
     assert.ok(render("compact").includes(copy.compactBody));
@@ -618,21 +624,21 @@ for (const locale of ["es-MX", "en-US"] as const) {
       assert.ok(html.includes(copy.states[state]));
       assert.ok(html.includes(copy.help[state]));
       if (phase) assert.ok(html.includes(copy.phases[phase]));
-      assert.doesNotMatch(html, /admin-button--primary|provider|model|digest|ledger|sha256:|qv1_|quote_reference/u);
+      assert.doesNotMatch(html, /ui-button--primary|provider|model|digest|ledger|sha256:|qv1_|quote_reference/u);
     }
   });
 
   test(`${locale}: Stage 2 reuses one accessible CTA with its current cap`, () => {
     const authorizer = async () => operationView("queued", "waiting");
     const enabled = render("full", prototypeAuthorizationView, authorizer);
-    assert.equal(enabled.match(/admin-button--primary/gu)?.length, 1);
+    assert.equal(enabled.match(/ui-button--primary/gu)?.length, 1);
     assert.ok(enabled.includes(copy.states.awaiting_authorization));
     assert.ok(enabled.includes(copy.help.awaiting_authorization));
     assert.ok(enabled.includes(copy.authorizationPrototypes.split("{maximum}")[0]));
     assert.ok(enabled.includes(copy.confirm));
     assert.match(enabled, /aria-describedby="client-brand-context-confirmation-help"/u);
     assert.match(enabled, /data-processing-state="awaiting_authorization"/u);
-    assert.doesNotMatch(render("compact", prototypeAuthorizationView, authorizer), /admin-button--primary/u);
+    assert.doesNotMatch(render("compact", prototypeAuthorizationView, authorizer), /ui-button--primary/u);
   });
 
   test(`${locale}: changed guides show context ready and one explicit cached refresh`, () => {
@@ -641,12 +647,12 @@ for (const locale of ["es-MX", "en-US"] as const) {
     const html=render("full",pending,async()=>operationView("queued","waiting"));
     assert.ok(html.includes(copy.states.guides_pending));assert.ok(html.includes(copy.help.guides_pending));
     assert.ok(html.includes(copy.authorizationRefresh.split("{maximum}")[0]));
-    assert.equal(html.match(/admin-button--primary/gu)?.length,1);
+    assert.equal(html.match(/ui-button--primary/gu)?.length,1);
     const blocked=render("full",{...pending,can_start:false,status:"processing_paused",quote:null},async()=>{throw new Error("no_authorization");});
-    assert.ok(blocked.includes(copy.help.guides_pending));assert.doesNotMatch(blocked,/admin-button--primary/u);
+    assert.ok(blocked.includes(copy.help.guides_pending));assert.doesNotMatch(blocked,/ui-button--primary/u);
     const unsaved=render("full",pending,async()=>operationView("queued","waiting"),{prototypeOnly:true,disabled:true});
-    assert.match(unsaved,/class="admin-button admin-button--primary" disabled=""/u);
-    assert.doesNotMatch(render("full",availableView,async()=>operationView("queued","waiting"),{prototypeOnly:true}),/admin-button--primary/u);
+    assert.match(unsaved,/<button(?=[^>]*ui-button--primary)[^>]*disabled=""/u);
+    assert.doesNotMatch(render("full",availableView,async()=>operationView("queued","waiting"),{prototypeOnly:true}),/ui-button--primary/u);
 
   });
 
@@ -654,17 +660,17 @@ for (const locale of ["es-MX", "en-US"] as const) {
     const authorizer = async () => operationView("queued", "waiting");
     const unavailable = render("full", operationView("failed", null), authorizer);
     assert.ok(unavailable.includes(copy.failureNoAction));
-    assert.doesNotMatch(unavailable, /admin-button--primary/u);
+    assert.doesNotMatch(unavailable, /ui-button--primary/u);
     assert.doesNotMatch(unavailable, new RegExp(copy.maximum, "u"));
     assert.doesNotMatch(unavailable, /qv1_|quote_reference/u);
 
     const expired = render("full", { ...renewalView,
       quote: { ...renewalView.quote!, expires_at: "2020-01-01T00:00:00.000Z" } }, authorizer);
     assert.ok(expired.includes(copy.failureNoAction));
-    assert.doesNotMatch(expired, /admin-button--primary|qv1_|quote_reference/u);
+    assert.doesNotMatch(expired, /ui-button--primary|qv1_|quote_reference/u);
 
     const enabled = render("full", renewalView, authorizer);
-    assert.equal(enabled.match(/admin-button--primary/gu)?.length, 1);
+    assert.equal(enabled.match(/ui-button--primary/gu)?.length, 1);
     assert.ok(enabled.includes(copy.renewal.available));
     assert.ok(enabled.includes(copy.authorizationRenewal.split("{maximum}")[0]));
     assert.ok(enabled.includes(copy.renew));
@@ -672,10 +678,10 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.doesNotMatch(enabled, /qv1_|quote_reference/u);
     const compact = render("compact", renewalView, authorizer);
     assert.match(compact, /data-quote-can-start="true"/u);
-    assert.doesNotMatch(compact, /admin-button--primary/u);
+    assert.doesNotMatch(compact, /ui-button--primary/u);
 
     const retry = render("full", retryView, authorizer);
-    assert.equal(retry.match(/admin-button--primary/gu)?.length, 1);
+    assert.equal(retry.match(/ui-button--primary/gu)?.length, 1);
     assert.ok(retry.includes(copy.semanticRetry.available));
     assert.ok(retry.includes(copy.authorizationRetry.split("{maximum}")[0]));
     assert.ok(retry.includes(copy.retry));
@@ -698,32 +704,24 @@ for (const locale of ["es-MX", "en-US"] as const) {
     const missingAuthorizer = render("full", availableView);
     const compact = render("compact", availableView, authorizer);
     for (const html of [blocked, missingAuthorizer, compact]) {
-      assert.doesNotMatch(html, /admin-button--primary/u);
+      assert.doesNotMatch(html, /ui-button--primary/u);
       assert.doesNotMatch(html, new RegExp(copy.confirm, "u"));
     }
 
     const enabled = render("full", availableView, authorizer);
-    assert.equal(enabled.match(/admin-button--primary/gu)?.length, 1);
+    assert.equal(enabled.match(/ui-button--primary/gu)?.length, 1);
     assert.ok(enabled.includes(copy.confirm));
     assert.ok(enabled.includes(copy.authorization.split("{maximum}")[0]));
     assert.match(enabled, /aria-describedby="client-brand-context-confirmation-help"/u);
 
     const embedded = render("compact", availableView, authorizer, { allowCompactAuthorization: true });
-    assert.equal(embedded.match(/admin-button--primary/gu)?.length, 1);
+    assert.equal(embedded.match(/ui-button--primary/gu)?.length, 1);
     assert.ok(embedded.includes(copy.confirm));
     assert.ok(embedded.includes(copy.authorization.split("{maximum}")[0]));
     assert.match(embedded, /aria-describedby="client-brand-context-confirmation-help"/u);
     assert.doesNotMatch(embedded, /<section/u);
   });
 }
-
-test("Brand Context progress and its single confirmation remain usable on narrow screens", async () => {
-  const css = await readFile(new URL("../../app/globals.css", import.meta.url), "utf8");
-  assert.match(css, /@media \(max-width: 600px\)[\s\S]*?\.client-brand-context-quote__head \{ flex-direction: column; \}/u);
-  assert.match(css, /\.client-brand-context-quote__amounts \{ display: grid; grid-template-columns: 1fr; \}/u);
-  assert.match(css, /\.client-brand-context-quote__confirmation, \.client-brand-context-quote__confirmation \.admin-button \{ width: 100%; \}/u);
-});
-
 
 test("changed interests are a separate explicit preparation, including a cached zero cap", async () => {
   const pending = { ...prototypeAuthorizationView, operation: {

@@ -21035,16 +21035,6 @@ body:has(.signal-report)::before { display: none; }
 .client-processing-journey__steps p { margin: 4px 0 0; color: var(--neutral-09); font-size: 12px; line-height: 1.45; }
 .client-processing-journey__number { display: grid; width: 24px; height: 24px; place-items: center; border-radius: 999px; background: var(--neutral-03); color: var(--neutral-10); font-size: 12px; font-weight: 700; }
 .client-processing-journey [data-processing-stage-state="ready"] .client-processing-journey__number { background: rgba(0,138,138,.1); color: var(--signal-dark); }
-.client-brand-context-quote--compact { margin: 4px 0 14px; padding: 14px; border: 1px solid var(--neutral-04); border-radius: 10px; background: var(--neutral-02); }
-.client-brand-context-quote__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.client-brand-context-quote__head p { margin: 4px 0 0; color: var(--neutral-09); font-size: 12px; line-height: 1.45; }
-.client-brand-context-quote__amounts { display: flex; flex-wrap: wrap; gap: 10px 24px; margin: 12px 0 0; }
-.client-brand-context-quote__amounts div { display: grid; gap: 2px; }
-.client-brand-context-quote__amounts dt { color: var(--neutral-08); font-size: 11px; }
-.client-brand-context-quote__amounts dd { margin: 0; color: var(--neutral-12); font-size: 14px; font-weight: 700; }
-.client-brand-context-quote__phase { margin: 10px 0 0; color: var(--neutral-11); font-size: 13px; font-weight: 600; }
-.client-brand-context-quote__confirmation { display: grid; justify-items: start; gap: 10px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--neutral-04); }
-.client-brand-context-quote__confirmation p { margin: 0; color: var(--neutral-10); font-size: 13px; line-height: 1.5; }
 .brand-monitoring-advanced { padding: 18px; }
 .brand-monitoring-advanced > summary { cursor: pointer; font-size: 14px; font-weight: 600; }
 .brand-monitoring-advanced[open] > summary { margin-bottom: 16px; }
@@ -21058,9 +21048,6 @@ body:has(.signal-report)::before { display: none; }
   .brand-monitoring-journey ol, .brand-monitoring-journey li, .brand-monitoring-journey a { width: 100%; }
   .brand-monitoring-journey a { box-sizing: border-box; }
   .client-processing-journey__steps { grid-template-columns: 1fr; }
-  .client-brand-context-quote__head { flex-direction: column; }
-  .client-brand-context-quote__amounts { display: grid; grid-template-columns: 1fr; }
-  .client-brand-context-quote__confirmation, .client-brand-context-quote__confirmation .admin-button { width: 100%; }
 }
 
 fieldset.topics-manager__form { margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -21098,20 +21085,9 @@ fieldset.topics-manager__form { margin: 0; padding: 0; border: 0; min-width: 0; 
 .brand-context-preparation-notice { display: grid; gap: 6px; width: 100%; min-width: 0; padding: 14px 16px; border: 1px solid var(--workspace-border); border-radius: 10px; font-size: 13px; line-height: 1.5; }
 .brand-context-preparation-notice p { margin: 0; }
 .brand-context-preparation-notice small { color: var(--workspace-muted); }
-
-.semantic-context-review__row.semantic-context-review__row--automatic { grid-template-columns: minmax(0, 1fr); }
-
-.semantic-context-pack__automatic-preparation { display: grid; gap: 12px; margin: 16px 0; }
-.semantic-context-pack__automatic-preparation > .admin-button { justify-self: start; }
-
-.semantic-context-pack__automatic-preparation { padding: 0 16px; }
-.semantic-context-pack__regenerate, .semantic-context-pack__run-receipt { display: block; font-size: 13px; }
-.semantic-context-pack__regenerate > summary, .semantic-context-pack__run-receipt > summary, .semantic-context-review__advanced > summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
-.semantic-context-pack__regenerate > .brand-context-preparation-notice { margin-bottom: 10px; }
+.semantic-context-pack__run-receipt { display: block; font-size: 13px; }
+.semantic-context-pack__run-receipt > summary { cursor: pointer; font-weight: 600; padding: 10px 0; }
 .semantic-context-pack__run-receipt { padding: 0 16px 12px; }
-.semantic-context-review__advanced { grid-column: 2 / -1; align-self: center; }
-.semantic-context-review__advanced-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-@media (max-width: 720px) { .semantic-context-review__advanced { grid-column: 1 / -1; } .semantic-context-review__advanced-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .workspace-select__popover.workspace-select__popover--searchable { min-width: 0; max-width: calc(100vw - 16px); }
 

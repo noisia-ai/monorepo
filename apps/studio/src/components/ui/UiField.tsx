@@ -15,7 +15,7 @@ export function UiField({ label, htmlFor, hint, error, required = false, childre
 }
 
 type Text = {
-  id?: string; name?: string; minLength?: number; placeholder?: string; maxLength?: number;
+  id?: string; autoFocus?:boolean; name?: string; minLength?: number; placeholder?: string; maxLength?: number;
   disabled?: boolean; invalid?: boolean; required?: boolean;
 } & ({value: string; onChange: (value:string)=>void; defaultValue?:never} | {defaultValue?:string;value?:never;onChange?:never});
 const frame = (invalid?: boolean, disabled?: boolean, area = false) =>
@@ -31,7 +31,7 @@ export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, 
 }
 
 /** Several lines of text. */
-export function UiTextArea({ rows = 4, invalid, disabled, onChange, ...input }: Text & { rows?: number }) {
+export function UiTextArea({ rows = 4, invalid, disabled, onChange, ...input }: Text & { rows?: number; onInput?:React.FormEventHandler<HTMLTextAreaElement> }) {
   return <span className={frame(invalid, disabled, true)}>
     <textarea className="ui-input__control" rows={rows} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
   </span>;

@@ -492,6 +492,6 @@ test("review UI opens deliberate approval forms and never posts from the first c
   assert.match(component, /apply_shared_decision_basis_to_all_selected_elements/u);
   assert.match(component, /DecisionBasisHistory/u,
     "the operator-safe detail keeps the sealed reason and rationale visible in history");
-  assert.match(component, /\.trim\(\)\.normalize\("NFC"\)\]\.length>1000/u,
+  assert.match(component, /\.trim\(\)\.normalize\("NFC"\)\]\.length\s*>\s*1000/u,
     "the browser applies the same Unicode-scalar bound before submit");
 });

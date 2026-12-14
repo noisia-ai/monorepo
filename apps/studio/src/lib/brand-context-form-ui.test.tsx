@@ -84,7 +84,7 @@ test("Admin Brand OS owns the single governed processing authorization while Adm
     readFile(new URL("../components/brands/WorkspaceAnalysisControls.tsx", import.meta.url), "utf8")
   ]);
   assert.match(page, /allowProcessingAuthorization=\{\["noisia_admin", "founder", "admin"\]\.includes/u);
-  assert.match(semantic, /preparation\?\.state === "awaiting_authorization" && allowProcessingAuthorization/u);
+  assert.match(semantic, /preparation\?\.state === "awaiting_authorization" &&\s+allowProcessingAuthorization/u);
   assert.match(semantic, /<ClientBrandContextProcessingQuote[\s\S]{0,240}allowCompactAuthorization[\s\S]{0,120}authorizeFromEndpoint/u);
   assert.doesNotMatch(semantic, /variant="compact" prototypeOnly/u);
   assert.doesNotMatch(analysis, /TopicPreparationControls|\/topics\/preparation/u);

@@ -226,8 +226,8 @@ test("Brand OS canonical semantic context manager keeps authority server-side",a
   assert.ok(page.indexOf("signalWorkspaceFeatureEnabledV1({")>page.indexOf("if (!brand || !workspace)"),
     "feature selection must follow authorized brand/workspace resolution");
   assert.doesNotMatch(page,/ClientBrandContextProcessingQuote/u);
-  assert.match(manager,/WorkspaceDrawer/u);
-  assert.match(manager,/WorkspaceConfirmDialog/u);
+  assert.match(manager,/kind="sheet"/u);
+  assert.match(manager,/kind="dialog"/u);
   assert.match(manager,/SemanticContextReviewWorkbench/u);
   assert.match(manager,/automatic_disposition/u,
     "the generation result consumes the server-owned automatic disposition summary");
@@ -279,8 +279,8 @@ test("Brand OS canonical semantic context manager keeps authority server-side",a
     "superseded generation history must fail closed");
   assert.match(dbWriter,/signal_data_governance_actor_is_valid\(workspace\.id,\$5::uuid\)/u,
     "terminal discovery retains DB-owned actor authorization");
-  assert.match(manager,/density="compact"/u,
-    "Brand OS must use the canonical compact summary density");
+  assert.match(manager,/<UiProperties>/u,
+    "Brand OS uses canonical summary properties");
   assert.match(manager,/type Counts = \{ pending: number; approved: number; rejected: number; merged: number \}/u,
     "the manager hydration contract includes merged leaves");
   assert.match(manager,/\{ pending: 0, approved: 0, rejected: 0, merged: 0 \}/u,
