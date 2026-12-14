@@ -17,7 +17,7 @@ import { Overlay } from "../ui/primitives/surfaces";
 import { Button as UiButton } from "../ui/primitives/button";
 import { statusTone } from "../admin/AdminWorkspacePrimitives";
 
-import { UiNotice } from "../ui/UiFeedback";
+import { UiMessage, UiNotice } from "../ui/UiFeedback";
 import {
   ArrowsClockwise,
   BookmarkSimple,
@@ -2111,11 +2111,11 @@ function QueryReview({
               {t("actions.advancedEdit")}
             </UiButton>
           </header>
-          <pre>{detail.query_text}</pre>
+          <UiMessage>{detail.query_text}</UiMessage>
         </section>
         {changed ? (
           <UiDisclosure title={t("review.comparePrevious")}>
-            <pre>{detail.previous_query_text}</pre>
+            <UiMessage>{detail.previous_query_text ?? ""}</UiMessage>
           </UiDisclosure>
         ) : null}
         <UiStack>

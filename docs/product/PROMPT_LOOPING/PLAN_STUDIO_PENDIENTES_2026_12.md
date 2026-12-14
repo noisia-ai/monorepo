@@ -8,8 +8,8 @@ Cerrar las variantes pendientes de Fuentes, Configurar tópicos y Contexto de ma
 
 | Trabajo | Evidencia y resultado |
 |---|---|
-| Fuentes #503 | Fuente preparada, formulario con zona horaria, historial, diagnóstico y vectores. Se comprobó el contenido del formulario sin enviarlo a proveedores. |
-| Configurar tópicos #504 | Preguntas extensas, proceso activo, estudio terminado y editor alternativo con edición, lectura y denegación. |
+| Fuentes #503 | Fuente preparada, formulario con zona horaria, comparación de consultas largas, historial, diagnóstico y vectores. Se comprobó el contenido del formulario sin enviarlo a proveedores. |
+| Configurar tópicos #504 | Preguntas extensas, proceso activo, estudio terminado y editor alternativo con edición, lectura y denegación. Se comprobó la selección y edición en un catálogo de 24 conceptos. |
 | Contexto de marca #505 | Panel clásico, formularios, revisión y acceso a la cotización según permiso. |
 | Encabezados #506 | El H1 comparte etiqueta con la navegación. Se retiró Beta. Las pruebas comparan las dos traducciones y ejercitan las páginas en navegador. |
 | Preparar y publicar #507 | Estados tipados de reporte, publicación y corrida, incluidos borradores y cancelación. |
@@ -30,7 +30,7 @@ Cerrar las variantes pendientes de Fuentes, Configurar tópicos y Contexto de ma
 
 - Separar el nombre y la fecha del historial, mantener la zona horaria durante la búsqueda y situar la consolidación después del editor.
 - Conservar el umbral de 20 en cada periodo. El crecimiento ya se ajusta por la variación del volumen total. Un mínimo proporcional excluiría temas de nicho con igual evidencia.
-- Reservar al equipo los detalles de cobertura. Usar indicadores booleanos para distinguir un dato ausente de un cero explícito. El cliente conserva las cifras por etiqueta.
+- Reservar al equipo los detalles de cobertura. Usar indicadores booleanos para distinguir un dato ausente de un cero explícito. El cliente conserva las cifras por etiqueta. Al cambiar de módulo sin recargar, la ayuda debe depender de los permisos de la sesión y seguir disponible para el equipo.
 - Precargar los dos archivos de Product Sans de Studio. La guardia de desplazamiento conserva el límite anterior.
 
 ## Resultado y retrospectiva

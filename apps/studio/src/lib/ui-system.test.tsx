@@ -7,6 +7,17 @@ import React, { act, createElement } from "react";
 import { Window } from "happy-dom";
 import { NextIntlClientProvider } from "next-intl";
 
+import { UiMessage } from "../components/ui/UiFeedback";
+import { renderToStaticMarkup as previewMarkup } from "react-dom/server";
+
+test("a plain preview preserves a multiline query literally, including its last unbroken term", () => {
+  const query = "one OR <tag>\n" + "item".repeat(120) + "_END";
+  const doc = new Window().document;
+  doc.body.innerHTML = previewMarkup(<UiMessage>{query}</UiMessage>);
+  assert.equal(doc.body.textContent, query);
+  assert.equal(doc.querySelector("tag"), null);
+});
+
 /**
  * The guards of the interface system (docs/product/81_NOISIA_UI_SYSTEM.md). A piece of the interface exists once and
  * is reused everywhere; these keep it that way:
