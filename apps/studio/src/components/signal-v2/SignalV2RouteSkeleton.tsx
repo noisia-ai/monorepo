@@ -148,7 +148,7 @@ export function SignalV2ModuleSkeleton({
           }
       : {
           icon: <Megaphone size={20} weight="fill" />,
-          status: t("status.beta"),
+          status: undefined,
           subtitle: t("subtitle"),
           title: t("title")
         };

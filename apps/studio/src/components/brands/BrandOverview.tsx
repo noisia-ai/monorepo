@@ -74,7 +74,7 @@ export async function BrandOverview({ id, slug }: { id: string; slug: string }) 
   return (
     <UiPage
       title={summary.brandName}
-      crumbs={summary.organizationName + " · " + t("brand.eyebrow")}
+      crumbs={summary.organizationName + " · " + summary.brandName}
       subtitle={
         <UiChipRow>
           {summary.industry ?? t("brand.noIndustry")}

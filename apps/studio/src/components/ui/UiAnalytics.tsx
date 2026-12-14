@@ -1,4 +1,5 @@
 "use client";
+import { UiPageTitle } from "@/components/ui/UiPageTitle";
 import { measureMomentum } from "./momentum";
 import { signalDisplayTextV1, signalPlatformNameV1 } from "../signal-v2/signal-display-text";
 
@@ -995,7 +996,7 @@ export function UiAnalysisLayout({
                 compact ? "tw:text-ui-md" : "tw:text-ui-lg",
               )}
             >
-              {title}
+              <UiPageTitle>{title}</UiPageTitle>
             </h1>
           )}
           {filters}
@@ -1011,7 +1012,7 @@ export function UiAnalysisLayout({
           )}
           {!back && (
             <header className={cn(layout, "tw:gap-1")}>
-              {!phone && <h1 className="ui-title">{title}</h1>}
+              {!phone && <h1 className="ui-title"><UiPageTitle>{title}</UiPageTitle></h1>}
               <span className="tw:text-muted-foreground tw:leading-normal">{subtitle}</span>
             </header>
           )}
