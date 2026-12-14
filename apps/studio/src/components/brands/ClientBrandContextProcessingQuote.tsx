@@ -1,10 +1,13 @@
 "use client";
+import { UiSection, UiStack, UiProperty, UiProperties } from "../ui/UiSheet";
+import { UiChipRow, UiTag } from "../ui/UiTag";
+import { UiNotice } from "../ui/UiFeedback";
+import { Button as UiButton } from "../ui/primitives/button";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowClockwise } from "@phosphor-icons/react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { AdminStatus } from "@/components/admin/AdminWorkspacePrimitives";
 import {
   clientBrandContextReconciliationAwaitingSettlementV1,
   clientBrandContextReconciliationCycleV1,
@@ -26,13 +29,16 @@ import {
   type ClientBrandContextProcessingPendingRequestV1,
   type ClientBrandContextProcessingQuoteViewV1,
   type ClientBrandContextReconciliationCycleV1,
-  type ClientBrandContextProcessingViewV1
+  type ClientBrandContextProcessingViewV1,
 } from "@/lib/data-os/client-brand-context-processing-quote";
 import { formatClientProcessingMicroUsdV1 } from "@/lib/data-os/signal-processing-policy-ui";
 
 type ErrorState = "load" | "request" | "forbidden" | null;
 type ReconciliationState = "idle" | "checking" | "waiting" | "retrying" | "exhausted";
-type Authorization = (request: { idempotencyKey: string; body: ClientBrandContextProcessingConfirmationV1 }) => Promise<unknown>;
+type Authorization = (request: {
+  idempotencyKey: string;
+  body: ClientBrandContextProcessingConfirmationV1;
+}) => Promise<unknown>;
 const pollingCheckpointKey = (workspaceId: string) => `noisia:brand-context-polling:v1:${workspaceId}`;
 
 function initialProcessingView(value: ClientBrandContextProcessingViewV1 | ClientBrandContextProcessingQuoteViewV1 | null,
@@ -279,75 +285,170 @@ export function ClientBrandContextProcessingQuote({ workspaceId, variant = "full
   const needsExplicitRenewal = clientBrandContextProcessingNeedsExplicitRenewalV1(current);
   const canRetrySemantic = clientBrandContextProcessingCanRetrySemanticV1(current);
   const failedWithoutAction = current?.operation?.state === "failed" && !needsExplicitRenewal && !canRetrySemantic;
-  const statusState = displayState === "completed" ? "good"
-    : displayState === "temporarily_unavailable" || displayState === "failed" ? "not_available" : "warning";
-  const showAmounts = Boolean(current?.quote && (!expired || current.operation)
-    && !failedWithoutAction);
-  const showConfirmation = (variant === "full" || allowCompactAuthorization) && Boolean(submitAuthorization
-    && clientBrandContextProcessingCanConfirmV1(current)
-    && (!prototypeOnly || current?.operation && ["guides_pending", "awaiting_authorization"].includes(current.operation.state)));
-  const canConfirm = Boolean(!disabled && submitAuthorization && clientBrandContextProcessingCanConfirmV1(current, submitting));
-  const money = (value: string | null) => value === null ? t("noStrictMaximum") : formatClientProcessingMicroUsdV1(value, locale);
-  const expiry = current?.quote?.expires_at ? new Intl.DateTimeFormat(locale, {
-    dateStyle: "medium", timeStyle: "short"
-  }).format(new Date(current.quote.expires_at)) : null;
-  const content = <>
-    {loading && !current ? <p role="status">{t("loading")}</p> : null}
-    {error ? <p className="workspace-form__error" role="alert">{t(error === "forbidden" ? "forbidden"
-      : error === "request" ? "requestError" : current ? "refreshError" : "loadError")}</p> : null}
-    {current ? <>
-      <p className="admin-drawer-form__hint" role="status">{t(`help.${displayState}`)}</p>
-      {needsSourceReconciliation && reconciliationState !== "idle" ? <p className="admin-drawer-form__hint" role="status">
-        {t(`reconciliation.${reconciliationState}`)}
-      </p> : null}
-      {variant === "full" && current.operation?.state === "failed" ? <p className="admin-drawer-form__hint" role="status">
-        {t(needsExplicitRenewal ? "renewal.available" : canRetrySemantic ? "semanticRetry.available" : "failureNoAction")}
-      </p> : null}
-      {current.operation?.phase ? <p className="client-brand-context-quote__phase">{t(`phases.${current.operation.phase}`)}</p> : null}
-      {showAmounts && current.quote ?
-        <dl className="client-brand-context-quote__amounts">
-          <div><dt>{t("maximum")}</dt><dd>{money(current.quote.maximum_micro_usd)}</dd></div>
-          <div><dt>{t("availableToday")}</dt><dd>{money(current.quote.available_today_micro_usd)}</dd></div>
-        </dl> : null}
-      {expiry && !expired && (!current.operation || showConfirmation) ?
-        <p className="admin-drawer-form__hint">{t("expires", { time: expiry })}</p> : null}
-      {!current.operation && !showConfirmation ? <p className="admin-drawer-form__hint">{t("informational")}</p> : null}
-      {showConfirmation ? <div className="client-brand-context-quote__confirmation">
-        {current.quote ? <p id="client-brand-context-confirmation-help">{t(needsExplicitRenewal
-          ? "authorizationRenewal" : canRetrySemantic ? "authorizationRetry"
-            : current.operation?.state === "guides_pending" ? "authorizationRefresh"
-            : current.operation?.state === "awaiting_authorization"
-            ? "authorizationPrototypes" : "authorization", {
-          maximum: money(current.quote.maximum_micro_usd), available: money(current.quote.available_today_micro_usd)
-        })}</p> : null}
-        <button className="admin-button admin-button--primary" disabled={!canConfirm} onClick={() => void confirm()} type="button"
-          aria-describedby="client-brand-context-confirmation-help">
-          {t(submitting ? needsExplicitRenewal ? "renewing" : canRetrySemantic ? "retrying" : "confirming"
-            : needsExplicitRenewal ? "renew" : canRetrySemantic ? "retry" : "confirm")}
-        </button>
-      </div> : null}
-    </> : null}
-  </>;
+  const statusState =
+    displayState === "completed"
+      ? "positive"
+      : displayState === "temporarily_unavailable" || displayState === "failed"
+        ? "neutral"
+        : "warning";
+  const showAmounts = Boolean(current?.quote && (!expired || current.operation) && !failedWithoutAction);
+  const showConfirmation =
+    (variant === "full" || allowCompactAuthorization) &&
+    Boolean(
+      submitAuthorization &&
+        clientBrandContextProcessingCanConfirmV1(current) &&
+        (!prototypeOnly ||
+          (current?.operation &&
+            ["guides_pending", "awaiting_authorization"].includes(current.operation.state))),
+    );
+  const canConfirm = Boolean(
+    !disabled && submitAuthorization && clientBrandContextProcessingCanConfirmV1(current, submitting),
+  );
+  const money = (value: string | null) =>
+    value === null ? t("noStrictMaximum") : formatClientProcessingMicroUsdV1(value, locale);
+  const expiry = current?.quote?.expires_at
+    ? new Intl.DateTimeFormat(locale, {
+        dateStyle: "medium",
+        timeStyle: "short",
+      }).format(new Date(current.quote.expires_at))
+    : null;
+  const content = (
+    <>
+      {loading && !current ? <p role="status">{t("loading")}</p> : null}
+      {error ? (
+        <UiNotice tone="error">
+          {t(
+            error === "forbidden"
+              ? "forbidden"
+              : error === "request"
+                ? "requestError"
+                : current
+                  ? "refreshError"
+                  : "loadError",
+          )}
+        </UiNotice>
+      ) : null}
+      {current ? (
+        <>
+          <p role="status">{t(`help.${displayState}`)}</p>
+          {needsSourceReconciliation && reconciliationState !== "idle" ? (
+            <p role="status">{t(`reconciliation.${reconciliationState}`)}</p>
+          ) : null}
+          {variant === "full" && current.operation?.state === "failed" ? (
+            <p role="status">
+              {t(
+                needsExplicitRenewal
+                  ? "renewal.available"
+                  : canRetrySemantic
+                    ? "semanticRetry.available"
+                    : "failureNoAction",
+              )}
+            </p>
+          ) : null}
+          {current.operation?.phase ? <p>{t(`phases.${current.operation.phase}`)}</p> : null}
+          {showAmounts && current.quote ? (
+            <UiProperties>
+              <UiProperty label={t("maximum")}>{money(current.quote.maximum_micro_usd)}</UiProperty>
+              <UiProperty label={t("availableToday")}>
+                {money(current.quote.available_today_micro_usd)}
+              </UiProperty>
+            </UiProperties>
+          ) : null}
+          {expiry && !expired && (!current.operation || showConfirmation) ? (
+            <p>{t("expires", { time: expiry })}</p>
+          ) : null}
+          {!current.operation && !showConfirmation ? <p>{t("informational")}</p> : null}
+          {showConfirmation ? (
+            <UiStack>
+              {current.quote ? (
+                <p id="client-brand-context-confirmation-help">
+                  {t(
+                    needsExplicitRenewal
+                      ? "authorizationRenewal"
+                      : canRetrySemantic
+                        ? "authorizationRetry"
+                        : current.operation?.state === "guides_pending"
+                          ? "authorizationRefresh"
+                          : current.operation?.state === "awaiting_authorization"
+                            ? "authorizationPrototypes"
+                            : "authorization",
+                    {
+                      maximum: money(current.quote.maximum_micro_usd),
+                      available: money(current.quote.available_today_micro_usd),
+                    },
+                  )}
+                </p>
+              ) : null}
+              <UiButton
+                variant="primary"
+                disabled={!canConfirm}
+                onClick={() => void confirm()}
+                type="button"
+                aria-describedby="client-brand-context-confirmation-help"
+              >
+                {t(
+                  submitting
+                    ? needsExplicitRenewal
+                      ? "renewing"
+                      : canRetrySemantic
+                        ? "retrying"
+                        : "confirming"
+                    : needsExplicitRenewal
+                      ? "renew"
+                      : canRetrySemantic
+                        ? "retry"
+                        : "confirm",
+                )}
+              </UiButton>
+            </UiStack>
+          ) : null}
+        </>
+      ) : null}
+    </>
+  );
 
-  if (variant === "compact") return <div className="client-brand-context-quote client-brand-context-quote--compact"
-    data-client-brand-context-quote data-quote-can-start={current?.can_start ? "true" : "false"}
-    data-processing-state={displayState} aria-busy={loading || submitting}>
-    <div className="client-brand-context-quote__head"><div><strong>{t("title")}</strong><p>{t("compactBody")}</p></div>
-      {displayState ? <AdminStatus state={statusState}>{t(`states.${displayState}`)}</AdminStatus> : null}</div>
-    {content}
-  </div>;
-
-  return <section className="admin-section client-brand-context-quote" data-client-brand-context-quote
-    data-quote-can-start={current?.can_start ? "true" : "false"} data-processing-state={displayState}
-    aria-busy={loading || submitting}>
-    <header className="admin-section__head"><div><h2>{t("title")}</h2><p>{t("body")}</p></div>
-      <div className="admin-section__actions">
-        {displayState ? <AdminStatus state={statusState}>{t(`states.${displayState}`)}</AdminStatus> : null}
-        <button className="admin-button admin-button--compact" disabled={loading} onClick={refresh} type="button">
-          <ArrowClockwise aria-hidden size={15}/>{t("refresh")}
-        </button>
+  if (variant === "compact")
+    return (
+      <div
+        data-client-brand-context-quote
+        data-quote-can-start={current?.can_start ? "true" : "false"}
+        data-processing-state={displayState}
+        aria-busy={loading || submitting}
+      >
+        <UiStack>
+          <UiStack>
+            <div>
+              <strong>{t("title")}</strong>
+              <p>{t("compactBody")}</p>
+            </div>
+            {displayState ? <UiTag tone={statusState}>{t(`states.${displayState}`)}</UiTag> : null}
+          </UiStack>
+          {content}
+        </UiStack>
       </div>
-    </header>
-    <div className="admin-section__body admin-drawer-form">{content}</div>
-  </section>;
+    );
+
+  return (
+    <section
+      data-client-brand-context-quote
+      data-quote-can-start={current?.can_start ? "true" : "false"}
+      data-processing-state={displayState}
+      aria-busy={loading || submitting}
+    >
+      <header>
+        <div>
+          <UiSection title={t("title")} />
+          <p>{t("body")}</p>
+        </div>
+        <UiChipRow>
+          {displayState ? <UiTag tone={statusState}>{t(`states.${displayState}`)}</UiTag> : null}
+          <UiButton variant="secondary" disabled={loading} onClick={refresh} type="button">
+            <ArrowClockwise aria-hidden size={15} />
+            {t("refresh")}
+          </UiButton>
+        </UiChipRow>
+      </header>
+      <UiStack>{content}</UiStack>
+    </section>
+  );
 }

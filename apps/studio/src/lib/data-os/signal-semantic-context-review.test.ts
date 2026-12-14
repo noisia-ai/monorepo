@@ -137,7 +137,7 @@ test("global locale filter stays closed and aligned across runtime, UI, and Open
     readFile(resolve(process.cwd(), "src/components/brands/SemanticContextReviewWorkbench.tsx"), "utf8"),
     readFile(resolve(process.cwd(), "../../docs/api/openapi.yaml"), "utf8")
   ]);
-  assert.match(workbench, /<option value="global">/u);
+  assert.match(workbench, /value: "global"/u);
   const reviewPath = openApi.match(
     /  \/api\/data-os\/signal\/\{workspaceId\}\/semantic-context\/review:\n([\s\S]*?)\n  \/api\/data-os\/signal\/\{workspaceId\}\/semantic-context\/review\/summary:/u
   )?.[1];
@@ -331,7 +331,7 @@ test("review routes and guided UI preserve management AuthZ, privacy, explicit s
     readFile(resolve(root, "src/app/api/data-os/signal/[workspaceId]/semantic-context/review/summary/route.ts"), "utf8"),
     readFile(resolve(root, "src/components/brands/SemanticContextPackManager.tsx"), "utf8"),
     readFile(resolve(root, "src/components/brands/SemanticContextReviewWorkbench.tsx"), "utf8"),
-    readFile(resolve(root, "src/app/workspace-shell.css"), "utf8"),
+    readFile(resolve(root, "src/components/ui/ui.css"), "utf8"),
     readFile(resolve(root, "messages/es-MX.json"), "utf8"),
     readFile(resolve(root, "messages/en-US.json"), "utf8")
   ]);
@@ -357,14 +357,14 @@ test("review routes and guided UI preserve management AuthZ, privacy, explicit s
   assert.match(workbench, /setSelected\(new Map\(\)\);\s*setMergeOpen\(false\);/u,
     "page changes clear the exact operator selection");
   assert.match(workbench, /handleSignalSemanticContextDecisionKeyV1/u);
-  assert.match(workbench, /cancel:\(\)=>\{setDetailMode\("view"\);setAnnotationResolutionDraft\(null\);\}/u,
+  assert.match(workbench, /cancel:\s*\(\)\s*=>\s*\{\s*setDetailMode\("view"\);\s*setAnnotationResolutionDraft\(null\);\s*\}/u,
     "Escape cancels both decision and annotation-resolution drafts without writing");
   assert.match(workbench, /submitSignalSemanticContextAnnotationResolutionFormUiV1/u);
   assert.match(workbench, /DecisionBasisHistory/u);
-  assert.match(workbench, /disposition === "merged" \? "not_available"/u,
+  assert.match(workbench, /disposition === "merged"\s*\? "neutral"/u,
     "merged is neutral lineage rather than a rejected error state");
   assert.match(workbench, /"operator_merge"/u);
-  assert.match(workbench, /errorRecovery === "preflight" \? \(\) => void loadPublicationPreflight\(\)/u,
+  assert.match(workbench, /errorRecovery === "preflight"\s*\? \(\) => void loadPublicationPreflight\(\)/u,
     "preflight errors retry the preflight rather than reloading the proposal page");
   assert.match(workbench, /onRetry\?: \(\) => void/u,
     "mutation feedback may remain actionable without a misleading generic reload");
@@ -373,10 +373,10 @@ test("review routes and guided UI preserve management AuthZ, privacy, explicit s
   assert.match(workbench, /next_cursor/u);
   assert.match(workbench, /formatAdminDate\(element\.provenance\.proposed_at, locale/u);
   assert.match(workbench, /context_supplied_to_model/u);
-  assert.match(styles, /\.semantic-context-review__row-button:focus-visible/u);
-  assert.match(styles, /@media \(max-width: 700px\)/u);
-  assert.match(styles, /\.semantic-context-review__publication-counts/u);
-  assert.match(styles, /font-size: 12px/u);
+  assert.match(styles, /\.ui-button:focus-visible/u);
+  assert.match(styles, /@media \(min-width: 980px\)[\s\S]*?\.ui-property\s*\{/u);
+  assert.match(workbench, /<UiProperties>/u);
+  assert.match(styles, /\.ui-property__label\s*\{[^}]*font-size: var\(--ui-text-sm\)/u);
   for (const messages of [JSON.parse(esMx), JSON.parse(enUs)]) {
     const review = messages.AdminWorkspace.brandOs.semanticContext.reviewWorkbench;
     assert.equal(typeof review.evidence.notCitation, "string");
