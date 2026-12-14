@@ -77,3 +77,7 @@ El selector largo de industria no tenía desvanecidos. La guardia lo encontró a
 ### Marcas
 
 Marcas usa UiPage y una UiList de filas completas. Se comparte AppBrandList con la ficha del cliente. La paginación usa acciones desactivadas en los extremos. En tres páginas con 101 marcas, un perfil sin alta y un vacío verifiqué los enlaces, el destino de cliente a Lo que sabemos y la ausencia de alta para el lector. El nombre largo ocupa tres líneas a 390 sin chocar con Abrir. Al igual que en un índice de productos, la fila entera abre la ficha. La repetición de Abrir hace la lista algo más densa.
+
+### Clientes
+
+Clientes usa UiPage con el alta en la cabecera y UiList con nombre, marcas activas y enlace en toda la fila. Abrí las 50 filas sintéticas, incluida una cuenta sin marcas y los nombres legales largos. También probé sin cuentas. El recuento queda bajo el nombre, con un destino de toque amplio. El índice sigue sin buscador para directorios largos. Se conserva el alcance original.
