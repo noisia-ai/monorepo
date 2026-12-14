@@ -1,9 +1,9 @@
+import { boundAccount, initialRole, matchesBinding, verifiedIdentity, type Binding } from "./verified-identity";
 import { and, eq, sql } from "drizzle-orm";
 
 import { acceptInvitationBrandGrantsV1, invitations, users } from "@noisia/db";
 import { db, pool } from "@/lib/db";
 import {
-  bootstrapRoleForEmail,
   getUserType,
   isInternalRole,
   normalizeRole
@@ -41,70 +41,118 @@ export async function resolveAuthenticatedAppSession() {
       const kindeOrganization = await session.getOrganization();
       const kindeRoles = await session.getRoles();
 
-      if (!kindeUser?.email) {
-        throw new Error("Kinde user email is required.");
-      }
+      if (!kindeUser?.id) return null;
+      const claims = await session.getIdToken();
+      const configured = process.env.KINDE_ISSUER_URL;
+      const resolved = await db.transaction(async tx => {
+        const existingLinks = await tx.execute<Binding>(sql`
+          SELECT user_id, issuer, subject FROM public.studio_identity_bindings
+          WHERE subject = ${kindeUser.id} LIMIT 2`);
+        if (existingLinks.rows.length) {
+          const id = boundAccount(kindeUser.id, claims, configured, existingLinks.rows);
+          if (!id) return null;
+          const [linked] = await tx.select().from(users).where(eq(users.id, id)).limit(1);
+          if (!linked) return null;
+          const fullName = [kindeUser.given_name, kindeUser.family_name].filter(Boolean).join(" ") || null;
+          if (!sessionUserNeedsWriteV1(linked, fullName)) return { appUser: linked, invitation: null };
+          const [updated] = await tx.update(users).set({ fullName, lastLoginAt: new Date() })
+            .where(eq(users.id, linked.id)).returning();
+          return updated ? { appUser: updated, invitation: null } : null;
+        }
+        const identity = verifiedIdentity(kindeUser, claims, configured);
+        if (!identity) return null;
+        const { email, issuer, subject } = identity;
+        // Serialize first claims without holding a row lock on every ordinary page read.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 17))`);
+        const candidates = await tx.select().from(users)
+          .where(eq(sql`lower(${users.email})`, email)).limit(2);
+        if (candidates.length > 1) return null;
+        const [existingUser] = candidates;
+        const bindings = await tx.execute<Binding>(sql`
+          SELECT user_id, issuer, subject FROM public.studio_identity_bindings
+          WHERE (issuer = ${issuer} AND subject = ${subject}) OR user_id = ${existingUser?.id ?? null}::uuid`);
+        if (bindings.rows.length && !matchesBinding(identity, existingUser?.id, bindings.rows)) return null;
+        /** Busca una invitación pendiente y no vencida para ese correo (case-insensitive). */
+        async function consumePendingInvitation(email: string) {
+          const [invitation] = await tx
+            .select({
+              id: invitations.id,
+              primaryRole: invitations.primaryRole,
+              organizationId: invitations.organizationId,
+              invitedByUserId: invitations.invitedByUserId
+            })
+            .from(invitations)
+            .where(
+              and(
+                eq(sql`lower(${invitations.email})`, email.toLowerCase()),
+                eq(invitations.status, "pending"),
+                sql`(${invitations.expiresAt} IS NULL OR ${invitations.expiresAt} > now())`
+              )
+            )
+            .limit(1);
 
-      const email = kindeUser.email;
-      // La fila completa: si esta visita no cambia nada, es la que se usa y no se escribe.
-      const [existingUser] = await db
-        .select()
-        .from(users)
-        .where(eq(users.email, email))
-        .limit(1);
+          return invitation ?? null;
+        }
+        const invitation = existingUser ? null : await consumePendingInvitation(email);
 
-      // En el PRIMER login (sin fila previa) buscamos una invitación pendiente para
-      // adoptar el rol y la organización que el admin asignó desde Studio. Si no hay
-      // invitación, sembramos un rol por defecto según el dominio del correo.
-      const invitation = existingUser
-        ? null
-        : await consumePendingInvitation(email);
+        // AuthZ = nuestra DB. Kinde sólo autentica (identidad). De aquí en adelante el
+        // rol y la organización se administran desde Studio, no desde el token de Kinde.
+        const existingRole = normalizeRole(existingUser?.primaryRole);
+        const invitedRole = normalizeRole(invitation?.primaryRole);
+        const primaryRole = existingRole ?? invitedRole ?? (existingUser || invitation ? "client_viewer"
+          : await initialRole(identity, process.env.NOISIA_BOOTSTRAP_FOUNDER_EMAILS, async () => {
+            // Serialize against both the one-shot script and concurrent account creation.
+            await tx.execute(sql`LOCK TABLE public.users IN SHARE ROW EXCLUSIVE MODE`);
+            const open = await tx.execute<{ available: boolean }>(sql`
+              SELECT NOT EXISTS (SELECT FROM public.studio_admin_bootstrap)
+                AND NOT EXISTS (SELECT FROM public.users WHERE status='active'
+                  AND primary_role IN ('noisia_admin','founder','admin','kam')) AS available`);
+            return open.rows[0]?.available === true;
+          }));
+        const userType = getUserType(primaryRole);
+        const fullName = [kindeUser.given_name, kindeUser.family_name]
+          .filter(Boolean)
+          .join(" ") || null;
+        const organizationId = isInternalRole(primaryRole)
+          ? null
+          : existingUser?.organizationId ?? invitation?.organizationId ?? null;
 
-      // AuthZ = nuestra DB. Kinde sólo autentica (identidad). De aquí en adelante el
-      // rol y la organización se administran desde Studio, no desde el token de Kinde.
-      const existingRole = normalizeRole(existingUser?.primaryRole);
-      const invitedRole = normalizeRole(invitation?.primaryRole);
-      const primaryRole = existingRole ?? invitedRole ?? bootstrapRoleForEmail(email);
-      const userType = getUserType(primaryRole);
-      const fullName = [kindeUser.given_name, kindeUser.family_name]
-        .filter(Boolean)
-        .join(" ") || null;
-      const organizationId = isInternalRole(primaryRole)
-        ? null
-        : existingUser?.organizationId ?? invitation?.organizationId ?? null;
+        // Escribir la fila espera a cualquier candado sobre ella, y un paso largo que autoriza a la
+        // persona la sostiene con candado compartido hasta terminar: con una escritura en cada visita,
+        // todas sus pantallas fallaban mientras ese paso corría. Leer no espera. Sólo se escribe cuando
+        // la escritura cambia algo (ver `sessionUserNeedsWriteV1`).
+        // A case-insensitive match must never fall through to a case-sensitive insert.
+        // If the account changed while waiting for the lock, reject this snapshot.
+        const [appUser] = existingUser
+          ? !sessionUserNeedsWriteV1(existingUser, fullName) ? [existingUser] : await tx
+            .update(users)
+            .set({
+              fullName,
+              status: sql`CASE WHEN ${users.status} = 'suspended' THEN 'suspended'
+                WHEN ${users.status} = 'invited' THEN 'active' ELSE ${users.status} END`,
+              lastLoginAt: new Date()
+            })
+            .where(and(eq(users.id, existingUser.id), eq(users.email, existingUser.email)))
+            .returning()
+          : await tx.insert(users).values({
+            email, fullName, userType, primaryRole, organizationId,
+            status: "active",
+            invitedByUserId: invitation?.invitedByUserId ?? null
+          }).onConflictDoNothing().returning();
 
-      // Escribir la fila espera a cualquier candado sobre ella, y un paso largo que autoriza a la
-      // persona la sostiene con candado compartido hasta terminar: con una escritura en cada visita,
-      // todas sus pantallas fallaban mientras ese paso corría. Leer no espera. Sólo se escribe cuando
-      // la escritura cambia algo (ver `sessionUserNeedsWriteV1`).
-      const [appUser] = existingUser && !sessionUserNeedsWriteV1(existingUser, fullName) ? [existingUser] : await db
-        .insert(users)
-        .values({
-          email,
-          fullName,
-          userType,
-          primaryRole,
-          organizationId,
-          status: "active",
-          invitedByUserId: invitation?.invitedByUserId ?? null
-        })
-        .onConflictDoUpdate({
-          target: users.email,
-          // No sobrescribimos primaryRole ni organizationId aquí: son fuente de verdad
-          // de nuestra DB. El status conserva 'suspended' si el admin dio de baja a la
-          // persona (un login de Kinde no la reactiva); cualquier otro estado pasa a 'active'.
-          set: {
-            fullName,
-            status: sql`CASE WHEN ${users.status} = 'suspended' THEN 'suspended' ELSE 'active' END`,
-            lastLoginAt: new Date()
-          }
-        })
-        .returning();
+        if (!appUser) {
+          throw new Error("Could not resolve app user.");
+        }
 
-      if (!appUser) {
-        throw new Error("Could not resolve app user.");
-      }
-
+        if (!bindings.rows.length) {
+          // Both unique constraints fail closed if a different account claimed this subject meanwhile.
+          await tx.execute(sql`INSERT INTO public.studio_identity_bindings(user_id, issuer, subject)
+            VALUES (${appUser.id}::uuid, ${issuer}, ${subject})`);
+        }
+        return { appUser, invitation };
+      });
+      if (!resolved) return null;
+      const { appUser, invitation } = resolved;
       // Marca la invitación como aceptada (best-effort; no bloquea el login).
       if (invitation?.id) {
         // Las marcas que traía la invitación pasan a ser de la persona. Sólo ocurre en este
@@ -159,26 +207,4 @@ async function getLocalAuthenticatedAppUser() {
     kindeOrganization: null,
     kindeRoles: [{ key: appUser.primaryRole, name: appUser.primaryRole }]
   };
-}
-
-/** Busca una invitación pendiente y no vencida para ese correo (case-insensitive). */
-async function consumePendingInvitation(email: string) {
-  const [invitation] = await db
-    .select({
-      id: invitations.id,
-      primaryRole: invitations.primaryRole,
-      organizationId: invitations.organizationId,
-      invitedByUserId: invitations.invitedByUserId
-    })
-    .from(invitations)
-    .where(
-      and(
-        eq(sql`lower(${invitations.email})`, email.toLowerCase()),
-        eq(invitations.status, "pending"),
-        sql`(${invitations.expiresAt} IS NULL OR ${invitations.expiresAt} > now())`
-      )
-    )
-    .limit(1);
-
-  return invitation ?? null;
 }

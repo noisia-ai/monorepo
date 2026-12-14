@@ -76,3 +76,58 @@ test("login paths start on the configured canonical Kinde site", () => {
     );
   });
 });
+
+test("a verified mailbox belongs to the exact authenticated subject and configured issuer", async () => {
+  const { verifiedIdentity, matchesBinding } = await import("./verified-identity");
+  const user = { id: "subject", email: "Person@example.invalid" };
+  const issuer = "https://identity.invalid";
+  const claims = { iss: issuer, sub: user.id, email: "person@example.invalid", email_verified: true };
+  const identity = verifiedIdentity(user, claims, issuer);
+  assert.ok(identity);
+  assert.equal(identity.email, claims.email);
+  for (const override of [{ email_verified: false }, { email_verified: "true" }, { sub: "other" },
+    { iss: "https://other.invalid" }, { email: "other@example.invalid" }, { email: null }]) {
+    assert.equal(verifiedIdentity(user, { ...claims, ...override }, issuer), null);
+  }
+  assert.equal(verifiedIdentity(user, null, issuer), null);
+  assert.equal(verifiedIdentity(user, claims, undefined), null);
+  const link = { subject: user.id, issuer, user_id: "first" };
+  assert.equal(matchesBinding(identity, "first", [link]), true);
+  assert.equal(matchesBinding(identity, "second", [link]), false);
+  assert.equal(matchesBinding({ ...identity, subject: "other" }, "first", [link]), false);
+  assert.equal(matchesBinding(identity, "first", [link, link]), false);
+});
+
+test("an email or a domain alone never bootstraps a privileged role", async () => {
+  const { bootstrapRoleForEmail } = await import("./roles");
+  process.env.NOISIA_BOOTSTRAP_FOUNDER_EMAILS = "owner@example.invalid";
+  process.env.NOISIA_INTERNAL_EMAIL_DOMAINS = "example.invalid";
+  assert.equal(bootstrapRoleForEmail("owner@example.invalid"), "client_viewer");
+  assert.equal(bootstrapRoleForEmail("member@example.invalid"), "client_viewer");
+});
+
+test("a unique bound Kinde subject can sign in without fresh email or issuer claims", async () => {
+  const { boundAccount } = await import("./verified-identity");
+  const issuer = "https://identity.invalid";
+  const link = { subject: "subject", issuer, user_id: "account" };
+  assert.equal(boundAccount(link.subject, null, undefined, [link]), link.user_id);
+  assert.equal(boundAccount(link.subject, { email_verified: false }, issuer, [link]), link.user_id);
+  assert.equal(boundAccount(link.subject, { iss: issuer }, undefined, [link]), link.user_id);
+  assert.equal(boundAccount(link.subject, { iss: "https://other.invalid" }, undefined, [link]), null);
+  assert.equal(boundAccount(link.subject, { sub: "other" }, issuer, [link]), null);
+  assert.equal(boundAccount(link.subject, null, "https://other.invalid", [link]), null);
+  assert.equal(boundAccount(link.subject, null, undefined, [link, link]), null);
+  assert.equal(boundAccount(link.subject, null, undefined, []), null);
+});
+
+test("only a verified exact founder with a still-open bootstrap may become the first admin", async () => {
+  const { initialRole } = await import("./verified-identity");
+  const issuer = "https://identity.invalid";
+  const email = "owner@example.invalid";
+  const identity = { email, issuer, subject: "first" };
+  assert.equal(await initialRole(identity, "Owner@example.invalid", async () => true), "noisia_admin");
+  assert.equal(await initialRole(identity, email, async () => false), "client_viewer");
+  assert.equal(await initialRole(identity, "other@example.invalid", assert.fail), "client_viewer");
+  assert.equal(await initialRole(null, email, assert.fail), "client_viewer");
+  assert.equal(await initialRole(identity, undefined, assert.fail), "client_viewer");
+});
