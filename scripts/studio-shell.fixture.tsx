@@ -176,14 +176,33 @@ const native = {
   is_processing: false,
   filters: { date_from: null, date_to: null },
   available_dates: { date_from: "2026-12-01", date_to: "2026-12-12" },
-  denominator: 290,
+  denominator: 34802,
+  scope_digest: "synthetic",
+  monitoring: {
+    contract_version: "signal-workspace-monitoring-v1",
+    denominator: 34802,
+    scope_digest: "synthetic",
+    summary: { mentions: 34802, conversations: 12000, root_posts: 14000, comments: 20801, classified_sentiment: 34725 },
+    sentiment: { positive: 2722, neutral: 30403, negative: 1600, unclassified: 77 },
+    source_coverage: {
+      sentiment_known: 34725, thread_id_known: 34773, content_type_known: 34801,
+      emotion_classified: 0, engagement_known_root_posts: 0, views_known_root_posts: 0,
+    },
+    series: [100, 34702].map((mentions, i) => ({
+      mentions, period_start: "2026-12-0" + (i + 1), conversations: i ? 11900 : 100,
+      root_posts: i ? 13900 : 100, comments: i ? 20801 : 0,
+      sentiment: { positive: i ? 2622 : 100, neutral: i ? 30403 : 0, negative: i ? 1600 : 0, classified: i ? 34625 : 100 },
+    })),
+    emotions: [], platforms: [], drivers: [], limitations: [],
+    highlights: { positive: [], negative: [] },
+  },
   terms: [],
   limitations: [],
   coverage:{noise:null},
   population_segments: {},
   series: [
     { date: "2026-12-01", mention_count: 100 },
-    { date: "2026-12-02", mention_count: 190 },
+    { date: "2026-12-02", mention_count: 34702 },
   ],
 };
 window.calls = [];
