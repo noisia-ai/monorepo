@@ -152,6 +152,22 @@ const spark = (
   />
 );
 const fraction = (v: number, n: number) => (n ? v / n : 0);
+/** Always compare the same platform, even when the previous leader was different. */
+export function UiLeadingNetwork({ data: { current, previous }, period }: { data: Pair; period: string }) {
+  const { t, help, pct } = useLabels();
+  const lead = current.mentions ? current.networks[0] : undefined;
+  const share = fraction(lead?.value ?? 0, current.mentions);
+  const before = lead && previous?.mentions
+    ? (previous.networks.find(network => network.name === lead.name)?.value ?? 0) / previous.mentions
+    : undefined;
+  return <UiMetric
+    help={help("leading")}
+    label={lead ? `${t("leading")} · ${signalPlatformNameV1(lead.name)}` : t("leading")}
+    headline={lead ? <><span aria-hidden="true"><SignalSourceIcon platform={lead.name} size={20}/></span>{pct(share)}</> : "—"}
+    footer={<Delta points a={share} b={before} period={period} />}
+  />;
+}
+
 function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; period: string }) {
   const { t, help, number, pct, lang } = useLabels(),
     { current: c, previous: b } = data;
@@ -159,8 +175,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
     ?.flatMap((g) => g.topics)
     .filter((v) => v.current.mentions)
     .sort((a, b) => b.current.mentions - a.current.mentions);
-  const top = topics?.[0],
-    lead = c.networks[0];
+  const top = topics?.[0];
   const count = (k: "mentions" | "interactions") => (
     <UiMetric
       help={help(k)}
@@ -170,7 +185,6 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
       footer={<Delta a={c[k]} b={b?.[k]} period={period} />}
     />
   );
-  const leadShare = fraction(lead?.value ?? 0, c.mentions);
   return (
     <div
       data-summary=""
@@ -213,38 +227,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
               />,
             ]
           : []),
-        <UiMetric
-          key="net"
-          help={help("leading")}
-          label={t("leading")}
-          headline={
-            lead ? (
-              <>
-                <SignalSourceIcon platform={lead.name} size={20} />
-                {pct(leadShare)}
-              </>
-            ) : (
-              "—"
-            )
-          }
-          footer={
-            <span className={row}>
-              {lead && signalPlatformNameV1(lead.name)}
-              {!groups && (
-                <Delta
-                  points
-                  a={leadShare}
-                  b={
-                    b
-                      ? fraction(b.networks.find((p) => p.name === lead?.name)?.value ?? 0, b.mentions)
-                      : undefined
-                  }
-                  period={period}
-                />
-              )}
-            </span>
-          }
-        />,
+        <UiLeadingNetwork key="net" data={data} period={period} />,
       ].map((m, i) => (
         <Card
           key={i}
