@@ -8,7 +8,8 @@ import { NextIntlClientProvider } from "next-intl";
 
 const browser = new Window({ url: "https://studio.example.test/brands/synthetic/knowledge/setup" });
 Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
-  HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
+  Element: browser.Element, Node: browser.Node, getComputedStyle: browser.getComputedStyle.bind(browser),
+  ResizeObserver: browser.ResizeObserver, MutationObserver: browser.MutationObserver, HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
 const { Studies } = await import("../../components/brands/Studies");
 const { studyCanDiscardV1, studyControlBodyV1 } = await import("./signal-study-api");
 

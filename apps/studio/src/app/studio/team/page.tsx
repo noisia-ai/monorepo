@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 
-import { AdminWorkspaceHeader } from "@/components/admin/AdminWorkspacePrimitives";
+import { UiPage } from "@/components/ui/primitives/surfaces";
 import { TeamManager } from "@/components/team/TeamManager";
 import { canManageTeam } from "@/lib/auth/roles";
 import { requireStudioUser } from "@/lib/auth/guards";
@@ -25,13 +25,7 @@ export default async function TeamPage() {
   ]);
 
   return (
-    <div className="admin-workspace-page">
-      <AdminWorkspaceHeader
-        eyebrow={t("eyebrow")}
-        subtitle={t("subtitle")}
-        title={t("title")}
-      />
-
+    <UiPage title={t("title")} subtitle={t("subtitle")} crumbs={t("eyebrow")}>
       <TeamManager
         currentUserId={session.appUser.id}
         members={members.map((m) => ({
@@ -60,6 +54,6 @@ export default async function TeamPage() {
           themesCount: o.themesCount
         }))}
       />
-    </div>
+    </UiPage>
   );
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
 
+import { UiScrollArea } from "./UiScrollArea";
 import { UiIcon } from "./UiIcon";
 
 /** One thing that can be chosen. `keywords` are other words it is found by. */
@@ -103,11 +104,11 @@ function Choice({ id, name, options, chosen, many, onChange, words, placeholder,
       {marked ? <span className="ui-choice__mark" aria-hidden><UiIcon name="chevron-down" size={14} /></span> : null}
       {name ? <input type="hidden" name={name} value={chosen.join(",")} /> : null}
     </div>
-    {listed ? <ul className="ui-choice__list" id={listId} role="listbox">
-      {matches.length ? matches.map((option, index) => <li key={`${index}:${option.value}`} id={`${listId}-${index}`} role="option" aria-selected={index === active}
-          className={`ui-choice__option${index === active ? " ui-choice__option--active" : ""}`} onMouseDown={event => event.preventDefault()} onClick={() => take(option.value)}>{option.label}</li>)
-        : <li className="ui-choice__empty" role="presentation">{words.empty}</li>}
-    </ul> : null}
+    {listed ? <UiScrollArea className="ui-choice__list" id={listId} role="listbox">
+      {matches.length ? matches.map((option, index) => <div key={`${index}:${option.value}`} id={`${listId}-${index}`} role="option" aria-selected={index === active}
+          className={`ui-choice__option${index === active ? " ui-choice__option--active" : ""}`} onMouseDown={event => event.preventDefault()} onClick={() => take(option.value)}>{option.label}</div>)
+        : <div className="ui-choice__empty" role="presentation">{words.empty}</div>}
+    </UiScrollArea> : null}
   </div>;
 }
 

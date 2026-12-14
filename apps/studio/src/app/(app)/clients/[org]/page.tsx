@@ -1,9 +1,9 @@
-import Link from "next/link";
-import { ArrowLeft, Buildings, Plus } from "@phosphor-icons/react/dist/ssr";
+import { UiChipRow } from "@/components/ui/UiTag";
+import { UiPage } from "@/components/ui/primitives/surfaces";
+import { UiLinkButton } from "@/components/ui/UiButton";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
-import { AdminWorkspaceHeader } from "@/components/admin/AdminWorkspacePrimitives";
 import { AppBrandList } from "@/components/brands/AppBrandList";
 import { requireTeamUser } from "@/lib/auth/app-guards";
 import { listBrandsForUser } from "@/lib/data/brands";
@@ -14,7 +14,10 @@ import type { StudioSearchParams } from "@/lib/url/search";
 
 export const dynamic = "force-dynamic";
 
-export default async function ClientPage({ params, searchParams }: {
+export default async function ClientPage({
+  params,
+  searchParams,
+}: {
   params: Promise<{ org: string }>;
   searchParams?: StudioSearchParams;
 }) {
@@ -29,23 +32,19 @@ export default async function ClientPage({ params, searchParams }: {
   const brands = await listBrandsForUser(session.appUser, { organization: organization.id, page, pageSize: APP_LIST_PAGE_SIZE });
 
   return (
-    <div className="admin-workspace-page">
-      <AdminWorkspaceHeader
-        actions={(
-          <>
-            <Link className="admin-button" href="/clients" prefetch={false}>
-              <ArrowLeft aria-hidden size={14} />{t("back")}
-            </Link>
-            <Link className="admin-button admin-button--primary" href={APP_NEW_BRAND_PATH} prefetch={false}>
-              <Plus aria-hidden size={15} weight="bold" />{t("newBrand")}
-            </Link>
-          </>
-        )}
-        eyebrow={t("clientEyebrow")}
-        icon={<Buildings aria-hidden size={21} weight="fill" />}
-        subtitle={t("clientSubtitle")}
-        title={organization.displayName ?? organization.legalName}
-      />
+    <UiPage
+      title={organization.displayName ?? organization.legalName}
+      subtitle={t("clientSubtitle")}
+      crumbs={t("clientEyebrow")}
+      actions={
+        <UiChipRow>
+          <UiLinkButton href="/clients">{t("back")}</UiLinkButton>
+          <UiLinkButton variant="primary" icon="add" href={APP_NEW_BRAND_PATH}>
+            {t("newBrand")}
+          </UiLinkButton>
+        </UiChipRow>
+      }
+    >
       <AppBrandList
         brands={brands.data.map((brand) => ({
           href: appBrandPath(brand.slug),
@@ -56,6 +55,6 @@ export default async function ClientPage({ params, searchParams }: {
         paging={appListPaging({ basePath: `/clients/${organization.slug}`, page, total: brands.pagination.total })}
         total={brands.pagination.total}
       />
-    </div>
+    </UiPage>
   );
 }

@@ -11,7 +11,7 @@ import { Select } from "@base-ui/react/select";
 import { Field } from "@base-ui/react/field";
 import { Check, CaretDown, X } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { useId,type ReactNode } from "react";
 import { cn } from "@/lib/utils";
 import { item, popup, layer } from "./surfaces";
 
@@ -58,18 +58,20 @@ export function Toggle({
   checked,
   onChange,
   slider,
+  name,value,
   disabled,
 }: {
   label: ReactNode;
   checked: boolean;
   onChange: (v: boolean) => void;
   slider?: boolean;
+  name?:string; value?:string;
   disabled?: boolean;
 }) {
   return (
     <label className={pair}>
       {slider ? (
-        <Switch.Root
+        <Switch.Root name={name} value={value}
           checked={checked}
           disabled={disabled}
           onCheckedChange={onChange}
@@ -78,7 +80,7 @@ export function Toggle({
           <Switch.Thumb className="tw:block tw:size-4 tw:rounded-full tw:bg-background tw:data-checked:translate-x-4" />
         </Switch.Root>
       ) : (
-        <Checkbox.Root disabled={disabled} checked={checked} onCheckedChange={onChange} className={check}>
+        <Checkbox.Root name={name} value={value} disabled={disabled} checked={checked} onCheckedChange={onChange} className={check}>
           <Checkbox.Indicator>
             <Check size={12} weight="bold" />
           </Checkbox.Indicator>
@@ -89,17 +91,17 @@ export function Toggle({
   );
 }
 type Options = { label: string; items: string[]; value: string; change: (v: string) => void };
-export function Radios({ label, items, value, change }: Options) {
+export function Radios({ label, items, value, change,disabled,values }: Options & {disabled?:boolean;values?:string[]}) {
   return (
-    <RadioGroup
+    <RadioGroup disabled={disabled}
       aria-label={label}
       value={value}
       onValueChange={change}
       className="tw:flex tw:gap-4 tw:flex-wrap"
     >
-      {items.map((text) => (
-        <label className={pair} key={text}>
-          <Radio.Root className={cn(check, "tw:rounded-full")} value={text}>
+      {items.map((text,index) => (
+        <label className={pair} key={values?.[index]??text}>
+          <Radio.Root className={cn(check, "tw:rounded-full")} value={values?.[index]??text}>
             <Radio.Indicator className="tw:size-1.5 tw:rounded-full tw:bg-background" />
           </Radio.Root>
           {text}
@@ -153,9 +155,18 @@ export function Picker({ label, items, value, change, search }: Options & { sear
         </Combobox.Portal>
       </Combobox.Root>
     );
+  return <UiSelectField label={label} options={items.map(value=>({value,label:value}))} value={value} onChange={change} hideLabel/>;
+}
+
+export function UiSelectField({label,options,value,onChange,disabled,hideLabel,name}:{
+ label:string;options:readonly {value:string;label:string;disabled?:boolean}[];value:string;onChange:(value:string)=>void;disabled?:boolean;hideLabel?:boolean;name?:string;
+}){
+ const id=useId();
   return (
-    <Select.Root value={value} onValueChange={(v) => v && change(v)}>
-      <Select.Trigger
+    <div className="ui-field">
+      {!hideLabel && <label className="ui-field__label" htmlFor={id}>{label}</label>}
+      <Select.Root name={name} items={options} disabled={disabled} value={value} onValueChange={(v) => v!==null && onChange(v)}>
+      <Select.Trigger id={id}
         aria-label={label}
         className={cn(control, "tw:flex tw:items-center tw:justify-between")}
       >
@@ -166,9 +177,9 @@ export function Picker({ label, items, value, change, search }: Options & { sear
         <Select.Positioner className={layer} sideOffset={5} alignItemWithTrigger={false}>
           <Select.Popup className={cn(popup, "tw:p-1 tw:min-w-(--anchor-width)")}>
             <Select.List>
-              {items.map((text) => (
-                <Select.Item key={text} value={text} className={item}>
-                  <Select.ItemText>{text}</Select.ItemText>
+              {options.map(({value:text,label:caption,disabled:inactive}) => (
+                <Select.Item key={text} value={text} disabled={inactive} className={item}>
+                  <Select.ItemText>{caption}</Select.ItemText>
                   <Select.ItemIndicator>
                     <Check />
                   </Select.ItemIndicator>
@@ -178,6 +189,6 @@ export function Picker({ label, items, value, change, search }: Options & { sear
           </Select.Popup>
         </Select.Positioner>
       </Select.Portal>
-    </Select.Root>
+    </Select.Root></div>
   );
 }

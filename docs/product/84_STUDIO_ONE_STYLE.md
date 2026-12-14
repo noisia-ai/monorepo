@@ -308,3 +308,41 @@ Usar `UiDisclosure` para trazabilidad opcional, dentro de la hoja de detalle. La
 ### Recepción y configuración de una fuente
 
 `UiMetric sharedBase` conserva ayuda individual y permite explicar una base común una sola vez debajo del grupo. Usar `UiTextInput` con `name` y `defaultValue` para datos leídos al enviar un formulario y con `value` y `onChange` para campos controlados. La fecha de conservación es un dato de entrada, distinto del filtro de periodo. `UiDisclosure onToggle` permite diferir la lectura de un diagnóstico hasta que se abre.
+
+### Campos que se repiten en el editor
+
+`UiLabeledInput` crea un identificador por montaje y enlaza la etiqueta con el control. Con `rows` presenta el área multilínea. `UiSelectField` usa el mismo selector de Base UI que la galería para distinguir entre el valor persistido y el nombre traducido. Para una agrupación con título y bloqueo conjunto usar `UiFieldset`. Los controles en portal reciben también `disabled` de forma explícita.
+
+### Índices con destino
+
+Cuando cada fila abre su propia página, usar `UiList` con `href`. La fila completa es el enlace, sin precarga. La identidad va en `title`, la fecha y revisión en `description` y el estado en `trailing`. Reservar `onToggle` para abrir selección y panel dentro de la misma vista. En `Radios` se puede proporcionar `values` para persistir claves independientes del idioma.
+
+### Estudios y evidencia
+
+Los estudios terminados se leen en `UiIndex` dentro de `UiPage`. En escritorio, `useUiIndexSelection` resuelve la primera fila válida antes de pintar para que los nombres se midan una sola vez al lado del detalle. En móvil se entra por selección y se regresa con Atrás. El equipo conserva periodo, actualización e indicadores con base común. La evidencia por grupo abre la hoja del sistema y agrupa cada texto con su fecha y origen en `UiQuote`.
+
+En Preparar y publicar, el formulario largo de la hoja vincula su acción fija con `UiButton form`. El control `Toggle` admite `name` y `value` para conservar el contrato de un formulario existente. El botón no debe activar otro formulario al moverlo al pie de una hoja.
+
+En la ficha con acciones múltiples usar `UiProperty` con `UiChipRow`. En móvil la fila de acciones baja completa bajo el valor. El correo y la fecha pueden envolver sin perder ancho aunque aparezcan un estado y dos acciones.
+
+Configuración usa `UiProperties` para estados y versiones, `UiSelectField` con el valor remitido y `Overlay` para la acción destructiva. Un panel que lee al montar debe comenzar en carga y reservar las líneas del formulario resultante.
+
+Los catálogos de `UiSelectOne` y `UiSelectMany` usan `UiScrollArea` cuando hay demasiadas opciones. El selector múltiple queda abierto hasta salir del campo o pulsar Escape. `UiDisclosure` admite apertura controlada para mostrar un formulario por acción y `UiLabeledInput` conserva el foco por referencia.
+
+Marcas usa UiPage y una UiList de filas completas. Se comparte AppBrandList con la ficha del cliente. La paginación usa acciones desactivadas en los extremos. En tres páginas con 101 marcas, un perfil sin alta y un vacío verifiqué los enlaces, el destino de cliente a Lo que sabemos y la ausencia de alta para el lector.
+
+Clientes usa UiPage con el alta en la cabecera y UiList con nombre, marcas activas y enlace en toda la fila. Abrí las 50 filas sintéticas, incluida una cuenta sin marcas y los nombres legales largos. También probé sin cuentas.
+
+La ficha de cliente usa UiPage junto con la misma AppBrandList que Marcas. La lectura simulada exige la organización solicitada. Probé tres páginas sobre 101 marcas, el vacío, los enlaces a marcas, el regreso y el alta.
+
+Para directorios con varias vistas, combinar `UiTabs` con `UiList` o `UiProperties`. Los estados usan `UiTag` y los recuentos consecutivos llevan un separador localizable. La edición individual usa `Overlay` en modo `sheet` para mantener ancho de lectura en escritorio y aprovechar el ancho disponible en el teléfono.
+
+`UiSelectField` con `hideLabel` conserva su nombre accesible cuando la función del campo ya se identifica en la propiedad. Una acción de servidor que actualiza la cookie de idioma y revalida el layout no debe recargar el documento. Conservar la selección anterior si falla.
+
+### Conversaciones y fichas largas
+
+En UiSplit, el panel de apoyo usa UiScrollArea. Las acciones de UiProperty pueden envolver el texto y respetan el ancho disponible de su valor. Comprobar el borde de cada acción respecto de su columna incluso cuando el ancho del documento coincide con el del dispositivo.
+
+### Corrección de una fila
+
+Al editar una mención, conservar el tópico, el orden y el área de evidencia a la vista. Tras el éxito se cierran las acciones y se invalida tanto el resumen como el detalle. Volver a leer desde la primera página, pues las posiciones de las siguientes dejan de ser válidas. No permitir una segunda edición sobre filas retenidas mientras llega la respuesta.

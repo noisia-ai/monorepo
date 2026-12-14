@@ -1,6 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {UiPage} from "../ui/primitives/surfaces";
+import {UiButton} from "../ui/UiButton";
+import {UiTag} from "../ui/UiTag";
+import {UiSheet,UiSection} from "../ui/UiSheet";
+import {UiNotice} from "../ui/UiFeedback";
+import {UiMetric,UiMetrics} from "../ui/UiMetric";
+import {UiFilterBar,AdaptiveFilter} from "../ui/UiFilterBar";
+import {UiPeriodEditor,formatPeriod} from "../ui/UiPeriod";
 import Link from "next/link";
 import type { SignalWorkspaceTopicReadBundleV1, SignalWorkspaceTopicDetailV1 } from "@noisia/db";
 import { ArrowClockwise, Gauge, Quotes } from "@phosphor-icons/react";
@@ -106,6 +114,7 @@ function SignalImportedTopics({ data, loading, manageTopicsHref, onOpenMentions,
 }
 
 function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading, manageTopicsHref, onApplyFilter, onRefresh, onConversationSegment, onAttributeChoice, surface = "topics", onOpenTopics, onOpenMention, onOpenMentions, refreshFailed = false, teamView = true, workspaceTimezone }: WorkspaceTopicsProps) {
+  const periodLabel = useTranslations("Controls");
   const t = useTranslations("SignalV2.workspaceTopics"), locale = useLocale();
   const [selectedKey, setSelectedKey] = useState<string | null>(data.terms[0]?.term_key ?? null);
   const [termLimit, setTermLimit] = useState(50);
@@ -238,20 +247,31 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
     request.current?.abort(); sequence.current++; setReading(false); setDrawer(false); setSection(next);
   };
   const select = (key: string) => selectWorkspaceTermV1(data, key, selectSection, setSelectedKey);
-  if (surface === "consumers") return <div className="signal-v2-tn signal-v2-tn--workspace">
-    <SignalV2ModuleHeader icon={<Quotes size={20} weight="fill" />} title={t(teamView ? "consumers.title" : "consumers.clientTitle")}
-      subtitle={t(teamView ? "consumers.scope" : "consumers.clientScope")} status={t(data.is_current ? newDataPending ? "newData" : "current" : "stale")}
-      controls={!teamView ? undefined : <>{filter ? <SignalAnalyticsFilter boundedToCoverage filter={filter} comparison={{ mode: "none", date_range: null }}
-        coverage={{ date_from: data.available_dates.date_from, date_through: data.available_dates.date_to }} loading={loading}
-        showComparison={false} onApply={selection => onApplyFilter({ ...selection, comparisonMode: "none", dimensions: {}, searchQuery: "" })} /> : null}
-        <button className="signal-v2-filter" type="button" disabled={loading} onClick={() => void refresh()}><ArrowClockwise size={16} />{t("refresh")}</button></>} />
-    {refreshFailed ? <div className="signal-v2-error" role="alert">{t("refreshError")}</div> : null}
-    {/* A reader of the deliverables sees the finished studies first. The box below counts another thing, the
-        per-mention signal of the classifier, and is shown to the team only. */}
-    <SignalFinishedStudies workspaceId={data.workspace_id} />
-    {teamView ? <SignalWorkspaceConsumerIndicators data={data} loading={loading} showHeading={false}
-      workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention} /> : null}
-  </div>;
+  if (surface === "consumers") {
+    const range = dateFrom && dateTo ? {from:dateFrom,to:dateTo} : null;
+    return <UiPage busy={loading} crumbs={brandName}
+      title={t(teamView ? "consumers.title" : "consumers.clientTitle")}
+      subtitle={t(teamView ? "consumers.scope" : "consumers.clientScope")}
+      actions={<UiTag tone={data.is_current && !newDataPending ? "positive" : "warning"}>
+        {t(data.is_current ? newDataPending ? "newData" : "current" : "stale")}
+      </UiTag>}
+      filters={teamView ? <UiFilterBar>
+        {range && <AdaptiveFilter label={periodLabel("period")} value={formatPeriod(range,locale)} disabled={loading}>
+          {(close,phone)=><UiPeriodEditor phone={phone} value={range} timezone={workspaceTimezone}
+            earliest={data.available_dates.date_from ?? range.from} today={data.available_dates.date_to ?? range.to}
+            onCancel={close} onApply={({from,to})=>{
+              close();
+              void onApplyFilter({start:from,end:to,comparisonMode:"none",dimensions:{},searchQuery:""});
+            }}/>}
+        </AdaptiveFilter>}
+        <UiButton disabled={loading} onClick={()=>void refresh()}>{t("refresh")}</UiButton>
+      </UiFilterBar> : undefined}>
+      {refreshFailed && <UiNotice tone="error">{t("refreshError")}</UiNotice>}
+      <SignalFinishedStudies key={data.workspace_id} workspaceId={data.workspace_id}/>
+      {teamView && <SignalWorkspaceConsumerIndicators data={data} loading={loading} showHeading={false}
+        workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention}/>}
+    </UiPage>;
+  }
   return <div className="signal-v2-tn signal-v2-tn--workspace">
     <SignalV2ModuleHeader icon={surface === "summary" ? <Gauge size={20} weight="fill" /> : <Quotes size={20} weight="fill" />} title={t(surface === "summary" ? "summaryTitle" : "title")} subtitle={t("scope")}
       status={t(data.is_processing ? "updating" : data.is_current ? newDataPending ? "newData" : data.interpretation_coverage?.complete === false ? "partialCurrent" : "current" : "stale")}
@@ -406,17 +426,20 @@ export function SignalWorkspaceConsumerIndicators({ data, loading, showHeading =
 }) {
   const t = useTranslations("SignalV2.workspaceTopics"), locale = useLocale();
   const indicators = data.consumer_indicators, ofPosition = signalIndicatorsOfPositionV1(indicators), title = t(signalConsumerMessageKeyV1("title", ofPosition));
-  return <section className="signal-v2-card signal-v2-tn__consumers" aria-label={title} aria-busy={loading}>
-    {showHeading ? <header className="signal-v2-card__heading"><div><h2>{title}</h2><p>{t("consumers.scope")}</p></div></header> : null}
-    {/* A brand whose subject is a matter of position also counts the mentions that support it and oppose it at once. */}
-    {indicators ? <><div className="signal-v2-tn__term-metrics">{(["trigger", "barrier", ...(indicators.mixed === undefined ? [] : ["mixed" as const]), "none", "intermediate"] as const).map(key =>
-      <article key={key}><small>{key === "trigger" || key === "barrier" ? t(signalConsumerMessageKeyV1(key, ofPosition)) : t(`consumers.${key}`)}</small><strong>{(indicators[key] ?? 0).toLocaleString(locale)}</strong></article>)}</div>
-      {/* These numbers count a subset, so they never stand without what they are counted over. */}
-      <p className="signal-v2-tn__consumers-base" role="note">{t("consumers.teamBase", { processed: indicators.processed, eligible: indicators.eligible })}</p></>
-      : <p>{t("consumers.pending")}</p>}
-    <SignalConsumerEvidence key={`${data.workspace_id}:${data.scope_digest}`} data={data} loading={loading}
-      workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention} />
-  </section>;
+  const base = indicators ? t("consumers.teamBase", {processed: indicators.processed, eligible: indicators.eligible}) : "";
+  const keys = ["trigger", "barrier", ...(indicators?.mixed === undefined ? [] : ["mixed" as const]), "none", "intermediate"] as const;
+  return <UiSheet label={title}>
+    <UiSection title={showHeading ? title : undefined} description={showHeading ? t("consumers.scope") : undefined}>
+      {indicators ? <>
+        <UiMetrics>{keys.map(key=><UiMetric key={key}
+          label={key === "trigger" || key === "barrier" ? t(signalConsumerMessageKeyV1(key, ofPosition)) : t(`consumers.${key}`)}
+          value={(indicators[key] ?? 0).toLocaleString(locale)} sharedBase base={base}/>)}</UiMetrics>
+        <p role="note">{base}</p>
+      </> : <p>{t("consumers.pending")}</p>}
+      <SignalConsumerEvidence key={`${data.workspace_id}:${data.scope_digest}`} data={data} loading={loading}
+        workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention} />
+    </UiSection>
+  </UiSheet>;
 }
 
 export function SignalWorkspaceTopicDisposition({ section, data }: {

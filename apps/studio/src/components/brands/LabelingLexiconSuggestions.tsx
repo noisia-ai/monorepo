@@ -1,4 +1,6 @@
 "use client";
+import { UiDisclosure } from "../ui/UiSheet";
+import { UiButton } from "../ui/UiButton";
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
@@ -10,21 +12,46 @@ type Suggestions = {
   items: Array<{ term: string; roots: number; trigger_roots: number; barrier_roots: number }>;
 };
 
-export function LabelingLexiconSuggestions({ workspaceId, revision, terms, disabled, onAccept, onAccessDenied }: {
-  workspaceId: string; revision: number; terms: string[]; disabled: boolean;
-  onAccept: (term: string) => void; onAccessDenied?: () => void;
+export function LabelingLexiconSuggestions({
+  workspaceId,
+  revision,
+  terms,
+  disabled,
+  onAccept,
+  onAccessDenied,
+}: {
+  workspaceId: string;
+  revision: number;
+  terms: string[];
+  disabled: boolean;
+  onAccept: (term: string) => void;
+  onAccessDenied?: () => void;
 }) {
   const t = useTranslations("LabelingStudySettings");
   const [open, setOpen] = useState(false);
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{t("suggestionsTitle")}</summary>
-    {open ? <LexiconSuggestionList {...{ workspaceId, revision, terms, disabled, onAccept, onAccessDenied }} /> : null}
-  </details>;
+  return (
+    <UiDisclosure onToggle={event => setOpen(event.currentTarget.open)} title={t("suggestionsTitle")}>
+      {open ? (
+        <LexiconSuggestionList {...{ workspaceId, revision, terms, disabled, onAccept, onAccessDenied }} />
+      ) : null}
+    </UiDisclosure>
+  );
 }
 
-function LexiconSuggestionList({ workspaceId, revision, terms, disabled, onAccept, onAccessDenied }: {
-  workspaceId: string; revision: number; terms: string[]; disabled: boolean;
-  onAccept: (term: string) => void; onAccessDenied?: () => void;
+function LexiconSuggestionList({
+  workspaceId,
+  revision,
+  terms,
+  disabled,
+  onAccept,
+  onAccessDenied,
+}: {
+  workspaceId: string;
+  revision: number;
+  terms: string[];
+  disabled: boolean;
+  onAccept: (term: string) => void;
+  onAccessDenied?: () => void;
 }) {
   const t = useTranslations("LabelingStudySettings");
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/labeling/settings/suggestions`;
@@ -37,23 +64,48 @@ function LexiconSuggestionList({ workspaceId, revision, terms, disabled, onAccep
     const result = await mutation.send(term ? { expected_revision: revision, term } : undefined);
     if (result) await resource.read();
   };
-  return <div>
-    <p className="admin-drawer-form__hint">{t("suggestionsHelp")}</p>
-    <button className="admin-button" type="button" disabled={resource.loading || mutation.busy}
-      onClick={() => void resource.read()}>{t("suggestionsRefresh")}</button>
-    {resource.loading ? <p role="status">{t("suggestionsLoading")}</p> : null}
-    {current && !current.available ? <p>{t("suggestionsUnavailable")}</p> : null}
-    {current?.available && !resource.loading && !items.length ? <p>{t("suggestionsEmpty")}</p> : null}
-    {items.map(item => <div className="admin-form-actions" key={item.term}>
-      <span><strong>{item.term}</strong> · {t("suggestionCounts", { roots: item.roots,
-        triggers: item.trigger_roots, barriers: item.barrier_roots })}</span>
-      <button className="admin-button" type="button" disabled={disabled || resource.loading || Boolean(resource.error) || mutation.busy || mutation.pending || terms.length >= 256}
-        onClick={() => onAccept(item.term)}>{t("suggestionAccept")}</button>
-      <button className="admin-button" type="button" disabled={disabled || resource.loading || Boolean(resource.error) || mutation.busy || mutation.pending}
-        onClick={() => void dismiss(item.term)}>{t("suggestionDismiss")}</button>
-    </div>)}
-    {mutation.pending ? <button className="admin-button" type="button" disabled={mutation.busy}
-      onClick={() => void dismiss()}>{t("suggestionRetry")}</button> : null}
-    {resource.error || mutation.error ? <p className="team-msg team-msg--error" role="alert">{t("suggestionsError")}</p> : null}
-  </div>;
+  return (
+    <div>
+      <p>{t("suggestionsHelp")}</p>
+      <UiButton
+        type="button"
+        disabled={resource.loading || mutation.busy}
+        onClick={() => void resource.read()}
+      >
+        {t("suggestionsRefresh")}
+      </UiButton>
+      {resource.loading ? <p role="status">{t("suggestionsLoading")}</p> : null}
+      {current && !current.available ? <p>{t("suggestionsUnavailable")}</p> : null}
+      {current?.available && !resource.loading && !items.length ? <p>{t("suggestionsEmpty")}</p> : null}
+      {items.map((item) => (
+        <div key={item.term}>
+          <span>
+            <strong>{item.term}</strong> ·{" "}
+            {t("suggestionCounts", { roots: item.roots,
+        triggers: item.trigger_roots, barriers: item.barrier_roots })}
+          </span>
+          <UiButton
+            type="button"
+            disabled={disabled || resource.loading || Boolean(resource.error) || mutation.busy || mutation.pending || terms.length >= 256}
+            onClick={() => onAccept(item.term)}
+          >
+            {t("suggestionAccept")}
+          </UiButton>
+          <UiButton
+            type="button"
+            disabled={disabled || resource.loading || Boolean(resource.error) || mutation.busy || mutation.pending}
+            onClick={() => void dismiss(item.term)}
+          >
+            {t("suggestionDismiss")}
+          </UiButton>
+        </div>
+      ))}
+      {mutation.pending ? (
+        <UiButton type="button" disabled={mutation.busy} onClick={() => void dismiss()}>
+          {t("suggestionRetry")}
+        </UiButton>
+      ) : null}
+      {resource.error || mutation.error ? <p role="alert">{t("suggestionsError")}</p> : null}
+    </div>
+  );
 }

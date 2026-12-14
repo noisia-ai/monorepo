@@ -73,7 +73,7 @@ test("a committed brand mutation does not ask the user to submit it again when p
   assert.doesNotMatch(components[0]!, /withRawContext/u);
   assert.match(components[0]!, /className="new-study-error" role="alert"/u);
   for (const source of [components[2]!, components[3]!]) {
-    assert.match(source, /className="workspace-form__error" role="alert"/u);
+    assert.match(source, /<UiNotice tone="error"/u);
   }
 });
 
@@ -328,7 +328,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(messages.KnowledgeBaseManager.types.brand_os_context));
     assert.match(html, /name="raw_text"[^>]*maxLength="200000"/u);
     assert.match(html,/type="hidden" name="source_kind" value="brand_os_context"/u);
-    assert.match(html,/<select[^>]*name="source_kind"/u);
+    assert.match(html,/<input[^>]*name="source_kind"[^>]*value="(?!brand_os_context)[^"]+"/u);
     assert.doesNotMatch(html,/<input class="workspace-control" name="source_kind"/u);
     assert.doesNotMatch(html, /<details[^>]* open/u, "adding is explicit; no form opens or submits on mount");
     assert.doesNotMatch(html, /brand-context-preparation-notice|USD 101/u);

@@ -396,15 +396,15 @@ for (const locale of ["en-US", "es-MX"]) test(`${locale}: translated topics pres
 for (const locale of ["en-US", "es-MX"]) test(`${locale}: a brand of position reads for and against, and a brand of consumers still reads motivators and barriers`, async () => {
   const es = locale === "es-MX";
   const consumers = await render(locale, localizedPilot);
-  for (const word of es ? ["Motivadores y barreras de consumidores", "<small>Motivadores</small>", "<small>Barreras</small>"]
-    : ["Consumer motivators and barriers", "<small>Motivators</small>", "<small>Barriers</small>"]) assert.ok(consumers.includes(word), word);
-  for (const word of es ? ["Posturas a favor y en contra", "<small>A favor</small>", "<small>En contra</small>"]
-    : ["Positions for and against", "<small>In favor</small>", "<small>Against</small>"]) assert.ok(!consumers.includes(word), word);
+  for (const word of es ? ["Motivadores y barreras de consumidores", "<h3 class=\"ui-card-title\">Motivadores</h3>", "<h3 class=\"ui-card-title\">Barreras</h3>"]
+    : ["Consumer motivators and barriers", "<h3 class=\"ui-card-title\">Motivators</h3>", "<h3 class=\"ui-card-title\">Barriers</h3>"]) assert.ok(consumers.includes(word), word);
+  for (const word of es ? ["Posturas a favor y en contra", "<h3 class=\"ui-card-title\">A favor</h3>", "<h3 class=\"ui-card-title\">En contra</h3>"]
+    : ["Positions for and against", "<h3 class=\"ui-card-title\">In favor</h3>", "<h3 class=\"ui-card-title\">Against</h3>"]) assert.ok(!consumers.includes(word), word);
   const position = await render(locale, { ...localizedPilot, consumer_indicators: { ...localizedPilot.consumer_indicators!, mixed: 1 } });
-  for (const word of es ? ["Posturas a favor y en contra", "<small>A favor</small>", "<small>En contra</small>"]
-    : ["Positions for and against", "<small>In favor</small>", "<small>Against</small>"]) assert.ok(position.includes(word), word);
-  for (const word of es ? ["Motivadores y barreras de consumidores", "<small>Motivadores</small>", "<small>Barreras</small>"]
-    : ["Consumer motivators and barriers", "<small>Motivators</small>", "<small>Barriers</small>"]) assert.ok(!position.includes(word), word);
+  for (const word of es ? ["Posturas a favor y en contra", "<h3 class=\"ui-card-title\">A favor</h3>", "<h3 class=\"ui-card-title\">En contra</h3>"]
+    : ["Positions for and against", "<h3 class=\"ui-card-title\">In favor</h3>", "<h3 class=\"ui-card-title\">Against</h3>"]) assert.ok(position.includes(word), word);
+  for (const word of es ? ["Motivadores y barreras de consumidores", "<h3 class=\"ui-card-title\">Motivadores</h3>", "<h3 class=\"ui-card-title\">Barreras</h3>"]
+    : ["Consumer motivators and barriers", "<h3 class=\"ui-card-title\">Motivators</h3>", "<h3 class=\"ui-card-title\">Barriers</h3>"]) assert.ok(!position.includes(word), word);
 });
 
 test("localized charts retain topic keys and memberships while presenting the selected interface language", () => {
@@ -460,21 +460,21 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: a client reads the fin
   assert.ok(client.includes(es ? "Cargando los estudios" : "Loading the studies"));
   assert.ok(!client.includes(es ? "Ver ejemplos de motivadores" : "View motivator examples"));
   assert.ok(!client.includes(es ? "Motivadores y barreras de consumidores" : "Consumer motivators and barriers"));
-  assert.doesNotMatch(client, /signal-v2-tn__term-metrics/);
+  assert.doesNotMatch(client, /ui-metrics/);
   // A client is shown the collected conversation and what a study found, never a count of an analysed subset: not the
   // four numbers of the box, not what they are counted over, and not their names.
-  assert.doesNotMatch(client, /signal-v2-tn__consumers-base/);
+  assert.doesNotMatch(client, /role="note"/);
   for (const word of es ? ["Motivadores", "Barreras", "Ninguno", "Intermedios", "revisadas", "elegibles"] : ["Motivators", "Barriers", "Neither", "Intermediate", "reviewed", "eligible"])
     assert.ok(!client.includes(word), `${word} reached the client`);
   // The team, and every reader outside the single app, keeps the box, under the studies.
   for (const team of [html(true), html(undefined)]) {
     assert.ok(team.includes(es ? "Ver ejemplos de motivadores" : "View motivator examples"));
-    assert.match(team, /signal-v2-tn__term-metrics/);
+    assert.match(team, /ui-metrics/);
     // The team reads the four numbers with what they are counted over and with whose signal it is.
-    assert.match(team, /signal-v2-tn__consumers-base/);
+    assert.match(team, /role="note"/);
     assert.ok(team.includes(es ? "Señal por mención del clasificador, no de un estudio: 4 menciones de consumidores revisadas, de 4 elegibles"
       : "Per-mention signal of the classifier, not of a study: 4 consumer mentions reviewed, of 4 eligible"));
-    assert.ok(team.indexOf(es ? "Cargando los estudios" : "Loading the studies") < team.indexOf("signal-v2-tn__term-metrics"));
+    assert.ok(team.indexOf(es ? "Cargando los estudios" : "Loading the studies") < team.indexOf("ui-metrics"));
   }
   const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
   assert.match(shell, /const teamView = !appShell \|\| appShell\.navigation\.audience === "team";/);
@@ -488,7 +488,7 @@ test("Deliverables of a brand served from a map show its studies whether or not 
   assert.match(html, /Loading the studies/);
   // The team is told the box is not ready; nothing of it is invented.
   assert.match(html, /Consumer review is pending/);
-  assert.doesNotMatch(html, /signal-v2-tn__term-metrics/);
+  assert.doesNotMatch(html, /signal-v2-tn__term-metrics|ui-metrics/);
   const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
   assert.match(shell, /Boolean\(topicsNarrativesData\.consumer_indicators \|\| topicsNarrativesData\.population_segments\)/);
 });
@@ -579,7 +579,7 @@ async function initialInspectionFixture(payload: SignalWorkspaceTopicsOverviewV1
       }];
     }
   };
-  const presentation = new Set(["next/link", "@phosphor-icons/react", "./SignalV2ModuleHeader", "./SignalAnalyticsFilter",
+  const presentation = new Set(["../ui/primitives/surfaces","../ui/UiButton","../ui/UiTag","../ui/UiSheet","../ui/UiMetric","../ui/UiFeedback","../ui/UiFilterBar","next/link", "@phosphor-icons/react", "./SignalV2ModuleHeader", "./SignalAnalyticsFilter",
     "./SignalDataScopeFilter", "./SignalEChart", "./SignalSourceIcon", "./SignalEvidenceDrawer", "./SignalConsumerEvidence",
     "./SignalTopicsPrimitives", "./SignalTopicChartOptions", "./SignalListeningMap", "./SignalFinishedStudies", "./SignalMentionAttributeFilters"]);
   const dependencies: Record<string, unknown> = {
@@ -587,6 +587,7 @@ async function initialInspectionFixture(payload: SignalWorkspaceTopicsOverviewV1
     "next-intl": { useLocale: () => "en-US", useTranslations: () => (key: string) => key },
     "./signal-topic-localization": { localizedSignalTopic }, "./SignalWorkspaceTopicDetail": { validNativeTopicDetail },
     "./signal-mention-attribute-choice": attributeChoice,
+    "../ui/UiPeriod": { formatPeriod: () => "period" },
     "./signal-position-wording": positionWording
   };
   const exports: Record<string, unknown> = {};
@@ -632,7 +633,7 @@ function inspectionElement(value: unknown, match: (element: InspectionElement) =
   }
 }
 function inspectionAction(tree: InspectionElement, label = "detailsAndEvidence") {
-  const action = inspectionElement(tree, element => element.type === "button"
+  const action = inspectionElement(tree, element => (element.type === "button" || element.type === "UiButton")
     && (element.props.children === label || Array.isArray(element.props.children) && element.props.children.includes(label)));
   assert.ok(action, `missing action ${label}`);
   return action;

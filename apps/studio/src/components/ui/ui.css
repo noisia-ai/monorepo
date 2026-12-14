@@ -417,6 +417,14 @@
   border-top: 0;
 }
 
+/* Never squeeze the value between a state and a group of actions. */
+@media (width < 980px) {
+  .ui-property > .ui-chip-row:not(:empty) {
+    grid-column: 1 / -1;
+    margin-block-start: var(--ui-space-2);
+  }
+}
+
 /* On a phone a property's name sits over its value: the value gets the whole width. */
 .ui-property__label {
   grid-column: 1 / -1;
@@ -433,6 +441,14 @@
   margin: 0;
   color: var(--ui-color-ink);
   overflow-wrap: anywhere;
+}
+
+.ui-property__value > .ui-button {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
 }
 
 .ui-property__value--empty {
@@ -738,7 +754,7 @@
 }
 
 .ui-choice__list {
-  max-height: 264px;
+  max-height: calc(6 * var(--ui-touch));
   margin: 0;
   padding: var(--ui-space-1);
   overflow-y: auto;
@@ -1530,10 +1546,13 @@
 .ui-refresh[data-reserve="results"] { min-block-size:var(--ui-layout-sheet); }
 
 .ui-disclosure { min-width:0; overflow-wrap:anywhere; }
-.ui-disclosure > summary { cursor:pointer; font-size:var(--ui-text-sm); font-weight:var(--ui-font-bold); padding-block:var(--ui-space-3); }
+.ui-disclosure > summary { user-select:none; cursor:pointer; font-size:var(--ui-text-sm); font-weight:var(--ui-font-bold); padding-block:var(--ui-space-3); }
 .ui-disclosure > summary:focus-visible { outline-color:var(--ui-color-teal); }
 .ui-matrix[data-records] th, .ui-matrix[data-records] td { text-align:left; vertical-align:top; white-space:normal; min-width:var(--ui-layout-metric); overflow-wrap:anywhere; }
 .ui-matrix[data-records] th[scope=row] { min-width:min(var(--ui-layout-reading), var(--ui-layout-sample)); width:var(--ui-layout-sample); }
 .ui-matrix[data-records] .ui-button { text-align:left; white-space:normal; justify-content:start; max-width:var(--ui-layout-sample); padding-inline:var(--ui-space-1); }
 
 .ui-content p:where(:not([class])) { font-size:var(--ui-text-sm); margin:0; }
+
+.ui-fieldset { margin:0; min-width:0; border:thin solid var(--ui-color-line); border-radius:var(--ui-radius-control); padding:var(--ui-space-3); }
+.ui-fieldset > legend { font-size:var(--ui-text-sm); font-weight:var(--ui-font-bold); padding-inline:var(--ui-space-2); }

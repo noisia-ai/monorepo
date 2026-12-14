@@ -1,3 +1,4 @@
+import { UiScrollArea } from "./UiScrollArea";
 import {UiCardHeader} from "./primitives/surfaces";
 import type { ReactNode } from "react";
 
@@ -59,12 +60,16 @@ export function UiFormGridWide({ children }: { children: ReactNode }) {
 export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: "main" | "aside"; main: ReactNode; aside: ReactNode; tabs?: ReactNode; mainId?: string; asideId?: string }) {
   return <div className={`ui-split ui-split--${shown}`}>
     <div className="ui-split__main" id={mainId}>{main}</div>
-    <div className="ui-split__aside" id={asideId}>{aside}</div>
+    <UiScrollArea className="ui-split__aside" id={asideId}>{aside}</UiScrollArea>
     {tabs}
   </div>;
 }
 
 /** Additional evidence stays accessible without taking over the reading order. */
-export function UiDisclosure({title,children,onToggle}:{title:ReactNode;children:ReactNode;onToggle?:React.ReactEventHandler<HTMLDetailsElement>}){
-  return <details className="ui-disclosure" onToggle={onToggle}><summary>{title}</summary><UiStack>{children}</UiStack></details>
+export function UiDisclosure({title,children,onToggle,open,id}:{open?:boolean;id?:string;title:ReactNode;children:ReactNode;onToggle?:React.ReactEventHandler<HTMLDetailsElement>}){
+  return <details id={id} open={open} className="ui-disclosure" onToggle={onToggle}><summary>{title}</summary><UiStack>{children}</UiStack></details>
+}
+
+export function UiFieldset({title,disabled,children}:{title:string;disabled?:boolean;children:ReactNode}){
+ return <fieldset className="ui-fieldset" disabled={disabled}><legend>{title}</legend><UiStack>{children}</UiStack></fieldset>
 }

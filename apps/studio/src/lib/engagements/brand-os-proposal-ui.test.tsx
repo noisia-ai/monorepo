@@ -11,7 +11,8 @@ import type { BrandOsProposal as Proposal } from "./brief-to-brand-os";
 
 const browser = new Window({ url: "https://studio.example.test/brands/synthetic/engagements/one" });
 Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
-  HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
+  Element:browser.Element,Node:browser.Node,requestAnimationFrame:browser.requestAnimationFrame.bind(browser),cancelAnimationFrame:browser.cancelAnimationFrame.bind(browser),
+  ResizeObserver:browser.ResizeObserver,getComputedStyle:browser.getComputedStyle.bind(browser),HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
 const { BrandOsProposal } = await import("../../components/engagements/BrandOsProposal");
 
 const source = { quote: "air fryers for small kitchens", source_field: "business_objective", verified: true };
@@ -106,7 +107,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
     });
     await panel.press(panel.element.querySelector('input[type="checkbox"]'));
     await panel.press(panel.button(panel.t.apply.split("{")[0]));
-    const said = panel.element.querySelector(".brief-feedback--success")?.textContent ?? "";
+    const said = panel.element.querySelector(".ui-notice--success")?.textContent ?? "";
     const text = createTranslator({ locale, messages: panel.messages, namespace: "Engagements.proposal" });
     // A count alone ("1 word") left the person guessing which of the ones they ticked was missing.
     assert.ok(said.includes(text("wordsKnown", { count: 1, words: "crisp fryer" })), said);

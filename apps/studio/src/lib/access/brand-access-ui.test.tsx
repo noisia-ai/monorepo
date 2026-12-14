@@ -63,7 +63,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
     // The sign-in link is offered for an invitation that can still be used, not for one that ran out.
     assert.equal(html.split(`>${t.copyLink}<`).length - 1, 1);
     assert.match(html, /<input[^>]*type="email"/u);
-    assert.ok(html.includes(`<option value="client_viewer" selected="">`), "the role offered first is the one that changes nothing");
+    assert.ok(/<input[^>]*name="role"[^>]*value="client_viewer"/u.test(html), "the role offered first is the one that changes nothing");
     // The log says who did what; a first sign-in has no actor, and an actor without a name is shown by email.
     assert.ok(html.includes(t.log.events.access_revoked.replace("{actor}", "Admin Sintético").replace("{email}", "fue@casa-ejemplo.test")));
     assert.ok(html.includes(t.log.events.invitation_accepted.replace("{email}", "ana@casa-ejemplo.test")));

@@ -1,9 +1,10 @@
-import Link from "next/link";
-import { ArrowRight, ClipboardText } from "@phosphor-icons/react/dist/ssr";
+import { UiPage } from "@/components/ui/primitives/surfaces";
+import { UiList } from "@/components/ui/UiList";
+import { UiSheet, UiSection } from "@/components/ui/UiSheet";
+import { UiTag } from "@/components/ui/UiTag";
 import { listBrandEngagementsV1 } from "@noisia/db";
 import { getFormatter, getTranslations } from "next-intl/server";
 
-import { AdminResourceSection, AdminStatus, AdminWorkspaceHeader } from "@/components/admin/AdminWorkspacePrimitives";
 import { NewEngagementForm } from "@/components/engagements/NewEngagementForm";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { pool } from "@/lib/db";
@@ -20,49 +21,60 @@ export default async function BrandBriefsPage({ params }: { params: Promise<{ sl
     getTranslations("Engagements"),
     getTranslations("Briefs.templates"),
     getFormatter(),
-    listBrandEngagementsV1({ database: pool, brand_id: brand.id, actor_user_id: session.appUser.id })
+    listBrandEngagementsV1({ database: pool, brand_id: brand.id, actor_user_id: session.appUser.id }),
   ]);
   const briefsHref = appBrandPath(brand.slug, "briefs");
 
   return (
-    <div className="admin-workspace-page">
-      <AdminWorkspaceHeader
-        eyebrow={t("eyebrow", { brand: brand.name })}
-        icon={<ClipboardText aria-hidden size={21} weight="fill" />}
-        subtitle={t("subtitle")}
-        title={t("title")}
-      />
-      <AdminResourceSection title={t("listTitle", { count: engagements.length })}>
-        {engagements.length === 0 ? (
-          <div className="admin-empty"><strong>{t("emptyTitle")}</strong><p>{t("emptyBody")}</p></div>
-        ) : (
-          <ul className="admin-resource-list">
-            {engagements.map((engagement) => (
-              <li className="admin-resource-row" key={engagement.id}>
-                <div className="admin-resource-row__main">
-                  <strong>{engagement.title}</strong>
-                  <span className="admin-resource-row__secondary">
-                    {briefs(`${engagement.kind}.title`)} · {t("revision", { revision: engagement.revision })} · {t("updated", {
-                      date: format.dateTime(new Date(engagement.updated_at), { dateStyle: "medium" })
-                    })}
-                  </span>
-                </div>
-                <div className="admin-resource-row__actions">
-                  <AdminStatus state={engagement.status === "approved" ? "good" : engagement.status === "draft" ? "warning" : "not_available"}>
+    <UiPage crumbs={t("eyebrow", { brand: brand.name })} subtitle={t("subtitle")} title={t("title")}>
+      <UiSheet>
+        <UiSection title={t("listTitle", { count: engagements.length })}>
+          {engagements.length === 0 ? (
+            <>
+              <strong>{t("emptyTitle")}</strong>
+              <p>{t("emptyBody")}</p>
+            </>
+          ) : (
+            <UiList
+              label={t("listTitle", { count: engagements.length })}
+              items={engagements.map((engagement) => ({
+                id: engagement.id,
+                title: engagement.title,
+                href: briefsHref + "/" + engagement.id,
+                description: [
+                  briefs(`${engagement.kind}.title`),
+                  t("revision", { revision: engagement.revision }),
+                  t("updated", {
+                    date: format.dateTime(new Date(engagement.updated_at), { dateStyle: "medium" }),
+                  }),
+                ].join(" · "),
+                trailing: (
+                  <UiTag
+                    tone={
+                      engagement.status === "approved"
+                        ? "positive"
+                        : engagement.status === "draft"
+                          ? "warning"
+                          : "neutral"
+                    }
+                  >
                     {t(`status.${engagement.status}`)}
-                  </AdminStatus>
-                  <Link className="admin-button" href={`${briefsHref}/${engagement.id}`} prefetch={false}>
-                    {t("open")}<ArrowRight aria-hidden size={14} />
-                  </Link>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </AdminResourceSection>
-      <AdminResourceSection subtitle={t("create.subtitle")} title={t("create.title")}>
-        <NewEngagementForm brandId={brand.id} briefsHref={briefsHref} kinds={BRIEF_TEMPLATES.map((template) => template.key)} />
-      </AdminResourceSection>
-    </div>
+                  </UiTag>
+                ),
+              }))}
+            />
+          )}
+        </UiSection>
+      </UiSheet>
+      <UiSheet>
+        <UiSection description={t("create.subtitle")} title={t("create.title")}>
+          <NewEngagementForm
+            brandId={brand.id}
+            briefsHref={briefsHref}
+            kinds={BRIEF_TEMPLATES.map((template) => template.key)}
+          />
+        </UiSection>
+      </UiSheet>
+    </UiPage>
   );
 }

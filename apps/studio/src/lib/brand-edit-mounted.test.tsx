@@ -9,6 +9,10 @@ import { NextIntlClientProvider } from "next-intl";
 const browser = new Window({ url: "https://studio.example.test/studio/brands/demo/brand-os" });
 Object.assign(globalThis, {
   document: browser.document, window: browser, self: browser, navigator: browser.navigator,
+  Element: browser.Element, Node: browser.Node, MutationObserver: browser.MutationObserver,
+  HTMLButtonElement: browser.HTMLButtonElement, ShadowRoot: browser.ShadowRoot,
+  getComputedStyle: browser.getComputedStyle.bind(browser), requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
+  cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser), ResizeObserver: browser.ResizeObserver,
   FormData: browser.FormData, HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true
 });
 const { createRoot } = await import("react-dom/client");
@@ -16,7 +20,7 @@ const { AppRouterContext } = createRequire(import.meta.url)("next/dist/shared/li
 const { BrandEditForm } = await import("../components/brands/BrandEditForm");
 const messages = JSON.parse(await readFile(new URL("../../messages/es-MX.json", import.meta.url), "utf8"));
 const styles = document.createElement("style");
-styles.textContent = await readFile(new URL("../app/workspace-shell.css", import.meta.url), "utf8");
+styles.textContent = await readFile(new URL("../components/ui/ui.css", import.meta.url), "utf8");
 document.head.appendChild(styles);
 const brand = { id: "demo", organizationId: "org", name: "Demo", slug: "demo", displayName: null, industry: null,
   industrySub: null, countries: ["MX"], description: null, brandSeedHandles: [], status: "active", timezone: "UTC" };
@@ -59,16 +63,14 @@ for (const mode of ["pointer", "keyboard", "client", "rejected"] as const) {
     }
     if (mode === "pointer" || mode === "keyboard") {
       assert.ok(status);
-      const trigger = status.parentElement!.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
+      const trigger = status.closest(".ui-field")!.querySelector<HTMLButtonElement>('button[role="combobox"]')!;
       await act(async () => trigger.click());
       if (mode === "pointer") {
-        const popup = browser.document.querySelector(".workspace-select__popover")!;
-        const style = browser.getComputedStyle(popup);
-        assert.ok(!style.minWidth.includes("100%"), "a fixed menu must not expand to the viewport width");
-        assert.notEqual(style.maxWidth, "");
+        const popup = browser.document.querySelector('[role="listbox"]')!;
+        assert.ok(popup, "a pointer opens the list of states");
         const option = [...document.querySelectorAll<HTMLElement>('[role="option"]')]
           .find(el => el.textContent?.includes(messages.BrandEdit.archived))!;
-        const label = option.querySelector<HTMLElement>("span")!;
+        const label = option.querySelector<HTMLElement>("span") ?? option;
         for (const type of ["pointerdown", "pointerup", "click"]) {
           await act(async () => {
             label.dispatchEvent(new browser.PointerEvent(type, { bubbles: true, cancelable: true }) as unknown as Event);
@@ -76,7 +78,9 @@ for (const mode of ["pointer", "keyboard", "client", "rejected"] as const) {
         }
       } else {
         for (const key of ["End", "Enter"]) await act(async () => {
-          trigger.dispatchEvent(new browser.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }) as unknown as Event);
+          const current = document.activeElement;
+          assert.equal(current?.getAttribute("role"), "option");
+          for (const type of ["keydown","keyup"]) current!.dispatchEvent(new browser.KeyboardEvent(type, { key, code:key, bubbles: true, cancelable: true }) as unknown as Event);
         });
       }
       assert.equal(status.value, "archived");

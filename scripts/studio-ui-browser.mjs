@@ -366,6 +366,36 @@ for (const width of [1440, 390])
     await page.waitForFunction(() => window.calls.at(-1).includes("sort=recent"));
     await checkStudio(page);
     await shot("detail");
+
+    const remove = quotes.getByRole("button", { name: "Quitar del tópico", exact: true });
+    await remove.first().waitFor();
+    const before = await remove.count();
+    await click(quotes.getByRole("button", { name: "Ver más", exact: true }));
+    await remove.nth(before).waitFor();
+    await shot("more");
+    const reads = await page.evaluate(() => window.calls.filter(url => url.includes("detail=")).length);
+    await click(remove.first());
+    await checkLayer(page, layer);
+    await shot("correction");
+    await click(layer.getByRole("button", { name: "Guardar", exact: true }));
+    await page.waitForFunction(() => window.sent.some(change => change.operation === "remove_label"));
+    await page.waitForFunction(
+      count => window.calls.filter(url => url.includes("detail=")).length > count,
+      reads,
+      { timeout: 4000 },
+    );
+    await layer.waitFor({ state: "hidden", timeout: 4000 });
+    const lastDetail = await page.evaluate(() => window.calls.filter(url => url.includes("detail=")).at(-1));
+    assert.equal(new URL(lastDetail, origin).searchParams.get("offset"), "0");
+    assert.equal(new URL(lastDetail, origin).searchParams.get("sort"), "recent");
+    // Edits are disabled while the previous response is still on screen.
+    await remove.nth(before - 2).waitFor({ timeout: 4000 });
+    assert.equal(await quotes.getByText("30 vistas").count(), 0);
+    assert.equal(await remove.count(), before - 1, "the removed mention must disappear without changing topic");
+    const row = await remove.first().boundingBox();
+    assert.ok(row && row.y >= 0 && row.y + row.height <= page.viewportSize().height, "keep evidence in view after editing");
+    await checkStudio(page);
+    await shot("corrected");
     assert.deepEqual(errors, []);
     console.log("STUDIO_CLS", width, await page.evaluate(() => window.studioCheck.cls));
 

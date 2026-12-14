@@ -172,7 +172,8 @@ export function TopicDashboardPage({
     const topic = v ?? (phone ? undefined : g.topics[0]);
     if (topic) q.set("topico", topic.key);
     write(q, replace);
-    if (!phone)
+    // Correcting evidence in place must not scroll back to the topic heading.
+    if (!phone && !(replace && topic?.key === chosen?.key))
       requestAnimationFrame(() => {
         const el = document.querySelector<HTMLElement>("[data-explore]");
         el?.scrollIntoView({ block: "start" });
@@ -249,6 +250,7 @@ export function TopicDashboardPage({
                 <Focus
                   key={endpoint}
                   initial={data.preview}
+                  revision={revision}
                   topic={chosen}
                   group={owner}
                   groups={groups}
@@ -258,7 +260,7 @@ export function TopicDashboardPage({
                   period={period}
                   timezone={timezone}
                   mentionsPath={mentionsPath}
-                  editable={data.editable}
+                  editable={data.editable && !overview.pending}
                   onEdit={(target) => {
                     const dest = groups.find((g) => g.topics.some((t) => t.key === target));
                     if (dest)
@@ -282,6 +284,7 @@ export function TopicDashboardPage({
 
 function Focus({
   initial,
+  revision,
   topic,
   group,
   groups,
@@ -295,6 +298,7 @@ function Focus({
   onEdit,
 }: {
   initial?: TopicDashboard["preview"];
+  revision: number;
   topic: TopicRow;
   group: TopicGroup;
   groups: TopicGroup[];
@@ -335,7 +339,7 @@ function Focus({
   const { data, retry, pending } = useRetainedRead<TopicDashboard | NonNullable<typeof bundled>>(
     endpoint + "?" + params + "&detail=" + topic.key + "&offset=" + offset,
     endpoint,
-    0,
+    revision,
     bundled,
   );
   useLayoutEffect(() => {
@@ -382,6 +386,15 @@ function Focus({
     if ((action === "move" || action === "remove") && !excerpt?.editKey) return;
     remember(action);
     return edit.send(edit.pending ? undefined : changes(), "POST", (_, sent) => {
+      // Invalidate all accumulated pages. The correction may have removed
+      // a row from any of them, shifting the remaining offsets.
+      choose("");
+      remember("");
+      setExcerpt(undefined);
+      setTarget("");
+      keepPages([]);
+      page(0);
+      evidenceY.current = null;
       const correcting = sent.operation === "move_label" || sent.operation === "remove_label";
       onEdit(correcting ? topic.key : (sent.target_topic_key as string | undefined));
     });
@@ -392,6 +405,7 @@ function Focus({
         {t("open")}
       </UiLinkButton>
       {editable &&
+        !pending &&
         data?.editable &&
         (edit.pending ? (
           <Button onClick={() => choose(pendingAction)}>{t("retry")}</Button>
@@ -424,7 +438,7 @@ function Focus({
           busy={pending && !replacing}
           data={{ ...data, mentions: pending && offset ? priorPages : [...priorPages, ...data.mentions] }}
           sort={sort}
-          correct={editable && data.editable && !edit.pending ? start : undefined}
+          correct={editable && data.editable && !pending && !edit.pending ? start : undefined}
           canMove={alternatives.length > 0}
           href={href}
           timezone={timezone}

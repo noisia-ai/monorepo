@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useLayoutEffect, useState } from "react";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 
 export const wideIndex = `(min-width: ${tokens.breakpoint.wide})`;
@@ -9,7 +9,7 @@ export const wideIndex = `(min-width: ${tokens.breakpoint.wide})`;
 export function useUiIndexSelection(param: string, keys: string[], first = keys[0]) {
   const [selected, setSelected] = useState<string | null>(null);
   const options = JSON.stringify(keys);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const valid: string[] = JSON.parse(options);
     if (!valid.length) { setSelected(null); return; }
     const wide = window.matchMedia(wideIndex);

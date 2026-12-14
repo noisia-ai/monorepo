@@ -1,11 +1,10 @@
-import Link from "next/link";
-import { ArrowRight, Buildings, Plus } from "@phosphor-icons/react/dist/ssr";
+import { UiSheet, UiSection } from "@/components/ui/UiSheet";
+import { UiList } from "@/components/ui/UiList";
+import { UiEmpty } from "@/components/ui/UiEmpty";
+import { UiPage } from "@/components/ui/primitives/surfaces";
+import { UiLinkButton } from "@/components/ui/UiButton";
 import { getTranslations } from "next-intl/server";
 
-import {
-  AdminResourceSection,
-  AdminWorkspaceHeader
-} from "@/components/admin/AdminWorkspacePrimitives";
 import { requireTeamUser } from "@/lib/auth/app-guards";
 import { listOrganizationsForAdmin } from "@/lib/data/team";
 import { APP_NEW_BRAND_PATH } from "@/lib/navigation/app-navigation";
@@ -17,45 +16,36 @@ export default async function ClientsPage() {
   const organizations = await listOrganizationsForAdmin();
 
   return (
-    <div className="admin-workspace-page">
-      <AdminWorkspaceHeader
-        actions={(
-          <Link className="admin-button admin-button--primary" href={APP_NEW_BRAND_PATH} prefetch={false}>
-            <Plus aria-hidden size={15} weight="bold" />{t("newBrand")}
-          </Link>
-        )}
-        eyebrow={t("eyebrow")}
-        icon={<Buildings aria-hidden size={21} weight="fill" />}
-        subtitle={t("subtitle")}
-        title={t("title")}
-      />
-      <AdminResourceSection title={t("listTitle", { count: organizations.length })}>
-        {organizations.length === 0 ? (
-          <div className="admin-empty"><strong>{t("emptyTitle")}</strong><p>{t("emptyBody")}</p></div>
-        ) : (
-          <ul className="admin-resource-list">
-            {organizations.map((organization) => (
-              <li className="admin-resource-row" key={organization.id}>
-                <div className="admin-resource-row__main">
-                  <strong>{organization.displayName ?? organization.legalName}</strong>
-                  <span className="admin-resource-row__secondary">
-                    {t("brandCount", { count: organization.activeBrandsCount })}
-                  </span>
-                </div>
-                <div className="admin-resource-row__actions">
-                  <Link
-                    className="admin-button"
-                    href={`/clients/${encodeURIComponent(organization.slug)}`}
-                    prefetch={false}
-                  >
-                    {t("open")}<ArrowRight aria-hidden size={14} />
-                  </Link>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </AdminResourceSection>
-    </div>
+    <UiPage
+      title={t("title")}
+      subtitle={t("subtitle")}
+      crumbs={t("eyebrow")}
+      actions={
+        <UiLinkButton variant="primary" icon="add" href={APP_NEW_BRAND_PATH}>
+          {t("newBrand")}
+        </UiLinkButton>
+      }
+    >
+      <UiSheet>
+        <UiSection title={t("listTitle", { count: organizations.length })}>
+          {organizations.length === 0 ? (
+            <UiEmpty>
+              {t("emptyTitle")} {t("emptyBody")}
+            </UiEmpty>
+          ) : (
+            <UiList
+              label={t("title")}
+              items={organizations.map((organization) => ({
+                id: organization.id,
+                title: organization.displayName ?? organization.legalName,
+                description: t("brandCount", { count: organization.activeBrandsCount }),
+                href: `/clients/${encodeURIComponent(organization.slug)}`,
+                trailing: t("open"),
+              }))}
+            />
+          )}
+        </UiSection>
+      </UiSheet>
+    </UiPage>
   );
 }

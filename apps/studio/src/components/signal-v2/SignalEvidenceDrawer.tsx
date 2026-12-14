@@ -1,5 +1,12 @@
 "use client";
 
+import {Overlay} from "../ui/primitives/surfaces";
+import {UiButton} from "../ui/UiButton";
+import {UiNotice} from "../ui/UiFeedback";
+import {UiStack} from "../ui/UiSheet";
+import {UiQuote} from "../ui/UiQuote";
+import {UiSkeleton} from "../ui/UiEmpty";
+import {signalDisplayTextV1} from "./signal-display-text";
 import Link from "next/link";
 import { ArrowRight, SpinnerGap } from "@phosphor-icons/react";
 import { useLocale } from "next-intl";
@@ -20,6 +27,7 @@ export type SignalEvidenceDrawerRecord = {
 };
 
 export function SignalEvidenceDrawer({
+  asSheet,
   ariaLabel,
   closeLabel,
   emptyLabel,
@@ -41,6 +49,7 @@ export function SignalEvidenceDrawer({
   timeZone,
   viewEnrichedLabel
 }: {
+  asSheet?:boolean;
   ariaLabel: string;
   closeLabel: string;
   emptyLabel?: string;
@@ -63,6 +72,21 @@ export function SignalEvidenceDrawer({
   viewEnrichedLabel: string;
 }) {
   const locale = useLocale();
+
+  if (asSheet) return <Overlay kind="sheet" title={ariaLabel} open onOpenChange={open=>{if(!open)onClose()}}>
+    <UiStack>
+      <p>{intro}</p>
+      {errorMessage ? <UiNotice tone="error">{errorMessage}</UiNotice>
+        : !records.length ? loading ? <UiSkeleton label={loadingLabel}/> : <UiNotice>{emptyLabel}</UiNotice>
+        : records.map(record=><UiQuote key={record.id} platform={record.platform} source={openOriginalLabel}
+          date={formatSignalEvidenceDateV1(record.occurredAt,locale,timeZone)} href={record.originalUrl}
+          actions={onOpenEnriched && <UiButton busy={openingRecordId===record.id}
+            onClick={()=>onOpenEnriched(record)}>{viewEnrichedLabel}</UiButton>}>
+          {signalDisplayTextV1(record.body)}
+        </UiQuote>)}
+      {onLoadMore && <UiButton busy={loading} onClick={onLoadMore}>{loadMoreLabel}</UiButton>}
+    </UiStack>
+  </Overlay>;
 
   return (
     <WorkspaceDrawer

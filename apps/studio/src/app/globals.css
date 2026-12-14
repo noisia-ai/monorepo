@@ -1213,35 +1213,6 @@ a { color: inherit; }
   text-transform: uppercase;
 }
 
-.locale-switcher {
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-}
-
-.locale-switcher select {
-  height: 28px;
-  min-width: 52px;
-  padding: 0 20px 0 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid rgba(7, 1, 19, 0.08);
-  background: rgba(255, 255, 255, 0.68);
-  color: var(--ink);
-  font-size: 10px;
-  font-weight: 900;
-  letter-spacing: .04em;
-  text-transform: uppercase;
-  outline: none;
-  appearance: none;
-  cursor: pointer;
-}
-
-.locale-switcher select:disabled {
-  cursor: wait;
-  opacity: .62;
-}
-
 .session-badge-logout {
   height: 28px;
   padding: 0 10px;
@@ -20249,9 +20220,6 @@ body:has(.signal-report)::before { display: none; }
   .session-badge-main {
     display: none;
   }
-  .locale-switcher {
-    display: none;
-  }
   .session-badge-logout {
     width: 28px;
     padding: 0;
@@ -20805,17 +20773,6 @@ body:has(.signal-report)::before { display: none; }
 .team-row--org { align-items: flex-start; }
 .team-row--org .team-row-controls { padding-top: 2px; }
 
-.team-tag {
-  font-size: 11px; padding: 2px 8px; border-radius: 999px;
-  background: rgba(0, 138, 138, 0.1); color: var(--signal-dark); font-weight: 600;
-}
-.team-status { font-size: 11px; padding: 2px 9px; border-radius: 999px; font-weight: 600; }
-.team-status--active { background: rgba(0, 138, 138, 0.12); color: var(--signal-dark); }
-.team-status--invited, .team-status--pending { background: rgba(43, 43, 43, 0.08); color: var(--neutral-10); }
-.team-status--suspended { background: var(--tension-soft); color: var(--tension); }
-.team-status--paused { background: rgba(43, 43, 43, 0.08); color: var(--neutral-10); }
-.team-status--archived { background: rgba(217, 20, 65, 0.1); color: var(--tension); }
-
 .wizard-cta--danger { background: var(--tension-soft); border-color: transparent; color: var(--tension); box-shadow: none; }
 .wizard-cta--danger:hover:not(:disabled) { transform: translateY(-2px); background: rgba(217, 20, 65, 0.14); }
 
@@ -21190,5 +21147,3 @@ fieldset.topics-manager__form { margin: 0; padding: 0; border: 0; min-width: 0; 
 .signal-v2-tn__original { margin-top: 14px; padding-top: 12px; border-top: 1px solid #ebebeb; color: #626262; }
 .signal-v2-tn__original > small, .signal-v2-tn__original > strong { display: block; margin-bottom: 5px; }
 .signal-v2-tn__original > strong { font-size: 13px; }
-.signal-v2-tn__consumers { margin-bottom: 16px; }
-.signal-v2-tn__consumers .signal-v2-tn__term-metrics { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }

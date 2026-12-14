@@ -1,4 +1,9 @@
 "use client";
+import { UiButton } from "../ui/UiButton";
+import { UiFieldset, UiStack } from "../ui/UiSheet";
+import { UiLabeledInput } from "../ui/UiField";
+import { UiNotice } from "../ui/UiFeedback";
+import { Toggle } from "../ui/primitives/inputs";
 
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
@@ -22,7 +27,15 @@ const CHARGE_UNKNOWN = ["agent_outcome_unknown", "agent_settle_failed"];
  * brief. The cost is shown before asking, the answer comes back with what it
  * cost, and nothing reaches the brand until the person ticks it and applies.
  */
-export function BrandOsProposal({ approved, brandId, engagementId }: { approved: boolean; brandId: string; engagementId: string }) {
+export function BrandOsProposal({
+  approved,
+  brandId,
+  engagementId,
+}: {
+  approved: boolean;
+  brandId: string;
+  engagementId: string;
+}) {
   const t = useTranslations("Engagements.proposal");
   const briefs = useTranslations("Briefs.fields");
   const format = useFormatter();
@@ -47,13 +60,16 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   const usd = (micro: number) => format.number(micro / 1_000_000, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fieldLabel = (key: string) => (briefs.has(`${key}.label`) ? briefs(`${key}.label`) : key);
 
-  async function post<T>(path: string, init: { body?: unknown; headers?: Record<string, string> } = {}): Promise<T | null> {
+  async function post<T>(
+    path: string,
+    init: { body?: unknown; headers?: Record<string, string> } = {},
+  ): Promise<T | null> {
     setError(null);
     try {
       const response = await fetch(`${base}${path}`, {
         method: "POST", headers: { "Content-Type": "application/json", ...init.headers }, body: JSON.stringify(init.body ?? {})
       });
-      const json = await response.json().catch(() => null) as { data?: T; error?: string } | null;
+      const json = (await response.json().catch(() => null)) as { data?: T; error?: string } | null;
       if (!response.ok || !json?.data) {
         const code = json?.error ?? "";
         setError((KNOWN_ERRORS as readonly string[]).includes(code) ? code : "default");
@@ -117,7 +133,8 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
     ...current, [list]: current[list].includes(value) ? current[list].filter((item) => item !== value) : [...current[list], value]
   }));
   const source = (item: { quote: string; source_field: string; verified: boolean }) => (
-    <small className={item.verified ? "brief-proposal__source" : "brief-proposal__source brief-proposal__source--unverified"}>
+    <small>
+      {" · "}
       {item.verified ? t("from", { field: fieldLabel(item.source_field), quote: item.quote }) : t("unverified")}
     </small>
   );
@@ -130,149 +147,184 @@ export function BrandOsProposal({ approved, brandId, engagementId }: { approved:
   const agentCategoryOffered = Boolean(proposal?.category?.verified);
   const writesCategory = brandHasCategory === false && Boolean(proposal) && !(agentCategoryOffered && selection.category);
 
-  if (!approved) return <p className="brief-history__quiet">{t("needsApproval")}</p>;
+  if (!approved) return <p>{t("needsApproval")}</p>;
 
   return (
-    <div className="brief-proposal">
-      <div className="brief-proposal__bar">
+    <UiStack>
+      <UiStack>
         {estimate ? (
-          <p className={estimate.allowed ? "brief-feedback" : "brief-feedback brief-feedback--error"}>
+          <UiNotice tone={estimate.allowed ? "info" : "warning"}>
             {estimate.allowed
               ? t("cost", { cap: usd(estimate.cap_micro_usd), model: estimate.model })
               : t("aboveLimit", { cap: usd(estimate.cap_micro_usd), limit: usd(estimate.limit_micro_usd) })}
             {estimate.allowed && !estimate.brand_has_category && !result ? ` ${t("noCategoryYet")}` : ""}
-          </p>
-        ) : <span />}
+          </UiNotice>
+        ) : null}
         {unknown ? (
-          <button className="admin-button" disabled={busy !== null} type="button"
-            onClick={() => { setAttempt(crypto.randomUUID()); setEstimate(null); setUnknown(false); setError(null); }}>
+          <UiButton
+            disabled={busy !== null}
+            type="button"
+            onClick={() => { setAttempt(crypto.randomUUID()); setEstimate(null); setUnknown(false); setError(null); }}
+          >
             {t("startOver")}
-          </button>
+          </UiButton>
         ) : estimate?.allowed ? (
-          <button className="admin-button admin-button--primary" disabled={busy !== null} onClick={() => void ask()} type="button">
+          <UiButton variant="primary" disabled={busy !== null} onClick={() => void ask()} type="button">
             {busy === "run" ? t("asking") : t("ask", { cap: usd(estimate.cap_micro_usd) })}
-          </button>
+          </UiButton>
         ) : (
-          <button className="admin-button" disabled={busy !== null} onClick={() => void seeCost()} type="button">
+          <UiButton disabled={busy !== null} onClick={() => void seeCost()} type="button">
             {busy === "estimate" ? t("estimating") : t("estimate")}
-          </button>
+          </UiButton>
         )}
-      </div>
-      {error ? <p className="brief-feedback brief-feedback--error" role="alert">{t(`errors.${error}`)}</p> : null}
+      </UiStack>
+      {error ? <p role="alert">{t(`errors.${error}`)}</p> : null}
 
       {result && proposal ? (
         <>
-          <p className="brief-feedback" role="status">
+          <p role="status">
             {t("spent", { cost: usd(result.cost_micro_usd), input: result.input_tokens, output: result.output_tokens })}
             {result.replayed ? ` ${t("replayed")}` : ""}
           </p>
-          {nothing ? <p className="brief-history__quiet">{t("empty")}</p> : null}
+          {nothing ? <p>{t("empty")}</p> : null}
 
           {proposal.category ? (
-            <fieldset className="brief-proposal__group">
-              <legend>{t("category")}</legend>
-              <label className="brief-proposal__item">
-                <input checked={selection.category} disabled={!proposal.category.verified}
-                  onChange={() => setSelection((current) => ({ ...current, category: !current.category }))} type="checkbox" />
-                <span><strong>{proposal.category.value}</strong>{source(proposal.category)}</span>
-              </label>
-            </fieldset>
+            <UiFieldset title={t("category")}>
+              <Toggle
+                checked={selection.category}
+                disabled={!proposal.category.verified}
+                onChange={() => setSelection((current) => ({ ...current, category: !current.category }))}
+                label={
+                  <span><strong>{proposal.category.value}</strong>{source(proposal.category)}</span>
+                }
+              />
+            </UiFieldset>
           ) : null}
 
           {/* Whether the subject is consumed or is a matter people take a position on. Like everything else here, the
               agent only proposes it with the line of the brief it read it from, and it is written when a person ticks it. */}
           {proposal.stance ? (
-            <fieldset className="brief-proposal__group">
-              <legend>{t("stance")}</legend>
-              <label className="brief-proposal__item">
-                <input checked={selection.stance} disabled={!proposal.stance.verified}
-                  onChange={() => setSelection((current) => ({ ...current, stance: !current.stance }))} type="checkbox" />
-                <span><strong>{t(`stanceKind.${proposal.stance.kind}`)}</strong>{source(proposal.stance)}</span>
-              </label>
-              <small className="brief-proposal__source">{t("stanceHelp")}</small>
-            </fieldset>
+            <UiFieldset title={t("stance")}>
+              <Toggle
+                checked={selection.stance}
+                disabled={!proposal.stance.verified}
+                onChange={() => setSelection((current) => ({ ...current, stance: !current.stance }))}
+                label={
+                  <span><strong>{t(`stanceKind.${proposal.stance.kind}`)}</strong>{source(proposal.stance)}</span>
+                }
+              />
+              <small>{t("stanceHelp")}</small>
+            </UiFieldset>
           ) : null}
 
           {writesCategory && !nothing ? (
-            <fieldset className="brief-proposal__group">
-              <legend>{t("ownCategory")}</legend>
-              <label className="new-study-field">
-                <span>{t(agentCategoryOffered ? "ownCategoryInstead" : "ownCategoryHint")}</span>
-                <input className="filter-input new-study-input" disabled={busy !== null} maxLength={160} value={ownCategory}
-                  onChange={(event) => { setOwnCategory(event.target.value); setWroteCategory(true); setApplied(null); }} />
-              </label>
-            </fieldset>
+            <UiFieldset title={t("ownCategory")}>
+              <UiLabeledInput
+                label={t(agentCategoryOffered ? "ownCategoryInstead" : "ownCategoryHint")}
+                disabled={busy !== null}
+                maxLength={160}
+                value={ownCategory}
+                onChange={(next) => {
+                  setOwnCategory(next);
+                  setWroteCategory(true);
+                  setApplied(null);
+                }}
+              />
+            </UiFieldset>
           ) : null}
 
           {proposal.lexicon_terms.length > 0 ? (
-            <fieldset className="brief-proposal__group">
-              <legend>{t("lexicon")}</legend>
+            <UiFieldset title={t("lexicon")}>
               {proposal.lexicon_terms.map((item) => (
-                <label className="brief-proposal__item" key={item.term}>
-                  <input checked={selection.lexicon_terms.includes(item.term)} disabled={!item.verified}
-                    onChange={() => toggle("lexicon_terms", item.term)} type="checkbox" />
-                  <span><strong>{item.term}</strong>{source(item)}</span>
-                </label>
+                <Toggle
+                  key={item.term}
+                  checked={selection.lexicon_terms.includes(item.term)}
+                  disabled={!item.verified}
+                  onChange={() => toggle("lexicon_terms", item.term)}
+                  label={
+                    <span><strong>{item.term}</strong>{source(item)}</span>
+                  }
+                />
               ))}
-            </fieldset>
+            </UiFieldset>
           ) : null}
 
           {proposal.topics.length > 0 ? (
-            <fieldset className="brief-proposal__group">
-              <legend>{t("topics")}</legend>
+            <UiFieldset title={t("topics")}>
               {proposal.topics.map((item) => (
-                <label className="brief-proposal__item" key={item.key}>
-                  <input checked={selection.topics.includes(item.key)} disabled={!item.verified} onChange={() => toggle("topics", item.key)} type="checkbox" />
-                  <span><strong>{item.name}</strong><span className="brief-proposal__text">{item.definition}</span>{source(item)}</span>
-                </label>
+                <Toggle
+                  key={item.key}
+                  checked={selection.topics.includes(item.key)}
+                  disabled={!item.verified}
+                  onChange={() => toggle("topics", item.key)}
+                  label={
+                    <span>
+                      <strong>{item.name}</strong>
+                      {" · "}
+                      <span>{item.definition}</span>
+                      {source(item)}
+                    </span>
+                  }
+                />
               ))}
-            </fieldset>
+            </UiFieldset>
           ) : null}
 
           {proposal.questions.length > 0 ? (
-            <fieldset className="brief-proposal__group">
-              <legend>{t("questions")}</legend>
+            <UiFieldset title={t("questions")}>
               {proposal.questions.map((item) => (
-                <label className="brief-proposal__item" key={item.key}>
-                  <input checked={selection.questions.includes(item.key)} disabled={!item.verified}
-                    onChange={() => toggle("questions", item.key)} type="checkbox" />
-                  <span>
-                    <strong>{item.text}</strong>
-                    <span className="brief-proposal__text">{t(`scope.${item.scope}`)}</span>
-                    <span className="brief-proposal__text">{item.options.map((option) => option.definition).join(" · ")}</span>
-                    {source(item)}
-                  </span>
-                </label>
+                <Toggle
+                  key={item.key}
+                  checked={selection.questions.includes(item.key)}
+                  disabled={!item.verified}
+                  onChange={() => toggle("questions", item.key)}
+                  label={
+                    <span>
+                      <strong>{item.text}</strong>
+                      {" · "}
+                      <span>{t(`scope.${item.scope}`)}</span>
+                      {" · "}
+                      <span>{item.options.map((option) => option.definition).join(" · ")}</span>
+                      {source(item)}
+                    </span>
+                  }
+                />
               ))}
-            </fieldset>
+            </UiFieldset>
           ) : null}
 
           {nothing ? null : (
-            <div className="brief-proposal__bar">
-              <span aria-live="polite" className={applied ? "brief-feedback brief-feedback--success" : "brief-feedback"} role="status">
-                {applied ? t("applied", {
+            <UiStack>
+              {applied ? (
+                <UiNotice tone="success">
+                  {applied ? t("applied", {
                   category: applied.category_applied ? 1 : 0, lexicon: applied.lexicon_added,
                   topics: applied.topics_added.length, questions: applied.questions_added.length
                 }) : ""}
-                {applied && applied.lexicon_known.length > 0
+                  {applied && applied.lexicon_known.length > 0
                   ? ` ${t("wordsKnown", { count: applied.lexicon_known.length, words: applied.lexicon_known.join(", ") })}` : ""}
-                {applied && applied.lexicon_no_room.length > 0
+                  {applied && applied.lexicon_no_room.length > 0
                   ? ` ${t("wordsNoRoom", { count: applied.lexicon_no_room.length, words: applied.lexicon_no_room.join(", ") })}` : ""}
-                {applied && applied.topics_skipped.length + applied.questions_skipped.length > 0 && !applied.questions_error
+                  {applied && applied.topics_skipped.length + applied.questions_skipped.length > 0 && !applied.questions_error
                   ? ` ${t("skipped", { count: applied.topics_skipped.length + applied.questions_skipped.length })}` : ""}
-                {applied?.questions_error ? ` ${t("questionsError", { reason: applied.questions_error })}` : ""}
-                {applied?.stance_applied ? ` ${t("stanceApplied")}` : ""}
-                {applied?.stance_kept ? ` ${t("stanceKept")}` : ""}
-                {applied?.stance_error ? ` ${t("stanceError", { reason: applied.stance_error })}` : ""}
-              </span>
-              <button className="admin-button admin-button--primary" disabled={busy !== null || (ticked === 0 && !(writesCategory && ownCategory.trim()))}
-                onClick={() => void apply()} type="button">
+                  {applied?.questions_error ? ` ${t("questionsError", { reason: applied.questions_error })}` : ""}
+                  {applied?.stance_applied ? ` ${t("stanceApplied")}` : ""}
+                  {applied?.stance_kept ? ` ${t("stanceKept")}` : ""}
+                  {applied?.stance_error ? ` ${t("stanceError", { reason: applied.stance_error })}` : ""}
+                </UiNotice>
+              ) : null}
+              <UiButton
+                variant="primary"
+                disabled={busy !== null || (ticked === 0 && !(writesCategory && ownCategory.trim()))}
+                onClick={() => void apply()}
+                type="button"
+              >
                 {busy === "apply" ? t("applying") : t("apply", { count: ticked })}
-              </button>
-            </div>
+              </UiButton>
+            </UiStack>
           )}
         </>
       ) : null}
-    </div>
+    </UiStack>
   );
 }

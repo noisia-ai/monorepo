@@ -1,9 +1,8 @@
-import { UserCircle } from "@phosphor-icons/react/dist/ssr";
 import { listBrandAccessAuditV1, listBrandClientAccessV1 } from "@noisia/db";
 import { getTranslations } from "next-intl/server";
 
 import { BrandAccessManager } from "@/components/access/BrandAccessManager";
-import { AdminWorkspaceHeader } from "@/components/admin/AdminWorkspacePrimitives";
+import { UiPage } from "@/components/ui/primitives/surfaces";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { pool } from "@/lib/db";
 
@@ -17,14 +16,12 @@ export default async function BrandAccessPage({ params }: { params: Promise<{ sl
   const [t, access, log] = await Promise.all([getTranslations("BrandAccess"), listBrandClientAccessV1(scope), listBrandAccessAuditV1(scope)]);
 
   return (
-    <div className="admin-workspace-page">
-      <AdminWorkspaceHeader
-        eyebrow={t("eyebrow", { brand: brand.name })}
-        icon={<UserCircle aria-hidden size={21} weight="fill" />}
-        subtitle={t("subtitle", { organization: access.organization.name })}
-        title={t("title")}
-      />
+    <UiPage
+      crumbs={t("eyebrow", { brand: brand.name })}
+      subtitle={t("subtitle", { organization: access.organization.name })}
+      title={t("title")}
+    >
       <BrandAccessManager access={access} brandId={brand.id} log={log} />
-    </div>
+    </UiPage>
   );
 }

@@ -1,11 +1,20 @@
 "use client";
+import { UiFormGrid, UiStack, UiButton, UiLabeledInput, UiNotice, UiSelectField } from "@/components/ui";
 
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 /** Starts an engagement: its type decides which brief it gets. */
-export function NewEngagementForm({ brandId, briefsHref, kinds }: { brandId: string; briefsHref: string; kinds: string[] }) {
+export function NewEngagementForm({
+  brandId,
+  briefsHref,
+  kinds,
+}: {
+  brandId: string;
+  briefsHref: string;
+  kinds: string[];
+}) {
   const t = useTranslations("Engagements.create");
   const briefs = useTranslations("Briefs.templates");
   const router = useRouter();
@@ -24,7 +33,7 @@ export function NewEngagementForm({ brandId, briefsHref, kinds }: { brandId: str
         body: JSON.stringify({ kind, title })
       });
       if (!response.ok) throw new Error(String(response.status));
-      const { data } = await response.json() as { data: { id: string } };
+      const { data } = (await response.json()) as { data: { id: string } };
       router.push(`${briefsHref}/${data.id}`);
     } catch {
       setState("error");
@@ -32,26 +41,32 @@ export function NewEngagementForm({ brandId, briefsHref, kinds }: { brandId: str
   }
 
   return (
-    <form className="admin-form brief-create" onSubmit={submit}>
-      <div className="admin-form__row">
-        <label className="admin-form-field">
-          <span>{t("kind")}</span>
-          <select onChange={(event) => setKind(event.target.value)} value={kind}>
-            {kinds.map((key) => <option key={key} value={key}>{briefs(`${key}.title`)}</option>)}
-          </select>
-        </label>
-        <label className="admin-form-field">
-          <span>{t("name")}</span>
-          <input maxLength={200} onChange={(event) => setTitle(event.target.value)} placeholder={t("namePlaceholder")} required value={title} />
-        </label>
-      </div>
-      <small className="brief-create__hint">{briefs(`${kind}.subtitle`)}</small>
-      <div className="admin-form-actions">
-        {state === "error" ? <span className="brief-feedback brief-feedback--error" role="alert">{t("error")}</span> : null}
-        <button className="admin-button admin-button--primary" disabled={state === "submitting" || !title.trim()} type="submit">
-          {state === "submitting" ? t("submitting") : t("submit")}
-        </button>
-      </div>
+    <form onSubmit={submit}>
+      <UiStack>
+        <UiFormGrid>
+          <UiSelectField
+            label={t("kind")}
+            value={kind}
+            onChange={setKind}
+            options={kinds.map((key) => ({ value: key, label: briefs(`${key}.title`) }))}
+          />
+          <UiLabeledInput
+            label={t("name")}
+            maxLength={200}
+            onChange={setTitle}
+            placeholder={t("namePlaceholder")}
+            required
+            value={title}
+          />
+        </UiFormGrid>
+        <p>{briefs(`${kind}.subtitle`)}</p>
+        {state === "error" ? <UiNotice tone="error">{t("error")}</UiNotice> : null}
+        <div>
+          <UiButton variant="primary" busy={state === "submitting"} disabled={!title.trim()} type="submit">
+            {t(state === "submitting" ? "submitting" : "submit")}
+          </UiButton>
+        </div>
+      </UiStack>
     </form>
   );
 }
