@@ -254,6 +254,13 @@ for (const locale of ["es-MX", "en-US"]) {
     const absent=render(<BrandContextPreparationNotice quote={null} loading={false}/>);
     assert.ok(absent.includes(messages.BrandContextPreparation.pendingBody));assert.doesNotMatch(absent,/USD 0/u);
   });
+  test(`${locale}: review separates the inherited language and omits an empty list of reasons`, () => {
+    const labels = messages.AdminWorkspace.brandOs.semanticContext.reviewWorkbench;
+    const html = render(<Detail automaticMode={false}/>);
+    assert.ok(html.includes(labels.localeAuthority.dispositions.workspace_inherited));
+    assert.equal(html.includes(labels.automaticReasons.title), false);
+    assert.equal(html.includes(labels.localeAuthority.dispositions.workspace_inherited + "</span><span>"), false);
+  });
   test(`${locale}: automatic exceptions allow edit/delete without approval; legacy decisions remain`,()=>{
     const a=messages.AdminWorkspace.brandOs.semanticContext.actions;
     const html=render(<Detail automaticMode/>);assert.ok(html.includes(a.edit));assert.ok(html.includes(a.archive));

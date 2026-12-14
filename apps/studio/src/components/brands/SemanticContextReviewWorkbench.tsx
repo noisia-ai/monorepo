@@ -1491,9 +1491,11 @@ export function ElementReviewDetail({
       {element.locale_authority.basis || element.locale_authority.state === "workspace_inherited" ? (
         <section>
           <UiSection title={t("reviewWorkbench.localeAuthority.history")} />
-          <div>
-            <ShieldCheck aria-hidden size={14} />
-            <span>{t(`reviewWorkbench.localeAuthority.dispositions.${element.locale_authority.state}`)}</span>
+          <UiStack gap={2}>
+            <UiChipRow>
+              <ShieldCheck aria-hidden size={14} />
+              <span>{t(`reviewWorkbench.localeAuthority.dispositions.${element.locale_authority.state}`)}</span>
+            </UiChipRow>
             {element.locale_authority.basis ? (
               <span>{element.locale_authority.basis.rationale}</span>
             ) : (
@@ -1504,17 +1506,17 @@ export function ElementReviewDetail({
                 })}
               </span>
             )}
-          </div>
+          </UiStack>
         </section>
       ) : null}
-      {element.automatic_policy?.outcome === "exception" ? (
+      {element.automatic_policy?.outcome === "exception" && element.automatic_policy.reasons.length > 0 ? (
         <section>
           <UiSection title={t("reviewWorkbench.automaticReasons.title")} />
           {element.automatic_policy.reasons.map((reason) => (
-            <div key={reason}>
+            <UiChipRow key={reason}>
               <Warning aria-hidden size={14} />
               <span>{t(`reviewWorkbench.automaticReasons.${knownAutomaticReason(reason)}`)}</span>
-            </div>
+            </UiChipRow>
           ))}
         </section>
       ) : null}
@@ -2189,8 +2191,10 @@ export function LocaleAuthorityPanel({
         <ul>
           {elements.map((element) => (
             <li key={element.element_key}>
-              <strong>{element.display_text}</strong>
-              <span>{element.element_kind}</span>
+              <UiChipRow>
+                <strong>{element.display_text}</strong>
+                <span>{kindLabel(element.element_kind, t)}</span>
+              </UiChipRow>
             </li>
           ))}
         </ul>
@@ -2238,8 +2242,10 @@ function BulkApprovalPanel({
         <ul>
           {elements.map((element) => (
             <li key={element.element_key}>
-              <strong>{element.display_text}</strong>
-              <span>{element.element_kind}</span>
+              <UiChipRow>
+                <strong>{element.display_text}</strong>
+                <span>{kindLabel(element.element_kind, t)}</span>
+              </UiChipRow>
             </li>
           ))}
         </ul>
