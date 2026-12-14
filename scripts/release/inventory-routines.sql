@@ -3,7 +3,7 @@ SELECT p.oid::regprocedure AS signature, pg_get_userbyid(p.proowner) AS owner,
        e.extname AS extension, p.prosecdef AS security_definer,
        EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) g
                WHERE g.grantee=0 AND g.privilege_type='EXECUTE') AS public_execute,
-       ARRAY(SELECT r.rolname FROM pg_roles r
+       ARRAY(SELECT r.rolname::text FROM pg_roles r
              WHERE r.rolname IN ('anon','authenticated','service_role','noisia_agent_reader')
              AND has_function_privilege(r.oid,p.oid,'EXECUTE') ORDER BY 1) AS effective_roles
 FROM pg_proc p
