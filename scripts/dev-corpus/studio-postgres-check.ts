@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { resolve } from "node:path";
+
+// Use Studio's tsconfig (including its @ alias) when the MFP check runner starts at the root.
+if (process.env.GITHUB_ACTIONS !== "true" || process.env.NOISIA_MFP_PG_CI !== "true")
+  throw new Error("Studio benchmark requires disposable CI");
+if (!process.argv.includes("--studio")) {
+  execFileSync(process.execPath, ["--import", "tsx", resolve(process.argv[1]!), "--studio"], {
+    stdio: "inherit",
+    env: { ...process.env, TSX_TSCONFIG_PATH: resolve("apps/studio/tsconfig.json") },
+  });
+} else {
+  main().catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  });
+}
+
+async function main() {
+  const { openDatabase } = await import("./guard.mjs");
+  const { seed, processingBatch, addRoots, complete } = await import(
+    "../../infrastructure/db/migrations/signal-import-finalization.synthetic.fixture"
+  );
+  const db = await openDatabase();
+  async function populate() {
+    const client = await db.connect();
+    try {
+      await client.query("BEGIN");
+      const f = await seed(client);
+      const batch = await processingBatch(client, f, "synthetic finalization", "studio.csv");
+      await addRoots(client, f, batch, 100_000);
+      assert.equal((await complete(client, batch, 100_000)).rows[0].accepted, true);
+      await client.query("COMMIT");
+      return f;
+    } finally {
+      client.release();
+      await db.end();
+    }
+  }
+  // Last check in the disposable job. Separate connections must see the same committed cut.
+  const f = await populate();
+  delete globalThis.noisiaStudioPgPool;
+  const { pool } = await import("../../apps/studio/src/lib/db");
+  const admin = await import("../../apps/studio/src/lib/data/admin-workspace");
+  const brand = await import("../../apps/studio/src/lib/data/app-brand");
+  const detail = await import("../../apps/studio/src/lib/data/brands");
+  const analysis = await import("../../apps/studio/src/lib/data-os/signal-workspace-analysis");
+  const sources = await import("../../apps/studio/src/lib/data-os/workspace-manual-import-setup");
+  const signal = await import("../../apps/studio/src/lib/data-os/signal-workspace");
+  const releases = await import("../../apps/studio/src/lib/data-os/signal-strategic-releases");
+  const monitoring = await import("../../apps/studio/src/lib/data-os/signal-workspace-topics-native");
+  const mentions = await import("../../apps/studio/src/lib/data-os/signal-workspace-mentions-native");
+  const registry = await import("../../apps/studio/src/lib/data-os/signal-workspace-serving");
+  const operators = await import("../../apps/studio/src/lib/data-os/signal-admin-mention-operator");
+  const { parseSignalAnalyticsQueryParamsV1 } = await import("../../packages/query-engine/src/index");
+  const actor = {
+    id: f.actor,
+    organizationId: f.organization,
+    userType: "noisia_internal",
+    primaryRole: "noisia_admin",
+    status: "active",
+  };
+  const slug = "brand-" + f.brand.slice(0, 8);
+  const scope = {
+    workspace_id: f.workspace,
+    actor_user_id: f.actor,
+    imported_fallback: true,
+    timezone: "UTC",
+    team: true,
+  };
+  const resolveWorkspace = async () => {
+    const w = await signal.resolveSignalWorkspaceForUser(actor, { workspaceId: f.workspace });
+    assert.ok(w);
+    return w;
+  };
+  const frame = async () => {
+    const w = await resolveWorkspace();
+    await Promise.all([
+      signal.listSignalWorkspaceOptionsForUser(actor),
+      releases.loadSignalStrategicReleasesV1(w, true),
+    ]);
+  };
+  const overview = async () => {
+    const [workspace, data] = await Promise.all([
+      admin.getAdminBrandWorkspace(actor, f.brand),
+      detail.getBrandDetailForUser(actor, f.brand),
+    ]);
+    assert.ok(workspace && data);
+    await analysis.loadWorkspaceAnalysisForActorV1({ workspaceId: f.workspace, actorUserId: f.actor });
+  };
+  const ledger = async (params: URLSearchParams) => {
+    const workspace = await resolveWorkspace();
+    params.set("timezone", workspace.timezone);
+    const { filter } = parseSignalAnalyticsQueryParamsV1(params);
+    const [page] = await Promise.all([
+      registry.loadSignalWorkspaceCanonicalMentionsV1({
+        workspace,
+        filter,
+        limit: 50,
+        offset: 0,
+        cursor: null,
+        sort: { field: "published", direction: "desc" },
+        isInternalUser: true,
+      }),
+      operators.loadSignalAdminMentionOperatorFacetsV1({ workspaceId: f.workspace }),
+    ]);
+    await operators.loadSignalAdminMentionOperatorSummariesV1({
+      workspaceId: f.workspace,
+      mentionIds: page.records.map((r) => r.subject_id),
+    });
+  };
+  const read = {
+    overview,
+    monitoring: async (params: URLSearchParams) =>
+      assert.ok(await monitoring.loadNativeSignalTopicsPageV1(scope, params, { surface: "monitoring" })),
+    mentions: async (params: URLSearchParams) =>
+      assert.ok(await mentions.loadNativeSignalMentionsV1(scope, params)),
+    registry: ledger,
+    sources: async () => {
+      assert.ok(await admin.getAdminBrandWorkspaceIdentity(actor, f.brand));
+      await sources.loadWorkspaceManualImportSetupProductV1({
+        workspace: await resolveWorkspace(),
+        actor,
+        access: "manual-import",
+      });
+    },
+    deliverables: async (params: URLSearchParams) =>
+      assert.ok(
+        await monitoring.loadNativeSignalTopicsPageV1(scope, params, { defer_mass_inspection: true }),
+      ),
+  };
+  type Screen = keyof typeof read;
+  const open = async (name: Screen) => {
+    const access = () => brand.loadAppBrandForUser(actor, slug);
+    assert.ok(await access());
+    if (["overview", "registry", "sources"].includes(name))
+      assert.ok(await access()); // layout and page
+    else await frame();
+    if (name === "registry") assert.ok(await admin.getAdminBrandWorkspace(actor, f.brand));
+    await read[name](new URLSearchParams());
+  };
+  let queries = 0,
+    queued = 0;
+  pool.on("connect", (client) => {
+    const query = client.query;
+    client.query = function (...args: unknown[]) {
+      queries++;
+      return Reflect.apply(query, client, args);
+    } as typeof query;
+  });
+  pool.on("acquire", () => {
+    queued = Math.max(queued, pool.waitingCount);
+  });
+  async function measure(name: string, phase: string, action: () => Promise<unknown>) {
+    const start = performance.now();
+    queries = queued = 0;
+    await action();
+    console.log(
+      "STUDIO_READ",
+      name,
+      phase,
+      JSON.stringify({ ms: Math.round(performance.now() - start), queries, queued }),
+    );
+  }
+  try {
+    for (const name of Object.keys(read) as Screen[]) {
+      await measure(name, "first", () => open(name));
+      await measure(name, "warm", () => open(name));
+      if (["monitoring", "mentions", "registry"].includes(name)) {
+        const range =
+          name === "registry" ? "start=2026-08-01&end=2026-08-02" : "date_from=2026-08-01&date_to=2026-08-02";
+        await measure(name, "filter", () => read[name](new URLSearchParams(range)));
+      }
+    }
+    await measure("pool", "parallel", () =>
+      Promise.all(Array.from({ length: 20 }, () => brand.loadAppBrandForUser(actor, slug))),
+    );
+    assert.equal(pool.waitingCount, 0);
+    assert.equal(pool.idleCount, pool.totalCount);
+  } finally {
+    await pool.end();
+  }
+}
