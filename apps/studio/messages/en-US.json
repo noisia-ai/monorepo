@@ -3982,7 +3982,7 @@
         },
         "refresh": "Refresh",
         "retry": "Retry",
-        "loading": "Loading received data…",
+        "loading": "Checking data…",
         "counts": {
           "files": "Imported files",
           "rows": "Rows read",
