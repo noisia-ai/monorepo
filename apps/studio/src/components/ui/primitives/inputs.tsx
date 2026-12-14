@@ -58,12 +58,13 @@ export function Toggle({
   checked,
   onChange,
   slider,
-  name,value,
+  name,value,defaultChecked,
   disabled,
 }: {
   label: ReactNode;
-  checked: boolean;
-  onChange: (v: boolean) => void;
+  checked?: boolean;
+  defaultChecked?: boolean;
+  onChange?: (v: boolean) => void;
   slider?: boolean;
   name?:string; value?:string;
   disabled?: boolean;
@@ -71,7 +72,7 @@ export function Toggle({
   return (
     <label className={pair}>
       {slider ? (
-        <Switch.Root name={name} value={value}
+        <Switch.Root defaultChecked={defaultChecked} name={name} value={value}
           checked={checked}
           disabled={disabled}
           onCheckedChange={onChange}
@@ -80,7 +81,7 @@ export function Toggle({
           <Switch.Thumb className="tw:block tw:size-4 tw:rounded-full tw:bg-background tw:data-checked:translate-x-4" />
         </Switch.Root>
       ) : (
-        <Checkbox.Root name={name} value={value} disabled={disabled} checked={checked} onCheckedChange={onChange} className={check}>
+        <Checkbox.Root defaultChecked={defaultChecked} name={name} value={value} disabled={disabled} checked={checked} onCheckedChange={onChange} className={check}>
           <Checkbox.Indicator>
             <Check size={12} weight="bold" />
           </Checkbox.Indicator>
@@ -91,9 +92,9 @@ export function Toggle({
   );
 }
 type Options = { label: string; items: string[]; value: string; change: (v: string) => void };
-export function Radios({ label, items, value, change,disabled,values }: Options & {disabled?:boolean;values?:string[]}) {
+export function Radios({ label, items, value, change,disabled,values,name,disabledItems }: Options & {disabled?:boolean;values?:string[];name?:string;disabledItems?:string[]}) {
   return (
-    <RadioGroup disabled={disabled}
+    <RadioGroup name={name} disabled={disabled}
       aria-label={label}
       value={value}
       onValueChange={change}
@@ -101,7 +102,7 @@ export function Radios({ label, items, value, change,disabled,values }: Options 
     >
       {items.map((text,index) => (
         <label className={pair} key={values?.[index]??text}>
-          <Radio.Root className={cn(check, "tw:rounded-full")} value={values?.[index]??text}>
+          <Radio.Root disabled={disabledItems?.includes(values?.[index]??text)} className={cn(check, "tw:rounded-full")} value={values?.[index]??text}>
             <Radio.Indicator className="tw:size-1.5 tw:rounded-full tw:bg-background" />
           </Radio.Root>
           {text}
@@ -158,14 +159,14 @@ export function Picker({ label, items, value, change, search }: Options & { sear
   return <UiSelectField label={label} options={items.map(value=>({value,label:value}))} value={value} onChange={change} hideLabel/>;
 }
 
-export function UiSelectField({label,options,value,onChange,disabled,hideLabel,name}:{
- label:string;options:readonly {value:string;label:string;disabled?:boolean}[];value:string;onChange:(value:string)=>void;disabled?:boolean;hideLabel?:boolean;name?:string;
+export function UiSelectField({label,options,value,onChange,disabled,hideLabel,name,required,defaultValue,hint}:{
+ label:string;options:readonly {value:string;label:string;disabled?:boolean}[];value?:string;onChange?:(value:string)=>void;required?:boolean;defaultValue?:string;hint?:string;disabled?:boolean;hideLabel?:boolean;name?:string;
 }){
  const id=useId();
   return (
     <div className="ui-field">
       {!hideLabel && <label className="ui-field__label" htmlFor={id}>{label}</label>}
-      <Select.Root name={name} items={options} disabled={disabled} value={value} onValueChange={(v) => v!==null && onChange(v)}>
+      <Select.Root required={required} defaultValue={value===undefined?(defaultValue??options[0]?.value):undefined} name={name} items={options} disabled={disabled} value={value} onValueChange={(v) => v!==null && onChange?.(v)}>
       <Select.Trigger id={id}
         aria-label={label}
         className={cn(control, "tw:flex tw:items-center tw:justify-between")}
@@ -189,6 +190,6 @@ export function UiSelectField({label,options,value,onChange,disabled,hideLabel,n
           </Select.Popup>
         </Select.Positioner>
       </Select.Portal>
-    </Select.Root></div>
+    </Select.Root>{hint&&<small className="ui-field__hint">{hint}</small>}</div>
   );
 }

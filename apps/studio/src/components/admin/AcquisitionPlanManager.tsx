@@ -1,4 +1,21 @@
 "use client";
+import {
+  UiSheet,
+  UiSection,
+  UiStack,
+  UiProperty,
+  UiProperties,
+  UiFieldset,
+  UiFormGrid,
+  UiDisclosure,
+} from "../ui/UiSheet";
+import { UiChipRow, UiTag } from "../ui/UiTag";
+import { UiLabeledInput } from "../ui/UiField";
+import { UiSkeleton } from "../ui/UiEmpty";
+import { Radios, Toggle, UiSelectField } from "../ui/primitives/inputs";
+import { Overlay } from "../ui/primitives/surfaces";
+import { Button as UiButton } from "../ui/primitives/button";
+import { statusTone } from "../admin/AdminWorkspacePrimitives";
 
 import { UiNotice } from "../ui/UiFeedback";
 import {
@@ -15,7 +32,7 @@ import {
   Target,
   UploadSimple,
   UsersThree,
-  WarningCircle
+  WarningCircle,
 } from "@phosphor-icons/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
@@ -23,15 +40,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   AdminFeedbackState,
-  AdminResourceSection,
-  AdminStatus,
   formatAdminDate,
-  formatAdminNumber
+  formatAdminNumber,
 } from "@/components/admin/AdminWorkspacePrimitives";
 import { WorkspaceTimezoneField } from "@/components/admin/WorkspaceTimezoneField";
-import { WorkspaceDrawer } from "@/components/workspace/WorkspaceShell";
-import { canConfirmImportUpload, confirmWorkspaceImportUpload, isImportTerminal, pollWorkspaceImport, refreshAfterImportCompletion, replaceMonitoredImport, reportWorkspaceImportUploadFailure, shouldRefreshAfterImportSummary, type ImportTerminalCounts } from "@/lib/data-os/workspace-import-monitor";
-import { acquisitionSlotActions, buildAcquisitionSlotViews, groupAcquisitionBlockers } from "@/lib/data-os/workspace-acquisition-slot-view";
+import {
+  canConfirmImportUpload,
+  confirmWorkspaceImportUpload,
+  isImportTerminal,
+  pollWorkspaceImport,
+  refreshAfterImportCompletion,
+  replaceMonitoredImport,
+  reportWorkspaceImportUploadFailure,
+  shouldRefreshAfterImportSummary,
+  type ImportTerminalCounts,
+} from "@/lib/data-os/workspace-import-monitor";
+import {
+  acquisitionSlotActions,
+  buildAcquisitionSlotViews,
+  groupAcquisitionBlockers,
+} from "@/lib/data-os/workspace-acquisition-slot-view";
 import { buildAdminWorkspaceConnectorInput } from "@/lib/data-os/admin-workspace-source-contract";
 import { DEFAULT_WORKSPACE_TIMEZONE, isIanaTimezone } from "@/lib/timezone-catalog";
 
@@ -809,267 +837,1721 @@ export function AcquisitionPlanManager({
   const configuredSlots=slotViews.filter((slot)=>activeQuery(slot.draft??slot.current)).length;
   const blockers=plan?.state==="current"?[]:plan?.readiness.blockers??[];
 
-  if (accessDenied) return <p role="alert" className="workspace-form__error">{common("data.selfService.errors.forbidden")}</p>;
-  return <>
-    <AdminResourceSection
-      actions={<div className="admin-workspace-actions">
-        <button aria-label={t("actions.refresh")} className="admin-button admin-button--compact" disabled={Boolean(busy)} onClick={()=>{void loadState();setHistoryRevision((value) => value + 1);}} type="button">
-          <ArrowsClockwise aria-hidden size={14}/>{t("actions.refresh")}
-        </button>
-        {importsOnly && canProcess ? <button className="admin-button" disabled={Boolean(busy)||!activeConnectors.length} onClick={() => void openGeneration()} type="button"><MagicWand aria-hidden size={15}/>{t("manualImport.prepareQueries")}</button> : null}
-        {importsOnly && canConfigure ? <button className="admin-button" onClick={() => setShowConfiguration((value) => !value)} type="button">{t("manualImport.configuration")}</button> : null}
-        {showConfiguration ? <><button className="admin-button" disabled={Boolean(busy)} onClick={()=>void reconcile()} type="button">
-          {plan?.draft_plan?t("actions.sync"):plan?.current_plan?t("actions.newDraft"):t("actions.prepare")}
-        </button>
-        {canProcess && plan?.draft_plan?<button className="admin-button" disabled={Boolean(busy)||!activeConnectors.length} onClick={()=>void openGeneration()} type="button">
-          <MagicWand aria-hidden size={15}/>{configuredSlots?t("actions.regenerate"):t("actions.generate")}
-        </button>:null}
-        {plan?.draft_plan?<button className="admin-button admin-button--primary" disabled={!plan.readiness.ready_to_promote||Boolean(busy)} onClick={()=>setDrawer({mode:"promote"})} type="button">
-          <CheckCircle aria-hidden size={15}/>{t("actions.promote")}
-        </button>:null}</> : null}
-      </div>}
-      className="admin-acquisition"
-      subtitle={t(importsOnly ? "manualImport.body" : "subtitle")}
-      title={t(importsOnly ? "manualImport.title" : "title")}
-    >
-      {loading?<AcquisitionSkeleton/>:null}
-      {!loading&&error&&!plan?<AdminFeedbackState actions={<button className="admin-button" onClick={()=>void loadState()} type="button">{t("actions.retry")}</button>} body={error} icon={<WarningCircle size={22}/>} title={t("errors.title")} tone="danger"/>:null}
-      {summaryError ? <p className="team-msg team-msg--error" role="status">{t("history.summaryError")}</p> : null}
-      {importSummary ? <div className="admin-acquisition__import-summary" aria-live="polite">
-        <strong>{t("history.uploadSummary", { files: importSummary.totals.completed_count,
-          rows: formatAdminNumber(importSummary.totals.records, locale) })}</strong>
-        <p>{t("history.notClassification")}</p>
-      </div> : null}
-      {!loading&&plan?<>
-        {showConfiguration ? <><div className="admin-acquisition__overview">
-          <div><span>{t("overview.current")}</span><strong>{plan.current_plan?t("overview.version",{version:plan.current_plan.version}):t("states.none")}</strong></div>
-          <div><span>{t("overview.draft")}</span><strong>{plan.draft_plan?t("overview.revision",{version:plan.draft_plan.version,revision:plan.draft_plan.draft_revision}):t("states.none")}</strong></div>
-          <div><span>{t("overview.slots")}</span><strong>{draftSlots||currentSlots}</strong></div>
-          <div><span>{t("overview.configured")}</span><strong>{configuredSlots}</strong></div>
-          <div><span>{t("overview.state")}</span><AdminStatus state={planTone(plan.state)}>{t(`states.${plan.state}`)}</AdminStatus></div>
-        </div>
-
-        <div className="admin-acquisition__connector-bar">
-          <div className="admin-acquisition__connector-copy"><Plug aria-hidden size={17}/><div><strong>{t("connectors.title")}</strong><small>{activeConnectors.length?t("connectors.count",{count:activeConnectors.length}):t("connectors.empty")}</small></div></div>
-          <div className="admin-acquisition__connector-actions">
-            {activeConnectors.slice(0,2).map((source)=><span className="admin-acquisition__connector" key={source.source_key}>{source.name}</span>)}
-            <button className="admin-button admin-button--compact" onClick={()=>setDrawer({mode:"connector"})} type="button"><Plus aria-hidden size={14}/>{t("actions.addConnector")}</button>
-          </div>
-        </div>
-
-        {plan.draft_plan?<div className="admin-acquisition__connector-bar">
-          <div className="admin-acquisition__connector-copy"><BookmarkSimple aria-hidden size={17}/><div>
-            <strong>{t("brief.title")}</strong>
-            <small>{t(`brief.states.${brief?.status??"missing"}`)}</small>
-          </div></div>
-          <div className="admin-acquisition__connector-actions">
-            <AdminStatus state={brief?.status==="sealed"?"good":brief?.status==="stale"?"danger":"warning"}>
-              {t(`brief.badges.${brief?.status??"missing"}`)}
-            </AdminStatus>
-            <button className="admin-button admin-button--compact" disabled={Boolean(busy)} onClick={()=>void openBrief()} type="button">
-              {brief?.status==="missing"?t("actions.prepareBrief"):t("actions.updateBrief")}
-            </button>
-          </div>
-        </div>:null}
-
-        </> : null}
-        {error&&!drawer?<div className="admin-acquisition__operation-error" role="alert"><WarningCircle aria-hidden size={17}/><span>{error}</span></div>:null}
-
-        {blockers.length?<div className="admin-acquisition__blockers" role="status"><WarningCircle aria-hidden size={17}/><div><strong>{t("blockers.title",{count:blockers.length})}</strong><ul>{groupAcquisitionBlockers(blockers).slice(0,6).map((blocker)=><li key={blocker.code}>{blockerLabel(t,blocker.code,blocker.count)}</li>)}</ul></div></div>:null}
-        {showConfiguration&&!plan.readiness.query_playbook_complete?<div className="admin-acquisition__blockers" role="status"><WarningCircle aria-hidden size={17}/><div><strong>{t("queryPlaybook.incompleteTitle")}</strong><p>{t("queryPlaybook.incompleteBody")}</p></div></div>:null}
-
-        {slotViews.length===0?<div className="admin-empty"><Target aria-hidden size={24}/><strong>{t("empty.title")}</strong><p>{t("empty.body")}</p>{canConfigure ? <button className="admin-button admin-button--primary" onClick={()=>void reconcile()} type="button">{t("actions.prepare")}</button> : null}</div>:<div className={`admin-acquisition__slots${importsOnly && !showConfiguration ? " admin-acquisition__slots--import" : ""}`}>
-          <div className="admin-acquisition__slots-head"><span>{t(importsOnly && !showConfiguration ? "manualImport.conversations" : "columns.slot")}</span>{showConfiguration ? <><span>{t("columns.query")}</span><span>{t("columns.state")}</span></> : null}<span aria-label={t("columns.actions")}/></div>
-          {slotViews.map((slot)=>{
-            const working=slot.draft??slot.current;
-            const draftQuery=activeQuery(slot.draft);
-            const currentQuery=activeQuery(slot.current);
-            const connector=activeConnectors.find((source)=>source.source_key===(draftQuery??currentQuery)?.source_key);
-            const isRetired=working?.desired_state==="retired";
-            const slotImports = importSummary?.slots.find((item) => item.slot_key === slot.slotKey);
-            const actions = acquisitionSlotActions({ current: slot.current, importAttempts: slotImports?.attempt_count ?? 0,
-              readyForImport: plan.readiness.ready_for_import, hasActiveSource: activeConnectors.length > 0 });
-            return <div className="admin-acquisition-slot" data-retired={isRetired||undefined} key={slot.slotKey}>
-              <div className="admin-acquisition-slot__identity">{scopeIcon(slot.scope)}<div><strong>{slot.label}</strong><small>{t(`scopes.${slot.scope}`)}</small>
-                {importSummary ? <small className="admin-acquisition-slot__imports">{slotImports?.attempt_count
-                  ? t("history.slotSummary", { completed: slotImports.completed_count, failed: slotImports.failed_count,
-                    processing: slotImports.processing_count + (slotImports.uploading_count ?? 0),
-                    records: formatAdminNumber(slotImports.records, locale), already: slotImports.already_imported_count ?? 0 }) : t("history.noFiles")}</small> : null}</div></div>
-              {showConfiguration ? <><div className="admin-acquisition-slot__query">{draftQuery??currentQuery?<><strong>{connector?.name??t("connectors.unavailable")}</strong><small>{t("query.summary",{version:(draftQuery??currentQuery)!.version,cadence:t(`cadence.${(draftQuery??currentQuery)!.cadence}`)})}</small>{(draftQuery??currentQuery)?.origin==="engine-generated"?<small>{(draftQuery??currentQuery)?.fallback?.used?t("query.generatedFallback"):t("query.generated")}</small>:null}</>:<><strong>{t("query.missing")}</strong><small>{t("query.missingHelp")}</small></>}</div>
-              <div className="admin-acquisition-slot__state"><AdminStatus state={isRetired?"not_available":draftQuery?.review.status==="approved"?"good":draftQuery?.review.status==="rejected"?"danger":draftQuery?"warning":currentQuery?"good":"warning"}>{isRetired?t("states.retired"):draftQuery?t(`review.states.${draftQuery.review.status}`):currentQuery?t("states.current"):t("states.pending")}</AdminStatus>{slot.draft&&slot.current?<small>{t("states.currentPreserved",{version:slot.current.plan_version})}</small>:null}</div>
-              </> : null}
-              <div className="admin-acquisition-slot__actions">
-                {showConfiguration&&slot.draft&&draftQuery&&!isRetired?<button className="admin-button admin-button--compact" disabled={Boolean(busy)} onClick={()=>void openReview(slot,draftQuery)} type="button"><CheckCircle aria-hidden size={14}/>{t("actions.review")}</button>:null}
-                {showConfiguration&&slot.draft&&!draftQuery&&!isRetired?<button className="admin-button admin-button--compact" disabled={Boolean(busy)} onClick={()=>void openQuery(slot)} type="button"><PencilSimple aria-hidden size={14}/>{t("actions.manualQuery")}</button>:null}
-                {actions.showImport?<button className="admin-button admin-button--compact" disabled={Boolean(busy)||!actions.canImport} onClick={()=>{setMonitorImportId(null);setImportResult(null);setDrawer({mode:"import",slot});}} type="button"><UploadSimple aria-hidden size={14}/>{t("actions.import")}</button>:null}
-                {actions.showHistory?<button aria-label={t("actions.history")} className="admin-button admin-button--plain" disabled={Boolean(busy)} onClick={()=>openHistory(slot)} type="button"><ClockCounterClockwise aria-hidden size={15}/>{t("actions.history")}</button>:null}
+  if (accessDenied) return <UiNotice tone="error">{common("data.selfService.errors.forbidden")}</UiNotice>;
+  return (
+    <>
+      <UiSheet>
+        <UiSection
+          title={t(importsOnly ? "manualImport.title" : "title")}
+          description={t(importsOnly ? "manualImport.body" : "subtitle")}
+          actions={
+            <UiChipRow>
+              <UiButton
+                variant="secondary"
+                aria-label={t("actions.refresh")}
+                disabled={Boolean(busy)}
+                onClick={() => {
+                  void loadState();
+                  setHistoryRevision((value) => value + 1);
+                }}
+                type="button"
+              >
+                <ArrowsClockwise aria-hidden size={14} />
+                {t("actions.refresh")}
+              </UiButton>
+              {importsOnly && canProcess ? (
+                <UiButton
+                  variant="secondary"
+                  disabled={Boolean(busy) || !activeConnectors.length}
+                  onClick={() => void openGeneration()}
+                  type="button"
+                >
+                  <MagicWand aria-hidden size={15} />
+                  {t("manualImport.prepareQueries")}
+                </UiButton>
+              ) : null}
+              {importsOnly && canConfigure ? (
+                <UiButton
+                  variant="secondary"
+                  onClick={() => setShowConfiguration((value) => !value)}
+                  type="button"
+                >
+                  {t("manualImport.configuration")}
+                </UiButton>
+              ) : null}
+              {showConfiguration ? (
+                <>
+                  <UiButton
+                    variant="secondary"
+                    disabled={Boolean(busy)}
+                    onClick={() => void reconcile()}
+                    type="button"
+                  >
+                    {plan?.draft_plan
+                      ? t("actions.sync")
+                      : plan?.current_plan
+                        ? t("actions.newDraft")
+                        : t("actions.prepare")}
+                  </UiButton>
+                  {canProcess && plan?.draft_plan ? (
+                    <UiButton
+                      variant="secondary"
+                      disabled={Boolean(busy) || !activeConnectors.length}
+                      onClick={() => void openGeneration()}
+                      type="button"
+                    >
+                      <MagicWand aria-hidden size={15} />
+                      {configuredSlots ? t("actions.regenerate") : t("actions.generate")}
+                    </UiButton>
+                  ) : null}
+                  {plan?.draft_plan ? (
+                    <UiButton
+                      variant="primary"
+                      disabled={!plan.readiness.ready_to_promote || Boolean(busy)}
+                      onClick={() => setDrawer({ mode: "promote" })}
+                      type="button"
+                    >
+                      <CheckCircle aria-hidden size={15} />
+                      {t("actions.promote")}
+                    </UiButton>
+                  ) : null}
+                </>
+              ) : null}
+            </UiChipRow>
+          }
+        >
+          <UiStack>
+            {loading ? <AcquisitionSkeleton /> : null}
+            {!loading && error && !plan ? (
+              <AdminFeedbackState
+                actions={
+                  <UiButton variant="secondary" onClick={() => void loadState()} type="button">
+                    {t("actions.retry")}
+                  </UiButton>
+                }
+                body={error}
+                icon={<WarningCircle size={22} />}
+                title={t("errors.title")}
+                tone="danger"
+              />
+            ) : null}
+            {summaryError ? <p role="status">{t("history.summaryError")}</p> : null}
+            {importSummary ? (
+              <div aria-live="polite">
+                <UiStack>
+                  <strong>
+                    {t("history.uploadSummary", {
+                      files: importSummary.totals.completed_count,
+                      rows: formatAdminNumber(importSummary.totals.records, locale),
+                    })}
+                  </strong>
+                  <p>{t("history.notClassification")}</p>
+                </UiStack>
               </div>
-            </div>;
-          })}
-        </div>}
+            ) : null}
+            {!loading && plan ? (
+              <>
+                {showConfiguration ? (
+                  <>
+                    <UiStack>
+                      <div>
+                        <span>{t("overview.current")}</span>
+                        <strong>
+                          {plan.current_plan
+                            ? t("overview.version", { version: plan.current_plan.version })
+                            : t("states.none")}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>{t("overview.draft")}</span>
+                        <strong>
+                          {plan.draft_plan
+                            ? t("overview.revision", {
+                                version: plan.draft_plan.version,
+                                revision: plan.draft_plan.draft_revision,
+                              })
+                            : t("states.none")}
+                        </strong>
+                      </div>
+                      <div>
+                        <span>{t("overview.slots")}</span>
+                        <strong>{draftSlots || currentSlots}</strong>
+                      </div>
+                      <div>
+                        <span>{t("overview.configured")}</span>
+                        <strong>{configuredSlots}</strong>
+                      </div>
+                      <div>
+                        <span>{t("overview.state")}</span>
+                        <UiTag tone={statusTone(planTone(plan.state))}> {t(`states.${plan.state}`)}</UiTag>
+                      </div>
+                    </UiStack>
 
-        {showConfiguration&&plan.reference_candidates.length?<div className="admin-acquisition__references"><header><div><h3>{t("references.title")}</h3><p>{t("references.subtitle")}</p></div></header>{plan.reference_candidates.map((reference)=><div className="admin-acquisition-reference" key={reference.identity_key}><div><strong>{reference.label}</strong><small>{t(`references.states.${reference.decision}`)}</small></div><AdminStatus state={reference.decision==="include"?"good":reference.decision==="exclude"?"not_available":"warning"}>{t(`references.states.${reference.decision}`)}</AdminStatus><button className="admin-button admin-button--compact" onClick={()=>setDrawer({mode:"reference",reference})} type="button">{t("actions.decide")}</button></div>)}</div>:null}
-      </>:null}
-    </AdminResourceSection>
+                    <UiStack>
+                      <UiStack>
+                        <Plug aria-hidden size={17} />
+                        <div>
+                          <strong>{t("connectors.title")}</strong>
+                          <span>
+                            {activeConnectors.length
+                              ? t("connectors.count", { count: activeConnectors.length })
+                              : t("connectors.empty")}
+                          </span>
+                        </div>
+                      </UiStack>
+                      <UiChipRow>
+                        {activeConnectors.slice(0, 2).map((source) => (
+                          <span key={source.source_key}>{source.name}</span>
+                        ))}
+                        <UiButton
+                          variant="secondary"
+                          onClick={() => setDrawer({ mode: "connector" })}
+                          type="button"
+                        >
+                          <Plus aria-hidden size={14} />
+                          {t("actions.addConnector")}
+                        </UiButton>
+                      </UiChipRow>
+                    </UiStack>
 
-    {canConfigure && drawer?.mode==="connector"?<WorkspaceDrawer ariaLabel={t("drawers.connector.title")} closeLabel={common("actions.close")} eyebrow={t("eyebrow")} onClose={closeDrawer} title={t("drawers.connector.title")}><form className="admin-drawer-form" onSubmit={(event)=>{event.preventDefault();void createConnector(new FormData(event.currentTarget));}}><p className="admin-drawer-form__intro">{t("drawers.connector.body")}</p><label className="workspace-field"><span>{t("fields.connectorName")}</span><input className="workspace-control" maxLength={160} name="name" placeholder={t("fields.connectorPlaceholder")} required/></label><div className="admin-form__metadata"><div className="admin-settings-row admin-settings-row--plain"><div><strong>{t("fields.provider")}</strong><small>{t("fields.providerHelp")}</small></div><div className="admin-settings-row__value">SentiOne</div></div><div className="admin-settings-row admin-settings-row--plain"><div><strong>{t("fields.connection")}</strong><small>{t("fields.connectionHelp")}</small></div><div className="admin-settings-row__value">CSV</div></div></div>{error?<p className="workspace-form__error" role="alert">{error}</p>:null}<button className="admin-button admin-button--primary" disabled={busy==="connector"} type="submit">{busy==="connector"?t("actions.saving"):t("actions.createConnector")}</button></form></WorkspaceDrawer>:null}
+                    {plan.draft_plan ? (
+                      <UiStack>
+                        <UiStack>
+                          <BookmarkSimple aria-hidden size={17} />
+                          <div>
+                            <strong>{t("brief.title")}</strong>
+                            <span>{t(`brief.states.${brief?.status ?? "missing"}`)}</span>
+                          </div>
+                        </UiStack>
+                        <UiChipRow>
+                          <UiTag
+                            tone={statusTone(
+                              brief?.status === "sealed"
+                                ? "good"
+                                : brief?.status === "stale"
+                                  ? "danger"
+                                  : "warning",
+                            )}
+                          >
+                            {" "}
+                            {t(`brief.badges.${brief?.status ?? "missing"}`)}
+                          </UiTag>
+                          <UiButton
+                            variant="secondary"
+                            disabled={Boolean(busy)}
+                            onClick={() => void openBrief()}
+                            type="button"
+                          >
+                            {brief?.status === "missing"
+                              ? t("actions.prepareBrief")
+                              : t("actions.updateBrief")}
+                          </UiButton>
+                        </UiChipRow>
+                      </UiStack>
+                    ) : null}
+                  </>
+                ) : null}
+                {error && !drawer ? (
+                  <div role="alert">
+                    <UiStack>
+                      <WarningCircle aria-hidden size={17} />
+                      <span>{error}</span>
+                    </UiStack>
+                  </div>
+                ) : null}
 
-    {canConfigure && drawer?.mode==="brief"&&brief?<WorkspaceDrawer ariaLabel={t("drawers.brief.title")} closeLabel={common("actions.close")} eyebrow={t("eyebrow")} onClose={closeDrawer} title={t("drawers.brief.title")}>
-      <AcquisitionBriefForm brief={brief} busy={busy==="brief"} error={error} locale={locale} onSubmit={(form)=>void saveBrief(form)} t={t}/>
-    </WorkspaceDrawer>:null}
+                {blockers.length ? (
+                  <div role="status">
+                    <UiStack>
+                      <WarningCircle aria-hidden size={17} />
+                      <div>
+                        <strong>{t("blockers.title", { count: blockers.length })}</strong>
+                        <ul>
+                          {groupAcquisitionBlockers(blockers)
+                            .slice(0, 6)
+                            .map((blocker) => (
+                              <li key={blocker.code}>{blockerLabel(t, blocker.code, blocker.count)}</li>
+                            ))}
+                        </ul>
+                      </div>
+                    </UiStack>
+                  </div>
+                ) : null}
+                {showConfiguration && !plan.readiness.query_playbook_complete ? (
+                  <div role="status">
+                    <UiStack>
+                      <WarningCircle aria-hidden size={17} />
+                      <div>
+                        <strong>{t("queryPlaybook.incompleteTitle")}</strong>
+                        <p>{t("queryPlaybook.incompleteBody")}</p>
+                      </div>
+                    </UiStack>
+                  </div>
+                ) : null}
 
-    {canProcess && drawer?.mode==="generate"?<WorkspaceDrawer ariaLabel={t("drawers.generate.title")} closeLabel={common("actions.close")} eyebrow={t("eyebrow")} onClose={closeDrawer} title={t("drawers.generate.title")}>
-      <div className="semantic-resolution-flight__body admin-query-generation">
-        <p className="semantic-resolution-flight__intro">{t("drawers.generate.body")}</p>
-        <div className="admin-query-generation__controls">
-          <label className="workspace-field"><span>{t("fields.connector")}</span><select className="workspace-control" onChange={(event)=>{setGenerationSourceKey(event.target.value);setGenerationPreflight(null);setGenerationConfirmed(false);}} value={generationSourceKey}>{activeConnectors.map((source)=><option key={source.source_key} value={source.source_key}>{source.name}</option>)}</select></label>
-          <label className="workspace-field"><span>{t("generation.hardCap")}</span><input className="workspace-control" inputMode="decimal" onChange={(event)=>{setGenerationHardCap(event.target.value);setGenerationPreflight(null);setGenerationConfirmed(false);}} value={generationHardCap}/><small>{t("generation.hardCapHelp")}</small></label>
-          <button className="admin-button" disabled={busy==="generation-preflight"||!generationSourceKey||!generationHardCap.trim()} onClick={()=>void loadGenerationPreflight()} type="button">{busy==="generation-preflight"?t("generation.calculating"):t("generation.calculate")}</button>
+                {slotViews.length === 0 ? (
+                  <UiStack>
+                    <Target aria-hidden size={24} />
+                    <strong>{t("empty.title")}</strong>
+                    <p>{t("empty.body")}</p>
+                    {canConfigure ? (
+                      <UiButton variant="primary" onClick={() => void reconcile()} type="button">
+                        {t("actions.prepare")}
+                      </UiButton>
+                    ) : null}
+                  </UiStack>
+                ) : (
+                  <UiStack>
+                    <UiStack>
+                      <span>
+                        {t(importsOnly && !showConfiguration ? "manualImport.conversations" : "columns.slot")}
+                      </span>
+                      {showConfiguration ? (
+                        <>
+                          <span>{t("columns.query")}</span>
+                          <span>{t("columns.state")}</span>
+                        </>
+                      ) : null}
+                      <span aria-label={t("columns.actions")} />
+                    </UiStack>
+                    {slotViews.map((slot) => {
+                      const working = slot.draft ?? slot.current;
+                      const draftQuery = activeQuery(slot.draft);
+                      const currentQuery = activeQuery(slot.current);
+                      const connector = activeConnectors.find(
+                        (source) => source.source_key === (draftQuery ?? currentQuery)?.source_key,
+                      );
+                      const isRetired = working?.desired_state === "retired";
+                      const slotImports = importSummary?.slots.find((item) => item.slot_key === slot.slotKey);
+                      const actions = acquisitionSlotActions({
+                        current: slot.current,
+                        importAttempts: slotImports?.attempt_count ?? 0,
+                        readyForImport: plan.readiness.ready_for_import,
+                        hasActiveSource: activeConnectors.length > 0,
+                      });
+                      return (
+                        <div data-retired={isRetired || undefined} key={slot.slotKey}>
+                          <UiStack>
+                            <UiStack>
+                              <UiChipRow>{scopeIcon(slot.scope)}<UiTag>{t(`scopes.${slot.scope}`)}</UiTag></UiChipRow><UiStack gap={2}><strong>{slot.label}</strong>
+                                {importSummary ? (
+                                  <span>
+                                    {slotImports?.attempt_count
+                                      ? t("history.slotSummary", {
+                                          completed: slotImports.completed_count,
+                                          failed: slotImports.failed_count,
+                                          processing:
+                                            slotImports.processing_count + (slotImports.uploading_count ?? 0),
+                                          records: formatAdminNumber(slotImports.records, locale),
+                                          already: slotImports.already_imported_count ?? 0,
+                                        })
+                                      : t("history.noFiles")}
+                                  </span>
+                                ) : null}
+                              </UiStack>
+                            </UiStack>
+                            {showConfiguration ? (
+                              <>
+                                <UiStack>
+                                  {(draftQuery ?? currentQuery) ? (
+                                    <>
+                                      <strong>{connector?.name ?? t("connectors.unavailable")}</strong>
+                                      <span>
+                                        {t("query.summary", {
+                                          version: (draftQuery ?? currentQuery)!.version,
+                                          cadence: t(`cadence.${(draftQuery ?? currentQuery)!.cadence}`),
+                                        })}
+                                      </span>
+                                      {(draftQuery ?? currentQuery)?.origin === "engine-generated" ? (
+                                        <span>
+                                          {(draftQuery ?? currentQuery)?.fallback?.used
+                                            ? t("query.generatedFallback")
+                                            : t("query.generated")}
+                                        </span>
+                                      ) : null}
+                                    </>
+                                  ) : (
+                                    <>
+                                      <strong>{t("query.missing")}</strong>
+                                      <span>{t("query.missingHelp")}</span>
+                                    </>
+                                  )}
+                                </UiStack>
+                                <UiStack>
+                                  <UiTag
+                                    tone={statusTone(
+                                      isRetired
+                                        ? "not_available"
+                                        : draftQuery?.review.status === "approved"
+                                          ? "good"
+                                          : draftQuery?.review.status === "rejected"
+                                            ? "danger"
+                                            : draftQuery
+                                              ? "warning"
+                                              : currentQuery
+                                                ? "good"
+                                                : "warning",
+                                    )}
+                                  >
+                                    {" "}
+                                    {isRetired
+                                      ? t("states.retired")
+                                      : draftQuery
+                                        ? t(`review.states.${draftQuery.review.status}`)
+                                        : currentQuery
+                                          ? t("states.current")
+                                          : t("states.pending")}
+                                  </UiTag>
+                                  {slot.draft && slot.current ? (
+                                    <span>
+                                      {t("states.currentPreserved", { version: slot.current.plan_version })}
+                                    </span>
+                                  ) : null}
+                                </UiStack>
+                              </>
+                            ) : null}
+                            <UiChipRow>
+                              {showConfiguration && slot.draft && draftQuery && !isRetired ? (
+                                <UiButton
+                                  variant="secondary"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => void openReview(slot, draftQuery)}
+                                  type="button"
+                                >
+                                  <CheckCircle aria-hidden size={14} />
+                                  {t("actions.review")}
+                                </UiButton>
+                              ) : null}
+                              {showConfiguration && slot.draft&&!draftQuery&&!isRetired ? (
+                                <UiButton
+                                  variant="secondary"
+                                  disabled={Boolean(busy)}
+                                  onClick={() => void openQuery(slot)}
+                                  type="button"
+                                >
+                                  <PencilSimple aria-hidden size={14} />
+                                  {t("actions.manualQuery")}
+                                </UiButton>
+                              ) : null}
+                              {actions.showImport ? (
+                                <UiButton
+                                  variant="secondary"
+                                  disabled={Boolean(busy) || !actions.canImport}
+                                  onClick={() => {
+                                    setMonitorImportId(null);
+                                    setImportResult(null);
+                                    setDrawer({ mode: "import", slot });
+                                  }}
+                                  type="button"
+                                >
+                                  <UploadSimple aria-hidden size={14} />
+                                  {t("actions.import")}
+                                </UiButton>
+                              ) : null}
+                              {actions.showHistory ? (
+                                <UiButton
+                                  variant="quiet"
+                                  aria-label={t("actions.history")}
+                                  disabled={Boolean(busy)}
+                                  onClick={() => openHistory(slot)}
+                                  type="button"
+                                >
+                                  <ClockCounterClockwise aria-hidden size={15} />
+                                  {t("actions.history")}
+                                </UiButton>
+                              ) : null}
+                            </UiChipRow>
+                          </UiStack>
+                        </div>
+                      );
+                    })}
+                  </UiStack>
+                )}
+
+                {showConfiguration && plan.reference_candidates.length ? (
+                  <UiStack>
+                    <header>
+                      <div>
+                        <h3>{t("references.title")}</h3>
+                        <p>{t("references.subtitle")}</p>
+                      </div>
+                    </header>
+                    {plan.reference_candidates.map((reference) => (
+                      <UiStack key={reference.identity_key}>
+                        <div>
+                          <strong>{reference.label}</strong>
+                          <span>{t(`references.states.${reference.decision}`)}</span>
+                        </div>
+                        <UiTag
+                          tone={statusTone(
+                            reference.decision === "include"
+                              ? "good"
+                              : reference.decision === "exclude"
+                                ? "not_available"
+                                : "warning",
+                          )}
+                        >
+                          {" "}
+                          {t(`references.states.${reference.decision}`)}
+                        </UiTag>
+                        <UiButton
+                          variant="secondary"
+                          onClick={() => setDrawer({ mode: "reference", reference })}
+                          type="button"
+                        >
+                          {t("actions.decide")}
+                        </UiButton>
+                      </UiStack>
+                    ))}
+                  </UiStack>
+                ) : null}
+              </>
+            ) : null}
+          </UiStack>
+        </UiSection>
+      </UiSheet>
+
+      {canConfigure && drawer?.mode === "connector" ? (
+        <Overlay
+          kind="sheet"
+          open
+          title={t("drawers.connector.title")}
+          onOpenChange={(open) => { if (!open) closeDrawer(); }}
+        >
+          <UiStack>
+            <p>{t("eyebrow")}</p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void createConnector(new FormData(event.currentTarget));
+              }}
+            >
+              <UiStack>
+                <p>{t("drawers.connector.body")}</p>
+                <UiLabeledInput
+                  label={t("fields.connectorName")}
+                  maxLength={160}
+                  name="name"
+                  placeholder={t("fields.connectorPlaceholder")}
+                  required
+                />
+                <UiStack>
+                  <UiStack>
+                    <div>
+                      <strong>{t("fields.provider")}</strong>
+                      <span>{t("fields.providerHelp")}</span>
+                    </div>
+                    <UiStack>SentiOne</UiStack>
+                  </UiStack>
+                  <UiStack>
+                    <div>
+                      <strong>{t("fields.connection")}</strong>
+                      <span>{t("fields.connectionHelp")}</span>
+                    </div>
+                    <UiStack>CSV</UiStack>
+                  </UiStack>
+                </UiStack>
+                {error ? <UiNotice tone="error">{error}</UiNotice> : null}
+                <UiButton variant="primary" disabled={busy === "connector"} type="submit">
+                  {busy === "connector" ? t("actions.saving") : t("actions.createConnector")}
+                </UiButton>
+              </UiStack>
+            </form>
+          </UiStack>
+        </Overlay>
+      ) : null}
+
+      {canConfigure && drawer?.mode === "brief" && brief ? (
+        <Overlay
+          kind="sheet"
+          open
+          title={t("drawers.brief.title")}
+          onOpenChange={(open) => { if (!open) closeDrawer(); }}
+        >
+          <UiStack>
+            <p>{t("eyebrow")}</p>
+            <AcquisitionBriefForm
+              brief={brief}
+              busy={busy === "brief"}
+              error={error}
+              locale={locale}
+              onSubmit={(form) => void saveBrief(form)}
+              t={t}
+            />
+          </UiStack>
+        </Overlay>
+      ) : null}
+
+      {canProcess && drawer?.mode === "generate" ? (
+        <Overlay
+          kind="sheet"
+          open
+          title={t("drawers.generate.title")}
+          onOpenChange={(open) => { if (!open) closeDrawer(); }}
+        >
+          <UiStack>
+            <p>{t("eyebrow")}</p>
+            <UiStack>
+              <p>{t("drawers.generate.body")}</p>
+              <UiStack>
+                <UiSelectField
+                  label={t("fields.connector")}
+                  onChange={(event) => {
+                    setGenerationSourceKey(event);
+                    setGenerationPreflight(null);
+                    setGenerationConfirmed(false);
+                  }}
+                  value={generationSourceKey}
+                  options={[
+                    ...activeConnectors.map((source) => ({ value: source.source_key, label: source.name })),
+                  ]}
+                />
+                <UiLabeledInput
+                  label={t("generation.hardCap")}
+                  hint={t("generation.hardCapHelp")}
+                  inputMode="decimal"
+                  onChange={(event) => {
+                    setGenerationHardCap(event);
+                    setGenerationPreflight(null);
+                    setGenerationConfirmed(false);
+                  }}
+                  value={generationHardCap}
+                />
+                <UiButton
+                  variant="secondary"
+                  disabled={
+                    busy === "generation-preflight" || !generationSourceKey || !generationHardCap.trim()
+                  }
+                  onClick={() => void loadGenerationPreflight()}
+                  type="button"
+                >
+                  {busy === "generation-preflight" ? t("generation.calculating") : t("generation.calculate")}
+                </UiButton>
+              </UiStack>
+              {error ? <UiNotice tone="error">{error}</UiNotice> : null}
+              {generationPreflight ? (
+                <QueryGenerationFlightCard
+                  confirmed={generationConfirmed}
+                  locale={locale}
+                  onConfirmedChange={setGenerationConfirmed}
+                  preflight={generationPreflight}
+                  t={t}
+                />
+              ) : (
+                <UiStack>
+                  <MagicWand aria-hidden size={20} />
+                  <strong>{t("generation.emptyTitle")}</strong>
+                  <p>{t("generation.emptyBody")}</p>
+                </UiStack>
+              )}
+              <UiStack>
+                <UiButton
+                  variant="secondary"
+                  disabled={busy === "generate"}
+                  onClick={closeDrawer}
+                  type="button"
+                >
+                  {common("actions.close")}
+                </UiButton>
+                <UiButton
+                  variant="primary"
+                  disabled={
+                    busy === "generate" ||
+                    !generationConfirmed ||
+                    generationPreflight?.readiness !== "ready" ||
+                    !generationPreflight.runtime.provider_configured
+                  }
+                  onClick={() => void generateQueries()}
+                  type="button"
+                >
+                  <MagicWand aria-hidden size={15} />
+                  {busy === "generate" ? t("generation.generating") : t("generation.confirm")}
+                </UiButton>
+              </UiStack>
+            </UiStack>
+          </UiStack>
+        </Overlay>
+      ) : null}
+
+      {canConfigure && drawer?.mode === "review" ? (
+        <Overlay
+          kind="sheet"
+          open
+          title={t("drawers.review.title", { slot: drawer.slot.label })}
+          onOpenChange={(open) => { if (!open) closeDrawer(); }}
+        >
+          <UiStack>
+            <p>{`${t(`scopes.${drawer.slot.scope}`)} · ${drawer.slot.label}`}</p>
+            {busy === "review-detail" && !queryDetail ? <AcquisitionSkeleton compact /> : null}
+            {queryDetail ? (
+              <QueryReview
+                detail={queryDetail}
+                error={error}
+                locale={locale}
+                onAdvancedEdit={() => setDrawer({ mode: "query", slot: drawer.slot })}
+                onSubmit={(form) => void reviewQuery(drawer.slot, drawer.query, form)}
+                t={t}
+                busy={busy === "review-query"}
+              />
+            ) : null}
+            {error && !queryDetail ? <UiNotice tone="error">{error}</UiNotice> : null}
+          </UiStack>
+        </Overlay>
+      ) : null}
+
+      {canConfigure && drawer?.mode === "query" ? (
+        <Overlay
+          kind="sheet"
+          open
+          title={t("drawers.query.title", { slot: drawer.slot.label })}
+          onOpenChange={(open) => { if (!open) closeDrawer(); }}
+        >
+          <UiStack>
+            <p>{`${t(`scopes.${drawer.slot.scope}`)} · ${drawer.slot.label}`}</p>
+            <QueryForm
+              busy={busy === "query"}
+              connectors={activeConnectors}
+              error={error}
+              initial={queryDetail}
+              onSubmit={(form) => void saveQuery(drawer.slot, form)}
+              t={t}
+              timezone={timezone}
+            />
+          </UiStack>
+        </Overlay>
+      ) : null}
+
+      {canConfigure && drawer?.mode === "promote" && plan?.draft_plan ? (
+        <Overlay
+          kind="sheet"
+          open
+          title={t("drawers.promote.title")}
+          onOpenChange={(open) => { if (!open) closeDrawer(); }}
+        >
+          <UiStack>
+            <p>{t("eyebrow")}</p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void promote(new FormData(event.currentTarget));
+              }}
+            >
+              <UiStack>
+                <p>{t("drawers.promote.body", { version: plan.draft_plan.version, slots: draftSlots })}</p>
+                <UiLabeledInput
+                  label={t("fields.evidence")}
+                  hint={t("fields.evidenceHelp")}
+                  maxLength={500}
+                  name="evidence"
+                  required
+                  rows={4}
+                />
+                {error ? <UiNotice tone="error">{error}</UiNotice> : null}
+                <UiButton variant="primary" disabled={busy === "promote"} type="submit">
+                  {busy === "promote" ? t("actions.promoting") : t("actions.confirmPromote")}
+                </UiButton>
+              </UiStack>
+            </form>
+          </UiStack>
+        </Overlay>
+      ) : null}
+
+      {canConfigure && drawer?.mode === "reference" ? (
+        <Overlay
+          kind="sheet"
+          open
+          title={drawer.reference.label}
+          onOpenChange={(open) => { if (!open) closeDrawer(); }}
+        >
+          <UiStack>
+            <p>{t("references.title")}</p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void decideReference(drawer.reference, new FormData(event.currentTarget));
+              }}
+            >
+              <UiStack>
+                <p>{t("drawers.reference.body")}</p>
+                <UiSelectField
+                  label={t("fields.referenceDecision")}
+                  defaultValue={
+                    drawer.reference.decision === "undecided" ? "include" : drawer.reference.decision
+                  }
+                  name="action"
+                  options={[
+                    { value: "include", label: t("references.actions.include") },
+                    { value: "exclude", label: t("references.actions.exclude") },
+                    { value: "revert", label: t("references.actions.revert") },
+                  ]}
+                />
+                <UiLabeledInput
+                  label={t("fields.evidence")}
+                  maxLength={500}
+                  name="evidence"
+                  required
+                  rows={4}
+                />
+                {error ? <UiNotice tone="error">{error}</UiNotice> : null}
+                <UiButton variant="primary" disabled={busy === "reference"} type="submit">
+                  {busy === "reference" ? t("actions.saving") : t("actions.saveDecision")}
+                </UiButton>
+              </UiStack>
+            </form>
+          </UiStack>
+        </Overlay>
+      ) : null}
+
+      {drawer?.mode === "import" ? (
+        <Overlay
+          kind="sheet"
+          open
+          title={t("drawers.import.title", { slot: drawer.slot.label })}
+          onOpenChange={(open) => { if (!open) closeDrawer(); }}
+        >
+          <UiStack>
+            <p>{`${t(`scopes.${drawer.slot.scope}`)} · ${drawer.slot.label}`}</p>
+            <ImportForm
+              allowContentRevisions={plan?.content_revisions_enabled === true}
+              canCancelUpload={uploadTransferActive}
+              onCancelUpload={() => {
+                uploadCancelled.current = true;
+                uploadRef.current?.abort();
+              }}
+              onRefreshStatus={() => {
+                if (importResult) void refreshImportStatus(importResult);
+              }}
+              simple={importsOnly && !showConfiguration}
+              busy={busy === "import" || busy === "query-draft" || Boolean(busy?.startsWith("finalize:"))}
+              connectors={activeConnectors}
+              error={error}
+              locale={locale}
+              onRegisterQuery={canConfigure ? () => void registerExecutedQuery(drawer.slot) : undefined}
+              onSubmit={(form) => void importCsv(drawer.slot, form)}
+              queries={(drawer.slot.current?.query_versions ?? []).filter(
+                (query) => query.status === "current" && query.review.status === "approved",
+              )}
+              readyForImport={plan?.readiness.ready_for_import??false}
+              result={importResult}
+              t={t}
+              timezone={timezone}
+            />
+          </UiStack>
+        </Overlay>
+      ) : null}
+
+      {drawer?.mode === "history" ? (
+        <Overlay
+          kind="sheet"
+          open
+          title={t("drawers.history.title", { slot: drawer.slot.label })}
+          onOpenChange={(open) => { if (!open) closeDrawer(); }}
+        >
+          <UiStack>
+            <p>{`${t(`scopes.${drawer.slot.scope}`)} · ${drawer.slot.label}`}</p>
+            {historyLoading && !imports ? <AcquisitionSkeleton compact /> : null}
+            <UiButton
+              variant="secondary"
+              disabled={historyLoading}
+              onClick={() => setHistoryRevision((value) => value + 1)}
+              type="button"
+            >
+              {t("actions.refresh")}
+            </UiButton>
+            <p>{t("history.allSources")}</p>
+            {error ? <UiNotice tone="error">{error}</UiNotice> : null}
+            {imports?.length === 0 ? (
+              <UiStack>
+                <FileCsv aria-hidden size={22} />
+                <strong>{t("history.empty")}</strong>
+              </UiStack>
+            ) : null}
+            {imports && imports.length ? (
+              <UiStack>
+                {imports.map((item) => (
+                  <UiStack key={item.id}>
+                    <UiStack gap={2}><strong>{item.source_file_name ?? t("history.unnamed")}</strong>
+                      <span>{item.source_name}</span>
+                      <span>
+                        {formatAdminDate(item.created_at, locale)}·{" "}
+                        {t(
+                          item.failure?.code === "content_already_accepted"
+                            ? "history.alreadyImported"
+                            : `importStates.${item.status}`,
+                        )}
+                      </span>
+                      {item.acquisition?.query_evidence ? (
+                        <UiTag
+                          tone={statusTone(
+                            item.acquisition.query_evidence.class === "unavailable" ? "warning" : "good",
+                          )}
+                        >
+                          {" "}
+                          {t(`queryEvidence.badges.${item.acquisition.query_evidence.class}`)}
+                        </UiTag>
+                      ) : null}
+                      <ImportFailureNotice item={item} t={t} compact />
+                      {item.observed ? <span>{observedSummary(item, locale, t)}</span> : null}
+                      {item.observed?.warnings.map((warning) => (
+                        <span key={warning}>{t(`observed.warnings.${warning}`)}</span>
+                      ))}
+                    </UiStack>
+                    <div>
+                      {item.final_counts ? (
+                        <span>
+                          {t("history.counts", {
+                            records: formatAdminNumber(item.final_counts.record_count, locale),
+                            included: formatAdminNumber(item.final_counts.included_count, locale),
+                            excluded: formatAdminNumber(item.final_counts.excluded_count, locale),
+                            duplicates: formatAdminNumber(item.final_counts.duplicate_count, locale),
+                          })}
+                        </span>
+                      ) : (
+                        <span>
+                          {t("history.progress", {
+                            count: formatAdminNumber(item.progress.records_processed, locale),
+                          })}
+                        </span>
+                      )}
+                      {canConfirmImportUpload(item) ? (
+                        <UiButton
+                          variant="quiet"
+                          disabled={Boolean(busy)}
+                          onClick={() => void refreshImportStatus(item)}
+                          type="button"
+                        >
+                          {t("actions.confirmUpload")}
+                        </UiButton>
+                      ) : null}
+                      {item.status === "failed" &&
+                      item.failure?.code !== "content_already_accepted" &&
+                      item.recovery?.recoverable_from_storage ? (
+                        <UiButton
+                          variant="quiet"
+                          disabled={Boolean(busy)}
+                          onClick={() => void retryImport(item)}
+                          type="button"
+                        >
+                          {t("actions.retryStorage")}
+                        </UiButton>
+                      ) : null}
+                    </div>
+                  </UiStack>
+                ))}
+              </UiStack>
+            ) : null}
+            {historyCursor ? (
+              <UiButton
+                variant="secondary"
+                disabled={historyLoading}
+                onClick={() => void loadMoreHistory()}
+                type="button"
+              >
+                {t("history.more")}
+              </UiButton>
+            ) : null}
+          </UiStack>
+        </Overlay>
+      ) : null}
+    </>
+  );
+}
+
+function QueryGenerationFlightCard({
+  confirmed,
+  locale,
+  onConfirmedChange,
+  preflight,
+  t,
+}: {
+  confirmed: boolean;
+  locale: string;
+  onConfirmedChange: (value: boolean) => void;
+  preflight: QueryGenerationPreflight;
+  t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
+}) {
+  return (
+    <UiStack>
+      <UiStack>
+        <UiTag
+          tone={statusTone(
+            preflight.readiness === "ready" && preflight.runtime.provider_configured ? "good" : "danger",
+          )}
+        >
+          {" "}
+          {preflight.readiness === "ready" && preflight.runtime.provider_configured
+            ? t("generation.ready")
+            : t("generation.blocked")}
+        </UiTag>
+        <span>{t("generation.freePreflight")}</span>
+      </UiStack>
+      <UiProperties>
+        <UiProperty label={t("generation.slots")}>
+          {formatAdminNumber(preflight.slot_count, locale)}
+        </UiProperty>
+        <UiProperty label={t("generation.calls")}>
+          {formatAdminNumber(preflight.maximum_provider_calls, locale)}
+        </UiProperty>
+        <UiProperty label={t("generation.estimate")}>
+          {formatCurrency(preflight.budget.estimated_max_cost_usd, locale)}
+        </UiProperty>
+        <UiProperty label={t("generation.hardCap")}>
+          {formatCurrency(preflight.budget.hard_cap_usd, locale)}
+        </UiProperty>
+      </UiProperties>
+      <UiStack>
+        {preflight.required_slots.map((slot) => (
+          <div key={slot.slot_key}>
+            {scopeIcon(slot.scope)}
+            <span>{slot.label}</span>
+            <UiTag tone={statusTone(slot.state === "not_generated" ? "warning" : "good")}>
+              {" "}
+              {t(`generation.slotStates.${slot.state}`)}
+            </UiTag>
+          </div>
+        ))}
+      </UiStack>
+      <UiStack>
+        <div>
+          <span>{t("generation.model")}</span>
+          <strong>{preflight.provider.model}</strong>
         </div>
-        {error?<p className="workspace-form__error" role="alert">{error}</p>:null}
-        {generationPreflight?<QueryGenerationFlightCard confirmed={generationConfirmed} locale={locale} onConfirmedChange={setGenerationConfirmed} preflight={generationPreflight} t={t}/>:<div className="semantic-resolution-flight__empty"><MagicWand aria-hidden size={20}/><strong>{t("generation.emptyTitle")}</strong><p>{t("generation.emptyBody")}</p></div>}
-        <div className="semantic-resolution-flight__footer"><button className="admin-button" disabled={busy==="generate"} onClick={closeDrawer} type="button">{common("actions.close")}</button><button className="admin-button admin-button--primary" disabled={busy==="generate"||!generationConfirmed||generationPreflight?.readiness!=="ready"||!generationPreflight.runtime.provider_configured} onClick={()=>void generateQueries()} type="button"><MagicWand aria-hidden size={15}/>{busy==="generate"?t("generation.generating"):t("generation.confirm")}</button></div>
-      </div>
-    </WorkspaceDrawer>:null}
-
-    {canConfigure && drawer?.mode==="review"?<WorkspaceDrawer ariaLabel={t("drawers.review.title",{slot:drawer.slot.label})} closeLabel={common("actions.close")} eyebrow={`${t(`scopes.${drawer.slot.scope}`)} · ${drawer.slot.label}`} onClose={closeDrawer} title={t("drawers.review.title",{slot:drawer.slot.label})}>
-      {busy==="review-detail"&&!queryDetail?<AcquisitionSkeleton compact/>:null}
-      {queryDetail?<QueryReview detail={queryDetail} error={error} locale={locale} onAdvancedEdit={()=>setDrawer({mode:"query",slot:drawer.slot})} onSubmit={(form)=>void reviewQuery(drawer.slot,drawer.query,form)} t={t} busy={busy==="review-query"}/>:null}
-      {error&&!queryDetail?<p className="workspace-form__error" role="alert">{error}</p>:null}
-    </WorkspaceDrawer>:null}
-
-    {canConfigure && drawer?.mode==="query"?<WorkspaceDrawer ariaLabel={t("drawers.query.title",{slot:drawer.slot.label})} closeLabel={common("actions.close")} eyebrow={`${t(`scopes.${drawer.slot.scope}`)} · ${drawer.slot.label}`} onClose={closeDrawer} title={t("drawers.query.title",{slot:drawer.slot.label})}><QueryForm busy={busy==="query"} connectors={activeConnectors} error={error} initial={queryDetail} onSubmit={(form)=>void saveQuery(drawer.slot,form)} t={t} timezone={timezone}/></WorkspaceDrawer>:null}
-
-    {canConfigure && drawer?.mode==="promote"&&plan?.draft_plan?<WorkspaceDrawer ariaLabel={t("drawers.promote.title")} closeLabel={common("actions.close")} eyebrow={t("eyebrow")} onClose={closeDrawer} title={t("drawers.promote.title")}><form className="admin-drawer-form" onSubmit={(event)=>{event.preventDefault();void promote(new FormData(event.currentTarget));}}><p className="admin-drawer-form__intro">{t("drawers.promote.body",{version:plan.draft_plan.version,slots:draftSlots})}</p><label className="workspace-field"><span>{t("fields.evidence")}</span><textarea className="workspace-control" maxLength={500} name="evidence" required rows={4}/><small>{t("fields.evidenceHelp")}</small></label>{error?<p className="workspace-form__error" role="alert">{error}</p>:null}<button className="admin-button admin-button--primary" disabled={busy==="promote"} type="submit">{busy==="promote"?t("actions.promoting"):t("actions.confirmPromote")}</button></form></WorkspaceDrawer>:null}
-
-    {canConfigure && drawer?.mode==="reference"?<WorkspaceDrawer ariaLabel={t("drawers.reference.title",{reference:drawer.reference.label})} closeLabel={common("actions.close")} eyebrow={t("references.title")} onClose={closeDrawer} title={drawer.reference.label}><form className="admin-drawer-form" onSubmit={(event)=>{event.preventDefault();void decideReference(drawer.reference,new FormData(event.currentTarget));}}><p className="admin-drawer-form__intro">{t("drawers.reference.body")}</p><label className="workspace-field"><span>{t("fields.referenceDecision")}</span><select className="workspace-control" defaultValue={drawer.reference.decision==="undecided"?"include":drawer.reference.decision} name="action"><option value="include">{t("references.actions.include")}</option><option value="exclude">{t("references.actions.exclude")}</option><option value="revert">{t("references.actions.revert")}</option></select></label><label className="workspace-field"><span>{t("fields.evidence")}</span><textarea className="workspace-control" maxLength={500} name="evidence" required rows={4}/></label>{error?<p className="workspace-form__error" role="alert">{error}</p>:null}<button className="admin-button admin-button--primary" disabled={busy==="reference"} type="submit">{busy==="reference"?t("actions.saving"):t("actions.saveDecision")}</button></form></WorkspaceDrawer>:null}
-
-    {drawer?.mode==="import"?<WorkspaceDrawer ariaLabel={t("drawers.import.title",{slot:drawer.slot.label})} closeLabel={common("actions.close")} eyebrow={`${t(`scopes.${drawer.slot.scope}`)} · ${drawer.slot.label}`} onClose={closeDrawer} title={t("drawers.import.title",{slot:drawer.slot.label})}><ImportForm allowContentRevisions={plan?.content_revisions_enabled===true} canCancelUpload={uploadTransferActive} onCancelUpload={() => { uploadCancelled.current = true; uploadRef.current?.abort(); }} onRefreshStatus={() => { if (importResult) void refreshImportStatus(importResult); }} simple={importsOnly && !showConfiguration} busy={busy==="import"||busy==="query-draft"||Boolean(busy?.startsWith("finalize:"))} connectors={activeConnectors} error={error} locale={locale} onRegisterQuery={canConfigure ? ()=>void registerExecutedQuery(drawer.slot) : undefined} onSubmit={(form)=>void importCsv(drawer.slot,form)} queries={(drawer.slot.current?.query_versions??[]).filter((query)=>query.status==="current"&&query.review.status==="approved")} readyForImport={plan?.readiness.ready_for_import??false} result={importResult} t={t} timezone={timezone}/></WorkspaceDrawer>:null}
-
-    {drawer?.mode==="history"?<WorkspaceDrawer ariaLabel={t("drawers.history.title",{slot:drawer.slot.label})} closeLabel={common("actions.close")} eyebrow={`${t(`scopes.${drawer.slot.scope}`)} · ${drawer.slot.label}`} onClose={closeDrawer} title={t("drawers.history.title",{slot:drawer.slot.label})}>{historyLoading&&!imports?<AcquisitionSkeleton compact/>:null}<button className="admin-button" disabled={historyLoading} onClick={() => setHistoryRevision((value) => value + 1)} type="button">{t("actions.refresh")}</button><p className="admin-drawer-form__hint">{t("history.allSources")}</p>{error?<p className="workspace-form__error" role="alert">{error}</p>:null}{imports?.length===0?<div className="admin-empty"><FileCsv aria-hidden size={22}/><strong>{t("history.empty")}</strong></div>:null}{imports&&imports.length?<div className="admin-acquisition-history">{imports.map((item)=><div className="admin-acquisition-history__item" key={item.id}><div><strong>{item.source_file_name??t("history.unnamed")}</strong><small>{item.source_name}</small><small>{formatAdminDate(item.created_at,locale)} · {t(item.failure?.code === "content_already_accepted" ? "history.alreadyImported" : `importStates.${item.status}`)}</small>{item.acquisition?.query_evidence?<AdminStatus state={item.acquisition.query_evidence.class==="unavailable"?"warning":"good"}>{t(`queryEvidence.badges.${item.acquisition.query_evidence.class}`)}</AdminStatus>:null}<ImportFailureNotice item={item} t={t} compact/>{item.observed?<small>{observedSummary(item,locale,t)}</small>:null}{item.observed?.warnings.map((warning)=><small key={warning}>{t(`observed.warnings.${warning}`)}</small>)}</div><div>{item.final_counts?<span>{t("history.counts",{records:formatAdminNumber(item.final_counts.record_count,locale),included:formatAdminNumber(item.final_counts.included_count,locale),excluded:formatAdminNumber(item.final_counts.excluded_count,locale),duplicates:formatAdminNumber(item.final_counts.duplicate_count,locale)})}</span>:<span>{t("history.progress",{count:formatAdminNumber(item.progress.records_processed,locale)})}</span>}{canConfirmImportUpload(item)?<button className="admin-button admin-button--plain" disabled={Boolean(busy)} onClick={()=>void refreshImportStatus(item)} type="button">{t("actions.confirmUpload")}</button>:null}{item.status==="failed"&&item.failure?.code!=="content_already_accepted"&&item.recovery?.recoverable_from_storage?<button className="admin-button admin-button--plain" disabled={Boolean(busy)} onClick={()=>void retryImport(item)} type="button">{t("actions.retryStorage")}</button>:null}</div></div>)}</div>:null}{historyCursor ? <button className="admin-button" disabled={historyLoading} onClick={() => void loadMoreHistory()} type="button">{t("history.more")}</button> : null}</WorkspaceDrawer>:null}
-  </>;
+        <div>
+          <span>{t("generation.pricing")}</span>
+          <strong>{preflight.provider.pricing_version}</strong>
+        </div>
+        <div>
+          <span>{t("generation.provider")}</span>
+          <strong>
+            {preflight.runtime.provider_configured ? t("generation.available") : t("generation.notAvailable")}
+          </strong>
+        </div>
+      </UiStack>
+      {preflight.blockers.length || !preflight.runtime.provider_configured ? (
+        <div role="alert">
+          <UiStack>
+            <WarningCircle aria-hidden size={17} />
+            <div>
+              <strong>{t("generation.blockersTitle")}</strong>
+              <ul>
+                {[
+                  ...preflight.blockers,
+                  ...(!preflight.runtime.provider_configured ? ["provider_unavailable"] : []),
+                ].map((blocker) => (
+                  <li key={blocker}>{generationBlockerLabel(t, blocker)}</li>
+                ))}
+              </ul>
+            </div>
+          </UiStack>
+        </div>
+      ) : null}
+      {preflight.readiness === "ready" && preflight.runtime.provider_configured ? (
+        <Toggle
+          checked={confirmed}
+          onChange={(event) => onConfirmedChange(event)}
+          label={
+            <>
+              {" "}
+              <span>
+                {t("generation.confirmation", {
+                  slots: preflight.slot_count,
+                  cap: formatCurrency(preflight.budget.hard_cap_usd, locale),
+                })}
+              </span>
+            </>
+          }
+        />
+      ) : null}
+    </UiStack>
+  );
 }
 
-function QueryGenerationFlightCard({confirmed,locale,onConfirmedChange,preflight,t}:{
-  confirmed:boolean;locale:string;onConfirmedChange:(value:boolean)=>void;
-  preflight:QueryGenerationPreflight;t:ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
-}){
-  return <div className="semantic-resolution-flight__card">
-    <div className="semantic-resolution-flight__status"><AdminStatus state={preflight.readiness==="ready"&&preflight.runtime.provider_configured?"good":"danger"}>{preflight.readiness==="ready"&&preflight.runtime.provider_configured?t("generation.ready"):t("generation.blocked")}</AdminStatus><span>{t("generation.freePreflight")}</span></div>
-    <dl className="semantic-resolution-flight__metrics">
-      <div><dt>{t("generation.slots")}</dt><dd>{formatAdminNumber(preflight.slot_count,locale)}</dd></div>
-      <div><dt>{t("generation.calls")}</dt><dd>{formatAdminNumber(preflight.maximum_provider_calls,locale)}</dd></div>
-      <div><dt>{t("generation.estimate")}</dt><dd>{formatCurrency(preflight.budget.estimated_max_cost_usd,locale)}</dd></div>
-      <div><dt>{t("generation.hardCap")}</dt><dd>{formatCurrency(preflight.budget.hard_cap_usd,locale)}</dd></div>
-    </dl>
-    <div className="admin-query-generation__slots">{preflight.required_slots.map((slot)=><div key={slot.slot_key}>{scopeIcon(slot.scope)}<span>{slot.label}</span><AdminStatus state={slot.state==="not_generated"?"warning":"good"}>{t(`generation.slotStates.${slot.state}`)}</AdminStatus></div>)}</div>
-    <div className="semantic-resolution-flight__authority"><div><span>{t("generation.model")}</span><strong>{preflight.provider.model}</strong></div><div><span>{t("generation.pricing")}</span><strong>{preflight.provider.pricing_version}</strong></div><div><span>{t("generation.provider")}</span><strong>{preflight.runtime.provider_configured?t("generation.available"):t("generation.notAvailable")}</strong></div></div>
-    {preflight.blockers.length||!preflight.runtime.provider_configured?<div className="semantic-resolution-flight__blockers" role="alert"><WarningCircle aria-hidden size={17}/><div><strong>{t("generation.blockersTitle")}</strong><ul>{[...preflight.blockers,...(!preflight.runtime.provider_configured?["provider_unavailable"]:[])].map((blocker)=><li key={blocker}>{generationBlockerLabel(t,blocker)}</li>)}</ul></div></div>:null}
-    {preflight.readiness==="ready"&&preflight.runtime.provider_configured?<label className="semantic-resolution-flight__confirmation"><input checked={confirmed} onChange={(event)=>onConfirmedChange(event.target.checked)} type="checkbox"/><span>{t("generation.confirmation",{slots:preflight.slot_count,cap:formatCurrency(preflight.budget.hard_cap_usd,locale)})}</span></label>:null}
-  </div>;
-}
-
-export function AcquisitionBriefForm({brief,busy,error,locale,onSubmit,t}:{
-  brief:AcquisitionBriefContext;busy:boolean;error:string|null;locale:string;
-  onSubmit:(form:FormData)=>void;t:ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
-}){
+export function AcquisitionBriefForm({
+  brief,
+  busy,
+  error,
+  locale,
+  onSubmit,
+  t,
+}: {
+  brief: AcquisitionBriefContext;
+  busy: boolean;
+  error: string | null;
+  locale: string;
+  onSubmit: (form: FormData) => void;
+  t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
+}) {
   if (!brief.options.countries.length) return <UiNotice>{t("errors.globalAcquisition")}</UiNotice>;
-  const regionNames=new Intl.DisplayNames([locale],{type:"region"});
-  const market=(brief.options.countries.some((item)=>item.code===brief.values.market_country)
-    ?brief.values.market_country:brief.options.countries[0]?.code)??"";
-  return <form className="admin-drawer-form" onSubmit={(event)=>{event.preventDefault();onSubmit(new FormData(event.currentTarget));}}>
-    <p className="admin-drawer-form__intro">{t("drawers.brief.body")}</p>
-    {brief.status==="stale"?<div className="admin-acquisition__blockers" role="alert"><WarningCircle aria-hidden size={17}/><div><strong>{t("brief.staleTitle")}</strong><p>{t("brief.staleBody")}</p></div></div>:null}
-    <label className="workspace-field"><span>{t("brief.fields.objective")}</span><textarea className="workspace-control" defaultValue={brief.values.objective} maxLength={1000} name="objective" required rows={3}/><small>{t("brief.fields.objectiveHelp")}</small></label>
-    <label className="workspace-field"><span>{t("brief.fields.purpose")}</span><textarea className="workspace-control" defaultValue={brief.values.purpose} maxLength={500} name="purpose" required rows={2}/></label>
-    <label className="workspace-field"><span>{t("brief.fields.market")}</span><select className="workspace-control" defaultValue={market} name="market_country" required>{brief.options.countries.map((country)=><option key={country.code} value={country.code}>{regionNames.of(country.code)??country.code}</option>)}</select><small>{t("brief.fields.marketHelp")}</small></label>
-    <fieldset className="workspace-field"><legend>{t("brief.fields.countries")}</legend><div className="admin-acquisition__term-grid">{brief.options.countries.map((country)=><label className="semantic-resolution-flight__confirmation" key={country.code}><input defaultChecked={brief.values.countries.includes(country.code)} name="countries" type="checkbox" value={country.code}/><span>{regionNames.of(country.code)??country.code}</span></label>)}</div></fieldset>
-    <fieldset className="workspace-field"><legend>{t("brief.fields.languages")}</legend><div className="admin-acquisition__term-grid">{brief.options.languages.map((language)=><label className="semantic-resolution-flight__confirmation" key={language.key}><input defaultChecked={brief.values.languages.includes(language.key)} name="languages" type="checkbox" value={language.key}/><span>{language.label}</span></label>)}</div><small>{t("brief.fields.languagesHelp")}</small></fieldset>
-    <div className="admin-acquisition__period-grid"><label className="workspace-field"><span>{t("brief.fields.periodStart")}</span><input className="workspace-control" defaultValue={brief.values.default_capture_period?.start??""} name="period_start" type="date"/></label><label className="workspace-field"><span>{t("brief.fields.periodEnd")}</span><input className="workspace-control" defaultValue={brief.values.default_capture_period?.end??""} name="period_end" type="date"/></label></div>
-    <label className="workspace-field"><span>{t("brief.fields.window")}</span><input className="workspace-control" defaultValue={brief.values.target_window_months??12} max={120} min={1} name="target_window_months" required type="number"/><small>{t("brief.fields.windowHelp")}</small></label>
-    <label className="workspace-field"><span>{t("brief.fields.mode")}</span><select className="workspace-control" defaultValue={brief.values.construction_mode} name="construction_mode">{brief.options.construction_modes.map((mode)=><option key={mode} value={mode}>{t(`brief.modes.${mode}`)}</option>)}</select></label>
-    <div className="admin-acquisition__timezone"><span>{t("fields.timezone")}</span><strong>{brief.timezone}</strong></div>
-    {brief.knowledge_context.available?<label className="semantic-resolution-flight__confirmation"><input defaultChecked={brief.values.include_knowledge_context} name="include_knowledge_context" type="checkbox"/><span>{t("brief.fields.knowledge",{count:brief.knowledge_context.source_count})}</span></label>:null}
-    {error?<p className="workspace-form__error" role="alert">{error}</p>:null}
-    <button className="admin-button admin-button--primary" disabled={busy} type="submit"><CheckCircle aria-hidden size={15}/>{busy?t("actions.saving"):brief.status==="missing"?t("actions.prepareBrief"):t("actions.updateBrief")}</button>
-  </form>;
+  const regionNames = new Intl.DisplayNames([locale], { type: "region" });
+  const market =
+    (brief.options.countries.some((item) => item.code === brief.values.market_country)
+      ? brief.values.market_country
+      : brief.options.countries[0]?.code) ?? "";
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(new FormData(event.currentTarget));
+      }}
+    >
+      <UiStack>
+        <p>{t("drawers.brief.body")}</p>
+        {brief.status === "stale" ? (
+          <div role="alert">
+            <UiStack>
+              <WarningCircle aria-hidden size={17} />
+              <div>
+                <strong>{t("brief.staleTitle")}</strong>
+                <p>{t("brief.staleBody")}</p>
+              </div>
+            </UiStack>
+          </div>
+        ) : null}
+        <UiLabeledInput
+          label={t("brief.fields.objective")}
+          hint={t("brief.fields.objectiveHelp")}
+          defaultValue={brief.values.objective}
+          maxLength={1000}
+          name="objective"
+          required
+          rows={3}
+        />
+        <UiLabeledInput
+          label={t("brief.fields.purpose")}
+          defaultValue={brief.values.purpose}
+          maxLength={500}
+          name="purpose"
+          required
+          rows={2}
+        />
+        <UiSelectField
+          label={t("brief.fields.market")}
+          hint={t("brief.fields.marketHelp")}
+          defaultValue={market}
+          name="market_country"
+          required
+          options={[
+            ...brief.options.countries.map((country) => ({
+              value: country.code,
+              label: regionNames.of(country.code) ?? country.code,
+            })),
+          ]}
+        />
+        <UiFieldset title={t("brief.fields.countries")}>
+          <UiChipRow>
+            {brief.options.countries.map((country) => (
+              <Toggle
+                key={country.code}
+                defaultChecked={brief.values.countries.includes(country.code)}
+                name="countries"
+                value={country.code}
+                label={
+                  <>
+                    {" "}
+                    <span>{regionNames.of(country.code) ?? country.code}</span>
+                  </>
+                }
+              />
+            ))}
+          </UiChipRow>
+        </UiFieldset>
+        <UiFieldset title={t("brief.fields.languages")}>
+          <UiChipRow>
+            {brief.options.languages.map((language) => (
+              <Toggle
+                key={language.key}
+                defaultChecked={brief.values.languages.includes(language.key)}
+                name="languages"
+                value={language.key}
+                label={
+                  <>
+                    {" "}
+                    <span>{language.label}</span>
+                  </>
+                }
+              />
+            ))}
+          </UiChipRow>
+          <span>{t("brief.fields.languagesHelp")}</span>
+        </UiFieldset>
+        <UiFormGrid>
+          <UiLabeledInput
+            label={t("brief.fields.periodStart")}
+            defaultValue={brief.values.default_capture_period?.start ?? ""}
+            name="period_start"
+            type="date"
+          />
+          <UiLabeledInput
+            label={t("brief.fields.periodEnd")}
+            defaultValue={brief.values.default_capture_period?.end ?? ""}
+            name="period_end"
+            type="date"
+          />
+        </UiFormGrid>
+        <UiLabeledInput
+          label={t("brief.fields.window")}
+          hint={t("brief.fields.windowHelp")}
+          defaultValue={String(brief.values.target_window_months ?? 12)}
+          max={120}
+          min={1}
+          name="target_window_months"
+          required
+          type="number"
+        />
+        <UiSelectField
+          label={t("brief.fields.mode")}
+          defaultValue={brief.values.construction_mode}
+          name="construction_mode"
+          options={[
+            ...brief.options.construction_modes.map((mode) => ({
+              value: mode,
+              label: t(`brief.modes.${mode}`),
+            })),
+          ]}
+        />
+        <UiStack>
+          <span>{t("fields.timezone")}</span>
+          <strong>{brief.timezone}</strong>
+        </UiStack>
+        {brief.knowledge_context.available ? (
+          <Toggle
+            defaultChecked={brief.values.include_knowledge_context}
+            name="include_knowledge_context"
+            label={
+              <>
+                {" "}
+                <span>{t("brief.fields.knowledge", { count: brief.knowledge_context.source_count })}</span>
+              </>
+            }
+          />
+        ) : null}
+        {error ? <UiNotice tone="error">{error}</UiNotice> : null}
+        <UiButton variant="primary" disabled={busy} type="submit">
+          <CheckCircle aria-hidden size={15} />
+          {busy
+            ? t("actions.saving")
+            : brief.status === "missing"
+              ? t("actions.prepareBrief")
+              : t("actions.updateBrief")}
+        </UiButton>
+      </UiStack>
+    </form>
+  );
 }
 
-function QueryReview({busy,detail,error,locale,onAdvancedEdit,onSubmit,t}:{
-  busy:boolean;detail:QueryDetail;error:string|null;locale:string;onAdvancedEdit:()=>void;
-  onSubmit:(form:FormData)=>void;t:ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
-}){
-  const changed=detail.previous_query_text&&detail.previous_query_text!==detail.query_text;
-  return <form className="admin-drawer-form admin-query-review" onSubmit={(event)=>{event.preventDefault();onSubmit(new FormData(event.currentTarget));}}>
-    <div className="admin-query-review__status"><AdminStatus state={detail.review.status==="approved"?"good":detail.review.status==="rejected"?"danger":"warning"}>{t(`review.states.${detail.review.status}`)}</AdminStatus><span>{t("review.version",{version:detail.query_version})}</span>{detail.origin==="engine-generated"?<span>{t("query.generated")}</span>:<span>{t("review.manual")}</span>}</div>
-    {detail.validation_summary.fallback_used?<div className="admin-acquisition__blockers" role="alert"><WarningCircle aria-hidden size={17}/><div><strong>{t("review.fallbackTitle")}</strong><p>{t("review.fallbackBody")}</p></div></div>:null}
-    <section className="admin-query-review__query"><header><div><h3>{t("review.proposal")}</h3><p>{detail.lineage.generated_at?t("review.generatedAt",{date:formatAdminDate(detail.lineage.generated_at,locale)}):t("review.operatorVersion")}</p></div><button className="admin-button admin-button--compact" onClick={onAdvancedEdit} type="button"><PencilSimple aria-hidden size={14}/>{t("actions.advancedEdit")}</button></header><pre>{detail.query_text}</pre></section>
-    {changed?<details className="admin-query-review__previous"><summary>{t("review.comparePrevious")}</summary><pre>{detail.previous_query_text}</pre></details>:null}
-    <div className="admin-query-review__terms"><div><strong>{t("fields.includeTerms")}</strong><p>{detail.structured_terms.include.join(" · ")||t("review.none")}</p></div><div><strong>{t("fields.excludeTerms")}</strong><p>{detail.structured_terms.exclude.join(" · ")||t("review.none")}</p></div><div><strong>{t("fields.aliases")}</strong><p>{detail.structured_terms.aliases.join(" · ")||t("review.none")}</p></div></div>
-    <label className="workspace-field"><span>{t("review.decision")}</span><select className="workspace-control" defaultValue={detail.review.status==="rejected"?"rejected":"approved"} name="decision"><option value="approved">{t("review.actions.approve")}</option><option value="rejected">{t("review.actions.reject")}</option></select><small>{t("review.decisionHelp")}</small></label>
-    <label className="workspace-field"><span>{t("fields.evidence")}</span><textarea className="workspace-control" maxLength={500} name="evidence" required rows={3}/><small>{t("review.evidenceHelp")}</small></label>
-    {error?<p className="workspace-form__error" role="alert">{error}</p>:null}
-    <button className="admin-button admin-button--primary" disabled={busy} type="submit"><CheckCircle aria-hidden size={15}/>{busy?t("actions.saving"):t("review.actions.save")}</button>
-  </form>;
+function QueryReview({
+  busy,
+  detail,
+  error,
+  locale,
+  onAdvancedEdit,
+  onSubmit,
+  t,
+}: {
+  busy: boolean;
+  detail: QueryDetail;
+  error: string | null;
+  locale: string;
+  onAdvancedEdit: () => void;
+  onSubmit: (form: FormData) => void;
+  t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
+}) {
+  const changed = detail.previous_query_text && detail.previous_query_text !== detail.query_text;
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(new FormData(event.currentTarget));
+      }}
+    >
+      <UiStack>
+        <UiStack>
+          <UiTag
+            tone={statusTone(
+              detail.review.status === "approved"
+                ? "good"
+                : detail.review.status === "rejected"
+                  ? "danger"
+                  : "warning",
+            )}
+          >
+            {" "}
+            {t(`review.states.${detail.review.status}`)}
+          </UiTag>
+          <span>{t("review.version", { version: detail.query_version })}</span>
+          {detail.origin === "engine-generated" ? (
+            <span>{t("query.generated")}</span>
+          ) : (
+            <span>{t("review.manual")}</span>
+          )}
+        </UiStack>
+        {detail.validation_summary.fallback_used ? (
+          <div role="alert">
+            <UiStack>
+              <WarningCircle aria-hidden size={17} />
+              <div>
+                <strong>{t("review.fallbackTitle")}</strong>
+                <p>{t("review.fallbackBody")}</p>
+              </div>
+            </UiStack>
+          </div>
+        ) : null}
+        <section>
+          <header>
+            <div>
+              <h3>{t("review.proposal")}</h3>
+              <p>
+                {detail.lineage.generated_at
+                  ? t("review.generatedAt", { date: formatAdminDate(detail.lineage.generated_at, locale) })
+                  : t("review.operatorVersion")}
+              </p>
+            </div>
+            <UiButton variant="secondary" onClick={onAdvancedEdit} type="button">
+              <PencilSimple aria-hidden size={14} />
+              {t("actions.advancedEdit")}
+            </UiButton>
+          </header>
+          <pre>{detail.query_text}</pre>
+        </section>
+        {changed ? (
+          <UiDisclosure title={t("review.comparePrevious")}>
+            <pre>{detail.previous_query_text}</pre>
+          </UiDisclosure>
+        ) : null}
+        <UiStack>
+          <div>
+            <strong>{t("fields.includeTerms")}</strong>
+            <p>{detail.structured_terms.include.join(" · ") || t("review.none")}</p>
+          </div>
+          <div>
+            <strong>{t("fields.excludeTerms")}</strong>
+            <p>{detail.structured_terms.exclude.join(" · ") || t("review.none")}</p>
+          </div>
+          <div>
+            <strong>{t("fields.aliases")}</strong>
+            <p>{detail.structured_terms.aliases.join(" · ") || t("review.none")}</p>
+          </div>
+        </UiStack>
+        <UiSelectField
+          label={t("review.decision")}
+          hint={t("review.decisionHelp")}
+          defaultValue={detail.review.status === "rejected" ? "rejected" : "approved"}
+          name="decision"
+          options={[
+            { value: "approved", label: t("review.actions.approve") },
+            { value: "rejected", label: t("review.actions.reject") },
+          ]}
+        />
+        <UiLabeledInput
+          label={t("fields.evidence")}
+          hint={t("review.evidenceHelp")}
+          maxLength={500}
+          name="evidence"
+          required
+          rows={3}
+        />
+        {error ? <UiNotice tone="error">{error}</UiNotice> : null}
+        <UiButton variant="primary" disabled={busy} type="submit">
+          <CheckCircle aria-hidden size={15} />
+          {busy ? t("actions.saving") : t("review.actions.save")}
+        </UiButton>
+      </UiStack>
+    </form>
+  );
 }
 
-function QueryForm({busy,connectors,error,initial,onSubmit,t,timezone}:{
-  busy:boolean;connectors:Connector[];error:string|null;initial:QueryDetail|null;onSubmit:(form:FormData)=>void;
-  t:ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;timezone:string;
-}){
-  return <form className="admin-drawer-form" onSubmit={(event)=>{event.preventDefault();onSubmit(new FormData(event.currentTarget));}}><p className="admin-drawer-form__intro">{t("drawers.query.body")}</p>{connectors.length?<><label className="workspace-field"><span>{t("fields.connector")}</span><select className="workspace-control" name="source_key" required>{connectors.map((source)=><option key={source.source_key} value={source.source_key}>{source.name}</option>)}</select><small>{t("fields.connectorHelp")}</small></label><label className="workspace-field"><span>{t("fields.queryText")}</span><textarea className="workspace-control admin-acquisition__query-text" defaultValue={initial?.query_text??""} maxLength={50000} name="query_text" required rows={7}/><small>{t("fields.queryTextHelp")}</small></label><div className="admin-acquisition__term-grid"><label className="workspace-field"><span>{t("fields.includeTerms")}</span><textarea className="workspace-control" defaultValue={initial?.structured_terms.include.join("\n")??""} name="include_terms" rows={3}/></label><label className="workspace-field"><span>{t("fields.excludeTerms")}</span><textarea className="workspace-control" defaultValue={initial?.structured_terms.exclude.join("\n")??""} name="exclude_terms" rows={3}/></label></div><label className="workspace-field"><span>{t("fields.aliases")}</span><textarea className="workspace-control" defaultValue={initial?.structured_terms.aliases.join("\n")??""} name="aliases" rows={2}/><small>{t("fields.termsHelp")}</small></label><label className="workspace-field"><span>{t("fields.cadence")}</span><select className="workspace-control" defaultValue={initial?.cadence??"manual"} name="cadence"><option value="manual">{t("cadence.manual")}</option><option value="ad-hoc">{t("cadence.ad-hoc")}</option><option value="weekly">{t("cadence.weekly")}</option><option value="monthly">{t("cadence.monthly")}</option></select></label><div className="admin-acquisition__period-grid"><label className="workspace-field"><span>{t("fields.periodStart")}</span><input className="workspace-control" defaultValue={initial?.default_period?.start??""} name="period_start" type="date"/></label><label className="workspace-field"><span>{t("fields.periodEnd")}</span><input className="workspace-control" defaultValue={initial?.default_period?.end??""} name="period_end" type="date"/></label></div><div className="admin-acquisition__timezone"><span>{t("fields.timezone")}</span><strong>{timezone}</strong></div></>:<div className="admin-empty"><Plug aria-hidden size={22}/><strong>{t("connectors.required")}</strong><p>{t("connectors.requiredHelp")}</p></div>}{error?<p className="workspace-form__error" role="alert">{error}</p>:null}<button className="admin-button admin-button--primary" disabled={busy||!connectors.length} type="submit">{busy?t("actions.saving"):t("actions.saveQuery")}</button></form>;
+function QueryForm({
+  busy,
+  connectors,
+  error,
+  initial,
+  onSubmit,
+  t,
+  timezone,
+}: {
+  busy: boolean;
+  connectors: Connector[];
+  error: string | null;
+  initial: QueryDetail | null;
+  onSubmit: (form: FormData) => void;
+  t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
+  timezone: string;
+}) {
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(new FormData(event.currentTarget));
+      }}
+    >
+      <UiStack>
+        <p>{t("drawers.query.body")}</p>
+        {connectors.length ? (
+          <>
+            <UiSelectField
+              label={t("fields.connector")}
+              hint={t("fields.connectorHelp")}
+              name="source_key"
+              required
+              options={[...connectors.map((source) => ({ value: source.source_key, label: source.name }))]}
+            />
+            <UiLabeledInput
+              label={t("fields.queryText")}
+              hint={t("fields.queryTextHelp")}
+              defaultValue={initial?.query_text ?? ""}
+              maxLength={50000}
+              name="query_text"
+              required
+              rows={7}
+            />
+            <UiChipRow>
+              <UiLabeledInput
+                label={t("fields.includeTerms")}
+                defaultValue={initial?.structured_terms.include.join("\n") ?? ""}
+                name="include_terms"
+                rows={3}
+              />
+              <UiLabeledInput
+                label={t("fields.excludeTerms")}
+                defaultValue={initial?.structured_terms.exclude.join("\n") ?? ""}
+                name="exclude_terms"
+                rows={3}
+              />
+            </UiChipRow>
+            <UiLabeledInput
+              label={t("fields.aliases")}
+              hint={t("fields.termsHelp")}
+              defaultValue={initial?.structured_terms.aliases.join("\n") ?? ""}
+              name="aliases"
+              rows={2}
+            />
+            <UiSelectField
+              label={t("fields.cadence")}
+              defaultValue={initial?.cadence ?? "manual"}
+              name="cadence"
+              options={[
+                { value: "manual", label: t("cadence.manual") },
+                { value: "ad-hoc", label: t("cadence.ad-hoc") },
+                { value: "weekly", label: t("cadence.weekly") },
+                { value: "monthly", label: t("cadence.monthly") },
+              ]}
+            />
+            <UiFormGrid>
+              <UiLabeledInput
+                label={t("fields.periodStart")}
+                defaultValue={initial?.default_period?.start ?? ""}
+                name="period_start"
+                type="date"
+              />
+              <UiLabeledInput
+                label={t("fields.periodEnd")}
+                defaultValue={initial?.default_period?.end ?? ""}
+                name="period_end"
+                type="date"
+              />
+            </UiFormGrid>
+            <UiStack>
+              <span>{t("fields.timezone")}</span>
+              <strong>{timezone}</strong>
+            </UiStack>
+          </>
+        ) : (
+          <UiStack>
+            <Plug aria-hidden size={22} />
+            <strong>{t("connectors.required")}</strong>
+            <p>{t("connectors.requiredHelp")}</p>
+          </UiStack>
+        )}
+        {error ? <UiNotice tone="error">{error}</UiNotice> : null}
+        <UiButton variant="primary" disabled={busy || !connectors.length} type="submit">
+          {busy ? t("actions.saving") : t("actions.saveQuery")}
+        </UiButton>
+      </UiStack>
+    </form>
+  );
 }
 
-export function ImportForm({allowContentRevisions=false,canCancelUpload,onCancelUpload,onRefreshStatus,simple=false,busy,connectors,error,locale,onRegisterQuery,onSubmit,queries,readyForImport,result,t,timezone}:{
-  allowContentRevisions?:boolean;canCancelUpload: boolean; onCancelUpload: () => void; onRefreshStatus: () => void; simple?:boolean;busy:boolean;connectors:Connector[];error:string|null;locale:string;onRegisterQuery?:()=>void;
-  onSubmit:(form:FormData)=>void;queries:QuerySummary[];readyForImport:boolean;result:ImportItem|null;
-  t:ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;timezone:string;
-}){
-  const [evidenceClass,setEvidenceClass]=useState<"operator_attested"|"unavailable">(
-    !simple && queries.length?"operator_attested":"unavailable");
-  const [fileTimezone,setFileTimezone]=useState(
-    isIanaTimezone(timezone) ? timezone : DEFAULT_WORKSPACE_TIMEZONE);
-  const selected=queries[0]??null;
-  const defaults=selected?.default_period;
-  const progressPercent=result?.failure?.code==="content_already_accepted" ? null : result?.progress.percent;
-  return <form className="admin-drawer-form" onSubmit={(event)=>{event.preventDefault();onSubmit(new FormData(event.currentTarget));}}>
-    <p className="admin-drawer-form__intro">{t(simple ? "manualImport.intro" : "drawers.import.bodyV2")}</p>
-    <label className="workspace-field"><span>{t(simple ? "manualImport.source" : "fields.connector")}</span><select className="workspace-control" defaultValue={selected?.source_key??connectors[0]?.source_key} name="source_key" required>{connectors.map((source)=><option key={source.source_key} value={source.source_key}>{source.name}</option>)}</select></label>
-    {allowContentRevisions ? <label className="semantic-resolution-flight__confirmation"><input name="content_revision_mode" type="checkbox" value="revise_existing" disabled={busy}/><span><strong>{t("contentRevisions.label")}</strong><small>{t("contentRevisions.help")}</small></span></label> : null}
-    <details open={!simple}><summary>{t(simple ? "manualImport.optionalQuery" : "queryEvidence.title")}</summary><fieldset className="workspace-field admin-acquisition__evidence"><legend className="sr-only">{t("queryEvidence.title")}</legend>
-      <label className="semantic-resolution-flight__confirmation"><input checked={evidenceClass==="operator_attested"} disabled={!queries.length} name="query_evidence_class" onChange={()=>setEvidenceClass("operator_attested")} type="radio" value="operator_attested"/><span><strong>{t("queryEvidence.attested")}</strong><small>{t("queryEvidence.attestedHelp")}</small></span></label>
-      {evidenceClass==="operator_attested"&&queries.length?<label className="workspace-field"><span>{t("queryEvidence.registeredQuery")}</span><select className="workspace-control" name="query_ref" required>{queries.map((query)=><option key={`${query.source_key}:${query.version}`} value={`${query.source_key}:${query.version}`}>{t("queryEvidence.queryVersion",{version:query.version})}</option>)}</select></label>:null}
-      {onRegisterQuery ? <button className="admin-button admin-button--compact" onClick={onRegisterQuery} type="button"><PencilSimple aria-hidden size={14}/>{t("queryEvidence.registerExecuted")}</button> : null}
-      <label className="semantic-resolution-flight__confirmation"><input checked={evidenceClass==="unavailable"} name="query_evidence_class" onChange={()=>setEvidenceClass("unavailable")} type="radio" value="unavailable"/><span><strong>{t("queryEvidence.unavailable")}</strong><small>{t("queryEvidence.unavailableHelp")}</small></span></label>
-      {evidenceClass==="unavailable"?<label className="workspace-field"><span>{t("queryEvidence.reason")}</span><select className="workspace-control" defaultValue={simple ? "source_context_unavailable" : "provider_did_not_embed_query"} name="unavailable_reason" required><option value="historical_export">{t("queryEvidence.reasons.historical_export")}</option><option value="provider_did_not_embed_query">{t("queryEvidence.reasons.provider_did_not_embed_query")}</option><option value="source_context_unavailable">{t("queryEvidence.reasons.source_context_unavailable")}</option><option value="other">{t("queryEvidence.reasons.other")}</option></select></label>:null}
-    </fieldset></details>
-    {!readyForImport?<div className="admin-acquisition__blockers" role="status"><WarningCircle aria-hidden size={17}/><div><strong>{t("importReadiness.blockedTitle")}</strong><p>{t("importReadiness.blockedBody")}</p></div></div>:null}
-    <label className="workspace-field"><span>{t("fields.file")}</span><input accept=".csv,text/csv" className="workspace-control workspace-control--file" disabled={!readyForImport} name="file" required type="file"/><small>{t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}</small></label>
-    <div className="admin-acquisition__period-grid"><label className="workspace-field"><span>{t("fields.captureStart")}</span><input className="workspace-control" defaultValue={defaults?.start??""} name="period_start" required type="date"/></label><label className="workspace-field"><span>{t("fields.captureEnd")}</span><input className="workspace-control" defaultValue={defaults?.end??""} name="period_end" required type="date"/></label></div>
-    <WorkspaceTimezoneField ariaLabel={t("fields.fileTimezone")} disabled={busy} hint={t("fields.fileTimezoneHelp")}
-      label={t("fields.fileTimezone")} onChange={setFileTimezone} value={fileTimezone} />
-    {result?<div className="admin-acquisition-import" aria-live="polite"><div><AdminStatus state={result.failure?.code==="content_already_accepted"?"not_available":result.status==="completed"?"good":result.status==="failed"?"danger":"warning"}>{t(result.failure?.code==="content_already_accepted" ? "history.alreadyImported" : `importStates.${result.status}`)}</AdminStatus><span>{progressPercent==null?t("importProgress.records",{count:formatAdminNumber(result.progress.records_processed,locale)}):t("importProgress.percent",{percent:progressPercent,count:formatAdminNumber(result.progress.records_processed,locale)})}</span></div><ImportFailureNotice item={result} t={t}/>{result.final_counts?<dl><div><dt>{t("importCounts.records")}</dt><dd>{formatAdminNumber(result.final_counts.record_count,locale)}</dd></div><div><dt>{t("importCounts.included")}</dt><dd>{formatAdminNumber(result.final_counts.included_count,locale)}</dd></div><div><dt>{t("importCounts.excluded")}</dt><dd>{formatAdminNumber(result.final_counts.excluded_count,locale)}</dd></div><div><dt>{t("importCounts.duplicates")}</dt><dd>{formatAdminNumber(result.final_counts.duplicate_count,locale)}</dd></div></dl>:null}{result.observed?<small>{observedSummary(result,locale,t)}</small>:null}</div>:null}
-    {canCancelUpload ? <button className="admin-button" onClick={onCancelUpload} type="button">{t("actions.cancelUpload")}</button> : result && !isImportTerminal(result) ? <button className="admin-button" disabled={busy} onClick={onRefreshStatus} type="button">{t(canConfirmImportUpload(result) ? "actions.confirmUpload" : "actions.refreshStatus")}</button> : null}
-    {error?<p className="workspace-form__error" role="alert">{error}</p>:null}<button className="admin-button admin-button--primary" disabled={busy||!readyForImport} type="submit"><UploadSimple aria-hidden size={15}/>{busy?t("actions.uploading"):t("actions.importCsv")}</button>
-  </form>;
+export function ImportForm({
+  allowContentRevisions = false,
+  canCancelUpload,
+  onCancelUpload,
+  onRefreshStatus,
+  simple = false,
+  busy,
+  connectors,
+  error,
+  locale,
+  onRegisterQuery,
+  onSubmit,
+  queries,
+  readyForImport,
+  result,
+  t,
+  timezone,
+}: {
+  allowContentRevisions?: boolean;
+  canCancelUpload: boolean;
+  onCancelUpload: () => void;
+  onRefreshStatus: () => void;
+  simple?: boolean;
+  busy: boolean;
+  connectors: Connector[];
+  error: string | null;
+  locale: string;
+  onRegisterQuery?: () => void;
+  onSubmit: (form: FormData) => void;
+  queries: QuerySummary[];
+  readyForImport: boolean;
+  result: ImportItem | null;
+  t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
+  timezone: string;
+}) {
+  const [evidenceClass, setEvidenceClass] = useState<"operator_attested" | "unavailable">(
+    !simple && queries.length ? "operator_attested" : "unavailable",
+  );
+  const [fileTimezone, setFileTimezone] = useState(
+    isIanaTimezone(timezone) ? timezone : DEFAULT_WORKSPACE_TIMEZONE,
+  );
+  const selected = queries[0] ?? null;
+  const defaults = selected?.default_period;
+  const progressPercent =
+    result?.failure?.code === "content_already_accepted" ? null : result?.progress.percent;
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        onSubmit(new FormData(event.currentTarget));
+      }}
+    >
+      <UiStack>
+        <p>{t(simple ? "manualImport.intro" : "drawers.import.bodyV2")}</p>
+        <UiSelectField
+          label={t(simple ? "manualImport.source" : "fields.connector")}
+          defaultValue={selected?.source_key ?? connectors[0]?.source_key}
+          name="source_key"
+          required
+          options={[...connectors.map((source) => ({ value: source.source_key, label: source.name }))]}
+        />
+        {allowContentRevisions ? (
+          <Toggle
+            name="content_revision_mode"
+            value="revise_existing"
+            disabled={busy}
+            label={
+              <>
+                {" "}
+                <span>
+                  <strong>{t("contentRevisions.label")}</strong>
+                  <span>{t("contentRevisions.help")}</span>
+                </span>
+              </>
+            }
+          />
+        ) : null}
+        <UiDisclosure open={!simple} title={t(simple ? "manualImport.optionalQuery" : "queryEvidence.title")}>
+          <UiFieldset title={t("queryEvidence.title")}>
+            <Radios
+              name="query_evidence_class"
+              label={t("queryEvidence.title")}
+              items={[t("queryEvidence.attested"), t("queryEvidence.unavailable")]}
+              values={["operator_attested", "unavailable"]}
+              disabledItems={queries.length ? [] : ["operator_attested"]}
+              value={evidenceClass}
+              change={(v) =>
+                setEvidenceClass(v === "operator_attested" ? "operator_attested" : "unavailable")
+              }
+            />
+            <p>{t("queryEvidence.attestedHelp")}</p>
+            {evidenceClass === "operator_attested" && queries.length ? (
+              <UiSelectField
+                label={t("queryEvidence.registeredQuery")}
+                name="query_ref"
+                required
+                options={[
+                  ...queries.map((query) => ({
+                    value: `${query.source_key}:${query.version}`,
+                    label: t("queryEvidence.queryVersion", { version: query.version }),
+                  })),
+                ]}
+              />
+            ) : null}
+            {onRegisterQuery ? (
+              <UiButton variant="secondary" onClick={onRegisterQuery} type="button">
+                <PencilSimple aria-hidden size={14} />
+                {t("queryEvidence.registerExecuted")}
+              </UiButton>
+            ) : null}
+            <p>{t("queryEvidence.unavailableHelp")}</p>
+            {evidenceClass === "unavailable" ? (
+              <UiSelectField
+                label={t("queryEvidence.reason")}
+                defaultValue={simple ? "source_context_unavailable" : "provider_did_not_embed_query"}
+                name="unavailable_reason"
+                required
+                options={[
+                  { value: "historical_export", label: t("queryEvidence.reasons.historical_export") },
+                  {
+                    value: "provider_did_not_embed_query",
+                    label: t("queryEvidence.reasons.provider_did_not_embed_query"),
+                  },
+                  {
+                    value: "source_context_unavailable",
+                    label: t("queryEvidence.reasons.source_context_unavailable"),
+                  },
+                  { value: "other", label: t("queryEvidence.reasons.other") },
+                ]}
+              />
+            ) : null}
+          </UiFieldset>
+        </UiDisclosure>
+        {!readyForImport ? (
+          <div role="status">
+            <UiStack>
+              <WarningCircle aria-hidden size={17} />
+              <div>
+                <strong>{t("importReadiness.blockedTitle")}</strong>
+                <p>{t("importReadiness.blockedBody")}</p>
+              </div>
+            </UiStack>
+          </div>
+        ) : null}
+        <UiLabeledInput
+          label={t("fields.file")}
+          hint={t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}
+          accept=".csv,text/csv"
+          disabled={!readyForImport}
+          name="file"
+          required
+          type="file"
+        />
+        <UiFormGrid>
+          <UiLabeledInput
+            label={t("fields.captureStart")}
+            defaultValue={defaults?.start ?? ""}
+            name="period_start"
+            required
+            type="date"
+          />
+          <UiLabeledInput
+            label={t("fields.captureEnd")}
+            defaultValue={defaults?.end ?? ""}
+            name="period_end"
+            required
+            type="date"
+          />
+        </UiFormGrid>
+        <WorkspaceTimezoneField
+          ariaLabel={t("fields.fileTimezone")}
+          disabled={busy}
+          hint={t("fields.fileTimezoneHelp")}
+          label={t("fields.fileTimezone")}
+          onChange={setFileTimezone}
+          value={fileTimezone}
+        />
+        {result ? (
+          <div aria-live="polite">
+            <UiStack>
+              <div>
+                <UiTag
+                  tone={statusTone(
+                    result.failure?.code === "content_already_accepted"
+                      ? "not_available"
+                      : result.status === "completed"
+                        ? "good"
+                        : result.status === "failed"
+                          ? "danger"
+                          : "warning",
+                  )}
+                >
+                  {" "}
+                  {t(
+                    result.failure?.code === "content_already_accepted"
+                      ? "history.alreadyImported"
+                      : `importStates.${result.status}`,
+                  )}
+                </UiTag>
+                <span>
+                  {progressPercent == null
+                    ? t("importProgress.records", {
+                        count: formatAdminNumber(result.progress.records_processed, locale),
+                      })
+                    : t("importProgress.percent", {
+                        percent: progressPercent,
+                        count: formatAdminNumber(result.progress.records_processed, locale),
+                      })}
+                </span>
+              </div>
+              <ImportFailureNotice item={result} t={t} />
+              {result.final_counts ? (
+                <UiProperties>
+                  <UiProperty label={t("importCounts.records")}>
+                    {formatAdminNumber(result.final_counts.record_count, locale)}
+                  </UiProperty>
+                  <UiProperty label={t("importCounts.included")}>
+                    {formatAdminNumber(result.final_counts.included_count, locale)}
+                  </UiProperty>
+                  <UiProperty label={t("importCounts.excluded")}>
+                    {formatAdminNumber(result.final_counts.excluded_count, locale)}
+                  </UiProperty>
+                  <UiProperty label={t("importCounts.duplicates")}>
+                    {formatAdminNumber(result.final_counts.duplicate_count, locale)}
+                  </UiProperty>
+                </UiProperties>
+              ) : null}
+              {result.observed ? <span>{observedSummary(result, locale, t)}</span> : null}
+            </UiStack>
+          </div>
+        ) : null}
+        {canCancelUpload ? (
+          <UiButton variant="secondary" onClick={onCancelUpload} type="button">
+            {t("actions.cancelUpload")}
+          </UiButton>
+        ) : result && !isImportTerminal(result) ? (
+          <UiButton variant="secondary" disabled={busy} onClick={onRefreshStatus} type="button">
+            {t(canConfirmImportUpload(result) ? "actions.confirmUpload" : "actions.refreshStatus")}
+          </UiButton>
+        ) : null}
+        {error ? <UiNotice tone="error">{error}</UiNotice> : null}
+        <UiButton variant="primary" disabled={busy||!readyForImport} type="submit">
+          <UploadSimple aria-hidden size={15} />
+          {busy ? t("actions.uploading") : t("actions.importCsv")}
+        </UiButton>
+      </UiStack>
+    </form>
+  );
 }
 
-export function ImportFailureNotice({ item, t, compact = false }: {
+export function ImportFailureNotice({
+  item,
+  t,
+  compact = false,
+}: {
   item: Pick<ImportItem, "failure" | "recovery">;
   t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
   compact?: boolean;
 }) {
   if (!item.failure || item.failure.code === "content_already_accepted") return null;
-  const actionable = ["source_timezone_required", "source_timezone_invalid", "source_timestamp_required",
-    "source_timestamp_invalid", "source_timestamp_ambiguous", "source_timestamp_nonexistent"];
-  const label = item.failure.code.startsWith("content_revision_") ? t("contentRevisions.conflict")
-    : actionable.includes(item.failure.code) ? t(`importFailures.${item.failure.code}`)
-    : t(item.recovery?.recoverable_from_storage ? "history.retryExplanation" : "history.failureExplanation");
-  return compact ? <small>{label}</small> : <p className="workspace-form__error" role="alert">{label}</p>;
+  const actionable = [
+    "source_timezone_required",
+    "source_timezone_invalid",
+    "source_timestamp_required",
+    "source_timestamp_invalid",
+    "source_timestamp_ambiguous",
+    "source_timestamp_nonexistent",
+  ];
+  const label = item.failure.code.startsWith("content_revision_")
+    ? t("contentRevisions.conflict")
+    : actionable.includes(item.failure.code)
+      ? t(`importFailures.${item.failure.code}`)
+      : t(
+          item.recovery?.recoverable_from_storage ? "history.retryExplanation" : "history.failureExplanation",
+        );
+  return compact ? <span>{label}</span> : <UiNotice tone="error">{label}</UiNotice>;
 }
 
-function AcquisitionSkeleton({compact=false}:{compact?:boolean}){
-  return <div aria-hidden className={`admin-acquisition-skeleton${compact?" admin-acquisition-skeleton--compact":""}`}>{Array.from({length:compact?3:4},(_,index)=><div key={index}><span/><i/><b/></div>)}</div>;
+function AcquisitionSkeleton({ compact = false }: { compact?: boolean }) {
+  const t = useTranslations("AdminWorkspace");
+  return <UiSkeleton label={t("data.corpusReadiness.loading")} lines={compact ? 3 : 4} />;
 }
 
 function buildSlotViews(slots: PlanSlot[], currentSlots: PlanSlot[] = []): SlotView[] {

@@ -146,7 +146,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(copy.disabled));
     assert.ok(html.includes(copy.freeQuote));
     assert.match(html, /0\.0047/u);
-    assert.match(html, /class="admin-button admin-button--primary"[^>]*disabled/u);
+    assert.match(html, /<button\b(?=[^>]*\bui-button--primary\b)[^>]*\sdisabled=/u);
     assert.ok(html.includes(copy.actions.quote));
     assert.ok(!html.includes(copy.complete));
     assert.doesNotMatch(html, /<form|<progress/u);
@@ -156,7 +156,8 @@ for (const locale of ["es-MX", "en-US"]) {
     const html = render(status, cacheQuote);
     assert.ok(html.includes(copy.cacheOnly));
     assert.ok(!html.includes(copy.disabled));
-    assert.doesNotMatch(html, /class="admin-button admin-button--primary"[^>]*disabled/u);
+    assert.match(html, /ui-button--primary/u);
+    assert.doesNotMatch(html, /<button\b(?=[^>]*\bui-button--primary\b)[^>]*\sdisabled=/u);
     assert.doesNotMatch(html, /<progress/u);
   });
 
@@ -166,7 +167,8 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.equal(embeddingQuoteCanExecute(costly,unrestrictedStatus,request.body.preparation_run_id,""),true);
     const html=render(unrestrictedStatus,costly);
     assert.ok(html.includes(formatEmbeddingMicroUsd("33232724",locale)));
-    assert.doesNotMatch(html,/class="admin-button admin-button--primary"[^>]*disabled/u);
+    assert.match(html, /ui-button--primary/u);
+    assert.doesNotMatch(html,/<button\b(?=[^>]*\bui-button--primary\b)[^>]*\sdisabled=/u);
     assert.ok(!html.includes(copy.quoteExceedsLimit.replace("{amount}",formatEmbeddingMicroUsd("5000000",locale))));
   });
   test(`${locale}: a quote above the server limit explains the blocked action`, () => {
@@ -174,7 +176,7 @@ for (const locale of ["es-MX", "en-US"]) {
     const html = render(status, costly);
     assert.ok(html.includes(copy.quoteExceedsLimit.replace("{amount}", formatEmbeddingMicroUsd("5000000", locale))));
     assert.ok(!html.includes(copy.errors.cap), "An impossible estimate is not an input-format mistake.");
-    assert.match(html, /class="admin-button admin-button--primary"[^>]*disabled/u);
+    assert.match(html, /<button\b(?=[^>]*\bui-button--primary\b)[^>]*\sdisabled=/u);
   });
 
   test(`${locale}: progress uses complete mentions and preserves partial chunks without claiming analysis`, () => {
@@ -192,7 +194,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(copy.unknown));
     assert.match(html, /0\.0017/u);
     assert.ok(!html.includes(copy.actions.quote));
-    assert.doesNotMatch(html, /admin-button--primary/u);
+    assert.doesNotMatch(html, /ui-button--primary/u);
   });
 
   test(`${locale}: resuming preserves the original cap without offering an editable extra budget`, () => {
