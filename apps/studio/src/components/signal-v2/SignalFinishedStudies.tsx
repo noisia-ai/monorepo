@@ -41,8 +41,10 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
     const controller = new AbortController();
     void fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
       // Without the listening feature there are no studies to list, and that is not a failure.
+      if (controller.signal.aborted) return;
       if (!response.ok) { setFailed(response.status !== 404); setStudies([]); return; }
-      setStudies(signalFinishedStudiesV1((await response.json() as { studies: Study[] }).studies));
+      const result = await response.json() as { studies: Study[] };
+      if (!controller.signal.aborted) setStudies(signalFinishedStudiesV1(result.studies));
     }).catch(() => { if (!controller.signal.aborted) { setFailed(true); setStudies([]); } });
     return () => controller.abort();
   }, [endpoint]);
@@ -51,7 +53,7 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
     const controller = new AbortController();
     void fetch(`${endpoint}/${encodeURIComponent(open)}`, { cache: "no-store", signal: controller.signal }).then(async response => {
       const study = response.ok ? (await response.json() as { studies: Study[] }).studies[0] ?? null : null;
-      setDetail({ id: open, study, failed: !study?.output });
+      if (!controller.signal.aborted) setDetail({ id: open, study, failed: !study?.output });
     }).catch(() => { if (!controller.signal.aborted) setDetail({ id: open, study: null, failed: true }); });
     return () => controller.abort();
   }, [endpoint, open]);
@@ -87,7 +89,7 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
     panel={selected ? <UiPanel key={selected.id} title={selected.name} onBack={() => setOpen(null)}>{content}</UiPanel> : null}>
     <UiSheet label={t("title")}>
       <UiSection>
-        {studies === null ? <UiSkeleton label={t("loading")} />
+        {studies === null ? <UiSkeleton label={t("loading")} lines={30} />
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
           : !studies.length ? <UiEmpty>{t("empty")}</UiEmpty>
           : <UiList label={t("title")} items={studies.map(study => ({

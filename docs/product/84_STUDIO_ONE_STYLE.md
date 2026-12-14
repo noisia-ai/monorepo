@@ -316,3 +316,7 @@ Usar `UiDisclosure` para trazabilidad opcional, dentro de la hoja de detalle. La
 ### Índices con destino
 
 Cuando cada fila abre su propia página, usar `UiList` con `href`. La fila completa es el enlace, sin precarga. La identidad va en `title`, la fecha y revisión en `description` y el estado en `trailing`. Reservar `onToggle` para abrir selección y panel dentro de la misma vista. En `Radios` se puede proporcionar `values` para persistir claves independientes del idioma.
+
+### Estudios y evidencia
+
+Los estudios terminados se leen en `UiIndex` dentro de `UiPage`. En escritorio, `useUiIndexSelection` resuelve la primera fila válida antes de pintar para que los nombres se midan una sola vez al lado del detalle. En móvil se entra por selección y se regresa con Atrás. El equipo conserva periodo, actualización e indicadores con base común. La evidencia por grupo abre la hoja del sistema y agrupa cada texto con su fecha y origen en `UiQuote`.

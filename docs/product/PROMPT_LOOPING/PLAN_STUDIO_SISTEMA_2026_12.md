@@ -53,3 +53,7 @@ El selector de tema necesita claves estables incluso cuando cambia el nombre vis
 ### Encargos y detalle
 
 Al leer el índice con descripciones largas, el nombre quedaba en segundo plano. Usar la lista con enlace de fila. El detalle agrupa preguntas por su sección y conserva el estado local durante el refresco. Los selectores de idioma, radios y casillas separan valores y etiquetas. Verificar estado archivado y fallo de la cotización sin llamar al proveedor. En pruebas de DOM simulado se acciona el control de formulario de Base UI y en Playwright la parte visible.
+
+### Entregables
+
+En la lista con selección automática el paso de una columna a dos partía títulos largos y desplazaba filas. Resolver la selección antes de pintar bajó el CLS de escritorio de 0,109 a 0,00009. Verificar perfiles separados y la respuesta conjunta de página y evidencia al cambiar periodo. El contrato de la lectura de Monitoreo no sirve de sustituto para esa respuesta.

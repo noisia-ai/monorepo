@@ -4,6 +4,8 @@ import { setSignalMentionAttributeParamsV1 } from "./signal-mention-attribute-ch
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { SignalWorkspaceTopicsOverviewV1 } from "@noisia/query-engine";
+import {UiButton} from "../ui/UiButton";
+import {UiChipRow} from "../ui/UiTag";
 import { SignalEvidenceDrawer } from "./SignalEvidenceDrawer";
 import { signalConsumerMessageKeyV1, signalIndicatorsOfPositionV1 } from "./signal-position-wording";
 
@@ -68,11 +70,10 @@ export function SignalConsumerEvidence({ data, loading, workspaceTimezone, onOpe
   const close = () => { request.current?.abort(); sequence.current++; setChoice(null); setReading(false); };
   const ofPosition = signalIndicatorsOfPositionV1(data.consumer_indicators);
   return <>
-    <div className="signal-v2-tn__detail-actions">{(["trigger", "barrier"] as const).map(selected => <button
-      className="signal-v2-tn__button" type="button" key={selected}
+    <UiChipRow>{(["trigger", "barrier"] as const).map(selected => <UiButton type="button" key={selected}
       disabled={loading || !data.is_current || data.consumer_indicators![selected] === 0}
-      onClick={() => { setChoice(selected); setPage(null); void read(selected); }}>{t(signalConsumerMessageKeyV1(`${selected}Examples`, ofPosition))}</button>)}</div>
-    {choice ? <SignalEvidenceDrawer ariaLabel={t(signalConsumerMessageKeyV1(`${choice}Examples`, ofPosition))} closeLabel={t("close")}
+      onClick={() => { setChoice(selected); setPage(null); void read(selected); }}>{t(signalConsumerMessageKeyV1(`${selected}Examples`, ofPosition))}</UiButton>)}</UiChipRow>
+    {choice ? <SignalEvidenceDrawer asSheet ariaLabel={t(signalConsumerMessageKeyV1(`${choice}Examples`, ofPosition))} closeLabel={t("close")}
       eyebrow={t(signalConsumerMessageKeyV1("title", ofPosition))} title={t(signalConsumerMessageKeyV1(choice, ofPosition))} intro={t("consumers.lexiconScope")}
       records={(page?.items ?? []).map(item => ({ id: item.mention_id, body: item.text,
         occurredAt: item.occurred_at, platform: item.platform, originalUrl: item.url }))}

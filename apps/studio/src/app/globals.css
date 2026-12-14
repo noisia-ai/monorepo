@@ -21190,5 +21190,3 @@ fieldset.topics-manager__form { margin: 0; padding: 0; border: 0; min-width: 0; 
 .signal-v2-tn__original { margin-top: 14px; padding-top: 12px; border-top: 1px solid #ebebeb; color: #626262; }
 .signal-v2-tn__original > small, .signal-v2-tn__original > strong { display: block; margin-bottom: 5px; }
 .signal-v2-tn__original > strong { font-size: 13px; }
-.signal-v2-tn__consumers { margin-bottom: 16px; }
-.signal-v2-tn__consumers .signal-v2-tn__term-metrics { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
