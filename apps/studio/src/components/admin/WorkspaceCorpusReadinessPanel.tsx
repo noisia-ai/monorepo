@@ -108,6 +108,8 @@ export function WorkspaceCorpusReadinessPanel({
                 <UiTag tone={data.state === "needs_attention" ? "warning" : "neutral"}>
                   {t(`states.${data.state}`)}
                 </UiTag>
+              ) : loading ? (
+                <UiTag><span aria-hidden="true">{t("loading")}</span></UiTag>
               ) : null}
               <UiButton disabled={loading} onClick={() => void refresh()} type="button">
                 {t(error ? "retry" : "refresh")}
@@ -137,9 +139,9 @@ export function WorkspaceCorpusReadinessPanel({
             </UiMetrics>
           ) : null}
           {loading && !data ? (
-            <UiStack>
+            <UiStack gap={showProcessingControls ? 5 : 3}>
               <p>{t("countsHelp")}</p>
-              <UiSkeleton label={t("loading")} lines={showProcessingControls ? 8 : 1} />
+              <UiSkeleton label={t("loading")} lines={showProcessingControls ? 7 : 1} />
             </UiStack>
           ) : null}
           {error ? (
