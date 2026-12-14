@@ -1,8 +1,11 @@
+import { cache } from "react";
 import { redirect } from "next/navigation";
 
 import { canAccessPortal, canAccessStudio } from "@/lib/auth/roles";
 import { loginPath, sessionRefreshPath } from "@/lib/auth/redirects";
-import { hasActiveAppAccess, resolveAuthenticatedAppSession } from "@/lib/auth/session";
+import { hasActiveAppAccess, resolveAuthenticatedAppSession as resolveSession } from "@/lib/auth/session";
+
+const resolveAuthenticatedAppSession = cache(resolveSession);
 
 export async function requireStudioUser(next: string) {
   const { lifecycle, session } = await resolveAuthenticatedAppSession();

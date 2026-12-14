@@ -170,6 +170,7 @@ export function workspaceTopicsInterpretationCoverageV1(value: unknown): SignalW
 }
 async function transaction<T>(database: Database, work: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await database.connect();
+  let discard = false;
   try {
     // The population joins have highly skewed workspace estimates. The default
     // nested-loop/JIT plan took 21-40s for Alexa+ Topics, detail and evidence;
@@ -178,8 +179,10 @@ async function transaction<T>(database: Database, work: (client: PoolClient) => 
       SET LOCAL TIME ZONE 'UTC'; SET LOCAL search_path=public,extensions,pg_temp;
       SET LOCAL enable_nestloop=off; SET LOCAL jit=off`);
     const value = await work(client); await client.query("COMMIT"); return value;
-  } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
-  finally { client.release(); }
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { discard = true; }
+    throw error;
+  } finally { client.release(discard); }
 }
 function consolidatedContext(snapshot: SignalTopicConsolidationServingSnapshotV1, filters: Context["filters"]): Context {
   const topics = snapshot.catalog.map(item => ({ ...signalTopicDefinitionSchemaV1.parse({ term_key: item.term_key,
@@ -635,7 +638,7 @@ const populationScope = (ctx: Pick<Context, "filters">): PopulationScope => ({ s
 // Population readers can share narrow mention metadata across provenance and
 // canonical eligibility. Complete text is fetched for search or the bounded page.
 const populationSql = (imported = false, definedInterest = false, consolidated = false, membership = false, facetEnabled = false,
-  checkedProjectionSource?: boolean, massLabeling = false, scope: SignalConversationSegmentV1 | PopulationScope = "all", includeMemberships = true, massOverview = false, compactProvenance = false, monitoring = false) => `WITH source_generation AS MATERIALIZED (
+  checkedProjectionSource?: boolean, massLabeling = false, scope: SignalConversationSegmentV1 | PopulationScope = "all", includeMemberships = true, massOverview = false, compactProvenance = false, monitoring = false, importFacts = false) => `WITH source_generation AS MATERIALIZED (
   SELECT generation.id,generation.workspace_id,generation.preparation_run_id,generation.input_snapshot
     FROM signal_classification_generations generation WHERE generation.id=$2::uuid
     AND generation.workspace_id=$1::uuid AND ${checkedProjectionSource === undefined
@@ -691,9 +694,13 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
   ${massLabeling || compactProvenance ? `LEFT JOIN authorized_imports rights ON rights.id=batch.id AND rights.data_source_id=batch.data_source_id
   GROUP BY origin.canonical_mention_id` : ""}
 ), ${massLabeling && includeMemberships ? massMembershipsSql : ""}all_roots AS MATERIALIZED (
-  ${imported ? `SELECT mention.id root_id,${massLabeling ? `CASE WHEN mass_outcome.status='labeled' THEN
+  ${importFacts ? `SELECT root_id,published_at,metrics,evidence,NULL::text resolution_state,NULL::boolean has_unresolved_topics
+    ${compactProvenance ? ",lang,platform,text_valid,population_hash" : ""}
+    FROM public.signal_import_root_facts WHERE workspace_id=$1::uuid`
+    : imported ? `SELECT mention.id root_id,${massLabeling ? `CASE WHEN mass_outcome.status='labeled' THEN
       ${includeMemberships ? "CASE WHEN mass_concept.root_id IS NOT NULL THEN 'resolved' ELSE 'abstained' END" : "'abstained'"} ELSE 'error' END` : "NULL::text"} resolution_state,
     mention.published_at,NULL::boolean has_unresolved_topics,
+    ${compactProvenance && !massLabeling ? "mention.language,mention.platform,mention.resolved_platform,mention.text_clean_sha256," : ""}
     ${massLabeling ? `segment.conversation_segment,attributes.country attribute_country,COALESCE(attributes.category_focus,'undetermined') category_focus,
     ${signalMentionNamesCategoryJoinSqlV1({ workspace: "$1::uuid", root: "mention.id" }).names} names_category,` : ""}
     ${massOverview ? `CASE WHEN mass_outcome.status='labeled' THEN
@@ -727,11 +734,11 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
   JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=$1::uuid
   LEFT JOIN root_rights rights ON rights.root_id=item.root_id
   WHERE item.workspace_id=$1::uuid AND item.snapshot_id=$2::uuid`}
-), period_all_roots AS ${massOverview ? "NOT " : ""}MATERIALIZED (
+), period_all_roots AS ${massOverview || imported && !massLabeling ? "NOT " : ""}MATERIALIZED (
   SELECT * FROM all_roots WHERE ($3::date IS NULL OR published_at>=($3::date::timestamp AT TIME ZONE $5::text))
     AND ($4::date IS NULL OR published_at<(($4::date+1)::timestamp AT TIME ZONE $5::text))${imported && massLabeling && attributesOf(scope) ? `
     AND ${attributesOf(scope)}` : ""}
-), period_roots AS ${massOverview ? "NOT " : ""}MATERIALIZED (
+), period_roots AS ${massOverview || imported && !massLabeling ? "NOT " : ""}MATERIALIZED (
   SELECT * FROM period_all_roots ${massLabeling && segmentOf(scope) !== "all" ? `WHERE conversation_segment='${segmentOf(scope)}'` : ""}
 ), visible_terms AS MATERIALIZED (
   SELECT * FROM jsonb_to_recordset($6::jsonb) term(term_key text,definition_digest text,definition_revision int,visible boolean${membership ? ",membership_concept boolean" : ""}${definedInterest ? ",interest_generation_id uuid,interest_taxonomy_term_id uuid" : ""})
@@ -949,6 +956,16 @@ export const SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1 = (() => {
 async function rightsDigest(client: PoolClient, args: Args, _ctx: Context): Promise<string> {
   return (await client.query<{digest:string}>(SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1, [args.workspace_id])).rows[0]!.digest;
 }
+// Only a plain import may use these rows. Recheck the same effective license,
+// retention and provenance digest inside the reader's repeatable-read snapshot.
+async function currentImportFacts(client: PoolClient, workspace: string, ctx: Partial<Context>) {
+  if (!ctx.imported || ctx.mass_labeling || ctx.generation || ctx.concept_membership ||
+      ctx.defined_interests?.length || ctx.consolidated) return false;
+  const result = await client.query(`SELECT 1 FROM public.signal_registry_facets
+    WHERE workspace_id=$1::uuid AND built_revision=revision
+      AND rights_digest=(${SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1})`, [workspace]);
+  return result.rows.length === 1;
+}
 async function massEvidenceScope(client: PoolClient, args: Args, ctx: Context) {
   return {scope_digest:massScopeDigest(args,ctx,await rightsDigest(client,args,ctx))};
 }
@@ -968,7 +985,7 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
   const consumer = signalConsumerAnswerSqlV1(ctx, "eligible");
   // The mass overview reuses each root's complete provenance path and paid result
   // instead of joining the same rights, facet and concept evidence again.
-  const summary = (await client.query<Aggregate>(`${populationSql(Boolean(ctx.imported),Boolean(ctx.defined_interests?.length),ctx.consolidated,ctx.concept_membership,ctx.facet_enabled,checkedProjectionSource(ctx),Boolean(ctx.mass_labeling),populationScope(ctx),true,Boolean(ctx.mass_labeling),false,monitoring)}${monitoring ? nativeMonitoringCtesV1 : ""}
+  const summary = (await client.query<Aggregate>(`${populationSql(Boolean(ctx.imported),Boolean(ctx.defined_interests?.length),ctx.consolidated,ctx.concept_membership,ctx.facet_enabled,checkedProjectionSource(ctx),Boolean(ctx.mass_labeling),populationScope(ctx),true,Boolean(ctx.mass_labeling),false,monitoring,await currentImportFacts(client,args.workspace_id,ctx))}${monitoring ? nativeMonitoringCtesV1 : ""}
     SELECT ${monitoring ? `${nativeMonitoringAggregateV1} monitoring,` : ""}count(*) FILTER(WHERE root.metrics AND root.evidence)::int evidence_visible_total,
       count(*) FILTER(WHERE root.metrics)::int denominator,count(*) FILTER(WHERE root.metrics${ctx.mass_labeling ? " AND root.resolution_state<>'error'" : ""})::int processed,
       count(*) FILTER(WHERE root.metrics AND root.visible)::int assigned_unique,
@@ -1790,19 +1807,40 @@ function mentionsRequest(args: SignalWorkspaceMentionsArgsV1) {
  * exact digest constraint installed in SQL0167–0169; no prepared artifact exists.
  * Text rights are checked before searching or returning canonical content.
  * Only root metadata is materialized; complete document bodies stay in Postgres. */
-const mentionsPopulationSql = (imported = false,facetEnabled = false,search = false,segment: SignalConversationSegmentV1 = "all",massLabeling=false,attributes: { map_id: string; condition: string } | null = null, author = false, topic = "") => `${populationSql(imported,false,false,false,facetEnabled,undefined,massLabeling,segment,false,false,true)}, mention_roots AS MATERIALIZED (
-  SELECT checked.*,hashtextextended(ROW(checked.root_id,checked.metrics,checked.evidence,
+const mentionRootsSql = (imported = false, facetEnabled = false, segment: SignalConversationSegmentV1 = "all",
+  massLabeling = false, importFacts = false) => `${populationSql(imported,false,false,false,facetEnabled,undefined,massLabeling,segment,false,false,true,false,importFacts)}, mention_roots AS MATERIALIZED (
+  ${importFacts ? "SELECT * FROM period_roots" : `  SELECT checked.*,hashtextextended(ROW(checked.root_id,checked.metrics,checked.evidence,
     checked.text_valid,checked.text_digest,checked.lang,extract(epoch FROM checked.published_at),checked.platform)::text,0::bigint) population_hash
   FROM (
-    SELECT root.*,trim(mention.language::text) lang,COALESCE(mention.resolved_platform,mention.platform) platform,mention.text_clean_sha256 text_digest,
-      CASE WHEN root.evidence THEN ${imported && !massLabeling ? "mention.text_clean_sha256 IS NOT NULL" : "COALESCE(prepared.asset_sha256=mention.text_clean_sha256,false)"} ELSE false END text_valid
+    ${imported && !massLabeling ? `SELECT mention.root_id,mention.metrics,mention.evidence,mention.published_at,mention.resolution_state,
+      mention.has_unresolved_topics,trim(mention.language::text) lang,COALESCE(mention.resolved_platform,mention.platform) platform,
+      mention.text_clean_sha256 text_digest,
+      CASE WHEN mention.evidence THEN mention.text_clean_sha256 IS NOT NULL ELSE false END text_valid
+    FROM period_roots mention` : `SELECT root.*,trim(mention.language::text) lang,COALESCE(mention.resolved_platform,mention.platform) platform,mention.text_clean_sha256 text_digest,
+      CASE WHEN root.evidence THEN COALESCE(prepared.asset_sha256=mention.text_clean_sha256,false) ELSE false END text_valid
     FROM period_roots root JOIN mass_mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid
-    ${imported && !massLabeling ? "" : `JOIN ${massLabeling ? "signal_mass_labeling_maps" : "source_generation"} generation ON ${massLabeling ? "generation.id=$2::uuid AND generation.workspace_id=$1::uuid" : "true"}
+    JOIN ${massLabeling ? "signal_mass_labeling_maps" : "source_generation"} generation ON ${massLabeling ? "generation.id=$2::uuid AND generation.workspace_id=$1::uuid" : "true"}
     LEFT JOIN signal_corpus_preparation_items prepared ON prepared.workspace_id=$1::uuid
       AND prepared.run_id=generation.preparation_run_id AND prepared.root_id=root.root_id`}
   ) checked
-), visible_mentions AS MATERIALIZED (
-  SELECT root.* FROM mention_roots root WHERE root.metrics AND root.evidence AND root.text_valid
+`}
+)`;
+
+export async function rebuildPlainImportFacts(client: Pick<PoolClient, "query">, workspace: string) {
+  await client.query("DELETE FROM public.signal_import_root_facts WHERE workspace_id=$1", [workspace]);
+  const active = await client.query(`SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 LIMIT 1`, [workspace]);
+  if (active.rows.length) return null;
+  await client.query(`${mentionRootsSql(true)}
+    INSERT INTO public.signal_import_root_facts
+      (workspace_id,root_id,published_at,lang,platform,metrics,evidence,text_valid,population_hash)
+    SELECT $1,root_id,published_at,lang,platform,metrics,evidence,text_valid,population_hash FROM mention_roots`,
+    [workspace,null,null,null,"UTC","[]"]);
+  return (await client.query<{digest:string}>(SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1,[workspace])).rows[0]!.digest;
+}
+
+const mentionsPopulationSql = (imported = false,facetEnabled = false,search = false,segment: SignalConversationSegmentV1 = "all",massLabeling=false,attributes: { map_id: string; condition: string } | null = null, author = false, topic = "", importFacts = false) => `${mentionRootsSql(imported,facetEnabled,segment,massLabeling,importFacts)}, visible_mentions AS MATERIALIZED (
+  SELECT root.root_id,root.published_at,root.lang,root.platform,root.resolution_state,root.has_unresolved_topics
+  FROM mention_roots root WHERE root.metrics AND root.evidence AND root.text_valid
 ), ${topic ? `selected_members AS MATERIALIZED (${topic}),` : ""} filtered_mentions AS MATERIALIZED (
   SELECT root.* FROM visible_mentions root ${topic ? "JOIN selected_members member ON member.root_id=root.root_id" : ""} ${search || author ? "JOIN mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid" : ""}
   ${attributes ? `LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id='${attributes.map_id}'::uuid AND kept.root_id=root.root_id` : ""}
@@ -1819,12 +1857,12 @@ const mentionsPopulationSql = (imported = false,facetEnabled = false,search = fa
  * Exported so the statement is tested as it is sent.
  */
 function mentionsPopulationForCut(flags: { imported: boolean; facet_enabled: boolean; search: boolean; segment: SignalConversationSegmentV1;
-  mass_labeling: boolean }, map_id: string | null, filters: AttributeFilters & {author?:string}, topic = "") {
+  mass_labeling: boolean }, map_id: string | null, filters: AttributeFilters & {author?:string}, topic = "", importFacts = false) {
   const condition = map_id ? signalMentionKeptConditionSqlV1({ country: "kept.country", category_focus: "COALESCE(kept.category_focus,'undetermined')",
     names_category: signalMentionNamesCategorySqlV1({ workspace: "$1::uuid", root: "root.root_id" }) }, filters) : null;
   if (map_id && !mentionUuid.test(map_id)) throw new Error("mention_attribute_map_invalid");
   return mentionsPopulationSql(flags.imported, flags.facet_enabled, flags.search, flags.segment, flags.mass_labeling,
-    map_id && condition ? { map_id: map_id.toLowerCase(), condition } : null, Boolean(filters.author), topic);
+    map_id && condition ? { map_id: map_id.toLowerCase(), condition } : null, Boolean(filters.author), topic, importFacts);
 }
 export function signalMentionsPopulationSqlV1(flags: Parameters<typeof mentionsPopulationForCut>[0], map_id: string | null, filters: AttributeFilters) {
   return mentionsPopulationForCut(flags, map_id, filters);
@@ -1903,7 +1941,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
     }
     if (args.topic && !topicSql) return fail("workspace_mentions_topic_unavailable", 404);
     const population = mentionsPopulationForCut({ imported: Boolean(ctx.imported), facet_enabled: facetEnabled, search: Boolean(request.filters.search_query),
-      segment: request.filters.conversation_segment, mass_labeling: Boolean(ctx.mass_labeling) }, attributeMapId, request.filters, topicSql);
+      segment: request.filters.conversation_segment, mass_labeling: Boolean(ctx.mass_labeling) }, attributeMapId, request.filters, topicSql, !attributeMapId && await currentImportFacts(client,args.workspace_id,ctx));
     const keptRow = attributeMapId ? `LEFT JOIN signal_mass_labeling_root_attributes kept_row ON kept_row.map_id='${attributeMapId.toLowerCase()}'::uuid AND kept_row.root_id=root.root_id` : "";
     const result = await client.query<MentionsSummary & { item: SignalWorkspaceMentionV1 | null; focus_only: boolean | null }>(`${population},
       summary AS MATERIALIZED (

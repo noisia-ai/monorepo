@@ -6,7 +6,13 @@ import pg from "pg";
 
 process.env.DATABASE_URL ??= "postgres://unit:test@localhost:5432/noisia_test";
 
-const { resolveDatabaseSsl, createStudioPool, pool: studioPool } = await import("./db");
+const { studioPoolSize, resolveDatabaseSsl, createStudioPool, pool: studioPool } = await import("./db");
+
+test("the process connection budget is bounded even with a replica override", () => {
+  assert.equal(studioPoolSize(), 32);
+  assert.equal(studioPoolSize("5"), 5);
+  for (const value of ["0", "33", "-1", "2.5", "invalid"]) assert.throws(() => studioPoolSize(value));
+});
 
 test("database SSL can be disabled for local smoke databases", () => {
   assert.equal(resolveDatabaseSsl("false"), false);
@@ -25,7 +31,7 @@ test("production module evaluations share one bounded Studio pool", () => {
     const second = await import(${JSON.stringify(second)});
     try {
       assert.equal(first.pool === second.pool, true, 'separate production module evaluations must reuse one pool');
-      assert.equal(first.pool.options.max, 3);
+      assert.equal(first.pool.options.max, 32);
       assert.equal(first.pool.options.connectionTimeoutMillis, 10000);
       assert.equal(first.pool.options.idleTimeoutMillis, 10000);
       assert.equal(first.pool.options.query_timeout, undefined);
@@ -38,7 +44,7 @@ test("production module evaluations share one bounded Studio pool", () => {
   `;
   const result = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "--eval", script], {
     encoding: "utf8", timeout: 30_000,
-    env: { ...process.env, NODE_ENV: "production", DATABASE_URL: "postgres://fixture:fixture@127.0.0.1:1/noisia_test", DATABASE_SSL: "false" }
+    env: { ...process.env, NOISIA_STUDIO_DB_POOL_MAX:"", NODE_ENV: "production", DATABASE_URL: "postgres://fixture:fixture@127.0.0.1:1/noisia_test", DATABASE_SSL: "false" }
   });
   assert.equal(result.status, 0, result.stderr);
 });
@@ -139,6 +145,7 @@ async function startUnresponsivePostgresPeer() {
     get connections() { return connections; },
     pool: () => createStudioPool({
       ...studioPool.options,
+      max: 3, // Exercise exhaustion with three synthetic sockets.
       connectionString: `postgres://fixture:fixture@127.0.0.1:${address.port}/timeout_test`,
       ssl: false,
       // Exercise production behavior with a shorter deadline, not a minute-long test.

@@ -48,7 +48,7 @@ test("0169 validates before taking the brief NOT NULL metadata lock and removes 
 });
 
 test("native mentions compares the current persisted digest with the immutable preparation manifest", () => {
-  const population = serving.slice(serving.indexOf("const mentionsPopulationSql"), serving.indexOf("type MentionsSummary"));
+  const population = serving.slice(serving.indexOf("const mentionRootsSql"), serving.indexOf("type MentionsSummary"));
   assert.match(population, /prepared\.asset_sha256=mention\.text_clean_sha256/u);
   assert.doesNotMatch(population, /sha256\(convert_to\(mention\.text_clean/u);
   assert.match(population, /prepared\.run_id=generation\.preparation_run_id/u);

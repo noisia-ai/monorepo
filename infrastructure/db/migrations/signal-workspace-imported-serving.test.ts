@@ -26,6 +26,7 @@ function fixture() {
       is_processing: false, ...(state.generated ? { id: id(90), source_engine_execution_id: id(91), source_valid: state.current,
         policy_live: state.current, input_revision: "1", current_revision: "1", finalized_digest: sha(3) } : {}) }] };
     if (sql.includes("HAVING count(*)>0")) return { rows: state.accepted ? [{ receipt_digest: state.receipt, input_revision: "1" }] : [] };
+    if (sql.includes("FROM public.signal_registry_facets")) return { rows: [] };
     if (sql.includes("mention_roots AS MATERIALIZED")) {
       const after = values[8], offset = after ? roots.findIndex(root => root.mention_id === after) + 1 : 0;
       const items = roots.slice(offset, offset + Number(values[11])).slice(0, state.evidence);

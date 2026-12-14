@@ -1,3 +1,4 @@
+import { cache } from "react";
 import {
   SignalBackendContractError,
   canonicalizeSignalTimezone,
@@ -101,10 +102,15 @@ export async function resolveSignalWorkspaceWithStore(
   return publicWorkspace(row);
 }
 
+const byId = cache((user: SignalWorkspaceUser, workspaceId: string) =>
+  resolveSignalWorkspaceWithStore(postgresSignalWorkspaceStore, user, { workspaceId })
+);
+
 export async function resolveSignalWorkspaceForUser(
   user: SignalWorkspaceUser,
   lookup: SignalWorkspaceLookup
 ) {
+  if (lookup.workspaceId && lookup.organizationId === undefined) return byId(user, lookup.workspaceId);
   return resolveSignalWorkspaceWithStore(postgresSignalWorkspaceStore, user, lookup);
 }
 
