@@ -113,7 +113,7 @@ async function SignalV2WorkspaceContent({
       loadSignalStrategicReleasesV1(workspace, session.appUser.userType === "noisia_internal")
     ]);
     return <SignalV2BrandMonitoring key={`${workspace.id}:${activeModule}`} activeModule={activeModule}
-      deferredInitialModule={activeModule} activeStudy={null} brandName={workspace.name}
+      brandRoute={app?.brandSlug} deferredInitialModule={app && activeModule === "topics" ? undefined : activeModule} activeStudy={null} brandName={workspace.name}
       canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={buildEmptySignalBrandMonitoringV1(workspace)}
       initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={null}
       initialTriggersBarriers={null} legacyOutputId={null} manageTopicsHref={manageTopicsHref}

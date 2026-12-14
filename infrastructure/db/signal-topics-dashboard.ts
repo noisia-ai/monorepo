@@ -27,6 +27,7 @@ export type DashboardQuery = {
   author?: string;
   passing?: boolean;
   detail?: string;
+  preview?: string;
   offset?: number;
   sort?: "recent" | "engagement";
 };
@@ -53,6 +54,7 @@ export type TopicExcerpt = {
 };
 export type TopicDashboard = Pair & {
   groups: TopicGroup[];
+  preview?: { topic: TopicRow; mentions: TopicExcerpt[]; more: boolean };
   editable: boolean;
   first: string | null;
   last: string | null;
@@ -146,6 +148,7 @@ type Bucket = {
 };
 type Result =
   | Bucket
+  | { kind: "candidates"; label: string; roots: string[] }
   | {
       kind: "options";
       first: string | null;
@@ -240,6 +243,15 @@ function statement(q: DashboardQuery, cached: boolean) {
    'networks',array_agg(DISTINCT platform),'countries',array_agg(DISTINCT country) FILTER(WHERE country IS NOT NULL AND country<>''),
    'languages',array_agg(DISTINCT lang) FILTER(WHERE lang IS NOT NULL AND lang<>'')) payload,0 AS position FROM visible WHERE $17 IS NULL
  UNION ALL SELECT 'bin',to_jsonb(bins),0 FROM bins
+ ${
+   q.preview && !q.detail
+     ? `UNION ALL SELECT 'candidates',to_jsonb(c),0 FROM (
+   SELECT label,(array_agg(root_id ORDER BY published_at DESC,root_id))[1:11] AS roots
+   FROM filtered CROSS JOIN LATERAL unnest(keys) AS t(label)
+   WHERE current_period AND evidence GROUP BY label
+ ) c`
+     : ""
+ }
  UNION ALL SELECT 'excerpt',to_jsonb(excerpts),position FROM excerpts ORDER BY position`;
 }
 
@@ -333,8 +345,23 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
         q.offset ?? 0,
       ],
     );
+    const candidates = new Map<string, string[]>();
+    const bins: Bucket[] = [];
+    const excerpt = (row: Extract<Result, { kind: "excerpt" }>): TopicExcerpt => ({
+      ...(caps.can_edit_topics ? { editKey: mapHandle(q.workspace_id, "m", row.root_id) } : {}),
+      text: row.text,
+      platform: row.platform,
+      author: row.author,
+      published: row.published,
+      interactions: Number(row.amount),
+      url: safeLink(row.url),
+    });
     for (const record of rows) {
       const row = { ...record.payload, kind: record.kind } as Result;
+      if (row.kind === "candidates") {
+        candidates.set(key(row.label), row.roots);
+        continue;
+      }
       if (row.kind === "options") {
         result.first = row.first;
         result.last = row.last;
@@ -350,17 +377,10 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
           result.more = true;
           continue;
         }
-        result.mentions.push({
-          ...(caps.can_edit_topics ? { editKey: mapHandle(q.workspace_id, "m", row.root_id) } : {}),
-          text: row.text,
-          platform: row.platform,
-          author: row.author,
-          published: row.published,
-          interactions: Number(row.amount),
-          url: safeLink(row.url),
-        });
+        result.mentions.push(excerpt(row));
         continue;
       }
+      if (q.preview && !selected) bins.push(row);
       for (const i of [0, 1] as const) {
         if (!(i ? row.prior : row.now)) continue;
         totals[i].add(row, "total");
@@ -387,6 +407,42 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     }
     const last = (id: string) => (id === "person" ? 2 : id === "loop" ? 1 : 0);
     result.groups = [...groups.values()].sort((a, b) => last(a.key) - last(b.key) || rank(a, b));
+    // Resolve ties with the same catalogue order as the directory. Keep candidate IDs
+    // inside this snapshot, and fetch text only for the single authorized page.
+    if (q.preview && !selected) {
+      const topic =
+        result.groups.flatMap((g) => g.topics).find((t) => t.key === q.preview) ??
+        (result.groups.find((g) => g.key === q.preview) ?? result.groups[0])?.topics[0];
+      if (topic) {
+        const current = accumulator(),
+          previous = accumulator();
+        for (const row of bins) {
+          if (!row.keys.some((raw) => handles.get(raw) === topic.key)) continue;
+          if (row.now) current.add(row, "detail");
+          if (row.prior) previous.add(row, "detail");
+        }
+        const ids = candidates.get(topic.key) ?? [];
+        const page = await client.query<{ payload: Extract<Result, { kind: "excerpt" }> }>(
+          `
+          SELECT jsonb_build_object('root_id',p.root_id,'text',left(item.text,600),
+            'platform',COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web'),
+            'author',m.source_author_label,'published',m.published_at,'amount',${amount},'url',m.url) AS payload
+          FROM unnest($3::uuid[]) WITH ORDINALITY p(root_id,position)
+          JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
+          JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id ORDER BY p.position`,
+          [q.workspace_id, map.base_map_id, ids],
+        );
+        result.preview = {
+          topic: {
+            ...topic,
+            current: current.finish(result.current.mentions),
+            previous: result.previous ? previous.finish(result.previous.mentions) : null,
+          },
+          mentions: page.rows.slice(0, 10).map((r) => excerpt(r.payload)),
+          more: page.rows.length > 10,
+        };
+      }
+    }
     return result;
   });
   // No writes in the authorized snapshot. A failed maintenance hint cannot discard a valid answer.

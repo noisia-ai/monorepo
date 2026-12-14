@@ -668,7 +668,7 @@ export function UiEvidence({
   canMove,
   timezone,
 }: {
-  data: TopicDashboard;
+  data: Pick<TopicDashboard, "mentions" | "editable" | "more">;
   href: string;
   sort: string;
   change: (next: string) => void;

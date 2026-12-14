@@ -137,6 +137,18 @@ export function TopicDashboardPage({
     params = dashboardParams(s);
   const endpoint = "/api/data-os/signal/" + encodeURIComponent(workspaceId) + "/listening/map";
   const [revision, reload] = useState(0);
+  // The entry selection belongs to the overview request. Picking another row
+  // afterwards must not reload the entire overview.
+  const entry = useRef<string | undefined>(undefined);
+  if (query !== null && entry.current === undefined) {
+    const hint = p.get("topico") ?? (!phone ? (p.get("grupo") ?? "first") : "");
+    entry.current = /^(?:first|[tg][a-f0-9]{32}|loop|person|ungrouped)$/u.test(hint)
+      ? hint
+      : phone
+        ? ""
+        : "first";
+  }
+  if (entry.current) params.set("preview", entry.current);
   const overview = useRead(query === null ? null : endpoint + "?" + params, revision),
     data = overview.data;
   const groups = data?.groups ?? [];
@@ -220,6 +232,7 @@ export function TopicDashboardPage({
             {chosen && owner && (
               <Focus
                 key={chosen.key + params + revision}
+                initial={data.preview}
                 topic={chosen}
                 group={owner}
                 groups={groups}
@@ -251,6 +264,7 @@ export function TopicDashboardPage({
 }
 
 function Focus({
+  initial,
   topic,
   group,
   groups,
@@ -263,6 +277,7 @@ function Focus({
   editable,
   onEdit,
 }: {
+  initial?: TopicDashboard["preview"];
   topic: TopicRow;
   group: TopicGroup;
   groups: TopicGroup[];
@@ -284,7 +299,12 @@ function Focus({
   const params = dashboardParams(selection);
   params.set("sort", sort);
   const href = mentionsPath + "?view=all_conversations&mapTopic=" + topic.key + "&" + params;
-  const { data, retry } = useRead(endpoint + "?" + params + "&detail=" + topic.key + "&offset=" + offset, 0);
+  const bundled = !offset && sort === "recent" && initial?.topic.key === topic.key ? initial : undefined;
+  const { data: fetched, retry } = useRead(
+    bundled ? null : endpoint + "?" + params + "&detail=" + topic.key + "&offset=" + offset,
+    0,
+  );
+  const data = bundled ? { ...bundled, editable } : fetched;
   useLayoutEffect(() => {
     if (data && evidenceY.current !== null) {
       main()?.scrollTo({ top: evidenceY.current, behavior: "instant" });
@@ -353,7 +373,7 @@ function Focus({
     </UiActionRow>
   );
   if (data === undefined) return <UiDashboardSkeleton detail />;
-  const detail = data?.groups[0]?.topics[0];
+  const detail = bundled?.topic ?? fetched?.groups[0]?.topics[0];
   if (!data || detail?.key !== topic.key) return <UiReadState error retry={retry} />;
   return (
     <UiReportDetail

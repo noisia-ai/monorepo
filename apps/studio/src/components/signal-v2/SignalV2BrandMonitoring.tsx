@@ -182,6 +182,7 @@ export function SignalV2BrandMonitoring({
   activeStudy,
   brandName,
   canRefreshInsights,
+  brandRoute,
   deferredInitialModule,
   emptyWorkspace = false,
   emptyWorkspaceReason = "source_missing",
@@ -206,6 +207,7 @@ export function SignalV2BrandMonitoring({
   activeStudy: SignalStrategicStudyNavigationItem | null;
   brandName: string;
   canRefreshInsights: boolean;
+  brandRoute?: string;
   deferredInitialModule?: SignalStandardModule;
   emptyWorkspace?: boolean;
   emptyWorkspaceReason?: "source_missing" | "population_unavailable" | "empty_result";
@@ -230,7 +232,7 @@ export function SignalV2BrandMonitoring({
   const locale = useLocale();
   const [data, setData] = useState(initialData);
   const appShell = useContext(SignalAppShellContext);
-  const appBrandSlug = appShell?.brandSlug ?? null;
+  const appBrandSlug = brandRoute ?? appShell?.brandSlug ?? null;
   /** In the single app a client is told apart by the navigation the server built; outside it nothing changes. */
   const teamView = !appShell || appShell.navigation.audience === "team";
   const routes = useMemo(() => (
@@ -1451,7 +1453,7 @@ export function SignalV2BrandMonitoring({
         className={`signal-v2-main${loading ? " signal-v2-main--loading" : ""}${pendingModule ? " signal-v2-main--updating" : ""}`}
         id="signal-v2-content"
       >
-        {currentModule==="topics" && appBrandSlug && !pendingModule ? (
+        {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
           <TopicDashboardPage key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
           <section className="signal-v2-error" role="alert">

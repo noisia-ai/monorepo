@@ -108,7 +108,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal(sorted.more,true);
     const mention = (await raw.query("SELECT id FROM pg_temp.mentions WHERE n=1")).rows[0].id;
     assert.equal(sorted.mentions[0]!.editKey,mapHandle(first.workspace_id,"m",mention));
-    const reader = await readTopicsDashboard({...request,detail,sort:"engagement",actor_user_id:actors.viewer});
+    const reader = await readTopicsDashboard({...request,detail,actor_user_id:actors.viewer});
     assert.equal(reader.editable,false);
     assert.equal(reader.mentions.length,10);
     assert.ok(reader.mentions.every(m => !("editKey" in m)));
@@ -138,6 +138,9 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     for (const [i,input] of checks.entries()) assert.deepEqual(await readTopicsDashboard(input),reference[i]);
     assert.equal(cachedReads,checks.length);
     assert.equal(slowReads,beforeCached);
+    const bundle=await readTopicsDashboard({...request,preview:detail,actor_user_id:actors.viewer});
+    assert.deepEqual(bundle.preview,{topic:reader.groups[0]!.topics[0],mentions:reader.mentions,more:reader.more});
+    assert.doesNotMatch(JSON.stringify(bundle),/root_id|editKey|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-/u);
     await assert.rejects(readTopicsDashboard({...request,actor_user_id:actors.secondAdmin}), /listening_forbidden/);
     await raw.query("UPDATE pg_temp.signal_retention_policies SET retention_mode='until',retain_until=now()+interval '1 minute'");
     assert.equal((await readTopicsDashboard(request)).current.mentions,4001);
@@ -264,6 +267,11 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     const opened=await readTopicsDashboard(selected);
     const done=performance.now();
     console.log("TOPICS_3150000_FACT_MS",(tapped-cold).toFixed(1),(done-tapped).toFixed(1));
+    const combined=await readTopicsDashboard({...large,preview:"first"});
+    console.log("TOPICS_COMBINED_MS",(performance.now()-done).toFixed(1));
+    const firstTopic=served.groups[0]!.topics[0]!;
+    const firstPage=await readTopicsDashboard({...large,detail:firstTopic.key});
+    assert.deepEqual(combined.preview,{topic:firstPage.groups[0]!.topics[0],mentions:firstPage.mentions,more:firstPage.more});
     assert.deepEqual(served,expected);
     assert.deepEqual(opened,example);
     assert.ok(tapped-cold<1000,"90k overview under one second");
