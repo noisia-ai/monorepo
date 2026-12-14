@@ -2584,6 +2584,7 @@
       }
     },
     "states": {
+      "draft": "Borrador",
       "active": "Activo", "allowed": "Permitido", "archived": "Archivado", "blocked": "Bloqueado", "paused": "Pausado", "ready": "Listo",
       "fresh": "Actualizado", "stale": "Desactualizado", "partial": "Parcial", "failed": "Fallido", "pending": "Pendiente", "processing": "Procesando",
       "completed": "Completado", "approved": "Aprobado", "rejected": "Rechazado", "not_available": "No disponible"
@@ -4607,7 +4608,7 @@
     "reports": {
       "eyebrow": "Consumo estratégico", "title": "Reportes", "subtitle": "Ejecuta y promueve revisiones del único reporte T&B del workspace.",
       "actions": { "run": "Ejecutar análisis", "update": "Actualizar reporte", "openCurrent": "Abrir reporte actual" },
-      "states": { "not_available": "No disponible", "needs_review": "Requiere Review", "running": "En ejecución", "queued": "En cola", "pending": "Pendiente", "published": "Publicado", "draft": "Borrador", "approved_by_im": "Aprobado por IM", "approved_by_kam": "Aprobado por KAM", "done": "Completado", "completed": "Completado", "failed": "Fallido", "aborted_preflight": "Detenido en preflight", "dead_letter": "Dispatch fallido" },
+      "states": { "cancel_requested": "Cancelación solicitada", "cancelled": "Cancelada", "rejected": "Rechazado", "not_available": "No disponible", "needs_review": "Requiere Review", "running": "En ejecución", "queued": "En cola", "pending": "Pendiente", "published": "Publicado", "draft": "Borrador", "approved_by_im": "Aprobado por IM", "approved_by_kam": "Aprobado por KAM", "done": "Completado", "completed": "Completado", "failed": "Fallido", "aborted_preflight": "Detenido en preflight", "dead_letter": "Dispatch fallido" },
       "summary": { "current": "Revisión actual", "review": "Corridas en Review", "reviewHint": "Revisiones candidatas esperando decisiones", "population": "Población gobernada", "lastRun": "Última corrida" },
       "authority": {
         "title": "Authority estratégica", "subtitle": "Prepara una población dedicada de análisis desde derechos explícitos; publicar el binding es una acción separada del operador.",

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { createTranslator } from "next-intl";
+import { knownReportState, registryStates, releaseStates, runStates } from "../data/admin-report-states";
 
 const REQUIRED_PATHS = [
   "AdminWorkspace.navigation.items.dashboard",
@@ -42,3 +44,15 @@ test("Admin and client-safe Settings contracts are translated in both locales", 
     }
   }
 });
+
+for (const locale of ["en-US","es-MX"] as const) {
+  test(locale + " renders every registry, release and strategic run state", async () => {
+    const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+    const t = createTranslator({ locale, messages, namespace: "AdminWorkspace", onError(error) { throw error; } });
+    for (const state of registryStates) assert.ok(t(`states.${state}`).trim());
+    for (const state of new Set([...releaseStates,...runStates])) assert.ok(t(`reports.states.${state}`).trim());
+    assert.equal(knownReportState(registryStates, "draft"), "draft");
+    assert.equal(knownReportState(runStates, "cancel_requested"), "cancel_requested");
+    assert.equal(knownReportState(runStates, "unknown_status"), "not_available");
+  });
+}

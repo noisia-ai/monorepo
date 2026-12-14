@@ -1,3 +1,5 @@
+import { knownReportState, registryStates, releaseStates, runStates,
+  type RegistryState, type ReleaseState, type ReportSummaryState, type RunState } from "./admin-report-states";
 import { ADMIN_SOURCE_CAPTURE_SCOPES_SQL, mapAdminSourceCaptureScopes, type AdminSourceImportCaptureScopes, type AdminSourceCaptureScopeRow } from "./admin-source-capture-scopes";
 import { adminDashboardCorpusTotals, adminDashboardReceiptPriority } from "./admin-dashboard-presentation";
 import { pool } from "@/lib/db";
@@ -38,7 +40,7 @@ export type AdminBrandWorkspaceRow = {
   failedSources: number;
   pendingImports: number;
   importsFailed: number;
-  reportState: string;
+  reportState: ReportSummaryState;
   currentReportRevision: number | null;
   reportsNeedingReview: number;
   latestActivityAt: string | null;
@@ -115,11 +117,11 @@ export type AdminWorkspaceImport = {
 export type AdminWorkspaceReport = {
   reportKey: string;
   title: string;
-  status: string;
+  status: RegistryState;
   currentRevision: number | null;
-  currentReleaseStatus: string | null;
+  currentReleaseStatus: ReleaseState | "not_available" | null;
   currentReleasePublishedAt: string | null;
-  latestRunStatus: string | null;
+  latestRunStatus: RunState | null;
   latestRunStep: string | null;
   latestRunAt: string | null;
   latestRunId: string | null;
@@ -416,11 +418,11 @@ export async function getAdminBrandWorkspace(user: AdminUser, brandLookup: strin
     reports: reportRows.rows.map((row) => ({
       reportKey: row.report_key,
       title: row.title,
-      status: row.status,
+      status: knownReportState(registryStates, row.status),
       currentRevision: row.current_revision == null ? null : Number(row.current_revision),
-      currentReleaseStatus: row.current_release_status,
+      currentReleaseStatus: row.current_release_status === null ? null : knownReportState(releaseStates, row.current_release_status),
       currentReleasePublishedAt: iso(row.current_release_published_at),
-      latestRunStatus: row.latest_run_status,
+      latestRunStatus: row.latest_run_status === null ? null : knownReportState(runStates, row.latest_run_status),
       latestRunStep: row.latest_run_step,
       latestRunAt: iso(row.latest_run_at),
       latestRunId: row.latest_run_id,

@@ -2584,6 +2584,7 @@
       }
     },
     "states": {
+      "draft": "Draft",
       "active": "Active", "allowed": "Allowed", "archived": "Archived", "blocked": "Blocked", "paused": "Paused", "ready": "Ready",
       "fresh": "Fresh", "stale": "Out of date", "partial": "Partial", "failed": "Failed", "pending": "Pending", "processing": "Processing",
       "completed": "Completed", "approved": "Approved", "rejected": "Rejected", "not_available": "Not available"
@@ -4607,7 +4608,7 @@
     "reports": {
       "eyebrow": "Strategic consumption", "title": "Reports", "subtitle": "Run and promote revisions of the single T&B report for this workspace.",
       "actions": { "run": "Run analysis", "update": "Update report", "openCurrent": "Open current report" },
-      "states": { "not_available": "Not available", "needs_review": "Needs Review", "running": "Running", "queued": "Queued", "pending": "Pending", "published": "Published", "draft": "Draft", "approved_by_im": "Approved by IM", "approved_by_kam": "Approved by KAM", "done": "Completed", "completed": "Completed", "failed": "Failed", "aborted_preflight": "Stopped at preflight", "dead_letter": "Dispatch failed" },
+      "states": { "cancel_requested": "Cancellation requested", "cancelled": "Cancelled", "rejected": "Rejected", "not_available": "Not available", "needs_review": "Needs Review", "running": "Running", "queued": "Queued", "pending": "Pending", "published": "Published", "draft": "Draft", "approved_by_im": "Approved by IM", "approved_by_kam": "Approved by KAM", "done": "Completed", "completed": "Completed", "failed": "Failed", "aborted_preflight": "Stopped at preflight", "dead_letter": "Dispatch failed" },
       "summary": { "current": "Current revision", "review": "Runs in Review", "reviewHint": "Candidate revisions awaiting decisions", "population": "Governed population", "lastRun": "Latest run" },
       "authority": {
         "title": "Strategic authority", "subtitle": "Prepare a dedicated analysis population from explicit data rights; publishing the binding is a separate operator action.",
