@@ -14,10 +14,13 @@ import { sessionUserNeedsWriteV1 } from "@/lib/auth/session-user-write";
 
 export async function getAuthenticatedAppUser() {
   const { session } = await resolveAuthenticatedAppSession();
-  if (session?.appUser.status !== "active") return null;
-  const role = normalizeRole(session.appUser.primaryRole);
-  if (!role || typeof role !== "string" || getUserType(role) !== session.appUser.userType) return null;
-  return session;
+  return session && hasActiveAppAccess(session.appUser) ? session : null;
+}
+
+export function hasActiveAppAccess(user: { status: string; primaryRole: string; userType: string }) {
+  if (user.status !== "active") return false;
+  const role = normalizeRole(user.primaryRole);
+  return typeof role === "string" && getUserType(role) === user.userType;
 }
 
 export async function resolveAuthenticatedAppSession() {

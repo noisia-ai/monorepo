@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 
 import { canAccessPortal, canAccessStudio } from "@/lib/auth/roles";
 import { loginPath, sessionRefreshPath } from "@/lib/auth/redirects";
-import { resolveAuthenticatedAppSession } from "@/lib/auth/session";
+import { hasActiveAppAccess, resolveAuthenticatedAppSession } from "@/lib/auth/session";
 
 export async function requireStudioUser(next: string) {
   const { lifecycle, session } = await resolveAuthenticatedAppSession();
@@ -18,7 +18,7 @@ export async function requireStudioUser(next: string) {
     redirect(`/unauthorized?reason=suspended`);
   }
 
-  if (!canAccessStudio(session.appUser.primaryRole)) {
+  if (!hasActiveAppAccess(session.appUser) || !canAccessStudio(session.appUser.primaryRole)) {
     redirect(`/unauthorized?next=${encodeURIComponent(next)}`);
   }
 
@@ -39,7 +39,7 @@ export async function requirePortalUser(next = "/portal") {
     redirect(`/unauthorized?reason=suspended`);
   }
 
-  if (!canAccessPortal(session.appUser.primaryRole)) {
+  if (!hasActiveAppAccess(session.appUser) || !canAccessPortal(session.appUser.primaryRole)) {
     redirect(`/unauthorized?next=${encodeURIComponent(next)}`);
   }
 

@@ -122,4 +122,28 @@ test("API handlers reject inactive and inconsistent identities before any busine
   for (const row of [admin, viewer, { ...viewer, primaryRole: "client_admin" }]) {
     assert.equal((await resolve(row)).appUser.id, id);
   }
+
+  const { requireStudioUser, requirePortalUser } = load("./guards");
+  for (const [name, guard] of [["Studio", requireStudioUser], ["Portal", requirePortalUser]] as const) {
+    await t.test(name + " pages enforce active status and role ownership before returning a session", async () => {
+      const unexpectedAccess: string[] = [];
+      const cases = [...invalid, { ...viewer, status: "invited" }, admin, viewer, { ...viewer, primaryRole: "client_admin" }];
+      for (const row of cases) {
+        reads = effects = 0;
+        Object.assign(actor, row);
+        const shouldPass = row === admin || (name === "Portal" && row.userType === "client"
+          && row.status === "active" && ["client_admin", "client_viewer"].includes(row.primaryRole));
+        try {
+          const result = await guard("/protected");
+          if (!shouldPass || result.appUser.id !== id) unexpectedAccess.push([row.primaryRole, row.userType, row.status].join("/"));
+        } catch (error) {
+          const digest = (error as { digest?: string }).digest ?? "";
+          const reason = row.status === "suspended" ? "reason=suspended" : "next=%2Fprotected";
+          if (shouldPass || !digest.includes("/unauthorized?" + reason + ";")) throw error;
+        }
+        assert.deepEqual([reads, effects], [1, 0]);
+      }
+      assert.deepEqual(unexpectedAccess, []);
+    });
+  }
 });
