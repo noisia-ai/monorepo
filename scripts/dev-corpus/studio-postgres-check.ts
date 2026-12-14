@@ -136,6 +136,8 @@ async function main() {
       ),
       elapsed("facets", operators.loadSignalAdminMentionOperatorFacetsV1({ workspaceId: f.workspace })),
     ]);
+    assert.equal(page.records.length, 50);
+    assert.equal(page.total_count, 100_000);
     await operators.loadSignalAdminMentionOperatorSummariesV1({
       workspaceId: f.workspace,
       mentionIds: page.records.map((r) => r.subject_id),
@@ -181,18 +183,18 @@ async function main() {
   };
   let queries = 0,
     queued = 0;
-  let pageQuery: { text: string; values: unknown[] } | undefined;
   pool.on("connect", (client) => {
     const query = client.query;
     client.query = function (...args: unknown[]) {
       queries++;
-      if (typeof args[0] === "string" && args[0].includes("WITH scoped_mentions AS MATERIALIZED") && !pageQuery)
-        pageQuery = { text: args[0], values: args[1] as unknown[] };
       return Reflect.apply(query, client, args);
     } as typeof query;
   });
   pool.on("acquire", () => {
-    queued = Math.max(queued, pool.waitingCount);
+    // pg-pool also uses its pending list for nextTick dispatch to idle sockets.
+    // Count backpressure only once every connection is occupied.
+    if (pool.totalCount === pool.options.max && pool.idleCount === 0)
+      queued = Math.max(queued, pool.waitingCount);
   });
   async function measure(name: string, phase: string, action: () => Promise<unknown>) {
     const start = performance.now();
@@ -214,6 +216,12 @@ async function main() {
     assert.ok(before.some((row) => row.count === 100_000));
     await refreshQueuedTopicFacts(pool, f.workspace);
     assert.deepEqual(await readRegistryFacets(pool, f.workspace), before);
+    const { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL } = await import("../../infrastructure/db/admin-workspace-corpus-summary");
+    const receipt = (await pool.query(ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, [[f.workspace]])).rows[0];
+    const stored = (await pool.query("SELECT receipt FROM signal_registry_facets WHERE workspace_id=$1", [f.workspace])).rows[0].receipt;
+    // The timestamp identifies the observation, not the fact being reconciled.
+    assert.match(stored.observed_at, /^\d{4}-\d{2}-\d{2}T/);
+    assert.deepEqual({...stored, observed_at: receipt.observed_at}, receipt);
     const probe = await pool.connect();
     try {
       await probe.query("BEGIN");
@@ -238,19 +246,6 @@ async function main() {
           name === "registry" ? "start=2026-08-01&end=2026-08-02" : "date_from=2026-08-01&date_to=2026-08-02";
         await measure(name, "filter", () => read[name](new URLSearchParams(range)));
       }
-    }
-    if (pageQuery) {
-      const { withRegistryPage } = await import("../../infrastructure/db/signal-registry-facets");
-      const {text,values}=pageQuery;
-      await withRegistryPage(pool, async client => {
-        const plan = await client.query("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "+text, values);
-        function scan(node: any) {
-          if (node["Actual Total Time"] * node["Actual Loops"] > 60)
-            console.log("STUDIO_PLAN",node["Node Type"],node["Relation Name"],node["Actual Total Time"],node["Actual Rows"],node["Actual Loops"]);
-          node.Plans?.forEach(scan);
-        }
-        scan(plan.rows[0]["QUERY PLAN"][0].Plan);
-      });
     }
     await measure("pool", "parallel", () =>
       Promise.all(Array.from({ length: 20 }, () => brand.loadAppBrandForUser(actor, slug))),

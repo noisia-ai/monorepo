@@ -4,7 +4,7 @@ import { knownReportState, registryStates, releaseStates, runStates,
 import { ADMIN_SOURCE_CAPTURE_SCOPES_SQL, mapAdminSourceCaptureScopes, type AdminSourceImportCaptureScopes, type AdminSourceCaptureScopeRow } from "./admin-source-capture-scopes";
 import { adminDashboardCorpusTotals, adminDashboardReceiptPriority } from "./admin-dashboard-presentation";
 import { pool } from "@/lib/db";
-import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, decodeAdminCorpusRows, loadAdminWorkspaceCorpusSummariesV1, type AdminWorkspaceCorpusSummaryV1 } from "@noisia/db";
+import { withStudioReport, ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, decodeAdminCorpusRows, loadAdminWorkspaceCorpusSummariesV1, type AdminWorkspaceCorpusSummaryV1 } from "@noisia/db";
 
 type AdminUser = {
   id: string;
@@ -372,7 +372,7 @@ type DetailRow = AdminBrandSqlRow & {
 // result across actors or requests, including calls outside React.
 export const getAdminBrandWorkspace = cache(async function getAdminBrandWorkspace(user: AdminUser, brandLookup: string) {
   if (user.userType !== "noisia_internal") return null;
-  const result = await pool.query<DetailRow>(workspaceDetailSql(), [brandLookup, user.id]);
+  const result = await withStudioReport(pool, client => client.query<DetailRow>(workspaceDetailSql(), [brandLookup, user.id]));
   const row = result.rows[0];
   if (!row) return null;
   const summary = mapBrandWorkspaceRow(row);
@@ -935,7 +935,12 @@ function workspaceDetailSql() {
   )
   SELECT header.*,
     CASE WHEN header.brand_status='active' AND header.workspace_status='active'
-      THEN (SELECT row_to_json(receipt) FROM (${receipt}) receipt) END receipt,
+      THEN COALESCE(
+        (SELECT fact.receipt FROM public.signal_registry_facets fact
+         WHERE fact.workspace_id=header.workspace_id::uuid AND fact.revision=fact.built_revision
+           AND fact.receipt->>'timezone'=header.timezone),
+        (SELECT to_jsonb(receipt) FROM (${receipt}) receipt)
+      ) END receipt,
     json_build_object(
       'aliases', COALESCE(cardinality(brand.brand_seed_handles),0),
       'competitors',(SELECT count(*) FROM competitors WHERE brand_id=brand.id AND status='current'),
@@ -951,6 +956,6 @@ function workspaceDetailSql() {
 
 export const getAdminBrandRegistryHeader = cache(async (user: AdminUser, brandLookup: string) => {
   if (user.userType !== "noisia_internal") return null;
-  const result = await pool.query<AdminBrandSqlRow>(adminBrandWorkspacesSql(), [brandLookup]);
+  const result = await withStudioReport(pool, client => client.query<AdminBrandSqlRow>(adminBrandWorkspacesSql(), [brandLookup]));
   return result.rows[0] ? mapBrandWorkspaceRow(result.rows[0]) : null;
 });

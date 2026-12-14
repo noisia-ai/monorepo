@@ -1,4 +1,4 @@
-import { withRegistryPage } from "@noisia/db";
+import { withStudioReport, registryPageKeys } from "@noisia/db";
 import { createHash } from "node:crypto";
 
 import {
@@ -1253,7 +1253,7 @@ export async function loadSignalWorkspaceCanonicalMentionsV1(args: {
       }
     };
   }
-  const plan = buildSignalMentionDrillDownPlanV1({
+  const pageArgs = {
     filter: args.filter,
     workspace_canonical: true,
     workspace_id: args.workspace.id,
@@ -1263,16 +1263,25 @@ export async function loadSignalWorkspaceCanonicalMentionsV1(args: {
     offset: args.offset,
     order_by: args.sort,
     ...(decoded ? { cursor: decoded.sort } : {})
+  } as const;
+  const plan = buildSignalMentionDrillDownPlanV1(pageArgs);
+  return withStudioReport(pool, async queryable => {
+    const read = (selected: typeof plan) => executeSignalMentionDrillDownV1({
+      queryable, plan: selected, metricKey, filtersHash,
+      limit: args.limit, offset: args.offset, sort: args.sort,
+    });
+    // Restrict the optimization to the unsegmented volume predicate. The engine
+    // rechecks the full filter on hydration within the same repeatable snapshot.
+    if (decoded || args.subjectIds || metricKey !== "conversation.volume" ||
+        args.sort && (args.sort.field !== "published" || args.sort.direction !== "desc")) return read(plan);
+    const keys = await registryPageKeys(queryable, plan.predicate,
+      Math.max(1, Math.min(100, Math.floor(args.limit ?? 50))),
+      Math.max(0, Math.min(100_000, Math.floor(args.offset ?? 0))));
+    if (!keys.ids.length) return read(plan);
+    const page = await read(buildSignalMentionDrillDownPlanV1({ ...pageArgs, offset: 0, subject_ids: keys.ids }));
+    if (page.total_count !== keys.ids.length) return read(plan);
+    return { ...page, total_count: keys.total };
   });
-  return withRegistryPage(pool, queryable => executeSignalMentionDrillDownV1({
-    queryable,
-    plan,
-    metricKey,
-    filtersHash,
-    limit: args.limit,
-    offset: args.offset,
-    sort: args.sort
-  }));
 }
 
 export async function loadSignalMentionsModuleShadowV1(args: {

@@ -168,4 +168,4 @@ export * from "./brand-call-transcripts";
 export * from "./brand-client-access";
 export * from "./brand-onboarding-conversations";
 
-export { readRegistryFacets, withRegistryPage } from "./signal-registry-facets";
+export { readRegistryFacets, withStudioReport, registryPageKeys } from "./signal-registry-facets";

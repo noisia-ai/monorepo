@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS public.signal_registry_facets (
   built_revision bigint NOT NULL DEFAULT 0,
   changed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   facets jsonb,
+  receipt jsonb,
   CHECK (built_revision <= revision)
 );
 ALTER TABLE public.signal_registry_facets ENABLE ROW LEVEL SECURITY;
@@ -38,7 +39,7 @@ BEGIN
     END IF;
   END LOOP;
   FOREACH src IN ARRAY ARRAY['mentions','signal_mention_attributions','signal_mention_governance_events',
-                              'signal_mention_import_memberships','import_batches','data_sources'] LOOP
+                              'signal_mention_import_memberships','import_batches','data_sources','signal_acquisition_slots'] LOOP
     EXECUTE format('CREATE OR REPLACE TRIGGER registry_facets_insert AFTER INSERT ON public.%I
       REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.dirty_registry_facets_v1()',src);
     EXECUTE format('CREATE OR REPLACE TRIGGER registry_facets_update AFTER UPDATE ON public.%I

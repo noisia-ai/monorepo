@@ -1,3 +1,4 @@
+import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL } from "./admin-workspace-corpus-summary";
 import type { Pool, PoolClient } from "pg";
 
 type Reader = Pick<PoolClient, "query">;
@@ -117,21 +118,23 @@ export async function refreshRegistryFacets(db: Reader, workspaceId: string) {
   );
   if (!pending.rows.length) return false;
   const values = await liveRegistryFacets(db, workspaceId);
+  const receipt = await db.query(ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, [[workspaceId]]);
+  if (!receipt.rows[0]) return false;
   const saved = await db.query(
-    `UPDATE public.signal_registry_facets SET facets=$3::jsonb,built_revision=revision
+    `UPDATE public.signal_registry_facets SET facets=$3::jsonb,receipt=$4::jsonb,built_revision=revision
     WHERE workspace_id=$1 AND revision=$2 AND built_revision<revision`,
-    [workspaceId, pending.rows[0]!.revision, JSON.stringify(values)],
+    [workspaceId, pending.rows[0]!.revision, JSON.stringify(values), JSON.stringify(receipt.rows[0])],
   );
   return saved.rowCount === 1;
 }
 
 // The operator's canonical page projects several correlated arrays. JIT for
 // those expressions costs more than the work on the 51 rows after LIMIT.
-export async function withRegistryPage<T>(pool: Pool, read: (db: Reader) => Promise<T>) {
+export async function withStudioReport<T>(pool: Pool, read: (db: Reader) => Promise<T>) {
   const client = await pool.connect();
   let discard = false;
   try {
-    await client.query("BEGIN READ ONLY; SET LOCAL jit=off; SET LOCAL statement_timeout='60s'");
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL jit=off; SET LOCAL statement_timeout='60s'");
     const page = await read(client);
     await client.query("COMMIT");
     return page;
@@ -141,4 +144,23 @@ export async function withRegistryPage<T>(pool: Pool, read: (db: Reader) => Prom
   } finally {
     client.release(discard);
   }
+}
+
+// Only the default canonical volume page. The SQL predicate is compiled by
+// the query engine. Wide fields and lateral joins are needed only after LIMIT.
+export async function registryPageKeys(
+  db: Reader,
+  predicate: { sql: string; params: unknown[] },
+  limit: number,
+  offset: number,
+) {
+  const n = predicate.params.length;
+  const { rows } = await db.query<{ id: string; total: number }>(
+    `SELECT m.id, count(*) OVER ()::int AS total
+      FROM mentions m WHERE ${predicate.sql}
+      ORDER BY m.published_at DESC, m.id DESC
+      LIMIT $${n + 1}::int OFFSET $${n + 2}::int`,
+    [...predicate.params, limit + 1, offset],
+  );
+  return { ids: rows.map(row => row.id), total: rows[0]?.total ?? 0 };
 }
