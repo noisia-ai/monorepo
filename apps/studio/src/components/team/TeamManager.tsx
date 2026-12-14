@@ -4,10 +4,23 @@ import { type FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
-import { AdminResourceSection, AdminStatus } from "@/components/admin/AdminWorkspacePrimitives";
-import { WorkspaceSelect, WorkspaceSelectField } from "@/components/admin/WorkspaceSelect";
-import { Icon } from "@/components/ui/Icon";
-import { WorkspaceDrawer } from "@/components/workspace/WorkspaceShell";
+import {
+  UiTabs,
+  UiSheet,
+  UiSection,
+  UiStack,
+  UiButton,
+  UiProperties,
+  UiProperty,
+  UiTag,
+  UiSelectField,
+  UiLabeledInput,
+  UiNotice,
+  UiChipRow,
+  UiEmpty,
+  UiList,
+} from "@/components/ui";
+import { Overlay } from "@/components/ui/primitives/surfaces";
 import {
   brandAccessLevelForRole,
   canAccessPortal,
@@ -80,118 +93,176 @@ export function TeamManager({ currentUserId, members, invitations, organizations
   const [selectedMember, setSelectedMember] = useState<Member | null>(null);
   const [selectedOrganization, setSelectedOrganization] = useState<Organization | null>(null);
 
-  const actions = view === "organizations"
-    ? <button className="admin-button admin-button--primary" onClick={() => setDrawer("organization")} type="button"><Icon name="sparkle" size={14} />{t("organizations.new")}</button>
-    : view === "roles"
-      ? null
-      : <button className="admin-button admin-button--primary" onClick={() => setDrawer("invite")} type="button"><Icon name="sparkle" size={14} />{t("invite.title")}</button>;
-
+  const actions =
+    view === "organizations" ? (
+      <UiButton variant="primary" icon="add" onClick={() => setDrawer("organization")}>
+        {t("organizations.new")}
+      </UiButton>
+    ) : view === "roles" ? null : (
+      <UiButton variant="primary" icon="add" onClick={() => setDrawer("invite")}>
+        {t("invite.title")}
+      </UiButton>
+    );
+  const tabs = [
+    { id: "members", label: t("members.title"), count: members.length },
+    { id: "pending", label: t("pending.title"), count: invitations.length },
+    { id: "roles", label: t("roleCatalog.title"), count: ROLES.length },
+    { id: "organizations", label: t("organizations.title"), count: organizations.length },
+  ] as const;
   return (
-    <div className="admin-team">
-      <AdminResourceSection actions={actions} subtitle={t("directory.subtitle")} title={t("directory.title")}>
-        <div className="admin-index-toolbar admin-index-toolbar--tabs-only">
-          <div aria-label={t("directory.tabsLabel")} className="admin-tabs" role="tablist">
-            <button aria-selected={view === "members"} className="admin-tabs__item" data-active={view === "members" ? "true" : undefined} onClick={() => setView("members")} role="tab" type="button">{t("members.title")}<span>{members.length}</span></button>
-            <button aria-selected={view === "pending"} className="admin-tabs__item" data-active={view === "pending" ? "true" : undefined} onClick={() => setView("pending")} role="tab" type="button">{t("pending.title")}<span>{invitations.length}</span></button>
-            <button aria-selected={view === "roles"} className="admin-tabs__item" data-active={view === "roles" ? "true" : undefined} onClick={() => setView("roles")} role="tab" type="button">{t("roleCatalog.title")}<span>{ROLES.length}</span></button>
-            <button aria-selected={view === "organizations"} className="admin-tabs__item" data-active={view === "organizations" ? "true" : undefined} onClick={() => setView("organizations")} role="tab" type="button">{t("organizations.title")}<span>{organizations.length}</span></button>
+    <>
+      <UiSheet>
+        <UiSection title={t("directory.title")} description={t("directory.subtitle")} actions={actions}>
+          <UiTabs
+            label={t("directory.tabsLabel")}
+            items={tabs.map((tab) => ({ ...tab, panelId: "team-" + tab.id }))}
+            value={view}
+            onChange={setView}
+          />
+          <div
+            role="tabpanel"
+            id={"team-" + view}
+            aria-live="polite"
+            aria-label={tabs.find((tab) => tab.id === view)?.label}
+          >
+            {view === "members" &&
+              (members.length ? (
+                <UiList
+                  label={t("members.title")}
+                  items={members.map((member) => ({
+                    id: member.id,
+                    title: member.fullName || member.email,
+                    description: [
+                      member.email,
+                      member.id === currentUserId ? t("members.you") : null,
+                      t(`roles.${member.primaryRole}`),
+                      member.organizationName,
+                      member.lastLoginAt ? t("members.lastLogin", { date: fmtDate(member.lastLoginAt) }) : t("members.neverLoggedIn"),
+                    ]
+                      .filter(Boolean)
+                      .join(" · "),
+                    tag: <StatusBadge t={t} status={member.status} />,
+                    trailing: t("members.open"),
+                    onToggle: () => setSelectedMember(member),
+                  }))}
+                />
+              ) : (
+                <UiEmpty>{t("members.empty")}</UiEmpty>
+              ))}
+            {view === "roles" && (
+              <UiList
+                label={t("roleCatalog.title")}
+                items={ROLES.map((role) => ({
+                  id: role,
+                  title: t(`roles.${role}`),
+                  description: [
+                    t(`roleCatalog.descriptions.${role}`),
+                    t("roleCatalog.assigned", {
+                      count: members.filter((member) => member.primaryRole === role).length,
+                    }),
+                    t(isInternal(role) ? "roleCatalog.internal" : "roleCatalog.client"),
+                  ].join(" · "),
+                  trailing: t("roleCatalog.open"),
+                  onToggle: () => setSelectedRole(role),
+                }))}
+              />
+            )}
+            {view === "pending" &&
+              (invitations.length ? (
+                <UiProperties>
+                  {invitations.map((invitation) => (
+                    <InvitationRow
+                      key={invitation.id}
+                      invitation={invitation}
+                      t={t}
+                      onDone={() => router.refresh()}
+                    />
+                  ))}
+                </UiProperties>
+              ) : (
+                <UiEmpty>{t("pending.empty")}</UiEmpty>
+              ))}
+            {view === "organizations" &&
+              (organizations.length ? (
+                <UiProperties>
+                  {organizations.map((organization) => (
+                    <OrganizationRow
+                      key={organization.id}
+                      organization={organization}
+                      t={t}
+                      onEdit={() => setSelectedOrganization(organization)}
+                      onDone={() => router.refresh()}
+                    />
+                  ))}
+                </UiProperties>
+              ) : (
+                <UiEmpty>{t("organizations.empty")}</UiEmpty>
+              ))}
           </div>
-        </div>
-
-        <div aria-live="polite" className="admin-resource-view">
-          {view === "members" ? members.length === 0 ? (
-            <div className="admin-empty"><p>{t("members.empty")}</p></div>
-          ) : (
-            <ul className="admin-resource-list">
-              {members.map((member) => (
-                <MemberRow
-                  isSelf={member.id === currentUserId}
-                  key={member.id}
-                  member={member}
-                  onOpen={() => setSelectedMember(member)}
-                  t={t}
-                />
-              ))}
-            </ul>
-          ) : null}
-
-          {view === "pending" ? invitations.length === 0 ? (
-            <div className="admin-empty"><p>{t("pending.empty")}</p></div>
-          ) : (
-            <ul className="admin-resource-list">
-              {invitations.map((invitation) => <InvitationRow invitation={invitation} key={invitation.id} onDone={() => router.refresh()} t={t} />)}
-            </ul>
-          ) : null}
-
-          {view === "roles" ? (
-            <ul className="admin-resource-list">
-              {ROLES.map((role) => (
-                <RoleRow
-                  assignedCount={members.filter((member) => member.primaryRole === role).length}
-                  key={role}
-                  onOpen={() => setSelectedRole(role)}
-                  role={role}
-                  t={t}
-                />
-              ))}
-            </ul>
-          ) : null}
-
-          {view === "organizations" ? organizations.length === 0 ? (
-            <div className="admin-empty"><p>{t("organizations.empty")}</p></div>
-          ) : (
-            <ul className="admin-resource-list">
-              {organizations.map((organization) => <OrganizationRow key={organization.id} onDone={() => router.refresh()} onEdit={() => setSelectedOrganization(organization)} organization={organization} t={t} />)}
-            </ul>
-          ) : null}
-        </div>
-      </AdminResourceSection>
-
-      {drawer === "invite" ? (
-        <WorkspaceDrawer ariaLabel={t("invite.title")} closeLabel={t("drawer.close")} eyebrow={t("eyebrow")} onClose={() => setDrawer(null)} title={t("invite.title")}>
+        </UiSection>
+      </UiSheet>
+      {drawer === "invite" && (
+        <Overlay
+          kind="sheet"
+          open
+          title={t("invite.title")}
+          onOpenChange={(open) => {
+            if (!open) setDrawer(null);
+          }}
+        >
           <InviteForm onClose={() => setDrawer(null)} onDone={() => router.refresh()} organizations={organizations} t={t} />
-        </WorkspaceDrawer>
-      ) : null}
-      {drawer === "organization" ? (
-        <WorkspaceDrawer ariaLabel={t("organizations.new")} closeLabel={t("drawer.close")} eyebrow={t("eyebrow")} onClose={() => setDrawer(null)} title={t("organizations.new")}>
+        </Overlay>
+      )}
+      {drawer === "organization" && (
+        <Overlay
+          kind="sheet"
+          open
+          title={t("organizations.new")}
+          onOpenChange={(open) => {
+            if (!open) setDrawer(null);
+          }}
+        >
           <CreateOrganizationForm onClose={() => setDrawer(null)} onDone={() => router.refresh()} t={t} />
-        </WorkspaceDrawer>
-      ) : null}
-      {selectedRole ? (
-        <WorkspaceDrawer
-          ariaLabel={t("roleCatalog.detailAria", { role: t(`roles.${selectedRole}`) })}
-          closeLabel={t("drawer.close")}
-          eyebrow={t("roleCatalog.eyebrow")}
-          onClose={() => setSelectedRole(null)}
+        </Overlay>
+      )}
+      {selectedRole && (
+        <Overlay
+          kind="sheet"
+          open
           title={t(`roles.${selectedRole}`)}
+          onOpenChange={(open) => {
+            if (!open) setSelectedRole(null);
+          }}
         >
           <RoleDetail members={members} role={selectedRole} t={t} />
-        </WorkspaceDrawer>
-      ) : null}
-      {selectedMember ? (
-        <WorkspaceDrawer
-          ariaLabel={t("members.detailAria", { name: selectedMember.fullName || selectedMember.email })}
-          closeLabel={t("drawer.close")}
-          eyebrow={t("members.eyebrow")}
-          onClose={() => setSelectedMember(null)}
+        </Overlay>
+      )}
+      {selectedMember && (
+        <Overlay
+          kind="sheet"
+          open
           title={selectedMember.fullName || selectedMember.email}
+          onOpenChange={(open) => {
+            if (!open) setSelectedMember(null);
+          }}
         >
           <MemberDetail
             isSelf={selectedMember.id === currentUserId}
             member={selectedMember}
-            onDone={() => router.refresh()}
             organizations={organizations}
             t={t}
+            onDone={() => router.refresh()}
           />
-        </WorkspaceDrawer>
-      ) : null}
-      {selectedOrganization ? (
-        <WorkspaceDrawer
-          ariaLabel={t("organizations.detailAria", { name: selectedOrganization.name })}
-          closeLabel={t("drawer.close")}
-          eyebrow={t("organizations.eyebrow")}
-          onClose={() => setSelectedOrganization(null)}
+        </Overlay>
+      )}
+      {selectedOrganization && (
+        <Overlay
+          kind="sheet"
+          open
           title={selectedOrganization.name}
+          onOpenChange={(open) => {
+            if (!open) setSelectedOrganization(null);
+          }}
         >
           <OrganizationEditForm
             onClose={() => setSelectedOrganization(null)}
@@ -199,103 +270,52 @@ export function TeamManager({ currentUserId, members, invitations, organizations
             organization={selectedOrganization}
             t={t}
           />
-        </WorkspaceDrawer>
-      ) : null}
-    </div>
+        </Overlay>
+      )}
+    </>
   );
 }
-
 type T = ReturnType<typeof useTranslations>;
-
-function RoleRow({
-  assignedCount,
-  onOpen,
-  role,
-  t
-}: {
-  assignedCount: number;
-  onOpen: () => void;
-  role: Role;
-  t: T;
-}) {
-  return (
-    <li>
-      <button className="admin-resource-row admin-resource-row--button" onClick={onOpen} type="button">
-        <span className="admin-resource-row__main">
-          <strong>{t(`roles.${role}`)}</strong>
-          <span className="admin-resource-row__secondary">{t(`roleCatalog.descriptions.${role}`)}</span>
-          <span className="admin-resource-row__meta">
-            <span className="team-tag">{t("roleCatalog.assigned", { count: assignedCount })}</span>
-            <span className="admin-resource-row__secondary">{t(isInternal(role) ? "roleCatalog.internal" : "roleCatalog.client")}</span>
-          </span>
-        </span>
-        <span className="admin-resource-row__open-label">
-          {t("roleCatalog.open")}
-          <Icon name="arrow-right" size={14} />
-        </span>
-      </button>
-    </li>
-  );
-}
-
 function RoleDetail({ members, role, t }: { members: Member[]; role: Role; t: T }) {
   const assigned = members.filter((member) => member.primaryRole === role);
-  const capabilities = roleCapabilities(role, t);
-
   return (
-    <div className="team-role-detail">
-      <p className="team-role-detail__intro">{t(`roleCatalog.descriptions.${role}`)}</p>
-
-      <section className="team-role-detail__section">
-        <header>
-          <div>
-            <h3>{t("roleCatalog.accessTitle")}</h3>
-            <p>{t("roleCatalog.accessSubtitle")}</p>
-          </div>
-          <AdminStatus state={isInternal(role) ? "warning" : "good"}>
-            {t(isInternal(role) ? "roleCatalog.internal" : "roleCatalog.client")}
-          </AdminStatus>
-        </header>
-        <dl className="team-role-capabilities">
-          {capabilities.map((capability) => (
-            <div key={capability.key}>
-              <dt>
-                <strong>{capability.label}</strong>
-                <small>{capability.description}</small>
-              </dt>
-              <dd>
-                <AdminStatus state={capability.allowed ? "good" : "not_available"}>
-                  {capability.value ?? t(capability.allowed ? "roleCatalog.allowed" : "roleCatalog.notAllowed")}
-                </AdminStatus>
-              </dd>
-            </div>
+    <UiStack>
+      <UiNotice>{t(`roleCatalog.descriptions.${role}`)}</UiNotice>
+      <UiSection
+        title={t("roleCatalog.accessTitle")}
+        description={t("roleCatalog.accessSubtitle")}
+        actions={<UiTag>{t(isInternal(role) ? "roleCatalog.internal" : "roleCatalog.client")}</UiTag>}
+      >
+        <UiProperties>
+          {roleCapabilities(role, t).map((capability) => (
+            <UiProperty key={capability.key} label={capability.label}>
+              {capability.description}
+              <UiTag tone={capability.allowed ? "positive" : "neutral"}>
+                {capability.value ?? t(capability.allowed ? "roleCatalog.allowed" : "roleCatalog.notAllowed")}
+              </UiTag>
+            </UiProperty>
           ))}
-        </dl>
-      </section>
-
-      <section className="team-role-detail__section">
-        <header>
-          <div>
-            <h3>{t("roleCatalog.peopleTitle")}</h3>
-            <p>{t("roleCatalog.peopleSubtitle")}</p>
-          </div>
-          <span className="team-tag">{t("roleCatalog.assigned", { count: assigned.length })}</span>
-        </header>
-        {assigned.length > 0 ? (
-          <ul className="team-role-people">
+        </UiProperties>
+      </UiSection>
+      <UiSection
+        title={t("roleCatalog.peopleTitle")}
+        description={t("roleCatalog.peopleSubtitle")}
+        actions={<UiTag>{t("roleCatalog.assigned", { count: assigned.length })}</UiTag>}
+      >
+        {assigned.length ? (
+          <UiProperties>
             {assigned.map((member) => (
-              <li key={member.id}>
-                <span>
-                  <strong>{member.fullName || member.email}</strong>
-                  <small>{member.email}</small>
-                </span>
-                <StatusBadge status={member.status} t={t} />
-              </li>
+              <UiProperty label={member.fullName || member.email} key={member.id}>
+                {member.email}
+                <StatusBadge t={t} status={member.status} />
+              </UiProperty>
             ))}
-          </ul>
-        ) : <p className="team-role-detail__empty">{t("roleCatalog.peopleEmpty")}</p>}
-      </section>
-    </div>
+          </UiProperties>
+        ) : (
+          <UiEmpty>{t("roleCatalog.peopleEmpty")}</UiEmpty>
+        )}
+      </UiSection>
+    </UiStack>
   );
 }
 
@@ -394,41 +414,47 @@ function CreateOrganizationForm({ t, onDone, onClose }: { t: T; onDone: () => vo
   }
 
   return (
-    <form className="admin-form admin-drawer-form" onSubmit={onSubmit}>
-          <div className="admin-form__row">
-            <label className="admin-form-field">
-              <span>{t("organizations.legalName")}</span>
-              <input name="legal_name" required minLength={2} maxLength={180} />
-            </label>
-            <label className="admin-form-field">
-              <span>{t("organizations.displayName")}</span>
-              <input name="display_name" maxLength={180} />
-            </label>
-          </div>
-          <div className="admin-form__row">
-            <label className="admin-form-field">
-              <span>{t("organizations.slug")}</span>
-              <input name="slug" required pattern="[a-z0-9]+(-[a-z0-9]+)*" />
-            </label>
-            <label className="admin-form-field">
-              <span>{t("organizations.industry")}</span>
-              <input name="industry_primary" maxLength={80} />
-            </label>
-          </div>
-          <div className="admin-form__row">
-            <label className="admin-form-field">
-              <span>{t("organizations.country")}</span>
-              <input name="hq_country" defaultValue="" maxLength={2} minLength={2} />
-            </label>
-            <WorkspaceSelectField ariaLabel={t("organizations.status")} label={t("organizations.status")} name="status" onChange={setStatus} options={organizationStatusOptions(t)} value={status} />
-          </div>
-          <div className="admin-form-actions">
-            <button className="admin-button admin-button--primary" type="submit" disabled={busy}>
-              <Icon name={busy ? "spinner" : "check"} size={14} /> {busy ? t("organizations.creating") : t("organizations.create")}
-            </button>
-            <button className="admin-button" disabled={busy} onClick={onClose} type="button">{t("organizations.cancelCreate")}</button>
-            {message ? <span className={`team-msg team-msg--${message.tone}`}>{message.text}</span> : null}
-          </div>
+    <form onSubmit={onSubmit}>
+      <UiStack>
+        <UiLabeledInput
+          label={t("organizations.legalName")}
+          name="legal_name"
+          required
+          minLength={2}
+          maxLength={180}
+        />
+        <UiLabeledInput label={t("organizations.displayName")} name="display_name" maxLength={180} />
+        <UiLabeledInput
+          label={t("organizations.slug")}
+          name="slug"
+          required
+          pattern="[a-z0-9]+(-[a-z0-9]+)*"
+        />
+        <UiLabeledInput label={t("organizations.industry")} name="industry_primary" maxLength={80} />
+        <UiLabeledInput
+          label={t("organizations.country")}
+          name="hq_country"
+          defaultValue=""
+          maxLength={2}
+          minLength={2}
+        />
+        <UiSelectField
+          label={t("organizations.status")}
+          name="status"
+          onChange={setStatus}
+          options={organizationStatusOptions(t)}
+          value={status}
+        />
+        <UiChipRow>
+          <UiButton variant="primary" type="submit" disabled={busy}>
+            {busy ? t("organizations.creating") : t("organizations.create")}
+          </UiButton>
+          <UiButton disabled={busy} onClick={onClose}>
+            {t("organizations.cancelCreate")}
+          </UiButton>
+        </UiChipRow>
+        {message && <UiNotice tone={message.tone === "error" ? "error" : "success"}>{message.text}</UiNotice>}
+      </UiStack>
     </form>
   );
 }
@@ -437,7 +463,7 @@ function OrganizationEditForm({
   onClose,
   onDone,
   organization,
-  t
+  t,
 }: {
   onClose: () => void;
   onDone: () => void;
@@ -481,42 +507,56 @@ function OrganizationEditForm({
   }
 
   return (
-    <form className="admin-form admin-drawer-form" onSubmit={save}>
-      <p className="admin-drawer-form__intro">{t("organizations.editSubtitle")}</p>
-      <div className="admin-form__row">
-        <label className="admin-form-field">
-          <span>{t("organizations.legalName")}</span>
-          <input defaultValue={organization.legalName ?? organization.name} name="legal_name" required />
-        </label>
-        <label className="admin-form-field">
-          <span>{t("organizations.displayName")}</span>
-          <input defaultValue={organization.name} name="display_name" />
-        </label>
-      </div>
-      <div className="admin-form__row">
-        <label className="admin-form-field">
-          <span>{t("organizations.slug")}</span>
-          <input defaultValue={organization.slug ?? ""} name="slug" pattern="[a-z0-9]+(-[a-z0-9]+)*" required />
-        </label>
-        <label className="admin-form-field">
-          <span>{t("organizations.industry")}</span>
-          <input defaultValue={organization.industryPrimary ?? ""} name="industry_primary" />
-        </label>
-      </div>
-      <div className="admin-form__row">
-        <label className="admin-form-field">
-          <span>{t("organizations.country")}</span>
-          <input defaultValue={organization.hqCountry ?? ""} maxLength={2} minLength={2} name="hq_country" />
-        </label>
-        <WorkspaceSelectField ariaLabel={t("organizations.status")} label={t("organizations.status")} name="status" onChange={setStatus} options={organizationStatusOptions(t)} value={status} />
-      </div>
-      <div className="admin-form-actions">
-        <button className="admin-button admin-button--primary" disabled={busy} type="submit">
-          {busy ? t("actions.saving") : t("actions.save")}
-        </button>
-        <button className="admin-button" disabled={busy} onClick={onClose} type="button">{t("organizations.cancelCreate")}</button>
-        {message ? <span className={`team-msg team-msg--${message.tone}`}>{message.text}</span> : null}
-      </div>
+    <form onSubmit={save}>
+      <UiStack>
+        <UiNotice>{t("organizations.editSubtitle")}</UiNotice>
+        <UiLabeledInput
+          label={t("organizations.legalName")}
+          defaultValue={organization.legalName ?? organization.name}
+          name="legal_name"
+          required
+        />
+        <UiLabeledInput
+          label={t("organizations.displayName")}
+          defaultValue={organization.name}
+          name="display_name"
+        />
+        <UiLabeledInput
+          label={t("organizations.slug")}
+          defaultValue={organization.slug ?? ""}
+          name="slug"
+          pattern="[a-z0-9]+(-[a-z0-9]+)*"
+          required
+        />
+        <UiLabeledInput
+          label={t("organizations.industry")}
+          defaultValue={organization.industryPrimary ?? ""}
+          name="industry_primary"
+        />
+        <UiLabeledInput
+          label={t("organizations.country")}
+          defaultValue={organization.hqCountry ?? ""}
+          maxLength={2}
+          minLength={2}
+          name="hq_country"
+        />
+        <UiSelectField
+          label={t("organizations.status")}
+          name="status"
+          onChange={setStatus}
+          options={organizationStatusOptions(t)}
+          value={status}
+        />
+        <UiChipRow>
+          <UiButton variant="primary" type="submit" disabled={busy}>
+            {busy ? t("actions.saving") : t("actions.save")}
+          </UiButton>
+          <UiButton disabled={busy} onClick={onClose}>
+            {t("organizations.cancelCreate")}
+          </UiButton>
+        </UiChipRow>
+        {message && <UiNotice tone={message.tone === "error" ? "error" : "success"}>{message.text}</UiNotice>}
+      </UiStack>
     </form>
   );
 }
@@ -525,7 +565,7 @@ function OrganizationRow({
   t,
   organization,
   onEdit,
-  onDone
+  onDone,
 }: {
   t: T;
   organization: Organization;
@@ -560,35 +600,50 @@ function OrganizationRow({
   }
 
   return (
-    <li className="admin-resource-row admin-resource-row--organization">
-      <div className="admin-resource-row__main">
-        <strong>{organization.name}</strong>
-        <span className="admin-resource-row__secondary">{organization.slug ?? organization.id}</span>
-        <div className="admin-resource-row__meta">
-          <StatusBadge t={t} status={organization.status ?? "active"} />
-          <span className="team-tag">{t("organizations.users", { count: organization.usersCount ?? 0 })}</span>
-          <span className="team-tag">{t("organizations.brands", { count: organization.brandsCount ?? 0 })}</span>
-          <span className="team-tag">{t("organizations.corpora", { count: organization.activeCorporaCount ?? 0 })}</span>
-          {(organization.pendingInvitationsCount ?? 0) > 0 ? (
-            <span className="admin-resource-row__secondary">{t("organizations.pending", { count: organization.pendingInvitationsCount ?? 0 })}</span>
-          ) : null}
-        </div>
-      </div>
-      <div className="admin-resource-row__actions">
-        <button className="admin-button" type="button" disabled={busy} onClick={onEdit}>
-          {t("organizations.edit")}
-        </button>
-        <button className="admin-button admin-button--danger" type="button" disabled={busy || hasBlockers} onClick={remove}>
-          {t("organizations.delete")}
-        </button>
-      </div>
-      {message ? <span className={`team-msg team-msg--${message.tone}`}>{message.text}</span> : null}
-      {hasBlockers ? <span className="team-msg team-msg--warn">{t("organizations.deleteBlocked")}</span> : null}
-    </li>
+    <UiProperty
+      label={organization.name}
+      action={
+        <UiChipRow>
+          <UiButton disabled={busy} onClick={onEdit}>
+            {t("organizations.edit")}
+          </UiButton>
+          <UiButton variant="danger" disabled={busy || hasBlockers} onClick={remove}>
+            {t("organizations.delete")}
+          </UiButton>
+        </UiChipRow>
+      }
+    >
+      {organization.slug ?? organization.id}
+      <StatusBadge t={t} status={organization.status ?? "active"} />
+      {[
+        t("organizations.users", { count: organization.usersCount ?? 0 }),
+        t("organizations.brands", { count: organization.brandsCount ?? 0 }),
+        t("organizations.corpora", { count: organization.activeCorporaCount ?? 0 }),
+        (organization.pendingInvitationsCount ?? 0) > 0
+          ? t("organizations.pending", { count: organization.pendingInvitationsCount ?? 0 })
+          : null,
+      ].filter(Boolean).join(" · ")}
+      {message && (
+        <UiNotice tone={message.tone === "error" ? "error" : message.tone === "warn" ? "warning" : "success"}>
+          {message.text}
+        </UiNotice>
+      )}
+      {hasBlockers && <UiNotice>{t("organizations.deleteBlocked")}</UiNotice>}
+    </UiProperty>
   );
 }
 
-function InviteForm({ t, organizations, onDone, onClose }: { t: T; organizations: Organization[]; onDone: () => void; onClose: () => void }) {
+function InviteForm({
+  t,
+  organizations,
+  onDone,
+  onClose,
+}: {
+  t: T;
+  organizations: Organization[];
+  onDone: () => void;
+  onClose: () => void;
+}) {
   const [role, setRole] = useState<Role>("client_viewer");
   const [submitting, setSubmitting] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
@@ -628,67 +683,34 @@ function InviteForm({ t, organizations, onDone, onClose }: { t: T; organizations
   }
 
   return (
-      <form className="admin-form admin-drawer-form" onSubmit={onSubmit}>
-        <div className="admin-form__row">
-          <label className="admin-form-field">
-            <span>{t("invite.email")}</span>
-            <input name="email" type="email" required maxLength={200} />
-          </label>
-          <WorkspaceSelectField ariaLabel={t("invite.role")} label={t("invite.role")} name="primary_role" onChange={(value) => setRole(value as Role)} options={roleOptions(t)} value={role} />
-        </div>
-        <label className="admin-form-field">
-          <span>{t("invite.organization")}</span>
-          {internal ? (
-            <small>{t("invite.orgInternalHint")}</small>
-          ) : <OrganizationSelect organizations={organizations} t={t} />}
-        </label>
-
-        <div className="admin-form-actions">
-          <button className="admin-button admin-button--primary" type="submit" disabled={submitting}>
-            <Icon name="arrow-right" size={14} /> {submitting ? t("invite.submitting") : t("invite.submit")}
-          </button>
-          <button className="admin-button" disabled={submitting} onClick={onClose} type="button">{t("organizations.cancelCreate")}</button>
-          {message ? <span className={`team-msg team-msg--${message.tone}`}>{message.text}</span> : null}
-        </div>
-      </form>
-  );
-}
-
-function MemberRow({
-  t,
-  member,
-  isSelf,
-  onOpen
-}: {
-  t: T;
-  member: Member;
-  isSelf: boolean;
-  onOpen: () => void;
-}) {
-  return (
-    <li>
-      <button className="admin-resource-row admin-resource-row--button" onClick={onOpen} type="button">
-        <span className="admin-resource-row__main">
-          <strong>{member.fullName || member.email}</strong>
-          <span className="admin-resource-row__secondary">{member.email}</span>
-          <span className="admin-resource-row__meta">
-            <StatusBadge t={t} status={member.status} />
-            {isSelf ? <span className="team-tag">{t("members.you")}</span> : null}
-            <span className="team-tag">{t(`roles.${member.primaryRole}`)}</span>
-            {member.organizationName ? <span className="admin-resource-row__secondary">{member.organizationName}</span> : null}
-            <span className="admin-resource-row__secondary">
-              {member.lastLoginAt
-                ? t("members.lastLogin", { date: fmtDate(member.lastLoginAt) })
-                : t("members.neverLoggedIn")}
-            </span>
-          </span>
-        </span>
-        <span className="admin-resource-row__open-label">
-          {t("members.open")}
-          <Icon name="arrow-right" size={14} />
-        </span>
-      </button>
-    </li>
+    <form onSubmit={onSubmit}>
+      <UiStack>
+        <UiLabeledInput label={t("invite.email")} name="email" type="email" required maxLength={200} />
+        <UiSelectField
+          label={t("invite.role")}
+          name="primary_role"
+          onChange={(value) => setRole(value as Role)}
+          options={roleOptions(t)}
+          value={role}
+        />
+        {internal ? (
+          <UiNotice>
+            {t("invite.organization")} · {t("invite.orgInternalHint")}
+          </UiNotice>
+        ) : (
+          <OrganizationSelect organizations={organizations} t={t} />
+        )}
+        <UiChipRow>
+          <UiButton variant="primary" type="submit" disabled={submitting}>
+            {submitting ? t("invite.submitting") : t("invite.submit")}
+          </UiButton>
+          <UiButton disabled={submitting} onClick={onClose}>
+            {t("organizations.cancelCreate")}
+          </UiButton>
+        </UiChipRow>
+        {message && <UiNotice tone={message.tone === "error" ? "error" : "success"}>{message.text}</UiNotice>}
+      </UiStack>
+    </form>
   );
 }
 
@@ -697,7 +719,7 @@ function MemberDetail({
   member,
   onDone,
   organizations,
-  t
+  t,
 }: {
   isSelf: boolean;
   member: Member;
@@ -734,45 +756,67 @@ function MemberDetail({
   }
 
   return (
-    <div className="team-member-detail">
-      <div className="team-member-detail__summary">
-        <div>
-          <p>{member.email}</p>
-          <span>{member.lastLoginAt ? t("members.lastLogin", { date: fmtDate(member.lastLoginAt) }) : t("members.neverLoggedIn")}</span>
-        </div>
+    <UiStack>
+      <UiChipRow>
+        {member.email}
         <StatusBadge status={status} t={t} />
-      </div>
-
-      <form className="admin-form admin-drawer-form" onSubmit={(event) => {
+      </UiChipRow>
+      {member.lastLoginAt ? t("members.lastLogin", { date: fmtDate(member.lastLoginAt) }) : t("members.neverLoggedIn")}
+      <form
+        onSubmit={(event) => {
         event.preventDefault();
         void patch({ primary_role: role, organization_id: internal ? null : orgId });
-      }}>
-        <div className="admin-drawer-form__intro">
-          <strong>{t("members.accessTitle")}</strong>
-          <p>{t("members.accessSubtitle")}</p>
-        </div>
-        <WorkspaceSelectField ariaLabel={t("members.roleLabel", { name: member.fullName || member.email })} disabled={busy || isSelf} label={t("invite.role")} name={`role-${member.id}`} onChange={(value) => setRole(value as Role)} options={roleOptions(t)} value={role} />
-        {internal ? (
-          <div className="admin-form-field">
-            <span>{t("invite.organization")}</span>
-            <small>{t("invite.orgInternalHint")}</small>
-          </div>
-        ) : (
-          <WorkspaceSelectField ariaLabel={t("members.organizationLabel", { name: member.fullName || member.email })} disabled={busy} label={t("invite.organization")} name={`organization-${member.id}`} onChange={setOrgId} options={[{ value: "", label: t("invite.orgPlaceholder") }, ...organizations.map((organization) => ({ value: organization.id, label: organization.name }))]} value={orgId} />
-        )}
-        <div className="admin-form-actions">
-          <button className="admin-button admin-button--primary" disabled={busy || !dirty || (!internal && !orgId)} type="submit">
-            {busy ? t("actions.saving") : t("actions.save")}
-          </button>
-          {!isSelf ? status === "suspended" ? (
-            <button className="admin-button" disabled={busy} onClick={() => void patch({ status: "active" })} type="button">{t("actions.reactivate")}</button>
+      }}
+      >
+        <UiSection title={t("members.accessTitle")} description={t("members.accessSubtitle")}>
+          <UiSelectField
+            disabled={busy || isSelf}
+            label={t("invite.role")}
+            name={`role-${member.id}`}
+            onChange={(next) => setRole(next as Role)}
+            options={roleOptions(t)}
+            value={role}
+          />
+          {internal ? (
+            <UiNotice>
+              {t("invite.organization")} · {t("invite.orgInternalHint")}
+            </UiNotice>
           ) : (
-            <button className="admin-button admin-button--danger" disabled={busy} onClick={() => void patch({ status: "suspended" })} type="button">{t("actions.suspend")}</button>
-          ) : null}
-          {error ? <span className="team-msg team-msg--error">{error}</span> : null}
-        </div>
+            <UiSelectField
+              disabled={busy}
+              label={t("invite.organization")}
+              name={`organization-${member.id}`}
+              onChange={setOrgId}
+              options={[
+                { value: "", label: t("invite.orgPlaceholder") },
+                ...organizations.map((o) => ({ value: o.id, label: o.name })),
+              ]}
+              value={orgId}
+            />
+          )}
+          <UiChipRow>
+            <UiButton variant="primary" disabled={busy || !dirty || (!internal && !orgId)} type="submit">
+              {t(busy ? "actions.saving" : "actions.save")}
+            </UiButton>
+            {!isSelf &&
+              (status === "suspended" ? (
+                <UiButton disabled={busy} onClick={() => void patch({ status: "active" })}>
+                  {t("actions.reactivate")}
+                </UiButton>
+              ) : (
+                <UiButton
+                  variant="danger"
+                  disabled={busy}
+                  onClick={() => void patch({ status: "suspended" })}
+                >
+                  {t("actions.suspend")}
+                </UiButton>
+              ))}
+          </UiChipRow>
+          {error && <UiNotice tone="error">{error}</UiNotice>}
+        </UiSection>
       </form>
-    </div>
+    </UiStack>
   );
 }
 
@@ -790,30 +834,29 @@ function InvitationRow({ t, invitation, onDone }: { t: T; invitation: Invitation
   }
 
   return (
-    <li className="admin-resource-row">
-      <div className="admin-resource-row__main">
-        <strong>{invitation.email}</strong>
-        <div className="admin-resource-row__meta">
-          <span className="team-tag">{t(`roles.${invitation.primaryRole}`)}</span>
-          {invitation.organizationName ? <span className="admin-resource-row__secondary">{invitation.organizationName}</span> : null}
-          <span className="admin-resource-row__secondary">{t("pending.invitedBy", { name: invitation.invitedByName ?? "—" })}</span>
-          {invitation.expiresAt ? (
-            <span className="admin-resource-row__secondary">{t("pending.expires", { date: fmtDate(invitation.expiresAt) })}</span>
-          ) : null}
-        </div>
-      </div>
-      <div className="admin-resource-row__actions">
-        <button className="admin-button admin-button--danger" type="button" disabled={busy} onClick={revoke}>
-          {t("pending.revoke")}
-        </button>
-      </div>
-    </li>
+    <UiProperty
+      label={invitation.email}
+      action={
+        <UiChipRow>
+          <UiButton variant="danger" disabled={busy} onClick={revoke}>
+            {t("pending.revoke")}
+          </UiButton>
+        </UiChipRow>
+      }
+    >
+      {[
+        t(`roles.${invitation.primaryRole}`),
+        invitation.organizationName,
+        t("pending.invitedBy", { name: invitation.invitedByName ?? "—" }),
+        invitation.expiresAt ? t("pending.expires", { date: fmtDate(invitation.expiresAt) }) : null,
+      ].filter(Boolean).join(" · ")}
+    </UiProperty>
   );
 }
 
 function StatusBadge({ t, status }: { t: T; status: string }) {
   const known = ["active", "invited", "suspended", "pending", "paused", "archived"].includes(status) ? status : "active";
-  return <span className={`team-status team-status--${known}`}>{t(`status.${known}`)}</span>;
+  return <UiTag tone={known === "active" ? "positive" : "warning"}>{t(`status.${known}`)}</UiTag>;
 }
 
 function formatDeleteBlockers(json: { message?: string; blockers?: Record<string, number> }, t: T) {
@@ -824,7 +867,9 @@ function formatDeleteBlockers(json: { message?: string; blockers?: Record<string
     .map(([key, value]) => `${t(`organizations.blockers.${key}`)}: ${value}`)
     .join(" · ");
 
-  return blockers ? `${json.message ?? t("organizations.deleteError")} ${blockers}` : json.message ?? t("organizations.deleteError");
+  return blockers
+    ? `${json.message ?? t("organizations.deleteError")} ${blockers}`
+    : (json.message ?? t("organizations.deleteError"));
 }
 
 function fmtDate(iso: string) {
@@ -850,8 +895,8 @@ function roleOptions(t: T) {
 function OrganizationSelect({ organizations, t }: { organizations: Organization[]; t: T }) {
   const [organizationId, setOrganizationId] = useState("");
   return (
-    <WorkspaceSelect
-      ariaLabel={t("invite.organization")}
+    <UiSelectField
+      label={t("invite.organization")}
       name="organization_id"
       onChange={setOrganizationId}
       options={[{ value: "", label: t("invite.orgPlaceholder") }, ...organizations.map((organization) => ({ value: organization.id, label: organization.name }))]}

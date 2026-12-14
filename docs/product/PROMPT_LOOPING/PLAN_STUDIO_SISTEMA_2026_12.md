@@ -85,3 +85,7 @@ Clientes usa UiPage con el alta en la cabecera y UiList con nombre, marcas activ
 ### Detalle de cliente
 
 La ficha de cliente usa UiPage junto con la misma AppBrandList que Marcas. La lectura simulada exige la organización solicitada. Probé tres páginas sobre 101 marcas, el vacío, los enlaces a marcas, el regreso y el alta. El título largo envuelve sin pisar las acciones en móvil. En la última página se mantiene la misma anchura aunque quede una sola marca.
+
+### Equipo
+
+El panel inferior a todo el ancho de escritorio obligaba a recorrer con la mirada un formulario de dos campos. La hoja lateral acota el ancho. En móvil, la vista de organizaciones necesitaba separadores entre cifras. Se comprobaron las cuatro pestañas, sus estados vacíos, las cinco hojas y las restricciones de edición del propio usuario.

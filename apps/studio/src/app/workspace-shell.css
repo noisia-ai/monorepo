@@ -2737,8 +2737,7 @@
   width: min(100%, 920px);
 }
 
-.admin-settings-stack .admin-section,
-.admin-team .admin-section {
+.admin-settings-stack .admin-section {
   margin-top: 0;
 }
 
@@ -2822,12 +2821,6 @@
 .locale-switcher .workspace-select__trigger {
   min-height: 32px;
   font-size: 12px;
-}
-
-.admin-team {
-  display: grid;
-  gap: 12px;
-  margin-top: 18px;
 }
 
 .admin-drawer-form {
@@ -3047,212 +3040,6 @@
   grid-column: 1 / -1;
   width: 100%;
   padding: 4px 0;
-}
-
-.team-tag,
-.team-status {
-  display: inline-flex;
-  align-items: center;
-  min-height: 22px;
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: #ededed;
-  color: #555;
-  font-size: 11px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.team-status--active {
-  background: #e4f4ed;
-  color: var(--workspace-success);
-}
-
-.team-status--suspended,
-.team-status--archived {
-  background: #fde8e7;
-  color: var(--workspace-danger);
-}
-
-.team-status--invited,
-.team-status--pending,
-.team-status--paused {
-  background: #fff0d9;
-  color: var(--workspace-warning);
-}
-
-.team-role-detail {
-  display: grid;
-  gap: 18px;
-}
-
-.team-member-detail {
-  display: grid;
-  gap: 22px;
-}
-
-.team-member-detail__summary {
-  align-items: flex-start;
-  border-bottom: 1px solid var(--workspace-border);
-  display: flex;
-  gap: 16px;
-  justify-content: space-between;
-  padding-bottom: 18px;
-}
-
-.team-member-detail__summary div {
-  display: grid;
-  gap: 5px;
-  min-width: 0;
-}
-
-.team-member-detail__summary p,
-.team-member-detail__summary span {
-  margin: 0;
-}
-
-.team-member-detail__summary p {
-  color: var(--workspace-ink);
-  font-size: 14px;
-  overflow-wrap: anywhere;
-}
-
-.team-member-detail__summary span {
-  color: var(--workspace-muted);
-  font-size: 12px;
-}
-
-.team-role-detail__intro {
-  margin: 0;
-  color: #4f4f4f;
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.team-role-detail__section {
-  overflow: hidden;
-  border: 1px solid var(--workspace-border);
-  border-radius: 8px;
-  background: #fff;
-}
-
-.team-role-detail__section > header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 12px 14px;
-  border-bottom: 1px solid #ececec;
-  background: #fafafa;
-}
-
-.team-role-detail__section > header > div {
-  display: grid;
-  gap: 2px;
-}
-
-.team-role-detail__section h3,
-.team-role-detail__section p {
-  margin: 0;
-}
-
-.team-role-detail__section h3 {
-  font-size: 13px;
-  font-weight: 680;
-}
-
-.team-role-detail__section header p,
-.team-role-detail__empty {
-  color: var(--workspace-muted);
-  font-size: 12px;
-  line-height: 1.45;
-}
-
-.team-role-capabilities {
-  display: grid;
-  margin: 0;
-}
-
-.team-role-capabilities > div {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 16px;
-  min-height: 58px;
-  padding: 9px 14px;
-  border-bottom: 1px solid #ececec;
-}
-
-.team-role-capabilities > div:last-child {
-  border-bottom: 0;
-}
-
-.team-role-capabilities dt {
-  display: grid;
-  gap: 2px;
-}
-
-.team-role-capabilities dt strong {
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.team-role-capabilities dt small {
-  color: var(--workspace-muted);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.team-role-capabilities dd {
-  margin: 0;
-}
-
-.team-role-people {
-  display: grid;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.team-role-people li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  min-height: 54px;
-  padding: 9px 14px;
-  border-bottom: 1px solid #ececec;
-}
-
-.team-role-people li:last-child {
-  border-bottom: 0;
-}
-
-.team-role-people li > span:first-child {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-
-.team-role-people strong,
-.team-role-people small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.team-role-people strong {
-  font-size: 13px;
-  font-weight: 650;
-}
-
-.team-role-people small {
-  color: var(--workspace-muted);
-  font-size: 12px;
-}
-
-.team-role-detail__empty {
-  padding: 14px;
 }
 
 .team-msg {
@@ -4037,20 +3824,6 @@
 
   .admin-resource-row__open-label {
     justify-content: flex-start;
-  }
-
-  .team-role-detail__section > header,
-  .team-role-people li {
-    align-items: flex-start;
-  }
-
-  .team-role-capabilities > div {
-    grid-template-columns: 1fr;
-    gap: 8px;
-  }
-
-  .team-role-capabilities dd {
-    justify-self: start;
   }
 
   .admin-resource-toolbar {

@@ -1,11 +1,11 @@
 {
  "styles": {
-  "app/globals.css": 3379,
+  "app/globals.css": 3372,
   "app/pulse/[outputId]/deck/pulse-deck.css": 16,
   "app/signal-v2/signal-v2.css": 1360,
   "app/signal/[outputId]/deck/deck.css": 176,
   "app/studio/topic-discovery-review.css": 75,
-  "app/workspace-shell.css": 1398
+  "app/workspace-shell.css": 1361
  },
  "raw_controls": {
   "app/signal/[outputId]/page.tsx": 3,
@@ -97,7 +97,6 @@
   "components/signal/SignalReportShell.tsx": 9,
   "components/signal/SignalTriggerExplorer.tsx": 4,
   "components/signal/deck/DeckRuntime.tsx": 12,
-  "components/team/TeamManager.tsx": 31,
   "components/workspace/AdminShell.tsx": 4,
   "components/workspace/AppShell.tsx": 1,
   "components/workspace/RouteLoadingStatus.tsx": 1,

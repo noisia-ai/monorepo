@@ -334,3 +334,5 @@ Marcas usa UiPage y una UiList de filas completas. Se comparte AppBrandList con 
 Clientes usa UiPage con el alta en la cabecera y UiList con nombre, marcas activas y enlace en toda la fila. Abrí las 50 filas sintéticas, incluida una cuenta sin marcas y los nombres legales largos. También probé sin cuentas.
 
 La ficha de cliente usa UiPage junto con la misma AppBrandList que Marcas. La lectura simulada exige la organización solicitada. Probé tres páginas sobre 101 marcas, el vacío, los enlaces a marcas, el regreso y el alta.
+
+Para directorios con varias vistas, combinar `UiTabs` con `UiList` o `UiProperties`. Los estados usan `UiTag` y los recuentos consecutivos llevan un separador localizable. La edición individual usa `Overlay` en modo `sheet` para mantener ancho de lectura en escritorio y aprovechar el ancho disponible en el teléfono.
