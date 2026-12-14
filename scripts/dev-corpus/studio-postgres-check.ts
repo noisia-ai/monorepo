@@ -236,7 +236,12 @@ async function main() {
     assert.equal(factReads, 0);
     const before = await liveRegistryFacets(pool, f.workspace);
     assert.ok(before.some((row) => row.count === 100_000));
+    const attributionStats = async () => (await pool.query(`SELECT n_mod_since_analyze::int AS modified,
+      n_live_tup::int AS live FROM pg_catalog.pg_stat_all_tables
+      WHERE relid='public.signal_mention_attributions'::regclass`)).rows[0];
+    const previous = await attributionStats();
     await refreshQueuedTopicFacts(pool, f.workspace);
+    console.log("STUDIO_ATTRIBUTIONS", previous, await attributionStats());
     assert.deepEqual(await readRegistryFacets(pool, f.workspace), before);
     const { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL } = await import("../../infrastructure/db/admin-workspace-corpus-summary");
     const receipt = (await pool.query(ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, [[f.workspace]])).rows[0];

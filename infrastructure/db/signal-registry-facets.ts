@@ -122,6 +122,14 @@ export async function refreshRegistryFacets(db: Reader, workspaceId: string) {
   const receipt = await db.query(ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, [[workspaceId]]);
   if (!receipt.rows[0]) return false;
   const digest = await rebuildPlainImportFacts(db, workspaceId);
+  // A large import also inserts one source attribution per root. Until
+  // autoanalyze catches up, the lateral page query can scan that batch once
+  // per row. Refresh statistics only after substantial churn, at the end of
+  // the background build, never from a page or while holding its revision lock.
+  const stale = await db.query(`SELECT 1 FROM pg_catalog.pg_stat_all_tables
+    WHERE relid='public.signal_mention_attributions'::regclass
+      AND n_mod_since_analyze >= 10000 AND n_mod_since_analyze >= n_live_tup / 10`);
+  if (stale.rows.length) await db.query("ANALYZE (SKIP_LOCKED) public.signal_mention_attributions");
   const saved = await db.query(
     `UPDATE public.signal_registry_facets SET facets=$3::jsonb,receipt=$4::jsonb,rights_digest=$5,built_revision=revision
     WHERE workspace_id=$1 AND revision=$2 AND built_revision<revision`,
