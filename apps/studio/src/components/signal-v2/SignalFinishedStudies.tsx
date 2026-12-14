@@ -89,7 +89,7 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
     panel={selected ? <UiPanel key={selected.id} title={selected.name} onBack={() => setOpen(null)}>{content}</UiPanel> : null}>
     <UiSheet label={t("title")}>
       <UiSection>
-        {studies === null ? <UiSkeleton label={t("loading")} lines={30} />
+        {studies === null ? <UiList loading items={[]} label={t("loading")} />
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
           : !studies.length ? <UiEmpty>{t("empty")}</UiEmpty>
           : <UiList label={t("title")} items={studies.map(study => ({

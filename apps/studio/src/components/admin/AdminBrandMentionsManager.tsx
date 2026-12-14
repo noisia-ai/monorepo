@@ -9,7 +9,6 @@ import {
   UiCardHeader,
   UiTag,
   UiStack,
-  UiSkeleton,
   UiNotice,
   UiField,
   UiTextArea,
@@ -17,7 +16,7 @@ import {
   UiEmpty,
   UiFilterBar,
 } from "../ui";
-import { MatrixTable } from "../ui/UiTable";
+import { MatrixTable, UiPendingTable } from "../ui/UiTable";
 import { Overlay } from "../ui/primitives/surfaces";
 import { TextControl, Toggle } from "../ui/primitives/inputs";
 import { ChoiceFilter, AdaptiveFilter } from "../ui/UiFilterBar";
@@ -269,7 +268,6 @@ export function AdminBrandMentionsManager({
   const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [selectedRecords, setSelectedRecords] = useState<Map<string, AdminMentionListRecord>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
-  const [showEmptyLoadingState, setShowEmptyLoadingState] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeRecord, setActiveRecord] = useState<SignalMentionRecordV1 | null>(null);
   const [activeOperator, setActiveOperator] = useState<SignalAdminMentionOperatorV1 | null>(null);
@@ -381,15 +379,6 @@ export function AdminBrandMentionsManager({
 
     return () => controller.abort();
   }, [buildParams, refreshKey, t, workspaceId]);
-
-  useEffect(() => {
-    if (!isLoading || records.length > 0) {
-      setShowEmptyLoadingState(false);
-      return;
-    }
-    const timer = window.setTimeout(() => setShowEmptyLoadingState(true), 220);
-    return () => window.clearTimeout(timer);
-  }, [isLoading, records.length]);
 
   useEffect(
     () => () => {
@@ -915,17 +904,16 @@ export function AdminBrandMentionsManager({
                 ))}
               </tbody>
             </MatrixTable>
-          ) : (
+          ) : isLoading ? (
+            <UiPendingTable matrix label={t("mentions.loading")}
+              labels={visibleColumns.map(k => t(`mentions.table.${k}`))} />
+          ) : !error ? (
             <UiSection>
-              {showEmptyLoadingState ? (
-                <UiSkeleton label={t("mentions.loading")} />
-              ) : !isLoading && !error ? (
-                <UiEmpty>
-                  <strong>{t("mentions.empty")}</strong> {t("mentions.emptyHelp")}
-                </UiEmpty>
-              ) : null}
+              <UiEmpty>
+                <strong>{t("mentions.empty")}</strong> {t("mentions.emptyHelp")}
+              </UiEmpty>
             </UiSection>
-          )}
+          ) : null}
         </UiRefresh>
         <UiSection>
           <UiChipRow>

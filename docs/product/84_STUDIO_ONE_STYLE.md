@@ -141,6 +141,9 @@ Cada pieza se construye una vez. Entre paréntesis, su nombre propuesto. «Ancho
 
 ### 4.10 Estados vacío, de carga y de error (`UiEmpty`, `UiSkeleton`, y `UiNotice` que ya existe)
 
+El módulo que llega por streaming es dueño del único H1. El bloque temporal usa `UiSkeleton` sin título de página. En la primera lectura, `UiPendingTable` conserva los encabezados y las columnas de `UiTable` o `MatrixTable` y `UiList loading` conserva el lugar de las filas. Una línea decorativa de `UiSkeleton` sin etiqueta queda fuera del árbol accesible. Al filtrar, `UiRefresh` rodea sólo los resultados afectados y conserva lo que ya se ve hasta recibir el siguiente corte.
+
+
 - **Vacío:** una frase que dice qué falta y una acción si la hay. Sin ilustración.
 - **Carga:** esqueleto con la forma de lo que viene (líneas, filas), no un giro al centro; el giro queda para una acción en curso (`UiStep`).
 - **Error:** `UiNotice` de error con lo que pasó en palabras y «Reintentar». Nunca un código, un identificador de corrida ni un mensaje del servidor.

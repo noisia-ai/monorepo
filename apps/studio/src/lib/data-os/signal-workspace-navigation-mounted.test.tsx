@@ -3,6 +3,8 @@ import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import test from "node:test";
 import React, { act, createElement, StrictMode } from "react";
+import { PassThrough } from "node:stream";
+import { renderToPipeableStream } from "react-dom/server";
 import { createRoot, type Root } from "react-dom/client";
 import { Window } from "happy-dom";
 import { NextIntlClientProvider } from "next-intl";
@@ -20,7 +22,7 @@ const { AppRouterContext } = require("next/dist/shared/lib/app-router-context.sh
 const router = { back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {} };
 const imageModule = require("next/image");
 Object.assign(imageModule, imageModule.default);
-const { SignalV2BrandMonitoring, readSignalModule } = await import("../../components/signal-v2/SignalV2BrandMonitoring");
+const { SignalV2BrandMonitoring, readSignalModule, ModuleChunkPending } = await import("../../components/signal-v2/SignalV2BrandMonitoring");
 // Compile the real lazy modules before measuring navigation under concurrent CI load.
 await Promise.all([
   import("../../components/signal-v2/SignalV2Mentions"),
@@ -127,7 +129,9 @@ test("two transport failures expose an actionable refresh which succeeds on the 
   const app = await mount();
   try {
     await until(() => Boolean(document.querySelector('[role="alert"]'))); assert.equal(calls, 2);
+    assert.equal(document.querySelectorAll("h1").length, 1);
     await click(refreshButton()); await until(isEvidenceVisible); assert.equal(calls, 3);
+    assert.equal(document.querySelectorAll("h1").length, 1);
     assert.equal(app.element.isConnected, true);
   } finally { await app.close(); globalThis.fetch = saved; }
 });
@@ -415,4 +419,38 @@ test("the brand Topics shell opens the dashboard without running the native map 
       ["/api/data-os/signal/workspace/listening/map","1"],
     ]);
   } finally { await app.close(); globalThis.fetch = saved; }
+});
+
+// A DOM-only check misses the hidden resolved chunk that ships beside the fallback.
+test("streaming the module placeholder and the resolved page emits one H1 in the whole response", async () => {
+  const { UiPage } = await import("../../components/ui/primitives/surfaces");
+  let resume!: () => void;
+  const waiting = new Promise<void>(resolve => { resume = resolve; });
+  const Module = React.lazy(async () => {
+    await waiting;
+    return { default: () => <UiPage title="Mentions"><span>Ready</span></UiPage> };
+  });
+  const html = await new Promise<string>((resolve, reject) => {
+    let body = "";
+    const output = new PassThrough();
+    output.setEncoding("utf8");
+    output.on("data", chunk => { body += chunk; });
+    output.on("end", () => resolve(body));
+    output.on("error", reject);
+    const stream = renderToPipeableStream(
+      <NextIntlClientProvider locale="en-US" messages={messages} timeZone="UTC">
+        <main><React.Suspense fallback={<ModuleChunkPending />}><Module /></React.Suspense></main>
+      </NextIntlClientProvider>,
+      {
+        onShellReady() {
+          stream.pipe(output);
+          setImmediate(resume);
+        },
+        onError: reject,
+      },
+    );
+  });
+  assert.match(html, /ui-skeleton/);
+  assert.match(html, /Ready/);
+  assert.equal(html.match(/<h1\b/g)?.length, 1);
 });

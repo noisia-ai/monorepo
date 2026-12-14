@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { UiSkeleton } from "./UiEmpty";
 import { UiButton, UiLinkButton } from "./UiButton";
 
 type Item = {
@@ -21,7 +22,12 @@ function Row({ item }: { item: Item }) {
 }
 
 /** The index keeps one selected object and draws its detail in UiPanel. */
-export function UiList({ items, label }: { items: readonly Item[]; label: string }) {
+export function UiList({ items, label, loading }: { items: readonly Item[]; label: string; loading?: boolean }) {
+  if (loading && !items.length) return <ul className="ui-scope ui-list" aria-label={label} aria-busy="true">
+    {Array.from({ length: 3 }, (_, i) => <li className="ui-list__row" key={i}>
+      <UiSkeleton lines={2} />
+    </li>)}
+  </ul>;
   return <ul className="ui-scope ui-list" aria-label={label}>
     {items.map(item => <Row key={item.id} item={item} />)}
   </ul>;
