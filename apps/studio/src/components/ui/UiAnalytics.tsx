@@ -13,6 +13,8 @@ import type {
   Volume,
   DailyVolume,
 } from "@noisia/db/signal-topics-dashboard";
+import { UiDisclosure } from "./UiSheet";
+import { UiList } from "./UiList";
 import { UiScrollArea } from "./UiScrollArea";
 import { UiMetric } from "./UiMetric";
 import { UiChart, seriesColor, type Plot } from "./UiChart";
@@ -477,6 +479,10 @@ export function UiOverview({
     })),
   );
   const measured = measureMomentum(data, points);
+  const small = measured.smallIndices.map(index => {
+    const { group, topic, name } = points[index]!;
+    return { id: topic.key, title: name, description: groupName(group) };
+  });
   const cells = groups.flatMap((g, y) =>
     networks.map((net, x): [number, number, number] => [
       x,
@@ -601,7 +607,11 @@ export function UiOverview({
             ) : (
               <p className="ui-secondary">{t("unavailable")}</p>
             )}
-            {data.previous && <span className="ui-secondary">{t("small", { n: measured.small })}</span>}
+            {small.length > 0 && (
+              <UiDisclosure title={t("small", { n: small.length })}>
+                <UiList label={t("small", { n: small.length })} items={small} />
+              </UiDisclosure>
+            )}
           </Card>
         </div>
       </div>
