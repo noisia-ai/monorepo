@@ -1,4 +1,5 @@
 "use client";
+import { UiScrollArea } from "../ui/UiScrollArea";
 import { UiSheet, UiSection, UiStack, UiProperty, UiProperties } from "../ui/UiSheet";
 import { UiChipRow, UiTag } from "../ui/UiTag";
 import { UiLabeledInput } from "../ui/UiField";
@@ -118,13 +119,13 @@ export function WorkspaceTopicConsolidationActivationCard({
         >
           <UiStack>
             {loading && !value ? (
-              <p role="status">
+              <UiNotice>
                 <CircleNotch aria-hidden size={16} />
                 {t("loading")}
-              </p>
+              </UiNotice>
             ) : null}
             {accessDenied ? <UiNotice tone="error">{t("access")}</UiNotice> : null}
-            {!loading && !accessDenied && !latest ? <p role="status">{t("waiting")}</p> : null}
+            {!loading && !accessDenied && !latest ? <UiNotice>{t("waiting")}</UiNotice> : null}
             {latest ? (
               <>
                 <UiStack>
@@ -159,103 +160,99 @@ export function WorkspaceTopicConsolidationActivationCard({
                         </UiStack>
                       </>
                     ) : (
-                      <p>
+                      <UiNotice>
                         <CheckCircle aria-hidden size={18} />
                         {t("activeBody", { count: selected.size, revision: latest.revision })}
-                      </p>
+                      </UiNotice>
                     )}
-                    <ul>
-                      {catalog.map((concept, index) => (
-                        <li key={concept.concept_key}>
-                          <Toggle
-                            checked={selected.has(concept.concept_key)}
-                            disabled={!canMutate || busy || pending || Boolean(editing)}
-                            onChange={() =>
-                              active
-                                ? onSelectPublished?.(concept.concept_key, !selected.has(concept.concept_key))
-                                : onToggle?.(concept.concept_key)
-                            }
-                            label={
-                              <>
-                                {" "}
-                                <span>
-                                  <span>
-                                    {index + 1}. {t(`kinds.${concept.kind}`)}
-                                  </span>
-                                  <strong>{concept.label}</strong>
-                                  <span>{concept.definition}</span>
-                                </span>
-                              </>
-                            }
-                          />
-                          {canMutate && onBeginEdit ? (
-                            <UiButton
-                              variant="secondary"
-                              type="button"
-                              disabled={busy || pending || Boolean(editing)}
-                              onClick={() =>
-                                onBeginEdit(concept.concept_key, concept.label, concept.definition)
+                    <UiScrollArea bounded role="region" tabIndex={0} aria-label={t(active ? "activeTitle" : "title")}>
+                      <UiStack as="ul">
+                        {catalog.map((concept, index) => (
+                          <li key={concept.concept_key}>
+                            <Toggle
+                              checked={selected.has(concept.concept_key)}
+                              disabled={!canMutate || busy || pending || Boolean(editing)}
+                              onChange={() =>
+                                active
+                                  ? onSelectPublished?.(concept.concept_key, !selected.has(concept.concept_key))
+                                  : onToggle?.(concept.concept_key)
                               }
-                            >
-                              {t("edit")}
-                            </UiButton>
-                          ) : null}
-                          {editing?.conceptKey === concept.concept_key ? (
-                            <UiStack>
-                              <p>{t("editHint")}</p>
-                              <UiLabeledInput
-                                label={t("name")}
-                                type="text"
-                                maxLength={120}
-                                value={editing.label}
-                                onChange={(event) => onEditChange?.({ ...editing, label: event })}
-                              />
-                              <UiLabeledInput
-                                label={t("definition")}
-                                maxLength={500}
-                                rows={4}
-                                value={editing.definition}
-                                onChange={(event) => onEditChange?.({ ...editing, definition: event })}
-                              />
-                              {editionError ? <UiNotice tone="error">{t("editError")}</UiNotice> : null}
-                              <UiChipRow>
-                                <UiButton
-                                  variant="secondary"
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={onCancelEdit}
-                                >
-                                  {t("cancelEdit")}
-                                </UiButton>
-                                <UiButton
-                                  variant="primary"
-                                  type="button"
-                                  disabled={
-                                    busy ||
-                                    editionError ||
-                                    !editing.label.trim() ||
-                                    !editing.definition.trim() ||
-                                    (editing.label.trim() === concept.label &&
-                                      editing.definition.trim() === concept.definition)
-                                  }
-                                  onClick={onSaveEdit}
-                                >
-                                  {t("saveEdit")}
-                                </UiButton>
-                              </UiChipRow>
-                            </UiStack>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                    {active ? <p>{t("activeSelectionHint")}</p> : null}
+                              label={
+                                <UiStack as="span" gap={2}>
+                                  <span>{index + 1}. {t(`kinds.${concept.kind}`)} · <strong>{concept.label}</strong></span>
+                                  <span>{concept.definition}</span>
+                                </UiStack>
+                              }
+                            />
+                            {canMutate && onBeginEdit ? (
+                              <UiButton
+                                variant="secondary"
+                                type="button"
+                                disabled={busy || pending || Boolean(editing)}
+                                onClick={() =>
+                                  onBeginEdit(concept.concept_key, concept.label, concept.definition)
+                                }
+                              >
+                                {t("edit")}
+                              </UiButton>
+                            ) : null}
+                            {editing?.conceptKey === concept.concept_key ? (
+                              <UiStack>
+                                <UiNotice>{t("editHint")}</UiNotice>
+                                <UiLabeledInput
+                                  label={t("name")}
+                                  type="text"
+                                  maxLength={120}
+                                  value={editing.label}
+                                  onChange={(event) => onEditChange?.({ ...editing, label: event })}
+                                />
+                                <UiLabeledInput
+                                  label={t("definition")}
+                                  maxLength={500}
+                                  rows={4}
+                                  value={editing.definition}
+                                  onChange={(event) => onEditChange?.({ ...editing, definition: event })}
+                                />
+                                {editionError ? <UiNotice tone="error">{t("editError")}</UiNotice> : null}
+                                <UiChipRow>
+                                  <UiButton
+                                    variant="secondary"
+                                    type="button"
+                                    disabled={busy}
+                                    onClick={onCancelEdit}
+                                  >
+                                    {t("cancelEdit")}
+                                  </UiButton>
+                                  <UiButton
+                                    variant="primary"
+                                    type="button"
+                                    disabled={
+                                      busy ||
+                                      editionError ||
+                                      !editing.label.trim() ||
+                                      !editing.definition.trim() ||
+                                      (editing.label.trim() === concept.label &&
+                                        editing.definition.trim() === concept.definition)
+                                    }
+                                    onClick={onSaveEdit}
+                                  >
+                                    {t("saveEdit")}
+                                  </UiButton>
+                                </UiChipRow>
+                              </UiStack>
+                            ) : null}
+                          </li>
+                        ))}
+                      </UiStack>
+                    </UiScrollArea>
+                    {active ? <UiNotice>{t("activeSelectionHint")}</UiNotice> : null}
                   </>
                 ) : null}
                 {sourceStale ? <UiNotice tone="error">{t("stale")}</UiNotice> : null}
                 {!value?.can_activate && !active && !sourceStale ? (
-                  <p role="status">{t("readOnly")}</p>
+                  <UiNotice>{t("readOnly")}</UiNotice>
                 ) : null}
-                {!latest.snapshot_id && canMutate ? <p>{t("prepareHint")}</p> : null}
+                {!latest.snapshot_id && canMutate ? <UiNotice>{t("prepareHint")}</UiNotice> : null}
               </>
             ) : null}
             {loadError ? <UiNotice tone="error">{t("loadError")}</UiNotice> : null}

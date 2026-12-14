@@ -5,10 +5,11 @@ import { cn } from "@/lib/utils";
 /** Measure the viewport and its contents. A scroll hint must disappear at either end. */
 export function UiScrollArea({
   axis = "y",
+  bounded = false,
   children,
   className,
   ...props
-}: ComponentPropsWithoutRef<"div"> & { axis?: "x" | "y" | "both" | "none" }) {
+}: ComponentPropsWithoutRef<"div"> & { bounded?: boolean; axis?: "x" | "y" | "both" | "none" }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -39,7 +40,7 @@ export function UiScrollArea({
     };
   }, [axis]);
   return (
-    <div {...props} ref={ref} data-ui-scroll={axis} className={cn("ui-scroll", className)}>
+    <div {...props} ref={ref} data-ui-scroll={axis} className={cn("ui-scroll", bounded && "tw:max-h-(--ui-layout-sample)", className)}>
       {children}
     </div>
   );

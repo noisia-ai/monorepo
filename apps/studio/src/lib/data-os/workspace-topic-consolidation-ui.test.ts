@@ -59,6 +59,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.match(html, /value="Nombre corregido"/u);
     assert.match(html, /Definición corregida/u);
     assert.ok(html.includes(locale === "es-MX" ? "Guardar nueva revisión" : "Save new revision"));
+    assert.match(html, /<div[^>]*role="region"[^>]*data-ui-scroll="y"[^>]*max-h-\(--ui-layout-sample\)/);
     assert.equal((html.match(/type="checkbox"/g) ?? []).length, 24);
     assert.equal((html.match(/<input\b[^>]*\schecked=""/g) ?? []).length, 24);
   });
