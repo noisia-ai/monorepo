@@ -342,3 +342,7 @@ Para directorios con varias vistas, combinar `UiTabs` con `UiList` o `UiProperti
 ### Conversaciones y fichas largas
 
 En UiSplit, el panel de apoyo usa UiScrollArea. Las acciones de UiProperty pueden envolver el texto y respetan el ancho disponible de su valor. Comprobar el borde de cada acción respecto de su columna incluso cuando el ancho del documento coincide con el del dispositivo.
+
+### Corrección de una fila
+
+Al editar una mención, conservar el tópico, el orden y el área de evidencia a la vista. Tras el éxito se cierran las acciones y se invalida tanto el resumen como el detalle. Volver a leer desde la primera página, pues las posiciones de las siguientes dejan de ser válidas. No permitir una segunda edición sobre filas retenidas mientras llega la respuesta.

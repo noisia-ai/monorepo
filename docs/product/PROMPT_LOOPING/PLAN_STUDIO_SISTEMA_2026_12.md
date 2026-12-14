@@ -6,9 +6,10 @@ Usar las piezas de la galería, los tokens y las reglas del documento 84 en toda
 
 ## Progreso
 
-1. Verificados los fundamentos y guardias de navegador en el armazón real. Chromium con transporte sintético, CLS 0,0008 a 1440 y 0 a 390. La prueba de cambio de consulta se activa al conectar el lector de Tópicos.
-2. Tópicos, incluyendo el mapa de momentum. Después, Monitoreo.
-3. En orden, resumen, menciones, registro de menciones, fuentes, configuración de tópicos, encargos, entregables, gestión, accesos, configuración, contexto, marcas, clientes y detalle, equipo, configuración general y alta.
+1. #482 centraliza tokens y componentes e instala las guardias.
+2. #483 y #484 aplican el sistema a Tópicos y Monitoreo. Se probó el cambio de periodo, red, filtros, orden y detalle con el armazón real.
+3. #485–#501 cubren las pantallas siguientes, de Resumen a Alta, en el orden de las secciones de abajo. Fuentes (#488), Configurar tópicos (#489) y Contexto (#495) siguen en borrador por los estados pendientes que se detallan en sus apartados. Los PR posteriores contienen esos cambios por la forma de apilar ramas. Integrar en orden y resolver los borradores antes de avanzar sobre ellos.
+4. La revisión de Tópicos detectó un detalle desactualizado tras corregir menciones. La prueba de navegador ahora incluye el orden por fecha y una segunda página de evidencia.
 
 ## Sorpresas y descubrimientos
 
@@ -20,7 +21,7 @@ Ramas acumulativas sobre f5e4ecc3, PR a develop. Se conserva el armazón y se ca
 
 ## Resultado y retrospectiva
 
-Registrar las pruebas locales, riesgos y estado de cada rama en el traspaso al auditor. No inferir tiempos de red a partir de respuestas sintéticas.
+El inventario de excepciones bajó de 6664 a 6354 reglas heredadas y de 1029 a 819 controles crudos. Las guardias de navegador corren en galería, Tópicos y Monitoreo. Las demás pantallas se recorrieron localmente con armazón y respuestas simuladas, incluidos los flujos parciales documentados. La evidencia detallada por estado está en el traspaso local. El CLS de Chromium en los recorridos corregidos quedó por debajo de 0,02. WebKit se comprobó por geometría. Los tiempos de documento local no predicen la latencia de la base ni de la red.
 
 ### Avance del directorio y de la serie
 
@@ -97,3 +98,7 @@ La acción de preferencia existente actualiza la cookie y revalida la raíz. Con
 ### Alta
 
 Mantener el flujo conversacional, incluida su recuperación, sin cambios. En el primer recorrido a 390 px se perdía el final de las conversaciones largas aunque la página no desbordaba. Corregido en el sistema con una guardia por columna. A 1440 el panel lateral usa el indicador de desplazamiento compartido. Cuatro recorridos completos con respuestas simuladas.
+
+### Seguimiento de Tópicos
+
+Reproducido el detalle obsoleto a ambos anchos. Incrementar la revisión de la vista general también en el detalle y vaciar las páginas anteriores. La captura posterior a guardar mostró un segundo problema en escritorio. Al permanecer en el mismo tópico, se regresaba al encabezado y la persona perdía el lugar. Añadida una aserción sobre la posición de la primera acción de evidencia. Tras corregirlo pasaron los cuatro recorridos en Chromium y WebKit a 1440 y 390. La prueba de CI verifica que desaparece la mención, se conserva el orden, se descartan páginas previas y el control sigue visible.

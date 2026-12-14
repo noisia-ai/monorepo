@@ -262,6 +262,13 @@ window.fetch = async (url, opts) => {
     views: [30, 0, 0][i],
     url: "https://example.invalid/source",
   }));
+  // A corrected item belongs to the old response only. The overview alone
+  // cannot update a detail opened with a different sort.
+  for (const edit of window.sent) {
+    if (edit.operation !== "remove_label" || edit.topic_key !== detail) continue;
+    const index = mentions.findIndex(item => item.editKey === edit.root_id);
+    if (index >= 0) mentions.splice(index, 1);
+  }
   if (q.get("sort") === "engagement") mentions.sort((a, b) => b.interactions - a.interactions);
   return Response.json({
     ...pair(window.view === "empty" ? 0 : 31005, 5),
