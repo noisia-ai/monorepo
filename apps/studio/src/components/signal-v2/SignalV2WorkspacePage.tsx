@@ -88,6 +88,8 @@ async function SignalV2WorkspaceContent({
       ? `/signal/${workspaceSlug}`
       : `/signal-v2/${legacyOutputId ?? ""}`;
   const session = await requirePortalUser(returnPath);
+  // Module changes reuse the mounted dashboard, including when arriving from Topics or Mentions.
+  const coverageHelp = monitoringHelpForReaderV1(await getLocale(), readsConsumerSignalV1(session.appUser));
   const workspace = workspaceId
     ? await resolveSignalWorkspaceForUser(session.appUser, { workspaceId })
     : workspaceSlug
@@ -115,6 +117,7 @@ async function SignalV2WorkspaceContent({
     ]);
     return <SignalV2BrandMonitoring key={`${workspace.id}:${activeModule}`} activeModule={activeModule}
       brandRoute={app?.brandSlug} deferredInitialModule={app && activeModule === "topics" ? undefined : activeModule} activeStudy={null} brandName={workspace.name}
+      coverageHelp={coverageHelp}
       canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={buildEmptySignalBrandMonitoringV1(workspace)}
       initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={null}
       initialTriggersBarriers={null} legacyOutputId={null} manageTopicsHref={manageTopicsHref}
@@ -147,6 +150,7 @@ async function SignalV2WorkspaceContent({
       ]);
       const empty = buildEmptySignalBrandMonitoringV1(workspace);
       return <SignalV2BrandMonitoring activeModule="mentions" activeStudy={null} brandName={workspace.name}
+        coverageHelp={coverageHelp}
         canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={native ? { ...empty, filter: native.filter, comparison: native.comparison,
           coverage: { date_from: native.native.available_dates.date_from, date_through: native.native.available_dates.date_to,
             mentions: native.native.metric_denominator ?? native.total_count } } : empty}
@@ -189,7 +193,7 @@ async function SignalV2WorkspaceContent({
       const nativeMonitoring = buildNativeSignalMonitoringV1({ ...empty, filter,
         comparison: resolveSignalComparisonV1({ filter, mode: "none" }) }, native);
       return <SignalV2BrandMonitoring activeModule={activeReportKey ? "study" : activeModule} activeStudy={null} brandName={workspace.name}
-        coverageHelp={activeModule === "monitoring" && !activeReportKey ? monitoringHelpForReaderV1(await getLocale(), readsConsumerSignalV1(session.appUser)) : undefined}
+        coverageHelp={coverageHelp}
         canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={nativeMonitoring}
         initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={native} initialNativeTopicBundle={readerBundle} initialTriggersBarriers={null}
         legacyOutputId={null} manageTopicsHref={manageTopicsHref}
@@ -217,6 +221,7 @@ async function SignalV2WorkspaceContent({
         activeModule="settings"
         activeStudy={null}
         brandName={workspace.name}
+        coverageHelp={coverageHelp}
         canRefreshInsights={false}
         initialData={buildEmptySignalBrandMonitoringV1(workspace)}
         initialMention={null}
@@ -267,6 +272,7 @@ async function SignalV2WorkspaceContent({
         activeModule={activeModule}
         activeStudy={null}
         brandName={workspace.name}
+        coverageHelp={coverageHelp}
         canRefreshInsights={canManageCorpus(session.appUser.primaryRole)}
         emptyWorkspace
         emptyWorkspaceReason={workspace.corpora.some((corpus) => corpus.role === "operational")
@@ -310,6 +316,7 @@ async function SignalV2WorkspaceContent({
         activeModule={activeModule}
         activeStudy={null}
         brandName={workspace.name}
+        coverageHelp={coverageHelp}
         canRefreshInsights={false}
         emptyWorkspace
         emptyWorkspaceReason={workspace.corpora.some((corpus) => corpus.role === "operational")
@@ -525,6 +532,7 @@ async function SignalV2WorkspaceContent({
       activeModule={activeModule}
       activeStudy={activeStudy}
       brandName={workspace.name}
+      coverageHelp={coverageHelp}
       canRefreshInsights={readScope.visibleSource === "legacy_corpus"
         && Boolean(primaryOutputId)
         && canManageCorpus(session.appUser.primaryRole)}

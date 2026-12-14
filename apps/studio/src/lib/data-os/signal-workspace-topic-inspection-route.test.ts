@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import * as jsx from "react/jsx-runtime";
 import * as monitoringReader from "./signal-consumer-signal-reader";
 // These routes are tested here for authority and scope. The reader's cut of the consumers' signal has its own test;
 // here the reader is the team, so an answer passes through as it was read.
@@ -183,5 +184,40 @@ test("standard brand-monitoring keeps its module scope for requests with no view
       { params: Promise.resolve({ workspaceId: "workspace" }) });
     assert.deepEqual(await response.json(), { contract_version: "signal-brand-monitoring-v1" });
     assert.deepEqual(calls, ["module-scope"]);
+  }
+});
+
+test("the mounted workspace carries team help regardless of the initial module, never for clients", async () => {
+  const source = readFileSync(new URL("../../components/signal-v2/SignalV2WorkspacePage.tsx", import.meta.url), "utf8");
+  const compiled = ts.transpileModule(source, { fileName: "SignalV2WorkspacePage.tsx", compilerOptions: {
+    module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX
+  } }).outputText;
+  for (const primaryRole of ["analyst", "client_viewer", "client_admin"]) {
+    const team = primaryRole === "analyst";
+    const dependencies: Record<string, unknown> = {
+      "react/jsx-runtime": jsx,
+      "next-intl/server": { getLocale: async () => "es-MX" },
+      "@/lib/auth/guards": { requirePortalUser: async () => ({
+        appUser: { primaryRole, userType: team ? "noisia_internal" : "client" }
+      }) },
+      "@/lib/data-os/signal-workspace": {
+        resolveSignalWorkspaceForUser: async () => ({ id: "w", status: "active", subject: { id: "b", type: "brand" } }),
+        listSignalWorkspaceOptionsForUser: async () => []
+      },
+      "@/lib/data-os/workspace-management-entry": { loadClientBrandWorkspaceEntryV1: async () => null },
+      "@/lib/data-os/signal-strategic-releases": { loadSignalStrategicReleasesV1: async () => ({ history: [] }) },
+      "@/lib/signal-v2/brand-monitoring": { buildEmptySignalBrandMonitoringV1: () => ({}) },
+      "@/lib/signal-v2/workspace-navigation": { buildSignalStrategicStudyNavigation: () => [] },
+      "@/components/signal-v2/SignalV2BrandMonitoring": { SignalV2BrandMonitoring: () => null },
+      "@/lib/data-os/signal-consumer-signal-reader": monitoringReader
+    };
+    const exports: Record<string, unknown> = {};
+    new Function("require", "exports", compiled)((name: string) => dependencies[name] ?? {}, exports);
+    const render = exports.SignalV2WorkspacePage as (params: object) => Promise<{ props: Record<string, unknown> }>;
+    for (const activeModule of ["topics", "mentions", "monitoring"]) {
+      const page = await render({ activeModule, workspaceId: "w", searchParams: Promise.resolve({ view: "all_conversations" }) });
+      assert.equal(page.props.activeModule, activeModule);
+      assert.deepEqual(page.props.coverageHelp, monitoringReader.monitoringHelpForReaderV1("es-MX", team));
+    }
   }
 });
