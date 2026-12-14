@@ -1,26 +1,23 @@
 {
  "styles": {
-  "app/globals.css": 3368,
+  "app/globals.css": 3359,
   "app/pulse/[outputId]/deck/pulse-deck.css": 16,
   "app/signal-v2/signal-v2.css": 1360,
   "app/signal/[outputId]/deck/deck.css": 176,
   "app/studio/topic-discovery-review.css": 75,
-  "app/workspace-shell.css": 1359
+  "app/workspace-shell.css": 1246
  },
  "raw_controls": {
   "app/signal/[outputId]/page.tsx": 3,
   "app/studio/data/page.tsx": 3,
   "app/studio/error.tsx": 1,
   "app/studio/reports/page.tsx": 3,
-  "components/admin/AcquisitionPlanManager.tsx": 69,
   "components/admin/AdminBrandFilters.tsx": 3,
   "components/admin/AdminDashboard.tsx": 2,
   "components/admin/AdminThemeFilters.tsx": 3,
-  "components/admin/GovernancePreparationManager.tsx": 24,
   "components/admin/GovernedViewsManager.tsx": 3,
   "components/admin/SemanticReviewQueue.tsx": 30,
   "components/admin/TopicDiscoveryReviewWorkbench.tsx": 18,
-  "components/admin/WorkspaceCorpusEmbeddingsControls.tsx": 4,
   "components/admin/WorkspaceSelect.tsx": 4,
   "components/admin/WorkspaceSourcesManager.tsx": 12,
   "components/analysis/ApproveAnalysisButton.tsx": 3,

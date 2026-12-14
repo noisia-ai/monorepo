@@ -30,6 +30,7 @@
 }
 
 /* ── Button ───────────────────────────────────────────────────────────────── */
+.ui-input__control::file-selector-button,
 .ui-button {
   display: inline-flex;
   align-items: center;
@@ -51,6 +52,7 @@
   transition: background var(--ui-motion-fast) var(--ui-motion-ease), border-color var(--ui-motion-fast) var(--ui-motion-ease);
 }
 
+.ui-input__control::file-selector-button:hover,
 .ui-button:hover {
   background: var(--ui-color-soft);
 }
@@ -1333,7 +1335,7 @@
 @media (min-width: 980px) {
   .ui-table__row td { width: 1%; white-space: nowrap; }
   .ui-table thead th { overflow-wrap: normal; }
-  .ui-panel .ui-choice__list { position: static; }
+  .ui-panel .ui-choice__list, .ui-choice__list[data-replace] { position: static; }
 }
 
 .ui-source-icon {
@@ -1415,7 +1417,7 @@
   .ui-panel--detail > footer { max-height: calc(var(--ui-layout-sheet) / 2); overflow-y: auto; }
 }
 
-.ui-stack { min-width: 0; overflow-x: clip; }
+.ui-stack { min-width: 0; overflow-wrap: anywhere; overflow-x: clip; }
 .ui-stack__screen, .ui-period-change { min-width: 0; }
 .ui-stack button, .ui-stack a, .ui-drawer button { -webkit-tap-highlight-color: transparent; }
 .ui-stack button:focus:not(:focus-visible), .ui-stack a:focus:not(:focus-visible) { outline: none; }

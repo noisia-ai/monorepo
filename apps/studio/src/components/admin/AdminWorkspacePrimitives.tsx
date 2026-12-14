@@ -180,3 +180,11 @@ export function AdminSettingsRow({
     </div>
   );
 }
+
+/** Preserve the status meaning when showing an operator state in a Studio tag. */
+export function statusTone(state: string) {
+  if (state === "good") return "positive";
+  if (state === "danger") return "barrier";
+  if (state === "warning") return "warning";
+  return "neutral";
+}
