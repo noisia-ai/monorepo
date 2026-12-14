@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { isAppBrandSlug } from "@/lib/navigation/app-navigation";
 import type { ResolvedSignalWorkspace, SignalWorkspaceUser } from "@/lib/data-os/signal-workspace";
 
@@ -72,9 +73,9 @@ export async function loadAppBrandWithStore(
   };
 }
 
-export async function loadAppBrandForUser(user: SignalWorkspaceUser, slug: string) {
-  return loadAppBrandWithStore(postgresAppBrandStore, user, slug);
-}
+export const loadAppBrandForUser = cache((user: SignalWorkspaceUser, slug: string) =>
+  loadAppBrandWithStore(postgresAppBrandStore, user, slug)
+);
 
 const postgresAppBrandStore: AppBrandStore = {
   async loadBrandBySlug(slug) {

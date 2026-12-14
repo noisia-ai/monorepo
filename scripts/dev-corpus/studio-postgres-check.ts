@@ -31,9 +31,11 @@ async function main() {
     try {
       await client.query("BEGIN");
       const f = await seed(client);
-      await client.query(`INSERT INTO brand_os_profiles(organization_id,brand_id,name,status,version,metadata)
+      await client.query(
+        `INSERT INTO brand_os_profiles(organization_id,brand_id,name,status,version,metadata)
         VALUES ($1,$2,'Synthetic profile','active',1,jsonb_build_object('snapshot_hash','sha256:'||repeat('a',64)))`,
-        [f.organization,f.brand]);
+        [f.organization, f.brand],
+      );
       const batch = await processingBatch(client, f, "synthetic finalization", "studio.csv");
       await addRoots(client, f, batch, 100_000);
       assert.equal((await complete(client, batch, 100_000)).rows[0].accepted, true);
@@ -58,7 +60,6 @@ async function main() {
   const admin = await import("../../apps/studio/src/lib/data/admin-workspace");
   const brand = await import("../../apps/studio/src/lib/data/app-brand");
   const studies = await import("../../infrastructure/db/signal-study");
-  const detail = await import("../../apps/studio/src/lib/data/brands");
   const analysis = await import("../../apps/studio/src/lib/data-os/signal-workspace-analysis");
   const sources = await import("../../apps/studio/src/lib/data-os/workspace-manual-import-setup");
   const signal = await import("../../apps/studio/src/lib/data-os/signal-workspace");
@@ -96,12 +97,15 @@ async function main() {
     ]);
   };
   const overview = async () => {
-    const [workspace, data] = await Promise.all([
-      admin.getAdminBrandWorkspace(actor, f.brand),
-      detail.getBrandDetailForUser(actor, f.brand),
-    ]);
-    assert.ok(workspace && data);
-    await analysis.loadWorkspaceAnalysisForActorV1({ workspaceId: f.workspace, actorUserId: f.actor });
+    const started = performance.now();
+    const workspace = await admin.getAdminBrandWorkspace(actor, f.brand);
+    assert.ok(workspace);
+    console.log("STUDIO_HEADER", Math.round(performance.now() - started));
+    assert.equal(workspace.summary.corpus?.received_unique_roots, 100_000);
+    assert.equal(workspace.sources.length, 1);
+    assert.equal(workspace.imports.length, 1);
+    assert.deepEqual(workspace.resources, { aliases: 0, competitors: 0, knowledge: 0 });
+    await analysis.loadOverviewAnalysis({ workspaceId: f.workspace, actorUserId: f.actor, received: true });
   };
   const ledger = async (params: URLSearchParams) => {
     const workspace = await resolveWorkspace();
@@ -111,23 +115,26 @@ async function main() {
     params.set("compare", "none");
     params.set("timezone", workspace.timezone);
     const { filter } = parseSignalAnalyticsQueryParamsV1(params);
-    const elapsed = async <T>(label:string, job:Promise<T>) => {
-      const start=performance.now();
-      const value=await job;
-      console.log("STUDIO_LEDGER",label,Math.round(performance.now()-start));
+    const elapsed = async <T>(label: string, job: Promise<T>) => {
+      const start = performance.now();
+      const value = await job;
+      console.log("STUDIO_LEDGER", label, Math.round(performance.now() - start));
       return value;
     };
     const [page] = await Promise.all([
-      elapsed("page",registry.loadSignalWorkspaceCanonicalMentionsV1({
-        workspace,
-        filter,
-        limit: 50,
-        offset: 0,
-        cursor: null,
-        sort: { field: "published", direction: "desc" },
-        isInternalUser: true,
-      })),
-      elapsed("facets",operators.loadSignalAdminMentionOperatorFacetsV1({ workspaceId: f.workspace })),
+      elapsed(
+        "page",
+        registry.loadSignalWorkspaceCanonicalMentionsV1({
+          workspace,
+          filter,
+          limit: 50,
+          offset: 0,
+          cursor: null,
+          sort: { field: "published", direction: "desc" },
+          isInternalUser: true,
+        }),
+      ),
+      elapsed("facets", operators.loadSignalAdminMentionOperatorFacetsV1({ workspaceId: f.workspace })),
     ]);
     await operators.loadSignalAdminMentionOperatorSummariesV1({
       workspaceId: f.workspace,
@@ -166,18 +173,21 @@ async function main() {
   const open = async (name: Screen) => {
     const access = () => brand.loadAppBrandForUser(actor, slug);
     assert.ok(await access());
-    if (["overview", "registry", "sources"].includes(name))
-      assert.ok(await access()); // layout and page
-    else await frame();
-    if (name === "registry") assert.ok(await admin.getAdminBrandWorkspace(actor, f.brand));
+    // Outside RSC there is no React cache dispatcher. Count one shared
+    // page/layout read, but keep the separate API permission checks.
+    if (!["overview", "registry", "sources"].includes(name)) await frame();
+    if (name === "registry") assert.ok(await admin.getAdminBrandRegistryHeader(actor, f.brand));
     await read[name](new URLSearchParams());
   };
   let queries = 0,
     queued = 0;
+  let pageQuery: { text: string; values: unknown[] } | undefined;
   pool.on("connect", (client) => {
     const query = client.query;
     client.query = function (...args: unknown[]) {
       queries++;
+      if (typeof args[0] === "string" && args[0].includes("WITH scoped_mentions AS MATERIALIZED") && !pageQuery)
+        pageQuery = { text: args[0], values: args[1] as unknown[] };
       return Reflect.apply(query, client, args);
     } as typeof query;
   });
@@ -196,6 +206,30 @@ async function main() {
     );
   }
   try {
+    const { liveRegistryFacets, readRegistryFacets } = await import(
+      "../../infrastructure/db/signal-registry-facets"
+    );
+    const { refreshQueuedTopicFacts } = await import("../../infrastructure/db/signal-topic-refresh");
+    const before = await liveRegistryFacets(pool, f.workspace);
+    assert.ok(before.some((row) => row.count === 100_000));
+    await refreshQueuedTopicFacts(pool, f.workspace);
+    assert.deepEqual(await readRegistryFacets(pool, f.workspace), before);
+    const probe = await pool.connect();
+    try {
+      await probe.query("BEGIN");
+      await probe.query("UPDATE data_sources SET name='Changed' WHERE id=$1", [f.source]);
+      const dirty = (
+        await probe.query(
+          "SELECT revision>built_revision AS dirty FROM signal_registry_facets WHERE workspace_id=$1",
+          [f.workspace],
+        )
+      ).rows[0];
+      assert.equal(dirty.dirty, true);
+      assert.ok((await readRegistryFacets(probe, f.workspace)).some((row) => row.label === "Changed"));
+    } finally {
+      await probe.query("ROLLBACK");
+      probe.release();
+    }
     for (const name of Object.keys(read) as Screen[]) {
       await measure(name, "first", () => open(name));
       await measure(name, "warm", () => open(name));
@@ -205,8 +239,26 @@ async function main() {
         await measure(name, "filter", () => read[name](new URLSearchParams(range)));
       }
     }
+    if (pageQuery) {
+      const { withRegistryPage } = await import("../../infrastructure/db/signal-registry-facets");
+      const {text,values}=pageQuery;
+      await withRegistryPage(pool, async client => {
+        const plan = await client.query("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "+text, values);
+        function scan(node: any) {
+          if (node["Actual Total Time"] * node["Actual Loops"] > 60)
+            console.log("STUDIO_PLAN",node["Node Type"],node["Relation Name"],node["Actual Total Time"],node["Actual Rows"],node["Actual Loops"]);
+          node.Plans?.forEach(scan);
+        }
+        scan(plan.rows[0]["QUERY PLAN"][0].Plan);
+      });
+    }
     await measure("pool", "parallel", () =>
       Promise.all(Array.from({ length: 20 }, () => brand.loadAppBrandForUser(actor, slug))),
+    );
+    assert.equal(queued, 0);
+    const screens = Object.keys(read) as Screen[];
+    await measure("mixed", "parallel", () =>
+      Promise.all(Array.from({ length: 20 }, (_, i) => open(screens[i % screens.length]!))),
     );
     assert.equal(pool.waitingCount, 0);
     assert.equal(pool.idleCount, pool.totalCount);

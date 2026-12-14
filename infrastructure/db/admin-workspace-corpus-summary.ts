@@ -64,7 +64,11 @@ export async function loadAdminWorkspaceCorpusSummariesV1(args: {
   const visible = authority.rows.filter(row => resolveSignalWorkspaceCapabilitiesV1(row).can_view).map(row => row.workspace_id);
   if (!visible.length) return new Map();
   const result = await args.queryable.query<Record<string, unknown>>(ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, [visible]);
-  return new Map(result.rows.map(row => {
+  return decodeAdminCorpusRows(result.rows, visible);
+}
+
+export function decodeAdminCorpusRows(rows: Record<string, unknown>[], visible: string[]) {
+  return new Map(rows.map(row => {
     const workspaceId = String(row.workspace_id);
     if (!visible.includes(workspaceId)) throw new Error('admin_workspace_corpus_scope_invalid');
     const acceptedFiles = count(row.accepted_files), received = count(row.received_unique_roots), dated = count(row.dated_roots);

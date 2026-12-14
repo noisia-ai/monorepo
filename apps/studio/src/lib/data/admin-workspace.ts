@@ -1,9 +1,10 @@
+import { cache } from "react";
 import { knownReportState, registryStates, releaseStates, runStates,
   type RegistryState, type ReleaseState, type ReportSummaryState, type RunState } from "./admin-report-states";
 import { ADMIN_SOURCE_CAPTURE_SCOPES_SQL, mapAdminSourceCaptureScopes, type AdminSourceImportCaptureScopes, type AdminSourceCaptureScopeRow } from "./admin-source-capture-scopes";
 import { adminDashboardCorpusTotals, adminDashboardReceiptPriority } from "./admin-dashboard-presentation";
 import { pool } from "@/lib/db";
-import { loadAdminWorkspaceCorpusSummariesV1, type AdminWorkspaceCorpusSummaryV1 } from "@noisia/db";
+import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, decodeAdminCorpusRows, loadAdminWorkspaceCorpusSummariesV1, type AdminWorkspaceCorpusSummaryV1 } from "@noisia/db";
 
 type AdminUser = {
   id: string;
@@ -299,23 +300,10 @@ export async function getAdminBrandWorkspaceSummary(
   )) ?? null;
 }
 
-export async function getAdminBrandWorkspace(user: AdminUser, brandLookup: string) {
-  const summary = await getAdminBrandWorkspaceSummary(user, brandLookup);
-  if (!summary) return null;
-  if (!summary.workspaceId) {
-    return {
-      summary,
-      sources: [],
-      imports: [],
-      reports: [],
-      profiles: [],
-      activeAccessCount: 0,
-      compatibilityCorporaCount: 0
-    } satisfies AdminBrandWorkspace;
-  }
-
-  const [sourceRows, importRows, reportRows, profileRows, counts] = await Promise.all([
-    pool.query<{
+type DetailRow = AdminBrandSqlRow & {
+  receipt: Record<string,unknown> | null;
+  resources: { aliases:number; competitors:number; knowledge:number };
+  sources: ({
       id: string;
       name: string;
       provider: string;
@@ -338,8 +326,8 @@ export async function getAdminBrandWorkspace(user: AdminUser, brandLookup: strin
       latest_import_created_at: Date | string | null;
       created_at: Date | string;
       updated_at: Date | string;
-    } & AdminSourceCaptureScopeRow>(ADMIN_WORKSPACE_SOURCES_SQL, [summary.workspaceId]),
-    pool.query<{
+    } & AdminSourceCaptureScopeRow)[];
+  imports: ({
       id: string;
       data_source_id: string;
       source_file_name: string | null;
@@ -355,8 +343,8 @@ export async function getAdminBrandWorkspace(user: AdminUser, brandLookup: strin
       failure_code: string | null;
       supersedes_import_batch_id: string | null;
       created_at: Date | string;
-    }>(ADMIN_WORKSPACE_IMPORTS_SQL, [summary.workspaceId]),
-    pool.query<{
+    })[];
+  reports: ({
       report_key: string;
       title: string;
       status: string;
@@ -370,23 +358,31 @@ export async function getAdminBrandWorkspace(user: AdminUser, brandLookup: strin
       latest_run_contract_version: string | null;
       execution_corpus_id: string | null;
       runs_needing_review: number;
-    }>(ADMIN_WORKSPACE_REPORTS_SQL, [summary.workspaceId]),
-    pool.query<{
+    })[];
+  profiles: ({
       kind: string;
       version: number;
       status: string;
       updated_at: Date | string;
-    }>(ADMIN_WORKSPACE_PROFILES_SQL, [summary.workspaceId]),
-    pool.query<{ active_access_count: number; compatibility_corpora_count: number }>(
-      ADMIN_WORKSPACE_COUNTS_SQL,
-      [summary.workspaceId, summary.brandId]
-    )
-  ]);
+    })[];
+  counts: ({ active_access_count: number; compatibility_corpora_count: number })[];
+};
 
-  const imports = importRows.rows.map(mapImport);
-  return {
+// React discards this memo at the end of the server render. Never share a
+// result across actors or requests, including calls outside React.
+export const getAdminBrandWorkspace = cache(async function getAdminBrandWorkspace(user: AdminUser, brandLookup: string) {
+  if (user.userType !== "noisia_internal") return null;
+  const result = await pool.query<DetailRow>(workspaceDetailSql(), [brandLookup, user.id]);
+  const row = result.rows[0];
+  if (!row) return null;
+  const summary = mapBrandWorkspaceRow(row);
+  if (row.receipt && row.workspace_id)
+    summary.corpus = decodeAdminCorpusRows([row.receipt], [row.workspace_id]).get(row.workspace_id) ?? null;
+
+  const imports = row.imports.map(mapImport);
+  const workspace = {
     summary,
-    sources: sourceRows.rows.map((row) => ({
+    sources: row.sources.map((row) => ({
       importCaptureScopes: mapAdminSourceCaptureScopes(row),
       id: row.id,
       name: row.name,
@@ -415,7 +411,7 @@ export async function getAdminBrandWorkspace(user: AdminUser, brandLookup: strin
       updatedAt: iso(row.updated_at) ?? ""
     })),
     imports,
-    reports: reportRows.rows.map((row) => ({
+    reports: row.reports.map((row) => ({
       reportKey: row.report_key,
       title: row.title,
       status: knownReportState(registryStates, row.status),
@@ -430,16 +426,17 @@ export async function getAdminBrandWorkspace(user: AdminUser, brandLookup: strin
       executionCorpusId: row.execution_corpus_id,
       runsNeedingReview: Number(row.runs_needing_review ?? 0)
     })),
-    profiles: profileRows.rows.map((row) => ({
+    profiles: row.profiles.map((row) => ({
       kind: row.kind,
       version: Number(row.version),
       status: row.status,
       updatedAt: iso(row.updated_at) ?? ""
     })),
-    activeAccessCount: Number(counts.rows[0]?.active_access_count ?? 0),
-    compatibilityCorporaCount: Number(counts.rows[0]?.compatibility_corpora_count ?? 0)
+    activeAccessCount: Number((summary.workspaceId ? row.counts[0]?.active_access_count : 0) ?? 0),
+    compatibilityCorporaCount: Number(row.counts[0]?.compatibility_corpora_count ?? 0)
   } satisfies AdminBrandWorkspace;
-}
+  return { ...workspace, resources: row.resources };
+});
 
 function mapBrandWorkspaceRow(row: AdminBrandSqlRow): AdminBrandWorkspaceRow {
   const governedMentions = Number(row.governed_mentions ?? 0);
@@ -922,3 +919,38 @@ const ADMIN_WORKSPACE_COUNTS_SQL = `
     (SELECT count(*)::integer FROM signal_workspace_corpora corpus
       WHERE corpus.workspace_id = $1::uuid AND corpus.valid_to IS NULL) AS compatibility_corpora_count
 `;
+
+// Every fragment is constant SQL. Only the actor and lookup are supplied
+// externally, as parameters. Aggregating independently avoids a cross product.
+function workspaceDetailSql() {
+  const list = (sql: string) => `COALESCE((SELECT json_agg(item) FROM (
+    ${sql.replaceAll("$1::uuid","header.workspace_id::uuid").replaceAll("$2::uuid","header.brand_id::uuid")}
+  ) item), '[]'::json)`;
+  const receipt = ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL.replace("$1::uuid[]","ARRAY[header.workspace_id::uuid]");
+  return `WITH header AS MATERIALIZED (
+    SELECT detail.* FROM (${adminBrandWorkspacesSql()}) detail
+    JOIN users actor ON actor.id=$2::uuid AND actor.status='active' AND actor.user_type='noisia_internal'
+      AND actor.primary_role IN ('noisia_admin','analyst','founder','admin','kam','insights_manager','ux_data_specialist')
+    ORDER BY (detail.brand_id=$1) DESC, detail.brand_id LIMIT 1
+  )
+  SELECT header.*,
+    CASE WHEN header.brand_status='active' AND header.workspace_status='active'
+      THEN (SELECT row_to_json(receipt) FROM (${receipt}) receipt) END receipt,
+    json_build_object(
+      'aliases', COALESCE(cardinality(brand.brand_seed_handles),0),
+      'competitors',(SELECT count(*) FROM competitors WHERE brand_id=brand.id AND status='current'),
+      'knowledge',(SELECT count(*) FROM brand_knowledge_sources WHERE brand_id=brand.id AND study_corpus_id IS NULL)
+    ) resources,
+    ${list(ADMIN_WORKSPACE_SOURCES_SQL)} sources,
+    ${list(ADMIN_WORKSPACE_IMPORTS_SQL)} imports,
+    ${list(ADMIN_WORKSPACE_REPORTS_SQL)} reports,
+    ${list(ADMIN_WORKSPACE_PROFILES_SQL)} profiles,
+    ${list(ADMIN_WORKSPACE_COUNTS_SQL)} counts
+  FROM header JOIN brands brand ON brand.id=header.brand_id::uuid`;
+}
+
+export const getAdminBrandRegistryHeader = cache(async (user: AdminUser, brandLookup: string) => {
+  if (user.userType !== "noisia_internal") return null;
+  const result = await pool.query<AdminBrandSqlRow>(adminBrandWorkspacesSql(), [brandLookup]);
+  return result.rows[0] ? mapBrandWorkspaceRow(result.rows[0]) : null;
+});

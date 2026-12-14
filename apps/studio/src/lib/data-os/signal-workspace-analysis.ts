@@ -179,6 +179,26 @@ export async function loadWorkspaceAnalysisPreflightForReadV1<T>(loader: () => P
     return { value: null, state };
   }
 }
+/** Resumen renders only the latest progress and preflight state. Never ask
+ * for incremental operations, admissions, ledgers or numeric readiness here. */
+export async function loadOverviewAnalysis(args: Access & { received: boolean }) {
+  const database = args.database ?? (await import("@/lib/db")).pool;
+  const access = { database, workspace_id: args.workspaceId, actor_user_id: args.actorUserId };
+  const raw = await loadSignalWorkspaceEngineStatusV1(access);
+  const latest = raw.latest_run;
+  const run = workspaceAnalysisRunViewV1(latest, latest && latest.claude_cap_micro_usd !== 0
+    ? await loadSignalWorkspaceEngineInterpretationBudgetV1({ ...access, execution_id: latest.execution_id })
+    : undefined);
+  const [preparation, check] = await Promise.all([
+    loadSignalWorkspaceCorpusPreparationStoreV1({ queryable: database, workspace_id: args.workspaceId }),
+    loadWorkspaceAnalysisPreflightForReadV1(() => loadSignalWorkspaceEnginePreflightV1(access))
+  ]);
+  return { active_run: workspaceAnalysisActiveRunV1(run), latest_run: run, preflight: {
+    state: check.state ?? workspaceAnalysisPreflightStateV1({ received: args.received, prepared: preparation.is_current,
+      embeddingRunId: check.value?.embedding_run_id ?? null, missingGuides: check.value?.missing_guides ?? 0 })
+  }};
+}
+
 export async function loadWorkspaceAnalysisForActorV1(args: Access & { idempotencyKey?: string }): Promise<WorkspaceAnalysisStatus> {
   if (args.idempotencyKey !== undefined && !requestKeyPattern.test(args.idempotencyKey)) throw new SignalWorkspaceEngineError("workspace_analysis_request_invalid", 422);
   const access = await authorize(args, false);

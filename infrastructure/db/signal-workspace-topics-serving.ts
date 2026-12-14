@@ -170,6 +170,7 @@ export function workspaceTopicsInterpretationCoverageV1(value: unknown): SignalW
 }
 async function transaction<T>(database: Database, work: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await database.connect();
+  let discard = false;
   try {
     // The population joins have highly skewed workspace estimates. The default
     // nested-loop/JIT plan took 21-40s for Alexa+ Topics, detail and evidence;
@@ -178,8 +179,10 @@ async function transaction<T>(database: Database, work: (client: PoolClient) => 
       SET LOCAL TIME ZONE 'UTC'; SET LOCAL search_path=public,extensions,pg_temp;
       SET LOCAL enable_nestloop=off; SET LOCAL jit=off`);
     const value = await work(client); await client.query("COMMIT"); return value;
-  } catch (error) { await client.query("ROLLBACK").catch(() => undefined); throw error; }
-  finally { client.release(); }
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { discard = true; }
+    throw error;
+  } finally { client.release(discard); }
 }
 function consolidatedContext(snapshot: SignalTopicConsolidationServingSnapshotV1, filters: Context["filters"]): Context {
   const topics = snapshot.catalog.map(item => ({ ...signalTopicDefinitionSchemaV1.parse({ term_key: item.term_key,
@@ -694,6 +697,7 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
   ${imported ? `SELECT mention.id root_id,${massLabeling ? `CASE WHEN mass_outcome.status='labeled' THEN
       ${includeMemberships ? "CASE WHEN mass_concept.root_id IS NOT NULL THEN 'resolved' ELSE 'abstained' END" : "'abstained'"} ELSE 'error' END` : "NULL::text"} resolution_state,
     mention.published_at,NULL::boolean has_unresolved_topics,
+    ${compactProvenance && !massLabeling ? "mention.language,mention.platform,mention.resolved_platform,mention.text_clean_sha256," : ""}
     ${massLabeling ? `segment.conversation_segment,attributes.country attribute_country,COALESCE(attributes.category_focus,'undetermined') category_focus,
     ${signalMentionNamesCategoryJoinSqlV1({ workspace: "$1::uuid", root: "mention.id" }).names} names_category,` : ""}
     ${massOverview ? `CASE WHEN mass_outcome.status='labeled' THEN
@@ -727,11 +731,11 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
   JOIN mentions mention ON mention.id=item.root_id AND mention.workspace_id=$1::uuid
   LEFT JOIN root_rights rights ON rights.root_id=item.root_id
   WHERE item.workspace_id=$1::uuid AND item.snapshot_id=$2::uuid`}
-), period_all_roots AS ${massOverview ? "NOT " : ""}MATERIALIZED (
+), period_all_roots AS ${massOverview || imported && !massLabeling ? "NOT " : ""}MATERIALIZED (
   SELECT * FROM all_roots WHERE ($3::date IS NULL OR published_at>=($3::date::timestamp AT TIME ZONE $5::text))
     AND ($4::date IS NULL OR published_at<(($4::date+1)::timestamp AT TIME ZONE $5::text))${imported && massLabeling && attributesOf(scope) ? `
     AND ${attributesOf(scope)}` : ""}
-), period_roots AS ${massOverview ? "NOT " : ""}MATERIALIZED (
+), period_roots AS ${massOverview || imported && !massLabeling ? "NOT " : ""}MATERIALIZED (
   SELECT * FROM period_all_roots ${massLabeling && segmentOf(scope) !== "all" ? `WHERE conversation_segment='${segmentOf(scope)}'` : ""}
 ), visible_terms AS MATERIALIZED (
   SELECT * FROM jsonb_to_recordset($6::jsonb) term(term_key text,definition_digest text,definition_revision int,visible boolean${membership ? ",membership_concept boolean" : ""}${definedInterest ? ",interest_generation_id uuid,interest_taxonomy_term_id uuid" : ""})
@@ -1794,15 +1798,20 @@ const mentionsPopulationSql = (imported = false,facetEnabled = false,search = fa
   SELECT checked.*,hashtextextended(ROW(checked.root_id,checked.metrics,checked.evidence,
     checked.text_valid,checked.text_digest,checked.lang,extract(epoch FROM checked.published_at),checked.platform)::text,0::bigint) population_hash
   FROM (
-    SELECT root.*,trim(mention.language::text) lang,COALESCE(mention.resolved_platform,mention.platform) platform,mention.text_clean_sha256 text_digest,
-      CASE WHEN root.evidence THEN ${imported && !massLabeling ? "mention.text_clean_sha256 IS NOT NULL" : "COALESCE(prepared.asset_sha256=mention.text_clean_sha256,false)"} ELSE false END text_valid
+    ${imported && !massLabeling ? `SELECT mention.root_id,mention.metrics,mention.evidence,mention.published_at,mention.resolution_state,
+      mention.has_unresolved_topics,trim(mention.language::text) lang,COALESCE(mention.resolved_platform,mention.platform) platform,
+      mention.text_clean_sha256 text_digest,
+      CASE WHEN mention.evidence THEN mention.text_clean_sha256 IS NOT NULL ELSE false END text_valid
+    FROM period_roots mention` : `SELECT root.*,trim(mention.language::text) lang,COALESCE(mention.resolved_platform,mention.platform) platform,mention.text_clean_sha256 text_digest,
+      CASE WHEN root.evidence THEN COALESCE(prepared.asset_sha256=mention.text_clean_sha256,false) ELSE false END text_valid
     FROM period_roots root JOIN mass_mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid
-    ${imported && !massLabeling ? "" : `JOIN ${massLabeling ? "signal_mass_labeling_maps" : "source_generation"} generation ON ${massLabeling ? "generation.id=$2::uuid AND generation.workspace_id=$1::uuid" : "true"}
+    JOIN ${massLabeling ? "signal_mass_labeling_maps" : "source_generation"} generation ON ${massLabeling ? "generation.id=$2::uuid AND generation.workspace_id=$1::uuid" : "true"}
     LEFT JOIN signal_corpus_preparation_items prepared ON prepared.workspace_id=$1::uuid
       AND prepared.run_id=generation.preparation_run_id AND prepared.root_id=root.root_id`}
   ) checked
 ), visible_mentions AS MATERIALIZED (
-  SELECT root.* FROM mention_roots root WHERE root.metrics AND root.evidence AND root.text_valid
+  SELECT root.root_id,root.published_at,root.lang,root.platform,root.resolution_state,root.has_unresolved_topics
+  FROM mention_roots root WHERE root.metrics AND root.evidence AND root.text_valid
 ), ${topic ? `selected_members AS MATERIALIZED (${topic}),` : ""} filtered_mentions AS MATERIALIZED (
   SELECT root.* FROM visible_mentions root ${topic ? "JOIN selected_members member ON member.root_id=root.root_id" : ""} ${search || author ? "JOIN mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid" : ""}
   ${attributes ? `LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id='${attributes.map_id}'::uuid AND kept.root_id=root.root_id` : ""}

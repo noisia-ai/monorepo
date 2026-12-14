@@ -1,3 +1,4 @@
+import { refreshRegistryFacets } from "./signal-registry-facets";
 import type { Pool, PoolClient } from "pg";
 import { signalListeningInternalsV1 } from "./signal-listening-configuration";
 import { rebuildTopicFacts } from "./signal-topic-facts";
@@ -17,6 +18,8 @@ export async function nextTopicRefresh(database: Database, failed: string[], ins
     `WITH work AS (
     SELECT workspace_id,0 priority,min(changed_at) since FROM signal_map_refresh_queue
     WHERE revision>completed_revision GROUP BY workspace_id
+    UNION ALL
+    SELECT workspace_id,2,changed_at FROM public.signal_registry_facets WHERE built_revision<revision
     UNION ALL
     SELECT workspace_id,1,served_at FROM signal_topic_fact_states
     WHERE served_at < now()-interval '7 days' OR NOT (workspace_id=ANY($2::uuid[]))
@@ -42,6 +45,8 @@ export async function consumeTopicRefresh(client: Pick<PoolClient, "query">, wor
       [workspace],
     )
   ).rows;
+  // Give pending maps priority. A failed registry read cannot prevent their publication.
+  if (!pending.length && await refreshRegistryFacets(client,workspace)) return "built";
   const expired = await client.query(
     `DELETE FROM signal_topic_fact_states WHERE workspace_id=$1
     AND served_at < now()-interval '7 days' RETURNING 1`,

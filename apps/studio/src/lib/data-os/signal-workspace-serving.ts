@@ -1,3 +1,4 @@
+import { withRegistryPage } from "@noisia/db";
 import { createHash } from "node:crypto";
 
 import {
@@ -1263,14 +1264,15 @@ export async function loadSignalWorkspaceCanonicalMentionsV1(args: {
     order_by: args.sort,
     ...(decoded ? { cursor: decoded.sort } : {})
   });
-  return executeSignalMentionDrillDownV1({
+  return withRegistryPage(pool, queryable => executeSignalMentionDrillDownV1({
+    queryable,
     plan,
     metricKey,
     filtersHash,
     limit: args.limit,
     offset: args.offset,
     sort: args.sort
-  });
+  }));
 }
 
 export async function loadSignalMentionsModuleShadowV1(args: {

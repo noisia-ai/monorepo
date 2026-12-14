@@ -7,6 +7,15 @@ declare global {
   var noisiaStudioPgPool: pg.Pool | undefined;
 }
 
+/** Per Next process. A smaller connection budget may be assigned per replica. */
+export function studioPoolSize(value?: string) {
+  if (!value?.trim()) return 20;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 20)
+    throw new Error("Invalid NOISIA_STUDIO_DB_POOL_MAX");
+  return parsed;
+}
+
 function createPool() {
   if (!process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL is required.");
@@ -16,7 +25,7 @@ function createPool() {
     connectionString: process.env.DATABASE_URL,
     ssl: resolveDatabaseSsl(process.env.DATABASE_SSL),
     // This is a per-process budget shared by all Next route/RSC module evaluations.
-    max: 3,
+    max: studioPoolSize(process.env.NOISIA_STUDIO_DB_POOL_MAX),
     connectionTimeoutMillis: 10_000,
     idleTimeoutMillis: 10_000,
     keepAlive: true,

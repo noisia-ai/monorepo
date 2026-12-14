@@ -1,0 +1,144 @@
+import type { Pool, PoolClient } from "pg";
+
+type Reader = Pick<PoolClient, "query">;
+type Facet = { dimension: string; key: string; label: string; count: number };
+
+export async function liveRegistryFacets(db: Reader, workspaceId: string) {
+  const result = await db.query<Facet>(
+    `
+    WITH semantic AS (
+      SELECT assertion.mention_id,
+        CASE
+          WHEN count(*) FILTER (WHERE assertion.is_current) = 0 THEN 'superseded'
+          WHEN bool_or(assertion.is_current AND assertion.review_status = 'pending') THEN 'pending'
+          WHEN bool_or(assertion.is_current AND assertion.review_status = 'approved'
+            AND (assertion.approval_source = 'claude_semantic_resolution'
+              OR assertion.evidence_kind = 'model_reviewed_context')) THEN 'approved_by_model'
+          WHEN bool_or(assertion.is_current AND assertion.review_status = 'approved'
+            AND (assertion.approved_by_user_id IS NOT NULL
+              OR assertion.approval_source = 'noisia_admin_semantic_review')) THEN 'approved_by_human'
+          WHEN bool_or(assertion.is_current AND assertion.review_status = 'approved') THEN 'approved_by_policy'
+          WHEN bool_or(assertion.is_current AND assertion.review_status = 'rejected') THEN 'rejected'
+          ELSE 'unresolved'
+        END AS resolution_state,
+        CASE
+          WHEN count(*) FILTER (WHERE assertion.is_current) = 0 THEN 'unresolved'
+          WHEN bool_or(assertion.is_current AND assertion.review_status = 'pending') THEN 'pending'
+          WHEN bool_or(assertion.is_current AND assertion.review_status = 'approved') THEN 'approved'
+          WHEN bool_or(assertion.is_current AND assertion.review_status = 'rejected') THEN 'rejected'
+          ELSE 'unresolved'
+        END AS review_status,
+        CASE
+          WHEN count(*) FILTER (WHERE assertion.is_current) = 0 THEN 'unresolved'
+          WHEN bool_or(assertion.is_current AND assertion.review_status = 'approved'
+            AND assertion.eligibility_status = 'eligible') THEN 'eligible'
+          WHEN bool_or(assertion.is_current AND assertion.eligibility_status = 'candidate') THEN 'candidate'
+          WHEN bool_or(assertion.is_current) THEN 'not_eligible'
+          ELSE 'unresolved'
+        END AS eligibility_status
+      FROM signal_mention_attributions assertion
+      WHERE assertion.workspace_id = $1::uuid
+        AND assertion.attribution_basis = 'mention_semantic'
+      GROUP BY assertion.mention_id
+    ), governance AS (
+      SELECT DISTINCT ON (event.mention_id) event.mention_id, event.action
+      FROM signal_mention_governance_events event
+      WHERE event.workspace_id = $1::uuid
+      ORDER BY event.mention_id, event.created_at DESC, event.id DESC
+    ), roots AS (
+      SELECT root.id, root.workspace_id, root.inclusion_status,
+        root.quality_flags, COALESCE(root.resolved_platform, root.platform) AS platform,
+        COALESCE(semantic.resolution_state, 'unresolved') AS resolution_state,
+        COALESCE(semantic.review_status, 'unresolved') AS review_status,
+        COALESCE(semantic.eligibility_status, 'unresolved') AS eligibility_status,
+        governance.action AS latest_governance_action
+      FROM mentions root
+      LEFT JOIN semantic ON semantic.mention_id = root.id
+      LEFT JOIN governance ON governance.mention_id = root.id
+      WHERE root.workspace_id = $1::uuid AND root.canonical_mention_id = root.id
+        AND NOT signal_mention_has_only_incomplete_imports_v1(root.workspace_id,root.id)
+    ), values AS (
+      SELECT id, 'inclusion_status'::text AS dimension, inclusion_status AS key,
+        inclusion_status AS label FROM roots
+      UNION ALL SELECT id, 'resolution_state', resolution_state, resolution_state FROM roots
+      UNION ALL SELECT id, 'review_status', review_status, review_status FROM roots
+      UNION ALL SELECT id, 'eligibility_status', eligibility_status, eligibility_status FROM roots
+      UNION ALL SELECT id, 'platform', lower(platform), platform FROM roots WHERE platform IS NOT NULL
+      UNION ALL SELECT id, 'latest_governance_action', latest_governance_action,
+        latest_governance_action FROM roots WHERE latest_governance_action IS NOT NULL
+      UNION ALL
+      SELECT root.id, 'quality_flag', flag.key, flag.key
+      FROM roots root
+      CROSS JOIN LATERAL (
+        SELECT item.key
+        FROM jsonb_each(CASE WHEN jsonb_typeof(root.quality_flags) = 'object'
+          THEN root.quality_flags ELSE '{}'::jsonb END) item(key, value)
+        WHERE lower(item.value::text) IN ('true', '"true"', '1', '"yes"')
+        UNION
+        SELECT value
+        FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(root.quality_flags) = 'array'
+          THEN root.quality_flags ELSE '[]'::jsonb END) value
+      ) flag
+      UNION ALL
+      SELECT DISTINCT root.id, 'provenance_source', source.id::text, source.name
+      FROM roots root
+      JOIN signal_mention_import_memberships membership
+        ON membership.workspace_id = $1::uuid AND membership.mention_id = root.id
+      JOIN data_sources source ON source.id = membership.data_source_id
+        AND source.workspace_id = $1::uuid
+    )
+    SELECT dimension, key, min(label) AS label, count(DISTINCT id)::int AS count
+    FROM values
+    WHERE key IS NOT NULL AND btrim(key) <> ''
+    GROUP BY dimension, key
+    ORDER BY dimension, count DESC, key
+  `,
+    [workspaceId],
+  );
+  return result.rows;
+}
+
+// Internal-only projection, after the route resolves the workspace and actor.
+// Read revision and payload in one snapshot. A dirty row never serves old counts.
+export async function readRegistryFacets(db: Reader, workspaceId: string) {
+  const result = await db.query<{ facets: Facet[] }>(
+    `SELECT facets FROM public.signal_registry_facets
+    WHERE workspace_id=$1 AND revision=built_revision AND facets IS NOT NULL`,
+    [workspaceId],
+  );
+  return result.rows[0]?.facets ?? liveRegistryFacets(db, workspaceId);
+}
+
+export async function refreshRegistryFacets(db: Reader, workspaceId: string) {
+  const pending = await db.query<{ revision: string }>(
+    `SELECT revision::text FROM public.signal_registry_facets
+    WHERE workspace_id=$1 AND built_revision<revision`,
+    [workspaceId],
+  );
+  if (!pending.rows.length) return false;
+  const values = await liveRegistryFacets(db, workspaceId);
+  const saved = await db.query(
+    `UPDATE public.signal_registry_facets SET facets=$3::jsonb,built_revision=revision
+    WHERE workspace_id=$1 AND revision=$2 AND built_revision<revision`,
+    [workspaceId, pending.rows[0]!.revision, JSON.stringify(values)],
+  );
+  return saved.rowCount === 1;
+}
+
+// The operator's canonical page projects several correlated arrays. JIT for
+// those expressions costs more than the work on the 51 rows after LIMIT.
+export async function withRegistryPage<T>(pool: Pool, read: (db: Reader) => Promise<T>) {
+  const client = await pool.connect();
+  let discard = false;
+  try {
+    await client.query("BEGIN READ ONLY; SET LOCAL jit=off; SET LOCAL statement_timeout='60s'");
+    const page = await read(client);
+    await client.query("COMMIT");
+    return page;
+  } catch (error) {
+    try { await client.query("ROLLBACK"); } catch { discard = true; }
+    throw error;
+  } finally {
+    client.release(discard);
+  }
+}
