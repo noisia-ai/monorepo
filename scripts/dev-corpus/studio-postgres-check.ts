@@ -31,6 +31,9 @@ async function main() {
     try {
       await client.query("BEGIN");
       const f = await seed(client);
+      await client.query(`INSERT INTO brand_os_profiles(organization_id,brand_id,name,status,version,metadata)
+        VALUES ($1,$2,'Synthetic profile','active',1,jsonb_build_object('snapshot_hash','sha256:'||repeat('a',64)))`,
+        [f.organization,f.brand]);
       const batch = await processingBatch(client, f, "synthetic finalization", "studio.csv");
       await addRoots(client, f, batch, 100_000);
       assert.equal((await complete(client, batch, 100_000)).rows[0].accepted, true);
@@ -108,8 +111,14 @@ async function main() {
     params.set("compare", "none");
     params.set("timezone", workspace.timezone);
     const { filter } = parseSignalAnalyticsQueryParamsV1(params);
+    const elapsed = async <T>(label:string, job:Promise<T>) => {
+      const start=performance.now();
+      const value=await job;
+      console.log("STUDIO_LEDGER",label,Math.round(performance.now()-start));
+      return value;
+    };
     const [page] = await Promise.all([
-      registry.loadSignalWorkspaceCanonicalMentionsV1({
+      elapsed("page",registry.loadSignalWorkspaceCanonicalMentionsV1({
         workspace,
         filter,
         limit: 50,
@@ -117,8 +126,8 @@ async function main() {
         cursor: null,
         sort: { field: "published", direction: "desc" },
         isInternalUser: true,
-      }),
-      operators.loadSignalAdminMentionOperatorFacetsV1({ workspaceId: f.workspace }),
+      })),
+      elapsed("facets",operators.loadSignalAdminMentionOperatorFacetsV1({ workspaceId: f.workspace })),
     ]);
     await operators.loadSignalAdminMentionOperatorSummariesV1({
       workspaceId: f.workspace,
