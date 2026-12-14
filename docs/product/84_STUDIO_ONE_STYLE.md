@@ -296,3 +296,7 @@ En `UiChart`, `momentum` divide el crecimiento del tópico entre el crecimiento 
 `UiMetric` en una retícula de cifras admite datos ausentes. Reservar el guion para lo que no se puede medir. Las opciones sin datos del control segmentado quedan desactivadas. `UiChart` admite series preconfiguradas, incluidas composición, líneas de balance y anillos, dentro del ciclo de tamaño, eventos y globos del sistema. Los formateadores entregan texto y valores que el globo convierte en nodos seguros.
 
 `MatrixTable` es la variante para un cruce cuyo número de columnas depende de las opciones de una pregunta. Mantiene los encabezados semánticos y se desplaza horizontalmente en `UiScrollArea`. Reservar `UiTable` para índices y filas de recursos. Al cambiar de pregunta, conservar los resultados previos atenuados y con sus propios encabezados hasta que llegue la nueva tabla.
+
+### Índices de conversaciones
+
+En un índice con búsqueda diferida, `TextControl` admite `clearLabel` y reserva el lugar de la acción de borrar. `UiRefresh reserve="results"` mantiene un área de lectura al pasar de muchas filas a ninguna. Conservar la última tabla mientras llega una página autorizada. Ante un cambio de permisos se quita también el detalle. `UiTable` acepta `onRowClick` si el botón de apertura ya viene en la celda y hay casillas independientes. Las etiquetas y controles internos nunca activan la fila. Las columnas se reordenan también con botones accesibles. Usar el mismo periodo, comparación y selección adaptable que en Analytics.

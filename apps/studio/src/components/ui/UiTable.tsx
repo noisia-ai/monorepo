@@ -6,7 +6,7 @@ import { UiChipRow } from "./UiTag";
 import { UiButton } from "./UiButton";
 
 type Column = { label: string; numeric?: boolean; order?: "ascending" | "descending"; sort?: () => void };
-type Row = { key: string; cells: ReactNode[]; tags?: ReactNode; onOpen?: () => void; selected?: boolean };
+type Row = { key: string; cells: ReactNode[]; tags?: ReactNode; onOpen?: () => void; onRowClick?:()=>void; selected?: boolean };
 
 /** One DOM for both widths, with an accessible opener and a full-row pointer target. */
 export function UiTable({ caption, label, columns, rows, state }: {
@@ -24,10 +24,10 @@ export function UiTable({ caption, label, columns, rows, state }: {
       </th>)}</tr></thead>
     <tbody role="rowgroup">{state ? <tr role="row"><td role="cell" colSpan={columns.length}>{state}</td></tr>
       : rows.map(row => <tr key={row.key} className="ui-table__row" role="row" data-selected={row.selected}
-          data-opens={!!row.onOpen} onClick={event => {
-            if (!(event.target as Element).closest("button, a")) {
+          data-opens={!!(row.onOpen||row.onRowClick)} onClick={event => {
+            if (!(event.target as Element).closest("button, a, label, input, [role=checkbox]")) {
               event.currentTarget.querySelector<HTMLButtonElement>("th button")?.focus({ preventScroll: true });
-              row.onOpen?.();
+              (row.onOpen??row.onRowClick)?.();
             }
           }}>
           <th role="rowheader" scope="row">{row.onOpen ?

@@ -18,8 +18,8 @@ function countryName(code: string, locale: string) {
  * What they can offer is read once, apart from the page, from what is kept for the map the brand is served from. A
  * brand with nothing kept gets no control. The page decides what a choice reloads; nothing is filtered here.
  */
-export function SignalMentionAttributeFilters({ workspaceId, country, focus, disabled = false,adaptive, onChange }: {
-  workspaceId: string;adaptive?:boolean;
+export function SignalMentionAttributeFilters({ workspaceId, country, focus, disabled = false,adaptive,countryOnly, onChange }: {
+  workspaceId: string;adaptive?:boolean;countryOnly?:boolean;
   /** What the page was read with: a country code, `none` or nothing; and one of the relevance choices. */
   country: string; focus: string; disabled?: boolean;
   onChange: (choice: { country?: string; focus?: string }) => void;
@@ -44,17 +44,17 @@ export function SignalMentionAttributeFilters({ workspaceId, country, focus, dis
   const countries = signalMentionCountryGroupsV1(options?.countries ?? [], shown.country, Array.isArray(options?.brand_countries) ? options.brand_countries : []);
   const option = (value: string) => <option key={value} value={value}>{value === "none" ? t("noCountry") : countryName(value, locale)}</option>;
   // Until the options arrive the controls show only what was already chosen; with nothing chosen and nothing kept, nothing.
-  if (!options && !country && (focus === "default" || focus === "all")) return adaptive?<><span aria-hidden/><span aria-hidden/><span aria-hidden/></>:null;
+  if (!options && !country && (focus === "default" || focus === "all")) return adaptive?countryOnly?<span aria-hidden/>:<><span aria-hidden/><span aria-hidden/><span aria-hidden/></>:null;
   if(adaptive){
     const rows=(items:string[],group?:string)=>items.map(value=>({value,group,name:value==="none"?t("noCountry"):countryName(value,locale)}));
     return <>
      <ChoiceFilter label={t("countryLabel")} value={shown.country} disabled={disabled} change={country=>choose({country})}
        options={[{value:"",name:t("allCountries")},...rows(countries.brand,t("brandMarkets")),...rows(countries.rest,countries.brand.length?t("otherCountries"):undefined)]}/>
-     <ChoiceFilter label={t("focusLabel")} value={shown.focus} disabled={disabled} change={focus=>choose({focus})}
+     {!countryOnly&&<><ChoiceFilter label={t("focusLabel")} value={shown.focus} disabled={disabled} change={focus=>choose({focus})}
        options={SIGNAL_FOCUS_CHOICES_V1.map(value=>({value,name:t(`focus.${value}`)}))}/>
      {shown.applying&&<span className="tw:sr-only" role="status">{t("applying")}</span>}
      {options&&<UiHelp content={{title:t("focusLabel"),body:t(signalFocusNoteKeyV1(options,shown.focus))}}/>}
-    </>
+    </>}</>
   }
   return <div className="signal-v2-attribute-filters">
     <label className="signal-v2-filter"><span>{t("countryLabel")}</span>

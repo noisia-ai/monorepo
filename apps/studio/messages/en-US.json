@@ -849,6 +849,7 @@
     }
   },
   "SignalV2": {
+    "mentionFilters": {"topic": "Topic", "note": "Choose which conversations count in More filters. About includes mentions of the category and items still awaiting a relevance label.", "up": "Move up", "down": "Move down", "help": "A mention is one collected post or reply. The list shows those you can open with the selected filters."},
     "definedInterest": {
       "status": "Defined interests",
       "subtitle": "Selected interests classified from your imported conversations. Open discovery has not been run for this corpus."

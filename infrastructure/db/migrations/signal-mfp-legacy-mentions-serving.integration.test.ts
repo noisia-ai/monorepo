@@ -117,6 +117,15 @@ test("native mentions reads the complete real generation, pages/focus/filter in 
       assert.deepEqual(focus.items.map(row => row.mention_id), all.map(row => row.mention_id));
       assert.equal(focus.next_cursor, null);
     }
+    const lang = all.find(row=>row.language)?.language;
+    if (lang) {
+      const matching = await read({ ...f.access, language: lang });
+      assert.equal(matching.total_count, all.filter(row=>row.language===lang).length);
+      assert.ok(matching.available_languages?.includes(lang));
+    }
+    assert.equal((await read({ ...f.access, author: randomUUID() })).total_count, 0);
+    await assert.rejects(read({ ...f.access, topic: "t"+"3".repeat(32) }), /topic_unavailable/u);
+    await assert.rejects(read({ ...f.access, cursor:first.next_cursor, language:"zz" }), /scope_changed/u);
     const asc = await read({ ...f.access, sort_direction: "asc" });
     const ascOracle = (await f.query("SELECT id FROM mentions WHERE id=ANY($1::uuid[]) ORDER BY published_at ASC NULLS LAST,id", [f.roots.map(root => root.root_id)])).rows;
     assert.deepEqual(asc.items.map(row => row.mention_id), ascOracle.map(row => row.id));

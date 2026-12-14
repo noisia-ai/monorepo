@@ -134,7 +134,7 @@ export function Command({
   const results = actions.filter((a) => a.label.toLowerCase().includes(query.toLowerCase()));
   return (
     <Overlay kind="dialog" title={t("command")} open={open} onOpenChange={setOpen}>
-      <TextControl label={t("search")} value={query} change={setQuery} />
+      <TextControl clearLabel={t("close")} label={t("search")} value={query} change={setQuery} />
       <Divider />
       {results.length
         ? results.map((a) => (

@@ -1525,3 +1525,5 @@
 @media (min-width: 980px) {
   .ui-filter-grid { display:flex; flex-wrap:wrap; }
 }
+
+.ui-refresh[data-reserve="results"] { min-block-size:var(--ui-layout-sheet); }

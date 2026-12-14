@@ -847,6 +847,7 @@
     }
   },
   "SignalV2": {
+    "mentionFilters": {"topic": "Tópico", "note": "Elige la relevancia en Más filtros. Por omisión se incluye lo que trata de la categoría y lo que aún no tiene etiqueta de relevancia.", "up": "Subir", "down": "Bajar", "help": "Cada mención es una publicación o respuesta recolectada. La lista muestra las que puedes abrir con los filtros elegidos."},
     "definedInterest": {
       "status": "Intereses definidos",
       "subtitle": "Intereses seleccionados y clasificados en las conversaciones importadas. El descubrimiento abierto aún no se ha ejecutado para este corpus."

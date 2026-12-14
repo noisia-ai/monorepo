@@ -33,3 +33,7 @@ Se conservan los lectores y las preguntas. Se abre cada filtro dentro del armaz�
 ### Resumen
 
 Mantener el resumen sólo para el equipo. El servidor elige los datos y envía componentes serializables a la tabla. Al importar desde el índice completo de UI, el build intentó crear contexto de iconos en el servidor. Importar por archivo en las páginas de servidor. Las rutas históricas no cambian. La siguiente pantalla es el índice de Menciones.
+
+### Menciones
+
+Combinar idioma, autor y tópico antes de paginar. Resolver la referencia pública de un tópico contra el mapa de la marca y volver a comprobar los derechos de cada texto. La comparación pide otra página de una fila y sólo conserva el total. La consulta ordinaria sigue sin consultar la pertenencia a tópicos. Reservar el alto de lectura del índice y el sitio de la selección cuando no hay resultados. Verificar con una búsqueda vacía después de navegar a la segunda página.

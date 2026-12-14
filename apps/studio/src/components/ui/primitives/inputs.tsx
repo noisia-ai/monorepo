@@ -1,4 +1,5 @@
 "use client";
+import { Button } from "./button";
 
 import { Checkbox } from "@base-ui/react/checkbox";
 import { Switch } from "@base-ui/react/switch";
@@ -8,7 +9,7 @@ import { Tabs } from "@base-ui/react/tabs";
 import { Combobox } from "@base-ui/react/combobox";
 import { Select } from "@base-ui/react/select";
 import { Field } from "@base-ui/react/field";
-import { Check, CaretDown } from "@phosphor-icons/react";
+import { Check, CaretDown, X } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
@@ -20,6 +21,7 @@ const pair = "tw:flex tw:items-center tw:min-h-touch tw:gap-2 tw:cursor-pointer"
 const check =
   "tw:flex tw:size-4 tw:shrink-0 tw:items-center tw:justify-center tw:rounded-sm tw:border tw:border-solid tw:border-input tw:bg-background tw:data-checked:bg-primary tw:data-checked:text-background tw:data-checked:border-primary";
 export function TextControl({
+  clearLabel,
   label,
   area,
   value,
@@ -33,10 +35,12 @@ export function TextControl({
   change: (v: string) => void;
   disabled?: boolean;
   placeholder?: string;
+  clearLabel?:string;
 }) {
   return (
     <Field.Root disabled={disabled} className="tw:grid tw:gap-1 tw:min-w-0">
       <Field.Label className="tw:text-ui-xs tw:text-muted-foreground">{label}</Field.Label>
+      <div className="tw:flex tw:items-center tw:gap-1 tw:min-w-0">
       <Field.Control
         className={control}
         render={area ? <textarea rows={3} /> : <input type="text" />}
@@ -44,6 +48,8 @@ export function TextControl({
         value={value}
         onValueChange={change}
       />
+      {clearLabel&&<Button type="button" aria-label={clearLabel} disabled={!value||disabled} variant="quiet" onClick={()=>change("")}><X aria-hidden/></Button>}
+      </div>
     </Field.Root>
   );
 }

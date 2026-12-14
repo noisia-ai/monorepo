@@ -139,9 +139,9 @@ export function UiPage({
     </div>
   );
 }
-export function UiRefresh({ busy, children }: { busy: boolean; children: ReactNode }) {
+export function UiRefresh({ busy, children, reserve }: { busy: boolean; children: ReactNode; reserve?:"results" }) {
   return (
-    <div className="ui-refresh" aria-busy={busy} inert={busy}>
+    <div className="ui-refresh" data-reserve={reserve} aria-busy={busy} inert={busy}>
       {children}
     </div>
   );

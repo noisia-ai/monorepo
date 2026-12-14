@@ -25,7 +25,7 @@ function invalid(code = "workspace_mentions_filter_invalid"): never {
 export function nativeMentionsQueryV1(params: URLSearchParams): Query {
   const allowed = new Set(["view", "date_from", "date_to", "start", "end", "timezone", "granularity",
     "compare", "q", "platform", "sort", "direction", "cursor", "scope_digest", "limit", "mention", "offset", "conversation_segment",
-    "country", "focus"]);
+    "country", "focus", "language", "author", "topic"]);
   if ([...params.keys()].some(key => !allowed.has(key)) || params.toString().length > 12_000)
     return invalid("workspace_mentions_filter_unsupported");
   for (const key of params.keys()) {
@@ -51,6 +51,11 @@ export function nativeMentionsQueryV1(params: URLSearchParams): Query {
     && conversation_segment !== "advertising" && conversation_segment !== "hashtags") return invalid();
   const search_query = params.get("q")?.trim() || undefined;
   if (search_query && (search_query.length > 300 || search_query.includes("\0"))) return invalid();
+  const topic = params.get("topic");
+  if (topic !== null && !/^t[a-f0-9]{32}$/u.test(topic)) return invalid();
+  const author = params.get("author")?.trim(), language = params.get("language");
+  if (params.has("author") && (!author || author.length > 120 || author.includes("\0"))
+    || language !== null && !/^[A-Za-z][A-Za-z0-9_-]{0,11}$/u.test(language)) return invalid();
   const platforms = [...new Set(params.getAll("platform").map(value => value.trim()))].sort();
   if (platforms.length > 20 || platforms.some(value => !value || value.length > 100 || value.includes("\0"))) return invalid();
   const sort_direction = params.get("direction") ?? "desc";
@@ -78,7 +83,7 @@ export function nativeMentionsQueryV1(params: URLSearchParams): Query {
     with_attributes: true as const,
     ...(country ? { countries: [country === "none" ? "" : country.toUpperCase()] } : {}), ...(category_focus ? { category_focus } : {}),
     ...(conversation_segment ? { conversation_segment } : {}),
-    ...(search_query ? { search_query } : {}), platforms, sort_direction, limit,
+    ...(topic ? {topic} : {}), ...(author ? {author} : {}), ...(language ? {language} : {}), ...(search_query ? { search_query } : {}), platforms, sort_direction, limit,
     ...(cursor ? { cursor } : {}), ...(expected_scope_digest ? { expected_scope_digest } : {}),
     ...(focus_mention_id ? { focus_mention_id } : {}) };
 }
@@ -150,7 +155,7 @@ export function nativeMentionsViewDataV1(page: SignalWorkspaceMentionsResultV1, 
     comparison: { mode: "none", date_range: null },
     native: { ...("source" in page && page.source === "workspace_imported" ? { source: page.source, classification_state: page.classification_state } : {}), workspace_id: page.workspace_id, generation_id: page.generation_id, scope_digest: page.scope_digest,
       is_current: page.is_current, available_dates: page.available_dates,
-      available_platforms: page.available_platforms,
+      available_platforms: page.available_platforms, available_languages: page.available_languages, available_topics: page.available_topics,
       page_cursor: validatedPageCursor ?? null,
       filters: { ...page.filters, ...choice }, mention_attributes: page.mention_attributes ?? null, served_from_map: page.served_from_map === true,
       sort_direction: page.sort.direction,
