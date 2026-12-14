@@ -3,6 +3,7 @@
 import { signalDisplayTextV1 } from "./signal-display-text";
 import {UiDisclosure,UiProperties,UiProperty} from "../ui";
 import {MentionFilters} from "./MentionFilters";
+import {UiPendingTable} from "../ui/UiTable";
 import {UiButton,UiPage,UiCardHeader,UiChipRow,UiTag,UiSheet,UiSection,UiNotice,UiStack,UiRefresh,UiSkeleton,UiEmpty,UiTable,UiFormGrid,UiQuote} from "../ui";
 import {AdaptiveFilter,ChoiceFilter} from "../ui/UiFilterBar";
 import {TextControl,Toggle,Segments} from "../ui/primitives/inputs";
@@ -597,7 +598,10 @@ export function SignalV2Mentions({
               {pageError && <UiNotice tone="error">{pageError}</UiNotice>}
             </UiSection>
             <UiRefresh busy={busy} reserve="results">
-              {visibleRecords.length === 0 ? (
+              {visibleRecords.length === 0 && busy && layout === "table" ? (
+                <UiPendingTable label={t("actions.loading")}
+                  labels={visibleColumns.map(key => t(`mentions.table.${key}`))} />
+              ) : visibleRecords.length === 0 ? (
                 <UiSection>
                   {busy ? (
                     <UiSkeleton label={t("actions.loading")} />

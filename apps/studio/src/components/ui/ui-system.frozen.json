@@ -67,7 +67,7 @@
   "components/signal-v2/SignalMentionAttributeFilters.tsx": 2,
   "components/signal-v2/SignalMetricHelp.tsx": 1,
   "components/signal-v2/SignalTopicsPrimitives.tsx": 2,
-  "components/signal-v2/SignalV2BrandMonitoring.tsx": 9,
+  "components/signal-v2/SignalV2BrandMonitoring.tsx": 8,
   "components/signal-v2/SignalV2Mentions.tsx": 9,
   "components/signal-v2/SignalV2RouteSkeleton.tsx": 3,
   "components/signal-v2/SignalV2TopicsNarratives.tsx": 10,
