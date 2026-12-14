@@ -1,3 +1,4 @@
+import {Window} from "happy-dom";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -307,13 +308,11 @@ for (const locale of ["es-MX", "en-US"]) {
       assert.equal(data.conversation_structure.points[0]!.root_posts, knownRoles ? 1 : null);
       assert.equal(data.conversation_structure.points[0]!.comments, knownRoles ? 2 : null);
       const html = await render(locale, data);
-      const kpis = html.match(/<section aria-label="[^"]*" class="signal-v2-kpi-strip">[\s\S]*?<\/section>/)?.[0];
-      assert.ok(kpis);
-      assert.deepEqual([...kpis.matchAll(/<strong>(.*?)<\/strong>/gu)].map(match => match[1]),
+      const doc = new Window().document;
+      doc.body.innerHTML=html;
+      assert.deepEqual([...doc.querySelectorAll(".ui-figures .ui-kpi")].map(el=>el.textContent),
         ["3", knownThreads ? "2" : "—", knownRoles ? "1" : "—", knownRoles ? "2" : "—"]);
-      const switches = html.match(/<div aria-label="[^"]*" class="signal-v2-metric-switch" role="group">[\s\S]*?<\/div>/)?.[0];
-      assert.ok(switches);
-      assert.deepEqual([...switches.matchAll(/<button([^>]*)>/gu)].map(match => match[1]!.includes("disabled")),
+      assert.deepEqual([...doc.querySelectorAll('[role="tablist"] [role="tab"]')].map(el=>el.hasAttribute("disabled")||el.getAttribute("aria-disabled")==="true"),
         [false, !knownThreads, !knownRoles, !knownRoles]);
       const noRoleSource = locale === "es-MX" ? "La fuente no incluye tipos de publicación o comentario" : "The source does not include post or comment types";
       assert.equal(html.includes(noRoleSource), !knownRoles);
@@ -327,8 +326,9 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.equal(data.conversation_structure.summary.root_posts, 0);
     assert.equal(data.conversation_structure.points[0]!.root_posts, 0);
     const html = await render(locale, data);
-    const kpis = html.match(/<section aria-label="[^"]*" class="signal-v2-kpi-strip">[\s\S]*?<\/section>/)?.[0];
-    assert.ok(kpis); assert.match(kpis, /<strong>0<\/strong>/);
+    const doc = new Window().document;
+    doc.body.innerHTML=html;
+    assert.equal(doc.querySelectorAll(".ui-figures .ui-kpi")[2]?.textContent,"0");
   });
   test(`${locale}: native source metrics restore all proven dashboard widgets without enabling unsupported comparison`, async () => {
     const data = buildNativeSignalMonitoringV1(structuredClone(base), fullNative);
@@ -340,7 +340,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.equal(data.conversation_drivers.items[0]?.id, "synthetic-driver");
     assert.equal(data.highlights.positive[0]?.text, "Synthetic positive source");
     const html = await render(locale, data);
-    assert.match(html, /signal-v2-metric-switch/);
+    assert.match(html, /role="tablist"/);
     assert.match(html, /signal-v2-attention-metrics/);
     assert.match(html, /Synthetic positive source/);
     assert.ok(html.includes(locale === "es-MX" ? "2 de 3 menciones" : "2 of 3 mentions"));
@@ -375,7 +375,7 @@ for (const locale of ["es-MX", "en-US"]) {
       const evidence = html.match(/<article class="signal-v2-card signal-v2-card--full signal-v2-conversations">[\s\S]*?<\/article>/)?.[0];
       assert.ok(evidence); assert.doesNotMatch(evidence, /LIVE|signal-v2-conversation-columns/);
       assert.match(html, /signal-v2-engagement-card/); assert.match(html, /signal-v2-dashboard-stage/);
-      assert.match(html, /<strong>3<\/strong>/);
+      assert.match(html, /<strong[^>]*>3<\/strong>/);
       assert.doesNotMatch(html, /Data OS|metricsPending\./);
     });
   }

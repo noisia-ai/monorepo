@@ -61,7 +61,7 @@ test("mentions uses the workspace corpus fence without rebuilding unrelated edit
 test("mentions rejects unsupported filters, unsafe bounds and malformed dates before reading content", async () => {
   for (const change of [
     { limit: 0 }, { limit: 101 }, { limit: 1.5 }, { sort_direction: "desc; SELECT" },
-    { search_query: "a".repeat(301) }, { search_query: "a\0b" }, { platforms: [""] },
+    { author: " " }, { author: "a".repeat(121) }, { language: "x?" }, { topic: "bad" }, { search_query: "a".repeat(301) }, { search_query: "a\0b" }, { platforms: [""] },
     { platforms: ["x\0y"] }, { platforms: "x" }, { platforms: Array(33).fill("x") },
     { workspace_id: "wrong" }, { actor_user_id: "wrong" }, { focus_mention_id: "wrong" },
     { focus_mention_id: randomUUID(), cursor: cursor(valid) }, { expected_scope_digest: "anything" },

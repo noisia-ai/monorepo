@@ -52,6 +52,7 @@ export type TopicExcerpt = {
   author: string | null;
   published: string;
   interactions: number;
+  views?: number;
   url: string | null;
 };
 export type TopicDashboard = Pair & {
@@ -167,8 +168,11 @@ type Result =
       author: string | null;
       published: string;
       amount: string;
+      views: string | null;
       url: string | null;
     };
+const viewText = "replace(btrim(coalesce(nullif(m.raw_metadata->'row'->>'views',''),m.engagement->>'views')),',','')";
+const views = `CASE WHEN ${viewText} ~ '^[0-9]{1,15}$' THEN (${viewText})::bigint END`;
 function safeLink(url: string | null) {
   if (url)
     try {
@@ -246,7 +250,7 @@ function statement(q: DashboardQuery, cached: boolean) {
    WHERE $17 IS NOT NULL AND evidence AND current_period AND $17=ANY(keys)
    ORDER BY ${order} published_at DESC,root_id LIMIT 11 OFFSET $18
  ), excerpts AS (
-   SELECT p.root_id,left(item.text,600) AS text,p.platform,p.author,p.published_at AS published,p.amount,m.url,
+   SELECT p.root_id,left(item.text,600) AS text,p.platform,p.author,p.published_at AS published,p.amount,m.url,${views} AS views,
      row_number() OVER (ORDER BY ${order} p.published_at DESC,p.root_id) AS position
    FROM page p JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
    JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id
@@ -258,7 +262,7 @@ function statement(q: DashboardQuery, cached: boolean) {
  ${
    q.preview && !q.detail
      ? `UNION ALL SELECT 'candidates',to_jsonb(c),0 FROM (
-   SELECT label,(array_agg(root_id ORDER BY published_at DESC,root_id))[1:11] AS roots
+   SELECT label,(array_agg(root_id ORDER BY ${order} published_at DESC,root_id))[1:11] AS roots
    FROM filtered CROSS JOIN LATERAL unnest(keys) AS t(label)
    WHERE current_period AND evidence GROUP BY label
  ) c`
@@ -366,6 +370,7 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
       author: row.author,
       published: row.published,
       interactions: Number(row.amount),
+      ...(!Number(row.amount) && Number(row.views)>0 ? {views:Number(row.views)} : {}),
       url: safeLink(row.url),
     });
     for (const record of rows) {
@@ -438,7 +443,7 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
           `
           SELECT jsonb_build_object('root_id',p.root_id,'text',left(item.text,600),
             'platform',COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web'),
-            'author',m.source_author_label,'published',m.published_at,'amount',${amount},'url',m.url) AS payload
+            'author',m.source_author_label,'published',m.published_at,'amount',${amount},'url',m.url,'views',${views}) AS payload
           FROM unnest($3::uuid[]) WITH ORDINALITY p(root_id,position)
           JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
           JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id ORDER BY p.position`,

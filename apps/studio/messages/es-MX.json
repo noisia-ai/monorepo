@@ -29,7 +29,7 @@
     "total": "Total",
     "byGroup": "Por grupo",
     "byNetwork": "Por red",
-    "bubble": "Tópicos: volumen e interacción",
+    "bubble": "Mapa de momentum",
     "explore": "Explorar tópicos",
     "loop": "Fuera de la categoría",
     "loopHelp": "Tópicos ajenos a la categoría.",
@@ -67,9 +67,88 @@
     "group": "Grupo",
     "editError": "No se pudo guardar el cambio.",
     "moveMention": "Mover mención",
-    "removeMention": "Quitar del tópico"
+    "removeMention": "Quitar del tópico",
+    "small": "Muy chicos para medir: {n}",
+    "unavailable": "Elige una comparación con suficientes menciones e interacciones para medir el momentum.",
+    "x": "Crecimiento frente a la conversación",
+    "y": "Resonancia frente a la mediana",
+    "q1": "Base estable",
+    "q2": "Despegando",
+    "q3": "Perdiendo fuerza",
+    "q4": "Crece sin eco",
+    "views": "{n, plural, one {# vista} other {# vistas}}",
+    "home": "Tópicos",
+    "topic": "Tópico",
+    "help": {
+      "mentions": {
+        "title": "Menciones",
+        "body": "Publicaciones y respuestas recolectadas en el periodo.",
+        "reading": "Cada mención cuenta una vez en esta selección. El cambio es la diferencia dividida entre el valor anterior."
+      },
+      "interactions": {
+        "title": "Interacciones",
+        "body": "Cuánta respuesta generó la conversación.",
+        "reading": "Usamos el total reportado o sumamos likes, comentarios, compartidos y otras reacciones disponibles. Las vistas van aparte."
+      },
+      "active": {
+        "title": "Tópicos activos",
+        "body": "Tópicos presentes en el periodo.",
+        "reading": "Se cuentan los tópicos con al menos una mención dentro de los grupos mostrados."
+      },
+      "largest": {
+        "title": "Tópico más grande",
+        "body": "El tópico con más menciones.",
+        "reading": "Su porcentaje divide sus menciones entre todas las del periodo."
+      },
+      "leading": {
+        "title": "Red principal",
+        "body": "La red con más menciones.",
+        "reading": "Su porcentaje divide las menciones de la red entre todas las de esta selección."
+      },
+      "share": {
+        "title": "% de la conversación",
+        "body": "Cuánto representa esta selección en la conversación.",
+        "reading": "Menciones de la selección entre el total del periodo. El cambio se expresa en puntos porcentuales."
+      },
+      "split": {
+        "title": "Cómo se reparte la conversación",
+        "body": "Peso de cada grupo en la conversación.",
+        "reading": "Cada grupo cuenta una mención una vez. Una mención puede pertenecer a varios grupos."
+      },
+      "matrix": {
+        "title": "Grupos por red",
+        "body": "Qué grupos destacan en cada red.",
+        "reading": "Cada porcentaje divide las menciones del grupo en la red entre todas las de esa red."
+      },
+      "trend": {
+        "title": "Tendencia",
+        "body": "Cómo cambia la conversación día a día.",
+        "reading": "Se suman menciones por día. La comparación alinea los días desde el inicio de cada periodo."
+      },
+      "bubble": {
+        "title": "Mapa de momentum",
+        "body": "Los círculos más grandes tienen más menciones. A la derecha están los tópicos que crecen más que la conversación.",
+        "reading": "Se dividen los factores de crecimiento. La resonancia compara interacciones por mención con la mediana de los tópicos con al menos 20 menciones en ambos periodos. La respuesta nula queda en el borde inferior."
+      },
+      "networks": {
+        "title": "Menciones por red",
+        "body": "Dónde se habla del tópico.",
+        "reading": "Menciones de cada red entre todas las del tópico."
+      },
+      "quotes": {
+        "title": "Menciones",
+        "body": "Menciones que puedes abrir en su fuente.",
+        "reading": "Se ordenan por interacciones o fecha. Cuando no hay interacciones se muestran las vistas disponibles."
+      },
+      "explore": {
+        "title": "Explorar tópicos",
+        "body": "Compara los tópicos de cada grupo.",
+        "reading": "El cambio compara las menciones con el periodo anterior. El guion indica que no hay una comparación válida."
+      }
+    }
   },
   "Controls": {
+    "metricHelp": "Acerca de {title}",
     "today": "Hoy",
     "yesterday": "Ayer",
     "week": "Últimos 7 días",
@@ -768,6 +847,7 @@
     }
   },
   "SignalV2": {
+    "mentionFilters": {"topic": "Tópico", "note": "Elige la relevancia en Más filtros. Por omisión se incluye lo que trata de la categoría y lo que aún no tiene etiqueta de relevancia.", "up": "Subir", "down": "Bajar", "help": "Cada mención es una publicación o respuesta recolectada. La lista muestra las que puedes abrir con los filtros elegidos."},
     "definedInterest": {
       "status": "Intereses definidos",
       "subtitle": "Intereses seleccionados y clasificados en las conversaciones importadas. El descubrimiento abierto aún no se ha ejecutado para este corpus."
@@ -2635,6 +2715,7 @@
       "summary": { "mentions": "Menciones gobernadas", "mentionsHint": "Población primary-brand actual", "coverage": "Cobertura", "sources": "Fuentes activas", "sourcesHint": "{count, plural, one {# requiere atención} other {# requieren atención}}", "report": "T&B actual" },
       "health": { "title": "De los datos a Signal", "subtitle": "Recepción y avance del análisis son estados distintos.", "coverage": "Cobertura", "freshness": "Frescura", "quality": "Calidad", "population": "Población operacional", "populationVersion": "Versión {version}" },
       "issues": {
+        "open": "Abrir",
         "title": "Próximos pasos", "subtitle": "Continúa desde el estado real de esta marca.", "emptyTitle": "Sin tareas de recepción pendientes", "emptyBody": "Consulta Datos y Topics para comprobar preparación, análisis y resultados.",
         "items": {"workspace": "Inicialización del workspace", "sources": "Importar conversaciones", "freshness": "Frescura de fuentes", "imports": "Imports pendientes", "review": "Review del reporte", "receipt_unavailable": "Comprobar recepción", "receipt_attention": "Revisar datos recibidos", "analysis": "Continuar el análisis", "analysis_permission": "Permiso de gasto vencido", "analysis_interrupted": "Análisis interrumpido", "analysis_running": "Ver análisis en curso", "topics": "Revisar tópicos para Signal"},
         "hints": {"workspace": "Termina la configuración del workspace.", "sources": "Carga archivos desde la interfaz de Datos.", "freshness": "{count, plural, one {# fuente requiere atención.} other {# fuentes requieren atención.}}", "imports": "{count, plural, one {# import sigue pendiente.} other {# imports siguen pendientes.}}", "review": "{count, plural, one {# corrida requiere una decisión.} other {# corridas requieren una decisión.}}", "receipt_unavailable": "No se pudo comprobar el resumen. Esto no significa que no existan datos.", "receipt_attention": "Consulta los recibos y el detalle de lo incluido o pendiente.", "analysis": "Revisa el siguiente paso según el avance conservado.", "analysis_permission": "Se necesita un permiso de gasto vigente para nuevas llamadas. El progreso y los recibos se conservan.", "analysis_interrupted": "Consulta el motivo del fallo y las opciones disponibles.", "analysis_running": "El procesamiento sigue activo; no hace falta volver a iniciarlo.", "topics": "Edita los resultados y elige qué mostrar en Signal."}
@@ -3901,7 +3982,7 @@
         },
         "refresh": "Actualizar",
         "retry": "Reintentar",
-        "loading": "Consultando los datos recibidos…",
+        "loading": "Consultando…",
         "counts": {
           "files": "Archivos importados",
           "rows": "Filas leídas",
@@ -5282,6 +5363,7 @@
       "range": "{first} a {last} de {total}"
     },
     "metrics": {
+      "sharesHelp": "Cada fila muestra las menciones por opción. En el cruce y la tendencia, el porcentaje se calcula sobre la suma de esa fila.",
       "title": "Preguntas de la marca",
       "body": "Respuestas a las preguntas con opciones definidas en Brand OS.",
       "question": "Pregunta",

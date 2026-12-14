@@ -8,7 +8,10 @@ import { NextIntlClientProvider } from "next-intl";
 
 const browser = new Window({ url: "https://studio.example.test/brands/synthetic/knowledge/topics" });
 Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
-  HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
+  Element: browser.Element, Node: browser.Node, MutationObserver: browser.MutationObserver, ShadowRoot: browser.ShadowRoot,
+  HTMLButtonElement: browser.HTMLButtonElement, ResizeObserver: browser.ResizeObserver,
+  getComputedStyle: browser.getComputedStyle.bind(browser), requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
+  cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser), HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
 const { SignalListeningMap } = await import("../../components/signal-v2/SignalListeningMap");
 
 test("who may edit the map leaves one topic out, or brings it back, from its panel; who may not has no such button", async () => {

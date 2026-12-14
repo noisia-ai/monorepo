@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
 import { signalMentionCountryChoicesV1 } from "../../components/signal-v2/signal-mention-attribute-choice";
-import { SignalV2Mentions, nativeMentionQueryParams, signalMentionsTotalNoteV1, type SignalMentionsViewData } from "../../components/signal-v2/SignalV2Mentions";
+import { MentionExcerpt, SignalV2Mentions, nativeMentionQueryParams, signalMentionsTotalNoteV1, type SignalMentionsViewData } from "../../components/signal-v2/SignalV2Mentions";
 import { splitNativeMentionsFocusQuery } from "../../components/signal-v2/native-mentions-navigation";
 
 Object.assign(globalThis, { React });
@@ -44,11 +44,15 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(html, /Evidence outside selected Topics\./);
     assert.doesNotMatch(html, /signal-v2-mentions-table__(scope|sentiment|engagement|context|role)/);
     assert.doesNotMatch(html, /signal-v2-mentions-export|No attribution|Sin atribución|1970/);
-    assert.match(html, /signal-v2-mentions-table__published">—/);
+    assert.match(html, />—<\/div>/);
   });
   test(`${locale}: native drawer labels a fragment and never claims full or enriched text`, async () => {
-    const html = await render(locale, data, true);
-    assert.ok(html.includes(locale === "es-MX" ? "Fragmento de la mención" : "Mention excerpt"));
+    // The sheet is portalled after hydration. Exercise its content independently of the portal.
+    const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+    const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
+      {locale,messages,timeZone:"UTC"} as React.ComponentProps<typeof NextIntlClientProvider>,
+      createElement(MentionExcerpt,{selected:record})));
+    assert.match(html,/Evidence outside selected Topics/);
     assert.match(html, /https:\/\/example.org\/original/);
     assert.doesNotMatch(html, /signal-v2-mention-drawer__(metrics|scope|empty|tb|metadata)|1970/);
   });
@@ -118,13 +122,10 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: country and relevance 
   const without = await render(locale, { ...data, native: { ...data.native!, filters: chosen } });
   assert.doesNotMatch(without, /signal-v2-attribute-filters/);
   const offered = await render(locale, { ...data, native: { ...data.native!, mention_attributes: { category_focus_asked: false, current: true }, filters: chosen } });
-  assert.match(offered, /signal-v2-attribute-filters/);
-  assert.match(offered, new RegExp(`<select aria-label="${es ? "País" : "Country"}">`));
-  assert.match(offered, new RegExp(`<select aria-label="${es ? "Relevancia" : "Relevance"}">`));
-  // What was chosen stays in its control before the options arrive: the country by its name in the page's language.
-  assert.match(offered, /<option value="MX" selected="">M[ée]xico<\/option>/);
-  assert.match(offered, new RegExp(`<option value="passing" selected="">${es ? "Sólo lo de paso" : "Only in passing"}</option>`));
-  assert.ok(offered.includes(es ? "Lo que trata de la categoría" : "About the category"));
+  assert.doesNotMatch(without, /aria-label="(?:País|Country) · /);
+  assert.match(offered, /aria-label="(?:País|Country) · M[ée]xico"/);
+  assert.ok(offered.includes(es?"Sólo lo de paso":"Only in passing"));
+  assert.ok(offered.includes(es?"Más filtros":"More filters"));
 });
 
 test("the person's choice travels in the address of every page of the list", () => {

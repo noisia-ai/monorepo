@@ -212,7 +212,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.doesNotMatch(evidence, /LIVE|signal-v2-conversation-columns/);
     assert.match(html, /signal-v2-engagement-card/);
     assert.match(html, /signal-v2-dashboard-stage/);
-    assert.match(html, /<strong>3<\/strong>/);
+    assert.match(html, /<strong[^>]*>3<\/strong>/);
   });
   test(`${locale}: legacy monitoring retains its current breakdowns and evidence presentation`, async () => {
     const html = await render(locale, false);

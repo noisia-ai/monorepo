@@ -1,3 +1,4 @@
+import {UiCardHeader} from "./primitives/surfaces";
 import type { ReactNode } from "react";
 
 /** A white surface. Its sections are separated by a hairline: one sheet, not a card per group. */
@@ -8,10 +9,7 @@ export function UiSheet({ children, label, as: Tag = "section", id }: { children
 /** A part of a sheet: what it is about, and what can be done about it. A section without a title has none drawn. */
 export function UiSection({ title, description, actions, children }: { title?: string; description?: string; actions?: ReactNode; children?: ReactNode }) {
   return <div className="ui-section">
-    {title || actions ? <div className="ui-section__head">
-      <div>{title ? <h3 className="ui-section__title">{title}</h3> : null}{description ? <p className="ui-section__description">{description}</p> : null}</div>
-      {actions}
-    </div> : null}
+    {title || actions ? <UiCardHeader title={title} action={actions} subtitle={description}/> : null}
     {children}
   </div>;
 }
@@ -64,4 +62,9 @@ export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: 
     <div className="ui-split__aside" id={asideId}>{aside}</div>
     {tabs}
   </div>;
+}
+
+/** Additional evidence stays accessible without taking over the reading order. */
+export function UiDisclosure({title,children,onToggle}:{title:ReactNode;children:ReactNode;onToggle?:React.ReactEventHandler<HTMLDetailsElement>}){
+  return <details className="ui-disclosure" onToggle={onToggle}><summary>{title}</summary><UiStack>{children}</UiStack></details>
 }

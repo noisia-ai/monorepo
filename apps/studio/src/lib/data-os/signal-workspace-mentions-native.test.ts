@@ -245,3 +245,15 @@ test("mentions send visible conversation and the stable key without processing t
   assert.equal(internal?.native.is_processing, true);
   assert.equal(internal?.native.metric_denominator, 8);
 });
+
+test("advanced mention filters are literal, bounded, and independent of search", () => {
+ const topic="t"+"b".repeat(32);
+ const parsed=nativeMentionsQueryV1(new URLSearchParams({author:"  25%_  ",topic,language:"es-MX",q:"z"}));
+ assert.equal(parsed.author,"25%_");
+ assert.equal(parsed.language,"es-MX");
+ assert.equal(parsed.topic,topic);
+ assert.equal(parsed.search_query,"z");
+ for(const value of ["author=","author="+ "a".repeat(121),"topic=unknown","language=%25","language=en&language=es"]) {
+   assert.throws(()=>nativeMentionsQueryV1(new URLSearchParams(value)),{status:422});
+ }
+});

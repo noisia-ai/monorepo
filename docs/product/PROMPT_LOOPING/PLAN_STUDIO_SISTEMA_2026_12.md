@@ -1,0 +1,47 @@
+# Sistema de Studio · 14 dic 2026
+
+## Objetivo y alcance
+
+Usar las piezas de la galería, los tokens y las reglas del documento 84 en toda la aplicación unificada. Conservar controles de servidor, autorizaciones, acciones, idiomas y contratos. Fuera de alcance quedan las rutas históricas, motor, workers, migraciones y ambientes. Usar datos simulados en las pruebas locales. La integración de cada PR corresponde al auditor.
+
+## Progreso
+
+1. Verificados los fundamentos y guardias de navegador en el armazón real. Chromium con transporte sintético, CLS 0,0008 a 1440 y 0 a 390. La prueba de cambio de consulta se activa al conectar el lector de Tópicos.
+2. Tópicos, incluyendo el mapa de momentum. Después, Monitoreo.
+3. En orden, resumen, menciones, registro de menciones, fuentes, configuración de tópicos, encargos, entregables, gestión, accesos, configuración, contexto, marcas, clientes y detalle, equipo, configuración general y alta.
+
+## Sorpresas y descubrimientos
+
+Una capa puede estar visible para Playwright y tapada por el armazón. Verificar el centro de cada capa con elementFromPoint y desplazar el contenido principal antes de abrirla y al cerrarla.
+
+## Registro de decisiones
+
+Ramas acumulativas sobre f5e4ecc3, PR a develop. Se conserva el armazón y se cambian primero los componentes de interfaz. Medir CLS con PerformanceObserver en Chromium. Verificar por geometría en los motores sin esa API. Un control incompleto o una pantalla sin revisar queda en borrador.
+
+## Resultado y retrospectiva
+
+Registrar las pruebas locales, riesgos y estado de cada rama en el traspaso al auditor. No inferir tiempos de red a partir de respuestas sintéticas.
+
+### Avance del directorio y de la serie
+
+El directorio comprimía grupos dentro de la celda desplazable. Reservar filas por contenido y comprobar scrollHeight. La tarjeta de detalle se salía de la pantalla con una miga larga aunque main tenía el ancho correcto. Comprobar la geometría de las tarjetas además del documento. Reutilizar durante el cambio de filtros la instantánea completa para evitar peticiones de detalle elegidas con datos viejos. Guardias en Chromium y recorrido local en Chromium y WebKit a ambos anchos. El mapa queda en resonancia hasta que el lector ofrezca postura.
+
+### Monitoreo de marca
+
+Se conservan los lectores y las preguntas. Se abre cada filtro dentro del armazón real, se mantiene el corte anterior mientras cambian los datos y se conserva el espacio de la fila al elegir país. WebKit y Node abreviaban septiembre de formas distintas. Usar el mismo formateador en servidor y navegador. Verificado con ambos motores a 390 y 1440. El siguiente paso es el resumen del equipo.
+
+### Resumen
+
+Mantener el resumen sólo para el equipo. El servidor elige los datos y envía componentes serializables a la tabla. Al importar desde el índice completo de UI, el build intentó crear contexto de iconos en el servidor. Importar por archivo en las páginas de servidor. Las rutas históricas no cambian. La siguiente pantalla es el índice de Menciones.
+
+### Menciones
+
+Combinar idioma, autor y tópico antes de paginar. Resolver la referencia pública de un tópico contra el mapa de la marca y volver a comprobar los derechos de cada texto. La comparación pide otra página de una fila y sólo conserva el total. La consulta ordinaria sigue sin consultar la pertenencia a tópicos. Reservar el alto de lectura del índice y el sitio de la selección cuando no hay resultados. Verificar con una búsqueda vacía después de navegar a la segunda página.
+
+### Registro de menciones
+
+Registro conserva lectura administrativa, revisión y acciones por lote. El ancho mínimo de la matriz se transmitía a la hoja y, a través de ella, a todos los filtros. Limitarlo a la región desplazable. Chromium 1440/390 con CLS 0,000026/0,01897, WebKit sin métrica. La pantalla siguiente es Fuentes.
+
+### Fuentes
+
+Reutilizar el recorrido del resumen, sin perder la comprobación de equipo del adaptador. La carga de recibos movía el formulario más de 300 px. La retícula y el espacio para el texto quedan reservados desde el primer cuadro. Se probaron las ramas de primera fuente, error de guardado y falta de espacio de trabajo. Mantener en borrador hasta cubrir el historial de importación y los diagnósticos con datos.

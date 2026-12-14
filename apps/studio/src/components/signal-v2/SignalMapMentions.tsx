@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { TopicDashboard } from "@noisia/db/signal-topics-dashboard";
 import type { SignalListeningTopicMentionsV1 } from "@noisia/db";
-import { UiButton, UiChipRow, UiEmpty, UiNotice, UiPageHeader, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
+import { UiButton, UiChipRow, UiEmpty, UiNotice, UiPage, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
 import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 
 type Page = Pick<SignalListeningTopicMentionsV1, "total" | "mentions"> & { name: { en: string; es: string } };
@@ -33,9 +33,8 @@ export function SignalMapMentions({ workspaceId, query, onClear }: { workspaceId
     return () => controller.abort();
   }, [query, workspaceId, offset, retry,v4]);
   const last = offset + (page?.mentions.length ?? 0);
-  return <UiStack>
-    <UiPageHeader title={t("mentions")} context={page?.name[locale.startsWith("es") ? "es" : "en"]}
-      action={<UiButton onClick={onClear}>{t("clear")}</UiButton>} />
+  return <UiPage title={t("mentions")} subtitle={page?.name[locale.startsWith("es") ? "es" : "en"]}
+      actions={<UiButton onClick={onClear}>{t("clear")}</UiButton>}>
     <UiSheet><UiSection><UiStack>
       {page === undefined ? <UiSkeleton label={t("loadingMentions")} /> :
         page === null ? <UiNotice tone="error">{t("failed")} <UiButton onClick={() => setRetry(n => n + 1)}>{t("retry")}</UiButton></UiNotice> :
@@ -49,5 +48,5 @@ export function SignalMapMentions({ workspaceId, query, onClear }: { workspaceId
         <UiButton disabled={last >= page.total} onClick={() => setOffset(last)}>{t("next")}</UiButton>
       </UiChipRow> : null}
     </UiStack></UiSection></UiSheet>
-  </UiStack>;
+  </UiPage>;
 }

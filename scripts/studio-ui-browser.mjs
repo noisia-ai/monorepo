@@ -14,19 +14,31 @@ await mkdir(output, { recursive: true });
 const path = "/studio/ui";
 const origin = "https://studio.example.test";
 const bundle = await build({
-  write: false, bundle: true, platform: "browser", jsx: "automatic",
+  write: false,
+  bundle: true,
+  platform: "browser",
+  jsx: "automatic",
   tsconfig: join(studio, "tsconfig.json"),
   define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
-  plugins: [{
-    name: "synthetic-gallery-actor",
-    setup(builder) {
-      builder.onResolve({ filter: /^@\/lib\/auth\/guards$/ }, () => ({ path: "actor", namespace: "fixture" }));
-      builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
-        contents: 'export async function requireStudioUser(route) { if (route !== "/studio/ui") throw Error("Unexpected page"); }'
-      }));
-    }
-  }],
-  stdin: { loader: "tsx", resolveDir: studio, contents: `
+  plugins: [
+    {
+      name: "synthetic-gallery-actor",
+      setup(builder) {
+        builder.onResolve({ filter: /^@\/lib\/auth\/guards$/ }, () => ({
+          path: "actor",
+          namespace: "fixture",
+        }));
+        builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
+          contents:
+            'export async function requireStudioUser(route) { if (route !== "/studio/ui") throw Error("Unexpected page"); }',
+        }));
+      },
+    },
+  ],
+  stdin: {
+    loader: "tsx",
+    resolveDir: studio,
+    contents: `
     import { createRoot } from "react-dom/client";
     import { NextIntlClientProvider } from "next-intl";
     import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -41,124 +53,344 @@ const bundle = await build({
         </NextIntlClientProvider>
       </AppRouterContext.Provider>
     ));
-  ` }
+  `,
+  },
 });
 const fromStudio = createRequire(join(studio, "package.json"));
 const postcss = fromStudio("postcss");
 const tailwind = fromStudio("@tailwindcss/postcss");
-const css = (await Promise.all(["app/globals", "app/workspace-shell", "components/ui/tokens", "components/ui/ui"]
-  .map(async name => {
-    const from = join(studio, "src", name + ".css");
-    const source = await readFile(from, "utf8");
-    if (name !== "components/ui/tokens") return source;
-    const result = await postcss([tailwind({ base: studio })]).process(source + '\n@source inline("tw:bg-chart-1");', { from });
-    assert.match(result.css, /background-color:\s*var\(--chart-1\)/u);
-    assert.doesNotMatch(source, /@import\s+["']tailwindcss(?:["']|\/preflight)/u);
-    assert.doesNotMatch(result.css, /@import|preflight|\*,\s*::before[^{}]*\{[^}]*box-sizing/u);
-    return result.css;
-  }))).join("\n");
+const css = (
+  await Promise.all(
+    [
+      "app/globals",
+      "app/signal-v2/signal-v2",
+      "app/workspace-shell",
+      "components/ui/tokens",
+      "components/ui/ui",
+    ].map(async (name) => {
+      const from = join(studio, "src", name + ".css");
+      const source = await readFile(from, "utf8");
+      if (name !== "components/ui/tokens") return source;
+      const result = await postcss([tailwind({ base: studio })]).process(
+        source + '\n@source inline("tw:bg-chart-1");',
+        { from },
+      );
+      assert.match(result.css, /background-color:\s*var\(--chart-1\)/u);
+      assert.doesNotMatch(source, /@import\s+["']tailwindcss(?:["']|\/preflight)/u);
+      assert.doesNotMatch(result.css, /@import|preflight|\*,\s*::before[^{}]*\{[^}]*box-sizing/u);
+      return result.css;
+    }),
+  )
+).join("\n");
+import { observeStudio, checkLayer, checkStudio, press } from "./studio-guards.mjs";
+const appBundle = await build({
+  entryPoints: ["scripts/studio-shell.fixture.tsx"],
+  bundle: true,
+  write: false,
+  platform: "browser",
+  jsx: "automatic",
+  tsconfig: join(studio, "tsconfig.json"),
+  nodePaths: [join(studio, "node_modules")],
+  define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
+});
+
 const browser = await chromium.launch();
 after(() => browser.close());
 
-for (const width of [1440, 390]) for (const touch of [false, true]) {
-  const mode = width + (touch ? "-touch" : "-mouse");
-  test("Studio gallery " + mode, { timeout: 60000 }, async t => {
-    const phone = width === 390;
-    const context = await browser.newContext({ viewport: { width, height: phone ? 640 : 940 },
-      hasTouch: touch, serviceWorkers: "block" });
+for (const width of [1440, 390])
+  for (const touch of [false, true]) {
+    const mode = width + (touch ? "-touch" : "-mouse");
+    test("Studio gallery " + mode, { timeout: 60000 }, async (t) => {
+      const phone = width === 390;
+      const context = await browser.newContext({
+        viewport: { width, height: phone ? 640 : 940 },
+        hasTouch: touch,
+        serviceWorkers: "block",
+      });
+      t.after(() => context.close());
+      const page = await context.newPage();
+      const errors = [];
+      page.on("pageerror", (error) => errors.push(error.message));
+      await context.route("**/*", async (route) => {
+        const url = new URL(route.request().url());
+        if (url.origin !== origin) return route.abort();
+        if (url.pathname === path)
+          return route.fulfill({
+            contentType: "text/html",
+            body: `<!doctype html><html lang="${touch ? "es-MX" : "en-US"}"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/gallery.js"></script></body></html>`,
+          });
+        if (url.pathname === "/gallery.js")
+          return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
+        if (/^\/fonts\/ProductSans-(Bold|Regular)\.ttf$/u.test(url.pathname))
+          return route.fulfill({ path: join(studio, "public", url.pathname), contentType: "font/ttf" });
+        if (/^\/fonts\/GoogleSans-[a-zA-Z]+\.woff2$/u.test(url.pathname))
+          return route.fulfill({ path: join(studio, "public", url.pathname), contentType: "font/woff2" });
+        return route.abort();
+      });
+      const index = page.locator(".ui-index").first();
+      const head = index.locator(".ui-group__head").first();
+      const row = index.locator(".ui-list button").nth(1);
+      const back = index.locator(".ui-panel header button");
+      const capture = async (name) => {
+        await page.screenshot({ path: join(output, mode + "-" + name + ".png") });
+        assert.deepEqual(errors, []);
+        const geometry = await page.evaluate(() => {
+          const scroll = document.documentElement.scrollWidth;
+          const outside =
+            scroll <= innerWidth
+              ? []
+              : [...document.querySelectorAll("body *")]
+                  .map((el) => ({
+                    right: Math.round(el.getBoundingClientRect().right),
+                    tag: el.tagName,
+                    css: el.getAttribute("class"),
+                  }))
+                  .filter((el) => el.right > innerWidth)
+                  .sort((a, b) => b.right - a.right)
+                  .slice(0, 6);
+          return { width: innerWidth, scroll, outside };
+        });
+        assert.ok(geometry.width === width && geometry.scroll <= width, JSON.stringify(geometry));
+        assert.doesNotMatch(await page.locator("body").innerText(), /\b[a-z0-9]+(?:_[a-z0-9]+){2,}\b/iu);
+      };
+      const press = async (locator, state) => {
+        if (touch) await locator.tap();
+        else await locator.click();
+        await capture(state);
+        assert.equal(
+          await page.evaluate(() => {
+            const style = getComputedStyle(document.activeElement);
+            return style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+          }),
+          false,
+          state + " left a pointer outline",
+        );
+      };
+      await page.goto(origin + path);
+      await head.waitFor({ timeout: 8000 }).catch((error) => {
+        throw new Error(errors.join(", ") || error.message);
+      });
+      await page.evaluate(() => document.fonts.ready);
+      if (!phone) await index.locator(".ui-panel").waitFor();
+      await index.scrollIntoViewIfNeeded();
+      await capture("index");
+      const left = await page.locator(".ui-doc__title").evaluate((el) => el.getBoundingClientRect().left);
+      for (const selector of [".ui-page", ".ui-index__list", ".ui-sheet"]) {
+        const x = await index
+          .locator(selector)
+          .first()
+          .evaluate((el) => el.getBoundingClientRect().left);
+        assert.ok(Math.abs(x - left) <= 1, selector + " must align with the page title");
+      }
+      if (phone) {
+        // Position the normal-flow group after font/layout work. A sticky child cannot be used as a scroll anchor.
+        await head.evaluate(async (el) => {
+          const group = el.closest(".ui-group");
+          const frame = () => new Promise(requestAnimationFrame);
+          const scroller = document.scrollingElement;
+          for (let pass = 0; pass < 4; pass++) {
+            scroller.scrollTop += group.getBoundingClientRect().top + 12;
+            await frame();
+            await frame();
+            if (Math.abs(group.getBoundingClientRect().top + 12) <= 1) break;
+          }
+        });
+        const pinned = await head.evaluate((el) => {
+          const { backgroundColor, position } = getComputedStyle(el);
+          const { x, y } = el.getBoundingClientRect();
+          return {
+            position,
+            backgroundColor,
+            y,
+            scrollY,
+            height: innerHeight,
+            width: innerWidth,
+            pageHeight: document.scrollingElement.scrollHeight,
+            groupY: el.closest(".ui-group").getBoundingClientRect().top,
+            onTop: el.contains(document.elementFromPoint(x + 8, y + 8)),
+          };
+        });
+        await capture("sticky");
+        assert.ok(
+          pinned.position === "sticky" &&
+            pinned.groupY < 0 &&
+            Math.abs(pinned.y) <= 1 &&
+            /^rgb\(/u.test(pinned.backgroundColor) &&
+            pinned.onTop,
+          JSON.stringify(pinned),
+        );
+      }
+      if (!touch) {
+        await head.hover();
+        await capture("heading");
+        await row.hover();
+        await capture("row");
+      }
+      const toggle = head.locator(".ui-icon-button");
+      await press(toggle, "folded");
+      assert.equal(await row.isVisible(), false);
+      await press(toggle, "expanded");
+      await press(row, "selected");
+      assert.equal(new URL(page.url()).searchParams.get("example"), "two");
+      if (phone) {
+        await press(back, "back");
+        await row.waitFor();
+      }
+      await press(head.locator(".ui-button"), "group");
+      assert.equal(new URL(page.url()).searchParams.get("example"), "group");
+      if (phone) {
+        await page.goBack();
+        await row.waitFor();
+        await capture("history");
+      }
+      await press(page.locator(".ui-index + .ui-button"), "edit");
+      await page.locator("dialog input").fill("Editorial");
+      await press(page.locator("dialog .ui-icon-button"), "confirm");
+      await press(page.locator("dialog .ui-button--danger"), "discard");
+    });
+  }
+
+for (const width of [1440, 390])
+  test("Brand shell " + width, { timeout: 60000 }, async (t) => {
+    const touch = width === 390,
+      context = await browser.newContext({
+        viewport: { width, height: touch ? 844 : 980 },
+        isMobile: touch,
+        hasTouch: touch,
+        serviceWorkers: "block",
+      });
     t.after(() => context.close());
-    const page = await context.newPage();
-    const errors = [];
-    page.on("pageerror", error => errors.push(error.message));
-    await context.route("**/*", async route => {
+    const page = await context.newPage(),
+      errors = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.setDefaultTimeout(5000);
+    await page.addInitScript(observeStudio);
+    await page.route("**/*", (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
-      if (url.pathname === path) return route.fulfill({ contentType: "text/html", body:
-        `<!doctype html><html lang="${touch ? "es-MX" : "en-US"}"><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
-        <style>${css}</style><body><div id="root"></div><script src="/gallery.js"></script></body></html>` });
-      if (url.pathname === "/gallery.js") return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
-      if (/^\/fonts\/GoogleSans-[a-zA-Z]+\.woff2$/u.test(url.pathname))
-        return route.fulfill({ path: join(studio, "public", url.pathname), contentType: "font/woff2" });
+      if (url.pathname === "/brands/demo/knowledge/topics" || url.pathname === "/brands/demo/knowledge")
+        return route.fulfill({
+          contentType: "text/html",
+          body: `<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/brand.js"></script></body></html>`,
+        });
+      if (url.pathname === "/brand.js")
+        return route.fulfill({
+          contentType: "text/javascript",
+          body: appBundle.outputFiles[0].text.replaceAll("__toESM(require_image(), 1)", "require_image()"),
+        });
+      if (/^\/(fonts\/[\w-]+\.(ttf|woff2)|assets\/logos\/logo_black\.svg)$/.test(url.pathname))
+        return route.fulfill({ path: join(studio, "public", url.pathname) });
       return route.abort();
     });
-    const index = page.locator(".ui-index").first();
-    const head = index.locator(".ui-group__head").first();
-    const row = index.locator(".ui-list button").nth(1);
-    const back = index.locator(".ui-panel header button");
-    const capture = async name => {
-      await page.screenshot({ path: join(output, mode + "-" + name + ".png") });
-      assert.deepEqual(errors, []);
-      const geometry = await page.evaluate(() => {
-        const scroll = document.documentElement.scrollWidth;
-        const outside = scroll <= innerWidth ? [] : [...document.querySelectorAll("body *")]
-          .map(el => ({ right: Math.round(el.getBoundingClientRect().right), tag: el.tagName, css: el.getAttribute("class") }))
-          .filter(el => el.right > innerWidth).sort((a,b) => b.right - a.right).slice(0, 6);
-        return { width: innerWidth, scroll, outside };
-      });
-      assert.ok(geometry.width === width && geometry.scroll <= width, JSON.stringify(geometry));
-      assert.doesNotMatch(await page.locator("body").innerText(), /\b[a-z0-9]+(?:_[a-z0-9]+){2,}\b/iu);
-    };
-    const press = async (locator, state) => {
-      if (touch) await locator.tap(); else await locator.click();
-      await capture(state);
-      assert.equal(await page.evaluate(() => {
-        const style = getComputedStyle(document.activeElement);
-        return style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
-      }), false, state + " left a pointer outline");
-    };
-    await page.goto(origin + path);
-    await head.waitFor({ timeout: 8000 }).catch(error => { throw new Error(errors.join(", ") || error.message); });
+    await page.goto(origin + "/brands/demo/knowledge/topics");
+    await page.locator("[data-plot=momentum] canvas").first().waitFor();
     await page.evaluate(() => document.fonts.ready);
-    if (!phone) await index.locator(".ui-panel").waitFor();
-    await index.scrollIntoViewIfNeeded();
-    await capture("index");
-    const left = await page.locator(".ui-doc__title").evaluate(el => el.getBoundingClientRect().left);
-    for (const selector of [".ui-page", ".ui-index__list", ".ui-sheet"]) {
-      const x = await index.locator(selector).first().evaluate(el => el.getBoundingClientRect().left);
-      assert.ok(Math.abs(x - left) <= 1, selector + " must align with the page title");
+    await page.waitForTimeout(600);
+    const shot = (name) => page.screenshot({ path: join(output, "shell-" + width + "-" + name + ".png") });
+    await shot("initial");
+    await checkStudio(page);
+    const click = (el) => press(page, el, touch);
+    const layer = page
+      .locator('[role="dialog"]:visible,[role="menu"]:visible,[role="listbox"]:visible')
+      .last();
+    const close = async () => {
+      await page.keyboard.press("Escape");
+      await layer.waitFor({ state: "hidden" });
+      await checkStudio(page);
+    };
+    const filters = page.locator("[data-analysis] .ui-sticky button");
+    if (touch) {
+      await click(filters.first());
+      await checkLayer(page, layer);
+      for (const text of ["Periodo", "Comparar con", "Red", "País"]) {
+        await click(layer.getByRole("button", { name: new RegExp("^" + text) }).first());
+        await checkLayer(page, layer);
+        await close();
+        await click(filters.first());
+        await checkLayer(page, layer);
+      }
+      await close();
+    } else
+      for (const label of ["Periodo", "Comparar con", "Red", "País", "Más filtros"]) {
+        await click(page.getByRole("button", { name: new RegExp("^" + label) }).first());
+        await checkLayer(page, layer);
+        await shot(label);
+        await close();
+      }
+    const help = page.locator("[data-summary] [data-help]").first();
+    if (touch) await click(help);
+    else await help.hover();
+    await checkLayer(page, layer);
+    await shot("help");
+    await close();
+    await page.evaluate(() => {
+      window.studioCheck.watch = true;
+      window.view = "slow";
+    });
+    if (touch) await click(filters.first());
+    await click(page.getByRole("button", { name: /^Periodo/ }).first());
+    await checkLayer(page, layer);
+    await click(page.getByText("Últimos 7 días", { exact: true }).last());
+    await click(page.getByRole("button", { name: "Aplicar", exact: true }).last());
+    if (touch) await click(page.getByRole("button", { name: "Aplicar", exact: true }).last());
+    const progress = page.locator('.ui-refresh[aria-busy="true"]').first();
+    await progress.waitFor();
+    await shot("retained");
+    await page.evaluate(() => {
+      window.view = "ok";
+    });
+    await progress.waitFor({ state: "hidden" });
+    await checkStudio(page);
+    assert.equal(
+      await page
+        .locator("[data-directory] [data-group]")
+        .evaluateAll((nodes) => nodes.some((el) => el.scrollHeight > el.clientHeight + 1)),
+      false,
+      "a collapsed grid clipped a topic",
+    );
+    const actions = page.getByRole("button", { name: "Más acciones", exact: true }).first();
+    if (touch) {
+      await click(page.locator("[data-group] button").first());
+      await click(page.locator("[data-topic]").first());
     }
-    if (phone) {
-      // Position the normal-flow group after font/layout work. A sticky child cannot be used as a scroll anchor.
-      await head.evaluate(async el => {
-        const group = el.closest(".ui-group");
-        const frame = () => new Promise(requestAnimationFrame);
-        const scroller = document.scrollingElement;
-        for (let pass = 0; pass < 4; pass++) {
-          scroller.scrollTop += group.getBoundingClientRect().top + 12;
-          await frame();
-          await frame();
-          if (Math.abs(group.getBoundingClientRect().top + 12) <= 1) break;
-        }
-      });
-      const pinned = await head.evaluate(el => {
-        const { backgroundColor, position } = getComputedStyle(el);
-        const { x, y } = el.getBoundingClientRect();
-        return { position, backgroundColor, y, scrollY, height: innerHeight, width: innerWidth, pageHeight: document.scrollingElement.scrollHeight,
-          groupY: el.closest(".ui-group").getBoundingClientRect().top,
-          onTop: el.contains(document.elementFromPoint(x + 8, y + 8)) };
-      });
-      await capture("sticky");
-      assert.ok(pinned.position === "sticky" && pinned.groupY < 0 && Math.abs(pinned.y) <= 1
-        && /^rgb\(/u.test(pinned.backgroundColor) && pinned.onTop, JSON.stringify(pinned));
+    await click(actions);
+    await checkLayer(page, layer);
+    await close();
+    const quotes = page.locator("[data-detail]");
+    await quotes.getByText("30 vistas").first().waitFor();
+    assert.equal(await quotes.getByText(/0 interacciones|&quot;/).count(), 0);
+    assert.equal(await quotes.getByRole("link", { name: "example.invalid" }).count(), 1);
+    await click(quotes.getByRole("tab", { name: "Más recientes" }));
+    await page.waitForFunction(() => window.calls.at(-1).includes("sort=recent"));
+    await checkStudio(page);
+    await shot("detail");
+    assert.deepEqual(errors, []);
+    console.log("STUDIO_CLS", width, await page.evaluate(() => window.studioCheck.cls));
+
+    await page.goto(origin + "/brands/demo/knowledge");
+    await page.waitForTimeout(400);assert.deepEqual(errors,[]);
+    await page.locator(".ui-figures [data-help]").first().waitFor();
+    await page.evaluate(() => {
+      window.studioCheck.watch = true;
+    });
+    await page.waitForTimeout(500);
+    await shot("knowledge");
+    await checkStudio(page);
+    for (const label of ["Periodo", "Relevancia", "Datos:", "País"]) {
+      await click(page.getByRole("button", { name: new RegExp("^" + label) }).first());
+      await checkLayer(page, layer);
+      if (label !== "País") {
+        await close();
+        continue;
+      }
+      await click(layer.getByRole("button", { name: "México" }));
+      await page.locator('.ui-refresh[aria-busy="true"]').first().waitFor();
+      await page.waitForFunction(() => window.calls.some((url) => url.includes("country=MX")));
+      await page.locator('.ui-refresh[aria-busy="true"]').first().waitFor({ state: "hidden" });
+      await checkStudio(page);
     }
-    if (!touch) { await head.hover(); await capture("heading"); await row.hover(); await capture("row"); }
-    const toggle = head.locator(".ui-icon-button");
-    await press(toggle, "folded");
-    assert.equal(await row.isVisible(), false);
-    await press(toggle, "expanded");
-    await press(row, "selected");
-    assert.equal(new URL(page.url()).searchParams.get("example"), "two");
-    if (phone) {
-      await press(back, "back");
-      await row.waitFor();
-    }
-    await press(head.locator(".ui-button"), "group");
-    assert.equal(new URL(page.url()).searchParams.get("example"), "group");
-    if (phone) { await page.goBack(); await row.waitFor(); await capture("history"); }
-    await press(page.locator(".ui-index + .ui-button"), "edit");
-    await page.locator("dialog input").fill("Editorial");
-    await press(page.locator("dialog .ui-icon-button"), "confirm");
-    await press(page.locator("dialog .ui-button--danger"), "discard");
+    assert.deepEqual(errors, []);
+    console.log("STUDIO_CLS knowledge", width, await page.evaluate(() => window.studioCheck.cls));
   });
-}

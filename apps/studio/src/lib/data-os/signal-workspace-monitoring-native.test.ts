@@ -152,7 +152,7 @@ test("a kept view served while it is computed again says so on the page, and onl
   // The page says it in the place it says how current the data is, after new data waiting and never beside «up to date».
   const page = readFileSync(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
   assert.match(page, /const viewUpdating = \(data\.freshness\.data as \{ view_updating\?: boolean \}\)\.view_updating === true;/u);
-  assert.match(page, /: viewUpdating \? <span className="signal-v2-freshness signal-v2-freshness--pending"\s+title=\{t\("freshness\.updatingBody"\)\}><span \/>\{t\("freshness\.updating"\)\}<\/span>/u);
+  assert.match(page, /: viewUpdating \? <span className="ui-secondary"\s+title=\{t\("freshness\.updatingBody"\)\}><span \/>\{t\("freshness\.updating"\)\}<\/span>/u);
   for (const locale of ["es-MX", "en-US"]) {
     const messages = readFileSync(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8");
     assert.match(messages, /"freshness": \{\s+"updating": "[^"]+",\s+"updatingBody": "[^"]+",\s+"newData": /u, locale);

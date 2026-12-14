@@ -191,9 +191,9 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.ok(single.querySelector(".ui-group__menu .ui-button--danger"));
       await click(single.querySelector(".ui-group__head > button"));
       assert.ok(single.querySelector("[hidden]"));
-      // What is to be chosen: four questions, two options each, the first marked as recommended.
+      // What is to be chosen: three questions, two options each, the first marked as recommended.
       const choices = [...page.element.querySelectorAll(".ui-doc__choice")];
-      assert.equal(choices.length, 4);
+      assert.equal(choices.length, 3);
       for (const choice of choices) {
         const options = [...choice.querySelectorAll(".ui-doc__option")];
         assert.equal(options.length, 2);
@@ -322,6 +322,7 @@ test("the actual dashboard requests one overview, honors a shared group and clea
     assert.equal(calls.length,1);
     assert.equal(calls[0]?.searchParams.get("red"),"Web");
     assert.equal(calls[0]?.searchParams.get("preview"),group.key);
+    assert.equal(calls[0]?.searchParams.get("sort"),"engagement");
     assert.equal(calls[0]?.searchParams.get("auto"),"1");
     assert.match(element.textContent??"",/Data through Dec 1/u);
     assert.match(element.querySelector("[data-detail] a")?.getAttribute("href")??"",/hasta=2025-12-01/u);
@@ -380,9 +381,28 @@ test("evidence actions only target an editable excerpt and never follow its sour
 
 test("period separators are stable across Node ICU and browser locale data", async () => {
   const { formatPeriod } = await import("../components/ui/UiPeriod");
+  const september={from:"2026-09-01",to:"2026-09-30"};
+  assert.equal(formatPeriod(september,"es-MX"),"1–30 sep 2026");
+  assert.equal(formatPeriod(september,"en-US"),"Sep 1–30, 2026");
   for(const locale of ["es-MX","en-US"]) {
     const text=formatPeriod({from:"2026-11-02",to:"2026-12-01"},locale);
     assert.doesNotMatch(text,/[^\S ]/u);
     assert.match(text,/2026/u);
   }
+});
+
+import { measureMomentum, momentumCaption } from "../components/ui/momentum";
+
+test("momentum compares growth factors and uses the median of eligible topics, including zero",()=>{
+ const pair=(name:string,n:number,b:number,rate:number)=>({name,current:{mentions:n,interactions:n*rate},previous:{mentions:b,interactions:0}});
+ const total=pair("",200,100,0);
+ const m=measureMomentum(total,[pair("a",80,20,3),pair("b",30,20,1),pair("c",21,20,0),pair("d",19,21,900),pair("e",100,19,900)]);
+ assert.equal(m.small,2);
+ assert.deepEqual(m.points.map(p=>p.resonance),[3,1,0]);
+ assert.equal(m.points[0]!.growth,2);
+ assert.equal(momentumCaption(m.points[0]!,"en-US"),"×2 · +200%");
+ const even=measureMomentum(total,[pair("a",20,20,3),pair("b",20,20,1)]);
+ assert.equal(even.points[1]!.resonance,.5);
+ assert.equal(measureMomentum({...total,previous:null},[total]).available,false);
+ assert.equal(measureMomentum(total,[total]).available,false);
 });

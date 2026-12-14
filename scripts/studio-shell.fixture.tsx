@@ -1,0 +1,344 @@
+// Bundled only in the offline browser test. Requests end here.
+import { createRoot } from "react-dom/client";
+import { NextIntlClientProvider } from "next-intl";
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+
+import en from "../apps/studio/messages/en-US.json";
+import es from "../apps/studio/messages/es-MX.json";
+const locale = "es-MX";
+
+import { SignalV2BrandMonitoring } from "../apps/studio/src/components/signal-v2/SignalV2BrandMonitoring";
+const unavailable = { state: "not_available", reason: "workspace_has_no_sources" } as const;
+const attention = {
+  root_posts: 0,
+  total_interactions: 0,
+  median_interactions: 0,
+  p90_interactions: 0,
+  active_root_posts: 0,
+  active_ratio: null,
+  total_views: 0,
+  viewed_root_posts: 0,
+};
+const base = {
+  contract_version: "signal-brand-monitoring-v1",
+  workspace: { id: "workspace", slug: "synthetic", timezone: "UTC" },
+  corpus: { id: "workspace", name: null },
+  coverage: { date_from: null, date_through: null, mentions: 0 },
+  filter: {
+    contract_version: "signal-backend-v1",
+    date_range: { start: "2026-12-01", end: "2026-12-12" },
+    timezone: "UTC",
+    granularity: "day",
+    dimensions: {},
+  },
+  comparison: { mode: "none", date_range: null },
+  comparison_filter: null,
+  freshness: {
+    state: "not_available",
+    data: { reason: "workspace_has_no_sources" },
+    interpretation: { reason: "workspace_has_no_sources" },
+  },
+  volume: {
+    ...unavailable,
+    points: [],
+    previous_points: [],
+    current_value: null,
+    previous_value: null,
+    delta: null,
+    delta_ratio: null,
+  },
+  conversation_structure: {
+    ...unavailable,
+    points: [],
+    summary: { mentions: 0, conversations: 0, root_posts: 0, comments: 0, classified_sentiment: 0 },
+    attention,
+    previous_points: [],
+    previous_summary: null,
+  },
+  sentiment: { ...unavailable, buckets: [], previous_buckets: [] },
+  emotions: { ...unavailable, buckets: [] },
+  platforms: { ...unavailable, buckets: [] },
+  topics: { ...unavailable, buckets: [] },
+  narratives: { ...unavailable, buckets: [] },
+  attention: {
+    ...attention,
+    ...unavailable,
+    previous: null,
+    previous_total_interactions: null,
+    interactions_delta_ratio: null,
+  },
+  conversation_drivers: { ...unavailable, items: [] },
+  monthly_insights: {
+    contract_version: "signal-monthly-insights-v1",
+    candidate_hash: null,
+    cadence: "rolling_30_days",
+    independent_of_page_filter: true,
+    window: null,
+    comparison_window: null,
+    state: "not_available",
+    reason: "workspace_has_no_sources",
+    calculated_through: null,
+    context: { state: "not_available", objectives: 0, briefs: 0, audiences: 0, approved_assertions: 0 },
+    interpretation_state: "not_available",
+    items: [],
+  },
+  interpretations: [],
+  highlights: { positive: [], negative: [] },
+  partial_states: [unavailable],
+};
+
+import React from "react";
+import { SignalAppShellProvider } from "../apps/studio/src/components/signal-v2/SignalAppShellContext";
+import { buildAppNavigation } from "../apps/studio/src/lib/navigation/app-navigation";
+import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
+const workspaceId = "workspace",
+  entry = location.pathname.endsWith("/topics") ? "topics" : "monitoring",
+  studies = false;
+const text = [
+  [
+    "Disponibilidad de productos en tiendas y entregas locales",
+    "Horarios de entrega",
+    "Rastreo del pedido",
+    "Cambios de domicilio",
+    "Paquete incompleto",
+    "Puntos de recogida",
+  ],
+  [
+    "Experiencia de compra",
+    "Comparación de productos",
+    "Búsqueda en el catálogo",
+    "Disponibilidad en tienda",
+    "Carrito de compras",
+    "Opciones de personalización",
+  ],
+  [
+    "Atención y soporte",
+    "Tiempo de respuesta",
+    "Resolución de dudas",
+    "Atención telefónica",
+    "Seguimiento de solicitudes",
+  ],
+  [
+    "Precios y promociones",
+    "Descuentos de temporada",
+    "Precios de envío",
+    "Códigos de promoción",
+    "Ofertas especiales",
+  ],
+  ["Formas de pago", "Pago en línea", "Tarjetas virtuales", "Pagos diferidos"],
+  ["Cambios y devoluciones", "Reembolsos", "Devoluciones sin costo", "Plazos de cambio"],
+  ["Fuera de la categoría", "Eventos locales"],
+  ["Dejados fuera", "Ventas entre particulares"],
+];
+const nets = ["x", "facebook", "instagram", "TikTok", "YouTube", "Web"];
+const names = (es) => ({ es, en: es }),
+  ref = (n, k) => k + String(n).padStart(32, "0");
+function vol(n, i = 0, d = 0) {
+  const weights = [0.31, 0.22, 0.19, 0.15, 0.08, 0.05].map(
+    (v, k) => v * (1 + 0.55 * Math.sin(i * 11 + k * 2 + d)),
+  );
+  const daily = Array.from({ length: 30 }, (_, k) => ({
+    day: new Date(Date.UTC(2026, 10, 2 + k - d * 30)).toISOString().slice(0, 10),
+    mentions: Math.round(
+      (n *
+        (1 +
+          0.22 * Math.cos(k * 0.68 + i) +
+          0.13 * Math.cos(k * 1.55) +
+          0.6 * (k === 21 || k === 22) +
+          (0.21 * k) / 30)) /
+        34,
+    ),
+    interactions: Math.round((n * (1 + 0.35 * Math.sin(k + i) + 0.6 * (k === 18 || k === 19))) / 6),
+  }));
+  return {
+    daily,
+    mentions: n,
+    interactions: Math.round(n * (1 + Math.abs(Math.sin(i * 0.74)) * 7)),
+    share: n / (d ? 28100 : 31005),
+    networks: nets
+      .map((name, j) => {
+        const f = weights[j] / weights.reduce((a, b) => a + b);
+        return {
+          name,
+          value: Math.floor(n * f),
+          daily: daily.map((p) => ({ ...p, mentions: Math.round(p.mentions * f) })),
+        };
+      })
+      .sort((a, b) => b.value - a.value),
+  };
+}
+import { buildNativeSignalMonitoringV1 } from "../apps/studio/src/lib/data-os/signal-workspace-monitoring-native";
+const native = {
+  contract_version: "signal-workspace-topics-serving-v1",
+  source: "workspace_computed",
+  workspace_id: workspaceId,
+  is_current: true,
+  is_processing: false,
+  filters: { date_from: null, date_to: null },
+  available_dates: { date_from: "2026-12-01", date_to: "2026-12-12" },
+  denominator: 290,
+  terms: [],
+  limitations: [],
+  coverage:{noise:null},
+  population_segments: {},
+  series: [
+    { date: "2026-12-01", mention_count: 100 },
+    { date: "2026-12-02", mention_count: 190 },
+  ],
+};
+window.calls = [];
+window.sent = [];
+window.view = "ok";
+window.fetch = async (url, opts) => {
+  if (entry === "monitoring") {
+    window.calls.push(url);
+    if (url.endsWith("/listening")) return Response.json({ configuration: { questions: [] } });
+    if (url.endsWith("/mentions/attributes"))
+      return Response.json({
+        options: {
+          countries: ["MX", "CO"],
+          brand_countries: ["MX"],
+          current: true,
+          category_focus_asked: true,
+        },
+      });
+    if (url.includes("/topics-narratives/monitoring?")) {
+      const query = new URL(url, location.href).searchParams;
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      return Response.json({
+        ...native,
+        filters: {
+          date_from: query.get("date_from"),
+          date_to: query.get("date_to"),
+          countries: [query.get("country")].filter(Boolean),
+        },
+      });
+    }
+    return Response.json({}, { status: 404 });
+  }
+  if (!url.includes("/listening/map")) return Response.json({}, { status: 404 });
+  if (url.includes("/edits")) {
+    window.sent.push(JSON.parse(opts.body));
+    return Response.json({ ok: true });
+  }
+  window.calls.push(url);
+  const q = new URL(url, location.href).searchParams;
+  await new Promise((r) => setTimeout(r, window.view === "slow" ? 3000 : 130));
+  if (window.view === "error") return Response.json({}, { status: 500 });
+  const pair = (n, i) => ({
+    current: vol(n, i),
+    previous:
+      q.get("comparar") === "none" ? null : vol(Math.round(n * (0.91 - 0.23 * Math.cos(i * 2))), i + 1, 1),
+  });
+  const groups = text.map(([name, ...items], i) => {
+    const volume = [8017, 7312, 5915, 4920, 3465, 2320, 750, 217][i];
+    return {
+      ...pair(volume, i + 1),
+      key: i > 5 ? (i === 6 ? "loop" : "person") : ref(i, "g"),
+      name: i < 6 ? names(name) : null,
+      topics: items.map((n, j) => ({
+        ...pair(Math.round(volume * [0.42, 0.25, 0.17, 0.1, 0.06][j]), i * 6 + j + 1),
+        key: ref(i * 10 + j, "t"),
+        name: names(n),
+        description: names(
+          "Se habla de la disponibilidad de horarios, la posibilidad de elegir una franja y la puntualidad al recibir el pedido.",
+        ),
+      })),
+    };
+  });
+  const detail = q.get("detail"),
+    offset = Number(q.get("offset") || 0);
+  const mentions = [
+    "Elegí recibir mi pedido por la tarde y llegó justo en la franja que seleccioné.",
+    "Me gustaría poder cambiar el horario de entrega el mismo día.",
+    "Seguimiento &quot;en camino&quot; https://example.invalid/muy/largo?dato=ejemplo",
+  ].map((text, i) => ({
+    text,
+    ...(window.view !== "reader" ? { editKey: ref(i + offset, "m") } : {}),
+    platform: nets[i],
+    author: ["Alba R.", "Luz M.", "Nico P."][i],
+    published: "2026-12-12",
+    interactions: [0, 112, 0][i],
+    views: [30, 0, 0][i],
+    url: "https://example.invalid/source",
+  }));
+  if (q.get("sort") === "engagement") mentions.sort((a, b) => b.interactions - a.interactions);
+  return Response.json({
+    ...pair(window.view === "empty" ? 0 : 31005, 5),
+    editable: window.view !== "reader",
+    options: { countries: ["MX", "CO", "US", "ES"], networks: nets, languages: ["es", "en"] },
+    first: "2025-06-01",
+    last: "2026-12-01",
+    preview: q.has("preview")
+      ? {
+          topic:
+            groups.flatMap((g) => g.topics).find((t) => t.key === q.get("preview")) ??
+            (groups.find((g) => g.key === q.get("preview")) ?? groups[0]).topics[0],
+          mentions,
+          more: true,
+        }
+      : undefined,
+    groups: detail
+      ? groups
+          .map((g) => ({ ...g, topics: g.topics.filter((t) => t.key === detail) }))
+          .filter((g) => g.topics.length)
+      : groups,
+    mentions: offset ? mentions.slice(1) : mentions,
+    more: !offset,
+  });
+};
+const nav = buildAppNavigation({ role: "client_admin", brand: { name: "Tienda de prueba", slug: "demo" } });
+const page = (
+  <PathnameContext.Provider value={location.pathname}>
+    <SignalAppShellProvider value={{ brandSlug: "demo", navigation: nav }}>
+      <Screen />
+    </SignalAppShellProvider>
+  </PathnameContext.Provider>
+);
+
+function Screen() {
+  return React.createElement(SignalV2BrandMonitoring, {
+    key: workspaceId + entry,
+    activeModule: entry,
+    activeStudy: null,
+    brandName: "Synthetic QA",
+    brandRoute: "demo",
+    canRefreshInsights: false,
+    initialData:
+      entry === "monitoring"
+        ? buildNativeSignalMonitoringV1(base, native)
+        : { ...base, workspace: { ...base.workspace, id: workspaceId } },
+    initialMention: null,
+    initialMentions: null,
+    initialSettings: null,
+    initialTopicsNarratives: entry === "monitoring" ? native : null,
+    initialTriggersBarriers: null,
+    legacyOutputId: null,
+    manageTopicsHref: null,
+    strategicStudies: studies
+      ? [
+          {
+            id: "triggers-barriers",
+            reportKey: "triggers-barriers",
+            title: "Triggers & Barriers",
+            href: "/signal/synthetic/reports/triggers-barriers",
+            status: "not_available",
+            legacyOutputId: null,
+            currentRelease: null,
+            releases: [],
+          },
+        ]
+      : [],
+    userName: "Synthetic operator",
+    workspaceOptions: [],
+    workspaceSubjectId: "brand",
+    viewKey: "all_conversations",
+  });
+}
+void createRoot(document.getElementById("root")).render(
+  <AppRouterContext.Provider value={{}}>
+    <NextIntlClientProvider messages={locale === "es-MX" ? es : en} locale={locale} timeZone="UTC">
+      {page}
+    </NextIntlClientProvider>
+  </AppRouterContext.Provider>,
+);

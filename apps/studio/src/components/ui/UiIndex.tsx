@@ -1,5 +1,6 @@
 "use client";
 
+import {UiScrollArea} from "./UiScrollArea";
 import { wideIndex } from "./useUiIndexSelection";
 import { useLayoutEffect, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
@@ -64,7 +65,7 @@ function Detail({ title, children, actions, onBack }: Panel & { onBack: () => vo
   return <section className="ui-panel ui-panel--detail" aria-labelledby={id}>
     <header><UiButton variant="quiet" icon="arrow-right" onClick={onBack}>{t("back")}</UiButton>
       <h3 tabIndex={-1} ref={heading} id={id}>{title}</h3></header>
-    <div className="ui-panel__body">{children}</div>
+    <UiScrollArea className="ui-panel__body">{children}</UiScrollArea>
     {actions ? <footer>{actions}</footer> : null}
   </section>;
 }
@@ -105,7 +106,7 @@ function Overlay({ title, children, actions, onClose, dirty = false }: {
       if (discard) setDiscard(false); else close();
     }}>
     <header><h3 id={id}>{title}</h3><UiIconButton icon="close" label={t("close")} onClick={close} /></header>
-    <div className="ui-panel__body">{children}</div>
+    <UiScrollArea className="ui-panel__body">{children}</UiScrollArea>
     {discard ? <footer role="alert">
       {t("unsaved")}
       <UiChipRow>

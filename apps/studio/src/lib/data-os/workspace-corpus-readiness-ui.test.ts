@@ -9,6 +9,11 @@ import { latestCorpusReadinessSnapshot, WorkspaceCorpusReadinessPanel } from "..
 
 Object.assign(globalThis, { React });
 
+function valueFor(html: string, label: string) {
+  const group = html.split(/<div class="ui-(?:metric|property)"/u).find(part => part.includes(`>${label}<`));
+  return group?.match(/<(?:strong|dd)[^>]*>(\d+)</u)?.[1];
+}
+
 const receipt: SignalWorkspaceCorpusReadinessV1 = {
   contract_version: "signal-workspace-corpus-readiness-v1",
   workspace_id: "workspace-receipt-test", observed_at: "2026-09-08T18:00:00.000001Z",
@@ -28,19 +33,19 @@ for (const locale of ["es-MX", "en-US"]) {
 
   test(`${locale}: receipt distinguishes files, rows, unique mentions and available text without claiming execution`, () => {
     const html = render(receipt);
-    assert.ok(html.includes(`<dt>${copy.counts.files}</dt><dd>3</dd>`));
-    assert.ok(html.includes(`<dt>${copy.counts.rows}</dt><dd>14</dd>`));
-    assert.ok(html.includes(`<dt>${copy.counts.unique}</dt><dd>6</dd>`));
-    assert.ok(html.includes(`<dt>${copy.counts.text}</dt><dd>5</dd>`));
+    assert.equal(valueFor(html, copy.counts.files), "3");
+    assert.equal(valueFor(html, copy.counts.rows), "14");
+    assert.equal(valueFor(html, copy.counts.unique), "6");
+    assert.equal(valueFor(html, copy.counts.text), "5");
     assert.ok(html.includes(copy.countsHelp));
     assert.match(html, /id="corpus-readiness"/u);
-    assert.match(html, /<details><summary>/u);
+    assert.match(html, /<details[^>]*><summary>/u);
     assert.doesNotMatch(html, /<details[^>]+open|<form|<progress|<input|BERTopic|Claude|workspace-receipt-test|2026-09-08T/u);
     assert.ok(!html.includes(`>${messages.AdminWorkspace.data.corpusPreparation.actions.prepare}</button>`),
       "the separate preparation reader has not confirmed an executable action yet");
     assert.ok(html.includes(copy.refresh));
     assert.ok(html.includes(copy.details.eligibilityHelp));
-    assert.ok(html.includes(`<dt>${copy.details.semanticPending}</dt><dd>2</dd>`));
+    assert.equal(valueFor(html, copy.details.semanticPending), "2");
   });
 
   test(`${locale}: missing response is loading, while a confirmed empty receipt displays real zeroes`, () => {
@@ -54,7 +59,7 @@ for (const locale of ["es-MX", "en-US"]) {
       eligibility: { rights_eligible_roots: 0, rights_blocked_roots: 0, semantic_eligible_roots: 0, semantic_pending_roots: 0 }
     });
     assert.ok(empty.includes(copy.empty));
-    assert.ok(empty.includes(`<dt>${copy.counts.files}</dt><dd>0</dd>`));
+    assert.equal(valueFor(empty, copy.counts.files), "0");
     assert.match(empty, /^<div id="corpus-readiness" aria-busy="false"/u);
   });
 
@@ -63,7 +68,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(html, /role="alert"/u);
     assert.ok(html.includes(copy.reconciliation));
     assert.ok(html.includes(copy.states.needs_attention));
-    assert.ok(html.includes(`<dt>${copy.counts.rows}</dt><dd>14</dd>`));
+    assert.equal(valueFor(html, copy.counts.rows), "14");
     assert.doesNotMatch(html, /canonical_root_link_invalid/u);
   });
 

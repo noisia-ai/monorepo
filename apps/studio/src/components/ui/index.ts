@@ -10,7 +10,7 @@ export { UiChip, UiSelectMany, UiSelectOne, type UiChoiceWords, type UiOption } 
 export { UiAnswers, UiMessage, UiNotice, UiStep, type UiStepState } from "./UiFeedback";
 export { UiField, UiSwitch, UiTextArea, UiTextInput } from "./UiField";
 export { UI_ICON_NAMES, UiIcon, type UiIconName } from "./UiIcon";
-export { UiFormGrid, UiFormGridWide, UiProperties, UiProperty, UiSection, UiSheet, UiSplit, UiStack } from "./UiSheet";
+export { UiDisclosure, UiFormGrid, UiFormGridWide, UiProperties, UiProperty, UiSection, UiSheet, UiSplit, UiStack } from "./UiSheet";
 export { UiTabs } from "./UiTabs";
 export { UiAddChip, UiChipRow, UiTag, type UiTone } from "./UiTag";
 export { UiEmpty, UiSkeleton } from "./UiEmpty";
@@ -20,3 +20,6 @@ export { UiTable } from "./UiTable";
 export { useUiIndexSelection } from "./useUiIndexSelection";
 export { UiIndex, UiPageHeader, UiPanel } from "./UiIndex";
 export { UiFilterBar, UiGroup } from "./UiFilterBar";
+
+export {UiScrollArea} from "./UiScrollArea";
+export {UiCardHeader,UiHelp,UiPage,UiRefresh} from "./primitives/surfaces";

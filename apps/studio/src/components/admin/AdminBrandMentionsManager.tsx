@@ -1,63 +1,46 @@
 "use client";
 
 import {
-  DownloadSimple,
-  Funnel,
-  SpinnerGap,
-  WarningCircle,
-  X
-} from "@phosphor-icons/react";
-import type {
-  SignalComparisonV1,
-  SignalDimensionV1,
-  SignalDimensionValuesV1,
-  SignalFilterV1
-} from "@noisia/query-engine";
-import { useTranslations } from "next-intl";
+  UiSheet,
+  UiChipRow,
+  UiDisclosure,
+  UiRefresh,
+  UiButton,
+  UiCardHeader,
+  UiTag,
+  UiStack,
+  UiSkeleton,
+  UiNotice,
+  UiField,
+  UiTextArea,
+  UiSection,
+  UiEmpty,
+  UiFilterBar,
+} from "../ui";
+import { MatrixTable } from "../ui/UiTable";
+import { Overlay } from "../ui/primitives/surfaces";
+import { TextControl, Toggle } from "../ui/primitives/inputs";
+import { ChoiceFilter, AdaptiveFilter } from "../ui/UiFilterBar";
+import { formatPeriod, UiPeriodEditor } from "../ui/UiPeriod";
+import type { SignalDimensionV1, SignalDimensionValuesV1 } from "@noisia/query-engine";
+import { useLocale, useTranslations } from "next-intl";
 import { usePathname, useSearchParams } from "next/navigation";
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  AdminMentionInclusionCell,
   AdminMentionOperatorPrimaryPanel,
   AdminMentionOperatorTechnicalPanel,
-  AdminMentionSemanticStateCell,
   type AdminMentionOperatorSummaryV1,
-  type SignalAdminMentionOperatorV1
+  type SignalAdminMentionOperatorV1,
 } from "@/components/admin/AdminMentionOperatorPanel";
+import { primaryAttribution, type MentionColumnState } from "@/components/mentions/MentionResourcePrimitives";
+import { MentionExcerpt, MentionEvidence } from "../signal-v2/SignalV2Mentions";
 import {
-  formatCount,
-  MentionResourceColumns,
-  MentionResourcePagination,
-  MentionResourceSearch,
-  MentionResourceSort,
-  MentionResourceTable,
-  MentionSelectionBar,
-  MentionsTableSkeleton,
-  primaryAttribution,
-  type MentionColumnState
-} from "@/components/mentions/MentionResourcePrimitives";
-import { SignalMentionDetailDrawer } from "@/components/signal-v2/SignalV2Mentions";
-import {
-  SignalAnalyticsFilter,
-  type SignalAnalyticsFilterSelection
-} from "@/components/signal-v2/SignalAnalyticsFilter";
-import {
-  SignalFilterControls,
   type SignalFilterDefinition,
-  type SignalFilterFacetValue
+  type SignalFilterFacetValue,
 } from "@/components/signal-v2/SignalFilterControls";
-import { WorkspaceConfirmDialog } from "@/components/workspace/WorkspaceShell";
-import type {
-  SignalMentionRecordV1,
-  SignalMentionsPayloadV1
-} from "@/lib/data-os/signal-workspace-serving";
+
+import type { SignalMentionRecordV1, SignalMentionsPayloadV1 } from "@/lib/data-os/signal-workspace-serving";
 import { fetchSharedSignalJson } from "@/lib/data-os/signal-client-fetch";
 
 type AdminMentionListRecord = SignalMentionRecordV1 & {
@@ -134,7 +117,7 @@ const SORT_KEYS: MentionSortKey[] = [
   "roleAsc",
   "roleDesc",
   "engagementDesc",
-  "engagementAsc"
+  "engagementAsc",
 ];
 
 const ADMIN_SIGNAL_FILTER_DEFINITIONS: SignalFilterDefinition[] = [
@@ -144,7 +127,7 @@ const ADMIN_SIGNAL_FILTER_DEFINITIONS: SignalFilterDefinition[] = [
   { dimension: "content_format", translationKey: "contentFormat" },
   { dimension: "conversation_role", translationKey: "conversationRole" },
   { dimension: "tb_polarity", translationKey: "tbPolarity" },
-  { dimension: "tb_layer", translationKey: "tbLayer" }
+  { dimension: "tb_layer", translationKey: "tbLayer" },
 ];
 
 const ADMIN_OPERATOR_FILTER_DEFINITIONS: SignalFilterDefinition[] = [
@@ -155,12 +138,12 @@ const ADMIN_OPERATOR_FILTER_DEFINITIONS: SignalFilterDefinition[] = [
   { dimension: "minimum_quality_score", filterKind: "custom", multiple: false },
   { dimension: "quality_flag", filterKind: "custom", multiple: false },
   { dimension: "latest_governance_action", filterKind: "custom", multiple: false },
-  { dimension: "provenance_source_id", filterKind: "custom", multiple: false }
+  { dimension: "provenance_source_id", filterKind: "custom", multiple: false },
 ];
 
 const ADMIN_FILTER_DEFINITIONS: SignalFilterDefinition[] = [
   ...ADMIN_SIGNAL_FILTER_DEFINITIONS,
-  ...ADMIN_OPERATOR_FILTER_DEFINITIONS
+  ...ADMIN_OPERATOR_FILTER_DEFINITIONS,
 ];
 
 const ADMIN_FILTER_FACETS: Partial<Record<SignalDimensionV1, SignalFilterFacetValue[]>> = {
@@ -170,13 +153,13 @@ const ADMIN_FILTER_FACETS: Partial<Record<SignalDimensionV1, SignalFilterFacetVa
   content_format: facetValues(["root_post", "comment", "post", "image", "video", "article"]),
   conversation_role: facetValues(["root_post", "comment"]),
   tb_polarity: facetValues(["trigger", "barrier", "mixed", "irrelevant"]),
-  tb_layer: facetValues(["personal", "psicologico", "social", "cultural"])
+  tb_layer: facetValues(["personal", "psicologico", "social", "cultural"]),
 };
 
 const ADMIN_QUALITY_FILTER_FACETS: SignalFilterFacetValue[] = [
   { key: "5", count: null },
   { key: "7", count: null },
-  { key: "9", count: null }
+  { key: "9", count: null },
 ];
 
 const ADMIN_FILTER_VALUE_KEYS: Partial<Record<SignalDimensionV1, Record<string, string>>> = {
@@ -184,7 +167,7 @@ const ADMIN_FILTER_VALUE_KEYS: Partial<Record<SignalDimensionV1, Record<string, 
     brand: "brand",
     competitor: "competitor",
     category: "category",
-    unknown: "unknown"
+    unknown: "unknown",
   },
   sentiment_polarity: { positive: "positive", neutral: "neutral", negative: "negative" },
   content_format: {
@@ -193,7 +176,7 @@ const ADMIN_FILTER_VALUE_KEYS: Partial<Record<SignalDimensionV1, Record<string, 
     post: "post",
     image: "image",
     video: "video",
-    article: "article"
+    article: "article",
   },
   conversation_role: { root_post: "rootPost", comment: "comment" },
   tb_polarity: { trigger: "trigger", barrier: "barrier", mixed: "mixed", irrelevant: "irrelevant" },
@@ -201,8 +184,8 @@ const ADMIN_FILTER_VALUE_KEYS: Partial<Record<SignalDimensionV1, Record<string, 
     personal: "personal",
     psicologico: "psychological",
     social: "social",
-    cultural: "cultural"
-  }
+    cultural: "cultural",
+  },
 };
 
 const OPERATOR_FILTER_VALUE_KEYS: Record<string, Record<string, string>> = {
@@ -214,26 +197,26 @@ const OPERATOR_FILTER_VALUE_KEYS: Record<string, Record<string, string>> = {
     approved_by_human: "approvedByHuman",
     approved_by_policy: "approvedByPolicy",
     rejected: "rejected",
-    superseded: "superseded"
+    superseded: "superseded",
   },
   review_status: {
     unresolved: "unresolved",
     pending: "pending",
     approved: "approved",
-    rejected: "rejected"
+    rejected: "rejected",
   },
   eligibility_status: {
     unresolved: "unresolved",
     not_eligible: "notEligible",
     candidate: "candidate",
-    eligible: "eligible"
+    eligible: "eligible",
   },
   latest_governance_action: {
     include: "include",
     exclude: "exclude",
     revert: "revert",
-    send_to_review: "sendToReview"
-  }
+    send_to_review: "sendToReview",
+  },
 };
 
 const DEFAULT_COLUMNS: MentionColumnState[] = [
@@ -248,27 +231,30 @@ const DEFAULT_COLUMNS: MentionColumnState[] = [
   { key: "engagement", visible: true },
   { key: "topics", visible: true },
   { key: "context", visible: true },
-  { key: "multiEntity", visible: false }
+  { key: "multiEntity", visible: false },
 ];
 
 export function AdminBrandMentionsManager({
   coverageFrom,
   coverageThrough,
   reviewHref,
-  workspaceId
+  workspaceId,
 }: AdminBrandMentionsManagerProps) {
   const t = useTranslations("AdminWorkspace.data");
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const timezone = useMemo(() => Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC", []);
-  const defaults = useMemo<MentionFilters>(() => ({
-    dimensions: {},
-    end: dateOnly(coverageThrough) ?? dateOnly(new Date().toISOString()) ?? "2100-01-01",
-    operatorFilters: {},
-    query: "",
-    sortKey: "publishedDesc",
-    start: dateOnly(coverageFrom) ?? "2000-01-01"
-  }), [coverageFrom, coverageThrough]);
+  const defaults = useMemo<MentionFilters>(
+    () => ({
+      dimensions: {},
+      end: dateOnly(coverageThrough) ?? dateOnly(new Date().toISOString()) ?? "2100-01-01",
+      operatorFilters: {},
+      query: "",
+      sortKey: "publishedDesc",
+      start: dateOnly(coverageFrom) ?? "2000-01-01",
+    }),
+    [coverageFrom, coverageThrough],
+  );
 
   const [filters, setFilters] = useState<MentionFilters>(() => filtersFromParams(searchParams, defaults));
   const [filterDraft, setFilterDraft] = useState(filters);
@@ -292,7 +278,10 @@ export function AdminBrandMentionsManager({
   const [governanceIntent, setGovernanceIntent] = useState<GovernanceIntent | null>(null);
   const [governanceReason, setGovernanceReason] = useState("");
   const [governanceBusy, setGovernanceBusy] = useState(false);
-  const [governanceNotice, setGovernanceNotice] = useState<{ tone: "error" | "success"; message: string } | null>(null);
+  const [governanceNotice, setGovernanceNotice] = useState<{
+    tone: "error" | "success";
+    message: string;
+  } | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const listRequestRef = useRef<AbortController | null>(null);
   const focusRequestRef = useRef<AbortController | null>(null);
@@ -300,63 +289,40 @@ export function AdminBrandMentionsManager({
   const requestSequence = useRef(0);
   const initialRequestedMention = useRef(searchParams.get("mention"));
 
-  const visibleColumns = columns
-    .filter((column) => column.visible)
-    .map((column) => column.key);
+  const visibleColumns = columns.filter((column) => column.visible).map((column) => column.key);
   const selectedIds = [...selectedRecords.keys()];
   const activeFilterCount = countAdvancedFilters(filters);
   const pageStart = totalCount === 0 ? 0 : offset + 1;
   const pageEnd = totalCount === 0 ? 0 : Math.min(offset + records.length, totalCount);
-  const analyticsFilter = useMemo<SignalFilterV1>(() => ({
-    contract_version: "signal-backend-v1",
-    date_range: { start: filters.start, end: filters.end },
-    timezone,
-    granularity: "day",
-    dimensions: filters.dimensions,
-    ...(filters.query.trim() ? { search_query: filters.query.trim() } : {})
-  }), [filters.dimensions, filters.end, filters.query, filters.start, timezone]);
-  const draftAnalyticsFilter = useMemo<SignalFilterV1>(() => ({
-    ...analyticsFilter,
-    date_range: { start: filterDraft.start, end: filterDraft.end },
-    dimensions: filterDraft.dimensions,
-    ...(filterDraft.query.trim() ? { search_query: filterDraft.query.trim() } : { search_query: undefined })
-  }), [analyticsFilter, filterDraft.dimensions, filterDraft.end, filterDraft.query, filterDraft.start]);
-  const noComparison = useMemo<SignalComparisonV1>(() => ({ mode: "none", date_range: null }), []);
-  const adminFilterFacets = useMemo(
-    () => mergeAdminFilterFacets(operatorFacets),
-    [operatorFacets]
-  );
-  const adminFilterLabels = useMemo(
-    () => buildAdminFilterLabels(t),
-    [t]
-  );
-  const operatorFacetLabels = useMemo(
-    () => buildOperatorFacetLabels(operatorFacets),
-    [operatorFacets]
-  );
+  const adminFilterFacets = useMemo(() => mergeAdminFilterFacets(operatorFacets), [operatorFacets]);
+  const adminFilterLabels = useMemo(() => buildAdminFilterLabels(t), [t]);
+  const operatorFacetLabels = useMemo(() => buildOperatorFacetLabels(operatorFacets), [operatorFacets]);
 
-  const buildParams = useCallback((activeFilters = filters, activeOffset = offset, activeLimit = limit) => {
-    const sort = sortParams(activeFilters.sortKey);
-    const params = new URLSearchParams({
-      start: activeFilters.start,
-      end: activeFilters.end,
-      timezone,
-      granularity: "day",
-      compare: "none",
-      limit: String(activeLimit),
-      offset: String(activeOffset),
-      sort: sort.field,
-      direction: sort.direction
-    });
-    if (activeFilters.query.trim()) params.set("q", activeFilters.query.trim());
-    for (const [dimension, values] of Object.entries(activeFilters.dimensions)) {
-      if (values?.length) params.set(`dimension.${dimension}`, values.join(","));
-    }
-    for (const [key, values] of Object.entries(activeFilters.operatorFilters)) {
-      if (values?.[0]) params.set(key, values[0]);
-    }
-    return params;
-  }, [filters, limit, offset, timezone]);
+  const buildParams = useCallback(
+    (activeFilters = filters, activeOffset = offset, activeLimit = limit) => {
+      const sort = sortParams(activeFilters.sortKey);
+      const params = new URLSearchParams({
+        start: activeFilters.start,
+        end: activeFilters.end,
+        timezone,
+        granularity: "day",
+        compare: "none",
+        limit: String(activeLimit),
+        offset: String(activeOffset),
+        sort: sort.field,
+        direction: sort.direction,
+      });
+      if (activeFilters.query.trim()) params.set("q", activeFilters.query.trim());
+      for (const [dimension, values] of Object.entries(activeFilters.dimensions)) {
+        if (values?.length) params.set(`dimension.${dimension}`, values.join(","));
+      }
+      for (const [key, values] of Object.entries(activeFilters.operatorFilters)) {
+        if (values?.[0]) params.set(key, values[0]);
+      }
+      return params;
+    },
+    [filters, limit, offset, timezone],
+  );
 
   useEffect(() => {
     const next = new URLSearchParams(window.location.search);
@@ -425,55 +391,64 @@ export function AdminBrandMentionsManager({
     return () => window.clearTimeout(timer);
   }, [isLoading, records.length]);
 
-  useEffect(() => () => {
-    listRequestRef.current?.abort();
-    focusRequestRef.current?.abort();
-    if (searchTimeoutRef.current != null) window.clearTimeout(searchTimeoutRef.current);
-  }, []);
+  useEffect(
+    () => () => {
+      listRequestRef.current?.abort();
+      focusRequestRef.current?.abort();
+      if (searchTimeoutRef.current != null) window.clearTimeout(searchTimeoutRef.current);
+    },
+    [],
+  );
 
-  const replaceMentionParam = useCallback((mentionId: string | null) => {
-    const next = new URLSearchParams(window.location.search);
-    setOrDelete(next, "mention", mentionId ?? "");
-    window.history.replaceState(null, "", `${pathname}?${next.toString()}`);
-  }, [pathname]);
+  const replaceMentionParam = useCallback(
+    (mentionId: string | null) => {
+      const next = new URLSearchParams(window.location.search);
+      setOrDelete(next, "mention", mentionId ?? "");
+      window.history.replaceState(null, "", `${pathname}?${next.toString()}`);
+    },
+    [pathname],
+  );
 
-  const openMention = useCallback(async (mentionId: string, updateLocation = true) => {
-    setFiltersOpen(false);
-    if (updateLocation) replaceMentionParam(mentionId);
-    const localRecord = records.find((record) => record.subject_id === mentionId)
-      ?? selectedRecords.get(mentionId);
-    if (localRecord) setActiveRecord(localRecord);
-    setActiveOperator(null);
-    setDetailError(null);
-    setDetailLoading(true);
+  const openMention = useCallback(
+    async (mentionId: string, updateLocation = true) => {
+      setFiltersOpen(false);
+      if (updateLocation) replaceMentionParam(mentionId);
+      const localRecord =
+        records.find((record) => record.subject_id === mentionId) ?? selectedRecords.get(mentionId);
+      if (localRecord) setActiveRecord(localRecord);
+      setActiveOperator(null);
+      setDetailError(null);
+      setDetailLoading(true);
 
-    focusRequestRef.current?.abort();
-    const controller = new AbortController();
-    focusRequestRef.current = controller;
-    try {
-      const params = buildParams(defaults, 0, limit);
-      params.delete("limit");
-      params.delete("offset");
-      params.delete("sort");
-      params.delete("direction");
-      params.set("mention", mentionId);
-      const url = `/api/data-os/signal/${workspaceId}/admin-mentions?${params}`;
-      const { body, ok } = await fetchSharedSignalJson<FocusedMentionResponse | { message?: string }>(url);
-      if (controller.signal.aborted) return;
-      if (!ok || !body || !("record" in body)) {
-        throw new Error(body && "message" in body && body.message ? body.message : t("mentions.loadError"));
+      focusRequestRef.current?.abort();
+      const controller = new AbortController();
+      focusRequestRef.current = controller;
+      try {
+        const params = buildParams(defaults, 0, limit);
+        params.delete("limit");
+        params.delete("offset");
+        params.delete("sort");
+        params.delete("direction");
+        params.set("mention", mentionId);
+        const url = `/api/data-os/signal/${workspaceId}/admin-mentions?${params}`;
+        const { body, ok } = await fetchSharedSignalJson<FocusedMentionResponse | { message?: string }>(url);
+        if (controller.signal.aborted) return;
+        if (!ok || !body || !("record" in body)) {
+          throw new Error(body && "message" in body && body.message ? body.message : t("mentions.loadError"));
+        }
+        setActiveRecord(body.record);
+        setActiveOperator(body.operator);
+      } catch {
+        if (controller.signal.aborted) return;
+        setDetailError(t("mentions.operator.unavailable"));
+        if (!localRecord) replaceMentionParam(null);
+      } finally {
+        if (focusRequestRef.current === controller) focusRequestRef.current = null;
+        setDetailLoading(false);
       }
-      setActiveRecord(body.record);
-      setActiveOperator(body.operator);
-    } catch {
-      if (controller.signal.aborted) return;
-      setDetailError(t("mentions.operator.unavailable"));
-      if (!localRecord) replaceMentionParam(null);
-    } finally {
-      if (focusRequestRef.current === controller) focusRequestRef.current = null;
-      setDetailLoading(false);
-    }
-  }, [buildParams, defaults, limit, records, replaceMentionParam, selectedRecords, t, workspaceId]);
+    },
+    [buildParams, defaults, limit, records, replaceMentionParam, selectedRecords, t, workspaceId],
+  );
 
   useEffect(() => {
     const mentionId = initialRequestedMention.current;
@@ -512,7 +487,7 @@ export function AdminBrandMentionsManager({
         t("mentions.table.sentiment"),
         t("mentions.table.engagement"),
         t("mentions.table.topics"),
-        t("mentions.table.multiEntity")
+        t("mentions.table.multiEntity"),
       ],
       ...rows.map((record) => [
         record.title || record.text_snippet,
@@ -527,9 +502,11 @@ export function AdminBrandMentionsManager({
         record.sentiment ?? "",
         String(record.interaction_count),
         record.tags.map((tag) => tag.label).join(" | "),
-        isMultiEntity(record) ? "true" : "false"
-      ])
-    ].map((row) => row.map(csvCell).join(",")).join("\n");
+        isMultiEntity(record) ? "true" : "false",
+      ]),
+    ]
+      .map((row) => row.map(csvCell).join(","))
+      .join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -541,17 +518,6 @@ export function AdminBrandMentionsManager({
   const retry = () => {
     requestSequence.current += 1;
     setFilters((current) => ({ ...current }));
-  };
-
-  const applyAnalyticsFilter = async (selection: SignalAnalyticsFilterSelection) => {
-    applyFilterUpdate({
-      start: selection.start,
-      end: selection.end,
-      dimensions: selection.dimensions ?? filters.dimensions,
-      query: selection.searchQuery ?? filters.query
-    });
-    setSearch(selection.searchQuery ?? filters.query);
-    return true;
   };
 
   const openAdvancedFilters = () => {
@@ -579,28 +545,30 @@ export function AdminBrandMentionsManager({
     try {
       for (let index = 0; index < governanceIntent.mentionIds.length; index += 4) {
         const batch = governanceIntent.mentionIds.slice(index, index + 4);
-        const settled = await Promise.all(batch.map(async (mentionId) => {
-          const response = await fetch(
-            `/api/data-os/signal/${workspaceId}/admin-mentions/${mentionId}/governance`,
-            {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "Idempotency-Key": crypto.randomUUID()
+        const settled = await Promise.all(
+          batch.map(async (mentionId) => {
+            const response = await fetch(
+              `/api/data-os/signal/${workspaceId}/admin-mentions/${mentionId}/governance`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "Idempotency-Key": crypto.randomUUID(),
+                },
+                body: JSON.stringify({
+                  action: governanceIntent.action,
+                  reason: governanceReason.trim(),
+                }),
               },
-              body: JSON.stringify({
-                action: governanceIntent.action,
-                reason: governanceReason.trim()
-              })
-            }
-          );
-          const body = await response.json().catch(() => null) as { message?: string } | null;
-          return {
-            mentionId,
-            ok: response.ok,
-            message: response.ok ? undefined : body?.message ?? t("mentions.governance.error")
-          };
-        }));
+            );
+            const body = (await response.json().catch(() => null)) as { message?: string } | null;
+            return {
+              mentionId,
+              ok: response.ok,
+              message: response.ok ? undefined : (body?.message ?? t("mentions.governance.error")),
+            };
+          }),
+        );
         results.push(...settled);
       }
 
@@ -624,13 +592,13 @@ export function AdminBrandMentionsManager({
           message: t("mentions.governance.partial", {
             failed: failed.length,
             total: results.length,
-            reason: failed[0]?.message ?? t("mentions.governance.error")
-          })
+            reason: failed[0]?.message ?? t("mentions.governance.error"),
+          }),
         });
       } else {
         setGovernanceNotice({
           tone: "success",
-          message: t("mentions.governance.success", { count: succeeded.length })
+          message: t("mentions.governance.success", { count: succeeded.length }),
         });
       }
 
@@ -646,373 +614,526 @@ export function AdminBrandMentionsManager({
     } catch (mutationError) {
       setGovernanceNotice({
         tone: "error",
-        message: mutationError instanceof Error ? mutationError.message : t("mentions.governance.error")
+        message: mutationError instanceof Error ? mutationError.message : t("mentions.governance.error"),
       });
     } finally {
       setGovernanceBusy(false);
     }
   };
 
-  return (
-    <>
-      <section className="admin-mentions">
-        <article
-          aria-busy={isLoading}
-          className={`signal-v2-mentions-index admin-mentions__index${isLoading ? " is-loading" : ""}`}
-        >
-          <header className="signal-v2-mentions-index__head">
-            <div className="signal-v2-mentions-tabs" role="tablist">
-              <button aria-selected="true" role="tab" type="button">
-                {t("mentions.views.all")}
-                <span>{formatCount(totalCount)}</span>
-              </button>
-            </div>
-            <div className="signal-v2-mentions-index__summary">
-              <span>{t("mentions.showing", { shown: records.length, total: totalCount })}</span>
-            </div>
-          </header>
-
-          <div className="admin-mentions__period-row">
-            <SignalAnalyticsFilter
-              boundedToCoverage
-              comparison={noComparison}
-              coverage={{ date_from: coverageFrom, date_through: coverageThrough }}
-              filter={analyticsFilter}
-              loading={isLoading}
-              onApply={applyAnalyticsFilter}
-              showComparison={false}
+  const common = useTranslations("SignalV2"),
+    controls = useTranslations("Controls"),
+    locale = useLocale();
+  const pageSelected =
+    records.length > 0 && records.every((record) => selectedRecords.has(record.subject_id));
+  const select = (items: AdminMentionListRecord[], active: boolean) =>
+    setSelectedRecords((previous) => {
+      const next = new Map(previous);
+      for (const r of items)
+        if (active) next.set(r.subject_id, r);
+        else next.delete(r.subject_id);
+      return next;
+    });
+  const swap = (i: number, j: number) =>
+    setColumns((list) => {
+      const next = list.slice();
+      next.splice(j, 0, ...next.splice(i, 1));
+      return next;
+    });
+  const cell = (r: AdminMentionListRecord, k: MentionColumnState["key"]) => {
+    const summary = r.operator_summary;
+    switch (k) {
+      case "inclusion":
+        return (
+          <UiTag
+            tone={
+              summary.inclusion_status === "included"
+                ? "positive"
+                : summary.inclusion_status === "excluded"
+                  ? "barrier"
+                  : "warning"
+            }
+          >
+            {t(`mentions.operator.inclusion.${summary.inclusion_status}`)}
+          </UiTag>
+        );
+      case "operator":
+        return <UiTag>{t(`mentions.operator.resolution.${summary.resolution_state}`)}</UiTag>;
+      case "scope":
+        return r.attribution.map((a) => a.label).join(" · ") || common("mentions.scope.unknown");
+      case "platform":
+        return r.platform ? prettyPlatform(r.platform) : "—";
+      case "published":
+        return Number.isFinite(Date.parse(r.occurred_at))
+          ? new Date(r.occurred_at).toLocaleDateString(locale, { timeZone: timezone })
+          : "—";
+      case "sentiment":
+        return r.sentiment
+          ? adminFilterValue("sentiment_polarity", r.sentiment, t, operatorFacetLabels)
+          : "—";
+      case "role":
+        return t(`mentions.roles.${r.conversation_role}`);
+      case "topics":
+        return r.tags.map((tag) => tag.label).join(" · ") || "—";
+      case "context":
+        return (
+          r.tb_classification?.codings
+            .map((item) =>
+              [
+                item.polarity && adminFilterValue("tb_polarity", item.polarity, t, operatorFacetLabels),
+                item.layer && adminFilterValue("tb_layer", item.layer, t, operatorFacetLabels),
+              ]
+                .filter(Boolean)
+                .join(" · "),
+            )
+            .join(", ") || "—"
+        );
+      case "multiEntity":
+        return isMultiEntity(r) ? t("mentions.multipleScopes") : "—";
+      case "engagement":
+        return r.interaction_count.toLocaleString(locale);
+      case "mention":
+        return (
+          <UiStack gap={2}>
+            <UiButton variant="quiet" onClick={() => void openMention(r.subject_id)}>
+              {r.title || r.text_snippet || common("mentions.detail.noText")}
+            </UiButton>
+            <Toggle
+              label={t(
+                selectedRecords.has(r.subject_id) ? "mentions.selection.remove" : "mentions.selection.add",
+              )}
+              checked={selectedRecords.has(r.subject_id)}
+              onChange={(v) => select([r], v)}
             />
-            {isLoading ? <span aria-live="polite" className="signal-v2-local-update" role="status"><SpinnerGap aria-hidden size={13} />{t("mentions.updating")}</span> : null}
-          </div>
-
-          <div className="signal-v2-mentions-toolbar admin-mentions__toolbar">
-            {selectedRecords.size > 0 ? (
-              <MentionSelectionBar
-                clearLabel={t("mentions.selection.clear")}
-                label={t("mentions.selection.count", { count: selectedRecords.size })}
-                onClear={() => setSelectedRecords(new Map())}
-              >
-                <button onClick={() => beginGovernance({ action: "include", mentionIds: selectedIds })} type="button">
-                  {t("mentions.selection.include")}
-                </button>
-                <button onClick={() => beginGovernance({ action: "exclude", mentionIds: selectedIds })} type="button">
-                  {t("mentions.selection.exclude")}
-                </button>
-                <button onClick={() => beginGovernance({ action: "send_to_review", mentionIds: selectedIds, openReviewAfter: true })} type="button">
-                  {t("mentions.selection.reclassify")}
-                </button>
-                <button onClick={() => beginGovernance({ action: "send_to_review", mentionIds: selectedIds })} type="button">
-                  {t("mentions.selection.sendReview")}
-                </button>
-                <button onClick={exportMentions} type="button">
-                  <DownloadSimple aria-hidden size={14} />{t("mentions.selection.export")}
-                </button>
-              </MentionSelectionBar>
-            ) : (
-              <>
-                <MentionResourceSearch
-                  ariaLabel={t("mentions.search.label")}
-                  clearLabel={t("mentions.search.clear")}
-                  onChange={(nextSearch) => {
-                    setSearch(nextSearch);
-                    if (searchTimeoutRef.current != null) window.clearTimeout(searchTimeoutRef.current);
-                    searchTimeoutRef.current = window.setTimeout(() => {
-                      searchTimeoutRef.current = null;
-                      applyFilterUpdate({ query: nextSearch });
-                    }, 500);
-                  }}
-                  onClear={() => {
-                    setSearch("");
-                    applySearch("");
-                  }}
-                  onSubmit={() => applySearch()}
-                  placeholder={t("mentions.search.placeholder")}
-                  value={search}
-                />
-                <MentionResourceSort
-                  ariaLabel={t("mentions.sort.ariaLabel")}
-                  disabled={isLoading}
-                  label={t("mentions.sort.label")}
-                  onChange={(sortKey) => applyFilterUpdate({ sortKey })}
-                  options={SORT_KEYS.map((key, index) => ({
-                    groupStart: index > 1 && index % 2 === 0,
-                    key,
-                    label: t(`mentions.sort.${key}`)
-                  }))}
-                  value={filters.sortKey}
-                />
-                <MentionResourceColumns
-                  columns={columns}
-                  getLabel={(column) => t(`mentions.table.${column}`)}
-                  labels={{
-                    action: t("mentions.columns.action"),
-                    drag: t("mentions.columns.drag"),
-                    hide: (column) => t("mentions.columns.hide", { column }),
-                    manual: t("mentions.columns.manual"),
-                    order: t("mentions.columns.order"),
-                    required: t("mentions.columns.required"),
-                    show: (column) => t("mentions.columns.show", { column }),
-                    title: t("mentions.columns.title")
-                  }}
-                  onChange={setColumns}
-                />
-                <button
-                  className="signal-v2-filter-button"
-                  onClick={openAdvancedFilters}
-                  type="button"
-                >
-                  <Funnel aria-hidden size={15} />
-                  {t("mentions.filters.action")}
-                  {activeFilterCount > 0 ? <span>{activeFilterCount}</span> : null}
-                </button>
-                <button className="signal-v2-mentions-export" onClick={exportMentions} type="button">
-                  <DownloadSimple aria-hidden size={15} />{t("mentions.selection.export")}
-                </button>
-              </>
-            )}
-          </div>
-
-          {activeFilterCount > 0 ? (
-            <div className="admin-mentions__active-filters">
-              <span>{t("mentions.filters.active")}</span>
-              {Object.entries(filters.dimensions).flatMap(([dimension, values]) => (
-                (values ?? []).map((value) => (
-                  <button
-                    key={`${dimension}:${value}`}
-                    onClick={() => applyFilterUpdate({ dimensions: withoutDimensionValue(filters.dimensions, dimension as SignalDimensionV1, value) })}
-                    type="button"
-                  >
-                    {adminFilterLabels[dimension] ?? dimension}: {adminFilterValue(dimension, value, t, operatorFacetLabels)} ×
-                  </button>
-                ))
-              ))}
-              {Object.entries(filters.operatorFilters).flatMap(([dimension, values]) => (
-                (values ?? []).map((value) => (
-                  <button
-                    key={`${dimension}:${value}`}
-                    onClick={() => applyFilterUpdate({ operatorFilters: withoutFilterValue(filters.operatorFilters, dimension, value) })}
-                    type="button"
-                  >
-                    {adminFilterLabels[dimension] ?? dimension}: {adminFilterValue(dimension, value, t, operatorFacetLabels)} ×
-                  </button>
-                ))
-              ))}
-              <button onClick={() => applyFilterUpdate({ dimensions: {}, operatorFilters: {} })} type="button">
-                {t("mentions.filters.clear")}
-              </button>
-            </div>
-          ) : null}
-
-          {governanceNotice ? (
-            <div
-              className={`admin-mentions__governance-notice admin-mentions__governance-notice--${governanceNotice.tone}`}
-              role={governanceNotice.tone === "error" ? "alert" : "status"}
-            >
-              {governanceNotice.tone === "error" ? <WarningCircle aria-hidden size={16} /> : null}
-              <span>{governanceNotice.message}</span>
-              <button aria-label={t("mentions.governance.dismiss")} onClick={() => setGovernanceNotice(null)} type="button"><X aria-hidden size={14} /></button>
-            </div>
-          ) : null}
-
-          {error ? (
-            <div className="admin-mentions__error" role="alert">
-              <WarningCircle aria-hidden size={17} />
-              <span>{error}</span>
-              <button className="admin-button" onClick={retry} type="button">{t("mentions.retry")}</button>
-            </div>
-          ) : null}
-
-          <div className="signal-v2-mentions-table-wrap signal-v2-mentions-table-wrap--table">
-            {records.length > 0 ? (
-              <MentionResourceTable
-                columnLabel={(column) => t(`mentions.table.${column}`)}
-                columns={visibleColumns}
-                onActivate={(record) => void openMention(record.subject_id)}
-                onTogglePage={() => {
-                  const allPageSelected = records.length > 0
-                    && records.every((record) => selectedRecords.has(record.subject_id));
-                  setSelectedRecords((current) => {
-                    const next = new Map(current);
-                    for (const record of records) {
-                      if (allPageSelected) next.delete(record.subject_id);
-                      else next.set(record.subject_id, record);
+          </UiStack>
+        );
+    }
+  };
+  const closeDetail = () => {
+    focusRequestRef.current?.abort();
+    setActiveRecord(null);
+    setActiveOperator(null);
+    setDetailError(null);
+    replaceMentionParam(null);
+  };
+  const closeAction = () => {
+    if (!governanceBusy) {
+      setGovernanceIntent(null);
+      setGovernanceReason("");
+    }
+  };
+  return (
+    <UiStack>
+      <UiFilterBar compact>
+        <AdaptiveFilter
+          label={controls("period")}
+          value={formatPeriod({ from: filters.start, to: filters.end }, locale)}
+          disabled={isLoading}
+        >
+          {(close, phone) => (
+            <UiPeriodEditor
+              value={{ from: filters.start, to: filters.end }}
+              earliest={defaults.start}
+              today={defaults.end}
+              timezone={timezone}
+              phone={phone}
+              onCancel={close}
+              onApply={(range) => {
+                close();
+                applyFilterUpdate({ start: range.from, end: range.to });
+              }}
+            />
+          )}
+        </AdaptiveFilter>
+        <ChoiceFilter
+          label={t("mentions.sort.label")}
+          value={filters.sortKey}
+          disabled={isLoading}
+          change={(key) => applyFilterUpdate({ sortKey: key as MentionSortKey })}
+          options={SORT_KEYS.map((value) => ({ value, name: t(`mentions.sort.${value}`) }))}
+        />
+        <AdaptiveFilter label={t("mentions.columns.action")}>
+          {() => (
+            <UiStack>
+              {columns.map((item, i) => (
+                <UiChipRow key={item.key}>
+                  <Toggle
+                    disabled={item.locked}
+                    label={t(`mentions.table.${item.key}`)}
+                    checked={item.visible}
+                    onChange={(visible) =>
+                      setColumns((list) => list.map((v) => (v.key === item.key ? { ...v, visible } : v)))
                     }
-                    return next;
-                  });
-                }}
-                onToggleSelected={(record) => {
-                  setSelectedRecords((current) => {
-                    const next = new Map(current);
-                    if (next.has(record.subject_id)) next.delete(record.subject_id);
-                    else next.set(record.subject_id, record as AdminMentionListRecord);
-                    return next;
-                  });
-                }}
-                records={records}
-                renderCell={(column, record) => {
-                  const summary = (record as AdminMentionListRecord).operator_summary;
-                  if (column === "inclusion") return <AdminMentionInclusionCell summary={summary} />;
-                  if (column === "operator") return <AdminMentionSemanticStateCell summary={summary} />;
-                  return undefined;
-                }}
-                selectedIds={selectedIds}
-                selectionLabels={{
-                  add: t("mentions.selection.add"),
-                  clearPage: t("mentions.selection.clearPage"),
-                  remove: t("mentions.selection.remove"),
-                  selectPage: t("mentions.selection.selectPage")
+                  />
+                  <UiButton variant="quiet" disabled={!i} onClick={() => swap(i, i - 1)}>
+                    {common("mentionFilters.up")}
+                  </UiButton>
+                  <UiButton
+                    variant="quiet"
+                    disabled={i === columns.length - 1}
+                    onClick={() => swap(i, i + 1)}
+                  >
+                    {common("mentionFilters.down")}
+                  </UiButton>
+                </UiChipRow>
+              ))}
+            </UiStack>
+          )}
+        </AdaptiveFilter>
+        <UiButton onClick={openAdvancedFilters}>
+          {t("mentions.filters.action")}
+          {activeFilterCount ? " · " + activeFilterCount : ""}
+        </UiButton>
+      </UiFilterBar>
+      {activeFilterCount > 0 && (
+        <UiChipRow>
+          {Object.entries({ ...filters.dimensions, ...filters.operatorFilters }).flatMap(([k, values]) =>
+            (values ?? []).map((value) => (
+              <UiButton
+                key={k + value}
+                onClick={() =>
+                  applyFilterUpdate(
+                    k in filters.operatorFilters
+                      ? { operatorFilters: withoutFilterValue(filters.operatorFilters, k, value) }
+                      : {
+                          dimensions: withoutDimensionValue(
+                            filters.dimensions,
+                            k as SignalDimensionV1,
+                            value,
+                          ),
+                        },
+                  )
+                }
+              >
+                {adminFilterLabels[k] ?? k} · {adminFilterValue(k, value, t, operatorFacetLabels)} ×
+              </UiButton>
+            )),
+          )}
+          <UiButton onClick={() => applyFilterUpdate({ dimensions: {}, operatorFilters: {} })}>
+            {t("mentions.filters.clear")}
+          </UiButton>
+        </UiChipRow>
+      )}
+      <UiSheet>
+        <UiSection>
+          <UiCardHeader
+            title={t("mentions.showing", { shown: records.length, total: totalCount })}
+            help={{ title: t("mentions.title"), body: t("mentions.operationalNotice") }}
+            action={<UiButton onClick={exportMentions}>{t("mentions.selection.export")}</UiButton>}
+          />
+          <UiStack>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                applySearch();
+              }}
+            >
+              <TextControl
+                label={t("mentions.search.label")}
+                clearLabel={t("mentions.search.clear")}
+                placeholder={t("mentions.search.placeholder")}
+                value={search}
+                change={(value) => {
+                  setSearch(value);
+                  if (searchTimeoutRef.current != null) window.clearTimeout(searchTimeoutRef.current);
+                  searchTimeoutRef.current = window.setTimeout(() => applySearch(value), 500);
                 }}
               />
-            ) : null}
-            {!isLoading && !error && records.length === 0 ? (
-              <div className="signal-v2-mentions-empty">
-                <strong>{t("mentions.empty")}</strong>
-                <p>{t("mentions.emptyHelp")}</p>
-              </div>
-            ) : null}
-            {showEmptyLoadingState ? <MentionsTableSkeleton columns={visibleColumns.length + 1} /> : null}
-          </div>
-
-          <MentionResourcePagination
-            disabled={isLoading}
-            labels={{
-              next: t("mentions.pagination.next"),
-              perPage: t("mentions.pagination.perPage"),
-              previous: t("mentions.pagination.previous")
-            }}
-            nextDisabled={nextOffset == null}
-            onNext={() => nextOffset != null && setOffset(nextOffset)}
-            onPageSize={(nextLimit) => {
-              setLimit(nextLimit);
-              setOffset(0);
-              setSelectedRecords(new Map());
-            }}
-            onPrevious={() => setOffset(Math.max(0, offset - limit))}
-            pageSize={limit}
-            previousDisabled={offset === 0}
-            rangeLabel={t("mentions.pagination.range", {
-              start: pageStart,
-              end: pageEnd,
-              total: totalCount
-            })}
-          />
-        </article>
-      </section>
-
-      {filtersOpen ? (
-        <SignalFilterControls
-          bodyOpenClassName="semantic-review-controls-open"
-          comparison={noComparison}
-          customValues={filterDraft.operatorFilters}
-          definitions={ADMIN_FILTER_DEFINITIONS}
-          dimensionLabels={adminFilterLabels}
-          facetsOverride={adminFilterFacets}
-          filter={draftAnalyticsFilter}
-          formatValue={(dimension, value) => adminFilterValue(dimension, value, t, operatorFacetLabels)}
-          loading={isLoading}
-          onApply={async (selection) => {
-            applyFilterUpdate({
-              dimensions: selection.dimensions ?? {},
-              operatorFilters: selection.customFilters ?? {}
-            });
-            setFiltersOpen(false);
-            return true;
-          }}
-          onClose={() => setFiltersOpen(false)}
-          open
-          panelClassName="semantic-review-controls"
-          pickerClassName="admin-mentions-filter-picker"
-          portal
-          scrimClassName="semantic-review-controls-scrim"
-          showSearch={false}
-          workspaceId={workspaceId}
-        />
-      ) : null}
-
-      {activeRecord ? (
-        <SignalMentionDetailDrawer
-          footer={(
-            <div className="admin-mention-operator__actions">
-              {activeOperator?.inclusion.status !== "included" ? (
-                <button className="admin-button admin-button--primary" onClick={() => beginGovernance({ action: "include", mentionIds: [activeRecord.subject_id] })} type="button">
-                  {t("mentions.selection.include")}
-                </button>
-              ) : (
-                <button className="admin-button admin-button--danger" onClick={() => beginGovernance({ action: "exclude", mentionIds: [activeRecord.subject_id] })} type="button">
-                  {t("mentions.selection.exclude")}
-                </button>
+            </form>
+            <UiChipRow>
+              <Toggle
+                label={t(pageSelected ? "mentions.selection.clearPage" : "mentions.selection.selectPage")}
+                disabled={!records.length}
+                checked={pageSelected}
+                onChange={(value) => select(records, value)}
+              />
+              {selectedIds.length > 0 && (
+                <>
+                  <UiTag>{t("mentions.selection.count", { count: selectedIds.length })}</UiTag>
+                  <UiButton onClick={() => setSelectedRecords(new Map())}>
+                    {t("mentions.selection.clear")}
+                  </UiButton>
+                  <UiButton onClick={() => beginGovernance({ action: "include", mentionIds: selectedIds })}>
+                    {t("mentions.selection.include")}
+                  </UiButton>
+                  <UiButton onClick={() => beginGovernance({ action: "exclude", mentionIds: selectedIds })}>
+                    {t("mentions.selection.exclude")}
+                  </UiButton>
+                  <UiButton
+                    onClick={() =>
+                      beginGovernance({
+                        action: "send_to_review",
+                        mentionIds: selectedIds,
+                        openReviewAfter: true,
+                      })
+                    }
+                  >
+                    {t("mentions.selection.reclassify")}
+                  </UiButton>
+                  <UiButton
+                    onClick={() => beginGovernance({ action: "send_to_review", mentionIds: selectedIds })}
+                  >
+                    {t("mentions.selection.sendReview")}
+                  </UiButton>
+                </>
               )}
-              {activeOperator && activeOperator.governance.history.length > 0 ? (
-                <button className="admin-button" onClick={() => beginGovernance({ action: "revert", mentionIds: [activeRecord.subject_id] })} type="button">
-                  {t("mentions.governance.revert")}
-                </button>
+              {governanceNotice && <><UiTag tone={governanceNotice.tone==="error"?"barrier":"positive"}><span role={governanceNotice.tone==="error"?"alert":"status"}>{governanceNotice.message}</span></UiTag>
+              <UiButton variant="quiet" onClick={()=>setGovernanceNotice(null)}>{t("mentions.governance.dismiss")}</UiButton></>}
+            </UiChipRow>
+            {error && (
+              <UiNotice tone="error">
+                {error} <UiButton onClick={retry}>{t("mentions.retry")}</UiButton>
+              </UiNotice>
+            )}
+          </UiStack>
+        </UiSection>
+        <UiRefresh busy={isLoading} reserve="results">
+          {records.length && !error ? (
+            <MatrixTable records>
+              <thead>
+                <tr>
+                  {visibleColumns.map((k) => (
+                    <th key={k} scope="col">
+                      {t(`mentions.table.${k}`)}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {records.map((record) => (
+                  <tr key={record.subject_id}>
+                    {visibleColumns.map((k) =>
+                      k === "mention" ? (
+                        <th key={k} scope="row">
+                          {cell(record, k)}
+                        </th>
+                      ) : (
+                        <td key={k}>{cell(record, k)}</td>
+                      ),
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </MatrixTable>
+          ) : (
+            <UiSection>
+              {showEmptyLoadingState ? (
+                <UiSkeleton label={t("mentions.loading")} />
+              ) : !isLoading && !error ? (
+                <UiEmpty>
+                  <strong>{t("mentions.empty")}</strong> {t("mentions.emptyHelp")}
+                </UiEmpty>
               ) : null}
-              <button className="admin-button" onClick={() => beginGovernance({ action: "send_to_review", mentionIds: [activeRecord.subject_id], openReviewAfter: true })} type="button">
-                {t("mentions.governance.openReview")}
-              </button>
-            </div>
+            </UiSection>
           )}
-          onClose={() => {
-            setActiveRecord(null);
-            setActiveOperator(null);
-            setDetailError(null);
-            replaceMentionParam(null);
-          }}
-          operatorContent={(
+        </UiRefresh>
+        <UiSection>
+          <UiChipRow>
+            {t("mentions.pagination.range", { start: pageStart, end: pageEnd, total: totalCount })}
+            <ChoiceFilter
+              label={t("mentions.pagination.perPage")}
+              value={String(limit)}
+              options={[25, 50, 100].map((n) => ({ name: String(n), value: String(n) }))}
+              change={(v) => {
+                setLimit(Number(v));
+                setOffset(0);
+                setSelectedRecords(new Map());
+              }}
+              disabled={isLoading}
+            />
+            <UiButton disabled={isLoading || !offset} onClick={() => setOffset(Math.max(0, offset - limit))}>
+              {t("mentions.pagination.previous")}
+            </UiButton>
+            <UiButton
+              disabled={isLoading || nextOffset == null}
+              onClick={() => nextOffset != null && setOffset(nextOffset)}
+            >
+              {t("mentions.pagination.next")}
+            </UiButton>
+          </UiChipRow>
+        </UiSection>
+      </UiSheet>
+      {filtersOpen && (
+        <Overlay
+          kind="sheet"
+          title={t("mentions.filters.action")}
+          open
+          onOpenChange={(open) => !open && setFiltersOpen(false)}
+          footer={
+            <>
+              <UiButton
+                onClick={() => setFilterDraft({ ...filterDraft, dimensions: {}, operatorFilters: {} })}
+              >
+                {t("mentions.filters.clear")}
+              </UiButton>
+              <UiButton
+                variant="primary"
+                onClick={() => {
+                  applyFilterUpdate({
+                    dimensions: filterDraft.dimensions,
+                    operatorFilters: filterDraft.operatorFilters,
+                  });
+                  setFiltersOpen(false);
+                }}
+              >
+                {controls("apply")}
+              </UiButton>
+            </>
+          }
+        >
+          <UiStack>
+            {ADMIN_FILTER_DEFINITIONS.map((d) => {
+              const key = d.dimension,
+                field = d.filterKind === "custom" ? "operatorFilters" : "dimensions",
+                selected = (filterDraft[field] as Record<string, string[]>)[key] ?? [];
+              const options = [
+                ...new Set([...(adminFilterFacets[key] ?? []).map((entry) => entry.key), ...selected]),
+              ];
+              return options.length ? (
+                <UiDisclosure
+                  key={key}
+                  title={(adminFilterLabels[key] ?? key) + (selected.length ? " · " + selected.length : "")}
+                >
+                  {options.map((value) => (
+                    <Toggle
+                      key={value}
+                      checked={selected.includes(value)}
+                      label={adminFilterValue(key, value, t, operatorFacetLabels)}
+                      onChange={(yes) => {
+                        const next = { ...filterDraft[field] } as Record<string, string[]>;
+                        const entries = yes
+                          ? d.multiple === false
+                            ? [value]
+                            : [...selected, value]
+                          : selected.filter((v) => v !== value);
+                        if (entries.length) next[key] = entries;
+                        else delete next[key];
+                        setFilterDraft({ ...filterDraft, [field]: next });
+                      }}
+                    />
+                  ))}
+                </UiDisclosure>
+              ) : null;
+            })}
+          </UiStack>
+        </Overlay>
+      )}
+      {activeRecord && (
+        <Overlay
+          kind="sheet"
+          title={common("mentions.detail.title")}
+          open
+          onOpenChange={(open) => !open && closeDetail()}
+        >
+          <UiStack>
+            <MentionExcerpt selected={activeRecord} timeZone={timezone} />
+            <UiChipRow>
+              {activeOperator?.inclusion.status !== "included" ? (
+                <UiButton
+                  onClick={() =>
+                    beginGovernance({ action: "include", mentionIds: [activeRecord.subject_id] })
+                  }
+                >
+                  {t("mentions.selection.include")}
+                </UiButton>
+              ) : (
+                <UiButton
+                  variant="danger"
+                  onClick={() =>
+                    beginGovernance({ action: "exclude", mentionIds: [activeRecord.subject_id] })
+                  }
+                >
+                  {t("mentions.selection.exclude")}
+                </UiButton>
+              )}
+              {activeOperator && activeOperator.governance.history.length > 0 && (
+                <UiButton
+                  onClick={() => beginGovernance({ action: "revert", mentionIds: [activeRecord.subject_id] })}
+                >
+                  {t("mentions.governance.revert")}
+                </UiButton>
+              )}
+              <UiButton
+                onClick={() =>
+                  beginGovernance({
+                    action: "send_to_review",
+                    mentionIds: [activeRecord.subject_id],
+                    openReviewAfter: true,
+                  })
+                }
+              >
+                {t("mentions.governance.openReview")}
+              </UiButton>
+            </UiChipRow>
             <AdminMentionOperatorPrimaryPanel
               error={detailError}
               loading={detailLoading}
               operator={activeOperator}
             />
-          )}
-          record={activeRecord}
-          technicalContent={<AdminMentionOperatorTechnicalPanel operator={activeOperator} />}
-          variant="operator"
-        />
-      ) : null}
-
-      <WorkspaceConfirmDialog
-        busy={governanceBusy}
-        cancelLabel={t("mentions.governance.cancel")}
-        confirmDisabled={governanceReason.trim().length < 3}
-        confirmLabel={governanceIntent ? governanceConfirmLabel(governanceIntent.action, t) : t("mentions.governance.confirm")}
-        message={governanceIntent ? t("mentions.governance.message", { count: governanceIntent.mentionIds.length }) : ""}
-        onClose={() => {
-          if (governanceBusy) return;
-          setGovernanceIntent(null);
-          setGovernanceReason("");
-        }}
-        onConfirm={submitGovernance}
-        open={Boolean(governanceIntent)}
-        title={governanceIntent ? governanceTitle(governanceIntent.action, t) : t("mentions.governance.title")}
-        tone={governanceIntent?.action === "exclude" ? "danger" : "default"}
-      >
-        <label className="admin-mentions__governance-reason">
-          <span>{t("mentions.governance.reason")}</span>
-          <textarea
-            autoFocus
-            disabled={governanceBusy}
-            maxLength={1000}
-            onChange={(event) => setGovernanceReason(event.target.value)}
-            placeholder={t("mentions.governance.reasonPlaceholder")}
-            value={governanceReason}
-          />
-          <small>{t("mentions.governance.reasonHelp")}</small>
-        </label>
-      </WorkspaceConfirmDialog>
-    </>
+            <MentionEvidence record={activeRecord}/>
+            <AdminMentionOperatorTechnicalPanel operator={activeOperator} />
+          </UiStack>
+        </Overlay>
+      )}
+      {governanceIntent && (
+        <Overlay
+          kind="dialog"
+          open
+          onOpenChange={(open) => !open && closeAction()}
+          title={governanceTitle(governanceIntent.action, t)}
+          footer={
+            <>
+              <UiButton disabled={governanceBusy} onClick={closeAction}>
+                {t("mentions.governance.cancel")}
+              </UiButton>
+              <UiButton
+                variant={governanceIntent.action === "exclude" ? "danger" : "primary"}
+                busy={governanceBusy}
+                disabled={governanceReason.trim().length < 3}
+                onClick={() => void submitGovernance()}
+              >
+                {governanceConfirmLabel(governanceIntent.action, t)}
+              </UiButton>
+            </>
+          }
+        >
+          <UiStack>
+            {t("mentions.governance.message", { count: governanceIntent.mentionIds.length })}
+            <UiField
+              label={t("mentions.governance.reason")}
+              htmlFor="governance-reason"
+              hint={t("mentions.governance.reasonHelp")}
+            >
+              <UiTextArea
+                id="governance-reason"
+                disabled={governanceBusy}
+                maxLength={1000}
+                value={governanceReason}
+                placeholder={t("mentions.governance.reasonPlaceholder")}
+                onChange={setGovernanceReason}
+              />
+            </UiField>
+          </UiStack>
+        </Overlay>
+      )}
+    </UiStack>
   );
 }
 
-function filtersFromParams(searchParams: URLSearchParams | Readonly<URLSearchParams>, defaults: MentionFilters): MentionFilters {
+function filtersFromParams(
+  searchParams: URLSearchParams | Readonly<URLSearchParams>,
+  defaults: MentionFilters,
+): MentionFilters {
   const sortParam = searchParams.get("sort") as MentionSortKey | null;
   const dimensions: SignalDimensionValuesV1 = {};
   for (const definition of ADMIN_SIGNAL_FILTER_DEFINITIONS) {
-    const values = searchParams.getAll(`dimension.${definition.dimension}`)
+    const values = searchParams
+      .getAll(`dimension.${definition.dimension}`)
       .flatMap((value) => value.split(","))
       .map((value) => value.trim().toLocaleLowerCase("en-US"))
       .filter(Boolean);
-    if (values.length > 0) dimensions[definition.dimension as SignalDimensionV1] = Array.from(new Set(values));
+    if (values.length > 0)
+      dimensions[definition.dimension as SignalDimensionV1] = Array.from(new Set(values));
   }
   const legacyPlatform = searchParams.get("platform")?.trim();
   const legacyRole = searchParams.get("role")?.trim();
@@ -1029,7 +1150,7 @@ function filtersFromParams(searchParams: URLSearchParams | Readonly<URLSearchPar
     operatorFilters,
     query: searchParams.get("q") ?? defaults.query,
     sortKey: sortParam && SORT_KEYS.includes(sortParam) ? sortParam : defaults.sortKey,
-    start: dateOnly(searchParams.get("start")) ?? defaults.start
+    start: dateOnly(searchParams.get("start")) ?? defaults.start,
   };
 }
 
@@ -1049,11 +1170,9 @@ function sortParams(sortKey: MentionSortKey): {
 
 function countAdvancedFilters(filters: MentionFilters) {
   return [filters.dimensions, filters.operatorFilters].reduce(
-    (total, group) => total + Object.values(group).reduce(
-      (groupTotal, values) => groupTotal + (values?.length ?? 0),
-      0
-    ),
-    0
+    (total, group) =>
+      total + Object.values(group).reduce((groupTotal, values) => groupTotal + (values?.length ?? 0), 0),
+    0,
   );
 }
 
@@ -1101,7 +1220,7 @@ function facetValues(values: string[]): SignalFilterFacetValue[] {
 function mergeAdminFilterFacets(operatorFacets: AdminMentionOperatorFacetsV1 | null) {
   const facets: Partial<Record<string, SignalFilterFacetValue[]>> = {
     ...ADMIN_FILTER_FACETS,
-    minimum_quality_score: ADMIN_QUALITY_FILTER_FACETS
+    minimum_quality_score: ADMIN_QUALITY_FILTER_FACETS,
   };
   if (!operatorFacets) return facets;
   for (const [dimension, values] of Object.entries(operatorFacets.facets)) {
@@ -1137,7 +1256,7 @@ function buildAdminFilterLabels(t: ReturnType<typeof useTranslations>): Record<s
     minimum_quality_score: t("mentions.filters.operatorDimensions.minimum_quality_score"),
     quality_flag: t("mentions.filters.operatorDimensions.quality_flag"),
     latest_governance_action: t("mentions.filters.operatorDimensions.latest_governance_action"),
-    provenance_source_id: t("mentions.filters.operatorDimensions.provenance_source_id")
+    provenance_source_id: t("mentions.filters.operatorDimensions.provenance_source_id"),
   };
 }
 
@@ -1145,7 +1264,7 @@ function adminFilterValue(
   dimension: string,
   value: string,
   t: ReturnType<typeof useTranslations>,
-  operatorLabels: Record<string, Record<string, string>>
+  operatorLabels: Record<string, Record<string, string>>,
 ) {
   const translationKey = ADMIN_FILTER_VALUE_KEYS[dimension as SignalDimensionV1]?.[value];
   const operatorTranslationKey = OPERATOR_FILTER_VALUE_KEYS[dimension]?.[value];
@@ -1161,7 +1280,7 @@ function adminFilterValue(
 function withoutDimensionValue(
   dimensions: SignalDimensionValuesV1,
   dimension: SignalDimensionV1,
-  value: string
+  value: string,
 ) {
   const next = { ...dimensions };
   const values = (next[dimension] ?? []).filter((item) => item !== value);
@@ -1170,11 +1289,7 @@ function withoutDimensionValue(
   return next;
 }
 
-function withoutFilterValue(
-  filters: Record<string, string[]>,
-  dimension: string,
-  value: string
-) {
+function withoutFilterValue(filters: Record<string, string[]>, dimension: string, value: string) {
   const next = { ...filters };
   const values = (next[dimension] ?? []).filter((item) => item !== value);
   if (values.length > 0) next[dimension] = values;

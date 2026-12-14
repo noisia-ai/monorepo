@@ -1,9 +1,12 @@
+"use client";
+
+import {UiScrollArea} from "./UiScrollArea";
 import type { ReactNode } from "react";
 import { UiChipRow } from "./UiTag";
 import { UiButton } from "./UiButton";
 
 type Column = { label: string; numeric?: boolean; order?: "ascending" | "descending"; sort?: () => void };
-type Row = { key: string; cells: ReactNode[]; tags?: ReactNode; onOpen?: () => void; selected?: boolean };
+type Row = { key: string; cells: ReactNode[]; tags?: ReactNode; onOpen?: () => void; onRowClick?:()=>void; selected?: boolean };
 
 /** One DOM for both widths, with an accessible opener and a full-row pointer target. */
 export function UiTable({ caption, label, columns, rows, state }: {
@@ -11,7 +14,7 @@ export function UiTable({ caption, label, columns, rows, state }: {
 }) {
   if (!columns.length || columns.length > 7 || rows.some(row => row.cells.length !== columns.length))
     throw Error("Invalid Studio table shape");
-  return <table className="ui-table" role="table" aria-label={label}>
+  return <UiScrollArea axis="x"><table className="ui-table" role="table" aria-label={label}>
     {caption ? <caption>{caption}</caption> : null}
     <thead role="rowgroup"><tr role="row">{columns.map((col, index) =>
       <th role="columnheader" key={index} scope="col" aria-sort={col.order} data-numeric={col.numeric}>
@@ -21,10 +24,10 @@ export function UiTable({ caption, label, columns, rows, state }: {
       </th>)}</tr></thead>
     <tbody role="rowgroup">{state ? <tr role="row"><td role="cell" colSpan={columns.length}>{state}</td></tr>
       : rows.map(row => <tr key={row.key} className="ui-table__row" role="row" data-selected={row.selected}
-          data-opens={!!row.onOpen} onClick={event => {
-            if (!(event.target as Element).closest("button, a")) {
+          data-opens={!!(row.onOpen||row.onRowClick)} onClick={event => {
+            if (!(event.target as Element).closest("button, a, label, input, [role=checkbox]")) {
               event.currentTarget.querySelector<HTMLButtonElement>("th button")?.focus({ preventScroll: true });
-              row.onOpen?.();
+              (row.onOpen??row.onRowClick)?.();
             }
           }}>
           <th role="rowheader" scope="row">{row.onOpen ?
@@ -35,5 +38,11 @@ export function UiTable({ caption, label, columns, rows, state }: {
             <div>{cell}</div>
           </td>)}
         </tr>)}</tbody>
-  </table>;
+  </table></UiScrollArea>;
+}
+
+
+/** Wide comparisons keep their row and column headers, even on a phone. */
+export function MatrixTable({children,records}:{children:ReactNode;records?:boolean}){
+  return <UiScrollArea axis="x"><table className="ui-matrix" data-records={records||undefined}>{children}</table></UiScrollArea>;
 }

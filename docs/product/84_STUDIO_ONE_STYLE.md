@@ -259,3 +259,52 @@ corepack pnpm dlx shadcn@4.24.1 add @noisia/studio --dry-run
 Para Codex abre el proyecto en `apps/studio` y usa `codex mcp add shadcn -- npx -y shadcn@4.24.1 mcp`. Para Claude Code, desde el mismo directorio, usa `claude mcp add --scope local shadcn -- npx -y shadcn@4.24.1 mcp`. Si el cliente se abre en la raíz, configura el directorio de trabajo del servidor en `apps/studio` para que encuentre components.json. Reinicia el cliente y pide que consulte `@noisia/charts`. Debe mostrar UiChart y su dependencia foundation. La instalación se hace con `add` sólo para piezas ausentes y tras revisar el diff. Evita sobrescribir cambios locales. Visita `/studio/ui` con ambos tamaños para verificar estados y foco.
 
 Referencias de [registros por espacio de nombres](https://ui.shadcn.com/docs/registry/namespace) y [servidor MCP de shadcn](https://ui.shadcn.com/docs/mcp).
+
+## Fundamentos comunes de Studio · 14 de diciembre
+
+`packages/ui-tokens/tokens.json` es la fuente de la escala. Regenerar con `node packages/ui-tokens/build.mjs`. Product Sans va primero también en el lienzo de las gráficas. Google Sans y la familia del sistema quedan de respaldo. Espaciado normal entre letras.
+
+|Uso|Tamaño e interlínea en px|Peso|
+|---|---|---|
+|Página, UiPage|20/28|700|
+|Sección|16/24|700|
+|Título en tinta, UiCardHeader|14/20|700|
+|Cuerpo|14/20|400|
+|Detalle secundario y globos|13/18|400|
+|Metadatos y ejes|12/16|400|
+|Cifra tabular|26/32|700|
+
+- `UiPage` ordena migas, acciones, filtros y contenido a la izquierda. `UiCardHeader` alinea título y ayuda con la acción. Admite subtítulo. Toda cifra o gráfica lleva `UiHelp` con definición y cálculo traducidos. Se abre al pasar el ratón o con teclado y en teléfono usa la hoja de filtros.
+- `chartTooltip` confina el globo al lienzo. Usa superficie blanca, radio de control de 12 px, borde y sombra de capa. Las etiquetas son nodos de texto. La fila empareja punto, nombre y valor tabular. Un toque fuera lo cierra.
+- `UiScrollArea` observa el contenido y el tamaño disponible. El degradado sólo indica que queda recorrido. Usarlo para listas, pestañas y tablas. El encabezado fijo lleva una transición a la superficie del armazón.
+- La selección de fila usa fondo neutro y nombre en negrita. En segmentos se elige con pastilla blanca y sombra. El puntero carece de contorno. El foco visible conserva el anillo de marca de 2 px con separación.
+- En la primera lectura se reserva la retícula. `useRetainedRead` requiere un ámbito estable de autorización y recurso. Al cambiar el ámbito se descartan los datos visibles. Las respuestas abortadas no pueden ganar a una más reciente. Los errores sustituyen los datos. Mientras cambia un filtro, `UiRefresh` mantiene inerte la sección afectada, con opacidad del 60 % e indicador superior. Mantener los demás controles operativos.
+- Ejecutar `node --test scripts/studio-ui-browser.mjs`. A 1440 y 390 comprobar el armazón fijo, el desplazamiento del contenido, el centro visible de las capas y su cierre, tamaño, familia, peso, foco, enlaces, exceso horizontal, áreas de desplazamiento y CLS de sesión menor que 0,02. La prueba monta componentes reales sobre un transporte sintético sin autenticación externa. Verificar manualmente además los nombres largos y el estado vacío en cada pantalla.
+
+## Analítica de Tópicos
+
+La galería muestra `UiOverview`, `UiDirectory`, `UiReportDetail` y `UiEvidence`. El primer nivel reserva cinco tarjetas en dos columnas en teléfono. La última ocupa una fila. Las barras con nombre arriba sustituyen al eje largo. Las redes usan el icono oficial y la selección empieza en X si existe. La serie táctil sigue el día de la coordenada horizontal. El directorio separa el encabezado de la lista desplazable. Una fila identifica menciones, interacciones y cambio. En el teléfono los rótulos viajan con cada valor.
+
+En `UiChart`, `momentum` divide el crecimiento del tópico entre el crecimiento total. El eje vertical divide interacciones por mención entre la mediana de los tópicos elegibles. Se necesitan veinte menciones en cada periodo. Si la mediana es cero o falta la base de comparación se explica la ausencia de la gráfica. Para una mediana positiva, una tasa individual de cero ocupa una banda inferior fuera de la escala logarítmica. El área es proporcional al número de menciones. Las etiquetas se colocan por tamaño y extremos en espacios libres. En teléfono se priorizan cinco por volumen. El eje alternativo de postura queda apagado hasta contar con su lectura propia.
+
+`UiAnalysisLayout` conserva los filtros activos durante la consulta. Las acciones sobre resultados anteriores quedan inertes. Las migas y el gesto de orilla permiten regresar en las pantallas apiladas. La evidencia inicia en orden de interacción, muestra vistas sólo a falta de interacciones y nunca interpreta HTML del proveedor.
+
+## Paneles de indicadores, comparación y filtros
+
+`UiPage` admite un subtítulo junto al título y un estado a la derecha. `UiFilterBar compact` usa dos columnas en teléfono y una fila flexible en escritorio. `AdaptiveFilter` comparte el contenido de un filtro entre popover y hoja. `ChoiceFilter` conserva la agrupación, admite valores largos y expone la selección a lectores de pantalla. El estado de aplicación se anuncia sin desplazar el tablero. Las fechas se presentan con el mismo vocabulario en servidor y navegador.
+
+`UiMetric` en una retícula de cifras admite datos ausentes. Reservar el guion para lo que no se puede medir. Las opciones sin datos del control segmentado quedan desactivadas. `UiChart` admite series preconfiguradas, incluidas composición, líneas de balance y anillos, dentro del ciclo de tamaño, eventos y globos del sistema. Los formateadores entregan texto y valores que el globo convierte en nodos seguros.
+
+`MatrixTable` es la variante para un cruce cuyo número de columnas depende de las opciones de una pregunta. Mantiene los encabezados semánticos y se desplaza horizontalmente en `UiScrollArea`. Reservar `UiTable` para índices y filas de recursos. Al cambiar de pregunta, conservar los resultados previos atenuados y con sus propios encabezados hasta que llegue la nueva tabla.
+
+### Índices de conversaciones
+
+En un índice con búsqueda diferida, `TextControl` admite `clearLabel` y reserva el lugar de la acción de borrar. `UiRefresh reserve="results"` mantiene un área de lectura al pasar de muchas filas a ninguna. Conservar la última tabla mientras llega una página autorizada. Ante un cambio de permisos se quita también el detalle. `UiTable` acepta `onRowClick` si el botón de apertura ya viene en la celda y hay casillas independientes. Las etiquetas y controles internos nunca activan la fila. Las columnas se reordenan también con botones accesibles. Usar el mismo periodo, comparación y selección adaptable que en Analytics.
+
+### Detalles y matrices de registros
+
+Usar `UiDisclosure` para trazabilidad opcional, dentro de la hoja de detalle. La etiqueta explica lo que aparecerá al expandir. Agrupar claves y valores con `UiProperties`. Para comparar muchos atributos de un registro, `MatrixTable` en modo `records` conserva el identificador como encabezado de fila. El desvanecido y el desplazamiento pertenecen al área de tabla. `UiSheet` puede encogerse hasta el ancho del contenedor sin empujar los filtros.
+
+### Recepción y configuración de una fuente
+
+`UiMetric sharedBase` conserva ayuda individual y permite explicar una base común una sola vez debajo del grupo. Usar `UiTextInput` con `name` y `defaultValue` para datos leídos al enviar un formulario y con `value` y `onChange` para campos controlados. La fecha de conservación es un dato de entrada, distinto del filtro de periodo. `UiDisclosure onToggle` permite diferir la lectura de un diagnóstico hasta que se abre.

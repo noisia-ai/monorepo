@@ -37,6 +37,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
         CASE WHEN n%4=0 THEN 'Web' ELSE 'Other' END platform,NULL::text resolved_platform,'included' inclusion_status,
         timestamptz '2026-12-02 02:00:00+00' + (n%2) * interval '1 day' published_at,CASE WHEN n=1 THEN 'javascript:forbidden' END url,
         'es'::text language,'Ficticio'::text source_author_label,
+        CASE WHEN n=2 THEN '{"row":{"views":"30"}}'::jsonb ELSE '{}'::jsonb END raw_metadata,
         CASE WHEN n=1 THEN '{"interactions":"14","likes":50}'::jsonb WHEN n=2 THEN '"bad"'::jsonb ELSE '{"likes":1,"shares":1}'::jsonb END engagement FROM fixture,generate_series(1,4001) n;
       CREATE TEMP TABLE signal_mass_labeling_items AS SELECT workspace_id,m map_id,id root_id,'sha256:aa' input_digest,'Text' text FROM pg_temp.mentions,fixture;
       CREATE TEMP TABLE signal_listening_answers AS SELECT workspace_id,q question_id,id root_id,decode('aa','hex') input_sha,0.9::real probability FROM pg_temp.mentions,fixture WHERE n<=4000;
@@ -106,6 +107,11 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal(sorted.mentions[0]!.interactions,14);
     assert.equal(sorted.mentions[0]!.url,null);
     assert.equal(sorted.more,true);
+    const bundled = await readTopicsDashboard({...request,preview:detail,sort:"engagement"});
+    assert.deepEqual(bundled.preview?.mentions, sorted.mentions);
+    assert.equal("views" in sorted.mentions[0]!,false);
+    const last = await readTopicsDashboard({...request,detail,sort:"engagement",offset:3999});
+    assert.equal(last.mentions[0]?.views,30);
     const mention = (await raw.query("SELECT id FROM pg_temp.mentions WHERE n=1")).rows[0].id;
     assert.equal(sorted.mentions[0]!.editKey,mapHandle(first.workspace_id,"m",mention));
     const reader = await readTopicsDashboard({...request,detail,actor_user_id:actors.viewer});
