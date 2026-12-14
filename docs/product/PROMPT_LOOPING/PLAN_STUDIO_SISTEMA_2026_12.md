@@ -81,3 +81,7 @@ Marcas usa UiPage y una UiList de filas completas. Se comparte AppBrandList con 
 ### Clientes
 
 Clientes usa UiPage con el alta en la cabecera y UiList con nombre, marcas activas y enlace en toda la fila. Abrí las 50 filas sintéticas, incluida una cuenta sin marcas y los nombres legales largos. También probé sin cuentas. El recuento queda bajo el nombre, con un destino de toque amplio. El índice sigue sin buscador para directorios largos. Se conserva el alcance original.
+
+### Detalle de cliente
+
+La ficha de cliente usa UiPage junto con la misma AppBrandList que Marcas. La lectura simulada exige la organización solicitada. Probé tres páginas sobre 101 marcas, el vacío, los enlaces a marcas, el regreso y el alta. El título largo envuelve sin pisar las acciones en móvil. En la última página se mantiene la misma anchura aunque quede una sola marca.

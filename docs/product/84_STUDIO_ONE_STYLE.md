@@ -332,3 +332,5 @@ Los catálogos de `UiSelectOne` y `UiSelectMany` usan `UiScrollArea` cuando hay 
 Marcas usa UiPage y una UiList de filas completas. Se comparte AppBrandList con la ficha del cliente. La paginación usa acciones desactivadas en los extremos. En tres páginas con 101 marcas, un perfil sin alta y un vacío verifiqué los enlaces, el destino de cliente a Lo que sabemos y la ausencia de alta para el lector.
 
 Clientes usa UiPage con el alta en la cabecera y UiList con nombre, marcas activas y enlace en toda la fila. Abrí las 50 filas sintéticas, incluida una cuenta sin marcas y los nombres legales largos. También probé sin cuentas.
+
+La ficha de cliente usa UiPage junto con la misma AppBrandList que Marcas. La lectura simulada exige la organización solicitada. Probé tres páginas sobre 101 marcas, el vacío, los enlaces a marcas, el regreso y el alta.
