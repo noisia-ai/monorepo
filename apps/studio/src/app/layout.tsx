@@ -24,6 +24,10 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
   return (
     <html lang={locale}>
+      <head>
+        <link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Regular.ttf" crossOrigin="anonymous" />
+        <link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Bold.ttf" crossOrigin="anonymous" />
+      </head>
       <body className="ui-studio">
         <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>

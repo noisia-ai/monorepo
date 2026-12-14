@@ -273,7 +273,7 @@ for (const width of [1440, 390])
       if (url.pathname === "/brands/demo/knowledge/topics" || url.pathname === "/brands/demo/knowledge")
         return route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/brand.js"></script></body></html>`,
+          body: `<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Regular.ttf" crossorigin="anonymous"><link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Bold.ttf" crossorigin="anonymous"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/brand.js"></script></body></html>`,
         });
       if (url.pathname === "/brand.js")
         return route.fulfill({
