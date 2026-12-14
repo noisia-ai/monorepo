@@ -214,13 +214,23 @@ async function main() {
       "../../infrastructure/db/signal-registry-facets"
     );
     const { refreshQueuedTopicFacts } = await import("../../infrastructure/db/signal-topic-refresh");
+    const databaseTime = async () => (await pool.query("SELECT clock_timestamp() AS instant")).rows[0].instant.getTime();
     async function importCut() {
+      const start = await databaseTime();
       const period = new URLSearchParams("date_from=2026-08-01&date_to=2026-08-02");
       const bundle = await monitoring.loadNativeSignalTopicsPageV1(scope, period, { surface: "monitoring" });
       assert.ok(bundle);
       const list = await mentions.loadNativeSignalMentionsV1(scope, period);
       assert.ok(list);
-      return { overview: bundle.overview, list };
+      // The contract is the time of this SQL statement, not the refresh.
+      // Validate both sides against the same database clock before comparing
+      // all stable fields, including scope digests and pagination cursors.
+      const end = await databaseTime();
+      const { observed_at, ...overview } = bundle.overview;
+      assert.match(observed_at, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{6}Z$/);
+      const observed = Date.parse(observed_at);
+      assert.ok(start <= observed && observed <= end);
+      return { overview, list };
     }
     const original = await importCut();
     assert.equal(factReads, 0);
