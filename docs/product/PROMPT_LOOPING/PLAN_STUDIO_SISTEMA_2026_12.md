@@ -73,3 +73,7 @@ El primer render indicaba que el método no estaba disponible antes de empezar l
 ### Contexto de marca
 
 El selector largo de industria no tenía desvanecidos. La guardia lo encontró al abrir el catálogo con una lista real de opciones. Verificar también que teclado y puntero operen la opción que recibió el foco. Se mantiene separada la preparación clásica de contextos. Falta validar esa rama y su autorización previa en el panel heredado.
+
+### Marcas
+
+Marcas usa UiPage y una UiList de filas completas. Se comparte AppBrandList con la ficha del cliente. La paginación usa acciones desactivadas en los extremos. En tres páginas con 101 marcas, un perfil sin alta y un vacío verifiqué los enlaces, el destino de cliente a Lo que sabemos y la ausencia de alta para el lector. El nombre largo ocupa tres líneas a 390 sin chocar con Abrir. Al igual que en un índice de productos, la fila entera abre la ficha. La repetición de Abrir hace la lista algo más densa.

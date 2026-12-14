@@ -1,8 +1,9 @@
-import Link from "next/link";
-import { ArrowRight } from "@phosphor-icons/react/dist/ssr";
+import { UiList } from "@/components/ui/UiList";
+import { UiSheet, UiSection } from "@/components/ui/UiSheet";
+import { UiChipRow } from "@/components/ui/UiTag";
+import { UiEmpty } from "@/components/ui/UiEmpty";
+import { UiButton, UiLinkButton } from "@/components/ui/UiButton";
 import { getTranslations } from "next-intl/server";
-
-import { AdminResourceSection } from "@/components/admin/AdminWorkspacePrimitives";
 import type { AppListPaging } from "@/lib/navigation/app-list-paging";
 
 export type AppBrandListItem = {
@@ -17,44 +18,53 @@ export type AppBrandListItem = {
  * how many there are in all, which is more than `brands` when the list has
  * several pages.
  */
-export async function AppBrandList({ brands, paging, total }: {
+export async function AppBrandList({
+  brands,
+  paging,
+  total,
+}: {
   brands: AppBrandListItem[];
   paging?: AppListPaging | null;
   total?: number;
 }) {
   const t = await getTranslations("App.brands");
+  const title = t("listTitle", { count: total ?? brands.length });
+  function pageLink(href: string | null, key: "previous" | "next") {
+    return href ? (
+      <UiLinkButton href={href}>{t(`pagination.${key}`)}</UiLinkButton>
+    ) : (
+      <UiButton disabled>{t(`pagination.${key}`)}</UiButton>
+    );
+  }
   return (
-    <AdminResourceSection title={t("listTitle", { count: total ?? brands.length })}>
-      {brands.length === 0 ? (
-        <div className="admin-empty"><strong>{t("emptyTitle")}</strong><p>{t("emptyBody")}</p></div>
-      ) : (
-        <ul className="admin-resource-list">
-          {brands.map((brand) => (
-            <li className="admin-resource-row" key={brand.slug}>
-              <div className="admin-resource-row__main">
-                <strong>{brand.name}</strong>
-                {brand.industry ? <span className="admin-resource-row__secondary">{brand.industry}</span> : null}
-              </div>
-              <div className="admin-resource-row__actions">
-                <Link className="admin-button" href={brand.href} prefetch={false}>
-                  {t("open")}<ArrowRight aria-hidden size={14} />
-                </Link>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {paging ? (
-        <nav aria-label={t("pagination.label")} className="admin-pagination">
-          <Link aria-disabled={!paging.previousHref} className="admin-button" href={paging.previousHref ?? "#"} prefetch={false}>
-            {t("pagination.previous")}
-          </Link>
-          <span>{t("pagination.position", { page: paging.page, total: paging.totalPages })}</span>
-          <Link aria-disabled={!paging.nextHref} className="admin-button" href={paging.nextHref ?? "#"} prefetch={false}>
-            {t("pagination.next")}
-          </Link>
-        </nav>
-      ) : null}
-    </AdminResourceSection>
+    <UiSheet>
+      <UiSection title={title}>
+        {brands.length === 0 ? (
+          <UiEmpty>
+            {t("emptyTitle")} {t("emptyBody")}
+          </UiEmpty>
+        ) : (
+          <UiList
+            label={title}
+            items={brands.map((brand) => ({
+              id: brand.slug,
+              title: brand.name,
+              description: brand.industry ?? undefined,
+              href: brand.href,
+              trailing: t("open"),
+            }))}
+          />
+        )}
+        {paging && (
+          <nav aria-label={t("pagination.label")}>
+            <UiChipRow>
+              {pageLink(paging.previousHref, "previous")}
+              {t("pagination.position", { page: paging.page, total: paging.totalPages })}
+              {pageLink(paging.nextHref, "next")}
+            </UiChipRow>
+          </nav>
+        )}
+      </UiSection>
+    </UiSheet>
   );
 }

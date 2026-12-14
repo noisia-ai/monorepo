@@ -328,3 +328,5 @@ En la ficha con acciones múltiples usar `UiProperty` con `UiChipRow`. En móvil
 Configuración usa `UiProperties` para estados y versiones, `UiSelectField` con el valor remitido y `Overlay` para la acción destructiva. Un panel que lee al montar debe comenzar en carga y reservar las líneas del formulario resultante.
 
 Los catálogos de `UiSelectOne` y `UiSelectMany` usan `UiScrollArea` cuando hay demasiadas opciones. El selector múltiple queda abierto hasta salir del campo o pulsar Escape. `UiDisclosure` admite apertura controlada para mostrar un formulario por acción y `UiLabeledInput` conserva el foco por referencia.
+
+Marcas usa UiPage y una UiList de filas completas. Se comparte AppBrandList con la ficha del cliente. La paginación usa acciones desactivadas en los extremos. En tres páginas con 101 marcas, un perfil sin alta y un vacío verifiqué los enlaces, el destino de cliente a Lo que sabemos y la ausencia de alta para el lector.
