@@ -1065,7 +1065,9 @@ body::before {
   -webkit-mask-image: linear-gradient(to bottom, rgba(0,0,0,0.4) 0, rgba(0,0,0,1) 80px);
 }
 
-body > * { position: relative; z-index: 1; }
+/* Base UI mounts popovers, menus, drawers and dialogs in a portal at body level. Leave that
+   portal out so its z-index 2000 layer stacks above the fixed Studio shell (z-index 120). */
+body > :not([data-base-ui-portal]) { position: relative; z-index: 1; }
 
 button, a, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
