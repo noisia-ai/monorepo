@@ -13,12 +13,18 @@ export type MomentumPlot = {
 };
 export const momentumAxis: "resonance" | "stance" = "resonance";
 
+const minimumMentionsPerPeriod = 20;
+
 export function measureMomentum(total: Pair, topics: (Pair & { name: string })[]) {
   const points: MomentumPoint[] = [];
+  const smallIndices: number[] = [];
   const baseline = total.previous?.mentions;
-  if (!baseline || !total.current.mentions) return { points, small: 0, available: false };
+  if (!baseline || !total.current.mentions) return { points, smallIndices, available: false };
   const eligible = topics.flatMap(({ name, current, previous }, index) => {
-    if (!previous || previous.mentions < 20 || current.mentions < 20) return [];
+    if (!previous || previous.mentions < minimumMentionsPerPeriod || current.mentions < minimumMentionsPerPeriod) {
+      smallIndices.push(index);
+      return [];
+    }
     return [
       {
         name,
@@ -33,7 +39,7 @@ export function measureMomentum(total: Pair, topics: (Pair & { name: string })[]
   const mid = Math.floor(rates.length / 2);
   const median = rates.length ? (rates[mid]! + rates[Math.floor((rates.length - 1) / 2)]!) / 2 : 0;
   if (median > 0) for (const { rate, ...p } of eligible) points.push({ ...p, resonance: rate / median });
-  return { points, small: topics.length - eligible.length, available: median > 0 };
+  return { points, smallIndices, available: median > 0 };
 }
 
 export function momentumCaption(p: MomentumPoint, locale: string) {
