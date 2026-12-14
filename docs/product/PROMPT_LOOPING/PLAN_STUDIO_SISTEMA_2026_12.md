@@ -29,3 +29,7 @@ El directorio comprimía grupos dentro de la celda desplazable. Reservar filas p
 ### Monitoreo de marca
 
 Se conservan los lectores y las preguntas. Se abre cada filtro dentro del armazón real, se mantiene el corte anterior mientras cambian los datos y se conserva el espacio de la fila al elegir país. WebKit y Node abreviaban septiembre de formas distintas. Usar el mismo formateador en servidor y navegador. Verificado con ambos motores a 390 y 1440. El siguiente paso es el resumen del equipo.
+
+### Resumen
+
+Mantener el resumen sólo para el equipo. El servidor elige los datos y envía componentes serializables a la tabla. Al importar desde el índice completo de UI, el build intentó crear contexto de iconos en el servidor. Importar por archivo en las páginas de servidor. Las rutas históricas no cambian. La siguiente pantalla es el índice de Menciones.

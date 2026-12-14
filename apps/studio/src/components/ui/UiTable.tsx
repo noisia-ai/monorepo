@@ -1,3 +1,5 @@
+"use client";
+
 import {UiScrollArea} from "./UiScrollArea";
 import type { ReactNode } from "react";
 import { UiChipRow } from "./UiTag";

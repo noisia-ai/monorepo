@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 
-import StudioBrandOverviewPage from "@/app/studio/brands/[id]/page";
+import { BrandOverview } from "@/components/brands/BrandOverview";
 import { requireAppUser, requireBrandSection } from "@/lib/auth/app-guards";
 import { appBrandPath, appSessionAudience, isAppBrandSlug } from "@/lib/navigation/app-navigation";
 
@@ -13,5 +13,5 @@ export default async function BrandOverviewPage({ params }: { params: Promise<{ 
   const session = await requireAppUser(appBrandPath(slug));
   if (appSessionAudience(session.appUser) !== "team") redirect(appBrandPath(slug, "knowledge"));
   const { brand } = await requireBrandSection(slug, "overview");
-  return StudioBrandOverviewPage({ params: Promise.resolve({ id: brand.id }) });
+  return BrandOverview({ id: brand.id, slug });
 }
