@@ -2157,6 +2157,9 @@
           "comments": "Comments"
         },
         "aria": "Conversation volume for the current period compared with the previous period",
+        "gap": "No records from {start} to {end}.",
+        "gapDay": "No records on {day}.",
+        "gaps": "There are {count} gaps in the series. Gaps do not represent zero.",
         "ariaNoComparison": "Conversation volume for the selected period",
         "help": {
           "title": "Volume over time",

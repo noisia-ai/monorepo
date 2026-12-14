@@ -2155,6 +2155,9 @@
           "comments": "Comentarios"
         },
         "aria": "Serie de volumen de conversación del periodo actual contra el periodo anterior",
+        "gap": "Sin registros del {start} al {end}.",
+        "gapDay": "Sin registros el {day}.",
+        "gaps": "Hay {count} intervalos sin registros. Los huecos no representan ceros.",
         "ariaNoComparison": "Serie de volumen de conversación del periodo seleccionado",
         "help": {
           "title": "Volumen a lo largo del tiempo",

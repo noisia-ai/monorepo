@@ -46,6 +46,17 @@ const numeric = {
   minInterval: 1,
   splitLine: { lineStyle: { color: color.line } },
 };
+/** Keep a lone observation visible between gaps even when the axis skips its date label. */
+export function isolatedSymbols(data: readonly (number | null)[]) {
+  return {
+    showSymbol: data.some((v, j) => v !== null && data[j - 1] == null && data[j + 1] == null),
+    showAllSymbol: true,
+    symbolSize: (_: unknown, point: { dataIndex: number }) =>
+      data[point.dataIndex - 1] == null && data[point.dataIndex + 1] == null ? 6 : 0,
+    symbol: "circle",
+  } as const;
+}
+
 export function chartOptions(plot: Plot, locale: string, width = 800, height = 420): EChartsCoreOption {
   const n = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format;
   const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format;
@@ -219,11 +230,7 @@ export function chartOptions(plot: Plot, locale: string, width = 800, height = 4
             name: t.name,
             data: t.data,
             smooth: 0.28,
-            showSymbol: t.data.some((v, j) => v !== null && t.data[j - 1] == null && t.data[j + 1] == null),
-            showAllSymbol: true,
-            symbolSize: (_: unknown, point: { dataIndex: number }) =>
-              t.data[point.dataIndex - 1] == null && t.data[point.dataIndex + 1] == null ? 6 : 0,
-            symbol: "circle",
+            ...isolatedSymbols(t.data),
             yAxisIndex: t.secondary ? 1 : 0,
             ...(t.format ? { tooltip: { valueFormatter: t.format } } : {}),
             color: t.color ?? seriesColor(t.dashed ? 0 : i),

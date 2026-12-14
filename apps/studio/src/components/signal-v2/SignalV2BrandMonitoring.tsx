@@ -57,7 +57,9 @@ import {
   type SignalAnalyticsFilterSelection
 } from "@/components/signal-v2/SignalAnalyticsFilter";
 import {UiPage, UiRefresh, UiCardHeader, Card, translatedHelp, type MetricHelpContent} from "../ui/primitives/surfaces";
-import {UiChart, seriesColor} from "../ui/UiChart";
+import { monitoringCalendar } from "../../lib/signal-v2/monitoring-calendar";
+import { UiNotice } from "../ui/UiFeedback";
+import {UiChart, isolatedSymbols, seriesColor} from "../ui/UiChart";
 import {UiMetric} from "../ui/UiMetric";
 import {UiFilterBar, AdaptiveFilter} from "../ui/UiFilterBar";
 import {UiPeriodEditor,formatPeriod} from "../ui/UiPeriod";
@@ -1006,6 +1008,21 @@ export function SignalV2BrandMonitoring({
     ? null
     : comparisonDelta(currentConversationValue, previousConversationValue);
 
+  const volumeCalendar = useMemo(() => monitoringCalendar(
+    nativeVolumeOnly
+      ? data.volume.points.map(point => ({ day: point.period_start, value: point.value }))
+      : data.conversation_structure.points.map(point => ({ day: point.period_start, value: point[effectiveConversationMetric] })),
+    nativePopulation && data.filter.granularity === "day" ? data.filter.date_range : undefined
+  ), [data.conversation_structure.points, data.volume.points, data.filter, nativePopulation, nativeVolumeOnly, effectiveConversationMetric]);
+  const volumeDate = useMemo(() => new Intl.DateTimeFormat(locale, {
+    day: "numeric", month: "short", timeZone: "UTC"
+  }), [locale]);
+  const [gap] = volumeCalendar.gaps;
+  const gapMessage = !gap ? null : volumeCalendar.gaps.length > 1
+    ? t("cards.volume.gaps", { count: volumeCalendar.gaps.length })
+    : gap.start === gap.end ? t("cards.volume.gapDay", { day: formatDate(gap.start, locale) })
+    : t("cards.volume.gap", { start: formatDate(gap.start, locale), end: formatDate(gap.end, locale) });
+
   const volumeOption = useMemo<EChartsCoreOption>(() => ({
     color: [CHART_BLUE, CHART_BLUE_SOFT],
     tooltip: {
@@ -1021,15 +1038,14 @@ export function SignalV2BrandMonitoring({
       icon: "circle",
       textStyle: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 }
     },
-    grid: { top: 8, right: 10, bottom: 48, left: 38 },
+    grid: { top: 8, right: parseInt(tokens.space["5"], 10), bottom: 48, left: 38 },
     xAxis: {
       type: "category",
       boundaryGap: false,
-      data: (nativeVolumeOnly ? data.volume.points : data.conversation_structure.points)
-        .map((point) => shortDate(point.period_start, locale)),
+      data: volumeCalendar.days.map(day => volumeDate.format(new Date(day.slice(0, 10)))),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12, hideOverlap: true }
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12, hideOverlap: true, showMaxLabel: true }
     },
     yAxis: {
       type: "value",
@@ -1044,12 +1060,11 @@ export function SignalV2BrandMonitoring({
         name: t("charts.current"),
         type: "line",
         smooth: 0.28,
-        showSymbol: false,
+        connectNulls: false,
+        ...isolatedSymbols(volumeCalendar.values),
         lineStyle: { width: 2, color: CHART_BLUE },
         emphasis: { disabled: true },
-        data: nativeVolumeOnly
-          ? data.volume.points.map((point) => point.value)
-          : data.conversation_structure.points.map((point) => point[effectiveConversationMetric])
+        data: volumeCalendar.values
       },
       ...(hasComparison ? [{
         name: t("charts.previous"),
@@ -1067,12 +1082,11 @@ export function SignalV2BrandMonitoring({
     ]
   }), [
     effectiveConversationMetric,
-    data.volume.points,
+    volumeCalendar,
+    volumeDate,
     data.conversation_structure.points,
     data.conversation_structure.previous_points,
     hasComparison,
-    locale,
-    nativeVolumeOnly,
     t
   ]);
 
@@ -1683,6 +1697,8 @@ export function SignalV2BrandMonitoring({
             ) : (
               <EmptyMetric message={metricEmptyMessage(nativeVolumeOnly ? data.volume.state : data.conversation_structure.state, t)} />
             )}
+            {gapMessage && (nativeVolumeOnly ? data.volume.points : data.conversation_structure.points).length > 0
+              ? <UiNotice>{gapMessage}</UiNotice> : null}
           </MetricCard>
 
             <MetricCard
