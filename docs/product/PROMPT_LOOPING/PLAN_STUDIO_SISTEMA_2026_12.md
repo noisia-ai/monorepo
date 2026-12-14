@@ -21,3 +21,7 @@ Ramas acumulativas sobre f5e4ecc3, PR a develop. Se conserva el armazón y se ca
 ## Resultado y retrospectiva
 
 Registrar las pruebas locales, riesgos y estado de cada rama en el traspaso al auditor. No inferir tiempos de red a partir de respuestas sintéticas.
+
+### Avance del directorio y de la serie
+
+El directorio comprimía grupos dentro de la celda desplazable. Reservar filas por contenido y comprobar scrollHeight. La tarjeta de detalle se salía de la pantalla con una miga larga aunque main tenía el ancho correcto. Comprobar la geometría de las tarjetas además del documento. Reutilizar durante el cambio de filtros la instantánea completa para evitar peticiones de detalle elegidas con datos viejos. Guardias en Chromium y recorrido local en Chromium y WebKit a ambos anchos. El mapa queda en resonancia hasta que el lector ofrezca postura.

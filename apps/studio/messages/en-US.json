@@ -29,7 +29,7 @@
     "total": "Total",
     "byGroup": "By group",
     "byNetwork": "By network",
-    "bubble": "Topics by volume and engagement",
+    "bubble": "Momentum map",
     "explore": "Explore topics",
     "loop": "Outside the category",
     "loopHelp": "Topics unrelated to the category.",
@@ -67,7 +67,85 @@
     "group": "Group",
     "editError": "We couldn’t save that change.",
     "moveMention": "Move mention",
-    "removeMention": "Remove from topic"
+    "removeMention": "Remove from topic",
+    "small": "Too small to measure: {n}",
+    "unavailable": "Choose a comparison with enough mentions and interactions to measure momentum.",
+    "x": "Growth relative to the conversation",
+    "y": "Resonance vs. median",
+    "q1": "Stable base",
+    "q2": "Taking off",
+    "q3": "Losing ground",
+    "q4": "Growing without echo",
+    "views": "{n, plural, one {# view} other {# views}}",
+    "home": "Topics",
+    "topic": "Topic",
+    "help": {
+      "mentions": {
+        "title": "Mentions",
+        "body": "Posts and replies collected during the period.",
+        "reading": "Each mention counts once in this selection. Change is the difference divided by the previous count."
+      },
+      "interactions": {
+        "title": "Interactions",
+        "body": "How much response the conversation received.",
+        "reading": "We use the reported total or add likes, comments, shares and other reactions available. Views are separate."
+      },
+      "active": {
+        "title": "Active topics",
+        "body": "Topics present in this period.",
+        "reading": "Counts topics with at least one mention inside the groups shown."
+      },
+      "largest": {
+        "title": "Largest topic",
+        "body": "The topic with the most mentions.",
+        "reading": "Its percentage divides its mentions by all mentions in this period."
+      },
+      "leading": {
+        "title": "Top network",
+        "body": "The network with the most mentions.",
+        "reading": "Its share is its count divided by all mentions in this selection."
+      },
+      "share": {
+        "title": "% of conversation",
+        "body": "How much of the conversation this selection represents.",
+        "reading": "Mentions in the selection divided by the period total. Change is in percentage points."
+      },
+      "split": {
+        "title": "Conversation breakdown",
+        "body": "Share of the conversation by group.",
+        "reading": "Each group counts a mention once. A mention may belong to more than one group."
+      },
+      "matrix": {
+        "title": "Groups by network",
+        "body": "Which groups stand out on each network.",
+        "reading": "Each percentage uses the network’s mentions as its denominator."
+      },
+      "trend": {
+        "title": "Trend",
+        "body": "How conversation changes each day.",
+        "reading": "Daily mention counts. The previous period aligns by day from its start."
+      },
+      "bubble": {
+        "title": "Momentum map",
+        "body": "Larger circles represent more mentions. To the right, topics grow faster than the conversation.",
+        "reading": "We divide growth factors. Resonance compares interactions per mention to the median of eligible topics. Each needs 20 mentions in both periods. Zero response sits at the lower edge."
+      },
+      "networks": {
+        "title": "Mentions by network",
+        "body": "Where the topic is discussed.",
+        "reading": "Each network’s mentions divided by all mentions of the topic."
+      },
+      "quotes": {
+        "title": "Mentions",
+        "body": "Mentions you can open at the original source.",
+        "reading": "Sorted by interactions or date. When there are no interactions, we show reported views if available."
+      },
+      "explore": {
+        "title": "Explore topics",
+        "body": "Compare topics inside each group.",
+        "reading": "Change compares the number of mentions with the previous period. A dash means no valid comparison."
+      }
+    }
   },
   "Controls": {
     "metricHelp": "About {title}",

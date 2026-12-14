@@ -139,7 +139,11 @@
   --ui-layout-reading: 62ch;
   --ui-layout-chart: 200px;
   --ui-layout-sheet: 90dvh;
-  --ui-layout-rail: 400px;
+  --ui-layout-rail: 460px;
+  --ui-layout-momentum: 436px;
+  --ui-layout-counter: 76px;
+  --ui-layout-interaction: 82px;
+  --ui-layout-delta: 62px;
   --ui-layout-row: 44px;
   --ui-layout-indicator: 3px;
   --ui-layout-spark: 36px;

@@ -97,6 +97,11 @@
           "path": "src/components/ui/chart-runtime.ts",
           "target": "src/components/ui/chart-runtime.ts",
           "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/momentum.ts",
+          "target": "src/components/ui/momentum.ts",
+          "type": "registry:file"
         }
       ]
     },

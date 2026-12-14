@@ -5,6 +5,7 @@ import { useLocale } from "next-intl";
 import type { EChartsCoreOption, EChartsType } from "echarts/core";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { SignalSourceIcon } from "./SignalSourceIcon";
+import { momentumOptions, type MomentumPlot } from "./momentum";
 import { cn } from "@/lib/utils";
 
 export const palette = [tokens.color.teal, ...Object.values(tokens.chart).slice(1)];
@@ -26,6 +27,7 @@ type Timeline = {
 };
 type Point = { name: string; value: number; color?: string; extra?: string };
 export type Plot =
+  | MomentumPlot
   | Timeline
   | { kind: "bars" | "stacked" | "treemap"; compact?: boolean; rows: Point[] }
   | { kind: "heat"; compact?: boolean; cols: string[]; rows: string[]; cells: [number, number, number][] }
@@ -43,7 +45,7 @@ const numeric = {
   minInterval: 1,
   splitLine: { lineStyle: { color: color.line } },
 };
-export function chartOptions(plot: Plot, locale: string): EChartsCoreOption {
+export function chartOptions(plot: Plot, locale: string, width = 800, height = 420): EChartsCoreOption {
   const n = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format;
   const compact = new Intl.NumberFormat(locale, { notation: "compact", maximumFractionDigits: 1 }).format;
   const y = { ...numeric, axisLabel: { ...axis.axisLabel, formatter: compact } };
@@ -59,6 +61,8 @@ export function chartOptions(plot: Plot, locale: string): EChartsCoreOption {
   const grid = { left: 6, right: 12, bottom: 6, top: 12, containLabel: true };
   const base = { color: palette, tooltip, grid };
   switch (plot.kind) {
+    case "momentum":
+      return momentumOptions(plot, locale, width, height);
     case "bars":
     case "stacked": {
       const stacked = plot.kind === "stacked";
@@ -251,12 +255,14 @@ export function UiChart({
   label,
   plot,
   fill,
+  onCursor,
   onPick,
   networks,
 }: {
   label: string;
   plot: Plot;
   fill?: boolean;
+  onCursor?: (index: number | null) => void;
   onPick?: (name: string, index: number) => void;
   networks?: Point[];
 }) {
@@ -264,14 +270,22 @@ export function UiChart({
     locale = useLocale();
   const tooltip = useRef<typeof import("./chart-runtime").chartTooltip | null>(null);
   const [chart, setChart] = useState<EChartsType>();
+  const [size, resized] = useState(0);
   const [cursor, point] = useState<number | null>(null);
   const timeline = plot.kind === "area" || plot.kind === "line" ? plot : null;
   const focusPoint = (i: number) => {
     if (!timeline?.labels.length) return;
     const index = Math.max(0, Math.min(i, timeline.labels.length - 1));
     point(index);
+    onCursor?.(index);
     chart?.dispatchAction({ type: "showTip", seriesIndex: 0, dataIndex: index });
   };
+  function scrub(e: React.PointerEvent<HTMLDivElement>) {
+    if (!onCursor || !chart || !timeline) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const index = Number(chart.convertFromPixel({ xAxisIndex: 0 }, e.clientX - rect.left));
+    if (Number.isFinite(index)) focusPoint(Math.round(index));
+  }
   const pick = useRef(onPick);
   pick.current = onPick;
   useEffect(() => {
@@ -284,25 +298,26 @@ export function UiChart({
       if (closed || !node.clientWidth || !node.clientHeight) return;
       if (instance) {
         instance.resize();
+        resized((n) => n + 1);
         return;
       }
       if (loading) return;
       loading = true;
       void import("./chart-runtime").then(({ init, chartTooltip }) => {
-        tooltip.current=chartTooltip;
+        tooltip.current = chartTooltip;
         if (closed) return;
         instance = init(node);
         instance.on("click", (event) => pick.current?.(event.name, event.dataIndex));
         setChart(instance);
       });
     });
-    const hide=(event:PointerEvent)=>{
-      if(!node.contains(event.target as Node)) instance?.dispatchAction({type:"hideTip"});
+    const hide = (event: PointerEvent) => {
+      if (!node.contains(event.target as Node)) instance?.dispatchAction({ type: "hideTip" });
     };
-    document.addEventListener("pointerdown",hide,true);
+    document.addEventListener("pointerdown", hide, true);
     observer.observe(node);
     return () => {
-      document.removeEventListener("pointerdown",hide,true);
+      document.removeEventListener("pointerdown", hide, true);
       closed = true;
       observer.disconnect();
       instance?.dispose();
@@ -312,16 +327,16 @@ export function UiChart({
     if (!chart || chart.isDisposed()) return;
     chart.setOption(
       {
-        ...chartOptions(plot, locale),
-        tooltip: tooltip.current!(plot,locale,chart.getWidth()),
-        textStyle: { fontFamily: tokens.font.family, fontSize:12 },
+        ...chartOptions(plot, locale, chart.getWidth(), chart.getHeight()),
+        tooltip: tooltip.current!(plot, locale, chart.getWidth()),
+        textStyle: { fontFamily: tokens.font.family, fontSize: 12 },
         animation: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
         animationDuration: 240,
         animationDurationUpdate: 240,
       },
       { notMerge: true },
     );
-  }, [chart, locale, plot]);
+  }, [chart, locale, plot, size]);
   return (
     <>
       <div
@@ -329,6 +344,8 @@ export function UiChart({
         role="img"
         aria-label={label}
         tabIndex={timeline?.labels.length ? 0 : undefined}
+        onPointerDown={scrub}
+        onPointerMove={scrub}
         onFocus={(event) => {
           if (event.currentTarget.matches(":focus-visible")) focusPoint(0);
         }}
@@ -347,13 +364,16 @@ export function UiChart({
         data-plot={plot.kind}
         className={cn(
           "tw:min-w-0 tw:w-full tw:focus-visible:outline-ring tw:focus:not-focus-visible:outline-none",
-          fill
-            ? "tw:h-full"
-            : plot.kind === "spark"
-              ? "tw:h-(--ui-layout-spark)"
-              : plot.kind === "stacked"
-                ? "tw:h-3 tw:rounded-full tw:overflow-hidden"
-                : "tw:h-(--ui-layout-chart)",
+          onCursor && "tw:touch-pan-y",
+          plot.kind === "momentum"
+            ? "ui-momentum"
+            : fill
+              ? "tw:h-full"
+              : plot.kind === "spark"
+                ? "tw:h-(--ui-layout-spark)"
+                : plot.kind === "stacked"
+                  ? "tw:h-3 tw:rounded-full tw:overflow-hidden"
+                  : "tw:h-(--ui-layout-chart)",
         )}
       />
       {timeline && (

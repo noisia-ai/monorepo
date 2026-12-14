@@ -1,3 +1,4 @@
+import { momentumCaption } from "./momentum";
 import * as echarts from "echarts/core";
 
 import {
@@ -85,7 +86,11 @@ export function chartTooltip(plot: Plot, locale: string, width: number) {
       }
       for (const hit of Array.isArray(input) ? input : [input]) {
         const i = hit.dataIndex;
-        if (plot.kind === "heat" && Array.isArray(hit.value)) {
+        if (plot.kind === "momentum") {
+          const p = plot.points[i]!;
+          line(p.name, format(p.value), hit.color);
+          line(plot.x + " · " + plot.y, momentumCaption(p, locale), hit.color);
+        } else if (plot.kind === "heat" && Array.isArray(hit.value)) {
           const [x, y, n] = hit.value;
           line(plot.rows[y!] + " · " + plot.cols[x!], format(n!) + "%", hit.color);
         } else if (plot.kind === "line" || plot.kind === "area") {

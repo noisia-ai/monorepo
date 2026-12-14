@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TopicDashboard, TopicExcerpt, TopicGroup, TopicRow } from "@noisia/db/signal-topics-dashboard";
 import {
   UiActionRow,
+  UiBreadcrumbs,
   UiAnalysisLayout,
   UiDashboardSkeleton,
   UiDirectory,
@@ -23,30 +24,8 @@ import { Button } from "../ui/primitives/button";
 import { useMfpMutation } from "../brands/useMfpResource";
 import { dashboardParams, readSelection, requestedPeriod, selectionParams } from "./topic-filters";
 
-function useRead(url: string | null, revision: number) {
-  const [state, set] = useState<{ url: string; revision: number; value: TopicDashboard | null }>();
-  const [retry, bump] = useState(0);
-  useEffect(() => {
-    if (!url) return;
-    const c = new AbortController();
-    void fetch(url, { signal: c.signal, cache: "no-store" })
-      .then(async (response) => {
-        const value = response.ok ? ((await response.json()) as TopicDashboard) : null;
-        if (!c.signal.aborted) set({ url, revision, value });
-      })
-      .catch(() => {
-        if (!c.signal.aborted) set({ url, revision, value: null });
-      });
-    return () => c.abort();
-  }, [url, revision, retry]);
-  return {
-    data: state && state.url === url && state.revision === revision ? state.value : undefined,
-    retry: () => {
-      set(undefined);
-      bump((n) => n + 1);
-    },
-  };
-}
+import { useRetainedRead } from "../ui/useRetainedRead";
+import { UiRefresh } from "../ui/primitives/surfaces";
 const main = () => document.getElementById("signal-v2-content");
 const depth = (query: string) => {
   const p = new URLSearchParams(query);
@@ -149,15 +128,27 @@ export function TopicDashboardPage({
         ? ""
         : "first";
   }
-  if (entry.current) params.set("preview", entry.current);
-  const overview = useRead(query === null ? null : endpoint + "?" + params, revision),
+  if (entry.current) {
+    params.set("preview", entry.current);
+    params.set("sort", "engagement");
+  }
+  const overview = useRetainedRead<TopicDashboard>(
+      query === null ? null : endpoint + "?" + params,
+      endpoint,
+      revision,
+    ),
     data = overview.data;
   const last = data?.last && data.last < today ? data.last : undefined;
-  const s = readSelection(p, last ?? today);
+  // Preserve the entire authorized snapshot while a filter is in flight. Do not
+  // issue a detail request for a topic chosen from the previous result set.
+  const displayed=useRef(query);
+  useLayoutEffect(()=>{if(!overview.pending)displayed.current=query},[overview.pending,query]);
+  const shown=overview.pending?new URLSearchParams(displayed.current??""):p;
+  const s = readSelection(shown, last ?? today);
   const groups = data?.groups ?? [];
-  const group = groups.find((g) => g.key === p.get("grupo"));
+  const group = groups.find((g) => g.key === shown.get("grupo"));
   const chosen =
-    groups.flatMap((g) => g.topics).find((t) => t.key === p.get("topico")) ??
+    groups.flatMap((g) => g.topics).find((t) => t.key === shown.get("topico")) ??
     (!phone ? (group ?? groups[0])?.topics[0] : undefined);
   const owner = chosen ? groups.find((g) => g.topics.includes(chosen)) : group;
   const screen = !phone ? "wide" : (chosen?.key ?? owner?.key ?? "overview");
@@ -193,7 +184,7 @@ export function TopicDashboardPage({
   const title = phone && owner ? (chosen?.name[lang] ?? groupName(owner)) : t("title");
   const filters = (
     <UiAudienceFilters
-      value={s}
+      value={readSelection(p,last??today)}
       change={select}
       phone={phone}
       last={last}
@@ -207,6 +198,22 @@ export function TopicDashboardPage({
     <UiAnalysisLayout
       title={title}
       subtitle={t("sub")}
+      crumbs={
+        phone && owner ? (
+          <UiBreadcrumbs
+            home={t("home")}
+            group={groupName(owner)}
+            detail={!!chosen}
+            reset={() => {
+              const root = new URLSearchParams(query ?? "");
+              root.delete("grupo");
+              root.delete("topico");
+              write(root);
+            }}
+            up={back}
+          />
+        ) : undefined
+      }
       phone={phone}
       screen={screen}
       backward={backward}
@@ -214,59 +221,61 @@ export function TopicDashboardPage({
       back={phone && owner ? back : undefined}
       filters={query === null || (phone && owner) ? null : filters}
     >
-      {data === undefined ? (
-        <UiDashboardSkeleton />
-      ) : data === null ? (
-        <UiReadState error retry={overview.retry} />
-      ) : !data.current.mentions ? (
-        <UiReadState />
-      ) : phone && owner && !chosen ? (
-        <UiReportDetail group={owner} period={period} phone selection={s} index={groups.indexOf(owner)}>
-          <UiDirectory phone groupOnly groups={[owner]} pick={pick} />
-        </UiReportDetail>
-      ) : (
-        <>
-          {(!phone || !chosen) && (
-            <UiOverview data={data} phone={phone} selection={s} period={period} pick={pick} />
-          )}
-          <UiExplorer
-            phone={phone && !chosen}
-            list={
-              phone && chosen ? null : (
-                <UiDirectory groups={groups} phone={phone} pick={pick} selected={chosen?.key} />
-              )
-            }
-          >
-            {chosen && owner && (
-              <Focus
-                key={chosen.key + params + revision}
-                initial={data.preview}
-                topic={chosen}
-                group={owner}
-                groups={groups}
-                endpoint={endpoint}
-                selection={s}
-                phone={phone}
-                period={period}
-                timezone={timezone}
-                mentionsPath={mentionsPath}
-                editable={data.editable}
-                onEdit={(target) => {
-                  const dest = groups.find((g) => g.topics.some((t) => t.key === target));
-                  if (dest)
-                    pick(
-                      dest,
-                      dest.topics.find((t) => t.key === target),
-                      true,
-                    );
-                  else write(selectionParams(s), true);
-                  reload((n) => n + 1);
-                }}
-              />
+      <UiRefresh busy={overview.pending && !!data}>
+        {data === undefined ? (
+          <UiDashboardSkeleton />
+        ) : data === null ? (
+          <UiReadState error retry={overview.retry} />
+        ) : !data.current.mentions ? (
+          <UiReadState />
+        ) : phone && owner && !chosen ? (
+          <UiReportDetail group={owner} period={period} phone selection={s} index={groups.indexOf(owner)}>
+            <UiDirectory phone groupOnly groups={[owner]} pick={pick} />
+          </UiReportDetail>
+        ) : (
+          <>
+            {(!phone || !chosen) && (
+              <UiOverview data={data} phone={phone} selection={s} period={period} pick={pick} />
             )}
-          </UiExplorer>
-        </>
-      )}
+            <UiExplorer
+              phone={phone && !chosen}
+              list={
+                phone && chosen ? null : (
+                  <UiDirectory groups={groups} phone={phone} pick={pick} selected={chosen?.key} />
+                )
+              }
+            >
+              {chosen && owner && (
+                <Focus
+                  key={endpoint}
+                  initial={data.preview}
+                  topic={chosen}
+                  group={owner}
+                  groups={groups}
+                  endpoint={endpoint}
+                  selection={s}
+                  phone={phone}
+                  period={period}
+                  timezone={timezone}
+                  mentionsPath={mentionsPath}
+                  editable={data.editable}
+                  onEdit={(target) => {
+                    const dest = groups.find((g) => g.topics.some((t) => t.key === target));
+                    if (dest)
+                      pick(
+                        dest,
+                        dest.topics.find((t) => t.key === target),
+                        true,
+                      );
+                    else write(selectionParams(s), true);
+                    reload((n) => n + 1);
+                  }}
+                />
+              )}
+            </UiExplorer>
+          </>
+        )}
+      </UiRefresh>
     </UiAnalysisLayout>
   );
 }
@@ -299,26 +308,42 @@ function Focus({
   onEdit: (target?: string) => void;
 }) {
   const { t, lang } = useLabels();
-  const [sort, setSort] = useState("recent"),
+  const [sort, setSort] = useState("engagement"),
     [offset, page] = useState(0),
     [action, choose] = useState("");
   const [priorPages, keepPages] = useState<TopicDashboard["mentions"]>([]);
   const evidenceY = useRef<number | null>(null);
   const params = dashboardParams(selection);
+  const identity = topic.key + params;
+  const [prior, rememberIdentity] = useState(identity);
+  if (prior !== identity) {
+    rememberIdentity(identity);
+    keepPages([]);
+    page(0);
+    setSort("engagement");
+    choose("");
+  }
   params.set("sort", sort);
   const href = mentionsPath + "?view=all_conversations&mapTopic=" + topic.key + "&" + params;
-  const bundled = !offset && sort === "recent" && initial?.topic.key === topic.key ? initial : undefined;
-  const { data: fetched, retry } = useRead(
-    bundled ? null : endpoint + "?" + params + "&detail=" + topic.key + "&offset=" + offset,
-    0,
+  const bundled = useMemo(
+    () =>
+      !offset && sort === "engagement" && initial?.topic.key === topic.key
+        ? { ...initial, editable }
+        : undefined,
+    [offset, sort, initial, topic.key, editable],
   );
-  const data = bundled ? { ...bundled, editable } : fetched;
+  const { data, retry, pending } = useRetainedRead<TopicDashboard | NonNullable<typeof bundled>>(
+    endpoint + "?" + params + "&detail=" + topic.key + "&offset=" + offset,
+    endpoint,
+    0,
+    bundled,
+  );
   useLayoutEffect(() => {
-    if (data && evidenceY.current !== null) {
+    if (!pending && data && evidenceY.current !== null) {
       main()?.scrollTo({ top: evidenceY.current, behavior: "instant" });
       evidenceY.current = null;
     }
-  }, [data]);
+  }, [data, pending]);
   const edit = useMfpMutation(endpoint + "/edits");
   const [pendingAction, remember] = useState("");
   const alternatives = useMemo(
@@ -381,76 +406,80 @@ function Focus({
     </UiActionRow>
   );
   if (data === undefined) return <UiDashboardSkeleton detail />;
-  const detail = bundled?.topic ?? fetched?.groups[0]?.topics[0];
-  if (!data || detail?.key !== topic.key) return <UiReadState error retry={retry} />;
+  const detail = data && ("topic" in data ? data.topic : data.groups[0]?.topics[0]);
+  const replacing = pending && detail?.key !== topic.key;
+  if (!data || !detail || (!pending && detail.key !== topic.key)) return <UiReadState error retry={retry} />;
   return (
-    <UiReportDetail
-      topic={detail}
-      group={group}
-      index={groups.indexOf(group)}
-      period={period}
-      phone={phone}
-      selection={selection}
-      actions={actions}
-    >
-      <UiEvidence
-        data={{ ...data, mentions: [...priorPages, ...data.mentions] }}
-        sort={sort}
-        correct={editable && data.editable && !edit.pending ? start : undefined}
-        canMove={alternatives.length > 0}
-        href={href}
-        timezone={timezone}
-        change={(v) => {
-          evidenceY.current = main()?.scrollTop ?? 0;
-          keepPages([]);
-          page(0);
-          setSort(v);
-        }}
-        more={() => {
-          evidenceY.current = main()?.scrollTop ?? 0;
-          keepPages([...priorPages, ...data.mentions]);
-          page(offset + 10);
-        }}
-      />
-      {editable && data?.editable && (
-        <Overlay
-          kind={phone ? "drawer" : "dialog"}
-          open={!!action}
-          title={t(
-            action === "move"
-              ? "moveMention"
-              : action === "remove"
-                ? "removeMention"
-                : action === "merge"
-                  ? "merge"
-                  : restore
-                    ? "restore"
-                    : "outside",
-          )}
-          onOpenChange={(open) => {
-            if (!open && !edit.busy) choose("");
+    <UiRefresh busy={replacing}>
+      <UiReportDetail
+        topic={detail}
+        group={group}
+        index={groups.indexOf(group)}
+        period={period}
+        phone={phone}
+        selection={selection}
+        actions={actions}
+      >
+        <UiEvidence
+          busy={pending && !replacing}
+          data={{ ...data, mentions: pending && offset ? priorPages : [...priorPages, ...data.mentions] }}
+          sort={sort}
+          correct={editable && data.editable && !edit.pending ? start : undefined}
+          canMove={alternatives.length > 0}
+          href={href}
+          timezone={timezone}
+          change={(v) => {
+            evidenceY.current = main()?.scrollTop ?? 0;
+            keepPages([]);
+            page(0);
+            setSort(v);
           }}
-          footer={
-            <Button
-              variant={action === "remove" || (action === "scope" && !restore) ? "danger" : "primary"}
-              disabled={edit.busy || (needsTarget && !destination)}
-              onClick={() => void submit()}
-            >
-              {t(edit.pending ? "retry" : "save")}
-            </Button>
-          }
-        >
-          {excerpt && <p>{excerpt.text}</p>}
-          {needsTarget && edit.pending ? (
-            target
-          ) : needsTarget ? (
-            <Picker label={t("target")} items={labels} value={target} change={setTarget} search />
-          ) : (
-            topic.name[lang]
-          )}
-          {edit.error && <span role="alert">{t("editError")}</span>}
-        </Overlay>
-      )}
-    </UiReportDetail>
+          more={() => {
+            evidenceY.current = main()?.scrollTop ?? 0;
+            keepPages([...priorPages, ...data.mentions]);
+            page(offset + 10);
+          }}
+        />
+        {editable && data?.editable && (
+          <Overlay
+            kind={phone ? "drawer" : "dialog"}
+            open={!!action}
+            title={t(
+              action === "move"
+                ? "moveMention"
+                : action === "remove"
+                  ? "removeMention"
+                  : action === "merge"
+                    ? "merge"
+                    : restore
+                      ? "restore"
+                      : "outside",
+            )}
+            onOpenChange={(open) => {
+              if (!open && !edit.busy) choose("");
+            }}
+            footer={
+              <Button
+                variant={action === "remove" || (action === "scope" && !restore) ? "danger" : "primary"}
+                disabled={edit.busy || (needsTarget && !destination)}
+                onClick={() => void submit()}
+              >
+                {t(edit.pending ? "retry" : "save")}
+              </Button>
+            }
+          >
+            {excerpt && <p>{excerpt.text}</p>}
+            {needsTarget && edit.pending ? (
+              target
+            ) : needsTarget ? (
+              <Picker label={t("target")} items={labels} value={target} change={setTarget} search />
+            ) : (
+              topic.name[lang]
+            )}
+            {edit.error && <span role="alert">{t("editError")}</span>}
+          </Overlay>
+        )}
+      </UiReportDetail>
+    </UiRefresh>
   );
 }

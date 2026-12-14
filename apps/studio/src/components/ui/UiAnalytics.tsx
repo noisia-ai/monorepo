@@ -1,5 +1,6 @@
 "use client";
-import { signalPlatformNameV1 } from "../signal-v2/signal-display-text";
+import { measureMomentum } from "./momentum";
+import { signalDisplayTextV1, signalPlatformNameV1 } from "../signal-v2/signal-display-text";
 
 import { useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -12,7 +13,7 @@ import type {
   Volume,
   DailyVolume,
 } from "@noisia/db/signal-topics-dashboard";
-import {UiScrollArea} from "./UiScrollArea";
+import { UiScrollArea } from "./UiScrollArea";
 import { UiMetric } from "./UiMetric";
 import { UiChart, seriesColor, type Plot } from "./UiChart";
 import { UiSkeleton } from "./UiEmpty";
@@ -22,7 +23,7 @@ import { civil, referencePeriod, type Period } from "./UiPeriod";
 import type { Selection } from "./UiAudienceFilters";
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { Segments } from "./primitives/inputs";
-import { Card, Hint, item, surface } from "./primitives/surfaces";
+import { UiRefresh, UiCardHeader, translatedHelp, Card, Hint, item, surface } from "./primitives/surfaces";
 import { Button } from "./primitives/button";
 import { cn } from "@/lib/utils";
 
@@ -40,12 +41,20 @@ export function useLabels() {
   const pct = new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format;
   const groupName = (g: TopicGroup) =>
     g.name?.[lang] ?? t(g.key === "loop" ? "loop" : g.key === "person" ? "person" : "ungrouped");
-  return { t, locale, lang, number, pct, groupName } as const;
+  return {
+    t,
+    help: (key: string) => translatedHelp(t, "help." + key),
+    locale,
+    lang,
+    number,
+    pct,
+    groupName,
+  } as const;
 }
 export function UiDashboardSkeleton({ detail = false }: { detail?: boolean }) {
   const t = useTranslations("TopicsV4");
   return (
-    <div data-ui-skeleton={detail?"detail":"page"} className={layout}>
+    <div data-ui-skeleton={detail ? "detail" : "page"} className={layout}>
       <div
         className={cn(
           "tw:grid tw:grid-cols-2 tw:gap-3",
@@ -53,7 +62,10 @@ export function UiDashboardSkeleton({ detail = false }: { detail?: boolean }) {
         )}
       >
         {Array.from({ length: detail ? 4 : 5 }, (_, i) => (
-          <Card key={i} className="tw:min-h-(--ui-layout-metric)">
+          <Card
+            key={i}
+            className={cn("tw:min-h-(--ui-layout-metric)", i === 4 && "tw:col-span-2 tw:wide:col-span-1")}
+          >
             <UiSkeleton label={i ? "" : t("loading")} lines={2} />
           </Card>
         ))}
@@ -63,12 +75,12 @@ export function UiDashboardSkeleton({ detail = false }: { detail?: boolean }) {
           ? [""]
           : [
               "tw:wide:col-span-7",
-              "tw:hidden tw:wide:block tw:wide:col-span-5",
-              "tw:wide:col-span-8",
-              "tw:hidden tw:wide:block tw:wide:col-span-4",
+              "tw:wide:col-span-5",
+              "tw:wide:col-span-12",
+              "tw:wide:col-span-12 ui-momentum",
             ]
-        ).map((c) => (
-          <Card key={c} className={cn(c,"tw:min-h-(--ui-layout-sample)")}>
+        ).map((c, i) => (
+          <Card key={i} className={cn(c, "tw:min-h-(--ui-layout-sample)")}>
             <UiSkeleton label="" lines={7} />
           </Card>
         ))}
@@ -140,7 +152,7 @@ const spark = (
 );
 const fraction = (v: number, n: number) => (n ? v / n : 0);
 function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; period: string }) {
-  const { t, number, pct, lang } = useLabels(),
+  const { t, help, number, pct, lang } = useLabels(),
     { current: c, previous: b } = data;
   const topics = groups
     ?.flatMap((g) => g.topics)
@@ -150,6 +162,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
     lead = c.networks[0];
   const count = (k: "mentions" | "interactions") => (
     <UiMetric
+      help={help(k)}
       label={t(k)}
       headline={number(c[k])}
       spark={groups ? spark(t(k), c.daily, k) : undefined}
@@ -162,9 +175,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
       data-summary=""
       className={cn(
         "tw:gap-3 tw:min-w-0 tw:wide:grid",
-        groups
-          ? "tw:grid tw:grid-cols-2 tw:wide:grid-cols-5"
-          : "tw:grid tw:grid-cols-2 tw:wide:grid-cols-4",
+        groups ? "tw:grid tw:grid-cols-2 tw:wide:grid-cols-5" : "tw:grid tw:grid-cols-2 tw:wide:grid-cols-4",
       )}
     >
       {[
@@ -173,6 +184,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
           count("interactions")
         ) : (
           <UiMetric
+            help={help("share")}
             label={t("share")}
             headline={pct(c.share)}
             footer={<Delta a={c.share} b={b?.share} points period={period} />}
@@ -180,6 +192,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
         ),
         groups ? (
           <UiMetric
+            help={help("active")}
             label={t("active")}
             headline={number(topics?.length ?? 0)}
             footer={t("groupCount", { n: groups.filter((g) => g.current.mentions).length })}
@@ -192,6 +205,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
               <UiMetric
                 key="top"
                 compact
+                help={help("largest")}
                 label={t("largest")}
                 headline={top?.name[lang] ?? "—"}
                 footer={top ? t("of", { n: pct(top.current.share) }) : "—"}
@@ -200,6 +214,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
           : []),
         <UiMetric
           key="net"
+          help={help("leading")}
           label={t("leading")}
           headline={
             lead ? (
@@ -230,7 +245,14 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
           }
         />,
       ].map((m, i) => (
-        <Card key={i} className={cn("tw:min-h-(--ui-layout-metric)",groups && "tw:min-w-0 tw:py-3")}>
+        <Card
+          key={i}
+          className={cn(
+            "tw:min-h-(--ui-layout-metric)",
+            groups && "tw:min-w-0 tw:py-3",
+            groups && i === 4 && "tw:col-span-2 tw:wide:col-span-1",
+          )}
+        >
           {m}
         </Card>
       ))}
@@ -263,6 +285,24 @@ function networkRows(volume: Volume, other: string) {
     },
   ];
 }
+function TouchSeries({ plot, volume }: { plot: Extract<Plot, { tracks: unknown }>; volume: Volume }) {
+  const { t, number } = useLabels();
+  const [cursor, scrub] = useState<number | null>(null);
+  const day = cursor === null ? undefined : plot.labels[cursor];
+  return (
+    <>
+      <div className={row}>
+        <strong className="ui-kpi">
+          {number(day ? (volume.daily.find((v) => v.day === day)?.mentions ?? 0) : volume.mentions)}
+        </strong>
+        <span className="ui-secondary">{day && cursor !== null ? plot.ticks?.[cursor] : t("mentions")}</span>
+      </div>
+      <div className="ui-scrub">
+        <UiChart fill label={t("trend")} onCursor={scrub} plot={plot} />
+      </div>
+    </>
+  );
+}
 export function UiSeriesCard({
   data,
   selection,
@@ -277,7 +317,8 @@ export function UiSeriesCard({
   phone: boolean;
 }) {
   const [split, set] = useState(false);
-  const { t, locale, groupName } = useLabels();
+  const { t, help, locale, groupName } = useLabels();
+
   const labels = days(selection.period),
     ref = referencePeriod(selection.period, selection.comparison, selection.custom);
   const nets = networkRows(data.current, t("others"));
@@ -303,10 +344,11 @@ export function UiSeriesCard({
   };
   return (
     <Card
-      className={groups ? "tw:wide:col-span-8" : undefined}
+      help={help("trend")}
+      className={groups ? "tw:wide:col-span-12" : undefined}
       title={t("trend")}
       action={
-        (network || (groups && !phone)) && (
+        (network || groups) && (
           <Segments
             label={t("trend")}
             items={[t("total"), by]}
@@ -316,8 +358,14 @@ export function UiSeriesCard({
         )
       }
     >
-      <UiChart label={t("trend")} plot={plot} networks={network && split ? nets : undefined} />
-      {(!split || !network) && (
+      {phone ? (
+        <TouchSeries plot={plot} volume={data.current} />
+      ) : (
+        <div className="ui-series">
+          <UiChart fill label={t("trend")} plot={plot} />
+        </div>
+      )}
+      {
         <div className="tw:flex tw:gap-x-4 tw:gap-y-2 tw:flex-wrap tw:justify-center tw:text-ui-xs tw:mt-2">
           {tracks.map((track, i) => (
             <span className={row} key={i}>
@@ -332,8 +380,70 @@ export function UiSeriesCard({
             </span>
           ))}
         </div>
-      )}
+      }
     </Card>
+  );
+}
+
+function GroupBars({
+  data,
+  groups,
+  pick,
+  network = false,
+}: {
+  data: TopicDashboard;
+  groups: TopicGroup[];
+  pick: (g: TopicGroup) => void;
+  network?: boolean;
+}) {
+  const { pct, groupName, t } = useLabels();
+  const networks = data.current.networks;
+  const [selected, select] = useState("X");
+  const source = network
+    ? (networks.find((n) => signalPlatformNameV1(n.name) === selected) ?? networks[0])
+    : undefined;
+  return (
+    <div className={layout} data-breakdown={network ? undefined : ""}>
+      {network && (
+        <UiScrollArea axis="x" className={row} role="group" aria-label={t("network")}>
+          {networks.map((n) => (
+            <Button
+              key={n.name}
+              aria-label={signalPlatformNameV1(n.name)}
+              aria-pressed={n === source}
+              variant={n === source ? "primary" : "quiet"}
+              onClick={() => select(signalPlatformNameV1(n.name))}
+            >
+              <SignalSourceIcon platform={n.name} />
+            </Button>
+          ))}
+        </UiScrollArea>
+      )}
+      {groups.map((g, i) => {
+        const share = source
+          ? fraction(g.current.networks.find((n) => n.name === source.name)?.value ?? 0, source.value)
+          : g.current.share;
+        return (
+          <button
+            type="button"
+            key={g.key}
+            className={cn(item, "tw:grid tw:p-0 tw:gap-1 tw:w-full tw:text-foreground")}
+            onClick={() => pick(g)}
+          >
+            <span>{groupName(g)}</span>
+            <span className={row}>
+              <span className="tw:rounded-full tw:bg-secondary tw:h-2 tw:flex-1">
+                <span
+                  className="tw:block tw:h-full tw:rounded-full"
+                  style={{ width: Math.min(100, share * 100) + "%", backgroundColor: seriesColor(i) }}
+                />
+              </span>
+              <span className="tw:text-ui-xs tw:tabular-nums tw:min-w-12 tw:text-right">{pct(share)}</span>
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -350,22 +460,23 @@ export function UiOverview({
   phone: boolean;
   pick: (g: TopicGroup, t?: TopicRow) => void;
 }) {
-  const { t, groupName, pct, number, lang } = useLabels();
+  const { t, help, groupName, pct, number, lang } = useLabels();
   const groups = data.groups.filter((g) => !excluded(g) && g.current.mentions);
   const networks = data.current.networks.slice(0, 5);
   const points = groups.flatMap((g, i) =>
-    g.topics
-      .filter((v) => v.current.mentions)
-      .map((v) => ({
-        group: g,
-        topic: v,
-        name: v.name[lang],
-        value: v.current.mentions,
-        interactions: v.current.interactions,
-        share: v.current.share,
-        color: seriesColor(i),
-      })),
+    g.topics.map((v) => ({
+      current: v.current,
+      previous: v.previous,
+      group: g,
+      topic: v,
+      name: v.name[lang],
+      value: v.current.mentions,
+      interactions: v.current.interactions,
+      share: v.current.share,
+      color: seriesColor(i),
+    })),
   );
+  const measured = measureMomentum(data, points);
   const cells = groups.flatMap((g, y) =>
     networks.map((net, x): [number, number, number] => [
       x,
@@ -378,38 +489,48 @@ export function UiOverview({
       <div className={layout}>
         <Metrics data={data} groups={groups} period={period} />
         <div className="tw:grid tw:gap-4 tw:min-w-0 tw:wide:grid-cols-12">
-          <Card title={t("split")} className="tw:wide:col-span-7">
-            <div className="tw:sr-only tw:focus-within:not-sr-only">
-              {groups.map((g) => (
-                <button key={g.key} type="button" className={item} onClick={() => pick(g)}>
-                  {groupName(g)} {pct(g.current.share)} · {number(g.current.mentions)}
-                </button>
-              ))}
-            </div>
-            <div
-              data-breakdown=""
-              style={{ height: `max(11rem,calc(${groups.length} * var(--ui-layout-row)))` }}
-            >
-              <UiChart
-                fill
-                label={t("split")}
-                plot={{
-                  kind: "bars",
-                  compact: phone,
-                  rows: groups.map((g) => ({
-                    name: groupName(g),
-                    value: g.current.mentions,
-                    extra: pct(g.current.share) + "  ·  " + number(g.current.mentions),
-                  })),
-                }}
-                onPick={(_, i) => {
-                  if (groups[i]) pick(groups[i]);
-                }}
-              />
-            </div>
+          <Card help={help("split")} title={t("split")} className="tw:wide:col-span-7">
+            {phone ? (
+              <GroupBars data={data} groups={groups} pick={pick} />
+            ) : (
+              <>
+                <div className="tw:sr-only tw:focus-within:not-sr-only">
+                  {groups.map((g) => (
+                    <button key={g.key} type="button" className={item} onClick={() => pick(g)}>
+                      {groupName(g)} {pct(g.current.share)} · {number(g.current.mentions)}
+                    </button>
+                  ))}
+                </div>
+                <div
+                  data-breakdown=""
+                  style={{ height: `max(11rem,calc(${groups.length} * var(--ui-layout-row)))` }}
+                >
+                  <UiChart
+                    fill
+                    label={t("split")}
+                    plot={{
+                      kind: "bars",
+                      compact: phone,
+                      rows: groups.map((g) => ({
+                        name: groupName(g),
+                        value: g.current.mentions,
+                        extra: pct(g.current.share) + "  ·  " + number(g.current.mentions),
+                      })),
+                    }}
+                    onPick={(_, i) => {
+                      if (groups[i]) pick(groups[i]);
+                    }}
+                  />
+                </div>
+              </>
+            )}
           </Card>
-          {!phone && (
-            <Card title={t("matrix")} className="tw:wide:col-span-5">
+          {phone ? (
+            <Card title={t("matrix")} help={help("matrix")}>
+              <GroupBars network data={data} groups={groups} pick={pick} />
+            </Card>
+          ) : (
+            <Card help={help("matrix")} title={t("matrix")} className="tw:wide:col-span-5">
               <div
                 className="tw:grid tw:gap-1 tw:items-center"
                 style={{
@@ -457,18 +578,31 @@ export function UiOverview({
             </Card>
           )}
           <UiSeriesCard data={data} selection={selection} groups={groups} phone={phone} />
-          {!phone && (
-            <Card title={t("bubble")} className="tw:wide:col-span-4">
+          <Card title={t("bubble")} help={help("bubble")} className="tw:wide:col-span-12">
+            {measured.available ? (
               <UiChart
                 label={t("bubble")}
-                plot={{ kind: "bubbles", points, x: t("mentions"), y: t("interactions") }}
-                onPick={(_, i) => {
-                  const p = points[i];
-                  if (p) pick(p.group, p.topic);
+                plot={{
+                  kind: "momentum",
+                  points: measured.points,
+                  x: t("x"),
+                  y: t("y"),
+                  quadrants: [t("q1"), t("q2"), t("q3"), t("q4")],
                 }}
+                onPick={
+                  phone
+                    ? undefined
+                    : (_, i) => {
+                        const p = points[measured.points[i]!.index];
+                        if (p) pick(p.group, p.topic);
+                      }
+                }
               />
-            </Card>
-          )}
+            ) : (
+              <p className="ui-secondary">{t("unavailable")}</p>
+            )}
+            {data.previous && <span className="ui-secondary">{t("small", { n: measured.small })}</span>}
+          </Card>
         </div>
       </div>
     </UiPeriodChange>
@@ -488,7 +622,7 @@ export function UiDirectory({
   pick: (g: TopicGroup, v?: TopicRow) => void;
   groupOnly?: boolean;
 }) {
-  const { t, groupName, pct, number, lang } = useLabels();
+  const { t, help, groupName, pct, number, lang } = useLabels();
   const [collapsed, set] = useState<Record<string, boolean>>({});
   const [prior, last] = useState(selected);
   if (prior !== selected) {
@@ -497,102 +631,106 @@ export function UiDirectory({
     if (active) set({ ...collapsed, [active.key]: false });
   }
   return (
-    <UiScrollArea axis={phone?"none":"y"}
-      data-directory=""
-      className={cn(
-        layout,
-        "tw:gap-3",
-        !phone && "tw:sticky tw:top-0 tw:max-h-[85dvh] tw:pr-1 tw:pb-1",
-      )}
-    >
+    <div className={phone ? layout : "ui-directory"}>
       {!phone && (
-        <div className="tw:sticky tw:top-0 tw:z-10 tw:py-2 tw:bg-secondary">
-          <h2 className={heading}>{t("explore")}</h2>
-        </div>
+        <>
+          <UiCardHeader title={t("explore")} help={help("explore")} />
+          <div className="ui-counters ui-secondary">
+            <span />
+            {["mentions", "interactions", "change"].map((k) => (
+              <span key={k}>{t(k)}</span>
+            ))}
+          </div>
+        </>
       )}
-      {groups.map((g, i) => {
-        const quiet = excluded(g),
-          closed = collapsed[g.key] ?? quiet;
-        const color = quiet ? "var(--ui-color-faint)" : seriesColor(i);
-        return (
-          <section
-            key={g.key}
-            data-group={g.key}
-            className={cn(surface, "tw:overflow-hidden tw:scroll-mt-14")}
-          >
-            {!groupOnly && (
-              <button
-                type="button"
-                aria-expanded={phone ? undefined : !closed}
-                className={cn(item, "tw:w-full tw:py-3 tw:gap-3")}
-                onClick={() => (phone ? pick(g) : set({ ...collapsed, [g.key]: !closed }))}
-              >
-                <span className="tw:rounded-full tw:shrink-0 tw:size-2.5" style={{ background: color }} />
-                <span className="tw:flex-1 tw:min-w-0 tw:grid tw:gap-1">
-                  <strong
-                    className={cn("tw:font-bold tw:leading-snug", quiet && "tw:text-muted-foreground")}
-                  >
-                    {groupName(g)}
-                  </strong>
-                  <span className={muted}>
-                    {pct(g.current.share)} · {t("topicCount", { n: g.topics.length })}
-                  </span>
-                  {quiet && <span className={muted}>{t(g.key === "loop" ? "loopHelp" : "personHelp")}</span>}
-                </span>
-                {!quiet && (
-                  <span className="tw:w-16 tw:shrink-0">
-                    {spark(groupName(g), g.current.daily, "mentions", color)}
-                  </span>
-                )}
-                {phone ? (
-                  <CaretRight />
-                ) : (
-                  <CaretDown
-                    className={cn(
-                      "tw:transition-transform tw:motion-reduce:transition-none",
-                      closed && "tw:-rotate-90",
-                    )}
-                  />
-                )}
-              </button>
-            )}
-            {(groupOnly || (!phone && !closed)) &&
-              g.topics.map((topic) => (
+      <UiScrollArea
+        axis={phone ? "none" : "y"}
+        data-directory=""
+        className={cn(layout, "tw:auto-rows-max tw:gap-3 tw:pb-1")}
+      >
+        {groups.map((g, i) => {
+          const quiet = excluded(g),
+            closed = collapsed[g.key] ?? quiet;
+          const color = quiet ? "var(--ui-color-faint)" : seriesColor(i);
+          return (
+            <section
+              key={g.key}
+              data-group={g.key}
+              className={cn(surface, "tw:overflow-hidden tw:scroll-mt-14")}
+            >
+              {!groupOnly && (
                 <button
-                  key={topic.key}
                   type="button"
-                  aria-pressed={selected === topic.key}
-                  data-topic={topic.key}
-                  className={cn(
-                    item,
-                    "tw:grid tw:w-full tw:wide:h-(--ui-layout-row) tw:grid-cols-[minmax(0,1fr)_auto_auto_auto] tw:px-3 tw:rounded-none tw:tabular-nums tw:text-ui-xs tw:gap-2 tw:aria-pressed:bg-secondary tw:text-foreground tw:aria-pressed:font-semibold",
-                    phone && "tw:py-4 tw:text-ui-sm",
-                  )}
-                  style={{
-                    minHeight: "var(--ui-layout-row)",
-                  }}
-                  onClick={() => pick(g, topic)}
+                  aria-expanded={phone ? undefined : !closed}
+                  className={cn(item, "tw:w-full tw:py-3 tw:gap-3")}
+                  onClick={() => (phone ? pick(g) : set({ ...collapsed, [g.key]: !closed }))}
                 >
-                  <span className="tw:line-clamp-2 tw:leading-tight">{topic.name[lang]}</span>
-                  <span className="tw:min-w-12 tw:text-right">{number(topic.current.mentions)}</span>
-                  <span className="tw:min-w-12 tw:text-right tw:text-muted-foreground">
-                    {pct(topic.current.share)}
+                  <span className="tw:rounded-full tw:shrink-0 tw:size-2.5" style={{ background: color }} />
+                  <span className="tw:flex-1 tw:min-w-0 tw:grid tw:gap-1">
+                    <strong
+                      className={cn("tw:font-bold tw:leading-snug", quiet && "tw:text-muted-foreground")}
+                    >
+                      {groupName(g)}
+                    </strong>
+                    <span className={muted}>
+                      {pct(g.current.share)} · {t("topicCount", { n: g.topics.length })}
+                    </span>
+                    {quiet && (
+                      <span className={muted}>{t(g.key === "loop" ? "loopHelp" : "personHelp")}</span>
+                    )}
                   </span>
-                  <span className="tw:min-w-14 tw:text-right">
-                    <Delta a={topic.current.mentions} b={topic.previous?.mentions} />
-                  </span>
+                  {!quiet && (
+                    <span className="tw:w-16 tw:shrink-0">
+                      {spark(groupName(g), g.current.daily, "mentions", color)}
+                    </span>
+                  )}
+                  {phone ? (
+                    <CaretRight />
+                  ) : (
+                    <CaretDown
+                      className={cn(
+                        "tw:transition-transform tw:motion-reduce:transition-none",
+                        closed && "tw:-rotate-90",
+                      )}
+                    />
+                  )}
                 </button>
-              ))}
-          </section>
-        );
-      })}
-    </UiScrollArea>
+              )}
+              {(groupOnly || (!phone && !closed)) &&
+                g.topics.map((topic) => (
+                  <button
+                    key={topic.key}
+                    type="button"
+                    aria-pressed={selected === topic.key}
+                    data-topic={topic.key}
+                    className={cn(item, phone ? "ui-counter-card" : "ui-counters")}
+                    onClick={() => pick(g, topic)}
+                  >
+                    <span>{topic.name[lang]}</span>
+                    <span>
+                      {number(topic.current.mentions)}
+                      {phone && " " + t("mentions").toLocaleLowerCase()}
+                    </span>
+                    <span>
+                      {number(topic.current.interactions)}
+                      {phone && " " + t("interactions").toLocaleLowerCase()}
+                    </span>
+                    <span>
+                      {phone && t("change") + " "}
+                      <Delta a={topic.current.mentions} b={topic.previous?.mentions} />
+                    </span>
+                  </button>
+                ))}
+            </section>
+          );
+        })}
+      </UiScrollArea>
+    </div>
   );
 }
 export function UiReportDetail({
   group,
   topic,
-  index,
   selection,
   period,
   phone,
@@ -608,7 +746,7 @@ export function UiReportDetail({
   actions?: ReactNode;
   children?: ReactNode;
 }) {
-  const { t, lang, groupName, pct } = useLabels();
+  const { t, help, lang, groupName, pct } = useLabels();
   const data = topic ?? group,
     nets = networkRows(data.current, t("others")).map((n) => ({
       ...n,
@@ -616,34 +754,19 @@ export function UiReportDetail({
     }));
   return (
     <div className={layout} data-detail="">
-      <Card>
-        <div className="tw:flex tw:gap-3 tw:justify-between tw:items-start tw:flex-wrap">
-          <div className="tw:grid tw:gap-3 tw:flex-1 tw:min-w-0">
-            {topic && (
-              <span
-                className={cn(
-                  row,
-                  "tw:rounded-full tw:bg-secondary tw:py-1 tw:px-3 tw:w-fit tw:text-ui-xs tw:font-normal",
-                )}
-              >
-                <span className="tw:rounded-full tw:size-2" style={{ background: seriesColor(index) }} />
-                {groupName(group)}
-              </span>
-            )}
-            <h2 className={heading}>{topic ? topic.name[lang] : groupName(group)}</h2>
-          </div>
-          {!phone && actions}
-        </div>
-        {topic && (
-          <p className="ui-secondary tw:mb-0 tw:mt-2">
-            {topic.description[lang]}
-          </p>
-        )}
-      </Card>
+      {(!phone || topic) && (
+        <Card
+          title={phone ? undefined : topic ? topic.name[lang] : groupName(group)}
+          action={!phone ? actions : undefined}
+          subtitle={!phone && topic ? groupName(group) : undefined}
+        >
+          {topic && <p className="ui-secondary tw:m-0">{topic.description[lang]}</p>}
+        </Card>
+      )}
       <Metrics data={data} period={period} />
       <UiSeriesCard data={data} selection={selection} network={!!topic} phone={phone} />
       {topic && (
-        <Card title={t("networks")}>
+        <Card title={t("networks")} help={help("networks")}>
           <div className={layout}>
             <UiChart label={t("networks")} plot={{ kind: "stacked", rows: nets }} networks={nets} />
           </div>
@@ -671,6 +794,7 @@ export function UiEvidence({
   more,
   correct,
   canMove,
+  busy = false,
   timezone,
 }: {
   data: Pick<TopicDashboard, "mentions" | "editable" | "more">;
@@ -680,9 +804,10 @@ export function UiEvidence({
   more: () => void;
   correct?: (operation: "move" | "remove", mention: TopicDashboard["mentions"][number]) => void;
   canMove?: boolean;
+  busy?: boolean;
   timezone: string;
 }) {
-  const { t, number, locale } = useLabels();
+  const { t, help, number, locale } = useLabels();
   const fmt = new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",
@@ -690,69 +815,132 @@ export function UiEvidence({
     timeZone: timezone,
   });
   return (
-    <Card title={t("mentions")}>
-      <div className={layout}>
+    <Card
+      title={t("mentions")}
+      help={help("quotes")}
+      action={
         <Segments
           label={t("mentions")}
           value={sort === "recent" ? t("recent") : t("popular")}
           items={[t("recent"), t("popular")]}
           change={(s) => change(s === t("recent") ? "recent" : "engagement")}
         />
-        {!data.mentions.length && <span className={muted}>{t("noQuotes")}</span>}
-        {data.mentions.map((m, i) => {
-          const content = (
-            <>
-              <span className={cn(row, muted, "tw:flex-wrap")}>
-                <SignalSourceIcon platform={m.platform} />
-                <strong>{m.author || m.platform}</strong> · {fmt.format(new Date(m.published))}
-                <span className="tw:ml-auto">
-                  {number(m.interactions)} {t("interactions").toLowerCase()}
-                </span>
-                {m.url && <ArrowUpRight aria-label={t("source")} />}
-              </span>
-              <span className="tw:line-clamp-3 tw:leading-relaxed tw:break-words">{m.text}</span>
-            </>
-          );
-          const classes =
-            "tw:grid tw:gap-2 tw:min-w-0 tw:text-foreground tw:no-underline tw:py-2 tw:border-x-0 tw:border-b-0 tw:border-t tw:border-solid tw:border-border";
-          return (
-            <div key={m.editKey ?? i} className={classes}>
-              {m.url ? (
-                <a
-                  className="tw:grid tw:gap-2 tw:min-w-0 tw:text-foreground tw:no-underline"
-                  target="_blank"
-                  rel="noreferrer noopener"
-                  href={m.url}
-                >
-                  {content}
-                </a>
-              ) : (
-                content
-              )}
-              {data.editable && correct && m.editKey && (
-                <div className={cn(row, "tw:flex-wrap")}>
-                  {canMove && (
-                    <Button variant="quiet" onClick={() => correct("move", m)}>
-                      {t("moveMention")}
-                    </Button>
+      }
+    >
+      <UiRefresh busy={busy}>
+        <div className={layout}>
+          {!data.mentions.length && <span className={muted}>{t("noQuotes")}</span>}
+          {data.mentions.map((m, i) => {
+            const content = (
+              <>
+                <span className={cn(row, muted, "tw:flex-wrap")}>
+                  <SignalSourceIcon platform={m.platform} />
+                  <strong>{m.author || m.platform}</strong> · {fmt.format(new Date(m.published))}
+                  {(m.interactions > 0 || !!m.views) && (
+                    <span className="tw:ml-auto">
+                      {m.interactions > 0
+                        ? number(m.interactions) + " " + t("interactions").toLowerCase()
+                        : t("views", { n: m.views! })}
+                    </span>
                   )}
-                  <Button variant="quiet" onClick={() => correct("remove", m)}>
-                    {t("removeMention")}
-                  </Button>
-                </div>
-              )}
-            </div>
-          );
-        })}
-        <div className={cn(row, "tw:flex-wrap")}>
-          {data.more && <Button onClick={more}>{t("moreQuotes")}</Button>}
-          <UiLinkButton href={href}>{t("allMentions")}</UiLinkButton>
+                  {m.url && <ArrowUpRight aria-label={t("source")} />}
+                </span>
+              </>
+            );
+            const classes =
+              "tw:grid tw:gap-2 tw:min-w-0 tw:text-foreground tw:no-underline tw:py-2 tw:border-x-0 tw:border-b-0 tw:border-t tw:border-solid tw:border-border";
+            return (
+              <div key={m.editKey ?? i} className={classes}>
+                {m.url ? (
+                  <a
+                    className="tw:grid tw:gap-2 tw:min-w-0 tw:text-foreground tw:no-underline"
+                    target="_blank"
+                    rel="noreferrer noopener"
+                    href={m.url}
+                  >
+                    {content}
+                  </a>
+                ) : (
+                  content
+                )}
+                <span className="tw:break-words">
+                  {signalDisplayTextV1(m.text)
+                    .split(/(https?:\/\/[^\s<>"']+)/giu)
+                    .map((part, i) => {
+                      if (i % 2 === 0) return part;
+                      try {
+                        const url = new URL(part);
+                        if (url.username || url.password) return part;
+                        return (
+                          <a
+                            key={i}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                            className="tw:text-foreground tw:underline"
+                            href={url.href}
+                          >
+                            {url.hostname}
+                          </a>
+                        );
+                      } catch {
+                        return part;
+                      }
+                    })}
+                </span>
+                {data.editable && correct && m.editKey && (
+                  <div className={cn(row, "tw:flex-wrap")}>
+                    {canMove && (
+                      <Button className="ui-tertiary" variant="quiet" onClick={() => correct("move", m)}>
+                        {t("moveMention")}
+                      </Button>
+                    )}
+                    <Button className="ui-tertiary" variant="quiet" onClick={() => correct("remove", m)}>
+                      {t("removeMention")}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          <div className={cn(row, "tw:flex-wrap")}>
+            {data.more && <Button onClick={more}>{t("moreQuotes")}</Button>}
+            <UiLinkButton href={href}>{t("allMentions")}</UiLinkButton>
+          </div>
         </div>
-      </div>
+      </UiRefresh>
     </Card>
   );
 }
 
+export function UiBreadcrumbs({
+  home,
+  group,
+  reset,
+  up,
+  detail,
+}: {
+  home: string;
+  group: string;
+  reset: () => void;
+  up: () => void;
+  detail: boolean;
+}) {
+  return (
+    <nav className={cn(row,"ui-secondary tw:overflow-hidden")}>
+      <Button className="ui-tertiary" variant="quiet" onClick={detail ? reset : up}>
+        {home}
+      </Button>
+      <CaretRight />
+      {detail ? (
+        <Button className="ui-tertiary tw:min-w-0 tw:overflow-hidden" variant="quiet" onClick={up}>
+          <span className="tw:truncate">{group}</span>
+        </Button>
+      ) : (
+        <span className="tw:truncate">{group}</span>
+      )}
+    </nav>
+  );
+}
 export function UiAnalysisLayout({
   title,
   subtitle,
@@ -760,6 +948,7 @@ export function UiAnalysisLayout({
   phone,
   back,
   screen,
+  crumbs,
   backward,
   compact,
   children,
@@ -770,6 +959,7 @@ export function UiAnalysisLayout({
   phone: boolean;
   back?: () => void;
   screen: string;
+  crumbs?: ReactNode;
   backward: boolean;
   compact: boolean;
   children: ReactNode;
@@ -797,9 +987,7 @@ export function UiAnalysisLayout({
             </button>
           )}
           {back ? (
-            <strong className={cn("tw:truncate tw:font-bold", !compact && "tw:invisible")}>
-              {title}
-            </strong>
+            <strong className={cn("tw:truncate tw:font-bold", !compact && "tw:invisible")}>{title}</strong>
           ) : (
             <h1
               className={cn(
@@ -815,13 +1003,15 @@ export function UiAnalysisLayout({
       )}
       <UiStackScreen screen={screen} backward={backward} back={back}>
         <div className={layout}>
+          {back && (
+            <header className="tw:min-w-0">
+              <h1 className="ui-title">{title}</h1>
+              {crumbs}
+            </header>
+          )}
           {!back && (
             <header className={cn(layout, "tw:gap-1")}>
-              {!phone && (
-                <h1 className="ui-title">
-                  {title}
-                </h1>
-              )}
+              {!phone && <h1 className="ui-title">{title}</h1>}
               <span className="tw:text-muted-foreground tw:leading-normal">{subtitle}</span>
             </header>
           )}

@@ -285,7 +285,7 @@ for (const width of [1440, 390])
       return route.abort();
     });
     await page.goto(origin + "/brands/demo/knowledge/topics");
-    await page.locator("[data-breakdown] canvas").first().waitFor();
+    await page.locator("[data-plot=momentum] canvas").first().waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(600);
     const shot = (name) => page.screenshot({ path: join(output, "shell-" + width + "-" + name + ".png") });
@@ -319,6 +319,37 @@ for (const width of [1440, 390])
         await shot(label);
         await close();
       }
+    const help = page.locator("[data-summary] [data-help]").first();
+    if (touch) await click(help);
+    else await help.hover();
+    await checkLayer(page, layer);
+    await shot("help");
+    await close();
+    await page.evaluate(() => {
+      window.studioCheck.watch = true;
+      window.view = "slow";
+    });
+    if (touch) await click(filters.first());
+    await click(page.getByRole("button", { name: /^Periodo/ }).first());
+    await checkLayer(page, layer);
+    await click(page.getByText("Últimos 7 días", { exact: true }).last());
+    await click(page.getByRole("button", { name: "Aplicar", exact: true }).last());
+    if (touch) await click(page.getByRole("button", { name: "Aplicar", exact: true }).last());
+    const progress = page.locator('.ui-refresh[aria-busy="true"]').first();
+    await progress.waitFor();
+    await shot("retained");
+    await page.evaluate(() => {
+      window.view = "ok";
+    });
+    await progress.waitFor({ state: "hidden" });
+    await checkStudio(page);
+    assert.equal(
+      await page
+        .locator("[data-directory] [data-group]")
+        .evaluateAll((nodes) => nodes.some((el) => el.scrollHeight > el.clientHeight + 1)),
+      false,
+      "a collapsed grid clipped a topic",
+    );
     const actions = page.getByRole("button", { name: "Más acciones", exact: true }).first();
     if (touch) {
       await click(page.locator("[data-group] button").first());
@@ -327,6 +358,13 @@ for (const width of [1440, 390])
     await click(actions);
     await checkLayer(page, layer);
     await close();
+    const quotes = page.locator("[data-detail]");
+    await quotes.getByText("30 vistas").first().waitFor();
+    assert.equal(await quotes.getByText(/0 interacciones|&quot;/).count(), 0);
+    assert.equal(await quotes.getByRole("link", { name: "example.invalid" }).count(), 1);
+    await click(quotes.getByRole("tab", { name: "Más recientes" }));
+    await page.waitForFunction(() => window.calls.at(-1).includes("sort=recent"));
+    await checkStudio(page);
     await shot("detail");
     assert.deepEqual(errors, []);
     console.log("STUDIO_CLS", width, await page.evaluate(() => window.studioCheck.cls));

@@ -29,7 +29,7 @@
     "total": "Total",
     "byGroup": "Por grupo",
     "byNetwork": "Por red",
-    "bubble": "Tópicos: volumen e interacción",
+    "bubble": "Mapa de momentum",
     "explore": "Explorar tópicos",
     "loop": "Fuera de la categoría",
     "loopHelp": "Tópicos ajenos a la categoría.",
@@ -67,7 +67,85 @@
     "group": "Grupo",
     "editError": "No se pudo guardar el cambio.",
     "moveMention": "Mover mención",
-    "removeMention": "Quitar del tópico"
+    "removeMention": "Quitar del tópico",
+    "small": "Muy chicos para medir: {n}",
+    "unavailable": "Elige una comparación con suficientes menciones e interacciones para medir el momentum.",
+    "x": "Crecimiento frente a la conversación",
+    "y": "Resonancia frente a la mediana",
+    "q1": "Base estable",
+    "q2": "Despegando",
+    "q3": "Perdiendo fuerza",
+    "q4": "Crece sin eco",
+    "views": "{n, plural, one {# vista} other {# vistas}}",
+    "home": "Tópicos",
+    "topic": "Tópico",
+    "help": {
+      "mentions": {
+        "title": "Menciones",
+        "body": "Publicaciones y respuestas recolectadas en el periodo.",
+        "reading": "Cada mención cuenta una vez en esta selección. El cambio es la diferencia dividida entre el valor anterior."
+      },
+      "interactions": {
+        "title": "Interacciones",
+        "body": "Cuánta respuesta generó la conversación.",
+        "reading": "Usamos el total reportado o sumamos likes, comentarios, compartidos y otras reacciones disponibles. Las vistas van aparte."
+      },
+      "active": {
+        "title": "Tópicos activos",
+        "body": "Tópicos presentes en el periodo.",
+        "reading": "Se cuentan los tópicos con al menos una mención dentro de los grupos mostrados."
+      },
+      "largest": {
+        "title": "Tópico más grande",
+        "body": "El tópico con más menciones.",
+        "reading": "Su porcentaje divide sus menciones entre todas las del periodo."
+      },
+      "leading": {
+        "title": "Red principal",
+        "body": "La red con más menciones.",
+        "reading": "Su porcentaje divide las menciones de la red entre todas las de esta selección."
+      },
+      "share": {
+        "title": "% de la conversación",
+        "body": "Cuánto representa esta selección en la conversación.",
+        "reading": "Menciones de la selección entre el total del periodo. El cambio se expresa en puntos porcentuales."
+      },
+      "split": {
+        "title": "Cómo se reparte la conversación",
+        "body": "Peso de cada grupo en la conversación.",
+        "reading": "Cada grupo cuenta una mención una vez. Una mención puede pertenecer a varios grupos."
+      },
+      "matrix": {
+        "title": "Grupos por red",
+        "body": "Qué grupos destacan en cada red.",
+        "reading": "Cada porcentaje divide las menciones del grupo en la red entre todas las de esa red."
+      },
+      "trend": {
+        "title": "Tendencia",
+        "body": "Cómo cambia la conversación día a día.",
+        "reading": "Se suman menciones por día. La comparación alinea los días desde el inicio de cada periodo."
+      },
+      "bubble": {
+        "title": "Mapa de momentum",
+        "body": "Los círculos más grandes tienen más menciones. A la derecha están los tópicos que crecen más que la conversación.",
+        "reading": "Se dividen los factores de crecimiento. La resonancia compara interacciones por mención con la mediana de los tópicos con al menos 20 menciones en ambos periodos. La respuesta nula queda en el borde inferior."
+      },
+      "networks": {
+        "title": "Menciones por red",
+        "body": "Dónde se habla del tópico.",
+        "reading": "Menciones de cada red entre todas las del tópico."
+      },
+      "quotes": {
+        "title": "Menciones",
+        "body": "Menciones que puedes abrir en su fuente.",
+        "reading": "Se ordenan por interacciones o fecha. Cuando no hay interacciones se muestran las vistas disponibles."
+      },
+      "explore": {
+        "title": "Explorar tópicos",
+        "body": "Compara los tópicos de cada grupo.",
+        "reading": "El cambio compara las menciones con el periodo anterior. El guion indica que no hay una comparación válida."
+      }
+    }
   },
   "Controls": {
     "metricHelp": "Acerca de {title}",
