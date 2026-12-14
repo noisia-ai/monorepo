@@ -443,6 +443,14 @@
   overflow-wrap: anywhere;
 }
 
+.ui-property__value > .ui-button {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
 .ui-property__value--empty {
   color: var(--ui-color-faint);
 }

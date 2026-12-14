@@ -338,3 +338,7 @@ La ficha de cliente usa UiPage junto con la misma AppBrandList que Marcas. La le
 Para directorios con varias vistas, combinar `UiTabs` con `UiList` o `UiProperties`. Los estados usan `UiTag` y los recuentos consecutivos llevan un separador localizable. La edición individual usa `Overlay` en modo `sheet` para mantener ancho de lectura en escritorio y aprovechar el ancho disponible en el teléfono.
 
 `UiSelectField` con `hideLabel` conserva su nombre accesible cuando la función del campo ya se identifica en la propiedad. Una acción de servidor que actualiza la cookie de idioma y revalida el layout no debe recargar el documento. Conservar la selección anterior si falla.
+
+### Conversaciones y fichas largas
+
+En UiSplit, el panel de apoyo usa UiScrollArea. Las acciones de UiProperty pueden envolver el texto y respetan el ancho disponible de su valor. Comprobar el borde de cada acción respecto de su columna incluso cuando el ancho del documento coincide con el del dispositivo.

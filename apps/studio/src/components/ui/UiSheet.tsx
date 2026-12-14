@@ -1,3 +1,4 @@
+import { UiScrollArea } from "./UiScrollArea";
 import {UiCardHeader} from "./primitives/surfaces";
 import type { ReactNode } from "react";
 
@@ -59,7 +60,7 @@ export function UiFormGridWide({ children }: { children: ReactNode }) {
 export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: "main" | "aside"; main: ReactNode; aside: ReactNode; tabs?: ReactNode; mainId?: string; asideId?: string }) {
   return <div className={`ui-split ui-split--${shown}`}>
     <div className="ui-split__main" id={mainId}>{main}</div>
-    <div className="ui-split__aside" id={asideId}>{aside}</div>
+    <UiScrollArea className="ui-split__aside" id={asideId}>{aside}</UiScrollArea>
     {tabs}
   </div>;
 }

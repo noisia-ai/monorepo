@@ -93,3 +93,7 @@ El panel inferior a todo el ancho de escritorio obligaba a recorrer con la mirad
 ### Configuración general
 
 La acción de preferencia existente actualiza la cookie y revalida la raíz. Conservar ese único mecanismo y mantener el selector ocupado durante el envío. Se verificaron el envío de cada idioma, el fallo de la acción y el acceso administrativo al equipo.
+
+### Alta
+
+Mantener el flujo conversacional, incluida su recuperación, sin cambios. En el primer recorrido a 390 px se perdía el final de las conversaciones largas aunque la página no desbordaba. Corregido en el sistema con una guardia por columna. A 1440 el panel lateral usa el indicador de desplazamiento compartido. Cuatro recorridos completos con respuestas simuladas.

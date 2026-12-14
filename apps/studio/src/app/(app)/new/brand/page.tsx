@@ -1,10 +1,9 @@
-import Link from "next/link";
-import { ArrowLeft, Buildings } from "@phosphor-icons/react/dist/ssr";
+import { UiPage } from "@/components/ui/primitives/surfaces";
+import { UiLinkButton } from "@/components/ui/UiButton";
 import { BrandOnboardingError, listOpenBrandOnboardingConversationsV1 } from "@noisia/db";
 import { getTranslations } from "next-intl/server";
 
 import StudioNewBrandPage from "@/app/studio/brands/new/page";
-import { AdminWorkspaceHeader } from "@/components/admin/AdminWorkspacePrimitives";
 import { OnboardingConversation } from "@/components/onboarding/OnboardingConversation";
 import { OnboardingEntry } from "@/components/onboarding/OnboardingEntry";
 import { requireTeamUser } from "@/lib/auth/app-guards";
@@ -27,7 +26,11 @@ const CLASSIC = `${APP_NEW_BRAND_PATH}?classic=1`;
  * page offers to start one or to go back to one left open. The creation form is still there at `?classic=1`.
  * Switched off, this page is the creation form, as before.
  */
-export default async function NewBrandPage({ searchParams }: { searchParams: Promise<{ c?: string; classic?: string }> }) {
+export default async function NewBrandPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ c?: string; classic?: string }>;
+}) {
   const session = await requireTeamUser(APP_NEW_BRAND_PATH);
   const query = await searchParams;
   if (!isConversationalOnboardingEnabled() || query.classic === "1") return StudioNewBrandPage();
@@ -41,21 +44,18 @@ export default async function NewBrandPage({ searchParams }: { searchParams: Pro
     : null;
 
   return (
-    <div className="admin-workspace-page admin-workspace-page--form">
-      <AdminWorkspaceHeader
-        actions={<Link className="admin-button" href="/brands" prefetch={false}><ArrowLeft aria-hidden size={14} />{tBrandOs("new.back")}</Link>}
-        // The conversation says what this page is for in its first line: the header is the title and the way back.
-        eyebrow={null}
-        icon={<Buildings aria-hidden size={21} weight="fill" />}
-        subtitle={null}
-        title={tBrandOs("new.title")}
-      />
-      {opened
-        ? <OnboardingConversation key={opened.conversation.id} classicHref={CLASSIC}
+    <UiPage
+      title={tBrandOs("new.title")}
+      actions={<UiLinkButton href="/brands">{tBrandOs("new.back")}</UiLinkButton>}
+    >
+      {opened ? (
+        <OnboardingConversation key={opened.conversation.id} classicHref={CLASSIC}
             initial={{ conversation: opened.conversation, events: opened.events }}
             organizationNames={(await listOrganizationsForPicker()).map(organization => organization.name ?? organization.legalName)} />
-        : <OnboardingEntry classicHref={CLASSIC} path={APP_NEW_BRAND_PATH} notice={query.c ? "not_found" : null}
-            open={await listOpenBrandOnboardingConversationsV1({ database: pool, ...actor })} />}
-    </div>
+      ) : (
+        <OnboardingEntry classicHref={CLASSIC} path={APP_NEW_BRAND_PATH} notice={query.c ? "not_found" : null}
+            open={await listOpenBrandOnboardingConversationsV1({ database: pool, ...actor })} />
+      )}
+    </UiPage>
   );
 }

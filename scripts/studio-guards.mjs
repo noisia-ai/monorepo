@@ -59,6 +59,9 @@ export async function checkStudio(page, { shell = true } = {}) {
           !el.closest('[data-ui-scroll="x"]') && el.getBoundingClientRect().right > innerWidth+1)
         errors.add("card extends beyond the viewport");
       if (!el.getClientRects().length || el.closest("svg")) continue;
+      if (el.matches(".ui-property__value > .ui-button") &&
+          (el.scrollWidth > el.clientWidth + 1 || el.getBoundingClientRect().right > el.parentElement.getBoundingClientRect().right + 1))
+        errors.add("property action exceeds its value column");
       const s = getComputedStyle(el);
       const label = el.tagName + "." + String(el.className).slice(0, 42);
       if (
