@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 import { Icon } from "@/components/ui/Icon";
+import { UiButton, UiStack, UiNotice, UiChipRow } from "@/components/ui";
+import { Overlay } from "@/components/ui/primitives/surfaces";
 import { WorkspaceConfirmDialog } from "@/components/workspace/WorkspaceShell";
 
 export function ArchiveCorpusButton({
@@ -60,7 +62,7 @@ export function ArchiveCorpusButton({
 export function DeleteBrandButton({
   brandId,
   brandName,
-  compact = false
+  compact = false,
 }: {
   brandId: string;
   brandName: string;
@@ -95,31 +97,39 @@ export function DeleteBrandButton({
   }
 
   return (
-    <div className={`admin-action-stack${compact ? " admin-action-stack--compact" : ""}`}>
-      <button
-        aria-label={t("deleteBrand")}
-        className={compact ? "admin-button admin-button--danger admin-button--icon" : "admin-button admin-button--danger"}
-        type="button"
+    <UiStack gap={2}>
+      <UiButton
+        variant="danger"
         disabled={busy}
-        title={t("deleteBrand")}
+        icon={compact ? "close" : undefined}
         onClick={() => setConfirmOpen(true)}
       >
-        <Icon name={busy ? "spinner" : compact ? "trash" : "x"} size={13} />
-        {!compact ? (busy ? t("deleting") : t("deleteBrand")) : null}
-      </button>
-      <WorkspaceConfirmDialog
-        busy={busy}
-        cancelLabel={t("confirmCancel")}
-        confirmLabel={t("confirmDelete")}
-        message={t("deleteBrandConfirm", { name: brandName })}
-        open={confirmOpen}
+        {busy ? t("deleting") : t("deleteBrand")}
+      </UiButton>
+      <Overlay
+        kind="dialog"
         title={t("deleteBrandTitle")}
-        tone="danger"
-        onClose={() => setConfirmOpen(false)}
-        onConfirm={remove}
-      />
-      {message ? <span className={`team-msg team-msg--${message.tone}`}>{message.text}</span> : null}
-    </div>
+        open={confirmOpen}
+        onOpenChange={(next) => {
+          if (!busy) setConfirmOpen(next);
+        }}
+        footer={
+          <UiChipRow>
+            <UiButton disabled={busy} onClick={() => setConfirmOpen(false)}>
+              {t("confirmCancel")}
+            </UiButton>
+            <UiButton variant="danger" disabled={busy} onClick={() => void remove()}>
+              {t("confirmDelete")}
+            </UiButton>
+          </UiChipRow>
+        }
+      >
+        {t("deleteBrandConfirm", { name: brandName })}
+      </Overlay>
+      {message ? (
+        <UiNotice tone={message.tone === "error" ? "error" : "warning"}>{message.text}</UiNotice>
+      ) : null}
+    </UiStack>
   );
 }
 

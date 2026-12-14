@@ -65,3 +65,7 @@ Agrupar la autoridad, el estado y las versiones con la misma ficha y tabla. En l
 ### Accesos
 
 Un nombre y correo largos junto a una cuenta suspendida comprimían la descripción hasta una palabra por línea. Los grupos de acciones bajan debajo en móvil. La prueba de render verifica el valor que realmente enviaría el selector de función además de los permisos en la lista.
+
+### Configuración de marca
+
+El primer render indicaba que el método no estaba disponible antes de empezar la lectura. Comenzar en carga y reservar las filas de la ficha redujo de 0,069 a 0,0023 el desplazamiento inicial en Chromium. Verificados el método híbrido y el camino clásico con transportes simulados.

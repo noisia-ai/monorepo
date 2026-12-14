@@ -1,27 +1,16 @@
-import Link from "next/link";
+import { UiPage } from "@/components/ui/primitives/surfaces";
+import { UiSheet, UiSection, UiProperty, UiProperties } from "@/components/ui/UiSheet";
+import { UiTag } from "@/components/ui/UiTag";
+import { UiEmpty } from "@/components/ui/UiEmpty";
+import { UiLinkButton } from "@/components/ui/UiButton";
 import {ClassicProcessingPolicyCompletion} from "@/components/brands/ClassicProcessingPolicyCompletion";
 import {signalWorkspaceFeatureEnabledV1} from "@noisia/db";
 import {pool} from "@/lib/db";
 import {MfpMembershipConfiguration} from "@/components/brands/MfpMembershipConfiguration";
-import {
-  ArrowRight,
-  ClockCountdown,
-  FileText,
-  Gear,
-  ShieldCheck,
-  Stack,
-  Trash,
-  UsersThree
-} from "@phosphor-icons/react/dist/ssr";
+
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
-import {
-  AdminResourceSection,
-  AdminSettingsRow,
-  AdminStatus,
-  AdminWorkspaceHeader
-} from "@/components/admin/AdminWorkspacePrimitives";
 import { DeleteBrandButton } from "@/components/brands/AdminEntityActions";
 import { requireStudioUser } from "@/lib/auth/guards";
 import { canManageTeam } from "@/lib/auth/roles";
@@ -42,96 +31,140 @@ export default async function BrandSettingsPage({ params }: { params: Promise<{ 
   const report = workspace.reports.find((item) => item.reportKey === "triggers-barriers") ?? null;
 
   return (
-    <div className="admin-workspace-page">
-      <AdminWorkspaceHeader
-        actions={(
-          <Link className="admin-button" href={`/studio/brands/${summary.brandId}/brand-os`} prefetch={false}>
-            {t("settings.actions.editBrand")}<ArrowRight aria-hidden size={14} />
-          </Link>
-        )}
-        eyebrow={`${summary.brandName} · ${t("settings.eyebrow")}`}
-        icon={<Gear aria-hidden size={21} weight="fill" />}
-        subtitle={t("settings.subtitle")}
-        title={t("settings.title")}
-      />
+    <UiPage
+      title={t("settings.title")}
+      subtitle={t("settings.subtitle")}
+      crumbs={`${summary.brandName} · ${t("settings.eyebrow")}`}
+      actions={
+        <UiLinkButton href={`/studio/brands/${summary.brandId}/brand-os`} iconAfter="arrow-right">
+          {t("settings.actions.editBrand")}
+        </UiLinkButton>
+      }
+    >
+      {!membershipEnabled && summary.workspaceId &&
+      session.appUser.userType === "noisia_internal" &&
+      ["noisia_admin", "founder", "admin"].includes(session.appUser.primaryRole) ? (
+        <ClassicProcessingPolicyCompletion key={summary.workspaceId} workspaceId={summary.workspaceId}/>
+      ) : null}
+      {membershipEnabled && summary.workspaceId ? (
+        <MfpMembershipConfiguration key={summary.workspaceId} workspaceId={summary.workspaceId}/>
+      ) : null}
+      <UiSheet>
+        <UiSection description={t("settings.workspace.subtitle")} title={t("settings.workspace.title")}>
+          <UiProperties>
+            <UiProperty label={t("settings.workspace.status")}>
+              <UiTag tone={summary.workspaceStatus === "active" ? "positive" : "warning"}>
+                {summary.workspaceStatus ? t(`states.${summary.workspaceStatus}`) : t("states.not_available")}
+              </UiTag>
+            </UiProperty>
+            <UiProperty label={t("settings.workspace.timezone")}>{summary.timezone ?? "—"}</UiProperty>
+            <UiProperty label={t("settings.workspace.population")}>
+              {summary.populationVersion ? t("settings.workspace.populationVersion", { version: summary.populationVersion }) : "—"}
+            </UiProperty>
+            <UiProperty label={t("settings.workspace.access")}>
+              {t("settings.workspace.people", { count: workspace.activeAccessCount })}
+            </UiProperty>
+          </UiProperties>
+        </UiSection>
+      </UiSheet>
 
-      <div className="admin-settings-stack admin-settings-stack--workspace">
-        {!membershipEnabled && summary.workspaceId && session.appUser.userType === 'noisia_internal' && ['noisia_admin','founder','admin'].includes(session.appUser.primaryRole) ? <ClassicProcessingPolicyCompletion key={summary.workspaceId} workspaceId={summary.workspaceId}/> : null}
-        {membershipEnabled && summary.workspaceId ? <MfpMembershipConfiguration key={summary.workspaceId} workspaceId={summary.workspaceId}/> : null}
-        <AdminResourceSection subtitle={t("settings.workspace.subtitle")} title={t("settings.workspace.title")}>
-          <div className="admin-settings-list">
-            <AdminSettingsRow icon={<ShieldCheck aria-hidden size={17} />} title={t("settings.workspace.status")} value={<AdminStatus state={summary.workspaceStatus === "active" ? "good" : "warning"}>{summary.workspaceStatus ? t(`states.${summary.workspaceStatus}`) : t("states.not_available")}</AdminStatus>} />
-            <AdminSettingsRow icon={<ClockCountdown aria-hidden size={17} />} title={t("settings.workspace.timezone")} value={summary.timezone ?? "—"} />
-            <AdminSettingsRow icon={<Stack aria-hidden size={17} />} title={t("settings.workspace.population")} value={summary.populationVersion ? t("settings.workspace.populationVersion", { version: summary.populationVersion }) : "—"} />
-            <AdminSettingsRow icon={<UsersThree aria-hidden size={17} />} title={t("settings.workspace.access")} value={t("settings.workspace.people", { count: workspace.activeAccessCount })} />
-          </div>
-        </AdminResourceSection>
+      <UiSheet>
+        <UiSection description={t("settings.report.subtitle")} title={t("settings.report.title")}>
+          <UiProperties>
+            <UiProperty label={t("settings.report.registry")}>
+              <UiTag tone={report?.status === "active" ? "positive" : "warning"}>
+                {report?.status ? t(`states.${report.status}`) : "—"}
+              </UiTag>
+            </UiProperty>
+            <UiProperty label={t("settings.report.current")}>
+              {report?.currentRevision ? `r${report.currentRevision}` : "—"}
+            </UiProperty>
+            <UiProperty label={t("settings.report.review")}>{report?.runsNeedingReview ?? 0}</UiProperty>
+            <UiProperty label={t("settings.report.compatibility")}>
+              {workspace.compatibilityCorporaCount}
+            </UiProperty>
+          </UiProperties>
+        </UiSection>
+      </UiSheet>
 
-        <AdminResourceSection subtitle={t("settings.report.subtitle")} title={t("settings.report.title")}>
-          <div className="admin-settings-list">
-            <AdminSettingsRow icon={<FileText aria-hidden size={17} />} title={t("settings.report.registry")} value={<AdminStatus state={report?.status === "active" ? "good" : "warning"}>{report?.status ? t(`states.${report.status}`) : "—"}</AdminStatus>} />
-            <AdminSettingsRow title={t("settings.report.current")} value={report?.currentRevision ? `r${report.currentRevision}` : "—"} />
-            <AdminSettingsRow title={t("settings.report.review")} value={report?.runsNeedingReview ?? 0} />
-            <AdminSettingsRow title={t("settings.report.compatibility")} value={workspace.compatibilityCorporaCount} />
-          </div>
-        </AdminResourceSection>
-
-        <AdminResourceSection
-          actions={<Link className="admin-button" href={`/studio/brands/${summary.brandId}/data`} prefetch={false}>{t("settings.cadence.manage")}<ArrowRight aria-hidden size={14} /></Link>}
-          subtitle={t("settings.cadence.subtitle")}
+      <UiSheet>
+        <UiSection
+          actions={
+            <UiLinkButton iconAfter="arrow-right" href={`/studio/brands/${summary.brandId}/data`}>
+              {t("settings.cadence.manage")}
+            </UiLinkButton>
+          }
+          description={t("settings.cadence.subtitle")}
           title={t("settings.cadence.title")}
         >
           {workspace.sources.length === 0 ? (
-            <div className="admin-empty admin-empty--compact"><strong>{t("settings.cadence.empty")}</strong></div>
+            <UiEmpty>{t("settings.cadence.empty")}</UiEmpty>
           ) : (
-            <div className="admin-settings-list">
+            <UiProperties>
               {workspace.sources.map((source) => (
-                <AdminSettingsRow
-                  description={source.provider}
-                  icon={<ClockCountdown aria-hidden size={17} />}
-                  key={source.id}
-                  title={source.name}
-                  value={<span className="admin-status-stack">{t(`settings.cadence.values.${source.cadence ?? "manual"}`)}<AdminStatus state={source.status === "active" ? "good" : "warning"}>{t(`states.${source.status}`)}</AdminStatus></span>}
-                />
+                <UiProperty key={source.id} label={`${source.name} · ${source.provider}`}>
+                  <>
+                    {t(`settings.cadence.values.${source.cadence ?? "manual"}`)}
+                    <UiTag tone={source.status === "active" ? "positive" : "warning"}>
+                      {t(`states.${source.status}`)}
+                    </UiTag>
+                  </>
+                </UiProperty>
               ))}
-            </div>
+            </UiProperties>
           )}
-        </AdminResourceSection>
+        </UiSection>
+      </UiSheet>
 
-        <AdminResourceSection subtitle={t("settings.profiles.subtitle")} title={t("settings.profiles.title")}>
+      <UiSheet>
+        <UiSection description={t("settings.profiles.subtitle")} title={t("settings.profiles.title")}>
           {workspace.profiles.length === 0 ? (
-            <div className="admin-empty admin-empty--compact"><strong>{t("settings.profiles.empty")}</strong></div>
+            <UiEmpty>{t("settings.profiles.empty")}</UiEmpty>
           ) : (
-            <div className="admin-settings-list">
+            <UiProperties>
               {workspace.profiles.map((profile) => (
-                <AdminSettingsRow
-                  icon={<Stack aria-hidden size={17} />}
-                  key={`${profile.kind}:${profile.version}`}
-                  title={profile.kind}
-                  value={<span className="admin-status-stack">v{profile.version}<AdminStatus state={profile.status === "active" ? "good" : "warning"}>{t(`states.${profile.status}`)}</AdminStatus></span>}
-                />
+                <UiProperty key={`${profile.kind}:${profile.version}`} label={profile.kind}>
+                  <>
+                    v{profile.version}
+                    <UiTag tone={profile.status === "active" ? "positive" : "warning"}>
+                      {t(`states.${profile.status}`)}
+                    </UiTag>
+                  </>
+                </UiProperty>
               ))}
-            </div>
+            </UiProperties>
           )}
-        </AdminResourceSection>
+        </UiSection>
+      </UiSheet>
 
-        <AdminResourceSection subtitle={t("settings.access.subtitle")} title={t("settings.access.title")}>
-          <div className="admin-settings-list">
-            <AdminSettingsRow
-              action={canManageTeam(session.appUser.primaryRole) ? <Link className="admin-button" href="/studio/team" prefetch={false}>{t("settings.access.manage")}<ArrowRight aria-hidden size={14} /></Link> : undefined}
-              icon={<UsersThree aria-hidden size={17} />}
-              title={t("settings.access.workspaceAccess")}
-              value={t("settings.workspace.people", { count: workspace.activeAccessCount })}
-            />
-          </div>
-        </AdminResourceSection>
+      <UiSheet>
+        <UiSection description={t("settings.access.subtitle")} title={t("settings.access.title")}>
+          <UiProperties>
+            <UiProperty
+              action={
+                canManageTeam(session.appUser.primaryRole) ? (
+                  <UiLinkButton iconAfter="arrow-right" href="/studio/team">
+                    {t("settings.access.manage")}
+                  </UiLinkButton>
+                ) : undefined
+              }
+              label={t("settings.access.workspaceAccess")}
+            >
+              {t("settings.workspace.people", { count: workspace.activeAccessCount })}
+            </UiProperty>
+          </UiProperties>
+        </UiSection>
+      </UiSheet>
 
-        <AdminResourceSection className="admin-section--danger" subtitle={t("settings.archive.subtitle")} title={t("settings.archive.title")}>
-          <div className="admin-settings-list">
-            <AdminSettingsRow action={<DeleteBrandButton brandId={summary.brandId} brandName={summary.brandName} />} icon={<Trash aria-hidden size={17} />} title={t("settings.archive.actionTitle")} />
-          </div>
-        </AdminResourceSection>
-      </div>
-    </div>
+      <UiSheet>
+        <UiSection description={t("settings.archive.subtitle")} title={t("settings.archive.title")}>
+          <UiProperties>
+            <UiProperty label={t("settings.archive.actionTitle")}>
+              <DeleteBrandButton brandId={summary.brandId} brandName={summary.brandName} />
+            </UiProperty>
+          </UiProperties>
+        </UiSection>
+      </UiSheet>
+    </UiPage>
   );
 }
