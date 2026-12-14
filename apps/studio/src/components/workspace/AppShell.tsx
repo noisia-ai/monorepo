@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { List } from "@phosphor-icons/react";
 import { type ReactNode, useEffect, useState } from "react";
 
+import { UiBrandSection } from "@/components/ui/UiPageTitle";
 import { AppSidebar } from "@/components/workspace/AppSidebar";
 import {
   WorkspaceAccount,
@@ -96,7 +97,9 @@ export function AppShell({
       />
 
       <WorkspaceMain className="admin-shell__main" id="app-content">
-        <div className="admin-shell__content">{children}</div>
+        <div className="admin-shell__content">
+          <UiBrandSection navigation={navigation} pathname={pathname}>{children}</UiBrandSection>
+        </div>
       </WorkspaceMain>
     </WorkspaceShell>
   );

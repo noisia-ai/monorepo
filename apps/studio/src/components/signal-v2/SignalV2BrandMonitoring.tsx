@@ -75,6 +75,7 @@ import { NativeMonitoringInsightControls } from "@/components/signal-v2/NativeMo
 import { SignalV2ModuleHeader } from "@/components/signal-v2/SignalV2ModuleHeader";
 import { SignalV2Settings } from "@/components/signal-v2/SignalV2Settings";
 import { SignalAppShellContext } from "@/components/signal-v2/SignalAppShellContext";
+import { UiSectionTitleProvider } from "@/components/ui/UiPageTitle";
 import { AppSidebar } from "@/components/workspace/AppSidebar";
 import { appBrandPath, type AppBrandSectionKey } from "@/lib/navigation/app-navigation";
 import {
@@ -1427,6 +1428,7 @@ export function SignalV2BrandMonitoring({
         className={`signal-v2-main${loading ? " signal-v2-main--loading" : ""}${pendingModule ? " signal-v2-main--updating" : ""}`}
         id="signal-v2-content"
       >
+        <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
           <TopicDashboardPage key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
@@ -1532,10 +1534,10 @@ export function SignalV2BrandMonitoring({
             ? topicsNarrativesData.source === "workspace_imported" ? "imported.classificationPending"
               : topicsNarrativesData.source === "workspace_defined_interest" ? "definedInterest.subtitle" : "subtitle"
             : "subtitle")}
-          actions={<span className="ui-secondary">{t(topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
-            ? topicsNarrativesData.source === "workspace_imported" ? "imported.status"
-              : topicsNarrativesData.source === "workspace_defined_interest" ? "definedInterest.status" : "status.beta"
-            : "status.beta")}</span>}
+          actions={topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" &&
+            (topicsNarrativesData.source === "workspace_imported" || topicsNarrativesData.source === "workspace_defined_interest")
+            ? <span className="ui-secondary">{t(topicsNarrativesData.source === "workspace_imported"
+              ? "imported.status" : "definedInterest.status")}</span> : null}
           filters={<UiFilterBar compact>
           {nativePopulation?<AdaptiveFilter label={periodLabel} value={formatPeriod({from:data.filter.date_range.start,to:data.filter.date_range.end},locale)}>
             {(close,phone)=><UiPeriodEditor phone={phone} value={{from:data.filter.date_range.start,to:data.filter.date_range.end}} earliest={data.coverage.date_from??data.filter.date_range.start} today={data.coverage.date_through??data.filter.date_range.end} timezone={data.workspace.timezone}
@@ -1928,6 +1930,7 @@ export function SignalV2BrandMonitoring({
         {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} /> : null}
         </div>
         )}
+        </UiSectionTitleProvider>
       </WorkspaceMain>
 
       <SignalFilterControls

@@ -1,3 +1,4 @@
+import { checkBrandHeading } from "./studio-guards.mjs";
 // Exercise the real gallery page without a Studio session or network access.
 // Only this in-memory test bundle substitutes the auth boundary.
 import { createRequire } from "node:module";
@@ -290,6 +291,7 @@ for (const width of [1440, 390])
     await page.waitForTimeout(600);
     const shot = (name) => page.screenshot({ path: join(output, "shell-" + width + "-" + name + ".png") });
     await shot("initial");
+    await checkBrandHeading(page);
     await checkStudio(page);
     const click = (el) => press(page, el, touch);
     const layer = page
@@ -407,6 +409,7 @@ for (const width of [1440, 390])
     });
     await page.waitForTimeout(500);
     await shot("knowledge");
+    await checkBrandHeading(page);
     await checkStudio(page);
     for (const label of ["Periodo", "Relevancia", "Datos:", "País"]) {
       await click(page.getByRole("button", { name: new RegExp("^" + label) }).first());
