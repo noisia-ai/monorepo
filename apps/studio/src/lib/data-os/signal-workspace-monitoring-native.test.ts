@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import type { SignalWorkspaceTopicsOverviewV1, SignalWorkspaceImportedOverviewV1 } from "@noisia/query-engine";
 
+import { monitoringCalendar } from "../signal-v2/monitoring-calendar";
 import type { SignalBrandMonitoringV1 } from "../signal-v2/brand-monitoring";
 import { buildNativeSignalMonitoringV1, isNativeSignalTopicsOverviewV1 } from "./signal-workspace-monitoring-native";
 import { monitoringOverviewForReaderV1 } from "./signal-consumer-signal-reader";
@@ -157,4 +158,26 @@ test("a kept view served while it is computed again says so on the page, and onl
     const messages = readFileSync(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8");
     assert.match(messages, /"freshness": \{\s+"updating": "[^"]+",\s+"updatingBody": "[^"]+",\s+"newData": /u, locale);
   }
+});
+
+test("the daily chart keeps the selected end even when the last observation is in September", () => {
+  const rows = Array.from({ length: 16 }, (_, i) => ({
+    day: `2026-09-${String(i+1).padStart(2,"0")}`, value: i
+  }));
+  const { days, values, gaps } = monitoringCalendar(rows, { start: "2026-09-01", end: "2026-11-29" });
+  assert.equal(days.length, 90);
+  assert.equal(days.at(-1), "2026-11-29");
+  assert.equal(values[0], 0);
+  assert.equal(values[15], 15);
+  assert.ok(values.slice(16).every(value => value === null));
+  assert.deepEqual(gaps, [{ start: "2026-09-17", end: "2026-11-29" }]);
+});
+
+test("missing days stay distinct from measured zero across DST and sparse periods stay sparse", () => {
+  const rows = [{day:"2026-03-09",value:0},{day:"2026-03-07",value:4}];
+  const { values, gaps } = monitoringCalendar(rows, {start:"2026-03-06",end:"2026-03-09"});
+  assert.deepEqual(values,[null,4,null,0]);
+  assert.equal(gaps.length,2);
+  assert.deepEqual(monitoringCalendar(rows).values,[0,4]);
+  assert.equal(monitoringCalendar(rows,{start:"0001-01-01",end:"9999-12-31"}).days.length,2);
 });

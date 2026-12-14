@@ -1,5 +1,6 @@
 "use client";
 
+import { UiPageTitle } from "@/components/ui/UiPageTitle";
 import Image from "next/image";
 import Link from "next/link";
 import { MagnifyingGlass, SpinnerGap, X } from "@phosphor-icons/react";
@@ -400,7 +401,7 @@ export function WorkspaceHeader({
           {eyebrow ? <p className="workspace-header__eyebrow">{eyebrow}</p> : null}
           <div className={classes("workspace-header__title-line", titleLineClassName)}>
             {icon}
-            <h1 id={titleId}>{title}</h1>
+            <h1 id={titleId}><UiPageTitle>{title}</UiPageTitle></h1>
             {status ? <span>{status}</span> : null}
           </div>
           {subtitle ? <p className="workspace-header__subtitle">{subtitle}</p> : null}

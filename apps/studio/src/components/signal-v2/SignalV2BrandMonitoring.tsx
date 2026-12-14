@@ -9,7 +9,7 @@ import type { SignalWorkspaceTopicReadBundleV1 } from "@noisia/db";
 
 import Link from "next/link";
 import dynamic from "next/dynamic";
-import { useLocale, useTranslations } from "next-intl";
+import { createTranslator, useLocale, useTranslations } from "next-intl";
 import {
   ArrowDownRight,
   ArrowRight,
@@ -57,7 +57,10 @@ import {
   type SignalAnalyticsFilterSelection
 } from "@/components/signal-v2/SignalAnalyticsFilter";
 import {UiPage, UiRefresh, UiCardHeader, Card, translatedHelp, type MetricHelpContent} from "../ui/primitives/surfaces";
-import {UiChart, seriesColor} from "../ui/UiChart";
+import { monitoringCalendar } from "../../lib/signal-v2/monitoring-calendar";
+import { UiNotice } from "../ui/UiFeedback";
+import type { MonitoringAvailability } from "../../lib/data-os/signal-consumer-signal-reader";
+import {UiChart, isolatedSymbols, seriesColor} from "../ui/UiChart";
 import {UiMetric} from "../ui/UiMetric";
 import {UiFilterBar, AdaptiveFilter} from "../ui/UiFilterBar";
 import {UiPeriodEditor,formatPeriod} from "../ui/UiPeriod";
@@ -75,6 +78,7 @@ import { NativeMonitoringInsightControls } from "@/components/signal-v2/NativeMo
 import { SignalV2ModuleHeader } from "@/components/signal-v2/SignalV2ModuleHeader";
 import { SignalV2Settings } from "@/components/signal-v2/SignalV2Settings";
 import { SignalAppShellContext } from "@/components/signal-v2/SignalAppShellContext";
+import { UiSectionTitleProvider } from "@/components/ui/UiPageTitle";
 import { AppSidebar } from "@/components/workspace/AppSidebar";
 import { appBrandPath, type AppBrandSectionKey } from "@/lib/navigation/app-navigation";
 import {
@@ -169,6 +173,7 @@ export function SignalV2BrandMonitoring({
   initialTriggersBarriers,
   legacyOutputId,
   nativeInsightsWorkspaceId = null,
+  coverageHelp,
   manageTopicsHref,
   strategicStudies,
   userName,
@@ -194,6 +199,7 @@ export function SignalV2BrandMonitoring({
   initialTriggersBarriers: SignalTriggersBarriersOverviewV2 | null;
   legacyOutputId: string | null;
   nativeInsightsWorkspaceId?: string | null;
+  coverageHelp?: { structure: string; attention: string; sentiment: string };
   manageTopicsHref: string | null;
   strategicStudies: SignalStrategicStudyNavigationItem[];
   userName: string;
@@ -204,6 +210,7 @@ export function SignalV2BrandMonitoring({
   const periodLabel=useTranslations("Controls")("period");
   const t = useTranslations("SignalV2");
   const locale = useLocale();
+  const coverageText = useMemo(() => coverageHelp && createTranslator({ locale, messages: coverageHelp }), [locale, coverageHelp]);
   const [data, setData] = useState(initialData);
   const appShell = useContext(SignalAppShellContext);
   const appBrandSlug = brandRoute ?? appShell?.brandSlug ?? null;
@@ -989,8 +996,14 @@ export function SignalV2BrandMonitoring({
   const nativeSourceCoverage = data.freshness.data.source_coverage as {
     content_type_known: number; thread_id_known: number; engagement_known_root_posts: number; views_known_root_posts: number
   } | undefined;
-  const hasInteractionSource = !nativeSourceCoverage || nativeSourceCoverage.engagement_known_root_posts > 0;
-  const hasViewSource = !nativeSourceCoverage || nativeSourceCoverage.views_known_root_posts > 0;
+  const availability = data.freshness.data.availability as MonitoringAvailability | undefined;
+  const hasInteractionSource = availability?.interactions ?? (!nativeSourceCoverage || nativeSourceCoverage.engagement_known_root_posts > 0);
+  const hasViewSource = availability?.views ?? (!nativeSourceCoverage || nativeSourceCoverage.views_known_root_posts > 0);
+  const hasRoleSource = availability?.roles ?? nativeSourceCoverage?.content_type_known !== 0;
+  function metricHelp(prefix: string, detail?: string): MetricHelpContent {
+    const help = translatedHelp(t, prefix);
+    return detail ? { ...help, body: [help.body, detail].join(" ") } : help;
+  }
   const nativeVolumeOnly = nativePopulation && ["not_available", "pending"].includes(data.conversation_structure.state);
   const nativeSentimentPending = nativePopulation && ["not_available", "pending"].includes(data.sentiment.state);
   const nativeAttentionPending = nativePopulation && ["not_available", "pending"].includes(data.attention.state);
@@ -1004,6 +1017,21 @@ export function SignalV2BrandMonitoring({
   const conversationTrend = currentConversationValue == null || previousConversationValue == null
     ? null
     : comparisonDelta(currentConversationValue, previousConversationValue);
+
+  const volumeCalendar = useMemo(() => monitoringCalendar(
+    nativeVolumeOnly
+      ? data.volume.points.map(point => ({ day: point.period_start, value: point.value }))
+      : data.conversation_structure.points.map(point => ({ day: point.period_start, value: point[effectiveConversationMetric] })),
+    nativePopulation && data.filter.granularity === "day" ? data.filter.date_range : undefined
+  ), [data.conversation_structure.points, data.volume.points, data.filter, nativePopulation, nativeVolumeOnly, effectiveConversationMetric]);
+  const volumeDate = useMemo(() => new Intl.DateTimeFormat(locale, {
+    day: "numeric", month: "short", timeZone: "UTC"
+  }), [locale]);
+  const [gap] = volumeCalendar.gaps;
+  const gapMessage = !gap ? null : volumeCalendar.gaps.length > 1
+    ? t("cards.volume.gaps", { count: volumeCalendar.gaps.length })
+    : gap.start === gap.end ? t("cards.volume.gapDay", { day: formatDate(gap.start, locale) })
+    : t("cards.volume.gap", { start: formatDate(gap.start, locale), end: formatDate(gap.end, locale) });
 
   const volumeOption = useMemo<EChartsCoreOption>(() => ({
     color: [CHART_BLUE, CHART_BLUE_SOFT],
@@ -1020,15 +1048,14 @@ export function SignalV2BrandMonitoring({
       icon: "circle",
       textStyle: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 }
     },
-    grid: { top: 8, right: 10, bottom: 48, left: 38 },
+    grid: { top: 8, right: parseInt(tokens.space["5"], 10), bottom: 48, left: 38 },
     xAxis: {
       type: "category",
       boundaryGap: false,
-      data: (nativeVolumeOnly ? data.volume.points : data.conversation_structure.points)
-        .map((point) => shortDate(point.period_start, locale)),
+      data: volumeCalendar.days.map(day => volumeDate.format(new Date(day.slice(0, 10)))),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12, hideOverlap: true }
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12, hideOverlap: true, showMaxLabel: true }
     },
     yAxis: {
       type: "value",
@@ -1043,12 +1070,11 @@ export function SignalV2BrandMonitoring({
         name: t("charts.current"),
         type: "line",
         smooth: 0.28,
-        showSymbol: false,
+        connectNulls: false,
+        ...isolatedSymbols(volumeCalendar.values),
         lineStyle: { width: 2, color: CHART_BLUE },
         emphasis: { disabled: true },
-        data: nativeVolumeOnly
-          ? data.volume.points.map((point) => point.value)
-          : data.conversation_structure.points.map((point) => point[effectiveConversationMetric])
+        data: volumeCalendar.values
       },
       ...(hasComparison ? [{
         name: t("charts.previous"),
@@ -1066,12 +1092,11 @@ export function SignalV2BrandMonitoring({
     ]
   }), [
     effectiveConversationMetric,
-    data.volume.points,
+    volumeCalendar,
+    volumeDate,
     data.conversation_structure.points,
     data.conversation_structure.previous_points,
     hasComparison,
-    locale,
-    nativeVolumeOnly,
     t
   ]);
 
@@ -1208,9 +1233,10 @@ export function SignalV2BrandMonitoring({
       lineStyle: { width: 2, color: CHART_TEAL },
       areaStyle: { color: CHART_TEAL, opacity: 0.08 },
       data: data.conversation_structure.points.map((point) => {
-        if (point.sentiment.classified === 0) return null;
+        const total = sentimentTotal(point.sentiment);
+        if (total === 0) return null;
         return Math.round(
-          ((point.sentiment.positive - point.sentiment.negative) / point.sentiment.classified) * 1000
+          ((point.sentiment.positive - point.sentiment.negative) / total) * 1000
         ) / 10;
       })
     }]
@@ -1427,6 +1453,7 @@ export function SignalV2BrandMonitoring({
         className={`signal-v2-main${loading ? " signal-v2-main--loading" : ""}${pendingModule ? " signal-v2-main--updating" : ""}`}
         id="signal-v2-content"
       >
+        <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
           <TopicDashboardPage key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
@@ -1532,10 +1559,10 @@ export function SignalV2BrandMonitoring({
             ? topicsNarrativesData.source === "workspace_imported" ? "imported.classificationPending"
               : topicsNarrativesData.source === "workspace_defined_interest" ? "definedInterest.subtitle" : "subtitle"
             : "subtitle")}
-          actions={<span className="ui-secondary">{t(topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
-            ? topicsNarrativesData.source === "workspace_imported" ? "imported.status"
-              : topicsNarrativesData.source === "workspace_defined_interest" ? "definedInterest.status" : "status.beta"
-            : "status.beta")}</span>}
+          actions={topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" &&
+            (topicsNarrativesData.source === "workspace_imported" || topicsNarrativesData.source === "workspace_defined_interest")
+            ? <span className="ui-secondary">{t(topicsNarrativesData.source === "workspace_imported"
+              ? "imported.status" : "definedInterest.status")}</span> : null}
           filters={<UiFilterBar compact>
           {nativePopulation?<AdaptiveFilter label={periodLabel} value={formatPeriod({from:data.filter.date_range.start,to:data.filter.date_range.end},locale)}>
             {(close,phone)=><UiPeriodEditor phone={phone} value={{from:data.filter.date_range.start,to:data.filter.date_range.end}} earliest={data.coverage.date_from??data.filter.date_range.start} today={data.coverage.date_through??data.filter.date_range.end} timezone={data.workspace.timezone}
@@ -1645,12 +1672,6 @@ export function SignalV2BrandMonitoring({
             } : null}
             previous={data.conversation_structure.previous_summary}
           />
-          {nativeSourceCoverage && (nativeSourceCoverage.content_type_known < data.volume.current_value!
-            || nativeSourceCoverage.thread_id_known < data.volume.current_value!) ? <p className="ui-secondary">
-            {t("metricsCoverage.structure", { roles: formatNumber(nativeSourceCoverage.content_type_known),
-              threads: formatNumber(nativeSourceCoverage.thread_id_known), total: formatNumber(data.volume.current_value ?? 0) })}
-          </p> : null}
-
           <section className="signal-v2-grid" aria-label={t("sections.metrics")}>
           <MetricCard
             className="signal-v2-card--wide"
@@ -1663,7 +1684,10 @@ export function SignalV2BrandMonitoring({
                 value={effectiveConversationMetric}
               />
             )}
-            help={translatedHelp(t, "cards.volume.help")}
+            help={metricHelp("cards.volume.help", nativeSourceCoverage && coverageText?.("structure", {
+              roles: formatNumber(nativeSourceCoverage.content_type_known),
+              threads: formatNumber(nativeSourceCoverage.thread_id_known), total: formatNumber(data.volume.current_value ?? 0)
+            }))}
             metric={currentConversationValue}
             title={t("cards.volume.titleByUnit", {
               unit: t(`cards.volume.units.${effectiveConversationMetric}`)
@@ -1681,16 +1705,23 @@ export function SignalV2BrandMonitoring({
             ) : (
               <EmptyMetric message={metricEmptyMessage(nativeVolumeOnly ? data.volume.state : data.conversation_structure.state, t)} />
             )}
+            {gapMessage && (nativeVolumeOnly ? data.volume.points : data.conversation_structure.points).length > 0
+              ? <UiNotice>{gapMessage}</UiNotice> : null}
           </MetricCard>
 
             <MetricCard
               dataState={data.sentiment.state}
               eyebrow={t("cards.sentiment.eyebrow")}
-              help={translatedHelp(t, "cards.sentiment.help")}
+              help={metricHelp("cards.sentiment.help", nativeSourceCoverage && !nativeSentimentPending
+                ? coverageText?.("sentiment", {
+                  classified: formatNumber(data.conversation_structure.summary.classified_sentiment),
+                  total: formatNumber(data.conversation_structure.summary.mentions)
+                }) : undefined)}
               title={t("cards.sentiment.title")}
             >
               {data.sentiment.buckets.length > 0 ? (
                 <SentimentDonut
+                  showLeadingCategory={Boolean(availability)}
                   buckets={data.sentiment.buckets}
                   hasComparison={hasComparison}
                   previousBuckets={data.sentiment.previous_buckets}
@@ -1698,12 +1729,6 @@ export function SignalV2BrandMonitoring({
               ) : (
                 <EmptyMetric message={nativeSentimentPending ? t("metricsPending.sentiment") : metricEmptyMessage(data.sentiment.state, t)} />
               )}
-              {!nativeSentimentPending ? <p className="ui-secondary">
-                {t("cards.sentiment.coverage", {
-                  classified: formatNumber(data.conversation_structure.summary.classified_sentiment),
-                  total: formatNumber(data.conversation_structure.summary.mentions)
-                })}
-              </p> : null}
             </MetricCard>
 
           <MetricCard
@@ -1720,7 +1745,7 @@ export function SignalV2BrandMonitoring({
                 plot={{kind:"configured",option:compositionOption}}
               />
             ) : (
-              <EmptyMetric message={nativeSourceCoverage?.content_type_known === 0
+              <EmptyMetric message={!hasRoleSource
                 ? t("metricsUnavailable.roles") : metricEmptyMessage(data.conversation_structure.state, t)} />
             )}
           </MetricCard>
@@ -1734,7 +1759,7 @@ export function SignalV2BrandMonitoring({
             }}
             title={t("cards.sentimentTrend.title")}
           >
-            {data.conversation_structure.points.some((point) => point.sentiment.classified > 0) ? (
+            {data.conversation_structure.points.some((point) => sentimentTotal(point.sentiment) > 0) ? (
               <UiChart
                 label={t("cards.sentimentTrend.aria")}
                 onPick={goToCorpus}
@@ -1766,7 +1791,10 @@ export function SignalV2BrandMonitoring({
             <CardHeading
               dataState={data.attention.state}
               eyebrow={t("cards.attention.eyebrow")}
-              help={translatedHelp(t, "cards.attention.help")}
+              help={metricHelp("cards.attention.help", nativeSourceCoverage && coverageText?.("attention", {
+                interactions: formatNumber(nativeSourceCoverage.engagement_known_root_posts),
+                views: formatNumber(nativeSourceCoverage.views_known_root_posts), total: formatNumber(data.attention.root_posts)
+              }))}
               title={t("cards.attention.title")}
             />
             {nativeAttentionPending ? <EmptyMetric message={t("metricsPending.attention")} /> : <>
@@ -1830,15 +1858,11 @@ export function SignalV2BrandMonitoring({
               </div>
             </div>
             <p>{t("cards.attention.note", { count: formatNumber(data.attention.root_posts) })}</p>
-            {nativeSourceCoverage ? <p>{t("metricsCoverage.attention", {
-              interactions: formatNumber(nativeSourceCoverage.engagement_known_root_posts),
-              views: formatNumber(nativeSourceCoverage.views_known_root_posts), total: formatNumber(data.attention.root_posts)
-            })}</p> : null}
             </>}
             <Button onClick={goToCorpus}>{t("actions.openMentions")}<ArrowRight size={14} /></Button>
           </article>
 
-          {data.emotions.buckets.length > 0 || nativeSourceCoverage ? <article className="signal-v2-card">
+          {data.emotions.buckets.length > 0 || nativeSourceCoverage || availability ? <article className="signal-v2-card">
             <CardHeading
               dataState={data.emotions.state}
               eyebrow={t("cards.emotions.eyebrow")}
@@ -1928,6 +1952,7 @@ export function SignalV2BrandMonitoring({
         {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} /> : null}
         </div>
         )}
+        </UiSectionTitleProvider>
       </WorkspaceMain>
 
       <SignalFilterControls
@@ -2507,11 +2532,17 @@ function EmptyMetric({ message }: { message: string }) {
   );
 }
 
+function sentimentTotal({ positive, neutral, negative }: { positive: number; neutral: number; negative: number }) {
+  return positive + neutral + negative;
+}
+
 function SentimentDonut({
+  showLeadingCategory,
   buckets,
   hasComparison,
   previousBuckets
 }: {
+  showLeadingCategory?: boolean;
   buckets: BrandMonitoringBreakdown["buckets"];
   hasComparison: boolean;
   previousBuckets: BrandMonitoringBreakdown["buckets"];
@@ -2544,7 +2575,9 @@ function SentimentDonut({
   const total = items.reduce((sum, item) => sum + item.count, 0);
   const previousTotal = items.reduce((sum, item) => sum + item.previousCount, 0);
   const activeKey = hoveredKey ?? selectedKey;
-  const activeItem = items.find((item) => item.key === activeKey) ?? null;
+  // For clients the centre is a product category, never a count of classified rows.
+  const leading = showLeadingCategory && items.length ? items.reduce((best, item) => item.count > best.count ? item : best) : null;
+  const activeItem = items.find((item) => item.key === activeKey) ?? leading;
   const activeValue = activeItem?.count ?? total;
   const activeDelta = activeItem?.delta ?? comparisonDelta(total, previousTotal);
   const activeLabel = activeItem?.label ?? t("cards.sentiment.total");
@@ -2577,6 +2610,8 @@ function SentimentDonut({
       }))
     }]
   }), [activeKey, hasComparison, items, selectedKey, t, total]);
+  // UiChart replaces its ECharts option on a new plot. Keep the pie painted across unrelated renders.
+  const plot = useMemo(() => ({ kind: "configured" as const, option }), [option]);
   const resolveKey = (name: string) => items.find((item) => item.label === name)?.key ?? null;
 
   return (
@@ -2590,7 +2625,7 @@ function SentimentDonut({
             if (key) setSelectedKey((current) => current === key ? null : key);
           }}
           onHover={(name) => setHoveredKey(name ? resolveKey(name) : null)}
-          plot={{kind:"configured",option:option}}
+          plot={plot}
         />
         <div className="signal-v2-sentiment__center">
           <span>{activeLabel}</span>
@@ -2946,7 +2981,7 @@ function sentimentColor(key: string) {
   const normalized = key.toLowerCase();
   if (normalized === "positive") return tokens.color["positive"];
   if (normalized === "negative") return tokens.color["danger"];
-  if (normalized === "neutral") return tokens.color["line-strong"];
+  if (normalized === "neutral") return tokens.color["muted"];
   return tokens.color["faint"];
 }
 

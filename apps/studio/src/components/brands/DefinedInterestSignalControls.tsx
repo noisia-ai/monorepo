@@ -1,8 +1,12 @@
 "use client";
+import { UiStack } from "../ui/UiSheet";
+import { UiChipRow } from "../ui/UiTag";
+import { UiNotice } from "../ui/UiFeedback";
+import { Button as UiButton } from "../ui/primitives/button";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import Link from "next/link";
+import { UiLinkButton } from "../ui/UiButton";
 import { useTranslations } from "next-intl";
 import type { DefinedInterestSelectionCandidateV1 } from "@/lib/data-os/signal-defined-interest-selection";
 
@@ -112,21 +116,48 @@ export function DefinedInterestSignalControls({ actorId, workspaceId, termKey, d
   const interestGeneration = Boolean(scopedState?.latest_run || scopedState?.selection);
   if (legacyControl && !busy && !interestGeneration) return <DefinedInterestControlBoundaryV1
     interestGeneration={false} defined={null} legacy={legacyControl} />;
-  return <div className="topics-manager__cost-notice" aria-busy={busy}>
-    <strong>{t("title")}</strong>
-    <p role="status">{selected ? t(scopedState?.servable ? "selected" : "selectedStale")
-      : scopedState?.ready ? t("ready", { count: scopedState.candidate?.approved_memberships ?? 0 })
-        : scopedState?.latest_run?.status === "running" ? t("processing") : t("notReady")}</p>
-    <div className="admin-form-actions">
-      <button type="button" className="admin-button" disabled={!command || disabled || busy || Boolean(intent)} onClick={() => void send()}>
-        {busy ? t("saving") : selected ? t("remove") : t("show")}</button>
-      <button type="button" className="admin-button" disabled={busy} onClick={() => void read(intent?.key)}>
-        {intent ? t("recover") : t("refresh")}</button>
-      {intent && !busy ? <button type="button" className="admin-button" onClick={() => void send()}>{t("retry")}</button> : null}
+  return (
+    <div aria-busy={busy}>
+      <UiStack>
+        <strong>{t("title")}</strong>
+        <p role="status">
+          {selected
+            ? t(scopedState?.servable ? "selected" : "selectedStale")
+            : scopedState?.ready
+              ? t("ready", { count: scopedState.candidate?.approved_memberships ?? 0 })
+              : scopedState?.latest_run?.status === "running"
+                ? t("processing")
+                : t("notReady")}
+        </p>
+        <UiChipRow>
+          <UiButton
+            variant="secondary"
+            type="button"
+            disabled={!command || disabled || busy || Boolean(intent)}
+            onClick={() => void send()}
+          >
+            {busy ? t("saving") : selected ? t("remove") : t("show")}
+          </UiButton>
+          <UiButton variant="secondary" type="button" disabled={busy} onClick={() => void read(intent?.key)}>
+            {intent ? t("recover") : t("refresh")}
+          </UiButton>
+          {intent && !busy ? (
+            <UiButton variant="secondary" type="button" onClick={() => void send()}>
+              {t("retry")}
+            </UiButton>
+          ) : null}
+        </UiChipRow>
+        {selected && scopedState?.servable ? (
+          <UiLinkButton href={signalHref}>{t("openSignal")}</UiLinkButton>
+        ) : null}
+        {dirty ? <p>{t("saveFirst")}</p> : null}
+        {intent ? <p role="status">{t("pending")}</p> : null}
+        {error ? (
+          <UiNotice tone="error">
+            {t(["forbidden", "conflict", "save"].includes(error) ? error : "load")}
+          </UiNotice>
+        ) : null}
+      </UiStack>
     </div>
-    {selected && scopedState?.servable ? <Link href={signalHref} className="admin-button" prefetch={false}>{t("openSignal")}</Link> : null}
-    {dirty ? <p>{t("saveFirst")}</p> : null}
-    {intent ? <p role="status">{t("pending")}</p> : null}
-    {error ? <p role="alert">{t(["forbidden", "conflict", "save"].includes(error) ? error : "load")}</p> : null}
-  </div>;
+  );
 }

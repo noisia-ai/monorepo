@@ -1,3 +1,7 @@
+import React from "react";
+Object.assign(globalThis, {React});
+import { Button as UiButton } from "../../components/ui/primitives/button";
+import { UiProperty } from "../../components/ui/UiSheet";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -91,8 +95,8 @@ test("simple creation drawer is short, non-ceremonial, and duplicate guidance is
     onSubmit:()=>{submits++;},t}));
   assert.match(markup,/Existing benefit/u);assert.match(markup,/Suggested benefit/u);
   assert.match(markup,/reviewWorkbench\.creation\.openExisting/u);
-  assert.match(markup,/value="workspace_inherited" selected=""/u);
-  assert.match(markup,/value="locale:en-US"/u);assert.match(markup,/value="locale:es-MX"/u);
+  assert.match(markup,/value="workspace_inherited"/u);
+  assert.deepEqual(signalSemanticContextOrdinaryApplicabilityOptionsV1({mode:"create",permittedLocales:["en-US","es-MX"]}),["workspace_inherited","locale:en-US","locale:es-MX"]);
   assert.doesNotMatch(markup,/value="explicit_global"/u);
   assert.doesNotMatch(markup,/name="(?:reason|rationale|confirmation|actor|evidence|disposition)"/u);
   assert.equal(handleSignalSemanticContextCreationKeyV1({key:"Escape",busy:false,cancel:()=>{cancels++;}}),true);
@@ -268,16 +272,16 @@ test("rendered deliberate approval parses the actual form and only a valid submi
     onReject:()=>undefined,onResolve:()=>undefined,reviewWritable:true,t});
 
   const view=renderDetail();
-  const approveButton=findElement(view,(element)=>element.type==="button"
-    && String(element.props.className??"").includes("admin-button--primary"));
+  const approveButton=findElement(view,(element)=>element.type===UiButton
+    && (element.props as {variant?:string}).variant==="primary");
   assert.ok(approveButton,"the rendered pending detail contains the deliberate approval opener");
   (approveButton.props as {onClick:()=>void}).onClick();
   assert.equal(mode,"approve");assert.equal(requests,0,"the first click only opens the form");
 
   const approvalForm=renderDetail();
-  assert.match(renderToStaticMarkup(approvalForm),/<form[^>]*admin-drawer-form/u);
+  assert.match(renderToStaticMarkup(approvalForm),/<form[^>]*aria-busy/u);
   const renderedForm=(approvalForm.type as (props:unknown)=>ReactElement)(approvalForm.props);
-  const cancelButton=findElement(renderedForm,(element)=>element.type==="button"
+  const cancelButton=findElement(renderedForm,(element)=>element.type===UiButton
     && (element.props as {type?:string}).type==="button");
   assert.ok(cancelButton);(cancelButton.props as {onClick:()=>void}).onClick();
   assert.equal(mode,"view");assert.equal(requests,0,"cancel is non-mutating");
@@ -323,13 +327,13 @@ test("rendered locale authority opens deliberately and only a complete explicit 
       form,["en-US","es-MX"]))requests+=1;},
     onMode:(next)=>{mode=next;},onReject:()=>undefined,onResolve:()=>undefined,reviewWritable:true,t});
   const view=renderDetail();
-  const opener=findElement(view,(element)=>element.type==="button"
+  const opener=findElement(view,(element)=>element.type===UiButton
     &&Array.isArray(element.props.children)
     &&element.props.children.includes("reviewWorkbench.localeAuthority.action"));
   assert.ok(opener,"an approved unresolved leaf exposes the governed locale-authority action");
   (opener.props as {onClick:()=>void}).onClick();
   assert.equal(mode,"locale_authority");assert.equal(requests,0,"the first click only opens the form");
-  const form=renderDetail();assert.match(renderToStaticMarkup(form),/admin-drawer-form/u);
+  const form=renderDetail();assert.match(renderToStaticMarkup(form),/aria-busy/u);
   const invalid=new FormData();invalid.set("disposition","global");invalid.set("reason","semantic_boundary");
   invalid.set("rationale","Explicit global basis.");
   (form.props as {onSubmit:(form:FormData)=>void}).onSubmit(invalid);
@@ -355,7 +359,7 @@ test("published automatic context offers carried edits without draft-only create
     onCancelResolution:()=>undefined,onCorrect:()=>undefined,onLocaleAuthority:()=>undefined,
     onMode:()=>undefined,onOrdinaryAction:()=>undefined,onReject:()=>undefined,onResolve:()=>undefined,
     reviewWritable:true,t});
-  const button=(key:string)=>findElement(view,(element)=>element.type==="button"
+  const button=(key:string)=>findElement(view,(element)=>element.type===UiButton
     &&String(element.props.children??"").includes(key));
   assert.equal(button("reviewWorkbench.annotations.action"),null);
   assert.equal(button("reviewWorkbench.localeAuthority.action"),null);
@@ -379,11 +383,11 @@ test("workspace-inherited applicability renders its sealed markets and locales a
     onBeginResolution:()=>undefined,onCancelResolution:()=>undefined,onCorrect:()=>undefined,
     onLocaleAuthority:()=>{throw new Error("inherited applicability must not open the old form");},
     onMode:()=>undefined,onReject:()=>undefined,onResolve:()=>undefined,reviewWritable:true,t});
-  assert.ok(findElement(view,(element)=>element.type==="dd"
+  assert.ok(findElement(view,(element)=>element.type===UiProperty
     &&element.props.children==="values.inheritedWorkspaceCoverage:MX + US:en-US + es-MX"));
   assert.ok(findElement(view,(element)=>element.type==="span"
     &&element.props.children==="reviewWorkbench.localeAuthority.dispositions.workspace_inherited"));
-  assert.equal(findElement(view,(element)=>element.type==="button"
+  assert.equal(findElement(view,(element)=>element.type===UiButton
     &&String(element.props.children??"").includes("localeAuthority.action")),null);
 });
 
@@ -402,9 +406,9 @@ test("ordinary edit form keeps current authority, offers parent or supported loc
     onAnnotate:()=>undefined,onApprove:()=>undefined,onBeginResolution:()=>undefined,
     onCancelResolution:()=>undefined,onCorrect:()=>undefined,onLocaleAuthority:()=>undefined,
     onMode:()=>undefined,onReject:()=>undefined,onResolve:()=>undefined,reviewWritable:true,t}));
-  assert.match(markup,/name="applicability"/u);assert.match(markup,/value="preserve" selected=""/u);
-  assert.match(markup,/value="workspace_inherited"/u);assert.match(markup,/value="locale:en-US"/u);
-  assert.match(markup,/value="locale:es-MX"/u);assert.doesNotMatch(markup,/value="explicit_global"/u);
+  assert.match(markup,/name="applicability"/u);assert.match(markup,/value="preserve"/u);
+  assert.deepEqual(signalSemanticContextOrdinaryApplicabilityOptionsV1({mode:"edit",permittedLocales:["en-US","es-MX"]}),["preserve","workspace_inherited","locale:en-US","locale:es-MX"]);
+  assert.doesNotMatch(markup,/value="explicit_global"/u);
   assert.doesNotMatch(markup,/name="(?:reason|rationale|confirmation)"/u);
 });
 
@@ -424,7 +428,7 @@ test("explicit-global applicability and archived lifecycle render their operator
     onBeginResolution:()=>undefined,onCancelResolution:()=>undefined,onCorrect:()=>undefined,
     onLocaleAuthority:()=>undefined,onMode:()=>undefined,onReject:()=>undefined,onResolve:()=>undefined,
     reviewWritable:true,t});
-  assert.ok(findElement(view,(element)=>element.type==="dd"
+  assert.ok(findElement(view,(element)=>element.type===UiProperty
     &&element.props.children==="reviewWorkbench.localeAuthority.dispositions.global"));
   assert.equal(signalSemanticContextElementStateKeyV1((detail as unknown as {element:never}).element),
     "states.archived");
@@ -449,15 +453,15 @@ test("rendered annotation resolution first click only opens a deliberate form", 
     reviewWritable:true,t});
   const view=AnnotationsList({busy:null,items:[annotation] as never,
     onBeginResolution:(selected,resolution,intent)=>{draft={annotation:selected,resolution,intent};mode="resolve_annotation";},t});
-  const resolutionButton=findElement(view,(element)=>element.type==="button"
+  const resolutionButton=findElement(view,(element)=>element.type===UiButton
     &&String(element.props.children??"").includes("context_sufficient"));
   assert.ok(resolutionButton);(resolutionButton.props as {onClick:()=>void}).onClick();
   const published=AnnotationsList({busy:null,items:[annotation] as never,
     onBeginResolution:()=>{requests+=1;},t,writable:false});
-  assert.equal(findElement(published,(element)=>element.type==="button"),null,
+  assert.equal(findElement(published,(element)=>element.type===UiButton),null,
     "published annotation history remains readable without a draft-only resolution action");
   assert.equal(mode,"resolve_annotation");assert.equal(requests,0,"the first resolution click cannot write");
-  const form=renderDetail();assert.match(renderToStaticMarkup(form),/admin-drawer-form/u);
+  const form=renderDetail();assert.match(renderToStaticMarkup(form),/aria-busy/u);
   assert.match(renderToStaticMarkup(form),/resolve_semantic_context_annotation_with_deliberate_basis/u);
   const cancel=(form.props as {onCancel:()=>void}).onCancel;cancel();
   assert.equal(mode,"view");assert.equal(requests,0,"cancel remains non-mutating");

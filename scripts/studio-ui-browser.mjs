@@ -1,3 +1,4 @@
+import { checkBrandHeading } from "./studio-guards.mjs";
 // Exercise the real gallery page without a Studio session or network access.
 // Only this in-memory test bundle substitutes the auth boundary.
 import { createRequire } from "node:module";
@@ -273,7 +274,7 @@ for (const width of [1440, 390])
       if (url.pathname === "/brands/demo/knowledge/topics" || url.pathname === "/brands/demo/knowledge")
         return route.fulfill({
           contentType: "text/html",
-          body: `<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/brand.js"></script></body></html>`,
+          body: `<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Regular.ttf" crossorigin="anonymous"><link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Bold.ttf" crossorigin="anonymous"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/brand.js"></script></body></html>`,
         });
       if (url.pathname === "/brand.js")
         return route.fulfill({
@@ -290,6 +291,7 @@ for (const width of [1440, 390])
     await page.waitForTimeout(600);
     const shot = (name) => page.screenshot({ path: join(output, "shell-" + width + "-" + name + ".png") });
     await shot("initial");
+    await checkBrandHeading(page);
     await checkStudio(page);
     const click = (el) => press(page, el, touch);
     const layer = page
@@ -407,6 +409,7 @@ for (const width of [1440, 390])
     });
     await page.waitForTimeout(500);
     await shot("knowledge");
+    await checkBrandHeading(page);
     await checkStudio(page);
     for (const label of ["Periodo", "Relevancia", "Datos:", "País"]) {
       await click(page.getByRole("button", { name: new RegExp("^" + label) }).first());
@@ -422,5 +425,20 @@ for (const width of [1440, 390])
       await checkStudio(page);
     }
     assert.deepEqual(errors, []);
+    // A neutral majority must paint a visible ring even when the centre label renders correctly.
+    const ring = page.locator(".signal-v2-sentiment__donut canvas").first();
+    await ring.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector(".signal-v2-sentiment__donut canvas");
+      if (!canvas?.width || !canvas.height) return false;
+      const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+      let visibleNeutral = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const gray = pixels[i] === pixels[i + 1] && pixels[i] === pixels[i + 2];
+        if (gray && pixels[i] < 149 && pixels[i + 3] > 245) visibleNeutral++;
+      }
+      return visibleNeutral > canvas.width * canvas.height * 0.1;
+    }, null, { timeout: 5000 });
+    await shot("sentiment");
     console.log("STUDIO_CLS knowledge", width, await page.evaluate(() => window.studioCheck.cls));
   });

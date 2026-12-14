@@ -52,6 +52,7 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const source = useTranslations("AdminWorkspace.data.acquisition.fields");
   const [retry, setRetry] = useState(false);
   const trend = [12, 20, 16, 26, 18].map((value, i) => ({ value, tick: String(i + 1), date: t("charts.date", { day: i + 1 }) }));
   const [filtered, setFiltered] = useState(false);
@@ -96,6 +97,8 @@ export function UiGallery() {
       <UiField label={t("demo.brand")} htmlFor="ui-doc-brand" required><UiTextInput id="ui-doc-brand" value={text} onChange={setText} placeholder={t("demo.brandPlaceholder")} /></UiField>
       <UiFieldset title={t("sample.title")}>
         <UiLabeledInput label={t("demo.notes")} rows={2} defaultValue=""/>
+        <UiLabeledInput label={source("file")} type="file" accept=".csv,text/csv"/>
+        <UiLabeledInput label={source("captureStart")} type="datetime-local"/>
         <UiSelectField label={t("demo.organization")} value={example} onChange={setExample} options={[{value:"one",label:t("demo.handle")},{value:"two",label:t("demo.brand")}]}/>
       </UiFieldset>
       <UiField label={t("demo.handle")} htmlFor="ui-doc-handle" hint={t("demo.handleHint")}><UiTextInput id="ui-doc-handle" value="noisia" onChange={() => undefined} prefix="@" /></UiField>

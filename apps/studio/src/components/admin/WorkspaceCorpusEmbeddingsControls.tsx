@@ -1,11 +1,23 @@
 "use client";
+import { UiDisclosure, UiStack } from "../ui/UiSheet";
+import { UiChipRow, UiTag } from "../ui/UiTag";
+import { UiNotice } from "../ui/UiFeedback";
+import { Button as UiButton } from "../ui/primitives/button";
+import { statusTone } from "../admin/AdminWorkspacePrimitives";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import type { SignalWorkspaceEmbeddingsQuoteV1, SignalWorkspaceEmbeddingsStatusV1 } from "@noisia/db";
-import { AdminStatus, formatAdminNumber } from "./AdminWorkspacePrimitives";
-import { embeddingCapUsdInput, embeddingRequestStorageKey, formatEmbeddingMicroUsd, latestCorpusEmbeddingSnapshot,
-  parseEmbeddingCapMicroUsd, parsePendingCorpusEmbeddingRequest, type PendingCorpusEmbeddingRequest } from "../../lib/data-os/workspace-corpus-embeddings-ui";
+import { formatAdminNumber } from "./AdminWorkspacePrimitives";
+import {
+  embeddingCapUsdInput,
+  embeddingRequestStorageKey,
+  formatEmbeddingMicroUsd,
+  latestCorpusEmbeddingSnapshot,
+  parseEmbeddingCapMicroUsd,
+  parsePendingCorpusEmbeddingRequest,
+  type PendingCorpusEmbeddingRequest,
+} from "../../lib/data-os/workspace-corpus-embeddings-ui";
 
 type Access = { can_execute: boolean; provider_available: boolean; max_run_cost_micro_usd: number | null; optional_strict_cap?: boolean; request_scope: string };
 export type CorpusEmbeddingsStatus = SignalWorkspaceEmbeddingsStatusV1 & Access;
@@ -299,50 +311,181 @@ export function WorkspaceCorpusEmbeddingsControls({ workspaceId, preparationRunI
     autoQuoted.current = quoteKey; void calculateQuote();
   });
 
-  return <div aria-busy={reading || quoting || submitting}>
-    <p className="admin-drawer-form__intro"><strong>{t("title")}</strong>{displayState ? <> · <AdminStatus state={current && !error ? "good" : "not_available"}>
-      {t(error === "load" ? "lastKnown" : `states.${displayState}`)}</AdminStatus></> : null}</p>
-    <p className="admin-drawer-form__hint">{t("body")}</p>
-    {!data && reading ? <p className="admin-drawer-form__hint" role="status">{t("loading")}</p> : null}
-    {error ? <p className="workspace-form__error" role="alert">{t(`errors.${error === "load" && data ? "refresh" : error}`)}</p> : null}
-    {counts ? <>
-      <p className="admin-drawer-form__intro">{t("coverage", { completed: number(counts.completed_roots), total: number(counts.eligible_roots),
-        partial: number(counts.partial_roots), pending: number(counts.pending_roots) })}</p>
-      {active && counts.eligible_roots > 0 ? <progress aria-label={t("progressLabel")} max={counts.eligible_roots} value={counts.completed_roots} /> : null}
-      <p className="admin-drawer-form__hint">{t("chunks", { processed: number(counts.processed_chunk_references), total: number(counts.total_chunk_references) })}</p>
-    </> : null}
-    {current ? <p className="admin-drawer-form__intro">{t("complete")}</p> : null}
-    {run && run.preparation_run_id !== preparationRunId ? <p className="admin-drawer-form__hint">{t("outdated")}</p> : null}
-    {data?.latest_completed && data.latest_completed.id !== run?.id ? <p className="admin-drawer-form__hint">{t("previous", { count: number(data.latest_completed.counts.completed_roots) })}</p> : null}
-    {run ? <p className="admin-drawer-form__hint">{t("settled", { amount: money(run.settled_micro_usd) })} · {t("reserved", { amount: money(run.reserved_micro_usd) })}
-      {run.unknown_reserved_micro_usd > 0 ? <> {t("unknownCost", { amount: money(run.unknown_reserved_micro_usd) })}</> : null}</p> : null}
-    {run?.observed_exception_micro_usd ? <p className="workspace-form__error" role="alert">{t("costException", { amount: money(run.observed_exception_micro_usd) })}</p> : null}
-    {unknown ? <p className="workspace-form__error" role="alert">{t("unknown")}</p> : null}
-    {run?.status === "failed" && !unknown ? <p className="workspace-form__error" role="alert">{t(run.error_code?.includes("forbidden") ? "errors.permissions" : "errors.failed")}</p> : null}
-    {pending && !submitting ? <p className="workspace-form__error" role="alert">{t("requestUnknown")}</p> : null}
-    {data && !data.provider_available ? <p className="admin-drawer-form__hint">{t(quote && embeddingQuoteIsCacheOnly(quote) ? "cacheOnly" : "disabled")}</p> : null}
-    {data && !data.can_execute ? <p className="admin-drawer-form__hint">{t("readOnly")}</p> : null}
-    {quote && !pending ? <>
-      <p className="admin-drawer-form__intro">{t("quoteCoverage", { roots: number(quote.eligible_roots), chunks: number(quote.total_chunk_references) })}</p>
-      <p className="admin-drawer-form__hint">{t("cache", { cached: number(quote.cached_asset_chunks), missing: number(quote.missing_asset_chunks) })}</p>
-      <p className="admin-drawer-form__intro"><strong>{t("estimate", { amount: money(quote.estimated_upper_micro_usd) })}</strong>
-        {capMicro !== null && BigInt(capMicro) <= BigInt(Number.MAX_SAFE_INTEGER) ? <> · {t("cap", { amount: money(Number(capMicro)) })}</> : null}</p>
-      {quoteExceedsLimit && availableCap !== null ? <p className="admin-drawer-form__hint" role="status">{t("quoteExceedsLimit", { amount: money(availableCap) })}</p> : null}
-      {quote.resume_run_id !== null ? <p className="admin-drawer-form__hint">{t(quote.required_cap_micro_usd === null ? "optionalCapHelp" : "resumeBudget")}</p> : null}
-      {!quoteExceedsLimit && (embeddingSelectedCap(quote, cap) === undefined || capMicro !== null && (BigInt(capMicro) < BigInt(quote.estimated_upper_micro_usd) || availableCap !== null && BigInt(capMicro) > BigInt(availableCap)))
-        ? <p className="workspace-form__error" role="alert">{t("errors.cap")}</p> : null}
-    </> : null}
-    <div className="admin-form-actions">
-      {preparationRunId && data && !active && !pending && !current && !unknown && !blockedFailure ? <button className="admin-button" type="button" disabled={reading || quoting || submitting}
-        onClick={() => void calculateQuote()}>{t(quoting ? "actions.quoting" : "actions.quote")}</button> : null}
-      {quote && !pending ? <button className="admin-button admin-button--primary" type="button" disabled={!canStart} onClick={() => void start()}>
-        {t(submitting ? "actions.requesting" : quote.resume_run_id ? quote.required_cap_micro_usd === null ? "actions.resumeUnlimited" : "actions.resume" : quote.missing_asset_chunks === 0 && quote.estimated_upper_micro_usd === 0 ? "actions.reuse" : embeddingSelectedCap(quote, cap) === null ? "actions.prepareEstimated" : "actions.prepare", { amount: money(capMicro !== null && BigInt(capMicro) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(capMicro) : quote.estimated_upper_micro_usd) })}</button> : null}
-      {pending ? <button className="admin-button" type="button" disabled={reading || submitting || !pendingChecked.current || !data?.can_execute
-        || !data?.provider_available && (pending.body.hard_cap_micro_usd !== 0
-          || Boolean(data?.latest_run?.reserved_micro_usd) || Boolean(data?.latest_run?.observed_exception_micro_usd)) || Boolean(active) || unknown}
-        onClick={() => void start(true)}>{t(submitting ? "actions.requesting" : "actions.confirm")}</button> : null}
-      <button className="admin-button admin-button--compact" type="button" disabled={reading || submitting} onClick={() => void read()}>{t("actions.refresh")}</button>
-    </div>
-    {preparationRunId && !active && !current ? <p className="admin-drawer-form__hint">{t("freeQuote")}</p> : null}
-  </div>;
+  return (
+    <UiDisclosure title={<>
+        {t("title")}
+        {displayState ? (
+          <>
+            {" "}
+            ·{" "}
+            <UiTag tone={statusTone(current && !error ? "good" : "not_available")}>
+              {" "}
+              {t(error === "load" ? "lastKnown" : `states.${displayState}`)}
+            </UiTag>
+          </>
+        ) : null}
+      </>}><div aria-busy={reading || quoting || submitting}><UiStack>
+      <p>{t("body")}</p>
+      {!data && reading ? <p role="status">{t("loading")}</p> : null}
+      {error ? (
+        <UiNotice tone="error">{t(`errors.${error === "load" && data ? "refresh" : error}`)}</UiNotice>
+      ) : null}
+      {counts ? (
+        <>
+          <p>
+            {t("coverage", {
+              completed: number(counts.completed_roots),
+              total: number(counts.eligible_roots),
+              partial: number(counts.partial_roots),
+              pending: number(counts.pending_roots),
+            })}
+          </p>
+          {active && counts.eligible_roots > 0 ? (
+            <progress
+              aria-label={t("progressLabel")}
+              max={counts.eligible_roots}
+              value={counts.completed_roots}
+            />
+          ) : null}
+          <p>
+            {t("chunks", {
+              processed: number(counts.processed_chunk_references),
+              total: number(counts.total_chunk_references),
+            })}
+          </p>
+        </>
+      ) : null}
+      {current ? <p>{t("complete")}</p> : null}
+      {run && run.preparation_run_id !== preparationRunId ? <p>{t("outdated")}</p> : null}
+      {data?.latest_completed && data.latest_completed.id !== run?.id ? (
+        <p>{t("previous", { count: number(data.latest_completed.counts.completed_roots) })}</p>
+      ) : null}
+      {run ? (
+        <p>
+          {t("settled", { amount: money(run.settled_micro_usd) })}·{" "}
+          {t("reserved", { amount: money(run.reserved_micro_usd) })}
+          {run.unknown_reserved_micro_usd > 0 ? (
+            <> {t("unknownCost", { amount: money(run.unknown_reserved_micro_usd) })}</>
+          ) : null}
+        </p>
+      ) : null}
+      {run?.observed_exception_micro_usd ? (
+        <UiNotice tone="error">
+          {t("costException", { amount: money(run.observed_exception_micro_usd) })}
+        </UiNotice>
+      ) : null}
+      {unknown ? <UiNotice tone="error">{t("unknown")}</UiNotice> : null}
+      {run?.status === "failed" && !unknown ? (
+        <UiNotice tone="error">
+          {t(run.error_code?.includes("forbidden") ? "errors.permissions" : "errors.failed")}
+        </UiNotice>
+      ) : null}
+      {pending && !submitting ? <UiNotice tone="error">{t("requestUnknown")}</UiNotice> : null}
+      {data && !data.provider_available ? (
+        <p>{t(quote && embeddingQuoteIsCacheOnly(quote) ? "cacheOnly" : "disabled")}</p>
+      ) : null}
+      {data && !data.can_execute ? <p>{t("readOnly")}</p> : null}
+      {quote && !pending ? (
+        <>
+          <p>
+            {t("quoteCoverage", {
+              roots: number(quote.eligible_roots),
+              chunks: number(quote.total_chunk_references),
+            })}
+          </p>
+          <p>
+            {t("cache", {
+              cached: number(quote.cached_asset_chunks),
+              missing: number(quote.missing_asset_chunks),
+            })}
+          </p>
+          <p>
+            <strong>{t("estimate", { amount: money(quote.estimated_upper_micro_usd) })}</strong>
+            {capMicro !== null && BigInt(capMicro) <= BigInt(Number.MAX_SAFE_INTEGER) ? (
+              <> · {t("cap", { amount: money(Number(capMicro)) })}</>
+            ) : null}
+          </p>
+          {quoteExceedsLimit && availableCap !== null ? (
+            <p role="status">{t("quoteExceedsLimit", { amount: money(availableCap) })}</p>
+          ) : null}
+          {quote.resume_run_id !== null ? (
+            <p>{t(quote.required_cap_micro_usd === null ? "optionalCapHelp" : "resumeBudget")}</p>
+          ) : null}
+          {!quoteExceedsLimit &&
+          (embeddingSelectedCap(quote, cap) === undefined ||
+            (capMicro !== null &&
+              (BigInt(capMicro) < BigInt(quote.estimated_upper_micro_usd) ||
+                (availableCap !== null && BigInt(capMicro) > BigInt(availableCap))))) ? (
+            <UiNotice tone="error">{t("errors.cap")}</UiNotice>
+          ) : null}
+        </>
+      ) : null}
+      <UiChipRow>
+        {preparationRunId && data && !active && !pending && !current && !unknown && !blockedFailure ? (
+          <UiButton
+            variant="secondary"
+            type="button"
+            disabled={reading || quoting || submitting}
+            onClick={() => void calculateQuote()}
+          >
+            {t(quoting ? "actions.quoting" : "actions.quote")}
+          </UiButton>
+        ) : null}
+        {quote && !pending ? (
+          <UiButton variant="primary" type="button" disabled={!canStart} onClick={() => void start()}>
+            {t(
+              submitting
+                ? "actions.requesting"
+                : quote.resume_run_id
+                  ? quote.required_cap_micro_usd === null
+                    ? "actions.resumeUnlimited"
+                    : "actions.resume"
+                  : quote.missing_asset_chunks === 0 && quote.estimated_upper_micro_usd === 0
+                    ? "actions.reuse"
+                    : embeddingSelectedCap(quote, cap) === null
+                      ? "actions.prepareEstimated"
+                      : "actions.prepare",
+              {
+                amount: money(
+                  capMicro !== null && BigInt(capMicro) <= BigInt(Number.MAX_SAFE_INTEGER)
+                    ? Number(capMicro)
+                    : quote.estimated_upper_micro_usd,
+                ),
+              },
+            )}
+          </UiButton>
+        ) : null}
+        {pending ? (
+          <UiButton
+            variant="secondary"
+            type="button"
+            disabled={
+              reading ||
+              submitting ||
+              !pendingChecked.current ||
+              !data?.can_execute ||
+              (!data?.provider_available &&
+                (pending.body.hard_cap_micro_usd !== 0 ||
+                  Boolean(data?.latest_run?.reserved_micro_usd) ||
+                  Boolean(data?.latest_run?.observed_exception_micro_usd))) ||
+              Boolean(active) ||
+              unknown
+            }
+            onClick={() => void start(true)}
+          >
+            {t(submitting ? "actions.requesting" : "actions.confirm")}
+          </UiButton>
+        ) : null}
+        <UiButton
+          variant="secondary"
+          type="button"
+          disabled={reading || submitting}
+          onClick={() => void read()}
+        >
+          {t("actions.refresh")}
+        </UiButton>
+      </UiChipRow>
+      {preparationRunId && !active && !current ? <p>{t("freeQuote")}</p> : null}
+    </UiStack></div></UiDisclosure>
+  );
 }

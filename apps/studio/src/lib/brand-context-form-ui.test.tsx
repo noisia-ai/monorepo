@@ -84,7 +84,7 @@ test("Admin Brand OS owns the single governed processing authorization while Adm
     readFile(new URL("../components/brands/WorkspaceAnalysisControls.tsx", import.meta.url), "utf8")
   ]);
   assert.match(page, /allowProcessingAuthorization=\{\["noisia_admin", "founder", "admin"\]\.includes/u);
-  assert.match(semantic, /preparation\?\.state === "awaiting_authorization" && allowProcessingAuthorization/u);
+  assert.match(semantic, /preparation\?\.state === "awaiting_authorization" &&\s+allowProcessingAuthorization/u);
   assert.match(semantic, /<ClientBrandContextProcessingQuote[\s\S]{0,240}allowCompactAuthorization[\s\S]{0,120}authorizeFromEndpoint/u);
   assert.doesNotMatch(semantic, /variant="compact" prototypeOnly/u);
   assert.doesNotMatch(analysis, /TopicPreparationControls|\/topics\/preparation/u);
@@ -253,6 +253,13 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(html,/USD 0\.15/u);assert.match(html,/UTC/u);assert.match(html,/Claude Sonnet 4.6/u);
     const absent=render(<BrandContextPreparationNotice quote={null} loading={false}/>);
     assert.ok(absent.includes(messages.BrandContextPreparation.pendingBody));assert.doesNotMatch(absent,/USD 0/u);
+  });
+  test(`${locale}: review separates the inherited language and omits an empty list of reasons`, () => {
+    const labels = messages.AdminWorkspace.brandOs.semanticContext.reviewWorkbench;
+    const html = render(<Detail automaticMode={false}/>);
+    assert.ok(html.includes(labels.localeAuthority.dispositions.workspace_inherited));
+    assert.equal(html.includes(labels.automaticReasons.title), false);
+    assert.equal(html.includes(labels.localeAuthority.dispositions.workspace_inherited + "</span><span>"), false);
   });
   test(`${locale}: automatic exceptions allow edit/delete without approval; legacy decisions remain`,()=>{
     const a=messages.AdminWorkspace.brandOs.semanticContext.actions;

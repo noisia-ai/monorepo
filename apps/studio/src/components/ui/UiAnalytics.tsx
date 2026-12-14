@@ -1,4 +1,5 @@
 "use client";
+import { UiPageTitle } from "@/components/ui/UiPageTitle";
 import { measureMomentum } from "./momentum";
 import { signalDisplayTextV1, signalPlatformNameV1 } from "../signal-v2/signal-display-text";
 
@@ -13,6 +14,8 @@ import type {
   Volume,
   DailyVolume,
 } from "@noisia/db/signal-topics-dashboard";
+import { UiDisclosure } from "./UiSheet";
+import { UiList } from "./UiList";
 import { UiScrollArea } from "./UiScrollArea";
 import { UiMetric } from "./UiMetric";
 import { UiChart, seriesColor, type Plot } from "./UiChart";
@@ -151,6 +154,22 @@ const spark = (
   />
 );
 const fraction = (v: number, n: number) => (n ? v / n : 0);
+/** Always compare the same platform, even when the previous leader was different. */
+export function UiLeadingNetwork({ data: { current, previous }, period }: { data: Pair; period: string }) {
+  const { t, help, pct } = useLabels();
+  const lead = current.mentions ? current.networks[0] : undefined;
+  const share = fraction(lead?.value ?? 0, current.mentions);
+  const before = lead && previous?.mentions
+    ? (previous.networks.find(network => network.name === lead.name)?.value ?? 0) / previous.mentions
+    : undefined;
+  return <UiMetric
+    help={help("leading")}
+    label={lead ? `${t("leading")} · ${signalPlatformNameV1(lead.name)}` : t("leading")}
+    headline={lead ? <><span aria-hidden="true"><SignalSourceIcon platform={lead.name} size={20}/></span>{pct(share)}</> : "—"}
+    footer={<Delta points a={share} b={before} period={period} />}
+  />;
+}
+
 function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; period: string }) {
   const { t, help, number, pct, lang } = useLabels(),
     { current: c, previous: b } = data;
@@ -158,8 +177,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
     ?.flatMap((g) => g.topics)
     .filter((v) => v.current.mentions)
     .sort((a, b) => b.current.mentions - a.current.mentions);
-  const top = topics?.[0],
-    lead = c.networks[0];
+  const top = topics?.[0];
   const count = (k: "mentions" | "interactions") => (
     <UiMetric
       help={help(k)}
@@ -169,7 +187,6 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
       footer={<Delta a={c[k]} b={b?.[k]} period={period} />}
     />
   );
-  const leadShare = fraction(lead?.value ?? 0, c.mentions);
   return (
     <div
       data-summary=""
@@ -212,38 +229,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
               />,
             ]
           : []),
-        <UiMetric
-          key="net"
-          help={help("leading")}
-          label={t("leading")}
-          headline={
-            lead ? (
-              <>
-                <SignalSourceIcon platform={lead.name} size={20} />
-                {pct(leadShare)}
-              </>
-            ) : (
-              "—"
-            )
-          }
-          footer={
-            <span className={row}>
-              {lead && signalPlatformNameV1(lead.name)}
-              {!groups && (
-                <Delta
-                  points
-                  a={leadShare}
-                  b={
-                    b
-                      ? fraction(b.networks.find((p) => p.name === lead?.name)?.value ?? 0, b.mentions)
-                      : undefined
-                  }
-                  period={period}
-                />
-              )}
-            </span>
-          }
-        />,
+        <UiLeadingNetwork key="net" data={data} period={period} />,
       ].map((m, i) => (
         <Card
           key={i}
@@ -477,6 +463,10 @@ export function UiOverview({
     })),
   );
   const measured = measureMomentum(data, points);
+  const small = measured.smallIndices.map(index => {
+    const { group, topic, name } = points[index]!;
+    return { id: topic.key, title: name, description: groupName(group) };
+  });
   const cells = groups.flatMap((g, y) =>
     networks.map((net, x): [number, number, number] => [
       x,
@@ -601,7 +591,11 @@ export function UiOverview({
             ) : (
               <p className="ui-secondary">{t("unavailable")}</p>
             )}
-            {data.previous && <span className="ui-secondary">{t("small", { n: measured.small })}</span>}
+            {small.length > 0 && (
+              <UiDisclosure title={t("small", { n: small.length })}>
+                <UiList label={t("small", { n: small.length })} items={small} />
+              </UiDisclosure>
+            )}
           </Card>
         </div>
       </div>
@@ -995,7 +989,7 @@ export function UiAnalysisLayout({
                 compact ? "tw:text-ui-md" : "tw:text-ui-lg",
               )}
             >
-              {title}
+              <UiPageTitle>{title}</UiPageTitle>
             </h1>
           )}
           {filters}
@@ -1011,7 +1005,7 @@ export function UiAnalysisLayout({
           )}
           {!back && (
             <header className={cn(layout, "tw:gap-1")}>
-              {!phone && <h1 className="ui-title">{title}</h1>}
+              {!phone && <h1 className="ui-title"><UiPageTitle>{title}</UiPageTitle></h1>}
               <span className="tw:text-muted-foreground tw:leading-normal">{subtitle}</span>
             </header>
           )}

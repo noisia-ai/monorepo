@@ -859,10 +859,6 @@
       "topicsTitle": "Tus conversaciones ya están disponibles",
       "topicsBody": "Hay {count, number} menciones disponibles para las métricas. Los Tópicos aparecerán después del análisis y su selección para Signal."
     },
-    "metricsCoverage": {
-      "structure": "Cobertura de la fuente: {roles} de {total} menciones tienen tipo de publicación/comentario y {threads} tienen identificador de conversación. Los tipos desconocidos quedan sin clasificar.",
-      "attention": "Cobertura de la fuente: interacciones para {interactions} y vistas para {views} de {total} publicaciones. Las mediciones ausentes aparecen como —."
-    },
     "metricsUnavailable": {
       "measurement": "La fuente no proporciona esta medición",
       "threads": "La fuente no incluye identificadores de conversación.",
@@ -2155,6 +2151,9 @@
           "comments": "Comentarios"
         },
         "aria": "Serie de volumen de conversación del periodo actual contra el periodo anterior",
+        "gap": "Sin registros del {start} al {end}.",
+        "gapDay": "Sin registros el {day}.",
+        "gaps": "Hay {count} intervalos sin registros. Los huecos no representan ceros.",
         "ariaNoComparison": "Serie de volumen de conversación del periodo seleccionado",
         "help": {
           "title": "Volumen a lo largo del tiempo",
@@ -2169,7 +2168,6 @@
         "legend": "Detalle de sentimiento",
         "total": "Menciones",
         "mentions": "menciones",
-        "coverage": "{classified} de {total} menciones tienen sentimiento clasificable.",
         "noComparison": "Sin comparación",
         "vsPrevious": "vs. periodo anterior",
         "help": {
@@ -2584,6 +2582,7 @@
       }
     },
     "states": {
+      "draft": "Borrador",
       "active": "Activo", "allowed": "Permitido", "archived": "Archivado", "blocked": "Bloqueado", "paused": "Pausado", "ready": "Listo",
       "fresh": "Actualizado", "stale": "Desactualizado", "partial": "Parcial", "failed": "Fallido", "pending": "Pendiente", "processing": "Procesando",
       "completed": "Completado", "approved": "Aprobado", "rejected": "Rechazado", "not_available": "No disponible"
@@ -4607,7 +4606,7 @@
     "reports": {
       "eyebrow": "Consumo estratégico", "title": "Reportes", "subtitle": "Ejecuta y promueve revisiones del único reporte T&B del workspace.",
       "actions": { "run": "Ejecutar análisis", "update": "Actualizar reporte", "openCurrent": "Abrir reporte actual" },
-      "states": { "not_available": "No disponible", "needs_review": "Requiere Review", "running": "En ejecución", "queued": "En cola", "pending": "Pendiente", "published": "Publicado", "draft": "Borrador", "approved_by_im": "Aprobado por IM", "approved_by_kam": "Aprobado por KAM", "done": "Completado", "completed": "Completado", "failed": "Fallido", "aborted_preflight": "Detenido en preflight", "dead_letter": "Dispatch fallido" },
+      "states": { "cancel_requested": "Cancelación solicitada", "cancelled": "Cancelada", "rejected": "Rechazado", "not_available": "No disponible", "needs_review": "Requiere Review", "running": "En ejecución", "queued": "En cola", "pending": "Pendiente", "published": "Publicado", "draft": "Borrador", "approved_by_im": "Aprobado por IM", "approved_by_kam": "Aprobado por KAM", "done": "Completado", "completed": "Completado", "failed": "Fallido", "aborted_preflight": "Detenido en preflight", "dead_letter": "Dispatch fallido" },
       "summary": { "current": "Revisión actual", "review": "Corridas en Review", "reviewHint": "Revisiones candidatas esperando decisiones", "population": "Población gobernada", "lastRun": "Última corrida" },
       "authority": {
         "title": "Authority estratégica", "subtitle": "Prepara una población dedicada de análisis desde derechos explícitos; publicar el binding es una acción separada del operador.",

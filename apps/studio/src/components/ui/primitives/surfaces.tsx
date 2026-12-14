@@ -1,5 +1,6 @@
 "use client";
 
+import { UiPageTitle } from "@/components/ui/UiPageTitle";
 import { Dialog } from "@base-ui/react/dialog";
 import { Drawer } from "@base-ui/react/drawer";
 import { Menu } from "@base-ui/react/menu";
@@ -131,7 +132,7 @@ export function UiPage({
     <div className="ui-scope ui-content" data-ui-page="" aria-busy={busy}>
       {crumbs && <nav className="ui-secondary">{crumbs}</nav>}
       <header className="ui-page">
-        <div><h1 className="ui-title">{title}</h1>{subtitle&&<div className="ui-secondary">{subtitle}</div>}</div>
+        <div><h1 className="ui-title"><UiPageTitle>{title}</UiPageTitle></h1>{subtitle&&<div className="ui-secondary">{subtitle}</div>}</div>
         {actions}
       </header>
       {filters}
@@ -181,6 +182,7 @@ export function Divider() {
 }
 
 type Panel = {
+  returnFocusRef?: React.RefObject<HTMLElement | null>;
   title: string;
   open: boolean;
   onOpenChange: (value: boolean) => void;
@@ -202,6 +204,7 @@ export function Overlay({
   onOpenChange,
   children,
   footer,
+  returnFocusRef,
 }: Panel & { kind: "drawer" | "sheet" | "dialog" }) {
   const t = useTranslations("Controls");
   const close = (
@@ -215,7 +218,7 @@ export function Overlay({
         <Drawer.Portal>
           <Drawer.Backdrop className={shade} />
           <Drawer.Viewport className={cn(layer, "tw:fixed tw:inset-0 tw:flex tw:items-end")}>
-            <Drawer.Popup
+            <Drawer.Popup finalFocus={returnFocusRef}
               aria-describedby={undefined}
               className={cn(
                 surface,
@@ -237,7 +240,7 @@ export function Overlay({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className={shade} />
-        <Dialog.Popup
+        <Dialog.Popup finalFocus={returnFocusRef}
           aria-describedby={undefined}
           className={cn(
             surface,

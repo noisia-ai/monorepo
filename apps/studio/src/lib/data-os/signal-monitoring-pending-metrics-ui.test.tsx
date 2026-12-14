@@ -14,6 +14,7 @@ const require = createRequire(import.meta.url);
 const imageModule = require("next/image");
 Object.assign(imageModule, imageModule.default);
 const { SignalV2BrandMonitoring } = await import("../../components/signal-v2/SignalV2BrandMonitoring");
+import { monitoringBundleForReaderV1, monitoringHelpForReaderV1, monitoringOverviewForReaderV1, readsConsumerSignalV1 } from "./signal-consumer-signal-reader";
 import { buildNativeSignalMonitoringV1 } from "./signal-workspace-monitoring-native";
 Object.assign(globalThis, { React });
 // Deliberately synthetic empty monitoring contract, with computed native volume below.
@@ -218,17 +219,46 @@ test("native metadata never inherits a previous population when the DTO is absen
     assert.deepEqual(result.highlights, { positive: [], negative: [] });
   }
 });
-async function render(locale: string, data = computed()) {
+async function render(locale: string, data = computed(), team = true) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
   return renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
     createElement(SignalV2BrandMonitoring, { activeModule: "monitoring", activeStudy: null, brandName: "Synthetic QA",
-      canRefreshInsights: false, initialData: data,
+      coverageHelp: monitoringHelpForReaderV1(locale, team), canRefreshInsights: false, initialData: data,
       initialMention: null, initialMentions: null, initialSettings: null, initialTopicsNarratives: null,
       initialTriggersBarriers: null, legacyOutputId: null, manageTopicsHref: null, strategicStudies: [], userName: "Synthetic QA",
       workspaceOptions: [], workspaceSubjectId: "synthetic-brand", viewKey: "all_conversations" })));
 }
 for (const locale of ["es-MX", "en-US"]) {
+  for (const primaryRole of ["client_viewer", "client_admin"]) {
+    test(`${locale}: ${primaryRole} receives availability but no source coverage in HTML, API or page props`, async () => {
+      const team = readsConsumerSignalV1({ userType: "client", primaryRole });
+      const source = structuredClone(fullNative);
+      const coverage = source.monitoring!.source_coverage;
+      coverage.thread_id_known = 0;
+      coverage.content_type_known = 2;
+      coverage.views_known_root_posts = 0;
+      const api = monitoringOverviewForReaderV1(source, team);
+      const bundle = monitoringBundleForReaderV1({ overview: source }, team);
+      assert.deepEqual(api, bundle.overview);
+      const data = buildNativeSignalMonitoringV1(structuredClone(base), bundle.overview);
+      const props = { initialData: data, initialNativeTopicBundle: bundle, initialTopicsNarratives: api,
+        coverageHelp: monitoringHelpForReaderV1(locale, team) };
+      const html = await render(locale, data, team);
+      const shared = await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8");
+      assert.doesNotMatch(shared, /Cobertura de la fuente:|Source coverage:|\{classified\} (?:de|of) \{total\}/);
+      for (const output of [JSON.stringify(api), JSON.stringify(props), html]) {
+        assert.doesNotMatch(output, /source_coverage|content_type_known|thread_id_known|sentiment_known|emotion_classified|unknown_roles|classified_sentiment|engagement_known_root_posts|views_known_root_posts|"classified":|"unclassified":|Cobertura de la fuente:|Source coverage:/);
+      }
+      assert.equal(data.conversation_structure.summary.conversations, null);
+      assert.equal(data.conversation_structure.summary.comments, 2);
+      assert.equal(data.sentiment.buckets.length, 3);
+      assert.match(html, /signal-v2-sentiment__donut/);
+      assert.equal(monitoringOverviewForReaderV1(source, true).monitoring!.source_coverage, coverage);
+      assert.ok(monitoringHelpForReaderV1(locale, true)?.structure.includes("{roles}"));
+    });
+  }
+
   test(`${locale}: populated native topics retain their population denominator and never show a no-data badge`, async () => {
     const source = structuredClone(fullNative);
     source.terms = ["first", "second"].map(key => ({ term_key: key, kind: "topic", label: `Synthetic ${key} topic`,
@@ -277,7 +307,7 @@ for (const locale of ["es-MX", "en-US"]) {
     const center = html.match(/class="signal-v2-sentiment__center"><span>[^<]*<\/span><strong>(\d+)<\/strong>/u)?.[1];
     assert.equal(Number(center), 8);
     assert.equal(entries.reduce((sum, entry) => sum + entry.count, 0), Number(center));
-    assert.ok(html.includes(locale === "es-MX" ? "8 de 11 menciones" : "8 of 11 mentions"));
+    assert.doesNotMatch(html, /8 de 11 menciones|8 of 11 mentions/u, "coverage is inside the closed team help");
     assert.equal(data.conversation_structure.summary.classified_sentiment, 8);
     assert.equal(data.coverage.mentions - data.conversation_structure.summary.classified_sentiment, 3);
     assert.equal(source.monitoring!.sentiment.unclassified, 3);
@@ -343,7 +373,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.match(html, /role="tablist"/);
     assert.match(html, /signal-v2-attention-metrics/);
     assert.match(html, /Synthetic positive source/);
-    assert.ok(html.includes(locale === "es-MX" ? "2 de 3 menciones" : "2 of 3 mentions"));
+    assert.doesNotMatch(html, /2 de 3 menciones|2 of 3 mentions/u);
     assert.ok(html.includes(locale === "es-MX" ? "La fuente no incluye clasificación de emociones" : "The source does not include emotion classifications"));
     assert.equal(data.comparison_filter, null);
     assert.equal(data.comparison.mode, "none");
@@ -385,7 +415,7 @@ for (const locale of ["es-MX", "en-US"]) {
       const html = await render(locale, data);
       assert.match(html, /signal-v2-attention-metrics/);
       assert.match(html, /<strong>0<\/strong>/);
-      assert.ok(html.includes(locale === "es-MX" ? "0 de 0 menciones" : "0 of 0 mentions"));
+      assert.doesNotMatch(html, /0 de 0 menciones|0 of 0 mentions/u);
       assert.ok(!html.includes(locale === "es-MX" ? "El sentimiento todavía no está disponible" : "Sentiment is not yet available"));
       assert.ok(!html.includes(locale === "es-MX" ? "Las métricas de interacción todavía no están disponibles" : "Interaction metrics are not yet available"));
     });

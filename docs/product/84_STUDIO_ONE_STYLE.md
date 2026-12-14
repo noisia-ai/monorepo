@@ -346,3 +346,11 @@ En UiSplit, el panel de apoyo usa UiScrollArea. Las acciones de UiProperty puede
 ### Corrección de una fila
 
 Al editar una mención, conservar el tópico, el orden y el área de evidencia a la vista. Tras el éxito se cierran las acciones y se invalida tanto el resumen como el detalle. Volver a leer desde la primera página, pues las posiciones de las siguientes dejan de ser válidas. No permitir una segunda edición sobre filas retenidas mientras llega la respuesta.
+
+### Archivos y fechas en formularios
+
+Usar los campos de la galería para archivo y fecha local. En formularios que se envían como `FormData`, el nombre y el valor pertenecen al control. Cuando es obligatorio conservar una selección al buscar su reemplazo, usar `UiChoice` con `replaceOnly`.
+
+### Títulos de marca
+
+El H1 de toda entrada de marca coincide con `App.nav.brand` en ambos idiomas. La marca y la organización identifican el contexto en la ruta superior. La explicación va en el subtítulo. Se conserva el nombre propio al abrir un detalle sin entrada en el menú. `UiPage` y `UiAnalysisLayout` consumen el título que corresponde a la sección del armazón. La prueba de navegación compara las etiquetas renderizadas y `checkBrandHeading` hace la misma comprobación en el navegador.

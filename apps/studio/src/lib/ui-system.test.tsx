@@ -7,6 +7,17 @@ import React, { act, createElement } from "react";
 import { Window } from "happy-dom";
 import { NextIntlClientProvider } from "next-intl";
 
+import { UiMessage } from "../components/ui/UiFeedback";
+import { renderToStaticMarkup as previewMarkup } from "react-dom/server";
+
+test("a plain preview preserves a multiline query literally, including its last unbroken term", () => {
+  const query = "one OR <tag>\n" + "item".repeat(120) + "_END";
+  const doc = new Window().document;
+  doc.body.innerHTML = previewMarkup(<UiMessage>{query}</UiMessage>);
+  assert.equal(doc.body.textContent, query);
+  assert.equal(doc.querySelector("tag"), null);
+});
+
 /**
  * The guards of the interface system (docs/product/81_NOISIA_UI_SYSTEM.md). A piece of the interface exists once and
  * is reused everywhere; these keep it that way:
@@ -393,11 +404,44 @@ test("period separators are stable across Node ICU and browser locale data", asy
 
 import { measureMomentum, momentumCaption } from "../components/ui/momentum";
 
+test("the leading network appears once and compares its own share in both periods", async () => {
+  const { UiLeadingNetwork } = await import("../components/ui/UiAnalytics");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  Object.assign(globalThis, { React });
+  const volume = (n: number, x: number) => ({
+    mentions: n, interactions: 0, daily: [], share: 1,
+    networks: [{ name: "x", value: x, daily: [] }, { name: "web", value: n - x, daily: [] }]
+      .sort((a, b) => b.value - a.value)
+  });
+  for (const locale of ["es-MX","en-US"]) {
+    const messages = JSON.parse(readFileSync(path.resolve("messages", locale + ".json"),"utf8"));
+    const render = (previous: ReturnType<typeof volume> | null) => renderToStaticMarkup(
+      <NextIntlClientProvider messages={messages} locale={locale} timeZone="UTC">
+        <UiLeadingNetwork data={{current:volume(1000,741),previous}} period="2026" />
+      </NextIntlClientProvider>);
+    const html = render(volume(1000,150));
+    assert.equal(html.match(/ui-source-icon/gu)?.length,1);
+    const text = html.replace(/<svg[\s\S]*?<\/svg>/gu,"").replace(/<[^>]*>/gu,"");
+    assert.equal(text.split("X").length,2);
+    assert.match(text,/59[.,]1/u);
+    assert.doesNotMatch(render(volume(0,0)),/59[.,]1/u);
+    assert.match(render(null),/—/u);
+  }
+});
+
 test("momentum compares growth factors and uses the median of eligible topics, including zero",()=>{
  const pair=(name:string,n:number,b:number,rate:number)=>({name,current:{mentions:n,interactions:n*rate},previous:{mentions:b,interactions:0}});
  const total=pair("",200,100,0);
  const m=measureMomentum(total,[pair("a",80,20,3),pair("b",30,20,1),pair("c",21,20,0),pair("d",19,21,900),pair("e",100,19,900)]);
- assert.equal(m.small,2);
+ assert.deepEqual(m.smallIndices,[3,4]);
+ const missing={...pair("f",100,30,2),previous:null};
+ const threshold=measureMomentum(total,[pair("a",20,20,0),pair("b",19,20,0),missing]);
+ assert.deepEqual(threshold.smallIndices,[1,2],"a zero median does not turn eligible topics into small ones");
+ assert.deepEqual(measureMomentum({...total,previous:null},[missing]).smallIndices,[]);
+ const many=Array.from({length:49},(_,i)=>pair("Topic "+i,i<27?19:20,20,2));
+ const scale=measureMomentum(total,many);
+ assert.deepEqual(scale.smallIndices.map(i=>many[i]!.name),many.slice(0,27).map(x=>x.name));
+ assert.equal(scale.points.length,22);
  assert.deepEqual(m.points.map(p=>p.resonance),[3,1,0]);
  assert.equal(m.points[0]!.growth,2);
  assert.equal(momentumCaption(m.points[0]!,"en-US"),"×2 · +200%");

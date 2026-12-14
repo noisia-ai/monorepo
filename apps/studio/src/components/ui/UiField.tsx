@@ -15,14 +15,14 @@ export function UiField({ label, htmlFor, hint, error, required = false, childre
 }
 
 type Text = {
-  id?: string; name?: string; minLength?: number; placeholder?: string; maxLength?: number;
+  id?: string; autoFocus?:boolean; name?: string; minLength?: number; placeholder?: string; maxLength?: number;
   disabled?: boolean; invalid?: boolean; required?: boolean;
 } & ({value: string; onChange: (value:string)=>void; defaultValue?:never} | {defaultValue?:string;value?:never;onChange?:never});
 const frame = (invalid?: boolean, disabled?: boolean, area = false) =>
   `ui-input${area ? " ui-input--area" : ""}${invalid ? " ui-input--invalid" : ""}${disabled ? " ui-input--disabled" : ""}`;
 
 /** A line of text. `prefix` and `suffix` say its unit or its start ("$", "@", "kg"). */
-export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { ref?:React.Ref<HTMLInputElement>;pattern?:string;prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" | "date" | "number"; step?:number;min?:number|string;max?:number|string;inputMode?:React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
+export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { ref?:React.Ref<HTMLInputElement>;pattern?:string;prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" | "date" | "number" | "datetime-local" | "file";accept?:string; step?:number;min?:number|string;max?:number|string;inputMode?:React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
   return <span className={frame(invalid, disabled)}>
     {prefix ? <span className="ui-input__affix">{prefix}</span> : null}
     <input className="ui-input__control" type={type} disabled={disabled} autoComplete="off" aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
@@ -31,7 +31,7 @@ export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, 
 }
 
 /** Several lines of text. */
-export function UiTextArea({ rows = 4, invalid, disabled, onChange, ...input }: Text & { rows?: number }) {
+export function UiTextArea({ rows = 4, invalid, disabled, onChange, ...input }: Text & { rows?: number; onInput?:React.FormEventHandler<HTMLTextAreaElement> }) {
   return <span className={frame(invalid, disabled, true)}>
     <textarea className="ui-input__control" rows={rows} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
   </span>;

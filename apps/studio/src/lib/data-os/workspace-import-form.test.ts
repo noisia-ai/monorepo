@@ -80,7 +80,7 @@ for (const locale of ["es-MX", "en-US"]) {
       }
       const history = renderToStaticMarkup(createElement(NextIntlClientProvider,
         { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>, createElement(HistoryNotice)));
-      assert.equal(history, `<small>${expected}</small>`);
+      assert.equal(history, `<span>${expected}</span>`);
     }
   });
 }

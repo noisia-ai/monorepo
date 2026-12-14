@@ -1,3 +1,5 @@
+import en from "../../../messages/team/monitoring.en-US.json";
+import es from "../../../messages/team/monitoring.es-MX.json";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
 
 /**
@@ -7,6 +9,57 @@ import { appSessionAudience } from "@/lib/navigation/app-navigation";
 export function readsConsumerSignalV1(user: { primaryRole: string; userType: string }): boolean {
   return appSessionAudience(user) === "team";
 }
+/** Keep even the templates out of the shared NextIntl provider and the client hydration payload. */
+export function monitoringHelpForReaderV1(locale: string, team: boolean) {
+  return team ? (locale === "es-MX" ? es : en) : undefined;
+}
+
+export type MonitoringAvailability = {
+  roles: boolean;
+  threads: boolean;
+  sentiment: boolean;
+  emotions: boolean;
+  interactions: boolean;
+  views: boolean;
+};
+
+function publicMonitoring(source: Record<string, unknown>) {
+  const result = { ...source };
+  delete result.population;
+  delete result.metadata_digest;
+  delete result.source_coverage;
+  const coverage = source.source_coverage as Record<string, unknown> | undefined;
+  const prior = source.availability as Partial<MonitoringAvailability> | undefined;
+  // Preserve booleans on an already projected bundle. A missing observation is not a measured zero.
+  function present(key: string, flag: keyof MonitoringAvailability) {
+    const value = coverage?.[key];
+    return coverage ? typeof value === "number" && value > 0 : prior?.[flag] === true;
+  }
+  result.availability = {
+    roles: present("content_type_known", "roles"),
+    threads: present("thread_id_known", "threads"),
+    sentiment: present("sentiment_known", "sentiment"),
+    emotions: present("emotion_classified", "emotions"),
+    interactions: present("engagement_known_root_posts", "interactions"),
+    views: present("views_known_root_posts", "views")
+  } satisfies MonitoringAvailability;
+  if (source.summary && typeof source.summary === "object") {
+    const summary = { ...source.summary } as Record<string, unknown>;
+    delete summary.unknown_roles;
+    delete summary.classified_sentiment;
+    result.summary = summary;
+  }
+  function categories(value: unknown) {
+    const { positive, neutral, negative } = (value ?? {}) as Record<string, unknown>;
+    return { positive, neutral, negative };
+  }
+  if (source.sentiment) result.sentiment = categories(source.sentiment);
+  if (Array.isArray(source.series)) {
+    result.series = source.series.map(point => point?.sentiment ? { ...point, sentiment: categories(point.sentiment) } : point);
+  }
+  return result;
+}
+
 /**
  * A page's overview as its reader may have it. Anyone who is not the team is shown the conversation that was collected
  * and what was found in it, never a count of what was processed. So for them the answer leaves the server without:
@@ -29,24 +82,7 @@ export function overviewForReaderV1<T extends object | null>(overview: T, team: 
   const rest = { ...overview } as Record<string, unknown>;
   delete rest.consumer_indicators;
   if (rest.monitoring && typeof rest.monitoring === "object") {
-    const source = rest.monitoring as Record<string, unknown>;
-    if ("population" in source || "metadata_digest" in source || "source_coverage" in source) {
-      const monitoring = { ...source };
-      delete monitoring.population;
-      delete monitoring.metadata_digest;
-      // The dashboard uses these provider observations to show missing or partial measurements.
-      // Eligibility for processing or evidence and any new counters stay on the server.
-      const observed = source.source_coverage;
-      if (observed && typeof observed === "object") {
-        const fields = ["content_type_known", "sentiment_known", "engagement_known_root_posts",
-          "views_known_root_posts", "emotion_classified", "thread_id_known"];
-        monitoring.source_coverage = Object.fromEntries(Object.entries(observed)
-          .filter(([key, value]) => fields.includes(key) && typeof value === "number"));
-      } else {
-        delete monitoring.source_coverage;
-      }
-      rest.monitoring = monitoring;
-    }
+    rest.monitoring = publicMonitoring(rest.monitoring as Record<string, unknown>);
   }
   if (rest.coverage && typeof rest.coverage === "object") {
     // A page that drew its narratives, or named its groups, because a count was there goes on drawing them.
