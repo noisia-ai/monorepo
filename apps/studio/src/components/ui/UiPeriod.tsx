@@ -173,6 +173,7 @@ export function UiPeriodEditor({
                 month_grid: "tw:w-full tw:border-collapse tw:table-fixed tw:text-center tw:text-ui-xs",
                 weekday: "tw:text-muted-foreground tw:font-normal tw:h-8",
                 day: "tw:p-0 tw:text-center",
+                hidden: "tw:invisible",
                 day_button: cn(item, "tw:justify-center tw:px-0 tw:w-full tw:rounded-none tw:font-normal"),
                 range_start:
                   "tw:bg-primary tw:text-primary-foreground tw:rounded-l-control tw:overflow-hidden",

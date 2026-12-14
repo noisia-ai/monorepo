@@ -334,6 +334,13 @@ for (const width of [1440, 390])
     if (touch) await click(filters.first());
     await click(page.getByRole("button", { name: /^Periodo/ }).first());
     await checkLayer(page, layer);
+    // DayPicker repeats dates to pad the adjacent month. Their cells must keep
+    // their column but never paint a second endpoint or a strip of range.
+    const padding = page.locator('[role="gridcell"][data-hidden]');
+    assert.ok(await padding.count());
+    assert.deepEqual(await padding.evaluateAll(cells => cells.filter(cell =>
+      getComputedStyle(cell).visibility !== "hidden" || cell.querySelector("button")
+    ).map(cell => cell.dataset.day)), []);
     await click(page.getByText("Últimos 7 días", { exact: true }).last());
     await click(page.getByRole("button", { name: "Aplicar", exact: true }).last());
     if (touch) await click(page.getByRole("button", { name: "Aplicar", exact: true }).last());
