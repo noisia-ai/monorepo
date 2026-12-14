@@ -393,6 +393,31 @@ test("period separators are stable across Node ICU and browser locale data", asy
 
 import { measureMomentum, momentumCaption } from "../components/ui/momentum";
 
+test("the leading network appears once and compares its own share in both periods", async () => {
+  const { UiLeadingNetwork } = await import("../components/ui/UiAnalytics");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  Object.assign(globalThis, { React });
+  const volume = (n: number, x: number) => ({
+    mentions: n, interactions: 0, daily: [], share: 1,
+    networks: [{ name: "x", value: x, daily: [] }, { name: "web", value: n - x, daily: [] }]
+      .sort((a, b) => b.value - a.value)
+  });
+  for (const locale of ["es-MX","en-US"]) {
+    const messages = JSON.parse(readFileSync(path.resolve("messages", locale + ".json"),"utf8"));
+    const render = (previous: ReturnType<typeof volume> | null) => renderToStaticMarkup(
+      <NextIntlClientProvider messages={messages} locale={locale} timeZone="UTC">
+        <UiLeadingNetwork data={{current:volume(1000,741),previous}} period="2026" />
+      </NextIntlClientProvider>);
+    const html = render(volume(1000,150));
+    assert.equal(html.match(/ui-source-icon/gu)?.length,1);
+    const text = html.replace(/<svg[\s\S]*?<\/svg>/gu,"").replace(/<[^>]*>/gu,"");
+    assert.equal(text.split("X").length,2);
+    assert.match(text,/59[.,]1/u);
+    assert.doesNotMatch(render(volume(0,0)),/59[.,]1/u);
+    assert.match(render(null),/—/u);
+  }
+});
+
 test("momentum compares growth factors and uses the median of eligible topics, including zero",()=>{
  const pair=(name:string,n:number,b:number,rate:number)=>({name,current:{mentions:n,interactions:n*rate},previous:{mentions:b,interactions:0}});
  const total=pair("",200,100,0);
