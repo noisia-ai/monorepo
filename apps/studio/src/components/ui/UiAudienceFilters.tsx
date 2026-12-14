@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { signalPlatformNameV1 } from "../signal-v2/signal-display-text";
 import { useLocale, useTranslations } from "next-intl";
 import { FunnelSimple, SlidersHorizontal, CaretRight } from "@phosphor-icons/react";
 import { UiFilterBar } from "./UiFilterBar";
@@ -25,6 +26,7 @@ type Props = {
   phone: boolean;
   today: string;
   earliest: string;
+  last?: string;
   timezone: string;
   options: Options;
   value: Selection;
@@ -45,7 +47,8 @@ function Checks({
     locale = useLocale(),
     [search, set] = useState("");
   const names = new Intl.DisplayNames(locale, { type: "region" });
-  const label = (v: string) => (!network && /^[A-Z]{2}$/.test(v) ? (names.of(v) ?? v) : v);
+  const label = (v: string) =>
+    network ? signalPlatformNameV1(v) : /^[A-Z]{2}$/.test(v) ? (names.of(v) ?? v) : v;
   return (
     <div className="tw:grid tw:gap-1 tw:py-2">
       <TextControl label={t("search")} value={search} change={set} />
@@ -69,7 +72,7 @@ function Checks({
     </div>
   );
 }
-export function UiAudienceFilters({ phone, today, earliest, timezone, value, options, change }: Props) {
+export function UiAudienceFilters({ phone, today, earliest, last, timezone, value, options, change }: Props) {
   const t = useTranslations("TopicsV4"),
     tc = useTranslations("Controls"),
     locale = useLocale();
@@ -79,6 +82,18 @@ export function UiAudienceFilters({ phone, today, earliest, timezone, value, opt
     if (name && !open) set(value);
     setOpen(name);
   };
+  const through = last ? (
+    <span className="tw:text-ui-xs tw:text-muted-foreground">
+      {t("through", {
+        day: new Intl.DateTimeFormat(locale, {
+          day: "numeric",
+          month: "short",
+          timeZone: "UTC",
+          ...(last.slice(0, 4) !== today.slice(0, 4) ? { year: "numeric" as const } : {}),
+        }).format(new Date(last)),
+      })}
+    </span>
+  ) : null;
   const calendar = { phone, today, earliest, timezone };
   const apply = (v: Selection) => {
     change(v);
@@ -196,12 +211,13 @@ export function UiAudienceFilters({ phone, today, earliest, timezone, value, opt
           ) : (
             <>
               {row("period", t("date"), formatPeriod(draft.period, locale))}
+              {through}
               {row(
                 "compare",
                 t("compare"),
                 draft.comparison === "custom" ? formatPeriod(draft.custom, locale) : tc(draft.comparison),
               )}
-              {row("networks", t("network"), draft.networks.join(", ") || t("all"))}
+              {row("networks", t("network"), draft.networks.map(signalPlatformNameV1).join(", ") || t("all"))}
               {row("countries", t("country"), draft.countries.join(", ") || t("all"))}
               <Divider />
               {fields}
@@ -214,6 +230,7 @@ export function UiAudienceFilters({ phone, today, earliest, timezone, value, opt
   return (
     <UiFilterBar>
       <UiPeriod {...calendar} value={value.period} onApply={(period) => apply({ ...value, period })} />
+      {through}
       <UiPeriod
         {...calendar}
         value={value.custom}

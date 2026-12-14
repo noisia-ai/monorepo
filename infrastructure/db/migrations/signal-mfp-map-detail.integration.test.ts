@@ -1,3 +1,6 @@
+import { consumeTopicRefresh, seedTopicRefresh, nextTopicRefresh } from "../signal-topic-refresh";
+import { rebuildTopicFacts } from "../signal-topic-facts";
+import { applySignalDisplayEditV1 } from "../signal-listening-display";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Pool, PoolClient } from "pg";
@@ -54,7 +57,12 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
       CREATE TEMP TABLE signal_licensing_policy_usages AS SELECT w workspace_id,r licensing_policy_id,p usage_purpose,'allowed' decision
         FROM fixture,unnest(ARRAY['client-derived-metrics','client-mention-list','client-text-or-excerpt']) p;`);
     // Keep each entrypoint inside the outer rollback, with temporary relations first.
+    let cachedReads=0,slowReads=0;
     const query = (sql: string, values?: unknown[]) => {
+      if (sql.includes("filtered AS MATERIALIZED")) {
+        if (sql.includes("signal_topic_facts")) cachedReads++;
+        else slowReads++;
+      }
       if (sql.startsWith("SET LOCAL search_path")) return raw.query("SET LOCAL search_path=pg_temp,public,extensions");
       if (/^(BEGIN|COMMIT|ROLLBACK|SET TRANSACTION)/u.test(sql)) return raw.query("SELECT 1");
       return raw.query(sql, values);
@@ -100,7 +108,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal(sorted.more,true);
     const mention = (await raw.query("SELECT id FROM pg_temp.mentions WHERE n=1")).rows[0].id;
     assert.equal(sorted.mentions[0]!.editKey,mapHandle(first.workspace_id,"m",mention));
-    const reader = await readTopicsDashboard({...request,detail,sort:"engagement",actor_user_id:actors.viewer});
+    const reader = await readTopicsDashboard({...request,detail,actor_user_id:actors.viewer});
     assert.equal(reader.editable,false);
     assert.equal(reader.mentions.length,10);
     assert.ok(reader.mentions.every(m => !("editKey" in m)));
@@ -110,6 +118,60 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     await assert.rejects(readTopicsDashboard({...request,detail:mapHandle(second.workspace_id,"t","one")}),/listening_topic_unavailable/);
     for (const actor_user_id of [actors.suspended,actors.foreignAdmin,actors.secondAdmin])
       await assert.rejects(readTopicsDashboard({...request,actor_user_id}),/listening_forbidden/);
+
+    await raw.query("SAVEPOINT parity");
+    const checks = [
+      {...request,passing:false,compare:null}, {...request,range:null}, {...request,timezone:"America/Mexico_City"},
+      {...request,range:{from:"2026-12-01",to:"2026-12-02"}}, {...request,compare:{from:"2026-11-30",to:"2026-12-03"}},
+      {...request,networks:["Web"]}, {...request,countries:["MX"]}, {...request,language:"es"},
+      {...request,author:"Ficticio"}, {...request,author:"missing"}, request, {...request,detail},
+      {...request,detail,sort:"engagement" as const}, {...request,detail,offset:10},
+      {...request,detail,actor_user_id:actors.viewer}, {...request,actor_user_id:actors.viewer},
+    ];
+    const reference=[];
+    for(const input of checks) reference.push(await readTopicsDashboard(input));
+    assert.equal(cachedReads,0);
+    assert.ok((await raw.query("SELECT 1 FROM signal_map_refresh_queue WHERE workspace_id=$1 AND revision>completed_revision",[first.workspace_id])).rows.length);
+    assert.equal(await rebuildTopicFacts(raw,first.workspace_id),"built");
+    await raw.query("SET LOCAL enable_nestloop=on");
+    const beforeCached=slowReads;
+    for (const [i,input] of checks.entries()) assert.deepEqual(await readTopicsDashboard(input),reference[i]);
+    assert.equal(cachedReads,checks.length);
+    assert.equal(slowReads,beforeCached);
+    const future={...request,range:{from:"2026-12-12",to:"2026-12-13"},compare:{from:"2026-12-12",to:"2026-12-12"}};
+    assert.equal((await readTopicsDashboard(future)).current.mentions,0);
+    assert.deepEqual(await readTopicsDashboard({...future,endAtLast:"previous"}),dashboard);
+    assert.equal((await readTopicsDashboard({...future,endAtLast:"year"})).previous!.mentions,0);
+    assert.equal((await readTopicsDashboard({...future,endAtLast:"fixed"})).previous!.mentions,0);
+    const bundle=await readTopicsDashboard({...request,preview:detail,actor_user_id:actors.viewer});
+    assert.deepEqual(bundle.preview,{topic:reader.groups[0]!.topics[0],mentions:reader.mentions,more:reader.more});
+    assert.doesNotMatch(JSON.stringify(bundle),/root_id|editKey|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-/u);
+    await assert.rejects(readTopicsDashboard({...request,actor_user_id:actors.secondAdmin}), /listening_forbidden/);
+    await raw.query("UPDATE pg_temp.signal_retention_policies SET retention_mode='until',retain_until=now()+interval '1 minute'");
+    assert.equal((await readTopicsDashboard(request)).current.mentions,4001);
+    assert.equal(slowReads,beforeCached);
+    await raw.query("UPDATE pg_temp.signal_retention_policies SET retain_until=now()-interval '1 minute'");
+    const denied=await readTopicsDashboard({...request,detail});
+    assert.equal(denied.current.mentions,0);
+    assert.deepEqual(denied.mentions,[]);
+    assert.equal(slowReads,beforeCached+1);
+    await raw.query("ROLLBACK TO SAVEPOINT parity");
+    await raw.query("SAVEPOINT queue_check");
+    await seedTopicRefresh(database);
+    const workspace = first.workspace_id;
+    assert.equal(await nextTopicRefresh(database,[],[]),workspace);
+    assert.equal(await consumeTopicRefresh(raw,workspace),"built");
+    assert.equal(await nextTopicRefresh(database,[],[workspace]),undefined);
+    await raw.query("UPDATE signal_map_refresh_queue SET revision=revision+1 WHERE workspace_id=$1",[workspace]);
+    assert.equal(await nextTopicRefresh(database,[],[workspace]),workspace);
+    assert.equal(await consumeTopicRefresh(raw,workspace),"built");
+    assert.equal(await consumeTopicRefresh(raw,workspace),"current");
+    await raw.query("UPDATE signal_topic_fact_states SET served_at=now()-interval '8 days' WHERE workspace_id=$1",[workspace]);
+    assert.equal(await consumeTopicRefresh(raw,workspace),"expired");
+    assert.equal((await raw.query("SELECT 1 FROM signal_topic_facts WHERE workspace_id=$1",[workspace])).rows.length,0);
+    await seedTopicRefresh(database);
+    assert.equal(await nextTopicRefresh(database,[],[]),undefined);
+    await raw.query("ROLLBACK TO SAVEPOINT queue_check");
 
     // Same temporary workspace, input and rights for both readers. Keep the smaller fixture intact afterwards.
     await raw.query("SAVEPOINT large_cut");
@@ -145,6 +207,90 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal(focused.mentions.length,10);
     assert.ok(startDetail-startOverview<2000,"overview under two seconds");
     assert.ok(end-startDetail<1000,"detail including excerpts under one second");
+    // Exercise the actual expensive join before any fact exists. Each root gets 35 distinct
+    // questions from the 47-topic catalog. One or two answers are positive, not all 35.
+    await raw.query(`
+      SET LOCAL statement_timeout='180s';
+      ALTER TABLE pg_temp.signal_listening_human_edits ADD COLUMN created_by_user_id uuid,
+        ALTER COLUMN id SET DEFAULT gen_random_uuid(), ALTER COLUMN created_at SET DEFAULT clock_timestamp();
+      INSERT INTO pg_temp.mentions SELECT n,w,md5(n::text)::uuid,md5(n::text)::uuid,
+        (ARRAY['Web','News','Other','x','Forum'])[1+n%5],NULL,'included',
+        timestamptz '2026-10-01 02:00:00+00'+(n%90)*interval '1 day',NULL,
+        CASE WHEN n%7=0 THEN 'en' ELSE 'es' END,'Ficticio','"3"'::jsonb
+        FROM fixture,generate_series(30001,90000) n;
+      INSERT INTO pg_temp.signal_mass_labeling_items SELECT workspace_id,m,id,'sha256:aa','Synthetic' FROM pg_temp.mentions,fixture WHERE n>30000;
+      INSERT INTO pg_temp.signal_mass_labeling_root_attributes SELECT m,id,'MX','about' FROM pg_temp.mentions,fixture WHERE n>30000;
+      INSERT INTO pg_temp.signal_mention_import_memberships SELECT w,b,q,id FROM pg_temp.mentions,fixture WHERE n>30000;
+      CREATE UNIQUE INDEX ON pg_temp.mentions(workspace_id,id);
+      CREATE UNIQUE INDEX ON pg_temp.signal_mass_labeling_items(map_id,root_id);
+      UPDATE pg_temp.signal_listening_rounds SET round_no=10,
+        themes=(SELECT jsonb_agg(jsonb_build_object('theme_key','group'||g,'name',jsonb_build_object('en','Group '||g,'es','Grupo '||g))) FROM generate_series(0,6) g),
+        catalog=(SELECT jsonb_agg(jsonb_build_object('topic_key','topic'||k,'theme_key','group'||(k%7),'domain','category',
+          'localization',jsonb_build_object('en',jsonb_build_object('name','Topic '||k,'definition','A'),
+            'es',jsonb_build_object('name','Tema '||k,'definition','A')))) FROM generate_series(0,46) k);
+      INSERT INTO pg_temp.signal_listening_rounds SELECT c,gen_random_uuid(),i,NULL,'[]','[]' FROM fixture,generate_series(1,9) i;
+      TRUNCATE pg_temp.signal_listening_round_topics,pg_temp.signal_listening_answers;
+      INSERT INTO pg_temp.signal_listening_round_topics SELECT r,md5('q'||i)::uuid,'topic'||i FROM fixture,generate_series(0,46) i;
+      INSERT INTO pg_temp.signal_listening_answers
+        SELECT workspace_id,md5('q'||((n+i)%47))::uuid,id,decode('aa','hex'),
+          CASE WHEN i=0 OR (i=3 AND n%11=0) THEN 0.9 ELSE 0.1 END
+        FROM pg_temp.mentions CROSS JOIN generate_series(0,34) i;
+      CREATE UNIQUE INDEX ON pg_temp.signal_listening_answers(question_id,root_id);
+      CREATE INDEX ON pg_temp.signal_listening_answers(workspace_id,root_id);
+      INSERT INTO pg_temp.signal_listening_human_edits(workspace_id,topic_key,operation,payload)
+        SELECT w,'topic0','merge_topics','{"source_topic_key":"topic46"}' FROM fixture;
+      INSERT INTO pg_temp.signal_listening_human_edits(workspace_id,topic_key,root_id,operation,payload)
+        SELECT workspace_id,'topic1',id,'add_label','{}' FROM pg_temp.mentions WHERE n%997=0;
+      ANALYZE pg_temp.mentions;
+      ANALYZE pg_temp.signal_listening_answers;
+      ANALYZE pg_temp.signal_listening_rounds;
+      ANALYZE pg_temp.signal_listening_round_topics;
+      ANALYZE pg_temp.signal_mass_labeling_items;
+      ANALYZE pg_temp.signal_mass_labeling_root_attributes;
+      ANALYZE pg_temp.signal_mention_import_memberships;`);
+    assert.equal((await raw.query("SELECT count(*)::int n FROM pg_temp.signal_listening_answers")).rows[0].n,3150000);
+    const large = {...bench,range:{from:"2026-10-01",to:"2026-12-31"}};
+    const selected = {...large,detail:mapHandle(first.workspace_id,"t","topic0")};
+    const baseline = performance.now();
+    const expected = await readTopicsDashboard(large);
+    const split = performance.now();
+    const example = await readTopicsDashboard(selected);
+    const rebuild = performance.now();
+    console.log("TOPICS_3150000_BASE_MS",(split-baseline).toFixed(1),(rebuild-split).toFixed(1));
+    assert.equal(expected.current.mentions,90000);
+    assert.equal(expected.groups.length,7);
+    assert.equal(example.mentions.length,10);
+    assert.ok(split-baseline>1000,"the fixture must reproduce the expensive membership join");
+    assert.equal(await rebuildTopicFacts(raw,first.workspace_id),"built");
+    console.log("TOPICS_REBUILD_MS",(performance.now()-rebuild).toFixed(1));
+    assert.equal((await raw.query("SELECT count(*)::int n FROM signal_topic_facts WHERE workspace_id=$1",[first.workspace_id])).rows[0].n,90000);
+    const root=(await raw.query("SELECT id FROM pg_temp.mentions WHERE n=47")).rows[0].id;
+    await raw.query("SET LOCAL enable_nestloop=on");
+    const cold=performance.now();
+    const served=await readTopicsDashboard(large);
+    const tapped=performance.now();
+    const opened=await readTopicsDashboard(selected);
+    const done=performance.now();
+    console.log("TOPICS_3150000_FACT_MS",(tapped-cold).toFixed(1),(done-tapped).toFixed(1));
+    const combined=await readTopicsDashboard({...large,preview:"first",endAtLast:"previous"});
+    const combinedMs=performance.now()-done;
+    console.log("TOPICS_COMBINED_MS",combinedMs.toFixed(1));
+    assert.ok(combinedMs<1000,"90k automatic period and first detail under one second");
+    const firstTopic=served.groups[0]!.topics[0]!;
+    const firstPage=await readTopicsDashboard({...large,detail:firstTopic.key});
+    assert.deepEqual(combined.preview,{topic:firstPage.groups[0]!.topics[0],mentions:firstPage.mentions,more:firstPage.more});
+    assert.deepEqual(served,expected);
+    assert.deepEqual(opened,example);
+    assert.ok(tapped-cold<1000,"90k overview under one second");
+    assert.ok(done-tapped<500,"90k detail under half a second");
+    const startEdit=performance.now();
+    await applySignalDisplayEditV1({...request,edit:{operation:"move_label",root_id:mapHandle(first.workspace_id,"m",root),
+      from_topic_key:selected.detail,to_topic_key:mapHandle(first.workspace_id,"t","topic1")}});
+    console.log("TOPICS_EDIT_MS",(performance.now()-startEdit).toFixed(1));
+    assert.deepEqual((await raw.query("SELECT topic_keys FROM signal_topic_facts WHERE workspace_id=$1 AND root_id=$2",[first.workspace_id,root])).rows[0].topic_keys,["topic1"]);
+    assert.equal(await rebuildTopicFacts(raw,first.workspace_id),"current");
+    const afterEdit=await readTopicsDashboard(selected);
+    assert.equal(afterEdit.groups[0]!.topics[0]!.current.mentions,example.groups[0]!.topics[0]!.current.mentions-1);
     await raw.query("ROLLBACK TO SAVEPOINT large_cut");
     await raw.query("UPDATE pg_temp.signal_licensing_policy_usages SET decision='denied' WHERE usage_purpose='client-text-or-excerpt'");
     assert.equal((await page()).total, 0);

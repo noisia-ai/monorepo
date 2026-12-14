@@ -2,23 +2,24 @@ import { parseISO, isValid } from "date-fns";
 import { civil, shortcut, referencePeriod } from "../ui/UiPeriod";
 
 import type { Selection } from "../ui/UiAudienceFilters";
+const range = (from: string | null, to: string | null) => {
+  if (
+    !from ||
+    !to ||
+    from > to ||
+    !isValid(parseISO(from)) ||
+    !isValid(parseISO(to)) ||
+    civil(parseISO(from)) !== from ||
+    civil(parseISO(to)) !== to
+  )
+    return null;
+  return { from, to };
+};
+export function requestedPeriod(params: URLSearchParams) {
+  return range(params.get("desde") ?? params.get("start"), params.get("hasta") ?? params.get("end"));
+}
 export function readSelection(params: URLSearchParams, today: string): Selection {
-  const range = (from: string | null, to: string | null) => {
-    if (
-      !from ||
-      !to ||
-      from > to ||
-      !isValid(parseISO(from)) ||
-      !isValid(parseISO(to)) ||
-      civil(parseISO(from)) !== from ||
-      civil(parseISO(to)) !== to
-    )
-      return null;
-    return { from, to };
-  };
-  const period =
-    range(params.get("desde") ?? params.get("start"), params.get("hasta") ?? params.get("end")) ??
-    shortcut("month", today, today);
+  const period = requestedPeriod(params) ?? shortcut("month", today, today);
   const custom = range(params.get("inicioRef"), params.get("finRef")) ?? referencePeriod(period, "previous")!;
   const comparison =
     (["year", "none", "custom"] as const).find((c) => c === params.get("comparar")) ?? "previous";

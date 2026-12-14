@@ -10,6 +10,10 @@ import type { SignalBrandMonitoringV1 } from "../signal-v2/brand-monitoring";
 
 const browser = new Window({ url: "https://studio.example.test/signal/synthetic/mentions?view=all_conversations" });
 Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
+  Element: browser.Element, Node: browser.Node, MutationObserver: browser.MutationObserver,
+  HTMLButtonElement: browser.HTMLButtonElement, ShadowRoot: browser.ShadowRoot,
+  getComputedStyle: browser.getComputedStyle.bind(browser), requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
+  cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser), ResizeObserver: browser.ResizeObserver,
   HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
 const require = createRequire(import.meta.url);
 const { AppRouterContext } = require("next/dist/shared/lib/app-router-context.shared-runtime");
@@ -60,14 +64,14 @@ function mentionPayload(workspaceId = "workspace") {
       metric_denominator: 1, evidence_visible_total: 1, withheld_evidence_count: 0, integrity_withheld_count: 0 } };
 }
 function response(workspaceId = "workspace") { return Response.json(mentionPayload(workspaceId)); }
-async function mount(module: "monitoring" | "mentions" | "topics" = "mentions", studies = false) {
+async function mount(module: "monitoring" | "mentions" | "topics" = "mentions", studies = false, brandRoute?: string) {
   const element = document.createElement("div"); document.body.appendChild(element);
   const root: Root = createRoot(element);
   const render = async (workspaceId = "workspace") => {
     await act(async () => root.render(createElement(StrictMode, null, createElement(AppRouterContext.Provider, { value: router }, createElement(NextIntlClientProvider,
       { locale: "en-US", messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>, createElement(SignalV2BrandMonitoring,
         { key: `${workspaceId}:${module}`, activeModule: module, activeStudy: null, brandName: "Synthetic QA",
-          deferredInitialModule: module, canRefreshInsights: false,
+          brandRoute, deferredInitialModule: brandRoute && module==="topics" ? undefined : module, canRefreshInsights: false,
           initialData: { ...base, workspace: { ...base.workspace, id: workspaceId } },
           initialMention: null, initialMentions: null, initialSettings: null,
           initialTopicsNarratives: null, initialTriggersBarriers: null, legacyOutputId: null, manageTopicsHref: null,
@@ -350,7 +354,7 @@ test("the explicit native entry authorizes before returning a lightweight shell 
   assert.ok(start > source.indexOf('if (!workspace || workspace.status !== "active") notFound()'));
   const branch = source.slice(start, end);
   assert.match(branch, /activeModule === "monitoring".*activeModule === "mentions".*activeModule === "topics"/u);
-  assert.match(branch, /deferredInitialModule=\{activeModule\}/u);
+  assert.match(branch, /deferredInitialModule=\{app && activeModule === "topics" \? undefined : activeModule\}/u);
   assert.doesNotMatch(branch, /loadNativeSignal(?:TopicsPage|Mentions)V1/u);
   assert.match(source.slice(end), /await loadNativeSignalMentionsV1/u);
   assert.match(source.slice(end), /await loadNativeSignalTopicsPageV1/u);
@@ -394,5 +398,21 @@ test("the Mentions link preserves the cut until Clear, then Back restores the fi
     await until(() => Boolean(app.element.querySelector(".ui-quote")));
     assert.equal(isEvidenceVisible(), false);
     assert.match(calls.at(-1)!, /listening\/map\/mentions\?/u);
+  } finally { await app.close(); globalThis.fetch = saved; }
+});
+
+test("the brand Topics shell opens the dashboard without running the native map or its evidence reads", async () => {
+  const calls: URL[] = [], saved = globalThis.fetch;
+  browser.history.replaceState(null, "", "/brands/synthetic/knowledge/topics");
+  globalThis.fetch = async input => {
+    calls.push(new URL(String(input), browser.location.origin));
+    return Response.json({}, {status:403});
+  };
+  const app = await mount("topics", false, "synthetic");
+  try {
+    await settle();
+    assert.deepEqual(calls.map(c => [c.pathname, c.searchParams.get("dashboard")]), [
+      ["/api/data-os/signal/workspace/listening/map","1"],
+    ]);
   } finally { await app.close(); globalThis.fetch = saved; }
 });

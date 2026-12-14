@@ -1,3 +1,4 @@
+import { topicAmountSql as amount, topicFactStamp, requestTopicFacts } from "./signal-topic-facts";
 import type { Pool } from "pg";
 import { listeningWords, mapHandle } from "./signal-listening-public";
 import { SignalLabelingError } from "./signal-labeling-runs";
@@ -26,6 +27,9 @@ export type DashboardQuery = {
   author?: string;
   passing?: boolean;
   detail?: string;
+  preview?: string;
+  /** Only the implicit period is anchored to the last visible civil day. */
+  endAtLast?: "previous" | "year" | "fixed";
   offset?: number;
   sort?: "recent" | "engagement";
 };
@@ -52,6 +56,7 @@ export type TopicExcerpt = {
 };
 export type TopicDashboard = Pair & {
   groups: TopicGroup[];
+  preview?: { topic: TopicRow; mentions: TopicExcerpt[]; more: boolean };
   editable: boolean;
   first: string | null;
   last: string | null;
@@ -145,6 +150,7 @@ type Bucket = {
 };
 type Result =
   | Bucket
+  | { kind: "candidates"; label: string; roots: string[] }
   | {
       kind: "options";
       first: string | null;
@@ -175,29 +181,32 @@ function safeLink(url: string | null) {
   return null;
 }
 
-// Imported totals may be a JSON number, a decimal string, or a counter object.
-// Reject invalid values before casting and never add component counts to an explicit total.
-const numberSql = (
-  expr: string,
-) => `CASE WHEN btrim(${expr}) ~ '^(?:[0-9]{1,15}|[0-9]{1,3}(?:,[0-9]{3}){1,4})(?:[.]0+)?$'
- THEN replace(btrim(${expr}),',','')::numeric END`;
-const amount = `COALESCE(${numberSql("COALESCE(m.engagement->>'interactions',m.engagement->>'total_interactions',m.engagement->>'total',m.engagement #>> '{}')")},
- ${["likes", "comments", "shares", "reposts", "saves"].map((key) => `COALESCE(${numberSql(`m.engagement->>'${key}'`)},0)`).join("+")})`;
-
 // One row per canonical root before summing. Identical membership sets, day and network can
 // share a bucket. No texts cross the SQL boundary except the requested page with evidence rights.
-function statement(q: DashboardQuery) {
+function statement(q: DashboardQuery, cached: boolean) {
   const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "member.root_id" });
   const condition = signalMentionKeptConditionSqlV1(
     {
       country: "kept.country",
       category_focus: "COALESCE(kept.category_focus,'undetermined')",
-      names_category: named.names,
+      names_category: cached ? "kept.names_category" : named.names,
     },
-    { category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, ...(q.passing ? ["passing" as const] : [])] },
+    {
+      category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, ...(q.passing ? ["passing" as const] : [])],
+    },
   );
   const order = q.sort === "engagement" ? "amount DESC," : "";
-  return `WITH ${edits.EFFECTIVE}, ${SIGNAL_LISTENING_RIGHTS_SQL_V1},
+  // Keep the bind positions and the entire downstream query identical for both sources.
+  const visible = cached
+    ? `input_types AS (SELECT $3::uuid,$4::real,$5::text[],$6::text[],$7::text[]),
+   visible AS NOT MATERIALIZED (
+     SELECT root_id,topic_keys AS keys,evidence,published_at,(published_at AT TIME ZONE $8)::date AS day,
+       platform,country,lang,author,amount
+     FROM signal_topic_facts kept
+     WHERE workspace_id=$1 AND map_id=$2 AND metrics AND published_at IS NOT NULL
+       AND cardinality(topic_keys)>0 AND ${condition}
+   )`
+    : `${edits.EFFECTIVE}, ${SIGNAL_LISTENING_RIGHTS_SQL_V1},
  member AS MATERIALIZED (
    SELECT root_id,array_agg(DISTINCT topic_key ORDER BY topic_key) keys
    FROM effective WHERE topic_key=ANY($7::text[]) GROUP BY root_id
@@ -212,9 +221,20 @@ function statement(q: DashboardQuery) {
    LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=member.root_id
    ${named.join}
    WHERE ${condition} AND m.published_at IS NOT NULL
- ), filtered AS MATERIALIZED (
-   SELECT *,($9::date IS NULL OR day BETWEEN $9 AND $10::date) AS current_period,
-     ($11::date IS NOT NULL AND day BETWEEN $11 AND $12::date) AS prior
+ )`;
+  // A join to the aggregate can rescan the map per root before the first ANALYZE.
+  // Use an uncorrelated scalar from a single materialized result for all four bounds.
+  const bounds = q.endAtLast
+    ? ", bounds AS MATERIALIZED (SELECT greatest($10::date-max(day),0) AS gap FROM visible)"
+    : "";
+  const shift = q.endAtLast ? "-(SELECT gap FROM bounds)" : "";
+  const reference = (param: string, base: string) =>
+    q.endAtLast === "year"
+      ? `coalesce(((${base}::date${shift})-interval '1 year')::date,${param}::date)`
+      : `${param}::date${q.endAtLast === "previous" ? shift : ""}`;
+  return `WITH ${visible}${bounds}, filtered AS MATERIALIZED (
+   SELECT visible.*,($9::date IS NULL OR day BETWEEN $9::date${shift} AND $10::date${shift}) AS current_period,
+     ($11::date IS NOT NULL AND day BETWEEN ${reference("$11", "$9")} AND ${reference("$12", "$10")}) AS prior
    FROM visible WHERE ($13::text[] IS NULL OR platform=ANY($13)) AND ($14::text[] IS NULL OR country=ANY($14))
      AND ($15::text IS NULL OR lang=$15) AND ($16::text IS NULL OR strpos(lower(author),lower($16))>0)
  ), bins AS (
@@ -235,14 +255,24 @@ function statement(q: DashboardQuery) {
    'networks',array_agg(DISTINCT platform),'countries',array_agg(DISTINCT country) FILTER(WHERE country IS NOT NULL AND country<>''),
    'languages',array_agg(DISTINCT lang) FILTER(WHERE lang IS NOT NULL AND lang<>'')) payload,0 AS position FROM visible WHERE $17 IS NULL
  UNION ALL SELECT 'bin',to_jsonb(bins),0 FROM bins
+ ${
+   q.preview && !q.detail
+     ? `UNION ALL SELECT 'candidates',to_jsonb(c),0 FROM (
+   SELECT label,(array_agg(root_id ORDER BY published_at DESC,root_id))[1:11] AS roots
+   FROM filtered CROSS JOIN LATERAL unnest(keys) AS t(label)
+   WHERE current_period AND evidence GROUP BY label
+ ) c`
+     : ""
+ }
  UNION ALL SELECT 'excerpt',to_jsonb(excerpts),position FROM excerpts ORDER BY position`;
 }
 
 export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashboard> {
   check(q);
-  return shared.transaction(q.database, async (client) => {
+  let refresh = false,
+    touch: string | undefined;
+  const dashboard = await shared.transaction(q.database, async (client) => {
     await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY");
-    await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
     await client.query("SET LOCAL jit=off");
     const caps = await shared.authorize(client, q, "view");
     const map = await edits.finalMap(client, q.workspace_id);
@@ -265,6 +295,15 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     const key = (k: string) => mapHandle(q.workspace_id, "t", k);
     const selected = q.detail ? shown.find((t) => key(t.topic_key) === q.detail) : null;
     if (q.detail !== undefined && !selected) unavailable();
+    const stamp = await topicFactStamp(client, q.workspace_id, map);
+    const cached = stamp?.current === true;
+    if (cached) {
+      if (stamp.touch) touch = map.base_map_id;
+      await client.query("SET LOCAL work_mem='32MB'");
+    } else {
+      refresh = stamp !== null;
+      await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
+    }
     const outside = await edits.outOfSubject(client, q.workspace_id, map);
     const names = new Map(map.themes.map((t) => [t.theme_key, t.name]));
     const groups = new Map<string, TopicGroup>();
@@ -288,37 +327,53 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
           topics: [],
         });
       const { en, es } = t.localization;
-      groups
-        .get(group)!
-        .topics.push({
-          ...register(key(t.topic_key)),
-          name: listeningWords({ es: es.name, en: en.name }),
-          description: listeningWords({ es: es.definition, en: en.definition }),
-        });
+      groups.get(group)!.topics.push({
+        ...register(key(t.topic_key)),
+        name: listeningWords({ es: es.name, en: en.name }),
+        description: listeningWords({ es: es.definition, en: en.definition }),
+      });
       parent.set(t.topic_key, group);
     }
     const handles = new Map([...parent.keys()].map((k) => [k, key(k)]));
-    const { rows } = await client.query<{ kind: Result["kind"]; payload: Omit<Result, "kind"> }>(statement(q), [
-      q.workspace_id,
-      map.base_map_id,
-      map.round_id,
-      map.policy.approval,
-      ...edits.pairs(map.merged),
-      shown.map((t) => t.topic_key),
-      q.timezone,
-      q.range?.from ?? null,
-      q.range?.to ?? null,
-      q.compare?.from ?? null,
-      q.compare?.to ?? null,
-      q.networks?.length ? q.networks : null,
-      q.countries?.length ? q.countries : null,
-      q.language || null,
-      q.author?.trim() || null,
-      selected?.topic_key ?? null,
-      q.offset ?? 0,
-    ]);
+    const { rows } = await client.query<{ kind: Result["kind"]; payload: Omit<Result, "kind"> }>(
+      statement(q, cached),
+      [
+        q.workspace_id,
+        map.base_map_id,
+        map.round_id,
+        map.policy.approval,
+        ...edits.pairs(map.merged),
+        shown.map((t) => t.topic_key),
+        q.timezone,
+        q.range?.from ?? null,
+        q.range?.to ?? null,
+        q.compare?.from ?? null,
+        q.compare?.to ?? null,
+        q.networks?.length ? q.networks : null,
+        q.countries?.length ? q.countries : null,
+        q.language || null,
+        q.author?.trim() || null,
+        selected?.topic_key ?? null,
+        q.offset ?? 0,
+      ],
+    );
+    const candidates = new Map<string, string[]>();
+    const bins: Bucket[] = [];
+    const excerpt = (row: Extract<Result, { kind: "excerpt" }>): TopicExcerpt => ({
+      ...(caps.can_edit_topics ? { editKey: mapHandle(q.workspace_id, "m", row.root_id) } : {}),
+      text: row.text,
+      platform: row.platform,
+      author: row.author,
+      published: row.published,
+      interactions: Number(row.amount),
+      url: safeLink(row.url),
+    });
     for (const record of rows) {
       const row = { ...record.payload, kind: record.kind } as Result;
+      if (row.kind === "candidates") {
+        candidates.set(key(row.label), row.roots);
+        continue;
+      }
       if (row.kind === "options") {
         result.first = row.first;
         result.last = row.last;
@@ -334,17 +389,10 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
           result.more = true;
           continue;
         }
-        result.mentions.push({
-          ...(caps.can_edit_topics ? { editKey: mapHandle(q.workspace_id, "m", row.root_id) } : {}),
-          text: row.text,
-          platform: row.platform,
-          author: row.author,
-          published: row.published,
-          interactions: Number(row.amount),
-          url: safeLink(row.url),
-        });
+        result.mentions.push(excerpt(row));
         continue;
       }
+      if (q.preview && !selected) bins.push(row);
       for (const i of [0, 1] as const) {
         if (!(i ? row.prior : row.now)) continue;
         totals[i].add(row, "total");
@@ -371,6 +419,57 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     }
     const last = (id: string) => (id === "person" ? 2 : id === "loop" ? 1 : 0);
     result.groups = [...groups.values()].sort((a, b) => last(a.key) - last(b.key) || rank(a, b));
+    // Resolve ties with the same catalogue order as the directory. Keep candidate IDs
+    // inside this snapshot, and fetch text only for the single authorized page.
+    if (q.preview && !selected) {
+      const topic =
+        result.groups.flatMap((g) => g.topics).find((t) => t.key === q.preview) ??
+        (result.groups.find((g) => g.key === q.preview) ?? result.groups[0])?.topics[0];
+      if (topic) {
+        const current = accumulator(),
+          previous = accumulator();
+        for (const row of bins) {
+          if (!row.keys.some((raw) => handles.get(raw) === topic.key)) continue;
+          if (row.now) current.add(row, "detail");
+          if (row.prior) previous.add(row, "detail");
+        }
+        const ids = candidates.get(topic.key) ?? [];
+        const page = await client.query<{ payload: Extract<Result, { kind: "excerpt" }> }>(
+          `
+          SELECT jsonb_build_object('root_id',p.root_id,'text',left(item.text,600),
+            'platform',COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web'),
+            'author',m.source_author_label,'published',m.published_at,'amount',${amount},'url',m.url) AS payload
+          FROM unnest($3::uuid[]) WITH ORDINALITY p(root_id,position)
+          JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
+          JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id ORDER BY p.position`,
+          [q.workspace_id, map.base_map_id, ids],
+        );
+        result.preview = {
+          topic: {
+            ...topic,
+            current: current.finish(result.current.mentions),
+            previous: result.previous ? previous.finish(result.previous.mentions) : null,
+          },
+          mentions: page.rows.slice(0, 10).map((r) => excerpt(r.payload)),
+          more: page.rows.length > 10,
+        };
+      }
+    }
     return result;
   });
+  // No writes in the authorized snapshot. A failed maintenance hint cannot discard a valid answer.
+  if (refresh || touch) {
+    try {
+      if (refresh) await requestTopicFacts(q.database, q.workspace_id);
+      else
+        await q.database.query(
+          `UPDATE signal_topic_fact_states SET served_at=clock_timestamp()
+        WHERE workspace_id=$1 AND map_id=$2 AND served_at<now()-interval '1 hour'`,
+          [q.workspace_id, touch],
+        );
+    } catch {
+      console.warn("topic_facts_maintenance_unavailable");
+    }
+  }
+  return dashboard;
 }

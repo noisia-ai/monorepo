@@ -1,5 +1,6 @@
 {
   "TopicsV4": {
+    "through": "Datos hasta el {day}",
     "title": "Mapa de tópicos",
     "sub": "De qué se habla en la conversación del periodo y cómo se reparte",
     "network": "Red",

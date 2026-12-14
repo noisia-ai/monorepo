@@ -303,7 +303,7 @@ test("the actual dashboard requests one overview, honors a shared group and clea
   const topic={key:"t"+"a".repeat(32),name,description:{en:"Synthetic description",es:"Descripción ficticia"},current,previous:null};
   const group={name,key:"g"+"a".repeat(32),topics:[topic],current,previous:null};
   const other={...group,key:"g"+"b".repeat(32),topics:[{...topic,key:"t"+"b".repeat(32)}]};
-  const payload={groups:[other,group],current,previous:null,more:false,editable:false,options:{networks:["Web"],countries:[],languages:[]},mentions:[]};
+  const payload={last:"2025-12-01",groups:[other,group],current,previous:null,more:false,editable:false,options:{networks:["Web"],countries:[],languages:[]},mentions:[]};
   const element = document.createElement("div");
   document.body.appendChild(element);
   const root=createRoot(element);
@@ -314,22 +314,27 @@ test("the actual dashboard requests one overview, honors a shared group and clea
     browser.history.replaceState(null,"","/brands/test/knowledge/topics?red=Web&comparar=none&grupo="+group.key);
     globalThis.fetch=async url=>{
       calls.push(new URL(String(url),browser.location.href));
-      return calls.length>2?Response.json({error:"private-error"},{status:403}):Response.json(calls.length===2 ? {...payload,groups:[group]} : payload);
+      return calls.length>1?Response.json({error:"private-error"},{status:403}):Response.json({...payload,preview:{topic,more:false,mentions:[]}});
     };
     await act(async()=>root.render(createElement(AppRouterContext.Provider,{value:router},createElement(NextIntlClientProvider,
       {locale:"en-US",messages,timeZone:"UTC"} as React.ComponentProps<typeof NextIntlClientProvider>,
       createElement(TopicDashboardPage,{workspaceId:"synthetic",timezone:"UTC",mentionsPath:"/brands/test/knowledge/mentions"})))));
-    assert.equal(calls.length,2);
+    assert.equal(calls.length,1);
     assert.equal(calls[0]?.searchParams.get("red"),"Web");
-    assert.equal(calls[1]?.searchParams.get("detail"),topic.key);
+    assert.equal(calls[0]?.searchParams.get("preview"),group.key);
+    assert.equal(calls[0]?.searchParams.get("auto"),"1");
+    assert.match(element.textContent??"",/Data through Dec 1/u);
+    assert.match(element.querySelector("[data-detail] a")?.getAttribute("href")??"",/hasta=2025-12-01/u);
     assert.match(element.textContent??"",/Synthetic description/u);
     assert.equal(element.querySelector('[aria-haspopup="menu"]'),null);
     assert.equal(element.querySelector("[data-detail] a")?.getAttribute("href")?.includes("red=Web"),true);
     await act(async()=>{
-      browser.history.replaceState(null,"","?red=News");
+      browser.history.replaceState(null,"","?red=News&desde=2025-12-10&hasta=2025-12-11");
       browser.dispatchEvent(new browser.PopStateEvent("popstate"));
     });
-    assert.equal(calls.length,3);
+    assert.equal(calls.length,2);
+    assert.equal(calls[1]?.searchParams.has("auto"),false);
+    assert.equal(calls[1]?.searchParams.get("hasta"),"2025-12-11");
     assert.ok(element.querySelector('[role="alert"]'));
     assert.doesNotMatch(element.textContent??"",/private-error|Synthetic description/u);
   } finally {
@@ -349,9 +354,7 @@ test("evidence actions only target an editable excerpt and never follow its sour
   const draw = async (editable: boolean) => {
     const quote = { text: "Example", url: "https://example.invalid/", published: "2026-12-12", platform: "Web", author: null, interactions: 2 };
     const props: React.ComponentProps<typeof UiEvidence> = {
-      data: { editable, groups: [], first: null, last: null, previous: null, more: false,
-        current: { mentions: 2, interactions: 4, daily: [], networks: [], share: 1 },
-        options: { countries: [], languages: [], networks: [] }, mentions: [quote, { ...quote, editKey }] },
+      data: { editable, more: false, mentions: [quote, { ...quote, editKey }] },
       sort: "recent", timezone: "UTC", href: "/studio/ui", change() {}, more() {}, canMove: true,
       correct(action, item) { edits.push(action + "-" + item.editKey); },
     };
@@ -372,5 +375,14 @@ test("evidence actions only target an editable excerpt and never follow its sour
   } finally {
     await act(async () => root.unmount());
     element.remove();
+  }
+});
+
+test("period separators are stable across Node ICU and browser locale data", async () => {
+  const { formatPeriod } = await import("../components/ui/UiPeriod");
+  for(const locale of ["es-MX","en-US"]) {
+    const text=formatPeriod({from:"2026-11-02",to:"2026-12-01"},locale);
+    assert.doesNotMatch(text,/[^\S ]/u);
+    assert.match(text,/2026/u);
   }
 });

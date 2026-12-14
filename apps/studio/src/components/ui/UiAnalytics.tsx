@@ -1,4 +1,5 @@
 "use client";
+import { signalPlatformNameV1 } from "../signal-v2/signal-display-text";
 
 import { useState, type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
@@ -211,7 +212,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
           }
           footer={
             <span className={row}>
-              {lead?.name}
+              {lead && signalPlatformNameV1(lead.name)}
               {!groups && (
                 <Delta
                   points
@@ -246,7 +247,7 @@ function aligned(points: DailyVolume[], range: string[]) {
   return range.map((day) => series.get(day) ?? 0);
 }
 function networkRows(volume: Volume, other: string) {
-  const first = volume.networks.slice(0, 5),
+  const first = volume.networks.slice(0, 5).map((n) => ({ ...n, name: signalPlatformNameV1(n.name) })),
     rest = volume.networks.slice(5);
   if (!rest.length) return first;
   const totals = new Map<string, number>();
@@ -393,6 +394,7 @@ export function UiOverview({
                 label={t("split")}
                 plot={{
                   kind: "bars",
+                  compact: phone,
                   rows: groups.map((g) => ({
                     name: groupName(g),
                     value: g.current.mentions,
@@ -410,24 +412,28 @@ export function UiOverview({
               <div
                 className="tw:grid tw:gap-1 tw:items-center"
                 style={{
-                  gridTemplateColumns: "minmax(0, 1fr) repeat(" + networks.length + ", minmax(0, .56fr))",
+                  gridTemplateColumns: "minmax(0, 1fr) repeat(" + networks.length + ", minmax(0, .28fr))",
                 }}
               >
                 <span />
                 {networks.map((n) => (
-                  <span key={n.name} title={n.name} className="tw:flex tw:justify-center">
+                  <span
+                    key={n.name}
+                    title={signalPlatformNameV1(n.name)}
+                    className="tw:flex tw:justify-center"
+                  >
                     <SignalSourceIcon platform={n.name} size={16} />
                   </span>
                 ))}
                 <div
-                  className="tw:grid tw:min-w-0"
+                  className="tw:grid tw:auto-rows-fr tw:min-w-0"
                   style={{ height: `max(10rem,calc(${groups.length} * var(--ui-layout-row) - 1.375rem))` }}
                 >
                   {groups.map((g) => (
                     <span
                       key={g.key}
                       title={groupName(g)}
-                      className="tw:self-center tw:text-ui-xs tw:line-clamp-2"
+                      className="tw:self-center tw:text-ui-xs tw:leading-tight tw:line-clamp-2"
                     >
                       {groupName(g)}
                     </span>
@@ -439,7 +445,7 @@ export function UiOverview({
                     label={t("matrix")}
                     plot={{
                       kind: "heat",
-                      cols: networks.map((n) => n.name),
+                      cols: networks.map((n) => signalPlatformNameV1(n.name)),
                       rows: groups.map(groupName),
                       cells,
                       compact: true,
@@ -668,7 +674,7 @@ export function UiEvidence({
   canMove,
   timezone,
 }: {
-  data: TopicDashboard;
+  data: Pick<TopicDashboard, "mentions" | "editable" | "more">;
   href: string;
   sort: string;
   change: (next: string) => void;
