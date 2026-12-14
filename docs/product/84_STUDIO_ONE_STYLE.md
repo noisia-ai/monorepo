@@ -336,3 +336,5 @@ Clientes usa UiPage con el alta en la cabecera y UiList con nombre, marcas activ
 La ficha de cliente usa UiPage junto con la misma AppBrandList que Marcas. La lectura simulada exige la organización solicitada. Probé tres páginas sobre 101 marcas, el vacío, los enlaces a marcas, el regreso y el alta.
 
 Para directorios con varias vistas, combinar `UiTabs` con `UiList` o `UiProperties`. Los estados usan `UiTag` y los recuentos consecutivos llevan un separador localizable. La edición individual usa `Overlay` en modo `sheet` para mantener ancho de lectura en escritorio y aprovechar el ancho disponible en el teléfono.
+
+`UiSelectField` con `hideLabel` conserva su nombre accesible cuando la función del campo ya se identifica en la propiedad. Una acción de servidor que actualiza la cookie de idioma y revalida el layout no debe recargar el documento. Conservar la selección anterior si falla.

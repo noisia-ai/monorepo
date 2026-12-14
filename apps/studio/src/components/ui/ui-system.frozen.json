@@ -1,11 +1,11 @@
 {
  "styles": {
-  "app/globals.css": 3372,
+  "app/globals.css": 3368,
   "app/pulse/[outputId]/deck/pulse-deck.css": 16,
   "app/signal-v2/signal-v2.css": 1360,
   "app/signal/[outputId]/deck/deck.css": 176,
   "app/studio/topic-discovery-review.css": 75,
-  "app/workspace-shell.css": 1361
+  "app/workspace-shell.css": 1359
  },
  "raw_controls": {
   "app/signal/[outputId]/page.tsx": 3,

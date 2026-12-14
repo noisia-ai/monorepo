@@ -89,3 +89,7 @@ La ficha de cliente usa UiPage junto con la misma AppBrandList que Marcas. La le
 ### Equipo
 
 El panel inferior a todo el ancho de escritorio obligaba a recorrer con la mirada un formulario de dos campos. La hoja lateral acota el ancho. En móvil, la vista de organizaciones necesitaba separadores entre cifras. Se comprobaron las cuatro pestañas, sus estados vacíos, las cinco hojas y las restricciones de edición del propio usuario.
+
+### Configuración general
+
+La acción de preferencia existente actualiza la cookie y revalida la raíz. Conservar ese único mecanismo y mantener el selector ocupado durante el envío. Se verificaron el envío de cada idioma, el fallo de la acción y el acceso administrativo al equipo.

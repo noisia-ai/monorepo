@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from "react";
 
-import { WorkspaceSelect } from "@/components/admin/WorkspaceSelect";
+import { UiSelectField } from "@/components/ui/primitives/inputs";
 import type { AppLocale } from "@/i18n/locales";
 
 type LocaleSwitcherProps = {
@@ -26,23 +26,25 @@ export function LocaleSwitcher({ ariaLabel = "Language", locale, labels, action 
     setSelectedLocale(next);
     const formData = new FormData();
     formData.set("locale", next);
-    startTransition(() => {
-      void action(formData)
-        .then(() => window.location.reload())
-        .catch(() => setSelectedLocale(previousLocale));
+    // The server action invalidates the root layout after persisting the locale.
+    startTransition(async () => {
+      try {
+        await action(formData);
+      } catch {
+        setSelectedLocale(previousLocale);
+      }
     });
   }
 
   return (
-    <div className="locale-switcher" aria-label={ariaLabel}>
-      <WorkspaceSelect
-        ariaLabel={ariaLabel}
-        disabled={isPending}
-        name="locale"
-        onChange={selectLocale}
-        options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
-        value={selectedLocale}
-      />
-    </div>
+    <UiSelectField
+      hideLabel
+      label={ariaLabel}
+      disabled={isPending}
+      name="locale"
+      onChange={selectLocale}
+      options={Object.entries(labels).map(([value, label]) => ({ value, label }))}
+      value={selectedLocale}
+    />
   );
 }

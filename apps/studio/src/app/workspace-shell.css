@@ -2814,15 +2814,6 @@
   background: #fffafa;
 }
 
-.locale-switcher {
-  min-width: 160px;
-}
-
-.locale-switcher .workspace-select__trigger {
-  min-height: 32px;
-  font-size: 12px;
-}
-
 .admin-drawer-form {
   display: grid;
   gap: 16px;
@@ -3806,8 +3797,7 @@
 
   .admin-settings-row > .workspace-status,
   .admin-settings-row > .admin-button,
-  .admin-settings-row > .admin-settings-row__value,
-  .admin-settings-row > .locale-switcher {
+  .admin-settings-row > .admin-settings-row__value {
     grid-column: 2;
     justify-self: start;
   }
