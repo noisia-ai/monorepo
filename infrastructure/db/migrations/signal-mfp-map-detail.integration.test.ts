@@ -273,7 +273,9 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     const done=performance.now();
     console.log("TOPICS_3150000_FACT_MS",(tapped-cold).toFixed(1),(done-tapped).toFixed(1));
     const combined=await readTopicsDashboard({...large,preview:"first",endAtLast:"previous"});
-    console.log("TOPICS_COMBINED_MS",(performance.now()-done).toFixed(1));
+    const combinedMs=performance.now()-done;
+    console.log("TOPICS_COMBINED_MS",combinedMs.toFixed(1));
+    assert.ok(combinedMs<1000,"90k automatic period and first detail under one second");
     const firstTopic=served.groups[0]!.topics[0]!;
     const firstPage=await readTopicsDashboard({...large,detail:firstTopic.key});
     assert.deepEqual(combined.preview,{topic:firstPage.groups[0]!.topics[0],mentions:firstPage.mentions,more:firstPage.more});
