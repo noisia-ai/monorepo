@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import * as monitoringReader from "./signal-consumer-signal-reader";
 // These routes are tested here for authority and scope. The reader's cut of the consumers' signal has its own test;
 // here the reader is the team, so an answer passes through as it was read.
 const readerAsTeam = { readsConsumerSignalV1: () => true, overviewForReaderV1: (overview: unknown) => overview, bundleForReaderV1: (bundle: unknown) => bundle,
@@ -77,11 +78,12 @@ test("page bundle route scopes the first detail and evidence before exposing a f
   }
 });
 
-function monitoringRouteFixture(denied = 0, failure = false, native = true) {
+function monitoringRouteFixture(denied = 0, failure = false, native = true, primaryRole = "analyst") {
   const calls: string[] = [];
-  const nativeOverview = { contract_version: "signal-workspace-topics-serving-v1", workspace_id: "workspace", denominator: 3 };
+  const nativeOverview = { contract_version: "signal-workspace-topics-serving-v1", workspace_id: "workspace", denominator: 3,
+    monitoring: { summary: { mentions: 3, classified_sentiment: 2 }, source_coverage: { thread_id_known: 1, content_type_known: 3 } } };
   const dependencies: Record<string, unknown> = {
-    "@/lib/data-os/signal-consumer-signal-reader": readerAsTeam,
+    "@/lib/data-os/signal-consumer-signal-reader": monitoringReader,
     "@/lib/data-os/signal-imported-serving": { allowImportedSignalFallbackV1: () => true },
     "@/lib/data-os/signal-workspace-topics-native": {
       nativeTopicsViewV1: (params: URLSearchParams) => !params.has("view") || params.get("view") === "all_conversations",
@@ -98,7 +100,7 @@ function monitoringRouteFixture(denied = 0, failure = false, native = true) {
       loadSignalWorkspaceContextForTopics: async () => {
         calls.push("access");
         return denied ? { response: Response.json({ error: "denied" }, { status: denied }) }
-          : { workspace: { id: "workspace", timezone: "America/Mexico_City" }, session: { appUser: { id: "actor" } } };
+          : { workspace: { id: "workspace", timezone: "America/Mexico_City" }, session: { appUser: { id: "actor", primaryRole, userType: primaryRole === "analyst" ? "noisia_internal" : "client" } } };
       },
       topicResponse: (body: unknown, status = 200) => Response.json(body, { status, headers: { "Cache-Control": "private, no-store" } }),
       topicError: () => Response.json({ error: "workspace_monitoring_unavailable" }, { status: 503 })
@@ -126,6 +128,17 @@ test("native monitoring revalidates authority and requests its own complete over
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
   assert.deepEqual(await response.json(), f.nativeOverview);
+});
+
+test("the monitoring GET keeps source counts off the wire for both client roles", async () => {
+  for (const role of ["client_admin", "client_viewer"]) {
+    const result = await monitoringRouteFixture(0, false, true, role).read("all_conversations&team=true");
+    assert.equal(result.status, 200);
+    const payload = await result.json();
+    assert.doesNotMatch(JSON.stringify(payload), /source_coverage|thread_id_known|content_type_known|classified_sentiment/);
+    assert.equal(payload.monitoring.availability.threads, true);
+    assert.equal(payload.monitoring.summary.mentions, 3);
+  }
 });
 
 test("native monitoring fails closed on revoked authority and sanitizes read errors", async () => {

@@ -157,7 +157,12 @@ test("the Monitoring page's answer reaches a client with the collected conversat
   assert.equal(read.denominator, 82_013);
   assert.deepEqual(read.population_segments, answer.population_segments);
   assert.deepEqual(read.available_dates, answer.available_dates);
-  assert.equal(read.monitoring, answer.monitoring);
+  assert.deepEqual(read.monitoring, {
+    ...answer.monitoring,
+    sentiment: { positive: 816, neutral: 75_334, negative: 13_282 },
+    availability: { roles: false, threads: false, sentiment: false, emotions: false, interactions: false, views: false }
+  });
+  assert.equal("unclassified" in read.monitoring.sentiment, false);
   assert.equal(read.terms, answer.terms);
   assert.deepEqual(read.limitations, answer.limitations);
   // The answer keeps its shape, so a screen that reads it finds every key it knows. What the counts told a screen about
@@ -208,7 +213,12 @@ test("a kept Monitoring view leaves for a client the same way a computed one doe
   // A kept answer and a computed one are the same to the cut, and what is collected is whole in both.
   assert.deepEqual(read, monitoringOverviewForReaderV1(computed, client));
   assert.equal(read.denominator, 82_013);
-  assert.deepEqual(read.monitoring, computed.monitoring);
+  assert.deepEqual(read.monitoring, {
+    ...computed.monitoring,
+    sentiment: { positive: 816, neutral: 75_334, negative: 13_282 },
+    availability: { roles: false, threads: false, sentiment: false, emotions: false, interactions: false, views: false }
+  });
+  assert.equal("unclassified" in read.monitoring.sentiment, false);
   // The team reads the kept answer as it was kept.
   assert.equal(monitoringOverviewForReaderV1(kept, true), kept);
   // The route cuts what the loader gave it, and the loader is the one place that reads a kept row: there is no other way out.

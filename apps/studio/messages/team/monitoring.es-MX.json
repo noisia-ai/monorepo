@@ -1,0 +1,5 @@
+{
+  "structure": "Cobertura de la fuente: {roles} de {total} menciones tienen tipo de publicación/comentario y {threads} tienen identificador de conversación. Los tipos desconocidos quedan sin clasificar.",
+  "attention": "Cobertura de la fuente: interacciones para {interactions} y vistas para {views} de {total} publicaciones. Las mediciones ausentes aparecen como —.",
+  "sentiment": "{classified} de {total} menciones tienen sentimiento clasificable."
+}

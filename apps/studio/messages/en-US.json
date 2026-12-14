@@ -861,10 +861,6 @@
       "topicsTitle": "Your conversations are available",
       "topicsBody": "There are {count, number} mentions available for metrics. Topics will appear after analysis and selection for Signal."
     },
-    "metricsCoverage": {
-      "structure": "Source coverage: {roles} of {total} mentions have a post/comment type and {threads} have a conversation identifier. Unknown types remain unclassified.",
-      "attention": "Source coverage: interactions for {interactions} and views for {views} of {total} posts. Missing measurements appear as —."
-    },
     "metricsUnavailable": {
       "measurement": "Not supplied by the source",
       "threads": "The source does not include conversation identifiers.",
@@ -2171,7 +2167,6 @@
         "legend": "Sentiment detail",
         "total": "Mentions",
         "mentions": "mentions",
-        "coverage": "{classified} of {total} mentions have a classifiable sentiment.",
         "noComparison": "No comparison",
         "vsPrevious": "vs. previous period",
         "help": {

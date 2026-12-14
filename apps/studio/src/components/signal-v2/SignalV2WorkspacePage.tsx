@@ -1,3 +1,4 @@
+import { getLocale } from "next-intl/server";
 import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
 import { loadInitialSignalMonitoringV1 } from "@/lib/signal-v2/initial-monitoring";
 import { loadClientBrandWorkspaceEntryV1 } from "@/lib/data-os/workspace-management-entry";
@@ -49,7 +50,7 @@ import { SignalV2BrandMonitoring } from "@/components/signal-v2/SignalV2BrandMon
 import { SignalAppShellProvider, type SignalAppShell } from "@/components/signal-v2/SignalAppShellContext";
 import { appBrandPath, appSessionAudience } from "@/lib/navigation/app-navigation";
 import { loadNativeSignalTopicsPageV1 } from "@/lib/data-os/signal-workspace-topics-native";
-import { bundleForReaderV1, monitoringBundleForReaderV1, readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
+import { bundleForReaderV1, monitoringBundleForReaderV1, monitoringHelpForReaderV1, readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import { buildNativeSignalMonitoringV1 } from "@/lib/data-os/signal-workspace-monitoring-native";
 import { loadNativeSignalMentionsV1 } from "@/lib/data-os/signal-workspace-mentions-native";
 
@@ -188,6 +189,7 @@ async function SignalV2WorkspaceContent({
       const nativeMonitoring = buildNativeSignalMonitoringV1({ ...empty, filter,
         comparison: resolveSignalComparisonV1({ filter, mode: "none" }) }, native);
       return <SignalV2BrandMonitoring activeModule={activeReportKey ? "study" : activeModule} activeStudy={null} brandName={workspace.name}
+        coverageHelp={activeModule === "monitoring" && !activeReportKey ? monitoringHelpForReaderV1(await getLocale(), readsConsumerSignalV1(session.appUser)) : undefined}
         canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={nativeMonitoring}
         initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={native} initialNativeTopicBundle={readerBundle} initialTriggersBarriers={null}
         legacyOutputId={null} manageTopicsHref={manageTopicsHref}

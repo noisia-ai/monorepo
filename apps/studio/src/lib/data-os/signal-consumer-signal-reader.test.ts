@@ -19,10 +19,7 @@ for (const primaryRole of ["client_admin", "client_viewer"]) {
     const overview = { coverage: { processed: 87 }, monitoring: source };
     const expected = {
       scope_digest: "scope", denominator: 87, summary: { mentions: 87 },
-      source_coverage: {
-        content_type_known: 74, sentiment_known: 87, engagement_known_root_posts: 65, views_known_root_posts: 61,
-        emotion_classified: 52, thread_id_known: 48
-      }
+      availability: { roles: true, threads: true, sentiment: true, emotions: true, interactions: true, views: true }
     };
     assert.deepEqual(overviewForReaderV1(overview, team).monitoring, expected);
     assert.deepEqual(bundleForReaderV1({ overview }, team).overview.monitoring, expected);
