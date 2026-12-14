@@ -4,7 +4,17 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 
-import { Icon } from "@/components/ui/Icon";
+import {
+  UiSheet,
+  UiSection,
+  UiButton,
+  UiChipRow,
+  UiChip,
+  UiNotice,
+  UiStack,
+  UiLabeledInput,
+  UiEmpty,
+} from "@/components/ui";
 import { useBrandContextPreparation } from "./BrandContextPreparationNotice";
 
 type Competitor = {
@@ -15,7 +25,12 @@ type Competitor = {
   subVertical: string | null;
 };
 
-export function CompetitorManager({ brandId, workspaceId, competitors, unfunded = false }: {
+export function CompetitorManager({
+  brandId,
+  workspaceId,
+  competitors,
+  unfunded = false,
+}: {
   brandId: string;
   workspaceId: string | null;
   competitors: Competitor[];
@@ -70,7 +85,7 @@ export function CompetitorManager({ brandId, workspaceId, competitors, unfunded 
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.message ?? t("fallbackAddError"));
       preparation.accepted(action);
-      if (!await recoverAutomaticKnowledge(action, json?.brand_context_preparation?.error_code)) {
+      if (!(await recoverAutomaticKnowledge(action, json?.brand_context_preparation?.error_code))) {
         setError(t("contextPending"));
       }
       targetForm.reset();
@@ -96,7 +111,7 @@ export function CompetitorManager({ brandId, workspaceId, competitors, unfunded 
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.message ?? t("fallbackDeleteError"));
       preparation.accepted(action);
-      if (!await recoverAutomaticKnowledge(action, json?.brand_context_preparation?.error_code)) {
+      if (!(await recoverAutomaticKnowledge(action, json?.brand_context_preparation?.error_code))) {
         setError(t("contextPending"));
       }
       router.refresh();
@@ -123,7 +138,7 @@ export function CompetitorManager({ brandId, workspaceId, competitors, unfunded 
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.message ?? t("fallbackClearError"));
       preparation.accepted(action);
-      if (!await recoverAutomaticKnowledge(action, json?.brand_context_preparation?.error_code)) {
+      if (!(await recoverAutomaticKnowledge(action, json?.brand_context_preparation?.error_code))) {
         setError(t("contextPending"));
       }
       router.refresh();
@@ -135,67 +150,51 @@ export function CompetitorManager({ brandId, workspaceId, competitors, unfunded 
   }
 
   return (
-    <section className="admin-section workspace-resource-section">
-      <header className="admin-section__head">
-        <div>
-          <p className="workspace-form__eyebrow">{t("eyebrow")}</p>
-          <h2>{t("title", { count: competitors.length })}</h2>
-          <p>{t("subtitle")}</p>
-        </div>
-        {competitors.length > 0 ? (
-          <button className="admin-button admin-button--danger" type="button" onClick={clearAll} disabled={isClearing}>
-            <Icon name={isClearing ? "spinner" : "x"} size={13} /> {t("clear")}
-          </button>
-        ) : null}
-      </header>
-      <div className="workspace-resource-section__body">
-      {error && (
-        <p className="workspace-form__error" role="alert">
-          <Icon name="alert" size={14} /> {error}
-        </p>
-      )}
-      <form className="workspace-inline-form" onSubmit={addCompetitors}>
-        <label className="workspace-field">
-          <span>{t("addLabel")}</span>
-          <textarea
-            className="workspace-control workspace-control--textarea workspace-control--compact"
-            name="competitors"
-            placeholder={t("addPlaceholder")}
-            rows={2}
-          />
-          <small>{t("hint")}</small>
-        </label>
-        <button className="admin-button" type="submit" disabled={isAdding}>
-          <Icon name={isAdding ? "spinner" : "tag"} size={13} /> {t("add")}
-        </button>
-      </form>
-      {competitors.length === 0 ? (
-        <div className="admin-empty workspace-resource-section__empty">
-          <Icon name="info" size={18} />
-          <p>{t("empty")}</p>
-        </div>
-      ) : (
-        <ul className="workspace-chip-list">
-          {competitors.map((competitor) => (
-            <li key={competitor.id}>
-              <article className="workspace-chip workspace-chip--removable">
-                <span>#{competitor.priority ?? "—"}</span>
-                <strong title={competitor.canonicalName}>{competitor.canonicalName}</strong>
-                <button
-                  type="button"
-                  aria-label={t("deleteAria", { name: competitor.canonicalName })}
-                  onClick={() => removeOne(competitor.id)}
-                  disabled={pendingId === competitor.id || isClearing}
-                >
-                  <Icon name={pendingId === competitor.id ? "spinner" : "x"} size={12} />
-                </button>
-              </article>
-            </li>
-          ))}
-        </ul>
-      )}
-      </div>
-    </section>
+    <UiSheet>
+      <UiSection
+        title={t("title", { count: competitors.length })}
+        description={t("subtitle")}
+        actions={
+          competitors.length > 0 ? (
+            <UiButton variant="danger" onClick={clearAll} disabled={isClearing}>
+              {t("clear")}
+            </UiButton>
+          ) : null
+        }
+      >
+        {error && <UiNotice tone="error">{error}</UiNotice>}
+        <form onSubmit={addCompetitors}>
+          <UiStack>
+            <UiLabeledInput
+              rows={2}
+              name="competitors"
+              label={t("addLabel")}
+              placeholder={t("addPlaceholder")}
+              hint={t("hint")}
+            />
+            <UiChipRow>
+              <UiButton type="submit" disabled={isAdding}>
+                {t("add")}
+              </UiButton>
+            </UiChipRow>
+          </UiStack>
+        </form>
+        {competitors.length ? (
+          <UiChipRow>
+            {competitors.map((competitor) => (
+              <UiChip
+                key={competitor.id}
+                removeLabel={t("deleteAria", { name: competitor.canonicalName })}
+                disabled={pendingId === competitor.id || isClearing}
+                onRemove={() => void removeOne(competitor.id)}
+              >{`#${competitor.priority ?? "—"} · ${competitor.canonicalName}`}</UiChip>
+            ))}
+          </UiChipRow>
+        ) : (
+          <UiEmpty>{t("empty")}</UiEmpty>
+        )}
+      </UiSection>
+    </UiSheet>
   );
 }
 

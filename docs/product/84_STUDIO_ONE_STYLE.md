@@ -326,3 +326,5 @@ En Preparar y publicar, el formulario largo de la hoja vincula su acción fija c
 En la ficha con acciones múltiples usar `UiProperty` con `UiChipRow`. En móvil la fila de acciones baja completa bajo el valor. El correo y la fecha pueden envolver sin perder ancho aunque aparezcan un estado y dos acciones.
 
 Configuración usa `UiProperties` para estados y versiones, `UiSelectField` con el valor remitido y `Overlay` para la acción destructiva. Un panel que lee al montar debe comenzar en carga y reservar las líneas del formulario resultante.
+
+Los catálogos de `UiSelectOne` y `UiSelectMany` usan `UiScrollArea` cuando hay demasiadas opciones. El selector múltiple queda abierto hasta salir del campo o pulsar Escape. `UiDisclosure` admite apertura controlada para mostrar un formulario por acción y `UiLabeledInput` conserva el foco por referencia.

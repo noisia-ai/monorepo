@@ -1,18 +1,30 @@
 "use client";
 
-import { type FormEvent, type KeyboardEvent, useMemo, useState } from "react";
+import { type FormEvent, type KeyboardEvent, useId, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
+import {
+  UiSheet,
+  UiFormGrid,
+  UiSection,
+  UiStack,
+  UiSelectField,
+  UiField,
+  UiLabeledInput,
+  UiSelectOne,
+  UiSelectMany,
+  UiChipRow,
+  UiButton,
+  UiNotice,
+  type UiOption,
+} from "@/components/ui";
 import { BrandMarkets } from "./BrandMarkets";
 import { useBrandContextPreparation } from "./BrandContextPreparationNotice";
-import { DEFAULT_WORKSPACE_TIMEZONE, isIanaTimezone } from "@/lib/timezone-catalog";
-import { WorkspaceTimezoneField } from "@/components/admin/WorkspaceTimezoneField";
-import { Icon } from "@/components/ui/Icon";
-import { WorkspaceSelect, WorkspaceSelectField } from "@/components/admin/WorkspaceSelect";
+import { DEFAULT_WORKSPACE_TIMEZONE, isIanaTimezone, workspaceTimezoneOptions } from "@/lib/timezone-catalog";
+
 import { INDUSTRY_OPTIONS, INDUSTRY_SEARCH_ALIASES, subindustriesForIndustry } from "@/lib/industry-catalog";
 import { slugify } from "@/lib/slug";
-import { CatalogCombobox, ExpandableTextareaField, TokenCatalogField, TokenInputField, type ComboOption } from "./BrandOsForm";
 
 type EditableBrand = {
   id: string;
@@ -34,7 +46,7 @@ type OrganizationOption = {
   name: string;
 };
 
-const industryOptions: ComboOption[] = INDUSTRY_OPTIONS.map((industry) => ({
+const industryOptions: UiOption[] = INDUSTRY_OPTIONS.map((industry) => ({
   value: industry,
   label: industry,
   keywords: INDUSTRY_SEARCH_ALIASES.get(industry) ?? []
@@ -43,7 +55,7 @@ const industryOptions: ComboOption[] = INDUSTRY_OPTIONS.map((industry) => ({
 export function BrandEditForm({
   brand,
   organizations,
-  clientContext
+  clientContext,
 }: {
   brand: EditableBrand;
   organizations: OrganizationOption[];
@@ -126,7 +138,7 @@ export function BrandEditForm({
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (isSubmitting) return;
+    if (isSubmitting || !timezoneValue) return;
     setError(null);
 
     const form = new FormData(event.currentTarget);
@@ -173,197 +185,185 @@ export function BrandEditForm({
     }
   }
 
+  const id = useId();
+  const choice = useTranslations("UiSystem.choice");
+  const words = {
+    remove: (name: string) => choice("remove", { name }),
+    custom: (text: string) => choice("custom", { text }),
+    empty: choice("empty"),
+  };
+  const zones = useMemo(() => workspaceTimezoneOptions(brand.timezone), [brand.timezone]);
   return (
-    <form className="workspace-form" onKeyDown={preventImplicitSubmit} onSubmit={onSubmit}>
-      <section className="admin-section workspace-form__section">
-        <header className="admin-section__head">
-          <div>
-            <p className="workspace-form__eyebrow">{brandT("identityEyebrow")}</p>
-            <h2>{t("formTitle")}</h2>
-          </div>
-        </header>
-        <div className="workspace-form__body">
-
-        <div className="workspace-form__grid">
-          <div className="workspace-field workspace-field--wide">
-            <span>{brandT("organization")}</span>
-            {clientContext ? <span className="workspace-control" aria-readonly="true">{clientContext.organizationName}</span> : <div className="workspace-connected-control">
-              <WorkspaceSelect
-                ariaLabel={brandT("organization")}
-                className="workspace-connected-control__select"
-                name="organization_id"
-                options={organizationOptions.map((organization) => ({
-                  label: organization.name,
-                  value: organization.id
-                }))}
-                value={selectedOrgId}
-                onChange={setSelectedOrgId}
+    <form onKeyDown={preventImplicitSubmit} onSubmit={onSubmit}>
+      <UiStack>
+        <UiSheet>
+          <UiSection title={t("formTitle")} description={brandT("identityEyebrow")}>
+            {clientContext ? (
+              <UiNotice>
+                {brandT("organization")} · {clientContext.organizationName}
+              </UiNotice>
+            ) : (
+              <>
+                <UiSelectField
+                  label={brandT("organization")}
+                  name="organization_id"
+                  value={selectedOrgId}
+                  options={organizationOptions.map((org) => ({ value: org.id, label: org.name }))}
+                  onChange={setSelectedOrgId}
+                />
+                <UiChipRow>
+                  <UiButton expanded={showOrgCreate} onClick={() => setShowOrgCreate((value) => !value)}>
+                    {showOrgCreate ? t("cancelCreateOrganization") : t("newOrganization")}
+                  </UiButton>
+                </UiChipRow>
+              </>
+            )}
+            {showOrgCreate && !clientContext && (
+              <UiSection title={t("createOrganizationTitle")} description={t("createOrganizationEyebrow")}>
+                <UiFormGrid>
+                  <UiLabeledInput
+                    label={t("orgLegalName")}
+                    minLength={2}
+                    maxLength={180}
+                    value={newOrgLegalName}
+                    onChange={(text) => {
+                      setNewOrgLegalName(text);
+                      if (!newOrgSlug.trim()) setNewOrgSlug(slugify(text));
+                    }}
+                  />
+                  <UiLabeledInput
+                    label={t("orgDisplayName")}
+                    maxLength={180}
+                    value={newOrgDisplayName}
+                    onChange={setNewOrgDisplayName}
+                  />
+                  <UiLabeledInput
+                    label={t("orgSlug")}
+                    pattern="[a-z0-9]+(-[a-z0-9]+)*"
+                    value={newOrgSlug}
+                    onChange={(text) => setNewOrgSlug(slugify(text))}
+                  />
+                </UiFormGrid>
+                <UiChipRow>
+                  <UiButton
+                    variant="primary"
+                    disabled={isCreatingOrg || newOrgLegalName.trim().length < 2}
+                    onClick={createOrganization}
+                  >
+                    {t(isCreatingOrg ? "creatingOrganization" : "createOrganization")}
+                  </UiButton>
+                </UiChipRow>
+                {orgCreateError && <UiNotice tone="error">{orgCreateError}</UiNotice>}
+              </UiSection>
+            )}
+            <UiFormGrid>
+              <UiLabeledInput
+                name="name"
+                label={brandT("brand")}
+                required
+                minLength={2}
+                maxLength={160}
+                defaultValue={brand.name}
               />
-              <button
-                className="admin-button workspace-connected-control__action"
-                type="button"
-                onClick={() => setShowOrgCreate((value) => !value)}
+              <UiLabeledInput
+                name="display_name"
+                label={brandT("displayName")}
+                defaultValue={brand.displayName ?? ""}
+                maxLength={160}
+              />
+              {!clientContext && (
+                <>
+                  <UiLabeledInput label={brandT("slug")} name="slug" required defaultValue={brand.slug} />
+                  <UiSelectField
+                    label={t("status")}
+                    name="status"
+                    value={statusValue}
+                    onChange={setStatusValue}
+                    options={["active", "paused", "archived"].map((value) => ({ value, label: t(value) }))}
+                  />
+                </>
+              )}
+              <UiField label={brandT("timezone")} htmlFor={id + "zone"} hint={brandT("timezoneHelp")}>
+                <UiSelectOne
+                  id={id + "zone"}
+                  words={words}
+                  name="timezone"
+                  placeholder={brandT("timezoneSearch")}
+                  value={timezoneValue}
+                  onChange={setTimezoneValue}
+                  options={zones}
+                  disabled={isSubmitting}
+                />
+              </UiField>
+              <UiField label={brandT("industry")} htmlFor={id + "industry"}>
+                <UiSelectOne
+                  id={id + "industry"}
+                  name="industry"
+                  value={industryValue}
+                  onChange={setIndustryValue}
+                  words={words}
+                  options={industryOptions}
+                  placeholder={brandT("industryPlaceholder")}
+                />
+              </UiField>
+              <UiField
+                label={brandT("subindustry")}
+                htmlFor={id + "sub"}
+                hint={!industryValue.trim() ? brandT("subindustryDisabled") : undefined}
               >
-                <Icon name={showOrgCreate ? "x" : "sparkle"} size={14} />{" "}
-                {showOrgCreate ? t("cancelCreateOrganization") : t("newOrganization")}
-              </button>
-            </div>}
-          </div>
-          <label className="workspace-field">
-            <span>{brandT("brand")}</span>
-            <input className="workspace-control" name="name" required minLength={2} maxLength={160} defaultValue={brand.name} />
-          </label>
-
-          <label className="workspace-field">
-            <span>{brandT("displayName")}</span>
-            <input className="workspace-control" name="display_name" maxLength={160} defaultValue={brand.displayName ?? ""} />
-          </label>
-          <WorkspaceTimezoneField value={timezoneValue} onChange={setTimezoneValue} disabled={isSubmitting} />
-        </div>
-
-        {!clientContext && showOrgCreate ? (
-          <div className="workspace-form__nested">
-            <div className="workspace-form__nested-head">
-              <p className="workspace-form__eyebrow">{t("createOrganizationEyebrow")}</p>
-              <strong>{t("createOrganizationTitle")}</strong>
-            </div>
-            <div className="workspace-form__grid">
-              <label className="workspace-field">
-                <span>{t("orgLegalName")}</span>
-                <input
-                  className="workspace-control"
-                  minLength={2}
-                  maxLength={180}
-                  value={newOrgLegalName}
-                  onChange={(event) => {
-                    setNewOrgLegalName(event.target.value);
-                    if (!newOrgSlug.trim()) setNewOrgSlug(slugify(event.target.value));
-                  }}
+                <UiSelectMany
+                  id={id + "sub"}
+                  name="industry_sub"
+                  values={subindustryValues}
+                  words={words}
+                  disabled={!industryValue.trim()}
+                  allowCustom
+                  options={subindustryOptions}
+                  placeholder={brandT("subindustryPlaceholder")}
+                  onChange={setSubindustryValues}
                 />
-              </label>
-              <label className="workspace-field">
-                <span>{t("orgDisplayName")}</span>
-                <input
-                  className="workspace-control"
-                  maxLength={180}
-                  value={newOrgDisplayName}
-                  onChange={(event) => setNewOrgDisplayName(event.target.value)}
+              </UiField>
+            </UiFormGrid>
+          </UiSection>
+          <UiSection title={t("relationsTitle")} description={t("relationsEyebrow")}>
+            <UiFormGrid>
+              <BrandMarkets values={countryValues} onChange={setCountryValues} />
+              <UiField label={brandT("aliases")} htmlFor={id + "aliases"}>
+                <UiSelectMany
+                  id={id + "aliases"}
+                  name="brand_seed_handles"
+                  values={aliasValues}
+                  words={words}
+                  allowCustom
+                  options={[]}
+                  placeholder={brandT("aliasesPlaceholder")}
+                  onChange={setAliasValues}
                 />
-              </label>
-              <label className="workspace-field">
-                <span>{t("orgSlug")}</span>
-                <input
-                  className="workspace-control"
-                  pattern="[a-z0-9]+(-[a-z0-9]+)*"
-                  value={newOrgSlug}
-                  onChange={(event) => setNewOrgSlug(slugify(event.target.value))}
-                />
-              </label>
-            </div>
-            <div className="workspace-form__actions">
-              <button
-                className="admin-button admin-button--primary"
-                type="button"
-                disabled={isCreatingOrg || newOrgLegalName.trim().length < 2}
-                onClick={createOrganization}
-              >
-                {isCreatingOrg ? <><Icon name="spinner" size={14} /> {t("creatingOrganization")}</> : <><Icon name="check" size={14} /> {t("createOrganization")}</>}
-              </button>
-              {orgCreateError ? <span className="workspace-form__error" role="alert">{orgCreateError}</span> : null}
-            </div>
-          </div>
-        ) : null}
-
-        {!clientContext ? <div className="workspace-form__grid">
-          <label className="workspace-field">
-            <span>{brandT("slug")}</span>
-            <input className="workspace-control" name="slug" required defaultValue={brand.slug} />
-          </label>
-          <WorkspaceSelectField
-            ariaLabel={t("status")}
-            label={t("status")}
-            name="status"
-            onChange={setStatusValue}
-            options={[
-              { label: t("active"), value: "active" },
-              { label: t("paused"), value: "paused" },
-              { label: t("archived"), value: "archived" }
-            ]}
-            value={statusValue}
-          />
-        </div> : null}
-
-        <div className="workspace-form__grid">
-          <CatalogCombobox
-            label={brandT("industry")}
-            name="industry"
-            options={industryOptions}
-            placeholder={brandT("industryPlaceholder")}
-            surface="workspace"
-            value={industryValue}
-            onChange={setIndustryValue}
-          />
-          <TokenCatalogField
-            allowCustom
-            disabled={!industryValue.trim()}
-            disabledHint={brandT("subindustryDisabled")}
-            label={brandT("subindustry")}
-            name="industry_sub"
-            options={subindustryOptions}
-            placeholder={brandT("subindustryPlaceholder")}
-            surface="workspace"
-            values={subindustryValues}
-            onChange={setSubindustryValues}
-          />
-        </div>
-        </div>
-      </section>
-
-      <section className="admin-section workspace-form__section">
-        <header className="admin-section__head">
-          <div>
-            <p className="workspace-form__eyebrow">{t("relationsEyebrow")}</p>
-            <h2>{t("relationsTitle")}</h2>
-          </div>
-        </header>
-        <div className="workspace-form__body">
-        <div className="workspace-form__grid">
-          <BrandMarkets values={countryValues} onChange={setCountryValues} />
-          <TokenInputField
-            label={brandT("aliases")}
-            name="brand_seed_handles"
-            placeholder={brandT("aliasesPlaceholder")}
-            surface="workspace"
-            values={aliasValues}
-            onChange={setAliasValues}
-          />
-        </div>
-
-        <ExpandableTextareaField
-          defaultValue={brand.description ?? ""}
-          label={brandT("description")}
-          maxLength={12000}
-          name="description"
-          surface="workspace"
-        />
-        </div>
-
-        <footer className="workspace-form__section-footer">
-          {error && (
-            <p className="workspace-form__error" role="alert">
-              <Icon name="alert" size={14} /> {error}
-            </p>
-          )}
-          <button className="admin-button" type="button" onClick={() => router.push(clientContext
+              </UiField>
+            </UiFormGrid>
+            <UiLabeledInput
+              label={brandT("description")}
+              name="description"
+              rows={6}
+              defaultValue={brand.description ?? ""}
+              maxLength={12000}
+            />
+            {error && <UiNotice tone="error">{error}</UiNotice>}
+            <UiChipRow>
+              <UiButton
+                onClick={() => router.push(clientContext
             ? `/signal/${encodeURIComponent(clientContext.workspaceSlug)}`
-            : `/studio/brands/${brand.id}`)}>
-            {t("cancel")}
-          </button>
-          <button className="admin-button admin-button--primary" type="submit" disabled={isSubmitting}>
-            {isSubmitting ? <><Icon name="spinner" size={14} /> {t("saving")}</> : <><Icon name="check" size={14} /> {t("save")}</>}
-          </button>
-        </footer>
-      </section>
+            : `/studio/brands/${brand.id}`)}
+              >
+                {t("cancel")}
+              </UiButton>
+              <UiButton variant="primary" type="submit" disabled={isSubmitting || !timezoneValue}>
+                {isSubmitting ? t("saving") : t("save")}
+              </UiButton>
+            </UiChipRow>
+          </UiSection>
+        </UiSheet>
+      </UiStack>
     </form>
   );
 }

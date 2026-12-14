@@ -22,7 +22,7 @@ const frame = (invalid?: boolean, disabled?: boolean, area = false) =>
   `ui-input${area ? " ui-input--area" : ""}${invalid ? " ui-input--invalid" : ""}${disabled ? " ui-input--disabled" : ""}`;
 
 /** A line of text. `prefix` and `suffix` say its unit or its start ("$", "@", "kg"). */
-export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" | "date" | "number"; step?:number;min?:number|string;max?:number|string;inputMode?:React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
+export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { ref?:React.Ref<HTMLInputElement>;pattern?:string;prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" | "date" | "number"; step?:number;min?:number|string;max?:number|string;inputMode?:React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
   return <span className={frame(invalid, disabled)}>
     {prefix ? <span className="ui-input__affix">{prefix}</span> : null}
     <input className="ui-input__control" type={type} disabled={disabled} autoComplete="off" aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />

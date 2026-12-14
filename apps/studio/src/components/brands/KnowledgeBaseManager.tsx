@@ -5,8 +5,22 @@ import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 
 import { useBrandContextPreparation } from "./BrandContextPreparationNotice";
-import { Icon } from "@/components/ui/Icon";
-import { WorkspaceSelectField } from "@/components/admin/WorkspaceSelect";
+import {
+  UiSheet,
+  UiSection,
+  UiButton,
+  UiChipRow,
+  UiNotice,
+  UiDisclosure,
+  UiFormGrid,
+  UiStack,
+  UiLabeledInput,
+  UiEmpty,
+  UiSelectField,
+  UiField,
+  UiSelectOne,
+} from "@/components/ui";
+
 import { BRAND_KNOWLEDGE_SOURCE_MAX_CHARS } from "@/lib/data-os/brand-automatic-knowledge";
 
 type KnowledgeSource = {
@@ -17,7 +31,10 @@ type KnowledgeSource = {
   status: string;
 };
 
-export function KnowledgeBaseManager({ brandId, sources }: {
+export function KnowledgeBaseManager({
+  brandId,
+  sources,
+}: {
   brandId: string;
   sources: KnowledgeSource[];
   unfunded?: boolean;
@@ -28,6 +45,7 @@ export function KnowledgeBaseManager({ brandId, sources }: {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [isAdding, setIsAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draftKinds, setDraftKinds] = useState<Record<string, string>>({});
   const [sourceKind, setSourceKind] = useState("brand_brief");
   const [addingOpen, setAddingOpen] = useState(false);
   const addFormId = useId(), titleInput = useRef<HTMLInputElement | null>(null);
@@ -115,104 +133,136 @@ export function KnowledgeBaseManager({ brandId, sources }: {
   }
 
   return (
-    <section className="admin-section workspace-resource-section">
-      <header className="admin-section__head">
-        <div>
-          <p className="workspace-form__eyebrow">{t("eyebrow")}</p>
-          <h2>{t("title")}</h2>
-          <p>{t("multipleHelp")}</p>
-        </div>
-        <button aria-controls={addFormId} aria-expanded={addingOpen} className="admin-button admin-button--primary"
-          disabled={isAdding} onClick={() => setAddingOpen(true)} type="button"><Icon name="sparkle" size={14} /> {t("addNew")}</button>
-      </header>
-      <div className="workspace-resource-section__body">
-      {error && (
-        <p className="workspace-form__error" role="alert">
-          <Icon name="alert" size={14} /> {error}
-        </p>
-      )}
-      <p className="admin-drawer-form__hint">{t("sourceCount", { count: sources.length })}</p>
-      <details className="workspace-disclosure workspace-disclosure--create" id={addFormId} open={addingOpen}
-        onToggle={(event) => setAddingOpen(event.currentTarget.open)}>
-        <summary>
-          <span>{t("newTitle")}</span>
-          <Icon name="chevron-down" size={14} />
-        </summary>
-        <form className="workspace-disclosure__form" onSubmit={addSource}>
-          <div className="workspace-form__grid">
-            <label className="workspace-field">
-              <span>{t("fieldTitle")}</span>
-              <input className="workspace-control" name="title" ref={titleInput} maxLength={180} placeholder={t("fieldTitlePlaceholder")} required />
-            </label>
-            <WorkspaceSelectField
-              ariaLabel={t("type")}
-              label={t("type")}
-              name="source_kind"
-              onChange={setSourceKind}
-              options={sourceOptions}
-              value={sourceKind}
-            />
-          </div>
-          <label className="workspace-field workspace-field--wide">
-            <span>{t("content")}</span>
-            <textarea className="workspace-control workspace-control--textarea" name="raw_text" required maxLength={BRAND_KNOWLEDGE_SOURCE_MAX_CHARS} placeholder={t("contentPlaceholder")} rows={4} />
-          </label>
-          <div className="workspace-form__actions">
-            <button className="admin-button admin-button--primary" type="submit" disabled={isAdding}>
-              <Icon name={isAdding ? "spinner" : "sparkle"} size={13} /> {t("add")}
-            </button>
-          </div>
-        </form>
-      </details>
-
-      <div className="workspace-disclosure-list">
+    <UiSheet>
+      <UiSection
+        title={t("title")}
+        description={t("multipleHelp")}
+        actions={
+          <UiButton
+            variant="primary"
+            expanded={addingOpen}
+            disabled={isAdding}
+            onClick={() => setAddingOpen(true)}
+          >
+            {t("addNew")}
+          </UiButton>
+        }
+      >
+        {error && <UiNotice tone="error">{error}</UiNotice>}
+        <UiNotice>{t("sourceCount", { count: sources.length })}</UiNotice>
+        <UiDisclosure
+          id={addFormId}
+          title={t("newTitle")}
+          open={addingOpen}
+          onToggle={(e) => setAddingOpen(e.currentTarget.open)}
+        >
+          <form onSubmit={addSource}>
+            <UiStack>
+              <UiFormGrid>
+                <UiLabeledInput
+                  ref={titleInput}
+                  name="title"
+                  maxLength={180}
+                  required
+                  label={t("fieldTitle")}
+                  placeholder={t("fieldTitlePlaceholder")}
+                />
+                <UiSelectField
+                  name="source_kind"
+                  label={t("type")}
+                  value={sourceKind}
+                  onChange={setSourceKind}
+                  options={sourceOptions}
+                />
+              </UiFormGrid>
+              <UiLabeledInput
+                label={t("content")}
+                name="raw_text"
+                required
+                maxLength={BRAND_KNOWLEDGE_SOURCE_MAX_CHARS}
+                placeholder={t("contentPlaceholder")}
+                rows={4}
+              />
+              <UiChipRow>
+                <UiButton variant="primary" type="submit" disabled={isAdding}>
+                  {t("add")}
+                </UiButton>
+              </UiChipRow>
+            </UiStack>
+          </form>
+        </UiDisclosure>
         {sources.length === 0 ? (
-          <div className="admin-empty"><p>{t("empty")}</p></div>
+          <UiEmpty>{t("empty")}</UiEmpty>
         ) : (
-          sources.map((source) => (
-            <details className="workspace-disclosure" key={source.id}>
-              <summary>
-                <span>
-                  <strong>{source.title}</strong>
-                  <small>{source.sourceKind === "brand_os_context" ? t("types.brand_os_context") : sourceOptions.find((option) => option.value === source.sourceKind)?.label ?? t("types.other")}</small>
-                </span>
-                <Icon name="chevron-down" size={14} />
-              </summary>
-              <p className="workspace-disclosure__preview">{source.rawText ? compactText(source.rawText) : t("emptySource")}</p>
-              <form className="workspace-disclosure__form" onSubmit={(event) => saveSource(event, source.id)}>
-                <div className="workspace-form__grid">
-                  <label className="workspace-field">
-                    <span>{t("fieldTitle")}</span>
-                    <input className="workspace-control" name="title" defaultValue={source.title} maxLength={180} required />
-                  </label>
-                  <label className="workspace-field">
-                    <span>{t("type")}</span>
-                    {source.sourceKind === "brand_os_context" ? <><span className="workspace-control">{t("types.brand_os_context")}</span><input type="hidden" name="source_kind" value="brand_os_context" /></> :
-                      <select className="workspace-control" name="source_kind" defaultValue={source.sourceKind} required>
-                        {!sourceOptions.some(option => option.value === source.sourceKind) ? <option value={source.sourceKind}>{t("types.other")}</option> : null}
-                        {sourceOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-                      </select>}
-                  </label>
-                </div>
-                <label className="workspace-field workspace-field--wide">
-                  <span>{t("content")}</span>
-                  <textarea className="workspace-control workspace-control--textarea" name="raw_text" defaultValue={source.rawText ?? ""} required maxLength={BRAND_KNOWLEDGE_SOURCE_MAX_CHARS} rows={5} />
-                </label>
-                <div className="workspace-form__actions workspace-form__actions--between">
-                  <button className="admin-button admin-button--danger" type="button" onClick={() => deleteSource(source.id)} disabled={pendingId === source.id}>
-                    <Icon name={pendingId === source.id ? "spinner" : "x"} size={13} /> {t("delete")}
-                  </button>
-                  <button className="admin-button admin-button--primary" type="submit" disabled={pendingId === source.id}>
-                    <Icon name={pendingId === source.id ? "spinner" : "check"} size={13} /> {t("save")}
-                  </button>
-                </div>
-              </form>
-            </details>
-          ))
+          sources.map((source) => {
+            const automatic = source.sourceKind === "brand_os_context";
+            const known = sourceOptions.find((option) => option.value === source.sourceKind);
+            const kindLabel = automatic ? t("types.brand_os_context") : (known?.label ?? t("types.other"));
+            const options = known
+              ? sourceOptions
+              : [{ label: kindLabel, value: source.sourceKind }, ...sourceOptions];
+            return (
+              <UiDisclosure key={source.id} title={`${source.title} · ${kindLabel}`}>
+                <UiNotice>{source.rawText ? compactText(source.rawText) : t("emptySource")}</UiNotice>
+                <form onSubmit={(e) => saveSource(e, source.id)}>
+                  <UiStack>
+                    <UiFormGrid>
+                      <UiLabeledInput
+                        label={t("fieldTitle")}
+                        name="title"
+                        defaultValue={source.title}
+                        maxLength={180}
+                        required
+                      />
+                      {automatic ? (
+                        <UiField label={t("type")}>
+                          <UiSelectOne
+                            name="source_kind"
+                            disabled
+                            value={source.sourceKind}
+                            onChange={() => {}}
+                            options={options}
+                            words={{ remove: () => kindLabel, custom: (x) => x, empty: kindLabel }}
+                          />
+                        </UiField>
+                      ) : (
+                        <UiSelectField
+                          name="source_kind"
+                          label={t("type")}
+                          options={options}
+                          value={draftKinds[source.id] ?? source.sourceKind}
+                          onChange={(kind) => setDraftKinds((old) => ({ ...old, [source.id]: kind }))}
+                        />
+                      )}
+                    </UiFormGrid>
+                    <UiLabeledInput
+                      label={t("content")}
+                      name="raw_text"
+                      defaultValue={source.rawText ?? ""}
+                      required
+                      maxLength={BRAND_KNOWLEDGE_SOURCE_MAX_CHARS}
+                      rows={5}
+                    />
+                    <UiChipRow>
+                      <UiButton
+                        variant="danger"
+                        disabled={pendingId === source.id}
+                        onClick={() => void deleteSource(source.id)}
+                      >
+                        {t("delete")}
+                      </UiButton>
+                      <UiButton variant="primary" type="submit" disabled={pendingId === source.id}>
+                        {t("save")}
+                      </UiButton>
+                    </UiChipRow>
+                  </UiStack>
+                </form>
+              </UiDisclosure>
+            );
+          })
         )}
-      </div>
-      </div>
-    </section>
+      </UiSection>
+    </UiSheet>
   );
 }
 

@@ -746,7 +746,7 @@
 }
 
 .ui-choice__list {
-  max-height: 264px;
+  max-height: calc(6 * var(--ui-touch));
   margin: 0;
   padding: var(--ui-space-1);
   overflow-y: auto;

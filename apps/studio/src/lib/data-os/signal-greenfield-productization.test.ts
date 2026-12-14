@@ -77,9 +77,9 @@ test("Backend 09 product surfaces contain no Laika fixture identity",async () =>
 
 test("Brand OS competitor lifecycle sends idempotency authority from the Admin client",async () => {
   const manager = await source("src/components/brands/CompetitorManager.tsx");
-  const idempotencyHeaders = manager.match(/"Idempotency-Key": crypto\.randomUUID\(\)/gu) ?? [];
+  const idempotencyHeaders = manager.match(/"Idempotency-Key": intent\.idempotency_key/gu) ?? [];
 
-  assert.equal(idempotencyHeaders.length,3);
+  assert.equal(idempotencyHeaders.length,4, "add, remove, clear and recovery use the same identity as their preparation");
   assert.match(manager,/method: "POST"/u);
   assert.match(manager,/method: "DELETE"/u);
 });

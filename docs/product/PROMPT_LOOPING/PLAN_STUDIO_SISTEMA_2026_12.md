@@ -69,3 +69,7 @@ Un nombre y correo largos junto a una cuenta suspendida comprimían la descripci
 ### Configuración de marca
 
 El primer render indicaba que el método no estaba disponible antes de empezar la lectura. Comenzar en carga y reservar las filas de la ficha redujo de 0,069 a 0,0023 el desplazamiento inicial en Chromium. Verificados el método híbrido y el camino clásico con transportes simulados.
+
+### Contexto de marca
+
+El selector largo de industria no tenía desvanecidos. La guardia lo encontró al abrir el catálogo con una lista real de opciones. Verificar también que teclado y puntero operen la opción que recibió el foco. Se mantiene separada la preparación clásica de contextos. Falta validar esa rama y su autorización previa en el panel heredado.
