@@ -37,3 +37,7 @@ Mantener el resumen sólo para el equipo. El servidor elige los datos y envía c
 ### Menciones
 
 Combinar idioma, autor y tópico antes de paginar. Resolver la referencia pública de un tópico contra el mapa de la marca y volver a comprobar los derechos de cada texto. La comparación pide otra página de una fila y sólo conserva el total. La consulta ordinaria sigue sin consultar la pertenencia a tópicos. Reservar el alto de lectura del índice y el sitio de la selección cuando no hay resultados. Verificar con una búsqueda vacía después de navegar a la segunda página.
+
+### Registro de menciones
+
+Registro conserva lectura administrativa, revisión y acciones por lote. El ancho mínimo de la matriz se transmitía a la hoja y, a través de ella, a todos los filtros. Limitarlo a la región desplazable. Chromium 1440/390 con CLS 0,000026/0,01897, WebKit sin métrica. La pantalla siguiente es Fuentes.

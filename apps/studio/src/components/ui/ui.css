@@ -360,6 +360,7 @@
 
 /* ── Sheet and its sections ───────────────────────────────────────────────── */
 .ui-sheet {
+  min-width:0;
   border: 1px solid var(--ui-color-line);
   border-radius: var(--ui-radius-surface);
   background: var(--ui-color-canvas);
@@ -1527,3 +1528,10 @@
 }
 
 .ui-refresh[data-reserve="results"] { min-block-size:var(--ui-layout-sheet); }
+
+.ui-disclosure { min-width:0; overflow-wrap:anywhere; }
+.ui-disclosure > summary { cursor:pointer; font-size:var(--ui-text-sm); font-weight:var(--ui-font-bold); padding-block:var(--ui-space-3); }
+.ui-disclosure > summary:focus-visible { outline-color:var(--ui-color-teal); }
+.ui-matrix[data-records] th, .ui-matrix[data-records] td { text-align:left; vertical-align:top; white-space:normal; min-width:var(--ui-layout-metric); overflow-wrap:anywhere; }
+.ui-matrix[data-records] th[scope=row] { min-width:min(var(--ui-layout-reading), var(--ui-layout-sample)); width:var(--ui-layout-sample); }
+.ui-matrix[data-records] .ui-button { text-align:left; white-space:normal; justify-content:start; max-width:var(--ui-layout-sample); padding-inline:var(--ui-space-1); }

@@ -1,6 +1,7 @@
 "use client";
 
 import { signalDisplayTextV1 } from "./signal-display-text";
+import {UiDisclosure,UiProperties,UiProperty} from "../ui";
 import {MentionFilters} from "./MentionFilters";
 import {UiButton,UiPage,UiCardHeader,UiChipRow,UiTag,UiSheet,UiSection,UiNotice,UiStack,UiRefresh,UiSkeleton,UiEmpty,UiTable,UiFormGrid,UiQuote} from "../ui";
 import {AdaptiveFilter,ChoiceFilter} from "../ui/UiFilterBar";
@@ -967,6 +968,30 @@ export function SignalV2Mentions({
     </section>
   );
   }
+}
+
+/** The operator keeps the public facts and the separate provenance panel. */
+export function MentionEvidence({record}:{record:SignalMentionRecordV1}){
+ const t=useTranslations("SignalV2");
+ const features=record.features.filter(isPublicMentionFeature);
+ const facts=[
+  [t("mentions.table.platform"),pretty(record.platform)],
+  [t("mentions.table.role"),t(`mentions.roles.${record.conversation_role}`)],
+  [t("mentions.detail.language"),record.language?.toUpperCase()||"—"],
+  [t("mentions.detail.country"),record.country||"—"],
+  [t("mentions.table.scope"),record.attribution.map(a=>a.label).join(" · ")||t("mentions.scope.unknown")],
+  [t("mentions.table.engagement"),formatCount(record.interaction_count)],
+  ...Object.entries(record.engagement).filter(([,v])=>Number.isFinite(Number(v))&&Number(v)>0).map(([k,v])=>[pretty(k),formatCount(Number(v))])
+ ];
+ return <UiStack>
+  <UiDisclosure title={t("mentions.detail.metadata")}><UiProperties>{facts.map(([label,value],i)=><UiProperty key={i} label={label!}>{value}</UiProperty>)}</UiProperties></UiDisclosure>
+  {record.tb_classification&&<UiDisclosure title={t("mentions.detail.tbEnrichment")}>{record.tb_classification.codings.map((c,i)=><UiChipRow key={i}>
+  {c.polarity&&<UiTag>{t(`mentions.tb.polarity.${c.polarity}`)}</UiTag>}{c.layer&&t(`mentions.tb.layer.${c.layer}`)}{c.ambiguous&&t("mentions.tb.ambiguous")}{c.emergent_tags.join(" · ")}
+  </UiChipRow>)}</UiDisclosure>}
+  <UiDisclosure title={t("mentions.detail.enrichment")}>{record.tags.length?record.tags.map(tag=><UiChipRow key={tag.taxonomy_key+tag.term_key}>{tag.taxonomy_name}<UiTag>{tag.label}</UiTag></UiChipRow>):t("mentions.detail.noEnrichment")}</UiDisclosure>
+  {features.length>0&&<UiDisclosure title={t("mentions.detail.attributes")}><UiProperties>{features.map(feature=><UiProperty label={pretty(feature.key)} key={feature.key}>{formatFeatureValue(feature.value,t("mentions.detail.present"))}</UiProperty>)}</UiProperties></UiDisclosure>}
+  {record.entities.length>0&&<UiDisclosure title={t("mentions.detail.entities")}>{record.entities.map(e=><UiChipRow key={e.type+e.name}>{e.name} · {pretty(e.type)}</UiChipRow>)}</UiDisclosure>}
+ </UiStack>
 }
 
 export function MentionExcerpt({selected,timeZone}:{selected:SignalMentionRecordV1;timeZone?:string}){

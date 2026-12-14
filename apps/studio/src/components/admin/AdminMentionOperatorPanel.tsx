@@ -1,10 +1,17 @@
 "use client";
 
-import { CaretDown, SpinnerGap, WarningCircle } from "@phosphor-icons/react";
+import {
+  UiDisclosure,
+  UiTag,
+  UiStack,
+  UiNotice,
+  UiProperties,
+  UiProperty,
+  UiSection,
+  UiSkeleton,
+} from "../ui";
 import { useLocale, useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-
-import { WorkspaceStatus } from "@/components/workspace/WorkspaceShell";
 
 type OperatorAlias = {
   mention_id: string;
@@ -215,40 +222,10 @@ export type AdminMentionOperatorSummaryV1 = {
   };
 };
 
-export function AdminMentionInclusionCell({
-  summary
-}: {
-  summary: AdminMentionOperatorSummaryV1;
-}) {
-  const t = useTranslations("AdminWorkspace.data.mentions.operator");
-  return (
-    <td className="signal-v2-mentions-table__inclusion">
-      <WorkspaceStatus tone={inclusionTone(summary.inclusion_status)}>
-        {t(`inclusion.${summary.inclusion_status}`)}
-      </WorkspaceStatus>
-    </td>
-  );
-}
-
-export function AdminMentionSemanticStateCell({
-  summary
-}: {
-  summary: AdminMentionOperatorSummaryV1;
-}) {
-  const t = useTranslations("AdminWorkspace.data.mentions.operator");
-  return (
-    <td className="signal-v2-mentions-table__operator">
-      <WorkspaceStatus tone={resolutionTone(summary.resolution_state)}>
-        {t(`resolution.${summary.resolution_state}`)}
-      </WorkspaceStatus>
-    </td>
-  );
-}
-
 export function AdminMentionOperatorPrimaryPanel({
   error,
   loading,
-  operator
+  operator,
 }: {
   error: string | null;
   loading: boolean;
@@ -257,70 +234,52 @@ export function AdminMentionOperatorPrimaryPanel({
   const t = useTranslations("AdminWorkspace.data.mentions.operator");
 
   if (loading && !operator) {
-    return (
-      <section aria-live="polite" className="admin-mention-operator admin-mention-operator--loading">
-        <SpinnerGap aria-hidden size={16} />
-        <span>{t("loading")}</span>
-      </section>
-    );
+    return <UiSkeleton label={t("loading")} />;
   }
 
   if (error && !operator) {
-    return (
-      <section className="admin-mention-operator admin-mention-operator--error" role="alert">
-        <WarningCircle aria-hidden size={17} />
-        <span>{error}</span>
-      </section>
-    );
+    return <UiNotice tone="error">{error}</UiNotice>;
   }
 
   if (!operator) return null;
 
   const currentAssertion = operator.semantic.current[0] ?? null;
-  const qualityFlags = operatorValueList(operator.inclusion.quality_flags)
-    .filter((flag) => flag !== operator.inclusion.exclusion_reason);
+  const qualityFlags = operatorValueList(operator.inclusion.quality_flags).filter(
+    (flag) => flag !== operator.inclusion.exclusion_reason,
+  );
 
   return (
-    <div className="admin-mention-operator">
-      {error ? (
-        <div className="admin-mention-operator__notice" role="alert">
-          <WarningCircle aria-hidden size={15} />{error}
-        </div>
-      ) : null}
+    <div>
+      {error ? <div role="alert">{error}</div> : null}
 
       <OperatorSection title={t("primary.title")}>
-        <div className="admin-mention-operator__primary-grid">
-          <div>
-            <small>{t("primary.inclusion")}</small>
-            <WorkspaceStatus tone={inclusionTone(operator.inclusion.status)}>
-              {t(`inclusion.${operator.inclusion.status}`)}
-            </WorkspaceStatus>
-          </div>
-          <div>
-            <small>{t("primary.resolution")}</small>
-            <WorkspaceStatus tone={resolutionTone(currentAssertion?.resolution_state ?? "unresolved")}>
-              {t(`resolution.${currentAssertion?.resolution_state ?? "unresolved"}`)}
-            </WorkspaceStatus>
-          </div>
-          {operator.inclusion.quality_score != null ? (
-            <div>
-              <small>{t("primary.quality")}</small>
-              <strong>{operator.inclusion.quality_score}</strong>
-            </div>
-          ) : null}
-        </div>
-        {operator.inclusion.exclusion_reason ? <p>{friendlyQualityReason(operator.inclusion.exclusion_reason, t)}</p> : null}
+        <UiProperties>
+          <UiProperty label={t("primary.inclusion")}><UiTag tone={inclusionTone(operator.inclusion.status)}>{t(`inclusion.${operator.inclusion.status}`)}</UiTag></UiProperty>
+          <UiProperty label={t("primary.resolution")}><UiTag tone={resolutionTone(currentAssertion?.resolution_state??"unresolved")}>{t(`resolution.${currentAssertion?.resolution_state??"unresolved"}`)}</UiTag></UiProperty>
+          {operator.inclusion.quality_score!=null&&<UiProperty label={t("primary.quality")}>{operator.inclusion.quality_score}</UiProperty>}
+        </UiProperties>
+        {operator.inclusion.exclusion_reason ? (
+          <p>{friendlyQualityReason(operator.inclusion.exclusion_reason, t)}</p>
+        ) : null}
         {currentAssertion ? (
-          <dl className="admin-mention-operator__primary-meta">
-            <OperatorDatum label={t("semantic.review")} value={t(`review.${currentAssertion.review_status}`)} />
-            <OperatorDatum label={t("semantic.eligibility")} value={t(`eligibility.${currentAssertion.eligibility_status}`)} />
+          <UiProperties>
+            <OperatorDatum
+              label={t("semantic.review")}
+              value={t(`review.${currentAssertion.review_status}`)}
+            />
+            <OperatorDatum
+              label={t("semantic.eligibility")}
+              value={t(`eligibility.${currentAssertion.eligibility_status}`)}
+            />
             <OperatorDatum label={t("semantic.confidence")} value={percent(currentAssertion.confidence)} />
             <OperatorDatum label={t("semantic.approval")} value={approvalLabel(currentAssertion, t)} />
-          </dl>
+          </UiProperties>
         ) : null}
         {qualityFlags.length > 0 ? (
-          <div className="admin-mention-operator__chips">
-            {qualityFlags.map((flag) => <span key={flag}>{friendlyQualityReason(flag, t)}</span>)}
+          <div>
+            {qualityFlags.map((flag) => (
+              <span key={flag}>{friendlyQualityReason(flag, t)}</span>
+            ))}
           </div>
         ) : null}
       </OperatorSection>
@@ -329,7 +288,7 @@ export function AdminMentionOperatorPrimaryPanel({
 }
 
 export function AdminMentionOperatorTechnicalPanel({
-  operator
+  operator,
 }: {
   operator: SignalAdminMentionOperatorV1 | null;
 }) {
@@ -339,28 +298,22 @@ export function AdminMentionOperatorTechnicalPanel({
 
   const superseded = operator.semantic.history.filter((assertion) => !assertion.is_current);
   const taxonomyGroups = groupOperatorTags(operator.enrichment.tags);
-  const traceCount = operator.provenance.imports.length
-    + operator.provenance.studies.length
-    + operator.operational.populations.length
-    + operator.enrichment.tags.length
-    + operator.enrichment.entities.length
-    + operator.enrichment.features.length
-    + operator.triggers_barriers.codings.length
-    + operator.triggers_barriers.evidence_and_releases.length
-    + operator.governance.history.length;
+  const traceCount =
+    operator.provenance.imports.length +
+    operator.provenance.studies.length +
+    operator.operational.populations.length +
+    operator.enrichment.tags.length +
+    operator.enrichment.entities.length +
+    operator.enrichment.features.length +
+    operator.triggers_barriers.codings.length +
+    operator.triggers_barriers.evidence_and_releases.length +
+    operator.governance.history.length;
 
   return (
-    <details className="signal-v2-mention-drawer__section admin-mention-technical">
-      <summary>
-        <span>
-          <strong>{t("technical.title")}</strong>
-          <small>{t("technical.summary")}</small>
-        </span>
-        <span>{traceCount}</span>
-        <CaretDown aria-hidden size={14} />
-      </summary>
-      <div className="admin-mention-technical__body">
-        {(operator.provenance.imports.length > 0 || operator.provenance.studies.length > 0) ? (
+    <UiDisclosure title={t("technical.title") + " · " + traceCount}>
+      {t("technical.summary")}
+      <UiStack>
+        {operator.provenance.imports.length > 0 || operator.provenance.studies.length > 0 ? (
           <TechnicalGroup title={t("provenance.title")}>
             {operator.provenance.imports.map((item) => (
               <OperatorTimelineItem
@@ -382,35 +335,45 @@ export function AdminMentionOperatorTechnicalPanel({
         {operator.operational.populations.length > 0 ? (
           <TechnicalGroup title={t("populations.title")}>
             {operator.operational.populations.map((population) => (
-              <article className="admin-mention-operator__record" key={population.population_id}>
+              <article key={population.population_id}>
                 <header>
                   <strong>{friendlyPopulationName(population.population_key, t)}</strong>
-                  <WorkspaceStatus tone={populationTone(population.membership_status)}>
+                  <UiTag tone={populationTone(population.membership_status)}>
                     {friendlyMembershipStatus(population.membership_status, t)}
-                  </WorkspaceStatus>
+                  </UiTag>
                 </header>
-                <p>{t("populations.version", { version: population.version })} · {friendlyPopulationPurpose(population.purpose, t)}</p>
-                <small>{population.is_current_pointer ? t("populations.visible") : friendlyPopulationStatus(population.population_status, t)}</small>
-                <details className="admin-mention-operator__details">
-                  <summary>{t("technical.identifiers")}</summary>
-                  <div><code>{population.population_key}</code></div>
-                </details>
+                <p>
+                  {t("populations.version", { version: population.version })} ·{" "}
+                  {friendlyPopulationPurpose(population.purpose, t)}
+                </p>
+                <small>
+                  {population.is_current_pointer
+                    ? t("populations.visible")
+                    : friendlyPopulationStatus(population.population_status, t)}
+                </small>
+                <UiDisclosure title={t("technical.identifiers")}>
+                  <div>{population.population_key}</div>
+                </UiDisclosure>
               </article>
             ))}
           </TechnicalGroup>
         ) : null}
 
-        {(taxonomyGroups.length > 0 || operator.enrichment.entities.length > 0) ? (
+        {taxonomyGroups.length > 0 || operator.enrichment.entities.length > 0 ? (
           <TechnicalGroup title={t("enrichment.title")}>
             {taxonomyGroups.map(([taxonomy, tags]) => (
               <OperatorGroup key={taxonomy} label={`${friendlyTaxonomy(taxonomy, t)} · ${tags.length}`}>
-                {tags.map((tag) => <span key={tag.id}>{tag.label}</span>)}
+                {tags.map((tag) => (
+                  <span key={tag.id}>{tag.label}</span>
+                ))}
               </OperatorGroup>
             ))}
             {operator.enrichment.entities.length > 0 ? (
               <OperatorGroup label={t("enrichment.entities")}>
                 {operator.enrichment.entities.map((entity) => (
-                  <span key={entity.id}>{entity.canonical_name} · {pretty(entity.entity_type)}</span>
+                  <span key={entity.id}>
+                    {entity.canonical_name} · {pretty(entity.entity_type)}
+                  </span>
                 ))}
               </OperatorGroup>
             ) : null}
@@ -419,21 +382,30 @@ export function AdminMentionOperatorTechnicalPanel({
 
         {operator.enrichment.features.length > 0 ? (
           <TechnicalGroup title={t("technical.features")}>
-            <div className="admin-mention-technical__features">
+            <div>
               {operator.enrichment.features.map((feature) => (
-                <details key={feature.id}>
-                  <summary>
-                    <span><strong>{friendlyFeatureName(feature.feature_key, t)}</strong><small>{feature.source ? friendlyTechnicalSource(feature.source, t) : t("technical.persisted")}</small></span>
-                    <CaretDown aria-hidden size={13} />
-                  </summary>
+                <UiDisclosure
+                  key={feature.id}
+                  title={
+                    <span>
+                      <strong>{friendlyFeatureName(feature.feature_key, t)}</strong>
+                      <small>
+                        {feature.source
+                          ? friendlyTechnicalSource(feature.source, t)
+                          : t("technical.persisted")}
+                      </small>
+                    </span>
+                  }
+                >
                   <TechnicalValue value={feature.feature_value} t={t} />
-                </details>
+                </UiDisclosure>
               ))}
             </div>
           </TechnicalGroup>
         ) : null}
 
-        {(operator.triggers_barriers.codings.length > 0 || operator.triggers_barriers.evidence_and_releases.length > 0) ? (
+        {operator.triggers_barriers.codings.length > 0 ||
+        operator.triggers_barriers.evidence_and_releases.length > 0 ? (
           <TechnicalGroup title={t("technical.tbTrace")}>
             {operator.triggers_barriers.codings.map((coding) => (
               <OperatorTimelineItem
@@ -452,7 +424,7 @@ export function AdminMentionOperatorTechnicalPanel({
           </TechnicalGroup>
         ) : null}
 
-        {(superseded.length > 0 || operator.semantic.review_events.length > 0) ? (
+        {superseded.length > 0 || operator.semantic.review_events.length > 0 ? (
           <TechnicalGroup title={t("semantic.historyTitle")}>
             {superseded.map((assertion) => (
               <OperatorTimelineItem
@@ -485,20 +457,29 @@ export function AdminMentionOperatorTechnicalPanel({
 
         {operator.author ? (
           <TechnicalGroup title={t("author.title")}>
-            <dl className="admin-mention-operator__grid">
-              <OperatorDatum label={t("author.name")} value={operator.author.display_name || operator.author.handle || "—"} />
+            <UiProperties>
+              <OperatorDatum
+                label={t("author.name")}
+                value={operator.author.display_name || operator.author.handle || "—"}
+              />
               <OperatorDatum label={t("author.platform")} value={pretty(operator.author.platform)} />
-              <OperatorDatum label={t("author.followers")} value={operator.author.follower_count == null ? "—" : new Intl.NumberFormat(locale).format(operator.author.follower_count)} />
+              <OperatorDatum
+                label={t("author.followers")}
+                value={
+                  operator.author.follower_count == null
+                    ? "—"
+                    : new Intl.NumberFormat(locale).format(operator.author.follower_count)
+                }
+              />
               <OperatorDatum label={t("author.country")} value={operator.author.country || "—"} />
               <OperatorDatum label={t("author.verified")} value={yesNo(operator.author.is_verified, t)} />
               <OperatorDatum label={t("author.business")} value={yesNo(operator.author.is_business, t)} />
-            </dl>
+            </UiProperties>
           </TechnicalGroup>
         ) : null}
 
         <TechnicalGroup title={t("canonical.title")}>
-          <details className="admin-mention-operator__details">
-            <summary>{t("canonical.aliases", { count: operator.canonical.aliases.length })}</summary>
+          <UiDisclosure title={t("canonical.aliases", { count: operator.canonical.aliases.length })}>
             <div>
               {operator.canonical.aliases.map((alias) => (
                 <OperatorTimelineItem
@@ -508,54 +489,62 @@ export function AdminMentionOperatorTechnicalPanel({
                 />
               ))}
             </div>
-          </details>
+          </UiDisclosure>
         </TechnicalGroup>
-      </div>
-    </details>
+      </UiStack>
+    </UiDisclosure>
   );
 }
 
 function OperatorSection({ children, count, title }: { children: ReactNode; count?: number; title: string }) {
   return (
-    <section className="signal-v2-mention-drawer__section admin-mention-operator__section">
-      <div className="signal-v2-mention-drawer__section-title">
-        <h3>{title}</h3>
-        {count != null ? <span>{count}</span> : null}
-      </div>
-      {children}
-    </section>
+    <UiSection title={count == null ? title : title + " · " + count}>
+      <UiStack>{children}</UiStack>
+    </UiSection>
   );
 }
 
 function OperatorDatum({ label, value }: { label: string; value: string }) {
-  return <div><dt>{label}</dt><dd>{value}</dd></div>;
+  return <UiProperty label={label}>{value}</UiProperty>;
 }
 
 function OperatorTimelineItem({ meta, title }: { meta: string; title: string }) {
-  return <div className="admin-mention-operator__timeline"><strong>{title}</strong><small>{meta}</small></div>;
+  return (
+    <UiStack gap={2}>
+      <strong>{title}</strong>
+      {meta}
+    </UiStack>
+  );
 }
 
 function OperatorGroup({ children, label }: { children: ReactNode; label: string }) {
-  return <div className="admin-mention-operator__group"><strong>{label}</strong><div>{children}</div></div>;
+  return (
+    <UiStack gap={2}>
+      <strong>{label}</strong>
+      {children}
+    </UiStack>
+  );
 }
 
 function TechnicalGroup({ children, title }: { children: ReactNode; title: string }) {
-  return <section className="admin-mention-technical__group"><h4>{title}</h4><div>{children}</div></section>;
+  return (
+    <UiSection title={title}>
+      <UiStack>{children}</UiStack>
+    </UiSection>
+  );
 }
 
-function TechnicalValue({
-  t,
-  value
-}: {
-  t: ReturnType<typeof useTranslations>;
-  value: unknown;
-}) {
+function TechnicalValue({ t, value }: { t: ReturnType<typeof useTranslations>; value: unknown }) {
   const rows = technicalRows(value, t);
-  if (rows.length === 0) return <p className="admin-mention-operator__empty">—</p>;
+  if (rows.length === 0) return <p>—</p>;
   return (
-    <dl className="admin-mention-technical__values">
-      {rows.map((row, index) => <div key={`${row.label}:${index}`}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
-    </dl>
+    <UiProperties>
+      {rows.map((row, index) => (
+        <UiProperty key={`${row.label}:${index}`} label={row.label}>
+          {row.value}
+        </UiProperty>
+      ))}
+    </UiProperties>
   );
 }
 
@@ -563,7 +552,7 @@ function technicalRows(
   value: unknown,
   t: ReturnType<typeof useTranslations>,
   prefix = "",
-  depth = 0
+  depth = 0,
 ): Array<{ label: string; value: string }> {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return [{ label: t("technical.value"), value: technicalScalar(value, t) }];
@@ -611,26 +600,24 @@ function groupOperatorTags(tags: OperatorTag[]) {
 }
 
 function friendlyTaxonomy(value: string, t: ReturnType<typeof useTranslations>) {
-  const key = ({
-    audience: "audience",
-    barrier: "barrier",
-    content_format: "contentFormat",
-    demographic: "demographic",
-    emotion: "emotion",
-    journey_stage: "journeyStage",
-    sentiment_polarity: "sentiment",
-    source_type: "sourceType",
-    trigger: "trigger",
-    value_perception: "valuePerception"
-  } as Record<string, string>)[value];
+  const key = (
+    {
+      audience: "audience",
+      barrier: "barrier",
+      content_format: "contentFormat",
+      demographic: "demographic",
+      emotion: "emotion",
+      journey_stage: "journeyStage",
+      sentiment_polarity: "sentiment",
+      source_type: "sourceType",
+      trigger: "trigger",
+      value_perception: "valuePerception",
+    } as Record<string, string>
+  )[value];
   return key ? t(`taxonomies.${key}`) : pretty(value);
 }
 
-function friendlySourceName(
-  name: string,
-  provider: string | null,
-  t: ReturnType<typeof useTranslations>
-) {
+function friendlySourceName(name: string, provider: string | null, t: ReturnType<typeof useTranslations>) {
   if (provider === "legacy-import" || name.toLowerCase().includes("legacy corpus")) {
     return t("provenance.legacy");
   }
@@ -678,9 +665,9 @@ function friendlyMembershipStatus(value: string, t: ReturnType<typeof useTransla
   return pretty(value);
 }
 
-function populationTone(value: string): "neutral" | "success" | "warning" {
+function populationTone(value: string): "neutral" | "positive" | "warning" {
   const normalized = value.toLowerCase();
-  if (normalized === "active" || normalized === "included") return "success";
+  if (normalized === "active" || normalized === "included") return "positive";
   if (normalized === "pending") return "warning";
   return "neutral";
 }
@@ -705,15 +692,16 @@ function friendlyQualityReason(value: string, t: ReturnType<typeof useTranslatio
   return pretty(value);
 }
 
-function inclusionTone(value: string): "danger" | "neutral" | "success" | "warning" {
-  if (value === "included") return "success";
-  if (value === "excluded") return "danger";
+function inclusionTone(value: string): "barrier" | "neutral" | "positive" | "warning" {
+  if (value === "included") return "positive";
+  if (value === "excluded") return "barrier";
   return "warning";
 }
 
-function resolutionTone(value: string): "danger" | "neutral" | "success" | "warning" {
-  if (value === "approved_by_human" || value === "approved_by_model" || value === "approved_by_policy") return "success";
-  if (value === "rejected") return "danger";
+function resolutionTone(value: string): "barrier" | "neutral" | "positive" | "warning" {
+  if (value === "approved_by_human" || value === "approved_by_model" || value === "approved_by_policy")
+    return "positive";
+  if (value === "rejected") return "barrier";
   if (value === "pending") return "warning";
   return "neutral";
 }
@@ -725,7 +713,9 @@ function percent(value: string | number | null) {
 
 function approvalLabel(assertion: OperatorAssertion, t: ReturnType<typeof useTranslations>) {
   const source = assertion.approved_by_display_name || assertion.approval_source;
-  return source ? `${pretty(source)} · ${t(`resolution.${assertion.resolution_state}`)}` : t(`resolution.${assertion.resolution_state}`);
+  return source
+    ? `${pretty(source)} · ${t(`resolution.${assertion.resolution_state}`)}`
+    : t(`resolution.${assertion.resolution_state}`);
 }
 
 function yesNo(value: boolean | null, t: ReturnType<typeof useTranslations>) {
@@ -746,7 +736,7 @@ function pretty(value: string | null | undefined) {
 }
 
 function operatorValueList(value: unknown): string[] {
-  if (Array.isArray(value)) return value.flatMap((item) => typeof item === "string" ? [item] : []);
+  if (Array.isArray(value)) return value.flatMap((item) => (typeof item === "string" ? [item] : []));
   if (!value || typeof value !== "object") return [];
   return Object.entries(value as Record<string, unknown>)
     .filter(([, item]) => Boolean(item))

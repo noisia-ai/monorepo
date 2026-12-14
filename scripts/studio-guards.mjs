@@ -85,7 +85,7 @@ export async function checkStudio(page, { shell = true } = {}) {
   }, shell);
   assert.deepEqual(result, []);
 }
-export async function checkLayer(page, layer) {
+export async function checkLayer(page, layer, options) {
   await layer.waitFor({ state: "visible" });
   await page.waitForFunction(
     (el) => {
@@ -97,7 +97,7 @@ export async function checkLayer(page, layer) {
     await layer.elementHandle(),
     { timeout: 3000 },
   );
-  await checkStudio(page);
+  await checkStudio(page, options);
 }
 export async function press(page, control, touch) {
   const target = await control.elementHandle();

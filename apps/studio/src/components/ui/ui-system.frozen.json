@@ -5,7 +5,7 @@
   "app/signal-v2/signal-v2.css": 1360,
   "app/signal/[outputId]/deck/deck.css": 176,
   "app/studio/topic-discovery-review.css": 75,
-  "app/workspace-shell.css": 1616
+  "app/workspace-shell.css": 1445
  },
  "raw_controls": {
   "app/signal/[outputId]/page.tsx": 3,
@@ -15,7 +15,6 @@
   "components/access/BrandAccessManager.tsx": 8,
   "components/admin/AcquisitionPlanManager.tsx": 69,
   "components/admin/AdminBrandFilters.tsx": 3,
-  "components/admin/AdminBrandMentionsManager.tsx": 18,
   "components/admin/AdminDashboard.tsx": 2,
   "components/admin/AdminThemeFilters.tsx": 3,
   "components/admin/GovernancePreparationManager.tsx": 24,

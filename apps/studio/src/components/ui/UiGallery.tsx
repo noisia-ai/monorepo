@@ -13,7 +13,7 @@ import { useTranslations } from "next-intl";
 import {
   UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiMetric, UiMetrics, UiChartFrame, UiChart, UiNetworkBars,
-  UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
+  UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
 /**
@@ -219,6 +219,7 @@ export function UiGallery() {
     <UiPage title={t("sample.title")} filters={<UiFilterBar><ChoiceFilter label={t("charts.source")} value="" change={()=>{}} options={[{value:"",name:t("charts.source")}]}/></UiFilterBar>} actions={<UiHelp content={{title:t("charts.source"),body:t("charts.summary")}}/>}>
       <MatrixTable><caption>{t("charts.mentions")}</caption><tbody><tr><th scope="row">{t("charts.source")}</th><td>30</td></tr></tbody></MatrixTable>
       <UiSheet><UiCardHeader title={t("charts.mentions")} subtitle={t("charts.source")} help={{title:t("charts.mentions"),body:t("charts.summary"),reading:t("charts.source")}}/>
+      <UiDisclosure title={t("sample.title")}><UiTag>{t("sample.tag")}</UiTag></UiDisclosure>
       <UiRefresh busy><UiScrollArea axis="x"><UiTag>{t("charts.loading")}</UiTag></UiScrollArea></UiRefresh></UiSheet>
     </UiPage>
     <AnalyticsGallery/>

@@ -300,3 +300,7 @@ En `UiChart`, `momentum` divide el crecimiento del tópico entre el crecimiento 
 ### Índices de conversaciones
 
 En un índice con búsqueda diferida, `TextControl` admite `clearLabel` y reserva el lugar de la acción de borrar. `UiRefresh reserve="results"` mantiene un área de lectura al pasar de muchas filas a ninguna. Conservar la última tabla mientras llega una página autorizada. Ante un cambio de permisos se quita también el detalle. `UiTable` acepta `onRowClick` si el botón de apertura ya viene en la celda y hay casillas independientes. Las etiquetas y controles internos nunca activan la fila. Las columnas se reordenan también con botones accesibles. Usar el mismo periodo, comparación y selección adaptable que en Analytics.
+
+### Detalles y matrices de registros
+
+Usar `UiDisclosure` para trazabilidad opcional, dentro de la hoja de detalle. La etiqueta explica lo que aparecerá al expandir. Agrupar claves y valores con `UiProperties`. Para comparar muchos atributos de un registro, `MatrixTable` en modo `records` conserva el identificador como encabezado de fila. El desvanecido y el desplazamiento pertenecen al área de tabla. `UiSheet` puede encogerse hasta el ancho del contenedor sin empujar los filtros.
