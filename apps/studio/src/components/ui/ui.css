@@ -417,6 +417,14 @@
   border-top: 0;
 }
 
+/* Never squeeze the value between a state and a group of actions. */
+@media (width < 980px) {
+  .ui-property > .ui-chip-row:not(:empty) {
+    grid-column: 1 / -1;
+    margin-block-start: var(--ui-space-2);
+  }
+}
+
 /* On a phone a property's name sits over its value: the value gets the whole width. */
 .ui-property__label {
   grid-column: 1 / -1;

@@ -12,7 +12,6 @@
   "app/studio/data/page.tsx": 3,
   "app/studio/error.tsx": 1,
   "app/studio/reports/page.tsx": 3,
-  "components/access/BrandAccessManager.tsx": 8,
   "components/admin/AcquisitionPlanManager.tsx": 69,
   "components/admin/AdminBrandFilters.tsx": 3,
   "components/admin/AdminDashboard.tsx": 2,

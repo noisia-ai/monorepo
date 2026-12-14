@@ -61,3 +61,7 @@ En la lista con selección automática el paso de una columna a dos partía tít
 ### Preparar y publicar
 
 Agrupar la autoridad, el estado y las versiones con la misma ficha y tabla. En la hoja el pie debe seguir enviando el formulario correcto. Se probó cambiando el importe entre la estimación y el envío y rechazando la petición en el transporte simulado.
+
+### Accesos
+
+Un nombre y correo largos junto a una cuenta suspendida comprimían la descripción hasta una palabra por línea. Los grupos de acciones bajan debajo en móvil. La prueba de render verifica el valor que realmente enviaría el selector de función además de los permisos en la lista.
