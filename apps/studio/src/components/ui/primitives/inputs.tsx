@@ -89,17 +89,17 @@ export function Toggle({
   );
 }
 type Options = { label: string; items: string[]; value: string; change: (v: string) => void };
-export function Radios({ label, items, value, change }: Options) {
+export function Radios({ label, items, value, change,disabled,values }: Options & {disabled?:boolean;values?:string[]}) {
   return (
-    <RadioGroup
+    <RadioGroup disabled={disabled}
       aria-label={label}
       value={value}
       onValueChange={change}
       className="tw:flex tw:gap-4 tw:flex-wrap"
     >
-      {items.map((text) => (
-        <label className={pair} key={text}>
-          <Radio.Root className={cn(check, "tw:rounded-full")} value={text}>
+      {items.map((text,index) => (
+        <label className={pair} key={values?.[index]??text}>
+          <Radio.Root className={cn(check, "tw:rounded-full")} value={values?.[index]??text}>
             <Radio.Indicator className="tw:size-1.5 tw:rounded-full tw:bg-background" />
           </Radio.Root>
           {text}

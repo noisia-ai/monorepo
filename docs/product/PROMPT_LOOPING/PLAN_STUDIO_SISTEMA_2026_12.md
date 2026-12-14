@@ -49,3 +49,7 @@ Reutilizar el recorrido del resumen, sin perder la comprobación de equipo del a
 ### Configurar tópicos
 
 El selector de tema necesita claves estables incluso cuando cambia el nombre visible. Separar ambas propiedades en el selector existente. En la configuración activa, mantener las lecturas y los envíos en sus componentes originales. No pasar la navegación del lector a la entrada del equipo porque desactivaría los controles de proceso. La primera carga del formulario desplazaba las tarjetas inferiores, por lo que reserva categoría, léxico, umbral e intereses. Restan los recorridos con ejecución y el editor anterior.
+
+### Encargos y detalle
+
+Al leer el índice con descripciones largas, el nombre quedaba en segundo plano. Usar la lista con enlace de fila. El detalle agrupa preguntas por su sección y conserva el estado local durante el refresco. Los selectores de idioma, radios y casillas separan valores y etiquetas. Verificar estado archivado y fallo de la cotización sin llamar al proveedor. En pruebas de DOM simulado se acciona el control de formulario de Base UI y en Playwright la parte visible.

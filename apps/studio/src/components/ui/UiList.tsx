@@ -1,11 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { UiButton } from "./UiButton";
+import { UiButton, UiLinkButton } from "./UiButton";
 
 type Item = {
   id: string; title: string; description?: string; trailing?: ReactNode; disabled?: boolean;
-  tag?: ReactNode; expanded?: boolean; onToggle?: () => void;
+  tag?: ReactNode; href?:string; expanded?: boolean; onToggle?: () => void;
 };
 
 function Row({ item }: { item: Item }) {
@@ -14,7 +14,7 @@ function Row({ item }: { item: Item }) {
     {item.description ? <span className="ui-section__description">{item.description}</span> : null}
   </span>{item.trailing ? <span className="ui-list__value">{item.trailing}</span> : null}</>;
   return <li className="ui-list__row">
-    {item.onToggle ? <UiButton variant="quiet" disabled={item.disabled} expanded={expanded}
+    {item.href && !item.disabled ? <UiLinkButton variant="quiet" href={item.href} iconAfter="arrow-right">{label}</UiLinkButton> : item.onToggle ? <UiButton variant="quiet" disabled={item.disabled} expanded={expanded}
       onClick={item.onToggle}
       iconAfter={item.trailing ? undefined : "arrow-right"}>{label}</UiButton> : label}
   </li>;

@@ -5,7 +5,7 @@
   "app/signal-v2/signal-v2.css": 1360,
   "app/signal/[outputId]/deck/deck.css": 176,
   "app/studio/topic-discovery-review.css": 75,
-  "app/workspace-shell.css": 1445
+  "app/workspace-shell.css": 1411
  },
  "raw_controls": {
   "app/signal/[outputId]/page.tsx": 3,
@@ -70,10 +70,7 @@
   "components/brands/WorkspaceTopicLegacyEditorialOutcomes.tsx": 5,
   "components/corpus/CsvUploadForm.tsx": 3,
   "components/corpus/NewStudyForm.tsx": 31,
-  "components/engagements/BrandOsProposal.tsx": 10,
-  "components/engagements/BriefEditor.tsx": 10,
   "components/engagements/CallIntake.tsx": 13,
-  "components/engagements/NewEngagementForm.tsx": 3,
   "components/engine/CopyQueryButton.tsx": 2,
   "components/engine/CorpusMaintenancePanel.tsx": 16,
   "components/engine/EngineMethodologyBetaPanel.tsx": 10,

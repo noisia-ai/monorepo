@@ -145,16 +145,36 @@ test("a page read again with another country reads the map once; a refresh alone
 
 test("no control of the map, and no box of a brief, is left the way the browser paints it", async () => {
   const signal = await readFile(new URL("../../app/signal-v2/signal-v2.css", import.meta.url), "utf8");
-  const declarations = (css: string, selector: string) => {
-    const at = css.indexOf(selector);
-    assert.ok(at >= 0, selector);
-    return css.slice(css.indexOf("{", at) + 1, css.indexOf("}", at)).trim();
-  };
-  // The controls mounted above inherit the shared UI. Retired selectors must stay gone.
   assert.doesNotMatch(signal, /signal-v2-listening__(edit|toggle|row-scope|topic|previous)\b/u);
-  // The boxes and choices of a brief are marked in the colour the admin screens use.
   const shell = await readFile(new URL("../../app/workspace-shell.css", import.meta.url), "utf8");
-  assert.match(declarations(shell, ".brief-option input {"), /accent-color: #202020;/u);
+  assert.doesNotMatch(shell, /\.brief-option\b/u);
+  const { BriefEditor } = await import("../../components/engagements/BriefEditor");
+  const { BRIEF_TEMPLATES } = await import("../engagements/brief-templates");
+  const { AppRouterContext } = await import("next/dist/shared/lib/app-router-context.shared-runtime");
+  const messages = JSON.parse(await readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"));
+  const element = document.createElement("div");
+  document.body.appendChild(element);
+  const root = createRoot(element);
+  try {
+    await act(async () => root.render(<AppRouterContext.Provider value={{} as never}>
+      <NextIntlClientProvider locale="es-MX" messages={messages} timeZone="UTC">
+        <BriefEditor template={BRIEF_TEMPLATES[0]!} answers={{}} fieldSources={{}} revision={1} approvedRevision={null}
+          brandId="brand" engagementId="study" status="draft" title="Prueba"/>
+      </NextIntlClientProvider></AppRouterContext.Provider>));
+    for (const role of ["checkbox","radio"]) {
+      const option = element.querySelector(`[role="${role}"]`);
+      assert.ok(option, role);
+      // Base UI forwards a pointer click to its native form control in a browser.
+      const input = element.querySelector(`input[type="${role}"]`);
+      assert.ok(input);
+      await act(async () => { input.dispatchEvent(new browser.MouseEvent("click", {bubbles:true,cancelable:true}) as unknown as Event); });
+      assert.equal(option.getAttribute("aria-checked"), "true", role);
+    }
+    assert.ok(element.querySelector(".ui-field textarea"));
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+  }
 });
 
 test("civil days include gaps, 90 days remain daily and one observation never draws a line", async () => {
