@@ -1454,6 +1454,9 @@
   -webkit-tap-highlight-color: transparent;
 }
 .ui-scope button:where(:not([class])) { color: inherit; }
+/* WebKit reports :focus-visible when the panel itself takes programmatic
+   focus on open. Interactive descendants keep their keyboard outline. */
+.ui-studio dialog.ui-panel:focus,
 .ui-studio :focus:not(:focus-visible), .ui-scope :focus:not(:focus-visible) { outline: none !important; }
 .ui-studio :focus-visible, .ui-scope :focus-visible {
   outline: 2px solid var(--ui-color-teal) !important;

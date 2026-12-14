@@ -142,7 +142,13 @@ for (const locale of ["en-US", "es-MX"]) {
       const text = page.element.textContent ?? "";
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
       assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 24);
-      assert.equal(page.element.querySelectorAll(".ui-skeleton[aria-busy=true] [aria-hidden]").length, 10);
+      assert.equal(page.element.querySelectorAll(".ui-skeleton[role=status] [aria-hidden]").length, 7);
+      assert.equal(page.element.querySelectorAll('.ui-list[aria-busy=true] li .ui-skeleton').length, 3);
+      for (const table of [".ui-table", ".ui-matrix"]) {
+        const cells = page.element.querySelectorAll(`${table} tbody .ui-skeleton`);
+        assert.equal(cells.length, 8 * 2);
+        assert.ok([...cells].every(cell => cell.getAttribute("aria-hidden") === "true"));
+      }
       assert.ok(page.element.querySelector(".ui-stack > .ui-section__description[role=status]"));
       assert.deepEqual([...page.element.querySelectorAll(".ui-chart")].map(el => el.getAttribute("data-state")),
         ["ready", "loading", "empty", "sparse", "error", "ready"]);
@@ -167,7 +173,7 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.equal(header?.getAttribute("aria-sort"), "ascending");
       await click(header?.querySelector("button"));
       assert.equal(header?.getAttribute("aria-sort"), "descending");
-      assert.equal(page.element.querySelectorAll(".ui-table__label").length, 2);
+      assert.equal(header?.closest("table")?.querySelectorAll(".ui-table__label").length, 2);
       const group = page.element.querySelector(".ui-index .ui-group__head")!;
       await click(group.querySelector("button"));
       assert.ok(page.element.querySelector(".ui-index .ui-group > [hidden]"));
