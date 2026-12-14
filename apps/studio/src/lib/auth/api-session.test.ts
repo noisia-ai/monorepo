@@ -76,7 +76,7 @@ test("API handlers reject inactive and inconsistent identities before any busine
   const session = load("./session");
   const suspended = { ...admin, status: "suspended" };
   const viewer = { primaryRole: "client_viewer", userType: "client", status: "active" };
-  const invalid = [suspended, { ...admin, status: "invited" }, { ...viewer, primaryRole: "unknown" },
+  const invalid = [suspended, { ...admin, status: "inactive" }, { ...admin, status: "invited" }, { ...viewer, primaryRole: "unknown" },
     { ...admin, userType: "client" }, { ...viewer, userType: "noisia_internal" }];
   const routes = readdirSync(root, { recursive: true, encoding: "utf8" }).filter(f => /(^|\/)route\.[jt]sx?$/u.test(f)).sort();
   const failures: string[] = [];
@@ -146,4 +146,29 @@ test("API handlers reject inactive and inconsistent identities before any busine
       assert.deepEqual(unexpectedAccess, []);
     });
   }
+});
+
+test("team PATCH checks the locked administrator again after a valid session", async t => {
+  const {db} = load("../db");
+  const {PATCH} = load("../../app/api/team/users/[id]/route");
+  const admin = {id,email:"actor@example.invalid",status:"active",primaryRole:"noisia_admin",userType:"noisia_internal"};
+  const target = {...admin,id:"22222222-2222-4222-8222-222222222222",organizationId:null};
+  const chain = {from:()=>chain,where:()=>chain,limit:async()=>[admin]};
+  t.mock.method(db,"select",()=>chain);
+  let locked=0;
+  for (const change of [{status:"suspended"},{status:"inactive"},{primaryRole:"analyst"},{userType:"client"}]) {
+    const rows = [target,{...admin,...change}];
+    const select = {from:()=>select,where:()=>select,orderBy:()=>select,for:async(mode:string)=>{
+      assert.equal(mode,"update");locked++;return rows;
+    }};
+    const tx = {select:()=>select,update:()=>assert.fail("revoked actor attempted an update")};
+    const transaction = t.mock.method(db,"transaction",async (work:(tx:unknown)=>unknown)=>work(tx));
+    try {
+      const response = await PATCH(new Request("https://example.test/",{
+        method:"PATCH",body:JSON.stringify({status:"active"})
+      }), {params:Promise.resolve({id:target.id})});
+      assert.equal(response.status,403);
+    } finally { transaction.mock.restore(); }
+  }
+  assert.equal(locked,4);
 });
