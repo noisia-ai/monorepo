@@ -422,5 +422,20 @@ for (const width of [1440, 390])
       await checkStudio(page);
     }
     assert.deepEqual(errors, []);
+    // A neutral majority must paint a visible ring even when the centre label renders correctly.
+    const ring = page.locator(".signal-v2-sentiment__donut canvas").first();
+    await ring.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() => {
+      const canvas = document.querySelector(".signal-v2-sentiment__donut canvas");
+      if (!canvas?.width || !canvas.height) return false;
+      const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
+      let visibleNeutral = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const gray = pixels[i] === pixels[i + 1] && pixels[i] === pixels[i + 2];
+        if (gray && pixels[i] < 149 && pixels[i + 3] > 245) visibleNeutral++;
+      }
+      return visibleNeutral > canvas.width * canvas.height * 0.1;
+    }, null, { timeout: 5000 });
+    await shot("sentiment");
     console.log("STUDIO_CLS knowledge", width, await page.evaluate(() => window.studioCheck.cls));
   });

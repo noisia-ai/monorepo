@@ -2577,6 +2577,8 @@ function SentimentDonut({
       }))
     }]
   }), [activeKey, hasComparison, items, selectedKey, t, total]);
+  // UiChart replaces its ECharts option on a new plot. Keep the pie painted across unrelated renders.
+  const plot = useMemo(() => ({ kind: "configured" as const, option }), [option]);
   const resolveKey = (name: string) => items.find((item) => item.label === name)?.key ?? null;
 
   return (
@@ -2590,7 +2592,7 @@ function SentimentDonut({
             if (key) setSelectedKey((current) => current === key ? null : key);
           }}
           onHover={(name) => setHoveredKey(name ? resolveKey(name) : null)}
-          plot={{kind:"configured",option:option}}
+          plot={plot}
         />
         <div className="signal-v2-sentiment__center">
           <span>{activeLabel}</span>
@@ -2946,7 +2948,7 @@ function sentimentColor(key: string) {
   const normalized = key.toLowerCase();
   if (normalized === "positive") return tokens.color["positive"];
   if (normalized === "negative") return tokens.color["danger"];
-  if (normalized === "neutral") return tokens.color["line-strong"];
+  if (normalized === "neutral") return tokens.color["muted"];
   return tokens.color["faint"];
 }
 
