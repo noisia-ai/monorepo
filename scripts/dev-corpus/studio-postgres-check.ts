@@ -22,6 +22,9 @@ async function main() {
   const { seed, processingBatch, addRoots, complete } = await import(
     "../../infrastructure/db/migrations/signal-import-finalization.synthetic.fixture"
   );
+  const { grantSyntheticImportRights } = await import(
+    "../../infrastructure/db/migrations/signal-client-workspace-entry.synthetic.fixture"
+  );
   const db = await openDatabase();
   async function populate() {
     const client = await db.connect();
@@ -31,6 +34,13 @@ async function main() {
       const batch = await processingBatch(client, f, "synthetic finalization", "studio.csv");
       await addRoots(client, f, batch, 100_000);
       assert.equal((await complete(client, batch, 100_000)).rows[0].accepted, true);
+      await grantSyntheticImportRights(
+        client.query.bind(client),
+        f.organization,
+        f.workspace,
+        f.actor,
+        f.source,
+      );
       await client.query("COMMIT");
       return f;
     } finally {
@@ -44,6 +54,7 @@ async function main() {
   const { pool } = await import("../../apps/studio/src/lib/db");
   const admin = await import("../../apps/studio/src/lib/data/admin-workspace");
   const brand = await import("../../apps/studio/src/lib/data/app-brand");
+  const studies = await import("../../infrastructure/db/signal-study");
   const detail = await import("../../apps/studio/src/lib/data/brands");
   const analysis = await import("../../apps/studio/src/lib/data-os/signal-workspace-analysis");
   const sources = await import("../../apps/studio/src/lib/data-os/workspace-manual-import-setup");
@@ -91,6 +102,10 @@ async function main() {
   };
   const ledger = async (params: URLSearchParams) => {
     const workspace = await resolveWorkspace();
+    if (!params.has("start")) params.set("start", "2026-08-01");
+    if (!params.has("end")) params.set("end", "2026-08-31");
+    params.set("granularity", "day");
+    params.set("compare", "none");
     params.set("timezone", workspace.timezone);
     const { filter } = parseSignalAnalyticsQueryParamsV1(params);
     const [page] = await Promise.all([
@@ -114,8 +129,10 @@ async function main() {
     overview,
     monitoring: async (params: URLSearchParams) =>
       assert.ok(await monitoring.loadNativeSignalTopicsPageV1(scope, params, { surface: "monitoring" })),
-    mentions: async (params: URLSearchParams) =>
-      assert.ok(await mentions.loadNativeSignalMentionsV1(scope, params)),
+    mentions: async (params: URLSearchParams) => {
+      const result = await mentions.loadNativeSignalMentionsV1(scope, params);
+      assert.ok(result && result.records.length > 0, "expected a visible page");
+    },
     registry: ledger,
     sources: async () => {
       assert.ok(await admin.getAdminBrandWorkspaceIdentity(actor, f.brand));
@@ -125,10 +142,16 @@ async function main() {
         access: "manual-import",
       });
     },
-    deliverables: async (params: URLSearchParams) =>
+    deliverables: async (params: URLSearchParams) => {
       assert.ok(
         await monitoring.loadNativeSignalTopicsPageV1(scope, params, { defer_mass_inspection: true }),
-      ),
+      );
+      await studies.readSignalStudiesV1({
+        database: pool,
+        workspace_id: f.workspace,
+        actor_user_id: f.actor,
+      });
+    },
   };
   type Screen = keyof typeof read;
   const open = async (name: Screen) => {

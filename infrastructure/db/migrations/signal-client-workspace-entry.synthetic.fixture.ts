@@ -50,6 +50,12 @@ export async function syntheticImportedWorkspaceFixtureV1(tx:SyntheticTransactio
   await query(`INSERT INTO signal_mention_import_memberships(workspace_id,mention_id,import_batch_id,data_source_id,ingestion_disposition)
    VALUES($1,$2,$3,$4,'included') ON CONFLICT(mention_id,import_batch_id) DO NOTHING`,[workspace_id,root,batch,source]);
  }
+ const {quality,retention,license}=await grantSyntheticImportRights(query,org,workspace_id,actor_user_id,source);
+ return {database,query,workspace_id,actor_user_id,organization_id:org,brand_id:brand,source_id:source,
+  batch_id:batch,quality_id:quality,retention_id:retention,license_id:license,roots,access:{database,workspace_id,actor_user_id}};
+}
+
+export async function grantSyntheticImportRights(query:SyntheticTransactionV1["query"],org:string,workspace_id:string,actor_user_id:string,source:string){
  const quality=randomUUID(),retention=randomUUID(),license=randomUUID();
  const q={workspace_id,policy_key:'noi19-synthetic-quality',policy_version:1,min_quality_score:null,
   required_quality_flags:[],forbidden_quality_flags:[],canonical_root_disposition:'evaluate' as const};
@@ -73,8 +79,7 @@ export async function syntheticImportedWorkspaceFixtureV1(tx:SyntheticTransactio
  await query(`INSERT INTO signal_provenance_policy_bindings(workspace_id,data_source_id,binding_version,status,quality_policy_id,
  retention_policy_id,licensing_policy_id,definition_hash,created_by_user_id,activated_by_user_id,activated_at,creation_idempotency_key)
  VALUES($1,$2,1,'active',$3,$4,$5,$6,$7,$7,now(),$8)`,[workspace_id,source,quality,retention,license,signalProvenancePolicyBindingDefinitionHashV1(b),actor_user_id,fixtureSha('synthetic binding')]);
- return {database,query,workspace_id,actor_user_id,organization_id:org,brand_id:brand,source_id:source,
-  batch_id:batch,quality_id:quality,retention_id:retention,license_id:license,roots,access:{database,workspace_id,actor_user_id}};
+ return {quality,retention,license};
 }
 
 /** No connection, credentials, files, import exports or provider are read here.
