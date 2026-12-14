@@ -1066,8 +1066,10 @@ body::before {
 }
 
 /* Base UI mounts popovers, menus, drawers and dialogs in a portal at body level. Leave that
-   portal out so its z-index 2000 layer stacks above the fixed Studio shell (z-index 120). */
-body > :not([data-base-ui-portal]) { position: relative; z-index: 1; }
+   portal out so its z-index 2000 layer stacks above the fixed Studio shell (z-index 120).
+   :where keeps this at element specificity: a shell class such as .signal-v2-shell
+   (position: fixed) must still win over it. */
+body > :where(:not([data-base-ui-portal])) { position: relative; z-index: 1; }
 
 button, a, input, textarea, select { font: inherit; }
 button { cursor: pointer; }
