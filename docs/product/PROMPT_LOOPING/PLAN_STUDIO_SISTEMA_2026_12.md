@@ -57,3 +57,7 @@ Al leer el índice con descripciones largas, el nombre quedaba en segundo plano.
 ### Entregables
 
 En la lista con selección automática el paso de una columna a dos partía títulos largos y desplazaba filas. Resolver la selección antes de pintar bajó el CLS de escritorio de 0,109 a 0,00009. Verificar perfiles separados y la respuesta conjunta de página y evidencia al cambiar periodo. El contrato de la lectura de Monitoreo no sirve de sustituto para esa respuesta.
+
+### Preparar y publicar
+
+Agrupar la autoridad, el estado y las versiones con la misma ficha y tabla. En la hoja el pie debe seguir enviando el formulario correcto. Se probó cambiando el importe entre la estimación y el envío y rechazando la petición en el transporte simulado.

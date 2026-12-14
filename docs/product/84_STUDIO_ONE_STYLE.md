@@ -320,3 +320,5 @@ Cuando cada fila abre su propia página, usar `UiList` con `href`. La fila compl
 ### Estudios y evidencia
 
 Los estudios terminados se leen en `UiIndex` dentro de `UiPage`. En escritorio, `useUiIndexSelection` resuelve la primera fila válida antes de pintar para que los nombres se midan una sola vez al lado del detalle. En móvil se entra por selección y se regresa con Atrás. El equipo conserva periodo, actualización e indicadores con base común. La evidencia por grupo abre la hoja del sistema y agrupa cada texto con su fecha y origen en `UiQuote`.
+
+En Preparar y publicar, el formulario largo de la hoja vincula su acción fija con `UiButton form`. El control `Toggle` admite `name` y `value` para conservar el contrato de un formulario existente. El botón no debe activar otro formulario al moverlo al pie de una hoja.

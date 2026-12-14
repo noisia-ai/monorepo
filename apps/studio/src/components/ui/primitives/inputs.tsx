@@ -58,18 +58,20 @@ export function Toggle({
   checked,
   onChange,
   slider,
+  name,value,
   disabled,
 }: {
   label: ReactNode;
   checked: boolean;
   onChange: (v: boolean) => void;
   slider?: boolean;
+  name?:string; value?:string;
   disabled?: boolean;
 }) {
   return (
     <label className={pair}>
       {slider ? (
-        <Switch.Root
+        <Switch.Root name={name} value={value}
           checked={checked}
           disabled={disabled}
           onCheckedChange={onChange}
@@ -78,7 +80,7 @@ export function Toggle({
           <Switch.Thumb className="tw:block tw:size-4 tw:rounded-full tw:bg-background tw:data-checked:translate-x-4" />
         </Switch.Root>
       ) : (
-        <Checkbox.Root disabled={disabled} checked={checked} onCheckedChange={onChange} className={check}>
+        <Checkbox.Root name={name} value={value} disabled={disabled} checked={checked} onCheckedChange={onChange} className={check}>
           <Checkbox.Indicator>
             <Check size={12} weight="bold" />
           </Checkbox.Indicator>

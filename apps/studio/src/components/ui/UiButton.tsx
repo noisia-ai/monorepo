@@ -18,10 +18,10 @@ type Common = {
 
 
 /** An action. While it is working it says so and cannot be pressed again. */
-export function UiButton({ children, variant = "secondary", icon, iconAfter, block, busy = false, disabled = false, type = "button", expanded, title, onClick }: Common & {
-  expanded?: boolean; title?: string; busy?: boolean; disabled?: boolean; type?: "button" | "submit"; onClick?: () => void;
+export function UiButton({ children, variant = "secondary", icon, iconAfter, block, busy = false, disabled = false, type = "button", form, expanded, title, onClick }: Common & {
+  form?:string; expanded?: boolean; title?: string; busy?: boolean; disabled?: boolean; type?: "button" | "submit"; onClick?: () => void;
 }) {
-  return <Button variant={variant} block={block} type={type} title={title} aria-expanded={expanded} disabled={disabled || busy} aria-busy={busy || undefined} onClick={onClick}>
+  return <Button variant={variant} block={block} type={type} form={form} title={title} aria-expanded={expanded} disabled={disabled || busy} aria-busy={busy || undefined} onClick={onClick}>
     {busy ? <span className="ui-spinner" aria-hidden /> : icon ? <UiIcon name={icon} /> : null}{children}{iconAfter ? <UiIcon name={iconAfter} /> : null}
   </Button>;
 }

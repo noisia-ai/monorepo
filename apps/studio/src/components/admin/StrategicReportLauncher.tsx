@@ -1,18 +1,20 @@
 "use client";
 
-import { CheckCircle, FileText, Play, ShieldCheck, WarningCircle } from "@phosphor-icons/react";
+import { UiButton } from "../ui/UiButton";
+import { UiLabeledInput } from "../ui/UiField";
+import { UiProperties, UiProperty, UiFormGrid, UiStack } from "../ui/UiSheet";
+import { Overlay } from "../ui/primitives/surfaces";
+import { Toggle, UiSelectField } from "../ui/primitives/inputs";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
-import { WorkspaceSelectField } from "@/components/admin/WorkspaceSelect";
-import { WorkspaceDrawer } from "@/components/workspace/WorkspaceShell";
 import type { AdminBrandWorkspaceRow, AdminWorkspaceReport } from "@/lib/data/admin-workspace";
 
 export function StrategicReportLauncher({
   authorityReady = true,
   report,
-  summary
+  summary,
 }: {
   authorityReady?: boolean;
   report: AdminWorkspaceReport | null;
@@ -39,21 +41,24 @@ export function StrategicReportLauncher({
 
   useEffect(() => () => requestRef.current?.abort(), []);
 
-  const refreshRun = useCallback(async (analysisId: string) => {
-    if (!summary.workspaceId) return;
-    const response = await fetch(
+  const refreshRun = useCallback(
+    async (analysisId: string) => {
+      if (!summary.workspaceId) return;
+      const response = await fetch(
       `/api/data-os/signal/${summary.workspaceId}/reports/triggers-barriers/runs/${analysisId}`,
       { cache: "no-store" }
     );
-    const payload = await response.json().catch(() => ({})) as StrategicRunStatus & {
-      message?: string;
-    };
-    if (!response.ok) throw new Error(payload.message ?? t("reports.launch.errors.status"));
-    setRun((current) => current && current.analysisId === analysisId
+      const payload = (await response.json().catch(() => ({}))) as StrategicRunStatus & {
+        message?: string;
+      };
+      if (!response.ok) throw new Error(payload.message ?? t("reports.launch.errors.status"));
+      setRun((current) => current && current.analysisId === analysisId
       ? { ...current, ...payload }
       : current);
-    if (isStrategicRunTerminal(payload.status)) router.refresh();
-  }, [router, summary.workspaceId, t]);
+      if (isStrategicRunTerminal(payload.status)) router.refresh();
+    },
+    [router, summary.workspaceId, t],
+  );
 
   useEffect(() => {
     if (!run?.analysisId || !isStrategicRunActive(run.status)) return;
@@ -102,7 +107,7 @@ export function StrategicReportLauncher({
           method: "GET",
           signal: requestRef.current.signal
         });
-        const payload = await response.json() as StrategicPreflight & { message?: string };
+        const payload = (await response.json()) as StrategicPreflight & { message?: string };
         if (!response.ok) throw new Error(payload.message ?? t("reports.launch.errors.preflight"));
         setPreflight({ ...payload, request_digest: requestDigest(preflightInput) });
         return;
@@ -130,7 +135,7 @@ export function StrategicReportLauncher({
           signal: requestRef.current.signal
         }
       );
-      const payload = await response.json() as {
+      const payload = (await response.json()) as {
         analysis_id?: string;
         message?: string;
         status?: string;
@@ -163,31 +168,31 @@ export function StrategicReportLauncher({
 
   return (
     <>
-      <button className="admin-button admin-button--primary" disabled={!ready} onClick={() => setOpen(true)} type="button">
-        <Play aria-hidden size={15} weight="fill" />
+      <UiButton variant="primary" disabled={!ready} onClick={() => setOpen(true)} type="button">
         {report?.currentRevision ? t("reports.actions.update") : t("reports.actions.run")}
-      </button>
+      </UiButton>
       {open ? (
-        <WorkspaceDrawer
-          ariaLabel={report?.currentRevision ? t("reports.launch.updateTitle") : t("reports.launch.runTitle")}
-          closeLabel={t("actions.close")}
-          eyebrow={t("reports.eyebrow")}
-          footer={run ? undefined : (
-            <button
-              className="admin-button admin-button--primary"
-              disabled={busy || !ready || Boolean(preflight?.ready && preflight.launch_authorized && !budgetConfirmed)}
-              form="strategic-report-run-form"
-              type="submit"
-            >
-              <Play aria-hidden size={15} weight="fill" />{busy
+        <Overlay
+          kind="sheet"
+          open
+          footer={
+            run ? undefined : (
+              <UiButton
+                variant="primary"
+                disabled={busy || !ready || Boolean(preflight?.ready && preflight.launch_authorized && !budgetConfirmed)}
+                form="strategic-report-run-form"
+                type="submit"
+              >
+                {busy
                 ? t("reports.launch.checking")
                 : preflight?.ready && preflight.launch_authorized
                   ? t("reports.launch.start")
                   : t("reports.launch.check")}
-            </button>
-          )}
-          onClose={() => {
-            if (!busy) setOpen(false);
+              </UiButton>
+            )
+          }
+          onOpenChange={(next) => {
+            if (!next && !busy) setOpen(false);
           }}
           title={report?.currentRevision ? t("reports.launch.updateTitle") : t("reports.launch.runTitle")}
         >
@@ -202,7 +207,7 @@ export function StrategicReportLauncher({
                     `/api/data-os/signal/${summary.workspaceId}/reports/triggers-barriers/runs/${run.analysisId}`,
                     { cache: "no-store", method: "DELETE" }
                   );
-                  const payload = await response.json().catch(() => ({})) as {
+                  const payload = (await response.json().catch(() => ({}))) as {
                     message?: string;
                     status?: string;
                   };
@@ -220,7 +225,6 @@ export function StrategicReportLauncher({
             />
           ) : (
             <form
-              className="admin-form"
               id="strategic-report-run-form"
               onChange={(event) => {
                 const field = event.target.getAttribute("name") ?? "";
@@ -232,39 +236,86 @@ export function StrategicReportLauncher({
               }}
               onSubmit={submit}
             >
-              <p className="admin-table__muted">{t("reports.launch.subtitle")}</p>
-              <div className="workspace-form__grid">
-                <label className="workspace-field"><span>{t("reports.launch.periodStart")}</span><input className="workspace-control" defaultValue={summary.coverageFrom ?? ""} max={summary.coverageThrough ?? undefined} name="period_start" required type="date" /></label>
-                <label className="workspace-field"><span>{t("reports.launch.periodEnd")}</span><input className="workspace-control" defaultValue={summary.coverageThrough ?? ""} min={summary.coverageFrom ?? undefined} name="period_end" required type="date" /></label>
-                <label className="workspace-field"><span>{t("reports.launch.timezone")}</span><input className="workspace-control" disabled value={summary.timezone ?? "—"} /><small>{t("reports.launch.timezoneHelp")}</small></label>
-                <WorkspaceSelectField
-                  ariaLabel={t("reports.launch.size")}
-                  label={t("reports.launch.size")}
-                  name="study_size"
-                  onChange={(value) => {
-                    setStudySize(value);
-                    setPreflight(null);
-                  }}
-                  options={[
+              <UiStack>
+                <p>{t("reports.launch.subtitle")}</p>
+                <UiFormGrid>
+                  <UiLabeledInput
+                    label={t("reports.launch.periodStart")}
+                    defaultValue={summary.coverageFrom ?? ""}
+                    max={summary.coverageThrough ?? undefined}
+                    name="period_start"
+                    required
+                    type="date"
+                  />
+                  <UiLabeledInput
+                    label={t("reports.launch.periodEnd")}
+                    defaultValue={summary.coverageThrough ?? ""}
+                    min={summary.coverageFrom ?? undefined}
+                    name="period_end"
+                    required
+                    type="date"
+                  />
+                  <UiLabeledInput
+                    label={t("reports.launch.timezone")}
+                    disabled
+                    defaultValue={summary.timezone ?? "—"}
+                    hint={t("reports.launch.timezoneHelp")}
+                  />
+                  <UiSelectField
+                    label={t("reports.launch.size")}
+                    name="study_size"
+                    onChange={(value) => {
+                      setStudySize(value);
+                      setBudgetConfirmed(false);
+                      idempotencyRef.current = null;
+                      setPreflight(null);
+                    }}
+                    options={[
                     { label: t("reports.launch.sizes.small"), value: "small" },
                     { label: t("reports.launch.sizes.medium"), value: "medium" },
                     { label: t("reports.launch.sizes.large"), value: "large" },
                     { label: t("reports.launch.sizes.full"), value: "full_power" }
                   ]}
-                  value={studySize}
+                    value={studySize}
+                  />
+                </UiFormGrid>
+                <UiLabeledInput
+                  label={t("reports.launch.businessQuestion")}
+                  maxLength={2000}
+                  name="business_question"
+                  rows={3}
                 />
-              </div>
-              <label className="workspace-field"><span>{t("reports.launch.businessQuestion")}</span><textarea className="workspace-control workspace-control--textarea" maxLength={2000} name="business_question" rows={3} /></label>
-              <label className="workspace-field"><span>{t("reports.launch.decision")}</span><textarea className="workspace-control workspace-control--textarea" maxLength={2000} name="decision_to_inform" rows={3} /></label>
-              <label className="workspace-field"><span>{t("reports.launch.budget")}</span><input className="workspace-control" inputMode="decimal" min="0.01" name="budget_cap_usd" required step="0.01" type="number" /><small>{t("reports.launch.budgetHelp")}</small></label>
-              {preflight ? <StrategicPreflightCard preflight={preflight} /> : null}
-              {preflight?.ready && preflight.launch_authorized ? (
-                <label className="admin-report-launcher__confirmation"><input checked={budgetConfirmed} name="budget_confirmed" onChange={(event) => setBudgetConfirmed(event.currentTarget.checked)} type="checkbox" value="yes" /><span>{t("reports.launch.confirm")}</span></label>
-              ) : null}
-              {error ? <p className="workspace-form__error" role="alert">{error}</p> : null}
+                <UiLabeledInput
+                  label={t("reports.launch.decision")}
+                  maxLength={2000}
+                  name="decision_to_inform"
+                  rows={3}
+                />
+                <UiLabeledInput
+                  label={t("reports.launch.budget")}
+                  inputMode="decimal"
+                  min="0.01"
+                  name="budget_cap_usd"
+                  required
+                  step={0.01}
+                  type="number"
+                  hint={t("reports.launch.budgetHelp")}
+                />
+                {preflight ? <StrategicPreflightCard preflight={preflight} /> : null}
+                {preflight?.ready && preflight.launch_authorized ? (
+                  <Toggle
+                    name="budget_confirmed"
+                    value="yes"
+                    checked={budgetConfirmed}
+                    onChange={setBudgetConfirmed}
+                    label={t("reports.launch.confirm")}
+                  />
+                ) : null}
+                {error ? <p role="alert">{error}</p> : null}
+              </UiStack>
             </form>
           )}
-        </WorkspaceDrawer>
+        </Overlay>
       ) : null}
     </>
   );
@@ -370,38 +421,51 @@ function StrategicPreflightCard({ preflight }: { preflight: StrategicPreflight }
   const ready = preflight.ready;
   const readiness = preflight.readiness;
   return (
-    <section className={`admin-report-preflight admin-report-preflight--${ready ? "ready" : "blocked"}`}>
-      <header>
-        {ready ? <CheckCircle aria-hidden size={20} weight="fill" /> : <WarningCircle aria-hidden size={20} weight="fill" />}
-        <div><strong>{t(ready ? "reports.launch.preflight.ready" : "reports.launch.preflight.blocked")}</strong><small>{preflight.module_key} / {preflight.view_key}</small></div>
-      </header>
-      <dl>
-        <div><dt>{t("reports.launch.preflight.denominator")}</dt><dd>{preflight.population?.total_root_count ?? "—"}</dd></div>
-        <div><dt>{t("reports.launch.preflight.sample")}</dt><dd>{preflight.sample?.count ?? "—"}</dd></div>
-        <div><dt>{t("reports.launch.preflight.model")}</dt><dd>{preflight.provider?.model ?? "—"}</dd></div>
-        <div><dt>{t("reports.launch.preflight.estimate")}</dt><dd>{preflight.budget ? `${preflight.budget.currency} ${preflight.budget.estimated_cost_usd.toFixed(2)}` : "—"}</dd></div>
-        <div><dt>{t("reports.launch.preflight.worker")}</dt><dd>{readiness?.worker_alive ? t("reports.launch.preflight.ready") : t("reports.launch.preflight.blocked")}</dd></div>
-        <div><dt>{t("reports.launch.preflight.coverage")}</dt><dd>{preflight.coverage?.state ?? "—"}</dd></div>
-      </dl>
-      {!preflight.launch_authorized ? <p><ShieldCheck aria-hidden size={16} />{t("reports.launch.preflight.authorizationPending")}</p> : null}
-      {preflight.blocking_reasons.length ? <ul>{preflight.blocking_reasons.map((reason) => <li key={reason}>{reason}</li>)}</ul> : null}
-    </section>
+    <UiStack>
+      <div>
+        <strong>{t(ready ? "reports.launch.preflight.ready" : "reports.launch.preflight.blocked")}</strong>{" "}
+        <span>
+          {preflight.module_key} / {preflight.view_key}
+        </span>
+      </div>
+
+      <UiProperties>
+        <UiProperty label={t("reports.launch.preflight.denominator")}>
+          {preflight.population?.total_root_count ?? "—"}
+        </UiProperty>
+        <UiProperty label={t("reports.launch.preflight.sample")}>{preflight.sample?.count ?? "—"}</UiProperty>
+        <UiProperty label={t("reports.launch.preflight.model")}>
+          {preflight.provider?.model ?? "—"}
+        </UiProperty>
+        <UiProperty label={t("reports.launch.preflight.estimate")}>
+          {preflight.budget ? `${preflight.budget.currency} ${preflight.budget.estimated_cost_usd.toFixed(2)}` : "—"}
+        </UiProperty>
+        <UiProperty label={t("reports.launch.preflight.worker")}>
+          {readiness?.worker_alive ? t("reports.launch.preflight.ready") : t("reports.launch.preflight.blocked")}
+        </UiProperty>
+        <UiProperty label={t("reports.launch.preflight.coverage")}>
+          {preflight.coverage?.state ?? "—"}
+        </UiProperty>
+      </UiProperties>
+      {!preflight.launch_authorized ? <p>{t("reports.launch.preflight.authorizationPending")}</p> : null}
+      {preflight.blocking_reasons.length ? (
+        <ul>
+          {preflight.blocking_reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      ) : null}
+    </UiStack>
   );
 }
 
-function StrategicRunProgress({
-  onCancel,
-  run
-}: {
-  onCancel: () => Promise<void>;
-  run: StrategicRunState;
-}) {
+function StrategicRunProgress({ onCancel, run }: { onCancel: () => Promise<void>; run: StrategicRunState }) {
   const t = useTranslations("AdminWorkspace");
   const terminal = isStrategicRunTerminal(run.status);
   return (
-    <section className="admin-report-run-progress" aria-live="polite">
-      <FileText aria-hidden size={24} />
-      <div>
+    <div aria-live="polite">
+      <UiStack>
+        <div>
         <strong>{t("reports.launch.queuedTitle")}</strong>
         <p>{t("reports.launch.queuedBody", {
           count: run.mentions,
@@ -410,24 +474,25 @@ function StrategicRunProgress({
             : run.status
         })}</p>
       </div>
-      <dl>
-        <div><dt>{t("reports.launch.progress.step")}</dt><dd>{run.current_step}</dd></div>
-        <div><dt>{t("reports.launch.progress.completed")}</dt><dd>{run.steps?.completed ?? 0}</dd></div>
-        <div><dt>{t("reports.launch.progress.pending")}</dt><dd>{run.steps?.pending ?? 0}</dd></div>
-        <div><dt>{t("reports.launch.progress.spent")}</dt><dd>{run.budget ? `${run.budget.currency} ${run.budget.actual_cost_usd.toFixed(2)}` : "—"}</dd></div>
-      </dl>
-      {run.latest_step?.error_code ? (
-        <p className="workspace-form__error" role="alert">{run.latest_step.error_code}</p>
-      ) : null}
-      {isStrategicRunActive(run.status) ? (
-        <button className="admin-button admin-button--danger" onClick={() => void onCancel()} type="button">
-          {t("reports.launch.progress.cancel")}
-        </button>
-      ) : null}
-      {run.review_ready ? <p>{t("reports.launch.progress.reviewReady")}</p> : null}
-      {run.release_ready ? <p>{t("reports.launch.progress.releaseReady")}</p> : null}
-      {terminal ? <p>{t("reports.launch.progress.refreshHint")}</p> : null}
-    </section>
+        <UiProperties>
+          <UiProperty label={t("reports.launch.progress.step")}>{run.current_step}</UiProperty>
+          <UiProperty label={t("reports.launch.progress.completed")}>{run.steps?.completed ?? 0}</UiProperty>
+          <UiProperty label={t("reports.launch.progress.pending")}>{run.steps?.pending ?? 0}</UiProperty>
+          <UiProperty label={t("reports.launch.progress.spent")}>
+            {run.budget ? `${run.budget.currency} ${run.budget.actual_cost_usd.toFixed(2)}` : "—"}
+          </UiProperty>
+        </UiProperties>
+        {run.latest_step?.error_code ? <p role="alert">{run.latest_step.error_code}</p> : null}
+        {isStrategicRunActive(run.status) ? (
+          <UiButton variant="danger" onClick={() => void onCancel()} type="button">
+            {t("reports.launch.progress.cancel")}
+          </UiButton>
+        ) : null}
+        {run.review_ready ? <p>{t("reports.launch.progress.reviewReady")}</p> : null}
+        {run.release_ready ? <p>{t("reports.launch.progress.releaseReady")}</p> : null}
+        {terminal ? <p>{t("reports.launch.progress.refreshHint")}</p> : null}
+      </UiStack>
+    </div>
   );
 }
 

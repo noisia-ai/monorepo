@@ -5,7 +5,7 @@
   "app/signal-v2/signal-v2.css": 1360,
   "app/signal/[outputId]/deck/deck.css": 176,
   "app/studio/topic-discovery-review.css": 75,
-  "app/workspace-shell.css": 1411
+  "app/workspace-shell.css": 1398
  },
  "raw_controls": {
   "app/signal/[outputId]/page.tsx": 3,
@@ -20,9 +20,6 @@
   "components/admin/GovernancePreparationManager.tsx": 24,
   "components/admin/GovernedViewsManager.tsx": 3,
   "components/admin/SemanticReviewQueue.tsx": 30,
-  "components/admin/StrategicAuthorityManager.tsx": 2,
-  "components/admin/StrategicReleaseManager.tsx": 1,
-  "components/admin/StrategicReportLauncher.tsx": 10,
   "components/admin/TopicDiscoveryReviewWorkbench.tsx": 18,
   "components/admin/WorkspaceCorpusEmbeddingsControls.tsx": 4,
   "components/admin/WorkspaceSelect.tsx": 4,
