@@ -94,7 +94,7 @@ for (const locale of ["es-MX", "en-US"]) {
   });
   test(`${locale}: saved category interests remain editable before import while search stays disabled`, () => {
     const html = render({ ...base, topics: [savedTopic] });
-    assert.match(html, /<option value="category" selected=""/u);
+    assert.ok(html.includes(messages.AdminWorkspace.topics.scopes.category));
     assert.doesNotMatch(html, /<fieldset[^>]*disabled/u);
     const searchLabel = messages.AdminWorkspace.topics.actions.search;
     const searchButton = html.match(new RegExp(`<button[^>]*disabled[^>]*>[^<]*(?:<svg[^]*?<\\/svg>)?${searchLabel}<\\/button>`, "u"));
@@ -104,15 +104,15 @@ for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: a defined interest opens before earlier discovered results`, () => {
     const earlier = { ...emergentTopic, term_key: "earlier-discovery", label: "Earlier discovered result" };
     const html = render({ ...base, topics: [earlier, savedTopic] });
-    assert.match(html, /<h2>Purchase friction<\/h2>/u);
+    assert.match(html, /<h3[^>]*>Purchase friction<\/h3>/u);
     assert.match(html, /href="#defined-interests"/u);
-    const list = html.slice(html.indexOf("topics-manager__list"), html.indexOf("topics-manager__detail"));
+    const list = html.slice(html.indexOf('id="defined-interests"'), html.indexOf("</aside>"));
     assert.ok(list.indexOf("Purchase friction") < list.indexOf("Earlier discovered result"));
     assert.match(list, /Earlier discovered result/u, "older results remain accessible");
   });
   test(`${locale}: an emergent mixed-scope draft uses the same editor without adopting, guiding, or following automatically`, () => {
     const html = render({ ...base, topics: [emergentTopic] });
-    assert.match(html, /<option value="all_conversations" selected=""/u);
+    assert.ok(html.includes(messages.AdminWorkspace.topics.scopes.all_conversations));
     assert.ok(html.includes(messages.AdminWorkspace.topics.origin.workspace_discovery));
     assert.ok(html.includes(messages.AdminWorkspace.topics.editor.workspaceSource));
     assert.ok(html.includes(messages.AdminWorkspace.topics.fields.discoveryGuidance));

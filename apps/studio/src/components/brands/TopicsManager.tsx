@@ -1,13 +1,20 @@
 "use client";
+import { UiSheet, UiSection, UiFieldset, UiDisclosure } from "../ui/UiSheet";
+import { UiChipRow, UiTag } from "../ui/UiTag";
+import { UiLabeledInput } from "../ui/UiField";
+import { UiNotice } from "../ui/UiFeedback";
+import { Toggle, UiSelectField } from "../ui/primitives/inputs";
+import { Button as UiButton } from "../ui/primitives/button";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {UiStack} from "../ui/UiSheet";
-import Link from "next/link";
+import { UiStack } from "../ui/UiSheet";
+import { UiLinkButton } from "../ui/UiButton";
+import { UiTabs } from "../ui/UiTabs";
+import { UiList } from "../ui/UiList";
 import type { SignalTopicsManagementProductV1 } from "@/lib/data-os/signal-topics-management";
-import { ArrowClockwise, Archive, Check, FloppyDisk, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
+import { ArrowClockwise, MagnifyingGlass, Archive, Check, FloppyDisk, Plus, X } from "@phosphor-icons/react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { AdminStatus } from "@/components/admin/AdminWorkspacePrimitives";
 import { TopicCandidateEvidence } from "@/components/brands/TopicCandidateEvidence";
 import { useWorkspaceTopicComputation } from "./useWorkspaceTopicComputation";
 import { WorkspaceAnalysisControls } from "./WorkspaceAnalysisControls";
@@ -25,9 +32,13 @@ import { StudyLabelingControls } from "./StudyLabelingControls";
 import { WorkspaceTopicConsolidationControls } from "./WorkspaceTopicConsolidationCard";
 import { WorkspaceTopicConsolidationActivationControls } from "./WorkspaceTopicConsolidationActivationCard";
 import type { WorkspaceTopicComputationStatus } from "@/lib/data-os/signal-workspace-topic-computation-ui";
-import { SIGNAL_TOPIC_EDITOR_SCOPES_V1, emptyTopicEditorV1 as emptyEditor,
-  topicEditorFromDefinitionV1 as editorFromTopic, topicEditorPayloadV1 as editorPayload,
-  topicDefinitionEditorPayloadV1 as topicPayload, type SignalTopicEditorV1 as Editor
+import {
+  SIGNAL_TOPIC_EDITOR_SCOPES_V1,
+  emptyTopicEditorV1 as emptyEditor,
+  topicEditorFromDefinitionV1 as editorFromTopic,
+  topicEditorPayloadV1 as editorPayload,
+  topicDefinitionEditorPayloadV1 as topicPayload,
+  type SignalTopicEditorV1 as Editor,
 } from "@/lib/data-os/signal-topic-editor-ui";
 
 type Management = SignalTopicsManagementProductV1;
@@ -135,10 +146,10 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
       : computation.data?.latest_ready ? computation.data.is_current ? "computation.available" : "computation.outdated"
         : "states.draft"
     : `states.${topic.status}`);
-  const topicStatusTone = (topic: Topic) => privateProcessingStatus(topic) ? "not_available" as const
+  const topicStatusTone = (topic: Topic) => privateProcessingStatus(topic) ? "neutral" as const
     : topic.origin === "workspace_discovery" && topic.lifecycle !== "archived"
-    ? "not_available" as const : processingVisible && workspaceSearch && topic.lifecycle !== "archived"
-    ? computation.data?.latest_ready || computation.data?.active_run ? "warning" as const : "not_available" as const
+    ? "neutral" as const : processingVisible && workspaceSearch && topic.lifecycle !== "archived"
+    ? computation.data?.latest_ready || computation.data?.active_run ? "warning" as const : "neutral" as const
     : statusTone(topic.status);
 
   const [associationReceipt, setAssociationReceipt] = useState<string | null>(null);
@@ -328,21 +339,49 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
     finally { setBusy(null); }
   }
 
-  function topicListButton(topic: Topic) {
-    return <button className={selectedKey === topic.term_key ? "is-active" : ""}
-      key={topic.term_key} disabled={busy !== null} onClick={() => { if (topic.term_key !== selectedKey && canLeaveEditor()) editTopic(topic); }} type="button">
-      <span><strong>{topic.label}</strong><small>{topic.definition}</small>
-        <time dateTime={topic.updated_at}>{t("list.updated", {
-          date: new Date(topic.updated_at).toLocaleDateString(locale, { timeZone: data.workspace.timezone ?? "UTC" })
-        })}</time></span>
-      <span><AdminStatus state={topicStatusTone(topic)}>{topicStatusLabel(topic)}</AdminStatus>
-        {!processingVisible || workspaceSearch || topic.origin === "workspace_discovery" ? null : topic.status === "searching" || topic.status === "updating" ? <small>…</small>
-          : topic.status === "draft" ? <small>{t("list.notSearched")}</small>
-            : workspaceSearch ? null : <small>{t("list.mentions", { count: topic.counts.relevant })}</small>}</span>
-    </button>;
+  function topicList(items: Topic[]) {
+    return (
+      <UiList
+        label={t("list.title")}
+        items={items.map((topic) => ({
+          id: topic.term_key,
+          title: topic.label,
+          description: topic.definition,
+          disabled: busy !== null,
+          expanded: selectedKey === topic.term_key,
+          onToggle: () => {
+            if (topic.term_key !== selectedKey && canLeaveEditor()) editTopic(topic);
+          },
+          tag: (
+            <>
+              <UiTag tone={topicStatusTone(topic)}>{topicStatusLabel(topic)}</UiTag>
+              <time dateTime={topic.updated_at}>
+                {t("list.updated", {
+                  date: new Date(topic.updated_at).toLocaleDateString(locale, {
+                    timeZone: data.workspace.timezone ?? "UTC",
+                  }),
+                })}
+              </time>
+              {!processingVisible ||
+              workspaceSearch ||
+              topic.origin === "workspace_discovery" ? null : topic.status === "searching" ||
+                topic.status === "updating" ? (
+                <span>…</span>
+              ) : (
+                <span>
+                  {topic.status === "draft"
+                    ? t("list.notSearched")
+                    : t("list.mentions", { count: topic.counts.relevant })}
+                </span>
+              )}
+            </>
+          ),
+        }))}
+      />
+    );
   }
 
-  if (!data.capabilities.can_view) return <p className="team-msg team-msg--error" role="alert">{t("requestErrors.forbidden")}</p>;
+  if (!data.capabilities.can_view) return <UiNotice tone="error">{t("requestErrors.forbidden")}</UiNotice>;
   if (massLabelingEnabled && processingVisible) return <UiStack>
     <LabelingStudySettings workspaceId={workspaceId} onAccessDenied={clearAccess}
       onReadyChange={setLabelingSettingsReady} onSaved={() => setLabelingRefresh(value => value + 1)} />
@@ -356,282 +395,986 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
     <ListeningCycle workspaceId={workspaceId} onAccessDenied={clearAccess} />
     <Studies brandId={brandId} workspaceId={workspaceId} timezone={data.workspace.timezone ?? "UTC"} onAccessDenied={clearAccess} />
   </UiStack>;
-  return <div className="topics-manager">
-    {processingVisible && mfpEnabled ? <MfpFacetWorkspace workspaceId={workspaceId} dataHref={dataHref} signalHref={signalHref}
-      onAccessDenied={clearAccess} onFacetsChanged={setFacetsReceipt}/> : null}
-    {processingVisible && data.readiness.state !== "ready" && (legacySearch || data.readiness.state === "awaiting_import")
-      ? <section className="topics-manager__preparation">
-      <div><strong>{t(`readiness.${data.readiness.state}.title`)}</strong><p>{t(`readiness.${data.readiness.state}.body`)}</p></div>
-      {data.readiness.next_action === "prepare_mentions"
-        ? <Link className="admin-button" href={`${dataHref}#corpus-readiness`} prefetch={false}>{t("actions.viewReceived")}</Link>
-        : data.readiness.next_action === "import_mentions"
-          ? <Link className="admin-button" href={dataHref} prefetch={false}>{t("actions.import")}</Link> : null}
-    </section> : null}
-    {!canEdit ? <p role="status" className="topics-manager__cost-notice">{t("permissions.readOnly")}</p> : null}
-    {data.topics.some((item) => item.origin === "manual" && item.lifecycle !== "archived")
-      ? <a className="topics-manager__jump" href="#defined-interests">{t("consolidation.definedCatalogJump")}</a> : null}
-    {mfpEnabled ? <MfpDiscoveryAdoption workspaceId={workspaceId} canAdopt={data.capabilities.can_adopt}
-      sources={data.topics.map(topic=>topic.source)} onAdopted={refresh} onAccessDenied={clearAccess}/> : null}
-    {processingVisible ? <WorkspaceTopicConsolidationControls disabled={editorDirty || busy !== null} workspaceId={workspaceId} actorId={actorId}
-      mentionsHref={`/signal/${encodeURIComponent(data.workspace.slug)}/mentions`} onCatalogAvailable={refreshAvailableCatalog}
-      onGroupCount={setConsolidationGroupCount} /> : null}
-    <WorkspaceTopicConsolidationActivationControls disabled={editorDirty || busy !== null}
-      signalHref={signalHref} workspaceId={workspaceId} onServingChange={setConsolidatedServing} />
-    {consolidatedServing ? <p className="topics-manager__previous-catalog-notice" role="status">
-      {t("consolidation.previousCatalogNotice")}</p> : null}
-    <section className="admin-section topics-manager__toolbar">
-      <div className="topics-manager__tabs" role="tablist" aria-label={t("tabs.label")}>
-        {(["topics", "discovered", "archived"] as const).map((item) => <button
-          aria-selected={tab === item} className={tab === item ? "is-active" : ""} key={item}
-          onKeyDown={(event) => {
-            const tabs = ["topics", "discovered", "archived"] as const;
-            const index = tabs.indexOf(item);
-            const next = event.key === "ArrowRight" ? (index + 1) % tabs.length
-              : event.key === "ArrowLeft" ? (index + tabs.length - 1) % tabs.length
-                : event.key === "Home" ? 0 : event.key === "End" ? tabs.length - 1 : null;
-            if (next !== null) { event.preventDefault(); setTab(tabs[next]!);
-              (event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>("[role=tab]")[next])?.focus(); }
-          }}
-          onClick={() => setTab(item)} role="tab" tabIndex={tab === item ? 0 : -1} type="button">{t(`tabs.${item}`)}</button>)}
+  return (
+    <UiStack>
+      {processingVisible && mfpEnabled ? (
+        <MfpFacetWorkspace
+          workspaceId={workspaceId}
+          dataHref={dataHref}
+          signalHref={signalHref}
+          onAccessDenied={clearAccess}
+          onFacetsChanged={setFacetsReceipt}
+        />
+      ) : null}
+      {processingVisible &&
+      data.readiness.state !== "ready" &&
+      (legacySearch || data.readiness.state === "awaiting_import") ? (
+        <UiSheet>
+          <UiSection>
+            <UiStack>
+              <div>
+                <strong>{t(`readiness.${data.readiness.state}.title`)}</strong>
+                <p>{t(`readiness.${data.readiness.state}.body`)}</p>
+              </div>
+              {data.readiness.next_action === "prepare_mentions" ? (
+                <UiLinkButton href={`${dataHref}#corpus-readiness`}>{t("actions.viewReceived")}</UiLinkButton>
+              ) : data.readiness.next_action === "import_mentions" ? (
+                <UiLinkButton href={dataHref}>{t("actions.import")}</UiLinkButton>
+              ) : null}
+            </UiStack>
+          </UiSection>
+        </UiSheet>
+      ) : null}
+      {!canEdit ? <p role="status">{t("permissions.readOnly")}</p> : null}
+      {data.topics.some((item) => item.origin === "manual" && item.lifecycle !== "archived") ? (
+        <UiLinkButton href="#defined-interests">{t("consolidation.definedCatalogJump")}</UiLinkButton>
+      ) : null}
+      {mfpEnabled ? (
+        <MfpDiscoveryAdoption
+          workspaceId={workspaceId}
+          canAdopt={data.capabilities.can_adopt}
+          sources={data.topics.map((topic) => topic.source)}
+          onAdopted={refresh}
+          onAccessDenied={clearAccess}
+        />
+      ) : null}
+      {consolidatedServing ? <p role="status">{t("consolidation.previousCatalogNotice")}</p> : null}
+      <UiSheet>
+        <UiSection>
+          <UiStack>
+            <UiTabs
+              label={t("tabs.label")}
+              value={tab}
+              onChange={setTab}
+              items={(["topics", "discovered", "archived"] as const).map((id) => ({
+                id,
+                label: t(`tabs.${id}`),
+                panelId: "topic-panel",
+              }))}
+            />
+            <UiLabeledInput
+              label={t("search")}
+              onChange={(event) => {
+                setQuery(event);
+                setDiscoveryLimit(20);
+              }}
+              placeholder={t("search")}
+              value={query}
+            />
+            <UiButton
+              variant="primary"
+              disabled={!canEdit || busy !== null}
+              onClick={() => {
+                if (!canLeaveEditor()) return;
+                setCreating(true);
+                setSelectedKey(null);
+                setEditor(emptyEditor());
+                setTab("topics");
+              }}
+              type="button"
+            >
+              <Plus aria-hidden size={15} />
+              {t("actions.create")}
+            </UiButton>
+          </UiStack>
+        </UiSection>
+      </UiSheet>
+      {processingVisible ? (
+        <WorkspaceAnalysisControls
+          brandId={brandId}
+          workspaceId={workspaceId}
+          facetsReceipt={scopedFacetsReceipt}
+          catalogVersion={`${data.profile?.id ?? "empty"}:${data.profile?.version ?? 0}`}
+          suppressLegacyActions={consolidationGroupCount === null || consolidationGroupCount > 0}
+          disabled={editorDirty || busy !== null}
+          onCatalogAvailable={refreshAvailableCatalog}
+          onAssociationsAvailable={setAssociationReceipt}
+          signalHref={signalHref}
+        />
+      ) : null}
+      {processingVisible && running ? (
+        <div role="status">
+          <UiStack>
+            <span>
+              {data.execution?.intent === "publish" ? t("progress.publishing") : t("progress.searching")}
+            </span>
+            <progress max="100" value={data.execution?.progress ?? 0} />
+            <strong>{data.execution?.progress ?? 0}%</strong>
+          </UiStack>
+        </div>
+      ) : null}
+      {processingVisible && legacySearch && data.execution?.status === "failed" ? (
+        <div role="alert">
+          <UiStack>
+            <strong>{t("errors.execution")}</strong>
+            <span>{executionErrorMessage(t, data.execution.error_code)}</span>
+          </UiStack>
+        </div>
+      ) : null}
+      {feedback ? <p role="status">{feedback.text}</p> : null}
+      <div role="tabpanel" aria-label={t(`tabs.${tab}`)} id="topic-panel">
+        {tab === "discovered" ? (
+          <UiSheet>
+            <UiSection>
+              <UiStack>
+                <header>
+                  <div>
+                    <UiSection title={t("discovered.title")} />
+                    <p>{t("discovered.body")}</p>
+                  </div>
+                  <span>{workspaceDiscoveries.length + visibleCandidates.length}</span>
+                </header>
+                {workspaceDiscoveries.length ? (
+                  <>
+                    <UiStack>
+                      {workspaceDiscoveries.slice(0, discoveryLimit).map((topic) => (
+                        <article key={topic.term_key}>
+                          <div>
+                            <span>
+                              {t("origin.workspace_discovery")}· {t(`scopes.${topic.scope}`)}
+                            </span>
+                            <UiSection title={topic.label} />
+                            <p>{topic.definition}</p>
+                            <UiTag tone={topicStatusTone(topic)}> {topicStatusLabel(topic)}</UiTag>
+                          </div>
+                          <UiButton
+                            variant="secondary"
+                            disabled={busy !== null}
+                            onClick={() => {
+                              if (!canLeaveEditor()) return;
+                              editTopic(topic);
+                              setTab(topic.lifecycle === "archived" ? "archived" : "topics");
+                            }}
+                            type="button"
+                          >
+                            {t("discovered.editTopic")}
+                          </UiButton>
+                        </article>
+                      ))}
+                    </UiStack>
+                    {workspaceDiscoveries.length > discoveryLimit ? (
+                      <UiButton
+                        variant="secondary"
+                        onClick={() => setDiscoveryLimit((limit) => limit + 20)}
+                        type="button"
+                      >
+                        {t("discovered.moreTopics")}
+                      </UiButton>
+                    ) : null}
+                  </>
+                ) : null}
+                {visibleCandidates.length ? (
+                  <UiStack>
+                    {visibleCandidates.map((candidate) => (
+                      <article key={candidate.candidate_key}>
+                        <div>
+                          <span>
+                            {t(`origin.${candidate.origin}`)}·{" "}
+                            {t("discovered.evidence", { count: candidate.evidence_count })}
+                          </span>
+                          <UiSection title={candidate.title} />
+                          <p>{candidate.description}</p>
+                          {candidate.evidence_source === "v2" && data.discovered.run_key ? (
+                            <UiDisclosure title={t("discovered.openEvidence")}>
+                              <TopicCandidateEvidence
+                                endpoint={`/api/data-os/signal/${workspaceId}/topic-evaluation/full-evidence/candidates`}
+                                runKey={data.discovered.run_key}
+                                candidateKey={candidate.candidate_key}
+                                collection="candidate"
+                                t={tEvidence}
+                              />
+                            </UiDisclosure>
+                          ) : (
+                            <CandidateRules candidate={candidate} t={t} />
+                          )}
+                        </div>
+                        {candidate.scope ? (
+                          <p>
+                            {t("fields.scope")}: {t(`scopes.${candidate.scope}`)}
+                          </p>
+                        ) : (
+                          <UiSelectField
+                            label={t("discovered.chooseScope")}
+                            disabled={
+                              !data.capabilities.can_adopt || candidate.used_as_topic || busy !== null
+                            }
+                            onChange={(event) =>
+                              setCandidateScopes({
+                                ...candidateScopes,
+                                [candidate.candidate_key]: event as Topic["scope"],
+                              })
+                            }
+                            value={candidateScopes[candidate.candidate_key] ?? ""}
+                            options={[
+                              { value: "", label: t("discovered.scopePlaceholder") },
+                              ...SIGNAL_TOPIC_EDITOR_SCOPES_V1.map((scope) => ({
+                                value: scope,
+                                label: t(`scopes.${scope}`),
+                              })),
+                            ]}
+                          />
+                        )}
+                        <UiButton
+                          variant="secondary"
+                          disabled={
+                            !data.capabilities.can_adopt ||
+                            candidate.used_as_topic ||
+                            busy !== null ||
+                            (!candidate.scope && !candidateScopes[candidate.candidate_key])
+                          }
+                          onClick={() => void adoptCandidate(candidate)}
+                          type="button"
+                        >
+                          {candidate.used_as_topic ? (
+                            <Check aria-hidden size={15} />
+                          ) : (
+                            <Plus aria-hidden size={15} />
+                          )}
+                          {candidate.used_as_topic ? t("discovered.used") : t("discovered.use")}
+                        </UiButton>
+                      </article>
+                    ))}
+                  </UiStack>
+                ) : null}
+                {!workspaceDiscoveries.length && !visibleCandidates.length ? (
+                  <UiStack>
+                    <strong>{t("discovered.empty")}</strong>
+                    <p>{t("discovered.emptyBody")}</p>
+                  </UiStack>
+                ) : null}
+              </UiStack>
+            </UiSection>
+          </UiSheet>
+        ) : (
+          <UiStack>
+            <UiSheet as="aside" id="defined-interests">
+              <UiSection>
+                <UiStack>
+                  <header>
+                    <div>
+                      <UiSection
+                        title={
+                          tab === "archived"
+                            ? t("archived.title")
+                            : foldPreviousCatalog
+                              ? t("consolidation.definedCatalogTitle")
+                              : consolidatedServing
+                                ? t("consolidation.previousCatalogTitle")
+                                : t("list.title")
+                        }
+                      />
+                      <p>
+                        {foldPreviousCatalog
+                          ? t("consolidation.definedCatalogBody")
+                          : consolidatedServing && tab !== "archived"
+                            ? t("consolidation.previousCatalogBody")
+                            : t("list.body")}
+                      </p>
+                    </div>
+                    <span>{foldPreviousCatalog ? definedTopics.length : visibleTopics.length}</span>
+                  </header>
+                  {visibleTopics.length ? (
+                    foldPreviousCatalog ? (
+                      <>
+                        {topicList(definedTopics)}
+                        {previousTopics.length ? (
+                          <UiDisclosure
+                            title={t("consolidation.previousCatalogToggle", { count: previousTopics.length })}
+                          >
+                            {topicList(previousTopics)}
+                          </UiDisclosure>
+                        ) : null}
+                      </>
+                    ) : (
+                      topicList(visibleTopics)
+                    )
+                  ) : (
+                    <UiStack>
+                      <strong>{t(tab === "archived" ? "archived.empty" : "list.empty")}</strong>
+                    </UiStack>
+                  )}
+                </UiStack>
+              </UiSection>
+            </UiSheet>
+            <UiSheet>
+              <UiSection>
+                <UiStack>
+                  {creating || selected ? (
+                    <>
+                      <header>
+                        <div>
+                          <span>
+                            {creating ? t("editor.newEyebrow") : t(`origin.${selected?.origin ?? "manual"}`)}
+                          </span>
+                          <UiSection title={creating ? t("editor.newTitle") : selected?.label} />
+                          {!creating && selected?.source ? (
+                            <p>
+                              {selected.origin === "workspace_discovery"
+                                ? t("editor.workspaceSource")
+                                : t("editor.source", { candidate: selected.source.candidate_key })}
+                            </p>
+                          ) : null}
+                        </div>
+                        {!creating && selected ? (
+                          <UiTag tone={topicStatusTone(selected)}> {topicStatusLabel(selected)}</UiTag>
+                        ) : null}
+                      </header>
+                      <UiFieldset title={t("tabs.topics")} disabled={!canEdit || busy !== null}>
+                        <UiLabeledInput
+                          label={t("fields.name")}
+                          maxLength={160}
+                          onChange={(event) => setEditor({ ...editor, label: event })}
+                          value={editor.label}
+                        />
+                        <UiLabeledInput
+                          label={t(selectedIsDiscovery ? "editor.discoveredDefinition" : "fields.definition")}
+                          maxLength={1500}
+                          onChange={(event) => setEditor({ ...editor, definition: event })}
+                          rows={4}
+                          value={editor.definition}
+                        />
+                        <UiSelectField
+                          disabled={!canEdit || busy !== null}
+                          label={t(selectedIsDiscovery ? "editor.discoveredScope" : "fields.scope")}
+                          onChange={(event) => setEditor({ ...editor, scope: event as Topic["scope"] })}
+                          value={editor.scope}
+                          options={[
+                            ...SIGNAL_TOPIC_EDITOR_SCOPES_V1.map((scope) => ({
+                              value: scope,
+                              label: t(`scopes.${scope}`),
+                            })),
+                          ]}
+                        />
+                        <UiDisclosure open={mfpEnabled || undefined} title={t("advanced.title")}>
+                          <UiStack>
+                            <Toggle
+                              disabled={!canEdit || busy !== null}
+                              checked={editor.discovery_guidance}
+                              onChange={(event) => setEditor({ ...editor, discovery_guidance: event })}
+                              label={
+                                <UiStack gap={2}>
+                                  <span>{t("fields.discoveryGuidance")}</span>
+                                  <span>{t("fields.discoveryGuidanceHelp")}</span>
+                                </UiStack>
+                              }
+                            />
+                            <LineField
+                              label={t("fields.inclusion")}
+                              onChange={(value) => setEditor({ ...editor, inclusion: value })}
+                              value={editor.inclusion}
+                            />
+                            <LineField
+                              label={t("fields.exclusion")}
+                              onChange={(value) => setEditor({ ...editor, exclusion: value })}
+                              value={editor.exclusion}
+                            />
+                            <LineField
+                              label={t("fields.positive")}
+                              onChange={(value) => setEditor({ ...editor, positive_examples: value })}
+                              value={editor.positive_examples}
+                            />
+                            <LineField
+                              label={t("fields.negative")}
+                              onChange={(value) => setEditor({ ...editor, negative_examples: value })}
+                              value={editor.negative_examples}
+                            />
+                          </UiStack>
+                        </UiDisclosure>
+                      </UiFieldset>
+                      {editorDirty ? <p role="status">{t("unsaved.notice")}</p> : null}
+                      <UiChipRow>
+                        {creating ? (
+                          <>
+                            <UiButton
+                              variant="primary"
+                              disabled={
+                                !canEdit || !editor.label.trim() || !editor.definition.trim() || busy !== null
+                              }
+                              onClick={() => void createTopic()}
+                              type="button"
+                            >
+                              <Plus aria-hidden size={15} />
+                              {t("actions.saveDraft")}
+                            </UiButton>
+                            <UiButton
+                              variant="secondary"
+                              disabled={busy !== null}
+                              onClick={() => {
+                                if (canLeaveEditor()) setCreating(false);
+                              }}
+                              type="button"
+                            >
+                              <X aria-hidden size={15} />
+                              {t("actions.cancel")}
+                            </UiButton>
+                          </>
+                        ) : selected ? (
+                          <>
+                            <UiButton
+                              variant="secondary"
+                              disabled={
+                                !canEdit ||
+                                busy !== null ||
+                                !editorDirty ||
+                                !editor.label.trim() ||
+                                !editor.definition.trim()
+                              }
+                              onClick={() => void saveTopic()}
+                              type="button"
+                            >
+                              <FloppyDisk aria-hidden size={15} />
+                              {t("actions.save")}
+                            </UiButton>
+                            {selected.lifecycle === "archived" ? (
+                              <>
+                                {processingVisible &&
+                                !selectedIsDiscovery &&
+                                legacySearch &&
+                                selected.status === "failed" ? (
+                                  <UiButton
+                                    variant="primary"
+                                    disabled={!canEdit || busy !== null || Boolean(running) || editorDirty}
+                                    onClick={() => {
+                                      if (canExecute) void command("retry");
+                                    }}
+                                    type="button"
+                                  >
+                                    <ArrowClockwise aria-hidden size={15} />
+                                    {t("actions.retry")}
+                                  </UiButton>
+                                ) : null}
+                                <UiButton
+                                  variant="secondary"
+                                  disabled={!canEdit || busy !== null || Boolean(running) || editorDirty}
+                                  onClick={() => void command("restore")}
+                                  type="button"
+                                >
+                                  <ArrowClockwise aria-hidden size={15} />
+                                  {t("actions.restore")}
+                                </UiButton>
+                              </>
+                            ) : (
+                              <>
+                                {processingVisible && !selectedIsDiscovery && workspaceSearch ? (
+                                  <UiButton
+                                    variant="primary"
+                                    disabled={
+                                      !computation.canStart ||
+                                      computation.submitting ||
+                                      busy !== null ||
+                                      editorDirty
+                                    }
+                                    onClick={() => void computation.start()}
+                                    type="button"
+                                  >
+                                    <MagnifyingGlass aria-hidden size={15} />
+                                    {t(
+                                      computation.pending && !computation.data?.active_run
+                                        ? "computation.recover"
+                                        : "actions.search",
+                                    )}
+                                  </UiButton>
+                                ) : !mfpEnabled &&
+                                  processingVisible &&
+                                  !selectedIsDiscovery &&
+                                  selected.status !== "updating" &&
+                                  (selected.status !== "in_signal" || !data.search_is_current) ? (
+                                  <UiButton
+                                    variant="primary"
+                                    disabled={!canSearch || busy !== null || Boolean(running) || editorDirty}
+                                    onClick={() =>
+                                      void command(data.execution?.status === "failed" ? "retry" : "search")
+                                    }
+                                    type="button"
+                                  >
+                                    <MagnifyingGlass aria-hidden size={15} />
+                                    {data.execution?.status === "failed"
+                                      ? t("actions.retry")
+                                      : t("actions.search")}
+                                  </UiButton>
+                                ) : null}
+                                {processingVisible &&
+                                legacySearch &&
+                                selected.origin !== "workspace_discovery" &&
+                                selected.status === "ready" &&
+                                data.search_is_current ? (
+                                  <UiButton
+                                    variant="secondary"
+                                    disabled={
+                                      !canExecute ||
+                                      busy !== null ||
+                                      Boolean(running) ||
+                                      !data.search_execution_id ||
+                                      editorDirty ||
+                                      hasUnsupportedSignalScope
+                                    }
+                                    onClick={() => void command("follow")}
+                                    type="button"
+                                  >
+                                    <Check aria-hidden size={15} />
+                                    {t("actions.follow")}
+                                  </UiButton>
+                                ) : null}
+                                <UiButton
+                                  variant="danger"
+                                  disabled={!canEdit || busy !== null || editorDirty}
+                                  onClick={() => void command("archive")}
+                                  type="button"
+                                >
+                                  <Archive aria-hidden size={15} />
+                                  {t("actions.archive")}
+                                </UiButton>
+                              </>
+                            )}
+                          </>
+                        ) : null}
+                        {!mfpEnabled && processingVisible && !creating && !selectedIsDiscovery ? (
+                          <UiButton
+                            variant="secondary"
+                            disabled={computation.reading || computation.submitting}
+                            onClick={() => void computation.read()}
+                            type="button"
+                          >
+                            <ArrowClockwise aria-hidden size={15} />
+                            {t("computation.refresh")}
+                          </UiButton>
+                        ) : null}
+                      </UiChipRow>
+                      {processingVisible && mfpEnabled && (creating || selected?.lifecycle !== "archived") ? (
+                        <MfpMembershipControls
+                          key={selectedKey ?? "new-concept"}
+                          workspaceId={workspaceId}
+                          concept={{
+                            ...editorPayload(editor),
+                            concept_key: selected?.term_key ?? "preview-definition",
+                            definition_digest: selected?.definition_digest ?? `sha256:${"0".repeat(64)}`,
+                          }}
+                          dirty={Boolean(creating || editorDirty)}
+                          canEdit={canEdit}
+                          mentionHref=""
+                          signalHref={signalHref}
+                          onAccessDenied={clearAccess}
+                          facetsReceipt={scopedFacetsReceipt}
+                        />
+                      ) : null}
+                      {!mfpEnabled && requiresRecompute ? (
+                        <div role="status">
+                          <UiStack>
+                            <strong>{t("editor.pendingTitle")}</strong>
+                            <p>{t("editor.pendingBody")}</p>
+                            {signalHref ? (
+                              <UiLinkButton href={signalHref}>{t("signalSelection.openSignal")}</UiLinkButton>
+                            ) : null}
+                          </UiStack>
+                        </div>
+                      ) : null}
+                      {!mfpEnabled &&
+                      consolidatedServing === false &&
+                      !creating &&
+                      selected &&
+                      selected.origin !== "manual" &&
+                      (selected.origin === "workspace_discovery" || Boolean(navigation)) &&
+                      selected.lifecycle !== "archived" ? (
+                        <TopicSignalControls
+                          workspaceId={workspaceId}
+                          termKey={selected.term_key}
+                          definitionRevision={selected.definition_revision}
+                          definitionDigest={selected.definition_digest}
+                          dirty={editorDirty}
+                          disabled={busy !== null}
+                          refreshKey={associationReceipt}
+                          signalHref={signalHref}
+                          onAccessDenied={clearAccess}
+                        />
+                      ) : null}
+                      {!mfpEnabled &&
+                      !creating &&
+                      selected?.origin === "manual" &&
+                      selected.lifecycle !== "archived" ? (
+                        <DefinedInterestDecisionControls
+                          actorId={actorId}
+                          workspaceId={workspaceId}
+                          termKey={selected.term_key}
+                          dirty={editorDirty}
+                          disabled={busy !== null || !canExecute}
+                          onAccessDenied={clearAccess}
+                        />
+                      ) : null}
+                      {!mfpEnabled &&
+                      !creating &&
+                      selected?.origin === "manual" &&
+                      selected.lifecycle !== "archived" ? (
+                        <DefinedInterestSignalControls
+                          actorId={actorId}
+                          workspaceId={workspaceId}
+                          termKey={selected.term_key}
+                          definitionDigest={selected.definition_digest}
+                          dirty={editorDirty}
+                          disabled={busy !== null}
+                          signalHref={signalHref}
+                          onAccessDenied={clearAccess}
+                          legacyControl={
+                            consolidatedServing === false && Boolean(navigation) ? (
+                              <TopicSignalControls
+                                workspaceId={workspaceId}
+                                termKey={selected.term_key}
+                                definitionRevision={selected.definition_revision}
+                                definitionDigest={selected.definition_digest}
+                                dirty={editorDirty}
+                                disabled={busy !== null}
+                                refreshKey={associationReceipt}
+                                signalHref={signalHref}
+                                onAccessDenied={clearAccess}
+                              />
+                            ) : null
+                          }
+                        />
+                      ) : null}
+                      {!mfpEnabled &&
+                      processingVisible &&
+                      !creating &&
+                      !selectedIsDiscovery &&
+                      computation.error ? (
+                        <UiNotice tone="error">
+                          {t(`computation.errors.${computationErrorKey(computation.error)}`)}
+                        </UiNotice>
+                      ) : null}
+                      {processingVisible &&
+                      !creating &&
+                      !selectedIsDiscovery &&
+                      workspaceSearch &&
+                      computation.data ? (
+                        <>
+                          {computation.data.preflight.state !== "ready" ? (
+                            <p role="status">
+                              {t(`computation.preflight.${computation.data.preflight.state}`, {
+                                count: computation.data.preflight.missing_prototypes ?? 0,
+                              })}
+                              {["missing_embeddings", "needs_preparation", "awaiting_import"].includes(
+                                computation.data.preflight.state,
+                              ) ? (
+                                <>
+                                  {" "}
+                                  <UiLinkButton href={`${dataHref}#corpus-readiness`}>
+                                    {t("actions.viewReceived")}
+                                  </UiLinkButton>
+                                </>
+                              ) : null}
+                            </p>
+                          ) : (
+                            <p>{t("computation.readyBody")}</p>
+                          )}
+                          {computation.data.active_run ? (
+                            <div role="status">
+                              <UiStack>
+                                <span>
+                                  {t("computation.progress", {
+                                    done: computation.data.active_run.processed_roots,
+                                    total: computation.data.active_run.denominator,
+                                  })}
+                                </span>
+                                <progress max="100" value={computation.data.active_run.progress} />
+                                <strong>{computation.data.active_run.progress}%</strong>
+                              </UiStack>
+                            </div>
+                          ) : null}
+                          {computation.data.latest_run?.status === "failed" ? (
+                            <UiNotice tone="error">
+                              {t(
+                                `computation.errors.${computationErrorKey(computation.data.latest_run.error_code ?? "failed")}`,
+                              )}
+                            </UiNotice>
+                          ) : null}
+                        </>
+                      ) : null}
+                      {processingVisible &&
+                      legacySearch &&
+                      !creating &&
+                      !selectedIsDiscovery &&
+                      selected &&
+                      selected.status === "ready" &&
+                      hasUnsupportedSignalScope ? (
+                        <p>{t("scopeNotice")}</p>
+                      ) : null}
+                      {processingVisible &&
+                      legacySearch &&
+                      !creating &&
+                      !selectedIsDiscovery &&
+                      selected &&
+                      selected.lifecycle !== "archived" &&
+                      selected.status !== "updating" &&
+                      (selected.status !== "in_signal" || !data.search_is_current) &&
+                      data.embedding_preflight.requires_paid_call ? (
+                        <p>
+                          {t("cost.notice", {
+                            amount: formatMicroUsd(data.embedding_preflight.estimated_micro_usd, locale),
+                            count: data.embedding_preflight.missing_inputs,
+                          })}
+                        </p>
+                      ) : null}
+                      {processingVisible &&
+                      !creating &&
+                      !selectedIsDiscovery &&
+                      selected &&
+                      workspaceSearch &&
+                      computation.data?.latest_ready ? (
+                        <UiSheet>
+                          <UiSection>
+                            <UiStack>
+                              <header>
+                                <div>
+                                  <span>{t("computation.resultsEyebrow")}</span>
+                                  <UiSection title={t("computation.resultsTitle")} />
+                                  <p>{t("computation.resultsBody")}</p>
+                                  <p>
+                                    {t("computation.coverage", {
+                                      roots: computation.data.latest_ready.denominator,
+                                      chunks: computation.data.latest_ready.processed_chunks,
+                                      pairs: computation.data.latest_ready.evaluated_topic_pairs,
+                                      retained: computation.data.latest_ready.retained_candidate_pairs,
+                                      omitted: computation.data.latest_ready.omitted_candidate_pairs,
+                                    })}
+                                  </p>
+                                  {!computation.data.is_current || computation.data.active_run ? (
+                                    <p role="status">{t("computation.previous")}</p>
+                                  ) : null}
+                                  {computation.error === "load" ? (
+                                    <p role="status">{t("computation.freshnessUnknown")}</p>
+                                  ) : null}
+                                </div>
+                              </header>
+                              <UiStack>
+                                {computation.results?.items.map((item) => (
+                                  <article key={item.root_id}>
+                                    <div>
+                                      <UiStack>
+                                        <span>{t("computation.candidate")}</span>
+                                        <span>
+                                          {t("computation.ranking", {
+                                            score: formatScore(item.ranking_score, locale),
+                                          })}
+                                        </span>
+                                        <span>
+                                          {t("computation.similarity", {
+                                            score: formatScore(item.semantic_score, locale),
+                                          })}
+                                        </span>
+                                      </UiStack>
+                                      <p>{item.text_excerpt}</p>
+                                      <span>
+                                        {t(
+                                          item.scope_status === "unknown"
+                                            ? "computation.scopeUnknown"
+                                            : "computation.scopeAuthorized",
+                                        )}
+                                      </span>
+                                      <p>
+                                        <span>
+                                          {t("computation.chunkEvidence", {
+                                            index: item.evidence.best_chunk.chunk_index + 1,
+                                            total: item.evidence.evaluated_chunk_count,
+                                          })}
+                                        </span>
+                                      </p>
+                                    </div>
+                                    <span />
+                                  </article>
+                                ))}
+                                {computation.resultsStatus === "loading" ? (
+                                  <p role="status">{t("results.loading")}</p>
+                                ) : null}
+                                {computation.resultsStatus === "error" ? (
+                                  <UiNotice tone="error">
+                                    {t(
+                                      computation.resultsErrorCode === "stale"
+                                        ? "computation.evidenceStale"
+                                        : "computation.resultsError",
+                                    )}
+                                  </UiNotice>
+                                ) : null}
+                                {computation.resultsStatus === "ready" &&
+                                !computation.results?.items.length ? (
+                                  <p>{t("computation.empty")}</p>
+                                ) : null}
+                              </UiStack>
+                              {computation.results?.next_cursor || computation.resultsStatus === "error" ? (
+                                <UiButton
+                                  variant="secondary"
+                                  disabled={computation.resultsStatus === "loading"}
+                                  onClick={() =>
+                                    void computation.readResults(computation.results?.next_cursor ?? null)
+                                  }
+                                  type="button"
+                                >
+                                  {t(
+                                    computation.resultsStatus === "error"
+                                      ? "computation.retryResults"
+                                      : "computation.more",
+                                  )}
+                                </UiButton>
+                              ) : null}
+                            </UiStack>
+                          </UiSection>
+                        </UiSheet>
+                      ) : processingVisible &&
+                        legacySearch &&
+                        !creating &&
+                        selected &&
+                        selected.origin !== "workspace_discovery" &&
+                        data.search_execution_id ? (
+                        <UiSheet>
+                          <UiSection>
+                            <UiStack>
+                              <header>
+                                <div>
+                                  <span>{t("results.eyebrow")}</span>
+                                  <UiSection title={t("results.title")} />
+                                  <p>{t("results.body")}</p>
+                                </div>
+                                <nav aria-label={t("results.filters")}>
+                                  {(["relevant", "doubt", "excluded"] as const).map((state) => (
+                                    <UiButton
+                                      aria-pressed={resultState === state}
+                                      variant="secondary"
+                                      key={state}
+                                      onClick={() => setResultState(state)}
+                                      type="button"
+                                    >
+                                      {t(`results.${state}`)}
+                                      <span>{selected.counts[state]}</span>
+                                    </UiButton>
+                                  ))}
+                                </nav>
+                              </header>
+                              <UiStack>
+                                {resultsStatus === "loading" ? (
+                                  <div role="status">
+                                    <UiStack>
+                                      <strong>{t("results.loading")}</strong>
+                                    </UiStack>
+                                  </div>
+                                ) : resultsStatus === "error" ? (
+                                  <div role="alert">
+                                    <UiStack>
+                                      <strong>{t("results.error")}</strong>
+                                    </UiStack>
+                                  </div>
+                                ) : results.length ? (
+                                  results.map((item) => (
+                                    <article key={`${item.term_key}:${item.canonical_root_id}`}>
+                                      <div>
+                                        <UiStack>
+                                          <span>{item.platform}</span>
+                                          <time>
+                                            {new Date(item.published_at).toLocaleDateString(locale)}
+                                          </time>
+                                          {item.semantic_score !== null ? (
+                                            <span>{Math.round(item.semantic_score * 100)}%</span>
+                                          ) : null}
+                                        </UiStack>
+                                        <p>{item.text}</p>
+                                        <span>{t(`methods.${item.method}`)}</span>
+                                      </div>
+                                      <div>
+                                        <UiButton
+                                          aria-pressed={item.correction === "belongs"}
+                                          variant={item.correction === "belongs" ? "primary" : "secondary"}
+                                          disabled={!canEdit || busy !== null}
+                                          onClick={() => void correct(item, "belongs")}
+                                          type="button"
+                                        >
+                                          <Check aria-hidden size={14} />
+                                          {t("results.belongs")}
+                                        </UiButton>
+                                        <UiButton
+                                          aria-pressed={item.correction === "excluded"}
+                                          variant={item.correction === "excluded" ? "primary" : "secondary"}
+                                          disabled={!canEdit || busy !== null}
+                                          onClick={() => void correct(item, "excluded")}
+                                          type="button"
+                                        >
+                                          <X aria-hidden size={14} />
+                                          {t("results.notBelongs")}
+                                        </UiButton>
+                                      </div>
+                                    </article>
+                                  ))
+                                ) : (
+                                  <UiStack>
+                                    <strong>{t("results.empty")}</strong>
+                                  </UiStack>
+                                )}
+                              </UiStack>
+                            </UiStack>
+                          </UiSection>
+                        </UiSheet>
+                      ) : processingVisible && !creating && !selectedIsDiscovery && selected ? (
+                        <UiStack>
+                          <MagnifyingGlass aria-hidden size={22} />
+                          <div>
+                            <strong>
+                              {t(
+                                workspaceSearch
+                                  ? "computation.startTitle"
+                                  : awaitingImport
+                                    ? "readiness.awaiting_import.title"
+                                    : "start.title",
+                              )}
+                            </strong>
+                            <p>
+                              {t(
+                                workspaceSearch
+                                  ? "computation.startBody"
+                                  : awaitingImport
+                                    ? "readiness.awaiting_import.body"
+                                    : "start.body",
+                              )}
+                            </p>
+                          </div>
+                        </UiStack>
+                      ) : null}
+                    </>
+                  ) : (
+                    <UiStack>
+                      <strong>{t("editor.select")}</strong>
+                    </UiStack>
+                  )}
+                </UiStack>
+              </UiSection>
+            </UiSheet>
+          </UiStack>
+        )}
       </div>
-      <label className="topics-manager__search"><MagnifyingGlass aria-hidden size={16} />
-        <span className="sr-only">{t("search")}</span>
-        <input onChange={(event) => { setQuery(event.target.value); setDiscoveryLimit(20); }} placeholder={t("search")} value={query} />
-      </label>
-      <button className="admin-button admin-button--primary" disabled={!canEdit || busy !== null} onClick={() => {
-        if (!canLeaveEditor()) return;
-        setCreating(true); setSelectedKey(null); setEditor(emptyEditor()); setTab("topics");
-      }} type="button"><Plus aria-hidden size={15} />{t("actions.create")}</button>
-    </section>
-
-    {processingVisible ? <WorkspaceAnalysisControls brandId={brandId} workspaceId={workspaceId}
-      facetsReceipt={scopedFacetsReceipt}
-      catalogVersion={`${data.profile?.id ?? "empty"}:${data.profile?.version ?? 0}`}
-      suppressLegacyActions={consolidationGroupCount === null || consolidationGroupCount > 0}
-      disabled={editorDirty || busy !== null} onCatalogAvailable={refreshAvailableCatalog}
-      onAssociationsAvailable={setAssociationReceipt} signalHref={signalHref} /> : null}
-
-    {processingVisible && running ? <div className="topics-manager__progress" role="status">
-      <span>{data.execution?.intent === "publish" ? t("progress.publishing") : t("progress.searching")}</span>
-      <progress max="100" value={data.execution?.progress ?? 0} />
-      <strong>{data.execution?.progress ?? 0}%</strong>
-    </div> : null}
-    {processingVisible && legacySearch && data.execution?.status === "failed" ? <div className="topics-manager__error" role="alert">
-      <strong>{t("errors.execution")}</strong><span>{executionErrorMessage(t, data.execution.error_code)}</span>
-    </div> : null}
-    {feedback ? <p className={`team-msg team-msg--${feedback.tone === "ok" ? "ok" : "error"}`} role="status">{feedback.text}</p> : null}
-
-    {tab === "discovered" ? <section className="admin-section topics-manager__discovered">
-      <header><div><h2>{t("discovered.title")}</h2><p>{t("discovered.body")}</p></div>
-        <span>{workspaceDiscoveries.length + visibleCandidates.length}</span></header>
-      {workspaceDiscoveries.length ? <>
-        <div className="topics-manager__candidate-grid">{workspaceDiscoveries.slice(0, discoveryLimit).map((topic) => <article key={topic.term_key}>
-          <div><small>{t("origin.workspace_discovery")} · {t(`scopes.${topic.scope}`)}</small>
-            <h3>{topic.label}</h3><p>{topic.definition}</p>
-            <AdminStatus state={topicStatusTone(topic)}>{topicStatusLabel(topic)}</AdminStatus></div>
-          <button className="admin-button" disabled={busy !== null} onClick={() => {
-            if (!canLeaveEditor()) return;
-            editTopic(topic); setTab(topic.lifecycle === "archived" ? "archived" : "topics");
-          }} type="button">{t("discovered.editTopic")}</button>
-        </article>)}</div>
-        {workspaceDiscoveries.length > discoveryLimit ? <button className="admin-button"
-          onClick={() => setDiscoveryLimit((limit) => limit + 20)} type="button">{t("discovered.moreTopics")}</button> : null}
-      </> : null}
-      {visibleCandidates.length ? <div className="topics-manager__candidate-grid">
-        {visibleCandidates.map((candidate) => <article key={candidate.candidate_key}>
-            <div><small>{t(`origin.${candidate.origin}`)} · {t("discovered.evidence", { count: candidate.evidence_count })}</small>
-              <h3>{candidate.title}</h3><p>{candidate.description}</p>
-              {candidate.evidence_source === "v2" && data.discovered.run_key ? <details>
-                <summary>{t("discovered.openEvidence")}</summary>
-                <TopicCandidateEvidence endpoint={`/api/data-os/signal/${workspaceId}/topic-evaluation/full-evidence/candidates`}
-                  runKey={data.discovered.run_key} candidateKey={candidate.candidate_key}
-                  collection="candidate" t={tEvidence} />
-              </details> : <CandidateRules candidate={candidate} t={t} />}</div>
-            {candidate.scope ? <p>{t("fields.scope")}: {t(`scopes.${candidate.scope}`)}</p>
-              : <label className="topics-manager__candidate-scope">{t("discovered.chooseScope")}<select
-                disabled={!data.capabilities.can_adopt || candidate.used_as_topic || busy !== null}
-                onChange={(event) => setCandidateScopes({ ...candidateScopes, [candidate.candidate_key]: event.target.value as Topic["scope"] })}
-                value={candidateScopes[candidate.candidate_key] ?? ""}>
-                <option value="" disabled>{t("discovered.scopePlaceholder")}</option>
-                {SIGNAL_TOPIC_EDITOR_SCOPES_V1.map((scope) => <option key={scope} value={scope}>{t(`scopes.${scope}`)}</option>)}
-              </select></label>}
-            <button className="admin-button" disabled={!data.capabilities.can_adopt || candidate.used_as_topic || busy !== null || (!candidate.scope && !candidateScopes[candidate.candidate_key])}
-              onClick={() => void adoptCandidate(candidate)} type="button">
-              {candidate.used_as_topic ? <Check aria-hidden size={15} /> : <Plus aria-hidden size={15} />}
-              {candidate.used_as_topic ? t("discovered.used") : t("discovered.use")}
-            </button>
-          </article>)}
-      </div> : null}
-      {!workspaceDiscoveries.length && !visibleCandidates.length ? <div className="admin-empty"><strong>{t("discovered.empty")}</strong><p>{t("discovered.emptyBody")}</p></div> : null}
-    </section> : <div className="topics-manager__layout">
-      <aside className="admin-section topics-manager__list" id="defined-interests">
-        <header><div><h2>{tab === "archived" ? t("archived.title")
-          : foldPreviousCatalog ? t("consolidation.definedCatalogTitle")
-            : consolidatedServing ? t("consolidation.previousCatalogTitle") : t("list.title")}</h2>
-          <p>{foldPreviousCatalog ? t("consolidation.definedCatalogBody")
-            : consolidatedServing && tab !== "archived" ? t("consolidation.previousCatalogBody") : t("list.body")}</p>
-          </div><span>{foldPreviousCatalog ? definedTopics.length : visibleTopics.length}</span></header>
-        {visibleTopics.length ? foldPreviousCatalog ? <>
-          {definedTopics.map(topicListButton)}
-          {previousTopics.length ? <details className="topics-manager__history">
-            <summary>{t("consolidation.previousCatalogToggle", { count: previousTopics.length })}</summary>
-            {previousTopics.map(topicListButton)}
-          </details> : null}
-        </> : visibleTopics.map(topicListButton)
-          : <div className="admin-empty admin-empty--compact"><strong>{t(tab === "archived" ? "archived.empty" : "list.empty")}</strong></div>}
-      </aside>
-
-      <main className="admin-section topics-manager__detail">
-        {creating || selected ? <>
-          <header><div><small>{creating ? t("editor.newEyebrow") : t(`origin.${selected?.origin ?? "manual"}`)}</small>
-            <h2>{creating ? t("editor.newTitle") : selected?.label}</h2>
-            {!creating && selected?.source ? <p>{selected.origin === "workspace_discovery"
-              ? t("editor.workspaceSource") : t("editor.source", { candidate: selected.source.candidate_key })}</p> : null}</div>
-            {!creating && selected ? <AdminStatus state={topicStatusTone(selected)}>{topicStatusLabel(selected)}</AdminStatus> : null}
-          </header>
-          <fieldset className="topics-manager__form" disabled={!canEdit || busy !== null}>
-            <label>{t("fields.name")}<input maxLength={160} onChange={(event) => setEditor({ ...editor, label: event.target.value })} value={editor.label} /></label>
-            <label>{t(selectedIsDiscovery ? "editor.discoveredDefinition" : "fields.definition")}<textarea maxLength={1500} onChange={(event) => setEditor({ ...editor, definition: event.target.value })} rows={4} value={editor.definition} /></label>
-            <label>{t(selectedIsDiscovery ? "editor.discoveredScope" : "fields.scope")}<select onChange={(event) => setEditor({ ...editor, scope: event.target.value as Topic["scope"] })} value={editor.scope}>
-              {SIGNAL_TOPIC_EDITOR_SCOPES_V1.map((scope) => <option key={scope} value={scope}>{t(`scopes.${scope}`)}</option>)}</select></label>
-            <details open={mfpEnabled || undefined}><summary>{t("advanced.title")}</summary><div className="topics-manager__advanced">
-              <label className="topics-manager__guidance"><input type="checkbox" checked={editor.discovery_guidance}
-                onChange={(event) => setEditor({ ...editor, discovery_guidance: event.target.checked })} />
-                <span>{t("fields.discoveryGuidance")}<small>{t("fields.discoveryGuidanceHelp")}</small></span></label>
-              <LineField label={t("fields.inclusion")} onChange={(value) => setEditor({ ...editor, inclusion: value })} value={editor.inclusion} />
-              <LineField label={t("fields.exclusion")} onChange={(value) => setEditor({ ...editor, exclusion: value })} value={editor.exclusion} />
-              <LineField label={t("fields.positive")} onChange={(value) => setEditor({ ...editor, positive_examples: value })} value={editor.positive_examples} />
-              <LineField label={t("fields.negative")} onChange={(value) => setEditor({ ...editor, negative_examples: value })} value={editor.negative_examples} />
-            </div></details>
-          </fieldset>
-          {editorDirty ? <p className="topics-manager__unsaved" role="status">{t("unsaved.notice")}</p> : null}
-          <div className="topics-manager__actions">
-            {creating ? <><button className="admin-button admin-button--primary" disabled={!canEdit || !editor.label.trim() || !editor.definition.trim() || busy !== null}
-              onClick={() => void createTopic()} type="button"><Plus aria-hidden size={15} />{t("actions.saveDraft")}</button>
-              <button className="admin-button" disabled={busy !== null} onClick={() => { if (canLeaveEditor()) setCreating(false); }} type="button"><X aria-hidden size={15} />{t("actions.cancel")}</button></>
-              : selected ? <><button className="admin-button" disabled={!canEdit || busy !== null || !editorDirty || !editor.label.trim() || !editor.definition.trim()} onClick={() => void saveTopic()} type="button">
-                <FloppyDisk aria-hidden size={15} />{t("actions.save")}</button>
-                {selected.lifecycle === "archived" ? <>
-                  {processingVisible && !selectedIsDiscovery && legacySearch && selected.status === "failed" ? <button className="admin-button admin-button--primary"
-                    disabled={!canEdit || busy !== null || Boolean(running) || editorDirty} onClick={() => { if (canExecute) void command("retry"); }} type="button">
-                    <ArrowClockwise aria-hidden size={15} />{t("actions.retry")}</button> : null}
-                  <button className="admin-button" disabled={!canEdit || busy !== null || Boolean(running) || editorDirty}
-                    onClick={() => void command("restore")} type="button">
-                    <ArrowClockwise aria-hidden size={15} />{t("actions.restore")}</button></> : <>
-                  {processingVisible && !selectedIsDiscovery && workspaceSearch ? <button className="admin-button admin-button--primary"
-                    disabled={!computation.canStart || computation.submitting || busy !== null || editorDirty}
-                    onClick={() => void computation.start()} type="button"><MagnifyingGlass aria-hidden size={15} />
-                    {t(computation.pending && !computation.data?.active_run ? "computation.recover" : "actions.search")}</button>
-                    : !mfpEnabled && processingVisible && !selectedIsDiscovery && selected.status !== "updating" && (selected.status !== "in_signal" || !data.search_is_current) ? <button className="admin-button admin-button--primary" disabled={!canSearch || busy !== null || Boolean(running) || editorDirty} onClick={() => void command(data.execution?.status === "failed" ? "retry" : "search")} type="button">
-                    <MagnifyingGlass aria-hidden size={15} />{data.execution?.status === "failed" ? t("actions.retry") : t("actions.search")}</button> : null}
-                  {processingVisible && legacySearch && selected.origin !== "workspace_discovery" && selected.status === "ready" && data.search_is_current ? <button className="admin-button"
-                    disabled={!canExecute || busy !== null || Boolean(running) || !data.search_execution_id || editorDirty
-                      || hasUnsupportedSignalScope} onClick={() => void command("follow")} type="button">
-                    <Check aria-hidden size={15} />{t("actions.follow")}</button> : null}
-                  <button className="admin-button admin-button--danger" disabled={!canEdit || busy !== null || editorDirty} onClick={() => void command("archive")} type="button">
-                    <Archive aria-hidden size={15} />{t("actions.archive")}</button></>}</> : null}
-            {!mfpEnabled && processingVisible && !creating && !selectedIsDiscovery ? <button className="admin-button" disabled={computation.reading || computation.submitting}
-              onClick={() => void computation.read()} type="button"><ArrowClockwise aria-hidden size={15} />{t("computation.refresh")}</button> : null}
-          </div>
-          {processingVisible && mfpEnabled && (creating || selected?.lifecycle !== "archived") ? <MfpMembershipControls
-            key={selectedKey ?? "new-concept"} workspaceId={workspaceId} concept={{...editorPayload(editor),
-              concept_key:selected?.term_key ?? "preview-definition",definition_digest:selected?.definition_digest ?? `sha256:${"0".repeat(64)}`}}
-            dirty={Boolean(creating || editorDirty)} canEdit={canEdit} mentionHref="" signalHref={signalHref} onAccessDenied={clearAccess} facetsReceipt={scopedFacetsReceipt}/> : null}
-          {!mfpEnabled && requiresRecompute ? <div className="topics-manager__cost-notice" role="status">
-            <strong>{t("editor.pendingTitle")}</strong><p>{t("editor.pendingBody")}</p>
-            {signalHref ? <Link className="admin-button" href={signalHref} prefetch={false}>{t("signalSelection.openSignal")}</Link> : null}
-          </div> : null}
-          {!mfpEnabled && consolidatedServing === false && !creating && selected && selected.origin !== "manual"
-            && (selected.origin === "workspace_discovery" || Boolean(navigation)) && selected.lifecycle !== "archived" ? <TopicSignalControls
-            workspaceId={workspaceId} termKey={selected.term_key} definitionRevision={selected.definition_revision}
-            definitionDigest={selected.definition_digest} dirty={editorDirty} disabled={busy !== null} refreshKey={associationReceipt}
-            signalHref={signalHref} onAccessDenied={clearAccess} /> : null}
-          {!mfpEnabled && !creating && selected?.origin === "manual" && selected.lifecycle !== "archived" ? <DefinedInterestDecisionControls
-            actorId={actorId} workspaceId={workspaceId} termKey={selected.term_key}
-            dirty={editorDirty} disabled={busy !== null || !canExecute} onAccessDenied={clearAccess} /> : null}
-          {!mfpEnabled && !creating && selected?.origin === "manual" && selected.lifecycle !== "archived" ? <DefinedInterestSignalControls
-            actorId={actorId} workspaceId={workspaceId} termKey={selected.term_key} definitionDigest={selected.definition_digest}
-            dirty={editorDirty} disabled={busy !== null} signalHref={signalHref} onAccessDenied={clearAccess}
-            legacyControl={consolidatedServing === false && Boolean(navigation) ? <TopicSignalControls
-              workspaceId={workspaceId} termKey={selected.term_key} definitionRevision={selected.definition_revision}
-              definitionDigest={selected.definition_digest} dirty={editorDirty} disabled={busy !== null}
-              refreshKey={associationReceipt} signalHref={signalHref} onAccessDenied={clearAccess} /> : null} /> : null}
-          {!mfpEnabled && processingVisible && !creating && !selectedIsDiscovery && computation.error ? <p className="team-msg team-msg--error" role="alert">{t(`computation.errors.${computationErrorKey(computation.error)}`)}</p> : null}
-          {processingVisible && !creating && !selectedIsDiscovery && workspaceSearch && computation.data ? <>
-            {computation.data.preflight.state !== "ready" ? <p className="topics-manager__cost-notice" role="status">
-              {t(`computation.preflight.${computation.data.preflight.state}`, { count: computation.data.preflight.missing_prototypes ?? 0 })}
-              {["missing_embeddings", "needs_preparation", "awaiting_import"].includes(computation.data.preflight.state)
-                ? <> <Link href={`${dataHref}#corpus-readiness`} prefetch={false}>{t("actions.viewReceived")}</Link></> : null}
-            </p> : <p className="topics-manager__cost-notice">{t("computation.readyBody")}</p>}
-            {computation.data.active_run ? <div className="topics-manager__progress" role="status">
-              <span>{t("computation.progress", { done: computation.data.active_run.processed_roots, total: computation.data.active_run.denominator })}</span>
-              <progress max="100" value={computation.data.active_run.progress} /><strong>{computation.data.active_run.progress}%</strong>
-            </div> : null}
-            {computation.data.latest_run?.status === "failed" ? <p className="team-msg team-msg--error" role="alert">
-              {t(`computation.errors.${computationErrorKey(computation.data.latest_run.error_code ?? "failed")}`)}</p> : null}
-          </> : null}
-          {processingVisible && legacySearch && !creating && !selectedIsDiscovery && selected && selected.status === "ready" && hasUnsupportedSignalScope
-            ? <p className="topics-manager__cost-notice">{t("scopeNotice")}</p> : null}
-          {processingVisible && legacySearch && !creating && !selectedIsDiscovery && selected && selected.lifecycle !== "archived"
-            && selected.status !== "updating" && (selected.status !== "in_signal" || !data.search_is_current)
-            && data.embedding_preflight.requires_paid_call ? <p className="topics-manager__cost-notice">
-              {t("cost.notice", { amount: formatMicroUsd(data.embedding_preflight.estimated_micro_usd, locale),
-                count: data.embedding_preflight.missing_inputs })}
-            </p> : null}
-          {processingVisible && !creating && !selectedIsDiscovery && selected && workspaceSearch && computation.data?.latest_ready ? <section className="topics-manager__results">
-            <header><div><small>{t("computation.resultsEyebrow")}</small><h3>{t("computation.resultsTitle")}</h3>
-              <p>{t("computation.resultsBody")}</p>
-              <p>{t("computation.coverage", { roots: computation.data.latest_ready.denominator,
-                chunks: computation.data.latest_ready.processed_chunks, pairs: computation.data.latest_ready.evaluated_topic_pairs,
-                retained: computation.data.latest_ready.retained_candidate_pairs, omitted: computation.data.latest_ready.omitted_candidate_pairs })}</p>
-              {!computation.data.is_current || computation.data.active_run ? <p role="status">{t("computation.previous")}</p> : null}
-              {computation.error === "load" ? <p role="status">{t("computation.freshnessUnknown")}</p> : null}
-            </div></header>
-            <div className="topics-manager__result-list">
-              {computation.results?.items.map((item) => <article key={item.root_id}>
-                <div><div className="topics-manager__result-meta"><span>{t("computation.candidate")}</span>
-                  <span>{t("computation.ranking", { score: formatScore(item.ranking_score, locale) })}</span>
-                  <span>{t("computation.similarity", { score: formatScore(item.semantic_score, locale) })}</span></div>
-                  <p>{item.text_excerpt}</p><small>{t(item.scope_status === "unknown" ? "computation.scopeUnknown" : "computation.scopeAuthorized")}</small>
-                  <p><small>{t("computation.chunkEvidence", { index: item.evidence.best_chunk.chunk_index + 1,
-                    total: item.evidence.evaluated_chunk_count })}</small></p>
-                </div><span />
-              </article>)}
-              {computation.resultsStatus === "loading" ? <p role="status">{t("results.loading")}</p> : null}
-              {computation.resultsStatus === "error" ? <p className="team-msg team-msg--error" role="alert">{t(computation.resultsErrorCode === "stale" ? "computation.evidenceStale" : "computation.resultsError")}</p> : null}
-              {computation.resultsStatus === "ready" && !computation.results?.items.length ? <p>{t("computation.empty")}</p> : null}
-            </div>
-            {computation.results?.next_cursor || computation.resultsStatus === "error" ? <button className="admin-button"
-              disabled={computation.resultsStatus === "loading"} onClick={() => void computation.readResults(computation.results?.next_cursor ?? null)}
-              type="button">{t(computation.resultsStatus === "error" ? "computation.retryResults" : "computation.more")}</button> : null}
-          </section> : processingVisible && legacySearch && !creating && selected && selected.origin !== "workspace_discovery" && data.search_execution_id ? <section className="topics-manager__results">
-            <header><div><small>{t("results.eyebrow")}</small><h3>{t("results.title")}</h3><p>{t("results.body")}</p></div>
-              <nav aria-label={t("results.filters")}>
-                {(["relevant", "doubt", "excluded"] as const).map((state) => <button className={resultState === state ? "is-active" : ""}
-                  key={state} onClick={() => setResultState(state)} type="button">{t(`results.${state}`)} <span>{selected.counts[state]}</span></button>)}
-              </nav></header>
-            <div className="topics-manager__result-list">{resultsStatus === "loading"
-              ? <div className="admin-empty admin-empty--compact" role="status"><strong>{t("results.loading")}</strong></div>
-              : resultsStatus === "error" ? <div className="topics-manager__error" role="alert"><strong>{t("results.error")}</strong></div>
-              : results.length ? results.map((item) => <article key={`${item.term_key}:${item.canonical_root_id}`}>
-              <div><div className="topics-manager__result-meta"><span>{item.platform}</span><time>{new Date(item.published_at).toLocaleDateString(locale)}</time>
-                {item.semantic_score !== null ? <span>{Math.round(item.semantic_score * 100)}%</span> : null}</div>
-                <p>{item.text}</p><small>{t(`methods.${item.method}`)}</small></div>
-              <div><button className={item.correction === "belongs" ? "is-active" : ""} disabled={!canEdit || busy !== null}
-                onClick={() => void correct(item, "belongs")} type="button"><Check aria-hidden size={14} />{t("results.belongs")}</button>
-                <button className={item.correction === "excluded" ? "is-active is-excluded" : ""} disabled={!canEdit || busy !== null}
-                  onClick={() => void correct(item, "excluded")} type="button"><X aria-hidden size={14} />{t("results.notBelongs")}</button></div>
-            </article>) : <div className="admin-empty admin-empty--compact"><strong>{t("results.empty")}</strong></div>}</div>
-          </section> : processingVisible && !creating && !selectedIsDiscovery && selected ? <div className="topics-manager__start"><MagnifyingGlass aria-hidden size={22} />
-            <div><strong>{t(workspaceSearch ? "computation.startTitle" : awaitingImport ? "readiness.awaiting_import.title" : "start.title")}</strong><p>{t(workspaceSearch ? "computation.startBody" : awaitingImport ? "readiness.awaiting_import.body" : "start.body")}</p></div></div> : null}
-        </> : <div className="admin-empty"><strong>{t("editor.select")}</strong></div>}
-      </main>
-    </div>}
-  </div>;
+      {processingVisible ? (
+        <WorkspaceTopicConsolidationControls
+          disabled={editorDirty || busy !== null}
+          workspaceId={workspaceId}
+          actorId={actorId}
+          mentionsHref={`/signal/${encodeURIComponent(data.workspace.slug)}/mentions`}
+          onCatalogAvailable={refreshAvailableCatalog}
+          onGroupCount={setConsolidationGroupCount}
+        />
+      ) : null}
+      <WorkspaceTopicConsolidationActivationControls
+        disabled={editorDirty || busy !== null}
+        signalHref={signalHref}
+        workspaceId={workspaceId}
+        onServingChange={setConsolidatedServing}
+      />
+    </UiStack>
+  );
 }
 
-function LineField({ label, onChange, value }: { label: string; onChange: (value: string) => void; value: string }) {
-  return <label>{label}<textarea onChange={(event) => onChange(event.target.value)} rows={3} value={value} /></label>;
+function LineField({
+  label,
+  onChange,
+  value,
+}: {
+  label: string;
+  onChange: (value: string) => void;
+  value: string;
+}) {
+  return <UiLabeledInput label={label} onChange={(event) => onChange(event)} rows={3} value={value} />;
 }
 function formatScore(score: number, locale: string) {
   return new Intl.NumberFormat(locale, { maximumFractionDigits: 3, minimumFractionDigits: 3 }).format(score);
@@ -639,23 +1382,50 @@ function formatScore(score: number, locale: string) {
 function computationErrorKey(code: string) {
   if (["forbidden", "workspace_topic_forbidden"].includes(code)) return "forbidden";
   if (["load", "request", "storage"].includes(code)) return code;
-  if (["workspace_topic_context_changed", "workspace_topic_inputs_changed", "workspace_topic_embedding_changed"].includes(code)) return "changed";
+  if (
+    [
+      "workspace_topic_context_changed",
+      "workspace_topic_inputs_changed",
+      "workspace_topic_embedding_changed",
+    ].includes(code)
+  )
+    return "changed";
   if (code === "workspace_topic_prototypes_missing") return "prototypes";
   return "failed";
 }
 function CandidateRules({ candidate, t }: { candidate: Candidate; t: ReturnType<typeof useTranslations> }) {
-  if (!candidate.inclusion.length && !candidate.exclusion.length) return <p>{t("discovered.legacyEvidenceUnavailable")}</p>;
-  return <details><summary>{t("discovered.openEvidence")}</summary>
-    {candidate.inclusion.length ? <><strong>{t("discovered.legacyExamples")}</strong><ul>
-      {candidate.inclusion.map((item) => <li key={item}>{item}</li>)}</ul></> : null}
-    {candidate.exclusion.length ? <><strong>{t("discovered.legacyExclusions")}</strong><ul>
-      {candidate.exclusion.map((item) => <li key={item}>{item}</li>)}</ul></> : null}
-  </details>;
+  if (!candidate.inclusion.length && !candidate.exclusion.length)
+    return <p>{t("discovered.legacyEvidenceUnavailable")}</p>;
+  return (
+    <UiDisclosure title={t("discovered.openEvidence")}>
+      {candidate.inclusion.length ? (
+        <>
+          <strong>{t("discovered.legacyExamples")}</strong>
+          <ul>
+            {candidate.inclusion.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+      {candidate.exclusion.length ? (
+        <>
+          <strong>{t("discovered.legacyExclusions")}</strong>
+          <ul>
+            {candidate.exclusion.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </UiDisclosure>
+  );
 }
 async function deterministicKey(prefix: string, value: unknown) {
   const bytes = new TextEncoder().encode(`${prefix}:${stableClientJson(value)}`);
   const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
-    .map((item) => item.toString(16).padStart(2, "0")).join("");
+    .map((item) => item.toString(16).padStart(2, "0"))
+    .join("");
   return `topic-ui:${prefix}:${digest}`;
 }
 function stableClientJson(value: unknown): string {
@@ -701,11 +1471,11 @@ function requestErrorMessage(t: ReturnType<typeof useTranslations>, error: unkno
   };
   return t(`requestErrors.${known[error.code] ?? "unknown"}`);
 }
-function statusTone(status: Topic["status"]): "good" | "warning" | "danger" | "not_available" {
-  if (status === "in_signal" || status === "ready") return "good";
-  if (status === "failed") return "danger";
+function statusTone(status: Topic["status"]): "positive" | "warning" | "barrier" | "neutral" {
+  if (status === "in_signal" || status === "ready") return "positive";
+  if (status === "failed") return "barrier";
   if (status === "searching" || status === "updating") return "warning";
-  return "not_available";
+  return "neutral";
 }
 function executionErrorMessage(t: ReturnType<typeof useTranslations>, code: string | null) {
   if (code === "topic_mention_embeddings_incomplete" || code === "topic_definition_embedding_unavailable"
