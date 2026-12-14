@@ -304,3 +304,7 @@ En un índice con búsqueda diferida, `TextControl` admite `clearLabel` y reserv
 ### Detalles y matrices de registros
 
 Usar `UiDisclosure` para trazabilidad opcional, dentro de la hoja de detalle. La etiqueta explica lo que aparecerá al expandir. Agrupar claves y valores con `UiProperties`. Para comparar muchos atributos de un registro, `MatrixTable` en modo `records` conserva el identificador como encabezado de fila. El desvanecido y el desplazamiento pertenecen al área de tabla. `UiSheet` puede encogerse hasta el ancho del contenedor sin empujar los filtros.
+
+### Recepción y configuración de una fuente
+
+`UiMetric sharedBase` conserva ayuda individual y permite explicar una base común una sola vez debajo del grupo. Usar `UiTextInput` con `name` y `defaultValue` para datos leídos al enviar un formulario y con `value` y `onChange` para campos controlados. La fecha de conservación es un dato de entrada, distinto del filtro de periodo. `UiDisclosure onToggle` permite diferir la lectura de un diagnóstico hasta que se abre.

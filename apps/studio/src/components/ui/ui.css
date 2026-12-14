@@ -1535,3 +1535,5 @@
 .ui-matrix[data-records] th, .ui-matrix[data-records] td { text-align:left; vertical-align:top; white-space:normal; min-width:var(--ui-layout-metric); overflow-wrap:anywhere; }
 .ui-matrix[data-records] th[scope=row] { min-width:min(var(--ui-layout-reading), var(--ui-layout-sample)); width:var(--ui-layout-sample); }
 .ui-matrix[data-records] .ui-button { text-align:left; white-space:normal; justify-content:start; max-width:var(--ui-layout-sample); padding-inline:var(--ui-space-1); }
+
+.ui-content p:where(:not([class])) { font-size:var(--ui-text-sm); margin:0; }

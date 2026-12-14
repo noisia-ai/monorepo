@@ -1,5 +1,7 @@
 "use client";
 
+import { UiSheet, UiSection, UiDisclosure } from "../ui/UiSheet";
+import { UiButton } from "../ui/UiButton";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -23,11 +25,13 @@ export function LazyGovernancePreparation({ workspaceId }: { workspaceId: string
     setError(false);
     try {
       const response = await fetch(`/api/data-os/signal/${workspaceId}/governance`, {
-        cache: "no-store", signal: controller.signal
+        cache: "no-store",
+        signal: controller.signal,
       });
       if (!response.ok) throw new Error("governance_unavailable");
-      const next = await response.json() as SignalGovernancePreparationV1;
-      if (next.contract_version !== "signal-governance-control-plane-v1") throw new Error("governance_invalid");
+      const next = (await response.json()) as SignalGovernancePreparationV1;
+      if (next.contract_version !== "signal-governance-control-plane-v1")
+        throw new Error("governance_invalid");
       if (!controller.signal.aborted) setData(next);
     } catch {
       if (!controller.signal.aborted) setError(true);
@@ -41,16 +45,36 @@ export function LazyGovernancePreparation({ workspaceId }: { workspaceId: string
     setData(null);
     setError(false);
     setLoading(false);
-    return () => { request.current?.abort(); request.current = null; };
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
   }, [workspaceId]);
 
-  return <details className="admin-section" style={{ padding: 16 }} onToggle={(event) => {
-    if (event.currentTarget.open && !data && !loading && !error) void refresh();
-  }}>
-    <summary>{t("title")}</summary>
-    <p className="admin-table__muted">{t("body")}</p>
-    {loading && !data ? <p role="status">{t("loading")}</p> : null}
-    {error ? <p role="alert">{t("error")} <button className="admin-button admin-button--compact" onClick={() => void refresh()} type="button">{t("retry")}</button></p> : null}
-    {data ? <GovernancePreparationManager initial={data} workspaceId={workspaceId} onChanged={refresh} /> : null}
-  </details>;
+  return (
+    <UiSheet>
+      <UiSection>
+        <UiDisclosure
+          title={t("title")}
+          onToggle={(event) => {
+            if (event.currentTarget.open && !data && !loading && !error) void refresh();
+          }}
+        >
+          <p>{t("body")}</p>
+          {loading && !data ? <p role="status">{t("loading")}</p> : null}
+          {error ? (
+            <p role="alert">
+              {t("error")}{" "}
+              <UiButton onClick={() => void refresh()} type="button">
+                {t("retry")}
+              </UiButton>
+            </p>
+          ) : null}
+          {data ? (
+            <GovernancePreparationManager initial={data} workspaceId={workspaceId} onChanged={refresh} />
+          ) : null}
+        </UiDisclosure>
+      </UiSection>
+    </UiSheet>
+  );
 }

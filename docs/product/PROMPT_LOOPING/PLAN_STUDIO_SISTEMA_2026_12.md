@@ -41,3 +41,7 @@ Combinar idioma, autor y tópico antes de paginar. Resolver la referencia públi
 ### Registro de menciones
 
 Registro conserva lectura administrativa, revisión y acciones por lote. El ancho mínimo de la matriz se transmitía a la hoja y, a través de ella, a todos los filtros. Limitarlo a la región desplazable. Chromium 1440/390 con CLS 0,000026/0,01897, WebKit sin métrica. La pantalla siguiente es Fuentes.
+
+### Fuentes
+
+Reutilizar el recorrido del resumen, sin perder la comprobación de equipo del adaptador. La carga de recibos movía el formulario más de 300 px. La retícula y el espacio para el texto quedan reservados desde el primer cuadro. Se probaron las ramas de primera fuente, error de guardado y falta de espacio de trabajo. Mantener en borrador hasta cubrir el historial de importación y los diagnósticos con datos.

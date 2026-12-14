@@ -36,6 +36,7 @@ function StandardMetric({
   label,
   value,
   unit,
+  sharedBase,
   base,
   loading,
   change,
@@ -44,6 +45,8 @@ function StandardMetric({
   label: string;
   value?: string | null;
   unit?: string;
+  /** One explanation under the entire group, still available on each help button. */
+  sharedBase?: boolean;
   base: string;
   loading?: boolean;
   note?: string;
@@ -65,7 +68,7 @@ function StandardMetric({
               {change.direction === "up" ? "↑" : "↓"} {change.text}
             </span>
           ) : null}
-          <span className="ui-section__description">{base}</span>
+          {!sharedBase && <span className="ui-section__description">{base}</span>}
           {note ? <span className="ui-section__description">{note}</span> : null}
         </>
       )}

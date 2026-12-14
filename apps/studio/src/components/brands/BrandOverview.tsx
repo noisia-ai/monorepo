@@ -1,3 +1,4 @@
+import {brandJourney} from "./BrandJourney";
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { formatAdminDate, formatAdminNumber } from "@/components/admin/AdminWorkspacePrimitives";
@@ -117,23 +118,7 @@ export async function BrandOverview({ id, slug }: { id: string; slug: string }) 
         )}
         {metric(c("reception"), receipt, c("receptionHint"), true)}
       </UiMetrics>
-      <UiSheet>
-        <UiSection
-          title={t("monitoringJourney.title")}
-          description={t("monitoringJourney.body")}
-          actions={
-            <UiChipRow>
-              <UiLinkButton href={path("brand-context")}>
-                1. {t("monitoringJourney.steps.brand-os")}
-              </UiLinkButton>
-              <UiLinkButton href={path("knowledge-setup")}>
-                2. {t("monitoringJourney.steps.topics")}
-              </UiLinkButton>
-              <UiLinkButton href={path("sources")}>3. {t("monitoringJourney.steps.data")}</UiLinkButton>
-            </UiChipRow>
-          }
-        />
-      </UiSheet>
+      {await brandJourney(slug)}
       <UiFormGrid>
         <UiSheet>
           <UiSection title={t("brand.health.title")} description={t("brand.health.subtitle")}>

@@ -65,6 +65,6 @@ export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: 
 }
 
 /** Additional evidence stays accessible without taking over the reading order. */
-export function UiDisclosure({title,children}:{title:ReactNode;children:ReactNode}){
-  return <details className="ui-disclosure"><summary>{title}</summary><UiStack>{children}</UiStack></details>
+export function UiDisclosure({title,children,onToggle}:{title:ReactNode;children:ReactNode;onToggle?:React.ReactEventHandler<HTMLDetailsElement>}){
+  return <details className="ui-disclosure" onToggle={onToggle}><summary>{title}</summary><UiStack>{children}</UiStack></details>
 }

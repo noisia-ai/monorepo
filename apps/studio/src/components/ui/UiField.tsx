@@ -15,17 +15,17 @@ export function UiField({ label, htmlFor, hint, error, required = false, childre
 }
 
 type Text = {
-  id?: string; name?: string; value: string; onChange: (value: string) => void; placeholder?: string; maxLength?: number;
+  id?: string; name?: string; minLength?: number; placeholder?: string; maxLength?: number;
   disabled?: boolean; invalid?: boolean; required?: boolean;
-};
+} & ({value: string; onChange: (value:string)=>void; defaultValue?:never} | {defaultValue?:string;value?:never;onChange?:never});
 const frame = (invalid?: boolean, disabled?: boolean, area = false) =>
   `ui-input${area ? " ui-input--area" : ""}${invalid ? " ui-input--invalid" : ""}${disabled ? " ui-input--disabled" : ""}`;
 
 /** A line of text. `prefix` and `suffix` say its unit or its start ("$", "@", "kg"). */
-export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" }) {
+export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" | "date" | "number" }) {
   return <span className={frame(invalid, disabled)}>
     {prefix ? <span className="ui-input__affix">{prefix}</span> : null}
-    <input className="ui-input__control" type={type} disabled={disabled} autoComplete="off" aria-invalid={invalid || undefined} onChange={event => onChange(event.target.value)} {...input} />
+    <input className="ui-input__control" type={type} disabled={disabled} autoComplete="off" aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
     {suffix ? <span className="ui-input__affix">{suffix}</span> : null}
   </span>;
 }
@@ -33,7 +33,7 @@ export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, 
 /** Several lines of text. */
 export function UiTextArea({ rows = 4, invalid, disabled, onChange, ...input }: Text & { rows?: number }) {
   return <span className={frame(invalid, disabled, true)}>
-    <textarea className="ui-input__control" rows={rows} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange(event.target.value)} {...input} />
+    <textarea className="ui-input__control" rows={rows} disabled={disabled} aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
   </span>;
 }
 
