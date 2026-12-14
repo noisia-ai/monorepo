@@ -859,10 +859,6 @@
       "topicsTitle": "Tus conversaciones ya están disponibles",
       "topicsBody": "Hay {count, number} menciones disponibles para las métricas. Los Tópicos aparecerán después del análisis y su selección para Signal."
     },
-    "metricsCoverage": {
-      "structure": "Cobertura de la fuente: {roles} de {total} menciones tienen tipo de publicación/comentario y {threads} tienen identificador de conversación. Los tipos desconocidos quedan sin clasificar.",
-      "attention": "Cobertura de la fuente: interacciones para {interactions} y vistas para {views} de {total} publicaciones. Las mediciones ausentes aparecen como —."
-    },
     "metricsUnavailable": {
       "measurement": "La fuente no proporciona esta medición",
       "threads": "La fuente no incluye identificadores de conversación.",
@@ -2172,7 +2168,6 @@
         "legend": "Detalle de sentimiento",
         "total": "Menciones",
         "mentions": "menciones",
-        "coverage": "{classified} de {total} menciones tienen sentimiento clasificable.",
         "noComparison": "Sin comparación",
         "vsPrevious": "vs. periodo anterior",
         "help": {

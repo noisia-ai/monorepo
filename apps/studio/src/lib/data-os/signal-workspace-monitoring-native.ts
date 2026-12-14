@@ -1,5 +1,6 @@
 import type { SignalMetricValueStateV1, SignalWorkspaceOverviewV1 } from "@noisia/query-engine";
 
+import type { MonitoringAvailability } from "./signal-consumer-signal-reader";
 import type { SignalBrandMonitoringV1 } from "@/lib/signal-v2/brand-monitoring";
 
 export function isNativeSignalTopicsOverviewV1(
@@ -60,15 +61,20 @@ export function buildNativeSignalMonitoringV1(
     && native.monitoring.denominator === native.denominator
     && native.monitoring.summary.mentions === native.denominator ? native.monitoring : null;
   const unavailable = { state: "not_available" as const, reason: "workspace_native_source_metadata_unavailable" };
-  const metadataState = (known: number, total: number) => !native.is_current ? "stale" as const
-    : known < total ? "partial" as const : "fresh" as const;
-  const hasThreads = Boolean(monitoring && monitoring.source_coverage.thread_id_known > 0);
-  const hasRoles = Boolean(monitoring && monitoring.source_coverage.content_type_known > 0);
+  const coverage = monitoring?.source_coverage;
+  const availability = (monitoring as { availability?: MonitoringAvailability } | null)?.availability;
+  const metadataState = (known: number | undefined, total: number) => !native.is_current ? "stale" as const
+    : known !== undefined && known < total ? "partial" as const : "fresh" as const;
+  const hasThreads = availability?.threads ?? (coverage?.thread_id_known ?? 0) > 0;
+  const hasRoles = availability?.roles ?? (coverage?.content_type_known ?? 0) > 0;
+  const hasSentiment = availability?.sentiment ?? (coverage?.sentiment_known ?? 0) > 0;
+  const hasEmotions = availability?.emotions ?? (coverage?.emotion_classified ?? 0) > 0;
+  const hasAttention = availability ? availability.interactions || availability.views
+    : (coverage?.engagement_known_root_posts ?? 0) > 0 || (coverage?.views_known_root_posts ?? 0) > 0;
   const emptySummary = { mentions: 0, conversations: null, root_posts: null, comments: null, classified_sentiment: 0 };
   const emptyAttention = { root_posts: 0, total_interactions: 0, median_interactions: 0, p90_interactions: 0,
     active_root_posts: 0, active_ratio: null, total_views: 0, viewed_root_posts: 0 };
-  const sentimentKnown = monitoring?.source_coverage.sentiment_known ?? 0;
-  const sentimentBuckets = monitoring && sentimentKnown > 0 ? (["positive", "neutral", "negative"] as const).map(key => ({
+  const sentimentBuckets = monitoring && hasSentiment ? (["positive", "neutral", "negative"] as const).map(key => ({
     key, label: key, value: monitoring.sentiment[key], denominator: native.denominator,
     sample_size: monitoring.sentiment[key], state: metricState
   })) : [];
@@ -103,7 +109,7 @@ export function buildNativeSignalMonitoringV1(
         ...(native.is_current && native.limitations.includes("new_data_not_processed") ? { new_data_pending: true } : {}),
         // The view kept before something it is computed from moved, served while the server computes it again.
         ...(native.kept_view?.updating ? { view_updating: true, view_computed_at: native.kept_view.computed_at } : {}),
-        ...(monitoring ? { source_coverage: monitoring.source_coverage, metadata_digest: monitoring.metadata_digest,
+        ...(availability ? { availability } : monitoring && coverage ? { source_coverage: coverage, metadata_digest: monitoring.metadata_digest,
           scope_digest: monitoring.scope_digest, unknown_roles: monitoring.summary.unknown_roles } : {})
       },
       interpretation: {
@@ -123,7 +129,7 @@ export function buildNativeSignalMonitoringV1(
       delta_ratio: null
     },
     conversation_structure: {
-      ...(monitoring ? { state: metadataState(monitoring.source_coverage.content_type_known, native.denominator), reason: null }
+      ...(monitoring ? { state: metadataState(coverage?.content_type_known, native.denominator), reason: null }
         : { state: "not_available" as const, reason: "workspace_native_conversation_structure_pending" }),
       summary: monitoring ? { ...monitoring.summary, conversations: hasThreads ? monitoring.summary.conversations : null,
         root_posts: hasRoles ? monitoring.summary.root_posts : null, comments: hasRoles ? monitoring.summary.comments : null } : emptySummary,
@@ -133,10 +139,10 @@ export function buildNativeSignalMonitoringV1(
       previous_points: [],
       previous_summary: null
     },
-    sentiment: { ...(sentimentKnown > 0 ? { state: metadataState(sentimentKnown, native.denominator), reason: null } : unavailable),
+    sentiment: { ...(hasSentiment ? { state: metadataState(coverage?.sentiment_known, native.denominator), reason: null } : unavailable),
       buckets: sentimentBuckets, previous_buckets: [] },
-    emotions: { ...(monitoring && monitoring.source_coverage.emotion_classified > 0
-      ? { state: metadataState(monitoring.source_coverage.emotion_classified, native.denominator), reason: null }
+    emotions: { ...(monitoring && hasEmotions
+      ? { state: metadataState(coverage?.emotion_classified, native.denominator), reason: null }
       : { ...unavailable, reason: "workspace_native_source_emotions_unavailable" }),
       buckets: monitoring?.emotions.map(item => ({ key: item.key, label: item.key, value: item.count,
         denominator: native.denominator, sample_size: item.count, state: metricState })) ?? [] },
@@ -144,8 +150,8 @@ export function buildNativeSignalMonitoringV1(
       buckets: monitoring?.platforms.map(item => ({ key: item.key, label: item.key, value: item.count,
         denominator: native.denominator, sample_size: item.count, state: metricState })) ?? [] },
     attention: { ...(monitoring?.attention ?? emptyAttention),
-      ...(monitoring && (monitoring.source_coverage.engagement_known_root_posts > 0 || monitoring.source_coverage.views_known_root_posts > 0)
-        ? { state: metadataState(monitoring.source_coverage.engagement_known_root_posts, monitoring.attention.root_posts), reason: null }
+      ...(monitoring && hasAttention
+        ? { state: metadataState(coverage?.engagement_known_root_posts, monitoring.attention.root_posts), reason: null }
         : unavailable), previous: null, previous_total_interactions: null, interactions_delta_ratio: null },
     conversation_drivers: { ...(monitoring ? { state: currentState, reason: null } : unavailable), items: monitoring?.drivers ?? [] },
     highlights: { positive: monitoring?.highlights.positive.map(item => ({ ...item, explanation: "" })) ?? [],
