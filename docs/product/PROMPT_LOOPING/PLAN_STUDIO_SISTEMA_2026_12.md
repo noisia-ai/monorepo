@@ -45,3 +45,7 @@ Registro conserva lectura administrativa, revisión y acciones por lote. El anch
 ### Fuentes
 
 Reutilizar el recorrido del resumen, sin perder la comprobación de equipo del adaptador. La carga de recibos movía el formulario más de 300 px. La retícula y el espacio para el texto quedan reservados desde el primer cuadro. Se probaron las ramas de primera fuente, error de guardado y falta de espacio de trabajo. Mantener en borrador hasta cubrir el historial de importación y los diagnósticos con datos.
+
+### Configurar tópicos
+
+El selector de tema necesita claves estables incluso cuando cambia el nombre visible. Separar ambas propiedades en el selector existente. En la configuración activa, mantener las lecturas y los envíos en sus componentes originales. No pasar la navegación del lector a la entrada del equipo porque desactivaría los controles de proceso. La primera carga del formulario desplazaba las tarjetas inferiores, por lo que reserva categoría, léxico, umbral e intereses. Restan los recorridos con ejecución y el editor anterior.

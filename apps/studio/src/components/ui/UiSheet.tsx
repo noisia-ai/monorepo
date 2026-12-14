@@ -68,3 +68,7 @@ export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: 
 export function UiDisclosure({title,children,onToggle}:{title:ReactNode;children:ReactNode;onToggle?:React.ReactEventHandler<HTMLDetailsElement>}){
   return <details className="ui-disclosure" onToggle={onToggle}><summary>{title}</summary><UiStack>{children}</UiStack></details>
 }
+
+export function UiFieldset({title,disabled,children}:{title:string;disabled?:boolean;children:ReactNode}){
+ return <fieldset className="ui-fieldset" disabled={disabled}><legend>{title}</legend><UiStack>{children}</UiStack></fieldset>
+}

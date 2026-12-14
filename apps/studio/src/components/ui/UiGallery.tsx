@@ -13,7 +13,7 @@ import { useTranslations } from "next-intl";
 import {
   UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiMetric, UiMetrics, UiChartFrame, UiChart, UiNetworkBars,
-  UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
+  UiSelectField, UiLabeledInput, UiFieldset, UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
 
 /**
@@ -64,6 +64,7 @@ export function UiGallery() {
   const [openRow, setOpenRow] = useState("second");
   const [one, setOne] = useState("Retail"), [many, setMany] = useState<string[]>(["Fashion"]);
   const choiceWords = useMemo(() => ({ remove: (item: string) => t("choice.remove", { name: item }), custom: (typed: string) => t("choice.custom", { text: typed }), empty: t("choice.empty") }), [t]);
+  const [example,setExample]=useState("one");
   const [text, setText] = useState(""), [notes, setNotes] = useState(""), [on, setOn] = useState(true), [opened, setOpened] = useState(false);
   const [panel, setPanel] = useState<"conversation" | "sheet">("conversation"), [editing, setEditing] = useState(false), [brand, setBrand] = useState("Synthetic Fryers");
   const piece = (key: string, children: ReactNode) => <Piece name={t(`pieces.${key}.name`)} use={t(`pieces.${key}.use`)}>{children}</Piece>;
@@ -93,6 +94,10 @@ export function UiGallery() {
     {piece("iconButton", <UiChipRow><UiIconButton icon="edit" label={t("demo.edit")} /><UiIconButton icon="close" label={t("demo.close")} /><UiIconButton icon="attach" label={t("demo.attach")} /></UiChipRow>)}
     {piece("field", <div className="ui-doc__grid">
       <UiField label={t("demo.brand")} htmlFor="ui-doc-brand" required><UiTextInput id="ui-doc-brand" value={text} onChange={setText} placeholder={t("demo.brandPlaceholder")} /></UiField>
+      <UiFieldset title={t("sample.title")}>
+        <UiLabeledInput label={t("demo.notes")} rows={2} defaultValue=""/>
+        <UiSelectField label={t("demo.organization")} value={example} onChange={setExample} options={[{value:"one",label:t("demo.handle")},{value:"two",label:t("demo.brand")}]}/>
+      </UiFieldset>
       <UiField label={t("demo.handle")} htmlFor="ui-doc-handle" hint={t("demo.handleHint")}><UiTextInput id="ui-doc-handle" value="noisia" onChange={() => undefined} prefix="@" /></UiField>
       <UiField label={t("demo.slug")} htmlFor="ui-doc-slug" error={t("demo.slugError")}><UiTextInput id="ui-doc-slug" value="synthetic fryers" onChange={() => undefined} invalid /></UiField>
       <UiField label={t("demo.organization")} htmlFor="ui-doc-organization"><UiTextInput id="ui-doc-organization" value="Synthetic Org" onChange={() => undefined} disabled /></UiField>

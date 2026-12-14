@@ -1537,3 +1537,6 @@
 .ui-matrix[data-records] .ui-button { text-align:left; white-space:normal; justify-content:start; max-width:var(--ui-layout-sample); padding-inline:var(--ui-space-1); }
 
 .ui-content p:where(:not([class])) { font-size:var(--ui-text-sm); margin:0; }
+
+.ui-fieldset { margin:0; min-width:0; border:thin solid var(--ui-color-line); border-radius:var(--ui-radius-control); padding:var(--ui-space-3); }
+.ui-fieldset > legend { font-size:var(--ui-text-sm); font-weight:var(--ui-font-bold); padding-inline:var(--ui-space-2); }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {UiStack} from "../ui/UiSheet";
 import Link from "next/link";
 import type { SignalTopicsManagementProductV1 } from "@/lib/data-os/signal-topics-management";
 import { ArrowClockwise, Archive, Check, FloppyDisk, MagnifyingGlass, Plus, X } from "@phosphor-icons/react";
@@ -342,7 +343,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
   }
 
   if (!data.capabilities.can_view) return <p className="team-msg team-msg--error" role="alert">{t("requestErrors.forbidden")}</p>;
-  if (massLabelingEnabled && processingVisible) return <div className="topics-manager">
+  if (massLabelingEnabled && processingVisible) return <UiStack>
     <LabelingStudySettings workspaceId={workspaceId} onAccessDenied={clearAccess}
       onReadyChange={setLabelingSettingsReady} onSaved={() => setLabelingRefresh(value => value + 1)} />
     {data.capabilities.can_request_processing ? <WorkspaceAnalysisControls brandId={brandId} workspaceId={workspaceId}
@@ -354,7 +355,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
     <ListeningQuestions refreshSignal={String(labelingRefresh)} workspaceId={workspaceId} onAccessDenied={clearAccess} />
     <ListeningCycle workspaceId={workspaceId} onAccessDenied={clearAccess} />
     <Studies brandId={brandId} workspaceId={workspaceId} timezone={data.workspace.timezone ?? "UTC"} onAccessDenied={clearAccess} />
-  </div>;
+  </UiStack>;
   return <div className="topics-manager">
     {processingVisible && mfpEnabled ? <MfpFacetWorkspace workspaceId={workspaceId} dataHref={dataHref} signalHref={signalHref}
       onAccessDenied={clearAccess} onFacetsChanged={setFacetsReceipt}/> : null}

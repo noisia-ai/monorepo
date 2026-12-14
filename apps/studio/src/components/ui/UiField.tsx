@@ -22,7 +22,7 @@ const frame = (invalid?: boolean, disabled?: boolean, area = false) =>
   `ui-input${area ? " ui-input--area" : ""}${invalid ? " ui-input--invalid" : ""}${disabled ? " ui-input--disabled" : ""}`;
 
 /** A line of text. `prefix` and `suffix` say its unit or its start ("$", "@", "kg"). */
-export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" | "date" | "number" }) {
+export function UiTextInput({ prefix, suffix, type = "text", invalid, disabled, onChange, ...input }: Text & { prefix?: string; suffix?: string; type?: "text" | "email" | "url" | "search" | "date" | "number"; step?:number;min?:number|string;max?:number|string;inputMode?:React.HTMLAttributes<HTMLInputElement>["inputMode"] }) {
   return <span className={frame(invalid, disabled)}>
     {prefix ? <span className="ui-input__affix">{prefix}</span> : null}
     <input className="ui-input__control" type={type} disabled={disabled} autoComplete="off" aria-invalid={invalid || undefined} onChange={event => onChange?.(event.target.value)} {...input} />
@@ -45,4 +45,15 @@ export function UiSwitch({ label, checked, onChange, disabled = false }: { label
     <input className="ui-switch__input" id={id} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
     <span className="ui-switch__track" aria-hidden />
   </label>;
+}
+
+/** Self-contained field, also safe to repeat in a list without deriving DOM ids from data. */
+export function UiLabeledInput({label,hint,error,...props}:{label:string;hint?:string;error?:string} & (
+ ({rows:number}&React.ComponentProps<typeof UiTextArea>)|
+ ({rows?:never}&React.ComponentProps<typeof UiTextInput>)
+)){
+ const id=useId();
+ return <UiField label={label} htmlFor={id} required={props.required} hint={hint} error={error}>
+ {props.rows !== undefined ? <UiTextArea {...props} id={id} invalid={!!error}/> : <UiTextInput {...props} id={id} invalid={!!error}/>}
+ </UiField>;
 }

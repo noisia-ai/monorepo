@@ -308,3 +308,7 @@ Usar `UiDisclosure` para trazabilidad opcional, dentro de la hoja de detalle. La
 ### Recepción y configuración de una fuente
 
 `UiMetric sharedBase` conserva ayuda individual y permite explicar una base común una sola vez debajo del grupo. Usar `UiTextInput` con `name` y `defaultValue` para datos leídos al enviar un formulario y con `value` y `onChange` para campos controlados. La fecha de conservación es un dato de entrada, distinto del filtro de periodo. `UiDisclosure onToggle` permite diferir la lectura de un diagnóstico hasta que se abre.
+
+### Campos que se repiten en el editor
+
+`UiLabeledInput` crea un identificador por montaje y enlaza la etiqueta con el control. Con `rows` presenta el área multilínea. `UiSelectField` usa el mismo selector de Base UI que la galería para distinguir entre el valor persistido y el nombre traducido. Para una agrupación con título y bloqueo conjunto usar `UiFieldset`. Los controles en portal reciben también `disabled` de forma explícita.

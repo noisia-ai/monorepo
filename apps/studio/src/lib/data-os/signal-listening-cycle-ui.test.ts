@@ -112,9 +112,9 @@ test("what is pending is worked out when the person asks, never by opening the s
   assert.match(screen, /const estimates = useOnDemandRead\(estimateReads, `\$\{endpoint\}\?view=estimate`, estimateKey\);/u);
   assert.equal(/useMfpResource<Estimate>/u.test(screen), false);
   assert.match(hook, /const read=useCallback\(\(\)=>\{if\(key===null\)return;void reads\.request\(endpoint,key\);settled\(\);\}/u);
-  assert.match(screen, /onClick=\{\(\) => void estimates\.read\(\)\}>\{t\(estimates\.error \? "retry" : "estimate"\)\}/u);
+  assert.match(screen, /onClick=\{\(\) => void estimates\.read\(\)\}>\s*\{t\(estimates\.error \? "retry" : "estimate"\)\}/u);
   // The paid button still appears only with the estimate, so the cost is in sight before anything is queued.
-  assert.match(screen, /state\.can_run && state\.population && estimate \? <div className="admin-form-actions">/u);
+  assert.match(screen, /state\.can_run && state\.population && estimate \? \(\s*<UiChipRow>\s*<UiButton\s+variant="primary"/u);
   // Starting the map review reads no estimate.
   assert.equal(/estimate/u.test(cycle), false);
   assert.equal(listeningRunStatusKeyV1({ status: "cap_reached", error_code: null, estimated: false }), "run.cap_reached_unestimated");
