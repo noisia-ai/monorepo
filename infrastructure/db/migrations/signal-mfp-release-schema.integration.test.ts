@@ -16,10 +16,17 @@ test("pre-promotion SQL passes on migrated PG17 and detects schema and grant dri
     await client.query("BEGIN READ ONLY");
     assert.equal((await client.query("SELECT current_setting('server_version_num')::int / 10000 AS major")).rows[0].major, 17);
     const baseline = (await client.query(sql)).rows;
-    // Existing routines can have PostgreSQL's default PUBLIC EXECUTE. Report them
-    // without confusing them with table ACL failures. 0316 lands independently.
+    const inventory = await readFile(new URL("../../../scripts/release/inventory-routines.sql", import.meta.url), "utf8");
+    const routines = (await client.query(inventory)).rows;
+    assert.ok(routines.length > 0);
+    console.log("STUDIO_ACL", JSON.stringify({
+      routines: routines.length, extension: routines.filter(r => r.extension).length,
+      definer: routines.filter(r => r.security_definer).length,
+      service: routines.filter(r => r.effective_roles.includes("service_role")).length,
+      exposed: baseline.filter(r => r.reason === "function_execute").length
+    }));
     const installed = (await client.query("SELECT to_regrole('noisia_agent_reader') IS NOT NULL AS ready")).rows[0].ready;
-    assert.deepEqual(baseline.filter(r => r.reason !== "function_execute"),
+    assert.deepEqual(baseline,
       installed ? [] : [{ reason: "reader_missing", principal: "noisia_agent_reader", object_name: "agent_read" }]);
     await client.query("ROLLBACK");
     // Negative controls exist only in this local CI transaction.
@@ -31,6 +38,14 @@ test("pre-promotion SQL passes on migrated PG17 and detects schema and grant dri
     await client.query("GRANT USAGE ON SEQUENCE public.release_acl_probe_id_seq TO anon");
     await client.query("ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT SELECT ON TABLES TO authenticated");
     await client.query("CREATE FUNCTION public.release_fn_probe() RETURNS integer LANGUAGE sql AS 'SELECT 1'");
+    await client.query("CREATE FUNCTION public.release_fn_probe(integer) RETURNS integer LANGUAGE sql AS 'SELECT $1'");
+    const probes = (await client.query(inventory)).rows.filter(r => r.signature.includes("release_fn_probe"));
+    assert.equal(probes.length, 2);
+    for (const probe of probes) {
+      assert.equal(probe.public_execute, false);
+      assert.ok(!probe.effective_roles.some((role: string) => ["anon","authenticated"].includes(role)));
+    }
+    assert.equal((await client.query("SELECT public.release_fn_probe(42) AS result")).rows[0].result, 42);
     await client.query("GRANT EXECUTE ON FUNCTION public.release_fn_probe() TO PUBLIC");
     if (!installed) await client.query("CREATE ROLE noisia_agent_reader NOLOGIN NOINHERIT");
     await client.query("GRANT USAGE ON SCHEMA public TO noisia_agent_reader");
