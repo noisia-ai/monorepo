@@ -3982,7 +3982,7 @@
         },
         "refresh": "Actualizar",
         "retry": "Reintentar",
-        "loading": "Consultando los datos recibidos…",
+        "loading": "Consultando…",
         "counts": {
           "files": "Archivos importados",
           "rows": "Filas leídas",
