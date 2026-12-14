@@ -60,7 +60,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.match(html, /Definición corregida/u);
     assert.ok(html.includes(locale === "es-MX" ? "Guardar nueva revisión" : "Save new revision"));
     assert.equal((html.match(/type="checkbox"/g) ?? []).length, 24);
-    assert.equal((html.match(/checked=""/g) ?? []).length, 24);
+    assert.equal((html.match(/<input\b[^>]*\schecked=""/g) ?? []).length, 24);
   });
   test(`${locale}: the full census is clear without presenting 1,652 rows, cost or invented dispositions`, async () => {
     const html = await render(locale);
@@ -157,11 +157,11 @@ for (const locale of ["es-MX", "en-US"] as const) {
     const html = await renderActivation(locale);
     assert.match(html, /data-topic-activation-state="ready"/u);
     assert.equal((html.match(/type="checkbox"/g) ?? []).length, 25);
-    assert.equal((html.match(/checked=""/g) ?? []).length, 25);
-    assert.equal((html.match(/admin-button admin-button--primary/g) ?? []).length, 1);
+    assert.equal((html.match(/<input\b[^>]*\schecked=""/g) ?? []).length, 25);
+    assert.equal((html.match(/ui-button--primary/g) ?? []).length, 1);
     assert.ok(html.includes(locale === "es-MX" ? "Publicar 24 en Signal" : "Publish 24 to Signal"));
-    assert.match(html, /<dt>Topics<\/dt><dd>12<\/dd>/u);
-    assert.match(html, new RegExp(`<dt>${locale === "es-MX" ? "Narrativas" : "Narratives"}</dt><dd>12</dd>`));
+    assert.match(html, /<dt[^>]*>Topics<\/dt><dd[^>]*>12<\/dd>/u);
+    assert.match(html, new RegExp(`<dt[^>]*>${locale === "es-MX" ? "Narrativas" : "Narratives"}</dt><dd[^>]*>12</dd>`));
     assert.match(html, /1\. (?:Topic|Narrativa|Narrative)/u);
     assert.match(html, /Definition 1/u);
     assert.match(html, /Definition 24/u);
@@ -186,7 +186,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
     assert.ok(replay.includes(locale === "es-MX" ? "Comprobar solicitud" : "Check request"));
     assert.doesNotMatch(replay, /Publish 24|Publicar 24/u);
     const denied = await renderActivation(locale, activation, catalog.map(item => item.concept_key), { value: null, accessDenied: true });
-    assert.match(denied, /data-topic-activation-state="access_required"/u); assert.doesNotMatch(denied, /<button|admin-button--primary/u);
+    assert.match(denied, /data-topic-activation-state="access_required"/u); assert.doesNotMatch(denied, /<button|ui-button--primary/u);
     const unavailable = await renderActivation(locale, activation, catalog.map(item => item.concept_key), { loadError: true });
     assert.match(unavailable, /data-topic-activation-state="error"/u); assert.doesNotMatch(unavailable, /Publish 24|Publicar 24/u);
     assert.ok(unavailable.includes(locale === "es-MX" ? "Actualizar estado" : "Refresh status"));

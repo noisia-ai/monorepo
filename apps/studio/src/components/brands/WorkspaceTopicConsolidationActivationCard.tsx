@@ -1,11 +1,16 @@
 "use client";
+import { UiSheet, UiSection, UiStack, UiProperty, UiProperties } from "../ui/UiSheet";
+import { UiChipRow, UiTag } from "../ui/UiTag";
+import { UiLabeledInput } from "../ui/UiField";
+import { UiNotice } from "../ui/UiFeedback";
+import { Toggle } from "../ui/primitives/inputs";
+import { Button as UiButton } from "../ui/primitives/button";
 
 import { CheckCircle, CircleNotch, RocketLaunch } from "@phosphor-icons/react";
-import Link from "next/link";
+import { UiLinkButton } from "../ui/UiButton";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { AdminStatus } from "@/components/admin/AdminWorkspacePrimitives";
 import {
   parseWorkspaceTopicConsolidationActivationStatusV1,
   submitWorkspaceTopicConsolidationActivationIntentV1,
@@ -13,14 +18,33 @@ import {
   workspaceTopicConsolidationActivationIntentV1,
   WorkspaceTopicConsolidationActivationRequestError,
   type WorkspaceTopicConsolidationActivationIntentV1,
-  type WorkspaceTopicConsolidationActivationStatusV1
+  type WorkspaceTopicConsolidationActivationStatusV1,
 } from "@/lib/data-os/workspace-topic-consolidation-activation";
 
-export function WorkspaceTopicConsolidationActivationCard({ value, selectedConceptKeys, signalHref,
-  loading = false, busy = false, pending = false, loadError = false, requestError = false,
-  accessDenied = false, editing = null, editionError = false,
-  onToggle, onSelectPublished, onToggleAll, onPrepare, onActivate, onReplay, onRefresh,
-  onBeginEdit, onEditChange, onCancelEdit, onSaveEdit }: {
+export function WorkspaceTopicConsolidationActivationCard({
+  value,
+  selectedConceptKeys,
+  signalHref,
+  loading = false,
+  busy = false,
+  pending = false,
+  loadError = false,
+  requestError = false,
+  accessDenied = false,
+  editing = null,
+  editionError = false,
+  onToggle,
+  onSelectPublished,
+  onToggleAll,
+  onPrepare,
+  onActivate,
+  onReplay,
+  onRefresh,
+  onBeginEdit,
+  onEditChange,
+  onCancelEdit,
+  onSaveEdit,
+}: {
   value: WorkspaceTopicConsolidationActivationStatusV1 | null;
   selectedConceptKeys: string[];
   signalHref: string;
@@ -49,103 +73,227 @@ export function WorkspaceTopicConsolidationActivationCard({ value, selectedConce
   const latest = value?.revisions[0] ?? null;
   const catalog = latest?.catalog ?? [];
   const selected = new Set(selectedConceptKeys);
-  const topicCount = catalog.filter(item => item.kind === "topic").length;
-  const narrativeCount = catalog.filter(item => item.kind === "narrative").length;
+  const topicCount = catalog.filter((item) => item.kind === "topic").length;
+  const narrativeCount = catalog.filter((item) => item.kind === "narrative").length;
   const active = Boolean(latest?.snapshot_id && latest.snapshot_id === value?.binding.snapshot_id);
   const sourceStale = latest?.source_valid === false;
-  const canMutate = Boolean(value?.can_activate && !sourceStale && !loadError && !requestError && !accessDenied);
-  const state = loading && !value ? "loading" : accessDenied ? "access_required" : loadError || requestError ? "error"
-    : sourceStale ? "stale" : active ? "active" : latest?.snapshot_id ? "ready" : latest ? "prepare" : "waiting";
-  const tone = state === "active" ? "good" : ["access_required", "error", "stale"].includes(state) ? "warning" : "not_available";
-  const validatedAt = latest ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(new Date(latest.validated_at)) : null;
+  const canMutate = Boolean(
+    value?.can_activate && !sourceStale && !loadError && !requestError && !accessDenied,
+  );
+  const state =
+    loading && !value
+      ? "loading"
+      : accessDenied
+        ? "access_required"
+        : loadError || requestError
+          ? "error"
+          : sourceStale
+            ? "stale"
+            : active
+              ? "active"
+              : latest?.snapshot_id
+                ? "ready"
+                : latest
+                  ? "prepare"
+                  : "waiting";
+  const tone =
+    state === "active"
+      ? "positive"
+      : ["access_required", "error", "stale"].includes(state)
+        ? "warning"
+        : "neutral";
+  const validatedAt = latest
+    ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(
+        new Date(latest.validated_at),
+      )
+    : null;
 
-  return <section className="admin-section topics-manager__activation" data-topic-activation-state={state}>
-    <div className="admin-section__head topics-manager__activation-head">
-      <div><h3>{t(active ? "activeTitle" : "title")}</h3><p>{t(active ? "activeDescription" : "body")}</p></div>
-      <AdminStatus state={tone}>{t(`states.${state}`)}</AdminStatus>
-    </div>
-    <div className="admin-section__body topics-manager__activation-body">
-      {loading && !value ? <p role="status" className="topics-manager__activation-message"><CircleNotch aria-hidden
-        className="workspace-shell__nav-pending" size={16} />{t("loading")}</p> : null}
-      {accessDenied ? <p role="alert" className="team-msg team-msg--error">{t("access")}</p> : null}
-      {!loading && !accessDenied && !latest ? <p role="status" className="topics-manager__activation-message">{t("waiting")}</p> : null}
-
-      {latest ? <>
-        <div className="topics-manager__activation-version">
-          <span>{t("version", { revision: latest.revision })}</span>
-          <time dateTime={latest.validated_at}>{validatedAt}</time>
-          {value?.active_revision && !active ? <small>{t("currentVersion", { revision: value.active_revision })}</small> : null}
-        </div>
-        {latest.snapshot_id && catalog.length > 0 ? <>
-          <dl className="admin-summary-strip admin-summary-strip--compact topics-manager__activation-summary">
-            <div><dt>{t("topics")}</dt><dd>{topicCount.toLocaleString(locale)}</dd></div>
-            <div><dt>{t("narratives")}</dt><dd>{narrativeCount.toLocaleString(locale)}</dd></div>
-            <div><dt>{t("selected")}</dt><dd>{selected.size.toLocaleString(locale)}</dd></div>
-          </dl>
-          {!active ? <>
-            <div className="topics-manager__activation-select-all">
-              <label><input type="checkbox" checked={selected.size === catalog.length} disabled={!canMutate || busy || pending}
-                onChange={event => onToggleAll?.(event.target.checked)} />
-                <span>{t("selectAll")}</span></label>
-              <small>{t("selectionHint")}</small>
-            </div>
-          </> : <p className="topics-manager__activation-message topics-manager__activation-message--success">
-            <CheckCircle aria-hidden size={18} />{t("activeBody", { count: selected.size, revision: latest.revision })}</p>}
-          <ul className="topics-manager__activation-list">
-            {catalog.map((concept, index) => <li key={concept.concept_key}>
-                <label>
-                  <input type="checkbox" checked={selected.has(concept.concept_key)} disabled={!canMutate || busy || pending || Boolean(editing)}
-                    onChange={() => active ? onSelectPublished?.(concept.concept_key, !selected.has(concept.concept_key))
-                      : onToggle?.(concept.concept_key)} />
-                  <span className="topics-manager__activation-concept">
-                    <small>{index + 1}. {t(`kinds.${concept.kind}`)}</small>
-                    <strong>{concept.label}</strong>
-                    <span>{concept.definition}</span>
-                  </span>
-                </label>
-                {canMutate && onBeginEdit ? <button className="topics-manager__activation-edit" type="button"
-                  disabled={busy || pending || Boolean(editing)}
-                  onClick={() => onBeginEdit(concept.concept_key, concept.label, concept.definition)}>{t("edit")}</button> : null}
-                {editing?.conceptKey === concept.concept_key ? <div className="topics-manager__activation-editor">
-                  <p>{t("editHint")}</p>
-                  <label>{t("name")}<input type="text" maxLength={120} value={editing.label}
-                    onChange={event => onEditChange?.({ ...editing, label: event.target.value })} /></label>
-                  <label>{t("definition")}<textarea maxLength={500} rows={4} value={editing.definition}
-                    onChange={event => onEditChange?.({ ...editing, definition: event.target.value })} /></label>
-                  {editionError ? <p role="alert" className="team-msg team-msg--error">{t("editError")}</p> : null}
-                  <div className="admin-form-actions"><button className="admin-button" type="button" disabled={busy}
-                    onClick={onCancelEdit}>{t("cancelEdit")}</button>
-                    <button className="admin-button admin-button--primary" type="button" disabled={busy || editionError
-                      || !editing.label.trim() || !editing.definition.trim()
-                      || (editing.label.trim() === concept.label && editing.definition.trim() === concept.definition)}
-                    onClick={onSaveEdit}>{t("saveEdit")}</button></div>
-                </div> : null}
-            </li>)}
-          </ul>
-          {active ? <p className="topics-manager__activation-message">{t("activeSelectionHint")}</p> : null}
-        </> : null}
-        {sourceStale ? <p role="alert" className="team-msg team-msg--error">{t("stale")}</p> : null}
-        {!value?.can_activate && !active && !sourceStale ? <p role="status" className="topics-manager__activation-message">{t("readOnly")}</p> : null}
-        {!latest.snapshot_id && canMutate ? <p className="topics-manager__activation-message">{t("prepareHint")}</p> : null}
-      </> : null}
-
-      {loadError ? <p role="alert" className="team-msg team-msg--error">{t("loadError")}</p> : null}
-      {requestError ? <p role="alert" className="team-msg team-msg--error">{t("requestError")}</p> : null}
-      <div className="admin-form-actions topics-manager__activation-actions">
-        {pending ? <button className="admin-button admin-button--primary" disabled={busy || !onReplay}
-          onClick={onReplay} type="button">{busy ? <CircleNotch aria-hidden className="workspace-shell__nav-pending" size={15} /> : null}{t("replay")}</button>
-          : latest && !latest.snapshot_id && canMutate ? <button className="admin-button admin-button--primary" disabled={busy || !onPrepare}
-            onClick={onPrepare} type="button">{busy ? <CircleNotch aria-hidden className="workspace-shell__nav-pending" size={15} /> : <RocketLaunch aria-hidden size={15} />}{t("prepare")}</button>
-            : latest?.snapshot_id && !active && canMutate ? <button className="admin-button admin-button--primary"
-              disabled={busy || selected.size === 0 || !onActivate} onClick={onActivate} type="button">
-              {busy ? <CircleNotch aria-hidden className="workspace-shell__nav-pending" size={15} /> : <RocketLaunch aria-hidden size={15} />}
-              {t("publish", { count: selected.size })}</button> : null}
-        {active ? <Link className="admin-button admin-button--primary" href={signalHref} prefetch={false}>{t("openSignal")}</Link> : null}
-        {(loadError || sourceStale || requestError || editionError) && !pending ? <button className="admin-button" disabled={busy || !onRefresh}
-          onClick={onRefresh} type="button">{t("refresh")}</button> : null}
-      </div>
-    </div>
-  </section>;
+  return (
+    <section data-topic-activation-state={state}>
+      <UiSheet>
+        <UiSection
+          title={t(active ? "activeTitle" : "title")}
+          description={t(active ? "activeDescription" : "body")}
+          actions={<UiTag tone={tone}> {t(`states.${state}`)}</UiTag>}
+        >
+          <UiStack>
+            {loading && !value ? (
+              <p role="status">
+                <CircleNotch aria-hidden size={16} />
+                {t("loading")}
+              </p>
+            ) : null}
+            {accessDenied ? <UiNotice tone="error">{t("access")}</UiNotice> : null}
+            {!loading && !accessDenied && !latest ? <p role="status">{t("waiting")}</p> : null}
+            {latest ? (
+              <>
+                <UiStack>
+                  <span>{t("version", { revision: latest.revision })}</span>
+                  <time dateTime={latest.validated_at}>{validatedAt}</time>
+                  {value?.active_revision && !active ? (
+                    <span>{t("currentVersion", { revision: value.active_revision })}</span>
+                  ) : null}
+                </UiStack>
+                {latest.snapshot_id && catalog.length > 0 ? (
+                  <>
+                    <UiProperties>
+                      <UiProperty label={t("topics")}>{topicCount.toLocaleString(locale)}</UiProperty>
+                      <UiProperty label={t("narratives")}>{narrativeCount.toLocaleString(locale)}</UiProperty>
+                      <UiProperty label={t("selected")}>{selected.size.toLocaleString(locale)}</UiProperty>
+                    </UiProperties>
+                    {!active ? (
+                      <>
+                        <UiStack>
+                          <Toggle
+                            checked={selected.size === catalog.length}
+                            disabled={!canMutate || busy || pending}
+                            onChange={(event) => onToggleAll?.(event)}
+                            label={
+                              <>
+                                {" "}
+                                <span>{t("selectAll")}</span>
+                              </>
+                            }
+                          />
+                          <span>{t("selectionHint")}</span>
+                        </UiStack>
+                      </>
+                    ) : (
+                      <p>
+                        <CheckCircle aria-hidden size={18} />
+                        {t("activeBody", { count: selected.size, revision: latest.revision })}
+                      </p>
+                    )}
+                    <ul>
+                      {catalog.map((concept, index) => (
+                        <li key={concept.concept_key}>
+                          <Toggle
+                            checked={selected.has(concept.concept_key)}
+                            disabled={!canMutate || busy || pending || Boolean(editing)}
+                            onChange={() =>
+                              active
+                                ? onSelectPublished?.(concept.concept_key, !selected.has(concept.concept_key))
+                                : onToggle?.(concept.concept_key)
+                            }
+                            label={
+                              <>
+                                {" "}
+                                <span>
+                                  <span>
+                                    {index + 1}. {t(`kinds.${concept.kind}`)}
+                                  </span>
+                                  <strong>{concept.label}</strong>
+                                  <span>{concept.definition}</span>
+                                </span>
+                              </>
+                            }
+                          />
+                          {canMutate && onBeginEdit ? (
+                            <UiButton
+                              variant="secondary"
+                              type="button"
+                              disabled={busy || pending || Boolean(editing)}
+                              onClick={() =>
+                                onBeginEdit(concept.concept_key, concept.label, concept.definition)
+                              }
+                            >
+                              {t("edit")}
+                            </UiButton>
+                          ) : null}
+                          {editing?.conceptKey === concept.concept_key ? (
+                            <UiStack>
+                              <p>{t("editHint")}</p>
+                              <UiLabeledInput
+                                label={t("name")}
+                                type="text"
+                                maxLength={120}
+                                value={editing.label}
+                                onChange={(event) => onEditChange?.({ ...editing, label: event })}
+                              />
+                              <UiLabeledInput
+                                label={t("definition")}
+                                maxLength={500}
+                                rows={4}
+                                value={editing.definition}
+                                onChange={(event) => onEditChange?.({ ...editing, definition: event })}
+                              />
+                              {editionError ? <UiNotice tone="error">{t("editError")}</UiNotice> : null}
+                              <UiChipRow>
+                                <UiButton
+                                  variant="secondary"
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={onCancelEdit}
+                                >
+                                  {t("cancelEdit")}
+                                </UiButton>
+                                <UiButton
+                                  variant="primary"
+                                  type="button"
+                                  disabled={
+                                    busy ||
+                                    editionError ||
+                                    !editing.label.trim() ||
+                                    !editing.definition.trim() ||
+                                    (editing.label.trim() === concept.label &&
+                                      editing.definition.trim() === concept.definition)
+                                  }
+                                  onClick={onSaveEdit}
+                                >
+                                  {t("saveEdit")}
+                                </UiButton>
+                              </UiChipRow>
+                            </UiStack>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                    {active ? <p>{t("activeSelectionHint")}</p> : null}
+                  </>
+                ) : null}
+                {sourceStale ? <UiNotice tone="error">{t("stale")}</UiNotice> : null}
+                {!value?.can_activate && !active && !sourceStale ? (
+                  <p role="status">{t("readOnly")}</p>
+                ) : null}
+                {!latest.snapshot_id && canMutate ? <p>{t("prepareHint")}</p> : null}
+              </>
+            ) : null}
+            {loadError ? <UiNotice tone="error">{t("loadError")}</UiNotice> : null}
+            {requestError ? <UiNotice tone="error">{t("requestError")}</UiNotice> : null}
+            <UiChipRow>
+              {pending ? (
+                <UiButton variant="primary" disabled={busy || !onReplay} onClick={onReplay} type="button">
+                  {busy ? <CircleNotch aria-hidden size={15} /> : null}
+                  {t("replay")}
+                </UiButton>
+              ) : latest && !latest.snapshot_id && canMutate ? (
+                <UiButton variant="primary" disabled={busy || !onPrepare} onClick={onPrepare} type="button">
+                  {busy ? <CircleNotch aria-hidden size={15} /> : <RocketLaunch aria-hidden size={15} />}
+                  {t("prepare")}
+                </UiButton>
+              ) : latest?.snapshot_id && !active && canMutate ? (
+                <UiButton
+                  variant="primary"
+                  disabled={busy || selected.size === 0 || !onActivate}
+                  onClick={onActivate}
+                  type="button"
+                >
+                  {busy ? <CircleNotch aria-hidden size={15} /> : <RocketLaunch aria-hidden size={15} />}
+                  {t("publish", { count: selected.size })}
+                </UiButton>
+              ) : null}
+              {active ? <UiLinkButton href={signalHref}>{t("openSignal")}</UiLinkButton> : null}
+              {(loadError || sourceStale || requestError || editionError) && !pending ? (
+                <UiButton variant="secondary" disabled={busy || !onRefresh} onClick={onRefresh} type="button">
+                  {t("refresh")}
+                </UiButton>
+              ) : null}
+            </UiChipRow>
+          </UiStack>
+        </UiSection>
+      </UiSheet>
+    </section>
+  );
 }
 
 export function WorkspaceTopicConsolidationActivationControls({ workspaceId, signalHref, disabled = false, onServingChange }: {

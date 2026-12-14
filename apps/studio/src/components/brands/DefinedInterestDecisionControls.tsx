@@ -1,17 +1,29 @@
 "use client";
+import { UiStack } from "../ui/UiSheet";
+import { UiChipRow } from "../ui/UiTag";
+import { UiNotice } from "../ui/UiFeedback";
+import { Button as UiButton } from "../ui/primitives/button";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 
 export type DefinedInterestDecisionStatusV1 = {
-  owner_id?: string; status: "not_started" | "open" | "ready" | "completed" | "blocked";
-  expected_roots: number; manifest_roots: number; accepted_roots: number;
-  unknown_batches: number; unsettled_calls: number; manifest_complete?: boolean;
-  prepared_batches?: number; recoverable_batches?: number;
+  owner_id?: string;
+  status: "not_started" | "open" | "ready" | "completed" | "blocked";
+  expected_roots: number;
+  manifest_roots: number;
+  accepted_roots: number;
+  unknown_batches: number;
+  unsettled_calls: number;
+  manifest_complete?: boolean;
+  prepared_batches?: number;
+  recoverable_batches?: number;
   terminal_failed_roots?: number;
   technical_error_code?: "interest_decision_attempts_exhausted" | null;
-  classification_status?: string | null; classification_processed_roots?: number;
-  classification_total_roots?: number; classification_error_code?: string | null;
+  classification_status?: string | null;
+  classification_processed_roots?: number;
+  classification_total_roots?: number;
+  classification_error_code?: string | null;
   generation_status?: string | null;
 };
 type Intent = { key: string; owner_id?: string; rejected_before_admission?: boolean };
@@ -185,40 +197,91 @@ export function DefinedInterestDecisionControls({ actorId, workspaceId, termKey,
               : error === "interest_decision_source_stale" ? "sourceStale"
                 : error === "load" ? "load" : error === "storage" ? "storage"
                   : error === "rejected" ? "rejected" : "request";
-  return <section className="topics-manager__cost-notice" aria-busy={busy}>
-    <strong>{t("title")}</strong>
-    <p>{t("body")}</p>
-    {status ? <p role="status">{t(`states.${view.phase}`)}</p> : null}
-    {view.showProgress && status ? <>
-      <p>{t("manifest", { done: status.manifest_roots, total: status.expected_roots })}</p>
-      <p>{t("accepted", { count: status.accepted_roots })}</p>
-      {status.status === "completed" && view.phase !== "complete" ? <p>{t("materialization", {
-        done: status.classification_processed_roots ?? 0, total: status.classification_total_roots ?? status.expected_roots
-      })}</p> : null}
-      {status.unknown_batches > 0 ? <p role="alert">{t("unknown", { count: status.unknown_batches })}</p> : null}
-      {(status.prepared_batches ?? 0) > 0 ? <p>{t("prepared", {
-        count: status.prepared_batches ?? 0 })}</p> : null}
-      {(status.recoverable_batches ?? 0) > 0 ? <p>{t("recoverable", {
-        count: status.recoverable_batches ?? 0 })}</p> : null}
-      {status.unsettled_calls > 0 ? <p role="status">{t("unsettled", { count: status.unsettled_calls })}</p> : null}
-      {(status.terminal_failed_roots ?? 0) > 0 ? <p role="alert">{t("terminalFailed", {
-        count: status.terminal_failed_roots ?? 0
-      })}</p> : null}
-    </> : null}
-    <div className="admin-form-actions">
-      {view.canStart ? <button type="button" className="admin-button admin-button--primary"
-        disabled={busy} onClick={() => void send()}>{t("start")}</button> : null}
-      {intent ? <button type="button" className="admin-button" disabled={busy || disabled || dirty}
-        onClick={() => void send()}>{t("retrySame")}</button> : null}
-      {view.canReplaceRejected ? <button type="button" className="admin-button"
-        disabled={busy} onClick={() => { clearIntent(); setError(null); }}>
-        {t("newAttempt")}</button> : null}
-      <button type="button" className="admin-button" disabled={busy} onClick={() => void read(intent)}>
-        {t("refresh")}</button>
-    </div>
-    {dirty ? <p>{t("saveFirst")}</p> : null}
-    {intent ? <p role="status">{t("pending")}</p> : null}
-    {view.canReplaceRejected ? <p>{t("newAttemptExplanation")}</p> : null}
-    {error ? <p role="alert">{t(`errors.${knownError}`)}</p> : null}
-  </section>;
+  return (
+    <section aria-busy={busy}>
+      <UiStack>
+        <strong>{t("title")}</strong>
+        <p>{t("body")}</p>
+        {status ? <p role="status">{t(`states.${view.phase}`)}</p> : null}
+        {view.showProgress && status ? (
+          <>
+            <p>{t("manifest", { done: status.manifest_roots, total: status.expected_roots })}</p>
+            <p>{t("accepted", { count: status.accepted_roots })}</p>
+            {status.status === "completed" && view.phase !== "complete" ? (
+              <p>
+                {t("materialization", {
+                  done: status.classification_processed_roots ?? 0,
+                  total: status.classification_total_roots ?? status.expected_roots,
+                })}
+              </p>
+            ) : null}
+            {status.unknown_batches > 0 ? (
+              <UiNotice tone="error">{t("unknown", { count: status.unknown_batches })}</UiNotice>
+            ) : null}
+            {(status.prepared_batches ?? 0) > 0 ? (
+              <p>
+                {t("prepared", {
+                  count: status.prepared_batches ?? 0,
+                })}
+              </p>
+            ) : null}
+            {(status.recoverable_batches ?? 0) > 0 ? (
+              <p>
+                {t("recoverable", {
+                  count: status.recoverable_batches ?? 0,
+                })}
+              </p>
+            ) : null}
+            {status.unsettled_calls > 0 ? (
+              <p role="status">{t("unsettled", { count: status.unsettled_calls })}</p>
+            ) : null}
+            {(status.terminal_failed_roots ?? 0) > 0 ? (
+              <UiNotice tone="error">
+                {t("terminalFailed", {
+                  count: status.terminal_failed_roots ?? 0,
+                })}
+              </UiNotice>
+            ) : null}
+          </>
+        ) : null}
+        <UiChipRow>
+          {view.canStart ? (
+            <UiButton variant="primary" type="button" disabled={busy} onClick={() => void send()}>
+              {t("start")}
+            </UiButton>
+          ) : null}
+          {intent ? (
+            <UiButton
+              variant="secondary"
+              type="button"
+              disabled={busy || disabled || dirty}
+              onClick={() => void send()}
+            >
+              {t("retrySame")}
+            </UiButton>
+          ) : null}
+          {view.canReplaceRejected ? (
+            <UiButton
+              variant="secondary"
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                clearIntent();
+                setError(null);
+              }}
+            >
+              {t("newAttempt")}
+            </UiButton>
+          ) : null}
+          <UiButton variant="secondary" type="button" disabled={busy} onClick={() => void read(intent)}>
+            {t("refresh")}
+          </UiButton>
+        </UiChipRow>
+        {dirty ? <p>{t("saveFirst")}</p> : null}
+        {intent ? <p role="status">{t("pending")}</p> : null}
+        {view.canReplaceRejected ? <p>{t("newAttemptExplanation")}</p> : null}
+        {error ? <UiNotice tone="error">{t(`errors.${knownError}`)}</UiNotice> : null}
+      </UiStack>
+    </section>
+  );
 }

@@ -8,7 +8,16 @@ export function UiTabs<Id extends string>({ label, items, value, onChange, dock 
   label: string; items: ReadonlyArray<{ id: Id; label: string; panelId: string; count?: number }>; value: Id; onChange: (id: Id) => void; dock?: boolean;
 }) {
   return <UiScrollArea axis="x" className={`ui-tabs${dock ? " ui-tabs--dock" : ""}`} role="tablist" aria-label={label}>
-    {items.map(item => <button key={item.id} className="ui-tabs__tab" type="button" role="tab" aria-selected={item.id === value} aria-controls={item.panelId} onClick={() => onChange(item.id)}>
+    {items.map((item,index) => <button key={item.id} className="ui-tabs__tab" type="button" role="tab" aria-selected={item.id === value} aria-controls={item.panelId} tabIndex={item.id === value ? 0 : -1}
+      onKeyDown={event => {
+        const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+          : event.key === "ArrowRight" ? (index + 1) % items.length
+          : event.key === "ArrowLeft" ? (index + items.length - 1) % items.length : null;
+        if (next === null) return;
+        event.preventDefault();
+        event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+        onChange(items[next]!.id);
+      }} onClick={() => onChange(item.id)}>
       {item.label}{item.count ? <span className="ui-tabs__count">{item.count}</span> : null}
     </button>)}
   </UiScrollArea>;
