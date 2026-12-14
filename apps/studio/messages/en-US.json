@@ -5361,6 +5361,7 @@
       "range": "{first} to {last} of {total}"
     },
     "metrics": {
+      "sharesHelp": "Each row shows mentions by option. In the breakdown and trend, the percentage uses that row’s sum.",
       "title": "Brand questions",
       "body": "Answers to the questions with options defined in Brand OS.",
       "question": "Question",

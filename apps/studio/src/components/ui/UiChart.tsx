@@ -27,6 +27,7 @@ type Timeline = {
 };
 type Point = { name: string; value: number; color?: string; extra?: string };
 export type Plot =
+  | {kind:"configured";option:EChartsCoreOption}
   | MomentumPlot
   | Timeline
   | { kind: "bars" | "stacked" | "treemap"; compact?: boolean; rows: Point[] }
@@ -61,6 +62,7 @@ export function chartOptions(plot: Plot, locale: string, width = 800, height = 4
   const grid = { left: 6, right: 12, bottom: 6, top: 12, containLabel: true };
   const base = { color: palette, tooltip, grid };
   switch (plot.kind) {
+    case "configured":return plot.option;
     case "momentum":
       return momentumOptions(plot, locale, width, height);
     case "bars":
@@ -255,13 +257,14 @@ export function UiChart({
   label,
   plot,
   fill,
-  onCursor,
+  onHover,onCursor,
   onPick,
   networks,
 }: {
   label: string;
   plot: Plot;
   fill?: boolean;
+  onHover?:(name:string|null)=>void;
   onCursor?: (index: number | null) => void;
   onPick?: (name: string, index: number) => void;
   networks?: Point[];
@@ -286,6 +289,7 @@ export function UiChart({
     const index = Number(chart.convertFromPixel({ xAxisIndex: 0 }, e.clientX - rect.left));
     if (Number.isFinite(index)) focusPoint(Math.round(index));
   }
+  const hover=useRef(onHover);hover.current=onHover;
   const pick = useRef(onPick);
   pick.current = onPick;
   useEffect(() => {
@@ -307,6 +311,8 @@ export function UiChart({
         tooltip.current = chartTooltip;
         if (closed) return;
         instance = init(node);
+        instance.on("mouseover",e=>hover.current?.(e.name));
+        instance.getZr().on("globalout",()=>hover.current?.(null));
         instance.on("click", (event) => pick.current?.(event.name, event.dataIndex));
         setChart(instance);
       });

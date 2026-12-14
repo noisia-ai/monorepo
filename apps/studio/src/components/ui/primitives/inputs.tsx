@@ -102,14 +102,14 @@ export function Radios({ label, items, value, change }: Options) {
     </RadioGroup>
   );
 }
-export function Segments({ label, items, value, change }: Options) {
+export function Segments({ label, items, value, change,disabledItems }: Options & {disabledItems?:string[]}) {
   return (
     <Tabs.Root value={value} onValueChange={(v) => change(String(v))}>
-      <Tabs.List aria-label={label} className="tw:flex tw:rounded-control tw:bg-secondary tw:p-0.5">
+      <Tabs.List aria-label={label} className="tw:flex tw:flex-wrap tw:rounded-control tw:bg-secondary tw:p-0.5">
         {items.map((text) => (
           <Tabs.Tab
             key={text}
-            value={text}
+            value={text} disabled={disabledItems?.includes(text)}
             className={cn(
               item,
               "tw:text-foreground tw:text-ui-xs tw:px-2 tw:min-h-8 tw:justify-center tw:font-normal tw:whitespace-nowrap tw:data-active:bg-background tw:data-active:shadow-rest",

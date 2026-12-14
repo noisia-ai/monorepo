@@ -5361,6 +5361,7 @@
       "range": "{first} a {last} de {total}"
     },
     "metrics": {
+      "sharesHelp": "Cada fila muestra las menciones por opción. En el cruce y la tendencia, el porcentaje se calcula sobre la suma de esa fila.",
       "title": "Preguntas de la marca",
       "body": "Respuestas a las preguntas con opciones definidas en Brand OS.",
       "question": "Pregunta",

@@ -381,6 +381,9 @@ test("evidence actions only target an editable excerpt and never follow its sour
 
 test("period separators are stable across Node ICU and browser locale data", async () => {
   const { formatPeriod } = await import("../components/ui/UiPeriod");
+  const september={from:"2026-09-01",to:"2026-09-30"};
+  assert.equal(formatPeriod(september,"es-MX"),"1–30 sep 2026");
+  assert.equal(formatPeriod(september,"en-US"),"Sep 1–30, 2026");
   for(const locale of ["es-MX","en-US"]) {
     const text=formatPeriod({from:"2026-11-02",to:"2026-12-01"},locale);
     assert.doesNotMatch(text,/[^\S ]/u);

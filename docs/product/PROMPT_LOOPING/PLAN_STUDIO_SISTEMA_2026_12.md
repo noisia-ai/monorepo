@@ -25,3 +25,7 @@ Registrar las pruebas locales, riesgos y estado de cada rama en el traspaso al a
 ### Avance del directorio y de la serie
 
 El directorio comprimía grupos dentro de la celda desplazable. Reservar filas por contenido y comprobar scrollHeight. La tarjeta de detalle se salía de la pantalla con una miga larga aunque main tenía el ancho correcto. Comprobar la geometría de las tarjetas además del documento. Reutilizar durante el cambio de filtros la instantánea completa para evitar peticiones de detalle elegidas con datos viejos. Guardias en Chromium y recorrido local en Chromium y WebKit a ambos anchos. El mapa queda en resonancia hasta que el lector ofrezca postura.
+
+### Monitoreo de marca
+
+Se conservan los lectores y las preguntas. Se abre cada filtro dentro del armazón real, se mantiene el corte anterior mientras cambian los datos y se conserva el espacio de la fila al elegir país. WebKit y Node abreviaban septiembre de formas distintas. Usar el mismo formateador en servidor y navegador. Verificado con ambos motores a 390 y 1440. El siguiente paso es el resumen del equipo.

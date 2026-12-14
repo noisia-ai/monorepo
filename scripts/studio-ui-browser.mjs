@@ -270,7 +270,7 @@ for (const width of [1440, 390])
     await page.route("**/*", (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
-      if (url.pathname === "/brands/demo/knowledge/topics")
+      if (url.pathname === "/brands/demo/knowledge/topics" || url.pathname === "/brands/demo/knowledge")
         return route.fulfill({
           contentType: "text/html",
           body: `<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/brand.js"></script></body></html>`,
@@ -368,4 +368,29 @@ for (const width of [1440, 390])
     await shot("detail");
     assert.deepEqual(errors, []);
     console.log("STUDIO_CLS", width, await page.evaluate(() => window.studioCheck.cls));
+
+    await page.goto(origin + "/brands/demo/knowledge");
+    await page.waitForTimeout(400);assert.deepEqual(errors,[]);
+    await page.locator(".ui-figures [data-help]").first().waitFor();
+    await page.evaluate(() => {
+      window.studioCheck.watch = true;
+    });
+    await page.waitForTimeout(500);
+    await shot("knowledge");
+    await checkStudio(page);
+    for (const label of ["Periodo", "Relevancia", "Datos:", "País"]) {
+      await click(page.getByRole("button", { name: new RegExp("^" + label) }).first());
+      await checkLayer(page, layer);
+      if (label !== "País") {
+        await close();
+        continue;
+      }
+      await click(layer.getByRole("button", { name: "México" }));
+      await page.locator('.ui-refresh[aria-busy="true"]').first().waitFor();
+      await page.waitForFunction(() => window.calls.some((url) => url.includes("country=MX")));
+      await page.locator('.ui-refresh[aria-busy="true"]').first().waitFor({ state: "hidden" });
+      await checkStudio(page);
+    }
+    assert.deepEqual(errors, []);
+    console.log("STUDIO_CLS knowledge", width, await page.evaluate(() => window.studioCheck.cls));
   });

@@ -92,7 +92,7 @@ import { SignalAppShellProvider } from "../apps/studio/src/components/signal-v2/
 import { buildAppNavigation } from "../apps/studio/src/lib/navigation/app-navigation";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 const workspaceId = "workspace",
-  entry = "topics",
+  entry = location.pathname.endsWith("/topics") ? "topics" : "monitoring",
   studies = false;
 const text = [
   [
@@ -167,10 +167,55 @@ function vol(n, i = 0, d = 0) {
       .sort((a, b) => b.value - a.value),
   };
 }
+import { buildNativeSignalMonitoringV1 } from "../apps/studio/src/lib/data-os/signal-workspace-monitoring-native";
+const native = {
+  contract_version: "signal-workspace-topics-serving-v1",
+  source: "workspace_computed",
+  workspace_id: workspaceId,
+  is_current: true,
+  is_processing: false,
+  filters: { date_from: null, date_to: null },
+  available_dates: { date_from: "2026-12-01", date_to: "2026-12-12" },
+  denominator: 290,
+  terms: [],
+  limitations: [],
+  coverage:{noise:null},
+  population_segments: {},
+  series: [
+    { date: "2026-12-01", mention_count: 100 },
+    { date: "2026-12-02", mention_count: 190 },
+  ],
+};
 window.calls = [];
 window.sent = [];
 window.view = "ok";
 window.fetch = async (url, opts) => {
+  if (entry === "monitoring") {
+    window.calls.push(url);
+    if (url.endsWith("/listening")) return Response.json({ configuration: { questions: [] } });
+    if (url.endsWith("/mentions/attributes"))
+      return Response.json({
+        options: {
+          countries: ["MX", "CO"],
+          brand_countries: ["MX"],
+          current: true,
+          category_focus_asked: true,
+        },
+      });
+    if (url.includes("/topics-narratives/monitoring?")) {
+      const query = new URL(url, location.href).searchParams;
+      await new Promise((resolve) => setTimeout(resolve, 650));
+      return Response.json({
+        ...native,
+        filters: {
+          date_from: query.get("date_from"),
+          date_to: query.get("date_to"),
+          countries: [query.get("country")].filter(Boolean),
+        },
+      });
+    }
+    return Response.json({}, { status: 404 });
+  }
   if (!url.includes("/listening/map")) return Response.json({}, { status: 404 });
   if (url.includes("/edits")) {
     window.sent.push(JSON.parse(opts.body));
@@ -259,11 +304,14 @@ function Screen() {
     brandName: "Synthetic QA",
     brandRoute: "demo",
     canRefreshInsights: false,
-    initialData: { ...base, workspace: { ...base.workspace, id: workspaceId } },
+    initialData:
+      entry === "monitoring"
+        ? buildNativeSignalMonitoringV1(base, native)
+        : { ...base, workspace: { ...base.workspace, id: workspaceId } },
     initialMention: null,
     initialMentions: null,
     initialSettings: null,
-    initialTopicsNarratives: null,
+    initialTopicsNarratives: entry === "monitoring" ? native : null,
     initialTriggersBarriers: null,
     legacyOutputId: null,
     manageTopicsHref: null,

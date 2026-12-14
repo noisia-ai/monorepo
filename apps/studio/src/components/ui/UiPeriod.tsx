@@ -57,9 +57,16 @@ export function referencePeriod(period: Period, mode: Comparison, custom?: Perio
   return { from: civil(addDays(a, -1 - differenceInCalendarDays(b, a))), to: civil(addDays(a, -1)) };
 }
 export function formatPeriod(range: Period, locale: string) {
-  const fmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
-  // Node ICU and browser CLDR disagree about thin spaces around the range separator.
-  return fmt.formatRange(parseISO(range.from), parseISO(range.to)).replace(/\s+/gu, " ");
+  // Browser CLDR also differs on abbreviated months and words between dates.
+  // Use the same date-fns vocabulary on the server and during hydration.
+  const spanish=locale.startsWith("es"),options={locale:spanish?es:enUS};
+  const a=parseISO(range.from),b=parseISO(range.to);
+  const full=spanish?"d MMM yyyy":"MMM d, yyyy";
+  const sameMonth=range.from.slice(0,7)===range.to.slice(0,7);
+  if(range.from===range.to)return format(a,full,options);
+  if(sameMonth)return spanish?format(a,"d",options)+"–"+format(b,full,options):format(a,"MMM d",options)+"–"+format(b,"d, yyyy",options);
+  const sameYear=range.from.slice(0,4)===range.to.slice(0,4);
+  return format(a,sameYear?(spanish?"d MMM":"MMM d"):full,options)+" – "+format(b,full,options);
 }
 
 type Editor = {

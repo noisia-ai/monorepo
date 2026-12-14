@@ -56,7 +56,17 @@ type Hit = {
 export function chartTooltip(plot: Plot, locale: string, width: number) {
   const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format;
   const { font, color, shadow, radius, text } = tokens;
-  const axis = plot.kind === "line" || plot.kind === "area";
+  const custom =
+    plot.kind === "configured"
+      ? (plot.option.tooltip as
+          | {
+              trigger?: "axis" | "item";
+              formatter?: (hit: Hit) => string;
+              valueFormatter?: (v: number) => string;
+            }
+          | undefined)
+      : undefined;
+  const axis = custom?.trigger === "axis" || plot.kind === "line" || plot.kind === "area";
   return {
     show: plot.kind !== "spark",
     renderMode: "html" as const,
@@ -86,7 +96,21 @@ export function chartTooltip(plot: Plot, locale: string, width: number) {
       }
       for (const hit of Array.isArray(input) ? input : [input]) {
         const i = hit.dataIndex;
-        if (plot.kind === "momentum") {
+        if (plot.kind === "configured") {
+          if (axis && !box.childElementCount)
+            box.append(document.createTextNode(hit.axisValueLabel ?? hit.name));
+          if (custom?.formatter) {
+            for (const part of custom.formatter(hit).split("\n")) {
+              const [label, value] = part.split("\t");
+              line(label ?? "", value ?? "", hit.color);
+            }
+          } else
+            line(
+              axis ? hit.seriesName : hit.name,
+              hit.value == null ? "—" : (custom?.valueFormatter ?? format)(Number(hit.value)),
+              hit.color,
+            );
+        } else if (plot.kind === "momentum") {
           const p = plot.points[i]!;
           line(p.name, format(p.value), hit.color);
           line(plot.x + " · " + plot.y, momentumCaption(p, locale), hit.color);

@@ -23,7 +23,7 @@ export const item =
   "tw:appearance-none tw:text-inherit tw:cursor-pointer tw:rounded-control tw:min-h-touch tw:gap-2 tw:flex tw:items-center tw:px-3 tw:py-1 tw:text-left tw:border-0 tw:bg-transparent tw:hover:bg-secondary tw:data-highlighted:bg-secondary tw:data-highlighted:outline-none tw:focus-visible:outline-ring tw:active:scale-[.98] tw:active:brightness-95 tw:disabled:opacity-50";
 export const pill = cn(
   item,
-  "tw:rounded-full tw:bg-selected tw:font-normal tw:whitespace-nowrap tw:hover:bg-border tw:data-popup-open:bg-primary tw:data-popup-open:text-primary-foreground",
+  "tw:max-w-full tw:rounded-full tw:bg-selected tw:font-normal tw:whitespace-nowrap tw:hover:bg-border tw:data-popup-open:bg-primary tw:data-popup-open:text-primary-foreground",
 );
 export const layer = "tw:z-[2000] tw:isolate";
 const shade = "tw:fixed tw:inset-0 tw:z-[1999] tw:bg-primary/35";
@@ -114,14 +114,14 @@ export function UiCardHeader({
 }
 export function UiPage({
   title,
-  crumbs,
+  crumbs,subtitle,
   actions,
   filters,
   children,
   busy,
 }: {
   title: ReactNode;
-  crumbs?: ReactNode;
+  crumbs?: ReactNode;subtitle?:ReactNode;
   actions?: ReactNode;
   filters?: ReactNode;
   children: ReactNode;
@@ -131,7 +131,7 @@ export function UiPage({
     <div className="ui-scope ui-content" data-ui-page="" aria-busy={busy}>
       {crumbs && <nav className="ui-secondary">{crumbs}</nav>}
       <header className="ui-page">
-        <h1 className="ui-title">{title}</h1>
+        <div><h1 className="ui-title">{title}</h1>{subtitle&&<div className="ui-secondary">{subtitle}</div>}</div>
         {actions}
       </header>
       {filters}
@@ -270,7 +270,7 @@ export function FilterPill({
     <Popover.Root {...state}>
       <Popover.Trigger className={pill} aria-label={value ? label + " · " + value : label}>
         {icon}
-        {value || label}
+        <span className="tw:truncate">{value || label}</span>
         <CaretDown size={13} />
       </Popover.Trigger>
       <Popover.Portal>

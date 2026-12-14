@@ -1,5 +1,7 @@
 "use client";
 
+import {AdaptiveFilter} from "../ui/UiFilterBar";
+import {Button} from "../ui/primitives/button";
 import { ArrowRight, CaretDown, Database } from "@phosphor-icons/react";
 import { useLocale, useTranslations } from "next-intl";
 import { useEffect, useId, useRef, useState } from "react";
@@ -13,7 +15,7 @@ type SignalDataScopeCopy = {
 };
 
 export function SignalDataScopeFilter({
-  brandName,
+  brandName,adaptive,
   copy,
   coverageFrom,
   coverageThrough,
@@ -22,7 +24,7 @@ export function SignalDataScopeFilter({
   onOpenMentions
 }: {
   brandName: string;
-  copy?: SignalDataScopeCopy;
+  adaptive?:boolean;copy?: SignalDataScopeCopy;
   coverageFrom: string;
   coverageThrough: string;
   disabled?: boolean;
@@ -60,6 +62,13 @@ export function SignalDataScopeFilter({
     };
   }, [open]);
 
+  if(adaptive)return <AdaptiveFilter label={t("filters.dataScope",{brand:brandName})} disabled={disabled}>{close=>
+   <div className="tw:grid tw:gap-3 tw:p-4 tw:max-w-xs">
+    <strong>{brandName}</strong><span className="ui-secondary">{labels.body}</span>
+    <span>{labels.mentions} · {new Intl.NumberFormat(locale).format(mentionCount)}</span>
+    <span>{labels.coverage} · {formatDateRange(coverageFrom,coverageThrough,locale)}</span>
+    <Button onClick={()=>{close();onOpenMentions()}}>{labels.open}<ArrowRight size={14}/></Button>
+   </div>}</AdaptiveFilter>;
   return (
     <div className="signal-v2-filter-anchor" ref={anchorRef}>
       <button

@@ -5,6 +5,8 @@ import { MotionGallery } from "./UiMotion";
 import { AnalyticsGallery } from "./AnalyticsGallery";
 import { ChartGallery } from "./ChartGallery";
 import { ControlsGallery } from "./UiControls";
+import {MatrixTable} from "./UiTable";
+import {ChoiceFilter} from "./UiFilterBar";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
@@ -214,7 +216,8 @@ export function UiGallery() {
     <ControlsGallery/>
     <ChartGallery/>
     <MotionGallery/>
-    <UiPage title={t("sample.title")} actions={<UiHelp content={{title:t("charts.source"),body:t("charts.summary")}}/>}>
+    <UiPage title={t("sample.title")} filters={<UiFilterBar><ChoiceFilter label={t("charts.source")} value="" change={()=>{}} options={[{value:"",name:t("charts.source")}]}/></UiFilterBar>} actions={<UiHelp content={{title:t("charts.source"),body:t("charts.summary")}}/>}>
+      <MatrixTable><caption>{t("charts.mentions")}</caption><tbody><tr><th scope="row">{t("charts.source")}</th><td>30</td></tr></tbody></MatrixTable>
       <UiSheet><UiCardHeader title={t("charts.mentions")} subtitle={t("charts.source")} help={{title:t("charts.mentions"),body:t("charts.summary"),reading:t("charts.source")}}/>
       <UiRefresh busy><UiScrollArea axis="x"><UiTag>{t("charts.loading")}</UiTag></UiScrollArea></UiRefresh></UiSheet>
     </UiPage>

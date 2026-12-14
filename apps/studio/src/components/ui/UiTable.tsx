@@ -38,3 +38,9 @@ export function UiTable({ caption, label, columns, rows, state }: {
         </tr>)}</tbody>
   </table></UiScrollArea>;
 }
+
+
+/** Wide comparisons keep their row and column headers, even on a phone. */
+export function MatrixTable({children}:{children:ReactNode}){
+  return <UiScrollArea axis="x"><table className="ui-matrix">{children}</table></UiScrollArea>;
+}

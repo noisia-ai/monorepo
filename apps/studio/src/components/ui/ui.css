@@ -1499,3 +1499,29 @@
 .ui-counter-card > :first-child { width:100%; color:var(--ui-color-ink); font-size:var(--ui-text-sm); font-weight:var(--ui-font-bold); }
 .ui-button.ui-tertiary { font-size:var(--ui-text-secondary); min-height:var(--ui-leading-kpi); padding:var(--ui-space-1); }
 .ui-refresh > [data-explore] { margin-top:var(--ui-space-4); }
+
+.ui-figures { display:grid; gap:var(--ui-space-3); grid-template-columns:repeat(2,minmax(0,1fr)); }
+.ui-figures > :only-child { grid-column:1/-1; }
+@media (min-width: 980px) { .ui-figures { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+
+.ui-ledger { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--ui-space-4); }
+.ui-ledger article { border:none; border-radius:var(--ui-radius-surface); padding:var(--ui-space-4); box-shadow:var(--ui-shadow-rest); }
+.ui-ledger article span, .ui-ledger article small, .ui-ledger article em { font-size:var(--ui-text-xs) !important; line-height:var(--ui-leading-meta); font-weight:var(--ui-font-regular) !important; }
+.ui-ledger article strong { font-size:var(--ui-text-md) !important; font-weight:var(--ui-font-bold) !important; font-variant-numeric:tabular-nums; }
+.ui-ledger article h3, .ui-ledger .ui-button { font-weight:var(--ui-font-bold) !important; }
+.ui-ledger article .ui-secondary { font-size:var(--ui-text-secondary) !important; }
+.ui-ledger article .ui-kpi { font-size:var(--ui-text-kpi) !important; }
+.ui-matrix { width:100%; border-collapse:collapse; font-size:var(--ui-text-secondary); font-variant-numeric:tabular-nums; }
+.ui-matrix caption { text-align:left; color:var(--ui-color-ink); font-size:var(--ui-text-sm); font-weight:var(--ui-font-bold); padding-block:var(--ui-space-3); }
+.ui-matrix th, .ui-matrix td { border-bottom:1px solid var(--ui-color-line); padding:var(--ui-space-2); text-align:right; white-space:nowrap; }
+.ui-matrix th:first-child { text-align:left; white-space:normal; min-width:var(--ui-layout-metric); }
+.ui-value-line { display:flex; align-items:center; gap:var(--ui-space-2); }
+.ui-ledger article .ui-value-line strong { font-size:var(--ui-text-kpi) !important; line-height:var(--ui-leading-kpi); }
+.ui-value-line svg { width:var(--ui-space-4); height:var(--ui-space-4); }
+.ui-filter-grid { display:grid; gap:var(--ui-space-2); grid-template-columns:repeat(2,minmax(0,1fr)); align-items:center; }
+.ui-filter-grid > button { min-width:0; justify-content:center; }
+.ui-filter-grid > .ui-help { width:fit-content; }
+.ui-filter-grid > .ui-secondary { min-width:0; }
+@media (min-width: 980px) {
+  .ui-filter-grid { display:flex; flex-wrap:wrap; }
+}

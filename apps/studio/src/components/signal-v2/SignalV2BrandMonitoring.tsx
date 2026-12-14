@@ -16,14 +16,12 @@ import {
   ArrowUpRight,
   CaretDown,
   Database,
-  DotsThree,
   FileText,
   Funnel,
   Gauge,
   List,
   ListMagnifyingGlass,
   MagnifyingGlass,
-  Megaphone,
   Pulse,
   SlidersHorizontal,
   Sparkle,
@@ -58,13 +56,16 @@ import {
   SignalAnalyticsFilter,
   type SignalAnalyticsFilterSelection
 } from "@/components/signal-v2/SignalAnalyticsFilter";
-import { SignalEChart } from "@/components/signal-v2/SignalEChart";
+import {UiPage, UiRefresh, UiCardHeader, Card, translatedHelp, type MetricHelpContent} from "../ui/primitives/surfaces";
+import {UiChart, seriesColor} from "../ui/UiChart";
+import {UiMetric} from "../ui/UiMetric";
+import {UiFilterBar, AdaptiveFilter} from "../ui/UiFilterBar";
+import {UiPeriodEditor,formatPeriod} from "../ui/UiPeriod";
+import {Button} from "../ui/primitives/button";
+import {Segments} from "../ui/primitives/inputs";
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { SignalDataScopeFilter } from "@/components/signal-v2/SignalDataScopeFilter";
 import { SignalFilterControls } from "@/components/signal-v2/SignalFilterControls";
-import {
-  SignalMetricHelp as MetricHelp,
-  type SignalMetricHelpContent as MetricHelpContent
-} from "@/components/signal-v2/SignalMetricHelp";
 import { TopicDashboardPage } from "./TopicDashboardPage";
 import { SignalMapMentions } from "./SignalMapMentions";
 import type { SignalMentionsViewData } from "@/components/signal-v2/SignalV2Mentions";
@@ -137,14 +138,8 @@ export function nativeWorkspaceNavigationQueryV1(filters: {
   return query;
 }
 
-const CHART_BLUE = "#1689f5";
-const CHART_BLUE_SOFT = "#8fcef9";
-const GRID = "#ebebeb";
-const TEXT = "#303030";
-const MUTED = "#737373";
-const CHART_PURPLE = "#7157d9";
-const CHART_TEAL = "#008060";
-
+const CHART_BLUE=seriesColor(0),CHART_BLUE_SOFT=seriesColor(1),CHART_PURPLE=seriesColor(2),CHART_TEAL=tokens.color.positive;
+const GRID=tokens.color.line,TEXT=tokens.color.text,MUTED=tokens.color.muted;
 type ConversationMetric = "mentions" | "conversations" | "root_posts" | "comments";
 type SignalStandardModule = "monitoring" | "mentions" | "topics";
 type SignalWorkspaceModule = SignalStandardModule | "settings" | "study";
@@ -155,28 +150,6 @@ type SignalWorkspaceModulePayload = (
   | SignalWorkspaceOverviewV1
   | SignalTriggersBarriersOverviewV2
 );
-const CHART_TOOLTIP_STYLE = {
-  appendToBody: true,
-  confine: false,
-  transitionDuration: 0,
-  backgroundColor: "#ffffff",
-  borderColor: "#d3d3d3",
-  borderWidth: 1,
-  padding: [9, 10],
-  textStyle: {
-    color: TEXT,
-    fontFamily: "Product Sans, Google Sans, sans-serif",
-    fontSize: 12,
-    lineHeight: 17
-  },
-  extraCssText: [
-    "border-radius:8px",
-    "box-shadow:0 7px 22px rgba(0,0,0,.16)",
-    "max-width:290px",
-    "white-space:normal"
-  ].join(";")
-} as const;
-
 export function SignalV2BrandMonitoring({
   activeModule,
   activeStudy,
@@ -228,6 +201,7 @@ export function SignalV2BrandMonitoring({
   workspaceSubjectId: string;
   viewKey?: "brand" | "competition" | "category" | "all-governed" | "all_conversations";
 }) {
+  const periodLabel=useTranslations("Controls")("period");
   const t = useTranslations("SignalV2");
   const locale = useLocale();
   const [data, setData] = useState(initialData);
@@ -1034,9 +1008,9 @@ export function SignalV2BrandMonitoring({
   const volumeOption = useMemo<EChartsCoreOption>(() => ({
     color: [CHART_BLUE, CHART_BLUE_SOFT],
     tooltip: {
-      ...CHART_TOOLTIP_STYLE,
+
       trigger: "axis",
-      axisPointer: { type: "line", lineStyle: { color: "#b8b8b8", width: 1 } }
+      axisPointer: { type: "line", lineStyle: { color: tokens.color["line-strong"], width: 1 } }
     },
     legend: {
       bottom: 2,
@@ -1044,7 +1018,7 @@ export function SignalV2BrandMonitoring({
       itemWidth: 8,
       itemHeight: 8,
       icon: "circle",
-      textStyle: { color: MUTED, fontFamily: "Product Sans", fontSize: 11 }
+      textStyle: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 }
     },
     grid: { top: 8, right: 10, bottom: 48, left: 38 },
     xAxis: {
@@ -1054,13 +1028,13 @@ export function SignalV2BrandMonitoring({
         .map((point) => shortDate(point.period_start, locale)),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: MUTED, fontFamily: "Product Sans", fontSize: 11, hideOverlap: true }
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12, hideOverlap: true }
     },
     yAxis: {
       type: "value",
       minInterval: 1,
       splitLine: { lineStyle: { color: GRID } },
-      axisLabel: { color: MUTED, fontFamily: "Product Sans", fontSize: 11 },
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 },
       axisLine: { show: false },
       axisTick: { show: false }
     },
@@ -1110,7 +1084,7 @@ export function SignalV2BrandMonitoring({
     return {
       color: [CHART_BLUE],
       tooltip: {
-        ...CHART_TOOLTIP_STYLE,
+
         trigger: "item",
         formatter: (params: unknown) => platformTooltip(params, buckets, total, t)
       },
@@ -1118,7 +1092,7 @@ export function SignalV2BrandMonitoring({
       xAxis: {
         type: "value",
         splitLine: { lineStyle: { color: GRID } },
-        axisLabel: { color: MUTED, fontFamily: "Product Sans", fontSize: 11 },
+        axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 },
         axisLine: { show: false },
         axisTick: { show: false }
       },
@@ -1127,7 +1101,7 @@ export function SignalV2BrandMonitoring({
         data: buckets.map((bucket) => prettify(bucket.label)),
         axisLine: { show: false },
         axisTick: { show: false },
-        axisLabel: { color: TEXT, fontFamily: "Product Sans", fontSize: 12, width: 72, overflow: "truncate" }
+        axisLabel: { color: TEXT, fontFamily: tokens.font.family, fontSize: 12, width: 72, overflow: "truncate" }
       },
       series: [{
         type: "bar",
@@ -1141,9 +1115,9 @@ export function SignalV2BrandMonitoring({
   const compositionOption = useMemo<EChartsCoreOption>(() => ({
     color: [CHART_PURPLE, CHART_BLUE_SOFT],
     tooltip: {
-      ...CHART_TOOLTIP_STYLE,
+
       trigger: "axis",
-      axisPointer: { type: "line", lineStyle: { color: "#b8b8b8", width: 1 } }
+      axisPointer: { type: "line", lineStyle: { color: tokens.color["line-strong"], width: 1 } }
     },
     legend: {
       bottom: 2,
@@ -1151,7 +1125,7 @@ export function SignalV2BrandMonitoring({
       itemWidth: 8,
       itemHeight: 8,
       icon: "circle",
-      textStyle: { color: MUTED, fontFamily: "Product Sans", fontSize: 11 }
+      textStyle: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 }
     },
     grid: { top: 12, right: 10, bottom: 48, left: 38 },
     xAxis: {
@@ -1160,13 +1134,13 @@ export function SignalV2BrandMonitoring({
       data: data.conversation_structure.points.map((point) => shortDate(point.period_start, locale)),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: MUTED, fontFamily: "Product Sans", fontSize: 11, hideOverlap: true }
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12, hideOverlap: true }
     },
     yAxis: {
       type: "value",
       minInterval: 1,
       splitLine: { lineStyle: { color: GRID } },
-      axisLabel: { color: MUTED, fontFamily: "Product Sans", fontSize: 11 },
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 },
       axisLine: { show: false },
       axisTick: { show: false }
     },
@@ -1199,9 +1173,9 @@ export function SignalV2BrandMonitoring({
   const sentimentTrendOption = useMemo<EChartsCoreOption>(() => ({
     color: [CHART_TEAL],
     tooltip: {
-      ...CHART_TOOLTIP_STYLE,
+
       trigger: "axis",
-      axisPointer: { type: "line", lineStyle: { color: "#b8b8b8", width: 1 } },
+      axisPointer: { type: "line", lineStyle: { color: tokens.color["line-strong"], width: 1 } },
       valueFormatter: (value: unknown) => `${formatNumber(Number(value))} pp`
     },
     grid: { top: 12, right: 12, bottom: 30, left: 42 },
@@ -1211,15 +1185,15 @@ export function SignalV2BrandMonitoring({
       data: data.conversation_structure.points.map((point) => shortDate(point.period_start, locale)),
       axisLine: { show: false },
       axisTick: { show: false },
-      axisLabel: { color: MUTED, fontFamily: "Product Sans", fontSize: 11, hideOverlap: true }
+      axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12, hideOverlap: true }
     },
     yAxis: {
       type: "value",
       splitLine: { lineStyle: { color: GRID } },
       axisLabel: {
         color: MUTED,
-        fontFamily: "Product Sans",
-        fontSize: 11,
+        fontFamily: tokens.font.family,
+        fontSize: 12,
         formatter: (value: number) => `${value}%`
       },
       axisLine: { show: false },
@@ -1247,7 +1221,7 @@ export function SignalV2BrandMonitoring({
     return {
       color: [CHART_BLUE],
       tooltip: {
-        ...CHART_TOOLTIP_STYLE,
+
         trigger: "item",
         formatter: (params: unknown) => driverTooltip(params, items, t, locale)
       },
@@ -1256,7 +1230,7 @@ export function SignalV2BrandMonitoring({
         type: "value",
         minInterval: 1,
         splitLine: { lineStyle: { color: GRID } },
-        axisLabel: { color: MUTED, fontFamily: "Product Sans", fontSize: 11 },
+        axisLabel: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 },
         axisLine: { show: false },
         axisTick: { show: false }
       },
@@ -1267,8 +1241,8 @@ export function SignalV2BrandMonitoring({
         axisTick: { show: false },
         axisLabel: {
           color: TEXT,
-          fontFamily: "Product Sans",
-          fontSize: 11,
+          fontFamily: tokens.font.family,
+          fontSize: 12,
           width: 98,
           overflow: "truncate"
         }
@@ -1281,8 +1255,8 @@ export function SignalV2BrandMonitoring({
           show: true,
           position: "right",
           color: MUTED,
-          fontFamily: "Product Sans",
-          fontSize: 11
+          fontFamily: tokens.font.family,
+          fontSize: 12
         },
         data: items.map((item) => item.mention_count)
       }]
@@ -1554,11 +1528,19 @@ export function SignalV2BrandMonitoring({
           />
         ) : (
           <>
-        <SignalV2ModuleHeader
-          aside={<button className="signal-v2-tertiary-button" type="button">
-            <DotsThree size={18} weight="bold" />
-          </button>}
-          controls={<>
+        <UiPage title={t("title")} subtitle={t(topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+            ? topicsNarrativesData.source === "workspace_imported" ? "imported.classificationPending"
+              : topicsNarrativesData.source === "workspace_defined_interest" ? "definedInterest.subtitle" : "subtitle"
+            : "subtitle")}
+          actions={<span className="ui-secondary">{t(topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+            ? topicsNarrativesData.source === "workspace_imported" ? "imported.status"
+              : topicsNarrativesData.source === "workspace_defined_interest" ? "definedInterest.status" : "status.beta"
+            : "status.beta")}</span>}
+          filters={<UiFilterBar compact>
+          {nativePopulation?<AdaptiveFilter label={periodLabel} value={formatPeriod({from:data.filter.date_range.start,to:data.filter.date_range.end},locale)}>
+            {(close,phone)=><UiPeriodEditor phone={phone} value={{from:data.filter.date_range.start,to:data.filter.date_range.end}} earliest={data.coverage.date_from??data.filter.date_range.start} today={data.coverage.date_through??data.filter.date_range.end} timezone={data.workspace.timezone}
+             onCancel={close} onApply={range=>{close();void loadFilter({start:range.from,end:range.to,comparisonMode:"none"})}}/>}
+          </AdaptiveFilter>:
           <SignalAnalyticsFilter
             showComparison={!nativePopulation}
             boundedToCoverage={nativePopulation}
@@ -1567,21 +1549,21 @@ export function SignalV2BrandMonitoring({
             filter={data.filter}
             loading={loading}
             onApply={loadFilter}
-          />
+          />}
           {/* Monitoring of a brand served from a map can be read for one country and one relevance, as Topics and Mentions. */}
           {nativePopulation && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" && topicsNarrativesData.population_segments
-            ? <SignalMentionAttributeFilters workspaceId={data.workspace.id} disabled={loading}
+            ? <SignalMentionAttributeFilters adaptive workspaceId={data.workspace.id} disabled={loading}
               country={signalCountryChoiceV1(topicsNarrativesData.filters)} focus={signalFocusChoiceV1(topicsNarrativesData.filters)}
               onChange={choice => void readNativeTopics(undefined, undefined, choice)} /> : null}
 
-          <SignalDataScopeFilter
+          <SignalDataScopeFilter adaptive
             brandName={brandName}
             coverageFrom={data.coverage.date_from ?? data.filter.date_range.start}
             coverageThrough={data.coverage.date_through ?? data.filter.date_range.end}
             mentionCount={data.coverage.mentions}
             onOpenMentions={goToCorpus}
           />
-          {!nativePopulation ? <button
+          {!nativePopulation ? <Button
             aria-expanded={controlsOpen}
             className={`signal-v2-filter${controlsOpen ? " signal-v2-filter--active" : ""}`}
             onClick={() => setControlsOpen((open) => !open)}
@@ -1592,10 +1574,9 @@ export function SignalV2BrandMonitoring({
             {activeGlobalFilterCount > 0 ? (
               <span className="signal-v2-filter__count">{activeGlobalFilterCount}</span>
             ) : null}
-          </button> : null}
+          </Button> : null}
           {canRefreshInsights ? (
-            <button
-              className="signal-v2-filter signal-v2-filter--insights"
+            <Button
               disabled={insightRunState === "queued" || insightRunState === "running"}
               onClick={refreshMonthlyInsights}
               title={t("monthlyInsights.refresh.help")}
@@ -1611,31 +1592,19 @@ export function SignalV2BrandMonitoring({
                   : insightRunState === "completed"
                     ? t("monthlyInsights.refresh.updated")
                     : t("monthlyInsights.refresh.action")}
-            </button>
+            </Button>
           ) : null}
           {nativeInsightsWorkspaceId ? <NativeMonitoringInsightControls insights={nativeInsights} mode="action" /> : null}
           {/* One line about how current the data is: new data waiting says so on its own, never next to "up to date". */}
-          {newDataPending ? <span className="signal-v2-freshness signal-v2-freshness--pending"
+          {newDataPending ? <span className="ui-secondary"
             title={t("freshness.newDataBody")}><span />{t("freshness.newData")}</span>
-            : viewUpdating ? <span className="signal-v2-freshness signal-v2-freshness--pending"
+            : viewUpdating ? <span className="ui-secondary"
               title={t("freshness.updatingBody")}><span />{t("freshness.updating")}</span>
-            : <span className={`signal-v2-freshness signal-v2-freshness--${data.freshness.state}`}>
+            : <span className="ui-secondary">
               <span />
               {freshnessLabel(data.freshness.state, t)}
             </span>}
-          </>}
-          icon={<Megaphone size={20} weight="fill" />}
-          status={t(topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
-            ? topicsNarrativesData.source === "workspace_imported" ? "imported.status"
-              : topicsNarrativesData.source === "workspace_defined_interest" ? "definedInterest.status" : "status.beta"
-            : "status.beta")}
-          subtitle={t(topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
-            ? topicsNarrativesData.source === "workspace_imported" ? "imported.classificationPending"
-              : topicsNarrativesData.source === "workspace_defined_interest" ? "definedInterest.subtitle" : "subtitle"
-            : "subtitle")}
-          title={t("title")}
-        />
-
+          </UiFilterBar>}>
         {error ? (
           <div className="signal-v2-error" role="alert">
             <Warning size={18} />
@@ -1666,10 +1635,7 @@ export function SignalV2BrandMonitoring({
           } : goToCorpus}
         />
 
-        <div
-          aria-busy={loading}
-          className={`signal-v2-dashboard-stage${loading ? " signal-v2-dashboard-stage--loading" : ""}`}
-        >
+        <UiRefresh busy={loading}><div className="signal-v2-dashboard-stage ui-ledger">
           <ConversationKpis
             current={data.conversation_structure.summary}
             hasComparison={hasComparison}
@@ -1680,7 +1646,7 @@ export function SignalV2BrandMonitoring({
             previous={data.conversation_structure.previous_summary}
           />
           {nativeSourceCoverage && (nativeSourceCoverage.content_type_known < data.volume.current_value!
-            || nativeSourceCoverage.thread_id_known < data.volume.current_value!) ? <p className="signal-v2-card__coverage-note">
+            || nativeSourceCoverage.thread_id_known < data.volume.current_value!) ? <p className="ui-secondary">
             {t("metricsCoverage.structure", { roles: formatNumber(nativeSourceCoverage.content_type_known),
               threads: formatNumber(nativeSourceCoverage.thread_id_known), total: formatNumber(data.volume.current_value ?? 0) })}
           </p> : null}
@@ -1705,12 +1671,12 @@ export function SignalV2BrandMonitoring({
             trend={conversationTrend}
           >
             {(nativeVolumeOnly ? data.volume.points : data.conversation_structure.points).length > 0 ? (
-              <SignalEChart
-                ariaLabel={hasComparison
+              <UiChart
+                label={hasComparison
                   ? t("cards.volume.aria")
                   : t("cards.volume.ariaNoComparison")}
-                onActivate={goToCorpus}
-                option={volumeOption}
+                onPick={goToCorpus}
+                plot={{kind:"configured",option:volumeOption}}
               />
             ) : (
               <EmptyMetric message={metricEmptyMessage(nativeVolumeOnly ? data.volume.state : data.conversation_structure.state, t)} />
@@ -1732,7 +1698,7 @@ export function SignalV2BrandMonitoring({
               ) : (
                 <EmptyMetric message={nativeSentimentPending ? t("metricsPending.sentiment") : metricEmptyMessage(data.sentiment.state, t)} />
               )}
-              {!nativeSentimentPending ? <p className="signal-v2-card__coverage-note">
+              {!nativeSentimentPending ? <p className="ui-secondary">
                 {t("cards.sentiment.coverage", {
                   classified: formatNumber(data.conversation_structure.summary.classified_sentiment),
                   total: formatNumber(data.conversation_structure.summary.mentions)
@@ -1748,10 +1714,10 @@ export function SignalV2BrandMonitoring({
             title={t("cards.composition.title")}
           >
             {data.conversation_structure.points.some(point => point.root_posts !== null || point.comments !== null) ? (
-              <SignalEChart
-                ariaLabel={t("cards.composition.aria")}
-                onActivate={goToCorpus}
-                option={compositionOption}
+              <UiChart
+                label={t("cards.composition.aria")}
+                onPick={goToCorpus}
+                plot={{kind:"configured",option:compositionOption}}
               />
             ) : (
               <EmptyMetric message={nativeSourceCoverage?.content_type_known === 0
@@ -1769,10 +1735,10 @@ export function SignalV2BrandMonitoring({
             title={t("cards.sentimentTrend.title")}
           >
             {data.conversation_structure.points.some((point) => point.sentiment.classified > 0) ? (
-              <SignalEChart
-                ariaLabel={t("cards.sentimentTrend.aria")}
-                onActivate={goToCorpus}
-                option={sentimentTrendOption}
+              <UiChart
+                label={t("cards.sentimentTrend.aria")}
+                onPick={goToCorpus}
+                plot={{kind:"configured",option:sentimentTrendOption}}
               />
             ) : (
               <EmptyMetric message={metricEmptyMessage(data.conversation_structure.state, t)} />
@@ -1786,10 +1752,10 @@ export function SignalV2BrandMonitoring({
             title={t("cards.platforms.title")}
           >
             {data.platforms.buckets.length > 0 ? (
-              <SignalEChart
-                ariaLabel={t("cards.platforms.aria")}
-                onActivate={goToCorpus}
-                option={platformOption}
+              <UiChart
+                label={t("cards.platforms.aria")}
+                onPick={goToCorpus}
+                plot={{kind:"configured",option:platformOption}}
               />
             ) : (
               <EmptyMetric message={metricEmptyMessage(data.platforms.state, t)} />
@@ -1869,7 +1835,7 @@ export function SignalV2BrandMonitoring({
               views: formatNumber(nativeSourceCoverage.views_known_root_posts), total: formatNumber(data.attention.root_posts)
             })}</p> : null}
             </>}
-            <button onClick={goToCorpus} type="button">{t("actions.openMentions")}<ArrowRight size={14} /></button>
+            <Button onClick={goToCorpus}>{t("actions.openMentions")}<ArrowRight size={14} /></Button>
           </article>
 
           {data.emotions.buckets.length > 0 || nativeSourceCoverage ? <article className="signal-v2-card">
@@ -1907,10 +1873,10 @@ export function SignalV2BrandMonitoring({
             title={t("cards.drivers.title")}
           >
             {data.conversation_drivers.items.length > 0 ? (
-              <SignalEChart
-                ariaLabel={t("cards.drivers.aria")}
-                onActivate={goToCorpus}
-                option={driverOption}
+              <UiChart
+                label={t("cards.drivers.aria")}
+                onPick={goToCorpus}
+                plot={{kind:"configured",option:driverOption}}
               />
             ) : (
               <EmptyMetric message={metricEmptyMessage(data.conversation_drivers.state, t)} />
@@ -1954,9 +1920,9 @@ export function SignalV2BrandMonitoring({
               })}
               {newDataPending ? ` ${t("coverage.newData")}` : null}
             </p>
-            <button onClick={goToCorpus} type="button">{t("coverage.open")}</button>
+            <Button variant="quiet" onClick={goToCorpus}>{t("coverage.open")}</Button>
           </footer>
-        </div>
+        </div></UiRefresh></UiPage>
           </>
         )}
         {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} /> : null}
@@ -2378,29 +2344,17 @@ function ConversationKpis({
     { key: "comments", value: current.comments, previousValue: previous?.comments ?? null }
   ];
   return (
-    <section aria-label={t("kpis.label")} className="signal-v2-kpi-strip">
+    <section aria-label={t("kpis.label")} className="ui-figures">
       {items.map((item) => {
         const change = item.value == null || item.previousValue == null
           ? null
           : comparisonDelta(item.value, item.previousValue);
         return (
-          <article key={item.key}>
-            <span className="signal-v2-kpi-strip__label">
-              <MetricHelp
-                content={translatedHelp(t, `kpis.help.${item.key}`)}
-                label={t(`kpis.${item.key}`)}
-              />
-            </span>
-            <strong>{item.value == null ? "—" : formatNumber(item.value)}</strong>
-            <small className={change == null || change === 0
-              ? undefined
-              : change > 0
-                ? "signal-v2-trend--up"
-                : "signal-v2-trend--down"}
-            >
-              {item.value == null ? t("metricsUnavailable.measurement") : hasComparison ? formatDelta(change) : t("cards.sentiment.noComparison")}
-            </small>
-          </article>
+          <Card key={item.key}>
+            <UiMetric label={t(`kpis.${item.key}`)} help={translatedHelp(t,`kpis.help.${item.key}`)}
+              headline={item.value==null?"—":formatNumber(item.value)}
+              footer={item.value == null ? t("metricsUnavailable.measurement") : hasComparison ? formatDelta(change) : t("cards.sentiment.noComparison")}/>
+          </Card>
         );
       })}
     </section>
@@ -2418,22 +2372,10 @@ function ConversationMetricSwitch({
 }) {
   const t = useTranslations("SignalV2");
   const options: ConversationMetric[] = ["mentions", "conversations", "root_posts", "comments"];
-  return (
-    <div aria-label={t("cards.volume.selector")} className="signal-v2-metric-switch" role="group">
-      {options.map((option) => (
-        <button
-          aria-pressed={value === option}
-          disabled={current[option] === null}
-          key={option}
-          onClick={() => onChange(option)}
-          type="button"
-          title={current[option] === null ? t(option === "conversations" ? "metricsUnavailable.threads" : "metricsUnavailable.roles") : undefined}
-        >
-          {t(`cards.volume.units.${option}`)}
-        </button>
-      ))}
-    </div>
-  );
+  const name=(key:ConversationMetric)=>t(`cards.volume.units.${key}`);
+  return <Segments label={t("cards.volume.selector")} value={name(value)} items={options.map(name)}
+    disabledItems={options.filter(key=>current[key]===null).map(name)}
+    change={next=>{const key=options.find(k=>name(k)===next);if(key)onChange(key)}}/>;
 }
 
 function MetricCard({
@@ -2467,7 +2409,7 @@ function MetricCard({
         title={title}
       />
       {metric != null ? (
-        <div className="signal-v2-card__metric">
+        <div className="ui-value-line">
           <strong>{formatNumber(metric)}</strong>
           {trend != null ? (
             <span className={trend >= 0 ? "signal-v2-trend--up" : "signal-v2-trend--down"}>
@@ -2496,22 +2438,7 @@ function CardHeading({
   title: string;
 }) {
   const t = useTranslations("SignalV2");
-  return (
-    <header className={`signal-v2-card__heading${action ? " signal-v2-card__heading--with-action" : ""}`}>
-      <div>
-        <small>{eyebrow}</small>
-        <h2>
-          {help ? <MetricHelp content={help} label={title} /> : title}
-        </h2>
-      </div>
-      <div className="signal-v2-card__heading-actions">
-        {action}
-        <span className={`signal-v2-state signal-v2-state--${dataState}`}>
-          {stateShortLabel(dataState, t)}
-        </span>
-      </div>
-    </header>
-  );
+  return <UiCardHeader title={title} help={help} subtitle={eyebrow} action={<UiFilterBar>{action}<span className="ui-secondary">{stateShortLabel(dataState,t)}</span></UiFilterBar>}/>;
 }
 
 function AttentionComparison({
@@ -2624,7 +2551,7 @@ function SentimentDonut({
   const option = useMemo<EChartsCoreOption>(() => ({
     color: items.map((item) => item.color),
     tooltip: {
-      ...CHART_TOOLTIP_STYLE,
+
       trigger: "item",
       formatter: (params: unknown) => sentimentTooltip(params, items, total, hasComparison, t)
     },
@@ -2638,7 +2565,7 @@ function SentimentDonut({
       label: { show: false },
       labelLine: { show: false },
       emphasis: { scale: true, scaleSize: 4 },
-      itemStyle: { borderColor: "#fff", borderWidth: 2 },
+      itemStyle: { borderColor: tokens.color["canvas"], borderWidth: 2 },
       data: items.map((item) => ({
         name: item.label,
         value: item.count,
@@ -2655,15 +2582,15 @@ function SentimentDonut({
   return (
     <div className="signal-v2-sentiment">
       <div className="signal-v2-sentiment__donut">
-        <SignalEChart
-          ariaLabel={t("cards.sentiment.aria")}
-          className="signal-v2-chart--sentiment"
-          onDatumClick={(name) => {
+        <UiChart
+          label={t("cards.sentiment.aria")}
+          fill
+          onPick={(name) => {
             const key = resolveKey(name);
             if (key) setSelectedKey((current) => current === key ? null : key);
           }}
-          onDatumHover={(name) => setHoveredKey(name ? resolveKey(name) : null)}
-          option={option}
+          onHover={(name) => setHoveredKey(name ? resolveKey(name) : null)}
+          plot={{kind:"configured",option:option}}
         />
         <div className="signal-v2-sentiment__center">
           <span>{activeLabel}</span>
@@ -2769,7 +2696,7 @@ function ConversationColumn({
   return (
     <section>
       <h3><span className={`signal-v2-tone-dot signal-v2-tone-dot--${tone}`} />{label}</h3>
-      {items.length === 0 ? <p className="signal-v2-conversation-empty">{empty}</p> : (
+      {items.length === 0 ? <p className="ui-secondary">{empty}</p> : (
         <div className="signal-v2-conversation-list">
           {items.map((item, index) => (
             <article key={item.id}>
@@ -2816,17 +2743,6 @@ function worstBreakdownState(first: string, second: string) {
   }
   const order = ["fresh", "stale", "partial", "pending", "not_available"];
   return order[Math.max(order.indexOf(first), order.indexOf(second))] ?? "partial";
-}
-
-function translatedHelp(
-  t: ReturnType<typeof useTranslations>,
-  prefix: string
-): MetricHelpContent {
-  return {
-    title: t(`${prefix}.title`),
-    body: t(`${prefix}.body`),
-    reading: t(`${prefix}.reading`)
-  };
 }
 
 function preferredGranularity(start: string, end: string) {
@@ -2970,13 +2886,7 @@ function platformTooltip(
   const bucket = buckets.find((candidate) => prettify(candidate.label) === name);
   if (!bucket) return "";
   const share = total > 0 ? bucket.sample_size / total : 0;
-  return [
-    `<div class="signal-v2-chart-tooltip__title">${escapeHtml(name)}</div>`,
-    `<div class="signal-v2-chart-tooltip__row">`,
-    `<span>${formatNumber(bucket.sample_size)} ${t("cards.platforms.mentions")}</span>`,
-    `<strong>${formatPercent(share)}</strong>`,
-    `</div>`
-  ].join("");
+  return name+"\n"+formatNumber(bucket.sample_size)+" "+t("cards.platforms.mentions")+"\t"+formatPercent(share);
 }
 
 function driverLabel(item: BrandMonitoringThreadDriver) {
@@ -2997,23 +2907,8 @@ function driverTooltip(
   const name = String((params as { name: unknown }).name);
   const item = items.find((candidate) => driverLabel(candidate) === name);
   if (!item) return "";
-  return [
-    `<div class="signal-v2-chart-tooltip__title">${escapeHtml(driverLabel(item))}</div>`,
-    `<div class="signal-v2-chart-tooltip__stack">`,
-    `<span>${formatNumber(item.mention_count)} ${t("cards.drivers.mentions")}</span>`,
-    `<span>${formatNumber(item.comment_count)} ${t("cards.drivers.comments")}</span>`,
-    `<span>${formatCompact(item.interaction_count, locale)} ${t("cards.drivers.interactions")}</span>`,
-    `</div>`
-  ].join("");
-}
-
-function escapeHtml(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll("\"", "&quot;")
-    .replaceAll("'", "&#039;");
+  return [driverLabel(item),t("cards.drivers.mentions")+"\t"+formatNumber(item.mention_count),t("cards.drivers.comments")+"\t"+formatNumber(item.comment_count),
+    t("cards.drivers.interactions")+"\t"+formatCompact(item.interaction_count,locale)].join("\n");
 }
 
 function sentimentLabel(key: string, t: ReturnType<typeof useTranslations>) {
@@ -3049,10 +2944,10 @@ function stateShortLabel(state: string, t: ReturnType<typeof useTranslations>) {
 
 function sentimentColor(key: string) {
   const normalized = key.toLowerCase();
-  if (normalized === "positive") return "#008060";
-  if (normalized === "negative") return "#d82c0d";
-  if (normalized === "neutral") return "#d8d8d8";
-  return "#9aa0a6";
+  if (normalized === "positive") return tokens.color["positive"];
+  if (normalized === "negative") return tokens.color["danger"];
+  if (normalized === "neutral") return tokens.color["line-strong"];
+  return tokens.color["faint"];
 }
 
 function comparisonDelta(current: number, previous: number) {
@@ -3094,17 +2989,8 @@ function sentimentTooltip(
   const shareLabel = new Intl.NumberFormat("es-MX", {
     maximumFractionDigits: 1
   }).format(share);
-  const comparison = hasComparison
-    ? `<small class="signal-v2-chart-tooltip__comparison">${formatSentimentDelta(item.delta)} ${t("cards.sentiment.vsPrevious")}</small>`
-    : "";
-  return [
-    `<div class="signal-v2-chart-tooltip__title">${escapeHtml(item.label)}</div>`,
-    `<div class="signal-v2-chart-tooltip__row">`,
-    `<span>${formatNumber(item.count)} ${t("cards.sentiment.mentions")}</span>`,
-    `<strong>${shareLabel}%</strong>`,
-    `</div>`,
-    comparison
-  ].join("");
+  return item.label+"\n"+formatNumber(item.count)+" "+t("cards.sentiment.mentions")+"\t"+shareLabel+"%"+
+    (hasComparison?"\n"+t("cards.sentiment.vsPrevious")+"\t"+formatSentimentDelta(item.delta):"");
 }
 
 function localizedHighlightExplanation(
