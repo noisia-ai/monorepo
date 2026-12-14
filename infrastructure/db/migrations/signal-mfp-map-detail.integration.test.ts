@@ -138,6 +138,11 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     for (const [i,input] of checks.entries()) assert.deepEqual(await readTopicsDashboard(input),reference[i]);
     assert.equal(cachedReads,checks.length);
     assert.equal(slowReads,beforeCached);
+    const future={...request,range:{from:"2026-12-12",to:"2026-12-13"},compare:{from:"2026-12-12",to:"2026-12-12"}};
+    assert.equal((await readTopicsDashboard(future)).current.mentions,0);
+    assert.deepEqual(await readTopicsDashboard({...future,endAtLast:"previous"}),dashboard);
+    assert.equal((await readTopicsDashboard({...future,endAtLast:"year"})).previous!.mentions,0);
+    assert.equal((await readTopicsDashboard({...future,endAtLast:"fixed"})).previous!.mentions,0);
     const bundle=await readTopicsDashboard({...request,preview:detail,actor_user_id:actors.viewer});
     assert.deepEqual(bundle.preview,{topic:reader.groups[0]!.topics[0],mentions:reader.mentions,more:reader.more});
     assert.doesNotMatch(JSON.stringify(bundle),/root_id|editKey|[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-/u);
@@ -267,7 +272,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     const opened=await readTopicsDashboard(selected);
     const done=performance.now();
     console.log("TOPICS_3150000_FACT_MS",(tapped-cold).toFixed(1),(done-tapped).toFixed(1));
-    const combined=await readTopicsDashboard({...large,preview:"first"});
+    const combined=await readTopicsDashboard({...large,preview:"first",endAtLast:"previous"});
     console.log("TOPICS_COMBINED_MS",(performance.now()-done).toFixed(1));
     const firstTopic=served.groups[0]!.topics[0]!;
     const firstPage=await readTopicsDashboard({...large,detail:firstTopic.key});

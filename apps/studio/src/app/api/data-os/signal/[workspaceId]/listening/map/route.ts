@@ -18,14 +18,17 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   if ("response" in loaded) return loaded.response;
   const query = new URL(request.url).searchParams;
   if (query.get("dashboard") === "1") {
-    const allowed = ["dashboard","preview","desde","hasta","comparar","inicioRef","finRef","red","pais","idioma","autor","paso","detail","offset","sort"];
+    const allowed = ["dashboard","auto","preview","desde","hasta","comparar","inicioRef","finRef","red","pais","idioma","autor","paso","detail","offset","sort"];
     const detail = query.get("detail"), preview=query.get("preview"), sort = query.get("sort") ?? "recent";
     if ([...query.keys()].some(k=>!allowed.includes(k)) || detail !== null && !/^t[a-f0-9]{32}$/u.test(detail)
+        || query.has("auto") && (query.get("auto")!=="1" || detail !== null)
         || preview !== null && (detail !== null || !/^(?:first|[tg][a-f0-9]{32}|loop|person|ungrouped)$/u.test(preview))
         || sort !== "engagement" && sort !== "recent") return topicResponse({error:"listening_request_invalid"},422);
     try {
       return topicResponse(await readTopicsDashboard({
         database:pool,workspace_id:workspaceId,actor_user_id:loaded.session.appUser.id,timezone:loaded.workspace.timezone,
+        endAtLast: !query.has("auto") ? undefined : query.get("comparar")==="year" ? "year"
+          : query.get("comparar")==="custom" || query.get("comparar")==="none" ? "fixed" : "previous",
         range:{from:query.get("desde")??"",to:query.get("hasta")??""},
         compare:query.get("comparar")==="none"?null:{from:query.get("inicioRef")??"",to:query.get("finRef")??""},
         networks:query.getAll("red"),countries:query.getAll("pais"),language:query.get("idioma")??"",author:query.get("autor")??"",

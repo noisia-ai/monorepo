@@ -28,6 +28,8 @@ export type DashboardQuery = {
   passing?: boolean;
   detail?: string;
   preview?: string;
+  /** Only the implicit period is anchored to the last visible civil day. */
+  endAtLast?: "previous" | "year" | "fixed";
   offset?: number;
   sort?: "recent" | "engagement";
 };
@@ -220,10 +222,16 @@ function statement(q: DashboardQuery, cached: boolean) {
    ${named.join}
    WHERE ${condition} AND m.published_at IS NOT NULL
  )`;
-  return `WITH ${visible}, filtered AS MATERIALIZED (
-   SELECT *,($9::date IS NULL OR day BETWEEN $9 AND $10::date) AS current_period,
-     ($11::date IS NOT NULL AND day BETWEEN $11 AND $12::date) AS prior
-   FROM visible WHERE ($13::text[] IS NULL OR platform=ANY($13)) AND ($14::text[] IS NULL OR country=ANY($14))
+  const bounds = q.endAtLast ? ", bounds AS (SELECT greatest($10::date-max(day),0) AS gap FROM visible)" : "";
+  const shift = q.endAtLast ? "-gap" : "";
+  const reference = (param: string, base: string) =>
+    q.endAtLast === "year"
+      ? `coalesce(((${base}::date-gap)-interval '1 year')::date,${param}::date)`
+      : `${param}::date${q.endAtLast === "previous" ? shift : ""}`;
+  return `WITH ${visible}${bounds}, filtered AS MATERIALIZED (
+   SELECT visible.*,($9::date IS NULL OR day BETWEEN $9::date${shift} AND $10::date${shift}) AS current_period,
+     ($11::date IS NOT NULL AND day BETWEEN ${reference("$11", "$9")} AND ${reference("$12", "$10")}) AS prior
+   FROM visible ${q.endAtLast ? "CROSS JOIN bounds" : ""} WHERE ($13::text[] IS NULL OR platform=ANY($13)) AND ($14::text[] IS NULL OR country=ANY($14))
      AND ($15::text IS NULL OR lang=$15) AND ($16::text IS NULL OR strpos(lower(author),lower($16))>0)
  ), bins AS (
    SELECT CASE WHEN $17::text IS NULL THEN keys WHEN $17=ANY(keys) THEN ARRAY[$17] ELSE '{}'::text[] END AS keys,

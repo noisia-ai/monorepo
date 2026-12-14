@@ -58,7 +58,8 @@ export function referencePeriod(period: Period, mode: Comparison, custom?: Perio
 }
 export function formatPeriod(range: Period, locale: string) {
   const fmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric" });
-  return fmt.formatRange(parseISO(range.from), parseISO(range.to));
+  // Node ICU and browser CLDR disagree about thin spaces around the range separator.
+  return fmt.formatRange(parseISO(range.from), parseISO(range.to)).replace(/\s+/gu, " ");
 }
 
 type Editor = {

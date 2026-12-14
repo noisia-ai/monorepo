@@ -27,7 +27,7 @@ type Timeline = {
 type Point = { name: string; value: number; color?: string; extra?: string };
 export type Plot =
   | Timeline
-  | { kind: "bars" | "stacked" | "treemap"; rows: Point[] }
+  | { kind: "bars" | "stacked" | "treemap"; compact?: boolean; rows: Point[] }
   | { kind: "heat"; compact?: boolean; cols: string[]; rows: string[]; cells: [number, number, number][] }
   | { kind: "bubbles"; points: (Point & { interactions: number; share: number })[]; x: string; y: string };
 const { color } = tokens;
@@ -74,7 +74,7 @@ export function chartOptions(plot: Plot, locale: string): EChartsCoreOption {
           data: stacked ? [""] : plot.rows.map((p) => p.name),
           axisLabel: {
             ...axis.axisLabel,
-            width: 120,
+            width: plot.compact ? 4 * parseInt(tokens.layout.row, 10) : parseInt(tokens.layout.trend, 10),
             overflow: "break",
             lineHeight: 14,
             height: 28,

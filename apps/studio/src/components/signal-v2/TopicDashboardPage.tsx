@@ -21,7 +21,7 @@ import { Actions, Overlay } from "../ui/primitives/surfaces";
 import { Picker } from "../ui/primitives/inputs";
 import { Button } from "../ui/primitives/button";
 import { useMfpMutation } from "../brands/useMfpResource";
-import { dashboardParams, readSelection, selectionParams } from "./topic-filters";
+import { dashboardParams, readSelection, requestedPeriod, selectionParams } from "./topic-filters";
 
 function useRead(url: string | null, revision: number) {
   const [state, set] = useState<{ url: string; revision: number; value: TopicDashboard | null }>();
@@ -133,8 +133,9 @@ export function TopicDashboardPage({
   const { query, phone, compact, backward, write, back } = useLocation();
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
   const p = new URLSearchParams(query ?? "");
-  const s = readSelection(p, today),
-    params = dashboardParams(s);
+  const automatic = !requestedPeriod(p);
+  const params = dashboardParams(readSelection(p, today));
+  if (automatic) params.set("auto", "1");
   const endpoint = "/api/data-os/signal/" + encodeURIComponent(workspaceId) + "/listening/map";
   const [revision, reload] = useState(0);
   // The entry selection belongs to the overview request. Picking another row
@@ -151,6 +152,8 @@ export function TopicDashboardPage({
   if (entry.current) params.set("preview", entry.current);
   const overview = useRead(query === null ? null : endpoint + "?" + params, revision),
     data = overview.data;
+  const last = data?.last && data.last < today ? data.last : undefined;
+  const s = readSelection(p, last ?? today);
   const groups = data?.groups ?? [];
   const group = groups.find((g) => g.key === p.get("grupo"));
   const chosen =
@@ -170,6 +173,10 @@ export function TopicDashboardPage({
   };
   const pick = (g: TopicGroup, v?: TopicRow, replace = false) => {
     const q = selectionParams(s);
+    if (automatic) {
+      q.delete("desde");
+      q.delete("hasta");
+    }
     q.set("grupo", g.key);
     const topic = v ?? (phone ? undefined : g.topics[0]);
     if (topic) q.set("topico", topic.key);
@@ -189,6 +196,7 @@ export function TopicDashboardPage({
       value={s}
       change={select}
       phone={phone}
+      last={last}
       earliest={data?.first ?? s.period.from}
       today={today}
       timezone={timezone}
@@ -204,7 +212,7 @@ export function TopicDashboardPage({
       backward={backward}
       compact={compact}
       back={phone && owner ? back : undefined}
-      filters={phone && owner ? null : filters}
+      filters={query === null || (phone && owner) ? null : filters}
     >
       {data === undefined ? (
         <UiDashboardSkeleton />

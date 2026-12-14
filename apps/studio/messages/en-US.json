@@ -1,5 +1,6 @@
 {
   "TopicsV4": {
+    "through": "Data through {day}",
     "title": "Topic map",
     "sub": "What people talk about during this period and how the conversation breaks down",
     "network": "Network",

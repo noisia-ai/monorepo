@@ -173,7 +173,9 @@ Cada paso es un PR con su migración aditiva, su prueba de igualdad y su medici�
 
 ## Paso 1 · Tópicos, en detalle
 
-Lo que la respuesta de Tópicos cuenta hoy, leído de `overview` en `infrastructure/db/signal-workspace-topics-serving.ts`,
+El alcance del 13 dic corresponde a `signal-topics-dashboard.ts`. La ficha contiene `topic_keys` efectivos, permisos de métricas y evidencia, fecha de publicación, red, país, idioma, autor condicionado por permiso, interacciones, foco y mención de categoría. El día se calcula al servir. Las métricas de procesamiento del lector anterior no forman parte del contrato de la pantalla de marca.
+
+Referencia del diseño original para el lector anterior, tomada de `overview` en `infrastructure/db/signal-workspace-topics-serving.ts`,
 y de qué columna de la ficha sale cada cosa.
 
 | En la respuesta | Cómo se cuenta hoy | Columna de la ficha |
@@ -270,7 +272,7 @@ segundos.
 - [x] Mapa de qué lee hoy cada pantalla (12-dic-2026).
 - [x] Visto bueno del auditor a este diseño (12-dic-2026).
 - [x] Paso 0 · Comprobar que el digest de derechos se calcula sin las menciones, y que cambia el día que vence una licencia o una retención.
-- [ ] Paso 1 · Tópicos.
+- [x] Paso 1 · Tópicos sobre `readTopicsDashboard`. Medido en CI, pendiente aplicar 0317 y validar con datos reales por el auditor.
 - [ ] Paso 2 · Monitoreo.
 - [ ] Paso 3 · Conversaciones.
 - [ ] Paso 4 · Menciones.
@@ -285,6 +287,8 @@ segundos.
 
 ## Registro de decisiones
 
+- 13 dic · Para el lector nuevo, `visible` se sustituye sólo si coincide el estado. Se usa el consumidor de 0314 con prioridad para el refresco de atributos. Los cubos se posponen para Tópicos. Revisarlos si una marca supera el objetivo aun con la ficha vigente.
+
 - 12-dic-2026 · Tres piezas: ficha por mención como fuente, cubos de conteos por día como lectura de las pantallas, y
   la ficha misma para lo no aditivo. Un periodo libre es un rango de días del cubo. Aprobado por el auditor.
 - 12-dic-2026 · Los cubos se rehacen enteros desde la ficha en vez de mantenerse celda por celda: es una agrupación
@@ -296,7 +300,7 @@ segundos.
 
 ## Resultado y retrospectiva
 
-Pendiente.
+El paso 1 usa la ficha directamente. La carga inicial evita tres lecturas de otro mapa y comparte el trabajo con el primer detalle. Las lecturas con 3,15 millones de respuestas cumplen ambos objetivos en CI. Falta medir después de aplicar 0317 en el entorno del auditor. Los pasos 2 a 4 continúan abiertos.
 
 ### Mapa de tópicos · detalle de la selección (13-dic)
 
@@ -326,3 +330,9 @@ El cubo de Tópicos necesita **plataforma por tópico** y fecha civil para reemp
 - El armazón anterior podía despachar el módulo nativo y montar SignalReviewedTopics. Ese componente es el origen de las tres peticiones antiguas. La página autorizada pasa la marca al armazón desde el servidor y omite la navegación diferida a Tópicos. La ruta independiente de Signal mantiene su contrato. No se abrió UAT para reconstruir la secuencia de eventos.
 - Una petición inicial en escritorio trae también el primer tópico del grupo elegido o el del enlace. En celular la vista inicial no solicita citas hasta que hay un tópico. Se reutilizan las agrupaciones y, dentro de la misma lectura autorizada, se resuelven como máximo once extractos del tópico elegido. El lector comprueba evidencia antes de elegir candidatos. El resto de identificadores se descarta. Los cambios de página, orden o tópico siguen usando el detalle.
 - PostgreSQL 17 de CI, job 151295087318. Las 16 comparaciones de objeto completo pasaron. En 90 000 raíces, vista de 2504,4 a 286,9 ms y detalle de 2410,0 a 149,3 ms. Construcción 2827,0 ms, edición 66,5 ms. Para esta pantalla se aplazan los cubos porque la ficha cumple ambas metas. Quedan por medir la apertura combinada y la experiencia con el conjunto del auditor.
+
+### 13-dic · Periodo y presentación
+
+- Sin fechas válidas en el enlace, el lector desplaza los treinta días hasta la última fecha civil visible, como máximo hoy. La comparación anterior se mueve los mismos días, la anual se calcula desde las fechas ajustadas y un intervalo de referencia elegido se conserva. La interfaz usa la misma fecha para filtros, serie, detalle y enlace de Menciones. Una selección explícita sigue disponible aunque no tenga datos.
+- Se reprodujo React #418 en Chromium y WebKit. El rango de fechas tenía espacios finos en Node y normales en el navegador. El selector compartido normaliza el espaciado y la página espera la ubicación antes de dibujar fechas. El nombre visible de la red conserva la clave original en el filtro. Las etiquetas de barras y matriz disponen de dos líneas y más ancho.
+- Pruebas locales con renderizado de servidor e hidratación, datos sintéticos, ratón a 1440 y toque a 390 en ambos navegadores. Una petición inicial, sin fallos de hidratación tras el cambio. En WebKit el gesto lateral se simuló. Sin observaciones de red en UAT.
