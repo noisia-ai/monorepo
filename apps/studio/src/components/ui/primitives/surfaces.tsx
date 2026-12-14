@@ -5,12 +5,12 @@ import { Drawer } from "@base-ui/react/drawer";
 import { Menu } from "@base-ui/react/menu";
 import { Popover } from "@base-ui/react/popover";
 import { Tooltip } from "@base-ui/react/tooltip";
-import { ScrollArea } from "@base-ui/react/scroll-area";
 import { Separator } from "@base-ui/react/separator";
-import { CaretDown, DotsThree, X } from "@phosphor-icons/react";
+import { Info, CaretDown, DotsThree, X } from "@phosphor-icons/react";
 import { useTranslations } from "next-intl";
-import { type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { UiScrollArea } from "../UiScrollArea";
 import { Button } from "./button";
 
 export const surface =
@@ -23,45 +23,157 @@ export const item =
   "tw:appearance-none tw:text-inherit tw:cursor-pointer tw:rounded-control tw:min-h-touch tw:gap-2 tw:flex tw:items-center tw:px-3 tw:py-1 tw:text-left tw:border-0 tw:bg-transparent tw:hover:bg-secondary tw:data-highlighted:bg-secondary tw:data-highlighted:outline-none tw:focus-visible:outline-ring tw:active:scale-[.98] tw:active:brightness-95 tw:disabled:opacity-50";
 export const pill = cn(
   item,
-  "tw:rounded-full tw:bg-selected tw:font-medium tw:whitespace-nowrap tw:hover:bg-border tw:data-popup-open:bg-primary tw:data-popup-open:text-primary-foreground",
+  "tw:rounded-full tw:bg-selected tw:font-normal tw:whitespace-nowrap tw:hover:bg-border tw:data-popup-open:bg-primary tw:data-popup-open:text-primary-foreground",
 );
 export const layer = "tw:z-[2000] tw:isolate";
 const shade = "tw:fixed tw:inset-0 tw:z-[1999] tw:bg-primary/35";
-const heading = "tw:m-0 tw:text-ui-md tw:font-semibold tw:truncate";
+const heading = "tw:m-0 tw:text-ui-md tw:font-bold tw:truncate";
 const header = "tw:flex tw:items-center tw:justify-between tw:gap-2 tw:mb-3";
+export type MetricHelpContent = { title: string; body: string; reading?: string; formula?: string };
+export function translatedHelp(t: (key: string) => string, prefix: string): MetricHelpContent {
+  return { title: t(prefix + ".title"), body: t(prefix + ".body"), reading: t(prefix + ".reading") };
+}
+export function UiHelp({ content }: { content: MetricHelpContent }) {
+  const [phone, setPhone] = useState(false),
+    [open, toggle] = useState(false);
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 980px)");
+    const sync = () => {
+      setPhone(!media.matches);
+      toggle(false);
+    };
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const body = (
+    <div className="tw:grid tw:gap-2 tw:text-ui-sm">
+      <span>{content.body}</span>
+      {content.formula && <strong>{content.formula}</strong>}
+      {content.reading && <span className="tw:text-muted-foreground">{content.reading}</span>}
+    </div>
+  );
+  const icon = <Info size={16} aria-hidden />;
+  const label = useTranslations("Controls")("metricHelp", { title: content.title });
+  if (phone)
+    return (
+      <>
+        <button
+          type="button"
+          data-help=""
+          aria-label={label}
+          className="ui-help"
+          onClick={() => toggle(true)}
+        >
+          {icon}
+        </button>
+        <Overlay kind="drawer" open={open} onOpenChange={toggle} title={content.title}>
+          {body}
+        </Overlay>
+      </>
+    );
+  return (
+    <Popover.Root open={open} onOpenChange={toggle}>
+      <Popover.Trigger data-help="" className="ui-help" aria-label={label} openOnHover delay={120}>
+        {icon}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner className={layer} sideOffset={6}>
+          <Popover.Popup className={cn(popup, "tw:w-72 tw:p-4 tw:grid tw:gap-2")}>
+            <Popover.Title className="ui-card-title">{content.title}</Popover.Title>
+            {body}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  );
+}
+export function UiCardHeader({
+  title,
+  help,
+  action,
+  subtitle,
+}: {
+  title: ReactNode;
+  help?: MetricHelpContent;
+  action?: ReactNode;
+  subtitle?: ReactNode;
+}) {
+  return (
+    <header className="ui-card-head">
+      <div className="tw:min-w-0">
+        <div className="tw:flex tw:items-center tw:gap-1">
+          <h3 className="ui-card-title">{title}</h3>
+          {help && <UiHelp content={help} />}
+        </div>
+        {subtitle && <div className="ui-secondary">{subtitle}</div>}
+      </div>
+      {action}
+    </header>
+  );
+}
+export function UiPage({
+  title,
+  crumbs,
+  actions,
+  filters,
+  children,
+  busy,
+}: {
+  title: ReactNode;
+  crumbs?: ReactNode;
+  actions?: ReactNode;
+  filters?: ReactNode;
+  children: ReactNode;
+  busy?: boolean;
+}) {
+  return (
+    <div className="ui-scope ui-content" data-ui-page="" aria-busy={busy}>
+      {crumbs && <nav className="ui-secondary">{crumbs}</nav>}
+      <header className="ui-page">
+        <h1 className="ui-title">{title}</h1>
+        {actions}
+      </header>
+      {filters}
+      {children}
+    </div>
+  );
+}
+export function UiRefresh({ busy, children }: { busy: boolean; children: ReactNode }) {
+  return (
+    <div className="ui-refresh" aria-busy={busy} inert={busy}>
+      {children}
+    </div>
+  );
+}
+
 export function Card({
+  help,
+  subtitle,
   title,
   action,
   children,
   className,
 }: {
   title?: ReactNode;
+  help?: MetricHelpContent;
+  subtitle?: ReactNode;
   action?: ReactNode;
   children: ReactNode;
   className?: string;
 }) {
   return (
-    <section className={cn(surface, "tw:p-4", className)}>
-      {(title || action) && (
-        <header className={header}>
-          <h3 className="tw:m-0 tw:text-ui-sm tw:font-semibold">{title}</h3>
-          {action}
-        </header>
-      )}
+    <section data-ui-card="" className={cn(surface, "tw:p-4", className)}>
+      {(title || action) && <UiCardHeader title={title} action={action} help={help} subtitle={subtitle} />}
       {children}
     </section>
   );
 }
 export function Scroll({ children, height }: { children: ReactNode; height: string }) {
   return (
-    <ScrollArea.Root className="tw:min-w-0 tw:overflow-hidden" style={{ height }}>
-      <ScrollArea.Viewport className="tw:h-full tw:overscroll-contain">
-        <ScrollArea.Content>{children}</ScrollArea.Content>
-      </ScrollArea.Viewport>
-      <ScrollArea.Scrollbar className="tw:w-1 tw:rounded-full">
-        <ScrollArea.Thumb className="tw:rounded-full tw:bg-muted-foreground/40" />
-      </ScrollArea.Scrollbar>
-    </ScrollArea.Root>
+    <UiScrollArea className="tw:overscroll-contain" style={{ height }}>
+      {children}
+    </UiScrollArea>
   );
 }
 export function Divider() {
@@ -78,7 +190,7 @@ type Panel = {
 function PanelBody({ children, footer }: Pick<Panel, "children" | "footer">) {
   return (
     <>
-      <div className="tw:min-h-0 tw:overflow-y-auto tw:overscroll-contain">{children}</div>
+      <UiScrollArea className="tw:min-h-0 tw:overscroll-contain">{children}</UiScrollArea>
       {footer && <footer className="tw:mt-3 tw:flex tw:justify-end tw:gap-2">{footer}</footer>}
     </>
   );
@@ -163,11 +275,8 @@ export function FilterPill({
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner align="start" sideOffset={6} className={layer}>
-          <Popover.Popup
-            className={cn(popup, "tw:max-h-(--available-height) tw:overflow-y-auto")}
-            aria-label={label}
-          >
-            {children}
+          <Popover.Popup className={popup} aria-label={label}>
+            <UiScrollArea className="tw:max-h-(--available-height)">{children}</UiScrollArea>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

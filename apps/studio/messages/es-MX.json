@@ -70,6 +70,7 @@
     "removeMention": "Quitar del tópico"
   },
   "Controls": {
+    "metricHelp": "Acerca de {title}",
     "today": "Hoy",
     "yesterday": "Ayer",
     "week": "Últimos 7 días",

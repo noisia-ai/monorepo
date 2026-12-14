@@ -12,6 +12,7 @@ import type {
   Volume,
   DailyVolume,
 } from "@noisia/db/signal-topics-dashboard";
+import {UiScrollArea} from "./UiScrollArea";
 import { UiMetric } from "./UiMetric";
 import { UiChart, seriesColor, type Plot } from "./UiChart";
 import { UiSkeleton } from "./UiEmpty";
@@ -27,7 +28,7 @@ import { cn } from "@/lib/utils";
 
 type Pair = Pick<TopicRow, "current" | "previous">;
 export const layout = "tw:grid tw:gap-4 tw:min-w-0 tw:content-start";
-export const heading = "tw:text-ui-lg tw:m-0 tw:tracking-tight tw:font-semibold tw:leading-tight";
+export const heading = "ui-section-title";
 export const muted = "tw:text-ui-xs tw:text-muted-foreground tw:leading-normal";
 const row = "tw:flex tw:items-center tw:min-w-0 tw:gap-2";
 export const excluded = (g: TopicGroup) => g.key === "person" || g.key === "loop";
@@ -44,7 +45,7 @@ export function useLabels() {
 export function UiDashboardSkeleton({ detail = false }: { detail?: boolean }) {
   const t = useTranslations("TopicsV4");
   return (
-    <div className={layout}>
+    <div data-ui-skeleton={detail?"detail":"page"} className={layout}>
       <div
         className={cn(
           "tw:grid tw:grid-cols-2 tw:gap-3",
@@ -52,7 +53,7 @@ export function UiDashboardSkeleton({ detail = false }: { detail?: boolean }) {
         )}
       >
         {Array.from({ length: detail ? 4 : 5 }, (_, i) => (
-          <Card key={i}>
+          <Card key={i} className="tw:min-h-(--ui-layout-metric)">
             <UiSkeleton label={i ? "" : t("loading")} lines={2} />
           </Card>
         ))}
@@ -67,7 +68,7 @@ export function UiDashboardSkeleton({ detail = false }: { detail?: boolean }) {
               "tw:hidden tw:wide:block tw:wide:col-span-4",
             ]
         ).map((c) => (
-          <Card key={c} className={c}>
+          <Card key={c} className={cn(c,"tw:min-h-(--ui-layout-sample)")}>
             <UiSkeleton label="" lines={7} />
           </Card>
         ))}
@@ -112,7 +113,7 @@ function Delta({
   const content = (
     <span
       className={cn(
-        "tw:inline-flex tw:items-center tw:font-medium tw:text-ui-xs tw:whitespace-nowrap tw:tabular-nums",
+        "tw:inline-flex tw:items-center tw:font-normal tw:text-ui-xs tw:whitespace-nowrap tw:tabular-nums",
         diff > 0 ? "tw:text-positive" : diff < 0 ? "tw:text-destructive" : "tw:text-muted-foreground",
       )}
     >
@@ -162,7 +163,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
       className={cn(
         "tw:gap-3 tw:min-w-0 tw:wide:grid",
         groups
-          ? "tw:flex tw:overflow-x-auto tw:snap-x tw:pb-1 tw:wide:grid-cols-5"
+          ? "tw:grid tw:grid-cols-2 tw:wide:grid-cols-5"
           : "tw:grid tw:grid-cols-2 tw:wide:grid-cols-4",
       )}
     >
@@ -229,7 +230,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
           }
         />,
       ].map((m, i) => (
-        <Card key={i} className={cn(groups && "tw:min-w-48 tw:wide:min-w-0 tw:snap-start tw:py-3")}>
+        <Card key={i} className={cn("tw:min-h-(--ui-layout-metric)",groups && "tw:min-w-0 tw:py-3")}>
           {m}
         </Card>
       ))}
@@ -496,12 +497,12 @@ export function UiDirectory({
     if (active) set({ ...collapsed, [active.key]: false });
   }
   return (
-    <div
+    <UiScrollArea axis={phone?"none":"y"}
       data-directory=""
       className={cn(
         layout,
         "tw:gap-3",
-        !phone && "tw:sticky tw:top-0 tw:max-h-[85dvh] tw:overflow-y-auto tw:pr-1 tw:pb-1",
+        !phone && "tw:sticky tw:top-0 tw:max-h-[85dvh] tw:pr-1 tw:pb-1",
       )}
     >
       {!phone && (
@@ -529,7 +530,7 @@ export function UiDirectory({
                 <span className="tw:rounded-full tw:shrink-0 tw:size-2.5" style={{ background: color }} />
                 <span className="tw:flex-1 tw:min-w-0 tw:grid tw:gap-1">
                   <strong
-                    className={cn("tw:font-semibold tw:leading-snug", quiet && "tw:text-muted-foreground")}
+                    className={cn("tw:font-bold tw:leading-snug", quiet && "tw:text-muted-foreground")}
                   >
                     {groupName(g)}
                   </strong>
@@ -564,13 +565,11 @@ export function UiDirectory({
                   data-topic={topic.key}
                   className={cn(
                     item,
-                    "tw:grid tw:w-full tw:wide:h-(--ui-layout-row) tw:grid-cols-[minmax(0,1fr)_auto_auto_auto] tw:px-3 tw:rounded-none tw:tabular-nums tw:text-ui-xs tw:gap-2 tw:aria-pressed:bg-accent tw:aria-pressed:font-semibold",
+                    "tw:grid tw:w-full tw:wide:h-(--ui-layout-row) tw:grid-cols-[minmax(0,1fr)_auto_auto_auto] tw:px-3 tw:rounded-none tw:tabular-nums tw:text-ui-xs tw:gap-2 tw:aria-pressed:bg-secondary tw:text-foreground tw:aria-pressed:font-semibold",
                     phone && "tw:py-4 tw:text-ui-sm",
                   )}
                   style={{
                     minHeight: "var(--ui-layout-row)",
-                    boxShadow:
-                      selected === topic.key ? "inset var(--ui-layout-indicator) 0 " + color : undefined,
                   }}
                   onClick={() => pick(g, topic)}
                 >
@@ -587,7 +586,7 @@ export function UiDirectory({
           </section>
         );
       })}
-    </div>
+    </UiScrollArea>
   );
 }
 export function UiReportDetail({
@@ -624,7 +623,7 @@ export function UiReportDetail({
               <span
                 className={cn(
                   row,
-                  "tw:rounded-full tw:bg-secondary tw:py-1 tw:px-3 tw:w-fit tw:text-ui-xs tw:font-medium",
+                  "tw:rounded-full tw:bg-secondary tw:py-1 tw:px-3 tw:w-fit tw:text-ui-xs tw:font-normal",
                 )}
               >
                 <span className="tw:rounded-full tw:size-2" style={{ background: seriesColor(index) }} />
@@ -636,7 +635,7 @@ export function UiReportDetail({
           {!phone && actions}
         </div>
         {topic && (
-          <p className="tw:leading-relaxed tw:mb-0 tw:mt-2 tw:text-muted-foreground">
+          <p className="ui-secondary tw:mb-0 tw:mt-2">
             {topic.description[lang]}
           </p>
         )}
@@ -788,7 +787,7 @@ export function UiAnalysisLayout({
         <div
           className={cn(
             row,
-            "tw:sticky tw:-top-3 tw:-mt-3 tw:pt-4 tw:pb-1 tw:z-30 tw:justify-between tw:bg-secondary tw:w-full",
+            "ui-sticky tw:sticky tw:-top-3 tw:-mt-3 tw:pt-4 tw:pb-1 tw:z-30 tw:justify-between tw:bg-secondary tw:w-full",
           )}
         >
           {back && (
@@ -798,14 +797,14 @@ export function UiAnalysisLayout({
             </button>
           )}
           {back ? (
-            <strong className={cn("tw:truncate tw:font-semibold", !compact && "tw:invisible")}>
+            <strong className={cn("tw:truncate tw:font-bold", !compact && "tw:invisible")}>
               {title}
             </strong>
           ) : (
             <h1
               className={cn(
-                "tw:m-0 tw:font-semibold tw:tracking-tight tw:truncate tw:transition-all tw:motion-reduce:transition-none",
-                compact ? "tw:text-ui-md" : "tw:text-2xl",
+                "tw:m-0 tw:font-bold tw:truncate tw:transition-all tw:motion-reduce:transition-none",
+                compact ? "tw:text-ui-md" : "tw:text-ui-lg",
               )}
             >
               {title}
@@ -819,14 +818,14 @@ export function UiAnalysisLayout({
           {!back && (
             <header className={cn(layout, "tw:gap-1")}>
               {!phone && (
-                <h1 className="tw:m-0 tw:text-2xl tw:font-semibold tw:tracking-tight tw:leading-tight">
+                <h1 className="ui-title">
                   {title}
                 </h1>
               )}
               <span className="tw:text-muted-foreground tw:leading-normal">{subtitle}</span>
             </header>
           )}
-          {!phone && filters}
+          {!phone && <div className="tw:min-h-touch">{filters}</div>}
           {children}
         </div>
       </UiStackScreen>

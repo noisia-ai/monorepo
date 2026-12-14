@@ -3,6 +3,7 @@ import { useState } from "react";
 import { signalPlatformNameV1 } from "../signal-v2/signal-display-text";
 import { useLocale, useTranslations } from "next-intl";
 import { FunnelSimple, SlidersHorizontal, CaretRight } from "@phosphor-icons/react";
+import {UiScrollArea} from "./UiScrollArea";
 import { UiFilterBar } from "./UiFilterBar";
 import { UiPeriod, UiPeriodEditor, formatPeriod, type Period, type Comparison } from "./UiPeriod";
 import { SignalSourceIcon } from "./SignalSourceIcon";
@@ -52,7 +53,7 @@ function Checks({
   return (
     <div className="tw:grid tw:gap-1 tw:py-2">
       <TextControl label={t("search")} value={search} change={set} />
-      <div className="tw:max-h-56 tw:overflow-y-auto">
+      <UiScrollArea className="tw:max-h-56">
         {[...new Set([...values, ...chosen])]
           .filter((v) => (v + " " + label(v)).toLowerCase().includes(search.toLowerCase()))
           .map((v) => (
@@ -68,7 +69,7 @@ function Checks({
               onChange={(on) => onChange(on ? [...chosen, v] : chosen.filter((k) => k !== v))}
             />
           ))}
-      </div>
+      </UiScrollArea>
     </div>
   );
 }

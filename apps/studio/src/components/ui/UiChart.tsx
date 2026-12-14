@@ -34,7 +34,7 @@ const { color } = tokens;
 const axis = {
   axisLine: { show: false },
   axisTick: { show: false },
-  axisLabel: { color: color.muted, fontSize: 11, hideOverlap: true },
+  axisLabel: { color: color.muted, fontSize: 12, hideOverlap: true },
 };
 const numeric = {
   ...axis,
@@ -262,6 +262,7 @@ export function UiChart({
 }) {
   const ref = useRef<HTMLDivElement>(null),
     locale = useLocale();
+  const tooltip = useRef<typeof import("./chart-runtime").chartTooltip | null>(null);
   const [chart, setChart] = useState<EChartsType>();
   const [cursor, point] = useState<number | null>(null);
   const timeline = plot.kind === "area" || plot.kind === "line" ? plot : null;
@@ -287,15 +288,21 @@ export function UiChart({
       }
       if (loading) return;
       loading = true;
-      void import("./chart-runtime").then(({ init }) => {
+      void import("./chart-runtime").then(({ init, chartTooltip }) => {
+        tooltip.current=chartTooltip;
         if (closed) return;
         instance = init(node);
         instance.on("click", (event) => pick.current?.(event.name, event.dataIndex));
         setChart(instance);
       });
     });
+    const hide=(event:PointerEvent)=>{
+      if(!node.contains(event.target as Node)) instance?.dispatchAction({type:"hideTip"});
+    };
+    document.addEventListener("pointerdown",hide,true);
     observer.observe(node);
     return () => {
+      document.removeEventListener("pointerdown",hide,true);
       closed = true;
       observer.disconnect();
       instance?.dispose();
@@ -306,7 +313,8 @@ export function UiChart({
     chart.setOption(
       {
         ...chartOptions(plot, locale),
-        textStyle: { fontFamily: getComputedStyle(ref.current!).fontFamily },
+        tooltip: tooltip.current!(plot,locale,chart.getWidth()),
+        textStyle: { fontFamily: tokens.font.family, fontSize:12 },
         animation: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
         animationDuration: 240,
         animationDurationUpdate: 240,

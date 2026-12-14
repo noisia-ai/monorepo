@@ -259,3 +259,24 @@ corepack pnpm dlx shadcn@4.24.1 add @noisia/studio --dry-run
 Para Codex abre el proyecto en `apps/studio` y usa `codex mcp add shadcn -- npx -y shadcn@4.24.1 mcp`. Para Claude Code, desde el mismo directorio, usa `claude mcp add --scope local shadcn -- npx -y shadcn@4.24.1 mcp`. Si el cliente se abre en la raíz, configura el directorio de trabajo del servidor en `apps/studio` para que encuentre components.json. Reinicia el cliente y pide que consulte `@noisia/charts`. Debe mostrar UiChart y su dependencia foundation. La instalación se hace con `add` sólo para piezas ausentes y tras revisar el diff. Evita sobrescribir cambios locales. Visita `/studio/ui` con ambos tamaños para verificar estados y foco.
 
 Referencias de [registros por espacio de nombres](https://ui.shadcn.com/docs/registry/namespace) y [servidor MCP de shadcn](https://ui.shadcn.com/docs/mcp).
+
+## Fundamentos comunes de Studio · 14 de diciembre
+
+`packages/ui-tokens/tokens.json` es la fuente de la escala. Regenerar con `node packages/ui-tokens/build.mjs`. Product Sans va primero también en el lienzo de las gráficas. Google Sans y la familia del sistema quedan de respaldo. Espaciado normal entre letras.
+
+|Uso|Tamaño e interlínea en px|Peso|
+|---|---|---|
+|Página, UiPage|20/28|700|
+|Sección|16/24|700|
+|Título en tinta, UiCardHeader|14/20|700|
+|Cuerpo|14/20|400|
+|Detalle secundario y globos|13/18|400|
+|Metadatos y ejes|12/16|400|
+|Cifra tabular|26/32|700|
+
+- `UiPage` ordena migas, acciones, filtros y contenido a la izquierda. `UiCardHeader` alinea título y ayuda con la acción. Admite subtítulo. Toda cifra o gráfica lleva `UiHelp` con definición y cálculo traducidos. Se abre al pasar el ratón o con teclado y en teléfono usa la hoja de filtros.
+- `chartTooltip` confina el globo al lienzo. Usa superficie blanca, radio de control de 12 px, borde y sombra de capa. Las etiquetas son nodos de texto. La fila empareja punto, nombre y valor tabular. Un toque fuera lo cierra.
+- `UiScrollArea` observa el contenido y el tamaño disponible. El degradado sólo indica que queda recorrido. Usarlo para listas, pestañas y tablas. El encabezado fijo lleva una transición a la superficie del armazón.
+- La selección de fila usa fondo neutro y nombre en negrita. En segmentos se elige con pastilla blanca y sombra. El puntero carece de contorno. El foco visible conserva el anillo de marca de 2 px con separación.
+- En la primera lectura se reserva la retícula. `useRetainedRead` requiere un ámbito estable de autorización y recurso. Al cambiar el ámbito se descartan los datos visibles. Las respuestas abortadas no pueden ganar a una más reciente. Los errores sustituyen los datos. Mientras cambia un filtro, `UiRefresh` mantiene inerte la sección afectada, con opacidad del 60 % e indicador superior. Mantener los demás controles operativos.
+- Ejecutar `node --test scripts/studio-ui-browser.mjs`. A 1440 y 390 comprobar el armazón fijo, el desplazamiento del contenido, el centro visible de las capas y su cierre, tamaño, familia, peso, foco, enlaces, exceso horizontal, áreas de desplazamiento y CLS de sesión menor que 0,02. La prueba monta componentes reales sobre un transporte sintético sin autenticación externa. Verificar manualmente además los nombres largos y el estado vacío en cada pantalla.

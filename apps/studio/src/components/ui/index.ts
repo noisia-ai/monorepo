@@ -20,3 +20,6 @@ export { UiTable } from "./UiTable";
 export { useUiIndexSelection } from "./useUiIndexSelection";
 export { UiIndex, UiPageHeader, UiPanel } from "./UiIndex";
 export { UiFilterBar, UiGroup } from "./UiFilterBar";
+
+export {UiScrollArea} from "./UiScrollArea";
+export {UiCardHeader,UiHelp,UiPage,UiRefresh} from "./primitives/surfaces";

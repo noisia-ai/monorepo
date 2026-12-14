@@ -63,6 +63,16 @@
           "path": "src/lib/utils.ts",
           "target": "src/lib/utils.ts",
           "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiScrollArea.tsx",
+          "target": "src/components/ui/UiScrollArea.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/useRetainedRead.ts",
+          "target": "src/components/ui/useRetainedRead.ts",
+          "type": "registry:file"
         }
       ]
     },

@@ -1,3 +1,4 @@
+import {UiScrollArea} from "./UiScrollArea";
 import type { ReactNode } from "react";
 import { UiChipRow } from "./UiTag";
 import { UiButton } from "./UiButton";
@@ -11,7 +12,7 @@ export function UiTable({ caption, label, columns, rows, state }: {
 }) {
   if (!columns.length || columns.length > 7 || rows.some(row => row.cells.length !== columns.length))
     throw Error("Invalid Studio table shape");
-  return <table className="ui-table" role="table" aria-label={label}>
+  return <UiScrollArea axis="x"><table className="ui-table" role="table" aria-label={label}>
     {caption ? <caption>{caption}</caption> : null}
     <thead role="rowgroup"><tr role="row">{columns.map((col, index) =>
       <th role="columnheader" key={index} scope="col" aria-sort={col.order} data-numeric={col.numeric}>
@@ -35,5 +36,5 @@ export function UiTable({ caption, label, columns, rows, state }: {
             <div>{cell}</div>
           </td>)}
         </tr>)}</tbody>
-  </table>;
+  </table></UiScrollArea>;
 }

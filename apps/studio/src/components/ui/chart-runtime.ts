@@ -7,7 +7,7 @@ import {
   TreemapChart,
   LineChart,
   PieChart,
-  ScatterChart
+  ScatterChart,
 } from "echarts/charts";
 import {
   AriaComponent,
@@ -16,7 +16,7 @@ import {
   GridComponent,
   LegendComponent,
   VisualMapComponent,
-  TooltipComponent
+  TooltipComponent,
 } from "echarts/components";
 import { CanvasRenderer } from "echarts/renderers";
 
@@ -35,7 +35,72 @@ echarts.use([
   PieChart,
   ScatterChart,
   VisualMapComponent,
-  TooltipComponent
+  TooltipComponent,
 ]);
 
 export { init } from "echarts/core";
+
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import type { Plot } from "./UiChart";
+
+type Hit = {
+  name: string;
+  seriesName: string;
+  dataIndex: number;
+  color?: string;
+  value: number | number[];
+  axisValueLabel?: string;
+};
+// Build nodes, never interpolate corpus labels into HTML or ECharts rich-text markup.
+export function chartTooltip(plot: Plot, locale: string, width: number) {
+  const format = new Intl.NumberFormat(locale, { maximumFractionDigits: 2 }).format;
+  const { font, color, shadow, radius, text } = tokens;
+  const axis = plot.kind === "line" || plot.kind === "area";
+  return {
+    show: plot.kind !== "spark",
+    renderMode: "html" as const,
+    trigger: axis ? ("axis" as const) : ("item" as const),
+    triggerOn: "mousemove|click",
+    confine: true,
+    hideDelay: 40,
+    transitionDuration: 0,
+    borderColor: color["line-strong"],
+    backgroundColor: color.canvas,
+    borderWidth: 1,
+    textStyle: { color: color.ink, fontFamily: font.family, fontSize: parseInt(text.secondary, 10) },
+    extraCssText: `border-radius:${radius.control};box-shadow:${shadow.float};max-width:${Math.max(1, Math.min(300, width - 12))}px;white-space:normal;box-sizing:border-box;`,
+    formatter(input: Hit | Hit[]) {
+      const box = document.createElement("div");
+      box.className = "ui-chart-tip";
+      function line(label: string, value: string, tint?: string) {
+        const row = document.createElement("div"),
+          marker = document.createElement("i"),
+          name = document.createElement("span"),
+          amount = document.createElement("b");
+        marker.style.backgroundColor = tint || color.teal;
+        name.textContent = label;
+        amount.textContent = value;
+        row.append(marker, name, amount);
+        box.append(row);
+      }
+      for (const hit of Array.isArray(input) ? input : [input]) {
+        const i = hit.dataIndex;
+        if (plot.kind === "heat" && Array.isArray(hit.value)) {
+          const [x, y, n] = hit.value;
+          line(plot.rows[y!] + " · " + plot.cols[x!], format(n!) + "%", hit.color);
+        } else if (plot.kind === "line" || plot.kind === "area") {
+          if (!box.childElementCount)
+            box.append(document.createTextNode(plot.ticks?.[i] ?? plot.labels[i] ?? ""));
+          const track = plot.tracks.find((t) => t.name === hit.seriesName),
+            v = track?.data[i];
+          line(hit.seriesName, v == null ? "—" : (track?.format ?? format)(v), hit.color);
+        } else if (plot.kind === "bubbles") {
+          const p = plot.points[i]!;
+          line(p.name, format(p.value), hit.color);
+          line(plot.y, format(p.interactions), hit.color);
+        } else line(hit.name, format(Number(hit.value)), hit.color);
+      }
+      return box;
+    },
+  };
+}

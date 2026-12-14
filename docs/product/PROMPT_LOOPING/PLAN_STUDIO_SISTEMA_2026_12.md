@@ -1,0 +1,23 @@
+# Sistema de Studio · 14 dic 2026
+
+## Objetivo y alcance
+
+Usar las piezas de la galería, los tokens y las reglas del documento 84 en toda la aplicación unificada. Conservar controles de servidor, autorizaciones, acciones, idiomas y contratos. Fuera de alcance quedan las rutas históricas, motor, workers, migraciones y ambientes. Usar datos simulados en las pruebas locales. La integración de cada PR corresponde al auditor.
+
+## Progreso
+
+1. Verificados los fundamentos y guardias de navegador en el armazón real. Chromium con transporte sintético, CLS 0,0008 a 1440 y 0 a 390. La prueba de cambio de consulta se activa al conectar el lector de Tópicos.
+2. Tópicos, incluyendo el mapa de momentum. Después, Monitoreo.
+3. En orden, resumen, menciones, registro de menciones, fuentes, configuración de tópicos, encargos, entregables, gestión, accesos, configuración, contexto, marcas, clientes y detalle, equipo, configuración general y alta.
+
+## Sorpresas y descubrimientos
+
+Una capa puede estar visible para Playwright y tapada por el armazón. Verificar el centro de cada capa con elementFromPoint y desplazar el contenido principal antes de abrirla y al cerrarla.
+
+## Registro de decisiones
+
+Ramas acumulativas sobre f5e4ecc3, PR a develop. Se conserva el armazón y se cambian primero los componentes de interfaz. Medir CLS con PerformanceObserver en Chromium. Verificar por geometría en los motores sin esa API. Un control incompleto o una pantalla sin revisar queda en borrador.
+
+## Resultado y retrospectiva
+
+Registrar las pruebas locales, riesgos y estado de cada rama en el traspaso al auditor. No inferir tiempos de red a partir de respuestas sintéticas.

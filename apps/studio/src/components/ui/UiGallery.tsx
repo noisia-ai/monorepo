@@ -9,7 +9,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiMetric, UiMetrics, UiChartFrame, UiChart, UiNetworkBars,
   UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
@@ -37,7 +37,6 @@ const CHOICES: ReadonlyArray<{ key: string; options: ReadonlyArray<{ key: string
   { key: "radius", options: [{ key: "site", values: {} }, { key: "shopify", values: { "--ui-radius-control": "8px", "--ui-radius-surface": "12px", "--ui-radius-float": "16px" } }] },
   { key: "button", options: [{ key: "pill", values: {} }, { key: "rounded", values: { "--ui-radius-pill": "var(--ui-radius-control)" } }] },
   { key: "background", options: [{ key: "soft", values: {} }, { key: "white", values: { "--ui-color-work": "var(--ui-color-canvas)" } }] },
-  { key: "typeface", options: [{ key: "google", values: {} }, { key: "product", values: { "--ui-font-family": "\"Product Sans\", system-ui, sans-serif" } }] }
 ];
 
 const DEMO_OPTIONS = ["Retail", "Fashion", "Technology", "Toys & Games"].map(item => ({ value: item, label: item }));
@@ -215,6 +214,10 @@ export function UiGallery() {
     <ControlsGallery/>
     <ChartGallery/>
     <MotionGallery/>
+    <UiPage title={t("sample.title")} actions={<UiHelp content={{title:t("charts.source"),body:t("charts.summary")}}/>}>
+      <UiSheet><UiCardHeader title={t("charts.mentions")} subtitle={t("charts.source")} help={{title:t("charts.mentions"),body:t("charts.summary"),reading:t("charts.source")}}/>
+      <UiRefresh busy><UiScrollArea axis="x"><UiTag>{t("charts.loading")}</UiTag></UiScrollArea></UiRefresh></UiSheet>
+    </UiPage>
     <AnalyticsGallery/>
     <div data-platforms="" className="tw:flex tw:items-center tw:gap-4 tw:flex-wrap">
       {["Instagram", "Facebook", "X", "YouTube", "TikTok", "Reddit", "Web"].map(platform =>

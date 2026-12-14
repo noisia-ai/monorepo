@@ -24,7 +24,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
 
   return (
     <html lang={locale}>
-      <body>
+      <body className="ui-studio">
         <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>
     </html>

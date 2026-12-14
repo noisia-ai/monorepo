@@ -1,5 +1,6 @@
 "use client";
 
+import { UiCardHeader } from "./primitives/surfaces";
 import { type ReactNode } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { SignalSourceIcon } from "./SignalSourceIcon";
@@ -14,7 +15,7 @@ export function UiChartFrame({ title, legend, source, summary, state = "ready", 
 }) {
   const t = useTranslations("UiSystem.charts");
   return <figure className="ui-chart" data-state={state}>
-    <figcaption>{title}</figcaption>
+    <figcaption><UiCardHeader title={title} help={{title,body:summary,reading:source}}/></figcaption>
     {state === "ready" ? <>
       <span className="ui-chart__legend">{legend}</span>
       {children}

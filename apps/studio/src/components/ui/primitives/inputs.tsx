@@ -112,7 +112,7 @@ export function Segments({ label, items, value, change }: Options) {
             value={text}
             className={cn(
               item,
-              "tw:text-ui-xs tw:justify-center tw:font-medium tw:whitespace-nowrap tw:data-active:bg-background tw:data-active:shadow-rest",
+              "tw:text-foreground tw:text-ui-xs tw:justify-center tw:font-normal tw:whitespace-nowrap tw:data-active:bg-background tw:data-active:shadow-rest",
             )}
           >
             {text}

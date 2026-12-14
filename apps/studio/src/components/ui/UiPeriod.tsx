@@ -159,14 +159,14 @@ export function UiPeriodEditor({
                 months: "tw:flex tw:gap-4",
                 month: "tw:flex-1 tw:min-w-0",
                 month_caption:
-                  "tw:flex tw:h-touch tw:items-center tw:justify-center tw:font-semibold tw:text-ui-xs",
+                  "tw:flex tw:h-touch tw:items-center tw:justify-center tw:font-bold tw:text-ui-xs",
                 nav: "tw:absolute tw:inset-x-0 tw:flex tw:justify-between tw:pointer-events-none",
                 button_next: cn(item, "tw:pointer-events-auto tw:bg-card tw:p-2"),
                 button_previous: cn(item, "tw:pointer-events-auto tw:bg-card tw:p-2"),
                 month_grid: "tw:w-full tw:border-collapse tw:table-fixed tw:text-center tw:text-ui-xs",
                 weekday: "tw:text-muted-foreground tw:font-normal tw:h-8",
                 day: "tw:p-0 tw:text-center",
-                day_button: cn(item, "tw:justify-center tw:px-0 tw:w-full tw:rounded-none tw:font-medium"),
+                day_button: cn(item, "tw:justify-center tw:px-0 tw:w-full tw:rounded-none tw:font-normal"),
                 range_start:
                   "tw:bg-primary tw:text-primary-foreground tw:rounded-l-control tw:overflow-hidden",
                 range_end: "tw:bg-primary tw:text-primary-foreground tw:rounded-r-control tw:overflow-hidden",

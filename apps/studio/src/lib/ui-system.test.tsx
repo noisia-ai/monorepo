@@ -191,9 +191,9 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.ok(single.querySelector(".ui-group__menu .ui-button--danger"));
       await click(single.querySelector(".ui-group__head > button"));
       assert.ok(single.querySelector("[hidden]"));
-      // What is to be chosen: four questions, two options each, the first marked as recommended.
+      // What is to be chosen: three questions, two options each, the first marked as recommended.
       const choices = [...page.element.querySelectorAll(".ui-doc__choice")];
-      assert.equal(choices.length, 4);
+      assert.equal(choices.length, 3);
       for (const choice of choices) {
         const options = [...choice.querySelectorAll(".ui-doc__option")];
         assert.equal(options.length, 2);

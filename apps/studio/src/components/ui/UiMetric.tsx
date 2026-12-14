@@ -1,3 +1,4 @@
+import {UiCardHeader, type MetricHelpContent} from "./primitives/surfaces";
 import type { ReactNode } from "react";
 import { UiSkeleton } from "./UiEmpty";
 
@@ -7,19 +8,19 @@ export function UiMetrics({ children }: { children: ReactNode }) {
 
 export function UiMetric(
   props:
-    | { label: string; headline: ReactNode; footer: ReactNode; spark?: ReactNode; compact?: boolean }
+    | { label: string; help?: MetricHelpContent; headline: ReactNode; footer: ReactNode; spark?: ReactNode; compact?: boolean }
     | Parameters<typeof StandardMetric>[0],
 ) {
   if ("headline" in props)
     return (
       <div className="tw:grid tw:gap-1 tw:min-w-0 tw:content-start tw:tabular-nums">
-        <span className="tw:text-ui-xs tw:font-medium tw:text-muted-foreground">{props.label}</span>
+        <UiCardHeader title={props.label} help={props.help}/>
         <div className="tw:flex tw:items-center tw:gap-2 tw:min-w-0 tw:min-h-9">
           <strong
             className={
               props.compact
-                ? "tw:line-clamp-2 tw:text-ui-sm tw:font-semibold tw:leading-snug"
-                : "tw:flex tw:items-center tw:gap-2 tw:text-ui-lg tw:tracking-tight tw:font-semibold"
+                ? "tw:line-clamp-2 tw:text-ui-sm tw:font-bold tw:leading-snug"
+                : "tw:flex tw:items-center tw:gap-2 ui-kpi"
             }
           >
             {props.headline}
@@ -50,7 +51,7 @@ function StandardMetric({
 }) {
   return (
     <div className="ui-metric">
-      <span>{label}</span>
+      <UiCardHeader title={label} help={{title:label,body:base,reading:note}}/>
       {loading ? (
         <UiSkeleton label={base} lines={1} />
       ) : (
