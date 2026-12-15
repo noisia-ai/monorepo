@@ -52,7 +52,7 @@ export async function topicFactStamp(client: Client, workspace: string, map: Map
     FROM (SELECT 1) seed LEFT JOIN signal_topic_fact_states s ON s.workspace_id=$1 AND s.map_id=$2`,
     [workspace, map.base_map_id, map.round_id],
   );
-  const { source_digest, edits_digest, touch, ...sources } = rows[0];
+  const { source_digest, edits_digest, touch, revisions, ...sources } = rows[0];
   const source = hash([
     "topics-v1",
     workspace,
@@ -62,14 +62,16 @@ export async function topicFactStamp(client: Client, workspace: string, map: Map
     map.policy,
     map.catalog.map((t) => t.topic_key),
     [...map.merged],
-    sources,
+    // The queue entry disappears atomically with publication. Its next
+    // revision may start at 1 again, so any entry invalidates this snapshot.
+    { revisions: null, ...sources },
     rights,
   ]);
   const decisions = await editDigest(client, workspace);
   return {
     source,
     edits: decisions,
-    current: source === source_digest && decisions === edits_digest,
+    current: !revisions && source === source_digest && decisions === edits_digest,
     touch: !!touch,
   };
 }
@@ -90,7 +92,7 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
   await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
   await client.query("SET LOCAL jit=off");
   const old = await client.query(
-    "DELETE FROM signal_topic_fact_states WHERE workspace_id=$1 RETURNING map_id,served_at",
+    "DELETE FROM signal_topic_fact_states WHERE workspace_id=$1 RETURNING map_id,CASE WHEN source_digest<>'evicted' THEN served_at END served_at",
     [workspace],
   );
   const served = old.rows[0]?.map_id === map.base_map_id ? old.rows[0].served_at : null;

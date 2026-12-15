@@ -131,14 +131,14 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     try {
       await check.query("BEGIN");
       const tx={query:check.query.bind(check),connect:pool.connect.bind(pool)};
-      const exclude=(await check.query(`SELECT id FROM signal_workspaces WHERE id<>$1`,[f.workspace])).rows.map(r=>r.id);
-      assert.equal(await nextTopicRefresh(tx,exclude,[]),undefined);
+      const exclude=(await check.query(`SELECT id FROM signal_workspaces WHERE id<>$1`,[f.workspace])).rows.map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
+      assert.equal(await nextTopicRefresh(tx,exclude),undefined);
       await check.query("UPDATE signal_registry_facets SET governed=NULL,rights_digest=NULL WHERE workspace_id=$1",[f.workspace]);
       await seedTopicRefresh(tx);
       await seedTopicRefresh(tx);
       const record=(await check.query("SELECT revision=built_revision+1 dirty FROM signal_registry_facets WHERE workspace_id=$1",[f.workspace])).rows[0];
       assert.equal(record.dirty,true);
-      assert.equal(await nextTopicRefresh(tx,exclude,[]),f.workspace);
+      assert.equal((await nextTopicRefresh(tx,exclude))?.workspace_id,f.workspace);
     } finally {await check.query("ROLLBACK");check.release()}
     for(const screen of ["overview","deliverables","monitoring","mentions"]){
       for(const phase of ["first","warm"])await measure(screen,phase,()=>render(screen,actor,slug));
@@ -229,9 +229,8 @@ async function main(){
   const db=await openDatabase();
   const client = await db.connect();
   try {
-    // The nightly branch is the opt-in for the full generator. Other pull
-    // requests exercise the same schema and page contracts at 1/500 size.
-    const cold=process.env.GITHUB_HEAD_REF==="codex/velocidad-relleno-uat";
+    // Exercise a full cold start after integration. Ordinary PRs use the small fixture.
+    const cold=process.env.GITHUB_REF==="refs/heads/develop" || process.env.GITHUB_HEAD_REF==="codex/relleno-por-paso";
     const full=cold || process.env.GITHUB_HEAD_REF?.startsWith("codex/velocidad-escala-");
     console.log("SCALE_MODE",full?"full":"sample");
     const fixture=await populate(client,full?1:0.002,cold);
