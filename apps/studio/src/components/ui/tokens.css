@@ -150,7 +150,7 @@
   --ui-layout-drawer: 92dvh;
   --ui-layout-trend: 220px;
   --ui-layout-fade: 20px;
-  --ui-layout-page: 1440px;
+  --ui-layout-page: none;
   --ui-layout-metric: 128px;
   --ui-layout-sample: 320px;
   --ui-motion-ease: cubic-bezier(0.22, 1, 0.36, 1);
