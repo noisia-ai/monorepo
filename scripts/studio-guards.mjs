@@ -121,7 +121,8 @@ export async function press(page, control, touch) {
 
 /** Use the visible destination, including on mobile where its sidebar is collapsed. */
 export async function checkBrandHeading(page) {
-  const headings = await page.locator("main h1").allTextContents();
+  const headings = await page.locator("h1").allTextContents();
+  assert.equal(await page.locator("main h1").count(), 1, "Expected a single title in main");
   const labels = await page.locator('nav.app-nav a[aria-current="page"]').allTextContents();
   assert.equal(labels.length, 1, "Expected a single active brand destination");
   assert.deepEqual(headings, labels, "Brand page H1 must match its menu label exactly");

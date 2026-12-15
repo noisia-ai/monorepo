@@ -1,8 +1,5 @@
-import { eq } from "drizzle-orm";
-
-import { organizations, users } from "@noisia/db";
 import { db } from "@/lib/db";
-import { canManageTeam, isInternalRole } from "@/lib/auth/roles";
+import { canManageTeam } from "@/lib/auth/roles";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
 import { applyTeamUserAccessChange } from "@/lib/auth/team-access";
 import { forbidden, unauthorized, validationError } from "@/lib/api/responses";
@@ -16,7 +13,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (session.appUser.status !== "active") return forbidden();
   if (!canManageTeam(session.appUser.primaryRole)) return forbidden();
 
-  const { id } = await params;
+  const id = (await params).id.toLowerCase();
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/u.test(id)) return forbidden();
   const parsed = updateUserSchema.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return validationError(parsed.error);
 
@@ -29,55 +27,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     );
   }
 
-  const [target] = await db
-    .select({
-      id: users.id,
-      primaryRole: users.primaryRole,
-      organizationId: users.organizationId
-    })
-    .from(users)
-    .where(eq(users.id, id))
-    .limit(1);
-  if (!target) {
-    return Response.json({ error: "not_found", message: "Usuario no encontrado." }, { status: 404 });
+  const result = await db.transaction((tx) => applyTeamUserAccessChange(tx, session.appUser.id, id, parsed.data));
+  if ("data" in result) return Response.json(result);
+  if (result.error === "forbidden") return forbidden();
+  if (result.error === "not_found") {
+    return Response.json({ error: result.error, message: "Usuario no encontrado." }, { status: 404 });
   }
-
-  const nextRole = parsed.data.primary_role ?? target.primaryRole;
-  const nextInternal = isInternalRole(nextRole);
-
-  // La organización: internos -> null; clientes -> la enviada (o la que ya tenían).
-  let nextOrganizationId: string | null;
-  if (nextInternal) {
-    nextOrganizationId = null;
-  } else if (parsed.data.organization_id !== undefined) {
-    nextOrganizationId = parsed.data.organization_id;
-  } else {
-    nextOrganizationId = target.organizationId;
-  }
-
-  if (!nextInternal && !nextOrganizationId) {
-    return Response.json(
-      { error: "organization_required", message: "Los roles de cliente requieren una organización." },
-      { status: 422 }
-    );
-  }
-
-  if (nextOrganizationId) {
-    const [org] = await db
-      .select({ id: organizations.id })
-      .from(organizations)
-      .where(eq(organizations.id, nextOrganizationId))
-      .limit(1);
-    if (!org) {
-      return Response.json({ error: "invalid_organization", message: "Organización no encontrada." }, { status: 422 });
-    }
-  }
-
-  const updated = await db.transaction((tx) => applyTeamUserAccessChange(tx, target, {
-    primaryRole: nextRole,
-    organizationId: nextOrganizationId,
-    status: parsed.data.status
-  }));
-
-  return Response.json({ data: updated });
+  return Response.json({
+    error: result.error,
+    message: result.error === "organization_required"
+      ? "Los roles de cliente requieren una organización." : "Organización no encontrada."
+  }, { status: 422 });
 }

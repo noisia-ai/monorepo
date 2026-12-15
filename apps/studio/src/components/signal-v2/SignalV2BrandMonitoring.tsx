@@ -58,6 +58,9 @@ import {
 } from "@/components/signal-v2/SignalAnalyticsFilter";
 import {UiPage, UiRefresh, UiCardHeader, Card, translatedHelp, type MetricHelpContent} from "../ui/primitives/surfaces";
 import { monitoringCalendar } from "../../lib/signal-v2/monitoring-calendar";
+import { UiButton } from "../ui/UiButton";
+import { UiSection, UiSheet } from "../ui/UiSheet";
+import { UiSkeleton } from "../ui/UiEmpty";
 import { UiNotice } from "../ui/UiFeedback";
 import type { MonitoringAvailability } from "../../lib/data-os/signal-consumer-signal-reader";
 import {UiChart, isolatedSymbols, seriesColor} from "../ui/UiChart";
@@ -103,14 +106,24 @@ import {
   WorkspaceTopbarActions
 } from "@/components/workspace/WorkspaceShell";
 
+// Next can stream the fallback and the resolved chunk into the same HTML.
+// Only the resolved page owns a heading. A real navigation still has its own title.
+export function ModuleChunkPending() {
+  const t = useTranslations("SignalV2");
+  return <UiSheet>
+    <UiSection><UiSkeleton label={t("actions.loading")} lines={2} /></UiSection>
+    <UiSection><UiSkeleton lines={12} /></UiSection>
+  </UiSheet>;
+}
+
 const loadSignalV2WorkspaceTopics = () => import("@/components/signal-v2/SignalV2WorkspaceTopics");
-const SignalV2WorkspaceTopics = dynamic(() => loadSignalV2WorkspaceTopics().then(module => module.SignalV2WorkspaceTopics), { loading: () => <SignalV2ModuleSkeleton brandName="" showBody variant="topics" /> });
+const SignalV2WorkspaceTopics = dynamic(() => loadSignalV2WorkspaceTopics().then(module => module.SignalV2WorkspaceTopics), { loading: ModuleChunkPending });
 const loadSignalV2Mentions = () => import("@/components/signal-v2/SignalV2Mentions");
 const loadSignalV2TopicsNarratives = () => import("@/components/signal-v2/SignalV2TopicsNarratives");
 const loadSignalV2TriggersBarriers = () => import("@/components/signal-v2/SignalV2TriggersBarriers");
 const SignalV2Mentions = dynamic(
   () => loadSignalV2Mentions().then((module) => module.SignalV2Mentions),
-  { loading: () => <SignalV2ModuleSkeleton brandName="" showBody variant="mentions" /> }
+  { loading: ModuleChunkPending }
 );
 const SignalV2TopicsNarratives = dynamic(
   () => loadSignalV2TopicsNarratives().then((module) => module.SignalV2TopicsNarratives),
@@ -119,9 +132,7 @@ const SignalV2TopicsNarratives = dynamic(
 const SignalV2TriggersBarriers = dynamic(
   () => loadSignalV2TriggersBarriers().then((module) => module.SignalV2TriggersBarriers),
   {
-    loading: () => (
-      <SignalV2ModuleSkeleton brandName="" showBody variant="triggersBarriers" />
-    )
+    loading: ModuleChunkPending
   }
 );
 
@@ -1449,23 +1460,24 @@ export function SignalV2BrandMonitoring({
       />
 
       <WorkspaceMain
-        aria-busy={loading || Boolean(pendingModule)}
-        className={`signal-v2-main${loading ? " signal-v2-main--loading" : ""}${pendingModule ? " signal-v2-main--updating" : ""}`}
+        aria-busy={initialModuleState === "pending" || Boolean(pendingModule && pendingModule !== currentModule)}
+        className={`signal-v2-main${pendingModule && pendingModule !== currentModule ? " signal-v2-main--updating" : ""}`}
         id="signal-v2-content"
       >
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
           <TopicDashboardPage key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
-          <section className="signal-v2-error" role="alert">
-            <p>{t("errors.load")}</p>
-            <button className="signal-v2-filter" type="button" onClick={() => {
+          <UiPage title={t(currentModule === "mentions" ? "mentions.title" : currentModule === "topics"
+            ? "topicsNarratives.title" : currentModule === "study" ? "nav.tb" : "title")}>
+            <UiNotice tone="error">{t("errors.load")}</UiNotice>
+            <UiButton onClick={() => {
               const failed = failedNavigationRef.current;
               if (failed?.target === "study") void navigateToStudy(failed.study, "none");
               else void navigateToModule(failed?.target ?? deferredInitialModule ?? "monitoring", "none",
                 new URLSearchParams(failed?.query ?? window.location.search));
-            }}>{t("workspaceTopics.refresh")}</button>
-          </section>
+            }}>{t("workspaceTopics.refresh")}</UiButton>
+          </UiPage>
         ) : initialModuleState === "pending" || pendingModule && currentModule !== pendingModule ? (
           <SignalV2ModuleSkeleton
             brandName={brandName}

@@ -17,12 +17,11 @@ import {
 } from "@/lib/data/admin-corpus-presentation";
 import { appBrandPath, type AppBrandSectionKey } from "@/lib/navigation/app-navigation";
 
-import { loadWorkspaceAnalysisForActorV1 } from "@/lib/data-os/signal-workspace-analysis";
+import { loadOverviewAnalysis } from "@/lib/data-os/signal-workspace-analysis";
 import { adminCorpusAnalysisStep, adminCorpusNeedsImport } from "@/lib/data/admin-corpus-presentation";
-import type { WorkspaceAnalysisStatus } from "@/lib/data-os/signal-workspace-analysis-ui";
+import type { OverviewAnalysis } from "@/lib/data/admin-corpus-presentation";
 import { requireStudioUser } from "@/lib/auth/guards";
 import { getAdminBrandWorkspace, type AdminBrandWorkspace } from "@/lib/data/admin-workspace";
-import { getBrandDetailForUser } from "@/lib/data/brands";
 
 export async function BrandOverview({ id, slug }: { id: string; slug: string }) {
   const [t, locale, session] = await Promise.all([
@@ -30,17 +29,15 @@ export async function BrandOverview({ id, slug }: { id: string; slug: string }) 
     getLocale(),
     requireStudioUser(`/studio/brands/${id}`),
   ]);
-  const [workspace, brand] = await Promise.all([
-    getAdminBrandWorkspace(session.appUser, id),
-    getBrandDetailForUser(session.appUser, id),
-  ]);
-  if (!workspace || !brand) notFound();
+  const workspace = await getAdminBrandWorkspace(session.appUser, id);
+  if (!workspace) notFound();
   const { summary } = workspace;
   const currentReport = workspace.reports.find((report) => report.reportKey === "triggers-barriers") ?? null;
   const analysis = summary.workspaceId
-    ? await loadWorkspaceAnalysisForActorV1({
+    ? await loadOverviewAnalysis({
         workspaceId: summary.workspaceId,
         actorUserId: session.appUser.id,
+        received: Boolean(summary.corpus?.accepted_files),
       }).catch(() => null)
     : null;
   const path = (key: AppBrandSectionKey) => appBrandPath(slug, key);
@@ -242,9 +239,7 @@ export async function BrandOverview({ id, slug }: { id: string; slug: string }) 
               action={<UiLinkButton href={path("brand-context")}>{t("brand.brandOs.open")}</UiLinkButton>}
             >
               {t("brand.brandOs.summary", {
-                aliases: brand.brandSeedHandles?.length ?? 0,
-                competitors: brand.competitors.length,
-                knowledge: brand.knowledgeSources.length,
+                ...workspace.resources,
               })}{" "}
               · {t("brand.brandOs.profilesCount", { count: workspace.profiles.length })}
             </UiProperty>
@@ -285,7 +280,7 @@ function tone(state: string): UiTone {
 
 function workspaceIssues(
   workspace: AdminBrandWorkspace,
-  analysis: WorkspaceAnalysisStatus | null,
+  analysis: OverviewAnalysis | null,
   path: (key: AppBrandSectionKey) => string,
 ) {
   const summary = workspace.summary;

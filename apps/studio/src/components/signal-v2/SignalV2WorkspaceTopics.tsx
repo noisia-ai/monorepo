@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import {UiPage} from "../ui/primitives/surfaces";
+import {UiPage,UiRefresh} from "../ui/primitives/surfaces";
 import {UiButton} from "../ui/UiButton";
 import {UiTag} from "../ui/UiTag";
 import {UiSheet,UiSection} from "../ui/UiSheet";
@@ -249,7 +249,7 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
   const select = (key: string) => selectWorkspaceTermV1(data, key, selectSection, setSelectedKey);
   if (surface === "consumers") {
     const range = dateFrom && dateTo ? {from:dateFrom,to:dateTo} : null;
-    return <UiPage busy={loading} crumbs={brandName}
+    return <UiPage crumbs={brandName}
       title={t(teamView ? "consumers.title" : "consumers.clientTitle")}
       subtitle={t(teamView ? "consumers.scope" : "consumers.clientScope")}
       actions={<UiTag tone={data.is_current && !newDataPending ? "positive" : "warning"}>
@@ -268,8 +268,8 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
       </UiFilterBar> : undefined}>
       {refreshFailed && <UiNotice tone="error">{t("refreshError")}</UiNotice>}
       <SignalFinishedStudies key={data.workspace_id} workspaceId={data.workspace_id}/>
-      {teamView && <SignalWorkspaceConsumerIndicators data={data} loading={loading} showHeading={false}
-        workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention}/>}
+      {teamView && <UiRefresh busy={loading}><SignalWorkspaceConsumerIndicators data={data} loading={loading} showHeading={false}
+        workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention}/></UiRefresh>}
     </UiPage>;
   }
   return <div className="signal-v2-tn signal-v2-tn--workspace">

@@ -706,7 +706,7 @@ test("processing, balances, preparation and quote handlers reject both client ro
   const id = "11111111-1111-4111-8111-111111111111";
   const user = { id, email: "reader@example.invalid", primaryRole: "client_admin", userType: "client", status: "active", organizationId: id };
   const env = { DATABASE_URL: "postgresql://localhost/unused", NOISIA_LOCAL_AUTH_EMAIL: user.email, NOISIA_ENABLE_LOCAL_AUTH_OVERRIDE: "true", NODE_ENV: "test",
-    RAILWAY_ENVIRONMENT: "test", VERCEL_ENV: "test", NOISIA_SIGNAL_WORKSPACE_API_ENABLED: "false" };
+    RAILWAY_ENVIRONMENT: "test", VERCEL_ENV: "test", NOISIA_SIGNAL_WORKSPACE_API_ENABLED: "false", NOISIA_DATA_OS_ENABLED:"false", NOISIA_DATA_OS_SERVING_ENABLED:"false" };
   const previous = { ...process.env };
   Object.assign(process.env, env);
   t.after(() => {
@@ -732,6 +732,7 @@ test("processing, balances, preparation and quote handlers reject both client ro
     "processing-policy/completion",
     "processing-policy",
     "topics/analysis",
+    "topics/analysis/incremental-quote",
     "topics/computation",
     "topics/consolidation/census",
     "topics/consolidation/editorial/outcomes/legacy",
@@ -748,6 +749,7 @@ test("processing, balances, preparation and quote handlers reject both client ro
     const handlers = load("../../app/api/data-os/signal/[workspaceId]/" + endpoint + "/route.ts");
     for (const verb of ["GET", "POST", "PUT", "PATCH", "DELETE"]) {
       if (typeof handlers[verb] !== "function") continue;
+      if (endpoint === "topics/analysis" && verb === "GET") continue;
       for (const role of ["client_viewer", "client_admin"]) {
         user.primaryRole = role;
         const request = new Request("https://studio.invalid/api/" + endpoint, { method: verb,
@@ -764,6 +766,35 @@ test("processing, balances, preparation and quote handlers reject both client ro
       }
     }
   }
+  Object.assign(process.env,{NOISIA_SIGNAL_WORKSPACE_API_ENABLED:"true",NOISIA_DATA_OS_ENABLED:"true",NOISIA_DATA_OS_SERVING_ENABLED:"true"});
+  let granted = true;
+  const query = t.mock.method(pool, "query", async (sql: string) => {
+    if (sql.includes("actor.status actor_status")) return { rows: [{
+      workspace_status:"active", brand_status:"active", organization_status:"active", actor_status:"active",
+      user_type:"client",primary_role:user.primaryRole,same_organization:true,brand_same_organization:true,
+      brand_access_level:granted ? "admin" : null
+    }]};
+    if (sql.includes("signal_workspace_features")) return {rows:[{enabled:true}]};
+    if (sql.includes("signal_workspaces sw")) return {rows:[{
+      id,organization_id:id,slug:"example",status:"active",timezone:"UTC",brand_id:id,has_brand_access:true
+    }]};
+    return block();
+  });
+  const {GET} = load("../../app/api/data-os/signal/[workspaceId]/topics/analysis/route.ts");
+  const get = (suffix = "") => GET(new Request("https://studio.invalid/api/analysis" + suffix), {
+    params:Promise.resolve({workspaceId:id})
+  });
+  for (const role of ["client_viewer","client_admin"]) {
+    user.primaryRole = role;
+    granted = true;
+    const response = await get();
+    assert.equal(response.status,200);
+    assert.deepEqual(await response.json(), {can_view:true, can_execute:false});
+    assert.equal((await get("?idempotency_key=internal")).status,403);
+    granted = false;
+    assert.equal((await get()).status,403);
+  }
+  query.mock.restore();
   t.diagnostic("client checks: " + checked);
   assert.ok(checked >= 40);
 });

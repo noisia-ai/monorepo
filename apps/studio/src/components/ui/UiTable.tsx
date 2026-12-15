@@ -3,6 +3,7 @@
 import {UiScrollArea} from "./UiScrollArea";
 import type { ReactNode } from "react";
 import { UiChipRow } from "./UiTag";
+import { UiSkeleton } from "./UiEmpty";
 import { UiButton } from "./UiButton";
 
 type Column = { label: string; numeric?: boolean; order?: "ascending" | "descending"; sort?: () => void };
@@ -45,4 +46,22 @@ export function UiTable({ caption, label, columns, rows, state }: {
 /** Wide comparisons keep their row and column headers, even on a phone. */
 export function MatrixTable({children,records}:{children:ReactNode;records?:boolean}){
   return <UiScrollArea axis="x"><table className="ui-matrix" data-records={records||undefined}>{children}</table></UiScrollArea>;
+}
+
+/** Keep the real column headers and responsive row geometry on the first read. */
+export function UiPendingTable({ labels, label, matrix }: {
+  labels: string[]; label: string; matrix?: boolean;
+}) {
+  const rows = Array.from({ length: 8 }, (_, index) => ({
+    key: String(index),
+    cells: labels.map((_, column) => <UiSkeleton key={column} lines={column === 0 ? 2 : 1} />),
+  }));
+  if (!matrix) return <UiTable label={label} columns={labels.map(label => ({ label }))} rows={rows} />;
+  return <MatrixTable records>
+    <caption>{label}</caption>
+    <thead><tr>{labels.map((text, i) => <th key={i} scope="col">{text}</th>)}</tr></thead>
+    <tbody aria-hidden="true">{rows.map(row => <tr key={row.key}>
+      {row.cells.map((cell, i) => <td key={i}>{cell}</td>)}
+    </tr>)}</tbody>
+  </MatrixTable>;
 }

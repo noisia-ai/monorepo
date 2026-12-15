@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export async function GET(request: Request, context: { params: Promise<{ workspaceId: string }> }) {
   const { workspaceId } = await context.params;
-  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
+  const loaded = await loadSignalWorkspaceContextForTopics(workspaceId, "team");
   if ("response" in loaded) return loaded.response;
   if (appSessionAudience(loaded.session.appUser) !== "team") return topicResponse({ error: "topic_catalog_forbidden" }, 403);
   const query = new URL(request.url).searchParams, action = query.get("action"), runId = query.get("run_id");

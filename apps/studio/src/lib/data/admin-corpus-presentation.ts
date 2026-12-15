@@ -21,7 +21,10 @@ export function adminCorpusNeedsImport(corpus: AdminCorpusSummary | null) {
   return corpus?.received_unique_roots === 0 && corpus.measurement_state === "complete"
     && corpus.state === "awaiting_import" && corpus.accepted_files === 0 && corpus.reconciliation_errors.length === 0;
 }
-export function adminCorpusAnalysisStep(corpus: AdminCorpusSummary | null, analysis: WorkspaceAnalysisStatus | null) {
+export type OverviewAnalysis = Pick<WorkspaceAnalysisStatus, "active_run" | "latest_run"> & {
+  preflight: Pick<WorkspaceAnalysisStatus["preflight"], "state">
+};
+export function adminCorpusAnalysisStep(corpus: AdminCorpusSummary | null, analysis: OverviewAnalysis | null) {
   if (!corpus || corpus.received_unique_roots === null) return "unavailable";
   if (corpus.received_unique_roots === 0) return adminCorpusNeedsImport(corpus) ? "awaiting_import" : "receipt_attention";
   if (!analysis) return "unavailable";

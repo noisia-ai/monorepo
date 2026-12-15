@@ -175,6 +175,16 @@ for (const width of [1440, 390])
       });
       await page.evaluate(() => document.fonts.ready);
       if (!phone) await index.locator(".ui-panel").waitFor();
+      for (const [name, selector, rows] of [
+        ["pending-list", '.ui-list[aria-busy="true"]', 3],
+        ["pending-table", ".ui-table:has(.ui-skeleton)", 8],
+        ["pending-matrix", ".ui-matrix:has(.ui-skeleton)", 8],
+      ]) {
+        const view = page.locator(selector);
+        assert.equal(await view.locator("li, tbody tr").count(), rows, name);
+        await view.scrollIntoViewIfNeeded();
+        await capture(name);
+      }
       await index.scrollIntoViewIfNeeded();
       await capture("index");
       const left = await page.locator(".ui-doc__title").evaluate((el) => el.getBoundingClientRect().left);
@@ -247,6 +257,11 @@ for (const width of [1440, 390])
         await capture("history");
       }
       await press(page.locator(".ui-index + .ui-button"), "edit");
+      await page.keyboard.press("Tab");
+      assert.ok(await page.evaluate(() => {
+        const control = document.activeElement;
+        return control.matches("dialog :focus-visible") && getComputedStyle(control).outlineStyle !== "none";
+      }), "The first control in the panel must have keyboard focus");
       await page.locator("dialog input").fill("Editorial");
       await press(page.locator("dialog .ui-icon-button"), "confirm");
       await press(page.locator("dialog .ui-button--danger"), "discard");
@@ -334,6 +349,13 @@ for (const width of [1440, 390])
     if (touch) await click(filters.first());
     await click(page.getByRole("button", { name: /^Periodo/ }).first());
     await checkLayer(page, layer);
+    // DayPicker repeats dates to pad the adjacent month. Their cells must keep
+    // their column but never paint a second endpoint or a strip of range.
+    const padding = page.locator('[role="gridcell"][data-hidden]');
+    assert.ok(await padding.count());
+    assert.deepEqual(await padding.evaluateAll(cells => cells.filter(cell =>
+      getComputedStyle(cell).visibility !== "hidden" || cell.querySelector("button")
+    ).map(cell => cell.dataset.day)), []);
     await click(page.getByText("Últimos 7 días", { exact: true }).last());
     await click(page.getByRole("button", { name: "Aplicar", exact: true }).last());
     if (touch) await click(page.getByRole("button", { name: "Aplicar", exact: true }).last());

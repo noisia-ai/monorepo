@@ -5,7 +5,7 @@ import { MotionGallery } from "./UiMotion";
 import { AnalyticsGallery } from "./AnalyticsGallery";
 import { ChartGallery } from "./ChartGallery";
 import { ControlsGallery } from "./UiControls";
-import {MatrixTable} from "./UiTable";
+import {MatrixTable,UiPendingTable} from "./UiTable";
 import {ChoiceFilter} from "./UiFilterBar";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
@@ -157,11 +157,13 @@ export function UiGallery() {
       <UiEmpty action={<UiButton variant="quiet">{t("pieces.contentStates.label")}</UiButton>}>{t("pieces.contentStates.empty")}</UiEmpty>
       <UiSkeleton label={t("pieces.contentStates.loading")} />
     </UiStack>)}
-    {piece("list", <UiList label={t("pieces.list.name")} items={[
+    {piece("list", <UiStack>
+      <UiList loading label={t("pieces.list.loading")} items={[]} />
+      <UiList label={t("pieces.list.name")} items={[
       { id: "first", title: t("pieces.list.label"), description: t("pieces.list.detail"), expanded: openRow === "first", onToggle: () => setOpenRow("first") },
       { id: "second", title: t("pieces.list.other"), expanded: openRow === "second", trailing: <UiTag>{t("pieces.list.loading")}</UiTag>, onToggle: () => setOpenRow("second") },
       { id: "third", title: t("pieces.list.empty"), disabled: true, onToggle: () => {} }
-    ]} />)}
+    ]} /></UiStack>)}
     {piece("metric", <UiMetrics>
       <UiMetric label={t("charts.mentions")} value="92" base={t("charts.base")}
         change={{ direction: "up", text: t("charts.change"), meaning: "better" }} />
@@ -193,7 +195,9 @@ export function UiGallery() {
         rows={(ascending ? [1, 2] : [2, 1]).map(n => ({ key: String(n), selected: n === selectedRow,
           tags: n === selectedRow ? <UiTag>{t("pieces.list.loading")}</UiTag> : null,
           cells: [t(n === 1 ? "pieces.dataTable.first" : "pieces.dataTable.second"), n * 12], onOpen: () => setSelectedRow(n) }))} />
-      {[<UiSkeleton key="load" label={t("pieces.dataTable.loading")} />, <UiEmpty key="empty">{t("pieces.dataTable.empty")}</UiEmpty>,
+      {[false, true].map(matrix => <UiPendingTable key={String(matrix)} matrix={matrix}
+        label={t("pieces.dataTable.loading")} labels={[t("pieces.dataTable.label"), t("pieces.dataTable.detail")]} />)}
+      {[<UiEmpty key="empty">{t("pieces.dataTable.empty")}</UiEmpty>,
         <UiNotice key="error" tone="error">{t("pieces.dataTable.other")} <UiButton variant="quiet">{t("pieces.dataTable.retry")}</UiButton></UiNotice>]
         .map(state => <UiTable key={state.key} caption={t("pieces.dataTable.caption")}
           columns={[{ label: t("pieces.dataTable.label") }]} rows={[]} state={state} />)}
