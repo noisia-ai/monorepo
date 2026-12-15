@@ -48,7 +48,7 @@ export async function coldStart(client:Connection, workspaces:string[]) {
       proxy.release=()=>{};
       const db={connect:async()=>proxy,query:pool.query.bind(pool)};
       const started=performance.now();
-      let maximum=0;
+      let maximum=0, maximumStep=0;
       for(const [slot,workspace] of workspaces.entries()){
         for(const step of ["rebuildTopicFacts","refreshRegistryFacets","refreshGovernedCoverage","refreshStudioMap"]){
           const start=performance.now();
@@ -97,6 +97,7 @@ export async function coldStart(client:Connection, workspaces:string[]) {
             let observed="";
             const result=await refreshQueuedTopicFacts(db,workspace,(name)=>{observed=name});
             assert.equal(observed,step);
+            maximumStep=Math.max(maximumStep,Math.ceil(performance.now()-start));
             console.log("COLD_STEP",JSON.stringify({slot,step,result,ms:Math.ceil(performance.now()-start),peak,slowest}));
           }catch(error){
             console.error("COLD_FAIL",slot,step,slowest,peak,(error as {code?:string}).code);
@@ -110,7 +111,7 @@ export async function coldStart(client:Connection, workspaces:string[]) {
         (SELECT count(*)::int FROM signal_studio_roots WHERE workspace_id=ANY($1)) roots,
         (SELECT count(*)::int FROM signal_import_root_facts WHERE workspace_id=ANY($1)) imports
         FROM signal_registry_facets WHERE workspace_id=ANY($1) AND revision=built_revision`,[workspaces])).rows[0];
-      console.log("COLD_DONE",JSON.stringify({ms:Math.ceil(performance.now()-started),maximum,...totals}));
+      console.log("COLD_DONE",JSON.stringify({ms:Math.ceil(performance.now()-started),maximum,maximumStep,...totals}));
       assert.deepEqual(totals,{registries:14,coverage:14,maps:14,roots:299000,imports:520000});
     }finally{conn.release(true)}
     return pool;
