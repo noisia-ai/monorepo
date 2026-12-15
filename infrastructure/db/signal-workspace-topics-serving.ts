@@ -645,7 +645,7 @@ const populationScope = (ctx: Pick<Context, "filters">): PopulationScope => ({ s
 // Population readers can share narrow mention metadata across provenance and
 // canonical eligibility. Complete text is fetched for search or the bounded page.
 const populationSql = (imported = false, definedInterest = false, consolidated = false, membership = false, facetEnabled = false,
-  checkedProjectionSource?: boolean, massLabeling = false, scope: SignalConversationSegmentV1 | PopulationScope = "all", includeMemberships = true, massOverview = false, compactProvenance = false, monitoring = false, importFacts = false) => `WITH source_generation AS MATERIALIZED (
+  checkedProjectionSource?: boolean, massLabeling = false, scope: SignalConversationSegmentV1 | PopulationScope = "all", includeMemberships = true, massOverview = false, compactProvenance = false, monitoring = false, importFacts = false, building = false) => `WITH source_generation AS MATERIALIZED (
   SELECT generation.id,generation.workspace_id,generation.preparation_run_id,generation.input_snapshot
     FROM signal_classification_generations generation WHERE generation.id=$2::uuid
     AND generation.workspace_id=$1::uuid AND ${checkedProjectionSource === undefined
@@ -654,7 +654,7 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
   SELECT snapshot.id,snapshot.workspace_id,snapshot.preparation_run_id,'{}'::jsonb
     FROM signal_topic_consolidation_snapshots snapshot WHERE snapshot.id=$2::uuid AND snapshot.workspace_id=$1::uuid
     AND signal_topic_consolidation_snapshot_current_v1(snapshot.id)
-), ${massLabeling || compactProvenance ? `mass_mentions AS MATERIALIZED (
+), ${massLabeling || compactProvenance ? `mass_mentions AS ${building ? "NOT " : ""}MATERIALIZED (
   SELECT id,workspace_id,canonical_mention_id,inclusion_status,published_at${compactProvenance ? ",resolved_platform,platform,text_clean_sha256,language" : ""}${monitoring ? ",resolved_platform,platform,text_clean_sha256,source_file_id,content_type,sentiment_score,provider_record_id" : ""}
   FROM mentions WHERE workspace_id=$1::uuid
 ), ` : ""}received_imports AS MATERIALIZED (
@@ -1078,7 +1078,7 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
   if (!(await client.query(`SELECT 1 FROM signal_mass_labeling_selections s
     JOIN public.signal_registry_facets f USING(workspace_id)
     WHERE s.workspace_id=$1 AND f.built_revision=f.revision`,[workspace_id])).rowCount) return;
-  await client.query("SET LOCAL TIME ZONE 'UTC'; SET LOCAL jit=off; SET LOCAL enable_nestloop=off");
+  await client.query("SET LOCAL TIME ZONE 'UTC'; SET LOCAL jit=off");
   const timezone = (await client.query<{timezone:string}>(
     "SELECT timezone FROM signal_workspaces WHERE id=$1",[workspace_id])).rows[0]!.timezone;
   const args = {database,workspace_id,actor_user_id:NO_READER,timezone};
@@ -1091,8 +1091,8 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
       (SELECT min(retention_until) FROM signal_provider_mention_observations WHERE workspace_id=$1 AND retention_until>now()),
       $4::jsonb,$5::jsonb FROM public.signal_registry_facets f WHERE workspace_id=$1`,
     [workspace_id,ctx.mass_labeling.id,studioContextHash(args,ctx),JSON.stringify(ctx.studio.projection),JSON.stringify(ctx.studio.interests)]);
-  const source = populationSql(true,false,false,true,false,undefined,true,"all",true,true,false,true);
-  const written = await withoutIndexScans(client, () => client.query(`${source}${monitoringRootsCtes},
+  const source = populationSql(true,false,false,true,false,undefined,true,"all",true,true,false,true,false,true);
+  const written = await client.query(`${source}${monitoringRootsCtes},
     by_root AS (SELECT root_id,array_agg(term_key) terms FROM memberships GROUP BY root_id),
     consumers AS (${consumerRows(signalConsumerAnswerSqlV1(ctx,"eligible"))}),
     metadata_rows AS (SELECT *,${monitoringMetadata} metadata FROM monitoring_data)
@@ -1114,7 +1114,7 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
     LEFT JOIN metadata_rows d ON d.root_id=p.root_id
     LEFT JOIN monitoring_emotions e ON e.root_id=p.root_id
     ORDER BY p.published_at,p.root_id`,
-    [...populationParams(args,ctx),ctx.mass_study_policy?.revision??0]));
+    [...populationParams(args,ctx),ctx.mass_study_policy?.revision??0]);
   if ((written.rowCount ?? 0) >= 10000) await client.query("ANALYZE (SKIP_LOCKED) public.signal_studio_roots");
 
   // Warm the existing opening aggregate in this snapshot. The public reader
@@ -1126,7 +1126,7 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
   if (state.position) await client.query(
     "UPDATE public.signal_studio_maps SET position_status=$2 WHERE workspace_id=$1",
     [workspace_id,JSON.stringify(state.position)]);
-  const payload = monitoringForReader(await monitoringWithin(client,args,opening),"");
+  const payload = monitoringForReader(await overview(client,args,opening,true),"");
   await client.query(SIGNAL_MONITORING_AGGREGATE_WRITE_SQL_V1,[workspace_id,state.map_id,"conversation",
     state.stance_kind,state.direction_rule,state.key,state.rights,
     JSON.stringify({...payload,kept_state:{mention_decisions:state.decided}}),Date.now()-started]);
@@ -1972,7 +1972,7 @@ function mentionsRequest(args: SignalWorkspaceMentionsArgsV1) {
  * Text rights are checked before searching or returning canonical content.
  * Only root metadata is materialized; complete document bodies stay in Postgres. */
 const mentionRootsSql = (imported = false, facetEnabled = false, segment: SignalConversationSegmentV1 = "all",
-  massLabeling = false, importFacts = false) => `${massLabeling && importFacts ? studioMentions(segment) : populationSql(imported,false,false,false,facetEnabled,undefined,massLabeling,segment,false,false,true,false,importFacts)}, mention_roots AS MATERIALIZED (
+  massLabeling = false, importFacts = false, building = false) => `${massLabeling && importFacts ? studioMentions(segment) : populationSql(imported,false,false,false,facetEnabled,undefined,massLabeling,segment,false,false,true,false,importFacts,building)}, mention_roots AS MATERIALIZED (
   ${importFacts ? "SELECT * FROM period_roots" : `  SELECT checked.*,hashtextextended(ROW(checked.root_id,checked.metrics,checked.evidence,
     checked.text_valid,checked.text_digest,checked.lang,extract(epoch FROM checked.published_at),checked.platform)::text,0::bigint) population_hash
   FROM (
@@ -1992,7 +1992,10 @@ const mentionRootsSql = (imported = false, facetEnabled = false, segment: Signal
 
 export async function rebuildPlainImportFacts(client: Pick<PoolClient, "query">, workspace: string) {
   await client.query("DELETE FROM public.signal_import_root_facts WHERE workspace_id=$1", [workspace]);
-  await client.query(`${mentionRootsSql(true)}
+  // On a worker, a materialized mass_mentions has no index on the
+  // canonical id. An underestimated import can rescan it once per root.
+  // Inline only in the builder, keeping exactly the reader's rights and hash.
+  await client.query(`${mentionRootsSql(true,false,"all",false,false,true)}
     INSERT INTO public.signal_import_root_facts
       (workspace_id,root_id,published_at,lang,platform,metrics,evidence,text_valid,population_hash)
     SELECT $1,root_id,published_at,lang,platform,metrics,evidence,text_valid,population_hash FROM mention_roots`,

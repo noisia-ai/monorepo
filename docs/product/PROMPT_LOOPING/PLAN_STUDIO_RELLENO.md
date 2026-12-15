@@ -12,3 +12,7 @@ La misma prueba corre antes y después. Los cuatro pasos tienen su propia transa
 
 ## Resultado y retrospectiva
 En curso. Entrega y mediciones en el PR y en el registro local del auditor.
+
+[Prueba roja 2ee5c6b6](https://github.com/noisia-ai/monorepo/actions/runs/49646508555/job/152907326163). Tras reiniciar PostgreSQL 17, la construcción de 0317 tardó 16,598 s en el INSERT. El SELECT de facetas tardó 17,505 s y su recibo 594 ms. El INSERT de signal_import_root_facts terminó cancelado por 57014 a los 600,001 s. No había llegado a refreshStudioMap. El worker anterior omitía esta sentencia si había mapa.
+
+Se permite al planificador usar los índices de menciones durante la construcción. Los permisos, el algoritmo del hash y los lectores de pantalla se mantienen. Se cambia la comprobación de importaciones incompletas por un conjunto de raíces y se elimina el calentamiento de arranque. Una lectura sin ficha solicita reconstrucción y las filas vencidas se retiran al final. La semilla repara facetas aceptadas por un worker anterior sin digest de derechos, cobertura o avisos. Los reintentos esperan de 1 a 64 minutos y ceden a trabajo nuevo. Sólo se registran mensajes fijos de Postgres, junto con SQLSTATE, paso, marca y espacio.

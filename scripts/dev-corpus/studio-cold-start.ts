@@ -57,6 +57,20 @@ export async function coldStart(client:Connection, workspaces:string[]) {
             const tag=sql.match(/(?:INSERT INTO|UPDATE)\s+(?:public\.)?(\w+)/i)?.[1] ??
               sql.trim().replace(/\s+/g," ").slice(0,42);
             const plan=slot===0&&/INSERT INTO (?:public\.)?signal_(?:topic_facts|import_root_facts|studio_roots)\b|SET governed=to_jsonb/i.test(sql);
+            if(plan && sql.includes("INSERT INTO public.signal_import_root_facts")) {
+              // The baseline was canceled at ten minutes. Inspect its planner
+              // choice without rerunning the unbounded nested loop.
+              const old=sql.replace("mass_mentions AS NOT MATERIALIZED","mass_mentions AS MATERIALIZED");
+              const root=(await raw("EXPLAIN (FORMAT JSON) "+old,values)).rows[0]["QUERY PLAN"][0].Plan;
+              function walk(n:any){
+                if(n["Node Type"]==="Nested Loop")console.log("COLD_NEST",JSON.stringify({
+                  join:n["Join Filter"],rows:n["Plan Rows"],inputs:n.Plans.map((child:any)=>
+                    [child["Node Type"],child["CTE Name"]??child["Relation Name"],child["Plan Rows"]])
+                }));
+                n.Plans?.forEach(walk);
+              }
+              walk(root);
+            }
             const begin=performance.now();
             let res;
             try{res=await raw((plan?"EXPLAIN (ANALYZE,BUFFERS,TIMING OFF,FORMAT JSON) ":"")+sql,values)}
@@ -80,7 +94,9 @@ export async function coldStart(client:Connection, workspaces:string[]) {
             return res;
           };
           try{
-            const result=await refreshQueuedTopicFacts(db,workspace);
+            let observed="";
+            const result=await refreshQueuedTopicFacts(db,workspace,(name)=>{observed=name});
+            assert.equal(observed,step);
             console.log("COLD_STEP",JSON.stringify({slot,step,result,ms:Math.ceil(performance.now()-start),peak,slowest}));
           }catch(error){
             console.error("COLD_FAIL",slot,step,slowest,peak,(error as {code?:string}).code);

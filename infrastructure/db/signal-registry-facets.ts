@@ -8,7 +8,14 @@ type Facet = { dimension: string; key: string; label: string; count: number };
 export async function liveRegistryFacets(db: Reader, workspaceId: string) {
   const result = await db.query<Facet>(
     `
-    WITH semantic AS (
+    WITH incomplete_only AS (
+      -- Same criterion as signal_mention_has_only_incomplete_imports_v1:
+      -- no membership is different from memberships with no complete batch.
+      SELECT path.mention_id FROM signal_mention_import_memberships path
+      LEFT JOIN import_batches batch ON batch.workspace_id=path.workspace_id
+        AND batch.id=path.import_batch_id AND batch.status='completed'
+      WHERE path.workspace_id=$1::uuid GROUP BY path.mention_id HAVING count(batch.id)=0
+    ), semantic AS (
       SELECT assertion.mention_id,
         CASE
           WHEN count(*) FILTER (WHERE assertion.is_current) = 0 THEN 'superseded'
@@ -58,7 +65,7 @@ export async function liveRegistryFacets(db: Reader, workspaceId: string) {
       LEFT JOIN semantic ON semantic.mention_id = root.id
       LEFT JOIN governance ON governance.mention_id = root.id
       WHERE root.workspace_id = $1::uuid AND root.canonical_mention_id = root.id
-        AND NOT signal_mention_has_only_incomplete_imports_v1(root.workspace_id,root.id)
+        AND NOT EXISTS (SELECT 1 FROM incomplete_only i WHERE i.mention_id=root.id)
     ), values AS (
       SELECT id, 'inclusion_status'::text AS dimension, inclusion_status AS key,
         inclusion_status AS label FROM roots

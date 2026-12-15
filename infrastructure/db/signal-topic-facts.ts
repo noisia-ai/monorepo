@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { signalListeningEditsInternalsV1 as edits } from "./signal-listening-edits";
-import { SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
 import { signalMentionNamesCategoryJoinSqlV1 } from "./signal-mention-attributes-store";
 import {
   SIGNAL_LISTENING_RIGHTS_SQL_V1,
@@ -85,7 +84,6 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
   const stamp = await topicFactStamp(client, workspace, map);
   if (!stamp) throw new Error("topic_facts_schema_missing");
   if (stamp.current) return "current";
-  await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
   await client.query("SET LOCAL jit=off");
   const old = await client.query(
     "DELETE FROM signal_topic_fact_states WHERE workspace_id=$1 RETURNING map_id,served_at",
