@@ -1092,6 +1092,11 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
       $4::jsonb,$5::jsonb FROM public.signal_registry_facets f WHERE workspace_id=$1`,
     [workspace_id,ctx.mass_labeling.id,studioContextHash(args,ctx),JSON.stringify(ctx.studio.projection),JSON.stringify(ctx.studio.interests)]);
   const source = populationSql(true,false,false,true,false,undefined,true,"all",true,true,false,true,false,true);
+  // The full map join hit the ten-minute timeout on the cold PG17
+  // fixture with nested loops. Keep index scans and restore the worker
+  // setting before computing the opening aggregate.
+  const loops = (await client.query("SHOW enable_nestloop")).rows[0]!.enable_nestloop;
+  await client.query("SET LOCAL enable_nestloop=off");
   const written = await client.query(`${source}${monitoringRootsCtes},
     by_root AS (SELECT root_id,array_agg(term_key) terms FROM memberships GROUP BY root_id),
     consumers AS (${consumerRows(signalConsumerAnswerSqlV1(ctx,"eligible"))}),
@@ -1115,6 +1120,7 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
     LEFT JOIN monitoring_emotions e ON e.root_id=p.root_id
     ORDER BY p.published_at,p.root_id`,
     [...populationParams(args,ctx),ctx.mass_study_policy?.revision??0]);
+  await client.query("SELECT set_config('enable_nestloop',$1,true)",[loops]);
   if ((written.rowCount ?? 0) >= 10000) await client.query("ANALYZE (SKIP_LOCKED) public.signal_studio_roots");
 
   // Warm the existing opening aggregate in this snapshot. The public reader
