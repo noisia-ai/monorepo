@@ -9,7 +9,7 @@ import { massLabelingStudyInterestDigestV1 } from "../../infrastructure/db/signa
 import { compileSignalListeningConfigurationV1, entityContextDigestV1 } from "../../packages/query-engine/src/index";
 type PoolClient = Parameters<typeof seed>[0];
 
-export async function populate(client: PoolClient, scale: number) {
+export async function populate(client: PoolClient, scale: number, cold = false) {
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.NOISIA_MFP_PG_CI, "true");
   assert.equal((await client.query("SELECT current_database() db")).rows[0].db,"noisia_mfp_ci");
@@ -24,7 +24,17 @@ export async function populate(client: PoolClient, scale: number) {
   await q(`INSERT INTO brand_os_profiles(organization_id,brand_id,name,status,version,metadata)
     VALUES ($1,$2,'Synthetic profile','active',1,jsonb_build_object('snapshot_hash','sha256:'||repeat('a',64)))`,[f.organization,f.brand]);
   const context = await loadFacetEntityContextV1(client,f.workspace);
-  const backgrounds = await Promise.all([seed(client),seed(client),seed(client),seed(client)]);
+  const backgrounds: typeof f[] = [];
+  for(let i=0;i<(cold?13:4);i++){
+    const bg=await seed(client);
+    backgrounds.push(bg);
+    if(cold){
+      await q(`INSERT INTO brand_os_profiles(organization_id,brand_id,name,status,version,metadata)
+        VALUES ($1,$2,'Synthetic profile','active',1,jsonb_build_object('snapshot_hash','sha256:'||repeat('a',64)))`,[bg.organization,bg.brand]);
+      await processingBatch(client,bg,"synthetic finalization","studio.csv");
+      await grantSyntheticImportRights(client.query.bind(client),bg.organization,bg.workspace,bg.actor,bg.source);
+    }
+  }
   const batch = await processingBatch(client,f,"synthetic finalization","studio.csv");
   await addRoots(client,f,batch,size);
   assert.equal((await complete(client,batch,size)).rows[0].accepted,true);
@@ -40,18 +50,28 @@ export async function populate(client: PoolClient, scale: number) {
       gen_random_uuid() prep, gen_random_uuid() emb,gen_random_uuid() gen,gen_random_uuid() engine,
       gen_random_uuid() run,gen_random_uuid() labeler,gen_random_uuid() cy,gen_random_uuid() rnd,
       gen_random_uuid() listen,gen_random_uuid() pop,gen_random_uuid() cfg,gen_random_uuid() tax,
-      $3::text digest,$4::text entity,CASE WHEN w.id=$1 THEN $5::uuid ELSE gen_random_uuid() END batch,
+      $3::text digest,$4::text entity,CASE WHEN w.id=$1 THEN $5::uuid ELSE coalesce((SELECT id FROM import_batches WHERE workspace_id=w.id LIMIT 1),gen_random_uuid()) END batch,
       greatest(1,state.input_revision) rev
     FROM signal_workspaces w JOIN users actor ON actor.organization_id=w.organization_id
     JOIN data_sources src ON src.workspace_id=w.id
     JOIN signal_corpus_preparation_input_state state ON state.workspace_id=w.id
     WHERE w.id=ANY($2::uuid[])`,[f.workspace,[f,...backgrounds].map(x=>x.workspace),sha("synthetic"),entityContextDigestV1(context),batch.id]);
-  assert.equal((await q("TABLE cuts")).rowCount,5);
+  assert.equal((await q("TABLE cuts")).rowCount,backgrounds.length+1);
   await q(`INSERT INTO signal_entity_context_versions(workspace_id,version_no,digest,context,diff,affected_mode,affected_count)
     SELECT w,1,entity,$1,'{}','full',0 FROM cuts`,[JSON.stringify(context)]);
   await q(`CREATE TEMP TABLE roots AS
     SELECT row_number() OVER(ORDER BY id)::int n,id root,1 slot FROM mentions WHERE workspace_id=$1`,[f.workspace]);
-  await q(`INSERT INTO roots SELECT n,gen_random_uuid(),2+(n-$1-1)%4 FROM generate_series($1::int+1,$2::int) n`,[size,Math.round(520000*scale)]);
+  if (cold) {
+    // Interleave all brands across the receipts and the physical heaps.
+    await q(`INSERT INTO roots SELECT n,gen_random_uuid(),CASE
+      WHEN r<960 THEN 2 WHEN r<1740 THEN 3 WHEN r<2210 THEN 4 ELSE 5+r%10 END
+      FROM generate_series(102001,520000) n CROSS JOIN LATERAL(SELECT (n-102001)%4180 r) k`);
+    await q(`UPDATE import_batches b SET status='completed',ingestion_phase='completed',
+      completed_at=now(),record_count=cnt,included_count=cnt,excluded_count=0,duplicate_count=0,
+      source_file_hash=repeat('e',64),processed_bytes=expected_file_size_bytes,progress_record_count=cnt
+      FROM cuts JOIN (SELECT slot,count(*)::int cnt FROM roots GROUP BY slot) totals USING(slot)
+      WHERE b.id=cuts.batch AND slot>1`);
+  } else await q(`INSERT INTO roots SELECT n,gen_random_uuid(),2+(n-$1-1)%4 FROM generate_series($1::int+1,$2::int) n`,[size,Math.round(520000*scale)]);
   await q(`UPDATE mentions m SET published_at=$1::date+(n%91),platform=(ARRAY['Web','News','Forum','Other'])[1+n%4],
     content_type=CASE WHEN n%7=0 THEN 'comment' ELSE 'post' END,language=CASE WHEN n%5=0 THEN 'en' ELSE 'es' END FROM roots WHERE root=m.id AND slot=1`,[months[0]]);
   await q(`INSERT INTO mentions(id,workspace_id,data_source_id,source_file_id,canonical_mention_id,
@@ -192,5 +212,5 @@ export async function populate(client: PoolClient, scale: number) {
     FROM labeled JOIN signal_listening_questions ON workspace_id=w
     WHERE n<=$1 OR label IN ('topic0','topic1','topic2','topic3','topic4','topic5','topic6','topic7','topic8','topic9','topic10','topic11','question:use')`,[size]);
   await q("COMMIT");
-  return f;
+  return {...f,workspaces:[f,...backgrounds].map(row=>row.workspace)};
 }

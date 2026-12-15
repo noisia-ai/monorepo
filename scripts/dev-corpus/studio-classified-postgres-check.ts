@@ -112,9 +112,11 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
   try{
     const {refreshQueuedTopicFacts,seedTopicRefresh}=await import("../../infrastructure/db/signal-topic-refresh");
     const elapsed=performance.now();
+    if(f.workspaces.length===5){
     await seedTopicRefresh(pool);
     // 0317, 0319, operational coverage and classified facts commit independently.
     for(let step=0;step<4;step++)await refreshQueuedTopicFacts(pool,f.workspace);
+    }
     const stats=(await pool.query(`SELECT
       (SELECT count(*)::int FROM public.signal_studio_roots WHERE workspace_id=$1) classified,
       (SELECT governed IS NOT NULL FROM signal_registry_facets WHERE workspace_id=$1) governed,
@@ -214,9 +216,10 @@ async function main(){
   try {
     // The nightly branch is the opt-in for the full generator. Other pull
     // requests exercise the same schema and page contracts at 1/500 size.
-    const full=process.env.GITHUB_HEAD_REF?.startsWith("codex/velocidad-escala-");
+    const cold=process.env.GITHUB_HEAD_REF==="codex/velocidad-relleno-uat";
+    const full=cold || process.env.GITHUB_HEAD_REF?.startsWith("codex/velocidad-escala-");
     console.log("SCALE_MODE",full?"full":"sample");
-    const fixture=await populate(client,full?1:0.002);
+    const fixture=await populate(client,full?1:0.002,cold);
     await client.query("ANALYZE");
     for(const name of ["mentions","signal_listening_answers","signal_mass_labeling_topic_probabilities",
       "signal_mass_labeling_study_interest_results","signal_study_lexicon_matches","signal_mention_import_memberships",
@@ -226,7 +229,11 @@ async function main(){
       const stat=(await client.query("SELECT reltuples::bigint n,pg_total_relation_size(oid) bytes FROM pg_class WHERE oid=$1::regclass",[name])).rows[0];
       console.log("SCALE_VOLUME",name,stat.n,stat.bytes);
     }
-    await benchmark(db,fixture);
+    if(cold){
+      const { coldStart }=await import("./studio-cold-start");
+      const restarted=await coldStart(client,fixture.workspaces);
+      try { await benchmark(restarted,fixture); } finally { await restarted.end(); }
+    } else await benchmark(db,fixture);
   } finally {client.release(true);await db.end();}
 }
 if (!process.argv.includes("--classified")) {
