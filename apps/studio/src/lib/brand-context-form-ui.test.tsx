@@ -79,7 +79,7 @@ test("a committed brand mutation does not ask the user to submit it again when p
 
 test("Admin Brand OS owns the single governed processing authorization while Admin Topics stays editorial", async () => {
   const [page, semantic, analysis] = await Promise.all([
-    readFile(new URL("../app/studio/brands/[id]/brand-os/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../components/team-pages/BrandProfile.tsx", import.meta.url), "utf8"),
     readFile(new URL("../components/brands/SemanticContextPackManager.tsx", import.meta.url), "utf8"),
     readFile(new URL("../components/brands/WorkspaceAnalysisControls.tsx", import.meta.url), "utf8")
   ]);

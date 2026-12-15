@@ -1,6 +1,6 @@
 /**
  * Noisia's interface components. A screen imports its pieces from here and brings only its layout.
- * Every piece exported here is drawn on the system's page (/studio/ui): a test fails otherwise.
+ * Every piece exported here is drawn on the system's page (/ui): a test fails otherwise.
  */
 export { UiMetric, UiMetrics } from "./UiMetric";
 export { UiChart } from "./UiChart";

@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 
-import StudioTeamPage from "@/app/studio/team/page";
+import StudioTeamPage from "@/components/team-pages/Team";
 import { requireTeamUser } from "@/lib/auth/app-guards";
 import { canManageTeam } from "@/lib/auth/roles";
 

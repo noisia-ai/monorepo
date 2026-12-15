@@ -22,6 +22,7 @@ const GLOBAL_PAGES: Record<string, "requireAppUser" | "requireTeamUser"> = {
   "/clients/[org]": "requireTeamUser",
   "/new/brand": "requireTeamUser",
   "/settings": "requireTeamUser",
+  "/ui": "requireTeamUser",
   "/team": "requireTeamUser"
 };
 
@@ -92,7 +93,8 @@ test("a section open to clients never mounts a team screen", async () => {
   for (const page of pages) {
     const path = page.route.slice(BRAND_PREFIX.length);
     const section = APP_BRAND_SECTIONS.find((item) => item.path === path || item.key === BRAND_DETAIL_PAGES[path])!;
-    const mountsTeamScreen = page.source.includes("@/app/studio/");
+    assert.ok(!page.source.includes("@/app/studio/"), page.route);
+    const mountsTeamScreen = page.source.includes("@/components/team-pages/");
     if (section.audience === "everyone") assert.equal(mountsTeamScreen, false, `${page.route} is open to clients`);
   }
 });

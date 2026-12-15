@@ -98,7 +98,7 @@ test("no raw controls in a screen: what exists today is frozen and can only shri
   for (const file of Object.keys(frozen.raw_controls)) assert.ok(file in screens, `${file}: has no raw controls any more. Remove it from ui-system.frozen.json.`);
 });
 
-const browser = new Window({ url: "https://studio.example.test/studio/ui" });
+const browser = new Window({ url: "https://studio.example.test/ui" });
 Object.assign(globalThis, {
   Element: browser.Element, Node: browser.Node, MutationObserver: browser.MutationObserver,
   HTMLInputElement: browser.HTMLInputElement, HTMLButtonElement: browser.HTMLButtonElement, ShadowRoot: browser.ShadowRoot,
@@ -373,7 +373,7 @@ test("evidence actions only target an editable excerpt and never follow its sour
     const quote = { text: "Example", url: "https://example.invalid/", published: "2026-12-12", platform: "Web", author: null, interactions: 2 };
     const props: React.ComponentProps<typeof UiEvidence> = {
       data: { editable, more: false, mentions: [quote, { ...quote, editKey }] },
-      sort: "recent", timezone: "UTC", href: "/studio/ui", change() {}, more() {}, canMove: true,
+      sort: "recent", timezone: "UTC", href: "/ui", change() {}, more() {}, canMove: true,
       correct(action, item) { edits.push(action + "-" + item.editKey); },
     };
     await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router },

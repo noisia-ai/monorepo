@@ -70,7 +70,7 @@ test("full-evidence stays as technical history outside the daily Brand OS flow",
   const [component, projection, page, topicsManager, route, es, en] = await Promise.all([
     readFile(new URL("../../components/brands/FullEvidenceTopicEvaluationStatus.tsx", import.meta.url), "utf8"),
     readFile(new URL("./signal-topic-evaluation-full-evidence-status.ts", import.meta.url), "utf8"),
-    readFile(new URL("../../app/studio/brands/[id]/brand-os/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../../components/team-pages/BrandProfile.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../components/brands/TopicsManager.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../app/api/data-os/signal/[workspaceId]/topic-evaluation/full-evidence/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"),
