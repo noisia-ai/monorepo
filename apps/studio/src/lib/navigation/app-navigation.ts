@@ -13,6 +13,7 @@ export type AppGlobalNavigationKey = "clients" | "brands" | "team" | "settings";
 export type AppBrandSectionKey =
   | "overview"
   | "briefs"
+  | "imports"
   | "sources"
   | "sources-mentions"
   | "knowledge"
@@ -26,7 +27,7 @@ export type AppBrandSectionKey =
   | "brand-context";
 
 export type AppNavigationItem<Key extends string> = {
-  depth?: 1;
+  group?: "sources" | "listening" | "settings";
   href: string;
   key: Key;
 };
@@ -43,7 +44,7 @@ export type AppNavigation = {
 
 type AppBrandSection = {
   audience: AppAudience;
-  depth?: 1;
+  group?: "sources" | "listening" | "settings";
   key: AppBrandSectionKey;
   path: string;
 };
@@ -51,17 +52,18 @@ type AppBrandSection = {
 export const APP_BRAND_SECTIONS: readonly AppBrandSection[] = [
   { key: "overview", path: "", audience: "team" },
   { key: "briefs", path: "/briefs", audience: "team" },
-  { key: "sources", path: "/sources", audience: "team" },
-  { key: "sources-mentions", path: "/sources/mentions", audience: "team", depth: 1 },
-  { key: "knowledge", path: "/knowledge", audience: "everyone" },
-  { key: "knowledge-topics", path: "/knowledge/topics", audience: "everyone", depth: 1 },
-  { key: "knowledge-mentions", path: "/knowledge/mentions", audience: "everyone", depth: 1 },
-  { key: "knowledge-setup", path: "/knowledge/setup", audience: "team", depth: 1 },
-  { key: "deliverables", path: "/deliverables", audience: "everyone" },
-  { key: "deliverables-manage", path: "/deliverables/manage", audience: "team", depth: 1 },
-  { key: "access", path: "/access", audience: "team" },
-  { key: "brand-settings", path: "/settings", audience: "team" },
-  { key: "brand-context", path: "/settings/brand-context", audience: "team", depth: 1 }
+  { key: "sources", path: "/sources/searches", audience: "team", group: "sources" },
+  { key: "imports", path: "/sources/imports", audience: "team", group: "sources" },
+  { key: "sources-mentions", path: "/sources/processing", audience: "team", group: "sources" },
+  { key: "knowledge", path: "/listening", audience: "everyone", group: "listening" },
+  { key: "knowledge-topics", path: "/listening/topics", audience: "everyone", group: "listening" },
+  { key: "knowledge-mentions", path: "/listening/mentions", audience: "everyone", group: "listening" },
+  { key: "deliverables", path: "/studies", audience: "everyone" },
+  { key: "deliverables-manage", path: "/studies/manage", audience: "team" },
+  { key: "brand-context", path: "/settings/profile", audience: "team", group: "settings" },
+  { key: "knowledge-setup", path: "/settings/topics", audience: "team", group: "settings" },
+  { key: "access", path: "/settings/people", audience: "team", group: "settings" },
+  { key: "brand-settings", path: "/settings/operations", audience: "team", group: "settings" }
 ];
 
 const BRAND_SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
@@ -132,11 +134,11 @@ export function buildAppNavigation(args: {
         name: args.brand.name,
         slug: args.brand.slug,
         items: APP_BRAND_SECTIONS
-          .filter((section) => canOpenAppBrandSection(args.role, section.key))
+          .filter((section) => section.key !== "deliverables-manage" && canOpenAppBrandSection(args.role, section.key))
           .map((section) => ({
             key: section.key,
             href: appBrandPath(args.brand!.slug, section.key),
-            ...(section.depth ? { depth: section.depth } : {})
+            ...(audience === "team" && section.group ? { group: section.group } : {})
           }))
       }
     : null;

@@ -136,7 +136,7 @@ export function WorkspaceAnalysisControls({
               <strong>{t("admission.title")}</strong>
               <p>{analysis.error === "load" ? t("update.unverified") : t(`admission.${admissionMessage}`)}</p>
               {["prepareText", "prepareAnalysis", "waiting_preparation", "waiting_embeddings"].includes(admissionMessage) ? (
-                <UiLinkButton href={`/studio/brands/${encodeURIComponent(brandId)}/data#corpus-readiness`}>
+                <UiLinkButton href={`/go/brand/${encodeURIComponent(brandId)}/data/mentions#corpus-readiness`}>
                   {t("openData")}
                 </UiLinkButton>
               ) : null}
@@ -214,7 +214,7 @@ export function WorkspaceAnalysisControls({
               {preflight.state !== "missing_context" ? (
                 <>
                   {" "}
-                  <UiLinkButton href={`/studio/brands/${encodeURIComponent(brandId)}/data#corpus-readiness`}>
+                  <UiLinkButton href={`/go/brand/${encodeURIComponent(brandId)}/data/mentions#corpus-readiness`}>
                     {t("openData")}
                   </UiLinkButton>
                 </>

@@ -28,7 +28,7 @@ export default async function BrandDeliverablesManagePage({ params }: { params: 
   const [t, locale, session] = await Promise.all([
     getTranslations("AdminWorkspace"),
     getLocale(),
-    requireStudioUser(`/studio/brands/${id}/reports`),
+    requireStudioUser(`/go/brand/${id}/reports`),
   ]);
   const workspace = await getAdminBrandWorkspace(session.appUser, id);
   if (!workspace) notFound();

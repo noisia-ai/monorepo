@@ -51,14 +51,14 @@ export function signalWorkspaceModuleHref(
 }
 
 export function isSignalWorkspaceStudyPathname(pathname: string) {
-  return pathname.endsWith("/reports/triggers-barriers") || pathname.endsWith("/deliverables");
+  return pathname.endsWith("/reports/triggers-barriers") || pathname.endsWith("/studies");
 }
 
 export function signalWorkspaceModuleFromPathname(
   pathname: string
 ): "monitoring" | "mentions" | "topics" | "settings" {
   if (pathname.endsWith("/mentions")) return "mentions";
-  if (pathname.endsWith("/topics-narratives") || pathname.endsWith("/knowledge/topics")) return "topics";
+  if (pathname.endsWith("/topics-narratives") || pathname.endsWith("/listening/topics")) return "topics";
   if (!pathname.startsWith("/brands/") && pathname.endsWith("/settings")) return "settings";
   return "monitoring";
 }

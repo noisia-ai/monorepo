@@ -196,7 +196,7 @@ test("once the brand exists the page says so, offers what comes next, and the sh
   try {
     assert.match(page.text(), /Brand created: Synthetic Fryers/u);
     assert.match(page.text(), /The brand is ready/u);
-    for (const href of ["/brands/synthetic-fryers/settings/brand-context", "/brands/synthetic-fryers/sources", "/brands/synthetic-fryers/briefs"])
+    for (const href of ["/brands/synthetic-fryers/settings/profile", "/brands/synthetic-fryers/sources/searches", "/brands/synthetic-fryers/briefs"])
       assert.ok(page.element.querySelector(`#onboarding-panel-chat a[href="${href}"]`), href);
     assert.equal(page.element.querySelector("form"), null, "no card is left open");
     assert.equal(page.element.querySelectorAll("#onboarding-panel-sheet .ui-icon-button").length, 0);
@@ -286,7 +286,7 @@ for (const [locale, notice, label] of [
     try {
       await submit(page.element.querySelector("form"));
       assert.equal(page.text().includes(notice), true);
-      const link = page.element.querySelector('a[href="/brands/taller-nube-2/settings/brand-context"]');
+      const link = page.element.querySelector('a[href="/brands/taller-nube-2/settings/profile"]');
       assert.equal(link?.textContent?.trim(), label);
       assert.equal(page.element.querySelectorAll("form").length, 1);
       await submit(page.element.querySelector("form"));

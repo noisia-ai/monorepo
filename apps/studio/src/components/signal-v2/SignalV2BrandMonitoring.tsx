@@ -80,6 +80,8 @@ import { useNativeMonitoringInsights } from "@/components/signal-v2/useNativeMon
 import { NativeMonitoringInsightControls } from "@/components/signal-v2/NativeMonitoringInsightControls";
 import { SignalV2ModuleHeader } from "@/components/signal-v2/SignalV2ModuleHeader";
 import { SignalV2Settings } from "@/components/signal-v2/SignalV2Settings";
+import { UiLinkButton } from "@/components/ui/UiButton";
+import { Studies } from "@/components/brands/Studies";
 import { SignalAppShellContext } from "@/components/signal-v2/SignalAppShellContext";
 import { UiSectionTitleProvider } from "@/components/ui/UiPageTitle";
 import { AppSidebar } from "@/components/workspace/AppSidebar";
@@ -223,6 +225,7 @@ export function SignalV2BrandMonitoring({
   const locale = useLocale();
   const coverageText = useMemo(() => coverageHelp && createTranslator({ locale, messages: coverageHelp }), [locale, coverageHelp]);
   const [data, setData] = useState(initialData);
+  const navLabels = useTranslations("App.nav.brand");
   const appShell = useContext(SignalAppShellContext);
   const appBrandSlug = brandRoute ?? appShell?.brandSlug ?? null;
   /** In the single app a client is told apart by the navigation the server built; outside it nothing changes. */
@@ -1964,6 +1967,15 @@ export function SignalV2BrandMonitoring({
         {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} /> : null}
         </div>
         )}
+        {currentModule === "study" && appBrandSlug && appShell?.navigation.audience === "team" && teamView ? (
+          <>
+            <UiLinkButton href={appBrandPath(appBrandSlug, "deliverables-manage")}>
+              {navLabels("deliverables-manage")}
+            </UiLinkButton>
+            <Studies key={data.workspace.id} workspaceId={data.workspace.id} brandId={workspaceSubjectId}
+              timezone={data.workspace.timezone} />
+          </>
+        ) : null}
         </UiSectionTitleProvider>
       </WorkspaceMain>
 
@@ -2475,7 +2487,7 @@ function CardHeading({
   title: string;
 }) {
   const t = useTranslations("SignalV2");
-  return <UiCardHeader title={title} help={help} subtitle={eyebrow} action={<UiFilterBar>{action}<span className="ui-secondary">{stateShortLabel(dataState,t)}</span></UiFilterBar>}/>;
+  return <UiCardHeader title={title} help={help} subtitle={eyebrow} action={<UiFilterBar>{action}{dataState !== "partial" ? <span className="ui-secondary">{stateShortLabel(dataState,t)}</span> : null}</UiFilterBar>}/>;
 }
 
 function AttentionComparison({

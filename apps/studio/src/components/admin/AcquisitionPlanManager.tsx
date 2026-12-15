@@ -226,6 +226,7 @@ type DrawerState =
 export function AcquisitionPlanManager({
   timezone,
   workspaceId,
+  surface,
   importsOnly = false,
   preparedSourceKeys,
   refreshRevision = 0,
@@ -235,6 +236,7 @@ export function AcquisitionPlanManager({
 }: {
   timezone: string;
   workspaceId: string;
+  surface?: "imports" | "searches";
   importsOnly?: boolean;
   preparedSourceKeys?: string[];
   refreshRevision?: number;
@@ -249,9 +251,9 @@ export function AcquisitionPlanManager({
   const [plan,setPlan] = useState<PlanPayload | null>(null);
   const [brief,setBrief] = useState<AcquisitionBriefContext | null>(null);
   const [connectors,setConnectors] = useState<Connector[]>([]);
-  const canConfigure = !importsOnly || canProcess;
+  const canConfigure = surface !== "imports" && (!importsOnly || canProcess);
   const [configurationOpen,setShowConfiguration] = useState(!importsOnly);
-  const showConfiguration = canConfigure && configurationOpen;
+  const showConfiguration = canConfigure && (surface === "searches" || configurationOpen);
   const [loading,setLoading] = useState(true);
   const [busy,setBusy] = useState<string | null>(null);
   const [error,setError] = useState<string | null>(null);
@@ -842,8 +844,8 @@ export function AcquisitionPlanManager({
     <>
       <UiSheet>
         <UiSection
-          title={t(importsOnly ? "manualImport.title" : "title")}
-          description={t(importsOnly ? "manualImport.body" : "subtitle")}
+          title={t(importsOnly && surface !== "searches" ? "manualImport.title" : "title")}
+          description={t(importsOnly && surface !== "searches" ? "manualImport.body" : "subtitle")}
           actions={
             <UiChipRow>
               <UiButton
@@ -859,7 +861,7 @@ export function AcquisitionPlanManager({
                 <ArrowsClockwise aria-hidden size={14} />
                 {t("actions.refresh")}
               </UiButton>
-              {importsOnly && canProcess ? (
+              {surface !== "imports" && importsOnly && canProcess ? (
                 <UiButton
                   variant="secondary"
                   disabled={Boolean(busy) || !activeConnectors.length}
@@ -870,7 +872,7 @@ export function AcquisitionPlanManager({
                   {t("manualImport.prepareQueries")}
                 </UiButton>
               ) : null}
-              {importsOnly && canConfigure ? (
+              {!surface && importsOnly && canConfigure ? (
                 <UiButton
                   variant="secondary"
                   onClick={() => setShowConfiguration((value) => !value)}
@@ -1233,7 +1235,7 @@ export function AcquisitionPlanManager({
                                   {t("actions.manualQuery")}
                                 </UiButton>
                               ) : null}
-                              {actions.showImport ? (
+                              {surface !== "searches" && actions.showImport ? (
                                 <UiButton
                                   variant="secondary"
                                   disabled={Boolean(busy) || !actions.canImport}

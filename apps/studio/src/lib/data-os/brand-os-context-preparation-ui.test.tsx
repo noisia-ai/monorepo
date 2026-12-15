@@ -16,7 +16,7 @@ test("Brand OS MFP routes to corpus Data while standard context UI remains ident
       { locale, messages, timeZone: "UTC", children: child, onError: (error: Error) => { throw error; } } as ComponentProps<typeof NextIntlClientProvider>));
     const mfp = render(createElement(BrandOsContextPreparation, { ...props, mfpEnabled: true }));
     assert.ok(mfp.includes(messages.AdminWorkspace.brandOs.mfpContext.body));
-    assert.match(mfp, /href="\/studio\/brands\/synthetic-brand\/data"/u);
+    assert.match(mfp, /href="\/go\/brand\/synthetic-brand\/data"/u);
     assert.doesNotMatch(mfp, /semantic-context-pack|brand-context-processing/u,
       "the MFP notice must not mount the unrelated semantic authorization reader");
     assert.equal(render(createElement(BrandOsContextPreparation, { ...props, mfpEnabled: false })),

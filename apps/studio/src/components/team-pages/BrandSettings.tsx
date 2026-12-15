@@ -20,7 +20,7 @@ export default async function BrandSettingsPage({ params }: { params: Promise<{ 
   const { id } = await params;
   const [t, session] = await Promise.all([
     getTranslations("AdminWorkspace"),
-    requireStudioUser(`/studio/brands/${id}/settings`)
+    requireStudioUser(`/go/brand/${id}/settings`)
   ]);
   const workspace = await getAdminBrandWorkspace(session.appUser, id);
   if (!workspace) notFound();
@@ -34,7 +34,7 @@ export default async function BrandSettingsPage({ params }: { params: Promise<{ 
       subtitle={t("settings.subtitle")}
       crumbs={`${summary.brandName} · ${t("settings.eyebrow")}`}
       actions={
-        <UiLinkButton href={`/studio/brands/${summary.brandId}/brand-os`} iconAfter="arrow-right">
+        <UiLinkButton href={`/go/brand/${summary.brandId}/brand-os`} iconAfter="arrow-right">
           {t("settings.actions.editBrand")}
         </UiLinkButton>
       }
@@ -88,7 +88,7 @@ export default async function BrandSettingsPage({ params }: { params: Promise<{ 
       <UiSheet>
         <UiSection
           actions={
-            <UiLinkButton iconAfter="arrow-right" href={`/studio/brands/${summary.brandId}/data`}>
+            <UiLinkButton iconAfter="arrow-right" href={`/go/brand/${summary.brandId}/data`}>
               {t("settings.cadence.manage")}
             </UiLinkButton>
           }

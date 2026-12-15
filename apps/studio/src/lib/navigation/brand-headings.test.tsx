@@ -19,7 +19,7 @@ for (const [locale, messages] of [
 ] as const) {
   const navigation = buildAppNavigation({ role: "noisia_admin", brand: { slug: "demo", name: "Demo" } })!;
   const items = navigation.brand!.items;
-  assert.equal(items.length, APP_BRAND_SECTIONS.length);
+  assert.equal(items.length, APP_BRAND_SECTIONS.length - 1);
 
   function render(path: string) {
     return renderToStaticMarkup(
@@ -52,4 +52,29 @@ for (const [locale, messages] of [
   test(locale + " a nested brief keeps its own title", () => {
     assert.match(render("/brands/demo/briefs/example"), /<h1[^>]*>Detail<\/h1>/u);
   });
+}
+
+for (const [locale, messages] of [["en-US", en], ["es-MX", es]] as const) {
+  for (const role of ["client_admin", "client_viewer", "analyst", "noisia_admin"]) {
+    test(locale + " sidebar and serialized navigation for " + role, () => {
+      const navigation = buildAppNavigation({ role, brand: { slug: "demo", name: "Demo" } })!;
+      const html = renderToStaticMarkup(
+        <PathnameContext.Provider value="/brands/demo/listening">
+          <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+            <AppSidebar navigation={navigation} />
+          </NextIntlClientProvider>
+        </PathnameContext.Provider>,
+      );
+      const items = navigation.brand!.items;
+      if (role.startsWith("client")) {
+        assert.deepEqual(items.map(item => item.key), ["knowledge", "knowledge-topics", "knowledge-mentions", "deliverables"]);
+        assert.ok(items.every(item => !item.group));
+        assert.doesNotMatch(html + JSON.stringify(navigation), /processing|excluded|\/settings|\/manage|sources|Procesamiento|excluidas/iu);
+      } else {
+        assert.equal(new Set(items.map(item => item.group ?? item.key)).size, 6);
+        assert.match(html, /sources\/processing/u);
+      }
+      assert.doesNotMatch(html, /studies\/manage/u);
+    });
+  }
 }

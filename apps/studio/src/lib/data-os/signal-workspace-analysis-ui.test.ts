@@ -427,7 +427,7 @@ for (const locale of ["es-MX", "en-US"]) {
       assert.ok(!html.includes("<progress"), "admission is not execution progress");
       if (state === "blocked") {
         assert.ok(html.includes(t.admission.paidPreparation));
-        assert.ok(html.includes("/studio/brands/new-brand/data#corpus-readiness"));
+        assert.ok(html.includes("/go/brand/new-brand/data/mentions#corpus-readiness"));
       }
       assert.ok(!html.includes(`>${t.retry}</button>`));
     }
@@ -489,7 +489,7 @@ for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: zero interests has an analysis entry and import path; missing context has existing preparation`, () => {
     const html = render({ ...status, preflight: { ...status.preflight, state: "awaiting_import" } });
     assert.ok(html.includes(t.title)); assert.ok(html.includes(t.awaiting_import));
-    assert.ok(html.includes("/studio/brands/new-brand/data#corpus-readiness"));
+    assert.ok(html.includes("/go/brand/new-brand/data/mentions#corpus-readiness"));
     assert.ok(render({ ...status, preflight: { ...status.preflight, state: "missing_context" } }).includes(t.missing_context));
     assert.ok(render(status, true).includes(t.saveFirst));
   });

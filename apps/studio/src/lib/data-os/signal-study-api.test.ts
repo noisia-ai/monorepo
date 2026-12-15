@@ -203,8 +203,8 @@ test("the period of a study is two days a person means in full, sent as the inst
   const screen = await readFile(new URL("../../components/brands/Studies.tsx", import.meta.url), "utf8");
   assert.match(screen, /if \(chosenPeriod\.error\) return null;/u);
   assert.match(screen, /\.\.\.\(chosenPeriod\.period \? \{ period: chosenPeriod\.period \} : \{\}\)/u);
-  const manager = await readFile(new URL("../../components/brands/TopicsManager.tsx", import.meta.url), "utf8");
-  assert.match(manager, /<Studies brandId=\{brandId\} workspaceId=\{workspaceId\} timezone=\{data\.workspace\.timezone \?\? "UTC"\}/u);
+  const manager = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
+  assert.match(manager, /<Studies [^>]*timezone=\{data\.workspace\.timezone\}/u);
   for (const locale of ["es-MX", "en-US"]) {
     const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
     assert.deepEqual(Object.keys(messages.Studies.form.periodError).sort(), ["incomplete", "invalid", "order"]);

@@ -9,7 +9,7 @@ Desde la raíz ejecutar `corepack pnpm --filter @noisia/studio` para typecheck, 
 ## Progreso
 
 1. Separadas las cinco pantallas compartidas y la gobernanza en `components/team-pages`. Galería en `/ui` con guardia de equipo y prueba de denegación a cliente.
-2. Pendiente mover las secciones, renombrar menús y corregir enlaces conservando la búsqueda.
+2. Movidas las secciones y once direcciones anteriores. El catálogo agrupa seis entradas del equipo y cuatro de cliente. Preparar y publicar y el formulario de creación se ofrecen en Estudios al equipo. El Registro y las vistas gobernadas permanecen en Procesamiento.
 3. Pendiente unificar el marco de pantalla, las medidas y la navegación móvil.
 4. Pendiente resolver los 30 días al cierre de cada marca y conservar el intervalo entre vistas.
 5. Retirar al final las páginas anteriores, sus dependencias exclusivas y las reglas sin consumidores. Verificar enlaces y API.
@@ -24,4 +24,4 @@ Mantener los adaptadores de ruta mientras exista algún consumidor. El acceso a 
 
 ## Resultado y retrospectiva
 
-El primer cambio conserva los contratos de las pantallas. Falta comprobar los destinos finales, los costes de lectura y la reducción neta tras retirar las dependencias.
+El primer cambio conserva los contratos de las pantallas. Las pruebas de montaje de acceso, ficha, alta y selección de menciones ahora comprueban las direcciones nuevas. Los dos motores mostraron un título repetido en Estudios. La lista conserva su etiqueta accesible mientras la página aporta el título. Falta comprobar los destinos finales, los costes de lectura y la reducción neta tras retirar las dependencias.

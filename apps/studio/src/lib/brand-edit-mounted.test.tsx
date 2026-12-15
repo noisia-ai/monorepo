@@ -6,7 +6,7 @@ import { Window } from "happy-dom";
 import React, { act } from "react";
 import { NextIntlClientProvider } from "next-intl";
 
-const browser = new Window({ url: "https://studio.example.test/studio/brands/demo/brand-os" });
+const browser = new Window({ url: "https://studio.example.test/go/brand/demo/brand-os" });
 Object.assign(globalThis, {
   document: browser.document, window: browser, self: browser, navigator: browser.navigator,
   Element: browser.Element, Node: browser.Node, MutationObserver: browser.MutationObserver,
@@ -97,6 +97,6 @@ for (const mode of ["pointer", "keyboard", "client", "rejected"] as const) {
     assert.equal(submit.disabled, false);
     assert.ok(submit.textContent?.includes(messages.BrandEdit.save));
     assert.deepEqual(destinations, mode === "rejected" ? [] :
-      [mode === "client" ? "/signal/demo/manage/brand-os" : "/studio/brands/demo"]);
+      [mode === "client" ? "/signal/demo/manage/brand-os" : "/go/brand/demo"]);
   });
 }

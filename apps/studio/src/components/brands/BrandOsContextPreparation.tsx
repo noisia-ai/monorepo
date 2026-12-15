@@ -28,7 +28,7 @@ export function BrandOsContextPreparation({
         title={t("title")}
         description={t("body")}
         actions={
-          <UiLinkButton href={`/studio/brands/${encodeURIComponent(brandId)}/data`}>
+          <UiLinkButton href={`/go/brand/${encodeURIComponent(brandId)}/data`}>
             {t("openData")}
           </UiLinkButton>
         }

@@ -6,7 +6,7 @@ const BRAND_ID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0
 // names a brand by its slug, so `/go/brand/[id]` looks it up and finishes the
 // trip. Keep in step with `src/lib/navigation/legacy-routes.ts`; a test
 // compares the two.
-export const LEGACY_STUDIO_BRAND_SCREENS = ["", "/data", "/data/mentions", "/topics", "/reports", "/settings", "/brand-os"];
+export const LEGACY_STUDIO_BRAND_SCREENS = ["", "/data", "/data/mentions", "/data/governed-views", "/topics", "/reports", "/settings", "/brand-os"];
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -15,11 +15,29 @@ const nextConfig = {
   // in node_modules, on the server only, instead of being rebuilt into the bundle.
   serverExternalPackages: ["unpdf"],
   async redirects() {
+    const formerPaths = {
+      "/knowledge": "/listening",
+      "/knowledge/topics": "/listening/topics",
+      "/knowledge/mentions": "/listening/mentions",
+      "/knowledge/setup": "/settings/topics",
+      "/deliverables": "/studies",
+      "/deliverables/manage": "/studies/manage",
+      "/sources": "/sources/searches",
+      "/sources/mentions": "/sources/processing",
+      "/access": "/settings/people",
+      "/settings": "/settings/operations",
+      "/settings/brand-context": "/settings/profile"
+    };
+    const aliases = Object.entries(formerPaths).map(([from, to]) => ({
+      source: `/brands/:slug${from}`,
+      destination: `/brands/:slug${to}`,
+      permanent: true
+    }));
     return LEGACY_STUDIO_BRAND_SCREENS.map((rest) => ({
       source: `/studio/brands/:id(${BRAND_ID})${rest}`,
       destination: `/go/brand/:id${rest}`,
       permanent: false
-    }));
+    })).concat(aliases);
   }
 };
 

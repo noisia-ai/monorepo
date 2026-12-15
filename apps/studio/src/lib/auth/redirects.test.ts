@@ -20,7 +20,7 @@ test("after signing in with nowhere to return to, each role goes to its home", (
 });
 
 test("after signing in, a safe address the person asked for is kept", () => {
-  assert.equal(postLoginPath("client_admin", "/brands/air-fryer/knowledge?start=2026-01-01"), "/brands/air-fryer/knowledge?start=2026-01-01");
+  assert.equal(postLoginPath("client_admin", "/brands/air-fryer/listening?start=2026-01-01"), "/brands/air-fryer/listening?start=2026-01-01");
   assert.equal(postLoginPath("analyst", "/studio/corpora"), "/studio/corpora");
   assert.equal(postLoginPath("analyst", "/signal/air-fryer"), "/signal/air-fryer");
 });

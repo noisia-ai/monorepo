@@ -1,4 +1,3 @@
-import { brandJourney } from "@/components/brands/BrandJourney";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiLinkButton } from "@/components/ui/UiButton";
@@ -23,7 +22,7 @@ export default async function BrandKnowledgeSetupPage({ params }: { params: Prom
   } = await requireBrandSection(slug, "knowledge-setup");
   const [t, session] = await Promise.all([
     getTranslations("AdminWorkspace.topics"),
-    requireStudioUser(`/studio/brands/${id}/topics`),
+    requireStudioUser(`/go/brand/${id}/topics`),
   ]);
   const identity = await getAdminBrandWorkspaceIdentity(session.appUser, id);
   if (!identity?.workspaceId) notFound();
@@ -52,8 +51,9 @@ export default async function BrandKnowledgeSetupPage({ params }: { params: Prom
       crumbs={identity.brandName + " · " + t("eyebrow")}
       actions={<UiLinkButton href={appBrandPath(slug, "sources")}>{t("back")}</UiLinkButton>}
     >
-      {await brandJourney(slug)}
       <TopicsManager
+        navigation={{ dataHref: appBrandPath(slug, "imports"), signalHref: appBrandPath(slug, "knowledge-topics"),
+          brandOsHref: appBrandPath(slug, "brand-context") }}
         massLabelingEnabled={massLabelingEnabled}
         mfpEnabled={mfpEnabled}
         brandId={id}

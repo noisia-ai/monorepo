@@ -10,6 +10,7 @@ type SearchParams = Record<string, string | string[] | undefined>;
 const STUDIO_BRAND_SECTIONS: Readonly<Record<string, AppBrandSectionKey>> = {
   "": "overview",
   "/data": "sources",
+  "/data/governed-views": "sources-mentions",
   "/data/mentions": "sources-mentions",
   "/topics": "knowledge-setup",
   "/reports": "deliverables-manage",
