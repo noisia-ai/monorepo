@@ -18,6 +18,9 @@ export async function studioHtml() {
         export async function getTranslations(namespace){return createTranslator({locale:"en-US",messages,namespace})}`:
         `export async function requirePortalUser(){return {appUser:globalThis.scaleActor}}
         export const requireStudioUser=requirePortalUser;`}));
+      b.onResolve({filter:/^next\/dynamic$/},()=>({path:"next/dist/shared/lib/app-dynamic",external:true}));
+      b.onResolve({filter:/^next\/image$/},()=>({path:"image",namespace:"next-image"}));
+      b.onLoad({filter:/.*/,namespace:"next-image"},()=>({resolveDir:studio,contents:'import * as image from "next/dist/shared/lib/image-external";export default image.default?.default??image.default;'}));
       b.onResolve({filter:/^[^./]/},args=>args.path.startsWith("@/")?undefined:{path:args.path,external:true});
     }}],
     stdin:{loader:"tsx",resolveDir:studio,contents:`
@@ -43,7 +46,7 @@ export async function studioHtml() {
             <PathnameContext.Provider value={path}><SearchParamsContext.Provider value={new URLSearchParams(query)}>
               <NextIntlClientProvider locale="en-US" timeZone="UTC" messages={messages}>{page}</NextIntlClientProvider>
             </SearchParamsContext.Provider></PathnameContext.Provider></AppRouterContext.Provider>,
-            {onAllReady(){stream.pipe(sink)},onError:fail});
+            {onAllReady(){stream.pipe(sink)},onError(error,info){console.error("SCALE_RENDER",name,info.componentStack?.slice(0,300));fail(error)}});
         });
       }`}
   });

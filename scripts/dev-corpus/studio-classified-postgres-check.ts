@@ -58,6 +58,7 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
   const actor={id:f.actor,organizationId:f.organization,userType:"noisia_internal",primaryRole:"noisia_admin",status:"active",fullName:"Synthetic"};
   const slug="brand-"+f.brand.slice(0,8);
   const captured=new Map<string,Sample>();
+  const failures:unknown[]=[];
   let recording: Sample[]|null=null;
   pool.on("connect",client=>{
     const run=client.query;
@@ -84,7 +85,7 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     const initial=await blocks();
     const samples:Sample[]=recording=[];
     const start=performance.now();
-    const result=await job();
+    const result=await job().catch(error=>{failures.push(error);console.error("SCALE_FAILURE",screen,phase,error.message);return null});
     const ms=Math.round(performance.now()-start);
     recording=null;
     const read=await blocks()-initial;
@@ -144,6 +145,7 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       }finally{await client.query("ROLLBACK");client.release()}
     }
     await writeCost(pool,f.workspace);
+    if(failures.length)throw failures[0];
   }finally{await pool.end()}
 }
 import {execFileSync} from "node:child_process";
