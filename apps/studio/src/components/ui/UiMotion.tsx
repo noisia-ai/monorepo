@@ -20,6 +20,7 @@ export function UiStackScreen({
   return (
     <div
       className="ui-stack"
+      data-stack-back={back ? "" : undefined}
       onTouchStart={(e) => {
         const p = e.touches[0];
         edge.current = p && e.touches.length === 1 && p.clientX < 28 ? { x: p.clientX, y: p.clientY } : null;

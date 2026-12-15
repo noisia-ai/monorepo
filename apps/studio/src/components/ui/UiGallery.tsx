@@ -1,6 +1,8 @@
 "use client";
 
 import { SignalSourceIcon } from "./SignalSourceIcon";
+import { UiDashboardGrid } from "./UiMetric";
+import { UiNavigation } from "./UiNavigation";
 import { MotionGallery } from "./UiMotion";
 import { AnalyticsGallery } from "./AnalyticsGallery";
 import { ChartGallery } from "./ChartGallery";
@@ -52,6 +54,7 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 
 export function UiGallery() {
   const t = useTranslations("UiSystem");
+  const nav = useTranslations("App.nav");
   const source = useTranslations("AdminWorkspace.data.acquisition.fields");
   const [retry, setRetry] = useState(false);
   const trend = [12, 20, 16, 26, 18].map((value, i) => ({ value, tick: String(i + 1), date: t("charts.date", { day: i + 1 }) }));
@@ -228,6 +231,21 @@ export function UiGallery() {
     <ControlsGallery/>
     <ChartGallery/>
     <MotionGallery/>
+    <UiDashboardGrid label={nav("brand.knowledge")}>
+      <UiSheet><UiSection title={nav("brand.knowledge")} /></UiSheet>
+      <div data-span="wide"><UiSheet><UiSection title={nav("brand.knowledge-topics")} /></UiSheet></div>
+      <div data-span="full"><UiSheet><UiSection title={nav("brand.knowledge-mentions")} /></UiSheet></div>
+    </UiDashboardGrid>
+    <div className="ui-nav-demo">
+      <UiNavigation preference="gallery" brand={nav("brandLabel")} label={nav("label")} shortcuts={[]} client={false} entries={[
+        { id: "overview", href: "/ui", label: nav("brand.overview"), active: true },
+        ...["knowledge", "knowledge-topics", "knowledge-mentions"].map(id => ({
+          id, href: "/ui", label: nav(`brand.${id}`), parent: { id: "listening", label: nav("groups.listening") },
+        })),
+        { id: "deliverables", href: "/ui", label: nav("brand.deliverables") },
+        { id: "briefs", href: "/ui", label: nav("brand.briefs") },
+      ]}/>
+    </div>
     <UiPage title={t("sample.title")} filters={<UiFilterBar><ChoiceFilter label={t("charts.source")} value="" change={()=>{}} options={[{value:"",name:t("charts.source")}]}/></UiFilterBar>} actions={<UiHelp content={{title:t("charts.source"),body:t("charts.summary")}}/>}>
       <MatrixTable><caption>{t("charts.mentions")}</caption><tbody><tr><th scope="row">{t("charts.source")}</th><td>30</td></tr></tbody></MatrixTable>
       <UiSheet><UiCardHeader title={t("charts.mentions")} subtitle={t("charts.source")} help={{title:t("charts.mentions"),body:t("charts.summary"),reading:t("charts.source")}}/>

@@ -357,3 +357,9 @@ Usar los campos de la galería para archivo y fecha local. En formularios que se
 ### Títulos de marca
 
 El H1 de toda entrada de marca coincide con `App.nav.brand` en ambos idiomas. La marca y la organización identifican el contexto en la ruta superior. La explicación va en el subtítulo. Se conserva el nombre propio al abrir un detalle sin entrada en el menú. `UiPage` y `UiAnalysisLayout` consumen el título que corresponde a la sección del armazón. La prueba de navegación compara las etiquetas renderizadas y `checkBrandHeading` hace la misma comprobación en el navegador.
+
+### Navegación y anchos de la aplicación
+
+`UiNavigation` recibe sólo los destinos autorizados del catálogo. A partir de 768 px ofrece barra lateral de 208 px o 56 px. Por debajo de 1280 arranca compacta si falta la preferencia personal. En celular, tres destinos y Más abren enlaces o una hoja. El panel opcional del asistente ocupa 400 px desde 1440 y se superpone debajo de ese ancho. Sin contenido habilitado se omite la acción completa. En `/ui` se puede plegar, desplegar y abrir Escucha.
+
+`UiDashboardGrid` distribuye doce columnas en una, dos, tres y cuatro tarjetas a partir de los cortes de teléfono, tableta, escritorio y pantalla amplia. Las tarjetas comparten los tokens de la aplicación. En `UiExplorer` la lista y el detalle conviven desde 1280. Los formularios y ajustes usan los topes de 720 y 960 px y el texto largo se limita a 72 caracteres por línea.

@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { Window } from "happy-dom";
 import { NextIntlClientProvider } from "next-intl";
 
-const browser = new Window({ url: "https://studio.example.test/brands/synthetic/listening/topics" });
+const browser = new Window({ width: 1440, url: "https://studio.example.test/brands/synthetic/listening/topics" });
 Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
   Element: browser.Element, Node: browser.Node, MutationObserver: browser.MutationObserver, ShadowRoot: browser.ShadowRoot,
   HTMLButtonElement: browser.HTMLButtonElement, ResizeObserver: browser.ResizeObserver,

@@ -33,6 +33,8 @@ export type AppNavigationItem<Key extends string> = {
 };
 
 export type AppNavigation = {
+  preference?: string;
+  assistantEnabled?: boolean;
   audience: "team" | "client";
   brand: null | {
     items: Array<AppNavigationItem<AppBrandSectionKey>>;

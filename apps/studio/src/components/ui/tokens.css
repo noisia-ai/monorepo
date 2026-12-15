@@ -133,6 +133,13 @@
   --ui-shadow-rest: 0 1px 2px rgba(10, 10, 10, 0.03);
   --ui-shadow-float: 0 8px 28px rgba(10, 10, 10, 0.12), 0 1px 3px rgba(10, 10, 10, 0.06);
   --ui-shadow-focus: 0 0 0 3px #e6f7f7;
+  --ui-layout-nav: 208px;
+  --ui-layout-compact: 56px;
+  --ui-layout-bar: 48px;
+  --ui-layout-form: 720px;
+  --ui-layout-settings: 960px;
+  --ui-layout-article: 72ch;
+  --ui-layout-assistant: 400px;
   --ui-layout-index: 1120px;
   --ui-layout-detail: 420px;
   --ui-layout-field: 480px;

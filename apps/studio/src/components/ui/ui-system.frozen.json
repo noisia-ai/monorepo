@@ -87,7 +87,6 @@
   "components/signal/SignalTriggerExplorer.tsx": 4,
   "components/signal/deck/DeckRuntime.tsx": 12,
   "components/workspace/AdminShell.tsx": 4,
-  "components/workspace/AppShell.tsx": 1,
   "components/workspace/RouteLoadingStatus.tsx": 1,
   "components/workspace/WorkspaceShell.tsx": 10
  }
