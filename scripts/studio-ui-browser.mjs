@@ -357,6 +357,7 @@ for (const width of [1440, 390])
     }
     await checkBrandHeading(page);
     await checkStudio(page);
+    assert.match(await page.locator("body").innerText(),/30 días · 13 nov.*12 dic/u);
     const click = (el) => press(page, el, touch);
     const layer = page
       .locator('[role="dialog"]:visible,[role="menu"]:visible,[role="listbox"]:visible')
@@ -367,6 +368,11 @@ for (const width of [1440, 390])
       await checkStudio(page);
     };
     const filters = page.locator("[data-analysis] .ui-sticky button");
+    await click(page.getByRole("button",{name:"Todo el periodo",exact:true}).first());
+    await page.waitForURL(url=>url.searchParams.get("desde")==="2025-06-01" && url.searchParams.get("hasta")==="2026-12-12");
+    await shot("all-time");
+    await page.goBack();
+    await page.waitForFunction(()=>document.body.innerText.includes("30 días · 13 nov"));
     if (touch) {
       await click(filters.first());
       await checkLayer(page, layer);
@@ -480,6 +486,10 @@ for (const width of [1440, 390])
     });
     await page.waitForTimeout(500);
     await shot("knowledge");
+    assert.match(await page.locator("body").innerText(), /30 días · 13 nov.*12 dic/u);
+    await click(page.getByRole("button",{name:"Todo el periodo",exact:true}).first());
+    await page.waitForURL(url=>url.searchParams.get("date_from")==="2025-06-01");
+    await shot("knowledge-all");
     await checkBrandHeading(page);
     await checkStudio(page);
     for (const label of ["Periodo", "Relevancia", "Datos:", "País"]) {

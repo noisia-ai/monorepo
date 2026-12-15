@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { FunnelSimple, SlidersHorizontal, CaretRight } from "@phosphor-icons/react";
 import {UiScrollArea} from "./UiScrollArea";
 import { UiFilterBar } from "./UiFilterBar";
-import { UiPeriod, UiPeriodEditor, formatPeriod, type Period, type Comparison } from "./UiPeriod";
+import { UiPeriod, UiPeriodEditor, listeningLabel, formatPeriod, type Period, type Comparison } from "./UiPeriod";
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { FilterPill, Overlay, pill, item, Divider } from "./primitives/surfaces";
 import { Button } from "./primitives/button";
@@ -96,6 +96,8 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
     </span>
   ) : null;
   const calendar = { phone, today, earliest, timezone };
+  const all = earliest && today
+    ? <Button variant="quiet" disabled={value.period.from===earliest && value.period.to===today} onClick={()=>change({...value,period:{from:earliest,to:today}})}>{tc("allPeriod")}</Button> : null;
   const apply = (v: Selection) => {
     change(v);
     show("");
@@ -170,6 +172,8 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
           <FunnelSimple />
           {t("filters")} · {active}
         </button>
+        <span>{listeningLabel(value.period,locale)}</span>
+        {all}
         <Overlay
           kind="drawer"
           title={t(
@@ -211,7 +215,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
             choices(open === "networks" ? "networks" : "countries")
           ) : (
             <>
-              {row("period", t("date"), formatPeriod(draft.period, locale))}
+              {row("period", t("date"), listeningLabel(draft.period, locale))}
               {through}
               {row(
                 "compare",
@@ -231,6 +235,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
   return (
     <UiFilterBar>
       <UiPeriod {...calendar} value={value.period} onApply={(period) => apply({ ...value, period })} />
+      {all}
       {through}
       <UiPeriod
         {...calendar}

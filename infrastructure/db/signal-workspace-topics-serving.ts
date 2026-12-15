@@ -1131,10 +1131,10 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
   if (state.position) await client.query(
     "UPDATE public.signal_studio_maps SET position_status=$2 WHERE workspace_id=$1",
     [workspace_id,JSON.stringify(state.position)]);
-  const payload = monitoringForReader(await overview(client,args,opening,true),"");
+  const payload = await keptPayload(client,args,opening,state.decided);
   await client.query(SIGNAL_MONITORING_AGGREGATE_WRITE_SQL_V1,[workspace_id,state.map_id,"conversation",
     state.stance_kind,state.direction_rule,state.key,state.rights,
-    JSON.stringify({...payload,kept_state:{mention_decisions:state.decided}}),Date.now()-started]);
+    JSON.stringify(payload),Date.now()-started]);
 }
 
 
@@ -1264,6 +1264,22 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
     series: computed.series.map(point => ({ ...point, assigned_unique: null })),
     coverage: { processed: null, assigned_unique: null, abstained: null, noise: null, unresolved: null, withheld: null },
     limitations: ["classification_required", "current_display_rights_only"] };
+}
+
+// One civil calendar per authorized brand, independent of the selected topic or segment.
+export async function listeningBounds(args: Pick<Args,"database"|"workspace_id"|"actor_user_id"|"timezone"|"imported_fallback">) {
+  return transaction(args.database, async client => {
+    const ctx = await context(client,args);
+    if (!ctx.native) return null;
+    if (ctx.studio && ctx.studio.context_hash === studioContextHash(args,ctx)) {
+      return (await client.query<{date_from:string|null;date_to:string|null}>(`SELECT
+        (min(published_at) AT TIME ZONE $2)::date::text date_from,
+        (max(published_at) AT TIME ZONE $2)::date::text date_to
+        FROM public.signal_studio_roots WHERE workspace_id=$1 AND metrics`,
+        [args.workspace_id,ctx.filters.timezone])).rows[0]!;
+    }
+    return (await topicsWithin(client,args,ctx)).available_dates;
+  });
 }
 
 export function loadSignalWorkspaceTopicsOverviewV1(args: Args & { imported_fallback: true }, options?: { surface: "monitoring" }): Promise<SignalWorkspaceOverviewV1 | null>;
@@ -1424,7 +1440,24 @@ async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
 }
 /** What a kept view says of itself beside the page: the decisions of people about single mentions it was computed
  * with. It is kept with the view and never leaves the server. */
-type KeptState = { mention_decisions: { events: number; last: string | null } };
+type KeptState = { mention_decisions: { events: number; last: string | null }; recent?: SignalWorkspaceOverviewV1 };
+
+// Keep both cuts under the same rights and edit checks. The nested window
+// is server-only and monitoringForReader drops the entire kept_state.
+async function keptPayload(client: PoolClient,args: Args,ctx: Context,decided:KeptState["mention_decisions"]) {
+  // Keep the measured warmup plan (including indexes) for both cuts.
+  const read = (cut: Context) => cut.studio ? overview(client,args,cut,true) : monitoringWithin(client,args,cut);
+  const payload = monitoringForReader(await read(ctx),"");
+  const kept_state: KeptState = {mention_decisions:decided};
+  const end = payload.available_dates.date_to;
+  if (end && ctx.studio && ctx.filters.conversation_segment==="conversation") {
+    const day = new Date(end+"T00:00:00Z");
+    day.setUTCDate(day.getUTCDate()-29);
+    const filters = {...ctx.filters,date_from:day.toISOString().slice(0,10),date_to:end};
+    kept_state.recent = monitoringForReader(await read({...ctx,filters}),"");
+  }
+  return {...payload,kept_state};
+}
 type KeptPayload = SignalWorkspaceOverviewV1 & { kept_state?: KeptState };
 /** A kept answer with what belongs to one reader put back: the digest of their scope, in the two places that carry it. */
 function monitoringForReader(payload: KeptPayload, scope_digest: string): SignalWorkspaceOverviewV1 {
@@ -1454,10 +1487,12 @@ export const SIGNAL_MONITORING_KEPT_WHILE_UPDATING_V1 = "6 hours";
  * compared with the ones there are: no clock is.
  */
 async function keptMonitoring(client: PoolClient, args: Args, ctx: Context): Promise<SignalWorkspaceOverviewV1 | null> {
-  if (!monitoringDefaultView(args, ctx)) return null;
+  const bounded = Boolean(ctx.filters.date_from || ctx.filters.date_to);
+  const opening = bounded ? {...ctx,filters:{...ctx.filters,date_from:null,date_to:null}} : ctx;
+  if (!monitoringDefaultView(args, opening)) return null;
   // Before the table exists there is nothing kept: the page is computed.
   if (!(await client.query<{ ready: boolean }>("SELECT to_regclass('signal_workspace_monitoring_aggregates') IS NOT NULL ready")).rows[0]?.ready) return null;
-  const state = await monitoringState(client, args, ctx);
+  const state = await monitoringState(client, args, opening);
   const row = (await client.query<{ payload: KeptPayload; state_key: string; computed_at: string; recent: boolean }>(
     `SELECT payload,state_key,to_char(computed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') computed_at,
       computed_at>=now()-interval '${SIGNAL_MONITORING_KEPT_WHILE_UPDATING_V1}' recent FROM signal_workspace_monitoring_aggregates
@@ -1467,7 +1502,9 @@ async function keptMonitoring(client: PoolClient, args: Args, ctx: Context): Pro
   // Even a recent row from a different civil clock has different day
   // boundaries. Do not rebind its series to the requested scope digest.
   if (row.payload.filters.timezone !== ctx.filters.timezone) return null;
-  const kept = monitoringForReader(row.payload, massScopeDigest(args, ctx, state.rights));
+  const payload = bounded ? row.payload.kept_state?.recent : row.payload;
+  if (!payload || payload.filters.date_from !== ctx.filters.date_from || payload.filters.date_to !== ctx.filters.date_to) return null;
+  const kept = monitoringForReader(payload, massScopeDigest(args, ctx, state.rights));
   if (row.state_key === state.key) return kept;
   // A view kept before this was said of it was computed with whatever decisions there were; it is served only when
   // there are none.
@@ -1498,13 +1535,12 @@ export async function refreshSignalWorkspaceMonitoringAggregateV1(args: { databa
     if (!ctx.native || !ctx.mass_labeling || !monitoringDefaultView(reader, ctx)) return null;
     const state = await monitoringState(client, reader, ctx);
     const kept = (await client.query<{ state_key: string; rights_digest: string; stance_kind: string; direction_rule: string }>(
-      "SELECT state_key,rights_digest,stance_kind,direction_rule FROM signal_workspace_monitoring_aggregates WHERE map_id=$1::uuid AND conversation_segment=$2",
-      [state.map_id, args.conversation_segment])).rows[0];
+      "SELECT state_key,rights_digest,stance_kind,direction_rule FROM signal_workspace_monitoring_aggregates WHERE map_id=$1::uuid AND conversation_segment=$2 AND ($2<>'conversation' OR payload->'kept_state' ? 'recent' OR NOT $3::boolean)",
+      [state.map_id, args.conversation_segment,Boolean(ctx.studio)])).rows[0];
     if (kept && kept.state_key === state.key && kept.rights_digest === state.rights && kept.stance_kind === state.stance_kind && kept.direction_rule === state.direction_rule) {
       return { state, payload: null };
     }
-    const kept_state: KeptState = { mention_decisions: state.decided };
-    return { state, payload: { ...monitoringForReader(await monitoringWithin(client, reader, ctx), ""), kept_state } };
+    return {state,payload:await keptPayload(client,reader,ctx,state.decided)};
   });
   if (!computed) return { workspace_id: args.workspace_id, conversation_segment: args.conversation_segment, map_id: null, computed: false, kept: false };
   const { state, payload } = computed;

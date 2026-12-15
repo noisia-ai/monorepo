@@ -158,11 +158,13 @@ export function UiGroup({
 
 /** A filter with the same control and vocabulary at both breakpoints. */
 export function AdaptiveFilter({
+  wide,
   label,
   value,
   children,
   disabled,
 }: {
+  wide?: boolean;
   label: string;
   value?: string;
   disabled?: boolean;
@@ -185,7 +187,7 @@ export function AdaptiveFilter({
     return (
       <>
         <button
-          className={pill}
+          className={wide ? pill+" tw:col-span-2" : pill}
           type="button"
           aria-label={value ? label + " · " + value : label}
           aria-expanded={open}

@@ -23,10 +23,10 @@ const base = {
   contract_version: "signal-brand-monitoring-v1",
   workspace: { id: "workspace", slug: "synthetic", timezone: "UTC" },
   corpus: { id: "workspace", name: null },
-  coverage: { date_from: null, date_through: null, mentions: 0 },
+  coverage: { date_from: "2025-06-01", date_through: "2026-12-12", mentions: 0 },
   filter: {
     contract_version: "signal-backend-v1",
-    date_range: { start: "2026-12-01", end: "2026-12-12" },
+    date_range: { start: "2026-11-13", end: "2026-12-12" },
     timezone: "UTC",
     granularity: "day",
     dimensions: {},
@@ -174,8 +174,8 @@ const native = {
   workspace_id: workspaceId,
   is_current: true,
   is_processing: false,
-  filters: { date_from: null, date_to: null },
-  available_dates: { date_from: "2026-12-01", date_to: "2026-12-12" },
+  filters: { date_from: "2026-11-13", date_to: "2026-12-12" },
+  available_dates: { date_from: "2025-06-01", date_to: "2026-12-12" },
   denominator: 34802,
   scope_digest: "synthetic",
   monitoring: {
@@ -329,6 +329,7 @@ function Screen() {
     activeStudy: null,
     brandName: "Synthetic QA",
     brandRoute: "demo",
+    calendar: native.available_dates,
     canRefreshInsights: false,
     initialData:
       entry === "monitoring"

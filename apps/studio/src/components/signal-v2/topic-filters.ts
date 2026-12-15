@@ -16,7 +16,7 @@ const range = (from: string | null, to: string | null) => {
   return { from, to };
 };
 export function requestedPeriod(params: URLSearchParams) {
-  return range(params.get("desde") ?? params.get("start"), params.get("hasta") ?? params.get("end"));
+  return range(params.get("desde") ?? params.get("date_from") ?? params.get("start"), params.get("hasta") ?? params.get("date_to") ?? params.get("end"));
 }
 export function readSelection(params: URLSearchParams, today: string): Selection {
   const period = requestedPeriod(params) ?? shortcut("month", today, today);

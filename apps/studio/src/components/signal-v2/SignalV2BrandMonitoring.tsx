@@ -66,7 +66,7 @@ import type { MonitoringAvailability } from "../../lib/data-os/signal-consumer-s
 import {UiChart, isolatedSymbols, seriesColor} from "../ui/UiChart";
 import {UiMetric} from "../ui/UiMetric";
 import {UiFilterBar, AdaptiveFilter} from "../ui/UiFilterBar";
-import {UiPeriodEditor,formatPeriod} from "../ui/UiPeriod";
+import {UiPeriodEditor,listeningLabel} from "../ui/UiPeriod";
 import {Button} from "../ui/primitives/button";
 import {Segments} from "../ui/primitives/inputs";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
@@ -85,6 +85,7 @@ import { UiLinkButton } from "@/components/ui/UiButton";
 import { Studies } from "@/components/brands/Studies";
 import { SignalAppShellContext } from "@/components/signal-v2/SignalAppShellContext";
 import { UiSectionTitleProvider } from "@/components/ui/UiPageTitle";
+import { listeningPeriod, type ListeningBounds } from "@/lib/navigation/listening-period";
 import { AppSidebar } from "@/components/workspace/AppSidebar";
 import { appBrandPath, type AppBrandSectionKey } from "@/lib/navigation/app-navigation";
 import {
@@ -174,6 +175,7 @@ export function SignalV2BrandMonitoring({
   brandName,
   canRefreshInsights,
   brandRoute,
+  calendar,
   deferredInitialModule,
   emptyWorkspace = false,
   emptyWorkspaceReason = "source_missing",
@@ -200,6 +202,7 @@ export function SignalV2BrandMonitoring({
   brandName: string;
   canRefreshInsights: boolean;
   brandRoute?: string;
+  calendar?: ListeningBounds|null;
   deferredInitialModule?: SignalStandardModule;
   emptyWorkspace?: boolean;
   emptyWorkspaceReason?: "source_missing" | "population_unavailable" | "empty_result";
@@ -221,7 +224,8 @@ export function SignalV2BrandMonitoring({
   workspaceSubjectId: string;
   viewKey?: "brand" | "competition" | "category" | "all-governed" | "all_conversations";
 }) {
-  const periodLabel=useTranslations("Controls")("period");
+  const controls=useTranslations("Controls");
+  const periodLabel=controls("period");
   const t = useTranslations("SignalV2");
   const locale = useLocale();
   const coverageText = useMemo(() => coverageHelp && createTranslator({ locale, messages: coverageHelp }), [locale, coverageHelp]);
@@ -602,8 +606,10 @@ export function SignalV2BrandMonitoring({
     const sequence = navigationSequenceRef.current + 1;
     navigationSequenceRef.current = sequence;
 
+    const locationQuery = new URLSearchParams(window.location.search);
+    const period = appBrandSlug ? listeningPeriod(requestedQuery ?? locationQuery,calendar?.date_to) : null;
     if (target === "topics" && appBrandSlug) {
-      if (historyMode === "push") window.history.pushState(null,"",routes.topics);
+      if (historyMode === "push") window.history.pushState(null,"",routes.topics+(period?"?"+new URLSearchParams(period):""));
       setCurrentModule("topics"); setPendingModule(null); setInitialModuleState("complete");
       setMapQuery(null); setError(null); setSidebarOpen(false);
       return;
@@ -655,6 +661,13 @@ export function SignalV2BrandMonitoring({
       : topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" ? topicsNarrativesData.filters : undefined;
     const query = requestedQuery ?? (nativeTarget ? nativeWorkspaceNavigationQueryV1(nativeFilters, target) : buildModuleQuery(window.location.search, data, target));
     if (nativeTarget) {
+      if (period && !requestedQuery?.has("cursor") && !requestedQuery?.has("scope_digest")) {
+        if (!requestedQuery) { query.delete("date_from"); query.delete("date_to"); }
+        if (!query.has("date_from") && !query.has("date_to")) {
+          query.set("start",period.start);query.set("end",period.end);
+        }
+      }
+      if (appBrandSlug && target==="monitoring" && !query.has("conversation_segment")) query.set("conversation_segment","conversation");
       query.set("view", "all_conversations"); query.set("timezone", data.workspace.timezone); query.set("granularity", "day"); query.set("compare", "none");
       query.delete("comparison_start"); query.delete("comparison_end"); query.delete("compareStart"); query.delete("compareEnd");
       if (target !== "mentions" && target !== currentModule) {
@@ -750,7 +763,7 @@ export function SignalV2BrandMonitoring({
     routes,
     mentionsData,
     mapQuery,
-    appBrandSlug,
+    appBrandSlug, calendar?.date_to,
     pendingModule,
     t,
     topicsNarrativesData,
@@ -1471,7 +1484,7 @@ export function SignalV2BrandMonitoring({
       >
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
-          <TopicDashboardPage key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
+          <TopicDashboardPage calendar={calendar} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
           <UiPage title={t(currentModule === "mentions" ? "mentions.title" : currentModule === "topics"
             ? "topicsNarratives.title" : currentModule === "study" ? "nav.tb" : "title")}>
@@ -1581,7 +1594,7 @@ export function SignalV2BrandMonitoring({
             ? <span className="ui-secondary">{t(topicsNarrativesData.source === "workspace_imported"
               ? "imported.status" : "definedInterest.status")}</span> : null}
           filters={<UiFilterBar compact>
-          {nativePopulation?<AdaptiveFilter label={periodLabel} value={formatPeriod({from:data.filter.date_range.start,to:data.filter.date_range.end},locale)}>
+          {nativePopulation?<AdaptiveFilter wide label={periodLabel} value={listeningLabel({from:data.filter.date_range.start,to:data.filter.date_range.end},locale)}>
             {(close,phone)=><UiPeriodEditor phone={phone} value={{from:data.filter.date_range.start,to:data.filter.date_range.end}} earliest={data.coverage.date_from??data.filter.date_range.start} today={data.coverage.date_through??data.filter.date_range.end} timezone={data.workspace.timezone}
              onCancel={close} onApply={range=>{close();void loadFilter({start:range.from,end:range.to,comparisonMode:"none"})}}/>}
           </AdaptiveFilter>:
@@ -1594,6 +1607,10 @@ export function SignalV2BrandMonitoring({
             loading={loading}
             onApply={loadFilter}
           />}
+          {nativePopulation && data.coverage.date_from && data.coverage.date_through &&
+            <UiButton disabled={loading || (data.filter.date_range.start===data.coverage.date_from && data.filter.date_range.end===data.coverage.date_through)} onClick={()=>void loadFilter({start:data.coverage.date_from!,end:data.coverage.date_through!,comparisonMode:"none"})}>
+              {controls("allPeriod")}
+            </UiButton>}
           {/* Monitoring of a brand served from a map can be read for one country and one relevance, as Topics and Mentions. */}
           {nativePopulation && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" && topicsNarrativesData.population_segments
             ? <SignalMentionAttributeFilters adaptive workspaceId={data.workspace.id} disabled={loading}

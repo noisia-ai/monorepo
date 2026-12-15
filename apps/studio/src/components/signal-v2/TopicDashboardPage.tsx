@@ -103,7 +103,9 @@ export function TopicDashboardPage({
   workspaceId,
   timezone,
   mentionsPath,
+  calendar,
 }: {
+  calendar?: import("@/lib/navigation/listening-period").ListeningBounds|null;
   workspaceId: string;
   timezone: string;
   mentionsPath: string;
@@ -112,8 +114,8 @@ export function TopicDashboardPage({
   const { query, phone, compact, backward, write, back } = useLocation();
   const today = new Intl.DateTimeFormat("sv-SE", { timeZone: timezone }).format(new Date());
   const p = new URLSearchParams(query ?? "");
-  const automatic = !requestedPeriod(p);
-  const params = dashboardParams(readSelection(p, today));
+  const automatic = !calendar?.date_to && !requestedPeriod(p);
+  const params = dashboardParams(readSelection(p, calendar?.date_to ?? today));
   if (automatic) params.set("auto", "1");
   const endpoint = "/api/data-os/signal/" + encodeURIComponent(workspaceId) + "/listening/map";
   const [revision, reload] = useState(0);
@@ -138,7 +140,7 @@ export function TopicDashboardPage({
       revision,
     ),
     data = overview.data;
-  const last = data?.last && data.last < today ? data.last : undefined;
+  const last = calendar?.date_to ?? (data?.last && data.last < today ? data.last : undefined);
   // Preserve the entire authorized snapshot while a filter is in flight. Do not
   // issue a detail request for a topic chosen from the previous result set.
   const displayed=useRef(query);
@@ -189,8 +191,8 @@ export function TopicDashboardPage({
       change={select}
       phone={phone}
       last={last}
-      earliest={data?.first ?? s.period.from}
-      today={today}
+      earliest={calendar?.date_from ?? data?.first ?? s.period.from}
+      today={last ?? today}
       timezone={timezone}
       options={data?.options ?? { countries: [], networks: [], languages: [] }}
     />

@@ -971,7 +971,7 @@ export function UiAnalysisLayout({
         <div
           className={cn(
             row,
-            "ui-sticky tw:sticky tw:-top-3 tw:-mt-3 tw:pt-4 tw:pb-1 tw:z-30 tw:justify-between tw:bg-secondary tw:w-full",
+            "ui-sticky tw:flex-wrap tw:sticky tw:-top-3 tw:-mt-3 tw:pt-4 tw:pb-1 tw:z-30 tw:justify-between tw:bg-secondary tw:w-full",
           )}
         >
           {back && (

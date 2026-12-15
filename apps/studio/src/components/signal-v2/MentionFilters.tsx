@@ -4,7 +4,7 @@ import { useLocale, useTranslations } from "next-intl";
 import { UiButton, UiChipRow, UiStack, UiFilterBar, UiNotice, UiHelp } from "../ui";
 import { AdaptiveFilter, ChoiceFilter } from "../ui/UiFilterBar";
 import { TextControl, Toggle, Radios, Picker } from "../ui/primitives/inputs";
-import { UiPeriodEditor, referencePeriod, formatPeriod, type Comparison, type Period } from "../ui/UiPeriod";
+import { UiPeriodEditor, referencePeriod, listeningLabel, formatPeriod, type Comparison, type Period } from "../ui/UiPeriod";
 import { SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
 import { SIGNAL_FOCUS_CHOICES_V1 } from "./signal-mention-attribute-choice";
 import { signalPlatformNameV1 } from "./signal-display-text";
@@ -178,8 +178,8 @@ export function MentionFilters({ native, disabled, workspaceId, change, timezone
         {period ? (
           <>
             <AdaptiveFilter
-              label={c("period")}
-              value={f.date_from || f.date_to ? formatPeriod(period, locale) : t("mentions.native.allDates")}
+              wide label={c("period")}
+              value={f.date_from || f.date_to ? listeningLabel(period, locale) : t("mentions.native.allDates")}
               disabled={disabled}
             >
               {(close, phone) => (
@@ -264,8 +264,8 @@ export function MentionFilters({ native, disabled, workspaceId, change, timezone
       </UiFilterBar>
       <UiChipRow>
         {(f.date_from || f.date_to) && (
-          <UiButton disabled={disabled} onClick={() => change({ date_from: null, date_to: null })}>
-            {t("mentions.native.allDates")}
+          <UiButton disabled={disabled || (f.date_from===native.available_dates.date_from && f.date_to===native.available_dates.date_to)} onClick={() => change({ date_from: native.available_dates.date_from, date_to: native.available_dates.date_to })}>
+            {c("allPeriod")}
           </UiButton>
         )}
         {f.author && (

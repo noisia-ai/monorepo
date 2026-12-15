@@ -56,6 +56,11 @@ export function referencePeriod(period: Period, mode: Comparison, custom?: Perio
   if (mode === "year") return { from: civil(subYears(a, 1)), to: civil(subYears(b, 1)) };
   return { from: civil(addDays(a, -1 - differenceInCalendarDays(b, a))), to: civil(addDays(a, -1)) };
 }
+export function listeningLabel(range: Period, locale:string) {
+  const dates = formatPeriod(range,locale);
+  return differenceInCalendarDays(parseISO(range.to),parseISO(range.from))===29
+    ? (locale.startsWith("es") ? "30 días · " : "30 days · ")+dates : dates;
+}
 export function formatPeriod(range: Period, locale: string) {
   // Browser CLDR also differs on abbreviated months and words between dates.
   // Use the same date-fns vocabulary on the server and during hydration.
@@ -217,7 +222,7 @@ export function UiPeriod(props: Omit<Editor, "onCancel">) {
       icon={props.compare ? <ClockCounterClockwise size={16} /> : <CalendarBlank size={16} />}
       label={title}
       value={
-        props.compare && props.compare !== "custom" ? t(props.compare) : formatPeriod(props.value, locale)
+        props.compare && props.compare !== "custom" ? t(props.compare) : props.compare ? formatPeriod(props.value,locale) : listeningLabel(props.value,locale)
       }
       open={open}
       onOpenChange={setOpen}

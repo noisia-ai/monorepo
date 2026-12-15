@@ -1,5 +1,6 @@
 import { getLocale } from "next-intl/server";
 import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
+import { lastMonthThrough } from "@/lib/navigation/listening-period";
 import { loadInitialSignalMonitoringV1 } from "@/lib/signal-v2/initial-monitoring";
 import { loadClientBrandWorkspaceEntryV1 } from "@/lib/data-os/workspace-management-entry";
 import { notFound } from "next/navigation";
@@ -108,14 +109,24 @@ async function SignalV2WorkspaceContent({
     : workspace.subject.type === "brand"
       ? (await loadClientBrandWorkspaceEntryV1(session.appUser, workspace.slug))?.navigation.topicsHref ?? null
       : null;
-  const query = await searchParams;
+  const query = {...await searchParams};
+  const listening = app && !activeReportKey && ["monitoring","topics","mentions"].includes(activeModule);
+  let calendar = null;
+  if (listening) {
+    const {listeningBounds} = await import("@noisia/db");
+    const {pool} = await import("@/lib/db");
+    calendar = await listeningBounds({database:pool,workspace_id:workspace.id,actor_user_id:session.appUser.id,
+      timezone:workspace.timezone,imported_fallback:allowImportedSignalFallbackV1(workspace)});
+    if (calendar?.date_to && !["date_from","date_to","start","end","desde","hasta","mapTopic","cursor","scope_digest"].some(k=>k in query))
+      Object.assign(query,lastMonthThrough(calendar.date_to));
+  }
   if (query.view === "all_conversations" && !activeReportKey
     && (activeModule === "monitoring" || activeModule === "mentions" || activeModule === "topics")) {
     const [workspaceOptions, releases] = await Promise.all([
       listSignalWorkspaceOptionsForUser(session.appUser),
       loadSignalStrategicReleasesV1(workspace, session.appUser.userType === "noisia_internal")
     ]);
-    return <SignalV2BrandMonitoring key={`${workspace.id}:${activeModule}`} activeModule={activeModule}
+    return <SignalV2BrandMonitoring calendar={calendar} key={`${workspace.id}:${activeModule}`} activeModule={activeModule}
       brandRoute={app?.brandSlug} deferredInitialModule={app && activeModule === "topics" ? undefined : activeModule} activeStudy={null} brandName={workspace.name}
       coverageHelp={coverageHelp}
       canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={buildEmptySignalBrandMonitoringV1(workspace)}
@@ -149,7 +160,7 @@ async function SignalV2WorkspaceContent({
         loadSignalStrategicReleasesV1(workspace, session.appUser.userType === "noisia_internal")
       ]);
       const empty = buildEmptySignalBrandMonitoringV1(workspace);
-      return <SignalV2BrandMonitoring activeModule="mentions" activeStudy={null} brandName={workspace.name}
+      return <SignalV2BrandMonitoring calendar={calendar} activeModule="mentions" activeStudy={null} brandName={workspace.name}
         coverageHelp={coverageHelp}
         canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={native ? { ...empty, filter: native.filter, comparison: native.comparison,
           coverage: { date_from: native.native.available_dates.date_from, date_through: native.native.available_dates.date_to,
@@ -192,7 +203,7 @@ async function SignalV2WorkspaceContent({
       const filter = dateFrom && dateTo ? { ...empty.filter, timezone: workspace.timezone, date_range: { start: dateFrom, end: dateTo } } : empty.filter;
       const nativeMonitoring = buildNativeSignalMonitoringV1({ ...empty, filter,
         comparison: resolveSignalComparisonV1({ filter, mode: "none" }) }, native);
-      return <SignalV2BrandMonitoring activeModule={activeReportKey ? "study" : activeModule} activeStudy={null} brandName={workspace.name}
+      return <SignalV2BrandMonitoring calendar={calendar} activeModule={activeReportKey ? "study" : activeModule} activeStudy={null} brandName={workspace.name}
         coverageHelp={coverageHelp}
         canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={nativeMonitoring}
         initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={native} initialNativeTopicBundle={readerBundle} initialTriggersBarriers={null}

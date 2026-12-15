@@ -148,6 +148,7 @@
     }
   },
   "Controls": {
+    "allPeriod": "Todo el periodo",
     "metricHelp": "Acerca de {title}",
     "today": "Hoy",
     "yesterday": "Ayer",
