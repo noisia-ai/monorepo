@@ -1,4 +1,4 @@
-import { nativeMonitoringCtesV1, nativeMonitoringAggregateV1, nativeMonitoringWindowsCtesV1,
+import { studioMonitoringAggregate, monitoringMetadata, monitoringRootsCtes, monitoringRollupCtes, nativeMonitoringCtesV1, nativeMonitoringAggregateV1, nativeMonitoringWindowsCtesV1,
   nativeMonitoringCurrentWindowAggregateV1, nativeMonitoringPreviousWindowAggregateV1 } from "./signal-workspace-monitoring-sql";
 import { massLabelingLexiconDigestV1 } from "./signal-mass-labeling-lexicon-suggestions";
 import { sealedTopicContextBridgeMatchesV1 } from "./signal-topic-context-identity-cut";
@@ -98,7 +98,12 @@ type DefinedInterest = { selection: SignalWorkspaceDefinedInterestOverlayV1; top
   generation_id: string; preparation_run_id: string; finalized_digest: string };
 /** The limitation a reader carries when it serves the last valid map and newer data waits to be processed. */
 export const SIGNAL_WORKSPACE_NEW_DATA_PENDING_LIMITATION_V1 = "new_data_not_processed" as const;
-type Context = { generation: Generation | null; topics: CatalogTerm[]; selection: Selection;
+type MapCounts = {
+  position_status?: { asked: number[]; answers: number; last: string | null } | null;
+  projection: { roots: string; pairs: string; expected_pairs: string };
+  interests: Array<{interest_key:string;definition_digest:string;reviewed:number;last_reviewed:string}>;
+};
+type Context = { studio?: MapCounts & { context_hash?: string }; generation: Generation | null; topics: CatalogTerm[]; selection: Selection;
   is_current: boolean; is_processing: boolean; filters: CivilFilters;
   /** The map being served is the last valid one and data arrived after it that is not processed yet. */
   new_data_pending?: boolean;
@@ -354,7 +359,8 @@ async function context(client: PoolClient, args: Args, reader: "checked_here" | 
     const attributes = signalMentionAttributeFilterValuesV1(args);
     if (!attributes) return fail("workspace_topics_filter_invalid", 422);
     Object.assign(filters, attributes);
-    const projection=(await client.query<{roots:string;pairs:string;expected_pairs:string}>(`SELECT
+    const kept = await studioMap(client,args.workspace_id,mass.map.id);
+    const projection=kept?.projection ?? (await client.query<MapCounts["projection"]>(`SELECT
       count(*) roots,COALESCE(sum(candidate_count),0) expected_pairs,
       (SELECT count(*) FROM signal_mass_labeling_topic_probabilities WHERE workspace_id=$1 AND map_id=$2) pairs
       FROM signal_mass_labeling_root_segments WHERE workspace_id=$1 AND map_id=$2`,
@@ -380,7 +386,7 @@ async function context(client: PoolClient, args: Args, reader: "checked_here" | 
          AND result.map_id=interest.map_id AND result.interest_key=interest.interest_key
        WHERE interest.workspace_id=$1 AND interest.map_id=$2 GROUP BY interest.interest_key,interest.name,interest.definition,interest.localization
        HAVING count(*)=$3`,[args.workspace_id,mass.map.id,mass.map.root_count])).rows;
-    const studyInterestState=(await client.query<{interest_key:string;definition_digest:string;reviewed:number;last_reviewed:string}>(
+    const studyInterestState=kept?.interests ?? (await client.query<{interest_key:string;definition_digest:string;reviewed:number;last_reviewed:string}>(
       `SELECT interest_key,definition_digest,count(*)::int reviewed,max(created_at)::text last_reviewed
        FROM signal_mass_labeling_study_interest_results WHERE workspace_id=$1 AND map_id=$2
        GROUP BY interest_key,definition_digest ORDER BY interest_key,definition_digest`,[args.workspace_id,mass.map.id])).rows;
@@ -411,7 +417,7 @@ async function context(client: PoolClient, args: Args, reader: "checked_here" | 
       source:{run_key:`workspace-mass:${mass.map.id}`,candidate_key:topic.topic_key,candidate_digest:mass.map.map_digest},
       created_at:new Date(mass.map.created_at).toISOString(),updated_at:new Date(mass.map.created_at).toISOString()
     }),kind:"topic" as const,...(localizations.has(topic.topic_key)?{localization:localizations.get(topic.topic_key)}:{})}));
-    return {generation:null,topics,selection:{revision:mass.revision,items:Object.fromEntries(topics.map(topic =>
+    return {studio:kept ?? {projection,interests:studyInterestState},generation:null,topics,selection:{revision:mass.revision,items:Object.fromEntries(topics.map(topic =>
       [topic.term_key,{selected:mass.selected_topic_keys.includes(topic.term_key)||interests.some(i=>i.interest_key===topic.term_key),definition_digest:topic.definition_digest,
         definition_revision:1,generation_id:null}]))},is_current:mass.is_current&&lexicalCurrent,new_data_pending:mass.new_data_pending,is_processing:false,filters,
       native:true,consolidated:false,concept_membership:true,membership_concept_keys:new Set(topics.map(topic=>topic.term_key)),
@@ -519,7 +525,7 @@ async function publishedContext(client: PoolClient, args: Args, filters: CivilFi
  * the population query. Keeping this path separate avoids rebuilding unrelated
  * editorial input on every page while retaining workspace authorization. */
 async function mentionsContext(client: PoolClient, args: Args): Promise<Pick<Context,
-  "generation" | "is_current" | "is_processing" | "filters" | "native" | "imported" | "mass_labeling">> {
+  "generation" | "is_current" | "is_processing" | "filters" | "native" | "imported" | "mass_labeling" | "studio">> {
   const capabilities = await loadSignalWorkspaceCapabilitiesStoreV1({ queryable: client, ...args });
   if (!capabilities.can_view) return fail("workspace_topics_forbidden", 403);
   const filters: CivilFilters = { date_from: parseDate(args.date_from), date_to: parseDate(args.date_to), timezone: parseTimezone(args.timezone) };
@@ -530,11 +536,12 @@ async function mentionsContext(client: PoolClient, args: Args): Promise<Pick<Con
     const mass = await signalWorkspaceFeatureEnabledV1({queryable:client,workspace_id:args.workspace_id,feature:"mass_labeling"})
       ? await loadMassLabelingServingContextV1(client,args.workspace_id) : null;
     if (!mass) return fail("workspace_mentions_segment_unsupported",422);
-    const projection = (await client.query<{ count: string }>(`SELECT count(*) FROM signal_mass_labeling_root_segments
+    const studio = await studioMap(client,args.workspace_id,mass.map.id);
+    const projection = studio ? {count:studio.projection.roots} : (await client.query<{ count: string }>(`SELECT count(*) FROM signal_mass_labeling_root_segments
       WHERE workspace_id=$1 AND map_id=$2`, [args.workspace_id,mass.map.id])).rows[0]!;
     if (Number(projection.count)!==mass.map.root_count) return fail("workspace_topics_materialization_incomplete",503);
     filters.conversation_segment = args.conversation_segment;
-    return { generation:null, imported:{receipt_digest:mass.map.map_digest,input_revision:mass.map.input_revision},
+    return { studio, generation:null, imported:{receipt_digest:mass.map.map_digest,input_revision:mass.map.input_revision},
       mass_labeling:mass.map, is_current:mass.is_current,is_processing:false,native:true,filters };
   }
   const binding = await readSignalTopicConsolidationServingBindingV1(client, args.workspace_id);
@@ -976,6 +983,156 @@ type Aggregate = { monitoring?: Omit<SignalWorkspaceMonitoringV1, "scope_digest"
   interest_processed?: number;
   evidence_visible_total: number; withheld: number; rights_digest: string; date_from: string | null; date_to: string | null;
   counts: Array<{ term_key: string; mention_count: number }>; series: SignalWorkspaceTopicsOverviewV1["series"]; observed_at: string };
+const consumerRows = (consumer: ReturnType<typeof signalConsumerAnswerSqlV1>) => `
+       SELECT eligible.root_id,COALESCE(lexical.matched,false) matched,
+         ${consumer.answer} answer
+       FROM period_roots eligible
+       LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=$1::uuid AND lexical.policy_revision=$7::int AND lexical.root_id=eligible.root_id
+       JOIN signal_mass_labeling_results prior ON prior.map_id=$2::uuid AND prior.root_id=eligible.root_id
+       LEFT JOIN signal_mass_labeling_r13_results review ON review.workspace_id=$1::uuid AND review.map_id=$2::uuid AND review.root_id=eligible.root_id${consumer.joins}
+       WHERE eligible.metrics AND eligible.conversation_segment='conversation'
+        AND prior.probabilities#>>'{voice,choice}'='individual' AND (prior.probabilities#>>'{promotion,noul}')::double precision<=0.7`;
+
+// The classifier's memberships (including editorial interests) differ from
+// 0317's final listening round. Keep both cuts distinct. The reader rechecks
+// every effective usage, including provider and LLM rights, on this snapshot.
+const studioRights = (() => {
+  const source = populationSql(true,false,false,true,false,undefined,true,"all",true,true,false,true);
+  const start = source.indexOf("received_imports AS MATERIALIZED (");
+  const end = source.indexOf("), root_rights AS MATERIALIZED (");
+  if (start < 0 || end <= start) throw new Error("studio_rights_statement_unavailable");
+  return source.slice(start,end+1);
+})();
+const studioRightsHash = `(SELECT encode(sha256(convert_to(COALESCE(
+  string_agg(to_jsonb(a)::text,'' ORDER BY a.id),''),'UTF8')),'hex') FROM authorized_imports a)`;
+
+async function studioMap(client: PoolClient, workspace: string, map: string) {
+  const row = (await client.query<MapCounts & {context_hash:string}>(`WITH ${studioRights}
+    SELECT s.projection,s.interests,s.context_hash,s.position_status FROM public.signal_studio_maps s
+    JOIN public.signal_registry_facets f ON f.workspace_id=s.workspace_id AND f.revision=s.registry_revision
+      AND f.built_revision=f.revision
+    WHERE s.workspace_id=$1 AND s.map_id=$2 AND s.rights_hash=${studioRightsHash}
+      AND (s.expires_at IS NULL OR s.expires_at>now())
+      AND NOT EXISTS(SELECT FROM public.signal_studio_pending d WHERE d.workspace_id=$1 AND NOT d.coverage)`,
+    [workspace,map])).rows[0];
+  if (!row) return;
+  // JSONB sorts keys. Restore SQL field order for the existing evidence digest.
+  row.interests = row.interests.map(({interest_key,definition_digest,reviewed,last_reviewed}) =>
+    ({interest_key,definition_digest,reviewed,last_reviewed}));
+  return row;
+}
+
+function studioContextHash(args: Args, ctx: Context) {
+  return hash({scope:massScopeDigest({...args,actor_user_id:NO_READER},
+    {...ctx,filters:{date_from:null,date_to:null,timezone:"UTC"}},""),
+    product:ctx.mass_product,category:ctx.mass_consumer_category_current});
+}
+
+const studioPeriod = `($3::date IS NULL OR published_at>=($3::date::timestamp AT TIME ZONE $5::text))
+  AND ($4::date IS NULL OR published_at<(($4::date+1)::timestamp AT TIME ZONE $5::text))`;
+const studioSegment = (segment: SignalConversationSegmentV1) =>
+  segment === "all" ? "" : ` AND conversation_segment='${segment}'`;
+
+function studioMentions(segment: SignalConversationSegmentV1) {
+  return `WITH ${studioRights}, all_roots AS NOT MATERIALIZED (
+    SELECT root_id,metrics,evidence,published_at,lang,raw_platform platform,(evidence AND text_valid) text_valid,population_hash,
+      conversation_segment,NULL::boolean has_unresolved_topics,
+      CASE WHEN resolution_state='error' THEN 'error' ELSE 'abstained' END resolution_state
+    FROM public.signal_studio_roots WHERE workspace_id=$1 AND $2::uuid IS NOT NULL AND $6::jsonb IS NOT NULL
+  ), period_roots AS NOT MATERIALIZED (
+    SELECT * FROM all_roots WHERE ${studioPeriod}${studioSegment(segment)}
+  )`;
+}
+
+function studioPopulation(scope: PopulationScope, monitoring: boolean) {
+  return `WITH ${studioRights}, all_roots AS NOT MATERIALIZED (
+    SELECT * FROM public.signal_studio_roots WHERE workspace_id=$1
+      AND $2::uuid IS NOT NULL AND $6::jsonb IS NOT NULL AND $7::int IS NOT NULL
+  ), period_all_roots AS NOT MATERIALIZED (
+    SELECT * FROM all_roots WHERE ${studioPeriod}${scope.attributes ? " AND "+scope.attributes : ""}
+  ), period_roots AS NOT MATERIALIZED (
+    SELECT * FROM period_all_roots WHERE true${studioSegment(scope.segment)}
+  ), population AS MATERIALIZED (
+    SELECT published_at,metrics,evidence,resolution_state,cardinality(terms)>0 visible,
+      NULL::boolean has_unresolved_topics,relevance,has_concept,terms FROM period_roots
+  ), memberships AS (SELECT unnest(terms) term_key FROM population)${monitoring ? `,
+    monitoring_data AS MATERIALIZED (
+      SELECT root_id,published_at,evidence,platform,sentiment_score,text_valid,llm,
+        thread_number thread_key,thread_known,provider_observation,conversation_role,interactions,views,emotion,
+        to_char((published_at AT TIME ZONE $5::text)::date,'YYYY-MM-DD') period_start
+      FROM period_roots WHERE metrics
+    ), monitoring_emotions AS (SELECT root_id,emotion FROM monitoring_data WHERE emotion IS NOT NULL)
+    ${monitoringRollupCtes}` : ""}`;
+}
+
+async function projectionContext(client: PoolClient, reader: Args) {
+  if (reader.actor_user_id !== NO_READER || reader.include_unselected) throw new Error("studio_projection_invalid_actor");
+  const ctx = await context(client, reader, "none_the_server_itself");
+  return ctx;
+}
+
+// Called only by the queue, in the same repeatable-read transaction as the
+// marker consumption. A concurrent append stays visible after this commits.
+export async function refreshStudioMap(client: PoolClient, workspace_id: string, database: Database) {
+  await client.query("DELETE FROM public.signal_studio_maps WHERE workspace_id=$1",[workspace_id]);
+  if (!(await client.query(`SELECT 1 FROM signal_mass_labeling_selections s
+    JOIN public.signal_registry_facets f USING(workspace_id)
+    WHERE s.workspace_id=$1 AND f.built_revision=f.revision`,[workspace_id])).rowCount) return;
+  await client.query("SET LOCAL TIME ZONE 'UTC'; SET LOCAL jit=off; SET LOCAL enable_nestloop=off");
+  const timezone = (await client.query<{timezone:string}>(
+    "SELECT timezone FROM signal_workspaces WHERE id=$1",[workspace_id])).rows[0]!.timezone;
+  const args = {database,workspace_id,actor_user_id:NO_READER,timezone};
+  const ctx = await projectionContext(client,args);
+  if (!ctx.mass_labeling || !ctx.studio) return;
+  await client.query(`WITH ${studioRights}
+    INSERT INTO public.signal_studio_maps
+      (workspace_id,map_id,registry_revision,context_hash,rights_hash,expires_at,projection,interests)
+    SELECT $1,$2,f.revision,$3,${studioRightsHash},
+      (SELECT min(retention_until) FROM signal_provider_mention_observations WHERE workspace_id=$1 AND retention_until>now()),
+      $4::jsonb,$5::jsonb FROM public.signal_registry_facets f WHERE workspace_id=$1`,
+    [workspace_id,ctx.mass_labeling.id,studioContextHash(args,ctx),JSON.stringify(ctx.studio.projection),JSON.stringify(ctx.studio.interests)]);
+  const source = populationSql(true,false,false,true,false,undefined,true,"all",true,true,false,true);
+  const written = await withoutIndexScans(client, () => client.query(`${source}${monitoringRootsCtes},
+    by_root AS (SELECT root_id,array_agg(term_key) terms FROM memberships GROUP BY root_id),
+    consumers AS (${consumerRows(signalConsumerAnswerSqlV1(ctx,"eligible"))}),
+    metadata_rows AS (SELECT *,${monitoringMetadata} metadata FROM monitoring_data)
+    INSERT INTO public.signal_studio_roots
+      (workspace_id,root_id,published_at,metrics,evidence,resolution_state,conversation_segment,
+       attribute_country,category_focus,names_category,relevance,has_concept,terms,matched,answer,
+       lang,raw_platform,population_hash,platform,sentiment_score,text_valid,llm,thread_number,
+       thread_known,provider_observation,conversation_role,interactions,views,emotion,metadata)
+    SELECT $1,p.root_id,p.published_at,p.metrics,p.evidence,p.resolution_state,p.conversation_segment,
+      p.attribute_country,p.category_focus,p.names_category,p.relevance,p.has_concept,
+      COALESCE(t.terms,'{}'),c.matched,c.answer,trim(m.language::text),COALESCE(m.resolved_platform,m.platform),
+      hashtextextended(ROW(p.root_id,p.metrics,p.evidence,p.evidence AND COALESCE(d.text_valid,false),
+        m.text_clean_sha256,trim(m.language::text),extract(epoch FROM p.published_at),COALESCE(m.resolved_platform,m.platform))::text,0::bigint),
+      d.platform,d.sentiment_score,COALESCE(d.text_valid,false),d.llm,dense_rank() OVER(ORDER BY d.thread_key),
+      d.thread_known,d.provider_observation,d.conversation_role,d.interactions,d.views,e.emotion,d.metadata
+    FROM population p JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id
+    LEFT JOIN by_root t ON t.root_id=p.root_id
+    LEFT JOIN consumers c ON c.root_id=p.root_id
+    LEFT JOIN metadata_rows d ON d.root_id=p.root_id
+    LEFT JOIN monitoring_emotions e ON e.root_id=p.root_id
+    ORDER BY p.published_at,p.root_id`,
+    [...populationParams(args,ctx),ctx.mass_study_policy?.revision??0]));
+  if ((written.rowCount ?? 0) >= 10000) await client.query("ANALYZE (SKIP_LOCKED) public.signal_studio_roots");
+
+  // Warm the existing opening aggregate in this snapshot. The public reader
+  // still checks its full state key, effective rights and the caller's access.
+  const started = Date.now();
+  const opening: Context = {...ctx,studio:{...ctx.studio,context_hash:studioContextHash(args,ctx)},
+    filters:{...ctx.filters,conversation_segment:"conversation",category_focus:[...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1].sort()}};
+  const state = await monitoringState(client,args,opening);
+  if (state.position) await client.query(
+    "UPDATE public.signal_studio_maps SET position_status=$2 WHERE workspace_id=$1",
+    [workspace_id,JSON.stringify(state.position)]);
+  const payload = monitoringForReader(await monitoringWithin(client,args,opening),"");
+  await client.query(SIGNAL_MONITORING_AGGREGATE_WRITE_SQL_V1,[workspace_id,state.map_id,"conversation",
+    state.stance_kind,state.direction_rule,state.key,state.rights,
+    JSON.stringify({...payload,kept_state:{mention_decisions:state.decided}}),Date.now()-started]);
+}
+
+
 async function overview(client: PoolClient, args: Args, ctx: Context, monitoring = false): Promise<SignalWorkspaceOverviewV1> {
   const interestOnly = Boolean(ctx.imported && ctx.defined_interests?.length && !ctx.concept_membership);
   const params: unknown[] = populationParams(args, ctx);
@@ -985,8 +1142,16 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
   const consumer = signalConsumerAnswerSqlV1(ctx, "eligible");
   // The mass overview reuses each root's complete provenance path and paid result
   // instead of joining the same rights, facet and concept evidence again.
-  const summary = (await client.query<Aggregate>(`${populationSql(Boolean(ctx.imported),Boolean(ctx.defined_interests?.length),ctx.consolidated,ctx.concept_membership,ctx.facet_enabled,checkedProjectionSource(ctx),Boolean(ctx.mass_labeling),populationScope(ctx),true,Boolean(ctx.mass_labeling),false,monitoring,await currentImportFacts(client,args.workspace_id,ctx))}${monitoring ? nativeMonitoringCtesV1 : ""}
-    SELECT ${monitoring ? `${nativeMonitoringAggregateV1} monitoring,` : ""}count(*) FILTER(WHERE root.metrics AND root.evidence)::int evidence_visible_total,
+  const useFacts = !args.include_unselected && ctx.studio?.context_hash !== undefined &&
+    ctx.studio.context_hash === studioContextHash(args,ctx);
+  const population = useFacts ? studioPopulation(populationScope(ctx),monitoring)
+    : populationSql(Boolean(ctx.imported),Boolean(ctx.defined_interests?.length),ctx.consolidated,ctx.concept_membership,ctx.facet_enabled,checkedProjectionSource(ctx),Boolean(ctx.mass_labeling),populationScope(ctx),true,Boolean(ctx.mass_labeling),false,monitoring,await currentImportFacts(client,args.workspace_id,ctx)) + (monitoring ? nativeMonitoringCtesV1 : "");
+  // Keep the bounded period's narrow thread and metadata sorts in memory.
+  // This is local to the read transaction and never changes the pool default.
+  if (useFacts && monitoring) await client.query("SET LOCAL work_mem='16MB'");
+  const aggregate = useFacts ? studioMonitoringAggregate : nativeMonitoringAggregateV1;
+  const summary = (await client.query<Aggregate>(`${population}
+    SELECT ${monitoring ? `${aggregate} monitoring,` : ""}count(*) FILTER(WHERE root.metrics AND root.evidence)::int evidence_visible_total,
       count(*) FILTER(WHERE root.metrics)::int denominator,count(*) FILTER(WHERE root.metrics${ctx.mass_labeling ? " AND root.resolution_state<>'error'" : ""})::int processed,
       count(*) FILTER(WHERE root.metrics AND root.visible)::int assigned_unique,
       count(*) FILTER(WHERE root.metrics AND root.resolution_state='abstained')::int abstained,
@@ -999,14 +1164,7 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
       'advertising',count(*) FILTER(WHERE conversation_segment='advertising'),
       'hashtags',count(*) FILTER(WHERE conversation_segment='hashtags')) FROM period_all_roots WHERE metrics) population_segments,
       (WITH consumer_base AS MATERIALIZED (
-       SELECT eligible.root_id,COALESCE(lexical.matched,false) matched,
-         ${consumer.answer} answer
-       FROM period_roots eligible
-       LEFT JOIN signal_mass_labeling_category_matches lexical ON lexical.workspace_id=$1::uuid AND lexical.policy_revision=$7::int AND lexical.root_id=eligible.root_id
-       JOIN signal_mass_labeling_results prior ON prior.map_id=$2::uuid AND prior.root_id=eligible.root_id
-       LEFT JOIN signal_mass_labeling_r13_results review ON review.workspace_id=$1::uuid AND review.map_id=$2::uuid AND review.root_id=eligible.root_id${consumer.joins}
-       WHERE eligible.metrics AND eligible.conversation_segment='conversation'
-        AND prior.probabilities#>>'{voice,choice}'='individual' AND (prior.probabilities#>>'{promotion,noul}')::double precision<=0.7
+       ${useFacts ? "SELECT root_id,matched,answer FROM period_roots WHERE matched IS NOT NULL" : consumerRows(consumer)}
       ) SELECT jsonb_build_object('eligible',count(*),
         'category_matched',count(*) FILTER(WHERE matched),'category_excluded',count(*) FILTER(WHERE NOT matched),
         'processed',count(*) FILTER(WHERE matched AND answer IS NOT NULL),
@@ -1243,7 +1401,10 @@ async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
     `SELECT state.sources_digest,${SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1}::text changed_at FROM signal_mass_labeling_attribute_states state WHERE state.map_id=$1::uuid`,
     [map.id])).rows[0] ?? null;
   const asked = ctx.mass_position ? [ctx.mass_position.support, ctx.mass_position.opposition].filter(id => id > 0) : [];
-  const position_answers = asked.length ? (await client.query<{ answers: number; last: string | null }>(
+  const saved = ctx.studio?.position_status;
+  const position_answers = saved && JSON.stringify(saved.asked) === JSON.stringify(asked)
+    ? {answers:saved.answers,last:saved.last}
+    : asked.length ? (await client.query<{ answers: number; last: string | null }>(
     "SELECT count(*)::int answers,max(created_at)::text last FROM signal_listening_answers WHERE workspace_id=$1::uuid AND question_id=ANY($2::bigint[])", [args.workspace_id, asked])).rows[0]! : null;
   const decided = (await client.query<{ events: number; last: string | null }>(SIGNAL_MONITORING_MENTION_DECISIONS_SQL_V1, [args.workspace_id])).rows[0]!;
   const key = hash({ contract_version: SIGNAL_MONITORING_STORED_CONTRACT_V1, workspace: args.workspace_id, map: [map.id, map.map_digest, map.input_revision],
@@ -1254,7 +1415,7 @@ async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
     attributes, position_answers,
     // What `undetermined` means in the default view: a row kept under another rule is not this one.
     focus_rule: SIGNAL_MENTION_FOCUS_RULE_V1, ...(decided.events ? { mention_decisions: decided } : {}) });
-  return { map_id: map.id, key, rights, decided, ...rule };
+  return { map_id: map.id, key, rights, decided, position: position_answers && {asked,...position_answers}, ...rule };
 }
 /** What a kept view says of itself beside the page: the decisions of people about single mentions it was computed
  * with. It is kept with the view and never leaves the server. */
@@ -1298,6 +1459,9 @@ async function keptMonitoring(client: PoolClient, args: Args, ctx: Context): Pro
     WHERE map_id=$1::uuid AND conversation_segment=$2 AND workspace_id=$3::uuid AND stance_kind=$4 AND direction_rule=$5 AND rights_digest=$6`,
     [state.map_id, ctx.filters.conversation_segment ?? "all", args.workspace_id, state.stance_kind, state.direction_rule, state.rights])).rows[0];
   if (!row) return null;
+  // Even a recent row from a different civil clock has different day
+  // boundaries. Do not rebind its series to the requested scope digest.
+  if (row.payload.filters.timezone !== ctx.filters.timezone) return null;
   const kept = monitoringForReader(row.payload, massScopeDigest(args, ctx, state.rights));
   if (row.state_key === state.key) return kept;
   // A view kept before this was said of it was computed with whatever decisions there were; it is served only when
@@ -1325,7 +1489,7 @@ export async function refreshSignalWorkspaceMonitoringAggregateV1(args: { databa
   const reader: Args = { database: args.database, workspace_id: args.workspace_id, actor_user_id: NO_READER, timezone: args.timezone,
     conversation_segment: args.conversation_segment, category_focus: [...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1] };
   const computed = await transaction(args.database, async client => {
-    const ctx = await context(client, reader, "none_the_server_itself");
+    const ctx = await projectionContext(client,reader);
     if (!ctx.native || !ctx.mass_labeling || !monitoringDefaultView(reader, ctx)) return null;
     const state = await monitoringState(client, reader, ctx);
     const kept = (await client.query<{ state_key: string; rights_digest: string; stance_kind: string; direction_rule: string }>(
@@ -1808,7 +1972,7 @@ function mentionsRequest(args: SignalWorkspaceMentionsArgsV1) {
  * Text rights are checked before searching or returning canonical content.
  * Only root metadata is materialized; complete document bodies stay in Postgres. */
 const mentionRootsSql = (imported = false, facetEnabled = false, segment: SignalConversationSegmentV1 = "all",
-  massLabeling = false, importFacts = false) => `${populationSql(imported,false,false,false,facetEnabled,undefined,massLabeling,segment,false,false,true,false,importFacts)}, mention_roots AS MATERIALIZED (
+  massLabeling = false, importFacts = false) => `${massLabeling && importFacts ? studioMentions(segment) : populationSql(imported,false,false,false,facetEnabled,undefined,massLabeling,segment,false,false,true,false,importFacts)}, mention_roots AS MATERIALIZED (
   ${importFacts ? "SELECT * FROM period_roots" : `  SELECT checked.*,hashtextextended(ROW(checked.root_id,checked.metrics,checked.evidence,
     checked.text_valid,checked.text_digest,checked.lang,extract(epoch FROM checked.published_at),checked.platform)::text,0::bigint) population_hash
   FROM (
@@ -1828,8 +1992,6 @@ const mentionRootsSql = (imported = false, facetEnabled = false, segment: Signal
 
 export async function rebuildPlainImportFacts(client: Pick<PoolClient, "query">, workspace: string) {
   await client.query("DELETE FROM public.signal_import_root_facts WHERE workspace_id=$1", [workspace]);
-  const active = await client.query(`SELECT 1 FROM signal_mass_labeling_maps WHERE workspace_id=$1 LIMIT 1`, [workspace]);
-  if (active.rows.length) return null;
   await client.query(`${mentionRootsSql(true)}
     INSERT INTO public.signal_import_root_facts
       (workspace_id,root_id,published_at,lang,platform,metrics,evidence,text_valid,population_hash)
@@ -1941,7 +2103,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
     }
     if (args.topic && !topicSql) return fail("workspace_mentions_topic_unavailable", 404);
     const population = mentionsPopulationForCut({ imported: Boolean(ctx.imported), facet_enabled: facetEnabled, search: Boolean(request.filters.search_query),
-      segment: request.filters.conversation_segment, mass_labeling: Boolean(ctx.mass_labeling) }, attributeMapId, request.filters, topicSql, !attributeMapId && await currentImportFacts(client,args.workspace_id,ctx));
+      segment: request.filters.conversation_segment, mass_labeling: Boolean(ctx.mass_labeling) }, attributeMapId, request.filters, topicSql, Boolean(ctx.studio) || await currentImportFacts(client,args.workspace_id,ctx));
     const keptRow = attributeMapId ? `LEFT JOIN signal_mass_labeling_root_attributes kept_row ON kept_row.map_id='${attributeMapId.toLowerCase()}'::uuid AND kept_row.root_id=root.root_id` : "";
     const result = await client.query<MentionsSummary & { item: SignalWorkspaceMentionV1 | null; focus_only: boolean | null }>(`${population},
       summary AS MATERIALIZED (

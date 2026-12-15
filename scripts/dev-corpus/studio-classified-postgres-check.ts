@@ -1,0 +1,236 @@
+import { studioHtml } from "./studio-classified-html";
+import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, loadAdminWorkspaceCorpusSummariesV1 } from "../../infrastructure/db/admin-workspace-corpus-summary";
+import { readSignalListeningQuestionMetricsV1 } from "../../infrastructure/db/signal-listening-configuration";
+type Sample = {sql:string;args:unknown[];ms:number;label:string};
+function identify(sql:string){
+  if (sql.includes("FROM public.signal_studio_roots") || sql.includes("FROM public.signal_import_root_facts"))
+    return sql.includes("filtered_mentions AS")?"1-list":sql.includes("monitoring_data AS")?"1-monitoring":"1-overview";
+  if (/^WITH source_generation AS MATERIALIZED/i.test(sql)) return sql.includes("filtered_mentions AS")?"1-list":sql.includes("monitoring_window")||sql.includes("monitoring_")?"1-monitoring":"1-overview";
+  if (/^WITH header AS MATERIALIZED/i.test(sql))return "2-page";
+  if (/^SELECT brand.id::text AS brand_id/i.test(sql)) return "2-header";
+  if (/^WITH workspaces AS MATERIALIZED/i.test(sql)) return "3-receipt";
+  if (/^WITH current AS MATERIALIZED/i.test(sql)) return "4-question";
+  if (/^SELECT interest_key,definition_digest,count/i.test(sql)) return "5-interests";
+  return sql.match(/\bFROM\s+(?:public\.)?(\w+)/i)?.[1]??sql.split(" ")[0]!;
+}
+
+// Reproduce 0319's marginal cost without disabling any installed trigger.
+// Two scratch copies keep identical column types and indexes. The classifier
+// writes results, not source rows, so also measure the sensitive ingestion path.
+async function writeCost(pool:any, workspace:string) {
+  const sql=pool.query.bind(pool);
+  await sql("CREATE SCHEMA studio_probe; REVOKE ALL ON SCHEMA studio_probe FROM PUBLIC");
+  const workers=await Promise.all(Array.from({length:8},()=>pool.connect()));
+  try{
+    for (const [table,fields,values] of [
+      ["signal_mass_labeling_results","workspace_id,map_id,root_id,run_id,call_id,status,probabilities",
+        "$1::uuid,$2::uuid,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'labeled','{}'::jsonb"],
+      ["signal_mention_import_memberships","workspace_id,mention_id,import_batch_id,data_source_id",
+        "$1::uuid,gen_random_uuid(),$2::uuid,gen_random_uuid()"],
+    ] as const){
+      const installed=(await sql(`SELECT tgname FROM pg_trigger WHERE tgrelid=$1::regclass
+        AND tgname='registry_facets_insert' AND tgenabled='O'`,[table])).rowCount===1;
+      const map=(await sql("SELECT id FROM signal_mass_labeling_maps WHERE workspace_id=$1",[workspace])).rows[0].id;
+      for(const phase of ["before","after","0320"]){
+        const copy="studio_probe."+table+"_"+phase;
+        await sql("CREATE UNLOGGED TABLE "+copy+" (LIKE public."+table+" INCLUDING DEFAULTS INCLUDING INDEXES)");
+        if(phase!=="before"&&installed)await sql("CREATE TRIGGER registry_facets_insert AFTER INSERT ON "+copy+
+          " REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.dirty_registry_facets_v1()");
+        if(phase==="0320"&&!installed)await sql("CREATE TRIGGER studio_projection_insert AFTER INSERT ON "+copy+
+          " REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.dirty_studio_projection_v1()");
+        for(const hold of [0,0,20]){
+          await Promise.all(workers.map(c=>c.query("BEGIN")));
+          const start=performance.now();
+          const times=await Promise.all(workers.map(async c=>{
+            await c.query("INSERT INTO "+copy+"("+fields+") SELECT "+values+" FROM generate_series(1,128)",[workspace,map]);
+            const inserted=Math.round(performance.now()-start);
+            if(hold)await c.query("SELECT pg_sleep(0.020)");
+            await c.query("COMMIT");
+            return inserted;
+          }));
+          console.log("SCALE_WRITE",table,phase,JSON.stringify({hold,elapsed:Math.round(performance.now()-start),times:times.sort((a,b)=>a-b)}));
+        }
+      }
+    }
+  }finally{workers.forEach(c=>c.release(true))}
+}
+
+async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
+  delete globalThis.noisiaStudioPgPool;
+  const {pool}=await import("../../apps/studio/src/lib/db");
+  const render=await studioHtml();
+  const actor={id:f.actor,organizationId:f.organization,userType:"noisia_internal",primaryRole:"noisia_admin",status:"active",fullName:"Synthetic"};
+  const slug="brand-"+f.brand.slice(0,8);
+  const captured=new Map<string,Sample>();
+  const failures:unknown[]=[];
+  let recording: Sample[]|null=null;
+  pool.on("connect",client=>{
+    const run=client.query;
+    client.query=function(...args: any[]){
+      if(!recording) return Reflect.apply(run,client,args);
+      const sql=(typeof args[0]==="string"?args[0]:args[0].text).trim();
+      const rec={sql,args:Array.isArray(args[1])?args[1]:args[0]?.values??[],label:identify(sql.replace(/\s+/g," ")),ms:0};
+      recording.push(rec);
+      const start=performance.now();
+      const finish=()=>{rec.ms=performance.now()-start;};
+      const cb=args.at(-1);
+      if(typeof cb==="function")args[args.length-1]=(...v:any[])=>{finish();return cb(...v)};
+      const result=Reflect.apply(run,client,args);
+      return typeof cb==="function"?result:result.finally(finish);
+    } as typeof run;
+  });
+  async function blocks(){
+    const connections=await Promise.all(Array.from({length:pool.totalCount},()=>pool.connect()));
+    try{await Promise.all(connections.map(c=>c.query("SELECT pg_stat_force_next_flush()")))}
+    finally{connections.forEach(c=>c.release())}
+    return Number((await db.query("SELECT blks_read FROM pg_stat_database WHERE datname=current_database()")).rows[0].blks_read);
+  }
+  async function measure(screen:string,phase:string,job:()=>Promise<unknown>){
+    const initial=await blocks();
+    const samples:Sample[]=recording=[];
+    const start=performance.now();
+    const result=await job().catch(error=>{failures.push(error);console.error("SCALE_FAILURE",screen,phase,error.message);return null});
+    const ms=Math.round(performance.now()-start);
+    recording=null;
+    const read=await blocks()-initial;
+    const slow=samples.sort((a,b)=>b.ms-a.ms);
+    if(screen==="monitoring"&&["first","warm"].includes(phase) && slow.some(x=>x.label==="1-monitoring"))
+      failures.push(new Error("missing_opening_projection"));
+    for(const entry of slow) if(/^[1-5]-/.test(entry.label)&&!captured.has(entry.label)) captured.set(entry.label,entry);
+    if (screen!=="question" && samples.some(s=>s.sql.includes("FROM signal_mass_labeling_topic_probabilities") ||
+        s.sql.includes("FROM signal_mass_labeling_study_interest_results") || s.sql.includes("mass_memberships AS MATERIALIZED")))
+      failures.push(new Error("studio_live_classification_"+screen+"_"+phase));
+    console.log("SCALE_READ",screen,phase,JSON.stringify({ms,queries:samples.length,read,
+      max:Math.round(slow[0]?.ms??0),over1s:slow.filter(x=>x.ms>=1000).length,
+      top:slow.slice(0,5).map(x=>x.label+"="+Math.round(x.ms)),bytes:typeof result==="string"?result.length:undefined}));
+    if(typeof result==="string")assert.ok(result.length>300,"empty HTML");
+    return result;
+  }
+  const access={database:pool,workspace_id:f.workspace,actor_user_id:f.actor,timezone:"UTC",imported_fallback:true,team:true};
+  const {loadNativeSignalTopicsPageV1}=await import("../../apps/studio/src/lib/data-os/signal-workspace-topics-native");
+  const {loadNativeSignalMentionsV1}=await import("../../apps/studio/src/lib/data-os/signal-workspace-mentions-native");
+  try{
+    const {refreshQueuedTopicFacts,seedTopicRefresh}=await import("../../infrastructure/db/signal-topic-refresh");
+    const elapsed=performance.now();
+    await seedTopicRefresh(pool);
+    // 0317, 0319, operational coverage and classified facts commit independently.
+    for(let step=0;step<4;step++)await refreshQueuedTopicFacts(pool,f.workspace);
+    const stats=(await pool.query(`SELECT
+      (SELECT count(*)::int FROM public.signal_studio_roots WHERE workspace_id=$1) classified,
+      (SELECT governed IS NOT NULL FROM signal_registry_facets WHERE workspace_id=$1) governed,
+      count(*)::int facts, count(*) FILTER(WHERE cardinality(topic_keys)>0)::int assigned,
+      (SELECT revision=built_revision FROM signal_registry_facets WHERE workspace_id=$1) registry
+      FROM signal_topic_facts WHERE workspace_id=$1`,[f.workspace])).rows[0];
+    console.log("SCALE_REFRESH",Math.round(performance.now()-elapsed),stats);
+    assert.ok(stats.governed && stats.classified===stats.facts && stats.facts>0&&stats.assigned>0&&stats.registry);
+    for(const screen of ["overview","deliverables","monitoring","mentions"]){
+      for(const phase of ["first","warm"])await measure(screen,phase,()=>render(screen,actor,slug));
+      if(screen!=="overview"){
+        const params=new URLSearchParams("date_from=2026-10-01&date_to=2026-10-31&conversation_segment=conversation");
+        const result=await measure(screen,"filter",()=>screen==="mentions"?loadNativeSignalMentionsV1(access,params):loadNativeSignalTopicsPageV1(access,params,screen==="monitoring"?{surface:"monitoring"}:{defer_mass_inspection:true}));
+        assert.ok(result);
+      }
+    }
+    const {getAdminBrandRegistryHeader}=await import("../../apps/studio/src/lib/data/admin-workspace");
+    const header=()=>getAdminBrandRegistryHeader(actor as Parameters<typeof getAdminBrandRegistryHeader>[0],f.brand);
+    const receipt=async()=> (await loadAdminWorkspaceCorpusSummariesV1({
+      queryable:pool,workspace_ids:[f.workspace],actor_user_id:f.actor
+    })).get(f.workspace);
+    const timezone=(await pool.query("SELECT timezone FROM signal_workspaces WHERE id=$1",[f.workspace])).rows[0].timezone;
+    assert.notEqual(timezone,access.timezone);
+    async function snapshot(){
+      const params=new URLSearchParams("date_from=2026-10-01&date_to=2026-10-31&conversation_segment=conversation");
+      return JSON.parse(JSON.stringify({
+        header:await header(),receipt:await receipt(),
+        alternateClock:await loadNativeSignalTopicsPageV1(access,new URLSearchParams("conversation_segment=conversation"),{surface:"monitoring"}),
+        opening:await loadNativeSignalTopicsPageV1({...access,timezone},new URLSearchParams("conversation_segment=conversation"),{surface:"monitoring"}),
+        overview:await loadNativeSignalTopicsPageV1(access,new URLSearchParams(),{defer_mass_inspection:true}),
+        monitoring:await loadNativeSignalTopicsPageV1(access,params,{surface:"monitoring"}),
+        mentions:await loadNativeSignalMentionsV1(access,params),
+        global:await loadNativeSignalMentionsV1(access,new URLSearchParams())
+      },(key,value)=>key==="observed_at"?undefined:value));
+    }
+    const projected=await snapshot();
+    assert.equal(projected.opening.overview.filters.timezone,timezone);
+    assert.equal(projected.alternateClock.overview.filters.timezone,access.timezone);
+    assert.ok(projected.header && projected.receipt && projected.opening?.overview?.monitoring && projected.overview?.overview && projected.monitoring?.overview?.monitoring && projected.mentions && projected.global);
+    const guard=await pool.connect();
+    try {
+      await guard.query("BEGIN");
+      await guard.query("UPDATE signal_mass_labeling_root_attributes SET country=country WHERE workspace_id=$1 AND root_id=(SELECT root_id FROM signal_mass_labeling_root_attributes WHERE workspace_id=$1 LIMIT 1)",[f.workspace]);
+      assert.ok((await guard.query("SELECT 1 FROM public.signal_studio_pending WHERE workspace_id=$1 AND NOT coverage",[f.workspace])).rowCount);
+    } finally {await guard.query("ROLLBACK");guard.release()}
+    const {refreshSignalWorkspaceMonitoringAggregateV1}=await import("../../infrastructure/db/signal-workspace-topics-serving");
+    await refreshSignalWorkspaceMonitoringAggregateV1({...access,timezone,conversation_segment:"conversation"});
+    await measure("monitoring","kept",()=>render("monitoring",actor,slug));
+    await measure("brand","separate",header);
+    await measure("receipt","separate",receipt);
+    const metrics:any=await measure("question","separate",()=>readSignalListeningQuestionMetricsV1({...access,question_key:"use"}));
+    assert.ok(metrics.answered>0);
+    captured.set("3-receipt",{sql:ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL,args:[[f.workspace]],ms:0,label:"3-receipt"});
+    for(const [label,{sql,args}] of captured){
+      const client=await pool.connect();
+      try{
+        await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL jit=off");
+        if(label.startsWith("1-")||label.startsWith("5-"))await client.query("SET LOCAL enable_nestloop=off");
+        if(label.startsWith("1-")&&label!=="1-list")await client.query("SET LOCAL enable_indexscan=off");
+        const plan=(await client.query("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "+sql,args)).rows[0]["QUERY PLAN"][0];
+        const scans:any[]=[];
+        function visit(node:any){
+          if(node["Relation Name"])scans.push([node["Relation Name"],node["Node Type"],node["Actual Rows"],node["Actual Loops"],node["Shared Read Blocks"],node["Shared Hit Blocks"]]);
+          node.Plans?.forEach(visit);
+        }
+        visit(plan.Plan);
+        console.log("SCALE_PLAN",label,JSON.stringify({ms:plan["Execution Time"],read:plan.Plan["Shared Read Blocks"],hit:plan.Plan["Shared Hit Blocks"],temp:plan.Plan["Temp Read Blocks"],scans:scans.sort((a,b)=>b[4]-a[4]||b[5]-a[5]).slice(0,10)}));
+      }finally{await client.query("ROLLBACK");client.release()}
+    }
+    // A real same-workspace import invalidation forces both paths back
+    // to the canonical readers. Compare the complete response, including
+    // metadata digests and cursors, without dumping any evidence into logs.
+    await pool.query("UPDATE public.signal_registry_facets SET revision=revision+1 WHERE workspace_id=$1",[f.workspace]);
+    await pool.query("DELETE FROM signal_workspace_monitoring_aggregates WHERE workspace_id=$1",[f.workspace]);
+    const live=await snapshot();
+    function compare(a:any,b:any,path:string){
+      if(Object.is(a,b))return;
+      if(!a||!b||typeof a!=="object"||typeof b!=="object")throw new Error("projection_mismatch "+path);
+      for(const key of new Set([...Object.keys(a),...Object.keys(b)]))compare(a[key],b[key],path+"."+key);
+    }
+    compare(projected,live,"reader");
+    console.log("SCALE_PARITY",Object.keys(live));
+    await writeCost(pool,f.workspace);
+    if(failures.length)throw failures[0];
+  }finally{await pool.end()}
+}
+import {execFileSync} from "node:child_process";
+import {resolve} from "node:path";
+import { populate } from "./studio-classified-fixture";
+import assert from "node:assert/strict";
+async function main(){
+  assert.equal(process.env.GITHUB_ACTIONS,"true");
+  assert.equal(process.env.NOISIA_MFP_PG_CI,"true");
+  const {openDatabase}=await import("./guard.mjs");
+  const db=await openDatabase();
+  const client = await db.connect();
+  try {
+    // The nightly branch is the opt-in for the full generator. Other pull
+    // requests exercise the same schema and page contracts at 1/500 size.
+    const full=process.env.GITHUB_HEAD_REF?.startsWith("codex/velocidad-escala-");
+    console.log("SCALE_MODE",full?"full":"sample");
+    const fixture=await populate(client,full?1:0.002);
+    await client.query("ANALYZE");
+    for(const name of ["mentions","signal_listening_answers","signal_mass_labeling_topic_probabilities",
+      "signal_mass_labeling_study_interest_results","signal_study_lexicon_matches","signal_mention_import_memberships",
+      "signal_provider_mention_observations","signal_mention_attributions","signal_corpus_preparation_items",
+      "signal_population_memberships","signal_semantic_review_projection_items","signal_workspace_chunk_embeddings",
+      "signal_corpus_text_assets","signal_mass_labeling_items","signal_mass_labeling_results","signal_labeling_calls"]){
+      const stat=(await client.query("SELECT reltuples::bigint n,pg_total_relation_size(oid) bytes FROM pg_class WHERE oid=$1::regclass",[name])).rows[0];
+      console.log("SCALE_VOLUME",name,stat.n,stat.bytes);
+    }
+    await benchmark(db,fixture);
+  } finally {client.release(true);await db.end();}
+}
+if (!process.argv.includes("--classified")) {
+  assert.equal(process.env.GITHUB_ACTIONS,"true");
+  assert.equal(process.env.NOISIA_MFP_PG_CI,"true");
+  execFileSync(process.execPath,["--import","tsx",resolve(process.argv[1]!),"--classified"],{stdio:"inherit",env:{...process.env,NOISIA_STUDIO_DB_POOL_MAX:"10",TSX_TSCONFIG_PATH:resolve("apps/studio/tsconfig.json")}});
+} else main().catch(error=>{console.error("SCALE_ERROR",error.message,error.constraint,error.stack?.split("\n").slice(-5));process.exitCode=1});

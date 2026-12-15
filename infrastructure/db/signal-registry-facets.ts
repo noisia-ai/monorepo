@@ -131,10 +131,13 @@ export async function refreshRegistryFacets(db: Reader, workspaceId: string) {
       AND n_mod_since_analyze >= 10000 AND n_mod_since_analyze >= n_live_tup / 10`);
   if (stale.rows.length) await db.query("ANALYZE (SKIP_LOCKED) public.signal_mention_attributions");
   const saved = await db.query(
-    `UPDATE public.signal_registry_facets SET facets=$3::jsonb,receipt=$4::jsonb,rights_digest=$5,built_revision=revision
+    `UPDATE public.signal_registry_facets SET governed=NULL,facets=$3::jsonb,receipt=$4::jsonb,rights_digest=$5,built_revision=revision
     WHERE workspace_id=$1 AND revision=$2 AND built_revision<revision`,
     [workspaceId, pending.rows[0]!.revision, JSON.stringify(values), JSON.stringify(receipt.rows[0]), digest],
   );
+  if (saved.rowCount === 1) {
+    await db.query("INSERT INTO public.signal_studio_pending(workspace_id,coverage) VALUES ($1,true),($1,false)",[workspaceId]);
+  }
   return saved.rowCount === 1;
 }
 

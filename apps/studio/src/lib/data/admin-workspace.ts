@@ -4,7 +4,7 @@ import { knownReportState, registryStates, releaseStates, runStates,
 import { ADMIN_SOURCE_CAPTURE_SCOPES_SQL, mapAdminSourceCaptureScopes, type AdminSourceImportCaptureScopes, type AdminSourceCaptureScopeRow } from "./admin-source-capture-scopes";
 import { adminDashboardCorpusTotals, adminDashboardReceiptPriority } from "./admin-dashboard-presentation";
 import { pool } from "@/lib/db";
-import { withStudioReport, ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, decodeAdminCorpusRows, loadAdminWorkspaceCorpusSummariesV1, type AdminWorkspaceCorpusSummaryV1 } from "@noisia/db";
+import { withStudioReport, ADMIN_GOVERNED_COVERAGE_SQL, ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, decodeAdminCorpusRows, loadAdminWorkspaceCorpusSummariesV1, type AdminWorkspaceCorpusSummaryV1 } from "@noisia/db";
 
 type AdminUser = {
   id: string;
@@ -672,21 +672,19 @@ function adminBrandWorkspacesSql(options: { restrictIds?: boolean; omitLegacyCov
     ON population.id = pointer.population_id
    AND population.workspace_id = workspace.id
    AND population.status = 'active'
+  LEFT JOIN public.signal_registry_facets ready ON ready.workspace_id=workspace.id
+    AND ready.revision=ready.built_revision AND ready.governed->>'timezone'=workspace.timezone
+    AND ready.governed->>'population'=population.id::text
+    AND NOT EXISTS (SELECT 1 FROM public.signal_studio_pending d WHERE d.workspace_id=workspace.id AND d.coverage)
+    ${options.omitLegacyCoverage ? "AND FALSE" : ""}
   LEFT JOIN LATERAL (
-    SELECT
-      count(DISTINCT membership.mention_id)::integer AS governed_mentions,
-      min((mention.published_at AT TIME ZONE workspace.timezone)::date) AS coverage_from,
-      max((mention.published_at AT TIME ZONE workspace.timezone)::date) AS coverage_through
-    FROM signal_population_memberships membership
-    JOIN mentions mention
-      ON mention.id = membership.mention_id
-     AND mention.canonical_mention_id = mention.id
-     AND mention.workspace_id = workspace.id
-    WHERE membership.population_id = population.id
-      AND membership.workspace_id = workspace.id
-      AND membership.membership_status = 'included'
-      AND membership.removed_at IS NULL
-      ${options.omitLegacyCoverage ? "AND FALSE" : ""}
+    SELECT (ready.governed->>'governed_mentions')::int AS governed_mentions,
+      (ready.governed->>'coverage_from')::date AS coverage_from,
+      (ready.governed->>'coverage_through')::date AS coverage_through
+    WHERE ready.workspace_id IS NOT NULL
+    UNION ALL
+    SELECT * FROM (${ADMIN_GOVERNED_COVERAGE_SQL} ${options.omitLegacyCoverage ? "AND FALSE" : ""}) live
+    WHERE ready.workspace_id IS NULL
   ) coverage ON true
   LEFT JOIN LATERAL (
     SELECT
