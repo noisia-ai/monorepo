@@ -31,12 +31,12 @@ export async function studioHtml() {
       import {PathnameContext,SearchParamsContext} from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
       import messages from './messages/en-US.json';
       import overview from './src/app/(app-brand)/brands/[slug]/page';
-      import monitoring from './src/app/(app-workspace)/brands/[slug]/knowledge/page';
-      import mentions from './src/app/(app-workspace)/brands/[slug]/knowledge/mentions/page';
-      import deliverables from './src/app/(app-workspace)/brands/[slug]/deliverables/page';
+      import monitoring from './src/app/(app-workspace)/brands/[slug]/listening/page';
+      import mentions from './src/app/(app-workspace)/brands/[slug]/listening/mentions/page';
+      import deliverables from './src/app/(app-workspace)/brands/[slug]/studies/page';
       export async function render(name,actor,slug,query={}){
         globalThis.scaleActor=actor;
-        const path='/brands/'+slug+({overview:'',monitoring:'/knowledge',mentions:'/knowledge/mentions',deliverables:'/deliverables'})[name];
+        const path='/brands/'+slug+({overview:'',monitoring:'/listening',mentions:'/listening/mentions',deliverables:'/studies'})[name];
         const page=await ({overview,monitoring,mentions,deliverables})[name]({params:Promise.resolve({slug}),searchParams:Promise.resolve(query)});
         return new Promise((done,fail)=>{
           let html='';
