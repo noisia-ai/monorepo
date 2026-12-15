@@ -4,7 +4,8 @@ import { readSignalListeningQuestionMetricsV1 } from "../../infrastructure/db/si
 type Sample = {sql:string;args:unknown[];ms:number;label:string};
 function identify(sql:string){
   if (/^WITH source_generation AS MATERIALIZED/i.test(sql)) return sql.includes("filtered_mentions AS")?"1-list":sql.includes("monitoring_window")||sql.includes("monitoring_")?"1-monitoring":"1-overview";
-  if (/^WITH header AS MATERIALIZED|^SELECT brand.id::text AS brand_id/i.test(sql)) return "2-header";
+  if (/^WITH header AS MATERIALIZED/i.test(sql))return "2-page";
+  if (/^SELECT brand.id::text AS brand_id/i.test(sql)) return "2-header";
   if (/^WITH workspaces AS MATERIALIZED/i.test(sql)) return "3-receipt";
   if (/^WITH current AS MATERIALIZED/i.test(sql)) return "4-question";
   if (/^SELECT interest_key,definition_digest,count/i.test(sql)) return "5-interests";
@@ -99,14 +100,30 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
   const {loadNativeSignalTopicsPageV1}=await import("../../apps/studio/src/lib/data-os/signal-workspace-topics-native");
   const {loadNativeSignalMentionsV1}=await import("../../apps/studio/src/lib/data-os/signal-workspace-mentions-native");
   try{
+    const {refreshQueuedTopicFacts,seedTopicRefresh}=await import("../../infrastructure/db/signal-topic-refresh");
+    const elapsed=performance.now();
+    await seedTopicRefresh(pool);
+    await refreshQueuedTopicFacts(pool,f.workspace);
+    await refreshQueuedTopicFacts(pool,f.workspace);
+    const stats=(await pool.query(`SELECT count(*)::int facts, count(*) FILTER(WHERE cardinality(topic_keys)>0)::int assigned,
+      (SELECT revision=built_revision FROM signal_registry_facets WHERE workspace_id=$1) registry
+      FROM signal_topic_facts WHERE workspace_id=$1`,[f.workspace])).rows[0];
+    console.log("SCALE_REFRESH",Math.round(performance.now()-elapsed),stats);
+    assert.ok(stats.facts>0&&stats.assigned>0&&stats.registry);
     for(const screen of ["overview","deliverables","monitoring","mentions"]){
       for(const phase of ["first","warm"])await measure(screen,phase,()=>render(screen,actor,slug));
-      if(screen==="monitoring"||screen==="mentions"){
+      if(screen!=="overview"){
         const params=new URLSearchParams("date_from=2026-10-01&date_to=2026-10-31&conversation_segment=conversation");
-        const result=await measure(screen,"filter",()=>screen==="monitoring"?loadNativeSignalTopicsPageV1(access,params,{surface:"monitoring"}):loadNativeSignalMentionsV1(access,params));
+        const result=await measure(screen,"filter",()=>screen==="mentions"?loadNativeSignalMentionsV1(access,params):loadNativeSignalTopicsPageV1(access,params,screen==="monitoring"?{surface:"monitoring"}:{defer_mass_inspection:true}));
         assert.ok(result);
       }
     }
+    const {refreshSignalWorkspaceMonitoringAggregateV1}=await import("../../infrastructure/db/signal-workspace-topics-serving");
+    const timezone=(await pool.query("SELECT timezone FROM signal_workspaces WHERE id=$1",[f.workspace])).rows[0].timezone;
+    await refreshSignalWorkspaceMonitoringAggregateV1({...access,timezone,conversation_segment:"conversation"});
+    await measure("monitoring","kept",()=>render("monitoring",actor,slug));
+    const {getAdminBrandRegistryHeader}=await import("../../apps/studio/src/lib/data/admin-workspace");
+    await measure("brand","separate",()=>getAdminBrandRegistryHeader(actor as Parameters<typeof getAdminBrandRegistryHeader>[0],f.brand));
     const metrics:any=await measure("question","separate",()=>readSignalListeningQuestionMetricsV1({...access,question_key:"use"}));
     assert.ok(metrics.answered>0);
     captured.set("3-receipt",{sql:ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL,args:[[f.workspace]],ms:0,label:"3-receipt"});
@@ -114,7 +131,7 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       const client=await pool.connect();
       try{
         await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL jit=off");
-        if(label.startsWith("1-"))await client.query("SET LOCAL enable_nestloop=off");
+        if(label.startsWith("1-")||label.startsWith("5-"))await client.query("SET LOCAL enable_nestloop=off");
         if(label.startsWith("1-")&&label!=="1-list")await client.query("SET LOCAL enable_indexscan=off");
         const plan=(await client.query("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "+sql,args)).rows[0]["QUERY PLAN"][0];
         const scans:any[]=[];
@@ -140,8 +157,20 @@ async function main(){
   const db=await openDatabase();
   const client = await db.connect();
   try {
-    const fixture=await populate(client,0.002);
+    // The nightly branch is the opt-in for the full generator. Other pull
+    // requests exercise the same schema and page contracts at 1/500 size.
+    const full=process.env.GITHUB_HEAD_REF?.startsWith("codex/velocidad-escala-");
+    console.log("SCALE_MODE",full?"full":"sample");
+    const fixture=await populate(client,full?1:0.002);
     await client.query("ANALYZE");
+    for(const name of ["mentions","signal_listening_answers","signal_mass_labeling_topic_probabilities",
+      "signal_mass_labeling_study_interest_results","signal_study_lexicon_matches","signal_mention_import_memberships",
+      "signal_provider_mention_observations","signal_mention_attributions","signal_corpus_preparation_items",
+      "signal_population_memberships","signal_semantic_review_projection_items","signal_workspace_chunk_embeddings",
+      "signal_corpus_text_assets","signal_mass_labeling_items","signal_mass_labeling_results","signal_labeling_calls"]){
+      const stat=(await client.query("SELECT reltuples::bigint n,pg_total_relation_size(oid) bytes FROM pg_class WHERE oid=$1::regclass",[name])).rows[0];
+      console.log("SCALE_VOLUME",name,stat.n,stat.bytes);
+    }
     await benchmark(db,fixture);
   } finally {client.release(true);await db.end();}
 }

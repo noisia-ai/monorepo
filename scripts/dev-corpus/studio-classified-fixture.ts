@@ -56,7 +56,7 @@ export async function populate(client: PoolClient, scale: number) {
     content_type=CASE WHEN n%7=0 THEN 'comment' ELSE 'post' END,language=CASE WHEN n%5=0 THEN 'en' ELSE 'es' END FROM roots WHERE root=m.id AND slot=1`,[months[0]]);
   await q(`INSERT INTO mentions(id,workspace_id,data_source_id,source_file_id,canonical_mention_id,
     provider_record_id,external_id,source_system,text_hash,text_clean,text_clean_sha256,text_length,published_at,platform,inclusion_status,quality_score)
-    SELECT root,w,src,batch,root,root::text,root::text,'listening_csv',substr(digest,8),repeat('synthetic ',130)||n,'sha256:'||encode(sha256(convert_to(repeat('synthetic ',130)||n,'UTF8')),'hex'),1300,
+    SELECT root,w,src,batch,root,root::text,root::text,'listening_csv',encode(sha256(convert_to(root::text,'UTF8')),'hex'),repeat('synthetic ',130)||n,'sha256:'||encode(sha256(convert_to(repeat('synthetic ',130)||n,'UTF8')),'hex'),1300,
     date '2026-09-01'+(n%91),'web','included',7 FROM roots JOIN cuts USING(slot) WHERE slot>1`);
   await q(`INSERT INTO signal_mention_import_memberships(workspace_id,mention_id,import_batch_id,data_source_id)
     SELECT w,root,CASE WHEN k=1 THEN batch ELSE md5(batch::text)::uuid END,src FROM roots JOIN cuts USING(slot)
@@ -154,7 +154,7 @@ export async function populate(client: PoolClient, scale: number) {
     SELECT call,run,w,'typesafe','jev-1.13.0','sync',call::text,asset,'{}','[]','settled',0,0,asset,'fixture',2,true,current_date,'UTC'
     FROM labeled WHERE n<=$1`,[Math.round(275000*scale)]);
   await q(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities)
-    SELECT w,mp,root,run,call,'labeled','{"spam":{"noul":0.1},"relevance":{"noul":0.9},"voice":{"noul":0.9},"promotion":{"noul":0.1}}'
+    SELECT w,mp,root,run,call,'labeled','{"spam":{"noul":0.1},"relevance":{"noul":0.9},"voice":{"choice":"individual","noul":0.9},"trigger_barrier":{"choice":"trigger","probabilities":{"trigger":0.9}},"promotion":{"noul":0.1}}'
     FROM labeled WHERE n<=$1`,[Math.round(275000*scale)]);
   const interests=Array.from({length:5},(_,n)=>({key:"study"+n,name:"Subject "+n,definition:"Synthetic subject "+n,active:true}));
   await q(`INSERT INTO signal_mass_labeling_study_policies(workspace_id,revision,category,lexicon_terms,candidate_language,
@@ -163,6 +163,8 @@ export async function populate(client: PoolClient, scale: number) {
     probability,request_digest,response_digest,usage,created_by_user_id)
     SELECT w,mp,'study'||(k-1),($1::text[])[k],root,asset,CASE WHEN n%5=k-1 THEN .91 ELSE .08 END,digest,asset,'{}',actor
     FROM labeled CROSS JOIN generate_series(1,5) k WHERE n<=$2`,[interests.map(massLabelingStudyInterestDigestV1),Math.round(260000*scale)]);
+  await q(`INSERT INTO signal_mass_labeling_category_matches(workspace_id,policy_revision,root_id,matched)
+    SELECT w,1,root,n%7<>0 FROM labeled`);
   console.log("SCALE_CLASSIFIED");
   const {configuration,configuration_digest} = await signalListeningInternalsV1.compose(client,f.workspace,[{
     key:"use",text:"Synthetic use",active:true,scope:"all",origin:"brand_os",human_locked:false,
@@ -173,7 +175,9 @@ export async function populate(client: PoolClient, scale: number) {
   await q(`INSERT INTO signal_listening_cycles(id,workspace_id,base_map_id,configuration_id,lexicon_revision,policy,status,cap_micro_usd,completed_at)
     SELECT cy,w,mp,cfg,1,'{"approval":0.7}','completed',1,now() FROM cuts`);
   await q(`INSERT INTO signal_listening_rounds(id,cycle_id,workspace_id,round_no,step,catalog)
-    SELECT rnd,cy,w,1,'reviewed',$1 FROM cuts`,[JSON.stringify(catalog)]);
+    SELECT rnd,cy,w,1,'reviewed',$1 FROM cuts`,[JSON.stringify(catalog.map(t=>({...t,theme_key:"group",domain:"category",
+      localization:{original_language:"en",original:{name:t.name,definition:t.definition},en:{name:t.name,definition:t.definition},
+        es:{name:t.name,definition:t.definition}}}))) ]);
   await q(`INSERT INTO signal_listening_runs(id,workspace_id,kind,plan,status,cap_micro_usd,completed_at)
     SELECT listen,w,'listening','{}','completed',1,now() FROM cuts`);
   await q(`INSERT INTO signal_listening_questions(workspace_id,question_digest,kind,model,wire,label)
