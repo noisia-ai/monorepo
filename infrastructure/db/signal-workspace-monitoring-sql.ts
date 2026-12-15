@@ -136,10 +136,9 @@ export const monitoringRollupCtes = `, monitoring_periods AS MATERIALIZED (
 export const nativeMonitoringCtesV1 = monitoringRootsCtes + monitoringRollupCtes;
 export const monitoringMetadata = `jsonb_build_array(root_id,published_at,platform,content_type,sentiment_score,text_clean_sha256,
       thread_key,interactions,views,evidence,text_valid,llm)::text`;
-export const nativeMonitoringAggregateV1 = `(SELECT jsonb_build_object(
+const monitoringAggregate = (metadata: string) => `(SELECT jsonb_build_object(
   'contract_version','signal-workspace-monitoring-v1','denominator',count(*),
-  'metadata_digest','sha256:'||encode(sha256(convert_to(COALESCE(string_agg(
-    ${monitoringMetadata},'' ORDER BY root_id),'')||
+  'metadata_digest','sha256:'||encode(sha256(convert_to(COALESCE(${metadata},'')||
       COALESCE((SELECT string_agg(jsonb_build_array(root_id,emotion)::text,'' ORDER BY root_id) FROM monitoring_emotions),''),'UTF8')),'hex'),
   'summary',jsonb_build_object('mentions',count(*),'conversations',count(DISTINCT thread_key),
     'root_posts',count(*) FILTER(WHERE conversation_role='root'),
@@ -182,6 +181,14 @@ export const nativeMonitoringAggregateV1 = `(SELECT jsonb_build_object(
     FROM monitoring_highlights WHERE polarity='positive'),'[]'::jsonb),
     'negative',COALESCE((SELECT jsonb_agg(item ORDER BY rank) FROM monitoring_highlights WHERE polarity='negative'),'[]'::jsonb))
 ) FROM monitoring_data)`;
+
+export const nativeMonitoringAggregateV1 = monitoringAggregate(`string_agg(
+    ${monitoringMetadata},'' ORDER BY root_id)`);
+// The digest must still cover the exact same bytes, including the original
+// thread identifier. Keep the large strings out of all other sorts and CTEs.
+export const studioMonitoringAggregate = monitoringAggregate(
+  "(SELECT string_agg(metadata,'' ORDER BY root_id) FROM period_roots WHERE metrics)"
+);
 
 /** Two rolling civil-date windows share the canonical metadata and observation
  * census. Only the small per-window aggregates are repeated; evidence is disabled

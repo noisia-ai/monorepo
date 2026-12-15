@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS public.signal_studio_maps (
   context_hash text NOT NULL,
   rights_hash text NOT NULL,
   expires_at timestamptz,
+  position_status jsonb,
   projection jsonb NOT NULL,
   interests jsonb NOT NULL,
   FOREIGN KEY(workspace_id,map_id) REFERENCES public.signal_mass_labeling_maps(workspace_id,id)
@@ -39,7 +40,7 @@ CREATE TABLE IF NOT EXISTS public.signal_studio_roots (
   sentiment_score numeric,
   text_valid boolean NOT NULL,
   llm boolean,
-  thread_key text,
+  thread_number bigint,
   thread_known boolean,
   provider_observation boolean,
   conversation_role text,
@@ -104,6 +105,7 @@ BEGIN
     END IF;
   END LOOP;
   FOREACH src IN ARRAY ARRAY['signal_population_memberships','signal_mass_labeling_selections',
+    'signal_labeling_runs','signal_study_stances','signal_listening_questions',
     'signal_mass_labeling_items','signal_mass_labeling_topics','signal_mass_labeling_results',
     'signal_mass_labeling_root_segments','signal_mass_labeling_root_attributes','signal_mass_labeling_overrides',
     'signal_mass_labeling_study_interest_results','signal_mass_labeling_topic_probabilities',

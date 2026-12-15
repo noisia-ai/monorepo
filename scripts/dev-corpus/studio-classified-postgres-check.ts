@@ -1,5 +1,5 @@
 import { studioHtml } from "./studio-classified-html";
-import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL } from "../../infrastructure/db/admin-workspace-corpus-summary";
+import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, loadAdminWorkspaceCorpusSummariesV1 } from "../../infrastructure/db/admin-workspace-corpus-summary";
 import { readSignalListeningQuestionMetricsV1 } from "../../infrastructure/db/signal-listening-configuration";
 type Sample = {sql:string;args:unknown[];ms:number;label:string};
 function identify(sql:string){
@@ -94,6 +94,8 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     recording=null;
     const read=await blocks()-initial;
     const slow=samples.sort((a,b)=>b.ms-a.ms);
+    if(screen==="monitoring"&&["first","warm"].includes(phase) && slow.some(x=>x.label==="1-monitoring"))
+      failures.push(new Error("missing_opening_projection"));
     for(const entry of slow) if(/^[1-5]-/.test(entry.label)&&!captured.has(entry.label)) captured.set(entry.label,entry);
     if (screen!=="question" && samples.some(s=>s.sql.includes("FROM signal_mass_labeling_topic_probabilities") ||
         s.sql.includes("FROM signal_mass_labeling_study_interest_results") || s.sql.includes("mass_memberships AS MATERIALIZED")))
@@ -111,10 +113,8 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     const {refreshQueuedTopicFacts,seedTopicRefresh}=await import("../../infrastructure/db/signal-topic-refresh");
     const elapsed=performance.now();
     await seedTopicRefresh(pool);
-    await refreshQueuedTopicFacts(pool,f.workspace);
-    await refreshQueuedTopicFacts(pool,f.workspace);
-    await refreshQueuedTopicFacts(pool,f.workspace);
-    await refreshQueuedTopicFacts(pool,f.workspace);
+    // 0317, 0319, operational coverage and classified facts commit independently.
+    for(let step=0;step<4;step++)await refreshQueuedTopicFacts(pool,f.workspace);
     const stats=(await pool.query(`SELECT
       (SELECT count(*)::int FROM public.signal_studio_roots WHERE workspace_id=$1) classified,
       (SELECT governed IS NOT NULL FROM signal_registry_facets WHERE workspace_id=$1) governed,
@@ -131,9 +131,16 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
         assert.ok(result);
       }
     }
+    const {getAdminBrandRegistryHeader}=await import("../../apps/studio/src/lib/data/admin-workspace");
+    const header=()=>getAdminBrandRegistryHeader(actor as Parameters<typeof getAdminBrandRegistryHeader>[0],f.brand);
+    const receipt=async()=> (await loadAdminWorkspaceCorpusSummariesV1({
+      queryable:pool,workspace_ids:[f.workspace],actor_user_id:f.actor
+    })).get(f.workspace);
     async function snapshot(){
       const params=new URLSearchParams("date_from=2026-10-01&date_to=2026-10-31&conversation_segment=conversation");
       return JSON.parse(JSON.stringify({
+        header:await header(),receipt:await receipt(),
+        opening:await loadNativeSignalTopicsPageV1(access,new URLSearchParams("conversation_segment=conversation"),{surface:"monitoring"}),
         overview:await loadNativeSignalTopicsPageV1(access,new URLSearchParams(),{defer_mass_inspection:true}),
         monitoring:await loadNativeSignalTopicsPageV1(access,params,{surface:"monitoring"}),
         mentions:await loadNativeSignalMentionsV1(access,params),
@@ -141,7 +148,7 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       },(key,value)=>key==="observed_at"?undefined:value));
     }
     const projected=await snapshot();
-    assert.ok(projected.overview?.overview && projected.monitoring?.overview?.monitoring && projected.mentions && projected.global);
+    assert.ok(projected.header && projected.receipt && projected.opening?.overview?.monitoring && projected.overview?.overview && projected.monitoring?.overview?.monitoring && projected.mentions && projected.global);
     const guard=await pool.connect();
     try {
       await guard.query("BEGIN");
@@ -152,8 +159,8 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     const timezone=(await pool.query("SELECT timezone FROM signal_workspaces WHERE id=$1",[f.workspace])).rows[0].timezone;
     await refreshSignalWorkspaceMonitoringAggregateV1({...access,timezone,conversation_segment:"conversation"});
     await measure("monitoring","kept",()=>render("monitoring",actor,slug));
-    const {getAdminBrandRegistryHeader}=await import("../../apps/studio/src/lib/data/admin-workspace");
-    await measure("brand","separate",()=>getAdminBrandRegistryHeader(actor as Parameters<typeof getAdminBrandRegistryHeader>[0],f.brand));
+    await measure("brand","separate",header);
+    await measure("receipt","separate",receipt);
     const metrics:any=await measure("question","separate",()=>readSignalListeningQuestionMetricsV1({...access,question_key:"use"}));
     assert.ok(metrics.answered>0);
     captured.set("3-receipt",{sql:ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL,args:[[f.workspace]],ms:0,label:"3-receipt"});
@@ -177,6 +184,7 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     // to the canonical readers. Compare the complete response, including
     // metadata digests and cursors, without dumping any evidence into logs.
     await pool.query("UPDATE public.signal_registry_facets SET revision=revision+1 WHERE workspace_id=$1",[f.workspace]);
+    await pool.query("DELETE FROM signal_workspace_monitoring_aggregates WHERE workspace_id=$1",[f.workspace]);
     const live=await snapshot();
     function compare(a:any,b:any,path:string){
       if(Object.is(a,b))return;

@@ -1,4 +1,4 @@
-import { monitoringMetadata, monitoringRootsCtes, monitoringRollupCtes, nativeMonitoringCtesV1, nativeMonitoringAggregateV1, nativeMonitoringWindowsCtesV1,
+import { studioMonitoringAggregate, monitoringMetadata, monitoringRootsCtes, monitoringRollupCtes, nativeMonitoringCtesV1, nativeMonitoringAggregateV1, nativeMonitoringWindowsCtesV1,
   nativeMonitoringCurrentWindowAggregateV1, nativeMonitoringPreviousWindowAggregateV1 } from "./signal-workspace-monitoring-sql";
 import { massLabelingLexiconDigestV1 } from "./signal-mass-labeling-lexicon-suggestions";
 import { sealedTopicContextBridgeMatchesV1 } from "./signal-topic-context-identity-cut";
@@ -99,6 +99,7 @@ type DefinedInterest = { selection: SignalWorkspaceDefinedInterestOverlayV1; top
 /** The limitation a reader carries when it serves the last valid map and newer data waits to be processed. */
 export const SIGNAL_WORKSPACE_NEW_DATA_PENDING_LIMITATION_V1 = "new_data_not_processed" as const;
 type MapCounts = {
+  position_status?: { asked: number[]; answers: number; last: string | null } | null;
   projection: { roots: string; pairs: string; expected_pairs: string };
   interests: Array<{interest_key:string;definition_digest:string;reviewed:number;last_reviewed:string}>;
 };
@@ -358,7 +359,7 @@ async function context(client: PoolClient, args: Args, reader: "checked_here" | 
     const attributes = signalMentionAttributeFilterValuesV1(args);
     if (!attributes) return fail("workspace_topics_filter_invalid", 422);
     Object.assign(filters, attributes);
-    const kept = reader === "checked_here" ? await studioMap(client,args.workspace_id,mass.map.id) : undefined;
+    const kept = await studioMap(client,args.workspace_id,mass.map.id);
     const projection=kept?.projection ?? (await client.query<MapCounts["projection"]>(`SELECT
       count(*) roots,COALESCE(sum(candidate_count),0) expected_pairs,
       (SELECT count(*) FROM signal_mass_labeling_topic_probabilities WHERE workspace_id=$1 AND map_id=$2) pairs
@@ -1007,7 +1008,7 @@ const studioRightsHash = `(SELECT encode(sha256(convert_to(COALESCE(
 
 async function studioMap(client: PoolClient, workspace: string, map: string) {
   const row = (await client.query<MapCounts & {context_hash:string}>(`WITH ${studioRights}
-    SELECT s.projection,s.interests,s.context_hash FROM public.signal_studio_maps s
+    SELECT s.projection,s.interests,s.context_hash,s.position_status FROM public.signal_studio_maps s
     JOIN public.signal_registry_facets f ON f.workspace_id=s.workspace_id AND f.revision=s.registry_revision
       AND f.built_revision=f.revision
     WHERE s.workspace_id=$1 AND s.map_id=$2 AND s.rights_hash=${studioRightsHash}
@@ -1057,7 +1058,7 @@ function studioPopulation(scope: PopulationScope, monitoring: boolean) {
   ), memberships AS (SELECT unnest(terms) term_key FROM population)${monitoring ? `,
     monitoring_data AS MATERIALIZED (
       SELECT root_id,published_at,evidence,platform,sentiment_score,text_valid,llm,
-        thread_key,thread_known,provider_observation,conversation_role,interactions,views,metadata,emotion,
+        thread_number thread_key,thread_known,provider_observation,conversation_role,interactions,views,emotion,
         to_char((published_at AT TIME ZONE $5::text)::date,'YYYY-MM-DD') period_start
       FROM period_roots WHERE metrics
     ), monitoring_emotions AS (SELECT root_id,emotion FROM monitoring_data WHERE emotion IS NOT NULL)
@@ -1078,7 +1079,9 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
     JOIN public.signal_registry_facets f USING(workspace_id)
     WHERE s.workspace_id=$1 AND f.built_revision=f.revision`,[workspace_id])).rowCount) return;
   await client.query("SET LOCAL TIME ZONE 'UTC'; SET LOCAL jit=off; SET LOCAL enable_nestloop=off");
-  const args = {database,workspace_id,actor_user_id:NO_READER,timezone:"UTC"};
+  const timezone = (await client.query<{timezone:string}>(
+    "SELECT timezone FROM signal_workspaces WHERE id=$1",[workspace_id])).rows[0]!.timezone;
+  const args = {database,workspace_id,actor_user_id:NO_READER,timezone};
   const ctx = await projectionContext(client,args);
   if (!ctx.mass_labeling || !ctx.studio) return;
   await client.query(`WITH ${studioRights}
@@ -1089,28 +1092,44 @@ export async function refreshStudioMap(client: PoolClient, workspace_id: string,
       $4::jsonb,$5::jsonb FROM public.signal_registry_facets f WHERE workspace_id=$1`,
     [workspace_id,ctx.mass_labeling.id,studioContextHash(args,ctx),JSON.stringify(ctx.studio.projection),JSON.stringify(ctx.studio.interests)]);
   const source = populationSql(true,false,false,true,false,undefined,true,"all",true,true,false,true);
-  await withoutIndexScans(client, () => client.query(`${source}${monitoringRootsCtes},
+  const written = await withoutIndexScans(client, () => client.query(`${source}${monitoringRootsCtes},
     by_root AS (SELECT root_id,array_agg(term_key) terms FROM memberships GROUP BY root_id),
     consumers AS (${consumerRows(signalConsumerAnswerSqlV1(ctx,"eligible"))}),
     metadata_rows AS (SELECT *,${monitoringMetadata} metadata FROM monitoring_data)
     INSERT INTO public.signal_studio_roots
       (workspace_id,root_id,published_at,metrics,evidence,resolution_state,conversation_segment,
        attribute_country,category_focus,names_category,relevance,has_concept,terms,matched,answer,
-       lang,raw_platform,population_hash,platform,sentiment_score,text_valid,llm,thread_key,
+       lang,raw_platform,population_hash,platform,sentiment_score,text_valid,llm,thread_number,
        thread_known,provider_observation,conversation_role,interactions,views,emotion,metadata)
     SELECT $1,p.root_id,p.published_at,p.metrics,p.evidence,p.resolution_state,p.conversation_segment,
       p.attribute_country,p.category_focus,p.names_category,p.relevance,p.has_concept,
       COALESCE(t.terms,'{}'),c.matched,c.answer,trim(m.language::text),COALESCE(m.resolved_platform,m.platform),
       hashtextextended(ROW(p.root_id,p.metrics,p.evidence,p.evidence AND COALESCE(d.text_valid,false),
         m.text_clean_sha256,trim(m.language::text),extract(epoch FROM p.published_at),COALESCE(m.resolved_platform,m.platform))::text,0::bigint),
-      d.platform,d.sentiment_score,COALESCE(d.text_valid,false),d.llm,d.thread_key,
+      d.platform,d.sentiment_score,COALESCE(d.text_valid,false),d.llm,dense_rank() OVER(ORDER BY d.thread_key),
       d.thread_known,d.provider_observation,d.conversation_role,d.interactions,d.views,e.emotion,d.metadata
     FROM population p JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id
     LEFT JOIN by_root t ON t.root_id=p.root_id
     LEFT JOIN consumers c ON c.root_id=p.root_id
     LEFT JOIN metadata_rows d ON d.root_id=p.root_id
-    LEFT JOIN monitoring_emotions e ON e.root_id=p.root_id`,
+    LEFT JOIN monitoring_emotions e ON e.root_id=p.root_id
+    ORDER BY p.published_at,p.root_id`,
     [...populationParams(args,ctx),ctx.mass_study_policy?.revision??0]));
+  if ((written.rowCount ?? 0) >= 10000) await client.query("ANALYZE (SKIP_LOCKED) public.signal_studio_roots");
+
+  // Warm the existing opening aggregate in this snapshot. The public reader
+  // still checks its full state key, effective rights and the caller's access.
+  const started = Date.now();
+  const opening: Context = {...ctx,studio:{...ctx.studio,context_hash:studioContextHash(args,ctx)},
+    filters:{...ctx.filters,conversation_segment:"conversation",category_focus:[...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1].sort()}};
+  const state = await monitoringState(client,args,opening);
+  if (state.position) await client.query(
+    "UPDATE public.signal_studio_maps SET position_status=$2 WHERE workspace_id=$1",
+    [workspace_id,JSON.stringify(state.position)]);
+  const payload = monitoringForReader(await monitoringWithin(client,args,opening),"");
+  await client.query(SIGNAL_MONITORING_AGGREGATE_WRITE_SQL_V1,[workspace_id,state.map_id,"conversation",
+    state.stance_kind,state.direction_rule,state.key,state.rights,
+    JSON.stringify({...payload,kept_state:{mention_decisions:state.decided}}),Date.now()-started]);
 }
 
 
@@ -1127,7 +1146,10 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
     ctx.studio.context_hash === studioContextHash(args,ctx);
   const population = useFacts ? studioPopulation(populationScope(ctx),monitoring)
     : populationSql(Boolean(ctx.imported),Boolean(ctx.defined_interests?.length),ctx.consolidated,ctx.concept_membership,ctx.facet_enabled,checkedProjectionSource(ctx),Boolean(ctx.mass_labeling),populationScope(ctx),true,Boolean(ctx.mass_labeling),false,monitoring,await currentImportFacts(client,args.workspace_id,ctx)) + (monitoring ? nativeMonitoringCtesV1 : "");
-  const aggregate = useFacts ? nativeMonitoringAggregateV1.replace(monitoringMetadata,"metadata") : nativeMonitoringAggregateV1;
+  // Keep the bounded period's narrow thread and metadata sorts in memory.
+  // This is local to the read transaction and never changes the pool default.
+  if (useFacts && monitoring) await client.query("SET LOCAL work_mem='16MB'");
+  const aggregate = useFacts ? studioMonitoringAggregate : nativeMonitoringAggregateV1;
   const summary = (await client.query<Aggregate>(`${population}
     SELECT ${monitoring ? `${aggregate} monitoring,` : ""}count(*) FILTER(WHERE root.metrics AND root.evidence)::int evidence_visible_total,
       count(*) FILTER(WHERE root.metrics)::int denominator,count(*) FILTER(WHERE root.metrics${ctx.mass_labeling ? " AND root.resolution_state<>'error'" : ""})::int processed,
@@ -1379,7 +1401,10 @@ async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
     `SELECT state.sources_digest,${SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1}::text changed_at FROM signal_mass_labeling_attribute_states state WHERE state.map_id=$1::uuid`,
     [map.id])).rows[0] ?? null;
   const asked = ctx.mass_position ? [ctx.mass_position.support, ctx.mass_position.opposition].filter(id => id > 0) : [];
-  const position_answers = asked.length ? (await client.query<{ answers: number; last: string | null }>(
+  const saved = ctx.studio?.position_status;
+  const position_answers = saved && JSON.stringify(saved.asked) === JSON.stringify(asked)
+    ? {answers:saved.answers,last:saved.last}
+    : asked.length ? (await client.query<{ answers: number; last: string | null }>(
     "SELECT count(*)::int answers,max(created_at)::text last FROM signal_listening_answers WHERE workspace_id=$1::uuid AND question_id=ANY($2::bigint[])", [args.workspace_id, asked])).rows[0]! : null;
   const decided = (await client.query<{ events: number; last: string | null }>(SIGNAL_MONITORING_MENTION_DECISIONS_SQL_V1, [args.workspace_id])).rows[0]!;
   const key = hash({ contract_version: SIGNAL_MONITORING_STORED_CONTRACT_V1, workspace: args.workspace_id, map: [map.id, map.map_digest, map.input_revision],
@@ -1390,7 +1415,7 @@ async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
     attributes, position_answers,
     // What `undetermined` means in the default view: a row kept under another rule is not this one.
     focus_rule: SIGNAL_MENTION_FOCUS_RULE_V1, ...(decided.events ? { mention_decisions: decided } : {}) });
-  return { map_id: map.id, key, rights, decided, ...rule };
+  return { map_id: map.id, key, rights, decided, position: position_answers && {asked,...position_answers}, ...rule };
 }
 /** What a kept view says of itself beside the page: the decisions of people about single mentions it was computed
  * with. It is kept with the view and never leaves the server. */
