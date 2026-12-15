@@ -21,6 +21,10 @@ export async function nextTopicRefresh(database: Database, failed: string[], ins
     UNION ALL
     SELECT workspace_id,2,changed_at FROM public.signal_registry_facets WHERE built_revision<revision
     UNION ALL
+    SELECT workspace_id,3,min(changed_at) FROM public.signal_studio_pending GROUP BY workspace_id
+    UNION ALL
+    SELECT workspace_id,3,expires_at FROM public.signal_studio_maps WHERE expires_at<=now()
+    UNION ALL
     SELECT workspace_id,1,served_at FROM signal_topic_fact_states
     WHERE served_at < now()-interval '7 days' OR NOT (workspace_id=ANY($2::uuid[]))
   ) SELECT workspace_id FROM work WHERE NOT (workspace_id=ANY($1::uuid[]))
@@ -80,6 +84,25 @@ export async function consumeTopicRefresh(client: Pick<PoolClient, "query">, wor
 export function refreshQueuedTopicFacts(database: Database, workspace: string) {
   return signalListeningInternalsV1.transaction(database, async (client) => {
     await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+    if (!(await client.query("SELECT pg_try_advisory_xact_lock(hashtextextended('topic-facts:'||$1,0)) acquired",[workspace])).rows[0]?.acquired)
+      return "busy";
+    // Commit the registry before building the classified projection. Never
+    // hold its writer lock while joining the classifier and provider tables.
+    if (!(await client.query(`SELECT 1 FROM signal_map_refresh_queue WHERE workspace_id=$1 AND revision>completed_revision
+         UNION ALL SELECT 1 FROM public.signal_registry_facets WHERE workspace_id=$1 AND revision>built_revision`,[workspace])).rowCount) {
+      const coverage = await client.query("DELETE FROM public.signal_studio_pending WHERE workspace_id=$1 AND coverage",[workspace]);
+      if (coverage.rowCount) {
+        const { refreshGovernedCoverage } = await import("./admin-workspace-corpus-summary");
+        await refreshGovernedCoverage(client, workspace);
+        return "built";
+      }
+      const pending = await client.query("DELETE FROM public.signal_studio_pending WHERE workspace_id=$1 AND NOT coverage",[workspace]);
+      if (pending.rowCount || (await client.query("SELECT 1 FROM public.signal_studio_maps WHERE workspace_id=$1 AND expires_at<=now()",[workspace])).rowCount) {
+        const { refreshStudioMap } = await import("./signal-workspace-topics-serving");
+        await refreshStudioMap(client,workspace,database);
+        return "built";
+      }
+    }
     return consumeTopicRefresh(client, workspace);
   });
 }

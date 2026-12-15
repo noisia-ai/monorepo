@@ -48,11 +48,13 @@ export async function loadAdminWorkspaceCorpusSummariesV1(args: {
   if (!uuid.test(args.actor_user_id) || args.workspace_ids.some(id => !uuid.test(id))) throw new Error('admin_workspace_corpus_scope_invalid');
   const ids = [...new Set(args.workspace_ids.map(id => id.toLowerCase()))];
   if (!ids.length) return new Map();
-  const authority = await args.queryable.query<SignalWorkspaceCapabilityAuthorityV1 & { workspace_id: string }>(`
+  const authority = await args.queryable.query<SignalWorkspaceCapabilityAuthorityV1 & { workspace_id: string; receipt?: Record<string,unknown> }>(`
     SELECT workspace.id::text workspace_id, workspace.status workspace_status, brand.status brand_status,
-      actor.status actor_status,actor.user_type,actor.primary_role,
+      fact.receipt, actor.status actor_status,actor.user_type,actor.primary_role,
       (actor.organization_id=workspace.organization_id) same_organization,grant_access.access_level brand_access_level
     FROM signal_workspaces workspace JOIN users actor ON actor.id=$2::uuid
+    LEFT JOIN public.signal_registry_facets fact ON fact.workspace_id=workspace.id
+      AND fact.revision=fact.built_revision AND fact.receipt->>'timezone'=workspace.timezone
     LEFT JOIN brands brand ON brand.id=workspace.brand_id
     LEFT JOIN LATERAL (
       SELECT access.access_level FROM user_brand_access access
@@ -61,10 +63,13 @@ export async function loadAdminWorkspaceCorpusSummariesV1(args: {
     ) grant_access ON true
     WHERE workspace.id=ANY($1::uuid[])
   `, [ids, args.actor_user_id]);
-  const visible = authority.rows.filter(row => resolveSignalWorkspaceCapabilitiesV1(row).can_view).map(row => row.workspace_id);
-  if (!visible.length) return new Map();
-  const result = await args.queryable.query<Record<string, unknown>>(ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, [visible]);
-  return decodeAdminCorpusRows(result.rows, visible);
+  const allowed = authority.rows.filter(row => resolveSignalWorkspaceCapabilitiesV1(row).can_view);
+  const missing = allowed.filter(row => !row.receipt).map(row => row.workspace_id);
+  const kept = allowed.flatMap(row => row.receipt ? [row.receipt] : []);
+  const live = missing.length
+    ? (await args.queryable.query<Record<string, unknown>>(ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, [missing])).rows
+    : [];
+  return decodeAdminCorpusRows([...kept, ...live], allowed.map(row => row.workspace_id));
 }
 
 export function decodeAdminCorpusRows(rows: Record<string, unknown>[], visible: string[]) {
@@ -178,3 +183,31 @@ export const ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL = `
     LEFT JOIN other_sources ON other_sources.workspace_id=workspace.id
   ORDER BY workspace.id
 `;
+
+// Shared verbatim by the queue and the legacy fallback in the brand header.
+export const ADMIN_GOVERNED_COVERAGE_SQL = `
+    SELECT
+      count(DISTINCT membership.mention_id)::integer AS governed_mentions,
+      min((mention.published_at AT TIME ZONE workspace.timezone)::date) AS coverage_from,
+      max((mention.published_at AT TIME ZONE workspace.timezone)::date) AS coverage_through
+    FROM signal_population_memberships membership
+    JOIN mentions mention
+      ON mention.id = membership.mention_id
+     AND mention.canonical_mention_id = mention.id
+     AND mention.workspace_id = workspace.id
+    WHERE membership.population_id = population.id
+      AND membership.workspace_id = workspace.id
+      AND membership.membership_status = 'included'
+      AND membership.removed_at IS NULL`;
+
+export async function refreshGovernedCoverage(client: SignalWorkspaceCorpusReadinessQueryableV1, workspaceId: string) {
+  await client.query(`UPDATE public.signal_registry_facets fact
+    SET governed=to_jsonb(coverage)||jsonb_build_object('population',population.id,'timezone',workspace.timezone)
+    FROM signal_workspaces workspace
+    LEFT JOIN signal_workspace_population_pointers pointer
+      ON pointer.workspace_id=workspace.id AND pointer.purpose='operational'
+    LEFT JOIN signal_population_definitions population
+      ON population.id=pointer.population_id AND population.workspace_id=workspace.id AND population.status='active'
+    CROSS JOIN LATERAL (${ADMIN_GOVERNED_COVERAGE_SQL}) coverage
+    WHERE workspace.id=$1 AND fact.workspace_id=workspace.id AND fact.built_revision=fact.revision`, [workspaceId]);
+}
