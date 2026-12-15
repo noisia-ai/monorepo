@@ -1,3 +1,134 @@
+import { studioHtml } from "./studio-classified-html";
+import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL } from "../../infrastructure/db/admin-workspace-corpus-summary";
+import { readSignalListeningQuestionMetricsV1 } from "../../infrastructure/db/signal-listening-configuration";
+type Sample = {sql:string;args:unknown[];ms:number;label:string};
+function identify(sql:string){
+  if (/^WITH source_generation AS MATERIALIZED/i.test(sql)) return sql.includes("filtered_mentions AS")?"1-list":sql.includes("monitoring_window")||sql.includes("monitoring_")?"1-monitoring":"1-overview";
+  if (/^WITH header AS MATERIALIZED|^SELECT brand.id::text AS brand_id/i.test(sql)) return "2-header";
+  if (/^WITH workspaces AS MATERIALIZED/i.test(sql)) return "3-receipt";
+  if (/^WITH current AS MATERIALIZED/i.test(sql)) return "4-question";
+  if (/^SELECT interest_key,definition_digest,count/i.test(sql)) return "5-interests";
+  return sql.match(/\bFROM\s+(?:public\.)?(\w+)/i)?.[1]??sql.split(" ")[0]!;
+}
+
+// Reproduce 0319's marginal cost without disabling any installed trigger.
+// Two scratch copies keep identical column types and indexes. The classifier
+// writes results, not source rows, so also measure the sensitive ingestion path.
+async function writeCost(pool:any, workspace:string) {
+  const sql=pool.query.bind(pool);
+  await sql("CREATE SCHEMA studio_probe; REVOKE ALL ON SCHEMA studio_probe FROM PUBLIC");
+  const workers=await Promise.all(Array.from({length:8},()=>pool.connect()));
+  try{
+    for (const [table,fields,values] of [
+      ["signal_mass_labeling_results","workspace_id,map_id,root_id,run_id,call_id,status,probabilities",
+        "$1::uuid,$2::uuid,gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'labeled','{}'::jsonb"],
+      ["signal_mention_import_memberships","workspace_id,mention_id,import_batch_id,data_source_id",
+        "$1::uuid,gen_random_uuid(),$2::uuid,gen_random_uuid()"],
+    ] as const){
+      const installed=(await sql(`SELECT tgname FROM pg_trigger WHERE tgrelid=$1::regclass
+        AND tgname='registry_facets_insert' AND tgenabled='O'`,[table])).rowCount===1;
+      const map=(await sql("SELECT id FROM signal_mass_labeling_maps WHERE workspace_id=$1",[workspace])).rows[0].id;
+      for(const phase of ["before","after"]){
+        const copy="studio_probe."+table+"_"+phase;
+        await sql("CREATE UNLOGGED TABLE "+copy+" (LIKE public."+table+" INCLUDING DEFAULTS INCLUDING INDEXES)");
+        if(phase==="after"&&installed)await sql("CREATE TRIGGER registry_facets_insert AFTER INSERT ON "+copy+
+          " REFERENCING NEW TABLE AS changed FOR EACH STATEMENT EXECUTE FUNCTION public.dirty_registry_facets_v1()");
+        for(const hold of [0,0,20]){
+          await Promise.all(workers.map(c=>c.query("BEGIN")));
+          const start=performance.now();
+          const times=await Promise.all(workers.map(async c=>{
+            await c.query("INSERT INTO "+copy+"("+fields+") SELECT "+values+" FROM generate_series(1,128)",[workspace,map]);
+            const inserted=Math.round(performance.now()-start);
+            if(hold)await c.query("SELECT pg_sleep(0.020)");
+            await c.query("COMMIT");
+            return inserted;
+          }));
+          console.log("SCALE_WRITE",table,phase,JSON.stringify({hold,elapsed:Math.round(performance.now()-start),times:times.sort((a,b)=>a-b)}));
+        }
+      }
+    }
+  }finally{workers.forEach(c=>c.release(true))}
+}
+
+async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
+  delete globalThis.noisiaStudioPgPool;
+  const {pool}=await import("../../apps/studio/src/lib/db");
+  const render=await studioHtml();
+  const actor={id:f.actor,organizationId:f.organization,userType:"noisia_internal",primaryRole:"noisia_admin",status:"active",fullName:"Synthetic"};
+  const slug="brand-"+f.brand.slice(0,8);
+  const captured=new Map<string,Sample>();
+  let recording: Sample[]|null=null;
+  pool.on("connect",client=>{
+    const run=client.query;
+    client.query=function(...args: any[]){
+      if(!recording) return Reflect.apply(run,client,args);
+      const sql=(typeof args[0]==="string"?args[0]:args[0].text).trim();
+      const rec={sql,args:Array.isArray(args[1])?args[1]:args[0]?.values??[],label:identify(sql.replace(/\s+/g," ")),ms:0};
+      recording.push(rec);
+      const start=performance.now();
+      const finish=()=>{rec.ms=performance.now()-start;};
+      const cb=args.at(-1);
+      if(typeof cb==="function")args[args.length-1]=(...v:any[])=>{finish();return cb(...v)};
+      const result=Reflect.apply(run,client,args);
+      return typeof cb==="function"?result:result.finally(finish);
+    } as typeof run;
+  });
+  async function blocks(){
+    const connections=await Promise.all(Array.from({length:pool.totalCount},()=>pool.connect()));
+    try{await Promise.all(connections.map(c=>c.query("SELECT pg_stat_force_next_flush()")))}
+    finally{connections.forEach(c=>c.release())}
+    return Number((await db.query("SELECT blks_read FROM pg_stat_database WHERE datname=current_database()")).rows[0].blks_read);
+  }
+  async function measure(screen:string,phase:string,job:()=>Promise<unknown>){
+    const initial=await blocks();
+    const samples:Sample[]=recording=[];
+    const start=performance.now();
+    const result=await job();
+    const ms=Math.round(performance.now()-start);
+    recording=null;
+    const read=await blocks()-initial;
+    const slow=samples.sort((a,b)=>b.ms-a.ms);
+    for(const entry of slow) if(/^[1-5]-/.test(entry.label)&&!captured.has(entry.label)) captured.set(entry.label,entry);
+    console.log("SCALE_READ",screen,phase,JSON.stringify({ms,queries:samples.length,read,
+      max:Math.round(slow[0]?.ms??0),over1s:slow.filter(x=>x.ms>=1000).length,
+      top:slow.slice(0,5).map(x=>x.label+"="+Math.round(x.ms)),bytes:typeof result==="string"?result.length:undefined}));
+    if(typeof result==="string")assert.ok(result.length>300,"empty HTML");
+    return result;
+  }
+  const access={database:pool,workspace_id:f.workspace,actor_user_id:f.actor,timezone:"UTC",imported_fallback:true,team:true};
+  const {loadNativeSignalTopicsPageV1}=await import("../../apps/studio/src/lib/data-os/signal-workspace-topics-native");
+  const {loadNativeSignalMentionsV1}=await import("../../apps/studio/src/lib/data-os/signal-workspace-mentions-native");
+  try{
+    for(const screen of ["overview","deliverables","monitoring","mentions"]){
+      for(const phase of ["first","warm"])await measure(screen,phase,()=>render(screen,actor,slug));
+      if(screen==="monitoring"||screen==="mentions"){
+        const params=new URLSearchParams("date_from=2026-10-01&date_to=2026-10-31&conversation_segment=conversation");
+        const result=await measure(screen,"filter",()=>screen==="monitoring"?loadNativeSignalTopicsPageV1(access,params,{surface:"monitoring"}):loadNativeSignalMentionsV1(access,params));
+        assert.ok(result);
+      }
+    }
+    const metrics:any=await measure("question","separate",()=>readSignalListeningQuestionMetricsV1({...access,question_key:"use"}));
+    assert.ok(metrics.answered>0);
+    captured.set("3-receipt",{sql:ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL,args:[[f.workspace]],ms:0,label:"3-receipt"});
+    for(const [label,{sql,args}] of captured){
+      const client=await pool.connect();
+      try{
+        await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SET LOCAL jit=off");
+        if(label.startsWith("1-"))await client.query("SET LOCAL enable_nestloop=off");
+        if(label.startsWith("1-")&&label!=="1-list")await client.query("SET LOCAL enable_indexscan=off");
+        const plan=(await client.query("EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON) "+sql,args)).rows[0]["QUERY PLAN"][0];
+        const scans:any[]=[];
+        function visit(node:any){
+          if(node["Relation Name"])scans.push([node["Relation Name"],node["Node Type"],node["Actual Rows"],node["Actual Loops"],node["Shared Read Blocks"],node["Shared Hit Blocks"]]);
+          node.Plans?.forEach(visit);
+        }
+        visit(plan.Plan);
+        console.log("SCALE_PLAN",label,JSON.stringify({ms:plan["Execution Time"],read:plan.Plan["Shared Read Blocks"],hit:plan.Plan["Shared Hit Blocks"],temp:plan.Plan["Temp Read Blocks"],scans:scans.sort((a,b)=>b[4]-a[4]||b[5]-a[5]).slice(0,10)}));
+      }finally{await client.query("ROLLBACK");client.release()}
+    }
+    await writeCost(pool,f.workspace);
+  }finally{await pool.end()}
+}
 import {execFileSync} from "node:child_process";
 import {resolve} from "node:path";
 import { populate } from "./studio-classified-fixture";
@@ -9,7 +140,9 @@ async function main(){
   const db=await openDatabase();
   const client = await db.connect();
   try {
-    await populate(client,0.002);
+    const fixture=await populate(client,0.002);
+    await client.query("ANALYZE");
+    await benchmark(db,fixture);
   } finally {client.release(true);await db.end();}
 }
 if (!process.argv.includes("--classified")) {

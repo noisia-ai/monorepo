@@ -1,0 +1,55 @@
+import { build } from "esbuild";
+import { resolve } from "node:path";
+import { createRequire } from "node:module";
+
+// Run the four actual server pages to the end of the React HTML stream.
+// The only synthetic identity lives in this in-memory bundle. The brand,
+// workspace, permission and page loaders still use the real Studio pool.
+export async function studioHtml() {
+  const studio=resolve("apps/studio");
+  const out=await build({
+    write:false, platform:"node",format:"cjs",bundle:true,jsx:"automatic",
+    tsconfig:resolve(studio,"tsconfig.json"),loader:{".css":"empty"},logLevel:"silent",
+    plugins:[{name:"scale-session",setup(b){
+      b.onResolve({filter:/^(@\/lib\/auth\/guards|next-intl\/server)$/},args=>({path:args.path,namespace:"synthetic"}));
+      b.onLoad({filter:/.*/,namespace:"synthetic"},args=>({resolveDir:studio,contents:args.path==="next-intl/server"?
+        `import {createTranslator} from "next-intl";import messages from "./messages/en-US.json";
+        export async function getLocale(){return "en-US"}
+        export async function getTranslations(namespace){return createTranslator({locale:"en-US",messages,namespace})}`:
+        `export async function requirePortalUser(){return {appUser:globalThis.scaleActor}}
+        export const requireStudioUser=requirePortalUser;`}));
+      b.onResolve({filter:/^[^./]/},args=>args.path.startsWith("@/")?undefined:{path:args.path,external:true});
+    }}],
+    stdin:{loader:"tsx",resolveDir:studio,contents:`
+      import {renderToPipeableStream} from 'react-dom/server';
+      import {Writable} from 'node:stream';
+      import {NextIntlClientProvider} from 'next-intl';
+      import {AppRouterContext} from 'next/dist/shared/lib/app-router-context.shared-runtime';
+      import {PathnameContext,SearchParamsContext} from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
+      import messages from './messages/en-US.json';
+      import overview from './src/app/(app-brand)/brands/[slug]/page';
+      import monitoring from './src/app/(app-workspace)/brands/[slug]/knowledge/page';
+      import mentions from './src/app/(app-workspace)/brands/[slug]/knowledge/mentions/page';
+      import deliverables from './src/app/(app-workspace)/brands/[slug]/deliverables/page';
+      export async function render(name,actor,slug,query={}){
+        globalThis.scaleActor=actor;
+        const path='/brands/'+slug+({overview:'',monitoring:'/knowledge',mentions:'/knowledge/mentions',deliverables:'/deliverables'})[name];
+        const page=await ({overview,monitoring,mentions,deliverables})[name]({params:Promise.resolve({slug}),searchParams:Promise.resolve(query)});
+        return new Promise((done,fail)=>{
+          let html='';
+          const sink=new Writable({write(chunk,_,cb){html+=chunk.toString();cb();}});
+          sink.on('error',fail).on('finish',()=>done(html));
+          const stream=renderToPipeableStream(<AppRouterContext.Provider value={{}}>
+            <PathnameContext.Provider value={path}><SearchParamsContext.Provider value={new URLSearchParams(query)}>
+              <NextIntlClientProvider locale="en-US" timeZone="UTC" messages={messages}>{page}</NextIntlClientProvider>
+            </SearchParamsContext.Provider></PathnameContext.Provider></AppRouterContext.Provider>,
+            {onAllReady(){stream.pipe(sink)},onError:fail});
+        });
+      }`}
+  });
+  const exports:Record<string,unknown>={};
+  const module={exports};
+  const file=resolve(studio,"studio-scale.cjs");
+  new Function("require","exports","module","__filename","__dirname",out.outputFiles[0]!.text)(createRequire(file),exports,module,file,studio);
+  return module.exports.render as (name:string,actor:unknown,slug:string,query?:Record<string,string>)=>Promise<string>;
+}

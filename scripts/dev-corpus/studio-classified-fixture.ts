@@ -7,13 +7,16 @@ import { loadFacetEntityContextV1 } from "../../infrastructure/db/signal-mention
 import { signalListeningInternalsV1 } from "../../infrastructure/db/signal-listening-configuration";
 import { massLabelingStudyInterestDigestV1 } from "../../infrastructure/db/signal-mass-labeling-study-policy";
 import { compileSignalListeningConfigurationV1, entityContextDigestV1 } from "../../packages/query-engine/src/index";
-import type { PoolClient } from "../../infrastructure/db/node_modules/pg";
+type PoolClient = Parameters<typeof seed>[0];
 
 export async function populate(client: PoolClient, scale: number) {
   assert.equal(process.env.GITHUB_ACTIONS, "true");
   assert.equal(process.env.NOISIA_MFP_PG_CI, "true");
   assert.equal((await client.query("SELECT current_database() db")).rows[0].db,"noisia_mfp_ci");
-  const q = client.query.bind(client);
+  const q = async (sql:string, params?:unknown[])=>{
+    try {return await client.query(sql,params)}
+    catch(error){console.error("SCALE_SQL",sql.trim().split("\n")[0]?.slice(0,110));throw error}
+  };
   const size = Math.round(102000 * scale);
   const months = ["2026-09-01","2026-10-01","2026-11-01"];
   await q("BEGIN");
@@ -25,7 +28,7 @@ export async function populate(client: PoolClient, scale: number) {
   const batch = await processingBatch(client,f,"synthetic finalization","studio.csv");
   await addRoots(client,f,batch,size);
   assert.equal((await complete(client,batch,size)).rows[0].accepted,true);
-  await grantSyntheticImportRights(q,f.organization,f.workspace,f.actor,f.source);
+  await grantSyntheticImportRights(client.query.bind(client),f.organization,f.workspace,f.actor,f.source);
   await q("COMMIT");
   console.log("SCALE_IMPORT",size);
   await q("BEGIN");
@@ -50,10 +53,10 @@ export async function populate(client: PoolClient, scale: number) {
     SELECT row_number() OVER(ORDER BY id)::int n,id root,1 slot FROM mentions WHERE workspace_id=$1`,[f.workspace]);
   await q(`INSERT INTO roots SELECT n,gen_random_uuid(),2+(n-$1-1)%4 FROM generate_series($1::int+1,$2::int) n`,[size,Math.round(520000*scale)]);
   await q(`UPDATE mentions m SET published_at=$1::date+(n%91),platform=(ARRAY['Web','News','Forum','Other'])[1+n%4],
-    language=CASE WHEN n%5=0 THEN 'en' ELSE 'es' END FROM roots WHERE root=m.id AND slot=1`,[months[0]]);
+    content_type=CASE WHEN n%7=0 THEN 'comment' ELSE 'post' END,language=CASE WHEN n%5=0 THEN 'en' ELSE 'es' END FROM roots WHERE root=m.id AND slot=1`,[months[0]]);
   await q(`INSERT INTO mentions(id,workspace_id,data_source_id,source_file_id,canonical_mention_id,
-    provider_record_id,external_id,source_system,text_hash,text_clean,text_length,published_at,platform,inclusion_status,quality_score)
-    SELECT root,w,src,batch,root,root::text,root::text,'listening_csv',substr(digest,8),repeat('synthetic ',130)||n,1300,
+    provider_record_id,external_id,source_system,text_hash,text_clean,text_clean_sha256,text_length,published_at,platform,inclusion_status,quality_score)
+    SELECT root,w,src,batch,root,root::text,root::text,'listening_csv',substr(digest,8),repeat('synthetic ',130)||n,'sha256:'||encode(sha256(convert_to(repeat('synthetic ',130)||n,'UTF8')),'hex'),1300,
     date '2026-09-01'+(n%91),'web','included',7 FROM roots JOIN cuts USING(slot) WHERE slot>1`);
   await q(`INSERT INTO signal_mention_import_memberships(workspace_id,mention_id,import_batch_id,data_source_id)
     SELECT w,root,CASE WHEN k=1 THEN batch ELSE md5(batch::text)::uuid END,src FROM roots JOIN cuts USING(slot)
@@ -81,7 +84,8 @@ export async function populate(client: PoolClient, scale: number) {
     SELECT w,prep,root,asset,'eligible','{}','[]',true,asset FROM corpus`);
   await q(`INSERT INTO signal_workspace_embedding_runs(id,workspace_id,preparation_run_id,actor_user_id,input_revision,profile,config_digest,
     quote_digest,request_keys,hard_cap_micro_usd,estimated_upper_micro_usd,status,counts,worker_job_id,completed_at)
-    SELECT emb,w,prep,actor,rev,'{}',digest,digest,'{}',0,0,'completed',jsonb_build_object('eligible_roots',cnt),emb::text,now()
+    SELECT emb,w,prep,actor,rev,jsonb_build_object('config_digest',digest,'provider','voyage','model','voyage-4-large','dimensions',1024,
+      'input_type','document','truncation',false,'chunk_policy_version','corpus-text-chunks-v1','rate_micro_usd_per_million_tokens',120000),digest,digest,'{}',0,0,'completed',jsonb_build_object('eligible_roots',cnt),emb::text,now()
     FROM cuts JOIN (SELECT slot,count(*) cnt FROM roots GROUP BY slot) totals USING(slot)`);
   await q(`INSERT INTO signal_workspace_chunk_embeddings(workspace_id,config_digest,chunk_sha256,call_id,response_index,embedding)
     SELECT w,digest,asset,call,0,array_fill(0.03125::real,ARRAY[1024])::vector FROM corpus WHERE n<=$1`,[Math.round(430000*scale)]);
@@ -96,6 +100,22 @@ export async function populate(client: PoolClient, scale: number) {
     SELECT engine,w,tax,actor,'search',engine::text,digest,'ready',digest,digest,digest,cnt,gen,
       'workspace-topic-classification-v1',emb,prep,rev,digest,'{}',digest,cnt,cnt,cnt,now()
     FROM cuts JOIN (SELECT slot,count(*) cnt FROM roots GROUP BY slot) totals USING(slot)`);
+  await q(`INSERT INTO signal_study_lexicon_matches(study_id,root_id)
+    SELECT md5(mp::text||k)::uuid,root FROM corpus CROSS JOIN generate_series(1,2) k WHERE k=1 OR n<=$1`,[Math.round(283000*scale)]);
+  await q(`INSERT INTO signal_semantic_review_projection_items(workspace_id,generation,mention_id,queue_state,published_at,platform,
+    excerpt,candidate_resolution,context_hash,projection_hash)
+    SELECT w,1,root,'unresolved',date '2026-09-01'+n%91,'Web',left(text_clean,320),'insufficient_context',digest,asset
+    FROM corpus WHERE n<=$1`,[Math.round(437000*scale)]);
+  await q(`INSERT INTO signal_provider_mention_observations(workspace_id,data_source_id,import_batch_id,mention_id,provider_key,
+    provider_record_key_hash,provider_schema_version,provider_header_hash,observation_version,observation_hash,published_at,platform,provider_thread_key_hash,engagement_total,views_count)
+    SELECT c.w,src,batch,root,'sentione','sha256:'||encode(sha256(convert_to('finalization-'||root,'UTF8')),'hex'),
+    'sentione-csv-47-v1',c.digest,k,asset,date '2026-09-01'+n%91,'Web',
+    CASE WHEN n%19<>0 THEN 'sha256:'||md5((n/4)::text)||md5((n/4)::text) END,n%73,n%400
+    FROM corpus c JOIN cuts USING(slot) CROSS JOIN generate_series(1,2) k WHERE k=1 OR n<=$1`,[Math.round(156000*scale)]);
+  await q(`INSERT INTO signal_mention_attributions(workspace_id,mention_id,data_source_id,import_batch_id,scope,entity_type,
+    entity_id,attribution_source,policy_version)
+    SELECT w,root,src,CASE WHEN k=1 THEN batch ELSE md5(batch::text)::uuid END,'primary_brand','brand',brand,'fixture','synthetic'
+    FROM roots JOIN cuts USING(slot) CROSS JOIN generate_series(1,2) k WHERE slot>1 AND (k=1 OR n<=$1)`,[size+Math.round(108000*scale)]);
   console.log("SCALE_PREPARED");
   await q(`INSERT INTO signal_workspace_features(workspace_id,feature,enabled_by) SELECT w,'mass_labeling',actor FROM cuts ON CONFLICT DO NOTHING`);
   const catalog=Array.from({length:32},(_,i)=>({topic_key:"topic"+i,name:"Topic "+i,definition:"Synthetic definition "+i,definition_digest:sha(String(i))}));
@@ -113,8 +133,8 @@ export async function populate(client: PoolClient, scale: number) {
     SELECT labeler,'mass_labeling','typesafe','jev-1.13.0',digest,digest,'sha256:'||md5(w::text)||md5(w::text),
     '{"params":{"request_version":"mass-labeling-jev-v2","category":"Synthetic"}}' FROM cuts`);
   await q(`INSERT INTO signal_labeling_runs(id,workspace_id,kind,labeler_version_id,preparation_run_id,entity_context_digest,status,estimated_micro_usd,
-    idempotency_key,request_digest,actor_user_id,completed_at)
-    SELECT run,w,'mass_labeling',labeler,prep,entity,'completed',0,run::text,digest,actor,now() FROM cuts`);
+    idempotency_key,request_digest,actor_user_id,completed_at,entity_context_version_no)
+    SELECT run,w,'mass_labeling',labeler,prep,entity,'completed',0,run::text,digest,actor,now(),1 FROM cuts`);
   await q(`INSERT INTO signal_mass_labeling_runs(workspace_id,map_id,run_id) SELECT w,mp,run FROM cuts`);
   await q(`INSERT INTO signal_mass_labeling_selections(workspace_id,map_id,selected_topic_keys,revision,selected_by_user_id)
     SELECT w,mp,$1,1,actor FROM cuts`,[catalog.map(t=>t.topic_key)]);
@@ -130,8 +150,8 @@ export async function populate(client: PoolClient, scale: number) {
     SELECT w,mp,root,'topic'||((n+k)%32),k,CASE WHEN k=0 OR k=1 AND n%5=0 THEN .9 ELSE .1 END
     FROM labeled CROSS JOIN generate_series(0,7) k`);
   await q(`INSERT INTO signal_labeling_calls(id,run_id,workspace_id,provider,model,transport,custom_id,request_digest,request,inputs,status,reserved_micro_usd,
-    settled_micro_usd,raw_sha256,raw_storage_key,raw_body,results_applied,budget_date,budget_timezone)
-    SELECT call,run,w,'typesafe','jev-1.13.0','sync',call::text,asset,'{}','[]','settled',0,0,asset,'fixture','{}',true,current_date,'UTC'
+    settled_micro_usd,raw_sha256,raw_storage_key,raw_size_bytes,results_applied,budget_date,budget_timezone)
+    SELECT call,run,w,'typesafe','jev-1.13.0','sync',call::text,asset,'{}','[]','settled',0,0,asset,'fixture',2,true,current_date,'UTC'
     FROM labeled WHERE n<=$1`,[Math.round(275000*scale)]);
   await q(`INSERT INTO signal_mass_labeling_results(workspace_id,map_id,root_id,run_id,call_id,status,probabilities)
     SELECT w,mp,root,run,call,'labeled','{"spam":{"noul":0.1},"relevance":{"noul":0.9},"voice":{"noul":0.9},"promotion":{"noul":0.1}}'
