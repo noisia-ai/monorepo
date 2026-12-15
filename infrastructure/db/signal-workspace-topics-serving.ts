@@ -1458,7 +1458,9 @@ async function keptMonitoring(client: PoolClient, args: Args, ctx: Context): Pro
       computed_at>=now()-interval '${SIGNAL_MONITORING_KEPT_WHILE_UPDATING_V1}' recent FROM signal_workspace_monitoring_aggregates
     WHERE map_id=$1::uuid AND conversation_segment=$2 AND workspace_id=$3::uuid AND stance_kind=$4 AND direction_rule=$5 AND rights_digest=$6`,
     [state.map_id, ctx.filters.conversation_segment ?? "all", args.workspace_id, state.stance_kind, state.direction_rule, state.rights])).rows[0];
-  if (!row) return null;
+  // Even a recent row from a different civil clock has different day
+  // boundaries. Do not rebind its series to the requested scope digest.
+  if (!row || row.payload.filters.timezone !== ctx.filters.timezone) return null;
   const kept = monitoringForReader(row.payload, massScopeDigest(args, ctx, state.rights));
   if (row.state_key === state.key) return kept;
   // A view kept before this was said of it was computed with whatever decisions there were; it is served only when

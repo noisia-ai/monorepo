@@ -136,11 +136,14 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     const receipt=async()=> (await loadAdminWorkspaceCorpusSummariesV1({
       queryable:pool,workspace_ids:[f.workspace],actor_user_id:f.actor
     })).get(f.workspace);
+    const timezone=(await pool.query("SELECT timezone FROM signal_workspaces WHERE id=$1",[f.workspace])).rows[0].timezone;
+    assert.notEqual(timezone,access.timezone);
     async function snapshot(){
       const params=new URLSearchParams("date_from=2026-10-01&date_to=2026-10-31&conversation_segment=conversation");
       return JSON.parse(JSON.stringify({
         header:await header(),receipt:await receipt(),
-        opening:await loadNativeSignalTopicsPageV1(access,new URLSearchParams("conversation_segment=conversation"),{surface:"monitoring"}),
+        alternateClock:await loadNativeSignalTopicsPageV1(access,new URLSearchParams("conversation_segment=conversation"),{surface:"monitoring"}),
+        opening:await loadNativeSignalTopicsPageV1({...access,timezone},new URLSearchParams("conversation_segment=conversation"),{surface:"monitoring"}),
         overview:await loadNativeSignalTopicsPageV1(access,new URLSearchParams(),{defer_mass_inspection:true}),
         monitoring:await loadNativeSignalTopicsPageV1(access,params,{surface:"monitoring"}),
         mentions:await loadNativeSignalMentionsV1(access,params),
@@ -148,6 +151,8 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       },(key,value)=>key==="observed_at"?undefined:value));
     }
     const projected=await snapshot();
+    assert.equal(projected.opening.overview.filters.timezone,timezone);
+    assert.equal(projected.alternateClock.overview.filters.timezone,access.timezone);
     assert.ok(projected.header && projected.receipt && projected.opening?.overview?.monitoring && projected.overview?.overview && projected.monitoring?.overview?.monitoring && projected.mentions && projected.global);
     const guard=await pool.connect();
     try {
@@ -156,7 +161,6 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       assert.ok((await guard.query("SELECT 1 FROM public.signal_studio_pending WHERE workspace_id=$1 AND NOT coverage",[f.workspace])).rowCount);
     } finally {await guard.query("ROLLBACK");guard.release()}
     const {refreshSignalWorkspaceMonitoringAggregateV1}=await import("../../infrastructure/db/signal-workspace-topics-serving");
-    const timezone=(await pool.query("SELECT timezone FROM signal_workspaces WHERE id=$1",[f.workspace])).rows[0].timezone;
     await refreshSignalWorkspaceMonitoringAggregateV1({...access,timezone,conversation_segment:"conversation"});
     await measure("monitoring","kept",()=>render("monitoring",actor,slug));
     await measure("brand","separate",header);
