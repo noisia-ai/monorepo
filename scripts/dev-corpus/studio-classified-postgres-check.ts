@@ -110,11 +110,13 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
   const {loadNativeSignalTopicsPageV1}=await import("../../apps/studio/src/lib/data-os/signal-workspace-topics-native");
   const {loadNativeSignalMentionsV1}=await import("../../apps/studio/src/lib/data-os/signal-workspace-mentions-native");
   try{
-    const {refreshQueuedTopicFacts,seedTopicRefresh}=await import("../../infrastructure/db/signal-topic-refresh");
+    const {refreshQueuedTopicFacts,seedTopicRefresh,nextTopicRefresh}=await import("../../infrastructure/db/signal-topic-refresh");
     const elapsed=performance.now();
-    await seedTopicRefresh(pool);
-    // 0317, 0319, operational coverage and classified facts commit independently.
-    for(let step=0;step<4;step++)await refreshQueuedTopicFacts(pool,f.workspace);
+    if(f.workspaces.length===5){
+      await seedTopicRefresh(pool);
+      // 0317, 0319, operational coverage and classified facts commit independently.
+      for(let step=0;step<4;step++)await refreshQueuedTopicFacts(pool,f.workspace);
+    }
     const stats=(await pool.query(`SELECT
       (SELECT count(*)::int FROM public.signal_studio_roots WHERE workspace_id=$1) classified,
       (SELECT governed IS NOT NULL FROM signal_registry_facets WHERE workspace_id=$1) governed,
@@ -123,6 +125,21 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       FROM signal_topic_facts WHERE workspace_id=$1`,[f.workspace])).rows[0];
     console.log("SCALE_REFRESH",Math.round(performance.now()-elapsed),stats);
     assert.ok(stats.governed && stats.classified===stats.facts && stats.facts>0&&stats.assigned>0&&stats.registry);
+    // Recreate the handoff from a pre-0320 worker, without changing
+    // anything for the timed reads. A restart must not warm healthy maps.
+    const check=await pool.connect();
+    try {
+      await check.query("BEGIN");
+      const tx={query:check.query.bind(check),connect:pool.connect.bind(pool)};
+      const exclude=(await check.query(`SELECT id FROM signal_workspaces WHERE id<>$1`,[f.workspace])).rows.map(r=>r.id);
+      assert.equal(await nextTopicRefresh(tx,exclude,[]),undefined);
+      await check.query("UPDATE signal_registry_facets SET governed=NULL,rights_digest=NULL WHERE workspace_id=$1",[f.workspace]);
+      await seedTopicRefresh(tx);
+      await seedTopicRefresh(tx);
+      const record=(await check.query("SELECT revision=built_revision+1 dirty FROM signal_registry_facets WHERE workspace_id=$1",[f.workspace])).rows[0];
+      assert.equal(record.dirty,true);
+      assert.equal(await nextTopicRefresh(tx,exclude,[]),f.workspace);
+    } finally {await check.query("ROLLBACK");check.release()}
     for(const screen of ["overview","deliverables","monitoring","mentions"]){
       for(const phase of ["first","warm"])await measure(screen,phase,()=>render(screen,actor,slug));
       if(screen!=="overview"){
@@ -214,9 +231,10 @@ async function main(){
   try {
     // The nightly branch is the opt-in for the full generator. Other pull
     // requests exercise the same schema and page contracts at 1/500 size.
-    const full=process.env.GITHUB_HEAD_REF?.startsWith("codex/velocidad-escala-");
+    const cold=process.env.GITHUB_HEAD_REF==="codex/velocidad-relleno-uat";
+    const full=cold || process.env.GITHUB_HEAD_REF?.startsWith("codex/velocidad-escala-");
     console.log("SCALE_MODE",full?"full":"sample");
-    const fixture=await populate(client,full?1:0.002);
+    const fixture=await populate(client,full?1:0.002,cold);
     await client.query("ANALYZE");
     for(const name of ["mentions","signal_listening_answers","signal_mass_labeling_topic_probabilities",
       "signal_mass_labeling_study_interest_results","signal_study_lexicon_matches","signal_mention_import_memberships",
@@ -226,7 +244,11 @@ async function main(){
       const stat=(await client.query("SELECT reltuples::bigint n,pg_total_relation_size(oid) bytes FROM pg_class WHERE oid=$1::regclass",[name])).rows[0];
       console.log("SCALE_VOLUME",name,stat.n,stat.bytes);
     }
-    await benchmark(db,fixture);
+    if(cold){
+      const { coldStart }=await import("./studio-cold-start");
+      const restarted=await coldStart(client,fixture.workspaces);
+      try { await benchmark(restarted,fixture); } finally { await restarted.end(); }
+    } else await benchmark(db,fixture);
   } finally {client.release(true);await db.end();}
 }
 if (!process.argv.includes("--classified")) {

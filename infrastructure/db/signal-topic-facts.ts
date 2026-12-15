@@ -85,6 +85,8 @@ export async function rebuildTopicFacts(client: Client, workspace: string) {
   const stamp = await topicFactStamp(client, workspace, map);
   if (!stamp) throw new Error("topic_facts_schema_missing");
   if (stamp.current) return "current";
+  // PG17 cold, 102k roots: 16.6s vs 352.7s and 37.5M temp blocks
+  // with the planner's nested loop. Restricted to this build transaction.
   await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
   await client.query("SET LOCAL jit=off");
   const old = await client.query(

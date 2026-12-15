@@ -67,3 +67,41 @@ test("failed refreshes have a cooldown, and other work proceeds", async () => {
     await worker.close();
   }
 });
+
+test("backoff doubles per workspace, yields to other brands and reports only safe diagnostics",async()=>{
+  let now=0;
+  let calls=0;
+  const warnings: Record<string,unknown>[]=[];
+  const worker=startTopicFactsDrainer({
+    now:()=>now,database:database(true),interval:1000000,seed:async()=>{},
+    warn:(_,info)=>warnings.push(info),
+    next:async(_db,cooling,_inspected,retrying)=>{
+      if(cooling.includes("blocked"))return "other";
+      if(calls>0)assert.deepEqual(retrying,["blocked"]);
+      return "blocked";
+    },
+    refresh:async(_db,workspace,observe)=>{
+      if(workspace==="other")return "built";
+      calls++;
+      observe?.("queue","brand");
+      observe?.("refreshRegistryFacets");
+      throw Object.assign(new Error(calls===1?"canceling statement due to statement timeout":"sensitive row"),{
+        code:"57014",detail:"sensitive row"
+      });
+    }
+  });
+  try {
+    await worker.run();
+    assert.equal(calls,1);
+    now=59999;await worker.run();assert.equal(calls,1);
+    now=60000;await worker.run();assert.equal(calls,2);
+    now=179999;await worker.run();assert.equal(calls,2);
+    now=180000;await worker.run();assert.equal(calls,3);
+    assert.deepEqual(warnings.map(w=>w.retry_ms),[60000,120000,240000]);
+    assert.equal(warnings[0]?.step,"refreshRegistryFacets");
+    assert.equal(warnings[0]?.brand_id,"brand");
+    assert.equal(warnings[0]?.code,"57014");
+    assert.equal(warnings[0]?.message,"canceling statement due to statement timeout");
+    assert.doesNotMatch(JSON.stringify(warnings),/sensitive row/);
+  } finally {await worker.close()}
+});
