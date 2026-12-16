@@ -307,7 +307,9 @@ export async function saveBrandEngagementBriefV1(args: Scope & {
 }
 
 /** A person marks a revision as good. It must be the latest one, so nobody approves what they did not see. */
-export async function approveBrandEngagementBriefV1(args: Scope & { engagement_id: string; revision: number }) {
+export async function approveBrandEngagementBriefV1(args: Scope & { engagement_id: string; revision: number;
+  prepareSources?: (client:PoolClient, scope:{brand:string;engagement:string;actor:string;revision:number})=>Promise<void>
+}) {
   return transaction(args.database, async client => {
     await authorizeTeam(client, args);
     const row = await lockEngagementRow(client, args.brand_id, args.engagement_id);
@@ -318,6 +320,7 @@ export async function approveBrandEngagementBriefV1(args: Scope & { engagement_i
       `UPDATE brand_engagements SET status='approved', approved_revision=$2, approved_by_user_id=$3::uuid,
          approved_at=clock_timestamp(), updated_at=clock_timestamp() WHERE id=$1::uuid`,
       [row.id, args.revision, args.actor_user_id]);
+    await args.prepareSources?.(client,{brand:args.brand_id,engagement:row.id,actor:args.actor_user_id,revision:args.revision});
     return engagement(await loadEngagementRow(client, args.brand_id, row.id));
   });
 }

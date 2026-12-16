@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { connectorCommand, connectorStatus } from "@noisia/db";
+import { sourcesEnabled } from "@/lib/agent-tools/approved-sources";
+import { connectorCommand, connectorStatus, preparedSourceFiles } from "@noisia/db";
 import { loadSignalWorkspaceContextForManagement } from "@/app/api/data-os/_lib/load";
 import { loadSignalAcquisitionPlanV1 } from "@/lib/data-os/signal-acquisition-plan";
 import { getAppOrigin } from "@/lib/url/origin";
@@ -29,7 +30,14 @@ export async function GET(_request:Request,ctx:Context) {
     const plan=await loadSignalAcquisitionPlanV1({workspace:loaded.workspace,queryable:pool,actor});
     const result=await connectorStatus(pool,{workspace:loaded.workspace.id,actor:actor.id});
     if(!plan.readiness.ready_for_import) for(const slot of result.slots) slot.quote=null;
-    return Response.json(result,{headers});
+    const files=sourcesEnabled() && plan.state==="current"
+      ?await preparedSourceFiles(pool,loaded.workspace.id,actor.id):[];
+    const extra=files.filter(f=>plan.current_slots.some(s=>s.slot_key===f.slot && s.desired_state==="active")
+      && !result.slots.some(s=>s.slot_key===f.slot)).map(({slot,label,query})=>({
+        id:slot,label,query,status:"upload",version:plan.current_plan?.version,run:null,
+        coverage:null,records:null,duplicates:null,delivered:null,spent:null,partial:false,quote:null
+      }));
+    return Response.json({...result,slots:[...result.slots,...extra]},{headers});
   } catch {return reject(409);}
 }
 

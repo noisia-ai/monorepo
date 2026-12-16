@@ -118,9 +118,9 @@ const clock=()=>Math.floor(Date.now()/60_000)*60_000;
 export async function connectorStatus(pool:Pick<Pool,"connect"|"query">,s:Scope) {
   return transaction(pool,async db=>{
     await permitted(db,s,false);
-    const targets=(await db.query<{id:string;label:string;query:string;format:string;version:number;coverage:boolean|null;
+    const targets=(await db.query<{id:string;slot_key:string;label:string;query:string;format:string;version:number;coverage:boolean|null;
       status:string|null;run:string|null;mode:Mode;page:number;delivered:string;spent:string;partial:boolean;records:number|null;duplicates:number|null}>(`
-      SELECT q.id,s.label,q.query_text_private query,q.query_version version,q.provider_schema_version format,
+      SELECT q.id,s.slot_key,s.label,q.query_text_private query,q.query_version version,q.provider_schema_version format,
         c.coverage_verified coverage,last_run.status,last_run.id run,last_run.mode,last_run.page,last_run.partial,
         imp.record_count records,imp.duplicate_count duplicates,
         (SELECT sum(rc.deliveries) FROM signal_connector_attempts atp JOIN signal_connector_receipts rc ON rc.attempt_id=atp.id WHERE atp.run_id=last_run.id) delivered,
@@ -152,7 +152,10 @@ export async function connectorStatus(pool:Pick<Pool,"connect"|"query">,s:Scope)
 }
 
 export async function connectorCommand(pool:Pick<Pool,"connect"|"query">,s:Scope,cmd:Command,automatic=false) {
-  return transaction(pool,async db=>{
+  return transaction(pool,db=>commandInTransaction(db,s,cmd,automatic));
+}
+
+async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:boolean) {
     const a=await authority(db,s,cmd.query,cmd.mode,true);
     if(automatic) requireFact(a.auto_actor===s.actor && a.auto_until && +a.auto_until>Date.now());
     const hash=connectorDigest([cmd.query,cmd.mode,cmd.quote,cmd.resume]);
@@ -228,7 +231,29 @@ export async function connectorCommand(pool:Pick<Pool,"connect"|"query">,s:Scope
     await db.query("INSERT INTO signal_connector_commands(workspace_id,actor_id,command_key,request_hash,run_id) VALUES($1,$2,$3,$4,$5)",
       [s.workspace,s.actor,cmd.key,hash,id]);
     return id;
-  });
+}
+
+// Called inside approval. The caller cannot choose a project, price or credential.
+// Only a pre-authorized, reviewed query may buy a first tranche.
+export async function startApprovedConnector(db:PoolClient,s:Scope,slot:string) {
+  if(process.env.NOISIA_CONNECTORS_ENABLED!=="true" || process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED!=="true") return false;
+  const candidates=await db.query<{id:string}>(`SELECT q.id `+targetSql+`
+    JOIN signal_connector_connections c ON c.workspace_id=w.id AND c.query_id=q.id
+    WHERE w.id=$1 AND s.slot_key=$2 AND c.auto_actor=$3 AND c.auto_until>now() AND c.active
+      AND c.coverage_verified AND q.provider_schema_version='sentione-listen-v2'
+      AND COALESCE(review.decision,'approved')='approved'
+      AND NOT EXISTS(SELECT 1 FROM signal_connector_runs r WHERE r.query_id=q.id)
+    ORDER BY q.query_version DESC,q.id`,[s.workspace,slot,s.actor]);
+  for(const q of candidates.rows){
+    try {
+      const a=await authority(db,s,q.id,"incremental",true);
+      const offer=estimate(a,"incremental",clock());
+      if(!offer) continue;
+      await commandInTransaction(db,s,{query:q.id,mode:"incremental",quote:offer.quote,key:randomUUID()},true);
+      return true;
+    }catch(error){if(!(error instanceof ConnectorUnavailable)) throw error;}
+  }
+  return false;
 }
 
 export type ConnectorJob={id:string;generation:string;account:string};

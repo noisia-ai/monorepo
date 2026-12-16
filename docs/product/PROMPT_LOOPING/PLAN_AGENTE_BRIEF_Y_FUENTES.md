@@ -5,7 +5,7 @@
 La base es el diario privado de alta del hito 1 y la cola de conectores. No se requiere otra migración. El agente interviene en el alta con Sonnet 5.5. El servidor valida propuestas estructuradas y ejecuta las decisiones de la persona. En paralelo, el equipo sigue pudiendo editar directamente el brief.
 
 - Hito 2 implementado para el primer encargo vinculado al alta con diario. La conversación propone con una fuente web devuelta o un archivo de llamada autorizado. El cliente propone en la revisión compartida. El equipo acepta, descarta o edita. La vista está en `/brief-review/[engagementId]`, con enlace desde el editor. Se necesita sesión y el destinatario debe tener acceso a esa marca.
-- Hito 3 pendiente de conectar a la aprobación, con ruta de captura por espacio de escucha.
+- Hito 3 implementado en la misma transacción de aprobación. Requiere también `NOISIA_AGENT_SOURCES_ENABLED` y `NOISIA_CONNECTORS_ENABLED`. El tráfico sólo se puede encolar con `NOISIA_CONNECTOR_TRAFFIC_ENABLED`. Todos nacen apagados. La propuesta de alta de Sonnet 5.5 se valida en el catálogo. La construcción de consultas a partir de identidades persistidas es determinista y no añade una llamada pagada.
 
 ## Decisiones
 
@@ -23,3 +23,11 @@ Desde `apps/studio` ejecutar `node --import tsx ../../scripts/studio-brief-brows
 ## Resultado y retrospectiva
 
 El recorrido local de revisión funciona a 375, 390 y 1440 px. Falta probar con identidad alojada y una sesión remota en un ambiente autorizado. La vista se limita al encargo vinculado al alta con agente. El editor de encargos anteriores sigue disponible.
+
+## Hito 3 · De la revisión aprobada a la captura
+
+1. La aprobación del equipo bloquea el encargo, comprueba la revisión y localiza la conversación, su marca activa y su espacio en la misma organización. Se vuelve a comprobar la capacidad de importación. Una repetición de la misma revisión no crea otro plan.
+2. Se toman la marca, sus alias, los competidores actuales y una sola categoría vigente. Si falta, el servicio de gobernanza la obtiene de la industria de la marca. Sin industria o con categorías ambiguas no se inventa una. Un plan manual en borrador o desactualizado se preserva para su resolución en Fuentes. El flujo no crea licencias ni conexiones.
+3. El servicio de adquisición crea y promueve los espacios de un plan inicial o utiliza el plan vigente. Sólo se admiten frases literales entre comillas y uniones OR hasta 500 caracteres. Una consulta revisada del conector tiene precedencia. No se envían instrucciones de la transcripción.
+4. Para captura automática se exige permiso de proceso, preparación de importación, cobertura, autorización anticipada para la consulta y el actor, vigencia y tarifa de la cuenta. Se calcula la oferta antes de encolar. Cada página posterior se reserva y liquida por el camino de #547. El conector gratuito cubre siete días. No se crea ni amplía un proyecto externo. El resto queda listo para copiar en Fuentes y subir por CSV con la configuración de derechos habitual. Sólo el equipo recibe las consultas.
+5. La prueba de PostgreSQL 17 en CI usa la aprobación real, el plan, una carga sintética, su cierre y el validador de JEV con respuesta simulada. La otra prueba de conectores comprueba autorización anticipada, aislamiento y no repetir. Desde `apps/studio` se puede recorrer `node --import tsx ../../scripts/studio-sources-browser.mjs`. Ejecuta las vistas de alta, aprobación, consulta y carga con rutas simuladas, inspección CSV y clasificador local simulado. No reproduce una sesión alojada, la transferencia a almacenamiento ni una corrida de pago.

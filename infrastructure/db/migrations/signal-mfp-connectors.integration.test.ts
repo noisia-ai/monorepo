@@ -6,7 +6,7 @@ import { signalQualityPolicyDefinitionHashV1, signalRetentionPolicyDefinitionHas
   signalProvenancePolicyBindingDefinitionHashV1 } from "@noisia/query-engine";
 import { withBrandContextSyntheticRollbackV1 } from "./signal-brand-context.rollback.fixture";
 import { seed, dispatchAndBegin, processingBatch } from "./signal-import-finalization.synthetic.fixture";
-import { connectorStatus,connectorCommand,connectorObject,scheduleConnectors,dueConnectors,reserveConnector,settleConnector } from "../signal-connectors";
+import { startApprovedConnector,connectorStatus,connectorCommand,connectorObject,scheduleConnectors,dueConnectors,reserveConnector,settleConnector } from "../signal-connectors";
 import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
@@ -111,6 +111,19 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
           cmd.quote=(await status()).quote!.quote;
         } finally {Date.now=realTime;}
         await assert.rejects(connectorCommand(pool,{...scope,workspace:randomUUID()},cmd));
+        await client.query("BEGIN");
+        const flag=process.env.NOISIA_CONNECTORS_ENABLED;
+        process.env.NOISIA_CONNECTORS_ENABLED="true";
+        try{
+          assert.equal(await startApprovedConnector(client,scope,"primary-brand"),false);
+          await client.query("UPDATE signal_connector_connections SET auto_actor=$2,auto_until=now()+interval '1 day' WHERE query_id=$1",[query,actor]);
+          assert.equal(await startApprovedConnector(client,scope,"other"),false);
+          assert.equal(await startApprovedConnector(client,scope,"primary-brand"),true);
+          assert.equal(await startApprovedConnector(client,scope,"primary-brand"),false);
+        }finally{
+          if(flag===undefined)delete process.env.NOISIA_CONNECTORS_ENABLED;else process.env.NOISIA_CONNECTORS_ENABLED=flag;
+          await client.query("ROLLBACK");
+        }
         let id:string;
         try {
           Date.now=()=>quotedAt+61_000;
