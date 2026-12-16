@@ -1,0 +1,139 @@
+import assert from "node:assert/strict";
+import { randomUUID, randomBytes } from "node:crypto";
+import * as connector from "../../infrastructure/db/signal-connectors.ts";
+import { until } from "./browser.mjs";
+
+export const size = 20;
+function rows(run, source, day) {
+  const manual = source === "file";
+  return Array.from({ length: size }, (_, i) => ({
+    id: run + source + i,
+    platform: manual ? "instagram" : "facebook",
+    type: "post",
+    published: day + "T12:" + String(i).padStart(2, "0") + ":00Z",
+    text: (manual ? "Rival " : "Demo ") + run + (i % 2 ? " delivery" : " service") + " observation " + i,
+  }));
+}
+
+async function capture(db, scope, run, day) {
+  const { workspace, organization, brand } = scope;
+  process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED = "true";
+  const status = async () => (await connector.connectorStatus(db, scope)).slots;
+  const plan = await status();
+  assert.deepEqual(plan.map((s) => s.slot_key.split("-")[0]).sort(), ["category", "competitor", "primary"]);
+  const primary = plan.find((s) => s.slot_key === "primary-brand");
+  const account = randomUUID();
+  // Local credential metadata only. There is no API key and no Enterprise plan.
+  await db.query(
+    `INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
+    cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,
+    tranche_micro_usd,tariff_revision) VALUES($1,'sentione',$2,$3,true,now()-interval '1 day',now()+interval '1 day',
+    100,100,10000000,100,2,1,1,1)`,
+    [account, randomUUID(), randomBytes(32).toString("hex")],
+  );
+  const bound = await db.query(
+    `INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,
+    query_id,binding_id,rights_hash,project_ref,coverage_verified,active,expires_at,revision)
+    SELECT $1,$2,$3,$4,q.data_source_id,q.id,p.id,p.definition_hash,'123',true,true,now()+interval '1 day',1
+    FROM signal_acquisition_query_versions q JOIN signal_provenance_policy_bindings p ON p.workspace_id=q.workspace_id
+    AND p.data_source_id=q.data_source_id AND p.status='active' AND p.import_batch_id IS NULL
+    WHERE q.workspace_id=$1 AND q.id=$5`,
+    [workspace, organization, brand, account, primary.id],
+  );
+  assert.equal(bound.rowCount, 1);
+  const offer = (await status()).find((s) => s.id === primary.id).quote;
+  assert.ok(offer);
+  const id = await connector.connectorCommand(db, scope, {
+    key: randomUUID(),
+    query: primary.id,
+    mode: "incremental",
+    quote: offer.quote,
+  });
+  const adapter = {
+    provider: "sentione",
+    format: "sentione-listen-v2",
+    adapter: "listen-search-v2",
+    syntax: "lql-v2",
+    parallel: 2,
+    maxRows: 50,
+    maxBytes: 30000,
+    count: false,
+    days: 7,
+    supports: (input) => input.format === primary.format,
+    fetch: async (input) => {
+      assert.equal(input.enterprise, false);
+      assert.equal(input.query, primary.query);
+      const data = rows(run, "api", day);
+      assert.ok(
+        data.every(
+          (r) =>
+            Date.parse(r.published) >= Date.parse(input.publishedFrom) &&
+            Date.parse(r.published) < Date.parse(input.publishedUntil),
+        ),
+      );
+      return { rows: data, bytes: Buffer.byteLength(JSON.stringify(data)), cursor: null, delivered: data.length };
+    },
+  };
+  const job = (await connector.dueConnectors(db)).find((x) => x.id === id);
+  assert.ok(job);
+  const held = await connector.reserveConnector(db, job, new Map([[adapter.format, adapter]]));
+  assert.ok(held);
+  await connector.settleConnector(db, held, { page: await adapter.fetch(held.input) });
+  await until(async () => {
+    await connector.dueConnectors(db);
+    return (await status()).some((s) => s.run === id && s.records === size && s.status === "accepted");
+  }, "API import unfinished");
+}
+
+export async function sources(team, db, scope, base, run) {
+  const { visit, ready, press, main, button, page } = team;
+  await visit(base + "/sources/searches", "Searches", "03-searches");
+  for (const label of ["Primary brand", "Rival " + run, "Agriculture & Agribusiness"])
+    await main.getByText(label).first().waitFor();
+  const path = base + "/sources/imports";
+  await visit(path, "Imports", "03-plan");
+  await press(button("Continue to upload"));
+  await button("Import").last().waitFor();
+  const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+  await capture(db, scope, run, day);
+  await visit(path, "Imports", "04-api");
+  await press(button("Import").last());
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("Import into Rival " + run).waitFor();
+  const csv = [
+    "id,Content of posts,Created,Platform",
+    ...rows(run, "file", day).map((r) => [r.id, r.text, r.published, r.platform].join(",")),
+    "",
+  ].join("\n");
+  await dialog
+    .locator("input[type=file]")
+    .setInputFiles({ name: "synthetic.csv", mimeType: "text/csv", buffer: Buffer.from(csv) });
+  const dates = dialog.locator("input[type=date]");
+  await dates.first().fill(day);
+  await dates.last().fill(day);
+  await press(button("Import CSV"));
+  await dialog
+    .getByText(/Completed/)
+    .first()
+    .waitFor();
+  await ready(path, "Imports", "04-csv");
+  const batches = await db.query(
+    `SELECT status,record_count,duplicate_count,connector_run_id IS NOT NULL api,
+    acquisition_slot_id slot FROM import_batches WHERE workspace_id=$1 ORDER BY api`,
+    [scope.workspace],
+  );
+  assert.deepEqual(
+    batches.rows.map((b) => [b.status, b.api, +b.record_count, +b.duplicate_count]),
+    [
+      ["completed", false, size, 0],
+      ["completed", true, size, 0],
+    ],
+  );
+  assert.notEqual(batches.rows[0].slot, batches.rows[1].slot);
+  const received = await db.query("SELECT text_clean FROM mentions WHERE workspace_id=$1", [scope.workspace]);
+  const expected = ["file", "api"]
+    .flatMap((k) => rows(run, k, day))
+    .map((r) => r.text)
+    .sort();
+  assert.deepEqual(received.rows.map((r) => r.text_clean).sort(), expected);
+}

@@ -1,0 +1,126 @@
+import { createRequire } from "node:module";
+import { resolve, join, relative } from "node:path";
+import { cp, mkdir, writeFile, symlink } from "node:fs/promises";
+import { once } from "node:events";
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
+
+const studio = resolve("apps/studio");
+const here = resolve("scripts/journey");
+const next = createRequire(join(studio, "package.json")).resolve("next/dist/bin/next");
+
+function command(dir, port, args) {
+  const origin = "http://127.0.0.1:" + port;
+  const env = {
+    PATH: process.env.PATH,
+    HOME: dir,
+    NEXT_TELEMETRY_DISABLED: "1",
+    NODE_ENV: "production",
+    DATABASE_URL: process.env.DATABASE_URL,
+    DATABASE_SSL: "false",
+    REDIS_URL: process.env.REDIS_URL,
+    SUPABASE_URL: process.env.SUPABASE_URL,
+    SUPABASE_SERVICE_ROLE_KEY: randomUUID(),
+    NOISIA_QUERY_ENGINE_QUEUE_NAME: "journey-imports",
+    NOISIA_CONVERSATIONAL_ONBOARDING: "true",
+    NOISIA_AGENT_TOOLS_ENABLED: "true",
+    NOISIA_AGENT_ENABLED: "true",
+    NOISIA_AGENT_INSIGHTS_ENABLED: "true",
+    NOISIA_AGENT_BRIEF_ENABLED: "true",
+    NOISIA_AGENT_SOURCES_ENABLED: "true",
+    NOISIA_DATA_OS_ENABLED: "true",
+    NOISIA_DATA_OS_SERVING_ENABLED: "true",
+    NOISIA_SIGNAL_WORKSPACE_API_ENABLED: "true",
+    NOISIA_SIGNAL_LISTENING_ENABLED: "true",
+    NOISIA_CONNECTORS_ENABLED: "true",
+    NOISIA_AGENT_BUDGET_CENTS: "25",
+    NOISIA_AGENT_VERSION: "1",
+    NOISIA_AGENT_ENVIRONMENT_ID: "local",
+    NOISIA_AGENT_ID: "local",
+    ANTHROPIC_API_KEY: randomUUID(),
+    KINDE_ISSUER_URL: "https://identity.example.invalid",
+    KINDE_SITE_URL: origin,
+    KINDE_CLIENT_ID: "local",
+    KINDE_CLIENT_SECRET: randomUUID(),
+    KINDE_POST_LOGIN_REDIRECT_URL: origin + "/auth/continue",
+    KINDE_POST_LOGOUT_REDIRECT_URL: origin,
+    KINDE_POST_LOGIN_ALLOWED_URL_REGEX: "^http://127[.]0[.]0[.]1:" + port + "/",
+  };
+  return spawn(
+    process.execPath,
+    ["--max-old-space-size=6144", "--require", join(here, "offline.cjs"), next, ...args],
+    { cwd: dir, env, stdio: "inherit" },
+  );
+}
+
+export async function build(dir) {
+  await mkdir(dir, { recursive: true });
+  for (const file of [
+    "src",
+    "messages",
+    "postcss.config.mjs",
+    "tsconfig.json",
+    "package.json",
+    "next.config.mjs",
+  ]) {
+    await cp(join(studio, file), join(dir, file === "next.config.mjs" ? "app.config.mjs" : file), {
+      recursive: true,
+      filter(source) {
+        // Keep production layouts, actions, readers and UI. Limit compilation to the route families exercised.
+        const path = relative(join(studio, "src/app"), source);
+        if (path.endsWith("/page.tsx"))
+          return /^(?:\(app\)\/(?:new\/brand|brief-review|brands)|\(app-(?:brand|workspace)\)\/brands\/\[slug\]\/(?:page|briefs|sources|studies|listening))/.test(
+            path,
+          );
+        if (path.endsWith("/route.ts"))
+          return /^api\/(?:onboarding\/|brands\/\[id\]\/engagements\/|data-os\/signal\/\[workspaceId\]\/(?:corpus|sources|releases|facets|triggers-barriers|admin-mentions|acquisition-plan|manual-import|workspace-imports|imports|topics-narratives|listening|engagements|studies|mentions|mention-attributes|brand-monitoring)\/)/.test(
+            path,
+          );
+        return true;
+      },
+    });
+  }
+  for (const file of ["node_modules", "public", "study-kit"])
+    await symlink(join(studio, file), join(dir, file), "dir");
+  const aliases = {
+    "@kinde-oss/kinde-auth-nextjs/server$": join(here, "identity.mjs"),
+    "@anthropic-ai/sdk$": join(here, "agent.mjs"),
+  };
+  await writeFile(
+    join(dir, "next.config.mjs"),
+    `import config from "./app.config.mjs";
+    export default async function journeyConfig(phase, context){
+    const app=typeof config==="function"?await config(phase,context):config;
+    return {...app,devIndicators:false,experimental:{...app.experimental,cpus:2,webpackBuildWorker:true,webpackMemoryOptimizations:true},
+      typescript:{ignoreBuildErrors:true},eslint:{ignoreDuringBuilds:true},
+      webpack(config,options){
+        config=app.webpack?.(config,options)??config;
+        Object.assign(config.resolve.alias,${JSON.stringify(aliases)});
+        config.optimization.minimize=false;
+        config.devtool=false;
+        return config;
+      }};
+    }`,
+  );
+  const [code] = await once(command(dir, 3001, ["build"]), "exit");
+  if (code !== 0) throw Error("journey_studio_build_failed");
+}
+
+export async function start(dir, port) {
+  const proc = command(dir, port, ["start", "--hostname", "127.0.0.1", "--port", String(port)]);
+  try {
+    for (let i = 0; i < 120 && proc.exitCode === null; i++) {
+      try {
+        await fetch("http://127.0.0.1:" + port + "/favicon.ico");
+        return proc;
+      } catch {
+        await delay(250);
+      }
+    }
+    throw Error("journey_studio_start_failed");
+  } catch (error) {
+    proc.kill();
+    throw error;
+  }
+}

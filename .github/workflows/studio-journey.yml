@@ -1,0 +1,42 @@
+name: Studio journey
+on:
+  workflow_dispatch:
+  push:
+    branches: [develop]
+  pull_request:
+    branches: [develop]
+    paths:
+      - "scripts/journey/**"
+      - ".github/workflows/studio-journey.yml"
+
+permissions:
+  contents: read
+concurrency:
+  group: studio-journey-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  journey:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.33.2
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium webkit
+      - run: bash scripts/journey/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-journey
+          path: ${{ runner.temp }}/journey-screens/**/*.png
+          retention-days: 7
+          if-no-files-found: error

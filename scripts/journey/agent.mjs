@@ -1,0 +1,60 @@
+import { randomUUID } from "node:crypto";
+
+// A scripted peer for the real session transport, journal, registry and tools.
+const sessions = new Map();
+const id = () => randomUUID();
+export default class Agent {
+  beta = {
+    environments: {
+      retrieve: async () => ({ config: { type: "cloud", networking: { type: "limited", allowed_hosts: [] } } }),
+    },
+    sessions: {
+      create: async () => {
+        const key = id();
+        sessions.set(key, []);
+        return { id: key };
+      },
+      retrieve: async () => ({ usage: { list_cost: { amount: "1" } } }),
+      delete: async (key) => sessions.delete(key),
+      events: {
+        async send(key, { events: [event] }) {
+          const log = sessions.get(key);
+          const message = { ...event, id: id() };
+          log.push(message);
+          if (event.type === "user.message") {
+            const input = JSON.parse(event.content[0].text);
+            log.push({
+              id: id(),
+              type: "agent.custom_tool_use",
+              name: "marca__buscar",
+              input: { nombre: input.publicName },
+            });
+          } else {
+            if (event.is_error) throw Error("journey_tool_failed");
+            log.push(
+              {
+                type: "agent.message",
+                id: id(),
+                content: [
+                  {
+                    type: "text",
+                    text: JSON.stringify({
+                      estado: "propuesta",
+                      mensaje: "Revisa la identidad de la marca antes de crearla.",
+                    }),
+                  },
+                ],
+              },
+              { type: "session.status_idle", id: id(), stop_reason: { type: "end_turn" } },
+            );
+          }
+          return { data: [message] };
+        },
+        async *list(key) {
+          yield* sessions.get(key);
+        },
+        async *stream() {},
+      },
+    },
+  };
+}

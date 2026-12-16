@@ -1,0 +1,383 @@
+import assert from "node:assert/strict";
+import { checkScreen, inspectPayload } from "./privacy.mjs";
+import { mkdir } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+
+export async function until(check, reason) {
+  const deadline = Date.now() + 10000;
+  while (Date.now() < deadline) {
+    if (await check()) return;
+    await delay(100);
+  }
+  assert.fail(reason);
+}
+
+export async function session(browser, origin, width, role, run, output) {
+  const phone = width === 390;
+  const context = await browser.newContext({
+    baseURL: origin,
+    viewport: { width, height: phone ? 844 : 900 },
+    hasTouch: phone,
+    isMobile: phone,
+    timezoneId: "UTC",
+    locale: "en-US",
+    serviceWorkers: "block",
+  });
+  await context.addCookies([{ name: "journey", value: role + "-" + run, url: origin, httpOnly: true }]);
+  await context.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text) => {
+          window.copied = text;
+        },
+      },
+    });
+  });
+  const errors = [],
+    pending = new Set(),
+    denied = [];
+  if (role !== "team")
+    context.on("response", (response) => {
+      const type = response.headers()["content-type"] ?? "";
+      if (
+        !/text\/(?:html|x-component)|application\/json/i.test(type) ||
+        response.status() === 204 ||
+        (response.status() >= 300 && response.status() < 400)
+      )
+        return;
+      const scan = (async () => {
+        try {
+          const failure = await response.finished();
+          if (failure) return;
+          const body = await response.text();
+          inspectPayload(body, denied);
+        } catch (e) {
+          errors.push(
+            new URL(response.url()).pathname +
+              " " +
+              (e.code === "ERR_ASSERTION" ? e.message : "unreadable response " + e.name),
+          );
+        }
+      })();
+      pending.add(scan);
+      scan.finally(() => pending.delete(scan));
+    });
+  const verify = async () => {
+    if (role !== "team") {
+      await checkScreen(page);
+      const responses = [...pending];
+      await until(() => responses.every((p) => !pending.has(p)), "client response still pending");
+    }
+    assert.deepEqual(errors, []);
+  };
+  await context.route("**/*", (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin === origin || url.origin === process.env.SUPABASE_URL) return route.continue();
+    errors.push("external request");
+    return route.abort();
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  page.on("pageerror", (e) => errors.push(e.name));
+  page.on("console", (m) => {
+    if (m.type() === "error") errors.push("console error");
+  });
+  const press = async (locator) => {
+    await locator.waitFor();
+    await until(
+      () => locator.evaluate((el) => Object.keys(el).some((key) => key.startsWith("__reactProps"))),
+      "unhydrated control",
+    );
+    await (phone ? locator.tap() : locator.click());
+  };
+  const button = (name) => page.getByRole("button", { name, exact: true });
+  const main = page.locator("main:visible").first();
+  const snap = async (label) => {
+    await mkdir(output, { recursive: true });
+    await page.screenshot({ path: join(output, role + "-" + label + ".png"), animations: "disabled" });
+  };
+  const ready = async (path, title, label) => {
+    await until(
+      async () => {
+        const h1 = await page.locator("h1:visible").allTextContents();
+        return (
+          new URL(page.url()).pathname === path &&
+          h1.length === 1 &&
+          h1[0].trim() === title &&
+          !(await main.locator('[aria-busy="true"]:visible,[role="progressbar"]:visible').count())
+        );
+      },
+      "expected " + path + " with h1 " + title + " within 10 s",
+    );
+    await snap(label);
+    await verify();
+  };
+  const visit = async (path, title, label) => {
+    const response = await page.goto(path, { waitUntil: "domcontentloaded" });
+    if (response)
+      assert.ok(
+        response.status() === 200 || (title === "404" && response.status() === 404),
+        new URL(path, origin).pathname,
+      );
+    else assert.equal(page.url(), new URL(path, origin).href); // fragment-only navigation
+    await ready(new URL(path, origin).pathname, title, label);
+  };
+  return { context, role, page, main, button, press, snap, visit, ready, errors, verify, denied };
+}
+
+export async function onboarding(team, run) {
+  const { page, press, button, visit, ready } = team;
+  const name = "Demo " + run;
+  await visit("/new/brand", "New brand", "01-new");
+  await press(button("New brand"));
+  await page.locator("#onboarding-reply").fill(name);
+  await press(page.locator("form:has(#onboarding-reply) button[type=submit]"));
+  await page
+    .getByText(/Revisa la identidad de la marca/)
+    .first()
+    .waitFor();
+  const card = page.getByRole("form", { name: "Who the brand is" });
+  await card.locator('[name="onboarding-name"]').fill(name);
+  await card.locator('.ui-choice:has([name="onboarding-organization_name"]) [role=combobox]').fill("Group " + run);
+  await card.locator('.ui-choice:has([name="onboarding-organization_name"]) [role=combobox]').blur();
+  const country = card.locator('.ui-choice:has([name="onboarding-countries"]) [role=combobox]');
+  await country.fill("Mexico");
+  await country.press("Enter");
+  await country.blur();
+  const industry = card.locator('.ui-choice:has([name="onboarding-industry"]) [role=combobox]');
+  await press(industry);
+  await press(card.getByRole("option").first());
+  await press(button("Continue"));
+  const details = page.getByRole("form", { name: "What is already known" });
+  await press(details.getByRole("button", { name: /Competitors/ }));
+  const rival = details.locator('.ui-choice:has([name="onboarding-competitors"]) [role=combobox]');
+  await rival.fill("Rival " + run);
+  await rival.blur();
+  await press(button("Create brand"));
+  const slug = "demo-" + run;
+  await page
+    .locator('a[href="/brands/' + slug + '/briefs"]')
+    .first()
+    .waitFor();
+  await ready("/new/brand", "New brand", "01-created");
+  return slug;
+}
+
+export async function brief(team, base, run) {
+  const { page, press, button, main, visit, ready } = team;
+  await visit(base + "/briefs", "Briefs", "02-list");
+  await press(button("New brief"));
+  await page.getByRole("dialog").getByLabel("Name").fill("Journey");
+  await press(button("Create brief"));
+  await page.waitForURL(/briefs\/[\da-f-]+$/);
+  const path = new URL(page.url()).pathname;
+  assert.ok(path.startsWith(base + "/briefs/"));
+  await ready(path, "Journey", "02-new");
+  await press(button("Edit").nth(1));
+  await main.getByLabel("Company", { exact: true }).fill("Group " + run);
+  await press(button("Save"));
+  await main
+    .getByText(/Revision 2/)
+    .first()
+    .waitFor();
+  await press(button("Mark as approved"));
+  await main
+    .getByText(/Approved/)
+    .first()
+    .waitFor();
+  await press(button("More actions"));
+  await press(page.getByText("Share", { exact: true }));
+  await page.waitForURL(/brief-review/);
+  await ready("/brief-review/" + path.split("/").pop(), "Review brief", "02-approve");
+  return share(team, run);
+}
+
+async function share(team, run) {
+  const { page, main, button, press, ready } = team;
+  await main.getByText("Group " + run).waitFor();
+  const links = {};
+  for (const role of ["admin", "reader"]) {
+    const email = role + "-" + run + "@example.invalid";
+    const field = main.getByRole("combobox").last();
+    await field.waitFor();
+    if (!(await field.innerText()).includes(email)) {
+      await press(field);
+      await press(page.getByRole("option", { name: email }));
+    }
+    const n = await button("Revoke").count();
+    await press(button("Share revision"));
+    await button("Revoke").nth(n).waitFor();
+    await page.evaluate(() => {
+      window.copied = null;
+    });
+    await press(button("Copy link"));
+    const link = new URL(await page.evaluate(() => window.copied));
+    assert.equal(link.origin + link.pathname, page.url());
+    assert.ok(link.hash.startsWith("#brief="));
+    links[role] = link.pathname + link.hash;
+  }
+  assert.notEqual(links.admin, links.reader);
+  await ready(new URL(page.url()).pathname, "Review brief", "02-shared");
+  return links;
+}
+
+export async function readBrief(client, links, run) {
+  const { main, role, visit, ready } = client;
+  const path = links[role].split("#")[0];
+  await visit(links[role === "admin" ? "reader" : "admin"], "Review brief", "02-other-link");
+  await main.getByText("This revision is unavailable. Check your access.", { exact: true }).waitFor();
+  assert.ok(!(await main.innerText()).includes("Group " + run));
+  await ready(path, "Review brief", "02-wrong-person");
+  await visit(links[role], "Review brief", "02-review");
+  await main.getByText("Revision 2", { exact: true }).waitFor();
+  await main.getByText("Group " + run).waitFor();
+  assert.equal(await client.button("Share revision").count(), 0);
+  await ready(path, "Review brief", "02-open");
+}
+
+export async function listening(actor, base, run, count) {
+  const { role, main, page, visit, press, ready, button } = actor;
+  const overview = base + "/listening",
+    topics = overview + "/topics",
+    mentions = overview + "/mentions";
+  const phone = page.viewportSize().width === 390;
+  const metric = async () =>
+    until(
+      async () => new RegExp("Mentions\\s+" + count + "\\b").test(await main.innerText()),
+      "wrong total in " + new URL(page.url()).pathname,
+    );
+  const navigate = async (path, title, label) => {
+    const anchor = page.locator((phone ? ".ui-brand-tabs " : "") + 'a[href="' + path + '"]:visible').first();
+    await press(anchor);
+    await ready(path, title, label);
+  };
+  if (role === "team") {
+    await visit(base, "Demo " + run, "06-home");
+    await main.getByText(count + " collected mentions", { exact: true }).waitFor();
+    await press(main.getByText("Open Overview", { exact: true }));
+  } else {
+    await page.goto(base, { waitUntil: "domcontentloaded" });
+  }
+  await ready(overview, "Overview", "06-overview");
+  await metric();
+  await press(main.locator("#ask-noisia summary"));
+  await main.locator("#ask-noisia textarea").fill("How many mentions are in the current overview?");
+  await press(button("Ask"));
+  await main.getByText("Overview recorded " + count + " mentions.", { exact: true }).waitFor();
+  await ready(overview, "Overview", "06-ask");
+  await navigate(topics, "Topics", "06-topics");
+  await metric();
+  if (phone) await press(main.getByRole("button", { name: /1 subtopic/ }));
+  await press(main.getByRole("button", { name: /Customer experience/ }).first());
+  await main.getByText("View in Mentions", { exact: true }).first().waitFor();
+  await ready(topics, phone ? "Customer experience" : "Topics", "06-detail");
+  await metric();
+  await navigate(mentions, "Mentions", "06-mentions");
+  await main
+    .getByText(count + (phone ? " collected" : " mentions"), { exact: true })
+    .first()
+    .waitFor();
+  await page.goBack();
+  await ready(topics, phone ? "Customer experience" : "Topics", "06-back");
+  await metric();
+  await page.goForward();
+  await ready(mentions, "Mentions", "06-forward");
+  await main
+    .getByText(count + (phone ? " collected" : " mentions"), { exact: true })
+    .first()
+    .waitFor();
+
+  const dialog = page.getByRole("dialog").last();
+  const apply = () => press(dialog.getByRole("button", { name: "Apply", exact: true }));
+  const field = (name) => press(dialog.getByRole("button", { name }).first());
+  if (phone) {
+    await press(page.getByRole("button", { name: /^Filters/ }).first());
+    await field(/^Network/);
+  } else await press(button("Network"));
+  await press(dialog.getByRole("checkbox", { name: /Instagram/i }));
+  await apply();
+  if (phone) await field(/^Search mentions/);
+  else {
+    await dialog.waitFor({ state: "hidden" });
+    await page.waitForURL((u) => u.searchParams.get("platform") === "instagram");
+    await main
+      .getByText("1–" + count / 2 + " of " + count / 2, { exact: true })
+      .first()
+      .waitFor();
+    await press(button("More filters"));
+  }
+  await dialog.getByRole("textbox", { name: "Search mentions" }).fill("delivery");
+  await apply();
+  if (phone) await apply();
+  await dialog.waitFor({ state: "hidden" });
+  await page.waitForURL(
+    (u) => u.searchParams.get("q") === "delivery" && u.searchParams.get("platform") === "instagram",
+  );
+  const matches = count / 4;
+  await main
+    .getByText("1–" + matches + " of " + matches, { exact: true })
+    .first()
+    .waitFor();
+  if (phone) await main.getByText(matches + " matching filters", { exact: true }).waitFor();
+  else {
+    await press(button("About Mentions"));
+    await page
+      .getByText(new RegExp("The list shows " + matches + " with visible text"))
+      .first()
+      .waitFor();
+  }
+  const visible = await main.innerText();
+  assert.ok(visible.includes("Rival " + run + " delivery"));
+  assert.doesNotMatch(visible, /service observation|Demo \w+ delivery observation/);
+  await ready(mentions, "Mentions", "06-filter");
+}
+
+export async function online(team, clients, base, run) {
+  const path = base + "/studies/online",
+    title = "Online study";
+  const { main, visit, button, press, page, ready } = team;
+  await visit(path, title, "07-start");
+  await press(button("Publish with Noisia"));
+  const cover = "Why choose delivery by bike?";
+  await main.getByText(cover, { exact: true }).waitFor();
+  await ready(path, title, "07-published");
+  const links = new Map();
+  for (const client of clients) {
+    await main.locator("#recipient").fill(client.role + "-" + run + "@example.invalid");
+    await page.evaluate(() => {
+      window.copied = null;
+    });
+    await press(button("Create link"));
+    await press(button("Copy link"));
+    const url = new URL(await page.evaluate(() => window.copied));
+    assert.equal(url.origin + url.pathname, page.url());
+    assert.ok(url.hash.length > 1);
+    links.set(client, url.pathname + url.hash);
+  }
+  const open = async (client, link, allowed, label) => {
+    await client.visit(link, title, "07-" + label);
+    await client.main.getByText(allowed ? cover : "The study could not be opened.", { exact: true }).waitFor();
+    assert.equal(await client.main.locator("#recipient").count(), 0);
+    if (allowed) {
+      await client.press(client.button("Next"));
+      await client.main.getByText("2 of 4", { exact: true }).waitFor();
+    } else {
+      assert.equal(await client.main.locator("iframe").count(), 0);
+      assert.ok(!(await client.main.innerText()).includes(cover));
+    }
+    await client.ready(path, title, "07-" + label + "-verified");
+  };
+  for (const client of clients) {
+    await open(client, links.get(clients.find((c) => c !== client)), false, "wrong-person");
+    await open(client, links.get(client), true, "opened");
+  }
+  await press(button("Withdraw study and links"));
+  await main.getByText("Study withdrawn.").waitFor();
+  await ready(path, title, "07-withdrawn");
+  for (const client of clients) {
+    await client.page.reload({ waitUntil: "domcontentloaded" });
+    await open(client, links.get(client), false, "withdrawn");
+  }
+}
