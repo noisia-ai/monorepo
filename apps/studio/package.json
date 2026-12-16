@@ -82,7 +82,8 @@
     "unpdf": "1.7.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz",
     "yauzl": "3.4.0",
-    "zod": "^3.23.8"
+    "zod": "^3.23.8",
+    "zod-to-json-schema": "3.25.1"
   },
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.1",

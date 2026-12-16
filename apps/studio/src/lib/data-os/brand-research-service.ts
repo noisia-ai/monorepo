@@ -25,7 +25,7 @@ export class BrandResearchError extends Error {
 const fail = (code: string, status = 409): never => { throw new BrandResearchError(code, status); };
 
 export type BrandResearchDeps = {
-  callTool(request: AnthropicToolRequest): Promise<{ input: unknown; stop_reason: string | null; text: string; usage: BrandIntakeAgentUsageV1 }>;
+  callTool(request: AnthropicToolRequest): Promise<{ sources?: Array<{ title: string; url: string }>; input: unknown; stop_reason: string | null; text: string; usage: BrandIntakeAgentUsageV1 }>;
   completeRun(args: { actor_user_id: string; result: Record<string, unknown>; run_id: string; usage: BrandIntakeAgentUsageV1 }): Promise<BrandIntakeAgentRunV1>;
   costCap(estimate: { input_tokens: number; max_output_tokens: number; max_web_searches: number }): number;
   costLimit: number;
@@ -56,14 +56,14 @@ export async function estimateBrandResearch(scope: Scope, deps: BrandResearchDep
 
 export type BrandResearchResult = {
   cost_micro_usd: number; exceeded_cap: boolean; input_tokens: number; output_tokens: number; replayed: boolean; run_id: string;
-  suggestions: BrandIntakeSuggestions; web_searches: number;
+  sources?: Array<{ title: string; url: string }>; suggestions: BrandIntakeSuggestions; web_searches: number;
 };
 
 function stored(run: BrandIntakeAgentRunV1, replayed: boolean): BrandResearchResult {
-  const result = run.result as { suggestions?: BrandIntakeSuggestions } | null;
+  const result = run.result as { suggestions?: BrandIntakeSuggestions; sources?: BrandResearchResult["sources"] } | null;
   if (run.status !== "completed" || !result?.suggestions) return fail("agent_run_not_completed");
   return {
-    run_id: run.id, replayed, suggestions: result.suggestions, cost_micro_usd: run.cost_micro_usd ?? 0, exceeded_cap: run.exceeded_cap,
+    ...(result.sources ? { sources: result.sources } : {}), run_id: run.id, replayed, suggestions: result.suggestions, cost_micro_usd: run.cost_micro_usd ?? 0, exceeded_cap: run.exceeded_cap,
     input_tokens: run.input_tokens ?? 0, output_tokens: run.output_tokens ?? 0, web_searches: run.web_searches ?? 0
   };
 }
@@ -78,6 +78,7 @@ export async function runBrandResearch(
   const cap = deps.costCap({ input_tokens, max_output_tokens: scope.limits.maxOutputTokens, max_web_searches: scope.limits.maxWebSearches });
   // What the person typed since they saw the cost made the call dearer: they look at the cost again before paying.
   if (cap > scope.accepted_cap_micro_usd) fail("agent_estimate_stale");
+  let sources: BrandResearchResult["sources"];
   const { run, replayed } = await makePaidAgentCall({
     request,
     refuse: fail,
@@ -89,9 +90,10 @@ export async function runBrandResearch(
     // An answer with nothing usable in it comes back as no answer: it is charged and recorded, and not shown.
     call: async (sent) => {
       const answer = await deps.callTool(sent);
+      sources = answer.sources;
       return { input: brandResearchSuggestions(answer, scope.input), usage: answer.usage, stop_reason: answer.stop_reason };
     },
-    result: (suggestions) => ({ suggestions }),
+    result: (suggestions) => ({ suggestions, ...(sources?.length ? { sources } : {}) }),
     complete: (run_id, usage, result) => deps.completeRun({ actor_user_id: scope.actor_user_id, run_id, usage, result }),
     fail: (run_id, error_code, charged) => deps.failRun({ actor_user_id: scope.actor_user_id, run_id, error_code, charged })
   });

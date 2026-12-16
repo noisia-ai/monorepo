@@ -145,5 +145,8 @@ export async function callAnthropicTool(request: AnthropicToolRequest, deps: Ant
   // A call cut short by the output limit carries half an answer: it is not used.
   const input = call && stop_reason === "tool_use" && call.input && typeof call.input === "object" ? call.input : null;
   const text = blocks.flatMap((block) => (block.type === "text" && typeof block.text === "string" ? [block.text] : [])).join("\n").trim();
-  return { input, usage, stop_reason, text };
+  const sources = blocks.flatMap(block => block.type === "web_search_tool_result" && Array.isArray(block.content)
+    ? block.content.flatMap(item => item?.type === "web_search_result" && typeof item.url === "string" && typeof item.title === "string"
+      ? [{ url: String(item.url), title: String(item.title).slice(0, 240) }] : []) : []).slice(0, 20);
+  return { input, usage, stop_reason, text, sources };
 }
