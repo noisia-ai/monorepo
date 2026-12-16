@@ -99,6 +99,8 @@ async function SignalV2WorkspaceContent({
       ? await resolveLegacyOutputSignalWorkspaceForUser(session.appUser, legacyOutputId)
       : null;
   if (!workspace || workspace.status !== "active") notFound();
+  const askBrand = app && process.env.NOISIA_AGENT_TOOLS_ENABLED === "true" && process.env.NOISIA_AGENT_INSIGHTS_ENABLED === "true"
+    ? (await import("@/lib/agent-tools/insights/action")).askBrand : undefined;
   const nativeInsightsWorkspaceId = process.env.NOISIA_MONITORING_INSIGHTS_ENABLED === "true" ? workspace.id : null;
   // In the single app only the team sets up topics; a client has no such screen.
   const manageTopicsHref = app
@@ -135,7 +137,7 @@ async function SignalV2WorkspaceContent({
     return <SignalV2BrandMonitoring calendar={calendar} key={`${workspace.id}:${activeModule}`} activeModule={activeModule}
       brandRoute={app?.brandSlug} deferredInitialModule={app && activeModule === "topics" ? undefined : activeModule} activeStudy={null} brandName={workspace.name}
       coverageHelp={coverageHelp}
-      canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={buildEmptySignalBrandMonitoringV1(workspace)}
+      canRefreshInsights={false} askBrand={askBrand} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={buildEmptySignalBrandMonitoringV1(workspace)}
       initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={null}
       initialTriggersBarriers={null} legacyOutputId={null} manageTopicsHref={manageTopicsHref}
       strategicStudies={strategicStudies}
@@ -169,7 +171,7 @@ async function SignalV2WorkspaceContent({
       const empty = buildEmptySignalBrandMonitoringV1(workspace);
       return <SignalV2BrandMonitoring calendar={calendar} activeModule="mentions" activeStudy={null} brandName={workspace.name}
         coverageHelp={coverageHelp}
-        canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={native ? { ...empty, filter: native.filter, comparison: native.comparison,
+        canRefreshInsights={false} askBrand={askBrand} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={native ? { ...empty, filter: native.filter, comparison: native.comparison,
           coverage: { date_from: native.native.available_dates.date_from, date_through: native.native.available_dates.date_to,
             mentions: native.native.metric_denominator ?? native.total_count } } : empty}
         initialMention={focused} initialMentions={native ? { ...native, record: focused } : null} initialSettings={null}
@@ -212,7 +214,7 @@ async function SignalV2WorkspaceContent({
         comparison: resolveSignalComparisonV1({ filter, mode: "none" }) }, native);
       return <SignalV2BrandMonitoring calendar={calendar} activeModule={activeReportKey ? "study" : activeModule} activeStudy={null} brandName={workspace.name}
         coverageHelp={coverageHelp}
-        canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={nativeMonitoring}
+        canRefreshInsights={false} askBrand={askBrand} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={nativeMonitoring}
         initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={native} initialNativeTopicBundle={readerBundle} initialTriggersBarriers={null}
         legacyOutputId={null} manageTopicsHref={manageTopicsHref}
         strategicStudies={strategicStudies}

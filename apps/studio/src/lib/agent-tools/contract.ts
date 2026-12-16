@@ -4,7 +4,7 @@ import type { BrandOnboardingSheetV1 } from "@noisia/db";
 import type { SignalWorkspaceStoreRow } from "@/lib/data-os/signal-workspace";
 
 export type Actor = { id: string; primaryRole: string; userType: string; organizationId: string | null; status: string };
-export type Grant = { review?: import("./reviews").ReviewGrant; actorId: string; organizationId: string; thread: string; edit: boolean; shared: boolean;
+export type Grant = { insight?: import("./insights/tools").InsightGrant; review?: import("./reviews").ReviewGrant; actorId: string; organizationId: string; thread: string; edit: boolean; shared: boolean;
   // Increment on a grant, sharing or citation change, including revocation and re-grant.
   epoch: number; directory: (SignalWorkspaceStoreRow & { name: string; countries: string[]; industry: string })[];
   survey?: import("./surveys").SurveyGrant;

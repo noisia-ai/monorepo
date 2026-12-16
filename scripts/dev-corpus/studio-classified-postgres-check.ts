@@ -217,6 +217,89 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       },(key,value)=>key==="observed_at"?undefined:value));
     }
     const projected=await snapshot();
+    // Cross the real Studio page readers and the assistant adapter, independently
+    // resolving each cut. Do not infer the population from topic memberships.
+    const {readCut}=await import("../../apps/studio/src/lib/agent-tools/insights/read");
+    const {request,localPlan,interval}=await import("../../apps/studio/src/lib/agent-tools/insights/plan");
+    const {readTopicsDashboard}=await import("../../infrastructure/db/signal-topics-dashboard");
+    const input=request.parse({...month,slug:"demo",key:crypto.randomUUID(),language:"es",country:"",
+      focus:"default",segment:"conversation",action:"ask",question:"Total"});
+    const source:Parameters<typeof readCut>[0]={
+      timezone,
+      overview:async p=>(await loadNativeSignalTopicsPageV1({...access,timezone},p,{surface:"monitoring"}))?.overview??null,
+      mentions:p=>loadNativeSignalMentionsV1({...access,timezone,team:false},p),
+      topics:q=>readTopicsDashboard({...access,timezone,...q,readOnly:true}),
+      published:async()=>[]
+    };
+    const summary=await readCut(source,input,localPlan("total"),month.end);
+    assert.equal(summary.kind,"summary");
+    assert.equal(summary.total,opening.overview.denominator);
+    const listing=await readCut(source,input,localPlan("ejemplos"),month.end);
+    const visible=await loadNativeSignalMentionsV1({...access,timezone,team:false},monthly);
+    assert.ok(visible);
+    assert.equal(listing.kind,"mentions");
+    assert.equal(listing.total,visible.total_count);
+    const growth=localPlan("tópicos");
+    const screen=await readTopicsDashboard({...access,timezone,...interval(growth,input,month.end),readOnly:true});
+    const mapped=await readCut(source,input,growth,month.end);
+    assert.equal(mapped.kind,"topics");
+    assert.equal(mapped.total,screen.current.mentions);
+    assert.equal(mapped.previous,screen.previous?.mentions);
+    console.log("INSIGHT_PARITY",summary.total,listing.total,mapped.total);
+
+    // The fixture splits roots across two countries. Compare separately to each
+    // screen, including a stance whose four labels exclude the first map topic.
+    const narrowed={...input,country:"MX"};
+    const filtered=new URLSearchParams(monthly);
+    filtered.set("country",narrowed.country);
+    const overviewMX=await loadNativeSignalTopicsPageV1({...access,timezone},filtered,{surface:"monitoring"});
+    const mentionsMX=await loadNativeSignalMentionsV1({...access,timezone,team:false},filtered);
+    const topicsMX=await readTopicsDashboard({...access,timezone,...interval(growth,narrowed,month.end),
+      countries:[narrowed.country],readOnly:true});
+    assert.ok(overviewMX?.overview && mentionsMX);
+    const countMX=await readCut(source,narrowed,localPlan("total"),month.end);
+    const listingMX=await readCut(source,narrowed,localPlan("ejemplos"),month.end);
+    const mappedMX=await readCut(source,narrowed,growth,month.end);
+    assert.equal(countMX.total,overviewMX.overview.denominator);
+    assert.equal(listingMX.total,mentionsMX.total_count);
+    assert.equal(mappedMX.total,topicsMX.current.mentions);
+    assert.equal(mappedMX.previous,topicsMX.previous?.mentions);
+    assert.ok(topicsMX.current.mentions>0 && topicsMX.current.mentions<screen.current.mentions);
+    const labels=topicsMX.groups.flatMap(g=>g.topics).slice(1).filter(t=>t.current.mentions>0).slice(0,4);
+    assert.equal(labels.length,4);
+    const position=[0,2].map(i=>({label:"Synthetic "+i,support:labels[i]!.key,opposition:labels[i+1]!.key}));
+    const stance=await readCut({...source,position},narrowed,localPlan("postura"),month.end);
+    assert.equal(stance.kind,"position");
+    assert.deepEqual(stance.rows.map(row=>row.value),labels.map(t=>t.current.mentions));
+    const linked=new URL(stance.href,"https://studio.invalid").searchParams;
+    assert.equal(linked.get("pais"),narrowed.country);
+    assert.ok(labels.some(t=>t.key===linked.get("topico")));
+    assert.ok(stance.examples.length>0);
+    const detail=await readTopicsDashboard({...access,timezone,...interval(growth,narrowed,month.end),
+      countries:[narrowed.country],detail:linked.get("topico")!,sort:"engagement",readOnly:true});
+    assert.deepEqual(stance.examples.map(x=>x.text),
+      detail.mentions.slice(0,3).map(x=>x.text.replace(/\s+/gu," ").trim().slice(0,320)));
+    console.log("INSIGHT_PARITY_FILTERED",countMX.total,listingMX.total,mappedMX.total,stance.examples.length);
+    const {changeQuestionAccount}=await import("../../infrastructure/db/brand-question-ledger");
+    const {randomUUID}=await import("node:crypto");
+    const scope={hash:randomUUID(),key:randomUUID(),model:"synthetic",actor:f.actor,workspace:f.workspace};
+    const reserve=()=>changeQuestionAccount(pool,scope,100_000,a=>{
+      if(a.calls[scope.key])return false;
+      a.lastActivity=Date.now();
+      a.calls[scope.key]={fingerprint:"synthetic",state:"held",cost:2048};
+      a.spent+=2048;
+      return true;
+    });
+    assert.equal((await Promise.all([reserve(),reserve()])).filter(Boolean).length,1);
+    await changeQuestionAccount(pool,scope,100_000,a=>{
+      assert.equal(a.spent,2048);
+      a.spent=720;
+      a.calls[scope.key]={fingerprint:"synthetic",state:"done",provider:"synthetic",input:110,output:50,cost:720};
+    });
+    assert.equal(await reserve(),false);
+    const questionReceipt=await pool.query("SELECT state,amount_micro_usd,input_tokens,output_tokens FROM brand_question_receipts WHERE scope_hash=$1",[scope.hash]);
+    assert.deepEqual(questionReceipt.rows.map(r=>[r.state,Number(r.amount_micro_usd),r.input_tokens,r.output_tokens]),[["done",720,110,50]]);
+    await assert.rejects(changeQuestionAccount(pool,{...scope,workspace:randomUUID()},100_000,()=>true),/question_scope_invalid/);
     assert.equal(projected.opening.overview.filters.timezone,timezone);
     assert.equal(projected.alternateClock.overview.filters.timezone,access.timezone);
     assert.ok(projected.header && projected.receipt && projected.opening?.overview?.monitoring && projected.overview?.overview && projected.monitoring?.overview?.monitoring && projected.mentions && projected.global);

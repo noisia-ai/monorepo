@@ -80,5 +80,5 @@ export function listeningCut(count: number, range: {start: string; end: string},
   for (const network of filters?.audience?.networks ?? []) params.append("network", network);
   if (filters?.audience?.language) params.set("language", filters.audience.language);
   if (filters?.audience?.author) params.set("author", filters.audience.author);
-  return {count, start:range.start, end:range.end, query:params.toString()};
+  return {count, start:range.start, end:range.end, query:params.toString(), audience:filters?.audience};
 }

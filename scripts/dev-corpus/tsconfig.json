@@ -1,6 +1,12 @@
 {
   "extends": "../../apps/studio/tsconfig.json",
-  "compilerOptions": { "baseUrl": "../../apps/studio", "allowJs": true, "checkJs": false, "incremental": false },
+  "compilerOptions": { "baseUrl": "../../apps/studio", "allowJs": true, "checkJs": false, "incremental": false,
+    "paths": {
+      "@/*": ["./src/*"],
+      "react": ["./node_modules/@types/react"],
+      "react/*": ["./node_modules/@types/react/*"]
+    }
+  },
   "include": ["./*.ts", "./*.mjs"],
   "exclude": ["./*.test.mjs"]
 }
