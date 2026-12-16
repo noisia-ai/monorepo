@@ -1,5 +1,7 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
+
 import { useOfferCommands } from "../ui/UiCommandEntries";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TopicDashboard, TopicExcerpt, TopicGroup, TopicRow } from "@noisia/db/signal-topics-dashboard";
@@ -42,6 +44,14 @@ function useLocation() {
   const restore = useRef<number | null>(null);
   const last = useRef(query);
   last.current = query;
+  const routeQuery = useSearchParams()?.toString();
+  // Next keeps the page mounted on palette navigation and emits no popstate.
+  useLayoutEffect(() => {
+    const next = window.location.search;
+    if (last.current === next) return;
+    direction(depth(next) < depth(last.current ?? ""));
+    set(next);
+  }, [routeQuery]);
   useLayoutEffect(() => {
     const media = window.matchMedia("(min-width: 980px)"),
       root = main();
@@ -54,7 +64,6 @@ function useLocation() {
       direction(depth(next) < depth(last.current ?? ""));
       set(next);
     };
-    set(window.location.search);
     sync();
     scroll();
     media.addEventListener("change", sync);

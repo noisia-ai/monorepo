@@ -1587,6 +1587,9 @@
 .ui-frame-top > .ui-button { flex-shrink: 0; }
 .ui-frame-top [data-ui-filter-slot]:empty { display:none; }
 .ui-frame-top [data-ui-filter-slot]:not(:empty) + .ui-account-trigger { display:none; }
+@media (max-width: 767px) {
+  .ui-frame-top .ui-account-trigger { display: none; }
+}
 .ui-account-trigger { background:transparent; border:none; color:inherit; cursor:pointer; min-width:0; padding:0; }
 .ui-frame-top .workspace-shell__account strong { display: none; }
 @media (min-width: 768px) {

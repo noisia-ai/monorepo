@@ -301,6 +301,24 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await main.getByText(/My parcel arrived/).first().scrollIntoViewIfNeeded();
         await page.screenshot({path:join(output,name+"-original-en.png")});
       }
+      if (multi || (path === "studies" && audience === "client")) {
+        if (width < 768) assert.equal(await bar.locator(".ui-account-trigger:visible").count(), 0);
+        if (width < 768) await search.tap(); else await search.click();
+        const dialog = page.getByRole("dialog");
+        const option = dialog.getByRole("group").last().getByRole("option").nth(2);
+        const label = await option.innerText();
+        if (width < 768) await option.tap(); else await option.click();
+        await dialog.waitFor({state:"hidden"});
+        await page.waitForFunction(isTopic => {
+          const key = new URLSearchParams(location.search).get(isTopic ? "topico" : "study");
+          return key && window.calls.some(url => !url.startsWith("push:") && (isTopic
+            ? new URL(url, location.origin).searchParams.get("detail") === key
+            : url.endsWith("/studies/" + key)));
+        }, multi);
+        await main.getByText(label,{exact:true}).last().waitFor();
+        await page.waitForTimeout(450);
+        await page.screenshot({path:join(output,name+"-selected.png")});
+      }
       assert.deepEqual([...errors,...issues],[]);
     });
   }
