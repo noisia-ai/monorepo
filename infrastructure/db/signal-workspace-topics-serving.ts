@@ -1446,7 +1446,7 @@ async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
     : asked.length ? (await client.query<{ answers: number; last: string | null }>(
     "SELECT count(*)::int answers,max(created_at)::text last FROM signal_listening_answers WHERE workspace_id=$1::uuid AND question_id=ANY($2::bigint[])", [args.workspace_id, asked])).rows[0]! : null;
   const decided = (await client.query<{ events: number; last: string | null }>(SIGNAL_MONITORING_MENTION_DECISIONS_SQL_V1, [args.workspace_id])).rows[0]!;
-  const key = hash({ highlights: "conversation-about-v2", contract_version: SIGNAL_MONITORING_STORED_CONTRACT_V1, workspace: args.workspace_id, map: [map.id, map.map_digest, map.input_revision],
+  const key = hash({ highlights: "conversation-about-v3", contract_version: SIGNAL_MONITORING_STORED_CONTRACT_V1, workspace: args.workspace_id, map: [map.id, map.map_digest, map.input_revision],
     current: ctx.is_current, new_data_pending: Boolean(ctx.new_data_pending), processing: ctx.is_processing, selection: ctx.selection, imported: ctx.imported,
     mass_r13_state: ctx.mass_r13_state, mass_study_policy: ctx.mass_study_policy, topics: displayedTopics(ctx), filters: ctx.filters,
     membership_state: ctx.membership_state_digest, membership_run: ctx.membership_run_id,

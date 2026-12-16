@@ -43,11 +43,15 @@ export async function assertNativeMonitoringWidgetsV1(input: {
     assert.deepEqual(data.drivers,[]);
     assert.deepEqual(data.highlights,{positive:[],negative:[]});
     await query("SAVEPOINT eligible_evidence");
+    await query("UPDATE mentions SET source_author_label='Reporter '||left(id::text,8) WHERE id=ANY($1::uuid[])",[roots]);
     await query(`INSERT INTO signal_mass_labeling_root_attributes(workspace_id,map_id,root_id,category_focus)
       SELECT $1,$2,id,'about' FROM unnest($3::uuid[]) id`,[access.workspace_id,input.map_id,roots]);
     const eligible=await loadSignalWorkspaceTopicsOverviewV1(access,{surface:"monitoring"});
     assert.ok(eligible?.monitoring);
     const cards=eligible.monitoring;
+    for (const entry of [...cards.drivers,...cards.highlights.positive,...cards.highlights.negative]) {
+      assert.equal(entry.author, "Reporter "+entry.id.slice(0,8));
+    }
     assert.ok(cards.drivers.every(item => item.text.length<=420 && item.source_sha256.startsWith("sha256:")));
     assert.ok(cards.drivers.length+cards.highlights.positive.length+cards.highlights.negative.length<=2);
     await query("ROLLBACK TO SAVEPOINT eligible_evidence; RELEASE SAVEPOINT eligible_evidence");
