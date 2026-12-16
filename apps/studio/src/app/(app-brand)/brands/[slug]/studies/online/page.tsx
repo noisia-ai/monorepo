@@ -7,10 +7,10 @@ import {canApproveAnalysis} from "@/lib/auth/roles";
 import {command,freezeExample,present} from "@/lib/study-preview/publication";
 import {OnlineStudy} from "@/components/OnlineStudy";
 
-export const dynamic="force-dynamic";
+export const dynamic = "force-dynamic";
 
 async function scope(slug:string){
-  const {brand,session,navigation}=await requireBrandSection(slug,"deliverables");
+  const {brand,session,navigation}=await requireBrandSection(slug, "deliverables");
   if(!brand.workspace)notFound();
   return {workspace:brand.workspace.id,brand:brand.id,organization:brand.organizationId,
     actor:session.appUser.id,team:navigation.audience==="team" && canApproveAnalysis(session.appUser.primaryRole)};
