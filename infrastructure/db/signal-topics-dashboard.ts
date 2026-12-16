@@ -308,7 +308,9 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     const cached = stamp?.current === true;
     if (cached) {
       if (stamp.touch) touch = map.base_map_id;
-      await client.query("SET LOCAL work_mem='32MB'");
+      // The first fetch can precede ANALYZE. A nested loop over two fresh 90k
+      // maps scanned segments once per fact and exceeded 180 seconds in CI.
+      await client.query("SET LOCAL work_mem='32MB'; SET LOCAL enable_nestloop=off");
     } else {
       refresh = stamp !== null;
       await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
