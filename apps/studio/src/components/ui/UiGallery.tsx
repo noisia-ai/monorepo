@@ -235,6 +235,7 @@ export function UiGallery() {
     <ControlsGallery/>
     <ChartGallery/>
     <MotionGallery/>
+    <UiLinkButton href="/ui/study" iconAfter="arrow-right">{t("studyExample")}</UiLinkButton>
     <UiDashboardGrid label={nav("brand.knowledge")}>
       <UiSheet><UiSection title={nav("brand.knowledge")} /></UiSheet>
       <div data-span="wide"><UiSheet><UiSection title={nav("brand.knowledge-topics")} /></UiSheet></div>

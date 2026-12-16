@@ -363,3 +363,7 @@ El H1 de toda entrada de marca coincide con `App.nav.brand` en ambos idiomas. La
 `UiNavigation` recibe sólo los destinos autorizados del catálogo. A partir de 768 px ofrece barra lateral de 208 px o 56 px. Por debajo de 1280 arranca compacta si falta la preferencia personal. En celular, tres destinos y Más abren enlaces o una hoja. El panel opcional del asistente ocupa 400 px desde 1440 y se superpone debajo de ese ancho. Sin contenido habilitado se omite la acción completa. En `/ui` se puede plegar, desplegar y abrir Escucha.
 
 `UiDashboardGrid` distribuye doce columnas en una, dos, tres y cuatro tarjetas a partir de los cortes de teléfono, tableta, escritorio y pantalla amplia. Las tarjetas comparten los tokens de la aplicación. En `UiExplorer` la lista y el detalle conviven desde 1280. Los formularios y ajustes usan los topes de 720 y 960 px y el texto largo se limita a 72 caracteres por línea.
+
+### Presentaciones de estudio
+
+`UiPresentation` encuadra un documento del kit a 16:9, mantiene aislado su motor y usa `UiButton` y `UiChipRow` para navegar. `UiTabs` cambia el tema. La página actual vuelve a mostrarse después de cambiarlo. La lectura en `UiSection` debajo del marco conserva el título y el contenido a tamaño de Studio para celular. El ejemplo interactivo se abre desde `/ui` en `/ui/study`. Los tokens del documento sólo se aplican dentro del marco.

@@ -6599,7 +6599,20 @@
       "onboarding_brand_missing": "The brand has not been created yet."
     }
   },
+  "StudyExample": {
+    "title": "Sample study",
+    "fiction": "A fictional Triggers & Barriers study. Switch themes to compare the same pages.",
+    "gallery": "Gallery",
+    "theme": "Theme",
+    "kit": "Noisia",
+    "faro": "Faro Nueve",
+    "previous": "Previous",
+    "next": "Next",
+    "position": "{page} of {total}",
+    "error": "The study could not be opened."
+  },
   "UiSystem": {
+    "studyExample": "Sample study",
     "title": "Noisia interface system",
     "intro": "Every piece of the interface, once. A screen brings its layout and takes its pieces from here, so changing one changes it everywhere.",
     "choices": {

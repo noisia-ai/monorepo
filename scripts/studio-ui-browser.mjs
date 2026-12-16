@@ -1,3 +1,4 @@
+import { checkStudyPreview } from "./study-preview-browser.mjs";
 import { checkBrandHeading } from "./studio-guards.mjs";
 // Exercise the real gallery page without a Studio session or network access.
 // Only this in-memory test bundle substitutes the auth boundary.
@@ -555,3 +556,5 @@ for (const width of [1440, 390])
     await shot("sentiment");
     console.log("STUDIO_CLS knowledge", width, await page.evaluate(() => window.studioCheck.cls));
   });
+
+checkStudyPreview({browser,studio,output,css,origin});
