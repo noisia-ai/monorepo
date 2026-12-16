@@ -451,6 +451,8 @@ if (showSpaces) {
         reference_candidates:[{identity_key:"optional",label:"Referencia de prueba",decision:"undecided"}]});
     };
 }
+import {AccountFeatures} from "../apps/studio/src/components/team-pages/AccountFeatures";
+const account=location.pathname.endsWith("/settings/noisia");
 const page = () => (
   <PathnameContext.Provider value={location.pathname}>
     {showSpaces ? (
@@ -462,7 +464,17 @@ const page = () => (
       <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
         <UiPage title="Búsquedas"><AcquisitionPlanManager surface="searches" workspaceId="workspace" timezone="UTC"/></UiPage>
       </AppShell>
-    ) : location.pathname.endsWith("/briefs") ? (
+    ) : account ? <AppShell navigation={buildAppNavigation({role:"noisia_admin"})} user={{email:"admin@example.invalid",fullName:"Operator"}}>
+      <AccountFeatures initial={{organizations:[{id:"a",name:"Demo Uno"},{id:"b",name:"Demo Dos"}],settings:[],
+        available:{onboarding:false,studies:true,questions:true,connectors:true},
+        more:false,receipts:[{feature:"mentionSearch",amount:"30000",organization:"a",at:"2026-01"},{feature:"questions",amount:"420000",organization:"a",at:"2026-01"}]}}
+        load={async request=>{
+          if(request.detail?.organization!=="a"||request.detail?.month!=="2026-01")throw Error();
+          return {more:!request.page,receipts:[{feature:"questions",amount:"210000",organization:"a",
+            at:request.page?"2026-01-01T10:20:00Z":"2026-01-04T11:20:00Z"}]};
+        }}
+        save={async change=>{window.savedChange=change;return true}}/>
+    </AppShell> : location.pathname.endsWith("/briefs") ? (
       <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
         <UiPage title="Briefs" crumbs="legacy">
           {location.search.includes("density") && team ? <>

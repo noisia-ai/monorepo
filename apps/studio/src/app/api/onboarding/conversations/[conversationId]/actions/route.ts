@@ -1,5 +1,5 @@
 import { sendOnboardingPersonAction } from "@/lib/onboarding/conversation-service";
-import { onboardingActor, onboardingBody, onboardingDeps, onboardingIdempotencyKey, onboardingResponse } from "@/lib/onboarding/onboarding-api";
+import { agentEnabled, onboardingActor, onboardingBody, onboardingDeps, onboardingIdempotencyKey, onboardingResponse } from "@/lib/onboarding/onboarding-api";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -14,5 +14,5 @@ export async function POST(request: Request, context: { params: Promise<{ conver
   const idempotency_key = onboardingIdempotencyKey(request);
   if (!idempotency_key) return Response.json({ error: "onboarding_idempotency_key_invalid" }, { status: 422 });
   const action = await onboardingBody(request);
-  return onboardingResponse(() => sendOnboardingPersonAction({ ...access.actor, conversation_id: access.conversationId!, idempotency_key, action }, onboardingDeps(access.appUser)));
+  return onboardingResponse(async () => sendOnboardingPersonAction({ ...access.actor, conversation_id: access.conversationId!, idempotency_key, action }, onboardingDeps(access.appUser,await agentEnabled(access.appUser.id,access.conversationId))));
 }

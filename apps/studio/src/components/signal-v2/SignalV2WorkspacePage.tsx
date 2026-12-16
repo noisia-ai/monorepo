@@ -99,7 +99,7 @@ async function SignalV2WorkspaceContent({
       ? await resolveLegacyOutputSignalWorkspaceForUser(session.appUser, legacyOutputId)
       : null;
   if (!workspace || workspace.status !== "active") notFound();
-  const askBrand = app && process.env.NOISIA_AGENT_TOOLS_ENABLED === "true" && process.env.NOISIA_AGENT_INSIGHTS_ENABLED === "true"
+  const askBrand = app?.navigation.questionsEnabled
     ? (await import("@/lib/agent-tools/insights/action")).askBrand : undefined;
   const nativeInsightsWorkspaceId = process.env.NOISIA_MONITORING_INSIGHTS_ENABLED === "true" ? workspace.id : null;
   // In the single app only the team sets up topics; a client has no such screen.

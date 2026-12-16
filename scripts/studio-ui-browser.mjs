@@ -27,11 +27,11 @@ const bundle = await build({
     {
       name: "synthetic-gallery-actor",
       setup(builder) {
-        builder.onResolve({ filter: /^@\/lib\/(auth\/guards|data\/app-brand)$/ }, ({ path }) => ({
+        builder.onResolve({ filter: /^@\/lib\/(auth\/guards|data\/app-brand|business-features)$/ }, ({ path }) => ({
           path, namespace: "fixture",
         }));
         builder.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
-          contents: path.endsWith("app-brand")
+          contents: path.endsWith("business-features") ? 'export async function featureEnabled(){throw Error("Gallery queried a feature")}': path.endsWith("app-brand")
             ? 'export function clientBrandLinks(){throw Error("Unexpected lookup")}; export function loadAppBrandForUser() { throw Error("Gallery queried a brand"); }'
             : `export async function requirePortalUser(route) {
                 if (route !== "/ui") throw Error("Unexpected page");

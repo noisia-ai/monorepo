@@ -1,3 +1,4 @@
+import { featureEnabled } from "@/lib/business-features";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiSheet, UiSection } from "@/components/ui/UiSheet";
@@ -13,13 +14,13 @@ export const dynamic = "force-dynamic";
 
 export default async function BrandImportsPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = await params;
-  const { brand: { id }, session } = await requireBrandSection(slug, "imports");
+  const { brand: { id,organizationId }, session } = await requireBrandSection(slug, "imports");
   const t = await getTranslations("AdminWorkspace");
   const identity = await getAdminBrandWorkspaceIdentity(session.appUser, id);
   if (!identity) notFound();
   return (
     <UiPage title={t("data.title")}>
-      {identity.workspaceId && session.appUser.userType==="noisia_internal" && process.env.NOISIA_CONNECTORS_ENABLED==="true"
+      {identity.workspaceId && session.appUser.userType==="noisia_internal" && await featureEnabled("connectors",organizationId)
         ? <ConnectorStatus key={identity.workspaceId} workspace={identity.workspaceId}/> : null}
       {identity.workspaceId ? (
         <SelfServiceImportManager

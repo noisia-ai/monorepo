@@ -1,0 +1,116 @@
+"use client";
+
+import {useMemo,useState} from "react";
+import {useLocale,useTranslations} from "next-intl";
+import {UiButton} from "../ui/UiButton";
+import {UiChipRow} from "../ui/UiTag";
+import type {Change,Feature,Receipt,Spending,SpendingRequest,readBusinessSettings} from "@noisia/db/noisia-features";
+import {UiPage} from "../ui/primitives/surfaces";
+import {UiSheet,UiSection,UiProperties,UiProperty,UiDisclosure} from "../ui/UiSheet";
+import {UiSwitch,UiLabeledInput} from "../ui/UiField";
+import {UiSelectField} from "../ui/primitives/inputs";
+import {UiTable} from "../ui/UiTable";
+import {UiTag} from "../ui/UiTag";
+
+const featureKeys=["onboarding","questions","studies","connectors"] as const satisfies readonly Feature[];
+const spendingKeys=[...featureKeys,"mentionSearch"] as const;
+type Settings=Awaited<ReturnType<typeof readBusinessSettings>> & {available:Record<Feature,boolean>};
+
+export function byMonth(receipts:Receipt[]) {
+  const groups=new Map<string,{key:string;organization:string|null;month:string;total:bigint;items:Receipt[]}>();
+  for(const receipt of receipts){
+    const month=receipt.at.slice(0,7);
+    const key=month+":"+receipt.organization;
+    const group=groups.get(key) ?? {key,organization:receipt.organization,month,total:0n,items:[] as Receipt[]};
+    group.items.push(receipt);
+    group.total+=BigInt(receipt.amount);
+    groups.set(key,group);
+  }
+  return Array.from(groups.values());
+}
+
+export function AccountFeatures({initial,save,load}:{initial:Settings;load:(req:SpendingRequest)=>Promise<Spending>;save:(change:Change)=>Promise<boolean>}) {
+  const t=useTranslations("AccountFeatures");
+  const locale=useLocale();
+  const money=new Intl.NumberFormat(locale,{style:"currency",currency:"USD",minimumFractionDigits:2,maximumFractionDigits:6});
+  const usd=(amount:bigint)=>money.format(Number(amount)/1e6);
+  const [query,search]=useState("");
+  const [settings,setSettings]=useState(initial.settings);
+  const [pending,setPending]=useState(false);
+  const [notice,setNotice]=useState("");
+  const [summary,setSummary]=useState<Spending & {page:number}>({receipts:initial.receipts,more:initial.more,page:0});
+  const [detail,setDetail]=useState<Spending & {page:number;key:string}>();
+  const [loading,setLoading]=useState(false);
+  const months=useMemo(()=>byMonth(summary.receipts),[summary.receipts]);
+  const receipt=months.find(m=>m.key===detail?.key);
+  async function show(page:number,group?:typeof receipt){
+    if(loading)return;
+    setLoading(true);
+    setNotice("");
+    try{
+      if(group){
+        const {organization,month,key}=group;
+        const slice=await load({page,detail:{organization,month}});
+        setDetail({...slice,page,key});
+      }else{
+        const slice=await load({page});
+        setSummary({...slice,page});
+        setDetail(undefined);
+      }
+    }catch{setNotice(t("loadFailed"));}
+    finally{setLoading(false);}
+  }
+  const pager=(data:Spending & {page:number},group?:typeof receipt)=>data.page || data.more?<UiChipRow>
+    <UiButton disabled={!data.page||loading} onClick={()=>void show(data.page-1,group)}>{t("previous")}</UiButton>
+    <UiButton disabled={!data.more||loading} onClick={()=>void show(data.page+1,group)}>{t("next")}</UiButton>
+  </UiChipRow>:null;
+  async function change(input:Change) {
+    setPending(true);
+    setNotice("");
+    try {
+      if(!await save(input))throw Error();
+      setSettings(rows=>[...rows.filter(row=>row.feature!==input.feature || row.organization!==input.organization),input]);
+      setNotice(t("saved"));
+    }catch{setNotice(t("failed"));}
+    finally{setPending(false);}
+  }
+  const options=["inherit","on","off"].map(value=>({value,label:t(value)}));
+  const switches=(organization:string|null)=><UiProperties>{featureKeys.map(feature=>{
+    const label=t(feature+".name");
+    const value=settings.find(s=>s.feature===feature && s.organization===organization)?.enabled;
+    const update=(enabled:boolean|null)=>void change({organization,feature,enabled});
+    return <UiProperty key={feature} label={label} action={
+      !initial.available[feature]?<UiTag>{t("unavailable")}</UiTag>:
+      organization===null?<UiSwitch label={label} hideLabel disabled={pending} checked={value??true} onChange={update}/>:
+      <UiSelectField label={label} hideLabel disabled={pending} options={options}
+        value={value==null?"inherit":value?"on":"off"} onChange={v=>update(v==="inherit"?null:v==="on")}/>
+    }>{t(feature+".description")}</UiProperty>;
+  })}</UiProperties>;
+  const org=(id:string|null)=>initial.organizations.find(item=>item.id===id)?.name ?? t("unassigned");
+  return <UiPage title={t("title")} actions={<span role="status">{notice}</span>}>
+    <UiSheet>
+      <UiSection title={t("functions")}>{switches(null)}</UiSection>
+      <UiSection title={t("organizations")} description={t("help")}>
+        <UiLabeledInput label={t("search")} value={query} onChange={search}/>
+        {initial.organizations.filter(row=>row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(row=>
+          <UiDisclosure key={row.id} title={row.name}>{switches(row.id)}</UiDisclosure>)}
+      </UiSection>
+      <UiSection title={t("spend")} description={t("basis")}>
+        <UiTable label={t("spend")} columns={[{label:t("organization")+" · "+t("month")},
+          ...spendingKeys.map(key=>({label:t(key+".name"),numeric:true})),{label:t("total"),numeric:true}]}
+          state={months.length?undefined:t("empty")} rows={months.map(group=>({
+            key:group.key,selected:group===receipt,onOpen:()=>group===receipt?setDetail(undefined):void show(0,group),
+            tags:<UiTag>{group.month}</UiTag>,
+            cells:[org(group.organization),...spendingKeys.map(feature=>usd(group.items.reduce(
+              (total,r)=>total+(r.feature===feature?BigInt(r.amount):0n),0n))),usd(group.total)]
+          }))}/>
+        {pager(summary)}
+        {loading && <span role="status">{t("loading")}</span>}
+        {receipt && detail && <UiTable caption={org(receipt.organization)+" · "+receipt.month}
+          columns={[{label:t("date")},{label:t("function")},{label:t("total"),numeric:true}]}
+          state={detail.receipts.length?undefined:t("empty")} rows={detail.receipts.map((r,index)=>({key:String(index),cells:[r.at,t(r.feature+".name"),usd(BigInt(r.amount))]}))}/>}
+        {receipt && detail && pager(detail,receipt)}
+      </UiSection>
+    </UiSheet>
+  </UiPage>;
+}

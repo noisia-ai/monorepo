@@ -1,3 +1,4 @@
+import { featureEnabled } from "@/lib/business-features";
 import { drainOnboardingDeletions, onboardingAgentScope, onboardingJournal, loadBrandCallTranscriptV1,
   type BrandOnboardingEventInputV1 } from "@noisia/db";
 import { pool } from "@/lib/db";
@@ -46,12 +47,14 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
   const now = await read();
   const { locale, sheet } = now.conversation;
   const initial = await onboardingAgentScope(pool, who);
+  if(!await featureEnabled("onboarding",initial.org))return false;
   const config = managedSettings();
   const tools = onboardingTools(initial.actor);
   if (!tools.length || now.conversation.brand_id) return false;
   const profile = digest([config, tools, locale, initial.actor, initial.org, system]);
   const authorize = async () => {
     const current = await onboardingAgentScope(pool, who);
+    check(await featureEnabled("onboarding",current.org));
     check(canCreateBrandOrTheme(current.actor.primaryRole) && digest([initial.actor, initial.org]) === digest([current.actor, current.org]));
   };
   const first = now.events.find(e => e.kind === "message" && e.author === "person")?.payload.text;

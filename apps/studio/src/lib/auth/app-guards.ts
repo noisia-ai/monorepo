@@ -1,3 +1,4 @@
+import { featureEnabled } from "@/lib/business-features";
 import { notFound, redirect } from "next/navigation";
 
 import { requirePortalUser } from "@/lib/auth/guards";
@@ -67,7 +68,7 @@ export async function requireBrandSection(slug: string, section: AppBrandSection
     navigation.canSwitchBrand = (await clientBrandLinks(session.appUser)).length > 1;
   }
   navigation.assistantEnabled = process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
-  navigation.questionsEnabled = navigation.assistantEnabled && process.env.NOISIA_AGENT_INSIGHTS_ENABLED === "true";
+  navigation.questionsEnabled = navigation.assistantEnabled && await featureEnabled("questions",brand.organizationId);
   navigation.preference = await navigationPreference(session.appUser.id);
   return { session, brand, navigation };
 }

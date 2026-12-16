@@ -1,3 +1,4 @@
+import { canConfigure } from "@/lib/business-features";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiLinkButton } from "@/components/ui/UiButton";
 import { UiTag } from "@/components/ui/UiTag";
@@ -23,6 +24,7 @@ export default async function AdminSettingsPage() {
   return (
     <UiPage
       title={t("globalSettings.title")}
+      actions={canConfigure(session.appUser) ? <UiLinkButton href="/settings/noisia">{t("globalSettings.account")}</UiLinkButton> : null}
       subtitle={t("globalSettings.subtitle")}
       crumbs={t("globalSettings.eyebrow")}
     >

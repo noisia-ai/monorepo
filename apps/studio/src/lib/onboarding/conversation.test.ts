@@ -314,7 +314,7 @@ test("every route of the conversation is behind its switch and identifies a team
     for (const handler of handlers) {
       const guard = handler.search(/await onboardingActor\((?:context\.params)?\)/u);
       const refusal = handler.indexOf('if ("response" in access) return access.response;');
-      const reach = [handler.indexOf("database: pool"), handler.indexOf("onboardingDeps(access.appUser)")].filter(index => index >= 0);
+      const reach = [handler.indexOf("database: pool"), handler.indexOf("onboardingDeps(access.appUser"), handler.indexOf("await agentEnabled(")].filter(index => index >= 0);
       assert.ok(guard >= 0 && refusal > guard, `${file}: no guard`);
       assert.ok(reach.length > 0 && Math.min(...reach) > refusal, `${file}: the database is reached before the guard`);
       // Who acts comes from the session, never from the body; and no route lets the body name an author.

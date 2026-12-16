@@ -1,5 +1,6 @@
 "use server";
 
+import { featureEnabled } from "@/lib/business-features";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "@noisia/db";
 import { readTopicsDashboard } from "@noisia/db/signal-topics-dashboard";
 import { queryMonitoring } from "@noisia/db/agent-monitoring-query";
@@ -24,7 +25,7 @@ async function resolve(slug:string):Promise<Scope|null>{
   const actor=(await getAuthenticatedAppUser())?.appUser;
   if(!actor || actor.status!=="active" || !appSessionAudience(actor))return null;
   const brand=await loadAppBrandForUser(actor,slug);
-  if(!brand?.workspace)return null;
+  if(!brand?.workspace || !await featureEnabled("questions",brand.organizationId))return null;
   const w=await resolveSignalWorkspaceForUser(actor,{workspaceId:brand.workspace.id});
   if(!w || w.id!==brand.workspace.id || w.status!=="active" || w.subject.type!=="brand" ||
     w.subject.id!==brand.id || w.organizationId!==brand.organizationId)return null;

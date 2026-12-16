@@ -23,6 +23,7 @@ const GLOBAL_PAGES: Record<string, "requireAppUser" | "requireTeamUser"> = {
   "/clients/[org]": "requireTeamUser",
   "/new/brand": "requireTeamUser",
   "/settings": "requireTeamUser",
+  "/settings/noisia": "requireTeamUser",
   "/ui": "requireTeamUser",
   "/ui/study": "requireTeamUser",
   "/team": "requireTeamUser"

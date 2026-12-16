@@ -38,11 +38,11 @@ export function UiTextArea({ rows = 4, invalid, disabled, onChange, ...input }: 
 }
 
 /** On or off, with its name as one piece: the whole pill is the target. */
-export function UiSwitch({ label, checked, onChange, disabled = false }: { label: string; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
+export function UiSwitch({ label, hideLabel, checked, onChange, disabled = false }: { label: string; hideLabel?:boolean; checked: boolean; onChange: (checked: boolean) => void; disabled?: boolean }) {
   const id = useId();
   return <label className="ui-switch" htmlFor={id}>
-    <span>{label}</span>
-    <input className="ui-switch__input" id={id} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
+    {!hideLabel && <span>{label}</span>}
+    <input aria-label={hideLabel?label:undefined} className="ui-switch__input" id={id} type="checkbox" role="switch" checked={checked} disabled={disabled} onChange={event => onChange(event.target.checked)} />
     <span className="ui-switch__track" aria-hidden />
   </label>;
 }

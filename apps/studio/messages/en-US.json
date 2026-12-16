@@ -43,6 +43,49 @@
       "failed": "Failed"
     }
   },
+  "AccountFeatures": {
+    "previous": "Previous",
+    "next": "Next",
+    "loading": "Loading receipts…",
+    "loadFailed": "Could not load receipts.",
+    "title": "Noisia settings",
+    "functions": "Features",
+    "organizations": "Client organizations",
+    "spend": "Spending",
+    "search": "Find an organization",
+    "inherit": "Use account setting",
+    "on": "On",
+    "off": "Off",
+    "unavailable": "Not yet available",
+    "saved": "Saved",
+    "failed": "Could not save. Try again.",
+    "organization": "Organization",
+    "month": "Month",
+    "total": "Total",
+    "date": "UTC date",
+    "function": "Feature",
+    "unassigned": "Unassigned",
+    "empty": "No receipts",
+    "help": "Organization settings override the account.",
+    "basis": "Amounts in USD. Onboarding uses the latest cumulative charge per session. Studies count when closed.",
+    "mentionSearch": { "name": "Mention search" },
+    "onboarding": {
+      "name": "Onboarding agent",
+      "description": "Drafts a brand profile from a conversation."
+    },
+    "questions": {
+      "name": "Ask Noisia",
+      "description": "Answers questions about brand data."
+    },
+    "studies": {
+      "name": "Guided studies",
+      "description": "Builds a study plan and measures its answers."
+    },
+    "connectors": {
+      "name": "Connectors",
+      "description": "Reads authorized external sources."
+    }
+  },
   "ConnectorStatus": {
     "retry": "Retry",
     "overlap": "The query overlaps up to 48 hours to catch late arrivals. Each ID counts once.",
@@ -4808,6 +4851,7 @@
       "archive": { "title": "Remove brand", "subtitle": "If it has dependencies, it will be archived; otherwise it will be deleted after confirmation.", "actionTitle": "Retire this brand" }
     },
     "globalSettings": {
+      "account": "Noisia settings",
       "eyebrow": "Administration", "title": "Settings", "subtitle": "Admin preferences, access, and operational contract.",
       "general": { "title": "General", "subtitle": "Operator preferences and access.", "language": "Language", "languageHint": "Change Studio and Signal language for your user." },
       "serving": {"title": "Data source", "subtitle": "Data shown to clients.", "readMode": "Reader", "readModeHint": "Source of the visible conversation.", "scope": "Scope", "brand": "Brand", "scopeHint": "Clients see their own brand’s conversation.", "rollback": "Restore previous version", "rollbackValue": "Configuration preserves existing data.", "exploration": "Competitor comparison", "deferred": "Available when the category conversation is defined."},

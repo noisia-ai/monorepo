@@ -1,3 +1,4 @@
+import {businessFeature} from "@noisia/db/noisia-features";
 import {approvedQueryTarget,approvedSourceContext, recordSourcePreparation, startApprovedConnector} from "@noisia/db";
 import {loadSignalAcquisitionLiveAuthorityV1,loadSignalAcquisitionPlanV1,reconcileSignalAcquisitionPlanDraftV1,
   createApprovedBriefQueryV1,reviewSignalAcquisitionQueryVersionV1,promoteSignalAcquisitionPlanV1} from "@/lib/data-os/signal-acquisition-plan";
@@ -12,7 +13,7 @@ export function sourcesEnabled(){
 export async function prepareApprovedSources(...[db,scope]:Parameters<typeof approvedSourceContext>){
   if(!sourcesEnabled())return;
   const row=await approvedSourceContext(db,scope);
-  if(!row)return;
+  if(!row || !await businessFeature(db,"connectors",row.organization))return;
   const workspace={contractVersion:"signal-backend-v1" as const,id:row.workspace,organizationId:row.organization,
     name:row.name,slug:row.slug,subject:{type:"brand" as const,id:scope.brand},timezone:row.zone,status:"active",corpora:[]};
   const actor={id:scope.actor,userType:"noisia_internal",organizationId:row.actor_org};

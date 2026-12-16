@@ -1,3 +1,4 @@
+import {businessFeature} from "./noisia-features";
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
@@ -7,7 +8,7 @@ import { connectorCycleLimits, connectorDigest, connectorPart, connectorTestLimi
 type Scope={workspace:string;actor:string};
 type Mode="incremental"|"backfill";
 type Authority={
-  workspace:string; connection:string; account:string; query_id:string; plan:string; slot:string;
+  organization:string; workspace:string; connection:string; account:string; query_id:string; plan:string; slot:string;
   provider:string; format:string; syntax:string; query:string; project:string; filters:Record<string,unknown>;
   fingerprint:string; enterprise:boolean; start:Date; end:Date; previous:Date|null; revision:number;
   rights:string; expiry:Date; tariff:number; price:string; tranche:string; cycle:Date; reset:Date;
@@ -58,7 +59,7 @@ const targetSql=`
 async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:boolean) {
   await permitted(db,s,write);
   const a=(await db.query<Authority>(`
-    SELECT w.id workspace,c.id connection,a.id account,q.id query_id,p.id plan,s.id slot,
+    SELECT w.organization_id organization,w.id workspace,c.id connection,a.id account,q.id query_id,p.id plan,s.id slot,
       a.provider,q.provider_schema_version format,q.provider_syntax_version syntax,q.query_text_private query,
       c.project_ref project,c.filters,a.credential_fingerprint fingerprint,a.enterprise,
       (q.default_period_start::timestamp AT TIME ZONE q.timezone) AS start,
@@ -157,6 +158,7 @@ export async function connectorCommand(pool:Pick<Pool,"connect"|"query">,s:Scope
 
 async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:boolean) {
     const a=await authority(db,s,cmd.query,cmd.mode,true);
+    if(!await businessFeature(db,"connectors",a.organization))throw new ConnectorUnavailable();
     if(automatic) requireFact(a.auto_actor===s.actor && a.auto_until && +a.auto_until>Date.now());
     const hash=connectorDigest([cmd.query,cmd.mode,cmd.quote,cmd.resume]);
     const prior=(await db.query("SELECT request_hash,run_id FROM signal_connector_commands WHERE workspace_id=$1 AND actor_id=$2 AND command_key=$3",
@@ -342,6 +344,7 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     let a:Authority;
     try {a=await authority(db,s,r.query_id,r.mode,true);}
     catch(e) {if(e instanceof ConnectorUnavailable) return stop("failed","authority");throw e;}
+    if(!await businessFeature(db,"connectors",a.organization))return null;
     const adapter=adapters.get(a.format);
     const input=inputOf(a,r);
     if(!stillAuthorized(r,a) || a.account!==job.account || !adapter?.supports(input)

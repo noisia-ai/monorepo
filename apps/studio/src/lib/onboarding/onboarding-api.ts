@@ -1,3 +1,4 @@
+import { featureEnabled } from "@/lib/business-features";
 import { appendBrandOnboardingEventsV1, BrandOnboardingError, existingOnboardingBrandSlugV1, readBrandOnboardingConversationV1 } from "@noisia/db";
 
 import { forbidden, unauthorized } from "@/lib/api/responses";
@@ -8,8 +9,10 @@ import { createBrandForActorV1, organizationSlug } from "@/lib/data-os/brand-cre
 import { createOnboardingBrand } from "@/lib/onboarding/brand-payload";
 import { OnboardingActionError, type OnboardingDeps } from "@/lib/onboarding/conversation-service";
 
-export function agentEnabled() {
-  return process.env.NOISIA_AGENT_ENABLED === "true" && process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
+export async function agentEnabled(owner:string,conversation?:string) {
+  if(process.env.NOISIA_AGENT_ENABLED!=="true" || process.env.NOISIA_AGENT_TOOLS_ENABLED!=="true")return false;
+  const org=conversation ? (await (await import("@noisia/db")).onboardingAgentScope(pool,{owner,conversation})).org : null;
+  return featureEnabled("onboarding",org);
 }
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
@@ -42,11 +45,11 @@ class ExistingOnboardingBrand extends Error {
 type AppUser = Parameters<typeof createBrandForActorV1>[1];
 
 /** The database and the creation of a brand, as the conversation's service asks for them. */
-export const onboardingDeps = (appUser: AppUser): OnboardingDeps => ({
-  continueBudget: agentEnabled() ? async (args,deps,step) =>
+export const onboardingDeps = (appUser: AppUser,managed=false): OnboardingDeps => ({
+  continueBudget: managed ? async (args,deps,step) =>
     (await import("./managed-onboarding")).respond(args,deps,"Continue the paused task.",false,step) : undefined,
-  resume: agentEnabled() ? async (args, deps, text) => (await import("./managed-onboarding")).respond(args, deps, text, true) : undefined,
-  respond: agentEnabled() ? async (args, deps, text) => (await import("./managed-onboarding")).respond(args, deps, text) : undefined,
+  resume: managed ? async (args, deps, text) => (await import("./managed-onboarding")).respond(args, deps, text, true) : undefined,
+  respond: managed ? async (args, deps, text) => (await import("./managed-onboarding")).respond(args, deps, text) : undefined,
   read: (args) => readBrandOnboardingConversationV1({ database: pool, ...args }),
   append: (args) => appendBrandOnboardingEventsV1({ database: pool, ...args }),
   // The one service that creates every brand, asked as the creation form asks it: it authorizes this person again,

@@ -24,7 +24,7 @@ export default async function BrandDeliverablesPage({
   const { brand, navigation, session } = await requireBrandSection(slug, "deliverables");
   if (!brand.workspace) notFound();
   const chapter=(await searchParams).chapter;
-  if(typeof chapter==="string" && process.env.NOISIA_AGENT_TOOLS_ENABLED==="true" && process.env.NOISIA_AGENT_INSIGHTS_ENABLED==="true"){
+  if(typeof chapter==="string" && navigation.questionsEnabled){
     const {publishedChapter}=await import("@/lib/agent-tools/insights/action");
     const value=await publishedChapter(slug,chapter);
     if(!value)notFound();

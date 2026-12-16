@@ -170,6 +170,42 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       }
     });
   }
+  test("Account features save on change, inherit and drill into receipts",async t=>{
+    const width=Number(process.env.STUDIO_CAPTURE_WIDTH||375);
+    const {page,entry,errors}=await fixture(t,"settings/noisia",width);
+    await page.goto(origin+entry+"?team");
+    const press=locator=>width<768?locator.tap():locator.click();
+    const main=page.locator("main");
+    await main.getByText("Aún no disponible").first().waitFor().catch(async error=>{
+      assert.deepEqual(errors,[]);
+      throw Error(error.message+" "+(await page.locator("body").innerText()).slice(0,200));
+    });
+    assert.equal(await main.getByRole("switch").count(),3);
+    assert.ok(await main.getByText("Búsqueda de menciones",{exact:true}).count());
+    await page.evaluate(()=>document.fonts.ready);
+    await page.waitForTimeout(500);
+    const ends=await main.getByRole("switch").evaluateAll(nodes=>nodes.map(node=>node.closest("label").getBoundingClientRect().right));
+    assert.ok(ends.every(right=>right<=width),JSON.stringify(ends));
+    await page.screenshot({path:join(output,"settings-account.png")});
+    await press(main.getByRole("switch",{name:"Ask Noisia"}).locator(".."));
+    await main.getByText("Guardado").waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.savedChange),{organization:null,feature:"questions",enabled:false});
+    await main.getByLabel("Buscar organización").fill("Uno");
+    await press(main.getByText("Demo Uno",{exact:true}).first());
+    await press(main.getByRole("combobox",{name:"Ask Noisia"}));
+    await press(page.getByRole("option",{name:"Encendido"}));
+    assert.deepEqual(await page.evaluate(()=>window.savedChange),{organization:"a",feature:"questions",enabled:true});
+    await page.screenshot({path:join(output,"settings-organization.png")});
+    await press(main.getByRole("button",{name:"Demo Uno",exact:true}).last());
+    await main.getByText("2026-01-04T11:20:00Z").waitFor();
+    await page.screenshot({path:join(output,"settings-receipts.png")});
+    await press(main.getByRole("button",{name:"Siguiente",exact:true}));
+    await main.getByText("2026-01-01T10:20:00Z").waitFor();
+    await press(main.getByRole("button",{name:"Anterior",exact:true}));
+    await main.getByText("2026-01-04T11:20:00Z").waitFor();
+    assert.deepEqual(errors,[]);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  });
   test("Leaving listening survives late reads in the old tree",{timeout:45000},async t=>{
     const width=Number(process.env.STUDIO_CAPTURE_WIDTH || 375);
     await Promise.all(listening.map(async path=>{
