@@ -302,4 +302,5 @@
 0322_signal_connectors.sql
 0324_onboarding_managed_sessions.sql
 0325_restore_short_mentions.sql
+0326_brand_question_receipts.sql
 0334_study_example_publications.sql

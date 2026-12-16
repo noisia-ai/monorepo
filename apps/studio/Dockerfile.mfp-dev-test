@@ -20,6 +20,7 @@ COPY apps/studio/start-mfp-dev-test.sh apps/studio/start-mfp-dev-test.sh
 COPY services/workers/src services/workers/src
 COPY services/workers/tsconfig.json services/workers/tsconfig.json
 COPY infrastructure/db/*.ts infrastructure/db/
+COPY infrastructure/db/runtime-environment.mjs infrastructure/db/
 COPY infrastructure/db/schema infrastructure/db/schema
 COPY infrastructure/db/seeds/connection.ts infrastructure/db/seeds/connection.ts
 COPY packages/query-engine/src packages/query-engine/src

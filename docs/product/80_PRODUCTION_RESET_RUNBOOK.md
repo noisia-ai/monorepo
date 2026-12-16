@@ -14,8 +14,8 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 | Ambos | `REDIS_URL` | Siempre | No arrancan colas ni coordinación |
 | Ambos | `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` | En pareja al configurar almacenamiento | Una pareja parcial impide arrancar. Sin ambas no hay archivos |
 | Studio | `KINDE_POST_LOGIN_ALLOWED_URL_REGEX` | Siempre, patrón válido | Se detiene el arranque. Comprobar origen y ruta de continuación en el paso 2 |
-| Studio | `RESEND_API_KEY` | Invitaciones, parte del servicio de producción | Se detiene el arranque. La creación de acceso por sí sola no acredita entrega |
-| Studio | `RESEND_FROM_EMAIL` | Invitaciones, dominio verificado | Se detiene el arranque para evitar el remitente de respaldo |
+| Studio | `RESEND_API_KEY` | Invitaciones, parte del servicio de producción | Sin llave se puede crear el acceso sin enviar correo |
+| Studio | `RESEND_FROM_EMAIL` | Invitaciones, dominio verificado | Si se omite, se usa el remitente de respaldo |
 | Studio | `NOISIA_CONVERSATIONAL_ONBOARDING` | Opcional | Se ocultan las entradas de alta |
 | Studio | `NOISIA_AGENT_TOOLS_ENABLED` | Interruptor general | Sin herramientas, brief asistido ni preguntas |
 | Studio | `NOISIA_AGENT_ENABLED` | Opcional con herramientas | No inicia sesiones administradas |
@@ -34,8 +34,8 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 | Workers | `NOISIA_CONNECTOR_QUEUE_NAMESPACE` | Tráfico activo, exclusivo del ambiente | No arranca la captura |
 | Workers | `SENTIONE_FREE_API_KEY` | Tráfico activo | Se detiene el arranque. No se sustituye por la credencial de pago |
 | Workers | `CONNECTOR_TEST_MAX_MENTIONS_PER_SLOT` | Excluir de producción | Sin reducción propia del ensayo |
-| Ambos | `NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK` | Opcional, positiva | Tarifa de entrada predeterminada de la sección siguiente |
-| Ambos | `NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK` | Opcional, positiva | Tarifa de salida predeterminada de la sección siguiente |
+| Ambos | `NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK` | Opcional, positiva cuando `NOISIA_SIGNAL_LISTENING_ENABLED` está activo | Tarifa de entrada predeterminada de la sección siguiente |
+| Ambos | `NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK` | Opcional, positiva cuando `NOISIA_SIGNAL_LISTENING_ENABLED` está activo | Tarifa de salida predeterminada de la sección siguiente |
 | Ambos | `NOISIA_WORKSPACE_EMBEDDINGS_PROVIDER_ENABLED` | Opcional | Búsqueda sólo por texto y sin generación de vectores |
 | Ambos | `VOYAGE_API_KEY` | Proveedor de vectores habilitado | Configuración incompleta impide arrancar. Un fallo de transporte durante una búsqueda conserva el texto |
 | Workers | `TYPESAFE_API_KEY` | Proveedor JEV habilitado | Se detiene el arranque |
@@ -45,7 +45,7 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 
 ### Orden y paridad de esquema
 
-El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 305 archivos de `9b0603228` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0334. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
+El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 306 archivos de `345a3162f` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0334. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
 
 ```sh
 git ls-tree -r --name-only "$COMMIT" infrastructure/db/migrations/ | LC_ALL=C sed -nE 's|^infrastructure/db/migrations/([0-9]{4}_[^/]+\.sql)$|\1|p' | LC_ALL=C sort
@@ -418,8 +418,8 @@ Inventario estático de referencias a variables en código de runtime y constant
 | worker | `RAILWAY_REPLICA_ID` | Entorno | No | Runtime y plataforma |
 | studio | `README_WEBHOOK_SECRET` | Excluir al inicio | Sí | Credenciales por integrador con alcance explícito |
 | studio, worker | `REDIS_URL` | Sí | Sí | Instancia Redis exclusiva de producción |
-| studio | `RESEND_API_KEY` | Obligatoria | Sí | Servicio de correo y remitente verificado |
-| studio | `RESEND_FROM_EMAIL` | Obligatoria | No | Servicio de correo y remitente verificado |
+| studio | `RESEND_API_KEY` | Para promover con correo | Sí | Servicio de correo y remitente verificado |
+| studio | `RESEND_FROM_EMAIL` | Para promover con correo | No | Servicio de correo y remitente verificado |
 | worker | `SEMANTIC_MENTION_EMBED_LIMIT` | Opcional | No | Configuración operativa del servicio |
 | studio, worker | `SUPABASE_SERVICE_ROLE_KEY` | Archivos | Sí | Proyecto nuevo y buckets privados de producción |
 | studio, worker | `SUPABASE_STORAGE_BUCKET_CORPUS_FILES` | Archivos | No | Proyecto nuevo y buckets privados de producción |

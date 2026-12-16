@@ -27,6 +27,7 @@
 !infrastructure/db/
 !infrastructure/db/package.json
 !infrastructure/db/*.ts
+!infrastructure/db/runtime-environment.mjs
 !infrastructure/db/schema/
 !infrastructure/db/schema/**
 !infrastructure/db/seeds/
