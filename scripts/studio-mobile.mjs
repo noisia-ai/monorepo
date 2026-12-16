@@ -278,6 +278,24 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         assert.equal(await main.locator(".signal-v2-filter:visible, .signal-v2-attribute-filters:visible").count(),0);
         assert.equal(await controls.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
       }
+      if(path.endsWith("/mentions")){
+        const columns=main.getByRole("button",{name:/^Columnas/});
+        if(width<768){
+          const first=main.locator("[data-mention-row]").first();
+          const box=await first.boundingBox();
+          assert.ok(box && box.y<300,"first mention above 300 px");
+          assert.equal(await columns.count(),0);
+          await main.getByRole("button",{name:"Ver completa",exact:true}).first().tap();
+          await main.getByRole("button",{name:"Ver menos",exact:true}).first().tap();
+          await main.getByRole("button",{name:"Seleccionar",exact:true}).tap();
+          await main.getByRole("button",{name:"Listo",exact:true}).tap();
+          await main.getByRole("button",{name:"Siguiente",exact:true}).tap();
+          await main.getByText(/51–52 de 52/).waitFor();
+          await main.getByRole("button",{name:"Página anterior",exact:true}).tap();
+          await first.waitFor();
+          await main.evaluate(el=>el.scrollTop=0);
+        } else assert.equal(await columns.count(),audience==="team"?1:0);
+      }
       if(width<768 && path.startsWith("listening")){
         assert.equal(await bar.locator(".workspace-shell__account:visible").count(),0);
         for(const button of [search,bar.getByRole("button",{name:/^Filtros/})]){

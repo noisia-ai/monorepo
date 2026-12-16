@@ -1619,6 +1619,7 @@ export function SignalV2BrandMonitoring({
           </section>
         ) : currentModule === "mentions" && mentionsData ? (
           <SignalV2Mentions
+            teamView={teamView}
             brandName={brandName}
             coverage={data.coverage}
             data={mentionsData}

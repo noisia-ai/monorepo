@@ -123,7 +123,7 @@ export function nativeMentionsViewDataV1(page: SignalWorkspaceMentionsResultV1, 
     subject_id: item.mention_id,
     // Empty means undated in the shared table; never synthesize a publication date.
     occurred_at: item.occurred_at ?? "", text_snippet: item.text_snippet,
-    title: scalar(item.title), url: originalMentionUrl(item.url), platform: item.platform,
+    author: scalar(item.author??null), title: scalar(item.title), url: originalMentionUrl(item.url), platform: item.platform,
     language: scalar(item.language), country: scalar(item.country), content_type: item.content_type ?? "unknown",
     conversation_role: item.content_type === "comment" ? "comment" : "root_post",
     sentiment: null, sentiment_score: null, engagement: item.engagement,

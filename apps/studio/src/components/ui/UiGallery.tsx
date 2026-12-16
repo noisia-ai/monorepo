@@ -1,6 +1,7 @@
 "use client";
 
 import { SignalSourceIcon } from "./SignalSourceIcon";
+import { UiMention } from "./UiMention";
 import { UiQuestionPicker, UiShareBar, UiSeriesKey } from "./UiQuestion";
 import { UiDashboardGrid } from "./UiMetric";
 import { UiNavigation, UiTopbar } from "./UiNavigation";
@@ -195,6 +196,7 @@ export function UiGallery() {
       </UiChartFrame>
     </UiStack>)}
     {piece("quote", <UiStack>
+      <UiMention platform="Web" date="2026-12-16" text={t("pieces.quote.loading")} href={null} interactions={3}/>
       <UiQuote source={t("pieces.quote.empty")} href="https://example.invalid/" platform={t("pieces.quote.label")}
         actions={<UiChipRow><UiButton variant="quiet">{t("demo.edit")}</UiButton>
           <UiButton variant="danger">{t("demo.remove")}</UiButton></UiChipRow>}>{t("pieces.quote.loading")}</UiQuote>

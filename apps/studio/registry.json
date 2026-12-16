@@ -265,6 +265,11 @@
           "type": "registry:file"
         },
         {
+          "path": "src/components/ui/UiMention.tsx",
+          "target": "src/components/ui/UiMention.tsx",
+          "type": "registry:file"
+        },
+        {
           "path": "src/components/ui/UiTrail.tsx",
           "target": "src/components/ui/UiTrail.tsx",
           "type": "registry:file"

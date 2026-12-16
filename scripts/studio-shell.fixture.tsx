@@ -235,7 +235,9 @@ const list = {
 
 list.native.mention_attributes={current:true,category_focus_asked:true};
 list.native.served_from_map=true;list.native.available_topics=[{key:"t"+"1".repeat(32),name:{en:"Delivery",es:"Entregas"}}];list.native.available_platforms=["Web","instagram","youtube"];list.native.available_languages=["es","en"];
-list.records=Array.from({length:12},(_,i)=>({...record,subject_id:record.subject_id.slice(0,-3)+String(i).padStart(3,"0"),language:"es",country:"MX",text_snippet:(i===0?"¿Cuándo se recibe la confirmación del cambio de domicilio después de hacer un pedido que ya salió del almacén? ":"Pregunta de ejemplo sobre los horarios de envío ")+(i+1),platform:list.native.available_platforms[i%3]}))
+list.records=Array.from({length:50},(_,i)=>({...record,subject_id:record.subject_id.slice(0,-3)+String(i).padStart(3,"0"),language:"es",country:"MX",text_snippet:(i===0?"¿Cuándo se recibe la confirmación del cambio de domicilio después de hacer un pedido que ya salió del almacén? ":"Pregunta de ejemplo sobre los horarios de envío ")+(i+1),platform:list.native.available_platforms[i%3]}))
+list.records[0]={...list.records[0],author:"@example",interaction_count:15,
+ text_snippet:list.records[0].text_snippet.repeat(4)+" https://example.invalid/"+"example".repeat(22)};
 list.total_count=52;list.page.next_offset=50;list.page.next_cursor="more";list.native.metric_denominator=52;delete list.native.evidence_visible_total;delete list.native.withheld_evidence_count;delete list.native.integrity_withheld_count;
 
 if (studies && team) native.consumer_indicators = {
@@ -276,7 +278,8 @@ window.fetch = async (url, opts) => {
       sentiment:params.get("sentiment"), topic:params.get("topic"),
       country_choice:params.get("country") ?? "", focus_choice:params.get("focus") ?? "default",
     };
-    return Response.json({...list,filters_hash:url, native:{...list.native, filters, sort_direction:params.get("direction")}});
+    const more=params.get("cursor")==="more";
+    return Response.json({...list,...(more?{records:list.records.slice(-2).map((row,i)=>({...row,subject_id:"extra-"+i,text_snippet:"Example "+(51+i)})),page:{offset:50,limit:50,next_cursor:null,next_offset:null}}:{}),filters_hash:url, native:{...list.native, filters, sort_direction:params.get("direction")}});
   }
   if (entry === "monitoring" || entry === "mentions" || studies) {
     window.calls.push(url);
