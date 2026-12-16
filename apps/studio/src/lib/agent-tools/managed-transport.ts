@@ -1,0 +1,97 @@
+import Anthropic from "@anthropic-ai/sdk";
+import type { SessionCreateParams } from "@anthropic-ai/sdk/resources/beta/sessions/sessions";
+import type { BetaManagedAgentsCustomToolParams } from "@anthropic-ai/sdk/resources/beta/agents/agents";
+import type { BetaManagedAgentsStreamSessionEvents } from "@anthropic-ai/sdk/resources/beta/sessions/events";
+import { z } from "zod";
+import type { ManagedTransport, RemoteEvent } from "./managed-turn";
+
+export const managedBeta = "managed-agents-2026-04-01";
+export type CustomTool = BetaManagedAgentsCustomToolParams;
+export function managedSettings(env: Record<string, string | undefined> = process.env) {
+  return z.object({
+    agent: z.string().min(1), environment: z.string().min(1),
+    version: z.coerce.number().int().positive(),
+    cents: z.coerce.number().int().min(1).max(10000),
+    model: z.string().regex(/^claude-(sonnet|haiku)-[a-z0-9-]+$/u)
+  }).parse({ agent: env.NOISIA_AGENT_ID, environment: env.NOISIA_AGENT_ENVIRONMENT_ID,
+    version: env.NOISIA_AGENT_VERSION, cents: env.NOISIA_AGENT_BUDGET_CENTS,
+    model: env.NOISIA_AGENT_MODEL || "claude-sonnet-5-5" });
+}
+
+export function sessionSpec(config: ReturnType<typeof managedSettings>, tools: CustomTool[], system: string): SessionCreateParams {
+  return {
+    agent: { type: "agent_with_overrides", id: config.agent, version: config.version, system,
+      model: config.model, tools, skills: [], mcp_servers: [] },
+    betas: [managedBeta], environment_id: config.environment, resources: [], vault_ids: [],
+    budget: { type: "limit", max_list_cost: { currency: "USD", amount: String(config.cents) } }
+  };
+}
+
+function project(event: BetaManagedAgentsStreamSessionEvents): RemoteEvent | undefined {
+  switch (event.type) {
+    case "agent.custom_tool_use":
+      if (event.session_thread_id) throw Error("unexpected_thread");
+      return { kind: "tool", id: event.id, name: event.name, input: event.input };
+    case "user.custom_tool_result": return { kind: "ack", id: event.id, ref: event.custom_tool_use_id };
+    case "user.message": return { kind: "person", id: event.id };
+    case "agent.message": return { kind: "message", id: event.id,
+      text: event.content.map(block => block.type === "text" ? block.text : "").join("") };
+    case "session.status_idle": {
+      const reason = event.stop_reason;
+      return { kind: "idle", id: event.id, reason: reason.type,
+        pending: reason.type === "requires_action" ? reason.event_ids : [] };
+    }
+    case "session.status_terminated": case "agent.tool_use": case "agent.mcp_tool_use":
+      return { kind: "idle", id: event.id, reason: "failed", pending: [] };
+  }
+}
+
+export function managedClient() {
+  if (!process.env.ANTHROPIC_API_KEY) throw Error("agent_unavailable");
+  return new Anthropic({ maxRetries: 0, timeout: 45000, logLevel: "off" });
+}
+
+export async function deleteRemote(client: Anthropic, id: string) {
+  try { await client.beta.sessions.delete(id); }
+  catch (error) { if (!(error instanceof Anthropic.NotFoundError)) throw error; }
+}
+
+export function managedTransport(client: Anthropic, spec: SessionCreateParams): ManagedTransport {
+  const sessions = client.beta.sessions;
+  return {
+    async create() {
+      const { config } = await client.beta.environments.retrieve(spec.environment_id);
+      if (config.type !== "cloud" || config.networking.type !== "limited" ||
+        config.networking.allowed_hosts.length || config.networking.allow_mcp_servers ||
+        config.networking.allow_package_managers) throw Error("environment_not_isolated");
+      return (await sessions.create(spec)).id;
+    },
+    async send(id, text) {
+      const sent = await sessions.events.send(id, { events: [{ type: "user.message", content: [{ type: "text", text }] }] });
+      const person = sent.data?.[0];
+      if (person?.type !== "user.message") throw Error("delivery_unknown");
+      return person.id;
+    },
+    async answer(id, ref, result) {
+      await sessions.events.send(id, { events: [{ type: "user.custom_tool_result", custom_tool_use_id: ref,
+        content: [{ type: "text", text: JSON.stringify(result.data) }], is_error: result.error }] });
+    },
+    async *events(id) {
+      // Subscribe first. The overlap with paginated history is deliberate.
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 180000);
+      try {
+        const stream = await sessions.events.stream(id, {}, { signal: controller.signal });
+        for await (const event of sessions.events.list(id, { order: "asc" }, { signal: controller.signal })) {
+          const item = project(event);
+          if (item) yield item;
+        }
+        for await (const event of stream) {
+          const item = project(event);
+          if (item) yield item;
+        }
+      } finally { clearTimeout(timer); controller.abort(); }
+    },
+    async cost(id) { return (await sessions.retrieve(id)).usage.list_cost?.amount ?? null; }
+  };
+}

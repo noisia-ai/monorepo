@@ -1,0 +1,105 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { managedTurn, type RemoteEvent } from "./managed-turn";
+import { managedBeta, managedSettings, sessionSpec } from "./managed-transport";
+
+const first: RemoteEvent = { kind: "person", id: "start" };
+const tool: RemoteEvent = { kind: "tool", name: "marca__buscar", id: "one", input: {} };
+const idle: RemoteEvent = { kind: "idle", id: "done", reason: "end_turn", pending: [] };
+const output = (estado: string): RemoteEvent => ({ kind: "message", id: "message", text: JSON.stringify({ estado, mensaje: "Test" }) });
+
+function fixture(history: RemoteEvent[]) {
+  let data: unknown, version = 0;
+  const calls = { create: 0, send: 0, execute: 0, answer: 0 };
+  const args: Parameters<typeof managedTurn>[0] = {
+    profile: "fixed", limitCents: 80, key: "human", text: "Synthetic",
+    async authorize() {},
+    storage: {
+      async read() { return { data: structuredClone(data), revision: String(version) }; },
+      async save(rev, journal) { assert.equal(rev, String(version)); data = structuredClone(journal); return String(++version); },
+      async orphan() { assert.fail(); }
+    },
+    api: {
+      async create() { calls.create++; return "remote"; },
+      async send() { calls.send++; return calls.send === 1 ? first.id : "repair"; },
+      async *events() { yield* history; },
+      async answer() { calls.answer++; }, async cost() { return "5"; }
+    },
+    async execute() {
+      assert.match(JSON.stringify(data), /fingerprint/u);
+      calls.execute++;
+      return { data: { opciones: [] } };
+    }
+  };
+  return { args, calls };
+}
+
+test("pinned SDK session overrides the entire tool list and uses cents", () => {
+  const env = { NOISIA_AGENT_ID: "a", NOISIA_AGENT_VERSION: "2", NOISIA_AGENT_ENVIRONMENT_ID: "e", NOISIA_AGENT_BUDGET_CENTS: "80" };
+  assert.equal(managedBeta, "managed-agents-2026-04-01");
+  assert.throws(() => managedSettings({ ...env, NOISIA_AGENT_MODEL: "claude-opus" }));
+  const spec = sessionSpec(managedSettings(env), [], "system");
+  assert.deepEqual(spec.agent, { type: "agent_with_overrides", id: "a", version: 2, system: "system",
+    model: "claude-sonnet-5-5", tools: [], mcp_servers: [], skills: [] });
+  assert.equal(spec.budget?.max_list_cost.amount, "80");
+});
+
+for (const estado of ["pista", "propuesta", "sin_evidencia"]) test("recover a lost response once: " + estado, async () => {
+  const { args, calls } = fixture([first, tool, tool, { kind: "idle", id: "wait", reason: "requires_action", pending: ["one"] },
+    { kind: "ack", ref: "one", id: "receipt" }, output(estado), idle]);
+  args.api.answer = async () => { calls.answer++; throw Error("lost"); };
+  assert.equal((await managedTurn(args)).estado, estado);
+  assert.equal((await managedTurn(args)).estado, estado);
+  assert.deepEqual(calls, { create: 1, send: 1, execute: 1, answer: 1 });
+  await assert.rejects(managedTurn({ ...args, text: "changed" }));
+});
+
+test("budget pauses all subsequent sends, even on another tab", async () => {
+  const { args, calls } = fixture([first, { ...idle, reason: "budget_reached" }]);
+  assert.equal((await managedTurn(args)).estado, "pausa");
+  assert.equal((await managedTurn({ ...args, key: "next" })).estado, "pausa");
+  assert.equal(calls.send, 1);
+});
+
+test("one repair of structured response, never execute text", async () => {
+  const { args, calls } = fixture([first, output("bad"), idle, { kind: "person", id: "repair" },
+    { ...output("siguiente"), id: "new" }, { ...idle, id: "new-idle" }]);
+  assert.equal((await managedTurn(args)).estado, "siguiente");
+  assert.equal(calls.send, 2);
+  assert.equal(calls.execute, 0);
+});
+
+test("lost permission after send blocks the pending operation", async () => {
+  const { args, calls } = fixture([first, tool]);
+  args.authorize = async () => { if (calls.send) throw Error("revoked"); };
+  await assert.rejects(managedTurn(args), /revoked/u);
+  assert.equal(calls.execute, 0);
+});
+
+test("SDK with an in-memory fetch refuses egress and sends only custom results", async () => {
+  const { default: Anthropic } = await import("@anthropic-ai/sdk");
+  const { managedTransport, deleteRemote } = await import("./managed-transport");
+  const seen: string[] = [];
+  let isolated = false;
+  const client = new Anthropic({ apiKey: "synthetic", maxRetries: 0, fetch: async (input, init) => {
+    const path = new URL(String(input)).pathname;
+    seen.push(path);
+    if (path.endsWith("/environments/e")) return Response.json({ config: { type: "cloud", networking: {
+      type: "limited", allowed_hosts: isolated ? [] : ["example.test"], allow_mcp_servers: false, allow_package_managers: false
+    } } });
+    assert.ok(new Headers(init?.headers).get("anthropic-beta")?.includes(managedBeta));
+    if (path.endsWith("/events")) {
+      const payload = JSON.parse(String(init?.body));
+      assert.equal(payload.events[0].custom_tool_use_id, "original");
+      assert.equal(payload.events[0].type, "user.custom_tool_result");
+    }
+    return Response.json({ id: "s" });
+  } });
+  const transport = managedTransport(client, { agent: "a", environment_id: "e", betas: [managedBeta] });
+  await assert.rejects(transport.create(), /not_isolated/u);
+  isolated = true;
+  assert.equal(await transport.create(), "s");
+  await transport.answer("s", "original", { data: {} });
+  await deleteRemote(client, "s");
+  assert.equal(seen.length, 5);
+});
