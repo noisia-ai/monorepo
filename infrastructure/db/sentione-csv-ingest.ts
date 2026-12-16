@@ -1298,7 +1298,10 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
           input.provider_record_key_hash,authority.acquisition_plan_id,
           authority.acquisition_slot_id,authority.acquisition_query_version_id,
           authority.acquisition_plan_digest,authority.acquisition_slot_digest,
-          authority.acquisition_query_digest,authority.provider_schema_version,input.provider_header_hash,
+          authority.acquisition_query_digest,
+          -- Standalone typed CSV batches predate acquisition seals and have no schema on the batch.
+          CASE WHEN authority.connector_run_id IS NULL THEN 'sentione-csv-47-v1'
+               ELSE authority.provider_schema_version END,input.provider_header_hash,
           1,input.observation_hash,input.provider_project_ref_hash,input.platform,input.public_domain,
           input.provider_domain_category,input.provider_source_type,input.provider_content_type,
           input.provider_thread_key_hash,input.thread_role,input.language_code,input.country_code,
