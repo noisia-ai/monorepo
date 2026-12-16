@@ -13,7 +13,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiReadingList, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiMetric, UiMetrics, UiChartFrame, UiChart, UiNetworkBars,
   UiSelectField, UiLabeledInput, UiFieldset, UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
@@ -193,11 +193,15 @@ export function UiGallery() {
       <UiQuote source={t("pieces.quote.empty")}>{t("pieces.quote.loading")}</UiQuote>
     </UiStack>)}
     {piece("dataTable", <UiStack>
+      <UiReadingList preview={<UiSheet><UiSection title={t("pieces.dataTable.detail")}>
+        {t(selectedRow === 2 ? "pieces.dataTable.second" : "pieces.dataTable.first")}
+      </UiSection></UiSheet>}>
       <UiTable caption={t("pieces.dataTable.caption")} columns={[{ label: t("pieces.dataTable.label") },
         { label: t("pieces.dataTable.detail"), numeric: true, order: ascending ? "ascending" : "descending", sort: () => setAscending(!ascending) }]}
         rows={(ascending ? [1, 2] : [2, 1]).map(n => ({ key: String(n), selected: n === selectedRow,
           tags: n === selectedRow ? <UiTag>{t("pieces.list.loading")}</UiTag> : null,
           cells: [t(n === 1 ? "pieces.dataTable.first" : "pieces.dataTable.second"), n * 12], onOpen: () => setSelectedRow(n) }))} />
+      </UiReadingList>
       {[false, true].map(matrix => <UiPendingTable key={String(matrix)} matrix={matrix}
         label={t("pieces.dataTable.loading")} labels={[t("pieces.dataTable.label"), t("pieces.dataTable.detail")]} />)}
       {[<UiEmpty key="empty">{t("pieces.dataTable.empty")}</UiEmpty>,

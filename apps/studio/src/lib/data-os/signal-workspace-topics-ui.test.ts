@@ -41,7 +41,7 @@ test("native Signal renders computed multilabel counts without claiming calibrat
   const html = await render("es-MX");
   assert.match(html, /Pertenencia calculada/); assert.match(html, /no está calibrada/);
   assert.match(html, /sumar más de 100%/); assert.match(html, /Delivery/); assert.match(html, /Support/);
-  assert.match(html, /En Tópicos seleccionados/); assert.match(html, /Zona horaria del workspace: America\/Mexico_City/);
+  assert.match(html, /En Tópicos seleccionados/); assert.match(html, /Zona horaria de la marca: America\/Mexico_City/);
   assert.match(html, /Datos: Alexa Plus/);
   assert.doesNotMatch(html, /Precisión:|studio\/corpora|Investigar insights/);
   assert.ok(html.indexOf("Tópicos seleccionados") < html.indexOf("Pertenencia calculada"));

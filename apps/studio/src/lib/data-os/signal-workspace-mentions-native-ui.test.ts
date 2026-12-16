@@ -38,8 +38,8 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(locale === "es-MX" ? "resultados parciales" : "partial results"));
     assert.ok(html.includes(locale === "es-MX" ? "Todas las fechas" : "All dates"));
     assert.ok(html.includes(locale === "es-MX"
-      ? "Zona horaria del workspace: America/Mexico_City"
-      : "Workspace timezone: America/Mexico_City"));
+      ? "Zona horaria de la marca: America/Mexico_City"
+      : "Brand time zone: America/Mexico_City"));
     assert.doesNotMatch(html, /Fechas en UTC|Dates in UTC/);
     assert.match(html, /Evidence outside selected Topics\./);
     assert.doesNotMatch(html, /signal-v2-mentions-table__(scope|sentiment|engagement|context|role)/);

@@ -322,7 +322,7 @@
       "brand": "Brand",
       "displayName": "Display name",
       "organization": "Organization",
-      "slug": "Slug",
+      "slug": "Address",
       "slugPlaceholder": "auto-generated if left empty",
       "industry": "Industry",
       "industryPlaceholder": "Search or type: Beauty & Personal Care, Retail...",
@@ -1013,7 +1013,7 @@
       "emptyPreparing": "Preparing the Topics result",
       "emptyPreparingBody": "Classification is in progress. The result will appear here when it finishes; your Topics and selections are preserved.",
       "title": "Topics & narratives", "scope": "All received conversations with viewing rights. No implied attribution to the brand.",
-      "current": "Up to date", "stale": "Previous result", "manage": "Manage Topics", "refresh": "Refresh", "utc": "Dates in UTC", "workspaceTimezone": "Workspace timezone: {timezone}",
+      "current": "Up to date", "stale": "Previous result", "manage": "Manage Topics", "refresh": "Refresh", "utc": "Dates in UTC", "workspaceTimezone": "Brand time zone: {timezone}",
       "computed": "Computed membership", "quality": "Clusters were computed from the mentions. Their semantic precision has not yet been calibrated.", "definedSource": "Defined interests",
       "newData": "New data not processed", "newDataBody": "There is new data not processed yet. What you see is the last valid map and still holds for its mentions; it updates once the new data is added to the map.", "staleBody": "The last complete result is retained. Evidence requires a current generation and current permissions.",
       "denominator": "Mentions in period", "assigned": "In selected Topics", "assignedEditorial": "In selected concepts", "abstained": "Without a stable cluster", "noise": "Noise", "pending": "Unresolved", "unresolved": "Unresolved",
@@ -1458,7 +1458,7 @@
       }
     },
     "search": {
-      "placeholder": "Search Signal",
+      "placeholder": "Search",
       "label": "Global Signal search",
       "close": "Close search",
       "quick": "Go to"
@@ -1748,7 +1748,7 @@
         "unavailable": "Mentions unavailable",
         "unavailableBody": "We could not open this mention view. Refresh the list to check the available result and your current access.",
         "subtitle": "Conversations from your brand’s analysis",
-        "counts": "{metrics, number} mentions collected in this period.", "allContent": "Includes everything collected, advertising and hashtag-only posts too. Monitoring and Topics show only the conversation by default, so their total is smaller.", "pendingTopics": "Some of these mentions have no topic yet, so they do not count in Monitoring or Topics. You can explore them now.",
+        "counts": "{metrics, number} mentions collected in this period.", "allContent": "Includes everything collected, advertising and hashtag-only posts too. Overview and Topics show only the conversation by default, so their total is smaller.", "pendingTopics": "Some of these mentions have no topic yet, so they do not count in Monitoring or Topics. You can explore them now.",
         "unassigned": "Includes conversations without an assigned Topic or with partial results. Selecting Topics in Signal does not narrow this list.",
         "withheld": "Text is unavailable for {count, number} conversations under the current usage permissions.",
         "integrity": "{count, plural, one {One text is withheld because its content could not be verified.} other {# texts are withheld because their content could not be verified.}}",
@@ -2677,7 +2677,7 @@
       "interpreted": "Interpretation: {done, number} of {total, number} groups.",
       "previousRun": "This progress belongs to a previous version of the data or context.",
       "signalHint": "Signal shows the topics you select and their associated mentions. A complete analysis does not select them automatically.",
-      "openSignal": "View Signal",
+      "openSignal": "Open overview",
       "openData": "View data",
       "openTopics": "View Topics",
       "states": {
@@ -4606,29 +4606,29 @@
       "actions": { "open": "Open" }
     },
     "reports": {
-      "eyebrow": "Strategic consumption", "title": "Reports", "subtitle": "Run and promote revisions of the single T&B report for this workspace.",
+      "eyebrow": "Strategic consumption", "title": "Prepare & publish", "subtitle": "Review the study and choose which version to publish.",
       "actions": { "run": "Run analysis", "update": "Update report", "openCurrent": "Open current report" },
-      "states": { "cancel_requested": "Cancellation requested", "cancelled": "Cancelled", "rejected": "Rejected", "not_available": "Not available", "needs_review": "Needs Review", "running": "Running", "queued": "Queued", "pending": "Pending", "published": "Published", "draft": "Draft", "approved_by_im": "Approved by IM", "approved_by_kam": "Approved by KAM", "done": "Completed", "completed": "Completed", "failed": "Failed", "aborted_preflight": "Stopped at readiness check", "dead_letter": "Dispatch failed" },
-      "summary": { "current": "Current revision", "review": "Runs in Review", "reviewHint": "Candidate revisions awaiting decisions", "population": "Governed population", "lastRun": "Latest run" },
+      "states": { "cancel_requested": "Cancellation requested", "cancelled": "Cancelled", "rejected": "Rejected", "not_available": "Not available", "needs_review": "Needs review", "running": "Running", "queued": "Queued", "pending": "Pending", "published": "Published", "draft": "Draft", "approved_by_im": "Approved by IM", "approved_by_kam": "Approved by KAM", "done": "Completed", "completed": "Completed", "failed": "Failed", "aborted_preflight": "Stopped at readiness check", "dead_letter": "Dispatch failed" },
+      "summary": { "current": "Current revision", "review": "Awaiting review", "reviewHint": "Candidate revisions awaiting decisions", "population": "Eligible mentions", "lastRun": "Latest run" },
       "authority": {
         "title": "Strategic reference", "subtitle": "Prepare a dedicated analysis population from explicit data rights; publishing the link is a separate operator action.",
         "states": { "blocked": "Blocked", "ready": "Ready to promote", "current": "Current", "stale": "Stale" },
-        "usages": "Required uses", "usagesHelp": "LLM processing and strategic analysis must both be explicitly allowed by provenance.",
-        "population": "Analysis population", "executionCorpus": "Server-owned execution corpus", "binding": "Strategic link", "blockers": "Blockers",
+        "usages": "Required uses", "usagesHelp": "Each source must allow both uses.", "textAnalysis": "Text analysis with AI", "strategicAnalysis": "Strategic analysis", "additionalUse": "Additional use",
+        "population": "Analysis population", "executionCorpus": "Study data", "binding": "Strategic link", "blockers": "Blockers",
         "actionsTitle": "Reference actions", "actionsHelp": "Reconcile derived state first; promote only after reviewing the denominator and validity.",
         "reconcile": "Prepare reference", "promote": "Promote link", "ready": "Ready", "blocked": "Blocked", "current": "Current", "notCurrent": "Not promoted", "error": "Strategic reference could not be prepared."
       },
       "releases": {
-        "title": "Strategic versions", "subtitle": "Review prepares a draft; publishing a revision is always an explicit, auditable action.",
+        "title": "Strategic versions", "subtitle": "Publish the draft when it is ready.",
         "empty": "No versions have been prepared yet.", "revision": "Revision", "period": "Period", "status": "Status", "review": "Review", "actions": "Actions",
         "artifacts": "artifacts", "current": "Current", "promote": "Publish revision", "history": "History", "openCurrent": "Open current version", "error": "The version could not be published."
       },
-      "registry": { "title": "Report registry", "subtitle": "Stable identity and append-only current version.", "identity": "Report key", "status": "Registry status", "current": "Current version", "published": "Published at" },
-      "preflight": { "title": "Readiness check", "subtitle": "Required workspace conditions before a paid run.", "ready": "Ready", "blocked": "Resolve before running", "items": { "sources": "Active sources", "coverage": "Primary-brand coverage", "quality": "Data quality", "population": "Approved population", "timezone": "Workspace timezone" } },
-      "review": { "title": "Review required", "subtitle": "The candidate remains internal until approved and promoted.", "open": "Open Review" },
+      "registry": { "title": "Report registry", "subtitle": "Stable identity and append-only current version.", "identity": "Study", "studyName": "Triggers and barriers", "status": "Registry status", "current": "Current version", "published": "Published at" },
+      "preflight": { "title": "Readiness check", "subtitle": "What you need to start a paid analysis.", "ready": "Ready", "blocked": "Resolve before running", "items": { "sources": "Active sources", "coverage": "Brand coverage", "quality": "Data quality", "population": "Approved population", "timezone": "Brand time zone" } },
+      "review": { "title": "Needs review", "subtitle": "The candidate remains internal until approved and promoted.", "open": "Open review" },
       "launch": {
         "runTitle": "Run Triggers & Barriers", "updateTitle": "Update Triggers & Barriers", "subtitle": "Freeze a strategic population and create a candidate revision.",
-        "periodStart": "Period start", "periodEnd": "Period end", "timezone": "Timezone", "timezoneHelp": "Inherited from the workspace.", "size": "Study size",
+        "periodStart": "Period start", "periodEnd": "Period end", "timezone": "Timezone", "timezoneHelp": "Uses the brand time zone.", "size": "Study size",
         "sizes": { "small": "Small", "medium": "Medium", "large": "Large", "full": "Full power" },
         "businessQuestion": "Business question", "decision": "Decision to inform", "budget": "Budget cap (USD)", "budgetHelp": "The worker must not exceed this explicit cap.",
         "confirm": "I confirm this budget cap and understand that starting a real run can incur provider costs.", "check": "Check readiness check", "checking": "Checking…", "start": "Start run", "starting": "Starting…",
@@ -4669,13 +4669,13 @@
       }
     },
     "settings": {
-      "eyebrow": "Workspace administration", "title": "Access & settings", "subtitle": "Operational configuration for this brand workspace.", "actions": { "editBrand": "Edit brand profile" },
-      "workspace": { "title": "Workspace", "subtitle": "Status, timezone, population and access.", "status": "Status", "timezone": "Timezone", "population": "Available conversation", "populationVersion": "Version {version}", "access": "Active access", "people": "{count, plural, one {# person} other {# people}}" },
-      "report": { "title": "Report", "subtitle": "Stable report identity and compatibility state.", "registry": "Registry", "current": "Current revision", "review": "Runs in Review", "compatibility": "Previous studies" },
-      "cadence": { "title": "Source cadence", "subtitle": "Refresh policy by workspace source.", "manage": "Manage sources", "empty": "No source cadence is configured.", "cadence": "Cadence", "values": { "manual": "Manual", "hourly": "Hourly", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly" } },
-      "profiles": { "title": "Profiles", "subtitle": "Active versioned workspace profiles.", "empty": "No active profiles.", "kind": "Profile", "version": "Version" },
-      "access": { "title": "Access", "subtitle": "Workspace access is enforced server-side.", "manage": "Manage team", "workspaceAccess": "People with access to this brand" },
-      "archive": { "title": "Remove brand", "subtitle": "If it has dependencies, it will be archived; otherwise it will be deleted after confirmation.", "actionTitle": "Remove this workspace" }
+      "eyebrow": "Brand", "title": "Access & settings", "subtitle": "Access, source updates and publishing.", "actions": { "editBrand": "Edit brand profile" },
+      "workspace": { "title": "Brand", "subtitle": "Status, timezone, population and access.", "status": "Status", "timezone": "Timezone", "population": "Available conversation", "populationVersion": "Version {version}", "access": "Active access", "people": "{count, plural, one {# person} other {# people}}" },
+      "report": { "title": "Report", "subtitle": "Study status and previous versions.", "registry": "Registry", "current": "Current revision", "review": "Awaiting review", "compatibility": "Previous studies" },
+      "cadence": { "title": "Source cadence", "subtitle": "How often each source updates.", "manage": "Manage sources", "empty": "No source cadence is configured.", "cadence": "Cadence", "values": { "manual": "Manual", "hourly": "Hourly", "daily": "Daily", "weekly": "Weekly", "monthly": "Monthly" } },
+      "profiles": { "title": "Profiles", "subtitle": "Profiles in use for this brand.", "empty": "No active profiles.", "kind": "Profile", "version": "Version" },
+      "access": { "title": "Access", "subtitle": "Who can open this brand.", "manage": "Manage team", "workspaceAccess": "People with access to this brand" },
+      "archive": { "title": "Remove brand", "subtitle": "If it has dependencies, it will be archived; otherwise it will be deleted after confirmation.", "actionTitle": "Retire this brand" }
     },
     "globalSettings": {
       "eyebrow": "Administration", "title": "Settings", "subtitle": "Admin preferences, access, and operational contract.",

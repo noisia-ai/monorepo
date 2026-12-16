@@ -58,7 +58,7 @@ export function StrategicAuthorityManager({
       >
         <UiProperties>
           <UiProperty label={t("usages")}>
-            {initial.required_usage_purposes.join(" · ")}
+            {initial.required_usage_purposes.map(purpose => purpose === "llm-processing" ? t("textAnalysis") : purpose === "strategic-analysis" ? t("strategicAnalysis") : t("additionalUse")).join(" · ")}
             <p>{t("usagesHelp")}</p>
           </UiProperty>
           <UiProperty label={t("population")}>

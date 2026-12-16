@@ -243,3 +243,7 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 UiTopbar recibe el destino de inicio y el nombre de la persona. Se comparte en los dos grupos de rutas y en la galería. La altura viene de layout.bar. UiPageCrumbs omite las migas de contexto en la marca, donde el menú identifica la marca y el título identifica la sección. El regreso de un detalle dentro de Tópicos sigue disponible.
 
 En teléfonos, Escucha reúne Panorama, Tópicos y Menciones en una hoja para el equipo. El cliente tiene Panorama y Tópicos directos, y Menciones en Más. La navegación usa los destinos y permisos entregados por el servidor.
+
+### Lectura de listas
+
+UiReadingList en la galería envuelve una tabla o tarjetas y recibe una vista previa. El ancho de lectura se limita con layout.reading. A partir de breakpoint.reading se muestra el detalle al costado. Por debajo, el control de apertura usa la hoja del sistema. La selección de filas puede coexistir con el fragmento abierto.

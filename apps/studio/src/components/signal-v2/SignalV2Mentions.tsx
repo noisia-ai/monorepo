@@ -3,7 +3,8 @@
 import { signalDisplayTextV1 } from "./signal-display-text";
 import {UiDisclosure,UiProperties,UiProperty} from "../ui";
 import {MentionFilters} from "./MentionFilters";
-import {UiPendingTable} from "../ui/UiTable";
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import {UiReadingList, UiPendingTable} from "../ui/UiTable";
 import {UiButton,UiPage,UiCardHeader,UiChipRow,UiTag,UiSheet,UiSection,UiNotice,UiStack,UiRefresh,UiSkeleton,UiEmpty,UiTable,UiFormGrid,UiQuote} from "../ui";
 import {AdaptiveFilter,ChoiceFilter} from "../ui/UiFilterBar";
 import {TextControl,Toggle,Segments} from "../ui/primitives/inputs";
@@ -168,6 +169,15 @@ export function SignalV2Mentions({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeRecord, setActiveRecord] = useState<SignalMentionRecordV1 | null>(initialMention);
   const [columns, setColumns] = useState<MentionColumnState[]>(DEFAULT_COLUMNS);
+  const [inlinePreview, setInlinePreview] = useState(false);
+  useEffect(() => {
+    const wide = window.matchMedia?.(`(min-width: ${tokens.breakpoint.reading})`);
+    if (!wide) return;
+    const sync = () => setInlinePreview(wide.matches);
+    sync();
+    wide.addEventListener?.("change", sync);
+    return () => wide.removeEventListener?.("change", sync);
+  }, []);
   const [layout, setLayout] = useState<MentionsLayout>("table");
   const [sortKey, setSortKey] = useState<MentionSortKey>("publishedDesc");
   const [pageLoading, setPageLoading] = useState(false);
@@ -443,6 +453,7 @@ export function SignalV2Mentions({
   const subtitle =
     native.source === "workspace_imported" ? t("imported.mentionsSubtitle") : t("mentions.native.subtitle");
   const selected = activeRecord && textAvailable ? activeRecord : null;
+  const preview = selected ?? visibleRecords[0];
   return (
     <UiPage
       title={t("mentions.title")}
@@ -597,6 +608,13 @@ export function SignalV2Mentions({
               </UiStack>
               {pageError && <UiNotice tone="error">{pageError}</UiNotice>}
             </UiSection>
+            <UiReadingList preview={inlinePreview && preview && (
+              <UiSheet>
+                <UiSection title={t("mentions.native.excerpt")}>
+                  <MentionExcerpt selected={preview} timeZone={data.filter.timezone} />
+                </UiSection>
+              </UiSheet>
+            )}>
             <UiRefresh busy={busy} reserve="results">
               {visibleRecords.length === 0 && busy && layout === "table" ? (
                 <UiPendingTable label={t("actions.loading")}
@@ -618,7 +636,7 @@ export function SignalV2Mentions({
                   rows={visibleRecords.map((record) => ({
                     key: record.subject_id,
                     onRowClick: () => activateRecord(record),
-                    selected: selectedIds.includes(record.subject_id),
+                    selected: selectedIds.includes(record.subject_id) || (inlinePreview && record.subject_id === preview?.subject_id),
                     cells: visibleColumns.map((key) =>
                       key === "mention" ? (
                         <UiStack key={key} gap={2}>
@@ -671,6 +689,7 @@ export function SignalV2Mentions({
                 </UiSection>
               )}
             </UiRefresh>
+            </UiReadingList>
             {data.total_count > 0 && (
               <UiSection>
                 <UiChipRow>
@@ -706,7 +725,7 @@ export function SignalV2Mentions({
               </UiSection>
             )}
           </UiSheet>
-          {selected && (
+          {selected && !inlinePreview && (
             <Overlay
               title={t("mentions.native.excerpt")}
               kind="sheet"
