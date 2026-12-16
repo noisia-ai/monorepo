@@ -471,6 +471,7 @@ test("listening keeps only civil dates across modules, including leap days and a
   const month=lastMonthThrough("2026-11-29");
   assert.equal(defaultListeningRange({mention:"older"},"2026-11-29"),null);
   assert.deepEqual(defaultListeningRange({},"2026-11-29"),month);
+  assert.deepEqual(defaultListeningRange({view:"all_conversations"},"2026-11-29"),month);
   assert.deepEqual(month,{start:"2026-10-31",end:"2026-11-29"});
   for(const query of ["desde=2026-10-31&hasta=2026-11-29&topico=x","date_from=2026-10-31&date_to=2026-11-29&country=AA","start=2026-10-31&end=2026-11-29&cursor=x"]){
     const p=new URLSearchParams(query);
@@ -496,4 +497,14 @@ for (const locale of ["es-MX","en-US"]) test(locale + ": visible brand labels us
   assert.doesNotMatch(copy([settings,reports,corpusSummary.openSignal,d.SignalV2.workspaceTopics.workspaceTimezone,
     d.SignalV2.search.placeholder,d.SignalV2.mentions.native.allContent,d.BrandOs.form.slug]),
     /workspace|^slug$|compatibility corpora|corpora? de compatibilidad|report key|primary[- ]brand coverage|cobertura primary|llm-processing|server-owned|gobernada|governed population|corridas en review|buscar en signal|search in signal|monitoreo y tópicos|monitoring and topics/imu);
+});
+
+test("both languages name draft and retired brands and team states", () => {
+  for (const locale of ["es-MX", "en-US"]) {
+    const translations = JSON.parse(readFileSync(path.resolve(SRC, `../messages/${locale}.json`), "utf8"));
+    for (const key of ["draft","retired"]) {
+      assert.ok(translations.Brands.filters[key]?.trim());
+      assert.ok(translations.Team.status[key]?.trim());
+    }
+  }
 });

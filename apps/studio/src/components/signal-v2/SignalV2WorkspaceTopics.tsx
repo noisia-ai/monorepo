@@ -97,14 +97,14 @@ export function SignalV2WorkspaceTopics(props: Omit<WorkspaceTopicsProps, "data"
     : <SignalComputedWorkspaceTopics {...props} data={props.data} />;
 }
 
-function SignalImportedTopics({ data, loading, manageTopicsHref, onOpenMentions, onRefresh, refreshFailed }: Omit<WorkspaceTopicsProps, "data"> & { data: SignalWorkspaceImportedOverviewV1 }) {
+function SignalImportedTopics({ manageStudies, data, loading, manageTopicsHref, onOpenMentions, onRefresh, refreshFailed }: Omit<WorkspaceTopicsProps, "data"> & { data: SignalWorkspaceImportedOverviewV1 }) {
   const t = useTranslations("SignalV2");
   return <div className="signal-v2-tn signal-v2-tn--workspace">
     <SignalV2ModuleHeader icon={<Quotes size={20} weight="fill" />} title={t("workspaceTopics.title")}
       subtitle={t("imported.classificationPending")} status={t("imported.status")}
       aside={manageTopicsHref ? <Link className="signal-v2-filter" href={manageTopicsHref} prefetch={false}>{t("workspaceTopics.manage")}</Link> : null}
-      controls={<button className="signal-v2-filter" type="button" disabled={loading} onClick={() => void onRefresh?.()}>
-        <ArrowClockwise size={16} />{t("workspaceTopics.refresh")}</button>} />
+      controls={<>{manageStudies}<button className="signal-v2-filter" type="button" disabled={loading} onClick={() => void onRefresh?.()}>
+        <ArrowClockwise size={16} />{t("workspaceTopics.refresh")}</button></>} />
     {refreshFailed ? <div className="signal-v2-error" role="alert">{t("workspaceTopics.refreshError")}</div> : null}
     <section className="signal-v2-tn__empty" aria-busy={loading} role="status">
       <Quotes size={24} aria-hidden /><strong>{t("imported.topicsTitle")}</strong>
