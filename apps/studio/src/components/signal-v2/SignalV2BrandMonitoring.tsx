@@ -1,5 +1,6 @@
 "use client";
 import { RouteRequest, useRouteRequest } from "../ui/useRouteRequest";
+import { BrandQuestions, type AskBrand } from "./BrandQuestions";
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
 import { signalDisplayTextV1 } from "./signal-display-text";
 import { formatSignalEvidenceDateV1 } from "./signal-evidence-date";
@@ -198,6 +199,7 @@ export function SignalV2BrandMonitoring({
   initialNativeTopicBundle = null,
   initialTriggersBarriers,
   legacyOutputId,
+  askBrand,
   nativeInsightsWorkspaceId = null,
   coverageHelp,
   manageTopicsHref,
@@ -225,6 +227,7 @@ export function SignalV2BrandMonitoring({
   initialTopicsNarratives: SignalTopicsNarrativesOverviewV1 | SignalWorkspaceOverviewV1 | null;
   initialTriggersBarriers: SignalTriggersBarriersOverviewV2 | null;
   legacyOutputId: string | null;
+  askBrand?: AskBrand;
   nativeInsightsWorkspaceId?: string | null;
   coverageHelp?: { structure: string; attention: string; sentiment: string };
   manageTopicsHref: string | null;
@@ -1716,6 +1719,12 @@ export function SignalV2BrandMonitoring({
         ) : null}
         {nativeInsightsWorkspaceId ? <NativeMonitoringInsightControls insights={nativeInsights} mode="feedback" /> : null}
 
+        {askBrand && appBrandSlug && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" &&
+          data.filter.date_range.start && data.filter.date_range.end ? <BrandQuestions ask={askBrand} filters={{
+            slug:appBrandSlug,start:data.filter.date_range.start,end:data.filter.date_range.end,
+            country:signalCountryChoiceV1(topicsNarrativesData.filters),focus:signalFocusChoiceV1(topicsNarrativesData.filters),
+            segment:topicsNarrativesData.filters.conversation_segment??"conversation"
+          }}/> : null}
         <MonthlyInsightCarousel
           insights={nativeInsights.view?.monthly_insights ?? data.monthly_insights}
           labels={nativeInsights.view ? { fixedWindow: t("monthlyInsights.native.fixedWindow"),

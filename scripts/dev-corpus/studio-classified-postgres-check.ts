@@ -217,6 +217,35 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       },(key,value)=>key==="observed_at"?undefined:value));
     }
     const projected=await snapshot();
+    // Cross the real Studio page readers and the assistant adapter, independently
+    // resolving each cut. Do not infer the population from topic memberships.
+    const {readCut}=await import("../../apps/studio/src/lib/agent-tools/insights/read");
+    const {request,localPlan,interval}=await import("../../apps/studio/src/lib/agent-tools/insights/plan");
+    const {readTopicsDashboard}=await import("../../infrastructure/db/signal-topics-dashboard");
+    const input=request.parse({...month,slug:"demo",key:crypto.randomUUID(),language:"es",country:"",
+      focus:"default",segment:"conversation",action:"ask",question:"Total"});
+    const source:Parameters<typeof readCut>[0]={
+      timezone,
+      overview:async p=>(await loadNativeSignalTopicsPageV1({...access,timezone},p,{surface:"monitoring"}))?.overview??null,
+      mentions:p=>loadNativeSignalMentionsV1({...access,timezone,team:false},p),
+      topics:q=>readTopicsDashboard({...access,timezone,...q,readOnly:true}),
+      published:async()=>[]
+    };
+    const summary=await readCut(source,input,localPlan("total"),month.end);
+    assert.equal(summary.kind,"summary");
+    assert.equal(summary.total,opening.overview.denominator);
+    const listing=await readCut(source,input,localPlan("ejemplos"),month.end);
+    const visible=await loadNativeSignalMentionsV1({...access,timezone,team:false},monthly);
+    assert.ok(visible);
+    assert.equal(listing.kind,"mentions");
+    assert.equal(listing.total,visible.total_count);
+    const growth=localPlan("tópicos");
+    const screen=await readTopicsDashboard({...access,timezone,...interval(growth,input,month.end),readOnly:true});
+    const mapped=await readCut(source,input,growth,month.end);
+    assert.equal(mapped.kind,"topics");
+    assert.equal(mapped.total,screen.current.mentions);
+    assert.equal(mapped.previous,screen.previous?.mentions);
+    console.log("INSIGHT_PARITY",summary.total,listing.total,mapped.total);
     assert.equal(projected.opening.overview.filters.timezone,timezone);
     assert.equal(projected.alternateClock.overview.filters.timezone,access.timezone);
     assert.ok(projected.header && projected.receipt && projected.opening?.overview?.monitoring && projected.overview?.overview && projected.monitoring?.overview?.monitoring && projected.mentions && projected.global);
