@@ -8,7 +8,8 @@ import { AnalyticsGallery } from "./AnalyticsGallery";
 import { ChartGallery } from "./ChartGallery";
 import { ControlsGallery } from "./UiControls";
 import {MatrixTable,UiPendingTable} from "./UiTable";
-import {ChoiceFilter} from "./UiFilterBar";
+import { UiAudienceChecks } from "./UiAudienceFilters";
+import {ChoiceFilter, UiFilterWithHelp} from "./UiFilterBar";
 import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
@@ -58,6 +59,7 @@ export function UiGallery() {
   const source = useTranslations("AdminWorkspace.data.acquisition.fields");
   const [retry, setRetry] = useState(false);
   const trend = [12, 20, 16, 26, 18].map((value, i) => ({ value, tick: String(i + 1), date: t("charts.date", { day: i + 1 }) }));
+  const [countries,setCountries]=useState<string[]>([]);
   const [filtered, setFiltered] = useState(false);
   const [chosen, choose] = useUiIndexSelection("example", ["one", "two", "group"]);
   const [sample, setSample] = useState(false);
@@ -228,6 +230,12 @@ export function UiGallery() {
     {piece("filters", <UiStack>
       <UiFilterBar filters={[{ label: t("pieces.filters.empty"), active: filtered, onChange: setFiltered }]}
         count={t(filtered ? "pieces.filters.other" : "pieces.filters.detail")} onClear={() => setFiltered(false)} />
+      <UiFilterBar compact><UiFilterWithHelp>
+        <ChoiceFilter label={t("charts.source")} value={countries[0]??""} change={value=>setCountries(value?[value]:[])}
+          options={["MX","CO","CL"].map(value=>({value,name:value}))}/>
+        <UiHelp content={{title:t("charts.source"),body:t("charts.summary")}}/>
+      </UiFilterWithHelp></UiFilterBar>
+      <UiAudienceChecks values={["MX","CO","CL"]} network={false} chosen={countries} onChange={setCountries}/>
       <UiFilterBar filters={[]} applying count={t("pieces.filters.loading")} />
       <UiGroup title={t("pieces.filters.label")} counts={t(filtered ? "pieces.filters.other" : "pieces.filters.detail")}
         actions={<UiButton variant="danger">{t("demo.remove")}</UiButton>}>{filtered ? t("pieces.filters.second") : [t("pieces.filters.first"), t("pieces.filters.second")].join(" · ")}</UiGroup>

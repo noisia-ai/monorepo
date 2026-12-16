@@ -111,9 +111,11 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
     }));
   });
   for(const audience of ["client","team"]) for(const path of [...listening,"studies",...(audience==="team"?["home"]:[])]) {
-    const name=audience+"-"+path.replace("/","-");
-    test("Phone "+name,{timeout:45000},async t=>{
-      const width=Number(process.env.STUDIO_CAPTURE_WIDTH || 375);
+    const widths=process.env.STUDIO_CAPTURE_WIDTH?[Number(process.env.STUDIO_CAPTURE_WIDTH)]
+      :path.startsWith("listening")?[375,1440]:[375];
+    for(const width of widths){
+    const name=audience+"-"+path.replace("/","-")+(width===375?"":"-"+width);
+    test("Phone "+name,{timeout:60000},async t=>{
       const {page,entry,errors}=await fixture(t,path,width);
       const main=page.locator(".workspace-shell__main");
       let pendingColumns;
@@ -122,6 +124,18 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         const top=children[0].getBoundingClientRect().top;
         return children.filter(child=>Math.abs(child.getBoundingClientRect().top-top)<1).length;
       });
+      if (path.startsWith("listening") || path==="studies") {
+        await page.goto(origin+entry+"?"+audience+"&frame");
+        await main.locator(".ui-skeleton:visible").first().waitFor();
+        await page.locator(".ui-frame-top:visible").getByText("Tienda de prueba",{exact:true}).waitFor();
+        if(width<768)await page.locator(".ui-nav-dock:visible").waitFor();
+        await main.evaluate(async e=>{
+          await document.fonts.ready;
+          await Promise.allSettled(e.getAnimations().map(animation=>animation.finished));
+        });
+        await page.screenshot({path:join(output,name+"-frame.png")});
+        assert.deepEqual(await page.evaluate(measure),[]);
+      }
       if (path.startsWith("listening")) {
         await page.goto(origin+entry+"?"+audience+"&pending");
         await main.locator(".ui-skeleton:visible,[aria-busy=true]:visible").first().waitFor();
@@ -178,7 +192,9 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       if(path==="studies" && audience==="team") await main.locator("tbody tr").first().waitFor();
       if(path.startsWith("listening")){
         // Require the real system bar on every Listening screen, including the phone sheet trigger.
-        const controls=main.locator("[data-ui-filter-bar]:visible").first();
+        // Chart menus on Panorama also use UiFilterBar. Only its compact grid is the page filter.
+        const controls=main.locator(path==="listening"?"[data-ui-filter-bar].ui-filter-grid:visible":"[data-ui-filter-bar]:visible");
+        assert.equal(await controls.count(),1);
         await controls.getByRole("button").first().waitFor();
         assert.equal(await main.locator(".signal-v2-filter:visible, .signal-v2-attribute-filters:visible").count(),0);
         assert.equal(await controls.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
@@ -297,5 +313,6 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       }
       assert.deepEqual([...errors,...issues],[]);
     });
+  }
   }
 }

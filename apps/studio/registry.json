@@ -109,7 +109,7 @@
       "name": "studio",
       "type": "registry:block",
       "title": "Controles, calendario, movimiento y galería",
-      "description": "Controles, calendario, movimiento y galería · Studio",
+      "description": "Controles, calendario, movimiento y galería · Studio · UiFilterWithHelp en UiFilterBar y UiAudienceChecks en UiAudienceFilters",
       "dependencies": [
         "react-day-picker@^9.14.0",
         "date-fns@^4.4.0",
