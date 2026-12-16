@@ -8,7 +8,7 @@ import { createRequire } from "node:module";
 export async function studioHtml() {
   const studio=resolve("apps/studio");
   const out=await build({
-    write:false, platform:"node",format:"cjs",bundle:true,jsx:"automatic",
+    write:false, supported:{"dynamic-import":false}, platform:"node",format:"cjs",bundle:true,jsx:"automatic",
     tsconfig:resolve(studio,"tsconfig.json"),loader:{".css":"empty"},logLevel:"silent",
     plugins:[{name:"scale-session",setup(b){
       b.onResolve({filter:/^(@\/lib\/auth\/guards|next-intl\/server)$/},args=>({path:args.path,namespace:"synthetic"}));
