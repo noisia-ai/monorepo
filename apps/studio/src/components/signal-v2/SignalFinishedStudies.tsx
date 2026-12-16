@@ -119,7 +119,7 @@ export function SignalFinishedStudies({ workspaceId, base, team=false, readerId,
         {studies === null ? <UiList loading items={[]} label={t("loading")} />
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
           : !studies.length ? <UiEmpty>{t("empty")}</UiEmpty>
-          : <UiList label={t("title")} items={studies.map(study => ({
+          : <UiList preview label={t("title")} items={studies.map(study => ({
             id: study.id, title: studyCard(study).name,
             ...(base?{href:base+"/"+encodeURIComponent(study.id),trailing:<UiTag tone="positive">{words("published")}</UiTag>}:{}),
             description: describe(study),

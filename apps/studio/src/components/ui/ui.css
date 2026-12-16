@@ -643,7 +643,19 @@
 .ui-stack--3 { gap: var(--ui-space-3); }
 .ui-stack--4 { gap: var(--ui-space-4); }
 .ui-stack--5 { gap: var(--ui-space-5); }
-.ui-stack--narrow { max-width: 720px; }
+.ui-stack--narrow,
+.ui-frame-main form:not([role=search]) { max-width: var(--ui-layout-form); }
+.ui-frame-main p, .ui-frame-main blockquote { max-width: var(--ui-layout-article); overflow-wrap: anywhere; }
+.ui-form-help {
+  display: grid;
+  grid-template-columns: minmax(0, var(--ui-layout-form));
+  gap: var(--ui-space-4);
+  align-items: start;
+}
+.ui-form-help > aside { max-width: var(--ui-layout-article); overflow-wrap: anywhere; }
+@media (min-width: 1920px) {
+  .ui-form-help { grid-template-columns: minmax(0, var(--ui-layout-form)) minmax(0, var(--ui-layout-article)); }
+}
 
 .ui-form-grid {
   display: grid;
@@ -1750,7 +1762,11 @@
 }
 @media (min-width: 2560px) {
   .ui-dashboard > * { grid-column: span 2; }
+  .ui-dashboard:has(> :nth-child(4):last-child) > :not([data-span]) { grid-column: span 3; }
   .ui-dashboard > [data-span=wide] { grid-column: span 4; }
+  /* One wide chart with two companions still fills a four-column row. */
+  .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > [data-span=wide] { grid-column: span 6; }
+  .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > :not([data-span]) { grid-column: span 3; }
 }
 .ui-frame:has(> .ui-agent-rail) { padding-right: var(--ui-layout-assistant); }
 .ui-agent-rail {
@@ -1776,9 +1792,9 @@
   .ui-frame-main { animation: ui-forward var(--ui-motion-slide) var(--ui-motion-ease); }
 }
 
-.ui-reading-list { min-width: 0; }
+.ui-reading-list, .ui-reading-list > * { min-width: 0; }
 .ui-reading-list > aside { display: none; }
-.ui-reading-list .ui-table__row[data-opens=true] .ui-button,
+.ui-reading-list .ui-table__row .ui-button,
 .ui-reading-list .ui-quote {
   max-width: min(100%, var(--ui-layout-reading));
   white-space: normal;

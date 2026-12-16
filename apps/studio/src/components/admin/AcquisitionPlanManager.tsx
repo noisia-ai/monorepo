@@ -21,6 +21,8 @@ import { Overlay } from "../ui/primitives/surfaces";
 import { Button as UiButton } from "../ui/primitives/button";
 import { statusTone } from "../admin/AdminWorkspacePrimitives";
 
+import { UiReadingList } from "../ui/UiTable";
+import { useWideDetail } from "../ui/useUiIndexSelection";
 import { UiMessage, UiNotice } from "../ui/UiFeedback";
 import {
   ArrowsClockwise,
@@ -282,6 +284,7 @@ export function AcquisitionPlanManager({
   const summaryPrevious = useRef<ImportTerminalCounts | null>(null);
   const [generationPreflight,setGenerationPreflight] = useState<QueryGenerationPreflight | null>(null);
   const [generationSourceKey,setGenerationSourceKey] = useState("");
+  const wideDetail = useWideDetail();
   const [preview, setPreview] = useState<{slot:string; version:number; text?:string; failed?:boolean} | null>(null);
   const [queryDetail,setQueryDetail] = useState<QueryDetail | null>(null);
   const requestRef = useRef<AbortController | null>(null);
@@ -959,6 +962,11 @@ export function AcquisitionPlanManager({
       </Overlay>:null}
     </UiStack>;
   };
+  const inspected = surface === "searches" && preview && slotViews.find(slot =>
+    slot.slotKey === preview.slot && (slot.draft ?? slot.current)?.desired_state !== "retired"
+    && (activeQuery(slot.draft) ?? activeQuery(slot.current))?.version === preview.version);
+  const searchPreview = inspected && preview && (preview.failed ? <UiNotice tone="error">{t("errors.queryDetail")}</UiNotice>
+    : preview.text !== undefined ? <UiMessage>{preview.text}</UiMessage> : <AcquisitionSkeleton compact />);
   const currentSlots=slotViews.filter((slot)=>slot.current?.desired_state==="active").length;
   const draftSlots=slotViews.filter((slot)=>slot.draft?.desired_state==="active").length;
   const configuredSlots=slotViews.filter((slot)=>activeQuery(slot.draft??slot.current)).length;
@@ -1225,6 +1233,9 @@ export function AcquisitionPlanManager({
                     ) : null}
                   </UiStack>
                 ) : (
+                  <UiReadingList preview={wideDetail && inspected && (
+                    <UiSheet><UiSection title={inspected.label}>{searchPreview}</UiSection></UiSheet>
+                  )}>
                   <UiFormGrid>
                     {!showConfiguration && <strong>{t("manualImport.conversations")}</strong>}
                     {slotViews.map((slot) => {
@@ -1382,16 +1393,14 @@ export function AcquisitionPlanManager({
                                 </UiButton>
                               ) : null}
                             </UiChipRow>
-                            {surface === "searches" && shown && !isRetired ? (
-                              shown.failed ? <UiNotice tone="error">{t("errors.queryDetail")}</UiNotice>
-                                : shown.text !== undefined ? <UiMessage>{shown.text}</UiMessage> : <AcquisitionSkeleton compact />
-                            ) : null}
+                            {!wideDetail && shown && searchPreview}
                           </UiStack>
                          </UiSection>
                         </UiSheet>
                       );
                     })}
                   </UiFormGrid>
+                  </UiReadingList>
                 )}
 
                 {showConfiguration && plan.reference_candidates.length ? (

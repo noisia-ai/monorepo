@@ -1,0 +1,136 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { join } from "node:path";
+
+// Measure the actual line breaks. A CSS width in ch alone cannot ensure readable lines.
+function longestLine(element) {
+  const lines=new Map();
+  const range=document.createRange();
+  const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
+  for(let node=walker.nextNode();node;node=walker.nextNode()){
+    const cell=node.parentElement.closest(".ui-cell-preview");
+    const bounds=cell && node.parentElement.getBoundingClientRect();
+    for(let i=0;i<node.length;i++){
+      range.setStart(node,i);
+      range.setEnd(node,i+1);
+      const glyph=range.getBoundingClientRect();
+      // A single-line table preview clips the overflowing glyphs. Measure
+      // only the visible part there and the entire quote in the reader.
+      if(!glyph.width || !glyph.height || (bounds && (glyph.right>bounds.right || glyph.left<bounds.left)))continue;
+      const row=Math.round(glyph.top);
+      lines.set(row,(lines.get(row)??0)+1);
+    }
+  }
+  return Math.max(0,...lines.values());
+}
+
+export function densityChecks({browser,appBundle,studio,output,origin,css,measure}){
+  const widths=process.env.STUDIO_CAPTURE_WIDTH?[Number(process.env.STUDIO_CAPTURE_WIDTH)]:[1920,2560];
+  for(const width of widths)for(const role of ["team","client"]){
+    test(`Density ${width} ${role}`,{timeout:90000},async t=>{
+      const phone=width<768;
+      const context=await browser.newContext({viewport:{width,height:phone?812:900},isMobile:phone,hasTouch:phone,serviceWorkers:"block"});
+      t.after(()=>context.close());
+      const page=await context.newPage(),errors=[];
+      page.on("pageerror",error=>errors.push(error.message));
+      page.setDefaultTimeout(9000);
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());
+        if(url.origin!==origin)return route.abort();
+        if(url.pathname==="/density.js")return route.fulfill({contentType:"text/javascript",
+          body:appBundle.outputFiles[0].text.replaceAll("__toESM(require_image(), 1)","require_image()")});
+        if(/^\/(fonts\/[\w-]+\.(ttf|woff2)|assets\/logos\/logo_black\.svg)$/.test(url.pathname))
+          return route.fulfill({path:join(studio,"public",url.pathname)});
+        if(!route.request().isNavigationRequest())return route.abort();
+        return route.fulfill({contentType:"text/html",body:`<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/density.js"></script></body></html>`});
+      });
+      const main=page.locator(".workspace-shell__main");
+      for(const [path,selector] of [
+        ["listening",".ui-dashboard"],
+        ["listening/topics","[data-plot=momentum] canvas"],
+        ["listening/mentions",".ui-reading-list"],
+        ["studies",".ui-list"],
+        ...(role==="team"?[["briefs",".ui-list"],["sources/searches",".ui-reading-list"]]:[])
+      ]){
+        const file=`density-${width}-${role}-${path.replace("/","-")}`;
+        await page.goto(`${origin}/brands/demo/${path}?${role}&density`);
+        await page.evaluate(()=>document.fonts.ready);
+        await main.locator(selector+":visible").first().waitFor();
+        await main.locator(".ui-skeleton:visible,[aria-busy=true]:visible").first().waitFor({state:"hidden"});
+        await page.waitForTimeout(420);
+        assert.equal(await main.locator(".ui-notice--error:visible").count(),0,file);
+        if(role==="client")assert.doesNotMatch(await main.innerHTML(),/spent_micro_usd|cap_micro_usd|source_engine_execution_id|prompt_version|sample_size/);
+        if(path==="sources/searches"){
+          assert.equal(await page.evaluate(()=>window.calls.some(url=>url.includes("query-versions"))),false);
+          const show=main.getByRole("button",{name:"Ver consulta",exact:true});
+          if(phone)await show.tap();else await show.click();
+          const text=main.getByText("entrega AND horario",{exact:true});
+          await text.waitFor();
+          assert.equal(await text.evaluate(e=>!!e.closest(".ui-reading-list > aside")),width>=2560);
+        }
+        if(path==="briefs"){
+          await main.getByRole("button",{name:"Nuevo brief"}).click();
+          const form=page.getByRole("dialog").locator("form");
+          await form.waitFor();
+          const box=await form.boundingBox();
+          assert.ok(box.width>0 && box.width<=720);
+          await page.screenshot({path:join(output,file+"-form.png")});
+          await page.keyboard.press("Escape");
+          await form.waitFor({state:"hidden"});
+          if(width>=2560){
+            const item=main.locator(".ui-list a").nth(1);
+            await item.hover();
+            const preview=main.locator(".ui-reading-list > aside");
+            await preview.getByText("Objetivos 2").waitFor();
+            await main.locator(".ui-list a").first().focus();
+            await preview.getByText("Objetivos 1").waitFor();
+          }
+        }
+        if(width>=1920){
+          if(path==="listening"){
+            const count=await main.locator(".ui-dashboard").first().evaluate(node=>{
+              const columns=getComputedStyle(node).gridTemplateColumns.split(" ").length;
+              const card=[...node.children].find(child=>!child.dataset.span);
+              return columns / Number(getComputedStyle(card).gridColumnStart.split(" ").at(-1));
+            });
+            assert.ok(width===1920 ? count===4 : count>=4 && count<=6, "dashboard columns "+count);
+          }
+          if(path==="listening/mentions"){
+            await main.getByText("Mostrar tabla",{exact:true}).click();
+            await main.locator(".ui-cell-preview button").first().click();
+            await main.locator(".ui-reading-list > aside").waitFor();
+            const texts=main.locator(".ui-reading-list .ui-table__row .ui-button:visible,.ui-reading-list .ui-quote p:visible");
+            assert.ok(await texts.count());
+            for(const record of await texts.all()){
+              const length=await record.evaluate(longestLine);
+              assert.ok(length<=90,`a mention exceeds 90 characters (${length}, ${await record.evaluate(el=>el.tagName)})`);
+            }
+          }
+          const margin=await main.evaluate(el=>{
+            const rect=el.getBoundingClientRect();
+            const boxes=[...el.querySelectorAll(".ui-dashboard > *, .ui-list, .ui-table, .ui-reading-list > aside, .ui-reading-list .ui-form-grid, .ui-panel--detail, [data-plot] canvas, .ui-metrics > *")]
+              .map(e=>e.getBoundingClientRect()).filter(r=>r.width>0);
+            return (rect.right-Math.max(...boxes.map(r=>r.right)))/rect.width;
+          });
+          console.log(file,"right",Math.round(margin*100)+"%");
+          assert.ok(margin<=0.25,file+" unused right width "+margin);
+        }
+        await main.evaluate(el=>el.scrollTop=0);
+        for(let i=0;i<60;i++){
+          await page.waitForTimeout(90);
+          for(const issue of await page.evaluate(measure))errors.push(file+" "+issue);
+          const done=await main.evaluate(el=>el.scrollTop+el.clientHeight>=el.scrollHeight-1);
+          if(i===0||done||process.env.STUDIO_CAPTURE_SCROLL)await page.screenshot({path:join(output,file+"-"+i+".png")});
+          if(done)break;
+          await main.evaluate(el=>el.scrollBy(0,Math.floor(el.clientHeight*0.85)));
+        }
+        assert.ok(await main.evaluate(el=>el.scrollTop+el.clientHeight>=el.scrollHeight-1),file);
+        if(path==="sources/searches"){
+          await main.getByRole("button",{name:"Ocultar consulta",exact:true}).click();
+          await main.getByText("entrega AND horario").waitFor({state:"detached"});
+        }
+      }
+      assert.deepEqual([...new Set(errors)],[]);
+    });
+  }
+}

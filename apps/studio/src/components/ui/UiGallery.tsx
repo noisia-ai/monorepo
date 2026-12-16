@@ -152,11 +152,11 @@ export function UiGallery() {
     </div>)}
     {piece("notice", <div className="ui-doc__stack"><UiNotice>{t("demo.info")}</UiNotice><UiNotice tone="success">{t("demo.success")}</UiNotice><UiNotice tone="warning">{t("demo.warning")}</UiNotice><UiNotice tone="error">{t("demo.error")}</UiNotice></div>)}
     {piece("layout", <UiStack gap={4}>
-      <UiFormGrid>
+      <UiSplit shown="form" aside={<p>{t("demo.identityDescription")}</p>} main={<form onSubmit={(event) => event.preventDefault()}><UiFormGrid>
         <UiField label={t("demo.brand")} htmlFor="ui-doc-grid-1"><UiTextInput id="ui-doc-grid-1" value="" onChange={() => undefined} /></UiField>
         <UiField label={t("demo.organization")} htmlFor="ui-doc-grid-2"><UiTextInput id="ui-doc-grid-2" value="" onChange={() => undefined} /></UiField>
         <UiFormGridWide><UiField label={t("demo.notes")} htmlFor="ui-doc-grid-3"><UiTextInput id="ui-doc-grid-3" value="" onChange={() => undefined} /></UiField></UiFormGridWide>
-      </UiFormGrid>
+      </UiFormGrid></form>} />
       <UiSplit shown="main" main={<UiSheet><UiSection title={t("demo.conversation")} description={t("demo.agentSays")} /></UiSheet>}
         aside={<UiSheet><UiSection title={t("demo.sheet")} description={t("demo.identityDescription")} /></UiSheet>} />
     </UiStack>)}
@@ -166,6 +166,10 @@ export function UiGallery() {
       <UiSkeleton label={t("pieces.contentStates.loading")} />
     </UiStack>)}
     {piece("list", <UiStack>
+      <UiList preview label={t("pieces.list.name")} items={[
+        { id:"summary", title:t("pieces.list.label"), description:t("pieces.list.detail"), href:"/ui" },
+        { id:"detail", title:t("pieces.list.other"), description:t("demo.identityDescription"), href:"/ui" }
+      ]} />
       <UiList loading label={t("pieces.list.loading")} items={[]} />
       <UiList label={t("pieces.list.name")} items={[
       { id: "first", title: t("pieces.list.label"), description: t("pieces.list.detail"), expanded: openRow === "first", onToggle: () => setOpenRow("first") },

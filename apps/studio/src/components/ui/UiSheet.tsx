@@ -57,7 +57,11 @@ export function UiFormGridWide({ children }: { children: ReactNode }) {
  * one staying in place while the first scrolls. On a phone only `shown` is drawn; the screen puts a `UiTabs` with
  * `dock` inside to switch between them.
  */
-export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: "main" | "aside"; main: ReactNode; aside: ReactNode; tabs?: ReactNode; mainId?: string; asideId?: string }) {
+export function UiSplit({ shown, main, aside, tabs, mainId, asideId }: { shown: "main" | "aside" | "form"; main: ReactNode; aside: ReactNode; tabs?: ReactNode; mainId?: string; asideId?: string }) {
+  if (shown === "form") return <div className="ui-form-help">
+    <div id={mainId}>{main}</div>
+    <aside id={asideId}>{aside}</aside>
+  </div>;
   return <div className={`ui-split ui-split--${shown}`}>
     <div className="ui-split__main" id={mainId}>{main}</div>
     <UiScrollArea className="ui-split__aside" id={asideId}>{aside}</UiScrollArea>

@@ -58,7 +58,7 @@ const bundle = await build({
     Page().then(page => createRoot(document.getElementById("root")).render(
       <AppRouterContext.Provider value={{}}>
         <NextIntlClientProvider messages={locale === "es-MX" ? es : en} locale={locale} timeZone="UTC">
-          {page}
+          <main className="ui-frame-main">{page}</main>
         </NextIntlClientProvider>
       </AppRouterContext.Provider>
     )).catch(error => {
@@ -197,6 +197,27 @@ for (const width of [1440, 390])
         throw new Error(errors.join(", ") || error.message);
       });
       await page.evaluate(() => document.fonts.ready);
+      const form = page.locator(".ui-form-help form").first();
+      await form.scrollIntoViewIfNeeded();
+      await capture("form-help");
+      const bounds = await form.evaluate((node) => {
+        const copy = node.closest(".ui-form-help").querySelector("aside p");
+        const measure = document.createElement("span");
+        measure.style.cssText = "display:block;width:72ch;position:absolute;visibility:hidden";
+        copy.appendChild(measure);
+        const expected = measure.getBoundingClientRect().width;
+        measure.remove();
+        return {
+          form:node.getBoundingClientRect().width,
+          formMax:getComputedStyle(node).maxWidth,
+          copy:copy.getBoundingClientRect().width,
+          copyMax:parseFloat(getComputedStyle(copy).maxWidth),expected,
+          overflow:node.scrollWidth-node.clientWidth,
+        };
+      });
+      assert.equal(bounds.formMax, "720px");
+      assert.ok(bounds.form > 0 && bounds.form <= 720 && bounds.overflow <= 1, JSON.stringify(bounds));
+      assert.ok(Math.abs(bounds.copyMax-bounds.expected)<1 && bounds.copy<=bounds.expected+1, JSON.stringify(bounds));
       const demo = page.locator(".ui-nav-demo");
       await demo.scrollIntoViewIfNeeded();
       if (!phone) {
