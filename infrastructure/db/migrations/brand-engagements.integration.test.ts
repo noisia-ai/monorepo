@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { approvedSourceContext, pendingSourceApproval } from "../agent-sources";
 import type { Pool, PoolClient } from "pg";
 
 import {
@@ -111,10 +113,30 @@ test("an engagement keeps every revision of its brief and stays inside its brand
     const approved = await approveBrandEngagementBriefV1({ ...team, engagement_id: created.id, revision: 2 });
     assert.equal(approved.status, "approved");
     assert.equal(approved.approved_revision, 2);
+    // The person who later sets up import rights may be a different operator.
+    const operator = randomUUID(), conversation = randomUUID();
+    await scoped.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+      VALUES($1,$2,'Synthetic operator','noisia_internal','noisia_admin',$3,'active')`,
+      [operator, operator+"@example.test", ids.first.organization_id]);
+    await scoped.query(`INSERT INTO brand_os_profiles(organization_id,brand_id,name,status,version,metadata)
+      VALUES($1,$2,'Synthetic','active',1,'{}')`,[ids.first.organization_id,team.brand_id]);
+    await scoped.query(`INSERT INTO brand_onboarding_conversations(id,opened_by_user_id,brand_id,engagement_id,locale,linked_at)
+      VALUES($1,$2,$3,$4,'en-US',now())`,[conversation,team.actor_user_id,team.brand_id,created.id]);
+    await scoped.query("INSERT INTO onboarding_agent_sessions(conversation_id) VALUES($1)",[conversation]);
+    const scope = { actor:operator,brand:team.brand_id,engagement:created.id,revision:2 };
+    assert.deepEqual(await pendingSourceApproval(scoped,ids.first.workspace_id,operator),
+      {brand_id:team.brand_id,engagement_id:created.id,revision:2});
+    assert.equal((await approvedSourceContext(scoped,scope))?.workspace,ids.first.workspace_id);
+    assert.equal(await pendingSourceApproval(scoped,ids.second.workspace_id,operator),undefined);
+    assert.equal(await pendingSourceApproval(scoped,ids.first.workspace_id,ids.actors.firstAdmin),undefined);
+    await scoped.query("UPDATE users SET primary_role='analyst' WHERE id=$1",[operator]);
+    assert.equal(await pendingSourceApproval(scoped,ids.first.workspace_id,operator),undefined);
+    await assert.rejects(approvedSourceContext(scoped,scope), /source_access_denied/);
     // A later edit keeps the approval of the earlier revision.
     const edited = await saveBrandEngagementBriefV1({ ...edit, expected_revision: 2, answers: { competitors: "Kitchen Co, Fry House" } });
     assert.equal(edited.revision, 3);
     assert.equal(edited.approved_revision, 2);
+    assert.equal(await approvedSourceContext(scoped,{...scope,actor:team.actor_user_id}),null);
 
     // A study is linked once, to a revision that exists, and only within the brand.
     // The study row is invented: building a real one needs a labeled map, so
