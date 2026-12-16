@@ -1,0 +1,35 @@
+<!doctype html>
+<!--
+  Noisia deck shell. Assemble a deck by copying the engine/ files next to this
+  index.html, then replacing the SLIDES marker below with slide fragments from ../slides/.
+  Render to PDF with: node packages/pitch-kit/builders/build-pdf.mjs <this-file> out.pdf
+  Design canvas: 1920x1080 (16:9). See ../AGENTS.md for rules.
+  NO escribas la secuencia del marcador dentro de este comentario: un comentario HTML
+  termina en el primer cierre, y el resto se imprimiría como texto visible en el deck.
+-->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>{{DECK_TITLE}}</title>
+<link rel="stylesheet" href="noisia-tokens.css">
+<link rel="stylesheet" href="deck.css">
+<link rel="stylesheet" href="deck-components.css">
+<!-- Optional speaker notes: one string per slide, in order. -->
+<script type="application/json" id="speaker-notes">
+[]
+</script>
+<style>
+  deck-stage { width: 100vw; height: 100vh; display: block; }
+  deck-stage section { background: transparent; }
+</style>
+</head>
+<body>
+<deck-stage width="1920" height="1080">
+
+<!-- Pega aquí los slide fragments, en orden, y corrige el NN / TOTAL de cada footer. -->
+<!-- SLIDES -->
+
+</deck-stage>
+<script src="deck-stage.js"></script>
+</body>
+</html>

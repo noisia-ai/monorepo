@@ -20,7 +20,7 @@ const nextConfig = {
   serverExternalPackages: ["unpdf"],
   outputFileTracingIncludes: {
     "/ui/study/render": [
-      ...Object.keys(studyKit.files).map(file => "../../packages/pitch-kit/" + file),
+      ...Object.keys(studyKit.files).map(file => "./study-kit/" + file),
       ...Object.keys(studyKit.fonts).map(file => "./public/fonts/" + file)
     ]
   },

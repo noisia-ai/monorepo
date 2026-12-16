@@ -367,3 +367,5 @@ El H1 de toda entrada de marca coincide con `App.nav.brand` en ambos idiomas. La
 ### Presentaciones de estudio
 
 `UiPresentation` encuadra un documento del kit a 16:9, mantiene aislado su motor y usa `UiButton` y `UiChipRow` para navegar. `UiTabs` cambia el tema. La página actual vuelve a mostrarse después de cambiarlo. La lectura en `UiSection` debajo del marco conserva el título y el contenido a tamaño de Studio para celular. El ejemplo interactivo se abre desde `/ui` en `/ui/study`. Los tokens del documento sólo se aplican dentro del marco.
+
+El marco de estudio utiliza la copia privada versionada de `apps/studio/study-kit`. La galería comprueba su integridad con el manifiesto de Studio en un directorio sin el paquete de autoría.

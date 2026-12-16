@@ -58,7 +58,7 @@ export function fillFragment(template:string,values:Record<string,string>){
 }
 
 function resources(studio:string){
-  const root=join(studio,"../../packages/pitch-kit");
+  const root=join(studio,"study-kit");
   const file=(key:keyof typeof lock.files)=>checked(join(root,key),lock.files[key].sha256);
   const fonts=(Object.keys(lock.fonts) as (keyof typeof lock.fonts)[]).map((key,i)=>{
     const src=uri("font/woff2",checked(join(studio,"public/fonts",key),lock.fonts[key].sha256));

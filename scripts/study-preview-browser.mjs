@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import {cpSync,mkdtempSync,rmSync,writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {test} from "node:test";
 import {build} from "esbuild";
@@ -6,6 +8,16 @@ import {require as tsRequire} from "tsx/cjs/api";
 
 export function checkStudyPreview({browser,studio,output,css,origin}){
   const {renderExample,fillFragment,resolveStudyTheme,renderTriggersAndBarriers}=tsRequire(join(studio,"src/lib/study-preview/render.ts"),import.meta.url);
+  test("Studio renders without the authoring workspace and rejects a modified snapshot",t=>{
+    const scratch=mkdtempSync(join(tmpdir(),"studio-deck-"));
+    t.after(()=>rmSync(scratch,{recursive:true,force:true}));
+    const standalone=join(scratch,"apps/studio");
+    for(const dir of ["study-kit","public/fonts"])
+      cpSync(join(studio,dir),join(standalone,dir),{recursive:true});
+    assert.deepEqual(renderExample("es-MX","kit",standalone).manifest,renderExample("es-MX","kit",studio).manifest);
+    writeFileSync(join(standalone,"study-kit/engine/deck.css"),"");
+    assert.throws(()=>renderExample("es-MX","kit",standalone),/study_kit_version_mismatch/u);
+  });
   test("Study builder locks content and resources independently of the theme",()=>{
     const standard=renderExample("en-US","kit",studio);
     const themed=renderExample("en-US","faro",studio);
