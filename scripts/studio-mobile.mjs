@@ -267,6 +267,10 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       }
       if (path==="listening") {
         await main.getByText(/My parcel arrived/).first().waitFor();
+        await main.getByText("@sample",{exact:true}).first().waitFor();
+        const withoutAuthor = main.getByText(/Still waiting on the delivery window/).first();
+        await withoutAuthor.waitFor();
+        assert.equal(await withoutAuthor.evaluate(el => el.parentElement.querySelector("strong")?.innerText ?? ""), "");
         assert.equal(await main.locator(".ui-figures .ui-kpi").count(),6);
         assert.equal(await main.locator(".signal-v2-topics-card,.signal-v2-data-footer").count(),0);
         assert.doesNotMatch(await main.innerText(), /Sin comparación|Zona horaria del workspace/);
@@ -290,6 +294,10 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       if (audience === "client" && path === "listening") {
         await page.goto(origin+entry+"?client&english");
         await main.getByText(/My parcel arrived/).first().waitFor();
+        await main.getByText("@sample",{exact:true}).first().waitFor();
+        const withoutAuthor = main.getByText(/Still waiting on the delivery window/).first();
+        await withoutAuthor.waitFor();
+        assert.equal(await withoutAuthor.evaluate(el => el.parentElement.querySelector("strong")?.innerText ?? ""), "");
         assert.equal(await main.locator(".ui-figures .ui-kpi").count(),6);
         assert.doesNotMatch(await main.innerText(), /No comparison|Live evidence|Workspace timezone|Reparto local/i);
         await main.getByText(/My parcel arrived/).first().scrollIntoViewIfNeeded();

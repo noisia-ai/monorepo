@@ -141,6 +141,7 @@ export type SignalWorkspaceOverviewV1 = SignalWorkspaceTopicsOverviewV1 | Signal
 
 
 export type SignalWorkspaceMonitoringHighlightV1 = {
+  author?: string | null;
   id: string; occurred_at: string; title: string | null; text: string; url: string | null;
   platform: string; sentiment: number; engagement: number; reach: number | null;
   source_sha256: string;
@@ -172,7 +173,7 @@ export type SignalWorkspaceMonitoringV1 = {
   attention: { root_posts: number; total_interactions: number; median_interactions: number;
     p90_interactions: number; active_root_posts: number; active_ratio: number | null;
     total_views: number; viewed_root_posts: number };
-  drivers: Array<{ id: string; title: string | null; text: string; url: string | null;
+  drivers: Array<{ author?: string | null; id: string; title: string | null; text: string; url: string | null;
     platform: string; mention_count: number; root_post_count: number; comment_count: number;
     interaction_count: number; view_count: number; source_sha256: string }>;
   highlights: { positive: SignalWorkspaceMonitoringHighlightV1[]; negative: SignalWorkspaceMonitoringHighlightV1[] };

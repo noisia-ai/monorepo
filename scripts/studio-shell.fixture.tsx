@@ -204,7 +204,7 @@ const native = {
     emotions: [], drivers: [], limitations: [],
     highlights: { positive: [{ id:"good",author:"@sample",text:"My parcel arrived a day early. The smaller packaging fits in the mailbox.",
       occurred_at:"2026-11-27T20:00:00Z",platform:"instagram",sentiment:1,engagement:710,url:null }],
-      negative: [{ id:"bad",author:"@example",text:"Still waiting on the delivery window.",
+      negative: [{ id:"bad",author:null,text:"Still waiting on the delivery window.",
       occurred_at:"2026-11-29T20:00:00Z",platform:"youtube",sentiment:-1,engagement:77,url:null }] },
   },
   terms: [{term_key:"delivery",selected:true,kind:"topic",label:"Delivery",mention_count:1200,definition:"Delivery",

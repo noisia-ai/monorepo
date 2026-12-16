@@ -152,16 +152,17 @@ export const monitoringRollupCtes = `, monitoring_periods AS MATERIALIZED (
   SELECT root_id FROM monitoring_selected_drivers UNION SELECT root_id FROM monitoring_selected_highlights
 ), monitoring_evidence AS MATERIALIZED (
   SELECT selected.root_id,mention.title,left(mention.text_clean,420) text,
+    NULLIF(btrim(mention.source_author_label),'') author,
     CASE WHEN mention.url ~* '^https?://' THEN mention.url ELSE NULL END url,
     mention.text_clean_sha256 source_sha256
   FROM monitoring_selected_evidence selected
-  JOIN LATERAL(SELECT title,text_clean,url,text_clean_sha256 FROM mentions
+  JOIN LATERAL(SELECT title,text_clean,url,text_clean_sha256,source_author_label FROM mentions
     WHERE workspace_id=$1::uuid AND id=selected.root_id OFFSET 0) mention ON true
   WHERE mention.text_clean_sha256='sha256:'||encode(sha256(convert_to(mention.text_clean,'UTF8')),'hex')
 ), monitoring_highlights AS MATERIALIZED (
   SELECT selected.polarity,selected.rank,jsonb_build_object('id',selected.root_id,
     'occurred_at',to_char(root.published_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-    'title',evidence.title,'text',evidence.text,'url',evidence.url,'platform',root.platform,
+    'title',evidence.title,'text',evidence.text,'url',evidence.url,'platform',root.platform,'author',evidence.author,
     'sentiment',root.sentiment_score,'engagement',COALESCE(root.interactions,0)::float8,
     'reach',NULL,'source_sha256',evidence.source_sha256) item
   FROM monitoring_selected_highlights selected JOIN monitoring_data root USING(root_id)
@@ -208,7 +209,7 @@ const monitoringAggregate = (metadata: string) => `(SELECT jsonb_build_object(
     'total_views',COALESCE(sum(views) FILTER(WHERE conversation_role='root'),0)::float8,
     'viewed_root_posts',count(*) FILTER(WHERE conversation_role='root' AND views>0)),
   'drivers',COALESCE((SELECT jsonb_agg(jsonb_build_object('id',selected.root_id,
-    'title',evidence.title,'text',evidence.text,'url',evidence.url,'platform',root.platform,
+    'title',evidence.title,'text',evidence.text,'url',evidence.url,'platform',root.platform,'author',evidence.author,
     'mention_count',selected.mention_count,'root_post_count',selected.root_post_count,
     'comment_count',selected.comment_count,'interaction_count',selected.interaction_count,
     'view_count',selected.view_count,'source_sha256',evidence.source_sha256)

@@ -764,7 +764,7 @@ export function UiEvidenceRow({m,timezone,compact=false}:{
     <>
       <span className={cn(row, muted, "tw:flex-wrap")}>
         <SignalSourceIcon platform={m.platform} />
-        <strong>{m.author || m.platform}</strong> · {fmt.format(new Date(m.published))}
+        {m.author?.trim() && <><strong>{m.author.trim()}</strong> · </>}{fmt.format(new Date(m.published))}
         {(m.interactions > 0 || !!m.views) && (
           <span className="tw:ml-auto">
             {m.interactions > 0
