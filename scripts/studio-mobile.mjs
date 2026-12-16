@@ -180,8 +180,12 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       assert.deepEqual(errors,[]);
       throw Error(error.message+" "+(await page.locator("body").innerText()).slice(0,200));
     });
-    assert.equal(await main.getByRole("switch").count(),3);
-    assert.ok(await main.getByText("Búsqueda de menciones",{exact:true}).count());
+    assert.equal(await main.getByRole("switch").count(),4);
+    const semantic=main.getByRole("switch",{name:"Búsqueda semántica"});
+    assert.equal(await semantic.isChecked(),false);
+    await press(semantic.locator(".."));
+    await main.getByText("Guardado").waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.savedChange),{organization:null,feature:"search",enabled:true});
     await page.evaluate(()=>document.fonts.ready);
     await page.waitForTimeout(500);
     const ends=await main.getByRole("switch").evaluateAll(nodes=>nodes.map(node=>node.closest("label").getBoundingClientRect().right));

@@ -8,7 +8,7 @@ import {featureKeys} from "@noisia/db/noisia-features";
 import {byMonth} from "../components/team-pages/AccountFeatures";
 
 test("deployment, account and organization never grant a disabled capability",async()=>{
-  const env={NOISIA_AGENT_ENABLED:"true",NOISIA_CONVERSATIONAL_ONBOARDING:"true",NOISIA_AGENT_TOOLS_ENABLED:"true",
+  const env={NOISIA_WORKSPACE_EMBEDDINGS_PROVIDER_ENABLED:"true",VOYAGE_API_KEY:"fake",NOISIA_AGENT_ENABLED:"true",NOISIA_CONVERSATIONAL_ONBOARDING:"true",NOISIA_AGENT_TOOLS_ENABLED:"true",
     NOISIA_AGENT_INSIGHTS_ENABLED:"true",NOISIA_CONNECTORS_ENABLED:"true",NOISIA_SIGNAL_LISTENING_ENABLED:"true"};
   for(const key of featureKeys){
     assert.equal(await features.featureEnabled(key,"a",async()=>assert.fail("must not read"),{}),false);

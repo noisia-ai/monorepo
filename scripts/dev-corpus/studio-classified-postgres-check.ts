@@ -62,6 +62,13 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
   const {pool}=await import("../../apps/studio/src/lib/db");
   const settings=await import("../../infrastructure/db/noisia-features");
 
+  const searchSwitch={organization:f.organization,feature:"search" as const};
+  check.equal(await settings.businessFeature(pool,"search",f.organization),false);
+  await settings.changeBusinessFeature(pool,f.actor,{...searchSwitch,enabled:true});
+  check.equal(await settings.businessFeature(pool,"search",f.organization),true);
+  check.equal(await settings.businessFeature(pool,"search",null),false);
+  await settings.changeBusinessFeature(pool,f.actor,{...searchSwitch,enabled:null});
+  check.equal(await settings.businessFeature(pool,"search",f.organization),false);
   const scope={organization:f.organization,feature:"questions" as const};
   const setting=()=>settings.businessFeature(pool,"questions",f.organization);
   check.equal(await setting(),true);
@@ -94,7 +101,7 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
         SELECT $1,$2,'synthetic',state,4,timestamptz '2090-02-01 00:00:00+00'
         FROM unnest(ARRAY['done','pending','unknown']) AS events(state)`,[f.workspace,f.actor]);
       const search=await settings.readSpending(account,{page:0,detail:{month:"2090-02",organization:f.organization}});
-      check.deepEqual(search.receipts.map(r=>[r.feature,r.amount]),[["mentionSearch","4"]]);
+      check.deepEqual(search.receipts.map(r=>[r.feature,r.amount]),[["search","4"]]);
     }
     const totals=await settings.readSpending(account,{page:0});
     check.equal(totals.more,true);

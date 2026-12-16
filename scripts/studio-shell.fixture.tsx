@@ -466,8 +466,8 @@ const page = () => (
       </AppShell>
     ) : account ? <AppShell navigation={buildAppNavigation({role:"noisia_admin"})} user={{email:"admin@example.invalid",fullName:"Operator"}}>
       <AccountFeatures initial={{organizations:[{id:"a",name:"Demo Uno"},{id:"b",name:"Demo Dos"}],settings:[],
-        available:{onboarding:false,studies:true,questions:true,connectors:true},
-        more:false,receipts:[{feature:"mentionSearch",amount:"30000",organization:"a",at:"2026-01"},{feature:"questions",amount:"420000",organization:"a",at:"2026-01"}]}}
+        available:{search:true,onboarding:false,studies:true,questions:true,connectors:true},
+        more:false,receipts:[{feature:"search",amount:"30000",organization:"a",at:"2026-01"},{feature:"questions",amount:"420000",organization:"a",at:"2026-01"}]}}
         load={async request=>{
           if(request.detail?.organization!=="a"||request.detail?.month!=="2026-01")throw Error();
           return {more:!request.page,receipts:[{feature:"questions",amount:"210000",organization:"a",

@@ -52,7 +52,7 @@
     "functions": "Funciones",
     "organizations": "Organizaciones cliente",
     "spend": "Gasto",
-    "search": "Buscar organización",
+    "findOrganization": "Buscar organización",
     "inherit": "Como la cuenta",
     "on": "Encendido",
     "off": "Apagado",
@@ -68,7 +68,7 @@
     "empty": "Sin recibos",
     "help": "Los cambios aquí tienen prioridad sobre la cuenta.",
     "basis": "Importes en USD. El alta usa el último acumulado por sesión y los estudios se contabilizan al cerrar.",
-    "mentionSearch": { "name": "Búsqueda de menciones" },
+    "search": {"name": "Búsqueda semántica", "description": "Incluye menciones de significado similar. Al apagarla se buscan sólo palabras."},
     "onboarding": {
       "name": "Agente de alta",
       "description": "Propone la ficha a partir de una conversación."

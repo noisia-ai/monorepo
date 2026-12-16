@@ -6,6 +6,7 @@ export function deployed(env:Record<string,string|undefined> = process.env) {
     onboarding:tools && env.NOISIA_AGENT_ENABLED==="true" && env.NOISIA_CONVERSATIONAL_ONBOARDING==="true",
     questions:tools && env.NOISIA_AGENT_INSIGHTS_ENABLED==="true",
     studies:env.NOISIA_SIGNAL_LISTENING_ENABLED==="true",
+    search:env.NOISIA_WORKSPACE_EMBEDDINGS_PROVIDER_ENABLED==="true" && Boolean(env.VOYAGE_API_KEY?.trim()),
     connectors:env.NOISIA_CONNECTORS_ENABLED==="true"
   };
 }

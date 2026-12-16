@@ -1,8 +1,16 @@
 import {SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1 as profile} from "@noisia/query-engine";
 import type {QueryTransport} from "@noisia/db/mention-search";
 
-export function queryTransport(env:Record<string,string|undefined>=process.env,send:typeof fetch=fetch):QueryTransport|undefined {
+import {featureEnabled} from "../business-features";
+
+export async function queryTransport(resolveOrganization:()=>Promise<string|undefined>,env:Record<string,string|undefined>=process.env,
+  send:typeof fetch=fetch,read?:Parameters<typeof featureEnabled>[2]):Promise<QueryTransport|undefined> {
   if(!env.VOYAGE_API_KEY || env.NOISIA_WORKSPACE_EMBEDDINGS_PROVIDER_ENABLED!=="true")return;
+  // Do not reserve a receipt or send the query if the organization or its policy is unavailable.
+  try {
+    const org=await resolveOrganization();
+    if(!org || !await featureEnabled("search",org,read,env))return;
+  } catch { return; }
   return async text=>{
     const response=await send("https://api.voyageai.com/v1/embeddings",{
       method:"POST",redirect:"error",cache:"no-store",signal:AbortSignal.timeout(1600),
