@@ -48,3 +48,9 @@ readSkillMemory se llama en el servidor con una sesión y un lector autorizado p
 Los hechos incluyen origen, autor y revisión. En el brief el autor es quien compartió la revisión. Un enlace sin ese dato queda fuera hasta volver a compartir. El campo de ficha se toma sólo de una corrección humana con autor, y una corrección o retiro humano de vocabulario prevalece frente a otra sugerencia. Se comprueba el enlace actual y la selección exacta de la revisión incluso para el equipo. El destinatario sólo ve esa revisión. skillContext elimina identificadores, autores y metadatos privados antes del modelo.
 
 Se comprobaron cambios de ámbito, permisos, estado de cuenta, ambas banderas, corrección y revocación con fuentes sintéticas. Queda el ensayo remoto limitado del auditor y la conexión de cada nueva habilidad al lector correspondiente.
+
+### Seguimiento de sesiones y memoria entre habilidades
+
+La lista programa la limpieza con `after` de Next una vez autenticada la persona. Los borrados pendientes sobreviven a la interrupción del proceso en la cola de base de datos.
+
+`readSkillMemory` y `skillContext` sólo se usan en pruebas. Falta conectar el lector al abrir una segunda habilidad sobre una marca ya creada. El alta inicial carece de una marca y un espacio autorizados. En el servidor de la habilidad de destino se volverán a resolver sesión, organización, marca, espacio, hilo y permisos antes de cargar la revisión elegida, los autores y las correcciones de vocabulario. Sólo la salida de `skillContext` podrá entrar como datos del modelo. Probar cambio de marca, revocación entre turnos y ausencia de notas, identificadores y transcripciones antes de habilitarlo.

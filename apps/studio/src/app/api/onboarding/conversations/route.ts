@@ -1,4 +1,5 @@
 import { listOpenBrandOnboardingConversationsV1, openBrandOnboardingConversationV1 } from "@noisia/db";
+import { after } from "next/server";
 import { getLocale } from "next-intl/server";
 
 import { pool } from "@/lib/db";
@@ -12,7 +13,9 @@ export const runtime = "nodejs";
 export async function GET() {
   const access = await onboardingActor();
   if ("response" in access) return access.response;
-  await (await import("@/lib/onboarding/managed-onboarding")).cleanupSessions();
+  after(async () => {
+    await (await import("@/lib/onboarding/managed-onboarding")).cleanupSessions();
+  });
   return onboardingResponse(() => listOpenBrandOnboardingConversationsV1({ database: pool, ...access.actor }));
 }
 
