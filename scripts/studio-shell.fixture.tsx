@@ -235,6 +235,15 @@ window.sent = [];
 window.view = "ok";
 window.fetch = async (url, opts) => {
   if (location.search.includes('pending')) return new Promise(() => {});
+  if (studies && url.includes("/studies/sample-")) {
+    const name = location.search.includes("english")?"Delivery window":"Horario de entrega";
+    const wording={name,definition:location.search.includes("english")?"Being able to choose the delivery time makes the service easier to use.":"Poder elegir la hora de entrega facilita el uso del servicio."};
+    return Response.json({studies:[{id:url.split("/").at(-1),status:"completed",name,output:{
+      motives:["no_permission","movable","partial","structural_align_or_exit"].map((permission,i)=>({
+        motive_key:"example"+i,wording:{es:wording,en:wording},permission,layer:"unclear",lean:"trigger",verbatims:[]
+      }))
+    }}]});
+  }
   if (studies && url.includes("/studies")) return Response.json({
     contract_version:"signal-studies-v1",workspace_id:workspaceId,can_edit:false,can_run:false,promotions:[],
     studies: Array.from({length: 10}, (_,i)=>({

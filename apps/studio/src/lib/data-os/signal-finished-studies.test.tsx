@@ -51,7 +51,7 @@ test("a finished study opens in a single panel and keeps the collected quote wit
   const browser = new Window({ width: 390 });
   const { act } = React;
   Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
-    HTMLElement: browser.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true });
+    HTMLElement: browser.HTMLElement, Element: browser.Element, Node: browser.Node, IS_REACT_ACT_ENVIRONMENT: true });
   const { createRoot } = await import("react-dom/client");
   const messages = JSON.parse(await readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"));
   const study = { id: "example", status: "completed", name: "Estudio de prueba" };
@@ -74,6 +74,9 @@ test("a finished study opens in a single panel and keeps the collected quote wit
     assert.equal(element.querySelector(".ui-list .ui-quote"), null);
     assert.equal(element.querySelector(".ui-panel .ui-group__head .ui-section__description")?.textContent, messages.SignalV2.finishedStudies.lean.trigger);
     await click(".ui-panel .ui-group__head button");
+    assert.equal(element.querySelector(".ui-panel .ui-secondary")?.textContent,messages.SignalV2.finishedStudies.directional);
+    assert.match(element.querySelector(".ui-panel .ui-chip-row")!.textContent!,/La marca puede moverlo/);
+    assert.ok(element.querySelector(".ui-panel button[data-help]"));
     assert.match(element.querySelector(".ui-panel .ui-quote")!.textContent!, /A & B/u);
     assert.equal(element.querySelector(".ui-panel .ui-quote a")!.getAttribute("href"), "https://example.invalid/post");
     await click(".ui-panel header button");

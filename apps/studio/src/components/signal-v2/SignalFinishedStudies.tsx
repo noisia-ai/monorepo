@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { UiChipRow, UiTag, UiEmpty, UiGroup, useUiIndexSelection, UiIndex, UiPanel, UiList, UiNotice, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
+import { UiHelp, UiChipRow, UiTag, UiEmpty, UiGroup, useUiIndexSelection, UiIndex, UiPanel, UiList, UiNotice, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
 import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 
 type Wording = { name: string; definition: string };
@@ -62,18 +62,19 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
   const content = !shown ? <UiSkeleton label={t("loadingStudy")} />
     : shown.failed || !shown.study?.output ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
     : <UiStack>
-      <UiNotice>{t("directional")}</UiNotice>
+      <span className="ui-secondary">{t("directional")}</span>
       {[...shown.study.output.motives]
         .sort((a, b) => "mentions" in a && "mentions" in b ? b.mentions - a.mentions : 0)
         .map(motive => {
           const lean = "lean" in motive ? motive.lean : signalStudyMotiveLeanV1(motive);
           return <UiGroup key={motive.motive_key} title={motive.wording[language].name} counts={lean ? t(`lean.${lean}`) : undefined} collapsed>
-            <UiStack>
+            <UiStack gap={3}>
               <UiChipRow>
                 <UiTag>{labels(`layer.${motive.layer}`)}</UiTag>
                 <UiTag>{labels(`permission.${motive.permission}`)}</UiTag>
+                <UiHelp content={{title:labels(`permission.${motive.permission}`),body:labels("permissionHelp")}}/>
               </UiChipRow>
-              {motive.wording[language].definition}
+              <span>{motive.wording[language].definition}</span>
               {motive.verbatims.map(item => <UiQuote key={item.url + item.quote} href={item.url} source={labels("source")}
                 platform={item.platform ? signalPlatformNameV1(item.platform) : null}
                 date={item.published_at ? signalPublishedDayV1(item.published_at, locale) : null}>
