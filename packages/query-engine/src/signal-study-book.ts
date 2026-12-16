@@ -74,6 +74,7 @@ export function parseBook(output:unknown,ids:Set<string>,dominance:number) {
   return parsed.data.motives;
 }
 
+const repairCharacters = 12_000;
 export type BookCall = (key:string,request:{system:string;payload:string;schema:unknown})=>Promise<unknown>;
 export async function proposeStudyBook(template:SignalStudyTemplateV1,brief:unknown,packets:BookPacket[],call:BookCall) {
   const author=template.author;
@@ -88,7 +89,7 @@ export async function proposeStudyBook(template:SignalStudyTemplateV1,brief:unkn
         return parseBook(output,ids,template.rules.dominance_max);
       } catch(error) {
         if(attempt || !(error instanceof Error) || !/^study_(book_(schema|duplicate|evidence|dominance)|agent_answer_(invalid|truncated))$/.test(error.message))throw error;
-        repair={error:error.message,previous:JSON.stringify(output)?.slice(0,12000)};
+        repair={error:error.message,previous:JSON.stringify(output)?.slice(0,repairCharacters)};
       }
     }
     throw new Error("study_book_schema");
@@ -170,15 +171,16 @@ export function studyAuthorPrice(model:string, env:Record<string,string|undefine
   return {input_usd_per_mtok,output_usd_per_mtok};
 }
 
-/** Estimate only the initial book. Four strata and one synthesis, before any repairs.
- * Include prompt/schema room and the four readings in the synthesis input. */
+/** Each of the five calls may be repeated once with the prior response and a diagnostic.
+ * Both passes can use the full output allowance. Keep the same token estimate as the initial input. */
 export function studyBookEstimate(template:SignalStudyTemplateV1, env:Record<string,string|undefined>) {
   const author=template.author;
   if (!author) throw new Error("study_author_required");
   const price=studyAuthorPrice(author.model,env);
   const cost=(input:number)=>Math.ceil(input*price.input_usd_per_mtok + author.max_tokens*price.output_usd_per_mtok);
-  const reading=cost(4096+Math.ceil(author.sample_size*(author.excerpt_length+120)/3.2));
-  const consolidation=cost(4096+4*author.max_tokens);
+  const withRepair=(input:number)=>cost(input)+cost(input+Math.ceil(repairCharacters/3.2)+64);
+  const reading=withRepair(4096+Math.ceil(author.sample_size*(author.excerpt_length+120)/3.2));
+  const consolidation=withRepair(4096+4*author.max_tokens);
   const total=4*reading+consolidation;
   if(!Number.isSafeInteger(total)) throw new Error("study_author_price_required");
   return {reading,consolidation,total};

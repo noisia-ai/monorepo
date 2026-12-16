@@ -2,7 +2,7 @@
 
 ## Tarifas del autor de estudios
 
-Studio y worker comparten `NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK` y `NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK`. Para Sonnet 5.5, si se omiten, usan 2 y 10 USD por millón de tokens, respectivamente. Ambas son configuración de precio, sin secretos. Si cambia la tarifa, actualizar los dos servicios juntos. Un valor vacío, negativo o inválido impide la escritura guiada. La estimación cubre cuatro lecturas y una consolidación con la salida presupuestada de la receta, 4.096 tokens de contexto por llamada y aproximadamente 3,2 caracteres por token. Cada despacho sigue sujeto al tope y al recibo de consumo. El equipo ve la estimación antes de crear el estudio.
+Studio y worker comparten `NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK` y `NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK`. Para Sonnet 5.5, si se omiten, usan 2 y 10 USD por millón de tokens, respectivamente. Ambas son configuración de precio, sin secretos. Si cambia la tarifa, actualizar los dos servicios juntos. Un valor vacío, negativo o inválido impide la escritura guiada. La estimación cubre cuatro lecturas y una consolidación con la salida presupuestada de la receta, 4.096 tokens de contexto por llamada y aproximadamente 3,2 caracteres por token. Se estima también una relectura por paso con la salida completa permitida, hasta 12.000 caracteres de la respuesta previa y 64 tokens para el diagnóstico. El total contempla diez despachos posibles. Cada despacho sigue sujeto al tope y al recibo de consumo. El equipo ve la estimación antes de crear el estudio.
 
 ## Promover UAT
 

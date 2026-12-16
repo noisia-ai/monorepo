@@ -90,10 +90,11 @@ test("priority normalizes target rates, respects both floors and ranks ties cons
   assert.equal(studyPriorities([a],{},floors)[0]?.specificity,null);
 });
 
-test("quote includes the four strata and consolidation at the worker rates",()=>{
+test("quote includes a repair and its previous output for all four strata and consolidation",()=>{
   const price=studyBookEstimate(recipe,{});
-  assert.equal(price.reading, 2*(4096+18750)+64000*10);
-  assert.equal(price.consolidation,2*(4096+4*64000)+64000*10);
+  const extra=2*(Math.ceil(12000/3.2)+64);
+  assert.equal(price.reading, 2*(2*(4096+18750)+64000*10)+extra);
+  assert.equal(price.consolidation,2*(2*(4096+4*64000)+64000*10)+extra);
   assert.equal(price.total,4*price.reading+price.consolidation);
   assert.equal(studyBookEstimate(recipe,{NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK:"4",NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK:"20"}).total,2*price.total);
   assert.throws(()=>studyBookEstimate(recipe,{NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK:""}));
