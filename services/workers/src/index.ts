@@ -1,4 +1,4 @@
-import "./env/load";
+import "./env/startup";
 // Before any queue connects: an uncaught error is logged without its own properties (a Redis error carries its command).
 import "./process-errors-install";
 

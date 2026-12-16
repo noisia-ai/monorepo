@@ -1,0 +1,65 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {runtimeRequirements,validateRuntime,checkStartup} from "./runtime-environment.mjs";
+const baseline=service=>Object.fromEntries(runtimeRequirements(service,{}).flatMap(({names})=>names.map(key=>[key,"synthetic"])));
+const studio=baseline("studio"),worker=baseline("worker");
+
+test("inactive providers require nothing and unrelated settings stay separate",()=>{
+  validateRuntime("worker",{...worker,NOISIA_ENGINE_RUNTIME_ENABLED:"true",NOISIA_ENGINE_LLM_ENABLED:"true",ENGINE_DISABLE_LLM_CODING:"true"});
+  assert.deepEqual(Object.keys(worker),["DATABASE_URL","REDIS_URL"]);
+  validateRuntime("worker",{...worker,NOISIA_CONNECTOR_TRAFFIC_ENABLED:"true",NOISIA_ENGINE_LLM_ENABLED:"true"});
+  validateRuntime("studio",{...studio,NOISIA_AGENT_ENABLED:"true",NOISIA_AGENT_BUDGET_CENTS:"bad",
+    NOISIA_AGENT_BRIEF_ENABLED:"true",NOISIA_AGENT_SOURCES_ENABLED:"true",NOISIA_CONNECTORS_ENABLED:"true"});
+  validateRuntime("studio",{...studio,NOISIA_AGENT_TOOLS_ENABLED:"true"});
+  for(const service of ["studio","worker"])for(const name of Object.keys(baseline(service)))
+    assert.throws(()=>validateRuntime(service,{...baseline(service),[name]:"  "}),new RegExp(name));
+});
+
+test("managed sessions require their identity, release, transport and valid automatic budget",()=>{
+  const on={...studio,NOISIA_AGENT_ENABLED:"true",NOISIA_AGENT_TOOLS_ENABLED:"true"};
+  assert.throws(()=>validateRuntime("studio",on),/ANTHROPIC_API_KEY.*NOISIA_AGENT_ID.*NOISIA_AGENT_ENVIRONMENT_ID.*NOISIA_AGENT_VERSION.*NOISIA_AGENT_BUDGET_CENTS/);
+  const ready={...on,ANTHROPIC_API_KEY:"synthetic",NOISIA_AGENT_ID:"test",NOISIA_AGENT_ENVIRONMENT_ID:"test",
+    NOISIA_AGENT_VERSION:"2",NOISIA_AGENT_BUDGET_CENTS:"10"};
+  validateRuntime("studio",ready);
+  for(const name of ["NOISIA_AGENT_MODEL","NOISIA_AGENT_VERSION","NOISIA_AGENT_BUDGET_CENTS"])
+    assert.throws(()=>validateRuntime("studio",{...ready,[name]:"10001.7"}),new RegExp(name));
+});
+
+test("mass interpretation accepts the dedicated credential without enabling other calls",()=>{
+  const env={...worker,NOISIA_WORKSPACE_INTERPRETATION_ENABLED:"true"};
+  assert.throws(()=>validateRuntime("worker",env),/interpretation missing ANTHROPIC_API_KEY/);
+  validateRuntime("worker",{...env,ANTHROPIC_API_KEY:"synthetic"});
+  const mass={...env,NOISIA_MASS_LABELING_ANTHROPIC_API_KEY:"synthetic"};
+  validateRuntime("worker",mass);
+  assert.throws(()=>validateRuntime("worker",{...mass,NOISIA_ENGINE_RUNTIME_ENABLED:"true",NOISIA_ENGINE_LLM_ENABLED:"true"}),
+    /engine missing ANTHROPIC_API_KEY/);
+});
+
+test("connector traffic requires the dedicated key and namespace only in workers",()=>{
+  const capture={NOISIA_CONNECTORS_ENABLED:"true",NOISIA_CONNECTOR_TRAFFIC_ENABLED:"true",SENTIONE_API_KEY:"unused"};
+  validateRuntime("studio",{...studio,...capture});
+  assert.throws(()=>validateRuntime("worker",{...worker,...capture}),/NOISIA_CONNECTOR_QUEUE_NAMESPACE.*SENTIONE_FREE_API_KEY/);
+  validateRuntime("worker",{...worker,...capture,SENTIONE_FREE_API_KEY:"test",NOISIA_CONNECTOR_QUEUE_NAMESPACE:"test"});
+});
+
+test("enabled services and partial configurations fail together without their values",()=>{
+  const marker="synthetic-private";
+  for(const service of ["studio","worker"]){
+    const env={DATABASE_URL:marker,SUPABASE_URL:marker,NOISIA_WORKSPACE_EMBEDDINGS_PROVIDER_ENABLED:"true",
+      NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK:"",NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK:marker};
+    assert.throws(()=>checkStartup(service,env),error=>{
+      assert.doesNotMatch(error.message,new RegExp(marker));
+      for(const key of ["REDIS_URL","VOYAGE_API_KEY","SUPABASE_SERVICE_ROLE_KEY",
+        "NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK","NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK"])
+        assert.ok(error.message.includes(key));
+      return true;
+    });
+  }
+  assert.throws(()=>validateRuntime("studio",{...studio,KINDE_POST_LOGIN_ALLOWED_URL_REGEX:"["+marker}),/invalid KINDE_POST_LOGIN_ALLOWED_URL_REGEX$/);
+  let report;
+  const info=console.info;
+  try{console.info=(...args)=>{report=args.join(" ");};checkStartup("worker",{...worker,DATABASE_URL:marker});}
+  finally{console.info=info;}
+  assert.match(report,/DATABASE_URL.*REDIS_URL/);
+  assert.doesNotMatch(report,new RegExp(marker));
+});
