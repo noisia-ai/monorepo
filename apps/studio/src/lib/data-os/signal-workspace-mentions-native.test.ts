@@ -257,3 +257,12 @@ test("advanced mention filters are literal, bounded, and independent of search",
    assert.throws(()=>nativeMentionsQueryV1(new URLSearchParams(value)),{status:422});
  }
 });
+
+test("sentiment is a single closed choice on the native list", () => {
+  for (const sentiment of ["positive", "negative", "neutral", "unclassified"]) {
+    assert.equal(nativeMentionsQueryV1(new URLSearchParams({ sentiment })).sentiment, sentiment);
+  }
+  for (const invalid of ["sentiment=", "sentiment=constructor", "sentiment=positive&sentiment=negative"]) {
+    assert.throws(() => nativeMentionsQueryV1(new URLSearchParams(invalid)), { status: 422 });
+  }
+});

@@ -39,8 +39,17 @@ type Filters = { date_from?: string | null; date_to?: string | null; timezone?: 
    * the category», as they are kept per mention of the map. Only a brand served from a map can be filtered by them. */
   countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[] };
 type Args = Filters & { database: Database; workspace_id: string; actor_user_id: string; include_unselected?: boolean; imported_fallback?: boolean };
+// Same provider metadata and neutral band as the topic evidence summary.
+// Only these fixed predicates can enter the query. The unfiltered path needs no extra join.
+const sentimentPredicates = {
+  positive: "mention.sentiment_score > 0.2",
+  neutral: "mention.sentiment_score BETWEEN -0.2 AND 0.2",
+  negative: "mention.sentiment_score < -0.2",
+  unclassified: "mention.sentiment_score IS NULL",
+};
+type MentionSentiment = keyof typeof sentimentPredicates;
 export type SignalWorkspaceMentionsArgsV1 = Omit<Args, "include_unselected"> & {
-  topic?: string; author?: string; language?: string; search_query?: string | null; platforms?: string[]; sort_direction?: "asc" | "desc";
+  topic?: string; author?: string; language?: string; sentiment?: MentionSentiment; search_query?: string | null; platforms?: string[]; sort_direction?: "asc" | "desc";
   /** Also read what is kept per mention of the map the brand is served from: each mention then says its country and its
    * label, and the answer says whether the two filters can be offered. A list that asks for neither this nor a filter
    * makes the roundtrips it always made. */
@@ -62,7 +71,7 @@ export type SignalWorkspaceMentionAttributeStateV1 = { category_focus_asked: boo
 export type SignalWorkspaceMentionsPageV1 = {
   contract_version: "signal-workspace-mentions-v1"; workspace_id: string; generation_id: string;
   source_engine_execution_id: string; is_current: true; is_processing: boolean; scope_digest: string;
-  filters: { date_from: string | null; date_to: string | null; timezone?: string; conversation_segment?: SignalConversationSegmentV1; topic?: string; author?: string; language?: string; search_query: string | null; platforms: string[];
+  filters: { date_from: string | null; date_to: string | null; timezone?: string; conversation_segment?: SignalConversationSegmentV1; topic?: string; author?: string; language?: string; sentiment?: MentionSentiment; search_query: string | null; platforms: string[];
     /** Present only when the filter was applied. */
     countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[] };
   mention_attributes?: SignalWorkspaceMentionAttributeStateV1;
@@ -1974,6 +1983,7 @@ function mentionsRequest(args: SignalWorkspaceMentionsArgsV1) {
   if (!mentionUuid.test(args.workspace_id) || !mentionUuid.test(args.actor_user_id)
     || !Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !["asc", "desc"].includes(direction)
     || args.topic != null && (typeof args.topic !== "string" || !/^t[a-f0-9]{32}$/u.test(args.topic))
+    || args.sentiment !== undefined && (typeof args.sentiment !== "string" || !Object.hasOwn(sentimentPredicates, args.sentiment))
     || args.author != null && (typeof args.author !== "string" || !args.author.trim() || args.author.length > 120 || args.author.includes("\0"))
     || args.language != null && (typeof args.language !== "string" || !/^[A-Za-z][A-Za-z0-9_-]{0,11}$/u.test(args.language))
     || args.search_query != null && (typeof args.search_query !== "string" || args.search_query.length > 300 || args.search_query.includes("\0"))
@@ -1987,6 +1997,7 @@ function mentionsRequest(args: SignalWorkspaceMentionsArgsV1) {
   const filters = { date_from: parseDate(args.date_from), date_to: parseDate(args.date_to), timezone: parseTimezone(args.timezone),
     conversation_segment: args.conversation_segment ?? "all",
     ...(args.topic ? {topic:args.topic} : {}),
+    ...(args.sentiment ? {sentiment:args.sentiment} : {}),
     ...(args.author ? { author: args.author.trim() } : {}), ...(args.language ? { language: args.language } : {}),
     search_query: args.search_query?.trim() || null,
     platforms: [...new Set((args.platforms ?? []).map(value => value.trim().toLowerCase()))].sort(),
@@ -2052,13 +2063,14 @@ export async function rebuildPlainImportFacts(client: Pick<PoolClient, "query">,
   return (await client.query<{digest:string}>(SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1,[workspace])).rows[0]!.digest;
 }
 
-const mentionsPopulationSql = (imported = false,facetEnabled = false,search = false,segment: SignalConversationSegmentV1 = "all",massLabeling=false,attributes: { map_id: string; condition: string } | null = null, author = false, topic = "", importFacts = false) => `${mentionRootsSql(imported,facetEnabled,segment,massLabeling,importFacts)}, visible_mentions AS MATERIALIZED (
+const mentionsPopulationSql = (imported = false,facetEnabled = false,search = false,segment: SignalConversationSegmentV1 = "all",massLabeling=false,attributes: { map_id: string; condition: string } | null = null, author = false, topic = "", importFacts = false, sentiment?: MentionSentiment) => `${mentionRootsSql(imported,facetEnabled,segment,massLabeling,importFacts)}, visible_mentions AS MATERIALIZED (
   SELECT root.root_id,root.published_at,root.lang,root.platform,root.resolution_state,root.has_unresolved_topics
   FROM mention_roots root WHERE root.metrics AND root.evidence AND root.text_valid
 ), ${topic ? `selected_members AS MATERIALIZED (${topic}),` : ""} filtered_mentions AS MATERIALIZED (
-  SELECT root.* FROM visible_mentions root ${topic ? "JOIN selected_members member ON member.root_id=root.root_id" : ""} ${search || author ? "JOIN mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid" : ""}
+  SELECT root.* FROM visible_mentions root ${topic ? "JOIN selected_members member ON member.root_id=root.root_id" : ""} ${search || author || sentiment ? "JOIN mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid" : ""}
   ${attributes ? `LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id='${attributes.map_id}'::uuid AND kept.root_id=root.root_id` : ""}
   WHERE ${search ? "strpos(lower(mention.text_clean),lower($7::text))>0" : "$7::text IS NULL"}
+    ${sentiment ? "AND " + sentimentPredicates[sentiment] : ""}
     AND ($13::text IS NULL OR root.lang=$13)
     AND ${author ? "strpos(lower(mention.source_author_label),lower($14::text))>0" : "$14::text IS NULL"}
     AND (cardinality($8::text[])=0 OR lower(btrim(root.platform))=ANY($8::text[]))${attributes ? `
@@ -2071,12 +2083,12 @@ const mentionsPopulationSql = (imported = false,facetEnabled = false,search = fa
  * Exported so the statement is tested as it is sent.
  */
 function mentionsPopulationForCut(flags: { imported: boolean; facet_enabled: boolean; search: boolean; segment: SignalConversationSegmentV1;
-  mass_labeling: boolean }, map_id: string | null, filters: AttributeFilters & {author?:string}, topic = "", importFacts = false) {
+  mass_labeling: boolean }, map_id: string | null, filters: AttributeFilters & {author?:string;sentiment?:MentionSentiment}, topic = "", importFacts = false) {
   const condition = map_id ? signalMentionKeptConditionSqlV1({ country: "kept.country", category_focus: "COALESCE(kept.category_focus,'undetermined')",
     names_category: signalMentionNamesCategorySqlV1({ workspace: "$1::uuid", root: "root.root_id" }) }, filters) : null;
   if (map_id && !mentionUuid.test(map_id)) throw new Error("mention_attribute_map_invalid");
   return mentionsPopulationSql(flags.imported, flags.facet_enabled, flags.search, flags.segment, flags.mass_labeling,
-    map_id && condition ? { map_id: map_id.toLowerCase(), condition } : null, Boolean(filters.author), topic, importFacts);
+    map_id && condition ? { map_id: map_id.toLowerCase(), condition } : null, Boolean(filters.author), topic, importFacts, filters.sentiment);
 }
 export function signalMentionsPopulationSqlV1(flags: Parameters<typeof mentionsPopulationForCut>[0], map_id: string | null, filters: AttributeFilters) {
   return mentionsPopulationForCut(flags, map_id, filters);

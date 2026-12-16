@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { readdirSync } from "node:fs";
 import { build } from "esbuild";
 
 async function homeBundle(studio) {
@@ -59,7 +60,14 @@ function measure() {
 
 export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
   const home=homeBundle(studio);
-  for(const audience of ["client","team"]) for(const path of ["listening","listening/topics","listening/mentions","studies",...(audience==="team"?["home"]:[])]) {
+  const listening=["listening","listening/topics","listening/mentions"];
+  test("Listening checks cover every workspace page with its real filter bar",()=>{
+    const root=join(studio,"src/app/(app-workspace)/brands/[slug]/listening");
+    const pages=readdirSync(root,{recursive:true}).filter(file=>file.endsWith("page.tsx"))
+      .map(file=>join("listening",file.slice(0,-"page.tsx".length)).replace(/\/$/u,""));
+    assert.deepEqual(pages.sort(),[...listening].sort());
+  });
+  for(const audience of ["client","team"]) for(const path of [...listening,"studies",...(audience==="team"?["home"]:[])]) {
     const name=audience+"-"+path.replace("/","-");
     test("Phone "+name,{timeout:45000},async t=>{
       const width=Number(process.env.STUDIO_CAPTURE_WIDTH || 375);
@@ -129,17 +137,94 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await menu.waitFor({state:"hidden"});
       }
       if(path==="studies" && audience==="team") await main.locator("tbody tr").first().waitFor();
-      if(width<768 && path.endsWith("/mentions")){
-        assert.equal(await main.locator("table:visible").count(),0);
-        const filters=main.getByRole("button",{name:/Filtros ·/});
-        await filters.tap();
+      if(path.startsWith("listening")){
+        // Require the real system bar on every Listening screen, including the phone sheet trigger.
+        const controls=main.locator("[data-ui-filter-bar]:visible").first();
+        await controls.getByRole("button").first().waitFor();
+        assert.equal(await main.locator(".signal-v2-filter:visible, .signal-v2-attribute-filters:visible").count(),0);
+        assert.equal(await controls.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
+      }
+      if(path.endsWith("/mentions")){
+        if(width<768) assert.equal(await main.locator("table:visible").count(),0);
+        const press=locator=>width<768?locator.tap():locator.click();
+        const filters=main.locator("[data-ui-filter-bar]");
+        const more=filters.getByRole("button",{name:/Más filtros/});
+        assert.doesNotMatch(await main.innerText(), /Evidencia viva|Live evidence/);
+        await page.screenshot({path:join(output,name+"-bar.png")});
         const dialog=page.getByRole("dialog").last();
+        const openFilter=async (label,shot)=>{
+          await press(filters.getByRole("button",{name:label}));
+          await dialog.waitFor();
+          await page.waitForTimeout(380);
+          await page.screenshot({path:join(output,`${name}-${shot}.png`)});
+        };
+        if(audience==="client"){
+          await openFilter(/^Datos:/,"scope");
+          await dialog.getByText(/Menciones que puedes abrir/).waitFor();
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({state:"hidden"});
+          await openFilter(/^Periodo/,"period");
+          await press(dialog.getByRole("button",{name:"Últimos 7 días"}));
+          await press(dialog.getByRole("button",{name:"Aplicar",exact:true}));
+          await dialog.waitFor({state:"hidden"});
+          await page.waitForURL(u=>u.searchParams.has("start"));
+          await openFilter(/^País/,"country");
+          await press(dialog.getByRole("button",{name:"Colombia",exact:true}));
+          await dialog.waitFor({state:"hidden"});
+          await page.waitForURL(u=>u.searchParams.get("country")==="CO");
+          await openFilter(/^Relevancia/,"focus");
+          await press(dialog.getByRole("button",{name:"Sólo lo de paso",exact:true}));
+          await dialog.waitFor({state:"hidden"});
+          await page.waitForURL(u=>u.searchParams.get("focus")==="passing");
+          await openFilter(/^Comparar con/,"comparison");
+          await press(dialog.getByRole("button",{name:"Periodo anterior",exact:true}));
+          await dialog.waitFor({state:"hidden"});
+          await page.waitForFunction(()=>window.calls.some(url=>url.includes("&limit=1")));
+        }
+        await press(more);
         await dialog.waitFor();
         await page.waitForTimeout(420);
         for(const issue of await page.evaluate(measure)) issues.add(issue);
         await page.screenshot({path:join(output,name+"-filters.png")});
-        await page.keyboard.press("Escape");
+        await dialog.getByRole("textbox",{name:"Buscar menciones"}).fill("entrega");
+        await press(dialog.getByRole("combobox",{name:"Sentimiento"}));
+        await press(page.getByRole("option",{name:"Positivo"}));
+        const topic=dialog.getByRole("combobox",{name:"Tópico"});
+        await topic.fill("Entrega");
+        await press(page.getByRole("option",{name:/Entregas/}));
+        await press(dialog.getByRole("checkbox",{name:/Instagram/i}));
+        await press(dialog.getByRole("combobox",{name:"Idioma"}));
+        await press(page.getByRole("option",{name:"ES",exact:true}));
+        await dialog.getByRole("textbox",{name:"Autor"}).fill("ejemplo");
+        await press(dialog.getByRole("combobox",{name:"Ordenar menciones"}));
+        await press(page.getByRole("option",{name:"Más antiguas primero"}));
+        const apply=dialog.getByRole("button",{name:"Aplicar",exact:true});
+        await apply.scrollIntoViewIfNeeded();
+        await page.screenshot({path:join(output,name+"-selected.png")});
+        await press(apply);
         await dialog.waitFor({state:"hidden"});
+        await page.waitForURL(u=>u.searchParams.get("q")==="entrega");
+        const params=new URL(page.url()).searchParams;
+        for(const [key,value] of Object.entries({direction:"asc",platform:"instagram",author:"ejemplo",language:"es",sentiment:"positive",topic:"t"+"1".repeat(32)})){
+          assert.equal(params.get(key),value,key);
+        }
+        await page.waitForTimeout(360);
+        await page.screenshot({path:join(output,name+"-applied.png")});
+        await press(more);
+        await press(dialog.getByRole("button",{name:"Limpiar",exact:true}));
+        await press(apply);
+        await dialog.waitFor({state:"hidden"});
+        await page.waitForURL(u=>!u.searchParams.has("q"));
+        const cleared=new URL(page.url()).searchParams;
+        assert.equal(cleared.get("direction"),"desc");
+        if(audience==="client"){
+          assert.equal(cleared.get("country"),"CO");
+          assert.equal(cleared.get("focus"),"passing");
+          assert.equal(cleared.get("start"),"2026-12-03");
+          assert.equal(cleared.get("end"),"2026-12-09");
+        }
+        for(const key of ["platform","language","author","sentiment","topic"])assert.ok(!new URL(page.url()).searchParams.has(key));
+        await main.evaluate(e=>e.scrollTop=0);
       }
       if (path==="listening") {
         assert.ok(await main.locator("article.signal-v2-card:visible").count()>=6);

@@ -851,7 +851,7 @@
     }
   },
   "SignalV2": {
-    "mentionFilters": {"topic": "Topic", "note": "Choose which conversations count in More filters. About includes mentions of the category and items still awaiting a relevance label.", "up": "Move up", "down": "Move down", "help": "A mention is one collected post or reply. The list shows those you can open with the selected filters."},
+    "mentionFilters": {"scope": "Mentions you can open with the selected filters.", "topic": "Topic", "up": "Move up", "down": "Move down", "help": "A mention is one collected post or reply. The list shows those you can open with the selected filters."},
     "definedInterest": {
       "status": "Defined interests",
       "subtitle": "Selected interests classified from your imported conversations. Open discovery has not been run for this corpus."
@@ -1744,7 +1744,6 @@
     },
     "mentions": {
       "native": {
-        "status": "Available result",
         "unavailable": "Mentions unavailable",
         "unavailableBody": "We could not open this mention view. Refresh the list to check the available result and your current access.",
         "subtitle": "Conversations from your brand’s analysis",
@@ -1762,7 +1761,6 @@
         "excerpt": "Mention excerpt"
       },
       "title": "Mentions",
-      "status": "Live evidence",
       "subtitle": "Explore the approved conversation behind {brand}, with its governed context attached.",
       "summary": "{count, number} mentions in this view",
       "views": { "all": "All mentions" },

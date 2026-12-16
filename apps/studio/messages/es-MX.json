@@ -851,7 +851,7 @@
     }
   },
   "SignalV2": {
-    "mentionFilters": {"topic": "Tópico", "note": "Elige la relevancia en Más filtros. Por omisión se incluye lo que trata de la categoría y lo que aún no tiene etiqueta de relevancia.", "up": "Subir", "down": "Bajar", "help": "Cada mención es una publicación o respuesta recolectada. La lista muestra las que puedes abrir con los filtros elegidos."},
+    "mentionFilters": {"scope": "Menciones que puedes abrir con los filtros elegidos.", "topic": "Tópico", "up": "Subir", "down": "Bajar", "help": "Cada mención es una publicación o respuesta recolectada. La lista muestra las que puedes abrir con los filtros elegidos."},
     "definedInterest": {
       "status": "Intereses definidos",
       "subtitle": "Intereses seleccionados y clasificados en las conversaciones importadas. El descubrimiento abierto aún no se ha ejecutado para este corpus."
@@ -1744,7 +1744,6 @@
     },
     "mentions": {
       "native": {
-        "status": "Resultado disponible",
         "unavailable": "Menciones no disponibles",
         "unavailableBody": "No se pudo abrir esta vista de menciones. Actualiza la lista para consultar el resultado disponible y tu acceso actual.",
         "subtitle": "Conversaciones del análisis de tu marca",
@@ -1762,7 +1761,6 @@
         "excerpt": "Fragmento de la mención"
       },
       "title": "Menciones",
-      "status": "Evidencia viva",
       "subtitle": "Explora la conversación aprobada detrás de {brand}, con su contexto gobernado conectado.",
       "summary": "{count, number} menciones en esta vista",
       "views": { "all": "Todas las menciones" },

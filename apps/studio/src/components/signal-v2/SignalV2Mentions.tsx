@@ -2,12 +2,12 @@
 
 import { signalDisplayTextV1 } from "./signal-display-text";
 import {UiDisclosure,UiProperties,UiProperty} from "../ui";
-import {MentionFilters} from "./MentionFilters";
+import {ListeningMentionBar} from "./ListeningMentionBar";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import {UiReadingList, UiPendingTable} from "../ui/UiTable";
 import {UiButton,UiPage,UiCardHeader,UiChipRow,UiTag,UiSheet,UiSection,UiNotice,UiStack,UiRefresh,UiSkeleton,UiEmpty,UiTable,UiFormGrid,UiQuote} from "../ui";
-import {AdaptiveFilter,ChoiceFilter} from "../ui/UiFilterBar";
-import {TextControl,Toggle,Segments} from "../ui/primitives/inputs";
+import {AdaptiveFilter,ChoiceFilter,UiFilterBar} from "../ui/UiFilterBar";
+import {Toggle,Segments} from "../ui/primitives/inputs";
 import {Overlay} from "../ui/primitives/surfaces";
 import {
   ArrowRight,
@@ -82,7 +82,7 @@ export type SignalNativeMentionsMetadata = {
   available_languages?: string[];
   available_platforms?: string[];
   page_cursor?: string | null;
-  filters: { topic?:string; language?:string; author?:string; date_from: string | null; date_to: string | null; timezone?: string; search_query: string | null; platforms: string[];
+  filters: { sentiment?: "positive" | "neutral" | "negative" | "unclassified"; topic?:string; language?:string; author?:string; date_from: string | null; date_to: string | null; timezone?: string; search_query: string | null; platforms: string[];
     conversation_segment?: "all" | "conversation" | "advertising" | "hashtags";
     /** What the person chose in the two per-mention filters: a country code, `none` or nothing; a label, `all` or `default`. */
     country_choice?: string; focus_choice?: string };
@@ -442,10 +442,6 @@ export function SignalV2Mentions({
   const title = (record: SignalMentionRecordV1) =>
     signalDisplayTextV1(record.title || record.text_snippet || t("mentions.detail.noText"));
   const busy = pageLoading || loading;
-  const cancelSearch = () => {
-    if (searchTimeoutRef.current !== null) window.clearTimeout(searchTimeoutRef.current);
-    searchTimeoutRef.current = null;
-  };
   const move = (from: number, to: number) => {
     const next = allowedColumns.slice();
     next.splice(to, 0, ...next.splice(from, 1));
@@ -470,7 +466,7 @@ export function SignalV2Mentions({
       subtitle={subtitle}
       actions={
         <UiChipRow>
-          <UiTag>{t(native.is_processing ? "workspaceTopics.updating" : "mentions.native.status")}</UiTag>
+          {native.is_processing && <UiTag>{t("workspaceTopics.updating")}</UiTag>}
           <UiButton disabled={busy} onClick={() => refreshRef.current()}>
             {t("workspaceTopics.refresh")}
           </UiButton>
@@ -478,8 +474,9 @@ export function SignalV2Mentions({
       }
       filters={
         textAvailable && (
-          <MentionFilters
-            phone={phone}
+          <ListeningMentionBar
+            brandName={brandName}
+            count={data.total_count}
             key={workspaceId}
             native={native}
             workspaceId={workspaceId}
@@ -494,8 +491,7 @@ export function SignalV2Mentions({
               onInvalidate?.();
             }}
             change={(query, sort) => {
-              cancelSearch();
-              void loadPage({ offset: 0, query: { ...query, search_query: search }, sort });
+              void loadPage({ offset: 0, query, sort });
             }}
           />
         )
@@ -506,6 +502,7 @@ export function SignalV2Mentions({
           <UiCardHeader
             title={t("mentions.native.counts", {
               metrics:
+                native.filters.sentiment ||
                 native.filters.author ||
                 native.filters.language ||
                 native.filters.topic ||
@@ -539,28 +536,6 @@ export function SignalV2Mentions({
           <UiSheet>
             <UiSection>
               <UiStack>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    cancelSearch();
-                    void applySearch();
-                  }}
-                >
-                  <TextControl
-                    clearLabel={t("mentions.search.clear")}
-                    label={t("mentions.search.label")}
-                    value={search}
-                    placeholder={t("mentions.search.placeholder")}
-                    change={(value) => {
-                      setSearch(value);
-                      cancelSearch();
-                      searchTimeoutRef.current = window.setTimeout(() => {
-                        searchTimeoutRef.current = null;
-                        void updateSearch(value);
-                      }, 500);
-                    }}
-                  />
-                </form>
                 <UiChipRow>
                   {!phone && <Segments
                     label={t("mentions.layout.label")}
@@ -758,15 +733,15 @@ export function SignalV2Mentions({
   return (
     <section className="signal-v2-mentions-page">
       {phone ? <UiPage title={t("mentions.title")} filters={
-        <AdaptiveFilter label={t("filters.more")} value={t("filters.more")+" · "+activeFilterCount}>
+        <UiFilterBar><AdaptiveFilter label={t("filters.more")} value={t("filters.more")+" · "+activeFilterCount}>
           {(close) => <UiStack>
             <SignalAnalyticsFilter comparison={data.comparison} coverage={coverage} filter={data.filter}
               loading={loading || pageLoading} showComparison onApply={onApplyFilter}/>
             <UiButton onClick={()=>{close();onOpenControls();}}>{t("filters.more")}</UiButton>
           </UiStack>}
-        </AdaptiveFilter>
+        </AdaptiveFilter></UiFilterBar>
       }>{null}</UiPage> : <SignalV2ModuleHeader
-        controls={<>
+        controls={<UiFilterBar>
           <SignalAnalyticsFilter
             comparison={data.comparison}
             coverage={coverage}
@@ -775,12 +750,12 @@ export function SignalV2Mentions({
             showComparison
             onApply={onApplyFilter}
           />
-          <button className="signal-v2-filter-button" onClick={onOpenControls} type="button">
+          <UiButton onClick={onOpenControls}>
             <Funnel size={15} />
             {t("filters.more")}
             {activeFilterCount > 0 ? <span>{activeFilterCount}</span> : null}
-          </button>
-        </>}
+          </UiButton>
+        </UiFilterBar>}
         icon={<ChatTeardropText size={20} weight="fill" />}
         subtitle={t("mentions.subtitle", { brand: brandName })}
         title={t("mentions.title")}
@@ -1423,6 +1398,7 @@ export function nativeMentionQueryParams(data: SignalMentionsViewData, overrides
   const params = new URLSearchParams({ view: "all_conversations", sort: "published", direction: data.native!.sort_direction });
   if (filter.date_from) params.set("start", filter.date_from);
   if (filter.date_to) params.set("end", filter.date_to);
+  if (filter.sentiment) params.set("sentiment",filter.sentiment);
   if (filter.topic) params.set("topic",filter.topic);
   if (filter.author) params.set("author",filter.author);
   if (filter.language) params.set("language",filter.language);

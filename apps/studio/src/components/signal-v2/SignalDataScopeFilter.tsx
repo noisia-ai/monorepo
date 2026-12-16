@@ -29,7 +29,7 @@ export function SignalDataScopeFilter({
   coverageThrough: string;
   disabled?: boolean;
   mentionCount: number;
-  onOpenMentions: () => void;
+  onOpenMentions?: () => void;
 }) {
   const t = useTranslations("SignalV2");
   const locale = useLocale();
@@ -67,7 +67,7 @@ export function SignalDataScopeFilter({
     <strong>{brandName}</strong><span className="ui-secondary">{labels.body}</span>
     <span>{labels.mentions} · {new Intl.NumberFormat(locale).format(mentionCount)}</span>
     <span>{labels.coverage} · {formatDateRange(coverageFrom,coverageThrough,locale)}</span>
-    <Button onClick={()=>{close();onOpenMentions()}}>{labels.open}<ArrowRight size={14}/></Button>
+    {onOpenMentions && <Button onClick={()=>{close();onOpenMentions()}}>{labels.open}<ArrowRight size={14}/></Button>}
    </div>}</AdaptiveFilter>;
   return (
     <div className="signal-v2-filter-anchor" ref={anchorRef}>
@@ -98,7 +98,7 @@ export function SignalDataScopeFilter({
               <dd>{formatDateRange(coverageFrom, coverageThrough, locale)}</dd>
             </div>
           </dl>
-          <button
+          {onOpenMentions && <button
             onClick={() => {
               setOpen(false);
               onOpenMentions();
@@ -107,7 +107,7 @@ export function SignalDataScopeFilter({
           >
             {labels.open}
             <ArrowRight size={14} />
-          </button>
+          </button>}
         </div>
       ) : null}
     </div>

@@ -40,7 +40,8 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(locale === "es-MX"
       ? "Zona horaria de la marca: America/Mexico_City"
       : "Brand time zone: America/Mexico_City"));
-    assert.doesNotMatch(html, /Fechas en UTC|Dates in UTC/);
+    assert.doesNotMatch(html, /Fechas en UTC|Dates in UTC|Live evidence|Evidencia viva/);
+    assert.match(html, /data-ui-filter-bar/);
     assert.match(html, /Evidence outside selected Topics\./);
     assert.doesNotMatch(html, /signal-v2-mentions-table__(scope|sentiment|engagement|context|role)/);
     assert.doesNotMatch(html, /signal-v2-mentions-export|No attribution|Sin atribución|1970/);
@@ -69,6 +70,12 @@ test("native query preserves all-time, literal search and exact repeated platfor
   assert.deepEqual(query.getAll("platform"), ["Web, forums", "Reddit"]);
   for (const key of ["start", "end", "offset", "dimension.country", "compare", "scope_digest", "cursor"]) assert.equal(query.has(key), false);
   assert.equal(nativeMentionQueryParams(data, { date_from: "2026-08-01", date_to: "2026-10-01" }).get("start"), "2026-08-01");
+});
+test("a sentiment filter uses the matching total and survives changing another field", async () => {
+  const scoped = { ...data, native: { ...data.native!, filters: { ...data.native!.filters, sentiment: "neutral" as const } } };
+  assert.equal(nativeMentionQueryParams(scoped, { author: "example" }).get("sentiment"), "neutral");
+  assert.equal(nativeMentionQueryParams(scoped, { sentiment: undefined }).has("sentiment"), false);
+  assert.ok((await render("en-US",scoped)).includes(`${scoped.total_count} mentions collected`));
 });
 test("native paging, search and focus queries preserve the server-normalized segment", () => {
   const scoped = { ...data, native: { ...data.native!, filters: { ...data.native!.filters, conversation_segment: "advertising" as const } } };

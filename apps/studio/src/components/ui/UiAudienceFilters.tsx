@@ -33,7 +33,7 @@ type Props = {
   value: Selection;
   change: (value: Selection) => void;
 };
-function Checks({
+export function UiAudienceChecks({
   values,
   chosen,
   onChange,
@@ -142,7 +142,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
     </div>
   );
   const choices = (k: "networks" | "countries") => (
-    <Checks
+    <UiAudienceChecks
       network={k === "networks"}
       values={options[k]}
       chosen={draft[k]}

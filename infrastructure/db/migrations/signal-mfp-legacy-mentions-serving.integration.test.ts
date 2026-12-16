@@ -117,6 +117,20 @@ test("native mentions reads the complete real generation, pages/focus/filter in 
       assert.deepEqual(focus.items.map(row => row.mention_id), all.map(row => row.mention_id));
       assert.equal(focus.next_cursor, null);
     }
+    const tones = (await f.query(`SELECT id, CASE
+      WHEN sentiment_score IS NULL THEN 'unclassified'
+      WHEN sentiment_score < -0.2 THEN 'negative'
+      WHEN sentiment_score > 0.2 THEN 'positive'
+      ELSE 'neutral' END AS tone FROM mentions WHERE id=ANY($1::uuid[])`,
+      [all.map(row => row.mention_id)])).rows;
+    for (const sentiment of ["unclassified", "negative", "neutral", "positive"] as const) {
+      const subset = await read({ ...f.access, sentiment, limit: 1 });
+      const expected = tones.filter(row => row.tone === sentiment);
+      assert.equal(subset.total_count, expected.length);
+      assert.equal(subset.filters.sentiment, sentiment);
+      assert.ok(subset.items.every(item => expected.some(row => row.id === item.mention_id)));
+      await assert.rejects(read({ ...f.access, sentiment, cursor:first.next_cursor }), /scope_changed/u);
+    }
     const lang = all.find(row=>row.language)?.language;
     if (lang) {
       const matching = await read({ ...f.access, language: lang });

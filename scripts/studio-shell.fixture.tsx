@@ -240,7 +240,17 @@ window.fetch = async (url, opts) => {
     studies: Array.from({length: 10}, (_,i)=>({
     id:"sample-"+i, name:"Decisiones de compra y opciones de entrega "+(i+1), status:"completed", step:"completed", spent_micro_usd:0, cap_micro_usd:0, created_at:"2026-12-02T19:00:00Z", completed_at:"2026-12-02T19:00:00Z",
   })) });
-  if (entry === "mentions" && url.includes("/mentions?")) return Response.json(list);
+  if (entry === "mentions" && url.includes("/mentions?")) {
+    window.calls.push(url);
+    const params = new URL(url, location.href).searchParams;
+    const filters = {
+      date_from:params.get("start"), date_to:params.get("end"), search_query:params.get("q"),
+      platforms:params.getAll("platform"), author:params.get("author"), language:params.get("language"),
+      sentiment:params.get("sentiment"), topic:params.get("topic"),
+      country_choice:params.get("country") ?? "", focus_choice:params.get("focus") ?? "default",
+    };
+    return Response.json({...list,filters_hash:url, native:{...list.native, filters, sort_direction:params.get("direction")}});
+  }
   if (entry === "monitoring" || entry === "mentions" || studies) {
     window.calls.push(url);
     if (url.endsWith("/listening")) return Response.json({ configuration: { questions: [] } });
