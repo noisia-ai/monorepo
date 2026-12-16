@@ -40,3 +40,11 @@ El alta conserva su guion cuando las banderas están apagadas o el transporte fa
 Un reintento HTTP sólo puede retomar una operación del mismo mensaje ya registrada con identificador de envío. Las novedades de la ficha no cambian la huella de la solicitud humana. El transporte sigue deduplicando los usos de herramienta. Un envío de resultado sin acuse exige conciliación si el historial no lo resuelve.
 
 El auditor prepara el agente y entorno aislado, verifica 0324, configura ANTHROPIC_API_KEY, NOISIA_AGENT_ID, NOISIA_AGENT_VERSION, NOISIA_AGENT_ENVIRONMENT_ID y NOISIA_AGENT_BUDGET_CENTS y prueba con una identidad ficticia antes de habilitar otros usos. Verificar una pista ante homónimos, citas de investigación, ficha, rechazo de un cliente, gasto por operación y borrado. Modelo por NOISIA_AGENT_MODEL. La investigación y la propuesta de contexto conservan sus proveedores y topes propios. No se probó el servicio remoto.
+
+### Bloque 4 · memoria compartida
+
+readSkillMemory se llama en el servidor con una sesión y un lector autorizado por habilidad. Debe volver a resolver en cada lectura la organización, marca, espacio, hilo, directorio y permisos. El contrato exige que el lector aporte autores de la ficha y las revisiones validadas del vocabulario. Las cuatro habilidades futuras todavía no tienen un lector conectado. No se duplica el almacenamiento ni se delega memoria al proveedor.
+
+Los hechos incluyen origen, autor y revisión. En el brief el autor es quien compartió la revisión. Un enlace sin ese dato queda fuera hasta volver a compartir. El campo de ficha se toma sólo de una corrección humana con autor, y una corrección o retiro humano de vocabulario prevalece frente a otra sugerencia. Se comprueba el enlace actual y la selección exacta de la revisión incluso para el equipo. El destinatario sólo ve esa revisión. skillContext elimina identificadores, autores y metadatos privados antes del modelo.
+
+Se comprobaron cambios de ámbito, permisos, estado de cuenta, ambas banderas, corrección y revocación con fuentes sintéticas. Queda el ensayo remoto limitado del auditor y la conexión de cada nueva habilidad al lector correspondiente.
