@@ -64,7 +64,7 @@ import { UiSection, UiSheet } from "../ui/UiSheet";
 import { RouteLoadingStatus } from "../workspace/RouteLoadingStatus";
 import { UiTable } from "../ui/UiTable";
 import { UiHelp } from "../ui/primitives/surfaces";
-import { UiSkeleton } from "../ui/UiEmpty";
+import { UiListeningSkeleton } from "../ui/UiListeningSkeleton";
 import { UiNotice } from "../ui/UiFeedback";
 import type { MonitoringAvailability } from "../../lib/data-os/signal-consumer-signal-reader";
 import {UiChart, isolatedSymbols, seriesColor} from "../ui/UiChart";
@@ -120,11 +120,8 @@ import {
 // Next can stream the fallback and the resolved chunk into the same HTML.
 // Only the resolved page owns a heading. A real navigation still has its own title.
 export function ModuleChunkPending() {
-  const t = useTranslations("SignalV2");
-  return <UiSheet>
-    <UiSection><UiSkeleton label={t("actions.loading")} lines={2} /></UiSection>
-    <UiSection><UiSkeleton lines={12} /></UiSection>
-  </UiSheet>;
+  const t=useTranslations("App");
+  return <UiListeningSkeleton label={t("pending.mentions")} section="mentions"/>;
 }
 
 const loadSignalV2WorkspaceTopics = () => import("@/components/signal-v2/SignalV2WorkspaceTopics");

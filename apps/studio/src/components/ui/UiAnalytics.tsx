@@ -21,7 +21,7 @@ import { UiList } from "./UiList";
 import { UiScrollArea } from "./UiScrollArea";
 import { UiMetric } from "./UiMetric";
 import { UiChart, seriesColor, type Plot } from "./UiChart";
-import { UiSkeleton } from "./UiEmpty";
+import { UiListeningSkeleton, topicFigures } from "./UiListeningSkeleton";
 import { UiLinkButton } from "./UiButton";
 import { UiStackScreen, UiPeriodChange } from "./UiMotion";
 import { civil, referencePeriod, type Period } from "./UiPeriod";
@@ -57,41 +57,8 @@ export function useLabels() {
   } as const;
 }
 export function UiDashboardSkeleton({ detail = false }: { detail?: boolean }) {
-  const t = useTranslations("TopicsV4");
-  return (
-    <div data-ui-skeleton={detail ? "detail" : "page"} className={layout}>
-      <div
-        className={cn(
-          "tw:grid tw:grid-cols-2 tw:gap-3",
-          detail ? "tw:wide:grid-cols-4" : "tw:wide:grid-cols-5",
-        )}
-      >
-        {Array.from({ length: detail ? 4 : 5 }, (_, i) => (
-          <Card
-            key={i}
-            className={cn("tw:min-h-(--ui-layout-metric)", i === 4 && "tw:col-span-2 tw:wide:col-span-1")}
-          >
-            <UiSkeleton label={i ? "" : t("loading")} lines={2} />
-          </Card>
-        ))}
-      </div>
-      <div className={cn("tw:grid tw:gap-4", !detail && "tw:wide:grid-cols-12")}>
-        {(detail
-          ? [""]
-          : [
-              "tw:wide:col-span-7",
-              "tw:wide:col-span-5",
-              "tw:wide:col-span-12",
-              "tw:wide:col-span-12 ui-momentum",
-            ]
-        ).map((c, i) => (
-          <Card key={i} className={cn(c, "tw:min-h-(--ui-layout-sample)")}>
-            <UiSkeleton label="" lines={7} />
-          </Card>
-        ))}
-      </div>
-    </div>
-  );
+  const t = useTranslations("App");
+  return <UiListeningSkeleton section="topics" detail={detail} label={t("pending.topics")} />;
 }
 export function UiReadState({ error, retry }: { error?: boolean; retry?: () => void }) {
   const { t } = useLabels();
@@ -198,7 +165,7 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
       data-summary=""
       className={cn(
         "tw:gap-3 tw:min-w-0 tw:wide:grid",
-        groups ? "tw:grid tw:grid-cols-2 tw:wide:grid-cols-5" : "tw:grid tw:grid-cols-2 tw:wide:grid-cols-4",
+        topicFigures(!groups),
       )}
     >
       {[

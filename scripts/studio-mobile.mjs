@@ -116,12 +116,23 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       const width=Number(process.env.STUDIO_CAPTURE_WIDTH || 375);
       const {page,entry,errors}=await fixture(t,path,width);
       const main=page.locator(".workspace-shell__main");
+      let pendingColumns;
+      const columns=locator=>locator.evaluate(grid=>{
+        const children=Array.from(grid.children);
+        const top=children[0].getBoundingClientRect().top;
+        return children.filter(child=>Math.abs(child.getBoundingClientRect().top-top)<1).length;
+      });
       if (path.startsWith("listening")) {
         await page.goto(origin+entry+"?"+audience+"&pending");
         await main.locator(".ui-skeleton:visible,[aria-busy=true]:visible").first().waitFor();
         await page.evaluate(()=>document.fonts.ready);
         await page.waitForTimeout(500);
         await main.getByRole("status").filter({hasText:/Cargando/}).first().waitFor();
+        const skeleton=main.locator("[data-ui-skeleton]").first();
+        await skeleton.waitFor();
+        assert.equal(await skeleton.locator(".tw\\:sr-only").count(),1);
+        if(!path.endsWith("mentions")) pendingColumns=await columns(skeleton.locator(":scope > div").first());
+        else assert.equal(await skeleton.locator(".ui-mention-gallery > *").count(),9);
         assert.equal(await page.locator(".ui-frame-top .ui-skeleton,.ui-nav-dock .ui-skeleton").count(),0);
         await page.screenshot({path:join(output,name+"-loading.png")});
         assert.deepEqual(await page.evaluate(measure),[]);
@@ -133,6 +144,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       if(path.endsWith("topics")) await page.locator("[data-plot=momentum] canvas").first().waitFor();
       await page.waitForTimeout(550);
       await main.locator(".ui-skeleton:visible,[aria-busy=true]:visible").first().waitFor({state:"hidden"});
+      if(pendingColumns)assert.equal(pendingColumns,await columns(main.locator(multi?"[data-summary]":".ui-figures").first()));
       const issues=new Set();
       const bar = page.locator(".ui-frame-top");
       await bar.getByText("Tienda de prueba", {exact:true}).waitFor();
