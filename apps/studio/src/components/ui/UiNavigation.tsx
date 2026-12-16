@@ -27,7 +27,7 @@ export function UiTopbar({ home, person, navigation,email,language }: {
   email?:string|null;
   home: string;
   person: string;
-  navigation: AppNavigation;
+  navigation: AppNavigation & {questionsEnabled?:boolean};
 }) {
   const t = useTranslations("App.nav");
   const [open, setOpen] = useState(false);
@@ -39,6 +39,21 @@ export function UiTopbar({ home, person, navigation,email,language }: {
   const [query, setQuery] = useState("");
   const initials = person.trim().split(/\s+/u).slice(0, 2).map(part => part[0]?.toUpperCase()).join("") || "N";
   const { brand, global } = navigation;
+  const questions=navigation.questionsEnabled && brand?.items.find(entry=>entry.key==="knowledge");
+  function choose(value:string|null){
+    if(!value)return;
+    if(value==="ask" && questions && brand){
+      const request=new CustomEvent("noisia:ask",{cancelable:true,detail:{slug:brand.slug,query:query.trim().slice(0,500)}});
+      change(false);
+      // Only the current brand's mounted reader may consume the question.
+      if(window.dispatchEvent(request))router.push(questions.href+"#ask-noisia");
+      return;
+    }
+    if(groups.some(group=>group.items.some(entry=>entry.href===value))){
+      change(false);
+      router.push(value);
+    }
+  }
   const entries = [
     ...(brand?.items ?? []).map(item => ({href: item.href, label: t(`brand.${item.key}`)})),
     ...global.filter(() => !brand || navigation.audience === "team" || navigation.canSwitchBrand)
@@ -94,7 +109,7 @@ export function UiTopbar({ home, person, navigation,email,language }: {
     </Popover.Root>
     <Overlay kind="dialog" initialFocus={input} title={t("search")} open={open} onOpenChange={change}>
       <Combobox.Root inline open filter={null} inputValue={query} onInputValueChange={setQuery}
-        onValueChange={(href:string|null)=>{if(href&&groups.some(g=>g.items.some(e=>e.href===href))){change(false);router.push(href);}}}>
+        onValueChange={choose}>
         <UiStack>
           <Combobox.Input ref={input} className={control} aria-label={t("searchSection")} placeholder={t("searchSection")}/>
           <Combobox.List>
@@ -102,8 +117,9 @@ export function UiTopbar({ home, person, navigation,email,language }: {
               <Combobox.GroupLabel className="ui-secondary">{g.name}</Combobox.GroupLabel>
               {g.items.map(e=><Combobox.Item key={e.href} value={e.href} className={item}>{e.label}</Combobox.Item>)}
             </Combobox.Group>)}
+            {questions && <Combobox.Item value="ask" className={item}>{t("askNoisia")}</Combobox.Item>}
           </Combobox.List>
-          {!groups.length&&<UiEmpty>{t("noResults")}</UiEmpty>}
+          {!questions&&!groups.length&&<UiEmpty>{t("noResults")}</UiEmpty>}
         </UiStack>
       </Combobox.Root>
     </Overlay>

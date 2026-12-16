@@ -156,6 +156,15 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         const field=find.getByRole("combobox");
         await field.waitFor();
         await page.waitForFunction(()=>document.activeElement?.getAttribute("role")==="combobox");
+        await field.fill("Pregunta de ejemplo");
+        const ask=find.getByRole("option",{name:"Pregunta a Noisia",exact:true});
+        await ask.waitFor();
+        await page.screenshot({path:join(output,name+"-ask.png")});
+        if(width<768)await ask.tap();else await ask.click();
+        await find.waitFor({state:"hidden"});
+        assert.deepEqual(await page.evaluate(()=>window.asked),{slug:"demo",query:"Pregunta de ejemplo"});
+        assert.equal(page.url().includes("Pregunta"),false);
+        if(width<768)await search.tap();else await search.click();
         await field.fill("menc");
         await field.press("ArrowDown");
         await find.getByRole("option",{name:"Menciones",exact:true}).waitFor();

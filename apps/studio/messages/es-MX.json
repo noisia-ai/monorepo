@@ -5606,6 +5606,7 @@
     "nav": {
       "label": "Navegación principal",
       "collapse": "Contraer menú", "expand": "Ampliar menú", "more": "Más", "agent": "Agente",
+      "askNoisia": "Pregunta a Noisia",
       "switchBrand": "Cambiar de marca", "search": "Buscar", "pages":"Páginas", "searchSection":"Buscar páginas, tópicos y estudios", "noResults":"Sin resultados. Busca páginas, tópicos o estudios de la vista abierta.",
       "brandNavigation": "Secciones de {brand}",
       "open": "Abrir navegación",
