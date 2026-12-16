@@ -169,3 +169,4 @@ export * from "./brand-client-access";
 export * from "./brand-onboarding-conversations";
 
 export { readRegistryFacets, withStudioReport, registryPageKeys } from "./signal-registry-facets";
+export * from "./onboarding-agent";

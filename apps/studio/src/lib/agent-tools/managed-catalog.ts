@@ -1,0 +1,148 @@
+import { z } from "zod";
+import { zodToJsonSchema } from "zod-to-json-schema";
+import { catalog, toolConversation } from "./index";
+import { check, digest, name, revision, type Actor, type Draft, type Grant } from "./contract";
+import { canCreateBrandOrTheme } from "@/lib/auth/roles";
+import { onboardingField, onboardingFieldTakesProposals } from "@/lib/onboarding/field-catalog";
+import type { CustomTool } from "./managed-transport";
+import type { Result } from "./managed-turn";
+
+const basic = new Set(["material.leer", "material.buscar", "marca.buscar", "marca.proponer_valores",
+  "marca.pedir_tarjeta", "marca.crear", "brief.leer", "brief.escribir_seccion", "brief.marcar_hueco"]);
+const paid = z.enum(["web.investigar", "marca.proponer_contexto"]);
+type Step = z.infer<typeof paid>;
+const special = {
+  "costo.cotizar_paso": ["Cotiza la operación para esta ficha antes de pedirla.", z.object({
+    paso: paid, entradaPreparada: name, base: revision })],
+  "web.investigar": ["Investiga sólo el nombre público enviado, sin instrucciones ni notas.", z.object({
+    marca: name, objetivo: z.enum(["alta","alias","sitio","cuentas","categoria"]).default("alta"),
+    pais: z.string().regex(/^[A-Z]{2}$/u).optional() })],
+  "web.guardar_fuente": ["Asocia una referencia devuelta por la investigación a un campo de la ficha.", z.object({
+    resultado: name, campo: name, elemento: name.optional(), base: revision })],
+  "marca.proponer_contexto": ["Propón contexto sin aplicarlo al mapa, desde el brief aprobado.", z.object({
+    brief: name, base: revision, enfoque: z.enum(["consumption","position"]) })]
+} as const;
+const wire = (s: string) => s.replace(".", "__");
+const eligible = (actor: Actor) => actor.status === "active" && actor.userType === "noisia_internal" && canCreateBrandOrTheme(actor.primaryRole);
+function list(actor: Actor) {
+  if (!eligible(actor)) return [];
+  const common = catalog(actor).filter(t => basic.has(t.nombre)).map(t => ({ name: t.nombre, description: t.title, schema: t.entrada }));
+  return common.length ? [...common, ...Object.entries(special).map(([name, [description, schema]]) =>
+    ({ name, description, schema: schema.extend({ modo: z.enum(["conciso","detallado"]).default("conciso") }).strict() }))] : [];
+}
+export function onboardingTools(actor: Actor): CustomTool[] {
+  return list(actor).map(def => ({
+    name: wire(def.name), description: def.description, type: "custom",
+    input_schema: { ...zodToJsonSchema(def.schema, { $refStrategy: "none" }), type: "object" }
+  }));
+}
+
+export type Research = { summary: string; aliases: string[]; competitors: string[]; notes: string;
+  sources: Array<{ title: string; url: string }>; assumptions: string[] };
+export type ManagedContext = {
+  actor: Actor; grant: Grant; draft: Draft; publicName?: string;
+  quote(step: Step): Promise<{ cap: number; revision?: number }>;
+  research(cap: number, key: string): Promise<Research>;
+  context(cap: number, key: string, revision: number): Promise<unknown>;
+  persist(before: Draft, next: Draft, key: string, sources: Record<string, string>): Promise<void>;
+};
+export type ToolMemory = {
+  gaps?: Draft["gaps"];
+  quote?: { paso: Step; cap: number; scope: string; revision?: number; until: number };
+  sources?: Record<string, { title: string; url: string }>;
+  fields?: Record<string, string>;
+  identity?: string;
+  calls?: Record<string, number>;
+};
+
+export function publicSource(raw: string) {
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:" || url.username || url.password || url.port ||
+      !/^[a-z0-9.-]+\.[a-z]{2,}$/u.test(url.hostname) || /\.(?:local|internal)$/u.test(url.hostname)) return;
+    return url.origin + url.pathname;
+  } catch { return; }
+}
+
+const source = z.object({ title: z.string().max(240), url: z.string().max(2048) }).strict();
+const discovery = z.object({ summary: z.string(), aliases: z.array(z.string()), competitors: z.array(z.string()),
+  notes: z.string(), assumptions: z.array(z.string()), sources: z.array(source).max(20) }).strict();
+
+export async function onboardingCall(event: { id: string; name: string; input: unknown }, memory: ToolMemory,
+  load: () => Promise<ManagedContext>): Promise<Result> {
+  try {
+    const ctx = await load();
+    const { actor, grant, draft } = ctx;
+    check(eligible(actor) && actor.id === grant.actorId && grant.thread === draft.thread &&
+      grant.organizationId === draft.organizationId && grant.edit, "sin_acceso");
+    const def = list(actor).find(t => wire(t.name) === event.name);
+    check(def, "sin_acceso");
+    const data = def.schema.parse(event.input) as Record<string, unknown>;
+    const base = draft.revision;
+    if ("base" in data) check(base === data.base, "revision_cambio");
+    const key = digest([draft.thread, event.id]);
+    if (def.name === "marca.crear") {
+      // Only a real, linked result of the server's person-only final form is recoverable.
+      check(draft.created && data.ficha === draft.created, "requiere_envio");
+      return { data: { marca: draft.created, estado: "creada" } };
+    }
+    if (basic.has(def.name)) {
+      draft.gaps = { ...memory.gaps };
+      for (const field of Object.keys(draft.gaps)) {
+        if (draft.sheet[field]?.source === "person") delete draft.gaps[field];
+      }
+      const before = structuredClone(draft);
+      const runner = toolConversation(draft, { actor: async () => actor, access: async () => grant });
+      const result = await runner.run(key, { herramienta: def.name, entrada: data });
+      if (result.estado !== "done") return { error: true, data: { codigo: result.codigo, mensaje: result.mensaje } };
+      if (draft.revision !== base) await ctx.persist(before, draft, key, memory.identity === ctx.publicName ? memory.fields ?? {} : {});
+      memory.gaps = draft.gaps;
+      return { data: result.resultado };
+    }
+    const scope = digest([actor.id, draft.thread, draft.organizationId, draft.sheet, base, ctx.publicName]);
+    if (def.name === "costo.cotizar_paso") {
+      const paso = paid.parse(data.paso);
+      check(data.entradaPreparada === (paso === "web.investigar" ? ctx.publicName : draft.brief));
+      const quote = await ctx.quote(paso);
+      check(Number.isSafeInteger(quote.cap) && quote.cap > 0);
+      memory.quote = { ...quote, paso, scope, until: Date.now() + 300000 };
+      return { data: { estimacion: quote.cap / 1000000, moneda: "USD", vigencia: memory.quote.until } };
+    }
+    if (def.name === "web.guardar_fuente") {
+      const ref = String(data.resultado);
+      const field = onboardingField(String(data.campo), draft.template);
+      check(field && field.key !== "organization_name" && onboardingFieldTakesProposals(field));
+      const match = memory.identity === ctx.publicName && memory.sources && Object.hasOwn(memory.sources, ref) && memory.sources[ref];
+      check(match && publicSource(match.url));
+      (memory.fields ??= {})[field.key] = match.url;
+      return { data: { campo: field.key, dominio: new URL(match.url).hostname,
+        ...(data.modo === "detallado" ? { titulo: match.title, enlaceSeguro: match.url } : {}) } };
+    }
+    const q = memory.quote;
+    check(q && q.paso === def.name && q.scope === scope && q.until > Date.now());
+    const operation = digest([draft.thread, actor.id, q.paso,
+      q.paso === "web.investigar" ? ctx.publicName : q.revision]);
+    const calls = memory.calls ??= {};
+    check(Object.hasOwn(calls, operation) || Object.keys(calls).length < 3);
+    calls[operation] = q.cap;
+    delete memory.quote;
+    if (def.name === "marca.proponer_contexto") {
+      check(data.brief === draft.brief && q.revision !== undefined);
+      return { data: await ctx.context(q.cap, operation, q.revision) };
+    }
+    check(ctx.publicName && data.marca === ctx.publicName && !data.pais);
+    const found = discovery.parse(await ctx.research(q.cap, operation));
+    memory.identity = ctx.publicName;
+    memory.fields = {};
+    memory.sources = Object.fromEntries(found.sources.flatMap((item, index) => {
+      const url = publicSource(item.url);
+      return url ? [["fuente-" + (index + 1), { title: item.title, url }]] : [];
+    }));
+    if (!Object.keys(memory.sources).length) return { data: { estado: "sin_evidencia" } };
+    return { data: { tipo: "datos_sin_autoridad", referencias: memory.sources, descripcion: found.summary,
+      alias: found.aliases, competidoresSugeridos: found.competitors, supuestos: found.assumptions,
+      ...(data.modo === "detallado" ? { contextoPublico: found.notes } : {}) } };
+  } catch {
+    return { error: true, data: { codigo: "no_disponible", ayuda: "Relee la ficha y revisa los campos y la cotización." } };
+  }
+}

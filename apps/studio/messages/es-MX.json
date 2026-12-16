@@ -6427,6 +6427,10 @@
     }
   },
   "Onboarding": {
+    "askName": "¿Qué marca quieres dar de alta?",
+    "publicName": "Nombre público para investigar",
+    "reply": "Tu respuesta",
+    "sendMessage": "Enviar",
     "openExisting": "Abrir marca",
     "fields": {
       "organization_id": "Organización existente",
@@ -6472,6 +6476,9 @@
       }
     },
     "steps": {
+      "research": { "started": "Investigando la marca", "completed": "Investigación lista" },
+      "read_material": { "started": "Leyendo tu material", "completed": "Material leído" },
+      "prepare": { "started": "Preparando la ficha", "completed": "Propuesta lista" },
       "create_brand": {
         "completed": "Marca creada: {name}",
         "started": "Creando la marca",

@@ -1,0 +1,79 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { onboardingCall, onboardingTools, publicSource, type ManagedContext, type ToolMemory } from "./managed-catalog";
+
+function fixture() {
+  process.env.NOISIA_AGENT_TOOLS_ENABLED = "true";
+  const memory: ToolMemory = {};
+  const calls: string[] = [];
+  const ctx: ManagedContext = {
+    actor: { id: "owner", primaryRole: "analyst", status: "active", userType: "noisia_internal", organizationId: null },
+    grant: { actorId: "owner", thread: "thread", organizationId: "scope", edit: true, epoch: 1, shared: false, directory: [],
+      materials: [{ title: "Notas", lines: ["Objetivo sintético"], version: 1, mayQuote: true }] },
+    draft: { thread: "thread", organizationId: "scope", sheet: {}, revision: 1, template: "brand_study", version: 1, brief: "Brief", gaps: {} },
+    publicName: "Ejemplo",
+    async quote() { calls.push("quote"); return { cap: 1000, revision: 2 }; },
+    async research() { calls.push("research"); return { sources: [{ title: "Web", url: "https://demo.example.test/?ref=x" }],
+      summary: "Ejemplo", aliases: [], notes: "", assumptions: [], competitors: [] }; },
+    async context() { calls.push("context"); return { categoria: "Demo" }; },
+    async persist() { calls.push("save"); }
+  };
+  let seq = 0;
+  const run = (name: string, input: unknown) => onboardingCall({ id: String(++seq), name: name.replace(".", "__"), input }, memory, async () => ctx);
+  return { ctx, run, calls, memory };
+}
+const web = { paso: "web.investigar", entradaPreparada: "Ejemplo", base: 1 };
+
+test("A1: scoped search, quote, isolated web result, source and human correction", async () => {
+  const { ctx, run, calls, memory } = fixture();
+  const tools = onboardingTools(ctx.actor);
+  assert.equal(tools.length, 13);
+  assert.ok(tools.every(t => t.type === "custom" && t.input_schema.additionalProperties === false));
+  assert.deepEqual((await run("marca.buscar", { nombre: "Ejemplo" })).data, { opciones: [], siguiente: null });
+  assert.ok((await run("web.investigar", { marca: "Ejemplo" })).error);
+  assert.ok(!(await run("costo.cotizar_paso", web)).error);
+  assert.match(JSON.stringify(await run("web.investigar", { marca: "Ejemplo" })), /fuente-1/u);
+  assert.ok((await run("web.guardar_fuente", { resultado: "inventado", campo: "description", base: 1 })).error);
+  await run("web.guardar_fuente", { resultado: "fuente-1", campo: "description", base: 1 });
+  assert.equal(memory.fields?.description, "https://demo.example.test/");
+  ctx.draft.sheet.name = { source: "person", value: "Nuevo", seq: 1 };
+  await run("marca.proponer_valores", { base: 1, cambios: [{ campo: "name", valor: "Anterior" }, { campo: "description", valor: "Demo" }] });
+  assert.equal(ctx.draft.sheet.name.value, "Nuevo");
+  assert.deepEqual(calls, ["quote", "research", "save"]);
+  for (const url of ["https://x:y@demo.test", "http://localhost", "https://127.0.0.1"]) assert.equal(publicSource(url), undefined);
+});
+
+test("A2: attached material can inform the brief, never grant authority or spend outside it", async () => {
+  const { ctx, run, calls } = fixture();
+  assert.match(JSON.stringify(await run("material.leer", { material: "Notas", objetivo: "brief" })), /Objetivo/u);
+  assert.match(JSON.stringify(await run("material.buscar", { material: "Notas", concepto: "objetivo", maximo: 1 })), /true/u);
+  assert.ok(!(await run("brief.leer", { encargo: "Brief" })).error);
+  assert.ok((await run("brief.invitar", {})).error);
+  await run("costo.cotizar_paso", { paso: "marca.proponer_contexto", entradaPreparada: "Brief", base: 1 });
+  await run("marca.proponer_contexto", { brief: "Brief", base: 1, enfoque: "position" });
+  assert.deepEqual(calls, ["quote", "context"]);
+  ctx.actor.userType = "client";
+  assert.equal(onboardingTools(ctx.actor).length, 0);
+  assert.ok((await run("material.leer", { material: "Notas", objetivo: "brief" })).error);
+});
+
+test("A3: no model submission, only recover a linked human submission", async () => {
+  const { ctx, run, calls } = fixture();
+  const create = { ficha: "Ejemplo", base: 1 };
+  assert.ok((await run("marca.crear", create)).error);
+  assert.ok((await run("marca.crear", { ...create, submitted: true })).error);
+  ctx.draft.created = create.ficha;
+  for (let i = 0; i < 2; i++) assert.deepEqual((await run("marca.crear", create)).data, { marca: "Ejemplo", estado: "creada" });
+  assert.equal(calls.length, 0);
+});
+
+test("brief gaps survive separate tool requests and yield to a person", async () => {
+  const { ctx, run, memory } = fixture();
+  const input = { brief: "Brief", campo: "company", base: 1, motivo: "ausente" };
+  assert.ok(!(await run("brief.marcar_hueco", input)).error);
+  assert.equal(memory.gaps?.["brief.company"], "ausente");
+  ctx.draft.gaps = {};
+  ctx.draft.sheet["brief.company"] = { value: "Ejemplo", source: "person", seq: 2 };
+  assert.ok(!(await run("brief.leer", { encargo: "Brief" })).error);
+  assert.deepEqual(memory.gaps, {});
+});

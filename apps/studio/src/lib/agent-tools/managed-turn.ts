@@ -1,0 +1,157 @@
+import { z } from "zod";
+import type { onboardingJournal } from "@noisia/db";
+import { digest } from "./contract";
+
+type ToolEvent = { kind: "tool"; id: string; name: string; input: unknown };
+export type RemoteEvent = ToolEvent | { kind: "message"; id: string; text: string } |
+  { kind: "person"; id: string } | { kind: "ack"; id: string; ref: string } |
+  { kind: "idle"; id: string; reason: string; pending: string[] };
+export type Result = { data: unknown; error?: boolean };
+export type ManagedTransport = {
+  create(): Promise<string>;
+  send(id: string, text: string): Promise<string>;
+  answer(id: string, event: string, result: Result): Promise<void>;
+  events(id: string): AsyncIterable<RemoteEvent>;
+  cost(id: string): Promise<string | null>;
+};
+export const closing = z.object({
+  estado: z.enum(["propuesta", "pista", "sin_evidencia", "siguiente"]),
+  mensaje: z.string().trim().min(1).max(600)
+}).strict();
+type Finish = z.infer<typeof closing> | { estado: "pausa" };
+type Turn = { hash: string; start?: string; repaired?: boolean; final?: Finish; calls: number };
+type Entry = { fingerprint: string; result?: Result; sending?: boolean; sent?: boolean };
+type ToolMemory = import("./managed-catalog").ToolMemory;
+type Journal = {
+  tools?: ToolMemory;
+  profile: string; limitCents: number; remote?: string; opening?: boolean;
+  attempts: Record<string, Turn>; active?: string; events: Record<string, Entry>;
+  paused?: boolean; receipts: Record<string, string | null>;
+};
+type Args = {
+  storage: ReturnType<typeof onboardingJournal>; api: ManagedTransport;
+  profile: string; limitCents: number; key: string; text: string;
+  // A retry may have a newer sheet or visible steps. Bind the turn to the
+  // immutable human message. A replay cannot start a new provider request.
+  personMessage?: string; resumeOnly?: boolean;
+  authorize(): Promise<void>;
+  execute(call: ToolEvent, memory: ToolMemory): Promise<Result>;
+};
+
+// Only journal CAS winners can cross a transport boundary. Unknown deliveries stay reserved.
+// Neither model text nor embedded tool calls are ever interpreted as a person's submission.
+export async function managedTurn(args: Args): Promise<Finish> {
+  const { storage, api } = args;
+  await args.authorize();
+  const { revision: initial, data } = await storage.read();
+  let revision = initial;
+  const journal: Journal = data as Journal ?? { profile: args.profile, limitCents: args.limitCents,
+    attempts: {}, events: {}, receipts: {} };
+  const save = async () => { revision = await storage.save(revision, journal, journal.remote ?? null); };
+  const key = digest(args.key);
+  if (journal.profile !== args.profile || journal.limitCents !== args.limitCents || args.limitCents < 1)
+    throw Error("profile_changed");
+  if (args.resumeOnly && (!journal.remote || !journal.attempts[key]?.start)) throw Error("turn_missing");
+  if (journal.paused) return { estado: "pausa" };
+  if (journal.active && journal.active !== key) throw Error("turn_in_progress");
+  if (!journal.remote) {
+    if (journal.opening) throw Error("delivery_unknown");
+    journal.opening = true;
+    await save();
+    journal.remote = await api.create();
+    try { await save(); }
+    catch (error) {
+      const latest = await storage.read().catch(() => null);
+      if ((latest?.data as Journal | undefined)?.remote !== journal.remote) await storage.orphan(journal.remote);
+      throw error;
+    }
+  }
+  const id = journal.remote;
+  const hash = digest(args.personMessage ?? args.text);
+  let turn = journal.attempts[key];
+  if (!turn) {
+    turn = journal.attempts[key] = { hash, calls: 0 };
+    journal.active = key;
+    await save();
+    turn.start = await api.send(id, args.text);
+    await save();
+  }
+  if (turn.hash !== hash || !turn.start) throw Error("delivery_unknown");
+  if (turn.final) return turn.final;
+  async function finish(answer: Finish) {
+    journal.receipts[key] = await api.cost(id).catch(() => null);
+    journal.attempts[key]!.final = answer;
+    delete journal.active;
+    await save();
+    return answer;
+  }
+
+  for (let connection = 0; connection < 3; connection++) {
+    let started = false, text = "";
+    const seen = new Set<string>();
+    const events = api.events(id)[Symbol.asyncIterator]();
+    try {
+      while (seen.size < 2500) {
+        const next = await events.next().catch(() => null);
+        if (!next || next.done) break;
+        const event = next.value;
+        if (seen.has(event.id)) continue;
+        seen.add(event.id);
+        if (event.kind === "person" && event.id === turn.start) started = true;
+        if (!started) continue;
+        await args.authorize();
+        if (event.kind === "message") text = event.text;
+        if (event.kind === "tool") {
+          const ref = digest(event.id), fingerprint = digest([event.name, event.input]);
+          let entry = journal.events[ref];
+          if (!entry) {
+            if (turn.repaired || ++turn.calls > 32) throw Error("tool_limit");
+            entry = journal.events[ref] = { fingerprint };
+            await save();
+            entry.result = await args.execute(event, journal.tools ??= {});
+            await save();
+          }
+          if (entry.fingerprint !== fingerprint || !entry.result) throw Error("delivery_unknown");
+          if (!entry.sending) {
+            entry.sending = true;
+            await save();
+            await args.authorize();
+            // If the acknowledgement was lost, recover the result from history. Never send twice.
+            try { await api.answer(id, event.id, entry.result); }
+            catch { break; }
+            entry.sent = true;
+            await save();
+          }
+        }
+        if (event.kind === "ack") {
+          const entry = journal.events[digest(event.ref)];
+          if (entry?.sending && !entry.sent) { entry.sent = true; await save(); }
+        }
+        if (event.kind !== "idle") continue;
+        if (event.reason === "requires_action") {
+          if (event.pending.some(ref => !journal.events[digest(ref)]?.sending)) throw Error("unknown_tool");
+          continue;
+        }
+        if (event.reason === "budget_reached") {
+          journal.paused = true;
+          return await finish({ estado: "pausa" });
+        }
+        if (event.reason !== "end_turn") throw Error("agent_unavailable");
+        const parsed = closing.safeParse(parseMessage(text));
+        if (parsed.success) return await finish(parsed.data);
+        if (turn.repaired) throw Error("invalid_response");
+        turn.repaired = true;
+        delete turn.start;
+        await save();
+        turn.start = await api.send(id, "Repair the final JSON only. No tool calls. Use the exact closing schema.");
+        await save();
+        break;
+      }
+    } finally { await events.return?.(); }
+  }
+  throw Error("agent_disconnected");
+}
+
+function parseMessage(text: string) {
+  try { return JSON.parse(text); } catch { return null; }
+}
