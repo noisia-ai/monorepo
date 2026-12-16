@@ -3,7 +3,7 @@ import { z } from "zod";
 const text = (max: number) => z.string().trim().min(1).max(max);
 /** What the Studio form sends to create a study. The database layer validates the subject and the methodology again. */
 export const studyCreateInputSchemaV1 = z.object({
-  name: text(200),
+  name: text(200), guided:z.boolean().optional(),
   subject: z.object({
     kind: z.enum(["category", "own_brand", "alternative"]), name: text(240), category: text(240), own_brand: text(240),
     competitors: z.array(text(80)).max(20), alternatives: z.array(text(80)).max(20), conventional_category: text(240).optional(),
@@ -34,7 +34,9 @@ export const studyCancelInputSchemaV1 = z.object({ action: z.literal("cancel"), 
 /** What a person may ask of a study that exists: to go on with it, or to stop it. */
 /** Setting a failed or stopped study aside, so it leaves the list. Nothing is deleted. */
 export const studyDiscardInputSchemaV1 = z.object({ action: z.literal("discard"), idempotency_key: z.string().min(8).max(200) }).strict();
-export const studyActionInputSchemaV1 = z.discriminatedUnion("action", [studyContinueInputSchemaV1, studyCancelInputSchemaV1, studyDiscardInputSchemaV1]);
+export const studyActionInputSchemaV1 = z.discriminatedUnion("action", [studyContinueInputSchemaV1, studyCancelInputSchemaV1, studyDiscardInputSchemaV1,
+  z.object({action:z.enum(["save_plan","measure_plan"]),revision:z.number().int().positive(),
+    motives:z.array(z.unknown()).min(1).max(32),idempotency_key:text(200)}).strict()]);
 /**
  * The revision of a brief a new study is offered to start from: the approved one, or the latest when nobody approved
  * it yet, because the approval does not hold a study back. Nothing for an archived brief or one with no revision.

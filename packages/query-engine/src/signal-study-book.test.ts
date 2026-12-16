@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseBook, proposeStudyBook, studyPackets, bookSimilarity } from "./signal-study-book";
+import { reviseStudyBook, parseBook, proposeStudyBook, studyPackets, bookSimilarity } from "./signal-study-book";
 import { SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } from "./signal-study-v1";
 
 const rows=Array.from({length:40},(_,i)=>({id:"e"+i,text:"synthetic "+i,direction:i===39?"mixed":"trigger",
@@ -47,4 +47,14 @@ test("dominance counts distinct cited ids and overlap stays advisory",()=>{
   assert.throws(()=>parseBook({motives:[{...motive,evidence:["e1","e2"]}]},ids,.5),/dominance/);
   const parsed=parseBook({motives:[motive,{...motive,key:"other"}]},ids,.5);
   assert.equal(bookSimilarity(parsed)[0]?.jaccard,1);
+});
+
+test("an editor cannot overwrite a newer plan or invent evidence",()=>{
+  const original={motives:[motive],revision:1,similarity:[]};
+  const next=reviseStudyBook(original,1,[{...motive,name:"Shorter trip",layer:"social"}]);
+  assert.equal(next.revision,2);
+  assert.equal(next.motives[0]?.layer,"social");
+  assert.equal(original.motives[0]?.name,"Time");
+  assert.throws(()=>reviseStudyBook(next,1,[motive]),/conflict/);
+  assert.throws(()=>reviseStudyBook(next,2,[{...motive,evidence:["x"]}]),/evidence/);
 });

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
+  reviseStudyBook, type StudyBook,
   compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, SIGNAL_STUDY_PARENT_CHARS_V1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, type SignalStudyBrandQuestionV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
@@ -255,7 +256,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
 export async function claimSignalStudyV1(database: Database, study_id?: string): Promise<SignalStudyV1 | null> {
   return (await database.query<SignalStudyV1>(`UPDATE signal_studies SET status='running',lease_token=gen_random_uuid(),lease_until=now()+${LEASE},
     started_at=COALESCE(started_at,now()),updated_at=now()
-    WHERE id=(SELECT id FROM signal_studies WHERE status IN('queued','running') AND step <> 'plan_ready' AND ($1::uuid IS NULL OR id=$1)
+    WHERE id=(SELECT id FROM signal_studies WHERE status IN('queued','running') AND step NOT IN ('plan_ready','plan_approved') AND ($1::uuid IS NULL OR id=$1)
       AND (lease_until IS NULL OR lease_until<now()) ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING ${STUDY}`, [study_id ?? null])).rows[0] ?? null;
 }
 export async function renewSignalStudyV1(database: Database, study: Pick<SignalStudyV1, "id" | "lease_token">) {
@@ -1357,13 +1358,16 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
     await client.query("SET TRANSACTION READ ONLY");
     const caps = await shared.authorize(client, access, "view");
     const studies = (await client.query<Pick<SignalStudyV1, "id" | "name" | "status" | "step" | "subject" | "cut" | "spent_micro_usd" | "cap_micro_usd" | "created_at"
-      | "completed_at" | "error_code" | "output"> & { methodology_key: string; methodology_version: string; quote: SignalStudyQuoteV1 | null; discarded: boolean }>(
+      | "completed_at" | "error_code" | "output"> & { methodology_key: string; methodology_version: string; book:StudyBook|null; quote: SignalStudyQuoteV1 | null; discarded: boolean }>(
       `SELECT id,name,status,step,subject,cut,spent_micro_usd::float8 spent_micro_usd,cap_micro_usd::float8 cap_micro_usd,created_at::text,completed_at::text,error_code,
+        CASE WHEN $3 AND step='plan_ready' AND status='running' THEN jsonb_build_object(
+          'revision',state#>'{agent_plan,revision}','motives',state#>'{agent_plan,motives}',
+          'similarity',state#>'{agent_plan,similarity}') END book,
         state->'quote' quote,receipt ? 'discarded' discarded,
         CASE WHEN $2::uuid IS NULL THEN NULL ELSE output END output,methodology->>'key' methodology_key,methodology->>'version' methodology_version
        FROM signal_studies WHERE workspace_id=$1 AND ($2::uuid IS NULL OR id=$2)
          -- A study set aside leaves the list; asked for by its id it is still read.
-         AND ($2::uuid IS NOT NULL OR NOT receipt ? 'discarded') ORDER BY created_at DESC LIMIT 50`, [access.workspace_id, access.study_id ?? null])).rows;
+         AND ($2::uuid IS NOT NULL OR NOT receipt ? 'discarded') ORDER BY created_at DESC LIMIT 50`, [access.workspace_id, access.study_id ?? null, caps.can_edit_topics && caps.can_request_processing])).rows;
     const promotions = access.study_id ? (await client.query<{ motive_key: string; defined_topic_key: string }>(
       "SELECT motive_key,defined_topic_key FROM signal_study_promotions WHERE study_id=$1 AND workspace_id=$2", [access.study_id, access.workspace_id])).rows : [];
     // What the brand's last finished study cost and how many mentions it counted, as they were kept: nothing is worked
@@ -1375,9 +1379,37 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
       can_run: caps.can_edit_topics && caps.can_request_processing,
       // What can be asked of each study now, said here so no screen works the rule out again: why it can go on (its
       // ceiling, or something outside it that stopped it), and whether it is still waiting or at work and can be stopped.
-      studies: studies.map(study => ({ ...study, can_continue: signalStudyContinuableV1(study.status, study.error_code),
+      studies: studies.map(study => ({ ...study, ...(study.book ? { estimate_basis:{
+        mentions:study.quote?.cut_mentions??0,price:SIGNAL_LISTENING_DEFAULT_PRICE_V1
+      }}:{}), can_continue: signalStudyContinuableV1(study.status, study.error_code),
         can_cancel: study.status === "queued" || study.status === "running",
         // A study that failed or was stopped can be set aside, once.
         can_discard: (study.status === "failed" || study.status === "canceled") && !study.discarded })), promotions };
+  });
+}
+
+/** Serialize competing editors, including a measurement request against a stale version. */
+export async function updateStudyBook(args:{database:Database;workspace_id:string;actor_user_id:string;study_id:string;
+  revision:number;motives:unknown;action:"save_plan"|"measure_plan";idempotency_key:string}) {
+  if(!uuid.test(args.study_id))fail("study_request_invalid",422);
+  return shared.transaction(args.database,async client=>{
+    await shared.lock(client,args.workspace_id);
+    await shared.authorize(client,args,"process");
+    const row=(await client.query<SignalStudyV1>(`SELECT ${STUDY} FROM signal_studies
+      WHERE workspace_id=$1 AND id=$2 FOR UPDATE`,[args.workspace_id,args.study_id])).rows[0];
+    if(!row?.methodology.author)fail("study_unavailable",404);
+    const current=row.state.agent_plan as StudyBook & {request?:string;actor?:string};
+    if(current?.request===args.idempotency_key && current.actor===args.actor_user_id)return {revision:current.revision};
+    if(!current || row.step!=="plan_ready" || row.status!=="running" || current.revision!==args.revision)
+      fail("study_plan_conflict",409);
+    let plan:StudyBook;
+    try {plan=reviseStudyBook(current,args.revision,args.motives);}
+    catch {return fail("study_plan_invalid",422);}
+    const next={...plan,actor:args.actor_user_id,request:args.idempotency_key,action:args.action};
+    await client.query(`UPDATE signal_studies SET state=state||jsonb_build_object(
+       'agent_plan',$3::jsonb,'book_history',COALESCE(state->'book_history','[]'::jsonb)||jsonb_build_array(state->'agent_plan')),
+       step=$4,updated_at=now(),lease_token=NULL,lease_until=NULL WHERE workspace_id=$1 AND id=$2`,
+      [args.workspace_id,args.study_id,json(next),args.action==="measure_plan"?"plan_approved":"plan_ready"]);
+    return {revision:plan.revision};
   });
 }

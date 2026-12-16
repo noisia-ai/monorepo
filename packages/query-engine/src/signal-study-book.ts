@@ -103,3 +103,13 @@ export async function proposeStudyBook(template:SignalStudyTemplateV1,brief:unkn
   const motives=await read("consolidate",{readings,allowed_ids:[...all]},all);
   return {motives,similarity:bookSimilarity(motives)};
 }
+
+export type StudyBook = { revision:number; motives:BookEntry[]; similarity:ReturnType<typeof bookSimilarity> };
+export function reviseStudyBook(previous:StudyBook, revision:number, changes:unknown):StudyBook {
+  if(previous.revision!==revision)throw new Error("study_plan_conflict");
+  const parsed=z.array(bookEntry).min(1).max(32).safeParse(changes);
+  if(!parsed.success || new Set(parsed.data.map(x=>x.key)).size!==parsed.data.length)throw new Error("study_plan_invalid");
+  const known=new Set(previous.motives.flatMap(x=>x.evidence));
+  if(parsed.data.some(x=>x.evidence.some(id=>!known.has(id))))throw new Error("study_plan_evidence");
+  return {revision:revision+1,motives:parsed.data,similarity:bookSimilarity(parsed.data)};
+}

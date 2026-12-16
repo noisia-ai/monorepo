@@ -18,3 +18,8 @@ Conservar el estado y el historial en la fila del estudio bajo su alcance y su b
 
 ## Resultado y retrospectiva
 En curso. La prueba de referencia queda separada de cualquier corrida pagada.
+
+### Bloque 2
+El equipo puede elegir la receta guiada en Estudios. Se congela la decisión y las preguntas de la revisión elegida, sin las notas de venta. Guardar y medir toman el bloqueo del espacio y comprueban el permiso de proceso y la versión. La interfaz presenta la estimación de clasificación antes de reutilizar respuestas. Se mantienen versiones anteriores en el estado del estudio. La proyección pública sólo toma campos permitidos de resultados terminados. Integrar junto con la ejecución del bloque 3 antes de usar la receta.
+
+Se comprobó el componente de Estudios con datos sintéticos en Chromium y WebKit, 390 y 1440. La primera captura mostró campos demasiado anchos y un aviso a 15 px. Se acotó el formulario y se usaron avisos del sistema.

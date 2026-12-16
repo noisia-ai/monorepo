@@ -1,3 +1,4 @@
+import { SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@noisia/query-engine";
 import { brandBriefRevisionForStudyV1, linkStudyToBrandEngagementV1, loadBrandEngagementV1, readSignalStudiesV1, requestSignalStudyV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { finishedStudiesForClient, studyCreateInputSchemaV1 } from "@/lib/data-os/signal-study-api";
@@ -28,7 +29,7 @@ export async function GET(_request: Request, context: Context) {
     const result = await readSignalStudiesV1(resolved.access);
     if (!resolved.team) return topicResponse(finishedStudiesForClient(result.studies));
     // `latest` tells the page to keep reading while a study is still working.
-    return topicResponse({ ...result, latest: result.studies.find(study => study.status === "queued" || study.status === "running") ?? null });
+    return topicResponse({ ...result, latest: result.studies.find(study => study.status === "queued" || (study.status === "running" && study.step!=="plan_ready")) ?? null });
   }
   catch (error) { return topicError(error, "studies_unavailable"); }
 }
@@ -44,7 +45,9 @@ export async function POST(request: Request, context: Context) {
     // the brief must be of this brand, the revision must exist, and only the team ties the two.
     const brief = engagement ? await briefOfStudy(resolved, engagement) : null;
     if (brief && "response" in brief) return brief.response;
-    const created = await requestSignalStudyV1({ ...resolved.access, ...input });
+    const {guided,...options}=input;
+    const created = await requestSignalStudyV1({ ...resolved.access, ...options,
+      ...(guided ? {template:{...recipe,author:{...recipe.author,...(brief?.context?{brief:brief.context}:{})}}}:{} ) });
     const linked = brief ? await linkStudyToBrandEngagementV1({ ...brief.scope, study_id: created.study_id, brief_revision: brief.revision })
       .then(() => true, () => false) : null;
     // The study exists but is not tied to its brief. Answering as a server failure keeps the form's
@@ -65,5 +68,9 @@ async function briefOfStudy(
   // now, and an archived brief starts nothing.
   const allowed = brandBriefRevisionForStudyV1(loaded.engagement, engagement.revision);
   if (allowed !== "ok") return { response: topicResponse({ error: allowed }, 409) } as const;
-  return { scope, revision: engagement.revision } as const;
+  const answers=loaded.revisions.find(row=>row.revision===engagement.revision)?.answers;
+  const objective=String(answers?.decision??"").trim().slice(0,600);
+  const questions=[answers?.business_question,answers?.research_question,answers?.recurring_questions]
+    .flatMap(value=>typeof value==="string" && value.trim()?[value.trim().slice(0,400)]:[]);
+  return { scope, revision: engagement.revision,context:questions.length?{objective:objective||questions[0],questions}:null } as const;
 }
