@@ -4,7 +4,7 @@ import { readWorkspaceAnalysis } from "./mfp-population-read";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { provisionMassLabelingProductEditorialPolicyV2, getMassLabelingStudyPolicyV1, loadSignalDiscoveryPolicyV1, discoveryStrictCapV1, replaySignalWorkspaceDiscoveryRequestV1, beginSignalWorkspaceEngineV1, loadSignalWorkspaceCapabilitiesStoreV1, signalWorkspaceFeatureEnabledV1,
-  loadSignalWorkspaceCorpusPreparationStoreV1, loadSignalWorkspaceEnginePreflightV1,
+  loadSignalWorkspaceCorpusPreparationStoreV1, loadSignalWorkspaceEnginePreflightV1, loadSignalWorkspaceOverviewReadinessV1,
   loadSignalWorkspaceEngineStatusV1, retrySignalWorkspaceEngineV1, isSignalWorkspaceEngineRetryableErrorV1, SignalWorkspaceEngineError,
   retrySignalWorkspaceEngineProgressV1, retrySignalWorkspaceNumericUpdateV1, retrySignalWorkspaceIncrementalDeliveryV1, loadSignalWorkspaceAnalysisUpdateV1, loadSignalWorkspaceNumericReadinessV1,
   loadSignalWorkspaceInterpretationAdmissionV1, authorizeSignalWorkspaceInterpretationAdmissionV1, revokeSignalWorkspaceInterpretationAdmissionV1,
@@ -191,7 +191,7 @@ export async function loadOverviewAnalysis(args: Access & { received: boolean })
     : undefined);
   const [preparation, check] = await Promise.all([
     loadSignalWorkspaceCorpusPreparationStoreV1({ queryable: database, workspace_id: args.workspaceId }),
-    loadWorkspaceAnalysisPreflightForReadV1(() => loadSignalWorkspaceEnginePreflightV1(access))
+    loadWorkspaceAnalysisPreflightForReadV1(() => loadSignalWorkspaceOverviewReadinessV1(access))
   ]);
   return { active_run: workspaceAnalysisActiveRunV1(run), latest_run: run, preflight: {
     state: check.state ?? workspaceAnalysisPreflightStateV1({ received: args.received, prepared: preparation.is_current,

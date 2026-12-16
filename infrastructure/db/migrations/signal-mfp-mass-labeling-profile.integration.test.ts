@@ -6,7 +6,7 @@ import { SIGNAL_WORKSPACE_MASS_LABELING_PROFILE_V3, SIGNAL_WORKSPACE_EMBEDDING_P
 import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
 import { insertSignalTaxonomyDraftCoreV1 } from "../signal-taxonomy-profile";
 import { loadSignalWorkspaceMassLabelingSeedsV1, loadSignalWorkspaceMassLabelingGuidesV1 } from "../signal-workspace-mass-labeling-profile";
-import { loadSignalWorkspaceEnginePreflightV1, beginSignalWorkspaceMassLabelingEngineV1, claimSignalWorkspaceEngineV1, readSignalWorkspaceEngineGuidesV1 } from "../signal-workspace-engine";
+import { loadSignalWorkspaceOverviewReadinessV1, loadSignalWorkspaceEnginePreflightV1, beginSignalWorkspaceMassLabelingEngineV1, claimSignalWorkspaceEngineV1, readSignalWorkspaceEngineGuidesV1 } from "../signal-workspace-engine";
 import { assertMassLabelingProfileLocaleV1 } from "./signal-mass-labeling-profile.assertions";
 import { signalWorkspaceFeatureEnabledV1 } from "../signal-workspace-features";
 
@@ -74,8 +74,10 @@ test("mass-labeling profile selection is workspace-scoped and seeds exclude stud
     assert.deepEqual(derived.guides[0]!.vector,vector);
     assert.equal((await client.query("SELECT count(*)::int n FROM signal_semantic_context_generations WHERE workspace_id=$1",[workspace_id])).rows[0].n,0);
     const savepoints: string[] = [];
+    let centroidReads = 0;
     const scoped = Object.create(client) as PoolClient;
     scoped.query = (async (sql: string, values?: unknown[]) => {
+      if (sql.includes("signal_workspace_chunk_embeddings")) centroidReads++;
       if (sql.startsWith("BEGIN")) { const key = `pilot_${savepoints.length}`; savepoints.push(key); return client.query(`SAVEPOINT ${key}`); }
       if (sql === "COMMIT") return client.query(`RELEASE SAVEPOINT ${savepoints.pop()!}`);
       if (sql === "ROLLBACK") return client.query(`ROLLBACK TO SAVEPOINT ${savepoints.pop()!}`);
@@ -83,7 +85,13 @@ test("mass-labeling profile selection is workspace-scoped and seeds exclude stud
     }) as PoolClient["query"];
     scoped.release = () => {};
     const txDatabase = Object.assign(Object.create(database) as Pool, { query: scoped.query, connect: async () => scoped });
-    const preflight = await loadSignalWorkspaceEnginePreflightV1({ database: txDatabase, workspace_id, actor_user_id });
+    const access = { database: txDatabase, workspace_id, actor_user_id };
+    const receipt = await loadSignalWorkspaceOverviewReadinessV1(access);
+    assert.equal(centroidReads, 0);
+    await assert.rejects(loadSignalWorkspaceOverviewReadinessV1({ ...access, actor_user_id: randomUUID() }));
+    const preflight = await loadSignalWorkspaceEnginePreflightV1(access);
+    assert.ok(centroidReads > 0);
+    assert.deepEqual(receipt, { embedding_run_id: preflight.embedding_run_id, missing_guides: preflight.missing_guides });
     assert.equal(preflight.engine_configuration?.profile_version, SIGNAL_WORKSPACE_MASS_LABELING_PROFILE_V3);
     assert.equal(preflight.engine_configuration?.hdbscan_min_cluster_size, 40);
     assert.equal(preflight.engine_configuration?.maximum_topics, 200);
