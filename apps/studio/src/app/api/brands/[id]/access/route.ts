@@ -4,7 +4,9 @@ import { pool } from "@/lib/db";
 import { renderInvitationEmail, sendEmail } from "@/lib/email";
 import { engagementActor, engagementValue, jsonBody } from "@/lib/engagements/engagement-api";
 import { displayRole } from "@/lib/auth/roles";
-import { absoluteAppUrl } from "@/lib/url/origin";
+import { brandEntryPath } from "@/lib/access/brand-entry";
+import { canonicalAppUrl } from "@/lib/auth/redirects";
+import { loadAppBrandSlugById } from "@/lib/data/app-brand";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -24,11 +26,17 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if ("response" in result) return result.response;
 
   let email_sent = false;
+  const email_configured = Boolean(process.env.RESEND_API_KEY?.trim());
   if (result.value.outcome === "invited") {
-    const appName = process.env.NEXT_PUBLIC_APP_NAME ?? "Noisia";
-    const loginUrl = absoluteAppUrl(request, `/api/auth/login?post_login_redirect_url=${encodeURIComponent("/auth/continue")}`);
-    const { html, text } = renderInvitationEmail({ appName, loginUrl, roleLabel: displayRole(result.value.role) });
-    email_sent = (await sendEmail({ to: result.value.email, subject: `Te invitaron a ${appName}`, html, text })).ok;
+    // Keep the saved invitation usable even if delivery is unavailable. Never
+    // build an emailed authentication link from request or forwarded headers.
+    const slug = email_configured && await loadAppBrandSlugById(access.actor.brand_id).catch(() => null);
+    const loginUrl = slug && canonicalAppUrl(brandEntryPath(slug, result.value.email, "invited"));
+    if (loginUrl && loginUrl.startsWith("https://")) {
+      const appName = process.env.NEXT_PUBLIC_APP_NAME ?? "Noisia";
+      const { html, text } = renderInvitationEmail({ appName, loginUrl, roleLabel: displayRole(result.value.role) });
+      email_sent = (await sendEmail({ to: result.value.email, subject: `Te invitaron a ${appName}`, html, text })).ok;
+    }
   }
-  return Response.json({ data: { ...result.value, email_sent } }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
+  return Response.json({ data: { ...result.value, email_sent, email_configured } }, { status: 201, headers: { "Cache-Control": "private, no-store" } });
 }

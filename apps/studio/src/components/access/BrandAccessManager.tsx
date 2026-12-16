@@ -1,5 +1,6 @@
 "use client";
 
+import { brandEntryPath } from "@/lib/access/brand-entry";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 import { useState } from "react";
@@ -28,10 +29,7 @@ const KNOWN_ERRORS = [
   "access_email_invalid", "access_role_invalid", "access_manage_forbidden", "access_forbidden", "access_internal_user", "access_user_suspended",
   "access_other_organization", "access_invitation_conflict", "access_not_found"
 ];
-/** Where an invited person signs in. Built in the browser, from the address the team member is on. */
-const loginLink = () => `${window.location.origin}/api/auth/login?post_login_redirect_url=${encodeURIComponent("/auth/continue")}`;
-
-type Invited = BrandClientInviteResultV1 & { email_sent: boolean };
+type Invited = BrandClientInviteResultV1 & { email_sent: boolean; email_configured: boolean };
 
 /**
  * The client people of a brand, the invitations waiting, and the log. The
@@ -41,10 +39,12 @@ type Invited = BrandClientInviteResultV1 & { email_sent: boolean };
 export function BrandAccessManager({
   access,
   brandId,
+  brandSlug,
   log,
 }: {
   access: BrandClientAccessListV1;
   brandId: string;
+  brandSlug: string;
   log: BrandAccessAuditEventV1[];
 }) {
   const t = useTranslations("BrandAccess");
@@ -92,13 +92,15 @@ export function BrandAccessManager({
     event.preventDefault();
     if (!email.trim() || busy) return;
     setInvited(null);
+    setCopied(null);
     const result = await send<Invited>("invite", "", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, role }) });
     if (result) { setInvited(result); setEmail(""); }
   }
 
-  async function copyLink(key: string) {
+  async function copyLink(key: string, address: string, account: "invited" | "granted") {
     try {
-      await navigator.clipboard.writeText(loginLink());
+      const path = brandEntryPath(brandSlug, address, account);
+      await navigator.clipboard.writeText(new URL(path, window.location.origin).href);
       setCopied(key);
     } catch {
       setCopied(null);
@@ -179,7 +181,7 @@ export function BrandAccessManager({
                       {invitation.expired ? (
                         <UiTag tone="warning">{t("invitations.expired")}</UiTag>
                       ) : (
-                        <UiButton onClick={() => void copyLink(invitation.invitation_id)}>
+                        <UiButton onClick={() => void copyLink(invitation.invitation_id, invitation.email, "invited")}>
                           {copied === invitation.invitation_id ? t("copied") : t("copyLink")}
                         </UiButton>
                       )}
@@ -234,13 +236,13 @@ export function BrandAccessManager({
                   <UiNotice>
                     {t(
                       invited.outcome === "invited"
-                        ? invited.email_sent ? "invite.sent" : "invite.notSent"
+                        ? invited.email_sent ? "invite.sent" : invited.email_configured ? "invite.notSent" : "invite.mailUnavailable"
                         : `invite.${invited.outcome}`,
                       { email: invited.email },
                     )}
                     {invited.role_kept ? ` ${t("invite.roleKept", { role: roleLabel(invited.role) })}` : ""}
                     {invited.outcome !== "already" && (
-                      <UiButton onClick={() => void copyLink("invite")}>
+                      <UiButton onClick={() => void copyLink("invite", invited.email, invited.outcome === "granted" ? "granted" : "invited")}>
                         {copied === "invite" ? t("copied") : t("copyLink")}
                       </UiButton>
                     )}

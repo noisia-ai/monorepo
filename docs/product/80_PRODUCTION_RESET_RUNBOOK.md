@@ -33,6 +33,8 @@ En CI, `mfp-postgres.yml` arranca PostgreSQL 17 desechable con pgvector. `db:smo
 | Fundador con DNS y correo | Configurar `RESEND_FROM_EMAIL` del dominio verificado y su `RESEND_API_KEY`. Verificar SPF, DKIM, DMARC y que los enlaces de una invitación controlada usen Studio canónico. | Mantener el remitente y DNS de la web independientes. |
 | Auditor | Conectar `NOISIA_WORKER_FATAL_WEBHOOK_URL` a un receptor HTTPS privado. Probar con incidente sintético y comprobar recepción, ausencia de datos de negocio y cierre. Configurar monitor externo de `/api/health`, 5xx y backlog. | El gancho #385 no envía nada si falta la variable. No provocar una caída real para probarlo. |
 
+**Correo obligatorio para promover Studio.** Según la revisión del auditor del 15 de diciembre, `studio-uat` carecía de `RESEND_API_KEY`. El fundador configura esa llave y `RESEND_FROM_EMAIL` en el servicio promovido con el dominio verificado. El auditor invita a un buzón controlado sin cuenta y comprueba la recepción, la dirección precargada en [el registro de Kinde](https://docs.kinde.com/authenticate/custom-configurations/prepopulate-identity-sign-in/) y la llegada al Panorama de la marca después de verificar el correo. Repetir con la liga copiada y comprobar que una cuenta ajena sigue sin acceso. Las ligas contienen el correo en `login_hint`. Omitir la consulta en logs y capturas, compartir la liga únicamente con su destinatario. Si el envío está desactivado, Personas lo indica y permite copiar la liga.
+
 Las cookies anteriores no deben viajar entre hosts. Invalidar sesiones antiguas, retirar cookies de dominio compartido y verificar Secure, HttpOnly y SameSite en el navegador. Exigir nueva autenticación en ventana limpia y probar también una sesión antigua, refresh concurrente, ruta profunda y logout. No añadir middleware de Kinde ni prefetch protegido. Tras estabilizar, quitar del cliente promovido las URLs de prueba que ya no se utilicen. Conservar el inventario para revertir.
 
 ### 3. Release y prueba de salida
@@ -333,8 +335,8 @@ Inventario estático de referencias a variables en código de runtime y constant
 | worker | `RAILWAY_REPLICA_ID` | Entorno | No | Runtime y plataforma |
 | studio | `README_WEBHOOK_SECRET` | Excluir al inicio | Sí | Credenciales por integrador con alcance explícito |
 | studio, worker | `REDIS_URL` | Sí | Sí | Instancia Redis exclusiva de producción |
-| studio | `RESEND_API_KEY` | Invitaciones | Sí | Servicio de correo y remitente verificado |
-| studio | `RESEND_FROM_EMAIL` | Invitaciones | No | Servicio de correo y remitente verificado |
+| studio | `RESEND_API_KEY` | Obligatoria | Sí | Servicio de correo y remitente verificado |
+| studio | `RESEND_FROM_EMAIL` | Obligatoria | No | Servicio de correo y remitente verificado |
 | worker | `SEMANTIC_MENTION_EMBED_LIMIT` | Opcional | No | Configuración operativa del servicio |
 | studio, worker | `SUPABASE_SERVICE_ROLE_KEY` | Archivos | Sí | Proyecto nuevo y buckets privados de producción |
 | studio, worker | `SUPABASE_STORAGE_BUCKET_CORPUS_FILES` | Archivos | No | Proyecto nuevo y buckets privados de producción |
