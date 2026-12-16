@@ -2765,7 +2765,7 @@ function TopicTable({
       <>{name}{original && original !== name && <UiHelp content={{title:t("cards.topics.original"),body:original}} />}</>,
       ...(mixed ? [t(`cards.topics.${topic.kind}`)] : []),
       formatNumber(topic.value),
-      <span>{total > 0 ? `${Math.round((topic.value / total) * 100)}%` : "—"}</span>,
+      <span key="share">{total > 0 ? `${Math.round((topic.value / total) * 100)}%` : "—"}</span>,
     ] };
   })} />;
 }
