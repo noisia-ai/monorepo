@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { studioHtml } from "./studio-classified-html";
 import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, loadAdminWorkspaceCorpusSummariesV1 } from "../../infrastructure/db/admin-workspace-corpus-summary";
 import { readSignalListeningQuestionMetricsV1 } from "../../infrastructure/db/signal-listening-configuration";
@@ -119,7 +120,18 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     if(f.workspaces.length===5){
       await seedTopicRefresh(pool);
       // 0317, 0319, operational coverage and classified facts commit independently.
-      for(let step=0;step<4;step++)await refreshQueuedTopicFacts(pool,f.workspace);
+      const exclude=(await pool.query("SELECT id FROM signal_workspaces WHERE id<>$1",[f.workspace])).rows.map(r=>({workspace_id:r.id,step:"queue" as const,cooling:true}));
+      const seen=new Set<string>();
+      for(;;){
+        const task=await nextTopicRefresh(pool,exclude);
+        if(!task)break;
+        assert.equal(task.workspace_id,f.workspace);
+        assert.ok(!seen.has(task.step),"Repeated task "+task.step);
+        seen.add(task.step);
+        const result=await refreshQueuedTopicFacts(pool,task.workspace_id,undefined,task.step);
+        assert.ok(result!=="idle" && result!=="busy",task.step);
+      }
+      assert.equal(seen.size,4);
     }
     const stats=(await pool.query(`SELECT
       (SELECT count(*)::int FROM public.signal_studio_roots WHERE workspace_id=$1) classified,
@@ -233,8 +245,12 @@ async function main(){
   const db=await openDatabase();
   const client = await db.connect();
   try {
-    // Exercise a full cold start after integration. Ordinary PRs use the small fixture.
-    const cold=process.env.GITHUB_REF==="refs/heads/develop" || process.env.GITHUB_HEAD_REF==="codex/relleno-por-paso";
+    // Push checks can be superseded. Request a blocking cold run on the PR
+    // itself with a standalone [cold-test] line in its description.
+    const pr=process.env.GITHUB_EVENT_NAME==="pull_request";
+    const body=pr && process.env.GITHUB_EVENT_PATH
+      ? JSON.parse(readFileSync(process.env.GITHUB_EVENT_PATH,"utf8")).pull_request?.body : null;
+    const cold=!pr || /^\[cold-test\]\s*$/m.test(body??"");
     const full=cold || process.env.GITHUB_HEAD_REF?.startsWith("codex/velocidad-escala-");
     console.log("SCALE_MODE",full?"full":"sample");
     const fixture=await populate(client,full?1:0.002,cold);
