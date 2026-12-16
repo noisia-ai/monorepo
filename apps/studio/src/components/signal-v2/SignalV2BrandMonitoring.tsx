@@ -1618,7 +1618,7 @@ export function SignalV2BrandMonitoring({
             <div className="signal-v2-error" role="alert">{t("mentions.native.unavailableBody")}</div>
           </section>
         ) : currentModule === "mentions" && mentionsData ? (
-          <SignalV2Mentions
+          <SignalV2Mentions brandRoute={!!appShell}
             teamView={teamView}
             brandName={brandName}
             coverage={data.coverage}

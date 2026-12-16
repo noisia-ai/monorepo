@@ -10,18 +10,18 @@ type Column = { label: string; flexible?: boolean; detail?: boolean; numeric?: b
 type Row = { key: string; cells: ReactNode[]; tags?: ReactNode; onOpen?: () => void; onRowClick?:()=>void; selected?: boolean };
 
 /** One DOM for both widths, with an accessible opener and a full-row pointer target. */
-export function UiTable({ caption, label, columns, rows, state }: {
-  caption?: ReactNode; label?: string; columns: Column[]; rows: Row[]; state?: ReactNode;
+export function UiTable({ caption, label, columns, rows, state, compact=false }: {
+  compact?:boolean; caption?: ReactNode; label?: string; columns: Column[]; rows: Row[]; state?: ReactNode;
 }) {
   if (!columns.length || columns.length > 7 || rows.some(row => row.cells.length !== columns.length))
     throw Error("Invalid Studio table shape");
-  return <UiScrollArea axis="x"><table className="ui-table" role="table" aria-label={label}>
+  return <UiScrollArea axis={compact?"both":"x"} className={compact?"ui-compact-table":undefined}><table className="ui-table" role="table" aria-label={label}>
     {caption ? <caption>{caption}</caption> : null}
     <thead role="rowgroup"><tr role="row">{columns.map((col, index) =>
       <th role="columnheader" key={index} scope="col" aria-sort={col.order} data-numeric={col.numeric}>
-        {col.sort ? <UiButton variant="quiet" onClick={col.sort}>{col.label}
+        <div>{col.sort ? <UiButton variant="quiet" onClick={col.sort}>{col.label}
           {col.order ? <span aria-hidden>{col.order === "ascending" ? "↑" : "↓"}</span> : null}
-        </UiButton> : col.label}
+        </UiButton> : col.label}</div>
       </th>)}</tr></thead>
     <tbody role="rowgroup">{state ? <tr role="row"><td role="cell" colSpan={columns.length}>{state}</td></tr>
       : rows.map(row => <tr key={row.key} className="ui-table__row" role="row" data-selected={row.selected}

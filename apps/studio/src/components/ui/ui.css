@@ -1826,3 +1826,13 @@
 @media (min-width:1024px) { .ui-mention-gallery { column-count:2; } }
 @media (min-width:1440px) { .ui-mention-gallery { column-count:3; } }
 @media (min-width:1920px) { .ui-mention-gallery { column-count:4; } }
+.ui-compact-table { max-height: var(--ui-layout-sheet); }
+.ui-compact-table .ui-table { table-layout:auto; border-collapse:separate; border-spacing:0; }
+.ui-compact-table .ui-table thead th {
+  position:sticky; top:0; z-index:1; background:var(--ui-color-canvas);
+}
+.ui-compact-table .ui-table thead th > div { resize:horizontal; overflow:auto; min-width:var(--ui-layout-row); }
+.ui-compact-table .ui-table tbody td,.ui-compact-table .ui-table tbody th { padding-block:var(--ui-space-1); white-space:nowrap; }
+.ui-compact-table .ui-table tbody button { overflow:hidden; min-width:0; max-width:100%; min-height:var(--ui-layout-row); }
+.ui-compact-table .ui-table tbody .ui-cell-preview { contain:inline-size; min-width:var(--ui-layout-field); overflow:hidden; }
+.ui-compact-table .ui-table tbody td:has(.ui-cell-preview) { width:auto; }
