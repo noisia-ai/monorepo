@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start -H 0.0.0.0 -p ${PORT:-3001}",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node --max-old-space-size=4096 ./node_modules/typescript/bin/tsc --noEmit",
     "signal:republish-v2": "../../infrastructure/db/node_modules/.bin/tsx scripts/republish-signal-v2.ts",
     "signal:backfill-intelligence": "../../infrastructure/db/node_modules/.bin/tsx scripts/backfill-intelligence-and-republish.ts",
     "signal:backfill-serving": "../../infrastructure/db/node_modules/.bin/tsx scripts/backfill-signal-serving.ts",
