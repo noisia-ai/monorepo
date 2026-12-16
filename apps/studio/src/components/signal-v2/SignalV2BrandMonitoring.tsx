@@ -2,7 +2,7 @@
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
 import { signalDisplayTextV1 } from "./signal-display-text";
 import { formatSignalEvidenceDateV1 } from "./signal-evidence-date";
-import { SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
+import { ListeningPhoneFilters,SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
 import { setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1 } from "./signal-mention-attribute-choice";
 import { localizedSignalTopic } from "./signal-topic-localization";
 import type { SignalWorkspaceTopicReadBundleV1 } from "@noisia/db";
@@ -255,6 +255,14 @@ export function SignalV2BrandMonitoring({
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [phone,setPhone]=useState(false);
+  useEffect(()=>{
+    const media=window.matchMedia?.("(max-width: 767px)");
+    if (!media) return;
+    const sync=()=>setPhone(media.matches);
+    sync();media.addEventListener?.("change",sync);
+    return ()=>media.removeEventListener?.("change",sync);
+  },[]);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -1608,7 +1616,17 @@ export function SignalV2BrandMonitoring({
             (topicsNarrativesData.source === "workspace_imported" || topicsNarrativesData.source === "workspace_defined_interest")
             ? <span className="ui-secondary">{t(topicsNarrativesData.source === "workspace_imported"
               ? "imported.status" : "definedInterest.status")}</span> : null}
-          filters={<UiFilterBar compact>
+          filters={phone && nativePopulation && topicsNarrativesData?.contract_version==="signal-workspace-topics-serving-v1"
+            ? <ListeningPhoneFilters workspaceId={data.workspace.id} scope="overview" disabled={loading}
+              today={data.coverage.date_through??data.filter.date_range.end}
+              earliest={data.coverage.date_from??data.filter.date_range.start} timezone={data.workspace.timezone}
+              value={{period:{from:data.filter.date_range.start,to:data.filter.date_range.end},comparison:"none",
+                custom:{from:data.filter.date_range.start,to:data.filter.date_range.end},
+                networks:[],countries:[signalCountryChoiceV1(topicsNarrativesData.filters)].filter(Boolean),
+                language:"",author:"",passing:signalFocusChoiceV1(topicsNarrativesData.filters)==="all"}}
+              change={v=>void readNativeTopics({start:v.period.from,end:v.period.to,comparisonMode:"none"},undefined,
+                {country:v.countries[0]??"",focus:v.passing?"all":"default"})}/>
+            : <UiFilterBar compact>
           {nativePopulation?<AdaptiveFilter wide label={periodLabel} value={listeningLabel({from:data.filter.date_range.start,to:data.filter.date_range.end},locale,controls("monthShort"))}>
             {(close,phone)=><UiPeriodEditor phone={phone} value={{from:data.filter.date_range.start,to:data.filter.date_range.end}} earliest={data.coverage.date_from??data.filter.date_range.start} today={data.coverage.date_through??data.filter.date_range.end} timezone={data.workspace.timezone}
              onCancel={close} onApply={range=>{close();void loadFilter({start:range.from,end:range.to,comparisonMode:"none"})}}/>}

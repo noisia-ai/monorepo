@@ -992,7 +992,7 @@ export function UiAnalysisLayout({
               <UiPageTitle>{title}</UiPageTitle>
             </h1>
           )}
-          {filters}
+          <div className="tw:w-full tw:min-w-0">{filters}</div>
         </div>
       )}
       <UiStackScreen screen={screen} backward={backward} back={back}>

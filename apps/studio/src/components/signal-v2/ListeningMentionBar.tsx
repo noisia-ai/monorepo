@@ -5,13 +5,14 @@ import { UiButton, UiChipRow, UiStack, UiFilterBar, UiNotice, UiSection } from "
 import { AdaptiveFilter } from "../ui/UiFilterBar";
 import { TextControl, UiSelectField, Picker } from "../ui/primitives/inputs";
 import { UiPeriodEditor, referencePeriod, formatPeriod, type Comparison, type Period } from "../ui/UiPeriod";
-import { SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
+import { ListeningPhoneFilters,SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
 import { SignalDataScopeFilter } from "./SignalDataScopeFilter";
 import { UiAudienceChecks } from "../ui/UiAudienceFilters";
 import type { SignalNativeMentionsMetadata as Meta, SignalMentionsViewData } from "./SignalV2Mentions";
 type Filters = Meta["filters"];
 type Change = (query: Partial<Filters>, sort?: "publishedAsc" | "publishedDesc") => void;
 type Props = {
+  phone?:boolean;
   brandName: string;
   count: number;
   native: Meta;
@@ -82,7 +83,7 @@ function More({ native, change, close }: { native: Meta; change: Change; close: 
   );
 }
 
-export function ListeningMentionBar({ brandName, count, native, disabled, workspaceId, change, timezone, query, onDenied }: Props) {
+export function ListeningMentionBar({ phone,brandName, count, native, disabled, workspaceId, change, timezone, query, onDenied }: Props) {
   const locale = useLocale(),
     t = useTranslations("SignalV2"),
     words = useTranslations("TopicsV4"),
@@ -134,6 +135,28 @@ export function ListeningMentionBar({ brandName, count, native, disabled, worksp
     native.sort_direction === "asc"].filter(Boolean).length;
   return (
     <UiStack gap={2}>
+      {phone && period ? <ListeningPhoneFilters scope="mentions" workspaceId={workspaceId} disabled={disabled}
+        earliest={native.available_dates.date_from??period.from} today={native.available_dates.date_to??period.to}
+        timezone={timezone} networks={native.available_platforms} languages={native.available_languages}
+        value={{period,comparison:compare?.mode??"none",custom:compare?.custom??referencePeriod(period,"previous")!,
+          networks:f.platforms,countries:f.country_choice?[f.country_choice]:[],language:f.language??"",author:f.author??"",
+          passing:f.focus_choice==="all",extra:{q:f.search_query??"",sentiment:f.sentiment??"",topic:f.topic??"",
+            sort:native.sort_direction==="asc"?"asc":""}}}
+        extraFields={[
+          {key:"q",label:t("mentions.search.label")},
+          {key:"sentiment",label:t("mentions.table.sentiment"),choices:[{value:"",name:words("all")},
+            ...["positive","negative","neutral","unclassified"].map(value=>({value,name:t("mentions.sentiment."+value)}))]},
+          {key:"topic",label:t("mentionFilters.topic"),choices:[{value:"",name:words("all")},
+            ...(native.available_topics??[]).map(row=>({value:row.key,name:row.name[locale.startsWith("es")?"es":"en"]}))]},
+          {key:"sort",label:t("mentions.sort.label"),choices:[{value:"",name:t("mentions.sort.publishedDesc")},{value:"asc",name:t("mentions.sort.publishedAsc")}]},
+        ]}
+        change={v=>{
+          set({mode:v.comparison,custom:v.custom});
+          change({date_from:v.period.from,date_to:v.period.to,country_choice:v.countries[0]??"",focus_choice:v.passing?"all":"default",
+            platforms:v.networks,author:v.author.trim(),language:v.language,search_query:v.extra?.q?.trim()||null,
+            topic:v.extra?.topic??"",sentiment:(v.extra?.sentiment||undefined) as Filters["sentiment"]},
+            v.extra?.sort==="asc"?"publishedAsc":"publishedDesc");
+        }}/> : <>
       <UiFilterBar compact>
         {period ? (
           <>
@@ -204,6 +227,7 @@ export function ListeningMentionBar({ brandName, count, native, disabled, worksp
         )}
         {t("workspaceTopics.workspaceTimezone", { timezone })}
       </UiChipRow>
+      </>}
       {ref && (
         <UiNotice>
           {formatPeriod(ref, locale)} ·{" "}

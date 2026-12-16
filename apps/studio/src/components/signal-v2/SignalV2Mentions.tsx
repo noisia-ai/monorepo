@@ -467,14 +467,14 @@ export function SignalV2Mentions({
       actions={
         <UiChipRow>
           {native.is_processing && <UiTag>{t("workspaceTopics.updating")}</UiTag>}
-          <UiButton disabled={busy} onClick={() => refreshRef.current()}>
+          {!phone && <UiButton disabled={busy} onClick={() => refreshRef.current()}>
             {t("workspaceTopics.refresh")}
-          </UiButton>
+          </UiButton>}
         </UiChipRow>
       }
       filters={
         textAvailable && (
-          <ListeningMentionBar
+          <ListeningMentionBar phone={phone}
             brandName={brandName}
             count={data.total_count}
             key={workspaceId}

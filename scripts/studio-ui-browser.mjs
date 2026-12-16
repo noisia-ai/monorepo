@@ -344,12 +344,15 @@ for (const width of [1440, 390])
       const top = page.locator(".ui-frame-top");
       await top.waitFor();
       await page.evaluate(() => document.fonts.ready);
-      return top.evaluate(el => [el.innerText, el.offsetHeight, getComputedStyle(el).backgroundColor,
+      return top.evaluate(el => [el.innerText.trim(), el.offsetHeight, getComputedStyle(el).backgroundColor,
         el.lastElementChild.getBoundingClientRect().right]);
     };
     await page.goto(origin + "/brands/demo/briefs?team");
     const expected = await bar();
-    assert.match(expected[0], touch ? /SO$/u : /Synthetic operator/u);
+    if (touch) {
+      assert.doesNotMatch(expected[0], /SO$|Buscar|Synthetic operator/u);
+      assert.equal(expected[1],44);
+    } else assert.match(expected[0], /Synthetic operator/u);
     assert.doesNotMatch(await page.locator("main").innerText(), /legacy/u);
     await page.screenshot({path:join(output,"brand-" + width + "-briefs.png")});
     if (touch) {
@@ -398,8 +401,13 @@ for (const width of [1440, 390])
       await layer.waitFor({ state: "hidden" });
       await checkStudio(page);
     };
-    const filters = page.locator("[data-analysis] .ui-sticky button");
+    const filters = page.locator(".ui-frame-top [data-ui-filter-slot] button");
+    if(touch){
+      await click(filters.first());
+      await click(layer.getByRole("button",{name:/^Periodo/}).first());
+    }
     await click(page.getByRole("button",{name:"Todo el periodo",exact:true}).first());
+    if(touch)await click(layer.getByRole("button",{name:"Aplicar",exact:true}));
     await page.waitForURL(url=>url.searchParams.get("desde")==="2025-06-01" && url.searchParams.get("hasta")==="2026-12-12");
     await shot("all-time");
     await page.goBack();
@@ -518,19 +526,29 @@ for (const width of [1440, 390])
     await page.waitForTimeout(500);
     await shot("knowledge");
     assert.match(await page.locator("body").innerText(), /30 días · 13 nov.*12 dic/u);
+    if(touch){
+      await click(filters.first());
+      await click(layer.getByRole("button",{name:/^Periodo/}));
+    }
     await click(page.getByRole("button",{name:"Todo el periodo",exact:true}).first());
+    if(touch)await click(layer.getByRole("button",{name:"Aplicar",exact:true}));
     await page.waitForURL(url=>url.searchParams.get("date_from")==="2025-06-01");
     await shot("knowledge-all");
     await checkBrandHeading(page);
     await checkStudio(page);
-    for (const label of ["Periodo", "Relevancia", "Datos:", "País"]) {
-      await click(page.getByRole("button", { name: new RegExp("^" + label) }).first());
+    for (const label of touch ? ["Periodo","Relevancia","País"] : ["Periodo", "Relevancia", "Datos:", "País"]) {
+      if(touch)await click(filters.first());
+      await click((touch?layer:page).getByRole("button", { name: new RegExp("^" + label) }).first());
       await checkLayer(page, layer);
       if (label !== "País") {
         await close();
         continue;
       }
-      await click(layer.getByRole("button", { name: "México" }));
+      if(touch){
+        await click(layer.getByRole("checkbox",{name:"México"}));
+        await click(layer.getByRole("button",{name:"Aplicar",exact:true}));
+        await click(layer.getByRole("button",{name:"Aplicar",exact:true}));
+      }else await click(layer.getByRole("button", { name: "México" }));
       await page.locator('.ui-refresh[aria-busy="true"]').first().waitFor();
       await page.waitForFunction(() => window.calls.some((url) => url.includes("country=MX")));
       await page.locator('.ui-refresh[aria-busy="true"]').first().waitFor({ state: "hidden" });

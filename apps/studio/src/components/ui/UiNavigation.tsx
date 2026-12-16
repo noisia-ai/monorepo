@@ -53,8 +53,9 @@ export function UiTopbar({ home, person, navigation }: {
     <WorkspaceProductBrand href={home} />
     {brand && <strong title={brand.name} className="tw:min-w-0 tw:truncate tw:grow">{brand.name}</strong>}
     <Button aria-label={t("search")} onClick={() => change(true)}>
-      <MagnifyingGlass aria-hidden size={18} />{t("search")}
+      <MagnifyingGlass aria-hidden size={18} /><span className="tw:hidden tw:md:inline">{t("search")}</span>
     </Button>
+    <div data-ui-filter-slot="" />
     <WorkspaceAccount label={initials} name={person} />
     <Overlay kind="dialog" title={t("search")} open={open} onOpenChange={change}>
       <UiStack>

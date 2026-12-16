@@ -144,7 +144,77 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         assert.equal(await main.locator(".signal-v2-filter:visible, .signal-v2-attribute-filters:visible").count(),0);
         assert.equal(await controls.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
       }
-      if(path.endsWith("/mentions")){
+      if(width<768 && path.startsWith("listening")){
+        assert.equal(await bar.locator(".workspace-shell__account:visible").count(),0);
+        for(const button of [search,bar.getByRole("button",{name:/^Filtros/})]){
+          const box=await button.boundingBox();
+          assert.ok(box && box.width>=44 && box.height>=44);
+        }
+        const open=bar.getByRole("button",{name:/^Filtros/});
+        const dialog=page.getByRole("dialog").last();
+        const press=async locator=>{await locator.tap();};
+        const field=async label=>{await press(dialog.getByRole("button",{name:new RegExp("^"+label)}).first());};
+        const apply=()=>press(dialog.getByRole("button",{name:"Aplicar",exact:true}));
+        await press(open);
+        await dialog.waitFor();
+        await page.waitForTimeout(380);
+        await page.screenshot({path:join(output,name+"-filters.png")});
+        await field("Periodo");
+        await press(dialog.getByRole("button",{name:"Filtros",exact:true}));
+        if(!path.endsWith("/mentions")){
+          await field("Relevancia");
+          await press(dialog.getByRole("button",{name:"Filtros",exact:true}));
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({state:"hidden"});
+        }else{
+          assert.equal(await main.locator("table:visible").count(),0);
+          assert.doesNotMatch(await main.innerText(),/Evidencia viva|Live evidence/);
+          await field("Periodo");
+          await field("Últimos 7 días");
+          await apply();
+          await field("Comparar con");
+          await field("Periodo anterior");
+          await field("Red");
+          await press(dialog.getByRole("checkbox",{name:/Instagram/i}));
+          await apply();
+          await field("País");
+          await press(dialog.getByRole("checkbox",{name:"Colombia"}));
+          await apply();
+          await field("Relevancia");
+          await field("Todo, también");
+          await field("Idioma");
+          await field("ES$");
+          await field("Autor");
+          await dialog.getByRole("textbox",{name:"Autor"}).fill("ejemplo");
+          await apply();
+          await field("Buscar menciones");
+          await dialog.getByRole("textbox",{name:"Buscar menciones"}).fill("entrega");
+          await apply();
+          await field("Sentimiento");
+          await field("Positivo");
+          await field("Tópico");
+          await field("Entregas");
+          await field("Ordenar menciones");
+          await field("Más antiguas primero");
+          await apply();
+          await dialog.waitFor({state:"hidden"});
+          await page.waitForURL(u=>u.searchParams.get("q")==="entrega");
+          await page.waitForFunction(()=>window.calls.some(url=>url.includes("limit=1")));
+          const params=new URL(page.url()).searchParams;
+          for(const [k,v] of Object.entries({direction:"asc",platform:"instagram",author:"ejemplo",
+              language:"es",sentiment:"positive",topic:"t"+"1".repeat(32),country:"CO",focus:"all",
+              start:"2026-12-03",end:"2026-12-09"}))assert.equal(params.get(k),v,k);
+          await page.screenshot({path:join(output,name+"-applied.png")});
+          await press(open);
+          await field("Limpiar");
+          await apply();
+          await dialog.waitFor({state:"hidden"});
+          await page.waitForURL(u=>!u.searchParams.has("q"));
+          for(const key of ["platform","language","author","sentiment","topic","country","focus"])
+            assert.ok(!new URL(page.url()).searchParams.has(key),key);
+        }
+      }
+      if(width>=768 && path.endsWith("/mentions")){
         if(width<768) assert.equal(await main.locator("table:visible").count(),0);
         const press=locator=>width<768?locator.tap():locator.click();
         const filters=main.locator("[data-ui-filter-bar]");

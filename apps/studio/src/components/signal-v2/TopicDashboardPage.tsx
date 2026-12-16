@@ -186,7 +186,7 @@ export function TopicDashboardPage({
   };
   const title = phone && owner ? (chosen?.name[lang] ?? groupName(owner)) : t("title");
   const filters = (
-    <UiAudienceFilters
+    <UiAudienceFilters inFrame
       value={readSelection(p,last??today)}
       change={select}
       phone={phone}

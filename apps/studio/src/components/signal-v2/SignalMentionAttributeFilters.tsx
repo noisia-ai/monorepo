@@ -1,16 +1,41 @@
 "use client";
 
+import {UiAudienceFilters} from "../ui/UiAudienceFilters";
 import {UiHelp} from "../ui/primitives/surfaces";
 import {ChoiceFilter, UiFilterWithHelp} from "../ui/UiFilterBar";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { SIGNAL_FOCUS_CHOICES_V1, signalAttributeFilterShownV1, signalFocusNoteKeyV1, signalMentionCountryGroupsV1 } from "./signal-mention-attribute-choice";
+import { signalMentionCountryChoicesV1,SIGNAL_FOCUS_CHOICES_V1, signalAttributeFilterShownV1, signalFocusNoteKeyV1, signalMentionCountryGroupsV1 } from "./signal-mention-attribute-choice";
 
 type Options = { countries: string[]; category_focus_asked: boolean; current: boolean; brand_countries?: string[] };
 
 function countryName(code: string, locale: string) {
   try { return new Intl.DisplayNames([locale], { type: "region" }).of(code) ?? code; } catch { return code; }
+}
+
+function useAttributeOptions(workspaceId: string) {
+  const [options,setOptions]=useState<Options|null>(null);
+  useEffect(() => {
+    setOptions(null);
+    const controller = new AbortController();
+    void fetch(`/api/data-os/signal/${encodeURIComponent(workspaceId)}/mentions/attributes`, { cache: "no-store", signal: controller.signal }).then(async response => {
+      const body = response.ok ? await response.json() as { options: Options | null } : null;
+      if (body?.options) setOptions(body.options);
+    }).catch(() => undefined);
+    return () => controller.abort();
+  }, [workspaceId]);
+  return options;
+}
+
+export function ListeningPhoneFilters({workspaceId,...props}: {
+  workspaceId:string;
+} & Omit<React.ComponentProps<typeof UiAudienceFilters>,"options"|"phone"|"inFrame"> & {networks?:string[];languages?:string[]}) {
+  const options=useAttributeOptions(workspaceId);
+  return <UiAudienceFilters {...props} phone inFrame options={{
+    countries:signalMentionCountryChoicesV1(options?.countries??[],props.value.countries[0]??""),
+    networks:props.networks??[],languages:props.languages??[],
+  }}/>;
 }
 
 /**
@@ -25,22 +50,13 @@ export function SignalMentionAttributeFilters({ workspaceId, country, focus, dis
   onChange: (choice: { country?: string; focus?: string }) => void;
 }) {
   const t = useTranslations("SignalV2.attributeFilters"), locale = useLocale();
-  const [options, setOptions] = useState<Options | null>(null);
+  const options=useAttributeOptions(workspaceId);
   // The choice just made stays on the control while the page reads it. Once the page is not reading, what it was read
   // with is the truth again: a reading that failed or that the page did not start leaves the control where it was.
   const [picked, setPicked] = useState<{ country?: string; focus?: string } | null>(null);
   useEffect(() => { if (!disabled && picked) setPicked(null); }, [disabled, picked]);
   const shown = signalAttributeFilterShownV1({ reading: disabled, picked, country, focus });
   const choose = (choice: { country?: string; focus?: string }) => { setPicked(choice); onChange(choice); };
-  useEffect(() => {
-    setOptions(null);
-    const controller = new AbortController();
-    void fetch(`/api/data-os/signal/${encodeURIComponent(workspaceId)}/mentions/attributes`, { cache: "no-store", signal: controller.signal }).then(async response => {
-      const body = response.ok ? await response.json() as { options: Options | null } : null;
-      if (body?.options) setOptions(body.options);
-    }).catch(() => undefined);
-    return () => controller.abort();
-  }, [workspaceId]);
   const countries = signalMentionCountryGroupsV1(options?.countries ?? [], shown.country, Array.isArray(options?.brand_countries) ? options.brand_countries : []);
   const option = (value: string) => <option key={value} value={value}>{value === "none" ? t("noCountry") : countryName(value, locale)}</option>;
   // Until the options arrive the controls show only what was already chosen; with nothing chosen and nothing kept, nothing.
