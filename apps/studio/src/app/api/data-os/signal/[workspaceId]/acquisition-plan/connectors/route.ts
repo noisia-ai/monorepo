@@ -37,7 +37,7 @@ export async function GET(_request:Request,ctx:Context) {
         id:slot,label,query,status:"upload",version:plan.current_plan?.version,run:null,
         coverage:null,records:null,duplicates:null,delivered:null,spent:null,partial:false,quote:null
       }));
-    return Response.json({...result,slots:[...result.slots,...extra]},{headers});
+    return Response.json({...result,prepared:files.length>0,slots:[...result.slots,...extra]},{headers});
   } catch {return reject(409);}
 }
 

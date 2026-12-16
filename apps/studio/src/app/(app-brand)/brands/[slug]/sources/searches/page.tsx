@@ -20,6 +20,8 @@ export default async function BrandSourcesPage({ params }: { params: Promise<{ s
       {identity.workspaceId ? (
         <AcquisitionPlanManager
           surface="searches"
+          searchLinks={{imports:`/brands/${slug}/sources/imports`,briefs:`/brands/${slug}/briefs`,
+            connectors:process.env.NOISIA_CONNECTORS_ENABLED==="true" && session.appUser.userType==="noisia_internal"}}
           key={identity.workspaceId}
           timezone={identity.timezone ?? "UTC"}
           workspaceId={identity.workspaceId}

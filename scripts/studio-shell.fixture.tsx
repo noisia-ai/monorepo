@@ -384,9 +384,29 @@ import { AppShell } from "../apps/studio/src/components/workspace/AppShell";
 import { UiPage } from "../apps/studio/src/components/ui/primitives/surfaces";
 const nav = buildAppNavigation({ role: team ? "noisia_admin" : "client_admin", brand: { name: "Tienda de prueba", slug: "demo" } });
 if (nav && !team) nav.canSwitchBrand = location.search.includes("multi");
+import { AcquisitionPlanManager } from "../apps/studio/src/components/admin/AcquisitionPlanManager";
+const showSpaces = location.pathname.endsWith("/sources/searches") && location.search.includes("spaces");
+if (showSpaces) {
+    const current_slots=Array.from({length:15},(_,i)=>({slot_key:"slot"+i,scope:i?"competitor":"primary_brand",
+      label:"Espacio "+i,desired_state:"active",plan_status:"current",plan_version:1,blockers:[],warnings:[],
+      query_versions:i>1?[]:[{version:1,source_key:"csv",status:"current",review:{status:"approved"},default_period:null}]}));
+    window.fetch=async url=>{
+      if(!team)throw Error("unexpected client access");
+      if(url.includes("query-versions"))return Response.json({slot_key:"slot0",query_version:1,query_text:"Ejemplo OR consulta"});
+      if(url.includes("/connectors"))return Response.json({slots:[{slot_key:"slot0",version:1,query:"Ejemplo OR consulta",status:"accepted",records:12,duplicates:0,spent:"0",delivered:"1"}]});
+      if(url.includes("/imports"))return Response.json({summary:{slots:[],totals:{}},imports:[{id:"f",source_file_name:"Ejemplo.csv",final_counts:{record_count:12}}]});
+      if(url.endsWith("/sources"))return Response.json({sources:[{source_key:"csv",source_contract_version:"signal-data-source-connector-v1",status:"active",name:"CSV"}]});
+      return Response.json({slots:[],current_slots,current_plan:{version:1},state:"current",readiness:{ready_for_import:true},reference_candidates:[]});
+    };
+}
 const page = () => (
   <PathnameContext.Provider value={location.pathname}>
-    {location.pathname.endsWith("/briefs") ? (
+    {showSpaces ? (
+      <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
+        <UiPage title="Búsquedas">{nav.brand.items.some(item=>item.key==="sources")?<AcquisitionPlanManager surface="searches" workspaceId="w" timezone="UTC"
+      searchLinks={{imports:"/brands/demo/sources/imports",briefs:"/brands/demo/briefs",connectors:true}}/>:<p>{nav.brand.items.map(i=>i.key).join(" ")}</p>}</UiPage>
+      </AppShell>
+    ) : location.pathname.endsWith("/briefs") ? (
       <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
         <UiPage title="Briefs" crumbs="legacy"><span>Demo</span></UiPage>
       </AppShell>
