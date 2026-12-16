@@ -675,7 +675,7 @@ export function SignalV2BrandMonitoring({
       query.set("view", "all_conversations"); query.set("timezone", data.workspace.timezone); query.set("granularity", "day"); query.set("compare", "none");
       query.delete("comparison_start"); query.delete("comparison_end"); query.delete("compareStart"); query.delete("compareEnd");
       if (target !== "mentions" && target !== currentModule) {
-        for (const key of ["q", "platform", "sort", "direction", "cursor", "limit", "mention", "scope_digest", "offset", "language", "topic", "author"]) query.delete(key);
+        for (const key of ["q", "platform", "sort", "direction", "cursor", "limit", "mention", "scope_digest", "offset", "language", "topic", "author", "sentiment"]) query.delete(key);
       }
     }
     // Native data is never restored from the navigation cache before the

@@ -25,7 +25,7 @@ function invalid(code = "workspace_mentions_filter_invalid"): never {
 export function nativeMentionsQueryV1(params: URLSearchParams): Query {
   const allowed = new Set(["view", "date_from", "date_to", "start", "end", "timezone", "granularity",
     "compare", "q", "platform", "sort", "direction", "cursor", "scope_digest", "limit", "mention", "offset", "conversation_segment",
-    "country", "focus", "language", "author", "topic"]);
+    "country", "focus", "language", "author", "topic", "sentiment"]);
   if ([...params.keys()].some(key => !allowed.has(key)) || params.toString().length > 12_000)
     return invalid("workspace_mentions_filter_unsupported");
   for (const key of params.keys()) {
@@ -51,6 +51,9 @@ export function nativeMentionsQueryV1(params: URLSearchParams): Query {
     && conversation_segment !== "advertising" && conversation_segment !== "hashtags") return invalid();
   const search_query = params.get("q")?.trim() || undefined;
   if (search_query && (search_query.length > 300 || search_query.includes("\0"))) return invalid();
+  const sentiment = params.get("sentiment");
+  if (sentiment !== null && sentiment !== "negative" && sentiment !== "neutral"
+    && sentiment !== "positive" && sentiment !== "unclassified") return invalid();
   const topic = params.get("topic");
   if (topic !== null && !/^t[a-f0-9]{32}$/u.test(topic)) return invalid();
   const author = params.get("author")?.trim(), language = params.get("language");
@@ -83,6 +86,7 @@ export function nativeMentionsQueryV1(params: URLSearchParams): Query {
     with_attributes: true as const,
     ...(country ? { countries: [country === "none" ? "" : country.toUpperCase()] } : {}), ...(category_focus ? { category_focus } : {}),
     ...(conversation_segment ? { conversation_segment } : {}),
+    ...(sentiment ? { sentiment } : {}),
     ...(topic ? {topic} : {}), ...(author ? {author} : {}), ...(language ? {language} : {}), ...(search_query ? { search_query } : {}), platforms, sort_direction, limit,
     ...(cursor ? { cursor } : {}), ...(expected_scope_digest ? { expected_scope_digest } : {}),
     ...(focus_mention_id ? { focus_mention_id } : {}) };

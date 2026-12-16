@@ -19,7 +19,7 @@ export function UiFilterBar(
 ) {
   if ("children" in props)
     return (
-      <div
+      <div data-ui-filter-bar=""
         className={
           props.compact ? "ui-filter-grid" : "tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:min-w-0"
         }
@@ -55,7 +55,7 @@ function BinaryFilters({
     </UiChip>
   ));
   return (
-    <div className="ui-filters">
+    <div className="ui-filters" data-ui-filter-bar="">
       {filters.length ? (
         <>
           <div className="ui-filters__phone">
@@ -207,6 +207,11 @@ export function AdaptiveFilter({
     </FilterPill>
   );
 }
+/** Keep a filter and its explanation together in a single cell of the compact grid. */
+export function UiFilterWithHelp({children}: {children: ReactNode}) {
+  return <div className="tw:flex tw:min-w-0 tw:items-center tw:gap-1 tw:*:min-w-0">{children}</div>;
+}
+
 type Choice = { value: string; name: string; group?: string };
 export function ChoiceFilter({
   label,
