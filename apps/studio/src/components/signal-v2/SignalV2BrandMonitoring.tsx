@@ -1588,8 +1588,8 @@ export function SignalV2BrandMonitoring({
             }} />
         ) : currentModule === "study" && nativeConsumers && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" ? (
           <SignalV2WorkspaceStudy brandName={brandName} data={topicsNarrativesData} loading={loading || Boolean(pendingModule)}
-            manageStudies={prepareStudy} studyBase={appBrandSlug?appBrandPath(appBrandSlug,"deliverables"):undefined}
-            surface="consumers" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView} workspaceTimezone={data.workspace.timezone}
+            manageStudies={prepareStudy}
+            surface="consumers" studyBase={appBrandSlug?appBrandPath(appBrandSlug,"deliverables"):undefined} refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView} workspaceTimezone={data.workspace.timezone}
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onOpenMentions={() => void navigateToModule("mentions")} />
         ) : emptyWorkspace ? (
           <SignalV2EmptyWorkspace
