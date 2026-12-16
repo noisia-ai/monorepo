@@ -1765,10 +1765,8 @@
   .ui-dashboard:has(> :nth-child(4):last-child) > :not([data-span]) { grid-column: span 3; }
   .ui-dashboard > [data-span=wide] { grid-column: span 4; }
   /* One wide chart with two companions still fills a four-column row. */
-  .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) {
-    & > [data-span=wide] { grid-column: span 6; }
-    & > :not([data-span]) { grid-column: span 3; }
-  }
+  .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > [data-span=wide] { grid-column: span 6; }
+  .ui-dashboard:has(> [data-span=wide]:first-child + :not([data-span]) + :not([data-span]):last-child) > :not([data-span]) { grid-column: span 3; }
 }
 .ui-frame:has(> .ui-agent-rail) { padding-right: var(--ui-layout-assistant); }
 .ui-agent-rail {

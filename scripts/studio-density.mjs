@@ -8,10 +8,16 @@ function longestLine(element) {
   const range=document.createRange();
   const walker=document.createTreeWalker(element,NodeFilter.SHOW_TEXT);
   for(let node=walker.nextNode();node;node=walker.nextNode()){
+    const cell=node.parentElement.closest(".ui-cell-preview");
+    const bounds=cell && node.parentElement.getBoundingClientRect();
     for(let i=0;i<node.length;i++){
       range.setStart(node,i);
       range.setEnd(node,i+1);
-      const row=Math.round(range.getBoundingClientRect().top);
+      const glyph=range.getBoundingClientRect();
+      // A single-line table preview clips the overflowing glyphs. Measure
+      // only the visible part there and the entire quote in the reader.
+      if(!glyph.width || !glyph.height || (bounds && (glyph.right>bounds.right || glyph.left<bounds.left)))continue;
+      const row=Math.round(glyph.top);
       lines.set(row,(lines.get(row)??0)+1);
     }
   }
@@ -90,10 +96,15 @@ export function densityChecks({browser,appBundle,studio,output,origin,css,measur
             assert.ok(width===1920 ? count===4 : count>=4 && count<=6, "dashboard columns "+count);
           }
           if(path==="listening/mentions"){
+            await main.getByText("Mostrar tabla",{exact:true}).click();
+            await main.locator(".ui-cell-preview button").first().click();
             await main.locator(".ui-reading-list > aside").waitFor();
             const texts=main.locator(".ui-reading-list .ui-table__row .ui-button:visible,.ui-reading-list .ui-quote p:visible");
             assert.ok(await texts.count());
-            for(const record of await texts.all())assert.ok(await record.evaluate(longestLine)<=90,"a mention exceeds 90 characters");
+            for(const record of await texts.all()){
+              const length=await record.evaluate(longestLine);
+              assert.ok(length<=90,`a mention exceeds 90 characters (${length}, ${await record.evaluate(el=>el.tagName)})`);
+            }
           }
           const margin=await main.evaluate(el=>{
             const rect=el.getBoundingClientRect();
