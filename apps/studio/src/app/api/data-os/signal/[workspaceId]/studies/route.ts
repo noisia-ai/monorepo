@@ -1,3 +1,4 @@
+import { featureEnabled } from "@/lib/business-features";
 import { studyBookEstimate, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@noisia/query-engine";
 import { brandBriefRevisionForStudyV1, linkStudyToBrandEngagementV1, loadBrandEngagementV1, readSignalStudiesV1, requestSignalStudyV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
@@ -17,6 +18,7 @@ async function access(context: Context) {
   return {
     access: { database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id },
     team: readsWholeListeningSetup(loaded.session.appUser),
+    organization: loaded.workspace.organizationId,
     brandId: loaded.workspace.subject.type === "brand" ? loaded.workspace.subject.id : null
   } as const;
 }
@@ -30,10 +32,11 @@ export async function GET(_request: Request, context: Context) {
     if (!resolved.team) return topicResponse(finishedStudiesForClient(result.studies));
     // `latest` tells the page to keep reading while a study is still working.
     let book_quote = null;
-    if (result.can_run) {
+    const guidedEnabled = await featureEnabled("studies",resolved.organization);
+    if (result.can_run && guidedEnabled) {
       try { book_quote = studyBookEstimate(recipe,process.env); } catch { /* Keep existing studies readable. */ }
     }
-    return topicResponse({ ...result, book_quote, latest: result.studies.find(study => study.status === "queued" || (study.status === "running" && study.step!=="plan_ready")) ?? null });
+    return topicResponse({ ...result, guidedEnabled, book_quote, latest: result.studies.find(study => study.status === "queued" || (study.status === "running" && study.step!=="plan_ready")) ?? null });
   }
   catch (error) { return topicError(error, "studies_unavailable"); }
 }
@@ -50,6 +53,7 @@ export async function POST(request: Request, context: Context) {
     const brief = engagement ? await briefOfStudy(resolved, engagement) : null;
     if (brief && "response" in brief) return brief.response;
     const {guided,book_estimate,...options}=input;
+    if (guided && !await featureEnabled("studies",resolved.organization)) return topicResponse({error:"study_unavailable"},404);
     if (guided && book_estimate !== studyBookEstimate(recipe,process.env).total)
       return topicResponse({error:"study_quote_changed"},409);
     const created = await requestSignalStudyV1({ ...resolved.access, ...options,

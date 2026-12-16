@@ -1,3 +1,4 @@
+import { featureEnabled } from "@/lib/business-features";
 import { updateStudyBook, cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { finishedStudiesForClient, studyActionInputSchemaV1 } from "@/lib/data-os/signal-study-api";
@@ -31,6 +32,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   try {
     const input = studyActionInputSchemaV1.parse(await request.json());
     if(input.action==="save_plan" || input.action==="measure_plan"){
+      if(!await featureEnabled("studies",loaded.workspace.organizationId))return topicResponse({error:"study_unavailable"},404);
       return topicResponse(await updateStudyBook({...input,database:pool,workspace_id:workspaceId,
         actor_user_id:loaded.session.appUser.id,study_id:studyId}),200);
     }

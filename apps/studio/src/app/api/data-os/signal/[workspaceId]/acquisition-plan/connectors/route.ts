@@ -1,3 +1,4 @@
+import { featureEnabled } from "@/lib/business-features";
 import { z } from "zod";
 import { sourcesEnabled } from "@/lib/agent-tools/approved-sources";
 import { connectorCommand, connectorStatus, preparedSourceFiles } from "@noisia/db";
@@ -18,7 +19,7 @@ async function managed(ctx:Context) {
   const loaded=await loadSignalWorkspaceContextForManagement((await ctx.params).workspaceId);
   if("response" in loaded) return loaded;
   if(loaded.session.appUser.userType!=="noisia_internal") return {response:reject(403)} as const;
-  if(process.env.NOISIA_CONNECTORS_ENABLED!=="true") return {response:reject(404)} as const;
+  if(!await featureEnabled("connectors",loaded.workspace.organizationId)) return {response:reject(404)} as const;
   return loaded;
 }
 

@@ -29,7 +29,7 @@ type StudyOutput = { priorities?:Array<{key:string;score:number}>;status: string
   motives: Array<{ motive_key: string; wording: { original: Wording; en: Wording; es: Wording }; layer: string; permission: string; mentions: number;
     share_of_directed: number; mentions_with_trigger_signal: number; mentions_with_barrier_signal: number; mentions_with_tension: number;
     verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> }> };
-type List = { book_quote?:{reading:number;consolidation:number;total:number}|null; contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
+type List = { guidedEnabled?:boolean; book_quote?:{reading:number;consolidation:number;total:number}|null; contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
   promotions: Array<{ motive_key: string; defined_topic_key: string }>; latest?: { status: string } | null;
   /** The last study of the brand that finished: what it spent and how many mentions its cut had. */
   last_completed?: { study_id: string; spent_micro_usd: number; cut_mentions: number | null; completed_at: string } | null };
@@ -110,7 +110,7 @@ export function Studies({
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const resource = useMfpResource<List>(endpoint, "signal-studies-v1", undefined, true);
   const create = useMfpMutation(endpoint, onAccessDenied);
-  const [guided,setGuided]=useState(mode==="create");
+  const [guidedChoice,setGuided]=useState(mode==="create");
   const [form, setForm] = useState({
     name: "",
     kind: "category" as (typeof KINDS)[number],
@@ -150,6 +150,7 @@ export function Studies({
     return () => { live = false; };
   }, [brandId]);
   const list = resource.data?.workspace_id === workspaceId ? resource.data : null;
+  const guided = Boolean(list?.guidedEnabled && guidedChoice);
   const chosenBrief = briefs.find(item => item.id === brief) ?? null;
   // Choosing a brief fills what the brief already says. It reads the revision the study will start from, and it never
   // replaces what the person wrote: only the fields still empty are filled.
@@ -233,7 +234,7 @@ export function Studies({
         >
           <UiStack>
             {mode!=="create"&&<>
-            {list.can_run && list.studies.map(study=>study.book && study.estimate_basis ?
+            {list.guidedEnabled && list.can_run && list.studies.map(study=>study.book && study.estimate_basis ?
               <StudyPlan key={study.id+":"+study.book.revision} book={study.book} name={study.name} basis={study.estimate_basis}
                 endpoint={endpoint+"/"+study.id} onDone={()=>void resource.read()} onDenied={onAccessDenied}/> : null)}
             {list.studies.length === 0 ? (
@@ -316,7 +317,7 @@ export function Studies({
                     {t(filledFrom.category === "brand" ? "form.fromBriefBrandCategory" : filledFrom.category === "brief" ? "form.fromBriefOwnCategory" : "form.fromBrief")}
                   </UiNotice>
                 ) : null}
-                {mode!=="create"||list.last_completed?<UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
+                {list.guidedEnabled && (mode!=="create"||list.last_completed)?<UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
                   options={["classic","guided"].map(value=>({value,label:t("plan."+value)}))}
                   onChange={value=>setGuided(value==="guided")}/>:null}
                 {guided ? <UiNotice>{list.book_quote ? t("plan.bookEstimate", {

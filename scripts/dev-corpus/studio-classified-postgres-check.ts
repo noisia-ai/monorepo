@@ -1,3 +1,4 @@
+import check from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { studioHtml } from "./studio-classified-html";
 import { ADMIN_WORKSPACE_CORPUS_SUMMARIES_SQL, loadAdminWorkspaceCorpusSummariesV1 } from "../../infrastructure/db/admin-workspace-corpus-summary";
@@ -59,6 +60,57 @@ async function writeCost(pool:any, workspace:string) {
 async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
   delete globalThis.noisiaStudioPgPool;
   const {pool}=await import("../../apps/studio/src/lib/db");
+  const settings=await import("../../infrastructure/db/noisia-features");
+
+  const scope={organization:f.organization,feature:"questions" as const};
+  const setting=()=>settings.businessFeature(pool,"questions",f.organization);
+  check.equal(await setting(),true);
+  for(const [status,type,role] of [["suspended","noisia_internal","noisia_admin"],["active","client","client_admin"],["active","noisia_internal","analyst"]]){
+    const id=crypto.randomUUID();
+    await pool.query(`INSERT INTO users(id,email,user_type,primary_role,organization_id,status)
+      VALUES($1,$2,$3,$4,$5,$6)`,[id,id+"@example.invalid",type,role,f.organization,status]);
+    await check.rejects(settings.changeBusinessFeature(pool,id,{...scope,enabled:false}),/feature_forbidden/);
+    check.equal(await setting(),true);
+  }
+  await settings.changeBusinessFeature(pool,f.actor,{...scope,enabled:false});
+  check.equal(await setting(),false);
+  check.equal(await settings.businessFeature(pool,"questions",null),true);
+  await settings.changeBusinessFeature(pool,f.actor,{...scope,enabled:null});
+  check.equal(await setting(),true);
+  check.equal((await pool.query("SELECT count(*)::int n FROM noisia_feature_changes WHERE actor_id=$1 AND organization_id=$2 AND feature='questions'",[f.actor,f.organization])).rows[0].n,2);
+  check.ok((await settings.readBusinessSettings(pool)).organizations.some(org=>org.id===f.organization));
+  const account=await pool.connect();
+  try{
+    await account.query("BEGIN");
+    await account.query("SET LOCAL search_path=pg_temp,public,extensions");
+    await account.query(`CREATE TEMP TABLE signal_studies AS SELECT w.id workspace_id,'completed'::text status,
+      2::bigint spent_micro_usd,stamp completed_at,stamp updated_at FROM
+      (SELECT id FROM signal_workspaces WHERE organization_id=$1 LIMIT 1) w CROSS JOIN (
+        SELECT timestamptz '2090-01-01 00:00:00+00'+make_interval(days=>i) stamp FROM generate_series(0,25)i
+        UNION ALL SELECT timestamptz '2090-01-01 00:00:00+00'-make_interval(months=>i) FROM generate_series(1,20)i
+      ) times`,[f.organization]);
+    if((await account.query("SELECT to_regclass('public.mention_query_receipts') IS NOT NULL AS ready")).rows[0].ready){
+      await account.query(`INSERT INTO public.mention_query_receipts(workspace_id,actor_id,model,state,micro_usd,created_at)
+        SELECT $1,$2,'synthetic',state,4,timestamptz '2090-02-01 00:00:00+00'
+        FROM unnest(ARRAY['done','pending','unknown']) AS events(state)`,[f.workspace,f.actor]);
+      const search=await settings.readSpending(account,{page:0,detail:{month:"2090-02",organization:f.organization}});
+      check.deepEqual(search.receipts.map(r=>[r.feature,r.amount]),[["mentionSearch","4"]]);
+    }
+    const totals=await settings.readSpending(account,{page:0});
+    check.equal(totals.more,true);
+    check.equal(totals.receipts.find(x=>x.at==="2090-01" && x.feature==="studies")?.amount,"52");
+    const detail={month:"2090-01",organization:f.organization};
+    const first=await settings.readSpending(account,{page:0,detail});
+    check.equal(first.receipts.length,25);
+    check.equal(first.more,true);
+    const last=await settings.readSpending(account,{page:1,detail});
+    check.equal(last.receipts.length,1);
+    check.equal(last.more,false);
+    check.equal((await settings.readSpending(account,{page:0,detail:{...detail,organization:null}})).receipts.length,0);
+  }finally{
+    await account.query("ROLLBACK");
+    account.release();
+  }
   const render=await studioHtml();
   const actor={id:f.actor,organizationId:f.organization,userType:"noisia_internal",primaryRole:"noisia_admin",status:"active",fullName:"Synthetic"};
   const slug="brand-"+f.brand.slice(0,8);

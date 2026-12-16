@@ -43,6 +43,49 @@
       "failed": "Falló"
     }
   },
+  "AccountFeatures": {
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "loading": "Cargando recibos…",
+    "loadFailed": "No se pudieron leer los recibos.",
+    "title": "Ajustes de Noisia",
+    "functions": "Funciones",
+    "organizations": "Organizaciones cliente",
+    "spend": "Gasto",
+    "search": "Buscar organización",
+    "inherit": "Como la cuenta",
+    "on": "Encendido",
+    "off": "Apagado",
+    "unavailable": "Aún no disponible",
+    "saved": "Guardado",
+    "failed": "No se guardó. Vuelve a intentarlo.",
+    "organization": "Organización",
+    "month": "Mes",
+    "total": "Total",
+    "date": "Fecha UTC",
+    "function": "Función",
+    "unassigned": "Sin organización",
+    "empty": "Sin recibos",
+    "help": "Los cambios aquí tienen prioridad sobre la cuenta.",
+    "basis": "Importes en USD. El alta usa el último acumulado por sesión y los estudios se contabilizan al cerrar.",
+    "mentionSearch": { "name": "Búsqueda de menciones" },
+    "onboarding": {
+      "name": "Agente de alta",
+      "description": "Propone la ficha a partir de una conversación."
+    },
+    "questions": {
+      "name": "Ask Noisia",
+      "description": "Responde preguntas sobre los datos de la marca."
+    },
+    "studies": {
+      "name": "Estudios guiados",
+      "description": "Prepara un plan de estudio y mide sus respuestas."
+    },
+    "connectors": {
+      "name": "Conectores",
+      "description": "Consulta fuentes externas autorizadas."
+    }
+  },
   "ConnectorStatus": {
     "retry": "Reintentar",
     "overlap": "La consulta vuelve a cubrir hasta 48 horas para recuperar menciones tardías. Cada ID cuenta una sola vez.",
@@ -4808,6 +4851,7 @@
       "archive": { "title": "Retirar marca", "subtitle": "Si tiene dependencias, se archivará; si no, se eliminará después de confirmar.", "actionTitle": "Retirar esta marca" }
     },
     "globalSettings": {
+      "account": "Ajustes de Noisia",
       "eyebrow": "Administración", "title": "Configuración", "subtitle": "Preferencias, acceso y contrato operativo del Admin.",
       "general": { "title": "General", "subtitle": "Preferencias y acceso del operador.", "language": "Idioma", "languageHint": "Cambia el idioma de Studio y Signal para tu usuario." },
       "serving": {"title": "Origen de los datos", "subtitle": "Datos que se muestran al cliente.", "readMode": "Lectura", "readModeHint": "Fuente de la conversación visible.", "scope": "Alcance", "brand": "Marca", "scopeHint": "El cliente ve la conversación de su marca.", "rollback": "Volver a la versión previa", "rollbackValue": "La configuración conserva los datos.", "exploration": "Comparación con competidores", "deferred": "Disponible cuando se defina la conversación de la categoría."},

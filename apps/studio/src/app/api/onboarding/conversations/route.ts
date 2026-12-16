@@ -25,7 +25,7 @@ export async function POST() {
   if ("response" in access) return access.response;
   return onboardingResponse(async () => {
     const opened = await openBrandOnboardingConversationV1({ database: pool, ...access.actor, locale: await getLocale() });
-    if (agentEnabled()) return { conversation: opened, events: [] };
+    if (await agentEnabled(access.appUser.id)) return { conversation: opened, events: [] };
     const scripted = await runOnboardingScript({ ...access.actor, conversation_id: opened.id, idempotency_key: `open:${opened.id}` }, onboardingDeps(access.appUser));
     return { conversation: scripted?.conversation ?? opened, events: scripted?.events ?? [] };
   }, 201);

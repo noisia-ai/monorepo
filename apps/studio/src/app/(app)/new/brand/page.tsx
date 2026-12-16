@@ -33,13 +33,14 @@ export default async function NewBrandPage({
       .catch((error: unknown) => { if (error instanceof BrandOnboardingError && [403, 404].includes(error.status)) return null; throw error; })
     : null;
 
+  const managed = opened?.conversation.status==="open" ? await agentEnabled(session.appUser.id,opened.conversation.id) : false;
   return (
     <UiPage
       title={tBrandOs("new.title")}
       actions={<UiLinkButton href="/brands">{tBrandOs("new.back")}</UiLinkButton>}
     >
       {opened ? (
-        <OnboardingConversation agent={agentEnabled()} budgetCents={agentEnabled() ? Number(process.env.NOISIA_AGENT_BUDGET_CENTS) || undefined : undefined} key={opened.conversation.id}
+        <OnboardingConversation agent={managed} budgetCents={managed ? Number(process.env.NOISIA_AGENT_BUDGET_CENTS) || undefined : undefined} key={opened.conversation.id}
             initial={{ conversation: opened.conversation, events: opened.events }}
             organizationNames={(await listOrganizationsForPicker()).map(organization => organization.name ?? organization.legalName)} />
       ) : (
