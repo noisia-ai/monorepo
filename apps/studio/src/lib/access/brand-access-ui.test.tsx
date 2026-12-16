@@ -140,13 +140,12 @@ test("every access route identifies a team member before it touches the database
   assert.match(page, /actor_user_id: session\.appUser\.id/u);
 });
 
-test("an invitation registers the exact address and continues to the authorized brand overview", () => {
+test("an invitation keeps the address private and continues to the authorized brand overview", () => {
   const origin = "https://studio.example.test";
-  const email = "demo+uno&dos@example.test";
   for (const account of ["invited", "granted"] as const) {
-    const entry = new URL(brandEntryPath("tienda-demo", email, account), origin);
+    const entry = new URL(brandEntryPath("tienda-demo", account), origin);
     assert.equal(entry.pathname, account === "invited" ? "/api/auth/register" : "/api/auth/login");
-    assert.equal(entry.searchParams.get("login_hint"), email);
+    assert.deepEqual([...entry.searchParams.keys()], ["post_login_redirect_url"]);
     const callback = new URL(entry.searchParams.get("post_login_redirect_url")!, origin);
     assert.equal(callback.origin, origin);
     assert.equal(callback.pathname, "/auth/continue");
@@ -154,5 +153,22 @@ test("an invitation registers the exact address and continues to the authorized 
     assert.equal(postLoginPath("client_viewer", callback.searchParams.get("next")), "/brands/tienda-demo/listening");
   }
   for (const slug of ["//outside.invalid", "..", "other?next=/team", "a/b"])
-    assert.throws(() => brandEntryPath(slug, email, "invited"));
+    assert.throws(() => brandEntryPath(slug, "invited"));
+});
+
+test("the two documented Kinde allowlists accept Studio continuations only", () => {
+  const runbook = readFileSync(new URL("../../../../../docs/product/80_PRODUCTION_RESET_RUNBOOK.md", import.meta.url),"utf8");
+  const patterns = [...runbook.matchAll(/^KINDE_POST_LOGIN_ALLOWED_URL_REGEX=(.+)$/gm)];
+  assert.equal(patterns.length, 2);
+  const hosts = ["studio-uat-uat.up.railway.app", "studio.noisia.ai"];
+  for (const [index, match] of patterns.entries()) {
+    const allowed = new RegExp(match[1]!);
+    const site = `https://${hosts[index]}`;
+    const relative = new URL(brandEntryPath("demo", "invited"), site).searchParams.get("post_login_redirect_url")!;
+    for (const path of [relative, site + relative, "/auth/continue", site + "/auth/continue"])
+      assert.ok(allowed.test(path));
+    for (const origin of ["https://example.invalid", site+".invalid","//example.invalid", site+"@example.invalid", `https://${hosts[1-index]}`])
+      assert.equal(allowed.test(origin + relative), false);
+    assert.equal(allowed.test("/auth/continue/other"),false);
+  }
 });

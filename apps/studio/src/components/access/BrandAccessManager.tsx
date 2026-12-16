@@ -97,9 +97,9 @@ export function BrandAccessManager({
     if (result) { setInvited(result); setEmail(""); }
   }
 
-  async function copyLink(key: string, address: string, account: "invited" | "granted") {
+  async function copyLink(key: string, account: "invited" | "granted") {
     try {
-      const path = brandEntryPath(brandSlug, address, account);
+      const path = brandEntryPath(brandSlug, account);
       await navigator.clipboard.writeText(new URL(path, window.location.origin).href);
       setCopied(key);
     } catch {
@@ -181,7 +181,7 @@ export function BrandAccessManager({
                       {invitation.expired ? (
                         <UiTag tone="warning">{t("invitations.expired")}</UiTag>
                       ) : (
-                        <UiButton onClick={() => void copyLink(invitation.invitation_id, invitation.email, "invited")}>
+                        <UiButton onClick={() => void copyLink(invitation.invitation_id, "invited")}>
                           {copied === invitation.invitation_id ? t("copied") : t("copyLink")}
                         </UiButton>
                       )}
@@ -242,7 +242,7 @@ export function BrandAccessManager({
                     )}
                     {invited.role_kept ? ` ${t("invite.roleKept", { role: roleLabel(invited.role) })}` : ""}
                     {invited.outcome !== "already" && (
-                      <UiButton onClick={() => void copyLink("invite", invited.email, invited.outcome === "granted" ? "granted" : "invited")}>
+                      <UiButton onClick={() => void copyLink("invite", invited.outcome === "granted" ? "granted" : "invited")}>
                         {copied === "invite" ? t("copied") : t("copyLink")}
                       </UiButton>
                     )}
