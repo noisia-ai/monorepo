@@ -9,8 +9,9 @@ import {
 } from "@/lib/navigation/app-navigation";
 
 export function AppSidebar({
-  activeBrandKey, agent, navigation, onNavigateBrand, pendingBrandKey = null,
+  account, activeBrandKey, agent, navigation, onNavigateBrand, pendingBrandKey = null,
 }: {
+  account?: {name:string; email?:string | null};
   agent?: React.ReactNode;
   activeBrandKey?: AppBrandSectionKey | null;
   navigation: AppNavigation;
@@ -35,9 +36,9 @@ export function AppSidebar({
     active: active === key, pending: pendingBrandKey === key,
     current: isCurrentAppNavigationPath(href, pathname), navigate: onNavigateBrand?.(key),
   })) : globalEntries;
-  return <UiNavigation agent={navigation.assistantEnabled ? agent : null} entries={entries} preference={navigation.preference} brand={brand?.name} client={client}
+  return <UiNavigation account={account} switchBrand={brand && !client ? t("nav.switchBrand") : undefined} agent={navigation.assistantEnabled ? agent : null} entries={entries} preference={navigation.preference} brand={brand?.name} client={client}
     label={brand ? t("nav.brandNavigation", { brand: brand.name }) : t("nav.label")}
-    language={client && <LocaleSwitcher showLabel ariaLabel={session("language")} locale={locale === "en-US" ? "en-US" : "es-MX"}
+    language={<LocaleSwitcher showLabel ariaLabel={session("language")} locale={locale === "en-US" ? "en-US" : "es-MX"}
       labels={{"en-US": session("languages.en-US"), "es-MX": session("languages.es-MX")}} action={async form => {
         const { setUserLocaleAction } = await import("@/app/actions/locale");
         await setUserLocaleAction(form);

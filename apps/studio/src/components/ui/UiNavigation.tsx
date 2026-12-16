@@ -103,7 +103,7 @@ function grouped(entries: NavigationEntry[]) {
 }
 
 export function UiNavigation({
-  entries, shortcuts, brand, label, preference, client, agent, language,
+  account, switchBrand, entries, shortcuts, brand, label, preference, client, agent, language,
 }: {
   entries: NavigationEntry[];
   shortcuts: NavigationEntry[];
@@ -113,6 +113,8 @@ export function UiNavigation({
   client: boolean;
   agent?: ReactNode;
   language?: ReactNode;
+  account?: {name:string; email?:string | null};
+  switchBrand?: string;
 }) {
   const t = useTranslations("App.nav");
   const [collapsed, setCollapsed] = useState(false);
@@ -213,6 +215,8 @@ export function UiNavigation({
       </Popover.Portal>
     </Popover.Root>
   );
+  // The team dock groups Listening. Include its authorized Mentions link in More too.
+  const mentions = sections.find(group => group.id === "listening")?.children.find(entry => entry.id === "knowledge-mentions");
   const more = sections.filter(group => !primary.includes(group.id));
   return <>
     <aside className="ui-nav" data-compact={collapsed} aria-label={label}>
@@ -244,9 +248,14 @@ export function UiNavigation({
     {phone && <Overlay kind="drawer" title={sections.find(g => g.id === flyout)?.label ?? t("more")}
       open={drawer === "more" || !!flyout} onOpenChange={open => { if (!open) { setDrawer(null); setFlyout(null); } }}>
       {flyout ? <div className="ui-nav-links">{sections.find(g => g.id === flyout)?.children.map(entry => link(entry))}</div> : <>
+        {mentions && <div className="ui-nav-links">{link({...mentions, parent:undefined})}</div>}
         {more.map(groupLinks)}
         <div className="ui-nav-links">
-          {shortcuts.filter(entry => entry.id !== "exit").map(entry => link(entry))}
+          {shortcuts.filter(entry => entry.id !== "exit").map(entry => link(entry.id === "brands" && switchBrand ? {...entry, label:switchBrand} : entry))}
+          {account && <div className="tw:min-w-0 tw:wrap-anywhere">
+            <strong>{account.name}</strong>
+            {account.email && account.email !== account.name && <div className="ui-secondary">{account.email}</div>}
+          </div>}
           {language}
           {shortcuts.filter(entry => entry.id === "exit").map(entry => link(entry))}
         </div>
