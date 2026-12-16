@@ -151,6 +151,8 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       if (width < 768 && audience === "client" && (multi || path === "listening")) {
         await page.locator(".ui-nav-dock").getByRole("button",{name:"Más"}).tap();
         const menu = page.getByRole("dialog");
+        await menu.getByText("Synthetic operator", {exact:true}).waitFor();
+        await menu.getByText("demo@example.invalid", {exact:true}).waitFor();
         await menu.getByText("Idioma", {exact:true}).waitFor();
         assert.deepEqual(await menu.getByRole("link").allTextContents(),
           ["Menciones", ...(multi?["Cambiar de marca"]:[]),"Cerrar sesión"]);

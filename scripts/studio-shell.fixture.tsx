@@ -431,7 +431,7 @@ function Screen() {
           },
         ]
       : [],
-    userName: "Synthetic operator",
+    userName: "Synthetic operator", userEmail: "demo@example.invalid",
     workspaceOptions: [],
     workspaceSubjectId: "brand",
     viewKey: "all_conversations",

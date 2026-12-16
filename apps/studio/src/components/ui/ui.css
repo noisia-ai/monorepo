@@ -1639,7 +1639,6 @@
 .ui-nav-dock > [aria-current], .ui-nav-dock > [data-active=true] {
   color: var(--ui-color-ink);
   font-weight: var(--ui-font-bold);
-  background: var(--ui-color-work);
 }
 .ui-nav-head, .ui-nav-links > a, .ui-nav-links > button, .ui-nav-links > strong {
   box-sizing: border-box;

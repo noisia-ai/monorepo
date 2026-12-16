@@ -199,7 +199,7 @@ export function SignalV2BrandMonitoring({
   coverageHelp,
   manageTopicsHref,
   strategicStudies,
-  userName,
+  userName, userEmail,
   workspaceOptions,
   workspaceSubjectId,
   viewKey = "brand"
@@ -227,6 +227,7 @@ export function SignalV2BrandMonitoring({
   manageTopicsHref: string | null;
   strategicStudies: SignalStrategicStudyNavigationItem[];
   userName: string;
+  userEmail?: string | null;
   workspaceOptions: SignalWorkspaceOption[];
   workspaceSubjectId: string;
   viewKey?: "brand" | "competition" | "category" | "all-governed" | "all_conversations";
@@ -1397,7 +1398,7 @@ export function SignalV2BrandMonitoring({
       </WorkspaceTopbar>)}
 
         {appShell ? (
-          <AppSidebar
+          <AppSidebar account={{name:userName, email:userEmail}}
             activeBrandKey={appBrandSectionForModule(pendingModule ?? currentModule)}
             navigation={appShell.navigation}
             onNavigateBrand={navigateAppBrandSection}

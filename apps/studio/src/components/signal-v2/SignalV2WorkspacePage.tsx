@@ -134,7 +134,7 @@ async function SignalV2WorkspaceContent({
       initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={null}
       initialTriggersBarriers={null} legacyOutputId={null} manageTopicsHref={manageTopicsHref}
       strategicStudies={buildSignalStrategicStudyNavigation({ workspace, releases: releases.history })}
-      userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"} workspaceOptions={workspaceOptions}
+      userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"} workspaceOptions={workspaceOptions}
       workspaceSubjectId={workspace.subject.id} viewKey="all_conversations" />;
   }
   if (activeModule === "mentions" && !activeReportKey) {
@@ -171,7 +171,7 @@ async function SignalV2WorkspaceContent({
         initialNativeMentionsUnavailable={unavailable}
         initialTopicsNarratives={null} initialTriggersBarriers={null} legacyOutputId={null} manageTopicsHref={manageTopicsHref}
         strategicStudies={buildSignalStrategicStudyNavigation({ workspace, releases: releases.history })}
-        userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"} workspaceOptions={workspaceOptions}
+        userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"} workspaceOptions={workspaceOptions}
         workspaceSubjectId={workspace.subject.id} viewKey="all_conversations" />;
     }
   }
@@ -211,7 +211,7 @@ async function SignalV2WorkspaceContent({
         initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={native} initialNativeTopicBundle={readerBundle} initialTriggersBarriers={null}
         legacyOutputId={null} manageTopicsHref={manageTopicsHref}
         strategicStudies={buildSignalStrategicStudyNavigation({ workspace, releases: releases.history })}
-        userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"} workspaceOptions={workspaceOptions}
+        userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"} workspaceOptions={workspaceOptions}
         workspaceSubjectId={workspace.subject.id} viewKey="all_conversations" />;
     }
   }
@@ -245,7 +245,7 @@ async function SignalV2WorkspaceContent({
         legacyOutputId={null}
         manageTopicsHref={manageTopicsHref}
         strategicStudies={buildSignalStrategicStudyNavigation({ workspace, releases: releases.history })}
-        userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}
+        userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}
         workspaceOptions={workspaceOptions}
         workspaceSubjectId={workspace.subject.id}
         viewKey={viewKey}
@@ -300,7 +300,7 @@ async function SignalV2WorkspaceContent({
         legacyOutputId={null}
         manageTopicsHref={manageTopicsHref}
         strategicStudies={[]}
-        userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}
+        userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}
         workspaceOptions={workspaceOptions}
         workspaceSubjectId={workspace.subject.id}
         viewKey={viewKey}
@@ -344,7 +344,7 @@ async function SignalV2WorkspaceContent({
         legacyOutputId={null}
         manageTopicsHref={manageTopicsHref}
         strategicStudies={[]}
-        userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}
+        userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}
         workspaceOptions={workspaceOptions}
         workspaceSubjectId={workspace.subject.id}
         viewKey={viewKey}
@@ -560,7 +560,7 @@ async function SignalV2WorkspaceContent({
       legacyOutputId={primaryOutputId}
       manageTopicsHref={manageTopicsHref}
       strategicStudies={strategicStudies}
-      userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}
+      userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}
         workspaceOptions={workspaceOptions}
         workspaceSubjectId={workspace.subject.id}
         viewKey={viewKey}
