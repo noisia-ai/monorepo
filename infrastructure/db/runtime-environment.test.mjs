@@ -1,4 +1,5 @@
 import test from "node:test";
+import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {runtimeRequirements,validateRuntime,checkStartup} from "./runtime-environment.mjs";
 const baseline=service=>Object.fromEntries(runtimeRequirements(service,{}).flatMap(({names})=>names.map(key=>[key,"synthetic"])));
@@ -62,4 +63,18 @@ test("enabled services and partial configurations fail together without their va
   finally{console.info=info;}
   assert.match(report,/DATABASE_URL.*REDIS_URL/);
   assert.doesNotMatch(report,new RegExp(marker));
+});
+
+test("the worker build and runtime include the startup module and its declaration",()=>{
+  const lines=file=>readFileSync(new URL("../../services/workers/"+file,import.meta.url),"utf8").split(/\r?\n/u);
+  const context=lines("Dockerfile.dockerignore");
+  const docker=lines("Dockerfile");
+  const build=docker.indexOf("RUN pnpm --filter @noisia/workers build");
+  for(const file of ["runtime-environment.mjs","runtime-environment.d.mts"]){
+    const source="infrastructure/db/"+file;
+    assert.ok(context.indexOf("!"+source)>context.lastIndexOf("**"),source+" must reach the build context");
+    assert.ok(docker.slice(0,build).includes("COPY "+source+" /app/infrastructure/db/") && build>0,
+      source+" must be available before workers typecheck");
+    assert.ok(readFileSync(new URL(file,import.meta.url)).length);
+  }
 });
