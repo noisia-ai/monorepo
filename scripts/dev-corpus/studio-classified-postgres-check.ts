@@ -93,6 +93,10 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     const ms=Math.round(performance.now()-start);
     recording=null;
     const read=await blocks()-initial;
+    if (screen==="overview") {
+      if (samples.some(s=>s.sql.includes("signal_workspace_chunk_embeddings"))) failures.push(new Error("overview_read_vectors"));
+      if (ms>=2000) failures.push(new Error("overview_over_budget_"+ms));
+    }
     const slow=samples.sort((a,b)=>b.ms-a.ms);
     if(screen==="monitoring"&&["first","warm"].includes(phase) && slow.some(x=>x.label==="1-monitoring"))
       failures.push(new Error("missing_opening_projection"));

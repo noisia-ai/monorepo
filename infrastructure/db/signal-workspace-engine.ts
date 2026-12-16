@@ -492,6 +492,31 @@ export async function readSignalWorkspaceEngineInterpretationContextV1(args:{dat
         ?interests:signalWorkspaceInterpretationInterestSynopsisV1(interests)}}};
   });
 }
+async function currentCorpusEmbedding(client: PoolClient, workspaceId: string) {
+  return (await client.query<{id:string;preparation_run_id:string;counts:{eligible_roots:number}}>(`SELECT run.id,run.preparation_run_id,run.counts FROM signal_workspace_embedding_runs run
+      JOIN signal_corpus_preparation_input_state state USING(workspace_id)
+      WHERE run.workspace_id=$1::uuid AND run.input_contract='corpus' AND run.status='completed'
+       AND run.input_revision=state.input_revision AND (run.policy_valid_until IS NULL OR run.policy_valid_until>clock_timestamp())
+      ORDER BY run.completed_at DESC,run.id DESC LIMIT 1`,[workspaceId])).rows[0];
+}
+
+/** The overview never starts work. Mass guides are computed vectors, so none
+ * are outstanding cache lookups (see missingGuides). Only the current corpus
+ * embedding receipt matters here. Execution still uses strict preflight. */
+export async function loadSignalWorkspaceOverviewReadinessV1(args: {
+  database: SignalWorkspaceEngineDatabaseV1; workspace_id: string; actor_user_id: string;
+}) {
+  const receipt = await transaction(args.database, async client => {
+    await authorize(client, args.workspace_id, args.actor_user_id, false);
+    if (!await signalWorkspaceMassLabelingEnabledV1({ queryable: client, workspace_id: args.workspace_id })) return null;
+    const embedded = await currentCorpusEmbedding(client, args.workspace_id);
+    return { embedding_run_id: embedded?.id ?? null, missing_guides: 0 };
+  });
+  if (receipt) return receipt;
+  // Legacy profiles still have external guides and context to validate.
+  const { embedding_run_id, missing_guides } = await loadSignalWorkspaceEnginePreflightV1(args);
+  return { embedding_run_id, missing_guides };
+}
 /** Cheap-to-transport preflight; inputs are compiled once, never a root×interest array. */
 export async function loadSignalWorkspaceEnginePreflightV1(args:{database:SignalWorkspaceEngineDatabaseV1;workspace_id:string;actor_user_id:string;taxonomy_profile_id?:string}) {
   return transaction(args.database,async client=>{await authorize(client,args.workspace_id,args.actor_user_id,false);
@@ -509,11 +534,7 @@ export async function loadSignalWorkspaceEnginePreflightV1(args:{database:Signal
         context_digest=input.context.context_digest;catalog_digest=signalWorkspaceEmbeddingDigestV1([]);guides=input.context_inputs;total_interests=0;
       }
     }
-    const embedded=(await client.query<{id:string;preparation_run_id:string;counts:{eligible_roots:number}}>(`SELECT run.id,run.preparation_run_id,run.counts FROM signal_workspace_embedding_runs run
-      JOIN signal_corpus_preparation_input_state state USING(workspace_id)
-      WHERE run.workspace_id=$1::uuid AND run.input_contract='corpus' AND run.status='completed'
-       AND run.input_revision=state.input_revision AND (run.policy_valid_until IS NULL OR run.policy_valid_until>clock_timestamp())
-      ORDER BY run.completed_at DESC,run.id DESC LIMIT 1`,[args.workspace_id])).rows[0];
+    const embedded=await currentCorpusEmbedding(client,args.workspace_id);
     const missing = await missingGuides(client,args.workspace_id,SIGNAL_WORKSPACE_EMBEDDING_PROFILE_V1.config_digest,guides);
     return {embedding_run_id:embedded?.id??null,expected_context_digest:context_digest,expected_catalog_digest:catalog_digest,
       expected_guides:guides.length,missing_guides:missing,total_interests,

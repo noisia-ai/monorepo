@@ -35,6 +35,63 @@ const previousQuery = `
       'sha256:'||encode(sha256(convert_to(string_agg(chunk_sha256,'' ORDER BY chunk_sha256),'UTF8')),'hex') members_digest
       FROM matched GROUP BY scope ORDER BY scope`;
 
+// Production query before separating overview reads from engine work.
+const beforeReceipt = `    WITH embedded AS MATERIALIZED (
+      SELECT run.id,run.preparation_run_id,run.config_digest FROM signal_workspace_embedding_runs run
+      JOIN signal_corpus_preparation_input_state state USING(workspace_id)
+      WHERE run.workspace_id=$1::uuid AND run.input_contract='corpus' AND run.status='completed'
+        AND run.input_revision=state.input_revision AND run.config_digest=$2
+        AND (run.policy_valid_until IS NULL OR run.policy_valid_until>clock_timestamp())
+      ORDER BY run.completed_at DESC,run.id DESC LIMIT 1
+    ), eligible_assets AS MATERIALIZED (
+      -- Roots can share an immutable text asset. Expand and decode it once,
+      -- before any 1024-dimensional vectors enter a sort or materialized CTE.
+      SELECT DISTINCT item.asset_sha256,item.chunk_policy_version
+      FROM embedded JOIN signal_corpus_preparation_items item ON item.run_id=embedded.preparation_run_id
+        AND item.workspace_id=$1::uuid AND item.disposition='eligible'
+    ), asset_offsets AS MATERIALIZED (
+      -- Each supplementary code point adds one extra UTF-16 unit. Compute
+      -- its end position once per asset, rather than rescanning the complete
+      -- text and counting characters again for every fragment.
+      SELECT item.asset_sha256,item.chunk_policy_version,char_length(asset.full_text) character_count,
+        ARRAY(SELECT (sum(char_length(piece)) OVER (ORDER BY ordinal)+2*ordinal)::int
+          FROM unnest(parts.pieces) WITH ORDINALITY segment(piece,ordinal)
+          WHERE ordinal<cardinality(parts.pieces) ORDER BY ordinal) astral_ends
+      FROM eligible_assets item
+      JOIN signal_corpus_text_assets asset ON asset.workspace_id=$1::uuid
+        AND asset.text_sha256=item.asset_sha256 AND asset.chunk_policy_version=item.chunk_policy_version
+      CROSS JOIN LATERAL (SELECT regexp_split_to_array(asset.full_text,U&'[\\+010000-\\+10FFFF]') pieces OFFSET 0) parts
+    ), fragments AS MATERIALIZED (
+      SELECT DISTINCT chunk.value->>'sha256' chunk_sha256,
+        CASE WHEN bounds.start0>=0 AND bounds.end0>=bounds.start0 AND bounds.end0::bigint-bounds.start0<=1400
+          AND bounds.end0::bigint<=offsets.character_count::bigint+cardinality(offsets.astral_ends)
+          AND array_position(offsets.astral_ends,bounds.start0::bigint+1) IS NULL
+          AND array_position(offsets.astral_ends,bounds.end0::bigint+1) IS NULL
+          THEN substring(asset.full_text FROM bounds.start0-width_bucket(bounds.start0,offsets.astral_ends)+1
+            FOR bounds.end0-width_bucket(bounds.end0,offsets.astral_ends)
+              -(bounds.start0-width_bucket(bounds.start0,offsets.astral_ends)))
+          ELSE signal_topic_utf16_fragment_v1(asset.full_text,(chunk.value->>'start')::int,(chunk.value->>'end')::int)
+        END text
+      FROM asset_offsets offsets
+      JOIN signal_corpus_text_assets asset ON asset.workspace_id=$1::uuid
+        AND asset.text_sha256=offsets.asset_sha256 AND asset.chunk_policy_version=offsets.chunk_policy_version
+      CROSS JOIN LATERAL jsonb_array_elements(asset.chunks->'chunks') chunk(value)
+      CROSS JOIN LATERAL (SELECT (chunk.value->>'start')::int start0,(chunk.value->>'end')::int end0) bounds
+    ), matched AS MATERIALIZED (
+      SELECT seed.scope,fragment.chunk_sha256,fragment.text
+      FROM jsonb_to_recordset($3::jsonb) seed(scope text,names text[]) CROSS JOIN fragments fragment
+      WHERE EXISTS(SELECT 1 FROM unnest(seed.names) name WHERE length(name)>=3
+        AND strpos(lower(fragment.text),lower(name))>0)
+    ) SELECT matched.scope,avg(cache.embedding ORDER BY matched.chunk_sha256,matched.text)::text vector,
+      'sha256:'||encode(sha256(convert_to(string_agg(matched.chunk_sha256,'' ORDER BY matched.chunk_sha256),'UTF8')),'hex') members_digest
+      FROM matched
+      -- matched is already narrow and filtered. Keep the vector lookup after
+      -- that boundary even when a new workspace has stale cache statistics.
+      JOIN LATERAL (SELECT embedding FROM signal_workspace_chunk_embeddings cache
+        WHERE cache.workspace_id=$1::uuid AND cache.config_digest=$2 AND cache.chunk_sha256=matched.chunk_sha256
+        OFFSET 0) cache ON true
+      GROUP BY matched.scope ORDER BY matched.scope`;
+
 const hash = (text: string) => `sha256:${createHash("sha256").update(text).digest("hex")}`;
 
 test("mass guides preserve the full eligible population and exact digests at 84k roots", {
@@ -154,6 +211,33 @@ test("mass guides preserve the full eligible population and exact digests at 84k
     const second = await loadSignalWorkspaceMassLabelingGuidesV1({queryable,workspace_id:workspace});
     assert.deepEqual(second,optimized,"guide hashes and numerical order are reproducible");
     console.log("mass_guides_scale_exact_parity",JSON.stringify({roots:83962,assets:assets.length,chunks:chunks.size,scopes:optimized.guides.length}));
+    // Duplicating 256 assets misses the expensive decode and alias checks.
+    // Exercise one distinct logical document and vector per eligible root.
+    await client.query(`CREATE TEMP TABLE guide_input AS
+      SELECT n,md5(n::text) digest,CASE WHEN n%8=0 THEN '😀 ' ELSE '' END ||
+        CASE WHEN n%4=0 THEN 'cerva' WHEN n%5=0 THEN 'cerveja' ELSE 'neutro' END ||
+        repeat(' texto sintético',12)||n::text body FROM generate_series(1,83962) n;
+      TRUNCATE signal_corpus_text_assets,signal_corpus_preparation_items,signal_workspace_chunk_embeddings`);
+    await client.query(`INSERT INTO signal_corpus_text_assets SELECT $1,digest,'v1',body,
+        jsonb_build_object('chunks',jsonb_build_array(jsonb_build_object('start',0,'end',
+          length(body)+(n%8=0)::int,'sha256',digest))) FROM guide_input`,[workspace]);
+    await client.query(`INSERT INTO signal_corpus_preparation_items
+      SELECT $1,$2,digest,'v1','eligible' FROM guide_input`,[workspace,preparation]);
+    await client.query(`INSERT INTO signal_workspace_chunk_embeddings
+      SELECT $1,$2,digest,array_fill((n%19+1)::real,ARRAY[1024])::vector FROM guide_input`,[workspace,config]);
+    await client.query("ANALYZE signal_corpus_preparation_items; ANALYZE signal_corpus_text_assets; ANALYZE signal_workspace_chunk_embeddings");
+    const comparable = [...parameters];
+    comparable[2] = JSON.stringify(optimized.seeds.map(seed=>({ ...seed, names: [
+      ...seed.names, ...Array.from({length:12},(_,n)=>"alias-"+n)
+    ] })));
+    for (const [version,sql] of [["before",beforeReceipt],["after",optimizedSql]] as const) {
+      const plan=(await client.query("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) "+sql,comparable)).rows[0]["QUERY PLAN"][0];
+      const root=plan.Plan;
+      console.log("MASS_GUIDES_PLAN",version,JSON.stringify({documents:83962,ms:plan["Execution Time"],
+        tempWrites:root["Temp Written Blocks"],hits:root["Local Hit Blocks"],reads:root["Local Read Blocks"],
+        nodes:root.Plans.map((node:Record<string,unknown>)=>[node["Subplan Name"]??node["Node Type"],node["Actual Rows"]])}));
+    }
+    assert.deepEqual((await client.query(optimizedSql,comparable)).rows,(await client.query(beforeReceipt,comparable)).rows);
   } finally {
     await client.query("ROLLBACK");client.release();await database.end();
   }
