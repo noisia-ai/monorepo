@@ -443,6 +443,10 @@ async function main(){
     const cold=!pr || /^\[cold-test\]\s*$/m.test(body??"");
     const full=cold || process.env.GITHUB_HEAD_REF?.startsWith("codex/velocidad-escala-");
     console.log("SCALE_MODE",full?"full":"sample");
+    if(process.env.GITHUB_HEAD_REF==="codex/busqueda-menciones" || full) {
+      const {searchScale}=await import("./mention-search-scale");
+      await searchScale(client);
+    }
     const fixture=await populate(client,full?1:0.002,cold);
     await client.query("ANALYZE");
     for(const name of ["mentions","signal_listening_answers","signal_mass_labeling_topic_probabilities",

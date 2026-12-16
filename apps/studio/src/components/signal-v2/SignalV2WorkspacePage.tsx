@@ -134,7 +134,7 @@ async function SignalV2WorkspaceContent({
       listSignalWorkspaceOptionsForUser(session.appUser),
       readStudyLinks()
     ]);
-    return <SignalV2BrandMonitoring calendar={calendar} key={`${workspace.id}:${activeModule}`} activeModule={activeModule}
+    return <SignalV2BrandMonitoring calendar={calendar} key={`${workspace.id}:${activeModule}:${activeModule==="mentions"?firstQueryValue(query.q)??"":""}`} activeModule={activeModule}
       brandRoute={app?.brandSlug} deferredInitialModule={app && activeModule === "topics" ? undefined : activeModule} activeStudy={null} brandName={workspace.name}
       coverageHelp={coverageHelp}
       canRefreshInsights={false} askBrand={askBrand} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={buildEmptySignalBrandMonitoringV1(workspace)}

@@ -1,3 +1,4 @@
+import {orderDigest,queryMode,queryNeighbors,rankedSql,searchSql,type QueryTransport} from "./mention-search";
 import { studioMonitoringAggregate, monitoringMetadata, monitoringRootsCtes, monitoringRollupCtes, nativeMonitoringCtesV1, nativeMonitoringAggregateV1, nativeMonitoringWindowsCtesV1,
   nativeMonitoringCurrentWindowAggregateV1, nativeMonitoringPreviousWindowAggregateV1 } from "./signal-workspace-monitoring-sql";
 import { massLabelingLexiconDigestV1 } from "./signal-mass-labeling-lexicon-suggestions";
@@ -51,6 +52,7 @@ const sentimentPredicates = {
 type MentionSentiment = keyof typeof sentimentPredicates;
 export type SignalWorkspaceMentionsArgsV1 = Omit<Args, "include_unselected"> & {
   known_collected?: string;
+  embed?: QueryTransport;
   topic?: string; author?: string; language?: string; sentiment?: MentionSentiment; search_query?: string | null; platforms?: string[]; sort_direction?: "asc" | "desc";
   /** Also read what is kept per mention of the map the brand is served from: each mention then says its country and its
    * label, and the answer says whether the two filters can be offered. A list that asks for neither this nor a filter
@@ -2040,7 +2042,7 @@ export async function loadSignalWorkspaceTopicReadBundleV1(args: DetailArgs & Ev
 }
 
 const mentionUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
-type MentionsCursor = { version: 1; root_id: string; occurred_at: string | null; scope: string; offset: number };
+type MentionsCursor = { version: 1; order?:string; root_id: string; occurred_at: string | null; scope: string; offset: number };
 function mentionsRequest(args: SignalWorkspaceMentionsArgsV1) {
   const limit = args.limit ?? 50, direction = args.sort_direction ?? "desc";
   if (!mentionUuid.test(args.workspace_id) || !mentionUuid.test(args.actor_user_id)
@@ -2075,7 +2077,8 @@ function mentionsRequest(args: SignalWorkspaceMentionsArgsV1) {
       const decoded: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.from(args.cursor, "base64url")));
       if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) return fail("workspace_mentions_cursor_invalid", 422);
       const row = decoded as MentionsCursor;
-      if (Object.keys(row).sort().join(",") !== "occurred_at,offset,root_id,scope,version" || row.version !== 1
+      if (Object.keys(row).sort().join(",") !== (row.order !== undefined ? "occurred_at,offset,order,root_id,scope,version" : "occurred_at,offset,root_id,scope,version")
+        || (row.order !== undefined && (typeof row.order!=="string" || !/^sha256:[a-f0-9]{64}$/u.test(row.order))) || row.version !== 1
         || typeof row.root_id !== "string" || !mentionUuid.test(row.root_id)
         || typeof row.scope !== "string" || !/^sha256:[a-f0-9]{64}$/u.test(row.scope)
         || !Number.isSafeInteger(row.offset) || row.offset < 0 || row.offset > Number.MAX_SAFE_INTEGER - limit
@@ -2083,6 +2086,7 @@ function mentionsRequest(args: SignalWorkspaceMentionsArgsV1) {
           || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/u.test(row.occurred_at)
           || !Number.isFinite(Date.parse(row.occurred_at))
           || new Date(row.occurred_at).toISOString().slice(0, 10) !== row.occurred_at.slice(0, 10))) return fail("workspace_mentions_cursor_invalid", 422);
+      if (Boolean(filters.search_query) !== (row.order !== undefined)) return fail("workspace_mentions_scope_changed");
       cursor = { ...row, root_id: row.root_id.toLowerCase() };
     } catch (error) { if (error instanceof SignalWorkspaceTopicsServingError) throw error; return fail("workspace_mentions_cursor_invalid", 422); }
   }
@@ -2126,26 +2130,27 @@ export async function rebuildPlainImportFacts(client: Pick<PoolClient, "query">,
   return (await client.query<{digest:string}>(SIGNAL_WORKSPACE_RIGHTS_DIGEST_SQL_V1,[workspace])).rows[0]!.digest;
 }
 
-const mentionsPopulationSql = (imported = false,facetEnabled = false,search = false,segment: SignalConversationSegmentV1 = "all",massLabeling=false,attributes: { map_id: string; condition: string } | null = null, author = false, topic = "", importFacts = false, sentiment?: MentionSentiment) => `${mentionRootsSql(imported,facetEnabled,segment,massLabeling,importFacts)}, visible_mentions AS MATERIALIZED (
+const mentionsPopulationSql = (imported = false,facetEnabled = false,search: boolean|{mode:ReturnType<typeof queryMode>;parameter:number|null} = false,segment: SignalConversationSegmentV1 = "all",massLabeling=false,attributes: { map_id: string; condition: string } | null = null, author = false, topic = "", importFacts = false, sentiment?: MentionSentiment) => `${mentionRootsSql(imported,facetEnabled,segment,massLabeling,importFacts)}, visible_mentions AS MATERIALIZED (
   SELECT root.root_id,root.published_at,root.lang,root.platform,root.resolution_state,root.has_unresolved_topics
   FROM mention_roots root WHERE root.metrics AND root.evidence AND root.text_valid
-), ${topic ? `selected_members AS MATERIALIZED (${topic}),` : ""} filtered_mentions AS MATERIALIZED (
-  SELECT root.* FROM visible_mentions root ${topic ? "JOIN selected_members member ON member.root_id=root.root_id" : ""} ${search || author || sentiment ? "JOIN mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid" : ""}
+), ${topic ? `selected_members AS MATERIALIZED (${topic}),` : ""} ${search ? "eligible AS NOT" : "filtered_mentions AS"} MATERIALIZED (
+  SELECT root.* FROM visible_mentions root
+  ${topic ? "JOIN selected_members member ON member.root_id=root.root_id" : ""} ${author || sentiment ? "JOIN mentions mention ON mention.id=root.root_id AND mention.workspace_id=$1::uuid" : ""}
   ${attributes ? `LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id='${attributes.map_id}'::uuid AND kept.root_id=root.root_id` : ""}
-  WHERE ${search ? "strpos(lower(mention.text_clean),lower($7::text))>0" : "$7::text IS NULL"}
+  WHERE ${search ? "true" : "$7::text IS NULL"}
     ${sentiment ? "AND " + sentimentPredicates[sentiment] : ""}
     AND ($13::text IS NULL OR root.lang=$13)
     AND ${author ? "strpos(lower(mention.source_author_label),lower($14::text))>0" : "$14::text IS NULL"}
     AND (cardinality($8::text[])=0 OR lower(btrim(root.platform))=ANY($8::text[]))${attributes ? `
     AND ${attributes.condition}` : ""}
-)`;
+)${search?`, ${typeof search==="object"?searchSql(search.mode,search.parameter):searchSql("hybrid",null)}${rankedSql}`:""}`;
 /**
  * The list's statement for the two per-mention filters: a join on what is kept for the map the brand is served from,
  * and their condition, in the same list the page, its total and its cursor are read from. A mention the map does not
  * hold has no country and no label yet. Without a map, or without a filter, the statement is the one it always was.
  * Exported so the statement is tested as it is sent.
  */
-function mentionsPopulationForCut(flags: { imported: boolean; facet_enabled: boolean; search: boolean; segment: SignalConversationSegmentV1;
+function mentionsPopulationForCut(flags: { imported: boolean; facet_enabled: boolean; search: boolean|{mode:ReturnType<typeof queryMode>;parameter:number|null}; segment: SignalConversationSegmentV1;
   mass_labeling: boolean }, map_id: string | null, filters: AttributeFilters & {author?:string;sentiment?:MentionSentiment}, topic = "", importFacts = false) {
   const condition = map_id ? signalMentionKeptConditionSqlV1({ country: "kept.country", category_focus: "COALESCE(kept.category_focus,'undetermined')",
     names_category: signalMentionNamesCategorySqlV1({ workspace: "$1::uuid", root: "root.root_id" }) }, filters) : null;
@@ -2170,6 +2175,8 @@ export function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMentionsArgsV
 export function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMentionsArgsV1): Promise<SignalWorkspaceMentionsResultV1 | null>;
 export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMentionsArgsV1): Promise<SignalWorkspaceMentionsResultV1 | null> {
   const request = mentionsRequest(args);
+  const text=request.filters.search_query;
+  const neighbors=text ? (await queryNeighbors(args,text,request.cursor?.order) ?? []) : [];
   const access = { database: args.database, workspace_id: args.workspace_id.toLowerCase(), actor_user_id: args.actor_user_id.toLowerCase(),
     date_from: request.filters.date_from, date_to: request.filters.date_to, timezone: request.filters.timezone,
     conversation_segment: args.conversation_segment,
@@ -2229,7 +2236,8 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
       }
     }
     if (args.topic && !topicSql) return fail("workspace_mentions_topic_unavailable", 404);
-    const population = mentionsPopulationForCut({ imported: Boolean(ctx.imported), facet_enabled: facetEnabled, search: Boolean(request.filters.search_query),
+    const search=text && {mode:queryMode(text),parameter:neighbors.length?15+topicArgs.length:null} as const;
+    const population = mentionsPopulationForCut({ imported: Boolean(ctx.imported), facet_enabled: facetEnabled, search: search || false,
       segment: request.filters.conversation_segment, mass_labeling: Boolean(ctx.mass_labeling) }, attributeMapId, request.filters, topicSql, Boolean(ctx.studio) || await currentImportFacts(client,args.workspace_id,ctx));
     const keptRow = attributeMapId ? `LEFT JOIN signal_mass_labeling_root_attributes kept_row ON kept_row.map_id='${attributeMapId.toLowerCase()}'::uuid AND kept_row.root_id=root.root_id` : "";
     const result = await client.query<MentionsSummary & { item: SignalWorkspaceMentionV1 | null; focus_only: boolean | null }>(`${population},
@@ -2250,17 +2258,19 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
         ARRAY(SELECT DISTINCT lang FROM visible_mentions WHERE lang ~ '^[A-Za-z][A-Za-z0-9_-]{0,11}$' ORDER BY 1) available_languages,
         ($9::uuid IS NULL OR EXISTS(SELECT 1 FROM filtered_mentions cursor_root WHERE cursor_root.root_id=$9::uuid
           AND cursor_root.published_at IS NOT DISTINCT FROM $10::timestamptz)) cursor_exists,
-        (SELECT count(*)::int FROM filtered_mentions prior WHERE $9::uuid IS NOT NULL AND
+        ${search ? `(SELECT search_position::int FROM filtered_mentions WHERE root_id=$9::uuid)` :
+        `(SELECT count(*)::int FROM filtered_mentions prior WHERE $9::uuid IS NOT NULL AND
           (($10::timestamptz IS NULL AND (prior.published_at IS NOT NULL OR prior.root_id<=$9::uuid))
            OR ($10::timestamptz IS NOT NULL AND (prior.published_at ${before} $10::timestamptz
-             OR (prior.published_at=$10::timestamptz AND prior.root_id<=$9::uuid))))) cursor_offset
+             OR (prior.published_at=$10::timestamptz AND prior.root_id<=$9::uuid)))))`} cursor_offset
       FROM mention_roots root
     ), page AS MATERIALIZED (
       SELECT root.* FROM filtered_mentions root
-      WHERE ($9::uuid IS NULL OR ($10::timestamptz IS NULL AND root.published_at IS NULL AND root.root_id>$9::uuid)
+      WHERE ${search ? `($9::uuid IS NULL OR root.search_position>(SELECT cursor_offset FROM summary))
+      ORDER BY root.search_position` : `($9::uuid IS NULL OR ($10::timestamptz IS NULL AND root.published_at IS NULL AND root.root_id>$9::uuid)
         OR ($10::timestamptz IS NOT NULL AND (root.published_at IS NULL OR root.published_at ${operator} $10::timestamptz
           OR (root.published_at=$10::timestamptz AND root.root_id>$9::uuid))))
-      ORDER BY root.published_at ${direction} NULLS LAST,root.root_id ASC LIMIT $12
+      ORDER BY root.published_at ${direction} NULLS LAST,root.root_id ASC`} LIMIT $12
     ), selected AS MATERIALIZED (
       SELECT root.*,false focus_only FROM page root
       UNION ALL
@@ -2286,8 +2296,8 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
         SELECT mention.* FROM mentions mention
         WHERE mention.id=root.root_id AND mention.workspace_id=$1::uuid OFFSET 0
       ) mention ON true
-      ORDER BY root.focus_only NULLS LAST,root.published_at ${direction} NULLS LAST,root.root_id ASC`,
-      [...params, request.cursor?.root_id ?? null, request.cursor?.occurred_at ?? null, request.focus, request.limit + 1, request.filters.language ?? null, request.filters.author ?? null, ...topicArgs]);
+      ORDER BY root.focus_only NULLS LAST,${search?"root.search_position":"root.published_at "+direction+" NULLS LAST,root.root_id ASC"}`,
+      [...params, request.cursor?.root_id ?? null, request.cursor?.occurred_at ?? null, request.focus, request.limit + 1, request.filters.language ?? null, request.filters.author ?? null, ...topicArgs,...(neighbors.length?[neighbors]:[])]);
     const summary = result.rows[0]!;
     const basis = { contract_version: "signal-workspace-mentions-v1", workspace: access.workspace_id, actor: access.actor_user_id,
       ...(ctx.generation ? { generation: ctx.generation.id, finalized_digest: ctx.generation.finalized_digest, input_revision: ctx.generation.current_revision }
@@ -2297,7 +2307,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
         metric_denominator: summary.metric_denominator, evidence_visible_total: summary.evidence_visible_total,
         withheld_evidence_count: summary.withheld_evidence_count, integrity_withheld_count: summary.integrity_withheld_count
       }, filters: request.filters };
-    const scope = hash({ ...basis, direction: request.direction });
+    const scope = hash({ ...basis, direction: request.direction, ...(text ? {search:orderDigest(neighbors)} : {}) });
     if (args.expected_scope_digest && args.expected_scope_digest !== scope || request.cursor && request.cursor.scope !== scope
       || !summary.cursor_exists || request.cursor && request.cursor.offset !== summary.cursor_offset) return fail("workspace_mentions_scope_changed");
     const rows = result.rows.flatMap(row => row.item ? [{ ...row.item, focus_only: Boolean(row.focus_only) }] : []);
@@ -2327,7 +2337,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
       page_offset: offset,
       next_cursor: listed.length > request.limit && last
         ? Buffer.from(JSON.stringify({ version: 1, root_id: last.mention_id, occurred_at: last.occurred_at,
-          scope, offset: offset + items.length } satisfies MentionsCursor)).toString("base64url") : null };
+          scope, ...(text?{order:orderDigest(neighbors)}:{}), offset: offset + items.length } satisfies MentionsCursor)).toString("base64url") : null };
     if (ctx.imported) {
       const pending = (item: SignalWorkspaceMentionV1): SignalWorkspaceImportedMentionV1 => ({ ...item, resolution_state: null, has_unresolved_topics: null });
       return { ...common, source: "workspace_imported", classification_state: "pending", generation_id: null,

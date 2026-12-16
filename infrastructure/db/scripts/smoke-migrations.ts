@@ -85,6 +85,12 @@ async function ensureDisposableSupabaseRoles(client: pg.Client, databaseUrl: str
 async function applyMigration(client: pg.Client, migrationPath: string) {
   const sql = await readFile(migrationPath, "utf8");
 
+  // PostgreSQL requires one top-level command per concurrent build.
+  if (migrationPath.endsWith("_concurrent.sql")) {
+    if (!/^CREATE INDEX CONCURRENTLY IF NOT EXISTS [^;]+;\s*$/iu.test(sql)) throw Error("invalid_concurrent_migration");
+    await client.query(sql);
+    return;
+  }
   await client.query("begin");
   try {
     await client.query(sql);

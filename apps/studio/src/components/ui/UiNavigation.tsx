@@ -22,6 +22,14 @@ import { item } from "./primitives/surfaces";
 import { UiStack } from "./UiSheet";
 import { UiEmpty } from "./UiEmpty";
 
+export function mentionSearchHref(path:string,text:string,source:string) {
+  const current=new URLSearchParams(source);
+  const params=new URLSearchParams({view:"all_conversations",q:text.trim()});
+  for(const key of ["start","end","date_from","date_to","conversation_segment","focus","country","language","platform","author","sentiment","topic"])
+    for(const value of current.getAll(key))params.append(key,value);
+  return path+"?"+params;
+}
+
 export function UiTopbar({ home, person, navigation,email,language }: {
   language?:ReactNode;
   email?:string|null;
@@ -68,6 +76,12 @@ export function UiTopbar({ home, person, navigation,email,language }: {
     })
   ].map(group=>({...group,items:group.items.filter(entry=>normalize(entry.label).includes(normalize(query))).slice(0,30)}))
     .filter(group=>group.items.length);
+  const destination=brand?.items.find(item=>item.key==="knowledge-mentions");
+  if(open && destination && query.trim() && query.trim().length<=300){
+    groups.unshift({name:t("brand.knowledge-mentions"),items:[{
+      href:mentionSearchHref(destination.href,query,window.location.search),label:t("searchMentions",{query:query.trim()})
+    }]});
+  }
   useEffect(() => {
     if(/Win/i.test(navigator.platform))setKeys("Ctrl K");
     function shortcut(event: KeyboardEvent) {

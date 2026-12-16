@@ -442,6 +442,22 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           }
         }
       }
+      async function checkSearchCommand(press){
+        await page.locator(".ui-chip").getByRole("img",{name:/Instagram/i}).waitFor();
+        await page.keyboard.press("Meta+k");
+        const command=page.getByRole("dialog").last();
+        await command.getByRole("combobox").fill("café OR té");
+        const link=command.getByRole("option",{name:/café OR té/});
+        await link.waitFor();
+        await page.screenshot({path:join(output,name+"-search-command.png")});
+        await press(link);
+        await page.waitForFunction(()=>window.calls.some(value=>value.startsWith("push:") && value.includes("caf%C3%A9")));
+        const href=new URL((await page.evaluate(()=>window.calls.filter(value=>value.startsWith("push:")).at(-1))).slice(5),origin);
+        assert.equal(href.searchParams.get("q"),"café OR té");
+        assert.equal(href.searchParams.get("author"),"ejemplo");
+
+        await command.waitFor({state:"hidden"});
+      }
       if(width<768 && path.startsWith("listening")){
         assert.equal(await bar.locator(".workspace-shell__account:visible").count(),0);
         for(const button of [search,bar.getByRole("button",{name:/^Filtros/})]){
@@ -503,6 +519,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
               language:"es",sentiment:"positive",topic:"t"+"1".repeat(32),country:"CO",focus:"all",
               start:"2026-12-03",end:"2026-12-09"}))assert.equal(params.get(k),v,k);
           await main.getByRole("button",{name:/Limpiar Colombia/}).waitFor();
+          await checkSearchCommand(press);
           await page.screenshot({path:join(output,name+"-applied.png")});
           await press(open);
           await field("Limpiar");
@@ -586,6 +603,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         }
         await page.waitForTimeout(360);
         await page.screenshot({path:join(output,name+"-applied.png")});
+        await checkSearchCommand(press);
         await press(more);
         await press(dialog.getByRole("button",{name:"Limpiar",exact:true}));
         await press(apply);
