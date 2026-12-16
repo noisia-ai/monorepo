@@ -256,7 +256,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
 export async function claimSignalStudyV1(database: Database, study_id?: string): Promise<SignalStudyV1 | null> {
   return (await database.query<SignalStudyV1>(`UPDATE signal_studies SET status='running',lease_token=gen_random_uuid(),lease_until=now()+${LEASE},
     started_at=COALESCE(started_at,now()),updated_at=now()
-    WHERE id=(SELECT id FROM signal_studies WHERE status IN('queued','running') AND step NOT IN ('plan_ready','plan_approved') AND ($1::uuid IS NULL OR id=$1)
+    WHERE id=(SELECT id FROM signal_studies WHERE status IN('queued','running') AND step <> 'plan_ready' AND ($1::uuid IS NULL OR id=$1)
       AND (lease_until IS NULL OR lease_until<now()) ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING ${STUDY}`, [study_id ?? null])).rows[0] ?? null;
 }
 export async function renewSignalStudyV1(database: Database, study: Pick<SignalStudyV1, "id" | "lease_token">) {
@@ -898,6 +898,14 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
           ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql}${cut.market ? ",included.ask_market" : ""} FROM (${cut.sql}) included
               JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
               WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`, [...cut.params, cursor, limit])).rows
+          // A guided plan measures every approved question across the cut,
+          // even on roots without an embedding. Cached questions are skipped below.
+          : template.author
+          ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql},
+              $${page + 3}::text[] candidates FROM (${cut.sql}) included
+              JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
+              WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`,
+              [...cut.params,cursor,limit,[...motiveIds.keys()]])).rows
           // Motives are only asked where the first question found a direction.
           : (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql},
               (SELECT array_agg(closest.motive_key ORDER BY closest.distance,closest.motive_key) FROM (
@@ -1361,7 +1369,7 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
       | "completed_at" | "error_code" | "output"> & { methodology_key: string; methodology_version: string; book:StudyBook|null; quote: SignalStudyQuoteV1 | null; discarded: boolean }>(
       `SELECT id,name,status,step,subject,cut,spent_micro_usd::float8 spent_micro_usd,cap_micro_usd::float8 cap_micro_usd,created_at::text,completed_at::text,error_code,
         CASE WHEN $3 AND step='plan_ready' AND status='running' THEN jsonb_build_object(
-          'revision',state#>'{agent_plan,revision}','motives',state#>'{agent_plan,motives}',
+          'proposed',state#>'{agent_plan,proposed}','revision',state#>'{agent_plan,revision}','motives',state#>'{agent_plan,motives}',
           'similarity',state#>'{agent_plan,similarity}') END book,
         state->'quote' quote,receipt ? 'discarded' discarded,
         CASE WHEN $2::uuid IS NULL THEN NULL ELSE output END output,methodology->>'key' methodology_key,methodology->>'version' methodology_version

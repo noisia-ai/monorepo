@@ -104,7 +104,7 @@ export async function proposeStudyBook(template:SignalStudyTemplateV1,brief:unkn
   return {motives,similarity:bookSimilarity(motives)};
 }
 
-export type StudyBook = { revision:number; motives:BookEntry[]; similarity:ReturnType<typeof bookSimilarity> };
+export type StudyBook = { proposed?:string[]|null; revision:number; motives:BookEntry[]; similarity:ReturnType<typeof bookSimilarity> };
 export function reviseStudyBook(previous:StudyBook, revision:number, changes:unknown):StudyBook {
   if(previous.revision!==revision)throw new Error("study_plan_conflict");
   const parsed=z.array(bookEntry).min(1).max(32).safeParse(changes);
@@ -112,4 +112,30 @@ export function reviseStudyBook(previous:StudyBook, revision:number, changes:unk
   const known=new Set(previous.motives.flatMap(x=>x.evidence));
   if(parsed.data.some(x=>x.evidence.some(id=>!known.has(id))))throw new Error("study_plan_evidence");
   return {revision:revision+1,motives:parsed.data,similarity:bookSimilarity(parsed.data)};
+}
+
+export function looseStudyRoots(rows:{id:string;direction:string}[],covered:Set<string>){
+  return rows.filter(row=>row.direction==="mixed" || (["trigger","barrier"].includes(row.direction) && !covered.has(row.id)));
+}
+
+/** Suggestions are appended only. A proposal cannot resurrect a discarded
+ * definition or replace an approved entry under the same key. */
+export function supplementStudyBook(book:StudyBook,history:StudyBook[],suggestions:BookEntry[]){
+  const previous=[...history.flatMap(item=>item.motives),...book.motives];
+  const additions:BookEntry[]=[];
+  for(const candidate of suggestions){
+    if(book.motives.length+additions.length>=32)break;
+    if(previous.some(old=>old.key===candidate.key || old.name.toLowerCase()===candidate.name.toLowerCase()
+      || old.definition.toLowerCase()===candidate.definition.toLowerCase()))continue;
+    additions.push(candidate);previous.push(candidate);
+  }
+  const motives=book.motives.concat(additions);
+  return {revision:book.revision+1,motives,proposed:additions.map(m=>m.key),similarity:bookSimilarity(motives)};
+}
+
+// Suppress questionable literal evidence entirely. Inserting replacement
+// characters in the middle of a quote would break substring verification.
+export function safeGuidedQuote(quote:string,source:string) {
+  return !!quote.trim() && source.includes(quote) &&
+    !/(?:@|https?:\/\/|\b(?:\+?\d[\s.()-]*){7,}|(?:\p{Lu}\p{Ll}{1,}\s+){1,3}\p{Lu}\p{Ll}{1,}\b)/u.test(quote);
 }

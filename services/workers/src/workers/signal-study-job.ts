@@ -8,7 +8,8 @@ import {
   signalStudyRulesOfV1,
 } from "@noisia/db";
 import {
-  proposeStudyBook, studyPackets, type BookSource,
+  safeGuidedQuote, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
+  type StudyBook, type BookPacket, type BookSource,
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
   decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
@@ -257,7 +258,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       }
       for(const {id,direction,target,order} of batch){
         const root=roots.get(id);
-        if(root?.text)sources.push({id:"e"+order.slice(0,20),text:cutSignalStudyTextV1(root.text,author.excerpt_length),
+        if(root?.text)sources.push({id:"e"+order.slice(0,20),text:cutSignalStudyTextV1(redactSignalStudyTextV1(root.text),author.excerpt_length),
           direction,target,network:root.platform??"other",topics:(topics.get(id)??[]).sort()});
       }
       if(!await renewSignalStudyV1(database,study))throw new Error("study_lease_lost");
@@ -342,10 +343,24 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     return "continue";
   }
 
+  if (study.step === "plan_approved" && template.author) {
+    const book=study.state.agent_plan as StudyBook;
+    if (!book?.motives.length) throw new Error("study_plan_invalid");
+    const motives=book.motives.map(m=>{
+      const words={name:m.name,definition:m.definition};
+      return {motive_key:m.key,wording:{original_language:"und",original:words,en:words,es:words},
+        permission:signalStudyPermissionForLayerV1(template,m.layer),layer:m.layer,
+        layer_record:{revision:book.revision,rationale:m.rationale},group_keys:[],centroid:null};
+    });
+    await saveSignalStudyMotivesV1(database,study,motives);
+    await advanceSignalStudyV1(database,study,"motives_named",{motives,naming:{revision:book.revision}});
+    return "continue";
+  }
+
   if (study.step === "motives_named") {
     if (!(await listSignalStudyMotivesV1(database, study.id)).length) { await advanceSignalStudyV1(database, study, "checked"); return "continue"; }
-    // Every post with a direction is asked its closest motives. Room is kept for reading the layers afterwards.
-    if (await jevPass(database, study, "study_motives_v1", 1, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
+    // The second request uses the same question cache, but has its own receipt.
+    if (await jevPass(database, study, "study_motives_v1", study.state.net_done ? 3 : 1, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
     await advanceSignalStudyV1(database, study, "motives_asked");
     return "continue";
   }
@@ -369,6 +384,36 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     // A study made when the layer was read before the motives were confirmed stopped at `layers_coded` without its first
     // pass. It takes it here; for a study that already has it, this only reads the finished run.
     if (study.step === "layers_coded" && await jevPass(database, study, "study_motives_v1", 1, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
+    if(template.author) {
+      const current=study.state.agent_plan as StudyBook;
+      if(!study.state.net_done){
+        const covered=new Set((await readSignalStudyMembershipsV1(database,study)).map(m=>m.root_id));
+        const pool=looseStudyRoots((await readSignalStudyAxesV1(database,study)).map(row=>({
+          id:row.root_id,direction:resolveSignalStudyAxesV1(study.subject,row,rules).direction
+        })),covered);
+        const packets=await residualPackets(database,study,pool);
+        if(packets.length){
+          const author=template.author;
+          const extra=await proposeStudyBook(template,{subject:study.subject,market:study.cut.market,
+            objective:study.name,...author.brief,existing:current.motives,task:"Only propose missing mechanisms."},
+            packets,(key,request)=>agentStep({database,study,agent:args.agent,key:"net_"+key,
+              author:{model:author.model,max_tokens:author.max_tokens},...request}));
+          const history=(study.state.book_history??[]) as StudyBook[];
+          const proposed=supplementStudyBook(current,history,extra.motives);
+          if(proposed.proposed.length){
+            await advanceSignalStudyV1(database,study,"plan_ready",{agent_plan:proposed,book_history:[...history,current],
+              net_done:true,net_packets:packets});
+            return "waiting";
+          }
+        }
+      }
+      // Contrast rewrites belong to automatic studies only. The team already
+      // chose the wording. Keep the independent support and literal checks.
+      const measured=await measureSupport();
+      await setAsideSignalStudyMotivesV1(database,study,measured.aside,"members_confirmed",{
+        motive_support:measured.support,net_done:true});
+      return "continue";
+    }
     if (state.contrast_done) {
       // The rewritten motives are asked again; everything else is already in the cache.
       if (await jevPass(database, study, "study_motives_v1", 2, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
@@ -467,6 +512,13 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
         decided = both.map(item => settled.find(other => other.motive_key === item.motive_key) ?? item);
         tiebreak = { motives: open, settled: settled.filter(item => item.layer !== "unclear").map(item => item.motive_key) };
       }
+      if(template.author){
+        const approved=(study.state.agent_plan as StudyBook).motives;
+        decided=decided.map(item=>{
+          const choice=approved.find(m=>m.key===item.motive_key);
+          return choice?{...item,layer:choice.layer,permission:signalStudyPermissionForLayerV1(template,choice.layer)}:item;
+        });
+      }
       await setSignalStudyMotiveLayersV1(database, study, decided.map(item => ({ motive_key: item.motive_key, layer: item.layer, permission: item.permission,
         layer_record: { unit: "posts", posts: item.posts, votes: item.votes, share: item.share, proofs: item.proofs } })));
       // A motive whose posts the two readings mostly found not about consuming the subject is set aside below.
@@ -535,11 +587,12 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     const verbatims = [...own].sort().flatMap(root => {
       const source = meta.get(root), quote = source ? pickSignalStudyVerbatimV1(source.text, 280) : null;
       // A quote is shown only as a literal piece of its post, with its link, network and date.
-      return source && quote && source.url ? [{ quote, url: source.url, platform: source.platform, published_at: source.published_at }] : [];
+      return source && quote && source.url && (!template.author || safeGuidedQuote(quote,source.text)) ? [{ quote, url: source.url, platform: source.platform, published_at: source.published_at }] : [];
     }).slice(0, rules.verbatims_per_motive);
     return { motive_key: motive.motive_key, wording: motive.wording, layer: motive.layer, permission: motive.permission, layer_record: motive.layer_record,
       mentions: own.length, share_of_directed: subjectRoots.size ? own.length / subjectRoots.size : 0,
       mentions_with_trigger_signal: directions.trigger ?? 0, mentions_with_barrier_signal: directions.barrier ?? 0, mentions_with_tension: directions.mixed ?? 0,
+      ...(template.author?{by_target:count(all.map(root=>axes.get(root)?.target??"other"))}:{}),
       competitor_mentions: all.filter(root => axes.get(root)?.aggregate === "competitor").length,
       // Of its mentions, those where a competing brand stood for the category: counted, and shown apart.
       mentions_competitor_as_category: own.filter(root => axes.get(root)!.competitor_as_category).length,
@@ -666,4 +719,40 @@ export function startSignalStudyDrainerV1(options: { database?: Database; env?: 
   const timer = setInterval(start, options.interval_ms ?? 10_000); timer.unref?.();
   start();
   return { async close() { clearInterval(timer); if (active) await active; } };
+}
+
+/** The classifier sees the full cut. Only a bounded sample of every
+ * sufficiently large residual vector cluster goes to the author. */
+async function residualPackets(database:Database,study:SignalStudyV1,pool:{id:string;direction:string}[]):Promise<BookPacket[]> {
+  const {author,rules}=study.methodology;
+  if(!author || pool.length<rules.min_group)return [];
+  const samples:BookSource[]=[];
+  const dimensions=1024;
+  const vectors=new Float32Array(pool.length*dimensions);
+  const axes=new Map((await readSignalStudyAxesV1(database,study)).map(row=>[row.root_id,row]));
+  for(let i=0;i<pool.length;i+=500){
+    const batch=pool.slice(i,i+500);
+    for(const row of await readSignalStudyRootsV1(database,study,batch.map(root=>root.id),{vectors:true})){
+      if(row.vector?.length!==dimensions)continue;
+      const item=axes.get(row.root_id)!;
+      vectors.set(row.vector,samples.length*dimensions);
+      samples.push({id:"n"+hash(study.id+row.root_id).slice(0,20),direction:resolveSignalStudyAxesV1(study.subject,item,signalStudyRulesOfV1(study)).direction,
+        target:item.target,network:row.platform??"other",topics:[],
+        text:cutSignalStudyTextV1(redactSignalStudyTextV1(row.text),author.excerpt_length)});
+    }
+    if(!await renewSignalStudyV1(database,study))throw new Error("study_lease_lost");
+  }
+  if(samples.length<rules.min_group)return [];
+  const groups=Math.min(rules.max_groups,Math.max(1,Math.floor(samples.length/rules.roots_per_group)));
+  const {assignments,similarities}=clusterSignalListeningOrphansV1({
+    vectors:vectors.subarray(0,samples.length*dimensions),dimensions,groups});
+  const clusters=new Map<number,number[]>();
+  assignments.forEach((group,i)=>{
+    const list=clusters.get(group)??[];
+    list.push(i);clusters.set(group,list);
+  });
+  return [...clusters].filter(([,ids])=>ids.length>=rules.min_group).map(([group,ids])=>({
+    stratum:"cluster_"+group,extracts:ids.sort((a,b)=>similarities[b]!-similarities[a]!)
+      .slice(0,author.sample_size).map(i=>samples[i]!)
+  }));
 }

@@ -23,3 +23,8 @@ En curso. La prueba de referencia queda separada de cualquier corrida pagada.
 El equipo puede elegir la receta guiada en Estudios. Se congela la decisión y las preguntas de la revisión elegida, sin las notas de venta. Guardar y medir toman el bloqueo del espacio y comprueban el permiso de proceso y la versión. La interfaz presenta la estimación de clasificación antes de reutilizar respuestas. Se mantienen versiones anteriores en el estado del estudio. La proyección pública sólo toma campos permitidos de resultados terminados. Integrar junto con la ejecución del bloque 3 antes de usar la receta.
 
 Se comprobó el componente de Estudios con datos sintéticos en Chromium y WebKit, 390 y 1440. La primera captura mostró campos demasiado anchos y un aviso a 15 px. Se acotó el formulario y se usaron avisos del sistema.
+
+### Bloque 3
+Se libera plan_approved. Todas las raíces del corte reciben cada pregunta pendiente de JEV. Los miembros confirmados conservan los umbrales, soporte y verificación literal. Se preserva la capa aprobada y se registran los votos independientes de juicio. El texto aprobado se mantiene en su idioma sin inventar traducciones. La segunda búsqueda toma los mixtos y los dirigidos sin miembro, agrupa los que tienen vector y lee muestras con piso de 15. Las propuestas pasan por otra revisión en el mismo estudio. La segunda medición usa el pase 3 y la caché compartida. No se reabre la búsqueda al reanudar.
+
+El filtro de citas rechaza texto ajeno al original, contactos y nombres compuestos reconocibles. No garantiza reconocer cualquier nombre. La proyección de cliente sigue excluyendo citas internas.

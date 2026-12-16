@@ -22,7 +22,7 @@ export function StudyPlan({book,name,basis,endpoint,onDone,onDenied}:{
   const item=items.find(m=>m.key===selected);
   const change=(patch:Partial<BookEntry>)=>setItems(items.map(m=>m===item?{...m,...patch}:m));
   const choices=(options:string[])=>options.map(value=>({value,label:t(value)}));
-  const label=(m:BookEntry)=>({value:m.key,label:m.name||t("new")});
+  const label=(m:BookEntry)=>({value:m.key,label:book.proposed?.includes(m.key)?t("proposed",{name:m.name}):m.name||t("new")});
   const remove=(into?:BookEntry)=>{
     const rest=items.filter(m=>m!==item).map(m=>m===into && item?{...m,
       definition:[m.definition,item.definition].join(" ").trim(),

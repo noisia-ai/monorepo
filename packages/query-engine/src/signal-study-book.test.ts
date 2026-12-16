@@ -58,3 +58,21 @@ test("an editor cannot overwrite a newer plan or invent evidence",()=>{
   assert.throws(()=>reviseStudyBook(next,1,[motive]),/conflict/);
   assert.throws(()=>reviseStudyBook(next,2,[{...motive,evidence:["x"]}]),/evidence/);
 });
+
+test("residual discovery covers mixed and unassigned roots without rewriting the approved book",async()=>{
+  const {looseStudyRoots,supplementStudyBook}=await import("./signal-study-book");
+  assert.deepEqual(looseStudyRoots(rows,new Set(["e0","e39"])).map(x=>x.id),rows.slice(1).map(x=>x.id));
+  const current={motives:[motive],revision:2,similarity:[]};
+  const deleted={...motive,key:"deleted",name:"old",definition:"old"};
+  const fresh={...motive,key:"new",name:"New reason",definition:"distinct"};
+  const next=supplementStudyBook(current,[{...current,motives:[deleted]}],[deleted,motive,fresh]);
+  assert.deepEqual(next.proposed,["new"]);
+  assert.deepEqual(next.motives,[motive,fresh]);
+});
+
+test("guided quotes must be literal and omit private identifiers",async()=>{
+  const {safeGuidedQuote}=await import("./signal-study-book");
+  assert.ok(safeGuidedQuote("abc","123abc"));
+  assert.ok(!safeGuidedQuote("extra","123abc"));
+  for(const privateText of ["@sample","123 456 789","Synthetic Person"])assert.equal(safeGuidedQuote(privateText,privateText),false);
+});
