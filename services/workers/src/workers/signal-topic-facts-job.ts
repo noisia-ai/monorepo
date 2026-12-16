@@ -1,4 +1,4 @@
-import { type TopicStep, nextTopicRefresh, refreshQueuedTopicFacts, seedTopicRefresh } from "@noisia/db/signal-topic-refresh";
+import { type TopicStep, type TopicJob, nextTopicRefresh, refreshQueuedTopicFacts, seedTopicRefresh } from "@noisia/db/signal-topic-refresh";
 
 // PostgreSQL can include a whole offending row in detail, context or message.
  // Only fixed server messages may cross the log boundary.
@@ -22,7 +22,7 @@ export function startTopicFactsDrainer(
     refresh?: typeof refreshQueuedTopicFacts;
   } = {},
 ) {
-  const failed = new Map<string, { until:number; attempts:number }>();
+  const failed = new Map<string, TopicJob & { until:number; attempts:number }>();
   const warn = options.warn ?? console.warn;
   const now = options.now ?? Date.now;
   let active: Promise<void> | undefined,
@@ -42,22 +42,26 @@ export function startTopicFactsDrainer(
     }
     // A dashboard miss explicitly requests a refresh. An ordinary restart
     // need not re-read every map. Prefer untried work over expired retries.
-    const cooling:string[]=[], retrying:string[]=[];
-    for (const [id,state] of failed) (state.until>now()?cooling:retrying).push(id);
-    const id = await (options.next ?? nextTopicRefresh)(db, cooling, [], retrying);
-    if (!id || options.busy?.()) return;
+    const time = now();
+    // Bound memory even when a queued job disappears without a successful retry.
+    for (const [key,state] of failed) if (time-state.until>24*60*60*1000) failed.delete(key);
+    const job = await (options.next ?? nextTopicRefresh)(db, Array.from(failed.values(),
+      ({workspace_id,step,until})=>({workspace_id, step, cooling:until>time})));
+    if (!job || options.busy?.()) return;
+    const id = job.workspace_id;
     refreshing = true;
-    let step:TopicStep="queue", brand:string|undefined;
+    const step = job.step;
+    const key = id+":"+step;
+    let brand:string|undefined;
     try {
-      const outcome = await (options.refresh ?? refreshQueuedTopicFacts)(db, id, (name,brandId)=>{
-        step=name;
+      const outcome = await (options.refresh ?? refreshQueuedTopicFacts)(db, id, (_name,brandId)=>{
         if(brandId) brand=brandId;
-      });
-      if(outcome!=="busy")failed.delete(id);
+      }, job.step);
+      if(outcome!=="busy")failed.delete(key);
     } catch(error) {
-      const attempts = (failed.get(id)?.attempts ?? 0)+1;
+      const attempts = (failed.get(key)?.attempts ?? 0)+1;
       const delay = 60_000 * 2 ** Math.min(6,attempts-1);
-      failed.set(id,{attempts,until:now()+delay});
+      failed.set(key,{workspace_id:id, step, attempts,until:now()+delay});
       warn("[topic-facts] refresh deferred",{
         workspace_id:id,brand_id:brand,step,attempts,retry_ms:delay,...diagnostic(error)
       });

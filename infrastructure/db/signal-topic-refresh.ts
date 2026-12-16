@@ -7,8 +7,8 @@ export type TopicStep = "rebuildTopicFacts" | "refreshRegistryFacets" | "refresh
 type Observe = (step:TopicStep, brand?:string) => void;
 type Database = Pick<Pool, "connect" | "query">;
 
-// A workspace with a completed cycle predating 0317 needs one initial build. Retain its
-// acknowledged marker after eviction so a restart will not warm an unused map again.
+// A workspace with a completed cycle predating 0317 needs one initial build. Retain only
+// an invalid stamp after eviction so a restart will not warm an unused map again.
 export async function seedTopicRefresh(database: Database) {
   // Old workers acknowledged 0319 without writing 0320's markers, and
   // skipped import facts for classified workspaces. Repair that gap once.
@@ -27,33 +27,42 @@ export async function seedTopicRefresh(database: Database) {
         WHERE d.workspace_id=f.workspace_id AND d.coverage=k.coverage)`);
   await database.query(`INSERT INTO signal_map_refresh_queue(workspace_id,reason)
     SELECT DISTINCT c.workspace_id,'membership' FROM signal_listening_cycles c
-    WHERE c.status='completed' ORDER BY c.workspace_id ON CONFLICT DO NOTHING`);
+    WHERE c.status='completed' AND NOT EXISTS (SELECT FROM signal_topic_fact_states s WHERE s.workspace_id=c.workspace_id) ORDER BY c.workspace_id ON CONFLICT DO NOTHING`);
 }
 
-export async function nextTopicRefresh(database: Database, failed: string[], _inspected: string[] = [], retrying: string[] = []) {
-  const { rows } = await database.query<{ workspace_id: string }>(
-    `WITH work AS (
-    SELECT workspace_id,0 priority,min(changed_at) since FROM signal_map_refresh_queue
-    WHERE revision>completed_revision GROUP BY workspace_id
-    UNION ALL
-    SELECT workspace_id,2,changed_at FROM public.signal_registry_facets WHERE built_revision<revision
-    UNION ALL
-    SELECT workspace_id,3,min(changed_at) FROM public.signal_studio_pending GROUP BY workspace_id
-    UNION ALL
-    SELECT workspace_id,3,expires_at FROM public.signal_studio_maps WHERE expires_at<=now()
-    UNION ALL
-    SELECT workspace_id,4,served_at FROM signal_topic_fact_states
-    WHERE served_at < now()-interval '7 days'
-  ) SELECT workspace_id FROM work WHERE NOT (workspace_id=ANY($1::uuid[]))
-    ORDER BY workspace_id=ANY($2::uuid[]),priority,since,workspace_id LIMIT 1`,
-    [failed, retrying],
+export type TopicJob = { workspace_id: string; step: TopicStep };
+export type TopicDelay = TopicJob & { cooling: boolean };
+export async function nextTopicRefresh(database: Database, delays: TopicDelay[] = []) {
+  const { rows } = await database.query<TopicJob>(
+    `WITH delays AS (
+      SELECT * FROM jsonb_to_recordset($1::jsonb) AS d(workspace_id uuid, step text, cooling boolean)
+    ), work AS (
+      SELECT workspace_id,'rebuildTopicFacts' step,0 priority,min(changed_at) since FROM signal_map_refresh_queue
+      GROUP BY workspace_id
+      UNION ALL
+      SELECT workspace_id,'refreshRegistryFacets',2,changed_at FROM public.signal_registry_facets WHERE built_revision<revision
+      UNION ALL
+      SELECT workspace_id,CASE WHEN coverage THEN 'refreshGovernedCoverage' ELSE 'refreshStudioMap' END,
+        3,min(changed_at) FROM public.signal_studio_pending GROUP BY workspace_id,coverage
+      UNION ALL
+      SELECT workspace_id,'refreshStudioMap',3,expires_at FROM public.signal_studio_maps WHERE expires_at<=now()
+      UNION ALL
+      SELECT workspace_id,'rebuildTopicFacts',4,served_at FROM signal_topic_fact_states
+      WHERE served_at < now()-interval '7 days' AND source_digest<>'evicted'
+    ) SELECT w.workspace_id,w.step FROM work w
+      WHERE NOT EXISTS (SELECT FROM delays d WHERE d.workspace_id=w.workspace_id AND d.cooling AND d.step IN (w.step,'queue'))
+        AND (priority<>3 OR NOT EXISTS (SELECT FROM public.signal_registry_facets f
+          WHERE f.workspace_id=w.workspace_id AND f.built_revision<f.revision))
+      ORDER BY EXISTS (SELECT FROM delays d WHERE d.workspace_id=w.workspace_id AND d.step IN (w.step,'queue')),
+        priority,since,w.workspace_id,w.step LIMIT 1`,
+    [JSON.stringify(delays)],
   );
-  return rows[0]?.workspace_id;
+  return rows[0];
 }
 
 // Never take a queue row lock over the expensive build. A competing writer changes its
 // revision in its own transaction. A serialization failure discards the entire snapshot.
-export async function consumeTopicRefresh(client: Pick<PoolClient, "query">, workspace: string, observe?: Observe) {
+export async function consumeTopicRefresh(client: Pick<PoolClient, "query">, workspace: string, observe?: Observe, target?: TopicStep) {
   const lock = await client.query(
     `SELECT pg_try_advisory_xact_lock(hashtextextended('topic-facts:'||$1,0)) acquired`,
     [workspace],
@@ -62,31 +71,30 @@ export async function consumeTopicRefresh(client: Pick<PoolClient, "query">, wor
   const pending = (
     await client.query<{ reason: string; revision: string }>(
       `SELECT reason,revision::text FROM signal_map_refresh_queue
-    WHERE workspace_id=$1 AND revision>completed_revision ORDER BY reason`,
+    WHERE workspace_id=$1 ORDER BY reason`,
       [workspace],
     )
   ).rows;
   // Give pending maps priority. A failed registry read cannot prevent their publication.
-  if (!pending.length) {
+  if (target==="refreshRegistryFacets" || (!target && !pending.length)) {
     observe?.("refreshRegistryFacets");
     if (await refreshRegistryFacets(client,workspace)) return "built";
+    if (target) return "idle";
     observe?.("queue");
   }
-  const expired = await client.query(
-    `DELETE FROM signal_topic_fact_states WHERE workspace_id=$1
-    AND served_at < now()-interval '7 days' RETURNING 1`,
-    [workspace],
-  );
-  if (expired.rows.length) {
-    await acknowledge();
-    return "expired";
+  if (!pending.length) {
+    const expired = await client.query(
+      `UPDATE signal_topic_fact_states SET source_digest='evicted'
+       WHERE workspace_id=$1 AND served_at < now()-interval '7 days' AND source_digest<>'evicted'`,
+      [workspace],
+    );
+    if (expired.rowCount) {
+      await client.query("DELETE FROM signal_topic_facts WHERE workspace_id=$1", [workspace]);
+      return "expired";
+    }
+    if (target || !(await client.query("SELECT 1 FROM signal_topic_fact_states WHERE workspace_id=$1 AND source_digest<>'evicted'",[workspace])).rowCount)
+      return "idle";
   }
-  if (
-    !pending.length &&
-    !(await client.query("SELECT 1 FROM signal_topic_fact_states WHERE workspace_id=$1", [workspace])).rows
-      .length
-  )
-    return "idle";
   observe?.("rebuildTopicFacts");
   const result = await rebuildTopicFacts(client, workspace);
   await acknowledge();
@@ -95,15 +103,13 @@ export async function consumeTopicRefresh(client: Pick<PoolClient, "query">, wor
   async function acknowledge() {
     for (const row of pending)
       await client.query(
-        `UPDATE signal_map_refresh_queue
-      SET completed_revision=$3 WHERE workspace_id=$1 AND reason=$2
-        AND revision=$3 AND completed_revision<$3`,
+        `DELETE FROM signal_map_refresh_queue WHERE workspace_id=$1 AND reason=$2 AND revision=$3`,
         [workspace, row.reason, row.revision],
       );
   }
 }
 
-export function refreshQueuedTopicFacts(database: Database, workspace: string, observe?: Observe) {
+export function refreshQueuedTopicFacts(database: Database, workspace: string, observe?: Observe, target?: TopicStep) {
   return signalListeningInternalsV1.transaction(database, async (client) => {
     await client.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
     if (observe) observe("queue",(await client.query("SELECT brand_id FROM signal_workspaces WHERE id=$1",[workspace])).rows[0]?.brand_id);
@@ -111,15 +117,18 @@ export function refreshQueuedTopicFacts(database: Database, workspace: string, o
       return "busy";
     // Commit the registry before building the classified projection. Never
     // hold its writer lock while joining the classifier and provider tables.
-    if (!(await client.query(`SELECT 1 FROM signal_map_refresh_queue WHERE workspace_id=$1 AND revision>completed_revision
-         UNION ALL SELECT 1 FROM public.signal_registry_facets WHERE workspace_id=$1 AND revision>built_revision`,[workspace])).rowCount) {
-      const coverage = await client.query("DELETE FROM public.signal_studio_pending WHERE workspace_id=$1 AND coverage",[workspace]);
-      if (coverage.rowCount) {
+    if (target) observe?.(target);
+    if (target==="refreshGovernedCoverage" || target==="refreshStudioMap" || (!target && !(await client.query(`SELECT 1 FROM signal_map_refresh_queue WHERE workspace_id=$1
+         UNION ALL SELECT 1 FROM public.signal_registry_facets WHERE workspace_id=$1 AND revision>built_revision`,[workspace])).rowCount)) {
+      if (target && (await client.query("SELECT 1 FROM public.signal_registry_facets WHERE workspace_id=$1 AND revision>built_revision",[workspace])).rowCount) return "busy";
+      const coverage = target!=="refreshStudioMap" && await client.query("DELETE FROM public.signal_studio_pending WHERE workspace_id=$1 AND coverage",[workspace]);
+      if (coverage && coverage.rowCount) {
         observe?.("refreshGovernedCoverage");
         const { refreshGovernedCoverage } = await import("./admin-workspace-corpus-summary");
         await refreshGovernedCoverage(client, workspace);
         return "built";
       }
+      if (target==="refreshGovernedCoverage") return "idle";
       const pending = await client.query("DELETE FROM public.signal_studio_pending WHERE workspace_id=$1 AND NOT coverage",[workspace]);
       if (pending.rowCount || (await client.query("SELECT 1 FROM public.signal_studio_maps WHERE workspace_id=$1 AND expires_at<=now()",[workspace])).rowCount) {
         observe?.("refreshStudioMap");
@@ -128,6 +137,7 @@ export function refreshQueuedTopicFacts(database: Database, workspace: string, o
         return "built";
       }
     }
-    return consumeTopicRefresh(client, workspace, observe);
+    if (target==="refreshStudioMap") return "idle";
+    return consumeTopicRefresh(client, workspace, observe, target);
   });
 }

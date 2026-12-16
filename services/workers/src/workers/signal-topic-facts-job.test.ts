@@ -29,7 +29,7 @@ test("the drainer starts once, cannot overlap and joins the current build on shu
     seed: async () => {
       seeds++;
     },
-    next: async () => "example",
+    next: async () => ({workspace_id:"example",step:"rebuildTopicFacts"}),
     refresh: async () => {
       jobs++;
       started();
@@ -52,9 +52,9 @@ test("failed refreshes have a cooldown, and other work proceeds", async () => {
     database: database(true),
     interval: 5,
     seed: async () => {},
-    next: async (_db, failed) => {
-      choices.push(failed);
-      return failed.length ? undefined : "example";
+    next: async (_db, failed=[]) => {
+      choices.push(failed.map(f=>f.workspace_id));
+      return failed.length ? undefined : {workspace_id:"example",step:"rebuildTopicFacts"};
     },
     refresh: async () => {
       throw Error("temporary");
@@ -75,10 +75,10 @@ test("backoff doubles per workspace, yields to other brands and reports only saf
   const worker=startTopicFactsDrainer({
     now:()=>now,database:database(true),interval:1000000,seed:async()=>{},
     warn:(_,info)=>warnings.push(info),
-    next:async(_db,cooling,_inspected,retrying)=>{
-      if(cooling.includes("blocked"))return "other";
-      if(calls>0)assert.deepEqual(retrying,["blocked"]);
-      return "blocked";
+    next:async(_db,delays=[])=>{
+      if(delays.some(d=>d.cooling))return {workspace_id:"other",step:"refreshRegistryFacets"};
+      if(calls>0)assert.deepEqual(delays,[{workspace_id:"blocked",step:"refreshRegistryFacets",cooling:false}]);
+      return {workspace_id:"blocked",step:"refreshRegistryFacets"};
     },
     refresh:async(_db,workspace,observe)=>{
       if(workspace==="other")return "built";
@@ -103,5 +103,29 @@ test("backoff doubles per workspace, yields to other brands and reports only saf
     assert.equal(warnings[0]?.code,"57014");
     assert.equal(warnings[0]?.message,"canceling statement due to statement timeout");
     assert.doesNotMatch(JSON.stringify(warnings),/sensitive row/);
+  } finally {await worker.close()}
+});
+
+test("a dashboard refresh cannot reset a failing map and abandoned retries expire",async()=>{
+  let now=0;
+  const waits:unknown[]=[], seen:unknown[]=[];
+  const worker=startTopicFactsDrainer({
+    database:database(true),interval:1000000,seed:async()=>{},now:()=>now,
+    warn:(_,info)=>waits.push(info.retry_ms),
+    next:async(_db,delays=[])=>{
+      seen.push(delays);
+      return {workspace_id:"w",step:delays.some(d=>d.cooling)?"rebuildTopicFacts":"refreshStudioMap"};
+    },
+    refresh:async(_db,_workspace,observe,target)=>{
+      observe?.("queue");
+      if(target==="refreshStudioMap")throw Error("timeout");
+      return "built";
+    }
+  });
+  try {
+    for(now of [0,15000,30000,60000,75000,180000,90000000])await worker.run();
+    assert.deepEqual(waits,[60000,120000,240000,60000]);
+    assert.deepEqual(seen[2],[{workspace_id:"w",step:"refreshStudioMap",cooling:true}]);
+    assert.deepEqual(seen.at(-1),[]);
   } finally {await worker.close()}
 });

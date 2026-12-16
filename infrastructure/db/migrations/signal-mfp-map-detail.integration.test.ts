@@ -138,7 +138,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     for(const input of checks) reference.push(await readTopicsDashboard(input));
     assert.equal(cachedReads,0);
     assert.ok((await raw.query("SELECT 1 FROM signal_map_refresh_queue WHERE workspace_id=$1 AND revision>completed_revision",[first.workspace_id])).rows.length);
-    assert.equal(await rebuildTopicFacts(raw,first.workspace_id),"built");
+    assert.equal(await consumeTopicRefresh(raw,first.workspace_id),"built");
     await raw.query("SET LOCAL enable_nestloop=on");
     const beforeCached=slowReads;
     for (const [i,input] of checks.entries()) assert.deepEqual(await readTopicsDashboard(input),reference[i]);
@@ -165,18 +165,26 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     await raw.query("SAVEPOINT queue_check");
     await seedTopicRefresh(database);
     const workspace = first.workspace_id;
-    assert.equal(await nextTopicRefresh(database,[],[]),workspace);
+    assert.equal((await nextTopicRefresh(database))?.workspace_id,workspace);
     assert.equal(await consumeTopicRefresh(raw,workspace),"built");
-    assert.equal(await nextTopicRefresh(database,[],[workspace]),undefined);
-    await raw.query("UPDATE signal_map_refresh_queue SET revision=revision+1 WHERE workspace_id=$1",[workspace]);
-    assert.equal(await nextTopicRefresh(database,[],[workspace]),workspace);
+    assert.equal((await nextTopicRefresh(database))?.workspace_id,undefined);
+    const queued = async () => (await raw.query("SELECT 1 FROM signal_map_refresh_queue WHERE workspace_id=$1",[workspace])).rowCount;
+    assert.equal(await queued(),0);
+    await raw.query("INSERT INTO signal_map_refresh_queue(workspace_id,reason) VALUES($1,'membership')",[workspace]);
+    assert.equal((await nextTopicRefresh(database,[{workspace_id:workspace,step:"refreshStudioMap",cooling:true}]))?.step,"rebuildTopicFacts");
+    assert.equal(await nextTopicRefresh(database,[{workspace_id:workspace,step:"rebuildTopicFacts",cooling:true}]),undefined);
+    assert.equal((await nextTopicRefresh(database))?.workspace_id,workspace);
     assert.equal(await consumeTopicRefresh(raw,workspace),"built");
+    assert.equal(await queued(),0);
     assert.equal(await consumeTopicRefresh(raw,workspace),"current");
+    await raw.query("INSERT INTO signal_map_refresh_queue(workspace_id,reason,completed_revision) VALUES($1,'membership',1)",[workspace]);
+    assert.equal(await consumeTopicRefresh(raw,workspace),"built");
+    assert.equal(await queued(),0);
     await raw.query("UPDATE signal_topic_fact_states SET served_at=now()-interval '8 days' WHERE workspace_id=$1",[workspace]);
     assert.equal(await consumeTopicRefresh(raw,workspace),"expired");
     assert.equal((await raw.query("SELECT 1 FROM signal_topic_facts WHERE workspace_id=$1",[workspace])).rows.length,0);
     await seedTopicRefresh(database);
-    assert.equal(await nextTopicRefresh(database,[],[]),undefined);
+    assert.equal((await nextTopicRefresh(database))?.workspace_id,undefined);
     await raw.query("ROLLBACK TO SAVEPOINT queue_check");
 
     // Same temporary workspace, input and rights for both readers. Keep the smaller fixture intact afterwards.
@@ -267,7 +275,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal(expected.groups.length,7);
     assert.equal(example.mentions.length,10);
     assert.ok(split-baseline>1000,"the fixture must reproduce the expensive membership join");
-    assert.equal(await rebuildTopicFacts(raw,first.workspace_id),"built");
+    assert.equal(await consumeTopicRefresh(raw,first.workspace_id),"built");
     console.log("TOPICS_REBUILD_MS",(performance.now()-rebuild).toFixed(1));
     assert.equal((await raw.query("SELECT count(*)::int n FROM signal_topic_facts WHERE workspace_id=$1",[first.workspace_id])).rows[0].n,90000);
     const root=(await raw.query("SELECT id FROM pg_temp.mentions WHERE n=47")).rows[0].id;
