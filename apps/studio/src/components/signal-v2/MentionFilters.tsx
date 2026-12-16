@@ -12,6 +12,7 @@ import type { SignalNativeMentionsMetadata as Meta, SignalMentionsViewData } fro
 type Filters = Meta["filters"];
 type Change = (query: Partial<Filters>, sort?: "publishedAsc" | "publishedDesc") => void;
 type Props = {
+  phone?: boolean;
   native: Meta;
   disabled: boolean;
   workspaceId: string;
@@ -116,7 +117,7 @@ function Networks({ native, change, close }: { native: Meta; change: Change; clo
   );
 }
 
-export function MentionFilters({ native, disabled, workspaceId, change, timezone, query, onDenied }: Props) {
+export function MentionFilters({ phone, native, disabled, workspaceId, change, timezone, query, onDenied }: Props) {
   const locale = useLocale(),
     t = useTranslations("SignalV2"),
     words = useTranslations("TopicsV4"),
@@ -172,8 +173,9 @@ export function MentionFilters({ native, disabled, workspaceId, change, timezone
   const languages = [
     ...new Set([...(native.available_languages ?? []), ...(f.language ? [f.language] : [])]),
   ];
-  return (
-    <UiStack gap={2}>
+  const applied = [f.date_from || f.date_to, ref, f.platforms.length, f.country_choice, f.language,
+    f.author, f.topic, f.focus_choice && f.focus_choice !== "default"].filter(Boolean).length;
+  const fields = (
       <UiFilterBar compact>
         {period ? (
           <>
@@ -262,6 +264,14 @@ export function MentionFilters({ native, disabled, workspaceId, change, timezone
           {(close) => <More native={native} change={change} close={close} />}
         </AdaptiveFilter>
       </UiFilterBar>
+  );
+  return (
+    <UiStack gap={2}>
+      {phone ? <UiFilterBar>
+        <AdaptiveFilter label={words("filters")} value={words("filters")+" · "+applied} disabled={disabled}>
+          {() => fields}
+        </AdaptiveFilter>
+      </UiFilterBar> : fields}
       <UiChipRow>
         {(f.date_from || f.date_to) && (
           <UiButton disabled={disabled || (f.date_from===native.available_dates.date_from && f.date_to===native.available_dates.date_to)} onClick={() => change({ date_from: native.available_dates.date_from, date_to: native.available_dates.date_to })}>

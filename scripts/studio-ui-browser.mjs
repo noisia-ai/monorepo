@@ -104,8 +104,10 @@ const appBundle = await build({
   define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
 });
 
+import { mobileChecks } from "./studio-mobile.mjs";
 const browser = await (process.env.STUDIO_BROWSER === "webkit" ? webkit : chromium).launch();
 after(() => browser.close());
+mobileChecks({browser,appBundle,origin,studio,css,output});
 
 for (const width of [1440, 390])
   for (const touch of [false, true]) {

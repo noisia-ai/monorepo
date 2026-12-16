@@ -1505,7 +1505,9 @@ export function SignalV2BrandMonitoring({
             }}>{t("workspaceTopics.refresh")}</UiButton>
           </UiPage>
         ) : initialModuleState === "pending" || pendingModule && currentModule !== pendingModule ? (
-          <SignalV2ModuleSkeleton
+          (pendingModule ?? deferredInitialModule ?? currentModule) === "mentions"
+            ? <UiPage title={t("mentions.title")}><ModuleChunkPending /></UiPage>
+            : <SignalV2ModuleSkeleton
             brandName={brandName}
             showBody={showPendingModuleBody}
             variant={pendingModule === "study" ? "triggersBarriers" : pendingModule ?? deferredInitialModule ?? "monitoring"}
