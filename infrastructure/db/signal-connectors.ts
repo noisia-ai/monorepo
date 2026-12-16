@@ -347,6 +347,19 @@ async function finishCapture(db:PoolClient,r:Run,a:Authority,adapter:string) {
     [batch,"sha256:"+r.business_key,reference,r.actor_id,"connector-pages/"+r.id,size,Math.ceil(size/partSize),partSize,
       r.from_at,r.until_at,adapter,"sha256:"+connectorDigest([reference,a.definition,r.from_at,r.until_at]),r.id,r.query_id,r.workspace_id]);
   requireFact(result.rowCount===1);
+  const operation=(await db.query(`INSERT INTO signal_governance_control_operations(
+    workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
+    VALUES($1,$2,'seal-acquisition-import',$3,$4,'in_progress') RETURNING id`,
+    [r.workspace_id,r.actor_id,reference,"sha256:"+r.business_key])).rows[0].id;
+  await db.query(`INSERT INTO signal_acquisition_plan_events(
+      workspace_id,operation_id,event_index,event_kind,plan_id,slot_id,query_version_id,import_batch_id,
+      next_state_digest,event_digest,detail)
+    SELECT workspace_id,$2,0,'import-sealed',acquisition_plan_id,acquisition_slot_id,acquisition_query_version_id,
+      id,acquisition_import_seal_digest,$3,jsonb_build_object('import_ref',$4::text,'query_evidence_class','provider_verified')
+    FROM import_batches WHERE id=$1`,[batch,operation,reference,"sha256:"+connectorDigest(batch)]);
+  await db.query(`UPDATE signal_governance_control_operations SET status='completed',completed_at=clock_timestamp(),
+    updated_at=clock_timestamp(),result=jsonb_build_object('state','sealed','import_ref',$2::text) WHERE id=$1`,
+    [operation,"sha256:"+connectorDigest(batch)]);
   await db.query("SELECT * FROM enqueue_signal_workspace_import_v1($1::uuid,$2::uuid)",[batch,r.actor_id]);
 }
 

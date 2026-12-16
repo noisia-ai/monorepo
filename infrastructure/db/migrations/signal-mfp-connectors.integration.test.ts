@@ -72,6 +72,8 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
     await client.query(`INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,
       entity_revision_digest,label,desired_state,position,definition_hash,created_by_user_id)
       VALUES($1,$2,$3,'primary-brand',1,'primary_brand','brand',$4,$5,'Synthetic','active',1,$5,$6)`,[slot,workspace,plan,brand,sha("slot"),actor]);
+    await client.query(`INSERT INTO signal_governance_control_operations(workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
+      VALUES($1,$2,'create-acquisition-query',$3,$3,'in_progress')`,[workspace,actor,sha("query")]);
     await client.query(`INSERT INTO signal_acquisition_query_versions(id,workspace_id,plan_id,slot_id,query_key,query_version,
       data_source_id,provider_key,provider_syntax_version,provider_schema_version,query_text_private,structured_terms,query_hash,
       definition_hash,cadence,default_period_start,default_period_end,timezone,status,effective_from,origin_kind,created_by_user_id,
