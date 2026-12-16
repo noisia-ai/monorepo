@@ -12,7 +12,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
   // The examples of consumers are read from the per-mention signal: only the team reads them, until it is validated.
-  if (!readsConsumerSignalV1(loaded.session.appUser)) return topicResponse({ error: "consumer_evidence_unavailable" }, 404);
+  if (!readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)) return topicResponse({ error: "consumer_evidence_unavailable" }, 404);
   const params = new URL(request.url).searchParams;
   const choice = params.get("choice");
   if (params.getAll("choice").length !== 1 || choice !== "trigger" && choice !== "barrier"

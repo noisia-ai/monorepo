@@ -1,3 +1,4 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { estimateSignalListeningV1, getSignalListeningStateV1, requestSignalListeningV1, saveSignalListeningQuestionsV1 } from "@noisia/db";
 import { clientListeningStateV1, isSignalListeningEnabled, listeningRunInputSchemaV1, listeningSaveInputSchemaV1, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { pool } from "@/lib/db";
@@ -23,15 +24,16 @@ async function access(context: Context) {
 export async function GET(request: Request, context: Context) {
   const resolved = await access(context);
   if ("response" in resolved) return resolved.response;
+  const whole = resolved.whole && !previewRequested(request, resolved.access.workspace_id);
   const view = new URL(request.url).searchParams.get("view");
   if (view !== null && view !== "estimate") return topicResponse({ error: "listening_request_invalid" }, 422);
   // What a pass would cost is the team's to see.
-  if (view === "estimate" && !resolved.whole) return topicResponse({ error: "listening_forbidden" }, 403);
+  if (view === "estimate" && !whole) return topicResponse({ error: "listening_forbidden" }, 403);
   try {
     if (view === "estimate") return topicResponse(await estimateSignalListeningV1(resolved.access));
     const state = await getSignalListeningStateV1(resolved.access);
     // A person of the client is sent what their screen paints, not the setup behind it.
-    return topicResponse(resolved.whole ? state : clientListeningStateV1(state));
+    return topicResponse(whole ? state : clientListeningStateV1(state));
   } catch (error) { return topicError(error, "listening_unavailable"); }
 }
 

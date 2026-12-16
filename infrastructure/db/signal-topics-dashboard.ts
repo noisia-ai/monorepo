@@ -295,7 +295,7 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     const caps = await shared.authorize(client, q, "view");
     const map = await edits.finalMap(client, q.workspace_id);
     const result: TopicDashboard = {
-      editable: caps.can_edit_topics,
+      editable: (!q.readOnly && caps.can_edit_topics),
       first: null,
       last: null,
       groups: [],
@@ -390,7 +390,7 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     const candidates = new Map<string, string[]>();
     const bins: Bucket[] = [];
     const excerpt = (row: Extract<Result, { kind: "excerpt" }>): TopicExcerpt => ({
-      ...(caps.can_edit_topics ? { editKey: mapHandle(q.workspace_id, "m", row.root_id) } : {}),
+      ...((!q.readOnly && caps.can_edit_topics) ? { editKey: mapHandle(q.workspace_id, "m", row.root_id) } : {}),
       text: row.text,
       platform: row.platform,
       author: row.author,

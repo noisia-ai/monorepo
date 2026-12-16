@@ -1,3 +1,4 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { readTopicsDashboard } from "@noisia/db/signal-topics-dashboard";
 import { readSignalDisplayMapV1, readSignalTopicDetailStatsV1, listeningMapForReaderV1 } from "@noisia/db/signal-listening-display";
 import { isSignalListeningEnabled, signalListeningAttributesV1 } from "@/lib/data-os/signal-listening-api";
@@ -26,6 +27,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         || sort !== "engagement" && sort !== "recent") return topicResponse({error:"listening_request_invalid"},422);
     try {
       return topicResponse(await readTopicsDashboard({
+        readOnly:previewRequested(request, workspaceId),
         database:pool,workspace_id:workspaceId,actor_user_id:loaded.session.appUser.id,timezone:loaded.workspace.timezone,
         endAtLast: !query.has("auto") ? undefined : query.get("comparar")==="year" ? "year"
           : query.get("comparar")==="custom" || query.get("comparar")==="none" ? "fixed" : "previous",
@@ -49,7 +51,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes }));
     }
     // Only the team reads the map's own quality marks; the reader's cut is made here, where who asks is known.
-    return topicResponse(listeningMapForReaderV1(await readSignalDisplayMapV1({ team: readsConsumerSignalV1(loaded.session.appUser), database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id,
-      period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes }), readsConsumerSignalV1(loaded.session.appUser)));
+    return topicResponse(listeningMapForReaderV1(await readSignalDisplayMapV1({ team: readsConsumerSignalV1(loaded.session.appUser, request, workspaceId), database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id,
+      period: { date_from: query.get("start"), date_to: query.get("end"), timezone: query.get("tz") ?? "UTC" }, segment, attributes }), readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)));
   } catch (error) { return topicError(error, "listening_map_unavailable"); }
 }

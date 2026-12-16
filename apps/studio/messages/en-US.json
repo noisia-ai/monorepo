@@ -1012,6 +1012,7 @@
     }
   },
   "SignalV2": {
+    "viewAsClient": "View as client",
     "mentionFilters": {"scope": "Mentions you can open with the selected filters.", "topic": "Topic", "up": "Move up", "down": "Move down", "help": "The header counts collected conversation. Filters and access rights determine which posts and replies you can open."},
     "definedInterest": {
       "status": "Defined interests",
@@ -1910,8 +1911,8 @@
         "subtitle": "Conversations from your brand’s analysis",
         "focusList": "The list shows {count, number} with visible text and the selected filters. It skips passing references and other meanings of the category.",
         "filteredList": "The list shows {count, number} with visible text matching the selected filters.",
-        "counts": "{metrics, number} mentions collected in this period.", "allContent": "Includes everything collected, advertising and hashtag-only posts too. Overview and Topics show only the conversation by default, so their total is smaller.", "pendingTopics": "Some of these mentions have no topic yet, so they do not count in Monitoring or Topics. You can explore them now.",
-        "unassigned": "Includes conversations without an assigned Topic or with partial results. Selecting Topics in Signal does not narrow this list.",
+        "counts": "{metrics, number} mentions collected in this period.", "allContent": "Includes everything collected, advertising and hashtag-only posts too. Overview and Topics show only the conversation by default, so their total is smaller.", "pendingTopics": "Some of these mentions have no topic yet, so they do not count in Overview or Topics. You can explore them now.",
+        "unassigned": "Includes conversations without an assigned Topic or with partial results. Selecting Topics does not narrow this list.",
         "withheld": "Text is unavailable for {count, number} conversations under the current usage permissions.",
         "integrity": "{count, plural, one {One text is withheld because its content could not be verified.} other {# texts are withheld because their content could not be verified.}}",
         "processing": "A new result is being prepared. This list shows the available result.",

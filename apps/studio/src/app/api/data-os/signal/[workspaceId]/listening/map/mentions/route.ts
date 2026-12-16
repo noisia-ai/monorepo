@@ -18,7 +18,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   const query = new URL(request.url).searchParams, topic = query.get("topic"), level = query.get("level") ?? "confirmed", segment = segmentOf(query.get("segment"));
   const attributes = signalListeningAttributesV1(query);
   // The mentions a topic does not confirm are the team's working notes.
-  if (level === "probable" && !readsConsumerSignalV1(loaded.session.appUser)) return topicResponse({ error: "listening_mentions_unavailable" }, 404);
+  if (level === "probable" && !readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)) return topicResponse({ error: "listening_mentions_unavailable" }, 404);
   if (!topic || !/^t[a-f0-9]{32}$/u.test(topic) || !segment || !attributes || (level !== "confirmed" && level !== "probable") || [...query.keys()].some(name => !["offset", "topic", "level", "start", "end", "tz", "segment", "country", "focus"].includes(name))) {
     return topicResponse({ error: "listening_request_invalid" }, 422);
   }

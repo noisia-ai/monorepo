@@ -118,7 +118,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(locale === "es-MX" ? "Conversaciones importadas de tu marca" : "Imported conversations for your brand"));
     assert.doesNotMatch(html, /Conversaciones del análisis de tu marca|Conversations from your brand analysis/);
     // The line says why this total can differ from the other pages, in place of a second figure.
-    assert.ok(html.includes(locale === "es-MX" ? "todavía no tienen tópico, así que aún no cuentan en Monitoreo ni en Tópicos" : "have no topic yet, so they do not count in Monitoring or Topics"));
+    assert.ok(html.includes(locale === "es-MX" ? "todavía no tienen tópico, así que aún no cuentan en Resumen ni en Tópicos" : "have no topic yet, so they do not count in Overview or Topics"));
     assert.ok(!html.includes(locale === "es-MX" ? "con texto disponible" : "with text available"));
     assert.doesNotMatch(html, /Noise|1970|signal-v2-mentions-table__sentiment/);
   });
@@ -191,5 +191,14 @@ test("restored mentions show one neutral length label and no historical exclusio
       createElement(AdminMentionOperatorPrimaryPanel, { operator, error:null, loading:false })));
     assert.equal(html.split(locale === "es-MX" ? "Texto breve" : "Short text").length, 2);
     assert.doesNotMatch(html, /previous_exclusion_reason|text_under_30_chars|too short|demasiado breve/i);
+  }
+});
+test("Listening navigation and native mention notes use the current product names", async () => {
+  for (const locale of ["es-MX","en-US"]) {
+    const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+    const brand = messages.App.nav.brand;
+    const texts = [brand.knowledge,brand["knowledge-topics"],brand["knowledge-mentions"],
+      ...Object.values(messages.SignalV2.mentions.native)];
+    assert.doesNotMatch(texts.join(" "), /what we know|lo que sabemos|monitoreo|monitoring|\bSignal\b/i);
   }
 });

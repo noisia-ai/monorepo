@@ -35,7 +35,7 @@ export async function GET(
     try {
       const native = await loadNativeSignalTopicsV1({ workspace_id: workspaceId, actor_user_id: scoped.session.appUser.id,
         timezone: scoped.workspace.timezone, imported_fallback: allowImportedSignalFallbackV1(scoped.workspace) }, params);
-      if (native) return topicResponse(overviewForReaderV1(native, readsConsumerSignalV1(scoped.session.appUser)));
+      if (native) return topicResponse(overviewForReaderV1(native, readsConsumerSignalV1(scoped.session.appUser, request, workspaceId)));
     } catch (error) { return topicError(error, "workspace_topics_unavailable"); }
   }
   const loaded = await loadSignalWorkspaceModuleContext(workspaceId, "topics-narratives", request);
@@ -55,7 +55,7 @@ export async function GET(
       readScope: loaded.readScope,
       filter,
       comparisonRange,
-      isInternalUser: loaded.isInternalUser
+      isInternalUser: loaded.isInternalUser && readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)
     });
     const shadow = await scheduleSignalTopicsNarrativesShadowV1({
       workspace: loaded.workspace,

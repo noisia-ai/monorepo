@@ -264,7 +264,7 @@ test("a click that was sent says so on its button, and a finished classification
 test("a client reads the counts of a question's tables, without how many mentions were answered or the revision", async () => {
   const { listeningDistributionBaseV1, listeningMetricsForReaderV1 } = await import("./signal-listening-metrics-reader");
   const route = readFileSync(path.resolve(import.meta.dirname, "../../app/api/data-os/signal/[workspaceId]/listening/metrics/route.ts"), "utf8");
-  assert.match(route, /listeningMetricsForReaderV1\(metrics, readsWholeListeningSetup\(loaded.session.appUser\)\)/u);
+  assert.match(route, /listeningMetricsForReaderV1\(metrics, readsWholeListeningSetup\(loaded.session.appUser\) && !previewRequested\(request, workspaceId\)\)/u);
   const metrics = { question_key: "use", revision: 919, answered: 333,
     distribution: [{ option: "one", roots: 111 }, { option: "two", roots: 222 }],
     by_topic: [{ topic_key: "first", option: "one", roots: 10 }, { topic_key: "second", option: "two", roots: 30 },

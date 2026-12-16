@@ -14,6 +14,6 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   if ("response" in scoped) return scoped.response;
   try {
     return topicResponse(bundleForReaderV1(await loadNativeSignalTopicReadBundleV1({ workspace_id: workspaceId,
-      actor_user_id: scoped.session.appUser.id, timezone: scoped.workspace.timezone }, termKey, params, kind), readsConsumerSignalV1(scoped.session.appUser)));
+      actor_user_id: scoped.session.appUser.id, timezone: scoped.workspace.timezone }, termKey, params, kind), readsConsumerSignalV1(scoped.session.appUser, request, workspaceId)));
   } catch (error) { return topicError(error, "workspace_topic_inspection_unavailable"); }
 }

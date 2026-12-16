@@ -11,6 +11,9 @@ export async function studioHtml() {
     write:false, supported:{"dynamic-import":false}, platform:"node",format:"cjs",bundle:true,jsx:"automatic",
     tsconfig:resolve(studio,"tsconfig.json"),loader:{".css":"empty"},logLevel:"silent",
     plugins:[{name:"scale-session",setup(b){
+      // This renderer runs outside Next's request storage. Represent the default team session.
+      b.onResolve({filter:/^next\/headers$/},()=>({path:"headers",namespace:"request"}));
+      b.onLoad({filter:/.*/,namespace:"request"},()=>({contents:"export async function cookies(){return new Map()}"}));
       b.onResolve({filter:/^(@\/lib\/auth\/guards|next-intl\/server)$/},args=>({path:args.path,namespace:"synthetic"}));
       b.onLoad({filter:/.*/,namespace:"synthetic"},args=>({resolveDir:studio,contents:args.path==="next-intl/server"?
         `import {createTranslator} from "next-intl";import messages from "./messages/en-US.json";
