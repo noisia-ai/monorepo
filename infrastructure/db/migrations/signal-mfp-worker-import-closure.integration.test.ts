@@ -41,7 +41,7 @@ test("worker large closure has local budgets, native FK locks and durable COMMIT
         const included=cells([name,text,'2026-08-01T12:00:00Z','web']);
         content='id;text;date;platform\r\n'+included+'\r\n\r\n; ; ;\r\n';
         if(records>1){
-          content+=cells([name+'-excluded',sha(name).slice(7,15),'2026-08-01T12:00:00Z','web'])+'\r\n';
+          content+=cells([name+'-short',sha(name).slice(7,15),'2026-08-01T12:00:00Z','web'])+'\r\n';
           content+=cells([name+'-multiline',text+'\nA second quoted line.','2026-08-01T12:00:00Z','web'])+'\r\n';
           content+=(included+'\r\n').repeat(records-3);
         }
@@ -54,7 +54,7 @@ test("worker large closure has local budgets, native FK locks and durable COMMIT
         importBatchId:batch.id,sourceFileName:name+'.csv',stream:new Blob([content]).stream(),tuning:{insertConcurrency:1},
         onProgress(stats,bytes){progressRecords=stats.record_count;processedBytes=bytes;}});
       assert.equal(parsed.stats.record_count,records,"logical CSV records, not physical lines");
-      if(records===50_000)assert.deepEqual(parsed.stats,{record_count:50_000,included_count:2,excluded_count:1,duplicate_count:49_997});
+      if(records===50_000)assert.deepEqual(parsed.stats,{record_count:50_000,included_count:3,excluded_count:0,duplicate_count:49_997});
       const request:WorkspaceImportClosureRequest={workspaceId:fixture.workspace,dataSourceId:fixture.source,
         importBatchId:batch.id,workerJobId:batch.job,fileHash:parsed.fileHash,verifiedHash:verified.fileHash,
         verifiedBytes:verified.sizeBytes,expectedBytes:Buffer.byteLength(content),processedBytes,progressRecords,stats:parsed.stats};

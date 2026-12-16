@@ -6,7 +6,6 @@ import type { Job } from "bullmq";
 
 import {
   createSignalSentioneCsvIngester,
-  loadSentioneShortTextTermsV1,
   recordSignalDataAcceptance,
   recordSignalWorkspaceDataAcceptance,
   SentioneTimestampError
@@ -64,7 +63,6 @@ export async function ingestMentionsCsvJob(job: Job<IngestMentionsCsvJobData>) {
     connector_run_id: string | null;
     capture_timezone: string | null;
     processing_metrics: unknown;
-    created_at: string;
   }>(
     `
       SELECT workspace_id, data_source_id, study_corpus_id,
@@ -254,7 +252,6 @@ async function ingestWorkspaceAsyncImportJob(
     storage_content_hash: string | null;
     connector_run_id: string | null;
     capture_timezone: string | null;
-    created_at: string;
   },
   ingestion: { workspaceId: string;dataSourceId: string;corpusId: string | null }
 ) {
@@ -316,13 +313,9 @@ async function ingestWorkspaceAsyncImportJob(
       objectPrefix: job.data.storageObjectKey ?? existing.storage_object_key,
       partCount: job.data.storagePartCount ?? existing.storage_part_count
     });
-    // Short texts that name the brand's category are kept; a brand without a stored lexicon keeps none. The lexicon
-    // is the one stored when this import was created, so a retry after an edit of the lexicon reads the same terms.
-    const shortText = await loadSentioneShortTextTermsV1(pool,ingestion.workspaceId,existing.created_at);
     const { stats,fileHash,metrics } = await ingestSentioneCsvStream({
       ...ingestion,
       connectorFormat:stored?.format,
-      shortText,
       importBatchId: job.data.importBatchId,
       supersedesImportBatchId: existing.supersedes_import_batch_id,
       contentRevisionMode: existing.content_revision_mode,

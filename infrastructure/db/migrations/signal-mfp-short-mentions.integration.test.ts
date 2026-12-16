@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import { createMassLabelingProductDatabaseFixtureV1 } from "./signal-mass-labeling-product-database.synthetic.fixture";
+import { syntheticImportedWorkspaceFixtureV1 } from "./signal-client-workspace-entry.synthetic.fixture";
+import { refreshRegistryFacets } from "../signal-registry-facets";
+import { loadSignalWorkspaceMentionsV1 } from "../signal-workspace-topics-serving";
+
+test("short replies return to Mentions before the next classification, with the same rights and receipts", {
+  skip: process.env.NOISIA_MFP_PG_CI !== "true", timeout: 120_000,
+}, async () => {
+  const { database, cleanup } = await createMassLabelingProductDatabaseFixtureV1();
+  const scoped = await database.connect();
+  try {
+    const f = await syntheticImportedWorkspaceFixtureV1({
+      database, scoped, query: database.query.bind(database), cleanup: async () => {},
+    }, undefined, { root_count: 4 });
+    const [short, other, blank, ordinary] = f.roots;
+    const migration = await readFile(new URL("./0325_restore_short_mentions.sql", import.meta.url), "utf8");
+    await scoped.query(`UPDATE mentions SET inclusion_status='excluded',
+      text_clean=CASE WHEN id=$3 THEN '' ELSE 'ok' END,
+      quality_flags='{"missing_platform":true,"text_under_30_chars":true}'::jsonb,
+      exclusion_reason=CASE WHEN id=$2 THEN 'operator_choice' ELSE 'text_under_30_chars' END
+      WHERE id IN ($1,$2,$3)`, [short, other, blank]);
+    const read = async () => {
+      const page = await loadSignalWorkspaceMentionsV1({ ...f.access, imported_fallback: true });
+      assert.ok(page);
+      return page;
+    };
+    const receipt = async () => (await scoped.query(`SELECT to_jsonb(b) batch,
+      (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.mention_id) FROM signal_mention_import_memberships m
+        WHERE m.import_batch_id=b.id) paths FROM import_batches b WHERE b.id=$1`, [f.batch_id])).rows;
+    const original = await receipt();
+    assert.equal(await refreshRegistryFacets(scoped, f.workspace_id), true);
+    assert.deepEqual((await read()).items.map(item => item.mention_id), [ordinary]);
+    assert.equal((await scoped.query(migration)).rowCount, 2);
+    const restored = await read();
+    assert.equal(restored.total_count, 2);
+    const item = restored.items.find(row => row.mention_id === short);
+    assert.equal(item?.text_snippet, "ok");
+    assert.equal(item?.resolution_state, null);
+    assert.equal(await refreshRegistryFacets(scoped, f.workspace_id), true);
+    assert.deepEqual((await read()).items, restored.items, "rebuilt facts agree with the live reader");
+    assert.equal((await scoped.query(migration)).rowCount, 0);
+    assert.deepEqual(await receipt(), original);
+    const rows = (await scoped.query(`SELECT id,inclusion_status,exclusion_reason,quality_flags
+      FROM mentions WHERE workspace_id=$1`, [f.workspace_id])).rows;
+    assert.equal(rows.length, 4);
+    assert.deepEqual(rows.find(row => row.id === short), {
+      id: short, inclusion_status: "included", exclusion_reason: null,
+      quality_flags: { previous_exclusion_reason: "text_under_30_chars", short_text: true,
+        missing_platform: true, text_under_30_chars: true },
+    });
+    assert.equal(rows.find(row => row.id === other)?.exclusion_reason, "operator_choice");
+    assert.equal(rows.find(row => row.id === blank)?.exclusion_reason, "missing_text");
+    await scoped.query("UPDATE data_sources SET status='inactive' WHERE id=$1", [f.source_id]);
+    assert.deepEqual((await read()).items, [], "an inactive source cannot disclose restored text");
+  } finally {
+    scoped.release();
+    await cleanup();
+  }
+});

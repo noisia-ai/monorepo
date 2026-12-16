@@ -244,9 +244,9 @@ export function AdminMentionOperatorPrimaryPanel({
   if (!operator) return null;
 
   const currentAssertion = operator.semantic.current[0] ?? null;
-  const qualityFlags = operatorValueList(operator.inclusion.quality_flags).filter(
-    (flag) => flag !== operator.inclusion.exclusion_reason,
-  );
+  const qualityFlags = [...new Set(operatorValueList(operator.inclusion.quality_flags)
+    .filter(flag => flag !== operator.inclusion.exclusion_reason && flag !== "previous_exclusion_reason" && flag !== "previous_quality_flags")
+    .map(flag => flag === "text_under_30_chars" ? "short_text" : flag))];
 
   return (
     <div>
@@ -687,7 +687,8 @@ function friendlyTechnicalSource(value: string, t: ReturnType<typeof useTranslat
 }
 
 function friendlyQualityReason(value: string, t: ReturnType<typeof useTranslations>) {
-  if (value === "text_under_30_chars") return t("quality.textTooShort");
+  if (value === "short_text" || value === "text_under_30_chars") return t("quality.shortText");
+  if (value === "missing_text") return t("quality.missingText");
   if (value === "missing_date") return t("quality.missingDate");
   return pretty(value);
 }

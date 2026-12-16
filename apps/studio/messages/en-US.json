@@ -4594,7 +4594,7 @@
           "no": "No",
           "systemActor": "System",
           "qualityScore": "Quality {score, number}",
-          "quality": { "textTooShort": "Text is too short for metrics", "missingDate": "Publication date is unavailable" },
+          "quality": { "shortText": "Short text", "missingText": "No text or title", "missingDate": "Publication date is unavailable" },
           "primary": { "title": "Record status", "inclusion": "Participation", "resolution": "Semantic resolution", "quality": "Quality" },
           "inclusion": { "included": "Included in metrics", "excluded": "Excluded from metrics", "pending": "Inclusion pending" },
           "resolution": {

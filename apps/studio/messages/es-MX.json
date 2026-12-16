@@ -4594,7 +4594,7 @@
           "no": "No",
           "systemActor": "Sistema",
           "qualityScore": "Calidad {score, number}",
-          "quality": { "textTooShort": "Texto demasiado breve para métricas", "missingDate": "Fecha de publicación no disponible" },
+          "quality": { "shortText": "Texto breve", "missingText": "Sin texto ni título", "missingDate": "Fecha de publicación no disponible" },
           "primary": { "title": "Estado del registro", "inclusion": "Participación", "resolution": "Resolución semántica", "quality": "Calidad" },
           "inclusion": { "included": "Incluida en métricas", "excluded": "Fuera de métricas", "pending": "Inclusión pendiente" },
           "resolution": {

@@ -16,7 +16,7 @@ test("MFP recovers insert-before-provenance interruption without relabeling new 
  try{
   await client.query("BEGIN");
   const fixture=await seed(client);
-  const source=csv([["included-one",long("included one")],["excluded-two","short"]]);
+  const source=csv([["included-one",long("included one")],["short-two","short"]]);
   const batch=await processingBatch(client,fixture,source,"synthetic-provenance-gap.csv");
   let failedOnce=false;
   const interrupted=createSignalSentioneCsvIngester({query:async(sql:string,params?:unknown[])=>{
@@ -30,8 +30,8 @@ test("MFP recovers insert-before-provenance interruption without relabeling new 
   assert.equal(await scalar<number>(client,"SELECT count(*)::int FROM mentions WHERE source_file_id=$1",[batch.id]),2);
   assert.equal(await scalar<number>(client,"SELECT count(*)::int FROM signal_mention_import_memberships WHERE import_batch_id=$1",[batch.id]),0);
   const recovered=await ingest(createSignalSentioneCsvIngester(client),fixture,batch.id,source,{chunkSize:2});
-  assert.deepEqual(recovered.stats,{record_count:2,included_count:1,excluded_count:1,duplicate_count:0},
-   "an interruption must retain original included/excluded dispositions");
+  assert.deepEqual(recovered.stats,{record_count:2,included_count:2,excluded_count:0,duplicate_count:0},
+   "a short reply remains included after interruption");
   assert.equal(await scalar<number>(client,"SELECT count(*)::int FROM mentions WHERE source_file_id=$1",[batch.id]),2,
    "recovery must not duplicate roots");
   const replay=await ingest(createSignalSentioneCsvIngester(client),fixture,batch.id,source,{chunkSize:1});
@@ -40,7 +40,7 @@ test("MFP recovers insert-before-provenance interruption without relabeling new 
   const duplicates=await ingest(createSignalSentioneCsvIngester(client),fixture,other.id,source,{chunkSize:2});
   assert.deepEqual(duplicates.stats,{record_count:2,included_count:0,excluded_count:0,duplicate_count:2},
    "another import must still count existing roots as duplicates");
-  const successorSource=csv([["successor-included",long("successor included")],["successor-excluded","unique tiny successor"],
+  const successorSource=csv([["successor-included",long("successor included")],["successor-excluded",""],
    ["included-one",long("included one")]]);
   const failed=await processingBatch(client,fixture,successorSource,"synthetic-successor-gap.csv");
   failedOnce=false;
