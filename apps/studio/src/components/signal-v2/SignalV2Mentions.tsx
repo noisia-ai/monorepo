@@ -30,6 +30,7 @@ import type {
 import { useLocale, useTranslations } from "next-intl";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -178,7 +179,16 @@ export function SignalV2Mentions({
     wide.addEventListener?.("change", sync);
     return () => wide.removeEventListener?.("change", sync);
   }, []);
-  const [layout, setLayout] = useState<MentionsLayout>("table");
+  const [preferredLayout, setLayout] = useState<MentionsLayout>("table");
+  const [phone, setPhone] = useState(false);
+  useLayoutEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const sync = () => setPhone(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const layout = phone ? "cards" : preferredLayout;
   const [sortKey, setSortKey] = useState<MentionSortKey>("publishedDesc");
   const [pageLoading, setPageLoading] = useState(false);
   const [showEmptyLoadingState, setShowEmptyLoadingState] = useState(false);
@@ -469,6 +479,7 @@ export function SignalV2Mentions({
       filters={
         textAvailable && (
           <MentionFilters
+            phone={phone}
             key={workspaceId}
             native={native}
             workspaceId={workspaceId}
@@ -551,12 +562,12 @@ export function SignalV2Mentions({
                   />
                 </form>
                 <UiChipRow>
-                  <Segments
+                  {!phone && <Segments
                     label={t("mentions.layout.label")}
                     value={t(`mentions.layout.${layout}`)}
                     items={[t("mentions.layout.table"), t("mentions.layout.cards")]}
                     change={(v) => setLayout(v === t("mentions.layout.table") ? "table" : "cards")}
-                  />
+                  />}
                   <AdaptiveFilter label={t("mentions.actions.columns")}>
                     {() => (
                       <UiStack>
@@ -746,7 +757,15 @@ export function SignalV2Mentions({
   function legacy(){
   return (
     <section className="signal-v2-mentions-page">
-      <SignalV2ModuleHeader
+      {phone ? <UiPage title={t("mentions.title")} filters={
+        <AdaptiveFilter label={t("filters.more")} value={t("filters.more")+" · "+activeFilterCount}>
+          {(close) => <UiStack>
+            <SignalAnalyticsFilter comparison={data.comparison} coverage={coverage} filter={data.filter}
+              loading={loading || pageLoading} showComparison onApply={onApplyFilter}/>
+            <UiButton onClick={()=>{close();onOpenControls();}}>{t("filters.more")}</UiButton>
+          </UiStack>}
+        </AdaptiveFilter>
+      }>{null}</UiPage> : <SignalV2ModuleHeader
         controls={<>
           <SignalAnalyticsFilter
             comparison={data.comparison}
@@ -766,7 +785,7 @@ export function SignalV2Mentions({
         status={t("mentions.status")}
         subtitle={t("mentions.subtitle", { brand: brandName })}
         title={t("mentions.title")}
-      />
+      />}
 
       <article
         aria-busy={loading || pageLoading}
@@ -831,7 +850,7 @@ export function SignalV2Mentions({
                 placeholder={t("mentions.search.placeholder")}
                 value={search}
               />
-              <div
+              {!phone && <div
                 aria-label={t("mentions.layout.label")}
                 className="signal-v2-mentions-layout"
                 role="group"
@@ -852,7 +871,7 @@ export function SignalV2Mentions({
                 >
                   <GridFour size={15} />
                 </button>
-              </div>
+              </div>}
               <MentionResourceSort
                 ariaLabel={t("mentions.sort.ariaLabel")}
                 disabled={pageLoading}

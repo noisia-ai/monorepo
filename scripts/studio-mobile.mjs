@@ -1,0 +1,127 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { build } from "esbuild";
+
+async function homeBundle(studio) {
+  const mocks={
+    "next-intl/server":'import {createTranslator} from "next-intl";import messages from "./messages/es-MX.json";export async function getLocale(){return "es-MX"};export async function getTranslations(namespace){return createTranslator({locale:"es-MX",messages,namespace})}',
+    "@/lib/auth/guards":'export const requireStudioUser=async()=>({appUser:{id:"actor",primaryRole:"noisia_admin",userType:"noisia_internal"}})',
+    "@/lib/data-os/signal-workspace-analysis":"export const loadOverviewAnalysis=async()=>null",
+    "@/lib/data/admin-workspace":`export const getAdminBrandWorkspace=async()=>({
+      summary:{brandId:"brand",brandName:"Tienda de prueba",industry:"Comercio",workspaceSlug:"demo",workspaceId:"workspace",
+        workspaceStatus:"active",organizationName:"Organización sintética",staleSources:3,failedSources:0,pendingImports:2,
+        reportsNeedingReview:3,corpus:{state:"received",measurement_state:"complete",
+        coverage:{state:"observed",from:"2026-01-02",through:"2026-12-11"},accepted_files:14,records_read:173275,received_unique_roots:150234}},
+      profiles:[],reports:[],sources:[],resources:{aliases:0,competitors:0,knowledge:0}
+    })`,
+  };
+  return build({
+    entryPoints:["scripts/studio-home.fixture.tsx"],bundle:true,write:false,platform:"browser",jsx:"automatic",
+    tsconfig:join(studio,"tsconfig.json"),nodePaths:[join(studio,"node_modules")],
+    define:{"process.env.NODE_ENV":'"production"',"process.env":"{}"},
+    plugins:[{name:"offline-team-home",setup(builder){
+      builder.onResolve({filter:/./},({path})=>Object.hasOwn(mocks,path)?{path,namespace:"fixture"}:undefined);
+      builder.onLoad({filter:/.*/,namespace:"fixture"},({path})=>({contents:mocks[path],resolveDir:studio}));
+    }}],
+  });
+}
+
+function measure() {
+  const root=document.querySelector(".workspace-shell__main");
+  const errors=new Set();
+  const label=e=>e.tagName+"."+String(e.className).slice(0,60);
+  const block="section, article, .signal-v2-card, .ui-sheet, .ui-section, .signal-v2-module-content";
+  if(document.documentElement.scrollWidth!==innerWidth || root.scrollWidth>root.clientWidth+1) errors.add("page overflow");
+  for(const e of root.querySelectorAll("*")) {
+    const rect=e.getBoundingClientRect();
+    if(!rect.width || !rect.height || e.closest("svg, [hidden]") || getComputedStyle(e).visibility==="hidden") continue;
+    if(innerWidth<768 && e.matches(block)) {
+      if(rect.width<160) errors.add("narrow "+label(e)+" "+rect.width);
+      if(getComputedStyle(e).overflowY==="visible" && e.scrollHeight>e.clientHeight+2 && e.nextElementSibling)
+        errors.add("overlap "+label(e)+" "+e.clientHeight+"/"+e.scrollHeight);
+      for(let n=e.nextElementSibling;n;n=n.nextElementSibling) {
+        if(!n.matches(block)) continue;
+        const b=n.getBoundingClientRect();
+        if(Math.min(b.right,rect.right)-Math.max(b.left,rect.left)>1 && Math.min(b.bottom,rect.bottom)-Math.max(b.top,rect.top)>1)
+          errors.add("overlap "+label(e)+" / "+label(n));
+      }
+    }
+    if(rect.right<=innerWidth+1) continue;
+    let parent=e.parentElement;
+    while(parent && parent!==root && getComputedStyle(parent).overflowX==="visible") parent=parent.parentElement;
+    if(!parent || parent===root || !["auto","scroll"].includes(getComputedStyle(parent).overflowX))
+      errors.add("right "+label(e)+" "+Math.ceil(rect.right));
+  }
+  return [...errors];
+}
+
+export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
+  const home=homeBundle(studio);
+  for(const audience of ["client","team"]) for(const path of ["listening","listening/topics","listening/mentions","studies",...(audience==="team"?["home"]:[])]) {
+    const name=audience+"-"+path.replace("/","-");
+    test("Phone "+name,{timeout:45000},async t=>{
+      const width=Number(process.env.STUDIO_CAPTURE_WIDTH || 375);
+      const context=await browser.newContext({viewport:{width,height:width<768?812:980},isMobile:width<768,hasTouch:width<768,serviceWorkers:"block"});
+      t.after(()=>context.close());
+      const page=await context.newPage();
+      const errors=[];
+      page.on("pageerror",e=>errors.push(e.message));
+      page.setDefaultTimeout(6500);
+      const bundle=path==="home"?await home:appBundle;
+      const entry="/brands/demo"+(path==="home"?"":"/"+path);
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());
+        if(url.origin!==origin) return route.abort();
+        if(url.pathname===entry) return route.fulfill({contentType:"text/html",
+          body:`<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/mobile.js"></script></body></html>`});
+        if(url.pathname==="/mobile.js") return route.fulfill({contentType:"text/javascript",
+          body:bundle.outputFiles[0].text.replaceAll("__toESM(require_image(), 1)","require_image()")});
+        if(/^\/(fonts\/[\w-]+\.(ttf|woff2)|assets\/logos\/logo_black\.svg)$/.test(url.pathname))
+          return route.fulfill({path:join(studio,"public",url.pathname)});
+        return route.abort();
+      });
+      const main=page.locator(".workspace-shell__main");
+      if (path.endsWith("/mentions")) {
+        await page.goto(origin+entry+"?"+audience+"&pending");
+        await main.locator(".ui-skeleton:visible,[aria-busy=true]:visible").first().waitFor();
+        await page.evaluate(()=>document.fonts.ready);
+        await page.waitForTimeout(500);
+        await page.screenshot({path:join(output,name+"-loading.png")});
+        assert.deepEqual(await page.evaluate(measure),[]);
+      }
+      await page.goto(origin+entry+"?"+audience);
+      await main.waitFor();
+      await page.evaluate(()=>document.fonts.ready);
+      if(path.endsWith("topics")) await page.locator("[data-plot=momentum] canvas").first().waitFor();
+      await page.waitForTimeout(550);
+      await main.locator(".ui-skeleton:visible,[aria-busy=true]:visible").first().waitFor({state:"hidden"});
+      const issues=new Set();
+      if(path==="studies" && audience==="team") await main.locator("tbody tr").first().waitFor();
+      if(width<768 && path.endsWith("/mentions")){
+        assert.equal(await main.locator("table:visible").count(),0);
+        const filters=main.getByRole("button",{name:/Filtros ·/});
+        await filters.tap();
+        const dialog=page.getByRole("dialog").last();
+        await dialog.waitFor();
+        await page.waitForTimeout(420);
+        for(const issue of await page.evaluate(measure)) issues.add(issue);
+        await page.screenshot({path:join(output,name+"-filters.png")});
+        await page.keyboard.press("Escape");
+        await dialog.waitFor({state:"hidden"});
+      }
+      if(path==="listening") assert.ok(await main.locator("article.signal-v2-card:visible").count()>=6);
+      for(let i=0;i<60;i++) {
+        await page.waitForTimeout(100);
+        for(const issue of await page.evaluate(measure)) issues.add(issue);
+        const bottom=await main.evaluate(e=>e.scrollTop+e.clientHeight>=e.scrollHeight-1);
+        if(i===0 || bottom || process.env.STUDIO_CAPTURE_SCROLL)
+          await page.screenshot({path:join(output,name+"-"+i+".png")});
+        if(bottom) break;
+        await main.evaluate(e=>e.scrollBy(0,Math.floor(e.clientHeight*0.85)));
+      }
+      assert.ok(await main.evaluate(e=>e.scrollTop+e.clientHeight>=e.scrollHeight-1),"reached end of main");
+      assert.deepEqual([...errors,...issues],[]);
+    });
+  }
+}

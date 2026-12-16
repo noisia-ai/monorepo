@@ -1992,7 +1992,6 @@
 }
 
 .signal-v2-module-content {
-  height: 100%;
   min-width: 0;
 }
 
@@ -6570,14 +6569,9 @@
 
 .signal-v2-mentions-page {
   display: grid;
-  height: 100%;
   min-width: 0;
   min-height: 0;
   grid-template-rows: auto minmax(0, 1fr);
-}
-
-.signal-v2-main:has(.signal-v2-mentions-page) {
-  overflow: hidden;
 }
 
 .signal-v2-filter-button {

@@ -5,7 +5,8 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 
 import en from "../apps/studio/messages/en-US.json";
 import es from "../apps/studio/messages/es-MX.json";
-const locale = "es-MX";
+const locale = document.documentElement.lang || "es-MX";
+const team = location.search.includes("team");
 
 import { SignalV2BrandMonitoring } from "../apps/studio/src/components/signal-v2/SignalV2BrandMonitoring";
 const unavailable = { state: "not_available", reason: "workspace_has_no_sources" } as const;
@@ -92,8 +93,9 @@ import { SignalAppShellProvider } from "../apps/studio/src/components/signal-v2/
 import { buildAppNavigation } from "../apps/studio/src/lib/navigation/app-navigation";
 import { PathnameContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 const workspaceId = "workspace",
-  entry = location.pathname.endsWith("/topics") ? "topics" : "monitoring",
-  studies = false;
+  entry = location.pathname.endsWith("/topics") ? "topics" : location.pathname.endsWith("/mentions") ? "mentions"
+    : location.pathname.endsWith("/studies") ? "study" : "monitoring",
+  studies = entry === "study";
 const text = [
   [
     "Disponibilidad de productos en tiendas y entregas locales",
@@ -205,11 +207,39 @@ const native = {
     { date: "2026-12-02", mention_count: 34702 },
   ],
 };
+const record = { subject_id: "00000000-0000-4000-8000-000000000003", occurred_at:"2026-12-04T11:00:00Z", text_snippet: "Consulta sintética sobre el tiempo de entrega.",
+  title: null, url: "https://example.invalid/original", platform: "Web", language: null, country: null, content_type: "unknown", conversation_role: "root_post" as const,
+  sentiment: null, sentiment_score: null, engagement: {}, interaction_count: 0, thread_key: "thread", tags: [], entities: [], features: [], attribution: [], tb_classification: null };
+const list = {
+  contract_version: "signal-backend-v1", metric_key: "mention.volume", filters_hash: "sha256:scope", total_count: 7, records: [record],
+  page: { limit: 50, offset: 0, next_cursor: null, next_offset: null },
+  filter: { contract_version: "signal-backend-v1", date_range: { start: "2026-12-01", end: "2026-12-09" }, timezone: "UTC", granularity: "day", dimensions: {} },
+  comparison: { mode: "none", date_range: null },
+  native: { workspace_id: "workspace", generation_id: "generation", scope_digest: "sha256:scope", is_current: true, is_processing: false,
+    available_dates: { date_from: "2026-12-01", date_to: "2026-12-09" }, filters: { date_from: null, date_to: null, search_query: null, platforms: [] },
+    sort_direction: "desc", metric_denominator: 10, evidence_visible_total: 7, withheld_evidence_count: 2, integrity_withheld_count: 1 }
+};
+
+list.native.mention_attributes={current:true,category_focus_asked:true};
+list.native.served_from_map=true;list.native.available_topics=[{key:"t"+"1".repeat(32),name:{en:"Delivery",es:"Entregas"}}];list.native.available_platforms=["Web","instagram","youtube"];list.native.available_languages=["es","en"];
+list.records=Array.from({length:12},(_,i)=>({...record,subject_id:record.subject_id.slice(0,-3)+String(i).padStart(3,"0"),language:"es",country:"MX",text_snippet:(i===0?"¿Cuándo se recibe la confirmación del cambio de domicilio después de hacer un pedido que ya salió del almacén? ":"Pregunta de ejemplo sobre los horarios de envío ")+(i+1),platform:list.native.available_platforms[i%3]}))
+list.total_count=52;list.page.next_offset=50;list.page.next_cursor="more";list.native.metric_denominator=52;delete list.native.evidence_visible_total;delete list.native.withheld_evidence_count;delete list.native.integrity_withheld_count;
+
+if (studies && team) native.consumer_indicators = {
+  processed:12500, eligible:17000, trigger:7000, barrier:3100, none:2000, intermediate:400
+};
 window.calls = [];
 window.sent = [];
 window.view = "ok";
 window.fetch = async (url, opts) => {
-  if (entry === "monitoring") {
+  if (location.search.includes('pending')) return new Promise(() => {});
+  if (studies && url.includes("/studies")) return Response.json({
+    contract_version:"signal-studies-v1",workspace_id:workspaceId,can_edit:false,can_run:false,promotions:[],
+    studies: Array.from({length: 10}, (_,i)=>({
+    id:"sample-"+i, name:"Decisiones de compra y opciones de entrega "+(i+1), status:"completed", step:"completed", spent_micro_usd:0, cap_micro_usd:0, created_at:"2026-12-02T19:00:00Z", completed_at:"2026-12-02T19:00:00Z",
+  })) });
+  if (entry === "mentions" && url.includes("/mentions?")) return Response.json(list);
+  if (entry === "monitoring" || entry === "mentions" || studies) {
     window.calls.push(url);
     if (url.endsWith("/listening")) return Response.json({ configuration: { questions: [] } });
     if (url.endsWith("/mentions/attributes"))
@@ -315,7 +345,7 @@ window.fetch = async (url, opts) => {
 };
 import { AppShell } from "../apps/studio/src/components/workspace/AppShell";
 import { UiPage } from "../apps/studio/src/components/ui/primitives/surfaces";
-const nav = buildAppNavigation({ role: location.search.includes("team") ? "noisia_admin" : "client_admin", brand: { name: "Tienda de prueba", slug: "demo" } });
+const nav = buildAppNavigation({ role: team ? "noisia_admin" : "client_admin", brand: { name: "Tienda de prueba", slug: "demo" } });
 const page = (
   <PathnameContext.Provider value={location.pathname}>
     {location.pathname.endsWith("/briefs") ? (
@@ -338,13 +368,14 @@ function Screen() {
     calendar: native.available_dates,
     canRefreshInsights: false,
     initialData:
-      entry === "monitoring"
+      entry === "monitoring" || studies
         ? buildNativeSignalMonitoringV1(base, native)
         : { ...base, workspace: { ...base.workspace, id: workspaceId } },
     initialMention: null,
-    initialMentions: null,
+    deferredInitialModule: location.search.includes("pending") ? entry : undefined,
+    initialMentions: entry === "mentions" && !location.search.includes("pending") ? list : null,
     initialSettings: null,
-    initialTopicsNarratives: entry === "monitoring" ? native : null,
+    initialTopicsNarratives: entry === "monitoring" || studies ? native : null,
     initialTriggersBarriers: null,
     legacyOutputId: null,
     manageTopicsHref: null,
