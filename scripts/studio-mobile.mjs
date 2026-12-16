@@ -182,10 +182,10 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
     });
     assert.equal(await main.getByRole("switch").count(),4);
     const semantic=main.getByRole("switch",{name:"Búsqueda semántica"});
-    assert.equal(await semantic.isChecked(),false);
+    assert.equal(await semantic.isChecked(),true);
     await press(semantic.locator(".."));
     await main.getByText("Guardado").waitFor();
-    assert.deepEqual(await page.evaluate(()=>window.savedChange),{organization:null,feature:"search",enabled:true});
+    assert.deepEqual(await page.evaluate(()=>window.savedChange),{organization:null,feature:"search",enabled:false});
     await page.evaluate(()=>document.fonts.ready);
     await page.waitForTimeout(500);
     const ends=await main.getByRole("switch").evaluateAll(nodes=>nodes.map(node=>node.closest("label").getBoundingClientRect().right));
