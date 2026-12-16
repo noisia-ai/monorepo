@@ -28,7 +28,8 @@ export type DashboardQuery = {
   author?: string;
   passing?: boolean;
   detail?: string;
-  preview?: string;
+  /** An explicit list restricts evidence to these public topic handles, without a directory fallback. */
+  preview?: string | readonly string[];
   /** Suppress even the maintenance hint for a read-only assistant call. */
   readOnly?: boolean;
   /** Pick the largest positive change inside the authorized snapshot. */
@@ -445,10 +446,13 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     if (q.preview && !selected) {
       const allTopics = result.groups.flatMap((g) => g.topics);
       const delta = (t: TopicRow) => t.previous ? t.current.mentions - t.previous.mentions : 0;
-      const topic = q.previewGrowth
-        ? allTopics.filter(t => delta(t)>0).sort((a,b)=>delta(b)-delta(a))[0]
-        : allTopics.find((t) => t.key === q.preview) ??
-        (result.groups.find((g) => g.key === q.preview) ?? result.groups[0])?.topics[0];
+      const preview = q.preview;
+      const topic = typeof preview !== "string"
+        ? allTopics.find(t => preview.includes(t.key) && candidates.get(t.key)?.length)
+        : q.previewGrowth
+          ? allTopics.filter(t => delta(t)>0).sort((a,b)=>delta(b)-delta(a))[0]
+          : allTopics.find(t => t.key === preview) ??
+            (result.groups.find(g => g.key === preview) ?? result.groups[0])?.topics[0];
       if (topic) {
         const current = accumulator(),
           previous = accumulator();

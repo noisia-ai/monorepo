@@ -11,7 +11,7 @@ const request=(question:string):RequestData=>({slug:"prueba",key:randomUUID(),ac
   start:"2026-11-05",end:"2026-12-04",country:"",segment:"conversation",focus:"default",question});
 function fixture(team=false){
   const seen:string[]=[];
-  const rows=[1,2,3,4].map(i=>({key:key(i),name:{es:"Tema "+i,en:"Topic "+i},current:{mentions:4+i},previous:{mentions:3}}));
+  const rows=[0,1,2,3,4].map(i=>({key:key(i),name:{es:"Tema "+i,en:"Topic "+i},current:{mentions:4+i},previous:{mentions:3}}));
   const account:Account={calls:{},limit:100000,spent:0};
   const journal:Ledger=async(_,change)=>change(account);
   const source:Sources={timezone:"UTC",
@@ -22,7 +22,9 @@ function fixture(team=false){
     },
     topics:async q=>{
       seen.push("topics?"+JSON.stringify(q));
-      const topic=q.previewGrowth?rows[3]!:rows.find(r=>r.key===q.preview)??rows[0]!;
+      const allowed=q.preview;
+      const topic=q.previewGrowth?rows[4]!:
+        rows.find(r=>Array.isArray(allowed)?allowed.includes(r.key):r.key===allowed)??rows[0]!;
       return {last:"2026-12-04",options:{networks:["TikTok"]},current:{mentions:10},previous:{mentions:7},
         groups:[{topics:rows}],preview:{topic,mentions:[{platform:"Canal",published:"2026-12-02",text:"Ejemplo sintético",id:"private"}]}} as never;
     },
@@ -113,6 +115,14 @@ test("I1–I3 exercise the registered tools with an isolated planner",async t=>{
     const reply=await ask(r,f.deps);
     assert.equal(reply.answer?.rows.length,4);
     assert.match(reply.answer!.href,/red=TikTok/u);
+    assert.equal(reply.answer!.exampleTopic,"Tema 1");
+    assert.equal(new URL(reply.answer!.href,"https://studio.invalid").searchParams.get("topico"),key(1));
+    const read=f.source.topics;
+    f.source.topics=q=>read({...q,preview:"first"});
+    const unrelated=await ask(r,f.deps);
+    assert.deepEqual(unrelated.answer?.examples,[]);
+    assert.equal(unrelated.answer?.exampleTopic,"");
+    assert.doesNotMatch(unrelated.answer!.href,/topico=/u);
   });
   await t.test("the team gets a resumable stop and one receipt across concurrent deliveries",async()=>{
     const f=fixture(true),r=request("¿Cuántas menciones?");

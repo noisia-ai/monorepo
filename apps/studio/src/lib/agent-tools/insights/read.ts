@@ -102,7 +102,12 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
   }
   // Map and Panorama have different populations. Never add topic memberships into the population.
   if(country==="none" || params.has("focus") || r.segment!=="conversation")return base;
-  const query:TopicFilters={range,compare,countries:country?[country]:[],networks:[],preview:"first",previewGrowth:p.intent!=="position",sort:"engagement"};
+  // Only governed labels can supply a stance count, a link or an excerpt.
+  const position=p.intent==="position"?mapping.safeParse(source.position).data:undefined;
+  if(p.intent==="position" && !position)return base;
+  const labels=position?.flatMap(item=>[item.support,item.opposition]);
+  const query:TopicFilters={range,compare,countries:country?[country]:[],networks:[],
+    preview:labels??"first",previewGrowth:!position,sort:"engagement"};
   const link=new URLSearchParams({desde:range.from,hasta:range.to,comparar:"custom",inicioRef:compare.from,finRef:compare.to});
   if(country)link.set("pais",country);
   if(p.network){
@@ -115,12 +120,9 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
   const topics=map.groups.flatMap(g=>g.topics);
   base.href=appBrandPath(r.slug,"knowledge-topics")+"?"+link;
   if(!map.last)return base;
-  if(p.intent==="position"){
-    // Never substitute sentiment or a guessed keyword for a brand's governed position labels.
-    const configured=mapping.safeParse(source.position);
-    if(!configured.success)return base;
+  if(position){
     const rows=[];
-    for(const item of configured.data){
+    for(const item of position){
       const support=topics.find(t=>t.key===item.support),opposition=topics.find(t=>t.key===item.opposition);
       if(!support||!opposition)return base;
       for(const t of [support,opposition])rows.push({name:item.label+" · "+t.name[r.language],value:t.current.mentions});
@@ -136,7 +138,7 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
   }
   const preview=map.preview;
   const topicLink=()=>appBrandPath(r.slug,"knowledge-topics")+"?"+link;
-  if(preview){
+  if(preview && (!labels || labels.includes(preview.topic.key))){
     base.exampleTopic=preview.topic.name[r.language];
     link.set("topico",preview.topic.key);
     base.href=topicLink();
