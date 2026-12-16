@@ -31,17 +31,21 @@ export function UiPageHeader({title,context,status,action,secondary,level=2}:Hea
 
 /** Actual sibling pages. Native links retain open-in-new-tab and Back. */
 export function UiSectionTabs({label,items,current}:{
-  label:string;items:readonly {label:string;href:string}[];current:string;
+  label:string;items:readonly {label:string;href:string;navigate?:()=>void}[];current:string;
 }) {
   if(items.length<2)return null;
   return <nav aria-label={label}><UiScrollArea axis="x" className="ui-tabs">
     {items.map(item=><Link className="ui-tabs__tab" key={item.href} href={item.href} prefetch={false}
+      onNavigate={item.navigate ? event => { event.preventDefault(); item.navigate?.(); } : undefined}
       aria-current={item.href===current?"page":undefined}>{item.label}</Link>)}
   </UiScrollArea></nav>;
 }
 
 /** Only use links already authorized for this brand, including the flat client menu. */
-export function UiBrandTabs({navigation,active}:{navigation:AppNavigation;active?:AppBrandSectionKey|null}) {
+export function UiBrandTabs({navigation,active,onNavigateBrand}:{
+  navigation:AppNavigation;active?:AppBrandSectionKey|null;
+  onNavigateBrand?:(key:AppBrandSectionKey)=>(()=>void)|undefined;
+}) {
   const t = useTranslations("App.nav");
   const items = navigation.brand?.items ?? [];
   const current = items.find(item=>item.key===active);
@@ -52,7 +56,7 @@ export function UiBrandTabs({navigation,active}:{navigation:AppNavigation;active
   const group = groupOf(current);
   if (!group) return null;
   const siblings = items.filter(item=>groupOf(item)===group)
-    .map(item=>({label:t(`brand.${item.key}`),href:item.href}));
+    .map(item=>({label:t(`brand.${item.key}`),href:item.href,navigate:onNavigateBrand?.(item.key)}));
   return <div className="ui-brand-tabs">
     <UiSectionTabs label={t(`groups.${group}`)} current={current.href} items={siblings}/>
   </div>;

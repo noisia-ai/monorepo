@@ -1540,7 +1540,7 @@ export function SignalV2BrandMonitoring({
         className={`signal-v2-main${appShell ? " ui-frame-main" : ""}${pendingModule && pendingModule !== currentModule ? " signal-v2-main--updating" : ""}`}
         id="signal-v2-content"
       >
-        {appShell && <UiBrandTabs navigation={appShell.navigation} active={appBrandSectionForModule(pendingModule ?? currentModule)} />}
+        {appShell && <UiBrandTabs navigation={appShell.navigation} onNavigateBrand={navigateAppBrandSection} active={appBrandSectionForModule(pendingModule ?? currentModule)} />}
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
         {currentModule === "study" && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (

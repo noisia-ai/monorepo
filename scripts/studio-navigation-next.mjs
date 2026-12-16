@@ -98,12 +98,13 @@ test("Listening hands non-listening links to the real App Router", {timeout:4200
   }
   for (const engine of process.env.STUDIO_BROWSER==="both"?[chromium,webkit]:[process.env.STUDIO_BROWSER==="webkit"?webkit:chromium]){
   browser=await engine.launch();
-  for(const width of [1440,390]) {
+  for(const width of [390,1440]) {
     const phone=width<768;
     const runs=[["/mentions","studies"],["","studies"],["/topics","briefs"],["/mentions","studies","palette"],["/mentions","listening","failure"],["","studies","history"]];
+    if(phone) runs.push(["","listening","tabs"]);
     await Promise.all(runs.map(async ([source,target,mode],i)=>{
       const page=await browser.newPage({viewport:{width,height:phone?844:900},isMobile:phone,hasTouch:phone,serviceWorkers:"block"});
-      const errors=[],legacy=[];
+      const errors=[],legacy=[],reloads=[];
       page.on("pageerror",error=>errors.push(error.message));
       await page.route("**/*",async route=>{
         const url=new URL(route.request().url());
@@ -128,7 +129,7 @@ test("Listening hands non-listening links to the real App Router", {timeout:4200
       await page.locator("main [aria-busy=true]:visible").first().waitFor({state:"hidden"});
       await page.waitForTimeout(650);
       await capture("source");
-      if(mode==="history"){
+      if(mode==="history"||mode==="tabs"){
         if(phone)await press(page.locator(".ui-nav-dock").getByRole("button",{name:"Escucha"}));
         const listening=phone?page.getByRole("dialog"):page;
         await press(listening.locator('a[href="/brands/demo/listening/mentions"]:visible').first());
@@ -136,7 +137,12 @@ test("Listening hands non-listening links to the real App Router", {timeout:4200
         await heading.filter({hasText:marks["knowledge-mentions"]}).first().waitFor();
         await capture("mentions");
       }
-      if(mode==="palette"){
+      if(mode==="tabs"){
+        page.on("request",request=>{
+          if(new URL(request.url()).pathname===path && (request.isNavigationRequest()||request.headers().rsc)) reloads.push(path);
+        });
+        await press(page.locator(`.ui-brand-tabs a[href="${path}"]:visible`));
+      }else if(mode==="palette"){
         await page.keyboard.press("Meta+k");
         const dialog=page.getByRole("dialog");
         await press(dialog.getByText(name,{exact:true}).first());
@@ -153,11 +159,16 @@ test("Listening hands non-listening links to the real App Router", {timeout:4200
       const actual={path:new URL(page.url()).pathname,titles:await heading.allTextContents(),legacy,errors};
       console.log("Route",width,i,JSON.stringify(actual));
       assert.equal(await page.locator("main [role=alert]:visible").count(),mode==="failure"?1:0);
-      if(mode==="history"){
+      if(mode==="tabs"){
+        assert.deepEqual(reloads,[],"sibling tabs must reuse the mounted workspace");
+        assert.equal(await page.locator('.ui-brand-tabs [aria-current="page"]').getAttribute("href"),path);
+      }
+      if(mode==="history"||mode==="tabs"){
         for(const [direction,expected,title] of [["back",from+"/mentions",marks["knowledge-mentions"]],["forward",path,name]]){
           if(direction==="back")await page.goBack();else await page.goForward();
           await page.waitForTimeout(10000);
           await capture(direction);
+          if(mode==="tabs") assert.equal(await page.locator('.ui-brand-tabs [aria-current="page"]').getAttribute("href"),expected);
           assert.deepEqual({path:new URL(page.url()).pathname,titles:await heading.allTextContents(),errors,legacy},
             {path:expected,titles:[title],errors:[],legacy:[]},direction);
         }
@@ -165,7 +176,7 @@ test("Listening hands non-listening links to the real App Router", {timeout:4200
       await page.close();
       assert.deepEqual(actual,{path,titles:[name],legacy:[],errors:[]},`${width} ${source} → ${target} ${mode||"menu"}: ${JSON.stringify(actual)}`);
     }));
-    console.log("Verified 6 routes after 10 s each at",width,engine.name());
+    console.log("Verified",runs.length,"routes after 10 s each at",width,engine.name());
   }
   await browser.close();
   }
