@@ -385,12 +385,13 @@ test("evidence actions only target an editable excerpt and never follow its sour
   const root = createRoot(element);
   const messages = JSON.parse(readFileSync(path.resolve(SRC, "../messages/en-US.json"), "utf8"));
   const editKey = "m" + "a".repeat(32);
+  const otherKey = "m" + "b".repeat(32);
   const edits: string[] = [];
   const draw = async (editable: boolean) => {
     const quote = { text: "Example", url: "https://example.invalid/", published: "2026-12-12", platform: "Web", author: null, interactions: 2 };
     const props: React.ComponentProps<typeof UiEvidence> = {
-      data: { editable, more: false, mentions: [quote, { ...quote, editKey }] },
-      sort: "recent", timezone: "UTC", href: "/ui", change() {}, total:2, offset:0, changePage() {}, canMove: true,
+      data: { editable, more: false, mentions: [quote, { ...quote, editKey }, { ...quote, editKey:otherKey }] },
+      sort: "recent", timezone: "UTC", href: "/ui", change() {}, total:3, offset:0, changePage() {}, canMove: true,
       correct(action, item) { edits.push(action + "-" + item.editKey); },
     };
     await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router },
@@ -400,10 +401,19 @@ test("evidence actions only target an editable excerpt and never follow its sour
   try {
     const menus = () => element.querySelectorAll("[data-excerpt-menu] button");
     await draw(true);
-    assert.equal(menus().length, 1);
+    assert.equal(menus().length, 2);
     assert.equal(element.querySelector("a button"), null);
     assert.ok(!element.innerHTML.includes(editKey));
     assert.deepEqual(edits, []);
+    const select = async (index:number, label:string) => {
+      await click(menus()[index]);
+      const option = [...document.querySelectorAll('[role="menuitem"]')].find(el=>el.textContent===label);
+      await click(option);
+    };
+    await select(1,"Move mention");
+    assert.deepEqual(edits, ["move-"+otherKey]);
+    await select(0,"Remove from topic");
+    assert.deepEqual(edits, ["move-"+otherKey,"remove-"+editKey]);
     await draw(false);
     assert.equal(menus().length, 0);
   } finally {
