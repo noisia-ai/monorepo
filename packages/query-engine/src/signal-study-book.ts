@@ -1,0 +1,105 @@
+import { z } from "zod";
+import type { SignalStudyTemplateV1 } from "./signal-study-v1";
+
+export type BookSource = {
+  id: string; text: string; direction: string; target: string; network: string; topics: string[];
+};
+export type BookPacket = { stratum: string; extracts: BookSource[] };
+const directions = ["trigger","barrier","mixed"] as const;
+const targets = ["category","own_brand","competitor_brand","alternative"] as const;
+const layers = ["personal","psychological","cultural","social"] as const;
+const phrase = (limit:number) => z.string().trim().min(1).max(limit);
+export const bookEntry = z.object({
+  key:z.string().regex(/^[a-z][a-z0-9_]{0,59}$/), name:phrase(120), definition:phrase(700),
+  direction:z.enum(directions), target:z.enum(targets), layer:z.enum(layers), rationale:phrase(500),
+  evidence:z.array(phrase(60)).max(50)
+}).strict();
+export type BookEntry = z.infer<typeof bookEntry>;
+const field = {type:"string"};
+const enumeration = (values:readonly string[]) => ({type:"string",enum:values});
+const object = (properties:Record<string,unknown>)=>({type:"object",properties,required:Object.keys(properties),additionalProperties:false});
+const schema=object({motives:{type:"array",items:object({key:field,name:field,definition:field,
+  direction:enumeration(directions),target:enumeration(targets),layer:enumeration(layers),rationale:field,
+  evidence:{type:"array",items:field}})}});
+
+// Stable order supplied by the worker (hash of study and root). Round-robin
+// over buckets prevents the largest network or topic from filling the packet.
+export function studyPackets(rows:BookSource[],size:number):BookPacket[] {
+  const packets:BookPacket[]=[];
+  for (const stratum of ["topics","direction","target","network"] as const) {
+    const buckets=new Map<string,BookSource[]>();
+    for (const row of rows) {
+      const keys=stratum==="topics" ? row.topics.length ? row.topics : ["other"] : [row[stratum]];
+      for (const key of keys) {
+        const bucket=buckets.get(key)??[];
+        if(bucket.length<size) bucket.push(row);
+        buckets.set(key,bucket);
+      }
+    }
+    const unique=new Map<string,BookSource>();
+    for(let i=0;i<size && unique.size<size;i++) {
+      let found=false;
+      for(const group of buckets.values()) {
+        const row=group[i];
+        if(row) {found=true;unique.set(row.id,row);}
+        if(unique.size===size)break;
+      }
+      if(!found)break;
+    }
+    packets.push({stratum,extracts:[...unique.values()]});
+  }
+  return packets;
+}
+
+export function bookSimilarity(book:BookEntry[]) {
+  const tokens=book.map(m=>new Set(m.definition.toLowerCase().match(/[\p{L}\p{N}]+/gu)));
+  return book.flatMap((a,i)=>book.slice(i+1).map((b,j)=>{
+    const x=tokens[i]!,y=tokens[i+j+1]!;
+    const shared=[...x].filter(word=>y.has(word)).length;
+    return {a:a.key,b:b.key,jaccard:shared/Math.max(1,x.size+y.size-shared)};
+  })).sort((a,b)=>b.jaccard-a.jaccard);
+}
+
+export function parseBook(output:unknown,ids:Set<string>,dominance:number) {
+  const parsed=z.object({motives:z.array(bookEntry).max(32)}).strict().safeParse(output);
+  if(!parsed.success)throw new Error("study_book_schema");
+  const keys=new Set<string>();
+  for(const motive of parsed.data.motives){
+    if(keys.has(motive.key))throw new Error("study_book_duplicate");
+    keys.add(motive.key);
+    motive.evidence=[...new Set(motive.evidence)];
+    if(!motive.evidence.length || motive.evidence.some(id=>!ids.has(id)))throw new Error("study_book_evidence");
+    if(motive.evidence.length>ids.size*dominance)throw new Error("study_book_dominance");
+  }
+  return parsed.data.motives;
+}
+
+export type BookCall = (key:string,request:{system:string;payload:string;schema:unknown})=>Promise<unknown>;
+export async function proposeStudyBook(template:SignalStudyTemplateV1,brief:unknown,packets:BookPacket[],call:BookCall) {
+  const author=template.author;
+  if(!author || !packets.length || packets.some(p=>p.extracts.length<template.rules.min_group))throw new Error("study_book_sample_small");
+  const read=async(key:string,data:unknown,ids:Set<string>)=>{
+    let repair:unknown=null;
+    for(let attempt=0;attempt<=1;attempt++){
+      let output:unknown;
+      try {
+        output=await call(key+(attempt?"_repair":""),{schema,system:author.instructions,
+          payload:JSON.stringify({brief,task:key,diagnostics:template.diagnostics,dominance_max:template.rules.dominance_max,data,repair})});
+        return parseBook(output,ids,template.rules.dominance_max);
+      } catch(error) {
+        if(attempt || !(error instanceof Error) || !/^study_(book_(schema|duplicate|evidence|dominance)|agent_answer_(invalid|truncated))$/.test(error.message))throw error;
+        repair={error:error.message,previous:JSON.stringify(output)?.slice(0,12000)};
+      }
+    }
+    throw new Error("study_book_schema");
+  };
+  const readings=[];
+  const all=new Set<string>();
+  for(const packet of packets) {
+    const ids=new Set(packet.extracts.map(x=>x.id));
+    ids.forEach(id=>all.add(id));
+    readings.push(await read("read_"+packet.stratum,packet,ids));
+  }
+  const motives=await read("consolidate",{readings,allowed_ids:[...all]},all);
+  return {motives,similarity:bookSimilarity(motives)};
+}

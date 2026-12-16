@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseBook, proposeStudyBook, studyPackets, bookSimilarity } from "./signal-study-book";
+import { SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } from "./signal-study-v1";
+
+const rows=Array.from({length:40},(_,i)=>({id:"e"+i,text:"synthetic "+i,direction:i===39?"mixed":"trigger",
+  target:i===38?"alternative":"category",topics:i===37?["rare","common"]:["common"],network:i===36?"small":"main"}));
+const motive={key:"time",name:"Time",definition:"Time saved on a trip, excluding money",
+  direction:"trigger" as const,target:"category" as const,layer:"personal" as const,rationale:"Time is finite",evidence:["e1"]};
+
+test("minority buckets survive and the previous recipe remains unmodified",()=>{
+  assert.equal(SIGNAL_STUDY_DEFAULT_TEMPLATE_V1.author,undefined);
+  assert.equal(recipe.author?.model,"claude-sonnet-5-5");
+  const packets=studyPackets(rows,15);
+  packets.forEach((packet,i)=>{
+    assert.equal(new Set(packet.extracts.map(x=>x.id)).size,15);
+    assert.ok(packet.extracts.some(x=>x.id==="e"+[37,39,38,36][i]));
+  });
+});
+
+test("read each packet independently and repair only an invalid reading",async()=>{
+  const calls:string[]=[];
+  const book=await proposeStudyBook(recipe,{},studyPackets(rows,15),async(key,request)=>{
+    calls.push(key);
+    if(key==="read_direction") return {motives:[{...motive,evidence:["missing"]}]};
+    if(key==="consolidate")assert.equal(JSON.parse(request.payload).data.readings.length,4);
+    return {motives:[motive]};
+  });
+  assert.equal(book.motives.length,1);
+  assert.deepEqual(calls,["read_topics","read_direction","read_direction_repair","read_target","read_network","consolidate"]);
+});
+
+test("never repair a transport failure or send a third request",async()=>{
+  for(const kind of ["transport","malformed"]){
+    let calls=0;
+    await assert.rejects(proposeStudyBook(recipe,{},studyPackets(rows,15),async()=>{
+      calls++;
+      if(kind==="transport")throw new Error("interrupted");
+      return {};
+    }));
+    assert.equal(calls,kind==="transport"?1:2);
+  }
+});
+
+test("dominance counts distinct cited ids and overlap stays advisory",()=>{
+  const ids=new Set(["e1","e2","e3"]);
+  assert.throws(()=>parseBook({motives:[{...motive,evidence:["e1","e2"]}]},ids,.5),/dominance/);
+  const parsed=parseBook({motives:[motive,{...motive,key:"other"}]},ids,.5);
+  assert.equal(bookSimilarity(parsed)[0]?.jaccard,1);
+});

@@ -90,7 +90,7 @@ function directionAnswersSql(study: Pick<SignalStudyV1, "methodology" | "cut">, 
       AND opposition.workspace_id=support.workspace_id AND opposition.input_sha=support.input_sha
     WHERE support.question_id=${support} AND support.root_id=item.root_id OFFSET 0)`;
 }
-export type SignalStudyStepV1 = "created" | "axes_asked" | "grouped" | "motives_named" | "layers_coded" | "motives_asked" | "members_confirmed" | "checked" | "published";
+export type SignalStudyStepV1 = "created" | "plan_ready" | "plan_approved" | "axes_asked" | "grouped" | "motives_named" | "layers_coded" | "motives_asked" | "members_confirmed" | "checked" | "published";
 export type SignalStudyV1 = {
   id: string; workspace_id: string; base_map_id: string; configuration_id: string; lexicon_revision: number; name: string;
   methodology: SignalStudyTemplateV1; subject: SignalStudySubjectV1; cut: SignalStudyCutV1;
@@ -255,7 +255,7 @@ export async function recountSignalStudyV1(args: { database: Database; workspace
 export async function claimSignalStudyV1(database: Database, study_id?: string): Promise<SignalStudyV1 | null> {
   return (await database.query<SignalStudyV1>(`UPDATE signal_studies SET status='running',lease_token=gen_random_uuid(),lease_until=now()+${LEASE},
     started_at=COALESCE(started_at,now()),updated_at=now()
-    WHERE id=(SELECT id FROM signal_studies WHERE status IN('queued','running') AND ($1::uuid IS NULL OR id=$1)
+    WHERE id=(SELECT id FROM signal_studies WHERE status IN('queued','running') AND step <> 'plan_ready' AND ($1::uuid IS NULL OR id=$1)
       AND (lease_until IS NULL OR lease_until<now()) ORDER BY updated_at LIMIT 1 FOR UPDATE SKIP LOCKED) RETURNING ${STUDY}`, [study_id ?? null])).rows[0] ?? null;
 }
 export async function renewSignalStudyV1(database: Database, study: Pick<SignalStudyV1, "id" | "lease_token">) {

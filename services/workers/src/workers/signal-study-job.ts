@@ -8,6 +8,7 @@ import {
   signalStudyRulesOfV1,
 } from "@noisia/db";
 import {
+  proposeStudyBook, studyPackets, type BookSource,
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
   decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
@@ -15,7 +16,7 @@ import {
   describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
-import { createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
+import { authorPrice, createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
 import { signalListeningCycleErrorCodeV1 } from "./signal-listening-cycle-job";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -29,20 +30,32 @@ type StoredMotive = { motive_key: string; wording: SignalStudyWordingV1; group_k
 type Answers = Record<string, { output: unknown } | undefined>;
 
 /** One judgment of the agent inside a study: stored and charged before anything is built on it, and never asked twice. */
-async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown }): Promise<unknown> {
+async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown; author?: Parameters<SonnetJsonAgentV1>[0]["author"] }): Promise<unknown> {
   const { database, study, key } = args, stored = (study.state.answers as Answers | undefined)?.[key];
   if (stored) return stored.output;
-  if (study.cap_micro_usd - study.spent_micro_usd < AGENT_STEP_MIN_MICRO_USD) throw new Error("study_cap_reached");
-  if (await beginSignalStudyAgentStepV1(database, study, key) > MAX_AGENT_ATTEMPTS) throw new Error("study_agent_attempts_exhausted");
+  const price=authorPrice(args.author?.model ?? "claude-sonnet-4-6");
+  const reserve=args.author ? sonnetJsonCostMicroUsdV1({
+    input_tokens:Buffer.byteLength(args.payload+args.system+JSON.stringify(args.schema))+4096,
+    output_tokens:args.author.max_tokens
+  },price):AGENT_STEP_MIN_MICRO_USD;
+  if (study.cap_micro_usd - study.spent_micro_usd < reserve) throw new Error("study_cap_reached");
+  const attempt=await beginSignalStudyAgentStepV1(database, study, key);
+  if(args.author && attempt>1)throw new Error("study_author_receipt_missing");
+  if (attempt > MAX_AGENT_ATTEMPTS) throw new Error("study_agent_attempts_exhausted");
   const started = Date.now();
   let answer: Awaited<ReturnType<SonnetJsonAgentV1>>;
-  try { answer = await args.agent({ system: args.system, payload: args.payload, schema: args.schema }); }
+  try { answer = await args.agent({ system: args.system, payload: args.payload, schema: args.schema, ...(args.author ? {author:args.author}: {}) }); }
   catch (error) {
     // An unusable answer was still billed: the study is charged before it stops.
-    if (error instanceof SonnetJsonAgentErrorV1 && error.usage) await chargeSignalStudyV1(database, study, sonnetJsonCostMicroUsdV1(error.usage));
+    if (error instanceof SonnetJsonAgentErrorV1 && error.usage) {
+      const cost=sonnetJsonCostMicroUsdV1(error.usage,price);
+      if(args.author) await recordSignalStudyAgentAnswerV1(database,study,key,{output:null,error:error.code,usage:error.usage,model:args.author.model,cost_micro_usd:cost},cost);
+      else await chargeSignalStudyV1(database, study, cost);
+      study.spent_micro_usd+=cost;
+    }
     throw error instanceof SonnetJsonAgentErrorV1 ? new Error(`study_${error.code}`) : error;
   }
-  const cost = sonnetJsonCostMicroUsdV1(answer.usage);
+  const cost = sonnetJsonCostMicroUsdV1(answer.usage,price);
   try {
     await recordSignalStudyAgentAnswerV1(database, study, key, { output: answer.output, usage: answer.usage, cost_micro_usd: cost, model: answer.model,
       duration_ms: Date.now() - started, payload_bytes: Buffer.byteLength(args.payload) }, cost);
@@ -224,6 +237,39 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     return "continue";
   }
 
+  if (study.step === "axes_asked" && template.author) {
+    const author=template.author;
+    const candidates=(await readSignalStudyAxesV1(database,study)).flatMap(row=>{
+      const axes=resolveSignalStudyAxesV1(study.subject,row,rules);
+      const direction=axes.direction==="none" && axes.discovery ? axes.source_direction : axes.direction;
+      if(direction==="none" || axes.aggregate==="other" || axes.aggregate==="figurative_or_ironic")return [];
+      return [{id:row.root_id,direction,target:axes.target==="competitor_as_product"?"competitor_brand":axes.target,
+        order:hash(study.id+row.root_id)}];
+    }).sort((a,b)=>a.order.localeCompare(b.order));
+    const sources:BookSource[]=[];
+    for(let from=0;from<candidates.length;from+=500){
+      const batch=candidates.slice(from,from+500),ids=batch.map(row=>row.id);
+      const roots=new Map((await readSignalStudyRootsV1(database,study,ids,{vectors:false})).map(row=>[row.root_id,row]));
+      const topics=new Map<string,string[]>();
+      for(const row of await readSignalStudyTopicMembershipsV1(database,study,ids)){
+        const list=topics.get(row.root_id)??[];
+        list.push(row.topic_key);topics.set(row.root_id,list);
+      }
+      for(const {id,direction,target,order} of batch){
+        const root=roots.get(id);
+        if(root?.text)sources.push({id:"e"+order.slice(0,20),text:cutSignalStudyTextV1(root.text,author.excerpt_length),
+          direction,target,network:root.platform??"other",topics:(topics.get(id)??[]).sort()});
+      }
+      if(!await renewSignalStudyV1(database,study))throw new Error("study_lease_lost");
+    }
+    const packets=studyPackets(sources,author.sample_size);
+    const brief={subject:study.subject,market:study.cut.market,objective:study.name,questions:template.axes.map(a=>a.text),...author.brief};
+    const plan=await proposeStudyBook(template,brief,packets,(key,request)=>agentStep({database,study,
+      agent:args.agent,key:"book_"+key,author:{model:author.model,max_tokens:author.max_tokens},...request}));
+    await advanceSignalStudyV1(database,study,"plan_ready",{agent_plan:{...plan,revision:1},
+      book_packets:packets,pool_roots:sources.length});
+    return "waiting";
+  }
   if (study.step === "axes_asked") {
     const rows = await readSignalStudyAxesV1(database, study);
     const axes = new Map(rows.map(row => [row.root_id, resolveSignalStudyAxesV1(study.subject, row, rules)]));

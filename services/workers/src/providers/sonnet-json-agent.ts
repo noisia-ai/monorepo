@@ -6,14 +6,22 @@ export const SONNET_JSON_AGENT_PRICE_V1 = { input_usd_per_mtok: 3, output_usd_pe
 export type SonnetJsonUsageV1 = { input_tokens: number; output_tokens: number; cache_creation_input_tokens?: number | null; cache_read_input_tokens?: number | null };
 export type SonnetJsonAnswerV1 = { output: unknown; usage: SonnetJsonUsageV1; model: string };
 /** One judgment by the agent: rules, one JSON document, one JSON answer constrained to a schema. */
-export type SonnetJsonAgentV1 = (request: { system: string; payload: string; schema: unknown }) => Promise<SonnetJsonAnswerV1>;
+export type SonnetJsonAgentV1 = (request: { system: string; payload: string; schema: unknown; author?: { model:"claude-sonnet-5-5"|"claude-sonnet-4-6"; max_tokens:number } }) => Promise<SonnetJsonAnswerV1>;
 
 /** An answer that was billed but cannot be used. Its usage is kept so the caller can still charge it. */
 export class SonnetJsonAgentErrorV1 extends Error {
   constructor(readonly code: string, readonly usage?: SonnetJsonUsageV1) { super(code); this.name = "SonnetJsonAgentErrorV1"; }
 }
-export function sonnetJsonCostMicroUsdV1(usage: SonnetJsonUsageV1): number {
-  const price = SONNET_JSON_AGENT_PRICE_V1;
+export function authorPrice(model:string, env:NodeJS.ProcessEnv=process.env) {
+  if(model===SONNET_JSON_AGENT_MODEL_V1)return SONNET_JSON_AGENT_PRICE_V1;
+  const input_usd_per_mtok=Number(env.NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK);
+  const output_usd_per_mtok=Number(env.NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK);
+  if(model!=="claude-sonnet-5-5" || ![input_usd_per_mtok,output_usd_per_mtok].every(n=>Number.isFinite(n)&&n>0))
+    throw new Error("study_author_price_required");
+  return {input_usd_per_mtok,output_usd_per_mtok};
+}
+
+export function sonnetJsonCostMicroUsdV1(usage: SonnetJsonUsageV1,price:{input_usd_per_mtok:number;output_usd_per_mtok:number}=SONNET_JSON_AGENT_PRICE_V1): number {
   return Math.ceil((usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) * 1.25 + (usage.cache_read_input_tokens ?? 0) * 0.1) * price.input_usd_per_mtok
     + usage.output_tokens * price.output_usd_per_mtok);
 }
@@ -29,7 +37,7 @@ export function createSonnetJsonAgentV1(options: { apiKey: string; client?: Pick
   const client = options.client ?? new Anthropic({ apiKey: options.apiKey, maxRetries: 2 });
   return async request => {
     const message = await client.messages.stream({
-      model: SONNET_JSON_AGENT_MODEL_V1, max_tokens: 64_000, thinking: { type: "disabled" },
+      model: request.author?.model ?? SONNET_JSON_AGENT_MODEL_V1, max_tokens: request.author?.max_tokens ?? 64_000, thinking: { type: "disabled" },
       system: request.system,
       output_config: { format: { type: "json_schema", schema: request.schema as Record<string, unknown> } },
       messages: [{ role: "user", content: request.payload }],
