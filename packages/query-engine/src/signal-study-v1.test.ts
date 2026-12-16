@@ -168,7 +168,11 @@ test("what is shown is a literal piece of the post without user handles", () => 
   assert.ok(quote.length <= 60 && quote.length >= 20);
   assert.equal(pickSignalStudyVerbatimV1("@a_b @c_d ok", 60), null, "nothing worth showing");
   assert.equal(redactSignalStudyTextV1("thanks @joao_1 and (@ana.b)! mail a@b.com"), "thanks @… and (@…)! mail …");
-  for (const text of ["Ejemplo Sintético", "mail+tag@example.test", "+52 55 0101 0101", "mi nombre es ejemplo"])
+  for (const text of ["Ejemplo Sintético", "Mercado Lunar", "Hamburguesa Solar", "Ciudad de México",
+    "mi nombre es ejemplo", "2020 2021 2022", "2019-2026", "$ 1234567890", "$1,299.00", "USD 1234567890", "https://example.test"])
+    assert.equal(redactSignalStudyTextV1(text), text);
+  assert.equal(redactSignalStudyTextV1("@Lunar @Solar @lector",{own_brand:"Lunar",competitors:["@Solar"]}),"@Lunar @Solar @…");
+  for (const text of ["mail+tag@example.test", "+52 55 0101 0101", "(55) 1234-5678", "555-0100", "1234567890"])
     assert.equal(redactSignalStudyTextV1(text), "…");
   assert.equal(verifySignalStudyVerbatimV1("not there", source), false);
   assert.equal(verifySignalStudyVerbatimV1("  ", source), false);

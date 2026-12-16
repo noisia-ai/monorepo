@@ -983,7 +983,7 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
           const questions = pending.map((question, index) => ({ ...question, request_key: `q${index}` }));
           items.push({ root_id: row.root_id, input_digest: row.input_digest, questions,
             request: { model: template.model, state: template.author
-              ? redactSignalStudyTextV1(signalStudyAskedTextV1(row.text, row.parent))
+              ? redactSignalStudyTextV1(signalStudyAskedTextV1(row.text, row.parent), study.subject)
               : signalStudyAskedTextV1(row.text, row.parent), questions: Object.fromEntries(questions.map(question => [question.request_key, question.wire])) } });
         }
         if (items.length) return items;

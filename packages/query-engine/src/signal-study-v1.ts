@@ -1047,13 +1047,23 @@ export function signalStudyDominanceV1(args: { template: SignalStudyTemplateV1; 
   return { dominant_motives, dominant_layers, rewrite: [...new Set([...dominant_motives, ...from_layers])].sort() };
 }
 /** Conservative suppression before sampling, storage and authoring. */
-export function redactSignalStudyTextV1(value: string): string {
+/** Preserve entities and prices in the original text. Only mask contacts.
+ * A complete handle or number declared as a brand in this cut is an entity. */
+export function redactSignalStudyTextV1(value: string, subject?: Pick<SignalStudySubjectV1,"own_brand"|"competitors">): string {
+  const entities = new Set([subject?.own_brand, ...subject?.competitors ?? []]
+    .filter((v):v is string=>!!v).map(v=>v.trim().toLowerCase()));
   return value
-    .replace(/https?:\/\/\S+|[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/giu, "…")
-    .replace(/\+?(?:\d[ .()\-]*){6,}\d/gu, "…")
-    .replace(/(?:me llamo|mi nombre es|my name is|nombre|name)\s*:?\s+[\p{L}'-]+(?:\s+[\p{L}'-]+){0,2}/giu, "…")
-    .replace(/(?<![\p{L}@])\p{Lu}[\p{L}'-]+(?:\s+(?:(?:de|del|la|van)\s+)*\p{Lu}[\p{L}'-]+){1,3}(?!\p{L})/gu, "…")
-    .replace(/(^|[^\p{L}\p{N}_])@[\p{L}\p{N}_.]{2,}/gu, "$1@…");
+    .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/giu,"…")
+    .replace(/(?<![\p{L}\p{N}$€£.,])(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)[ .-]?|\d{2,4}[ .-])?\d{2,4}[ .-]\d{3,4}(?:[ .-]\d{2,4}){0,2}(?![\p{L}\p{N}]|[.,]\d)|(?<![\p{L}\p{N}$€£.,])\+?\d{10,15}(?![\p{L}\p{N}]|[.,]\d)/gu,
+      (match:string, offset:number) => {
+        const digits=match.replace(/\D/gu,"");
+        if (entities.has(match.toLowerCase()) || /(?:[$€£]|USD|MXN|EUR)\s*$/iu.test(value.slice(Math.max(0,offset-32),offset))) return match;
+        if (digits.length>15 || digits.length<10 && !/^\d{3}-\d{4}$/u.test(match)) return match;
+        if (/^(?:19|20)\d\d(?:[ -](?:19|20)\d\d)+$/u.test(match)) return match;
+        return "…";
+      })
+    .replace(/(?<![\p{L}\p{N}_])@[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)*/gu,
+      handle=>entities.has(handle.toLowerCase()) || entities.has(handle.slice(1).toLowerCase()) ? handle : "@…");
 }
 /** A quote is only shown when it is a literal piece of the source text. This protects what is displayed; it is not a gate on labeling. */
 export function verifySignalStudyVerbatimV1(quote: string, source: string): boolean {
