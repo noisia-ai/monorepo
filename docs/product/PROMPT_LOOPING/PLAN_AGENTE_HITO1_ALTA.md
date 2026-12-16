@@ -32,3 +32,11 @@ El catálogo de alta filtra nueve operaciones del contrato compartido y añade c
 El servicio de investigación recibe sólo el nombre público y el idioma, sin notas ni transcripción. Usa el modelo y recibos de investigación existentes. El de contexto necesita un encargo vinculado con la revisión aprobada. El límite local de tres operaciones pagadas distintas por sesión protege de cambios repetidos de nombre. Cada una necesita una cotización vigente de cinco minutos, reserva en el servicio y recibo por operación. La creación sigue ocurriendo exclusivamente al enviar la última tarjeta de la persona. La herramienta recupera el resultado vinculado y no acepta argumentos de consentimiento.
 
 Pruebas A1 a A3 con datos inventados, incluidos material sin autoridad, origen falso, corrección, denegación del cliente y recuperación. Compartir o invitar queda fuera de las trece herramientas de este hito.
+
+### Bloque 3 · alta
+
+El alta conserva su guion cuando las banderas están apagadas o el transporte falla. Con NOISIA_CONVERSATIONAL_ONBOARDING, NOISIA_AGENT_TOOLS_ENABLED y NOISIA_AGENT_ENABLED activas, el mensaje de la persona pasa al servicio. Las señales visibles son eventos 0311. El envío final del formulario sigue en el servidor. Al reabrir la lista o cerrar se atiende la cola duradera de borrado. Los huecos del brief se conservan en el diario privado, nunca se comparten como respuestas.
+
+Un reintento HTTP sólo puede retomar una operación del mismo mensaje ya registrada con identificador de envío. Las novedades de la ficha no cambian la huella de la solicitud humana. El transporte sigue deduplicando los usos de herramienta. Un envío de resultado sin acuse exige conciliación si el historial no lo resuelve.
+
+El auditor prepara el agente y entorno aislado, verifica 0324, configura ANTHROPIC_API_KEY, NOISIA_AGENT_ID, NOISIA_AGENT_VERSION, NOISIA_AGENT_ENVIRONMENT_ID y NOISIA_AGENT_BUDGET_CENTS y prueba con una identidad ficticia antes de habilitar otros usos. Verificar una pista ante homónimos, citas de investigación, ficha, rechazo de un cliente, gasto por operación y borrado. Modelo por NOISIA_AGENT_MODEL. La investigación y la propuesta de contexto conservan sus proveedores y topes propios. No se probó el servicio remoto.

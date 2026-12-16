@@ -37,7 +37,7 @@ const system = [
 ].join("\n");
 
 type Request = { actor_user_id: string; conversation_id: string; idempotency_key: string };
-export async function respond(args: Request, deps: OnboardingDeps, text: string) {
+export async function respond(args: Request, deps: OnboardingDeps, text: string, resumeOnly = false) {
   if (!enabled()) return false;
   const who = { owner: args.actor_user_id, conversation: args.conversation_id };
   const storage = onboardingJournal(pool, who);
@@ -68,6 +68,7 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string)
     ? [item.file_name] : item.type === "message" && item.author === "person" ? ["Mensaje " + item.seq] : []);
   const answer = await managedTurn({
     storage, authorize, profile, limitCents: config.cents, key: args.idempotency_key,
+    personMessage: text, resumeOnly,
     api: managedTransport(managedClient(), sessionSpec(config, tools, system)),
     text: JSON.stringify({ locale, publicName, brief, material, base: now.conversation.last_seq, subject, message: text }),
     async execute(call, memory) {
@@ -78,7 +79,7 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string)
       const result = await onboardingCall(call, memory, async () => {
         const { conversation, view } = await read();
         const { actor, directory, org, link } = await onboardingAgentScope(pool, who);
-        check(conversation.opened_by_user_id === actor.id && org === initial.org);
+        check(conversation.opened_by_user_id === actor.id && org === initial.org && !conversation.brand_id);
         const organizationId = org ?? "private:" + conversation.id;
         const thread = conversation.id;
         const kind = String(conversation.sheet["engagement.kind"]?.value ?? "brand_study");

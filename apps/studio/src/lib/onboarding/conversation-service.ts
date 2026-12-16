@@ -16,6 +16,7 @@ import { onboardingSheetChanges, type OnboardingValueIssue } from "@/lib/onboard
 
 type Actor = { actor_user_id: string };
 export type OnboardingDeps = {
+  resume?: OnboardingDeps["respond"];
   respond?: (args: Actor & { conversation_id: string; idempotency_key: string }, deps: OnboardingDeps, text: string) => Promise<boolean>;
   read: (args: Actor & { conversation_id: string; after_seq?: number }) => ReturnType<typeof readBrandOnboardingConversationV1>;
   append: (args: Actor & Omit<Parameters<typeof appendBrandOnboardingEventsV1>[0], "database" | "actor_user_id">) => ReturnType<typeof appendBrandOnboardingEventsV1>;
@@ -112,7 +113,8 @@ export async function sendOnboardingPersonAction(args: Actor & { conversation_id
   const written = await deps.append({ actor_user_id: args.actor_user_id, conversation_id: args.conversation_id, idempotency_key: args.idempotency_key, events, sheet });
   if (written.form_already_sent) return { conversation: written.conversation, events: [], replayed: false, form_already_sent: true };
   if (deps.respond && action.type === "message") {
-    const waitForClue = !written.replayed && await deps.respond(args, deps, String(action.text).trim()).catch(() => false);
+    const turn = written.replayed ? deps.resume : deps.respond;
+    const waitForClue = await turn?.(args, deps, String(action.text).trim()).catch(() => false);
     if (!waitForClue && !written.replayed) await runOnboardingScript({ ...args, idempotency_key: args.idempotency_key + ":script" }, deps);
     const current = await readWholeOnboardingConversation(args, deps);
     return { conversation: current.conversation, events: current.events, replayed: written.replayed, form_already_sent: false };

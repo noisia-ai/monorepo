@@ -31,6 +31,9 @@ type Journal = {
 type Args = {
   storage: ReturnType<typeof onboardingJournal>; api: ManagedTransport;
   profile: string; limitCents: number; key: string; text: string;
+  // A retry may have a newer sheet or visible steps. Bind the turn to the
+  // immutable human message. A replay cannot start a new provider request.
+  personMessage?: string; resumeOnly?: boolean;
   authorize(): Promise<void>;
   execute(call: ToolEvent, memory: ToolMemory): Promise<Result>;
 };
@@ -48,6 +51,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
   const key = digest(args.key);
   if (journal.profile !== args.profile || journal.limitCents !== args.limitCents || args.limitCents < 1)
     throw Error("profile_changed");
+  if (args.resumeOnly && (!journal.remote || !journal.attempts[key]?.start)) throw Error("turn_missing");
   if (journal.paused) return { estado: "pausa" };
   if (journal.active && journal.active !== key) throw Error("turn_in_progress");
   if (!journal.remote) {
@@ -63,7 +67,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     }
   }
   const id = journal.remote;
-  const hash = digest(args.text);
+  const hash = digest(args.personMessage ?? args.text);
   let turn = journal.attempts[key];
   if (!turn) {
     turn = journal.attempts[key] = { hash, calls: 0 };

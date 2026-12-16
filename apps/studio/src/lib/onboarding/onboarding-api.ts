@@ -43,6 +43,7 @@ type AppUser = Parameters<typeof createBrandForActorV1>[1];
 
 /** The database and the creation of a brand, as the conversation's service asks for them. */
 export const onboardingDeps = (appUser: AppUser): OnboardingDeps => ({
+  resume: agentEnabled() ? async (args, deps, text) => (await import("./managed-onboarding")).respond(args, deps, text, true) : undefined,
   respond: agentEnabled() ? async (args, deps, text) => (await import("./managed-onboarding")).respond(args, deps, text) : undefined,
   read: (args) => readBrandOnboardingConversationV1({ database: pool, ...args }),
   append: (args) => appendBrandOnboardingEventsV1({ database: pool, ...args }),

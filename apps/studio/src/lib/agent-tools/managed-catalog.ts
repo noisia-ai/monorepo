@@ -47,6 +47,7 @@ export type ManagedContext = {
   persist(before: Draft, next: Draft, key: string, sources: Record<string, string>): Promise<void>;
 };
 export type ToolMemory = {
+  gaps?: Draft["gaps"];
   quote?: { paso: Step; cap: number; scope: string; revision?: number; until: number };
   sources?: Record<string, { title: string; url: string }>;
   fields?: Record<string, string>;
@@ -86,11 +87,16 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       return { data: { marca: draft.created, estado: "creada" } };
     }
     if (basic.has(def.name)) {
+      draft.gaps = { ...memory.gaps };
+      for (const field of Object.keys(draft.gaps)) {
+        if (draft.sheet[field]?.source === "person") delete draft.gaps[field];
+      }
       const before = structuredClone(draft);
       const runner = toolConversation(draft, { actor: async () => actor, access: async () => grant });
       const result = await runner.run(key, { herramienta: def.name, entrada: data });
       if (result.estado !== "done") return { error: true, data: { codigo: result.codigo, mensaje: result.mensaje } };
       if (draft.revision !== base) await ctx.persist(before, draft, key, memory.identity === ctx.publicName ? memory.fields ?? {} : {});
+      memory.gaps = draft.gaps;
       return { data: result.resultado };
     }
     const scope = digest([actor.id, draft.thread, draft.organizationId, draft.sheet, base, ctx.publicName]);
