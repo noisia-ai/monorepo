@@ -1,10 +1,9 @@
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiSheet, UiSection } from "@/components/ui/UiSheet";
-import { appBrandPath } from "@/lib/navigation/app-navigation";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
-import { SelfServiceImportManager } from "@/components/admin/SelfServiceImportManager";
+import { AcquisitionPlanManager } from "@/components/admin/AcquisitionPlanManager";
 
 import { getAdminBrandWorkspaceIdentity } from "@/lib/data/admin-workspace";
 
@@ -19,10 +18,9 @@ export default async function BrandSourcesPage({ params }: { params: Promise<{ s
   return (
     <UiPage title={t("data.title")}>
       {identity.workspaceId ? (
-        <SelfServiceImportManager
+        <AcquisitionPlanManager
           surface="searches"
-          topicsHref={appBrandPath(slug, "knowledge-setup")}
-          brandId={id}
+          key={identity.workspaceId}
           timezone={identity.timezone ?? "UTC"}
           workspaceId={identity.workspaceId}
         />
