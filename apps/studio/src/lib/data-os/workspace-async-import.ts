@@ -51,7 +51,7 @@ export async function resolveWorkspaceImportConnectorV1(workspaceId:string,impor
     SELECT source.id::text,source.source_key
     FROM import_batches batch JOIN data_sources source ON source.id=batch.data_source_id
       AND source.workspace_id=batch.workspace_id
-    WHERE batch.workspace_id=$1::uuid AND batch.id=$2::uuid
+    WHERE batch.connector_run_id IS NULL AND batch.workspace_id=$1::uuid AND batch.id=$2::uuid
       AND batch.acquisition_contract_version IN ('signal-acquisition-import-v1','signal-acquisition-import-v2')
       AND source.source_contract_version='signal-data-source-connector-v1'
   `,[workspaceId,importBatchId]);
@@ -162,7 +162,7 @@ export async function createWorkspaceImportUploadV1(args: {
         WHERE candidate.plan_id=plan.id AND candidate.slot_key=$2
         ORDER BY candidate.slot_version DESC LIMIT 1) slot ON slot.desired_state='active'
       LEFT JOIN signal_acquisition_query_versions query ON query.plan_id=plan.id AND query.slot_id=slot.id
-        AND query.query_version=$3 AND query.data_source_id=$4::uuid AND query.status='current'
+        AND query.provider_schema_version='sentione-csv-47-v1' AND query.query_version=$3 AND query.data_source_id=$4::uuid AND query.status='current'
       WHERE plan.workspace_id=$1::uuid AND plan.status='current'
         AND ($3::int IS NULL OR query.id IS NOT NULL)
         AND ($3::int IS NULL OR $5::date>=COALESCE(query.default_period_start,$5::date))
@@ -467,7 +467,7 @@ export async function failWorkspaceImportUploadV1(args: {
       SELECT batch.*,outbox.status AS outbox_status,outbox.attempt_count AS outbox_attempt_count
       FROM import_batches batch
       LEFT JOIN signal_workspace_import_outbox outbox ON outbox.import_batch_id=batch.id
-      WHERE batch.id=$1::uuid AND batch.workspace_id=$2::uuid
+      WHERE batch.connector_run_id IS NULL AND batch.id=$1::uuid AND batch.workspace_id=$2::uuid
         AND batch.data_source_id=$3::uuid
       FOR UPDATE OF batch
     `,[args.importBatchId,args.workspace.id,args.sourceId]);
@@ -523,7 +523,7 @@ export async function resolveWorkspaceImportStorageRootV1(args: {
         batch.expected_file_size_bytes,batch.storage_part_count,batch.storage_part_size_bytes,
         batch.upload_protocol,batch.source_file_name,ARRAY[batch.id] AS visited
       FROM import_batches batch
-      WHERE batch.id=$1::uuid AND batch.workspace_id=$2::uuid AND batch.data_source_id=$3::uuid
+      WHERE batch.connector_run_id IS NULL AND batch.id=$1::uuid AND batch.workspace_id=$2::uuid AND batch.data_source_id=$3::uuid
         AND batch.status='failed' AND batch.ingestion_phase='failed'
       UNION ALL
       SELECT parent.id,parent.workspace_id,parent.data_source_id,parent.storage_source_import_batch_id,
@@ -720,13 +720,13 @@ export async function listWorkspaceImportsV1(args: {
         SELECT 1 FROM signal_provider_mention_observations successor
         WHERE successor.supersedes_observation_id=observation.id)
     ) observed ON batch.status='completed'
-    WHERE batch.workspace_id=$1::uuid AND ($2::uuid IS NULL OR batch.data_source_id=$2::uuid)
+    WHERE batch.connector_run_id IS NULL AND batch.workspace_id=$1::uuid AND ($2::uuid IS NULL OR batch.data_source_id=$2::uuid)
       AND ($3::text IS NULL OR slot.slot_key=$3)
       AND ($4::boolean=false OR (batch.acquisition_contract_version IN ('signal-acquisition-import-v1','signal-acquisition-import-v2')
         AND source.source_contract_version='signal-data-source-connector-v1'))
       AND ($5::uuid IS NULL OR (batch.created_at,batch.id)<(
         SELECT boundary.created_at,boundary.id FROM import_batches boundary
-        WHERE boundary.workspace_id=$1::uuid AND boundary.id=$5::uuid))
+        WHERE boundary.connector_run_id IS NULL AND boundary.workspace_id=$1::uuid AND boundary.id=$5::uuid))
     ORDER BY batch.created_at DESC,batch.id DESC LIMIT $6
   `,[args.workspaceId,args.sourceId,args.slotKey ?? null,args.acquisitionOnly ?? false,args.cursor ?? null,args.limit ?? 100]);
   return result.rows.map(operatorImport);
@@ -765,7 +765,7 @@ async function loadWorkspaceImportInternalV1(workspaceId: string,importBatchId: 
         SELECT 1 FROM signal_provider_mention_observations successor
         WHERE successor.supersedes_observation_id=observation.id)
     ) observed ON batch.status='completed'
-    WHERE batch.workspace_id=$1::uuid AND batch.id=$2::uuid
+    WHERE batch.connector_run_id IS NULL AND batch.workspace_id=$1::uuid AND batch.id=$2::uuid
     LIMIT 1
   `,[workspaceId,importBatchId]);
   return result.rows[0] ?? null;

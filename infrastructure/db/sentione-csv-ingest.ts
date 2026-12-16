@@ -14,6 +14,7 @@ export type SentioneCsvIngestionParams = {
   corpusId?: string | null;
   importBatchId: string;
   sourceFileName: string;
+  connectorFormat?: string;
   /** Declared source IANA zone; required for timestamps without their own offset. */
   sourceTimezone?: string | null;
   entityLabel?: string | null;
@@ -53,7 +54,7 @@ type NormalizedMention = {
 };
 
 type TypedProviderObservation = {
-  providerSchemaVersion: "sentione-csv-47-v1";
+  providerSchemaVersion: string;
   providerHeaderHash: string;
   providerRecordKeyHash: string;
   observationHash: string;
@@ -232,13 +233,13 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
   /** Inspect the existing verification read without SQL, canonicalization or file-wide dedupe sets.
    * A timestamp error is retained while all bytes are hashed, so an already-accepted file can
    * still be identified without claiming that a new temporal interpretation was applied. */
-  async function inspectSentioneCsvStream(params:{stream:ReadableStream<Uint8Array>;sourceTimezone?:string|null}) {
+  async function inspectSentioneCsvStream(params:{stream:ReadableStream<Uint8Array>;sourceTimezone?:string|null;connectorFormat?:string}) {
     const {fileHash,sizeBytes,validationError}=await processSentioneCsvStream(params,null);
     return {fileHash,sizeBytes,validationError};
   }
 
   async function processSentioneCsvStream(
-    params:{stream:ReadableStream<Uint8Array>;sourceTimezone?:string|null},ingestion:SentioneCsvIngestionParams|null
+    params:{stream:ReadableStream<Uint8Array>;sourceTimezone?:string|null;connectorFormat?:string},ingestion:SentioneCsvIngestionParams|null
   ) {
     if (ingestion?.contentRevisionMode === "revise_existing" &&
       !await signalWorkspaceFeatureEnabledV1({queryable:pool,workspace_id:ingestion.workspaceId,feature:"mention_facets"}))
@@ -273,7 +274,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
     };
 
     let normalizedHeader: string[] | null = null;
-    let providerHeaderContract: { version: "sentione-csv-47-v1";hash: string } | null = null;
+    let providerHeaderContract: { version: string;hash: string } | null = null;
     let delimiter = "";
     let headBuffer = "";
     let delimiterReady = false;
@@ -315,7 +316,9 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
       if(!ingestion && validationError)return;
       if (normalizedHeader === null) {
         normalizedHeader = cells.map((cssll) => normalizeKey(cssll));
-        providerHeaderContract = resolveSentioneHeaderContractV1(normalizedHeader);
+        providerHeaderContract = params.connectorFormat
+          ? { version:params.connectorFormat,hash:signalSentioneProviderHeaderHashV1(normalizedHeader) }
+          : resolveSentioneHeaderContractV1(normalizedHeader);
         if(!ingestion)return;
         await pool.query(`UPDATE import_batches SET provider_observation_projection_state=$4,
           provider_observation_header_hash=$5,provider_observation_count=0
@@ -521,7 +524,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
       providerRecordId: m.externalId,
       externalId: (params.contentRevisionMode === "revise_existing"
         ? `revise:${params.workspaceId}:${params.dataSourceId}:${m.externalId}`
-        : `${params.workspaceId}:${m.externalId}`).slice(0, 500),
+        : `${params.workspaceId}:${params.dataSourceId}:${crypto.createHash("sha256").update(m.externalId).digest("hex")}`).slice(0, 500),
       sourceSystem: "listening_csv",
       sourceFileId: params.importBatchId,
       textHash: m.textHash,
@@ -686,7 +689,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
           WHERE mention.workspace_id=$1::uuid AND mention.canonical_mention_id=mention.id
             AND mention.source_system='listening_csv'
             AND mention.provider_record_id=ANY($4::text[])
-            AND ($7::boolean=false OR mention.data_source_id=$6::uuid)
+            AND mention.data_source_id=$6::uuid
         )
         SELECT mention.id,mention.text_hash,mention.provider_record_id,mention.data_source_id,mention.source_system,
           mention.inclusion_status,
@@ -731,7 +734,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
     for (const value of values) {
       const matches=rows.filter((row)=>revisionMode==="revise_existing"
         ? row.data_source_id===value.dataSourceId && row.source_system==="listening_csv" && row.provider_record_id===value.providerRecordId
-        : row.text_hash===value.textHash || row.source_system==="listening_csv" && row.provider_record_id===value.providerRecordId);
+        : row.text_hash===value.textHash || row.data_source_id===value.dataSourceId && row.source_system==="listening_csv" && row.provider_record_id===value.providerRecordId);
       const identities=new Map(matches.map((row)=>[row.id,row]));
       if (identities.size>1) {
         throw new Error(revisionMode === "revise_existing" ? "content_revision_conflict" : "Workspace import canonical keys resolve to different roots.");
@@ -1184,7 +1187,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
   }
 
   function normalizeMention(row: CsvRow, sourceFileName: string,
-    headerContract: { version: "sentione-csv-47-v1";hash: string } | null,timestamps:TimestampParser,
+    headerContract: { version: string;hash: string } | null,timestamps:TimestampParser,
     shortTextTerms?: readonly string[] | null): NormalizedMention {
     const textRaw = pick(row, textKeys) || pick(row, titleKeys) || "";
     const textClean = cleanText(textRaw);
@@ -1204,7 +1207,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
     const externalId=buildExternalId(row,textHash);
     const providerObservation=headerContract
       ? mapSentioneTypedObservationV1(row,{ externalId,platform,publishedAt,
-          sentimentSource,headerHash:headerContract.hash },timestamps) : null;
+          sentimentSource,format:headerContract.version,headerHash:headerContract.hash },timestamps) : null;
     return {
       externalId,
       textRaw,
@@ -1291,10 +1294,11 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
           fans_count,repost_count,favorites_count,hearts_count,likes_count,dislikes_count,
           followers_count,author_ref_hash,provenance_binding_id,rights_definition_hash,retention_until
         ) SELECT input.id,authority.workspace_id,authority.data_source_id,authority.id,input.mention_id,
-          'sentione',input.provider_record_key_hash,authority.acquisition_plan_id,
+          CASE WHEN authority.provider_schema_version='instagram-user-media-v2' THEN 'rapidapi' ELSE 'sentione' END,
+          input.provider_record_key_hash,authority.acquisition_plan_id,
           authority.acquisition_slot_id,authority.acquisition_query_version_id,
           authority.acquisition_plan_digest,authority.acquisition_slot_digest,
-          authority.acquisition_query_digest,'sentione-csv-47-v1',input.provider_header_hash,
+          authority.acquisition_query_digest,authority.provider_schema_version,input.provider_header_hash,
           1,input.observation_hash,input.provider_project_ref_hash,input.platform,input.public_domain,
           input.provider_domain_category,input.provider_source_type,input.provider_content_type,
           input.provider_thread_key_hash,input.thread_role,input.language_code,input.country_code,
@@ -1344,7 +1348,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
   }
 
   function mapSentioneTypedObservationV1(row:CsvRow,input:{
-    externalId:string;platform:string;publishedAt:Date;sentimentSource:string|null;headerHash:string;
+    externalId:string;platform:string;publishedAt:Date;sentimentSource:string|null;format?:string;headerHash:string;
   },timestamps:TimestampParser):TypedProviderObservation {
     const number=(key:string)=>parseProviderNumber(pick(row,[key]));
     const hashPrivate=(value:string)=>value?`sha256:${crypto.createHash("sha256").update(value).digest("hex")}`:null;
@@ -1366,7 +1370,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
     };
     const publicDomain=normalizePublicDomain(pick(row,["Domain"]));
     const collected=timestamps.optional(pick(row,["Added to system"]),"Added to system");
-    const safePayload={provider_schema_version:"sentione-csv-47-v1",provider_header_hash:input.headerHash,
+    const safePayload={provider_schema_version:input.format??"sentione-csv-47-v1",provider_header_hash:input.headerHash,
       provider_record_key_hash:hashPrivate(input.externalId),provider_project_ref_hash:hashPrivate(pick(row,["Project name"])),
       platform:input.platform,public_domain:publicDomain,provider_domain_category:cleanOptional(pick(row,["Domain category"]),200),
       provider_source_type:cleanOptional(pick(row,["Domain group"]),120),
@@ -1379,7 +1383,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
       author_ref_hash:hashPrivate(pick(row,["Author id"])||pick(row,["Author"])),
       terms:terms.map(({kind,ordinal,hash,normalized})=>({kind,ordinal,hash,normalized}))};
     return {
-      providerSchemaVersion:"sentione-csv-47-v1",providerHeaderHash:input.headerHash,
+      providerSchemaVersion:safePayload.provider_schema_version,providerHeaderHash:input.headerHash,
       providerRecordKeyHash:safePayload.provider_record_key_hash!,
       observationHash:`sha256:${crypto.createHash("sha256").update(typedStable(safePayload)).digest("hex")}`,
       providerProjectRefHash:safePayload.provider_project_ref_hash,platform:input.platform,

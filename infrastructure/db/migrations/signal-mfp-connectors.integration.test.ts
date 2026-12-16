@@ -1,0 +1,129 @@
+import assert from "node:assert/strict";
+import {createHash,randomUUID} from "node:crypto";
+import test from "node:test";
+import type {Pool} from "pg";
+import { signalQualityPolicyDefinitionHashV1, signalRetentionPolicyDefinitionHashV1,
+  signalProvenancePolicyBindingDefinitionHashV1 } from "@noisia/query-engine";
+import { seed } from "./signal-import-finalization.synthetic.fixture";
+import { connectorStatus,connectorCommand,connectorObject,dueConnectors,reserveConnector,settleConnector } from "../signal-connectors";
+import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
+import type { ConnectorAdapter } from "../signal-connector-contract";
+const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
+
+test("a capture reserves against one account, pauses, resumes and seals one server import",{
+  skip:process.env.NOISIA_MFP_PG_CI!=="true"
+},async()=>{
+  const {openDatabase}=await import(new URL("../../../scripts/dev-corpus/guard.mjs",import.meta.url).href);
+  const pool:Pool=await openDatabase(),client=await pool.connect();
+  const old=process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED;
+  try {
+    process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED="true";
+    await client.query("BEGIN");
+    const {workspace,organization,actor,brand}=await seed(client);
+    const source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
+    await client.query(`INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,
+      connection_method,name,source_contract_version,status,visibility)
+      VALUES($1,$2,$3,$4,'social-listening','sentione','csv','Synthetic connector',
+        'signal-data-source-connector-v1','active','internal')`,[source,workspace,organization,brand]);
+
+    const qualityHash = signalQualityPolicyDefinitionHashV1({ workspace_id: workspace,
+      policy_key: "h1-quality", policy_version: 1, min_quality_score: null,
+      required_quality_flags: [], forbidden_quality_flags: [], canonical_root_disposition: "evaluate" });
+    const retentionHash = signalRetentionPolicyDefinitionHashV1({ workspace_id: workspace,
+      policy_key: "h1-retention", policy_version: 1, retention_state: "allowed",
+      retention_mode: "indefinite", retain_until: null, expiry_action: "block_use",
+      approval_evidence_hash: sha("retention approval") });
+    const bindingHash = signalProvenancePolicyBindingDefinitionHashV1({ workspace_id: workspace,
+      data_source_id: source, import_batch_id: null, binding_version: 1,
+      quality_policy_id: quality, retention_policy_id: retention, licensing_policy_id: license });
+    await client.query(`INSERT INTO signal_quality_policies(id,organization_id,workspace_id,policy_key,policy_version,
+      status,definition_hash,created_by_user_id,activated_by_user_id,activated_at,creation_idempotency_key)
+      VALUES($1,$2,$3,'h1-quality',1,'active',$4,$5,$5,now(),$4)`, [quality, organization, workspace, qualityHash, actor]);
+    await client.query(`INSERT INTO signal_retention_policies(id,organization_id,workspace_id,policy_key,
+      policy_version,status,retention_state,retention_mode,expiry_action,approval_evidence_hash,
+      definition_hash,created_by_user_id,approved_by_user_id,approved_at,creation_idempotency_key)
+      VALUES($1,$2,$3,'h1-retention',1,'active','allowed','indefinite','block_use',$4,$5,$6,$6,now(),$5)`,
+      [retention, organization, workspace, sha("retention approval"), retentionHash, actor]);
+    await client.query(`INSERT INTO signal_licensing_policies(id,organization_id,workspace_id,policy_key,
+      policy_version,status,approval_evidence_hash,definition_hash,created_by_user_id,
+      approved_by_user_id,approved_at,creation_idempotency_key)
+      VALUES($1,$2,$3,'h1-license',1,'draft',$4,$5,$6,NULL,NULL,$5)`,
+      [license, organization, workspace, sha("license approval"), sha("license"), actor]);
+    await client.query(`INSERT INTO signal_licensing_policy_usages(workspace_id,licensing_policy_id,usage_purpose,decision)
+      VALUES($1,$2,'client-derived-metrics','allowed'),($1,$2,'client-mention-list','allowed'),
+      ($1,$2,'client-text-or-excerpt','allowed'),($1,$2,'llm-processing','allowed')`, [workspace, license]);
+    await client.query(`UPDATE signal_licensing_policies SET
+      definition_hash=signal_licensing_policy_definition_hash(id) WHERE id=$1`, [license]);
+    await client.query(`UPDATE signal_licensing_policies SET status='active',
+      approved_by_user_id=$2, approved_at=now() WHERE id=$1`, [license, actor]);
+    await client.query(`INSERT INTO signal_provenance_policy_bindings(workspace_id,data_source_id,binding_version,
+      status,quality_policy_id,retention_policy_id,licensing_policy_id,definition_hash,created_by_user_id,
+      activated_by_user_id,activated_at,creation_idempotency_key)
+      VALUES($1,$2,1,'active',$3,$4,$5,$6,$7,$7,now(),$6)`,
+      [workspace, source, quality, retention, license, bindingHash, actor]);
+    const account=randomUUID(),query=randomUUID(),plan=randomUUID(),profile=randomUUID(),slot=randomUUID();
+    await client.query(`INSERT INTO brand_os_profiles(id,organization_id,brand_id,name,status,version,metadata)
+      VALUES($1,$2,$3,'Synthetic','active',1,jsonb_build_object('snapshot_hash',$4::text))`,[profile,organization,brand,sha("profile")]);
+    await client.query(`INSERT INTO signal_governance_control_operations(workspace_id,actor_user_id,action,request_digest,idempotency_key,status)
+      VALUES($1,$2,'reconcile-acquisition-plan',$3,$3,'in_progress')`,[workspace,actor,sha("plan")]);
+    await client.query(`INSERT INTO signal_acquisition_plans(id,workspace_id,plan_version,status,brand_os_profile_id,
+      brand_os_profile_version,brand_os_digest,identity_catalog_digest,draft_digest,created_by_user_id,creation_idempotency_key,request_digest)
+      VALUES($1,$2,1,'draft',$3,1,$4,$5,$5,$6,$5,$5)`,[plan,workspace,profile,sha("profile"),sha("plan"),actor]);
+    await client.query(`INSERT INTO signal_acquisition_slots(id,workspace_id,plan_id,slot_key,slot_version,scope,entity_type,entity_id,
+      entity_revision_digest,label,desired_state,position,definition_hash,created_by_user_id)
+      VALUES($1,$2,$3,'primary-brand',1,'primary_brand','brand',$4,$5,'Synthetic','active',1,$5,$6)`,[slot,workspace,plan,brand,sha("slot"),actor]);
+    await client.query(`INSERT INTO signal_acquisition_query_versions(id,workspace_id,plan_id,slot_id,query_key,query_version,
+      data_source_id,provider_key,provider_syntax_version,provider_schema_version,query_text_private,structured_terms,query_hash,
+      definition_hash,cadence,default_period_start,default_period_end,timezone,status,effective_from,origin_kind,created_by_user_id,
+      creation_idempotency_key,request_digest) VALUES($1,$2,$3,$4,$5,1,$6,'sentione','lql-v2','sentione-listen-v2','synthetic',
+      '{}',$7,$7,'manual',current_date-2,current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
+      [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor]);
+    await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
+      effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,[plan,actor]);
+    await client.query(`INSERT INTO signal_connector_accounts(id,provider,account_key,credential_fingerprint,active,
+      cycle_start,cycle_end,request_limit,delivery_limit,byte_limit,window_limit,parallelism,page_micro_usd,
+      tranche_micro_usd,tariff_revision) VALUES($1,'sentione',$2,$3,true,now()-interval '1 day',now()+interval '1 day',
+      100,100,10000000,100,2,1,1,1)`,[account,randomUUID(),sha(account).slice(7)]);
+    await client.query(`INSERT INTO signal_connector_connections(workspace_id,organization_id,brand_id,account_id,data_source_id,
+      query_id,binding_id,rights_hash,project_ref,coverage_verified,active,expires_at,revision)
+      SELECT $1,$2,$3,$4,$5,$6,id,definition_hash,'123',true,true,now()+interval '1 day',1 FROM signal_provenance_policy_bindings
+      WHERE workspace_id=$1 AND data_source_id=$5`,[workspace,organization,brand,account,source,query]);
+    await client.query("COMMIT");
+    const scope={workspace,actor};
+    const status=async()=> (await connectorStatus(pool,scope)).slots[0]!;
+    const cmd={key:randomUUID(),query,mode:"incremental" as const,quote:(await status()).quote!.quote};
+    await assert.rejects(connectorCommand(pool,{...scope,workspace:randomUUID()},cmd));
+    const id=await connectorCommand(pool,scope,cmd);
+    assert.equal(await connectorCommand(pool,scope,cmd),id);
+    const adapter:ConnectorAdapter={provider:"sentione",format:"sentione-listen-v2",adapter:"listen-search-v2",syntax:"lql-v2",
+      parallel:2,maxRows:50,maxBytes:10000,count:false,days:7,supports:()=>true,fetch:async()=>{throw Error("network");}};
+    const adapters=new Map([[adapter.format,adapter]]);
+    const next=async()=>reserveConnector(pool,(await dueConnectors(pool)).find(x=>x.id===id)!,adapters);
+    const first=await next();
+    assert.ok(first);
+    const row={id:"demo",text:"Synthetic connector import with sufficient text",published:first.input.from,type:"post",platform:"forum"};
+    await settleConnector(pool,first,{page:{rows:[row],bytes:800,delivered:1,cursor:"next"}});
+    assert.equal(await next(),null);
+    const paused=await status();
+    assert.equal(paused.status,"paused_budget");
+    const resume={...cmd,key:randomUUID(),quote:paused.quote!.quote,resume:id};
+    await connectorCommand(pool,scope,resume);
+    assert.equal(await connectorCommand(pool,scope,resume),id);
+    const second=await next();
+    assert.equal(second!.input.cursor,"next");
+    await settleConnector(pool,second!,{page:{rows:[row],bytes:800,delivered:1,cursor:null}});
+    assert.equal((await status()).status,"importing");
+    const batches=await client.query("SELECT id,worker_job_id FROM import_batches WHERE connector_run_id=$1",[id]);
+    assert.equal(batches.rowCount,1);
+    const batch=batches.rows[0].id;
+    const obj=await connectorObject(pool,batch,workspace,source);
+    const checked=await createSignalSentioneCsvIngester(pool).inspectSentioneCsvStream({stream:obj.stream,connectorFormat:obj.format});
+    assert.equal(checked.validationError,null);
+    await assert.rejects(connectorObject(pool,batch,workspace,randomUUID()));
+    assert.equal((await status()).delivered,"2");
+    assert.equal((await status()).spent,"2");
+  } finally {
+    if(old===undefined) delete process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED;else process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED=old;
+    await client.query("ROLLBACK");client.release();await pool.end();
+  }
+});

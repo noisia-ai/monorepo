@@ -46,9 +46,9 @@ export type SignalAcquisitionQueryDefinitionV1 = {
   query_key: string;
   query_version: number;
   source_key: string;
-  provider_key: "sentione";
+  provider_key: "sentione" | "rapidapi";
   provider_syntax_version: string;
-  provider_schema_version: typeof SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION;
+  provider_schema_version: SignalAcquisitionFormat;
   query_hash: string;
   structured_terms: { include: string[]; exclude: string[]; aliases: string[] };
   cadence: SignalAcquisitionCadenceV1;
@@ -145,7 +145,7 @@ export function validateSignalConnectorSourceInputV1(value: unknown) {
     throw new Error("source contract_version is unsupported");
   }
   const provider = requiredString(input.provider, "provider", 1, 80).toLowerCase();
-  if (provider !== "sentione") throw new Error("provider is unsupported");
+  if (provider !== "sentione" && provider !== "rapidapi") throw new Error("provider is unsupported");
   return {
     contract_version: SIGNAL_DATA_SOURCE_CONNECTOR_CONTRACT_VERSION,
     name: requiredString(input.name, "name", 1, 160),
@@ -171,14 +171,19 @@ export function validateSignalAcquisitionPeriodV1(value: unknown) {
   return { start, end, timezone };
 }
 
+export type SignalAcquisitionFormat = typeof SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION | "sentione-listen-v2" | "instagram-user-media-v2";
+function validFormat(provider:unknown, schema:unknown): schema is SignalAcquisitionFormat {
+  return (provider==="sentione" && (schema===SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION || schema==="sentione-listen-v2"))
+    || (provider==="rapidapi" && schema==="instagram-user-media-v2");
+}
 export function validateSignalAcquisitionQueryVersionInputV1(value: unknown) {
   const input = strictObject(value, [
     "source_key", "provider", "provider_syntax_version", "provider_schema_version",
     "query_text", "structured_terms", "cadence", "default_period"
   ], "query version");
   const sourceKey = validateSignalAcquisitionSourceKeyV1(input.source_key);
-  if (input.provider !== "sentione") throw new Error("provider is unsupported");
-  if (input.provider_schema_version !== SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION) {
+  if (input.provider !== "sentione" && input.provider !== "rapidapi") throw new Error("provider is unsupported");
+  if (!validFormat(input.provider,input.provider_schema_version)) {
     throw new Error("provider_schema_version is unsupported");
   }
   const cadence = requiredString(input.cadence, "cadence");
@@ -187,6 +192,8 @@ export function validateSignalAcquisitionQueryVersionInputV1(value: unknown) {
   }
   const queryText = requiredString(input.query_text, "query_text", 1, 50_000);
   const syntax = requiredString(input.provider_syntax_version, "provider_syntax_version", 1, 100);
+  if (input.provider_schema_version==="instagram-user-media-v2" && (syntax!=="profile-v1" || !/^[1-9]\d{0,30}$/.test(queryText))) throw new Error("profile required");
+  if (input.provider_schema_version==="sentione-listen-v2" && (syntax!=="lql-v2" || queryText.length>500)) throw new Error("unsupported Listen query");
   const terms = strictObject(input.structured_terms, ["include", "exclude", "aliases"], "structured_terms");
   const structuredTerms = {
     include: stringArray(terms.include, "include"),
@@ -196,9 +203,9 @@ export function validateSignalAcquisitionQueryVersionInputV1(value: unknown) {
   const period = input.default_period === null ? null : validateNullablePeriod(input.default_period);
   return {
     source_key: sourceKey,
-    provider: "sentione" as const,
+    provider: input.provider as "sentione" | "rapidapi",
     provider_syntax_version: syntax,
-    provider_schema_version: SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION,
+    provider_schema_version: input.provider_schema_version,
     query_text: queryText,
     structured_terms: structuredTerms,
     cadence: cadence as SignalAcquisitionCadenceV1,
@@ -533,8 +540,7 @@ function validateSlotDefinition(value:SignalAcquisitionSlotDefinitionV1){
 function validateQueryDefinition(value:SignalAcquisitionQueryDefinitionV1){
   validateSignalAcquisitionSourceKeyV1(value.source_key);
   validateSignalAcquisitionSlotKeyV1(value.slot_key);
-  if(!QUERY_KEY.test(value.query_key)||value.provider_key!=="sentione"
-      || value.provider_schema_version!==SIGNAL_SENTIONE_PROVIDER_SCHEMA_VERSION
+  if(!QUERY_KEY.test(value.query_key)||!validFormat(value.provider_key,value.provider_schema_version)
       || !Number.isSafeInteger(value.query_version)||value.query_version<1
       || !(SIGNAL_ACQUISITION_CADENCES as readonly string[]).includes(value.cadence)
       || (value.default_period_start===null)!==(value.default_period_end===null)

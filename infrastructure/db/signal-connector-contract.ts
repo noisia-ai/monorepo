@@ -1,0 +1,60 @@
+import { createHash } from "node:crypto";
+
+export const connectorDigest = (value: unknown) =>
+  createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+export type ConnectorInput = {
+  provider: string; format: string; syntax: string; query: string; project: string;
+  filters: Record<string,unknown>; enterprise: boolean; fingerprint: string;
+  from: string; until: string; publishedFrom: string; publishedUntil: string;
+  axis: "publishedAt" | "collectedAt"; cursor: string | null;
+};
+export type ConnectorMention = {
+  id:string; alias?:string; platform:string; type:string; title?:string; text:string;
+  published:string; collected?:string; url?:string; language?:string; country?:string;
+  sentiment?:string; likes?:number; comments?:number; thread?:string;
+};
+export type ConnectorPage = { rows:ConnectorMention[]; delivered:number; bytes:number; cursor:string|null };
+export type ConnectorAdapter = {
+  provider:string; format:string; adapter:string; syntax:string; days:number|null;
+  parallel:number; maxRows:number; maxBytes:number; count:false;
+  supports(input:ConnectorInput):boolean;
+  fetch(input:ConnectorInput):Promise<ConnectorPage>;
+};
+export type ConnectorRegistry = ReadonlyMap<string,ConnectorAdapter>;
+
+export function connectorTestLimit(env:NodeJS.ProcessEnv) {
+  const raw=env.CONNECTOR_TEST_MAX_MENTIONS_PER_SLOT;
+  if (!raw) return null;
+  if (env.NODE_ENV==="production" || env.RAILWAY_ENVIRONMENT_NAME==="production" ||
+      !/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new Error("invalid_connector_test_limit");
+  return Number(raw);
+}
+
+// Half-open intervals. An expired Free prefix is a gap, never an accepted watermark.
+export function connectorWindow(start:number, end:number, now:number, days:number|null, accepted?:number) {
+  const floor=Math.max(start,accepted??start);
+  const from=days===null?floor:Math.max(floor,now-days*86_400_000+60_000);
+  const until=Math.min(end,now-600_000);
+  if (![from,until].every(Number.isFinite) || from>=until) return null;
+  return {from:new Date(from).toISOString(),until:new Date(until).toISOString(),partial:from>floor};
+}
+
+export function reservationDecision(remaining:bigint[], maximum:bigint[], spend:bigint, cost:bigint, ceiling:bigint) {
+  if (remaining.length!==maximum.length || maximum.some((n,i)=>n<0n || n>remaining[i]!)) return "quota";
+  if (spend+cost>ceiling) return "paused_budget";
+  return "reserve";
+}
+
+// Canonical delimited stream for the existing parser. Its header seals the scope,
+// but never pretends to be the 47-column export. Each page can be replayed alone.
+export function connectorPart(rows:ConnectorMention[], scopeHash:string|null, provider:string) {
+  const encode=(cells:(string|number|undefined)[])=>cells.map(value=>'"'+String(value??"").replace(/"/g,'""')+'"').join(",")+"\n";
+  const header=["id","Specific type","Title","Content of posts","Created","Added to system","Link to the source",
+    "Language","Country","Sentiment","likes","comments","Thread ID","Platform","Record alias"];
+  return Buffer.from((scopeHash?encode([...header,"scope_"+scopeHash]):"")+rows.map(row=>encode([
+    provider==="sentione" ? row.alias??row.id : provider+"-"+connectorDigest(row.id), row.type,row.title,row.text,
+    row.published,row.collected,row.url,row.language,row.country,row.sentiment,row.likes,row.comments,row.thread,
+    row.platform,row.alias?connectorDigest(row.id):undefined,""
+  ])).join(""),"utf8");
+}

@@ -45,8 +45,8 @@ type SlotRow = {
 };
 type QueryRow = {
   id: string; plan_id: string; slot_id: string; slot_key: string;
-  query_key: string; query_version: number; source_key: string; provider_key: "sentione";
-  provider_syntax_version: string; provider_schema_version: "sentione-csv-47-v1";
+  query_key: string; query_version: number; source_key: string; provider_key: "sentione" | "rapidapi";
+  provider_syntax_version: string; provider_schema_version: "sentione-csv-47-v1" | "sentione-listen-v2" | "instagram-user-media-v2";
   query_hash: string; structured_terms: { include: string[]; exclude: string[]; aliases: string[] };
   cadence: "manual" | "ad-hoc" | "daily" | "weekly" | "monthly";
   default_period_start: string | null; default_period_end: string | null; timezone: string;
@@ -60,8 +60,8 @@ type QueryRow = {
 };
 
 export type SignalAcquisitionQueryVersionInputV1 = {
-  source_key: string; provider: "sentione"; provider_syntax_version: string;
-  provider_schema_version: "sentione-csv-47-v1"; query_text: string;
+  source_key: string; provider: "sentione" | "rapidapi"; provider_syntax_version: string;
+  provider_schema_version: "sentione-csv-47-v1" | "sentione-listen-v2" | "instagram-user-media-v2"; query_text: string;
   structured_terms: { include: string[]; exclude: string[]; aliases: string[] };
   cadence: "manual" | "ad-hoc" | "daily" | "weekly" | "monthly";
   default_period: { start: string | null; end: string | null; timezone: string } | null;
