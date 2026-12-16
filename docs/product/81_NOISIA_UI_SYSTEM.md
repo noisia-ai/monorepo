@@ -161,7 +161,7 @@ Una pantalla se arma con componentes y con clases de **acomodo** (columnas, sepa
 
 ## Cómo se documenta
 
-Una página interna, sólo para el equipo (`/studio/ui`), que dibuja cada componente en cada variante y estado, en celular y en pantalla ancha, con su nombre, lo que recibe y cuándo usarlo. Es la documentación viva y la manera de revisar un cambio de estilo de un vistazo: si se redondea más un campo, ahí se ve en todos sus usos.
+Una página interna, sólo para el equipo (`/ui`), que dibuja cada componente en cada variante y estado, en celular y en pantalla ancha, con su nombre, lo que recibe y cuándo usarlo. Es la documentación viva y la manera de revisar un cambio de estilo de un vistazo: si se redondea más un campo, ahí se ve en todos sus usos.
 
 La misma página muestra, lado a lado, las opciones de lo que el fundador tiene que elegir, con la recomendación marcada.
 
@@ -207,13 +207,13 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 
 ## Lo construido
 
-- **Primera entrega:** los valores (`packages/ui-tokens/tokens.json` y su generador), la hoja de estilos del sistema, y las piezas botón, botón de ícono, ícono, campo, texto, texto largo, interruptor, pastilla «+», etiqueta, hoja, sección, propiedades, pestañas, mensaje, paso y aviso; la página viva en `/studio/ui` con cuatro elecciones lado a lado (radios, botón principal, fondo y letra); y las tres guardias. Al congelarse había 6,780 reglas en seis hojas de estilo fuera del sistema y 1,052 controles crudos en 125 archivos: esos números sólo pueden bajar.
+- **Primera entrega:** los valores (`packages/ui-tokens/tokens.json` y su generador), la hoja de estilos del sistema, y las piezas botón, botón de ícono, ícono, campo, texto, texto largo, interruptor, pastilla «+», etiqueta, hoja, sección, propiedades, pestañas, mensaje, paso y aviso; la página viva en `/ui` con cuatro elecciones lado a lado (radios, botón principal, fondo y letra); y las tres guardias. Al congelarse había 6,780 reglas en seis hojas de estilo fuera del sistema y 1,052 controles crudos en 125 archivos: esos números sólo pueden bajar.
 - **Elegir de una lista y ficha (12-dic-2026, tras la prueba del fundador en su teléfono):** `UiSelectOne`, `UiSelectMany` y `UiChip`. Lo elegido es una ficha neutra que se quita entera; lo que se escribe sólo busca. Abrir una lista cierra la que estaba abierta. En celular la lista va bajo su campo, dentro de la página, y empuja lo demás en vez de tapar la pantalla; en pantalla ancha flota. Sustituyen en el alta a los cuatro controles del formulario anterior (catálogo, lista de fichas, texto en fichas y zona horaria), que siguen vivos en las pantallas viejas hasta que se migren.
 - **Dos voces en una conversación:** el agente habla sobre la página, bajo su nombre; lo que dijo la persona es una burbuja oscura de su lado. Una tarjeta enviada se vuelve eso: lo que la persona contestó, con la pieza `UiAnswers`: cada respuesta bajo su pregunta y una lista como sus elementos. Nunca se arma una frase pegando valores (corrección del fundador: «la respuesta tiene que ser estructurada, también tiene que ser diseño»).
 - **Un campo en celular:** letra de 16 px para que el teléfono no acerque la pantalla al tocarlo, y el foco lo muestra el marco del campo; el anillo propio del navegador no se dibuja dentro, diga lo que diga el cascarón de la pantalla sobre los `input`.
 - El ícono dibuja por ahora el juego que el producto ya trae; pasar a Iconoir es un cambio de ese único componente y necesita agregar la dependencia.
 
-- `UiEmpty` muestra una frase y una acción opcional. `UiSkeleton` conserva el espacio con líneas y anuncia la carga. Ejemplos en `/studio/ui`, según el apartado 4.10 del 84.
+- `UiEmpty` muestra una frase y una acción opcional. `UiSkeleton` conserva el espacio con líneas y anuncia la carga. Ejemplos en `/ui`, según el apartado 4.10 del 84.
 
 - `UiList` marca el objeto seleccionado. El título, la línea secundaria y el dato opcional abren el mismo panel. Las filas deshabilitadas conservan su sitio.
 

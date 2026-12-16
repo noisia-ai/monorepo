@@ -7,12 +7,12 @@ import { mkdir, readFile } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { test, after } from "node:test";
 import { build } from "esbuild";
-import { chromium } from "playwright";
+import { chromium, webkit } from "playwright";
 
 const studio = resolve("apps/studio");
 const output = resolve(process.env.RUNNER_TEMP || ".data", "studio-ui");
 await mkdir(output, { recursive: true });
-const path = "/studio/ui";
+const path = "/ui";
 const origin = "https://studio.example.test";
 const bundle = await build({
   write: false,
@@ -25,13 +25,19 @@ const bundle = await build({
     {
       name: "synthetic-gallery-actor",
       setup(builder) {
-        builder.onResolve({ filter: /^@\/lib\/auth\/guards$/ }, () => ({
-          path: "actor",
-          namespace: "fixture",
+        builder.onResolve({ filter: /^@\/lib\/(auth\/guards|data\/app-brand)$/ }, ({ path }) => ({
+          path, namespace: "fixture",
         }));
-        builder.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
-          contents:
-            'export async function requireStudioUser(route) { if (route !== "/studio/ui") throw Error("Unexpected page"); }',
+        builder.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
+          contents: path.endsWith("app-brand")
+            ? 'export function loadAppBrandForUser() { throw Error("Gallery queried a brand"); }'
+            : `export async function requirePortalUser(route) {
+                if (route !== "/ui") throw Error("Unexpected page");
+                const client = location.search === "?client";
+                return { appUser: client
+                  ? { primaryRole: "client_admin", userType: "client" }
+                  : { primaryRole: "analyst", userType: "noisia_internal" } };
+              }`,
         }));
       },
     },
@@ -43,7 +49,7 @@ const bundle = await build({
     import { createRoot } from "react-dom/client";
     import { NextIntlClientProvider } from "next-intl";
     import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
-    import Page from "./src/app/studio/ui/page";
+    import Page from "./src/app/(app)/ui/page";
     import en from "./messages/en-US.json";
     import es from "./messages/es-MX.json";
     const locale = document.documentElement.lang;
@@ -53,7 +59,10 @@ const bundle = await build({
           {page}
         </NextIntlClientProvider>
       </AppRouterContext.Provider>
-    ));
+    )).catch(error => {
+      if (!error.digest?.endsWith(";404")) throw error;
+      document.getElementById("root").textContent = "404";
+    });
   `,
   },
 });
@@ -95,7 +104,7 @@ const appBundle = await build({
   define: { "process.env.NODE_ENV": '"production"', "process.env": "{}" },
 });
 
-const browser = await chromium.launch();
+const browser = await (process.env.STUDIO_BROWSER === "webkit" ? webkit : chromium).launch();
 after(() => browser.close());
 
 for (const width of [1440, 390])
@@ -130,6 +139,10 @@ for (const width of [1440, 390])
           return route.fulfill({ path: join(studio, "public", url.pathname), contentType: "font/woff2" });
         return route.abort();
       });
+      await page.goto(origin + path + "?client");
+      await page.getByText("404", { exact: true }).waitFor({ timeout: 5000 });
+      assert.equal(await page.locator("#root").innerText(), "404");
+      await page.screenshot({ path: join(output, mode + "-client-denied.png") });
       const index = page.locator(".ui-index").first();
       const head = index.locator(".ui-group__head").first();
       const row = index.locator(".ui-list button").nth(1);

@@ -143,7 +143,7 @@ export function AnalyticsGallery() {
                 <UiEvidence
                   data={data}
                   sort={order}
-                  href="/studio/ui"
+                  href="/ui"
                   change={sort}
                   canMove
                   correct={(action) => indicate(t(action === "move" ? "moveMention" : "removeMention"))}

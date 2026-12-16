@@ -208,7 +208,7 @@ function GalleryExamples() {
   ];
   const links = [
     { label: t("home"), href: "/studio" },
-    { label: t("components"), href: "/studio/ui" },
+    { label: t("components"), href: "/ui" },
   ];
   const calendar = { phone, earliest: "2025-01-01", today: "2026-12-13", timezone: "UTC" };
   return (

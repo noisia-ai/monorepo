@@ -4,7 +4,7 @@ Fecha: 12 de diciembre de 2026. Responsable: R18. Pedido por el fundador a trav�
 
 Este documento es la definición con la que se migra cualquier pantalla de Studio. Complementa al [sistema de interfaz](81_NOISIA_UI_SYSTEM.md), que explica el porqué y las referencias; aquí está la decisión, qué gana en cada diferencia, los valores compartidos con el sitio y el Pitch Kit, la especificación de las piezas que faltan para las pantallas de Signal y los patrones con los que se compone una pantalla.
 
-Quien migre una pantalla construye cada pieza **una vez**, en `apps/studio/src/components/ui/`, la dibuja en `/studio/ui` y la reutiliza. No se resuelve una pantalla con estilos propios.
+Quien migre una pantalla construye cada pieza **una vez**, en `apps/studio/src/components/ui/`, la dibuja en `/ui` y la reutiliza. No se resuelve una pantalla con estilos propios.
 
 ## 1 · La decisión
 
@@ -21,7 +21,7 @@ Valores anteriores leídos de `workspace-shell.css`, `globals.css` y `signal-v2.
 
 | Aspecto | Resto de Studio hoy | Sistema (alta) | Gana |
 |---|---|---|---|
-| Letra | Product Sans | Google Sans 400, 500 y 700 | **Sistema.** Es la del sitio y la de los estudios. El fundador puede revertirlo en `/studio/ui`; mientras no lo haga, Google Sans |
+| Letra | Product Sans | Google Sans 400, 500 y 700 | **Sistema.** Es la del sitio y la de los estudios. El fundador puede revertirlo en `/ui`; mientras no lo haga, Google Sans |
 | Tamaño base | 13 px en todo ancho | 13 px en pantalla ancha; 15 px en celular | **Sistema.** En ancho no cambia; en celular deja de ser letra chica |
 | Escala | Tamaños sueltos por regla (12, 13, 14, 15, 18…) y peso 650 en encabezados de tabla | Cuatro tamaños (ancho 12, 13, 15, 18; celular 13, 15, 17, 20) y tres pesos | **Sistema.** Jerarquía por peso y color, no por tamaños intermedios |
 | Tinta y texto | `#303030`, `#262626`, `#4a4a4a`, `#5f5f5f` según la regla | tinta `#0a0a0a`, texto `#2b2b2b`, secundario `#6d6d6d`, tenue `#999999` | **Sistema.** Cuatro grises con nombre en vez de uno por regla |
@@ -226,7 +226,7 @@ El detalle muestra menciones, parte del mapa, red principal, evolución, redes, 
 
 ## Cómo se entrega una pantalla migrada
 
-1. Las piezas nuevas que necesita, cada una en su propio cambio pequeño: pieza, estilos en `ui.css`, dibujo en `/studio/ui` con todos sus estados, palabras en inglés y español, y prueba montada.
+1. Las piezas nuevas que necesita, cada una en su propio cambio pequeño: pieza, estilos en `ui.css`, dibujo en `/ui` con todos sus estados, palabras en inglés y español, y prueba montada.
 2. La pantalla, sólo con piezas. Se borran sus reglas de las hojas anteriores y se baja la lista congelada (`UI_SYSTEM_FREEZE=1`, sólo para bajar números).
 3. Usar la pantalla en navegador real a 1440 y 390 px con ratón y toque. Cargar, pasar el cursor, elegir y cambiar, plegar, desplegar, abrir y cerrar, ir y volver, llegar al final y probar cada acción hasta su confirmación. Revisar el teclado cuando haya campos.
 4. Dejar una captura por estado en `CAPTURAS.md` y en el PR. Comparar con el encabezado de la página, la letra y los espacios del sistema.
@@ -236,7 +236,7 @@ El detalle muestra menciones, parte del mapa, red principal, evolución, redes, 
 
 - **Paleta para gráficas de más de tres series.** Preguntar a Pitch Kit antes de construir `UiChartFrame`.
 - **Barra superior y lateral en celular.** El fundador propuso quitar el logotipo y dejar el botón flotando en claro; es una migración propia del cascarón.
-- **Las cuatro elecciones abiertas en `/studio/ui`** (redondeo, botón principal, fondo y letra): mientras el fundador no elija, vale la recomendada.
+- **Las cuatro elecciones abiertas en `/ui`** (redondeo, botón principal, fondo y letra): mientras el fundador no elija, vale la recomendada.
 - **Iconoir:** falta agregar la dependencia y cambiar `UiIcon`. Los nombres de ícono acordados con Pitch Kit entran al documento 81 con ese cambio; hasta entonces una pieza pide su ícono por significado a `UiIcon` y no importa un juego por su cuenta.
 
 ## 6 · Base de Studio del 13 de diciembre
@@ -259,7 +259,7 @@ corepack pnpm dlx shadcn@4.24.1 view @noisia/studio
 corepack pnpm dlx shadcn@4.24.1 add @noisia/studio --dry-run
 ```
 
-Para Codex abre el proyecto en `apps/studio` y usa `codex mcp add shadcn -- npx -y shadcn@4.24.1 mcp`. Para Claude Code, desde el mismo directorio, usa `claude mcp add --scope local shadcn -- npx -y shadcn@4.24.1 mcp`. Si el cliente se abre en la raíz, configura el directorio de trabajo del servidor en `apps/studio` para que encuentre components.json. Reinicia el cliente y pide que consulte `@noisia/charts`. Debe mostrar UiChart y su dependencia foundation. La instalación se hace con `add` sólo para piezas ausentes y tras revisar el diff. Evita sobrescribir cambios locales. Visita `/studio/ui` con ambos tamaños para verificar estados y foco.
+Para Codex abre el proyecto en `apps/studio` y usa `codex mcp add shadcn -- npx -y shadcn@4.24.1 mcp`. Para Claude Code, desde el mismo directorio, usa `claude mcp add --scope local shadcn -- npx -y shadcn@4.24.1 mcp`. Si el cliente se abre en la raíz, configura el directorio de trabajo del servidor en `apps/studio` para que encuentre components.json. Reinicia el cliente y pide que consulte `@noisia/charts`. Debe mostrar UiChart y su dependencia foundation. La instalación se hace con `add` sólo para piezas ausentes y tras revisar el diff. Evita sobrescribir cambios locales. Visita `/ui` con ambos tamaños para verificar estados y foco.
 
 Referencias de [registros por espacio de nombres](https://ui.shadcn.com/docs/registry/namespace) y [servidor MCP de shadcn](https://ui.shadcn.com/docs/mcp).
 

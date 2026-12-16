@@ -89,7 +89,7 @@ export function UiGallery() {
     {piece("button", <>
       <UiChipRow><UiButton variant="primary">{t("demo.save")}</UiButton><UiButton>{t("demo.cancel")}</UiButton><UiButton variant="quiet">{t("demo.skip")}</UiButton><UiButton variant="danger">{t("demo.remove")}</UiButton></UiChipRow>
       <UiChipRow><UiButton variant="primary" busy>{t("demo.saving")}</UiButton><UiButton disabled>{t("demo.cancel")}</UiButton><UiButton icon="add">{t("demo.add")}</UiButton>
-        <UiLinkButton href="/studio/ui" iconAfter="arrow-right">{t("demo.open")}</UiLinkButton></UiChipRow>
+        <UiLinkButton href="/ui" iconAfter="arrow-right">{t("demo.open")}</UiLinkButton></UiChipRow>
       <UiButton variant="primary" block>{t("demo.send")}</UiButton>
     </>)}
     {piece("iconButton", <UiChipRow><UiIconButton icon="edit" label={t("demo.edit")} /><UiIconButton icon="close" label={t("demo.close")} /><UiIconButton icon="attach" label={t("demo.attach")} /></UiChipRow>)}

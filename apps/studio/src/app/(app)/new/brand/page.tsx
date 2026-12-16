@@ -3,7 +3,7 @@ import { UiLinkButton } from "@/components/ui/UiButton";
 import { BrandOnboardingError, listOpenBrandOnboardingConversationsV1 } from "@noisia/db";
 import { getTranslations } from "next-intl/server";
 
-import StudioNewBrandPage from "@/app/studio/brands/new/page";
+import StudioNewBrandPage from "@/components/team-pages/ClassicBrand";
 import { OnboardingConversation } from "@/components/onboarding/OnboardingConversation";
 import { OnboardingEntry } from "@/components/onboarding/OnboardingEntry";
 import { requireTeamUser } from "@/lib/auth/app-guards";

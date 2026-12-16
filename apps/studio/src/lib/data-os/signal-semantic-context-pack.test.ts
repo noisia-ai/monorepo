@@ -210,7 +210,7 @@ test("management routes keep authority fields and provider proposal writes off t
 
 test("Brand OS canonical semantic context manager keeps authority server-side",async()=>{
   const [page,manager,workbench,service,dbWriter,reconcileRoute,esMx,enUs]=await Promise.all([
-    readFile(resolve(process.cwd(),"src/app/studio/brands/[id]/brand-os/page.tsx"),"utf8"),
+    readFile(resolve(process.cwd(),"src/components/team-pages/BrandProfile.tsx"),"utf8"),
     readFile(resolve(process.cwd(),"src/components/brands/SemanticContextPackManager.tsx"),"utf8"),
     readFile(resolve(process.cwd(),"src/components/brands/SemanticContextReviewWorkbench.tsx"),"utf8"),
     readFile(resolve(process.cwd(),"src/lib/data-os/signal-semantic-context-pack.ts"),"utf8"),

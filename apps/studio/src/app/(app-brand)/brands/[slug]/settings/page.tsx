@@ -1,4 +1,4 @@
-import StudioBrandSettingsPage from "@/app/studio/brands/[id]/settings/page";
+import StudioBrandSettingsPage from "@/components/team-pages/BrandSettings";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 
 export const dynamic = "force-dynamic";
