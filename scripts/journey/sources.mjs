@@ -111,11 +111,23 @@ export async function sources(team, db, scope, base, run) {
   const dates = dialog.locator("input[type=date]");
   await dates.first().fill(day);
   await dates.last().fill(day);
-  await press(button("Import CSV"));
+  const deadline = Date.now() + 10000;
+  const [confirmation] = await Promise.all([
+    page.waitForResponse(
+      (res) =>
+        res.request().method() === "POST" && /\/acquisition-plan\/imports\/[^/]+$/.test(new URL(res.url()).pathname),
+    ),
+    press(button("Import CSV")),
+  ]);
+  if (confirmation.status() !== 202) {
+    const { error } = await confirmation.json().catch(() => ({}));
+    const code = /^[a-z_]{1,64}$/.test(error ?? "") ? error : "unknown";
+    assert.fail("CSV confirmation failed " + confirmation.status() + " " + code);
+  }
   await dialog
     .getByText(/Completed/)
     .first()
-    .waitFor();
+    .waitFor({ timeout: Math.max(1, deadline - Date.now()) });
   await ready(path, "Imports", "04-csv");
   const batches = await db.query(
     `SELECT status,record_count,duplicate_count,connector_run_id IS NOT NULL api,

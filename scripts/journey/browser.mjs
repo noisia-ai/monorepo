@@ -4,8 +4,7 @@ import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
-export async function until(check, reason) {
-  const deadline = Date.now() + 10000;
+export async function until(check, reason, deadline = Date.now() + 10000) {
   while (Date.now() < deadline) {
     if (await check()) return;
     await delay(100);
@@ -99,6 +98,10 @@ export async function session(browser, origin, width, role, run, output) {
     await page.screenshot({ path: join(output, role + "-" + label + ".png"), animations: "disabled" });
   };
   const ready = async (path, title, label) => {
+    // Client home may commit an intermediate document before Next redirects it.
+    // Read the heading in the destination document, within the same 10 s budget.
+    const deadline = Date.now() + 10000;
+    await page.waitForURL((url) => url.pathname === path, { waitUntil: "domcontentloaded" });
     await until(
       async () => {
         const h1 = await page.locator("h1:visible").allTextContents();
@@ -110,6 +113,7 @@ export async function session(browser, origin, width, role, run, output) {
         );
       },
       "expected " + path + " with h1 " + title + " within 10 s",
+      deadline,
     );
     await snap(label);
     await verify();
