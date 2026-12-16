@@ -369,3 +369,9 @@ Inventario estático de referencias a variables en código de runtime y constant
 ### Alta de marca al promover Studio
 
 Conservar NOISIA_CONVERSATIONAL_ONBOARDING activa en Studio al promover el servicio. Verificar con equipo que se ofrece Nueva marca en Marcas, Clientes y la ficha de cliente, y que abre /new/brand. Al desactivarla los tres accesos se ocultan y la página devuelve 404. Ningún cliente adquiere este permiso. Esta bandera no activa las llamadas del agente.
+
+## Recuperar una escritura de estudio interrumpida
+
+Antes de `message_start` los errores de transporte y de estado HTTP dejan recibo sin uso. El worker reintenta dentro del límite de intentos. Un rechazo o una respuesta inválida con uso conserva el cargo. Una negativa en la búsqueda opcional de motivos adicionales conserva el estudio medido.
+
+Para `study_author_delivery_unknown`, el operador consulta `study-status --study <id>` de `services/workers/scripts/signal-listening-run.ts`. En `outstanding_dispatches` busca el envío y, si llegó, el identificador del mensaje. Coteja con el recibo del proveedor. Sin evidencia del importe, la exposición sigue pendiente. Con el cargo efectivo, incluso si el proveedor acreditó cero, usa el mismo programa con `study-reconcile --workspace <id> --actor <id> --study <id> --dispatch <envío> --receipt <referencia> --micro-usd <importe>`. El actor necesita permiso de proceso. Se registra el cargo una sola vez y por separado del reinicio. Continuar desde Estudios reutiliza las respuestas útiles y conserva el límite. No se reconcilian estimaciones.

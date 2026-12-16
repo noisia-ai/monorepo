@@ -42,3 +42,15 @@ test("the 5.5 author uses structured output without disabled thinking or forced 
   assert.ok(!("tool_choice" in sent[0]!));
   assert.equal(sent[0]?.output_config.format.type, "json_schema");
 });
+
+test("only a lost stream after message_start has uncertain delivery",async()=>{
+  for (const started of [false,true]) {
+    const client={messages:{stream:()=>({
+      on:(_:string,callback:(event:unknown)=>void)=>{if(started)callback({type:"message_start",message:{id:"demo"}});},
+      finalMessage:async()=>{throw Object.assign(new Error("cut"),{status:502});}
+    })}};
+    const call=createSonnetJsonAgentV1({apiKey:"synthetic",client:client as never});
+    await assert.rejects(call({system:"rules",payload:"{}",schema:{},author:{model:"claude-sonnet-5-5",max_tokens:200}}),
+      started ? /study_author_delivery_unknown/ : /cut/);
+  }
+});
