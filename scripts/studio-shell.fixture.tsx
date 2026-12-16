@@ -325,17 +325,18 @@ window.fetch = async (url, opts) => {
   const detail = q.get("detail"),
     offset = Number(q.get("offset") || 0);
   const mentions = [
+    ...Array.from({length:7},(_,i)=>"Example "+(i+offset+1)),
     "Elegí recibir mi pedido por la tarde y llegó justo en la franja que seleccioné.",
     "Me gustaría poder cambiar el horario de entrega el mismo día.",
     "Seguimiento &quot;en camino&quot; https://example.invalid/muy/largo?dato=ejemplo",
   ].map((text, i) => ({
     text,
     ...(window.view !== "reader" ? { editKey: ref(i + offset, "m") } : {}),
-    platform: nets[i],
-    author: ["Alba R.", "Luz M.", "Nico P."][i],
+    platform: nets[i%3],
+    author: ["Alba R.", "Luz M.", "Nico P."][i%3],
     published: "2026-12-12",
-    interactions: [0, 112, 0][i],
-    views: [30, 0, 0][i],
+    interactions: [0, 112, 0][i%3],
+    views: i===0?30:0,
     url: "https://example.invalid/source",
   }));
   // A corrected item belongs to the old response only. The overview alone
@@ -366,7 +367,7 @@ window.fetch = async (url, opts) => {
           .map((g) => ({ ...g, topics: g.topics.filter((t) => t.key === detail) }))
           .filter((g) => g.topics.length)
       : groups,
-    mentions: offset ? mentions.slice(1) : mentions,
+    mentions: offset ? mentions.slice(-2) : mentions,
     more: !offset,
   });
 };

@@ -211,7 +211,7 @@ export function TopicDashboardPage({
           <UiBreadcrumbs
             home={t("home")}
             group={groupName(owner)}
-            detail={!!chosen}
+            current={chosen?.name[lang]}
             reset={() => {
               const root = new URLSearchParams(query ?? "");
               root.delete("grupo");
@@ -322,14 +322,12 @@ function Focus({
   const [sort, setSort] = useState("engagement"),
     [offset, page] = useState(0),
     [action, choose] = useState("");
-  const [priorPages, keepPages] = useState<TopicDashboard["mentions"]>([]);
   const evidenceY = useRef<number | null>(null);
   const params = dashboardParams(selection);
   const identity = topic.key + params;
   const [prior, rememberIdentity] = useState(identity);
   if (prior !== identity) {
     rememberIdentity(identity);
-    keepPages([]);
     page(0);
     setSort("engagement");
     choose("");
@@ -393,13 +391,11 @@ function Focus({
     if ((action === "move" || action === "remove") && !excerpt?.editKey) return;
     remember(action);
     return edit.send(edit.pending ? undefined : changes(), "POST", (_, sent) => {
-      // Invalidate all accumulated pages. The correction may have removed
-      // a row from any of them, shifting the remaining offsets.
+      // A correction can shift every subsequent offset.
       choose("");
       remember("");
       setExcerpt(undefined);
       setTarget("");
-      keepPages([]);
       page(0);
       evidenceY.current = null;
       const correcting = sent.operation === "move_label" || sent.operation === "remove_label";
@@ -443,7 +439,9 @@ function Focus({
       >
         <UiEvidence
           busy={pending && !replacing}
-          data={{ ...data, mentions: pending && offset ? priorPages : [...priorPages, ...data.mentions] }}
+          data={data}
+          total={detail.current.mentions}
+          offset={offset}
           sort={sort}
           correct={editable && data.editable && !pending && !edit.pending ? start : undefined}
           canMove={alternatives.length > 0}
@@ -451,14 +449,12 @@ function Focus({
           timezone={timezone}
           change={(v) => {
             evidenceY.current = main()?.scrollTop ?? 0;
-            keepPages([]);
             page(0);
             setSort(v);
           }}
-          more={() => {
+          changePage={next => {
             evidenceY.current = main()?.scrollTop ?? 0;
-            keepPages([...priorPages, ...data.mentions]);
-            page(offset + 10);
+            page(next);
           }}
         />
         {editable && data?.editable && (

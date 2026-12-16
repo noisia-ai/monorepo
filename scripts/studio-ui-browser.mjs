@@ -478,14 +478,23 @@ for (const width of [1440, 390])
     await checkStudio(page);
     await shot("detail");
 
-    const remove = quotes.getByRole("button", { name: "Quitar del tópico", exact: true });
+    const remove = quotes.locator("[data-excerpt-menu] button");
     await remove.first().waitFor();
     const before = await remove.count();
-    await click(quotes.getByRole("button", { name: "Ver más", exact: true }));
-    await remove.nth(before).waitFor();
-    await shot("more");
+    await click(quotes.getByRole("button", { name: "Siguiente", exact: true }));
+    await page.waitForFunction(()=>window.calls.at(-1).includes("offset=10"));
+    await remove.first().waitFor();
+    await shot("next");
+    await click(quotes.getByRole("button",{name:"Página anterior",exact:true}));
+    await page.waitForFunction(()=>window.calls.at(-1).includes("offset=0"));
+    await remove.first().waitFor();
     const reads = await page.evaluate(() => window.calls.filter(url => url.includes("detail=")).length);
     await click(remove.first());
+    await click(page.getByRole("menuitem",{name:"Mover mención",exact:true}));
+    await checkLayer(page, layer);
+    await close();
+    await click(remove.first());
+    await click(page.getByRole("menuitem",{name:"Quitar del tópico",exact:true}));
     await checkLayer(page, layer);
     await shot("correction");
     await click(layer.getByRole("button", { name: "Guardar", exact: true }));
