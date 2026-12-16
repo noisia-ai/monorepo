@@ -7,7 +7,7 @@ import {openBrandOnboardingConversationV1,appendBrandOnboardingEventsV1,
   linkBrandOnboardingConversationWithClientV1} from "../../infrastructure/db/brand-onboarding-conversations";
 import {onboardingJournal} from "../../infrastructure/db/onboarding-agent";
 import {prepareWorkspaceManualImportV1} from "../../apps/studio/src/lib/data-os/workspace-manual-import-setup";
-import {pendingSourceApproval,preparedSourceFiles} from "../../infrastructure/db/agent-sources";
+import {approvedQueryTarget,pendingSourceApproval,preparedSourceFiles} from "../../infrastructure/db/agent-sources";
 import {createSignalSentioneCsvIngester} from "../../infrastructure/db/sentione-csv-ingest";
 import {prepareApprovedSources} from "../../apps/studio/src/lib/agent-tools/approved-sources";
 import {createTypesafeJevClientV1,validateJevResponseV1} from "../../services/workers/src/providers/typesafe-jev";
@@ -61,10 +61,14 @@ async function main(){
             category_name:"Synthetic services",source_name:"Synthetic listening",
             rights:{storage_and_analysis:true,external_ai_processing:false,retention_until:null}}});
         await db.query("COMMIT");
+        assert.ok(await approvedQueryTarget(db,workspace,authority.timezone));
         await approveBrandEngagementBriefV1({...request,database,engagement_id:engagement.id,revision:1,
           prepareSources:async(client,scope)=>{
             if(++tries===3)throw Error("retry");
-            await prepareApprovedSources(client,scope);
+            await prepareApprovedSources(client,scope).catch(error=>{
+              console.error("synthetic preparation failure",error instanceof Error?error.message:"unknown");
+              throw error;
+            });
           }});
         assert.equal(tries,4);
         await approve();

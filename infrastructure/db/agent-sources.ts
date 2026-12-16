@@ -62,14 +62,14 @@ export async function preparedSourceFiles(db:Pick<Pool,"query">,workspace:string
 // Never infer source rights or select arbitrarily among multiple accounts.
 export async function approvedQueryTarget(db:PoolClient,workspace:string,zone:string) {
   const targets=await db.query<{source_key:string;start:string;end:string}>(`
-    SELECT DISTINCT d.source_key, ((now() AT TIME ZONE $2)::date-6)::text AS start,
-      (now() AT TIME ZONE $2)::date::text AS "end"
+    SELECT DISTINCT d.source_key, ((statement_timestamp() AT TIME ZONE $2)::date-6)::text AS start,
+      (statement_timestamp() AT TIME ZONE $2)::date::text AS "end"
     FROM data_sources d JOIN signal_provenance_policy_bindings b
       ON b.workspace_id=d.workspace_id AND b.data_source_id=d.id
     WHERE d.workspace_id=$1 AND d.provider='sentione' AND d.status='active'
       AND d.source_contract_version='signal-data-source-connector-v1'
-      AND b.import_batch_id IS NULL AND b.status='active' AND b.effective_from<=now()
-      AND (b.effective_to IS NULL OR b.effective_to>now()) LIMIT 2`,[workspace,zone]);
+      AND b.import_batch_id IS NULL AND b.status='active' AND b.effective_from<=statement_timestamp()
+      AND (b.effective_to IS NULL OR b.effective_to>statement_timestamp()) LIMIT 2`,[workspace,zone]);
   return targets.rows.length===1?targets.rows[0]:undefined;
 }
 
