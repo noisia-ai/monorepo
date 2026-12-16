@@ -271,8 +271,8 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       if(path==="studies" && audience==="team") await main.locator("tbody tr").first().waitFor();
       if(path.startsWith("listening")){
         // Require the real system bar on every Listening screen, including the phone sheet trigger.
-        // Chart menus on Panorama also use UiFilterBar. Only its compact grid is the page filter.
-        const controls=main.locator(path==="listening"?"[data-ui-filter-bar].ui-filter-grid:visible":"[data-ui-filter-bar]:visible");
+        // Chart menus use UiFilterBar too. Count only the page audience bar on Panorama.
+        const controls=main.locator(path==="listening"?'[data-ui-filter-bar="audience"]:visible, [data-ui-filter-bar].ui-filter-grid:visible' :"[data-ui-filter-bar]:visible");
         assert.equal(await controls.count(),1);
         await controls.getByRole("button").first().waitFor();
         assert.equal(await main.locator(".signal-v2-filter:visible, .signal-v2-attribute-filters:visible").count(),0);

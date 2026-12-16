@@ -207,7 +207,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
       <Button key={label} variant="quiet" block aria-pressed={selected} onClick={()=>{choose();show("filters");}}>
         {label}{selected?" ✓":""}
       </Button>;
-    return <UiFilterBar>
+    return <UiFilterBar audience>
       {slot?createPortal(trigger,slot):trigger}
       <UiScrollArea axis="x" className="ui-period-line">
         <Button onClick={()=>show("period")} disabled={disabled}>{listeningLabel(value.period,locale,tc("monthShort"))}</Button>
@@ -248,7 +248,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
     </UiFilterBar>;
   }
   return (
-    <UiFilterBar>
+    <UiFilterBar audience>
       <UiPeriod {...calendar} value={value.period} onApply={(period) => apply({ ...value, period })} />
 
       <UiPeriod

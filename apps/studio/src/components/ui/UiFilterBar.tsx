@@ -15,11 +15,11 @@ type Filter = { label: string; active: boolean; onChange: (active: boolean) => v
 
 /** Binary filters take effect immediately, including on the phone's filter sheet. */
 export function UiFilterBar(
-  props: { children: ReactNode; compact?: boolean } | Parameters<typeof BinaryFilters>[0],
+  props: { children: ReactNode; compact?: boolean; audience?: boolean } | Parameters<typeof BinaryFilters>[0],
 ) {
   if ("children" in props)
     return (
-      <div data-ui-filter-bar=""
+      <div data-ui-filter-bar={props.audience?"audience":""}
         className={
           props.compact ? "ui-filter-grid" : "tw:flex tw:flex-wrap tw:items-center tw:gap-2 tw:min-w-0"
         }
