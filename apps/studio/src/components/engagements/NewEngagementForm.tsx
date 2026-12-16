@@ -1,6 +1,7 @@
 "use client";
 import { UiFormGrid, UiStack, UiButton, UiLabeledInput, UiNotice, UiSelectField } from "@/components/ui";
 
+import { Overlay } from "@/components/ui/primitives/surfaces";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
@@ -18,6 +19,7 @@ export function NewEngagementForm({
   const t = useTranslations("Engagements.create");
   const briefs = useTranslations("Briefs.templates");
   const router = useRouter();
+  const [open,show]=useState(false);
   const [kind, setKind] = useState(kinds[0] ?? "");
   const [title, setTitle] = useState("");
   const [state, setState] = useState<"idle" | "submitting" | "error">("idle");
@@ -41,6 +43,10 @@ export function NewEngagementForm({
   }
 
   return (
+    <>
+    <UiButton variant="primary" onClick={()=>show(true)}>{t("title")}</UiButton>
+    <Overlay title={t("title")} kind="sheet" width="form" open={open}
+      onOpenChange={next=>{if(state!=="submitting")show(next);}}>
     <form onSubmit={submit}>
       <UiStack>
         <UiFormGrid>
@@ -68,5 +74,7 @@ export function NewEngagementForm({
         </div>
       </UiStack>
     </form>
+    </Overlay>
+    </>
   );
 }

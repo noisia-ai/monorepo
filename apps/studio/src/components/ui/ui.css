@@ -1868,7 +1868,7 @@
   .ui-frame > .ui-frame-main:has(.ui-page-primary):not(:has(.ui-doc)) { margin-bottom: 0; }
 }
 
-.ui-scope .ui-input .ui-input__control:focus-visible { outline: none !important; }
+.ui-studio .ui-input .ui-input__control:focus-visible, .ui-scope .ui-input .ui-input__control:focus-visible { outline: none !important; }
 
 .ui-metrics:has(> .ui-process-step) { max-width: var(--ui-layout-index); }
 @media (min-width: 1280px) {
@@ -1878,4 +1878,33 @@
 .ui-brand-tabs { min-width: 0; }
 @media (min-width: 1280px) {
   .ui-frame:has(.ui-nav[data-compact=false]) .ui-brand-tabs { display: none; }
+}
+.ui-review, .ui-review-side, .ui-review-more, .ui-review-body, .ui-progress {
+  display: grid;
+  gap: var(--ui-space-3);
+  min-width: 0;
+  align-content: start;
+  overflow-wrap: anywhere;
+}
+.ui-review { max-width: var(--ui-layout-form); }
+.ui-review-side { display: contents; }
+.ui-review-more { order: 2; }
+.ui-progress { gap: var(--ui-space-1); font-size: var(--ui-text-sm); }
+.ui-progress progress { width: 100%; height: var(--ui-space-2); accent-color: var(--ui-color-teal-text); }
+@media (min-width: 1280px) {
+  .ui-review {
+    max-width: none;
+    grid-template-columns: minmax(0, var(--ui-layout-form)) var(--ui-layout-sample);
+    align-items: start;
+  }
+  .ui-review-side {
+    display: grid;
+    grid-column: 2;
+    grid-row: 1;
+    position: sticky;
+    top: 0;
+    max-height: calc(100dvh - var(--ui-layout-bar) - var(--ui-space-5));
+    overflow: auto;
+  }
+  .ui-review-body { grid-column: 1; grid-row: 1; }
 }

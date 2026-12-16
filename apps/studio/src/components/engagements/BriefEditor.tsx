@@ -1,5 +1,6 @@
 "use client";
 import {
+  UiReview, UiProgress, UiProperty, UiProperties,
   UiSheet,
   UiSection,
   UiStack,
@@ -9,6 +10,8 @@ import {
   UiNotice,
   UiTag,
 } from "@/components/ui";
+import {Actions} from "@/components/ui/primitives/surfaces";
+import {briefProgress} from "@/lib/engagements/brief";
 import { Toggle, Radios } from "@/components/ui/primitives/inputs";
 
 import { useRouter } from "next/navigation";
@@ -20,6 +23,8 @@ import type { BriefAnswers, BriefField, BriefTemplate } from "@/lib/engagements/
 type FieldSource = { by: "human" } | { by: "agent"; quote?: string; run_id?: string; transcript_id?: string; verified?: boolean };
 
 export type BriefEditorProps = {
+  related?: React.ReactNode;
+  shareHref?: string;
   answers: BriefAnswers;
   approvedRevision: number | null;
   brandId: string;
@@ -54,6 +59,13 @@ export function BriefEditor(props: BriefEditorProps) {
   const [saved, setSaved] = useState({ answers: props.answers, title: props.title, revision: props.revision });
   const [answers, setAnswers] = useState<BriefAnswers>(props.answers);
   const [sources, setSources] = useState(props.fieldSources);
+  const [savedSources,setSavedSources]=useState(props.fieldSources);
+  const [editing,setEditing]=useState<string[]>([]);
+  const sectionAction=(key:string)=>readOnly?null:<UiButton variant="quiet" expanded={editing.includes(key)}
+    onClick={()=>setEditing(current=>current.includes(key)?current.filter(x=>x!==key):[...current,key])}>
+    {t(editing.includes(key)?"closeSection":"editSection")}
+  </UiButton>;
+  const words=useTranslations("Engagements");
   const [title, setTitle] = useState(props.title);
   const [note, setNote] = useState("");
   const [status, setStatus] = useState(props.status);
@@ -61,7 +73,7 @@ export function BriefEditor(props: BriefEditorProps) {
   const [busy, setBusy] = useState<null | "save" | "approve" | "archive">(null);
   const [feedback, setFeedback] = useState<Feedback>(null);
 
-  const dirty = useMemo(() => title.trim() !== saved.title || !same(answers, saved.answers), [answers, saved, title]);
+  const dirty = useMemo(() => sources!==savedSources || title.trim() !== saved.title || !same(answers, saved.answers), [answers, saved, title,sources,savedSources]);
   const readOnly = status === "archived";
   const base = `/api/brands/${props.brandId}/engagements/${props.engagementId}`;
 
@@ -93,6 +105,7 @@ export function BriefEditor(props: BriefEditorProps) {
       if (response.status === 422) { setFeedback({ kind: "invalid" }); return; }
       if (!response.ok) throw new Error(String(response.status));
       const { data } = (await response.json()) as { data: { revision: number; title: string } };
+      setSavedSources(sources);
       setSaved({ answers: sent.answers, title: data.title, revision: data.revision });
       // Only what was sent is settled. Anything typed since then is kept and shows as unsaved.
       setTitle((current) => (current === sent.title ? data.title : current));
@@ -132,15 +145,54 @@ export function BriefEditor(props: BriefEditorProps) {
     }
   }
 
-  return (
-    <form
-      onSubmit={(event) => { event.preventDefault(); void save(); }}
-    >
+  const progress=briefProgress(props.template,answers);
+  const current=approvedRevision===saved.revision && !dirty;
+  const summary=<UiSheet><UiSection>
+    <UiStack gap={2}>
+      <UiTag tone={current?"positive":"neutral"}>{words(`status.${status==="approved"&&!current?"draft":status}`)} · {words("revision",{revision:saved.revision})}</UiTag>
+      {(["client","internal"] as const).map(side=><UiProgress key={side} {...progress[side]} label={words(`progress.${side}`,progress[side])}/>)}
+      {!readOnly&&<UiChipRow>
+        {dirty?<UiButton variant="primary" disabled={busy!==null||!title.trim()} onClick={()=>void save()}>
+          {busy==="save"?t("saving"):t("save")}
+        </UiButton>:<UiButton variant="primary" disabled={busy!==null||current||!saved.revision}
+          onClick={()=>void act("approve")}>{busy==="approve"?t("approving"):t("approve")}</UiButton>}
+        {!busy&&!dirty?<Actions items={[
+          ...(props.shareHref?[{label:t("share"),run:()=>router.push(props.shareHref!)}]:[]),
+          {label:t("archive"),danger:true,run:()=>void act("archive")}
+        ]}/>:null}
+      </UiChipRow>}
+                {feedback || dirty || approvedRevision ? (
+                  <UiNotice
+                    tone={
+                      feedback?.kind === "saved" || feedback?.kind === "approved"
+                        ? "success"
+                        : feedback && feedback.kind !== "unchanged"
+                          ? "error"
+                          : "info"
+                    }
+                  >
+                    {feedback === null
+                ? dirty ? t("unsaved") : approvedRevision ? t("approvedAt", { revision: approvedRevision }) : ""
+                : feedback.kind === "saved" ? t("saved", { revision: feedback.revision })
+                : feedback.kind === "approved" ? t("approvedNow", { revision: feedback.revision })
+                : t(feedback.kind)}
+                    {feedback?.kind === "conflict" ? (
+                      <UiButton variant="quiet" onClick={() => window.location.reload()} type="button">
+                        {t("reload")}
+                      </UiButton>
+                    ) : null}
+                  </UiNotice>
+                ) : null}
+
+    </UiStack>
+  </UiSection></UiSheet>;
+  return <UiReview summary={summary} related={props.related}>
+    <form onSubmit={event=>{event.preventDefault();void save();}}>
       <UiStack gap={4}>
         <UiSheet>
-          <UiSection>
+          <UiSection title={t("name")} actions={sectionAction("name")}>
             {readOnly ? <UiNotice>{t("archived")}</UiNotice> : null}
-            <UiLabeledInput
+            {!editing.includes("name")?<strong>{title}</strong>:<UiLabeledInput
               label={t("name")}
               disabled={readOnly}
               maxLength={200}
@@ -150,7 +202,7 @@ export function BriefEditor(props: BriefEditorProps) {
               }}
               required
               value={title}
-            />
+            />}
           </UiSection>
         </UiSheet>
         {props.template.sections.map((section) => (
@@ -158,9 +210,10 @@ export function BriefEditor(props: BriefEditorProps) {
             <UiSection
               title={brief(`sections.${section.key}.title`)}
               description={section.intro ? brief(`sections.${section.key}.intro`) : undefined}
-              actions={section.internal ? <UiTag>{t("internalBadge")}</UiTag> : null}
+              actions={<UiChipRow>{section.internal ? <UiTag>{t("internalBadge")}</UiTag> : null}{sectionAction(section.key)}</UiChipRow>}
             >
               <UiStack gap={4}>
+                {!editing.includes(section.key)&&!section.fields.some(f=>answers[f.key]?.length)?t("emptySection"):null}
                 {section.fields.map((field) => {
                   const source = sources[field.key],
                     value = answers[field.key],
@@ -169,6 +222,20 @@ export function BriefEditor(props: BriefEditorProps) {
                   const selected = Array.isArray(value) ? value : [],
                     options = [...(field.options ?? [])];
                   const optionLabel = (option: string) => brief(`options.${field.key}.${option}`);
+                  const proposal=source?.by==="agent"?<UiChipRow>
+                    <span>{t("agentProposed")} · {t(source.verified===false?"agentUnverified":source.transcript_id||source.quote?"fromCall":"fromBrief")}</span>
+                    {readOnly?null:<>
+                      <UiButton variant="quiet" onClick={()=>change(field,value??"")}>{t("accept")}</UiButton>
+                      <UiButton variant="danger" onClick={()=>change(field,field.kind==="multi"?[]:"")}>{t("discard")}</UiButton>
+                    </>}
+                  </UiChipRow>:null;
+                  if(!editing.includes(section.key)){
+                    const show=(v:string)=>options.includes(v)?optionLabel(v):v;
+                    const plain=Array.isArray(value)?value.map(show).join(", "):show(value??"");
+                    return plain||proposal?<UiProperties key={field.key}><UiProperty label={label}>
+                      <UiStack gap={2}><span>{plain || "—"}</span>{proposal}</UiStack>
+                    </UiProperty></UiProperties>:null;
+                  }
                   const text = {
                     label,
                     hint,
@@ -235,12 +302,7 @@ export function BriefEditor(props: BriefEditorProps) {
                           )}
                         </>
                       )}
-                      {source?.by === "agent" ? (
-                        <UiNotice tone={source.verified === false ? "warning" : "info"}>
-                          <strong>{t("agentProposed")}</strong>
-                          {source.verified === false ? ` · ${t("agentUnverified")}` : source.quote ? ` · ${t("agentQuote", { quote: source.quote })}` : null}
-                        </UiNotice>
-                      ) : null}
+                      {proposal}
                     </UiStack>
                   );
                 })}
@@ -248,10 +310,8 @@ export function BriefEditor(props: BriefEditorProps) {
             </UiSection>
           </UiSheet>
         ))}
-        {readOnly ? null : (
-          <UiSheet>
-            <UiSection>
-              <UiStack>
+
+        {dirty&&<UiSheet><UiSection>
                 <UiLabeledInput
                   label={t("note")}
                   maxLength={500}
@@ -259,54 +319,10 @@ export function BriefEditor(props: BriefEditorProps) {
                   placeholder={t("notePlaceholder")}
                   value={note}
                 />
-                {feedback || dirty || approvedRevision ? (
-                  <UiNotice
-                    tone={
-                      feedback?.kind === "saved" || feedback?.kind === "approved"
-                        ? "success"
-                        : feedback && feedback.kind !== "unchanged"
-                          ? "error"
-                          : "info"
-                    }
-                  >
-                    {feedback === null
-                ? dirty ? t("unsaved") : approvedRevision ? t("approvedAt", { revision: approvedRevision }) : ""
-                : feedback.kind === "saved" ? t("saved", { revision: feedback.revision })
-                : feedback.kind === "approved" ? t("approvedNow", { revision: feedback.revision })
-                : t(feedback.kind)}
-                    {feedback?.kind === "conflict" ? (
-                      <UiButton variant="quiet" onClick={() => window.location.reload()} type="button">
-                        {t("reload")}
-                      </UiButton>
-                    ) : null}
-                  </UiNotice>
-                ) : null}
-                <UiChipRow>
-                  <UiButton
-                    variant="quiet"
-                    disabled={busy !== null}
-                    onClick={() => void act("archive")}
-                    type="button"
-                  >
-                    {t("archive")}
-                  </UiButton>
-                  <UiButton
-                    disabled={busy !== null || dirty || approvedRevision === saved.revision}
-                    onClick={() => void act("approve")}
-                    title={dirty ? t("approveHint") : undefined}
-                    type="button"
-                  >
-                    {busy === "approve" ? t("approving") : t("approve")}
-                  </UiButton>
-                  <UiButton variant="primary" disabled={busy !== null || !title.trim()} type="submit">
-                    {busy === "save" ? t("saving") : t("save")}
-                  </UiButton>
-                </UiChipRow>
-              </UiStack>
-            </UiSection>
-          </UiSheet>
-        )}
+
+
+        </UiSection></UiSheet>}
       </UiStack>
     </form>
-  );
+  </UiReview>;
 }

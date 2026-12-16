@@ -656,3 +656,90 @@ processChecks({browser,origin,studio,css,output},{
     await page.waitForURL("**#next");
   }
 });
+
+processChecks({browser,origin,studio,css,output},{
+  name:"brief",entry:"/brands/demo/briefs/sample",
+  mocks:{
+    "@/app/actions/brief-review":`export async function reviewAction(){return {result:{revision:1,answers:{company:"Ejemplo"},fields:[{key:"company",kind:"text"}],canEdit:false}}}`,
+    "@/lib/auth/app-guards":`export async function requireBrandSection(){if(location.search.includes("client"))throw Error("team only");return {brand:{slug:"demo",id:"brand",workspace:{id:"workspace",status:"active"}},session:{appUser:{id:"actor"}}}}`,
+    "@/lib/agent-tools/brief-session":"export const briefEnabled=()=>true",
+    "@/lib/db":"export const pool={}",
+    "@noisia/query-engine":"export const SIGNAL_STUDY_AGENT_TEMPLATE_V1={}, studyBookEstimate=()=>({total:2250000})",
+    "@noisia/db":`export class BrandEngagementError extends Error {}
+      export const loadSignalWorkspaceCapabilitiesStoreV1=async()=>({can_request_processing:true});
+      export const loadBrandEngagementV1=async()=>({
+        engagement:{id:"sample",title:"Estudio de ejemplo",kind:"brand_study",revision:1,status:"draft",approved_revision:null},
+        revisions:[{revision:1,created_at:"2026-12-10",provenance:"agent",answers:{company:"Ejemplo",industry:"Ejemplo sector",markets:"Mercado local"},
+          field_sources:{company:{by:"agent",quote:"PRIVATE"},industry:{by:"agent",transcript_id:"PRIVATE"}}}],studies:[]});`,
+    "next-intl/server":`import {createTranslator,createFormatter} from "next-intl";import messages from "./messages/es-MX.json";
+      export const getFormatter=async()=>createFormatter({locale:"es-MX",timeZone:"UTC"});
+      export const getTranslations=async namespace=>createTranslator({locale:"es-MX",messages,namespace});`,
+  },
+  fixture:`
+    import Page from "./src/app/(app-brand)/brands/[slug]/briefs/[engagementId]/page";
+    import {SharedBrief} from "@/components/engagements/SharedBrief";
+    window.fetch=async (url,init)=>{
+      if(init?.method!=="PUT")throw Error("Unexpected action");
+      window.sent=JSON.parse(init.body);
+      return Response.json({data:{title:"Estudio de ejemplo",revision:2}});
+    };
+    if(audience==="team")Page({params:Promise.resolve({slug:"demo",engagementId:"sample"})}).then(render);
+    else render(<SharedBrief engagement="sample"/>);
+  `,
+  async verify({main,press,page,capture,width,role}){
+    assert.equal(await main.locator("input, textarea, select").count(),0);
+    assert.doesNotMatch(await main.innerText(),/PRIVATE|Engagements\.|Briefs\./);
+    if(role==="client"){
+      assert.match(await main.innerText(),/Ejemplo/);
+      assert.doesNotMatch(await main.innerHTML(),/USD|Archivar|approval|prompt|run_id|estimate|cost|sample_size|coverage/);
+      return;
+    }
+    assert.match(await main.innerText(),/2\.25/);
+    if(width>=1280){
+      assert.ok((await main.locator(".ui-review-body").boundingBox()).width<=720);
+      assert.equal((await main.locator(".ui-review-side").boundingBox()).width,320);
+    }
+    const button=name=>main.getByRole("button",{name,exact:true}).first();
+    await press(button("Aceptar"));
+    await press(button("Descartar"));
+    assert.equal(await button("Aceptar").count(),0);
+    await press(main.getByRole("button",{name:"Editar",exact:true}).nth(1));
+    await main.getByRole("textbox").nth(0).fill("Editado");
+    await capture("edit");
+    await press(button("Listo"));
+    await press(main.locator(".ui-review-side .ui-button--primary").first());
+    await page.waitForFunction(()=>!!window.sent);
+    assert.equal(await page.evaluate(()=>window.sent.field_sources.company.by),"human");
+    assert.equal(await page.evaluate(()=>window.sent.answers.company),"Editado");
+    await capture("saved");
+  }
+});
+
+processChecks({browser,origin,studio,css,output},{
+  name:"brief-create",entry:"/brands/demo/briefs",roles:["team"],
+  fixture:`
+    import {UiPageHeader} from "@/components/ui/UiProcess";
+    import {NewEngagementForm} from "@/components/engagements/NewEngagementForm";
+    window.fetch=async (url,init)=>{
+      if(url!=="/api/brands/demo/engagements"||init.method!=="POST")throw Error("unexpected");
+      window.sent=JSON.parse(init.body);
+      return Response.json({data:{id:"sample"}});
+    };
+    window.capturePush=true;
+    render(<UiPageHeader title="Briefs" level={1} action={
+      <NewEngagementForm brandId="demo" briefsHref="/brands/demo/briefs" kinds={["brand_study"]}/>
+    }/>);
+  `,
+  async verify({main,press,page,capture,width}){
+    assert.equal(await main.locator("input").count(),0);
+    await press(page.getByRole("button",{name:"Nuevo brief"}));
+    const dialog=page.getByRole("dialog");
+    await dialog.waitFor();
+    await dialog.locator("input[maxlength]").fill("Estudio de ejemplo");
+    await capture("sheet");
+    assert.equal(Math.round((await dialog.boundingBox()).width),Math.min(width,720));
+    await press(dialog.locator("button[type=submit]"));
+    await page.waitForFunction(()=>window.lastPush==="/brands/demo/briefs/sample");
+    assert.deepEqual(await page.evaluate(()=>window.sent),{kind:"brand_study",title:"Estudio de ejemplo"});
+  }
+});

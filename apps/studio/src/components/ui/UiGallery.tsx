@@ -16,7 +16,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiSectionTabs, UiTeamOnly, UiStepCard, UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiReadingList, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiReview, UiProgress, UiSectionTabs, UiTeamOnly, UiStepCard, UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiReadingList, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiMetric, UiMetrics, UiChartFrame, UiChart, UiNetworkBars,
   UiSelectField, UiLabeledInput, UiFieldset, UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
@@ -229,6 +229,10 @@ export function UiGallery() {
       <UiStepCard title={t("pieces.process.title")} status={<UiTag>{t("pieces.process.done")}</UiTag>}
         metric={t("pieces.process.version")} description={t("pieces.process.context")}
         action={<UiLinkButton href="#next">{t("pieces.process.action")}</UiLinkButton>}/>
+      <UiReview summary={<UiProgress filled={2} total={4} label={t("pieces.process.version")}/>}
+        related={<UiProgress filled={0} total={4} label={t("pieces.process.context")}/>}>
+        <UiProgress filled={4} total={4} label={t("pieces.process.done")}/>
+      </UiReview>
       <UiTeamOnly audience="team" label={t("pieces.process.team")}>{()=>t("demo.estimate")}</UiTeamOnly>
     </UiStack>)}
     {piece("index", <UiStack>

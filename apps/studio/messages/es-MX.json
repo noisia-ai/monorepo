@@ -6429,6 +6429,18 @@
       "error": "No se pudo crear. Inténtalo de nuevo."
     },
     "editor": {
+      "editSection": "Editar",
+      "closeSection": "Listo",
+      "accept": "Aceptar",
+      "discard": "Descartar",
+      "fromCall": "De la llamada",
+      "fromBrief": "Del brief",
+      "emptySection": "Sin respuestas",
+      "share": "Compartir",
+      "prepared": "Qué preparó el agente al aprobar",
+      "searches": "Ver búsquedas",
+      "estimate": "Preparar las preguntas cuesta aproximadamente USD {cost}.",
+      "unpriced": "No hay una estimación disponible.",
       "back": "Todos los briefs",
       "name": "Nombre del brief",
       "internalBadge": "Sólo Noisia",

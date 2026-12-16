@@ -161,6 +161,10 @@ test("no control of the map, and no box of a brief, is left the way the browser 
         <BriefEditor template={BRIEF_TEMPLATES[0]!} answers={{}} fieldSources={{}} revision={1} approvedRevision={null}
           brandId="brand" engagementId="study" status="draft" title="Prueba"/>
       </NextIntlClientProvider></AppRouterContext.Provider>));
+    assert.equal(element.querySelectorAll("input,textarea").length,0);
+    for (const button of element.querySelectorAll("button")) {
+      if(button.textContent==="Editar")await act(async()=>button.click());
+    }
     for (const role of ["checkbox","radio"]) {
       const option = element.querySelector(`[role="${role}"]`);
       assert.ok(option, role);

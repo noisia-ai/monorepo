@@ -199,6 +199,7 @@ function PanelBody({ children, footer }: Pick<Panel, "children" | "footer">) {
   );
 }
 export function Overlay({
+  width,
   kind,
   title,
   open,
@@ -206,7 +207,7 @@ export function Overlay({
   children,
   footer,
   returnFocusRef, initialFocus,
-}: Panel & { kind: "drawer" | "sheet" | "dialog" }) {
+}: Panel & { kind: "drawer" | "sheet" | "dialog"; width?: "form" }) {
   const t = useTranslations("Controls");
   const close = (
     <Button variant="quiet" aria-label={t("close")} onClick={() => onOpenChange(false)}>
@@ -246,7 +247,8 @@ export function Overlay({
           className={cn(
             surface,
             layer,
-            "tw:fixed tw:flex tw:w-full tw:flex-col tw:p-4 tw:max-w-(--ui-layout-rail) tw:outline-none",
+            "tw:fixed tw:flex tw:w-full tw:flex-col tw:p-4 tw:outline-none",
+            width==="form" ? "tw:max-w-(--ui-layout-form)" : "tw:max-w-(--ui-layout-rail)",
             kind === "sheet"
               ? "tw:inset-y-0 tw:right-0 tw:rounded-r-none"
               : "tw:top-1/2 tw:left-1/2 tw:-translate-1/2 tw:max-h-[90dvh] tw:w-[calc(100%-2rem)]",
