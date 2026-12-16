@@ -8673,7 +8673,7 @@
   .signal-v2-card,
   .signal-v2-card--wide,
   .signal-v2-card--full {
-    grid-column: 1;
+    grid-column: 1 / -1;
     min-height: 300px;
   }
 
