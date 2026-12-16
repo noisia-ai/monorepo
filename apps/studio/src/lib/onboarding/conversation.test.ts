@@ -435,3 +435,24 @@ test("managed onboarding asks one clue, never bills a replay, and falls back on 
   const fallback = await sendOnboardingPersonAction({ ...action, idempotency_key: "send-next" }, deps);
   assert.equal(fallback.events.at(-1)?.payload.form_id, "identity");
 });
+
+test("a continuation binds the server pause to one action and never accepts an amount",async()=>{
+  const {deps}=memory(), step_id="step-"+"a".repeat(64);
+  const actorScope={actor_user_id:actor,conversation_id:id};
+  const request={...actorScope,idempotency_key:"one-click",action:{type:"continue_budget",step_id}};
+  deps.continueBudget=async(args,api,step)=>{
+    assert.equal(step,step_id);
+    assert.equal(args.idempotency_key,"continue:"+step_id);
+    await api.append({...actorScope,idempotency_key:"done-pause",events:[
+      {author:"agent",kind:"step",payload:{step_id,tool:"prepare",state:"completed"}}
+    ]});
+    return true;
+  };
+  await assert.rejects(sendOnboardingPersonAction(request,deps));
+  await deps.append({...actorScope,idempotency_key:"new-pause",events:[
+    {author:"agent",kind:"step",payload:{step_id,tool:"prepare",state:"paused"}}
+  ]});
+  const result=await sendOnboardingPersonAction(request,deps);
+  assert.equal(result.events.at(-1)?.payload.state,"completed");
+  await assert.rejects(sendOnboardingPersonAction(request,deps));
+});

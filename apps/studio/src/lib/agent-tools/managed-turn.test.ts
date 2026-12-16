@@ -1,3 +1,4 @@
+import { digest } from "./contract";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { managedTurn, type RemoteEvent } from "./managed-turn";
@@ -117,4 +118,40 @@ test("a resumed request follows the original message despite new sheet events an
   await assert.rejects(managedTurn({...replay, personMessage:"Other"}), /delivery_unknown/);
   assert.equal((await managedTurn(replay)).estado, "pista");
   assert.equal(calls.send, 1);
+});
+
+test("only the paused step buys one additional budget, even when replayed", async () => {
+  const history:RemoteEvent[]=[first,{...idle,reason:"budget_reached"}];
+  const {args,calls}=fixture(history);
+  const raised:number[]=[];
+  args.api.raise=async(id,target)=>{assert.equal(id,"remote");raised.push(target);};
+  await managedTurn(args);
+  const next={...args,key:"continue",continueStep:"step-"+digest(args.key)};
+  await assert.rejects(managedTurn({...next,continueStep:"step-wrong"}),/pause_changed/);
+  history.push({kind:"person",id:"repair"},output("propuesta"),{...idle,id:"idle2"});
+  assert.equal((await managedTurn(next)).estado,"propuesta");
+  assert.equal((await managedTurn(next)).estado,"propuesta");
+  assert.deepEqual(raised,[160]);
+  assert.equal(calls.send,2);
+  assert.equal(calls.create,1);
+});
+
+test("an interrupted read releases active without repeating a paid tool",async()=>{
+  const history:RemoteEvent[]=[first,tool];
+  const {args,calls}=fixture(history);
+  await assert.rejects(managedTurn(args),/disconnected/);
+  history.push({kind:"person",id:"repair"},output("pista"),idle);
+  assert.equal((await managedTurn({...args,key:"second",text:"next"})).estado,"pista");
+  assert.equal(calls.execute,1);
+});
+
+test("a send with a lost acknowledgement never locks the next human message",async()=>{
+  const {args,calls}=fixture([first,output("pista"),idle]);
+  const send=args.api.send;
+  args.api.send=async()=>{throw Error("lost");};
+  await assert.rejects(managedTurn(args),/delivery_unknown/);
+  args.api.send=send;
+  await assert.rejects(managedTurn(args),/delivery_unknown/);
+  assert.equal((await managedTurn({...args,key:"new"})).estado,"pista");
+  assert.equal(calls.send,1);
 });

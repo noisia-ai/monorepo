@@ -59,8 +59,9 @@ const answered = (field: OnboardingField, value: BrandOnboardingSheetValueV1 | u
 };
 const STEP_STATES: Record<string, UiStepState> = { started: "working", progress: "working", completed: "done", failed: "failed", unknown: "failed", paused: "paused" };
 
-export function OnboardingConversation({ agent = false, initial, organizationNames = [] }: {
+export function OnboardingConversation({ agent = false, budgetCents, initial, organizationNames = [] }: {
   agent?: boolean;
+  budgetCents?: number;
   initial: { conversation: BrandOnboardingConversationV1; events: BrandOnboardingEventV1[] };
   /** The organizations there are, offered while one is typed: a name that already exists is that organization. */
   organizationNames?: readonly string[];
@@ -115,6 +116,7 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
     return () => clearInterval(timer);
   }, [sending, base, view.last_seq, take]);
   const created = view.items.find((item): item is OnboardingStepItem => item.type === "step" && item.step_id === "create_brand" && item.state === "completed")?.brand ?? null;
+  const pause = agent && view.items.find((item): item is OnboardingStepItem=>item.type==="step" && item.tool==="prepare" && item.state==="paused");
   const pending = view.items.some(item => item.type === "form" && item.state === "pending");
   const closed = conversation.status !== "open";
   const finish = async () => {
@@ -134,12 +136,20 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
       ? item.state === "pending" && !closed
         ? <FormCard key={item.form_id} act={act} base={base} conversation={conversation} form={item} organizationNames={organizationNames} named={index > 0} />
         : <SentCard key={item.form_id} form={item} sheet={conversation.sheet} />
-      : item.type === "step" ? <UiStep key={item.step_id} state={STEP_STATES[item.state] ?? "working"} title={stepTitle(item)} notes={item.notes} />
+      : item.type === "step" ? <UiStep key={item.step_id} state={STEP_STATES[item.state] ?? "working"} title={agent && item.estimated_micro_usd !== null
+        ? t("Onboarding.estimate",{amount:(item.estimated_micro_usd/1e6).toFixed(4)}) : stepTitle(item)} notes={item.notes} />
       : item.type === "message" ? <UiMessage key={item.seq} author={item.author === "person" ? "person" : "agent"} name={item.author === "person" ? undefined : t("Onboarding.agentName")}>{item.text}</UiMessage>
       : null)}
     {sending && !view.items.some(item => item.type === "step" && item.state === "started")
       ? <UiStep state="working" title={t("Onboarding.steps.prepare.started")} /> : null}
-    {!sending && !created && !closed && !pending && (agent || !view.items.length) ? <form onSubmit={async event => {
+    {agent && budgetCents && !closed && !created && (!pending || pause) ?
+      <UiNotice>{t(pause ? "Onboarding.raiseBudget" : "Onboarding.sessionLimit",{amount:(budgetCents/100).toFixed(2)})}</UiNotice> : null}
+    {pause && !closed && !created ? <UiButton busy={sending} disabled={sending} onClick={async()=>{
+      setSending(true);
+      try { await act({type:"continue_budget",step_id:pause.step_id}); }
+      finally { setSending(false); }
+    }}>{t("Onboarding.continueBudget")}</UiButton> : null}
+    {!pause && !sending && !created && !closed && !pending && (agent || !view.items.length) ? <form onSubmit={async event => {
       event.preventDefault();
       if (sending || !text.trim()) return;
       setSending(true);

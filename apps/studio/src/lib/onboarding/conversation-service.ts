@@ -16,6 +16,7 @@ import { onboardingSheetChanges, type OnboardingValueIssue } from "@/lib/onboard
 
 type Actor = { actor_user_id: string };
 export type OnboardingDeps = {
+  continueBudget?: OnboardingDeps["respond"];
   resume?: OnboardingDeps["respond"];
   respond?: (args: Actor & { conversation_id: string; idempotency_key: string }, deps: OnboardingDeps, text: string) => Promise<boolean>;
   read: (args: Actor & { conversation_id: string; after_seq?: number }) => ReturnType<typeof readBrandOnboardingConversationV1>;
@@ -82,6 +83,20 @@ export async function sendOnboardingPersonAction(args: Actor & { conversation_id
   let events: BrandOnboardingEventInputV1[] = [];
   let sheet: Parameters<OnboardingDeps["append"]>[0]["sheet"];
 
+  if (action.type === "continue_budget") {
+    const step = action.step_id;
+    if (!deps.continueBudget || typeof step !== "string" || !/^step-[a-f0-9]{64}$/u.test(step))
+      throw new OnboardingActionError("onboarding_action_invalid");
+    if (!before.view.items.some(i=>i.type==="step" && i.tool==="prepare" && i.step_id===step && i.state==="paused"))
+      throw new OnboardingActionError("onboarding_action_invalid",409);
+    const next = {...args,idempotency_key:"continue:"+step};
+    const waiting = await deps.continueBudget(next,deps,step).catch(()=>{
+      throw new OnboardingActionError("onboarding_action_invalid",409);
+    });
+    if (!waiting) await runOnboardingScript({...next,idempotency_key:next.idempotency_key+":script"},deps);
+    const current=await readWholeOnboardingConversation(args,deps);
+    return { conversation:current.conversation,events:current.events,replayed:false,form_already_sent:false };
+  }
   if (action.type === "message") {
     const text = typeof action.text === "string" ? action.text.trim() : "";
     if (!text || text.length > ONBOARDING_MESSAGE_MAX) throw new OnboardingActionError("onboarding_message_invalid");

@@ -9,6 +9,7 @@ export type RemoteEvent = ToolEvent | { kind: "message"; id: string; text: strin
 export type Result = { data: unknown; error?: boolean };
 export type ManagedTransport = {
   create(): Promise<string>;
+  raise?(id: string, totalCents: number): Promise<void>;
   send(id: string, text: string): Promise<string>;
   answer(id: string, event: string, result: Result): Promise<void>;
   events(id: string): AsyncIterable<RemoteEvent>;
@@ -26,6 +27,8 @@ type Journal = {
   tools?: ToolMemory;
   profile: string; limitCents: number; remote?: string; opening?: boolean;
   attempts: Record<string, Turn>; active?: string; events: Record<string, Entry>;
+  activeSince?: number; pausedAt?: string; ceiling?: number;
+  raising?: { key: string; target: number };
   paused?: boolean; receipts: Record<string, string | null>;
 };
 type Args = {
@@ -33,7 +36,7 @@ type Args = {
   profile: string; limitCents: number; key: string; text: string;
   // A retry may have a newer sheet or visible steps. Bind the turn to the
   // immutable human message. A replay cannot start a new provider request.
-  personMessage?: string; resumeOnly?: boolean;
+  personMessage?: string; resumeOnly?: boolean; continueStep?: string;
   authorize(): Promise<void>;
   execute(call: ToolEvent, memory: ToolMemory): Promise<Result>;
 };
@@ -52,8 +55,34 @@ export async function managedTurn(args: Args): Promise<Finish> {
   if (journal.profile !== args.profile || journal.limitCents !== args.limitCents || args.limitCents < 1)
     throw Error("profile_changed");
   if (args.resumeOnly && (!journal.remote || !journal.attempts[key]?.start)) throw Error("turn_missing");
-  if (journal.paused) return { estado: "pausa" };
-  if (journal.active && journal.active !== key) throw Error("turn_in_progress");
+  if (journal.paused) {
+    if (!args.continueStep) return { estado: "pausa" };
+    const pausedAt = journal.pausedAt ?? Object.keys(journal.attempts).reverse()
+      .find(k => journal.attempts[k]?.final?.estado === "pausa");
+    if (!pausedAt || args.continueStep !== "step-" + pausedAt || !journal.remote || !api.raise)
+      throw Error("pause_changed");
+    if (journal.raising && journal.raising.key !== key) throw Error("pause_changed");
+    // Persist the absolute target before sending it. After an interrupted
+    // response even a second tab can only set that same target.
+    const target = journal.raising?.target ?? (journal.ceiling ?? journal.limitCents) + journal.limitCents;
+    if (!Number.isSafeInteger(target)) throw Error("budget_invalid");
+    journal.raising = { key, target };
+    await save();
+    await args.authorize();
+    await api.raise(journal.remote, target);
+    journal.ceiling = target;
+    delete journal.raising;
+    delete journal.paused;
+    delete journal.pausedAt;
+    // The next CAS atomically records the turn and releases the pause.
+  } else if (args.continueStep && !journal.attempts[key]) throw Error("pause_changed");
+  if (journal.active && journal.active !== key) {
+    if (journal.activeSince && Date.now()-journal.activeSince < 600_000) throw Error("turn_in_progress");
+    // An expired process cannot commit after this CAS. Do not resend its tools.
+    journal.receipts[journal.active] = journal.remote ? await api.cost(journal.remote).catch(()=>null) : null;
+    delete journal.active;
+    delete journal.activeSince;
+  }
   if (!journal.remote) {
     if (journal.opening) throw Error("delivery_unknown");
     journal.opening = true;
@@ -72,8 +101,18 @@ export async function managedTurn(args: Args): Promise<Finish> {
   if (!turn) {
     turn = journal.attempts[key] = { hash, calls: 0 };
     journal.active = key;
+    journal.activeSince = Date.now();
     await save();
-    turn.start = await api.send(id, args.text);
+    try { turn.start = await api.send(id, args.text); }
+    catch {
+      // Do not retransmit an ambiguous send. Keep the key and let a
+      // different message proceed instead of locking the conversation.
+      delete journal.active;
+      delete journal.activeSince;
+      journal.receipts[key] = await api.cost(id).catch(()=>null);
+      await save();
+      throw Error("delivery_unknown");
+    }
     await save();
   }
   if (turn.hash !== hash || !turn.start) throw Error("delivery_unknown");
@@ -82,6 +121,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
     journal.receipts[key] = await api.cost(id).catch(() => null);
     journal.attempts[key]!.final = answer;
     delete journal.active;
+    delete journal.activeSince;
     await save();
     return answer;
   }
@@ -134,6 +174,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
         }
         if (event.reason === "budget_reached") {
           journal.paused = true;
+          journal.pausedAt = key;
           return await finish({ estado: "pausa" });
         }
         if (event.reason !== "end_turn") throw Error("agent_unavailable");
@@ -149,6 +190,12 @@ export async function managedTurn(args: Args): Promise<Finish> {
       }
     } finally { await events.return?.(); }
   }
+  // Retain the cursor for an exact replay but free the session for a new
+  // message. Debit information can still be reconciled from the remote log.
+  delete journal.active;
+  delete journal.activeSince;
+  journal.receipts[key] = await api.cost(id).catch(()=>null);
+  await save();
   throw Error("agent_disconnected");
 }
 

@@ -6472,6 +6472,10 @@
     }
   },
   "Onboarding": {
+    "estimate": "Costo estimado del paso · USD {amount}",
+    "sessionLimit": "Tope inicial de la sesión · USD {amount}",
+    "raiseBudget": "Sesión en pausa. Continuar añade USD {amount} al tope.",
+    "continueBudget": "Continuar",
     "askName": "¿Qué marca quieres dar de alta?",
     "publicName": "Nombre público para investigar",
     "reply": "Tu respuesta",

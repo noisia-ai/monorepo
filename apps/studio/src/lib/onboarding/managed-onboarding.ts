@@ -14,7 +14,7 @@ import { ONBOARDING_BRAND_FIELDS } from "./field-catalog";
 
 export const enabled = () => process.env.NOISIA_AGENT_ENABLED === "true" && toolsEnabled();
 export async function cleanupSessions() {
-  if (!enabled()) return;
+  // Disabling creation must not prevent deletion of already closed sessions.
   try {
     const client = managedClient();
     await drainOnboardingDeletions(pool, id => deleteRemote(client, id));
@@ -37,7 +37,7 @@ const system = [
 ].join("\n");
 
 type Request = { actor_user_id: string; conversation_id: string; idempotency_key: string };
-export async function respond(args: Request, deps: OnboardingDeps, text: string, resumeOnly = false) {
+export async function respond(args: Request, deps: OnboardingDeps, text: string, resumeOnly = false, continueStep?: string) {
   if (!enabled()) return false;
   const who = { owner: args.actor_user_id, conversation: args.conversation_id };
   const storage = onboardingJournal(pool, who);
@@ -68,7 +68,7 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
     ? [item.file_name] : item.type === "message" && item.author === "person" ? ["Mensaje " + item.seq] : []);
   const answer = await managedTurn({
     storage, authorize, profile, limitCents: config.cents, key: args.idempotency_key,
-    personMessage: text, resumeOnly,
+    personMessage: text, resumeOnly, continueStep,
     api: managedTransport(managedClient(), sessionSpec(config, tools, system)),
     text: JSON.stringify({ locale, publicName, brief, material, base: now.conversation.last_seq, subject, message: text }),
     async execute(call, memory) {
@@ -116,13 +116,22 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
           }
         };
       });
+      if (call.name === "costo__cotizar_paso" && !result.error && memory.quote) {
+        await action(key+"estimate", [{author:"agent",kind:"step",payload:{
+          step_id:"step-"+key,tool:"estimate",state:"completed",estimated_micro_usd:memory.quote.cap
+        }}]);
+      }
       if (show) await step(key, tool, result.error ? "failed" : "completed");
       return result;
     }
   });
+  if (continueStep) await action("continued", [{ author:"agent",kind:"step",payload:{
+    step_id:continueStep,tool:"prepare",state:"completed"
+  } }]);
   if (answer.estado === "pausa") {
+    if (!continueStep && now.view.items.some(item => item.type === "step" && item.state === "paused")) return true;
     await step(args.idempotency_key, "prepare", "paused");
-    return false;
+    return true;
   }
   await action("message", [{ author: "agent", kind: "message", payload: { text: answer.mensaje } }]);
   return answer.estado === "pista";
