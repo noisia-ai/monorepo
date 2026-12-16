@@ -21,7 +21,9 @@ export const closing = z.object({
 type Finish = z.infer<typeof closing> | { estado: "pausa" };
 type Turn = { hash: string; start?: string; repaired?: boolean; final?: Finish; calls: number };
 type Entry = { fingerprint: string; result?: Result; sending?: boolean; sent?: boolean };
+type ToolMemory = import("./managed-catalog").ToolMemory;
 type Journal = {
+  tools?: ToolMemory;
   profile: string; limitCents: number; remote?: string; opening?: boolean;
   attempts: Record<string, Turn>; active?: string; events: Record<string, Entry>;
   paused?: boolean; receipts: Record<string, string | null>;
@@ -30,7 +32,7 @@ type Args = {
   storage: ReturnType<typeof onboardingJournal>; api: ManagedTransport;
   profile: string; limitCents: number; key: string; text: string;
   authorize(): Promise<void>;
-  execute(call: ToolEvent): Promise<Result>;
+  execute(call: ToolEvent, memory: ToolMemory): Promise<Result>;
 };
 
 // Only journal CAS winners can cross a transport boundary. Unknown deliveries stay reserved.
@@ -102,7 +104,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
             if (turn.repaired || ++turn.calls > 32) throw Error("tool_limit");
             entry = journal.events[ref] = { fingerprint };
             await save();
-            entry.result = await args.execute(event);
+            entry.result = await args.execute(event, journal.tools ??= {});
             await save();
           }
           if (entry.fingerprint !== fingerprint || !entry.result) throw Error("delivery_unknown");

@@ -45,11 +45,11 @@ function authorize(actor: Actor, grant: Grant | null, draft: Draft, tool: Tool):
 }
 
 /**
- * One simulated conversation, owned by the server. The transport supplies a fresh, actor-specific
+ * One dispatch context, owned by the server. The transport supplies a fresh, actor-specific
  * grant and visible resources inside each turn. No HTTP handler, provider or paid worker is wired.
  * A persistent transport must lock the draft, send and receipt together before leaving simulation.
  */
-export function simulatedConversation(draft: Draft, server: Server) {
+export function toolConversation(draft: Draft, server: Server) {
   const ledger = new Map<string, Receipt>();
   const sequences = new Map<string, number>();
   let queue = Promise.resolve();
@@ -126,6 +126,8 @@ export function simulatedConversation(draft: Draft, server: Server) {
     accounting: () => Array.from(ledger, ([key, { microUsd, huella }]) => ({ key, microUsd, huella }))
   };
 }
+
+export const simulatedConversation = toolConversation;
 
 // Server adapter for a link fragment. Resolve the person and grant anew for every render.
 // Only this response may feed HTML or hydration. No draft, credentials, evidence or prior messages.

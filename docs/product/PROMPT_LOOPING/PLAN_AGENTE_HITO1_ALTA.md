@@ -24,3 +24,11 @@ La beta distingue usos custom por identificador y no expone confirmación de un 
 ## Resultado y retrospectiva
 
 La prueba local usa eventos sintéticos. En CI el caso de PostgreSQL desechable prueba aislamiento entre autores, revisión obsoleta y cierre con fallo y reintento de borrado. No se aplicó 0324 en ningún ambiente. Si se pierde la respuesta al crear o al enviar sin poder identificarla, conciliar en proveedor antes de reintentar. No hay reintentos ciegos del SDK.
+
+### Bloque 2 · herramientas
+
+El catálogo de alta filtra nueve operaciones del contrato compartido y añade cuatro con esquemas estrictos. El servidor convierte nombres, deduce autor y alcance, comprueba la revisión y conserva las fuentes que llegaron en bloques de búsqueda del proveedor. Descarta credenciales, parámetros y fragmentos de URL. No visita los enlaces devueltos. La selección de una fuente no comprueba por sí sola que la fuente demuestre el dato.
+
+El servicio de investigación recibe sólo el nombre público y el idioma, sin notas ni transcripción. Usa el modelo y recibos de investigación existentes. El de contexto necesita un encargo vinculado con la revisión aprobada. El límite local de tres operaciones pagadas distintas por sesión protege de cambios repetidos de nombre. Cada una necesita una cotización vigente de cinco minutos, reserva en el servicio y recibo por operación. La creación sigue ocurriendo exclusivamente al enviar la última tarjeta de la persona. La herramienta recupera el resultado vinculado y no acepta argumentos de consentimiento.
+
+Pruebas A1 a A3 con datos inventados, incluidos material sin autoridad, origen falso, corrección, denegación del cliente y recuperación. Compartir o invitar queda fuera de las trece herramientas de este hito.
