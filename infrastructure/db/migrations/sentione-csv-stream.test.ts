@@ -64,7 +64,7 @@ test("SentiOne stream preserves empty quoted fields and literal quotes across by
     const bytes = fixture(values, delimiter, finalNewline);
     for (const chunkSize of [1, 2, 3, 7, 31, 512, bytes.length]) {
       const result = await ingest(bytes, chunkSize);
-      assert.deepEqual(result.stats, { record_count: 4, included_count: 3, excluded_count: 1, duplicate_count: 0 });
+      assert.deepEqual(result.stats, { record_count: 4, included_count: 4, excluded_count: 0, duplicate_count: 0 });
       assert.equal(result.fileHash, crypto.createHash("sha256").update(bytes).digest("hex"));
       assert.equal(result.saved.length, values.length);
       for (let i = 0; i < values.length; i++) {

@@ -4,6 +4,7 @@ import React, { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
+import { AdminMentionOperatorPrimaryPanel, type SignalAdminMentionOperatorV1 } from "../../components/admin/AdminMentionOperatorPanel";
 import { signalMentionCountryChoicesV1 } from "../../components/signal-v2/signal-mention-attribute-choice";
 import { MentionExcerpt, SignalV2Mentions, nativeMentionQueryParams, signalMentionsTotalNoteV1, type SignalMentionsViewData } from "../../components/signal-v2/SignalV2Mentions";
 import { splitNativeMentionsFocusQuery } from "../../components/signal-v2/native-mentions-navigation";
@@ -169,5 +170,25 @@ test("the list says why its total differs from the other pages, and never calls 
     const html = await render(locale, { ...data, native: { ...data.native!, source: "workspace_imported", classification_state: "pending", served_from_map: true } as never });
     assert.ok(html.includes(locale === "es-MX" ? "también la publicidad y las publicaciones de sólo hashtags" : "advertising and hashtag-only posts too"));
     assert.ok(!html.includes(locale === "es-MX" ? "todavía no tienen tópico" : "have no topic yet"));
+  }
+});
+
+test("restored mentions show one neutral length label and no historical exclusion in the operator panel", async () => {
+  const operator: SignalAdminMentionOperatorV1 = {
+    contract_version: "signal-admin-mention-operator-v1",
+    canonical: { requested_mention_id: "one", mention_id: "one", requested_via_alias: false, aliases: [] },
+    author: null, inclusion: { status: "included", exclusion_reason: null, quality_score: null,
+      quality_flags: { previous_exclusion_reason: "text_under_30_chars", short_text: true, text_under_30_chars: true } },
+    provenance: { imports: [], studies: [] }, semantic: { current: [], history: [], review_events: [] },
+    operational: { populations: [] }, enrichment: { tags: [], entities: [], features: [] },
+    triggers_barriers: { codings: [], evidence_and_releases: [] }, governance: { history: [], latest_review_request: null },
+  };
+  for (const locale of ["en-US", "es-MX"]) {
+    const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
+    const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
+      { locale, messages, timeZone:"UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
+      createElement(AdminMentionOperatorPrimaryPanel, { operator, error:null, loading:false })));
+    assert.equal(html.split(locale === "es-MX" ? "Texto breve" : "Short text").length, 2);
+    assert.doesNotMatch(html, /previous_exclusion_reason|text_under_30_chars|too short|demasiado breve/i);
   }
 });

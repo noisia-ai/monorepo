@@ -31,7 +31,7 @@ test("0081 classifies chunks exactly once and recovers failed imports set-wise",
     ]);
     const initialBatch=await processingBatch(client,fixture,initial,"initial.csv");
     const first=await ingest(ingester,fixture,initialBatch.id,initial,{ chunkSize: 3 });
-    assert.deepEqual(first.stats,{ record_count: 3,included_count: 2,excluded_count: 1,duplicate_count: 0 });
+    assert.deepEqual(first.stats,{ record_count: 3,included_count: 3,excluded_count: 0,duplicate_count: 0 });
     assert.deepEqual(first.metrics.classification,{
       inserted_this_attempt: 3,resumed_before_attempt: 0,
       existing_from_other_import: 0,duplicate_inside_file: 0
@@ -55,7 +55,7 @@ test("0081 classifies chunks exactly once and recovers failed imports set-wise",
     const mixedBatch=await processingBatch(client,fixture,mixed,"mixed.csv");
     const mixedResult=await ingest(ingester,fixture,mixedBatch.id,mixed,{ chunkSize: 4 });
     assert.deepEqual(mixedResult.stats,{
-      record_count: 4,included_count: 1,excluded_count: 1,duplicate_count: 2
+      record_count: 4,included_count: 2,excluded_count: 0,duplicate_count: 2
     });
     assert.deepEqual(mixedResult.metrics.classification,{
       inserted_this_attempt: 2,resumed_before_attempt: 0,
@@ -84,7 +84,7 @@ test("0081 classifies chunks exactly once and recovers failed imports set-wise",
     const failed=await processingBatch(client,fixture,recoveryCsv,"recovery.csv");
     const partial=await ingest(ingester,fixture,failed.id,recoveryCsv,{ chunkSize: 2 });
     assert.deepEqual(partial.stats,{
-      record_count: 3,included_count: 1,excluded_count: 1,duplicate_count: 1
+      record_count: 3,included_count: 2,excluded_count: 0,duplicate_count: 1
     });
     await client.query(`SELECT fail_signal_workspace_import_v1(
       $1::uuid,$2,'fixture_abort','{"recoverable":true}'::jsonb,3,$3
