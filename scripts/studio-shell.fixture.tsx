@@ -277,7 +277,19 @@ window.fetch = async (url, opts) => {
   }
   if (entry === "monitoring" || entry === "mentions" || studies) {
     window.calls.push(url);
-    if (url.endsWith("/listening")) return Response.json({ configuration: { questions: [] } });
+    if (url.endsWith("/listening")) {
+      const options=["home_delivery","pickup","other"].map(key=>({key,definition:key}));
+      const questions=["Which delivery option would work best for your household?","What was the last option you used?"].map((text,i)=>({text,active:true,key:"delivery_"+i,options}));
+      return Response.json({configuration:{questions}});
+    }
+    if (url.includes("/listening/metrics?")) {
+      const question_key=new URL(url,location.origin).searchParams.get("question");
+      const counts=(ns:number[])=>ns.map((roots,i)=>({roots,option:["home_delivery","pickup","other"][i]}));
+      const distribution=counts(question_key==="delivery_0"?[145,50,5]:[45,140,15]);
+      return Response.json({question_key,distribution,
+        by_topic:["orders","tracking","payment"].flatMap((topic_key,i)=>counts([40+i*2,10+i*4,1]).map(row=>({...row,topic_key}))),
+        trend:Array.from({length:6},(_,i)=>counts([18+i*2,12-i,1]).map(row=>({...row,period:new Date(Date.UTC(2026,6+i,1)).toISOString().slice(0,10)}))).flat()});
+    }
     if (url.endsWith("/mentions/attributes"))
       return Response.json({
         options: {

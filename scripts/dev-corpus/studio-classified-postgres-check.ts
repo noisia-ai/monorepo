@@ -181,6 +181,27 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     assert.equal(opening.overview.filters.date_from,month.start);
     assert.equal(opening.overview.filters.date_to,month.end);
     assert.ok(!("kept_state" in opening.overview));
+    const {listeningCut}=await import("../../apps/studio/src/components/signal-v2/signal-mention-attribute-choice");
+    const {nativeTopicsQueryV1}=await import("../../apps/studio/src/lib/data-os/signal-workspace-topics-native");
+    const dashboard=await import("../../infrastructure/db/signal-topics-dashboard");
+    for (const country of ["", "US"]) {
+      const filters=new URLSearchParams(monthly);
+      if (country) filters.set("country",country);
+      const overview=country ? (await loadNativeSignalTopicsPageV1({...access,timezone},filters,{surface:"monitoring"}))!.overview : opening.overview;
+      const coverage=listeningCut(overview.denominator,month,overview.filters);
+      const lens=nativeTopicsQueryV1(new URLSearchParams(coverage.query),true);
+      const answers=await readSignalListeningQuestionMetricsV1({...access,question_key:"use",lens:{...lens,timezone}});
+      const visiblePage=await loadNativeSignalMentionsV1({...access,timezone,team:false},filters);
+      const topics=await dashboard.readTopicsDashboard({...access,timezone,range:{from:month.start,to:month.end},
+        countries:lens.countries,compare:null});
+      assert.equal(coverage.start,overview.filters.date_from);
+      assert.equal(coverage.end,overview.filters.date_to);
+      assert.ok(coverage.count>0);
+      assert.equal(answers.answered,coverage.count);
+      assert.equal(visiblePage?.total_count,coverage.count);
+      assert.equal(topics.current.mentions,coverage.count);
+      console.log("LISTENING_PARITY",country||"all",coverage.count,answers.answered,visiblePage?.total_count,topics.current.mentions);
+    }
     async function snapshot(){
       const params=new URLSearchParams("date_from=2026-10-01&date_to=2026-10-31&conversation_segment=conversation");
       return JSON.parse(JSON.stringify({

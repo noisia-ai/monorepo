@@ -26,7 +26,7 @@ test("Monitoring names a topic in the page's language and never re-cases a name 
   const shell = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
   assert.match(shell, /localizedSignalTopic\(term, locale\)\.label/);
   assert.match(shell, /names\?\.\[topic\.key\] \?\? prettify\(topic\.label\)/);
-  assert.match(shell, /<SignalListeningMetrics workspaceId=\{data\.workspace\.id\} topicNames=\{nativeTopicNames\} \/>/);
+  assert.match(shell, /<SignalListeningMetrics workspaceId=\{data\.workspace\.id\} topicNames=\{nativeTopicNames\} query=\{cut\.query\}/);
   assert.match(shell, /<p>\{signalDisplayTextV1\(item\.text\)\}<\/p>/);
   const metrics = await readFile(new URL("../../components/signal-v2/SignalListeningMetrics.tsx", import.meta.url), "utf8");
   // No option and no topic reaches the table as a bare key.

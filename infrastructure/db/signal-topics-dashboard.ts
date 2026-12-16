@@ -7,6 +7,7 @@ import { signalListeningEditsInternalsV1 as edits } from "./signal-listening-edi
 import { SIGNAL_LISTENING_VALID_JOIN_SETTING_V1 } from "./signal-listening-cycle";
 import { SIGNAL_LISTENING_RIGHTS_SQL_V1 } from "./signal-workspace-topics-serving";
 import {
+  listeningSegmentJoin,
   signalMentionKeptConditionSqlV1,
   signalMentionNamesCategoryJoinSqlV1,
   SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1,
@@ -188,7 +189,7 @@ function safeLink(url: string | null) {
 // One row per canonical root before summing. Identical membership sets, day and network can
 // share a bucket. No texts cross the SQL boundary except the requested page with evidence rights.
 function statement(q: DashboardQuery, cached: boolean) {
-  const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "member.root_id" });
+  const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "item.root_id" });
   const condition = signalMentionKeptConditionSqlV1(
     {
       country: "kept.country",
@@ -204,27 +205,31 @@ function statement(q: DashboardQuery, cached: boolean) {
   const visible = cached
     ? `input_types AS (SELECT $3::uuid,$4::real,$5::text[],$6::text[],$7::text[]),
    visible AS NOT MATERIALIZED (
-     SELECT root_id,topic_keys AS keys,evidence,published_at,(published_at AT TIME ZONE $8)::date AS day,
+     SELECT kept.root_id,topic_keys AS keys,evidence,published_at,(published_at AT TIME ZONE $8)::date AS day,
        platform,country,lang,author,amount
      FROM signal_topic_facts kept
-     WHERE workspace_id=$1 AND map_id=$2 AND metrics AND published_at IS NOT NULL
-       AND cardinality(topic_keys)>0 AND ${condition}
+     ${listeningSegmentJoin("kept.root_id")}
+     WHERE kept.workspace_id=$1 AND kept.map_id=$2 AND metrics AND published_at IS NOT NULL
+       AND ${condition}
    )`
     : `${edits.EFFECTIVE}, ${SIGNAL_LISTENING_RIGHTS_SQL_V1},
  member AS MATERIALIZED (
    SELECT root_id,array_agg(DISTINCT topic_key ORDER BY topic_key) keys
    FROM effective WHERE topic_key=ANY($7::text[]) GROUP BY root_id
  ), visible AS MATERIALIZED (
-   SELECT member.root_id,member.keys,rights.evidence,m.published_at,
+   SELECT item.root_id,coalesce(member.keys,ARRAY[]::text[]) AS keys,rights.evidence,m.published_at,
      (m.published_at AT TIME ZONE $8)::date AS day,
      COALESCE(NULLIF(btrim(m.resolved_platform),''),NULLIF(btrim(m.platform),''),'Web') platform,
      kept.country,trim(m.language::text) lang,CASE WHEN rights.evidence THEN m.source_author_label END AS author,
      ${amount} amount
-   FROM member JOIN root_rights rights ON rights.root_id=member.root_id AND rights.metrics
-   JOIN mentions m ON m.workspace_id=$1 AND m.id=member.root_id AND m.canonical_mention_id=m.id AND m.inclusion_status='included'
-   LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=member.root_id
+   FROM signal_mass_labeling_items item
+   ${listeningSegmentJoin("item.root_id")}
+   LEFT JOIN member ON member.root_id=item.root_id
+   JOIN root_rights rights ON rights.root_id=item.root_id AND rights.metrics
+   JOIN mentions m ON m.workspace_id=$1 AND m.id=item.root_id AND m.canonical_mention_id=m.id AND m.inclusion_status='included'
+   LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=item.root_id
    ${named.join}
-   WHERE ${condition} AND m.published_at IS NOT NULL
+   WHERE item.workspace_id=$1 AND item.map_id=$2 AND ${condition} AND m.published_at IS NOT NULL
  )`;
   // A join to the aggregate can rescan the map per root before the first ANALYZE.
   // Use an uncorrelated scalar from a single materialized result for all four bounds.

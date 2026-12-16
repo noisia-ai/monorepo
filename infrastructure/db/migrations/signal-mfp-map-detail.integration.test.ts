@@ -95,6 +95,14 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal((await page()).mentions.length, 1);
     const request = {database, workspace_id:first.workspace_id,actor_user_id:actors.firstAdmin,timezone:"UTC",
       range:{from:"2026-12-02",to:"2026-12-03"},compare:{from:"2026-12-02",to:"2026-12-02"},passing:true};
+    assert.equal((await readTopicsDashboard(request)).current.mentions,500,"exclude advertising");
+    await raw.query("UPDATE pg_temp.signal_mass_labeling_root_segments SET conversation_segment='conversation'");
+    await raw.query("SAVEPOINT unassigned");
+    await raw.query("DELETE FROM pg_temp.signal_listening_human_edits WHERE root_id=(SELECT id FROM pg_temp.mentions WHERE n=4001)");
+    const partial=await readTopicsDashboard(request);
+    assert.equal(partial.current.mentions,4001);
+    assert.equal(partial.groups[0]!.current.mentions,4000);
+    await raw.query("ROLLBACK TO SAVEPOINT unassigned");
     const dashboard=await readTopicsDashboard(request);
     assert.equal(dashboard.current.mentions,4001);
     assert.equal(dashboard.groups[0]!.current.mentions,4001);
@@ -201,6 +209,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
       INSERT INTO pg_temp.signal_mass_labeling_items SELECT workspace_id,m,id,'sha256:aa','Synthetic' FROM pg_temp.mentions,fixture WHERE n>4001;
       INSERT INTO pg_temp.signal_listening_answers SELECT workspace_id,q,id,decode('aa','hex'),0.9 FROM pg_temp.mentions,fixture WHERE n>4001;
       INSERT INTO pg_temp.signal_mass_labeling_root_attributes SELECT m,id,'MX','about' FROM pg_temp.mentions,fixture WHERE n>4001;
+      INSERT INTO pg_temp.signal_mass_labeling_root_segments SELECT workspace_id,m,id,'conversation' FROM pg_temp.mentions,fixture WHERE n>4001;
       INSERT INTO pg_temp.signal_mention_import_memberships SELECT w,b,q,id FROM pg_temp.mentions,fixture WHERE n>4001;
       ANALYZE pg_temp.mentions;
       ANALYZE pg_temp.signal_listening_answers;
@@ -238,6 +247,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
         FROM fixture,generate_series(30001,90000) n;
       INSERT INTO pg_temp.signal_mass_labeling_items SELECT workspace_id,m,id,'sha256:aa','Synthetic' FROM pg_temp.mentions,fixture WHERE n>30000;
       INSERT INTO pg_temp.signal_mass_labeling_root_attributes SELECT m,id,'MX','about' FROM pg_temp.mentions,fixture WHERE n>30000;
+      INSERT INTO pg_temp.signal_mass_labeling_root_segments SELECT workspace_id,m,id,'conversation' FROM pg_temp.mentions,fixture WHERE n>30000;
       INSERT INTO pg_temp.signal_mention_import_memberships SELECT w,b,q,id FROM pg_temp.mentions,fixture WHERE n>30000;
       CREATE UNIQUE INDEX ON pg_temp.mentions(workspace_id,id);
       CREATE UNIQUE INDEX ON pg_temp.signal_mass_labeling_items(map_id,root_id);

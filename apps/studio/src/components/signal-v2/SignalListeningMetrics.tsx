@@ -13,7 +13,7 @@ type Metrics = (SignalListeningQuestionMetricsV1 | ClientQuestionTables) & { con
 const share = (part: number, total: number) => total ? `${Math.round(part / total * 1000) / 10}%` : "—";
 
 /** Signal: a generic view of any question with options. Distribution, cross with topics and monthly trend. */
-export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { workspaceId: string; topicNames?: Record<string, string> }) {
+export function SignalListeningMetrics({ workspaceId, query = "", topicNames = {} }: { workspaceId: string; query?: string; topicNames?: Record<string, string> }) {
   const t = useTranslations("Listening.metrics"), locale = useLocale();
   const base = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/listening`;
   const [questions, setQuestions] = useState<SignalListeningStateV1["configuration"]["questions"]>([]);
@@ -41,7 +41,7 @@ export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { works
     setFailed(false); if(kept)setMetrics(kept);
     if (kept) return;
     const controller = new AbortController();
-    void fetch(`${base}/metrics?question=${encodeURIComponent(selected)}`, { cache: "no-store", signal: controller.signal }).then(async response => {
+    void fetch(`${base}/metrics?question=${encodeURIComponent(selected)}${query ? "&" + query : ""}`, { cache: "no-store", signal: controller.signal }).then(async response => {
       if (controller.signal.aborted) return;
       if (!response.ok) { setMetrics(null); setFailed(true); return; }
       const body = await response.json() as Metrics;
@@ -49,7 +49,7 @@ export function SignalListeningMetrics({ workspaceId, topicNames = {} }: { works
       read.set(selected, body); setMetrics(body);
     }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [base, selected]);
+  }, [base, selected, query]);
 
   const question = questions.find(item => item.key === (metrics?.question_key ?? selected));
   const options = useMemo(() => question?.options.map(option => option.key) ?? [], [question]);

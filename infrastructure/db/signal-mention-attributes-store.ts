@@ -240,3 +240,17 @@ export function signalMentionKeptFilterJoinSqlV1(p: { map: string; root: string 
   return `JOIN LATERAL (SELECT 1 FROM (SELECT 1) one LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=${p.map} AND kept.root_id=${p.root}
     WHERE ${condition}) kept_filter ON true`;
 }
+
+/** Both dashboard sources and the answer ledger use the same map cut. */
+export function listeningSegmentJoin(root: string, segment = "conversation") {
+  if (!["all", "conversation", "advertising", "hashtags"].includes(segment)) throw new Error("invalid_segment");
+  return `JOIN signal_mass_labeling_root_segments lens ON lens.workspace_id=$1 AND lens.map_id=$2
+    AND lens.root_id=${root}${segment === "all" ? "" : ` AND lens.conversation_segment='${segment}'`}`;
+}
+
+export function listeningAudienceSql(first: number, evidence: string) {
+  const networks = `$${first}`, language = `$${first+1}`, author = `$${first+2}`;
+  return `(cardinality(${networks}::text[])=0 OR lower(coalesce(nullif(trim(a.resolved_platform),''),nullif(trim(a.platform),''),'Web'))=ANY(${networks}))
+    AND (${language}::text IS NULL OR trim(a.language::text)=${language})
+    AND (${author}::text IS NULL OR (${evidence} AND strpos(lower(a.source_author_label),lower(${author}))>0))`;
+}
