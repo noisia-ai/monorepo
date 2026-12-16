@@ -4,7 +4,7 @@ import { BrandQuestions, type AskBrand } from "./BrandQuestions";
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
 import { signalDisplayTextV1 } from "./signal-display-text";
 import { formatSignalEvidenceDateV1 } from "./signal-evidence-date";
-import { SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
+import { ListeningFilters,SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
 import { listeningCut, setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1 } from "./signal-mention-attribute-choice";
 import { localizedSignalTopic } from "./signal-topic-localization";
 import type { SignalWorkspaceTopicReadBundleV1 } from "@noisia/db";
@@ -152,6 +152,13 @@ const SignalV2TriggersBarriers = dynamic(
   }
 );
 
+type Audience={networks:string[];language:string;author:string};
+function audienceParams(params:URLSearchParams,value:Audience) {
+  value.networks.forEach(n=>params.append("network",n));
+  if(value.author)params.set("author",value.author);
+  if(value.language)params.set("language",value.language);
+}
+
 export function nativeWorkspaceNavigationQueryV1(filters: {
   date_from?: string | null;
   date_to?: string | null;
@@ -266,6 +273,15 @@ export function SignalV2BrandMonitoring({
   );
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
+  const [phone,setPhone]=useState(false);
+  useEffect(()=>{
+    const media=window.matchMedia?.("(max-width: 767px)");
+    if (!media) return;
+    const sync=()=>setPhone(media.matches);
+    sync();media.addEventListener?.("change",sync);
+    return ()=>media.removeEventListener?.("change",sync);
+  },[]);
+  const audience=topicsNarrativesData?.contract_version==="signal-workspace-topics-serving-v1" ? (topicsNarrativesData.filters as {audience?:Audience}).audience : undefined;
   const [controlsOpen, setControlsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -448,7 +464,7 @@ export function SignalV2BrandMonitoring({
   }, [viewKey, hasNativeMentions, invalidateNativeTopicEvidence]);
 
   const readNativeTopics = useCallback(async (selection?: SignalAnalyticsFilterSelection, segment?: "all" | "conversation" | "advertising" | "hashtags",
-    attributeChoice?: { country?: string; focus?: string }) => {
+    attributeChoice?: { country?: string; focus?: string; audience?: Audience }) => {
     if (topicsNarrativesData?.contract_version !== "signal-workspace-topics-serving-v1"
       || !["monitoring", "topics", "study"].includes(currentModule) || pendingModule) return false;
     if (routes.kind === "app" && window.location.pathname !== routes[currentModule]) return false;
@@ -458,6 +474,8 @@ export function SignalV2BrandMonitoring({
     const conversationSegment = segment ?? topicsNarrativesData.filters.conversation_segment;
     if (conversationSegment) params.set("conversation_segment", conversationSegment);
     setSignalMentionAttributeParamsV1(params, topicsNarrativesData.filters, attributeChoice);
+    const audience=attributeChoice?.audience??(topicsNarrativesData.filters as {audience?:Audience}).audience;
+    if(currentModule==="monitoring"&&audience) audienceParams(params,audience);
     const from = selection?.start ?? topicsNarrativesData.filters.date_from;
     const to = selection?.end ?? topicsNarrativesData.filters.date_to;
     if (from) params.set("date_from", from); if (to) params.set("date_to", to);
@@ -1524,7 +1542,7 @@ export function SignalV2BrandMonitoring({
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
         {currentModule === "study" && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
-          <TopicDashboardPage calendar={calendar} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
+          <TopicDashboardPage brandName={brandName} calendar={calendar} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
           <UiPage title={t(currentModule === "mentions" ? "mentions.title" : currentModule === "topics"
             ? "topicsNarratives.title" : currentModule === "study" ? "nav.tb" : "title")}>
@@ -1637,7 +1655,19 @@ export function SignalV2BrandMonitoring({
             (topicsNarrativesData.source === "workspace_imported" || topicsNarrativesData.source === "workspace_defined_interest")
             ? <span className="ui-secondary">{t(topicsNarrativesData.source === "workspace_imported"
               ? "imported.status" : "definedInterest.status")}</span> : null}
-          filters={<UiFilterBar compact>
+          filters={nativePopulation && topicsNarrativesData?.contract_version==="signal-workspace-topics-serving-v1"
+            ? <ListeningFilters attributes={!!topicsNarrativesData.population_segments} phone={phone} segment={topicsNarrativesData.filters.conversation_segment} networks={data.platforms.buckets.map(row=>row.key)} languages={["es","en","pt"]} last={data.coverage.date_through??undefined}
+              data={<SignalDataScopeFilter adaptive brandName={brandName} coverageFrom={data.filter.date_range.start} coverageThrough={data.filter.date_range.end} mentionCount={data.coverage.mentions} onOpenMentions={goToCorpus}/>}
+              workspaceId={data.workspace.id} scope="overview" disabled={loading}
+              today={data.coverage.date_through??data.filter.date_range.end}
+              earliest={data.coverage.date_from??data.filter.date_range.start} timezone={data.workspace.timezone}
+              value={{period:{from:data.filter.date_range.start,to:data.filter.date_range.end},comparison:"none",
+                custom:{from:data.filter.date_range.start,to:data.filter.date_range.end},
+                networks:audience?.networks??[],countries:[signalCountryChoiceV1(topicsNarrativesData.filters)].filter(Boolean),
+                language:audience?.language??"",author:audience?.author??"",focus:signalFocusChoiceV1(topicsNarrativesData.filters),passing:signalFocusChoiceV1(topicsNarrativesData.filters)==="all"}}
+              change={v=>void readNativeTopics({start:v.period.from,end:v.period.to,comparisonMode:"none"},undefined,
+                {country:v.countries[0]??"",audience:{networks:v.networks,language:v.language,author:v.author.trim()},focus:phone?(v.passing?"all":"default"):v.focus??"default"})}/>
+            : <UiFilterBar compact>
           {nativePopulation?<AdaptiveFilter wide label={periodLabel} value={listeningLabel({from:data.filter.date_range.start,to:data.filter.date_range.end},locale,controls("monthShort"))}>
             {(close,phone)=><UiPeriodEditor phone={phone} value={{from:data.filter.date_range.start,to:data.filter.date_range.end}} earliest={data.coverage.date_from??data.filter.date_range.start} today={data.coverage.date_through??data.filter.date_range.end} timezone={data.workspace.timezone}
              onCancel={close} onApply={range=>{close();void loadFilter({start:range.from,end:range.to,comparisonMode:"none"})}}/>}

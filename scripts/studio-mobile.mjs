@@ -271,14 +271,85 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       if(path==="studies" && audience==="team") await main.locator("tbody tr").first().waitFor();
       if(path.startsWith("listening")){
         // Require the real system bar on every Listening screen, including the phone sheet trigger.
-        // Chart menus on Panorama also use UiFilterBar. Only its compact grid is the page filter.
-        const controls=main.locator(path==="listening"?"[data-ui-filter-bar].ui-filter-grid:visible":"[data-ui-filter-bar]:visible");
+        // Chart menus use UiFilterBar too. Count only the page audience bar on Panorama.
+        const controls=main.locator(path==="listening"?'[data-ui-filter-bar="audience"]:visible, [data-ui-filter-bar].ui-filter-grid:visible' :"[data-ui-filter-bar]:visible");
         assert.equal(await controls.count(),1);
         await controls.getByRole("button").first().waitFor();
         assert.equal(await main.locator(".signal-v2-filter:visible, .signal-v2-attribute-filters:visible").count(),0);
         assert.equal(await controls.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
       }
-      if(path.endsWith("/mentions")){
+      if(width<768 && path.startsWith("listening")){
+        assert.equal(await bar.locator(".workspace-shell__account:visible").count(),0);
+        for(const button of [search,bar.getByRole("button",{name:/^Filtros/})]){
+          const box=await button.boundingBox();
+          assert.ok(box && box.width>=44 && box.height>=44);
+        }
+        const open=bar.getByRole("button",{name:/^Filtros/});
+        const dialog=page.getByRole("dialog").last();
+        const press=async locator=>{await locator.tap();};
+        const field=async label=>{await press(dialog.getByRole("button",{name:new RegExp("^"+label)}).first());};
+        const apply=()=>press(dialog.getByRole("button",{name:"Aplicar",exact:true}));
+        await press(open);
+        await dialog.waitFor();
+        await page.waitForTimeout(380);
+        await page.screenshot({path:join(output,name+"-filters.png")});
+        await field("Periodo");
+        await press(dialog.getByRole("button",{name:"Filtros",exact:true}));
+        if(!path.endsWith("/mentions")){
+          await field("Relevancia");
+          await press(dialog.getByRole("button",{name:"Filtros",exact:true}));
+          await page.keyboard.press("Escape");
+          await dialog.waitFor({state:"hidden"});
+        }else{
+          assert.equal(await main.locator("table:visible").count(),0);
+          assert.doesNotMatch(await main.innerText(),/Evidencia viva|Live evidence/);
+          await field("Periodo");
+          await field("Últimos 7 días");
+          await apply();
+          await field("Comparar con");
+          await field("Periodo anterior");
+          await field("Red");
+          await press(dialog.getByRole("checkbox",{name:/Instagram/i}));
+          await apply();
+          await field("País");
+          await press(dialog.getByRole("checkbox",{name:"Colombia"}));
+          await apply();
+          await field("Relevancia");
+          await field("Todo, también");
+          await field("Idioma");
+          await field("ES$");
+          await field("Autor");
+          await dialog.getByRole("textbox",{name:"Autor"}).fill("ejemplo");
+          await apply();
+          await field("Buscar menciones");
+          await dialog.getByRole("textbox",{name:"Buscar menciones"}).fill("entrega");
+          await apply();
+          await field("Sentimiento");
+          await field("Positivo");
+          await field("Tópico");
+          await field("Entregas");
+          await field("Ordenar menciones");
+          await field("Más antiguas primero");
+          await apply();
+          await dialog.waitFor({state:"hidden"});
+          await page.waitForURL(u=>u.searchParams.get("q")==="entrega");
+          await page.waitForFunction(()=>window.calls.some(url=>url.includes("limit=1")));
+          const params=new URL(page.url()).searchParams;
+          for(const [k,v] of Object.entries({direction:"asc",platform:"instagram",author:"ejemplo",
+              language:"es",sentiment:"positive",topic:"t"+"1".repeat(32),country:"CO",focus:"all",
+              start:"2026-12-03",end:"2026-12-09"}))assert.equal(params.get(k),v,k);
+          await main.getByRole("button",{name:/Limpiar Colombia/}).waitFor();
+          await page.screenshot({path:join(output,name+"-applied.png")});
+          await press(open);
+          await field("Limpiar");
+          await apply();
+          await dialog.waitFor({state:"hidden"});
+          await page.waitForURL(u=>!u.searchParams.has("q"));
+          for(const key of ["platform","language","author","sentiment","topic","country","focus"])
+            assert.ok(!new URL(page.url()).searchParams.has(key),key);
+        }
+      }
+      if(width>=768 && path.endsWith("/mentions")){
         if(width<768) assert.equal(await main.locator("table:visible").count(),0);
         const press=locator=>width<768?locator.tap():locator.click();
         const filters=main.locator("[data-ui-filter-bar]");
@@ -293,8 +364,10 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           await page.screenshot({path:join(output,`${name}-${shot}.png`)});
         };
         if(audience==="client"){
-          await openFilter(/^Datos:/,"scope");
-          await dialog.getByText(/Menciones que puedes abrir/).waitFor();
+          await press(more);
+          await dialog.getByRole("button",{name:/^Datos:/}).click();
+          await page.getByText(/Menciones que puedes abrir/).first().waitFor();
+          await page.keyboard.press("Escape");
           await page.keyboard.press("Escape");
           await dialog.waitFor({state:"hidden"});
           await openFilter(/^Periodo/,"period");
@@ -303,18 +376,20 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           await dialog.waitFor({state:"hidden"});
           await page.waitForURL(u=>u.searchParams.has("start"));
           await openFilter(/^País/,"country");
-          await press(dialog.getByRole("button",{name:"Colombia",exact:true}));
+          await press(dialog.getByRole("checkbox",{name:/Colombia/}));
+          await press(dialog.getByRole("button",{name:"Aplicar",exact:true}));
           await dialog.waitFor({state:"hidden"});
           await page.waitForURL(u=>u.searchParams.get("country")==="CO");
-          await openFilter(/^Relevancia/,"focus");
-          await press(dialog.getByRole("button",{name:"Sólo lo de paso",exact:true}));
-          await dialog.waitFor({state:"hidden"});
-          await page.waitForURL(u=>u.searchParams.get("focus")==="passing");
           await openFilter(/^Comparar con/,"comparison");
           await press(dialog.getByRole("button",{name:"Periodo anterior",exact:true}));
           await dialog.waitFor({state:"hidden"});
           await page.waitForFunction(()=>window.calls.some(url=>url.includes("&limit=1")));
         }
+        await openFilter(/^Red/,"network");
+        await press(dialog.getByRole("checkbox",{name:/Instagram/i}));
+        await press(dialog.getByRole("button",{name:"Aplicar",exact:true}));
+        await dialog.waitFor({state:"hidden"});
+        await page.waitForURL(u=>u.searchParams.get("platform")==="instagram");
         await press(more);
         await dialog.waitFor();
         await page.waitForTimeout(420);
@@ -326,7 +401,10 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         const topic=dialog.getByRole("combobox",{name:"Tópico"});
         await topic.fill("Entrega");
         await press(page.getByRole("option",{name:/Entregas/}));
-        await press(dialog.getByRole("checkbox",{name:/Instagram/i}));
+        if(audience==="client"){
+          await press(dialog.getByRole("combobox",{name:"Relevancia"}));
+          await press(page.getByRole("option",{name:"Sólo lo de paso"}));
+        }
         await press(dialog.getByRole("combobox",{name:"Idioma"}));
         await press(page.getByRole("option",{name:"ES",exact:true}));
         await dialog.getByRole("textbox",{name:"Autor"}).fill("ejemplo");
@@ -352,8 +430,9 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         const cleared=new URL(page.url()).searchParams;
         assert.equal(cleared.get("direction"),"desc");
         if(audience==="client"){
-          assert.equal(cleared.get("country"),"CO");
-          assert.equal(cleared.get("focus"),"passing");
+          assert.equal(params.get("focus"),"passing");
+          assert.equal(cleared.get("country"),null);
+          assert.equal(cleared.get("focus"),null);
           assert.equal(cleared.get("start"),"2026-12-03");
           assert.equal(cleared.get("end"),"2026-12-09");
         }
@@ -397,6 +476,14 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       }
       assert.ok(await main.evaluate(e=>e.scrollTop+e.clientHeight>=e.scrollHeight-1),"reached end of main");
       if (audience === "client" && path === "listening") {
+        if (width >= 768) {
+          await page.goto(origin+entry+"?client&nomap");
+          const bar = main.locator("[data-ui-filter-bar]:visible").first();
+          await bar.getByRole("button",{name:/^Periodo/}).waitFor();
+          assert.equal(await bar.getByRole("button",{name:/^(Red|Más filtros|Idioma|Autor|País)/}).count(),0);
+          await bar.locator(".ui-tag").first().waitFor();
+          await page.screenshot({path:join(output,name+"-nomap.png")});
+        }
         await page.goto(origin+entry+"?client&english");
         await main.getByText(/My parcel arrived/).first().waitFor();
         await main.getByText("@sample",{exact:true}).first().waitFor();

@@ -130,7 +130,7 @@ export function UiPeriodEditor({
               }
             }}
           >
-            {t(key)}
+            {t(key==="all"?"allPeriod":key)}
             {choice === key && <Check size={14} />}
           </button>
         ))}
@@ -222,7 +222,7 @@ export function UiPeriod(props: Omit<Editor, "onCancel">) {
       icon={props.compare ? <ClockCounterClockwise size={16} /> : <CalendarBlank size={16} />}
       label={title}
       value={
-        props.compare && props.compare !== "custom" ? t(props.compare) : props.compare ? formatPeriod(props.value,locale) : listeningLabel(props.value,locale,t("monthShort"))
+        props.compare === "none" ? title : props.compare && props.compare !== "custom" ? t(props.compare) : props.compare ? formatPeriod(props.value,locale) : differenceInCalendarDays(parseISO(props.value.to),parseISO(props.value.from))===29 ? t("month") : formatPeriod(props.value,locale)
       }
       open={open}
       onOpenChange={setOpen}

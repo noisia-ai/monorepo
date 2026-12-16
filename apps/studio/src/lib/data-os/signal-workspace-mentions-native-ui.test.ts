@@ -37,10 +37,8 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(locale === "es-MX" ? "10 menciones recolectadas" : "10 mentions collected"));
     assert.ok(!html.includes(locale === "es-MX" ? "con texto disponible" : "with text available"));
     assert.ok(html.includes(locale === "es-MX" ? "resultados parciales" : "partial results"));
-    assert.ok(html.includes(locale === "es-MX" ? "Todas las fechas" : "All dates"));
-    assert.ok(html.includes(locale === "es-MX"
-      ? "Zona horaria de la marca: America/Mexico_City"
-      : "Brand time zone: America/Mexico_City"));
+    assert.doesNotMatch(html, /Todas las fechas|All dates|Zona horaria de la marca|Brand time zone/);
+    assert.match(html, locale==="es-MX"?/Periodo/ : /Date range/);
     assert.doesNotMatch(html, /Fechas en UTC|Dates in UTC|Live evidence|Evidencia viva/);
     assert.match(html, /data-ui-filter-bar/);
     assert.match(html, /Evidence outside selected Topics\./);
