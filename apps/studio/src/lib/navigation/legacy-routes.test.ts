@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
+import {spawnSync} from "node:child_process";
 import { pathToFileURL } from "node:url";
 
 import { APP_BRAND_SECTIONS } from "./app-navigation";
@@ -70,7 +71,7 @@ test("old Studio pages are gone and every destination still exists", () => {
 test("the config forwards exactly the old Studio screens that have a home in the app", async () => {
   const configFile = pathToFileURL(path.resolve(import.meta.dirname, "../../../next.config.mjs")).href;
   const { default: nextConfig, LEGACY_STUDIO_BRAND_SCREENS } = await import(configFile) as {
-    default: { redirects?: () => Promise<Array<{ destination: string; permanent: boolean; source: string }>> };
+    default: (phase:string)=>{ redirects?: () => Promise<Array<{ destination: string; permanent: boolean; source: string }>> };
     LEGACY_STUDIO_BRAND_SCREENS: string[];
   };
   for (const rest of LEGACY_STUDIO_BRAND_SCREENS) {
@@ -79,7 +80,7 @@ test("the config forwards exactly the old Studio screens that have a home in the
   for (const rest of ["/edit", "/data/review", "/data/discovery-review"]) {
     assert.equal(LEGACY_STUDIO_BRAND_SCREENS.includes(rest), false, rest);
   }
-  const rules = await nextConfig.redirects?.();
+  const rules = await nextConfig("phase-production-build").redirects?.();
   const redirects = rules?.filter(rule => !rule.permanent);
   const aliases = rules?.filter(rule => rule.permanent && rule.source.startsWith("/brands/"));
   assert.equal(aliases?.length, 11);
@@ -118,4 +119,19 @@ test("Studio has no outgoing links to the retired admin",()=>{
     if (/\/studio\//u.test(readFileSync(path.join(root,file),"utf8")))broken.push(file);
   }
   assert.deepEqual(broken,[]);
+});
+
+test("Studio requires runtime configuration at production start only",()=>{
+  const config=pathToFileURL(path.resolve(import.meta.dirname,"../../../next.config.mjs")).href;
+  const child=spawnSync(process.execPath,["--input-type=module","-e",`
+    import getConfig from ${JSON.stringify(config)};
+    getConfig("phase-production-build");
+    getConfig("phase-development-server");
+    console.log("built");
+    getConfig("phase-production-server");
+  `],{encoding:"utf8",env:{NODE_ENV:"production",KINDE_CLIENT_SECRET:"synthetic-private"}});
+  assert.match(child.stdout,/built/);
+  assert.notEqual(child.status,0);
+  assert.match(child.stderr,/DATABASE_URL.*REDIS_URL.*KINDE_CLIENT_ID.*RESEND_API_KEY/);
+  assert.doesNotMatch(child.stderr,/synthetic-private/);
 });

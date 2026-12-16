@@ -1,5 +1,67 @@
 # Producción de Studio · 12 de diciembre de 2026
 
+## Arranque y comparación del corte · 16 de diciembre
+
+En Studio, `next start` comprueba los requisitos en la fase de servidor de producción. Compilar, ejecutar pruebas y usar el servidor de desarrollo no exigen credenciales. En workers se comprueban después de cargar el entorno y antes de crear clientes y colas. Ambos usan `infrastructure/db/runtime-environment.mjs`. Al arrancar se listan las funciones activas y nombres de variables. Si falta alguna, el proceso termina y enumera los nombres por función sin mostrar valores. Corregir en el gestor del servicio y repetir el arranque. Conservar las comprobaciones adicionales del perfil UAT mientras corresponda.
+
+### Cambios de configuración desde el 12 de diciembre
+
+La columna de ausencia describe el arranque con la función indicada activa. Las banderas sólo habilitan funciones cuando se activan explícitamente. Las opciones de organización no reemplazan el interruptor del servicio ni los controles de acceso. La búsqueda híbrida y las preguntas se preparan para #603 y #568, respectivamente. Comprobar el commit elegido antes de habilitarlas.
+
+| Servicio | Variable | Cuándo se exige | Si falta |
+|---|---|---|---|
+| Ambos | `DATABASE_URL` | Siempre | No arranca la conexión a datos |
+| Ambos | `REDIS_URL` | Siempre | No arrancan colas ni coordinación |
+| Ambos | `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` | En pareja al configurar almacenamiento | Una pareja parcial impide arrancar. Sin ambas no hay archivos |
+| Studio | `KINDE_POST_LOGIN_ALLOWED_URL_REGEX` | Siempre, patrón válido | Se detiene el arranque. Comprobar origen y ruta de continuación en el paso 2 |
+| Studio | `RESEND_API_KEY` | Invitaciones, parte del servicio de producción | Se detiene el arranque. La creación de acceso por sí sola no acredita entrega |
+| Studio | `RESEND_FROM_EMAIL` | Invitaciones, dominio verificado | Se detiene el arranque para evitar el remitente de respaldo |
+| Studio | `NOISIA_CONVERSATIONAL_ONBOARDING` | Opcional | Se ocultan las entradas de alta |
+| Studio | `NOISIA_AGENT_TOOLS_ENABLED` | Interruptor general | Sin herramientas, brief asistido ni preguntas |
+| Studio | `NOISIA_AGENT_ENABLED` | Opcional con herramientas | No inicia sesiones administradas |
+| Studio | `ANTHROPIC_API_KEY` | Herramientas con agente administrado o preguntas activas | No arranca esa configuración |
+| Studio | `NOISIA_AGENT_ID` | Agente administrado | No arranca sin identidad |
+| Studio | `NOISIA_AGENT_ENVIRONMENT_ID` | Agente administrado | No arranca sin entorno |
+| Studio | `NOISIA_AGENT_VERSION` | Agente administrado, entero positivo | No arranca sin versión válida |
+| Studio | `NOISIA_AGENT_BUDGET_CENTS` | Agente administrado, entero de 1 a 10000 | No arranca sin tope válido |
+| Studio | `NOISIA_AGENT_MODEL` | Opcional | Usa la versión de Sonnet fijada en managed-transport. Un modelo incompatible bloquea el arranque con el agente activo |
+| Studio | `NOISIA_AGENT_BRIEF_ENABLED` | Opcional con el agente administrado | No hay sesión de brief compartido |
+| Studio | `NOISIA_AGENT_SOURCES_ENABLED` | Opcional con brief y conectores | Sin planificación asistida de fuentes |
+| Studio | `NOISIA_AGENT_INSIGHTS_ENABLED` | Opcional con herramientas | Preguntas desactivadas |
+| Studio | `NOISIA_AGENT_POSITION_TOPICS` | Opcional para preguntas | Sin correspondencias de postura específicas del espacio |
+| Ambos | `NOISIA_CONNECTORS_ENABLED` | Opcional | Sin conectores ni tráfico |
+| Ambos | `NOISIA_CONNECTOR_TRAFFIC_ENABLED` | Opcional con conectores | Se conserva la configuración sin capturar |
+| Workers | `NOISIA_CONNECTOR_QUEUE_NAMESPACE` | Tráfico activo, exclusivo del ambiente | No arranca la captura |
+| Workers | `SENTIONE_FREE_API_KEY` | Tráfico activo | Se detiene el arranque. No se sustituye por la credencial de pago |
+| Workers | `CONNECTOR_TEST_MAX_MENTIONS_PER_SLOT` | Excluir de producción | Sin reducción propia del ensayo |
+| Ambos | `NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK` | Opcional, positiva | Tarifa de entrada predeterminada de la sección siguiente |
+| Ambos | `NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK` | Opcional, positiva | Tarifa de salida predeterminada de la sección siguiente |
+| Ambos | `NOISIA_WORKSPACE_EMBEDDINGS_PROVIDER_ENABLED` | Opcional | Búsqueda sólo por texto y sin generación de vectores |
+| Ambos | `VOYAGE_API_KEY` | Proveedor de vectores habilitado | Configuración incompleta impide arrancar. Un fallo de transporte durante una búsqueda conserva el texto |
+| Workers | `TYPESAFE_API_KEY` | Proveedor JEV habilitado | Se detiene el arranque |
+| Workers | `NOISIA_MONITORING_INSIGHTS_ANTHROPIC_API_KEY` | Interpretaciones de Monitoreo habilitadas | Se detiene el arranque |
+| Workers | `ANTHROPIC_API_KEY` | Motor y juicio habilitados o interpretación sin credencial dedicada | Se detiene el arranque |
+| Workers | `NOISIA_MASS_LABELING_ANTHROPIC_API_KEY` | Alternativa para la interpretación masiva | Sin ella el perfil masivo usa la general. Si sólo existe la dedicada, no habilitar trabajos de otros perfiles que requieren la general |
+
+### Orden y paridad de esquema
+
+El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 303 archivos de `41032d99b` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0324. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
+
+```sh
+git ls-tree -r --name-only "$COMMIT" infrastructure/db/migrations/ | LC_ALL=C sed -nE 's|^infrastructure/db/migrations/([0-9]{4}_[^/]+\.sql)$|\1|p' | LC_ALL=C sort
+```
+
+El auditor guarda una referencia de UAT tras la última migración prevista y antes de mover los dominios. Repite la misma [consulta de huellas](../../scripts/release/schema-fingerprints.sql) después de promover, con el mismo propietario, versión mayor y ruta de esquemas. En psql, desde la raíz, sobre la conexión correspondiente:
+
+```sql
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path=pg_catalog, public, agent_read, extensions;
+\i scripts/release/schema-fingerprints.sql
+ROLLBACK;
+```
+
+Comparar todas las filas por sección, cantidad y SHA-256. Una diferencia exige localizar el objeto antes de avanzar. La consulta cubre relaciones, columnas, índices y su validez, restricciones, vistas, secuencias, tipos, políticas, RLS, funciones, disparadores, permisos de tabla y columna y extensiones de los esquemas de aplicación. No acredita contenidos, la posición de las secuencias, servicios externos ni el historial de ejecución. Completar con `verify-public-schema.sql` y la inspección de rutinas del paso 1. No usar el esquema de la producción antigua como referencia de UAT.
+
 ## Tarifas del autor de estudios
 
 Studio y worker comparten `NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK` y `NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK`. Para Sonnet 5.5, si se omiten, usan 2 y 10 USD por millón de tokens, respectivamente. Ambas son configuración de precio, sin secretos. Si cambia la tarifa, actualizar los dos servicios juntos. Un valor vacío, negativo o inválido impide la escritura guiada. La estimación cubre cuatro lecturas y una consolidación con la salida presupuestada de la receta, 4.096 tokens de contexto por llamada y aproximadamente 3,2 caracteres por token. Se estima también una relectura por paso con la salida completa permitida, hasta 12.000 caracteres de la respuesta previa y 64 tokens para el diagnóstico. El total contempla diez despachos posibles. Cada despacho sigue sujeto al tope y al recibo de consumo. El equipo ve la estimación antes de crear el estudio.

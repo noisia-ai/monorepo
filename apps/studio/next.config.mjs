@@ -1,3 +1,4 @@
+import {checkStartup} from "../../infrastructure/db/runtime-environment.mjs";
 import {readFileSync} from "node:fs";
 import createNextIntlPlugin from "next-intl/plugin";
 
@@ -82,4 +83,8 @@ const nextConfig = {
 
 const withNextIntl = createNextIntlPlugin("./src/i18n/request.ts");
 
-export default withNextIntl(nextConfig);
+const configured = withNextIntl(nextConfig);
+export default function studioConfig(phase) {
+  if (phase === "phase-production-server") checkStartup("studio",process.env);
+  return configured;
+}
