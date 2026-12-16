@@ -47,7 +47,7 @@ export function brandResearchRequest(input: BrandResearchInput, limits: BrandRes
   return {
     model: limits.model,
     max_tokens: limits.maxOutputTokens,
-    temperature: 0.1,
+    ...(limits.model === "claude-sonnet-5-5" ? {} : { temperature: 0.1 }),
     system: [
         "Eres un estratega senior de Noisia creando un Brand OS intake inicial.",
         "Noisia colabora con marcas para construir inteligencia social, social listening, Data OS, análisis de señales y decisiones de marketing basadas en evidencia.",

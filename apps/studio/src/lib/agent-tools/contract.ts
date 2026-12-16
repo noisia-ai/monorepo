@@ -9,7 +9,7 @@ export type Grant = { review?: import("./reviews").ReviewGrant; actorId: string;
   epoch: number; directory: (SignalWorkspaceStoreRow & { name: string; countries: string[]; industry: string })[];
   survey?: import("./surveys").SurveyGrant;
   query?: import("./query").QueryGrant;
-  materials: { title: string; lines: string[]; version: number; mayQuote: boolean }[] };
+  materials: { title: string; lines: string[]; version: number; mayQuote: boolean; transcript?:boolean }[] };
 export type Draft = {
   reviews?: import("./reviews").ReviewState;
   thread: string; organizationId: string; revision: number; sheet: BrandOnboardingSheetV1;

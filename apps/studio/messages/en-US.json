@@ -5614,6 +5614,7 @@
       "open": "Open"
     }
   },
+  "BriefReview": {"add":"Add answer","title": "Review brief", "loading": "Loading brief…", "failure": "This revision is unavailable. Check your access.", "conflict": "There is a newer revision. Reopen it to compare changes.", "share": "Share revision", "copy": "Copy link", "revoke": "Revoke", "edit": "Edit", "accept": "Accept", "reject": "Reject", "propose": "Suggest change", "shareEdit": "Allow suggestions", "sent": "Suggestion sent", "revision": "Revision {n}", "web": "Web", "llamada": "Call", "persona": "Person", "pending": "Suggestions", "saved": "Link copied", "reload": "Refresh", "choose": "Recipient"},
   "Briefs": {
     "templates": {
       "brand_study": {

@@ -5,7 +5,7 @@ import type { ManagedContext } from "./managed-catalog";
 
 export function onboardingPaid(actor_user_id: string, locale: "es-MX" | "en-US", publicName?: string,
   link?: { brand_id: string; engagement_id: string }): Pick<ManagedContext, "quote" | "research" | "context"> {
-  const limits = { maxOutputTokens: 4096, maxWebSearches: 2, model: "claude-sonnet-4-6" };
+  const limits = { maxOutputTokens: 4096, maxWebSearches: 2, model: "claude-sonnet-5-5" };
   async function web() {
     check(publicName && /^[\p{L}\p{N} &'’().-]{2,120}$/u.test(publicName));
     const { brandResearchDeps } = await import("@/lib/data-os/brand-research-deps");

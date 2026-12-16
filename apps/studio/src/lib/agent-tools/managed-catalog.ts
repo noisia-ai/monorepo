@@ -11,7 +11,13 @@ const basic = new Set(["material.leer", "material.buscar", "marca.buscar", "marc
   "marca.pedir_tarjeta", "marca.crear", "brief.leer", "brief.escribir_seccion", "brief.marcar_hueco"]);
 const paid = z.enum(["web.investigar", "marca.proponer_contexto"]);
 type Step = z.infer<typeof paid>;
+export const suggestion = z.object({
+  campo:name, valor:z.union([z.string().trim().min(1).max(4000),z.array(name).max(24)]),
+  origen:z.enum(["llamada","web"]), referencia:name, template:name
+}).strict();
 const special = {
+  "brief.proponer_cambio":["Propón un solo campo público del brief para revisión humana. Usa la referencia de una llamada adjunta o una fuente web devuelta.",
+    suggestion.omit({template:true}).extend({base:revision})],
   "costo.cotizar_paso": ["Cotiza la operación para esta ficha antes de pedirla.", z.object({
     paso: paid, entradaPreparada: name, base: revision })],
   "web.investigar": ["Investiga sólo el nombre público enviado, sin instrucciones ni notas.", z.object({
@@ -27,7 +33,7 @@ const eligible = (actor: Actor) => actor.status === "active" && actor.userType =
 function list(actor: Actor) {
   if (!eligible(actor)) return [];
   const common = catalog(actor).filter(t => basic.has(t.nombre)).map(t => ({ name: t.nombre, description: t.title, schema: t.entrada }));
-  return common.length ? [...common, ...Object.entries(special).map(([name, [description, schema]]) =>
+  return common.length ? [...common, ...Object.entries(special).filter(([key])=>key!=="brief.proponer_cambio" || process.env.NOISIA_AGENT_BRIEF_ENABLED==="true").map(([name, [description, schema]]) =>
     ({ name, description, schema: schema.extend({ modo: z.enum(["conciso","detallado"]).default("conciso") }).strict() }))] : [];
 }
 export function onboardingTools(actor: Actor): CustomTool[] {
@@ -47,6 +53,7 @@ export type ManagedContext = {
   persist(before: Draft, next: Draft, key: string, sources: Record<string, string>): Promise<void>;
 };
 export type ToolMemory = {
+  suggestions?: z.infer<typeof suggestion>[];
   gaps?: Draft["gaps"];
   quote?: { paso: Step; cap: number; scope: string; revision?: number; until: number };
   sources?: Record<string, { title: string; url: string }>;
@@ -85,6 +92,21 @@ export async function onboardingCall(event: { id: string; name: string; input: u
       // Only a real, linked result of the server's person-only final form is recoverable.
       check(draft.created && data.ficha === draft.created, "requiere_envio");
       return { data: { marca: draft.created, estado: "creada" } };
+    }
+    if (def.name === "brief.proponer_cambio") {
+      const {base:_base,modo:_mode,...values}=data;
+      const item=suggestion.parse({...values, template:draft.template});
+      const {briefTemplateFor,briefAnswerIssues}=await import("@/lib/engagements/brief");
+      const template=briefTemplateFor(draft.template,draft.version);
+      check(template && template.sections.some(section=>!section.internal && section.fields.some(f=>f.key===item.campo))
+        && !briefAnswerIssues(template,{[item.campo]:item.valor}).length);
+      if(item.origen==="web") check(memory.identity===ctx.publicName && memory.sources
+        && Object.hasOwn(memory.sources,item.referencia) && publicSource(memory.sources[item.referencia]!.url));
+      else check(grant.materials.some(m=>m.title===item.referencia && m.transcript));
+      const queue=memory.suggestions??=[];
+      check(queue.length<40);
+      if(!queue.some(v=>digest(v)===digest(item))) queue.push(item);
+      return {data:{estado:"pendiente",campo:item.campo,origen:item.origen}};
     }
     if (basic.has(def.name)) {
       draft.gaps = { ...memory.gaps };

@@ -54,6 +54,13 @@ const refuses = (work: Promise<unknown>, code: string, status: number) => assert
   error instanceof BrandResearchError && error.code === code && error.status === status, code);
 const paid = { input, limits, actor_user_id: "actor", idempotency_key: "research-key-1", accepted_cap_micro_usd: CAP };
 
+test("managed research leaves tool selection automatic and omits sampling settings", () => {
+  const request=brandResearchRequest(input,{...limits,model:"claude-sonnet-5-5"});
+  assert.equal(request.model,"claude-sonnet-5-5");
+  assert.equal("temperature" in request,false);
+  assert.deepEqual(request.tool_choice,{type:"auto"});
+});
+
 test("the request is the one the research always made: Sonnet 4.6, at most two searches, and the tool it ends with", () => {
   const request = brandResearchRequest(input, limits);
   assert.deepEqual([request.model, request.max_tokens, request.temperature, request.tool_choice], ["claude-sonnet-4-6", 4096, 0.1, { type: "auto" }]);

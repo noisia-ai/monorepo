@@ -7,6 +7,7 @@ import { getFormatter, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { BrandOsProposal } from "@/components/engagements/BrandOsProposal";
+import { briefEnabled } from "@/lib/agent-tools/brief-session";
 import { BriefEditor } from "@/components/engagements/BriefEditor";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { pool } from "@/lib/db";
@@ -47,6 +48,7 @@ export default async function BrandBriefPage({
     getTranslations("Briefs"),
     getFormatter(),
   ]);
+  const review = await getTranslations("BriefReview");
   const { engagement, revisions, studies } = loaded;
   const latest = revisions[0];
   const progress = briefProgress(template, latest?.answers ?? {});
@@ -66,6 +68,9 @@ export default async function BrandBriefPage({
       actions={
         <UiChipRow>
           <UiLinkButton href={appBrandPath(brand.slug, "briefs")}>{t("editor.back")}</UiLinkButton>
+          {briefEnabled() && engagement.status!=="archived" && (
+            <UiLinkButton href={`/brief-review/${engagement.id}`}>{review("title")}</UiLinkButton>
+          )}
           <UiTag
             tone={
               engagement.status === "approved"

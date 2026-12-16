@@ -12,7 +12,7 @@ export function managedSettings(env: Record<string, string | undefined> = proces
     agent: z.string().min(1), environment: z.string().min(1),
     version: z.coerce.number().int().positive(),
     cents: z.coerce.number().int().min(1).max(10000),
-    model: z.string().regex(/^claude-(sonnet|haiku)-[a-z0-9-]+$/u)
+    model: z.literal("claude-sonnet-5-5")
   }).parse({ agent: env.NOISIA_AGENT_ID, environment: env.NOISIA_AGENT_ENVIRONMENT_ID,
     version: env.NOISIA_AGENT_VERSION, cents: env.NOISIA_AGENT_BUDGET_CENTS,
     model: env.NOISIA_AGENT_MODEL || "claude-sonnet-5-5" });

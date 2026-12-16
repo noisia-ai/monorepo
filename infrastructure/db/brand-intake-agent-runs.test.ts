@@ -12,9 +12,12 @@ const refused = (work: () => unknown, code: string) => assert.throws(work, (erro
   error instanceof BrandIntakeAgentError && error.code === code, code);
 const neverConnects = { connect: (async () => { throw new Error("the database must not be reached"); }) as never };
 
-test("the agent runs on Sonnet 4.6 and no other model has a price", () => {
+test("legacy and managed intake price only the two approved versions", () => {
   assert.equal(BRAND_INTAKE_AGENT_MODEL_V1, "claude-sonnet-4-6");
-  for (const model of ["claude-opus-4-8", "claude-opus-5-5", "claude-fable-5-2", "claude-sonnet-5-5", ""]) {
+  assert.equal(brandIntakeAgentCostMicroUsdV1("claude-sonnet-5-5", {
+    input_tokens: 1000, output_tokens: 10, cache_creation_input_tokens: 10, cache_read_input_tokens: 100
+  }), 2135);
+  for (const model of ["claude-opus-4-8", "claude-opus-5-5", "claude-fable-5-2", "constructor", ""]) {
     refused(() => brandIntakeAgentCostMicroUsdV1(model, { input_tokens: 1, output_tokens: 1 }), "agent_model_not_allowed");
   }
 });

@@ -3,7 +3,7 @@ import test from "node:test";
 import { onboardingCall, onboardingTools, publicSource, type ManagedContext, type ToolMemory } from "./managed-catalog";
 
 function fixture() {
-  process.env.NOISIA_AGENT_TOOLS_ENABLED = "true";
+  process.env.NOISIA_AGENT_TOOLS_ENABLED = process.env.NOISIA_AGENT_BRIEF_ENABLED = "true";
   const memory: ToolMemory = {};
   const calls: string[] = [];
   const ctx: ManagedContext = {
@@ -27,7 +27,7 @@ const web = { paso: "web.investigar", entradaPreparada: "Ejemplo", base: 1 };
 test("A1: scoped search, quote, isolated web result, source and human correction", async () => {
   const { ctx, run, calls, memory } = fixture();
   const tools = onboardingTools(ctx.actor);
-  assert.equal(tools.length, 13);
+  assert.equal(tools.length, 14);
   assert.ok(tools.every(t => t.type === "custom" && t.input_schema.additionalProperties === false));
   assert.deepEqual((await run("marca.buscar", { nombre: "Ejemplo" })).data, { opciones: [], siguiente: null });
   assert.ok((await run("web.investigar", { marca: "Ejemplo" })).error);
@@ -76,4 +76,21 @@ test("brief gaps survive separate tool requests and yield to a person", async ()
   ctx.draft.sheet["brief.company"] = { value: "Ejemplo", source: "person", seq: 2 };
   assert.ok(!(await run("brief.leer", { encargo: "Brief" })).error);
   assert.deepEqual(memory.gaps, {});
+});
+
+test("a suggestion needs a real web reference or an authorized call and cannot impersonate the person", async()=>{
+  const {ctx,run,memory}=fixture();
+  const request={campo:"decision",valor:"Direction",base:1,origen:"web",referencia:"fuente-1"};
+  const suggest=(extra:object={})=>run("brief.proponer_cambio",{...request,...extra});
+  assert.ok((await suggest()).error);
+  await run("costo.cotizar_paso", web);
+  await run("web.investigar",{marca:"Ejemplo"});
+  assert.ok(!(await suggest()).error);
+  assert.ok((await suggest({campo:"methodology"})).error);
+  assert.ok((await suggest({origen:"persona"})).error);
+  assert.ok((await suggest({origen:"llamada",referencia:"Notas"})).error);
+  ctx.grant.materials[0]!.transcript=true;
+  assert.ok(!(await suggest({origen:"llamada",referencia:"Notas"})).error);
+  assert.equal(memory.suggestions?.length,2);
+  assert.deepEqual(ctx.draft.sheet,{});
 });

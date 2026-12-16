@@ -18,6 +18,7 @@ const GUARD = /\b(requireAppUser|requireTeamUser|requireBrandSection)\(/u;
 /** Pages that are not a brand section, and the guard each must call. */
 const GLOBAL_PAGES: Record<string, "requireAppUser" | "requireTeamUser"> = {
   "/brands": "requireAppUser",
+  "/brief-review/[engagementId]": "requireAppUser",
   "/clients": "requireTeamUser",
   "/clients/[org]": "requireTeamUser",
   "/new/brand": "requireTeamUser",

@@ -17,7 +17,7 @@ type Queryable = Pick<PoolClient, "query">;
 export const BRAND_INTAKE_AGENT_KINDS_V1 = ["brief_to_brand_os", "transcript_to_intake", "brand_research"] as const;
 export type BrandIntakeAgentKindV1 = (typeof BRAND_INTAKE_AGENT_KINDS_V1)[number];
 
-/** The only model the intake agent may use. The table refuses any other family. */
+/** Default for legacy intake. Managed sessions pin their own priced Sonnet version. */
 export const BRAND_INTAKE_AGENT_MODEL_V1 = "claude-sonnet-4-6";
 
 /**
@@ -28,6 +28,7 @@ export const BRAND_INTAKE_AGENT_MODEL_V1 = "claude-sonnet-4-6";
  * that reports cache tokens is still priced.
  */
 export const BRAND_INTAKE_AGENT_PRICES_V1 = {
+  "claude-sonnet-5-5": { input: 2, output: 10, cache_write: 2.5, cache_read: 0.1 },
   [BRAND_INTAKE_AGENT_MODEL_V1]: { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 }
 } as const;
 
@@ -99,7 +100,7 @@ const whole = (value: unknown): value is number => Number.isInteger(value) && (v
 
 function prices(model: string) {
   const price = (BRAND_INTAKE_AGENT_PRICES_V1 as Record<string, { input: number; output: number; cache_write: number; cache_read: number }>)[model];
-  if (!price) fail("agent_model_not_allowed", 422);
+  if (!Object.hasOwn(BRAND_INTAKE_AGENT_PRICES_V1, model) || !price) fail("agent_model_not_allowed", 422);
   return price;
 }
 
