@@ -17,7 +17,7 @@ El estudio guarda la plantilla y el estado de cada llamada en JSON. La fase es t
 Conservar el estado y el historial en la fila del estudio bajo su alcance y su bloqueo. No se necesita 0323. El modelo de autoría se limita a lecturas y consolidación. Los juicios conservan Sonnet 4.6. Un intento sin recibo impide reenviar a ciegas.
 
 ## Resultado y retrospectiva
-En curso. La prueba de referencia queda separada de cualquier corrida pagada.
+Los cinco bloques tienen pruebas con datos sintéticos. La prueba de referencia queda separada de cualquier corrida pagada.
 
 ### Bloque 2
 El equipo puede elegir la receta guiada en Estudios. Se congela la decisión y las preguntas de la revisión elegida, sin las notas de venta. Guardar y medir toman el bloqueo del espacio y comprueban el permiso de proceso y la versión. La interfaz presenta la estimación de clasificación antes de reutilizar respuestas. Se mantienen versiones anteriores en el estado del estudio. La proyección pública sólo toma campos permitidos de resultados terminados. Integrar junto con la ejecución del bloque 3 antes de usar la receta.
@@ -33,3 +33,6 @@ El filtro de citas rechaza texto ajeno al original, contactos y nombres compuest
 La lista corta sugiere hasta cinco motivos sin promover. Se puede editar la selección antes de enviarla. Para entrar se necesitan 15 menciones y 20 leídas. La especificidad divide la tasa en marca entre la suma de esa tasa y la tasa conjunta en categoría y competidores. Con un denominador ausente queda sin dato y se usa 0,5 sólo para ordenar. La prioridad es 100 × peso × (0,5 + 0,5 × especificidad) × capacidad. Valores iniciales de capacidad de 1 para personal y psicológica, 0,5 para social y 0,25 para cultural. Cultural conserva la recomendación de alinearse o salir. Capa incierta queda fuera. Son decisiones de orden editorial que se deben contrastar con las referencias.
 
 La primera prueba móvil encontró Cerrar fuera de alcance al abrir el resultado. UiStack mantiene la tabla dentro de su propio desplazamiento. Comprobados abrir, sugerir, desmarcar y cerrar en ambos motores.
+
+### Bloque 5
+Comparador reproducible en [scripts/eval/study-books](../../../scripts/eval/study-books/README.md). Compara cada referencia de manera independiente, permite corregir pares, calcula cobertura y coincidencias y prepara tres copias ciegas con claves aparte. El auditor conserva las referencias y el resultado fuera de Git. No hay aún evidencia de mejora en cobertura ni de calidad frente a estudios entregados. Para comprobarla se necesita un resultado real de cada caso y la lectura de los tres jueces.
