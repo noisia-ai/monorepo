@@ -367,7 +367,7 @@ test("the explicit native entry authorizes before returning a lightweight shell 
 test("the Mentions link preserves the cut until Clear, then Back restores the filtered list", async () => {
   const saved = globalThis.fetch, calls: string[] = [];
   const ref = "t" + "a".repeat(32);
-  browser.history.replaceState(null, "", `/brands/synthetic/knowledge/mentions?view=all_conversations&mapTopic=${ref}&start=2026-12-01&country=CA&focus=about&segment=conversation`);
+  browser.history.replaceState(null, "", `/brands/synthetic/listening/mentions?view=all_conversations&mapTopic=${ref}&start=2026-12-01&country=CA&focus=about&segment=conversation`);
   globalThis.fetch = async input => {
     calls.push(String(input));
     if (!String(input).includes("/listening/map/")) return response();
@@ -407,7 +407,7 @@ test("the Mentions link preserves the cut until Clear, then Back restores the fi
 
 test("the brand Topics shell opens the dashboard without running the native map or its evidence reads", async () => {
   const calls: URL[] = [], saved = globalThis.fetch;
-  browser.history.replaceState(null, "", "/brands/synthetic/knowledge/topics");
+  browser.history.replaceState(null, "", "/brands/synthetic/listening/topics");
   globalThis.fetch = async input => {
     calls.push(new URL(String(input), browser.location.origin));
     return Response.json({}, {status:403});

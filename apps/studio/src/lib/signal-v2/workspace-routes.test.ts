@@ -27,10 +27,10 @@ test("the old Signal addresses are unchanged", () => {
 test("inside the app each module lives under its section of the brand", () => {
   const routes = appBrandWorkspaceRoutes("air-fryer");
   const empty = new URLSearchParams();
-  assert.equal(signalWorkspaceModuleHref(routes, "monitoring", empty), "/brands/air-fryer/knowledge");
-  assert.equal(signalWorkspaceModuleHref(routes, "mentions", empty), "/brands/air-fryer/knowledge/mentions");
-  assert.equal(signalWorkspaceModuleHref(routes, "topics", empty), "/brands/air-fryer/knowledge/topics");
-  assert.equal(signalWorkspaceModuleHref(routes, "study", empty), "/brands/air-fryer/deliverables");
+  assert.equal(signalWorkspaceModuleHref(routes, "monitoring", empty), "/brands/air-fryer/listening");
+  assert.equal(signalWorkspaceModuleHref(routes, "mentions", empty), "/brands/air-fryer/listening/mentions");
+  assert.equal(signalWorkspaceModuleHref(routes, "topics", empty), "/brands/air-fryer/listening/topics");
+  assert.equal(signalWorkspaceModuleHref(routes, "study", empty), "/brands/air-fryer/studies");
   assert.equal(routes.settings, null);
 });
 
@@ -48,7 +48,7 @@ test("a module is read back from either address", () => {
 
 test("Deliverables stays the study page after it loads, and is never read as Monitoring", async () => {
   // The address of Deliverables is not one of the three modules: read by the module rule alone it is «monitoring».
-  for (const path of ["/brands/acme/deliverables", "/signal/acme/reports/triggers-barriers"]) {
+  for (const path of ["/brands/acme/studies", "/signal/acme/reports/triggers-barriers"]) {
     assert.equal(isSignalWorkspaceStudyPathname(path), true, path);
     assert.equal(signalWorkspaceModuleFromPathname(path), "monitoring", path);
   }

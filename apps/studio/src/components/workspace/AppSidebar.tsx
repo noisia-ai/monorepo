@@ -17,7 +17,7 @@ import {
   UserCircle,
   UsersThree
 } from "@phosphor-icons/react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { WorkspaceNavLink, WorkspaceNavigation } from "@/components/workspace/WorkspaceShell";
 import {
@@ -112,18 +112,23 @@ export function AppSidebar({
         <strong title={brand.name}>{brand.name}</strong>
       </div>
       <WorkspaceNavigation aria-label={t("nav.brandNavigation", { brand: brand.name })} className="app-nav">
-        {brand.items.map((item) => (
+        {brand.items.map((item, index) => (
+          <Fragment key={item.key}>
+          {item.group && item.group !== brand.items[index - 1]?.group ? (
+            <strong>{t(`nav.groups.${item.group}`)}</strong>
+          ) : null}
           <WorkspaceNavLink
             active={(pendingBrandKey ?? brandActive) === item.key}
-            className={item.depth === 1 ? "app-nav__link--nested" : undefined}
+            className={item.group ? "app-nav__link--nested" : undefined}
             current={isCurrentAppNavigationPath(item.href, pathname)}
             href={item.href}
-            icon={item.depth === 1 ? undefined : brandIcon(item.key)}
+            icon={item.group ? undefined : brandIcon(item.key)}
             key={item.key}
             label={t(`nav.brand.${item.key}`)}
             onNavigate={onNavigateBrand?.(item.key)}
             pending={pendingBrandKey === item.key}
           />
+          </Fragment>
         ))}
       </WorkspaceNavigation>
       {navigation.audience === "team" ? (

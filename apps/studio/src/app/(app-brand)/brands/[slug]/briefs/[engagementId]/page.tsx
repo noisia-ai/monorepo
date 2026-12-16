@@ -183,7 +183,7 @@ export default async function BrandBriefPage({
           // brief, or one with nothing written, offers no study.
           actions={
             engagement.status !== "archived" && engagement.revision >= 1 ? (
-              <UiLinkButton href={`${appBrandPath(brand.slug, "knowledge-setup")}?brief=${engagement.id}`}>
+              <UiLinkButton href={`${appBrandPath(brand.slug, "deliverables")}?brief=${engagement.id}`}>
                 {t("studies.start")}
               </UiLinkButton>
             ) : undefined

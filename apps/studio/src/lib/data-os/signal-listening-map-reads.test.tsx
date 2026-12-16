@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { Window } from "happy-dom";
 import { NextIntlClientProvider } from "next-intl";
 
-const browser = new Window({ url: "https://studio.example.test/brands/synthetic/knowledge/topics" });
+const browser = new Window({ url: "https://studio.example.test/brands/synthetic/listening/topics" });
 Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
   Element: browser.Element, Node: browser.Node, MutationObserver: browser.MutationObserver, ShadowRoot: browser.ShadowRoot,
   HTMLButtonElement: browser.HTMLButtonElement, ResizeObserver: browser.ResizeObserver,
@@ -58,7 +58,7 @@ test("who may edit the map leaves one topic out, or brings it back, from its pan
   assert.ok(element.querySelector(".ui-index__body > .ui-panel"));
   assert.equal(element.querySelectorAll("td[colspan], .ui-field").length, 0);
   assert.equal(element.querySelectorAll(".ui-metric").length, 3);
-  assert.match(element.querySelector("a.ui-button")!.getAttribute("href")!, /knowledge\/mentions.*segment=conversation.*mapTopic=inside/u);
+  assert.match(element.querySelector("a.ui-button")!.getAttribute("href")!, /listening\/mentions.*segment=conversation.*mapTopic=inside/u);
   assert.doesNotMatch(element.innerHTML, /probable|Relación/u);
   assert.match(element.querySelector(".ui-panel .ui-quote")!.textContent!, /A & B/u);
   assert.equal(element.querySelectorAll(".ui-quote__actions button").length, 2);

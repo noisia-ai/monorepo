@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { Window } from "happy-dom";
 import { NextIntlClientProvider } from "next-intl";
 
-const browser = new Window({ url: "https://studio.example.test/brands/synthetic/knowledge/setup" });
+const browser = new Window({ url: "https://studio.example.test/brands/synthetic/settings/topics" });
 Object.assign(globalThis, { window: browser, self: browser, document: browser.document, navigator: browser.navigator,
   HTMLElement: browser.HTMLElement, React, IS_REACT_ACT_ENVIRONMENT: true });
 const { StudyLabelingControls } = await import("../../components/brands/StudyLabelingControls");
@@ -27,7 +27,7 @@ async function shown(locale: string, spent: number | null, run_status = "complet
   const root = createRoot(element);
   await act(async () => {
     root.render(<NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
-      <StudyLabelingControls workspaceId={workspaceId} signalHref="/brands/synthetic/knowledge" /></NextIntlClientProvider>);
+      <StudyLabelingControls workspaceId={workspaceId} signalHref="/brands/synthetic/listening" /></NextIntlClientProvider>);
   });
   for (let turn = 0; turn < 20 && !/completada|completed|en curso|in progress/iu.test(element.textContent ?? ""); turn += 1)
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });

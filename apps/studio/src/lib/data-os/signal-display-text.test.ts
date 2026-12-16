@@ -75,8 +75,8 @@ test("the labels a client reads in Spanish are in Spanish, and none names a vers
   const es = JSON.parse(await readFile(new URL("../../../messages/es-MX.json", import.meta.url), "utf8"));
   const en = JSON.parse(await readFile(new URL("../../../messages/en-US.json", import.meta.url), "utf8"));
   assert.equal(es.SignalV2.stateShort.fresh, "Al día");
-  assert.equal(es.SignalV2.stateShort.partial, "Datos parciales");
-  assert.equal(en.SignalV2.stateShort.partial, "Partial data");
+  assert.equal(es.SignalV2.stateShort.partial, "Parcial");
+  assert.equal(en.SignalV2.stateShort.partial, "Partial");
   assert.equal(es.SignalV2.cards.topics.columnShare, "Participación");
   assert.equal(es.SignalV2.cards.attention.views, "Vistas observadas");
   // "V2" is how the team calls a version of the screens; a reader of the report has no use for it.

@@ -2,7 +2,7 @@ import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 
 import { GovernedViewsManager } from "@/components/admin/GovernedViewsManager";
-import { AdminWorkspaceHeader } from "@/components/admin/AdminWorkspacePrimitives";
+import { UiSection } from "@/components/ui/UiSheet";
 import { requireStudioUser } from "@/lib/auth/guards";
 import { getAdminBrandWorkspace } from "@/lib/data/admin-workspace";
 import { loadSignalGovernedViewsProductPreflightV1 } from "@/lib/data-os/signal-governed-view-orchestrator";
@@ -13,7 +13,7 @@ export default async function GovernedViewsPage({ params }: { params: Promise<{ 
   const { id } = await params;
   const [t, session] = await Promise.all([
     getTranslations("AdminWorkspace.data.governedViews"),
-    requireStudioUser(`/studio/brands/${id}/data/governed-views`)
+    requireStudioUser(`/go/brand/${id}/data/mentions`)
   ]);
   if (session.appUser.userType !== "noisia_internal") notFound();
   const admin = await getAdminBrandWorkspace(session.appUser, id);
@@ -23,8 +23,9 @@ export default async function GovernedViewsPage({ params }: { params: Promise<{ 
   const preflight = await loadSignalGovernedViewsProductPreflightV1({
     queryable: pool, workspace, actor: session.appUser
   });
-  return <div className="admin-workspace-page">
-    <AdminWorkspaceHeader eyebrow={t("eyebrow")} subtitle={t("pageSubtitle")} title={t("title")} />
-    <GovernedViewsManager initial={preflight} workspaceId={workspace.id} />
-  </div>;
+  return (
+    <UiSection title={t("title")}>
+      <GovernedViewsManager initial={preflight} workspaceId={workspace.id} />
+    </UiSection>
+  );
 }

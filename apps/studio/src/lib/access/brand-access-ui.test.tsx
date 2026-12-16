@@ -100,8 +100,8 @@ test("every text of the screen exists in both languages, and every refusal it na
   const codes = [...new Set([...database.matchAll(/fail\("(access_[a-z_]+)"/gu)].map((match) => match[1]!))];
   for (const code of codes.filter((entry) => !["access_scope_invalid", "access_brand_not_found"].includes(entry))) assert.ok(known.includes(code), code);
   // The section has its name in the sidebar in both languages.
-  assert.ok(APP_BRAND_SECTIONS.some((section) => section.key === "access" && section.path === "/access" && section.audience === "team"));
-  assert.deepEqual([es.App.nav.brand.access, en.App.nav.brand.access], ["Accesos", "Access"]);
+  assert.ok(APP_BRAND_SECTIONS.some((section) => section.key === "access" && section.path === "/settings/people" && section.audience === "team"));
+  assert.deepEqual([es.App.nav.brand.access, en.App.nav.brand.access], ["Personas", "People"]);
 });
 
 const ROUTES = path.resolve(import.meta.dirname, "../../app/api/brands/[id]/access");
@@ -133,7 +133,7 @@ test("every access route identifies a team member before it touches the database
   assert.match(invite, /email_sent = \(await sendEmail\(/u);
   assert.match(invite, /data: \{ \.\.\.result\.value, email_sent \}/u);
   // The page reads the lists as the signed-in person, behind the section's own guard.
-  const page = read("../../app/(app-brand)/brands/[slug]/access/page.tsx");
+  const page = read("../../app/(app-brand)/brands/[slug]/settings/people/page.tsx");
   assert.ok(page.indexOf('requireBrandSection(slug, "access")') < page.indexOf("listBrandClientAccessV1(scope)"));
   assert.match(page, /actor_user_id: session\.appUser\.id/u);
 });

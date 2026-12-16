@@ -104,7 +104,7 @@ type GovernanceIntent = {
 type AdminBrandMentionsManagerProps = {
   coverageFrom: string | null;
   coverageThrough: string | null;
-  reviewHref: string;
+  reviewHref?: string;
   workspaceId: string;
 };
 
@@ -595,7 +595,7 @@ export function AdminBrandMentionsManager({
       const reviewMentionId = succeeded[0] ?? governanceIntent.mentionIds[0];
       setGovernanceIntent(null);
       setGovernanceReason("");
-      if (openReviewAfter && reviewMentionId) {
+      if (reviewHref && openReviewAfter && reviewMentionId) {
         const reviewUrl = new URL(reviewHref, window.location.origin);
         reviewUrl.searchParams.set("mention", reviewMentionId);
         window.location.assign(`${reviewUrl.pathname}${reviewUrl.search}`);
@@ -848,7 +848,7 @@ export function AdminBrandMentionsManager({
                   <UiButton onClick={() => beginGovernance({ action: "exclude", mentionIds: selectedIds })}>
                     {t("mentions.selection.exclude")}
                   </UiButton>
-                  <UiButton
+                  {reviewHref ? <UiButton
                     onClick={() =>
                       beginGovernance({
                         action: "send_to_review",
@@ -858,7 +858,7 @@ export function AdminBrandMentionsManager({
                     }
                   >
                     {t("mentions.selection.reclassify")}
-                  </UiButton>
+                  </UiButton> : null}
                   <UiButton
                     onClick={() => beginGovernance({ action: "send_to_review", mentionIds: selectedIds })}
                   >
@@ -1050,7 +1050,7 @@ export function AdminBrandMentionsManager({
                   })
                 }
               >
-                {t("mentions.governance.openReview")}
+                {t(reviewHref ? "mentions.governance.openReview" : "mentions.selection.sendReview")}
               </UiButton>
             </UiChipRow>
             <AdminMentionOperatorPrimaryPanel

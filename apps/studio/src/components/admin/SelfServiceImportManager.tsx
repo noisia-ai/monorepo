@@ -15,6 +15,7 @@ import { AcquisitionPlanManager } from "@/components/admin/AcquisitionPlanManage
 type Setup = WorkspaceManualImportSetupV1;
 
 type Props = {
+  surface?: "imports" | "searches";
   brandId: string;
   workspaceId: string;
   timezone: string;
@@ -34,6 +35,7 @@ function ScopedImportManager({
   workspaceId,
   timezone,
   topicsHref,
+  surface,
   canProcess = true,
   onAccessDenied,
 }: Props) {
@@ -182,7 +184,7 @@ function ScopedImportManager({
 
   return (
     <>
-      <UiSheet>
+      {surface !== "imports" || !hasPreparedSource ? <UiSheet>
         <UiSection title={t("title")} description={t("body")}>
           {loading && !setup ? <UiSkeleton label={t("loading")} lines={10} /> : null}
           {error ? (
@@ -292,10 +294,11 @@ function ScopedImportManager({
             </UiStack>
           ) : null}
         </UiSection>
-      </UiSheet>
+      </UiSheet> : null}
       {setup && hasPreparedSource ? (
         <div id="brand-import-configuration">
           <AcquisitionPlanManager
+            surface={surface}
             canProcess={canProcess}
             onAccessDenied={clearAccess}
             configurationRequest={configurationRequest}
@@ -312,7 +315,7 @@ function ScopedImportManager({
           title={t("next.title")}
           description={t("next.body")}
           actions={
-            <UiLinkButton href={topicsHref ?? `/studio/brands/${encodeURIComponent(brandId)}/topics`}>
+            <UiLinkButton href={topicsHref ?? `/go/brand/${encodeURIComponent(brandId)}/topics`}>
               {t("next.action")}
             </UiLinkButton>
           }

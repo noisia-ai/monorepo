@@ -19,7 +19,6 @@ export default async function AdminSettingsPage() {
     getLocale(),
     requireStudioUser("/settings")
   ]);
-  const readMode = signalOperationalReadMode();
   const locale = isAppLocale(localeValue) ? localeValue : "es-MX";
   return (
     <UiPage
@@ -57,6 +56,16 @@ export default async function AdminSettingsPage() {
             </UiProperty>
           </UiProperties>
         </UiSection>
+      </UiSheet>
+    </UiPage>
+  );
+}
+
+export async function ServingStatus() {
+  const t = await getTranslations("AdminWorkspace");
+  const readMode = signalOperationalReadMode();
+  return (
+    <UiSheet>
         <UiSection
           title={t("globalSettings.serving.title")}
           description={t("globalSettings.serving.subtitle")}
@@ -69,7 +78,7 @@ export default async function AdminSettingsPage() {
               {t("globalSettings.serving.readModeHint")}
             </UiProperty>
             <UiProperty label={t("globalSettings.serving.scope")}>
-              <UiTag>primary_brand</UiTag>
+              <UiTag>{t("globalSettings.serving.brand")}</UiTag>
               {t("globalSettings.serving.scopeHint")}
             </UiProperty>
             <UiProperty label={t("globalSettings.serving.rollback")}>
@@ -80,7 +89,6 @@ export default async function AdminSettingsPage() {
             </UiProperty>
           </UiProperties>
         </UiSection>
-      </UiSheet>
-    </UiPage>
+    </UiSheet>
   );
 }

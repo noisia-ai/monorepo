@@ -299,7 +299,7 @@ for (const width of [1440, 390])
     await page.route("**/*", (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
-      if (url.pathname === "/brands/demo/knowledge/topics" || url.pathname === "/brands/demo/knowledge")
+      if (url.pathname === "/brands/demo/listening/topics" || url.pathname === "/brands/demo/listening")
         return route.fulfill({
           contentType: "text/html",
           body: `<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Regular.ttf" crossorigin="anonymous"><link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Bold.ttf" crossorigin="anonymous"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/brand.js"></script></body></html>`,
@@ -313,7 +313,7 @@ for (const width of [1440, 390])
         return route.fulfill({ path: join(studio, "public", url.pathname) });
       return route.abort();
     });
-    await page.goto(origin + "/brands/demo/knowledge/topics");
+    await page.goto(origin + "/brands/demo/listening/topics");
     await page.locator("[data-plot=momentum] canvas").first().waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(600);
@@ -436,7 +436,7 @@ for (const width of [1440, 390])
     assert.deepEqual(errors, []);
     console.log("STUDIO_CLS", width, await page.evaluate(() => window.studioCheck.cls));
 
-    await page.goto(origin + "/brands/demo/knowledge");
+    await page.goto(origin + "/brands/demo/listening");
     await page.waitForTimeout(400);assert.deepEqual(errors,[]);
     await page.locator(".ui-figures [data-help]").first().waitFor();
     await page.evaluate(() => {

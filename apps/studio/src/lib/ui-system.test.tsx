@@ -328,14 +328,14 @@ test("the actual dashboard requests one overview, honors a shared group and clea
   const priorWidth=browser.innerWidth,priorPath=browser.location.href;
   try {
     browser.happyDOM.setInnerWidth(1440);
-    browser.history.replaceState(null,"","/brands/test/knowledge/topics?red=Web&comparar=none&grupo="+group.key);
+    browser.history.replaceState(null,"","/brands/test/listening/topics?red=Web&comparar=none&grupo="+group.key);
     globalThis.fetch=async url=>{
       calls.push(new URL(String(url),browser.location.href));
       return calls.length>1?Response.json({error:"private-error"},{status:403}):Response.json({...payload,preview:{topic,more:false,mentions:[]}});
     };
     await act(async()=>root.render(createElement(AppRouterContext.Provider,{value:router},createElement(NextIntlClientProvider,
       {locale:"en-US",messages,timeZone:"UTC"} as React.ComponentProps<typeof NextIntlClientProvider>,
-      createElement(TopicDashboardPage,{workspaceId:"synthetic",timezone:"UTC",mentionsPath:"/brands/test/knowledge/mentions"})))));
+      createElement(TopicDashboardPage,{workspaceId:"synthetic",timezone:"UTC",mentionsPath:"/brands/test/listening/mentions"})))));
     assert.equal(calls.length,1);
     assert.equal(calls[0]?.searchParams.get("red"),"Web");
     assert.equal(calls[0]?.searchParams.get("preview"),group.key);

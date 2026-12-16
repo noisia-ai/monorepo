@@ -23,7 +23,7 @@ test("the team sees every section of a brand and a client sees only what Noisia 
     assert.equal(navigation?.audience, "team");
     assert.deepEqual(
       navigation?.brand?.items.map((item) => item.key),
-      APP_BRAND_SECTIONS.map((section) => section.key)
+      APP_BRAND_SECTIONS.filter(s => s.key !== "deliverables-manage").map((section) => section.key)
     );
   }
   for (const role of ["client_admin", "client_viewer"]) {
@@ -58,7 +58,7 @@ test("the sidebar and the guard agree on every section", () => {
   for (const role of ["noisia_admin", "analyst", "client_admin", "client_viewer"]) {
     const shown = new Set(buildAppNavigation({ role, brand })?.brand?.items.map((item) => item.key));
     for (const section of APP_BRAND_SECTIONS) {
-      assert.equal(shown.has(section.key), canOpenAppBrandSection(role, section.key), `${role} ${section.key}`);
+      assert.equal(shown.has(section.key) || (section.key === "deliverables-manage" && !role.startsWith("client")), canOpenAppBrandSection(role, section.key), `${role} ${section.key}`);
     }
   }
 });
@@ -73,7 +73,7 @@ test("a session whose role and user type disagree has no audience", () => {
 
 test("addresses use the brand slug and the home depends on the audience", () => {
   assert.equal(appBrandPath("air-fryer"), "/brands/air-fryer");
-  assert.equal(appBrandPath("air-fryer", "knowledge-topics"), "/brands/air-fryer/knowledge/topics");
+  assert.equal(appBrandPath("air-fryer", "knowledge-topics"), "/brands/air-fryer/listening/topics");
   assert.equal(appHomePath("analyst"), "/clients");
   assert.equal(appHomePath("client_admin"), "/brands");
   assert.equal(isAppBrandSlug("air-fryer"), true);
@@ -85,9 +85,9 @@ test("addresses use the brand slug and the home depends on the audience", () => 
 test("the active item is the most specific one", () => {
   const items = buildAppNavigation({ role: "analyst", brand })!.brand!.items;
   assert.equal(activeAppNavigationKey(items, "/brands/air-fryer"), "overview");
-  assert.equal(activeAppNavigationKey(items, "/brands/air-fryer/knowledge"), "knowledge");
-  assert.equal(activeAppNavigationKey(items, "/brands/air-fryer/knowledge/topics"), "knowledge-topics");
-  assert.equal(activeAppNavigationKey(items, "/brands/air-fryer/settings/brand-context"), "brand-context");
+  assert.equal(activeAppNavigationKey(items, "/brands/air-fryer/listening"), "knowledge");
+  assert.equal(activeAppNavigationKey(items, "/brands/air-fryer/listening/topics"), "knowledge-topics");
+  assert.equal(activeAppNavigationKey(items, "/brands/air-fryer/settings/profile"), "brand-context");
   assert.equal(activeAppNavigationKey(items, "/brands/other"), null);
 });
 

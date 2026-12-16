@@ -68,7 +68,7 @@ const {getBrandDetailForUser}=await import('../data/brands');
 const knowledge=await import('../../app/api/brands/[id]/knowledge/route');
 const sourceRoute=await import('../../app/api/brands/[id]/knowledge/[sourceId]/route');
 const {refreshAutomaticBrandContextKnowledgeV1}=await import('./brand-automatic-knowledge-server');
-const request=(method:string,body:Row)=>new Request('https://noisia.invalid/api/brands/synthetic/knowledge',{method,
+const request=(method:string,body:Row)=>new Request('https://noisia.invalid/api/brands/synthetic/listening',{method,
  headers:{'Content-Type':'application/json','Idempotency-Key':key},body:JSON.stringify(body)});
 
 test('Brand OS detail and its Knowledge GET exclude corpus-owned sources of the same brand',async()=>{

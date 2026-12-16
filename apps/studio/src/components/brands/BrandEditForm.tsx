@@ -174,8 +174,8 @@ export function BrandEditForm({
       router.push(clientContext
         ? `/signal/${encodeURIComponent(clientContext.workspaceSlug)}/manage/brand-os`
         : json?.brand_context_preparation?.error_code
-          ? `/studio/brands/${brand.id}/brand-os`
-          : `/studio/brands/${brand.id}`);
+          ? `/go/brand/${brand.id}/brand-os`
+          : `/go/brand/${brand.id}`);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("fallbackSaveError"));
@@ -353,7 +353,7 @@ export function BrandEditForm({
               <UiButton
                 onClick={() => router.push(clientContext
             ? `/signal/${encodeURIComponent(clientContext.workspaceSlug)}`
-            : `/studio/brands/${brand.id}`)}
+            : `/go/brand/${brand.id}`)}
               >
                 {t("cancel")}
               </UiButton>

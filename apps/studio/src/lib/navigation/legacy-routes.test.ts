@@ -26,7 +26,7 @@ test("each old Studio brand screen with a home in the app points to it", () => {
 });
 
 test("old Studio screens without a home in the app stay where they are", () => {
-  for (const rest of ["/edit", "/data/review", "/data/discovery-review", "/data/governed-views", "/reports/runs/abc", "/constructor", "/__proto__"]) {
+  for (const rest of ["/edit", "/data/review", "/data/discovery-review", "/reports/runs/abc", "/constructor", "/__proto__"]) {
     assert.equal(appSectionForLegacyStudioBrand(rest), null, rest);
   }
 });
@@ -47,7 +47,7 @@ test("the query the visitor arrived with is kept", () => {
   assert.equal(appBrandPathWithSearch("air-fryer", "overview"), "/brands/air-fryer");
   assert.equal(
     appBrandPathWithSearch("air-fryer", "knowledge-mentions", { start: "2026-01-01", source: ["x", "tiktok"], empty: undefined }),
-    "/brands/air-fryer/knowledge/mentions?start=2026-01-01&source=x&source=tiktok"
+    "/brands/air-fryer/listening/mentions?start=2026-01-01&source=x&source=tiktok"
   );
 });
 
@@ -76,11 +76,19 @@ test("the config forwards exactly the old Studio screens that have a home in the
   for (const rest of LEGACY_STUDIO_BRAND_SCREENS) {
     assert.ok(appSectionForLegacyStudioBrand(rest), rest);
   }
-  for (const rest of ["/edit", "/data/review", "/data/discovery-review", "/data/governed-views"]) {
+  for (const rest of ["/edit", "/data/review", "/data/discovery-review"]) {
     assert.equal(LEGACY_STUDIO_BRAND_SCREENS.includes(rest), false, rest);
   }
-  const redirects = await nextConfig.redirects?.();
-  assert.equal(redirects?.length, 7);
+  const rules = await nextConfig.redirects?.();
+  const redirects = rules?.filter(rule => !rule.permanent);
+  const aliases = rules?.filter(rule => rule.permanent);
+  assert.equal(aliases?.length, 11);
+  for (const alias of aliases ?? []) {
+    assert.ok(APP_BRAND_SECTIONS.some(section => alias.destination === "/brands/:slug" + section.path));
+    assert.ok(alias.source.startsWith("/brands/:slug/"));
+    assert.ok(!alias.destination.includes("?"));
+  }
+  assert.equal(redirects?.length, 8);
   for (const rule of redirects ?? []) {
     assert.match(rule.source, /^\/studio\/brands\/:id\(/u);
     assert.match(rule.destination, /^\/go\/brand\/:id/u);

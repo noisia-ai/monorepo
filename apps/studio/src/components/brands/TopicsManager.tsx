@@ -27,7 +27,6 @@ import { MfpDiscoveryAdoption } from "./MfpDiscoveryAdoption";
 import { LabelingStudySettings } from "./LabelingStudySettings";
 import { ListeningCycle } from "./ListeningCycle";
 import { ListeningQuestions } from "./ListeningQuestions";
-import { Studies } from "./Studies";
 import { StudyLabelingControls } from "./StudyLabelingControls";
 import { WorkspaceTopicConsolidationControls } from "./WorkspaceTopicConsolidationCard";
 import { WorkspaceTopicConsolidationActivationControls } from "./WorkspaceTopicConsolidationActivationCard";
@@ -114,7 +113,7 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
     setSelectedKey(null); setCreating(false); setEditor(emptyEditor()); setResults([]); setResultsStatus("idle");
     setBusy(null); setFeedback({ tone: "error", text: t("requestErrors.forbidden") });
   }, [t]);
-  const dataHref = navigation?.dataHref ?? `/studio/brands/${encodeURIComponent(brandId)}/data`;
+  const dataHref = navigation?.dataHref ?? `/go/brand/${encodeURIComponent(brandId)}/data`;
   const signalHref = navigation?.signalHref ?? `/signal/${encodeURIComponent(data.workspace.slug)}/topics-narratives`;
 
   const visibleTopics = useMemo(() => data.topics.filter((item) => {
@@ -393,7 +392,6 @@ function ScopedTopicsManager({ brandId, initial, workspaceId, actorId, initialCo
       disabled={!labelingSettingsReady} refreshSignal={String(labelingRefresh)} onAccessDenied={clearAccess} />
     <ListeningQuestions refreshSignal={String(labelingRefresh)} workspaceId={workspaceId} onAccessDenied={clearAccess} />
     <ListeningCycle workspaceId={workspaceId} onAccessDenied={clearAccess} />
-    <Studies brandId={brandId} workspaceId={workspaceId} timezone={data.workspace.timezone ?? "UTC"} onAccessDenied={clearAccess} />
   </UiStack>;
   return (
     <UiStack>
