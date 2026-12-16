@@ -9,28 +9,29 @@ import { UiButton, UiIconButton } from "./UiButton";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { UiChipRow } from "./UiTag";
 
-export function UiPageHeader({ title, context, action }: { title: string; context?: string; action?: ReactNode }) {
-  return <header className="ui-page">
-    <div><h2>{title}</h2>{context ? <p className="ui-section__description">{context}</p> : null}</div>
-    {action}
-  </header>;
-}
-
 export function UiIndex({ header, filters, children, panel, busy }: {
   header: ReactNode; filters?: ReactNode; children: ReactNode; panel?: ReactNode; busy?: boolean;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const saved = useRef<{ node: HTMLElement; y: number }[]>([]);
   const opener = useRef<HTMLElement | null>(null);
-  const remember = () => {
+  const fromKeyboard = useRef(false);
+  const remember = (event: React.MouseEvent) => {
     if (panel || window.matchMedia(wideIndex).matches) return;
     saved.current = [];
+    fromKeyboard.current = event.detail === 0 && event.target instanceof Element &&
+      event.target.closest(".ui-index__list") !== null;
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     for (let node: HTMLElement | null = root.current; node; node = node.parentElement)
       if (node.scrollTop) saved.current.push({ node, y: node.scrollTop });
   };
   const showing = Boolean(panel);
   useLayoutEffect(() => {
+    // Only transfer focus when a keyboard action just hid the list. Deep links and taps leave it alone.
+    if (showing && fromKeyboard.current) {
+      fromKeyboard.current = false;
+      root.current?.querySelector<HTMLElement>(".ui-panel--detail > header > h3")?.focus({ preventScroll: true });
+    }
     if (!showing && (opener.current || saved.current.length)) {
       const positions = saved.current;
       const restore = () => { for (const { node, y } of positions) node.scrollTop = y; };
@@ -60,7 +61,6 @@ function Detail({ title, children, actions, onBack, parentTitle }: Panel & { onB
   const t = useTranslations("UiSystem.panel");
   useLayoutEffect(() => {
     if (window.matchMedia(wideIndex).matches) return;
-    heading.current?.focus({ preventScroll: true });
     heading.current?.closest(".ui-panel")?.scrollIntoView?.({ block: "start", behavior: "instant" });
   }, []);
   return <section className="ui-panel ui-panel--detail" aria-labelledby={id}>

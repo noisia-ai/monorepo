@@ -8,7 +8,8 @@ import { UiBrandSection } from "@/components/ui/UiPageTitle";
 import { AppSidebar,AccountLanguage } from "@/components/workspace/AppSidebar";
 import { UiTopbar } from "@/components/ui/UiNavigation";
 import { WorkspaceMain, WorkspaceShell, WorkspaceSkipLink } from "@/components/workspace/WorkspaceShell";
-import type { AppNavigation } from "@/lib/navigation/app-navigation";
+import { UiBrandTabs } from "@/components/ui/UiProcess";
+import { activeAppNavigationKey, type AppNavigation } from "@/lib/navigation/app-navigation";
 
 export type AppShellUser = {
   email: string;
@@ -42,6 +43,7 @@ export function AppShell({
       <WorkspaceMain className="admin-shell__main ui-frame-main" id="app-content">
         <div className="admin-shell__content" data-width={pathname.includes("/settings/") || pathname === "/settings" ? "settings"
           : pathname.startsWith("/new/") ? "form" : undefined}>
+          <UiBrandTabs navigation={navigation} active={navigation.brand && activeAppNavigationKey(navigation.brand.items,pathname)} />
           <UiBrandSection navigation={navigation} pathname={pathname}>{children}</UiBrandSection>
         </div>
       </WorkspaceMain>

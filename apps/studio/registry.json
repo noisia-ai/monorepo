@@ -215,6 +215,11 @@
           "type": "registry:file"
         },
         {
+          "path": "src/components/ui/UiProcess.tsx",
+          "target": "src/components/ui/UiProcess.tsx",
+          "type": "registry:file"
+        },
+        {
           "path": "src/components/ui/UiSheet.tsx",
           "target": "src/components/ui/UiSheet.tsx",
           "type": "registry:file"

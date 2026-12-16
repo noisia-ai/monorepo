@@ -288,8 +288,16 @@ for (const width of [1440, 390])
       await press(row, "selected");
       assert.equal(new URL(page.url()).searchParams.get("example"), "two");
       if (phone) {
+        const heading = index.locator(".ui-panel--detail h3").first();
+        assert.equal(await heading.evaluate(el=>el===document.activeElement), false);
         await press(back, "back");
         await row.waitFor();
+        await row.press("Enter");
+        await heading.waitFor();
+        assert.equal(await heading.evaluate(el=>el===document.activeElement), true);
+        await back.press("Enter");
+        await row.waitFor();
+        assert.equal(await row.evaluate(el=>el===document.activeElement), true);
       }
       await press(head.locator(".ui-button"), "group");
       assert.equal(new URL(page.url()).searchParams.get("example"), "group");
@@ -300,10 +308,16 @@ for (const width of [1440, 390])
       }
       await press(page.locator(".ui-index + .ui-button"), "edit");
       await page.keyboard.press("Tab");
-      assert.ok(await page.evaluate(() => {
+      await page.waitForFunction(() => {
         const control = document.activeElement;
-        return control.matches("dialog :focus-visible") && getComputedStyle(control).outlineStyle !== "none";
-      }), "The first control in the panel must have keyboard focus");
+        if (!control.matches("dialog :focus-visible")) return false;
+        // WebKit tabs straight to the text field. The frame owns its visible focus.
+        const frame = control.closest(".ui-input");
+        if (!frame) return getComputedStyle(control).outlineStyle !== "none";
+        const style = getComputedStyle(frame);
+        return style.boxShadow !== "none" && style.boxShadow.includes("3px") &&
+          getComputedStyle(control).outlineStyle === "none";
+      }, undefined, {timeout: 2000});
       await page.locator("dialog input").fill("Editorial");
       await press(page.locator("dialog .ui-icon-button"), "confirm");
       await press(page.locator("dialog .ui-button--danger"), "discard");
@@ -368,6 +382,25 @@ for (const width of [1440, 390])
       await page.screenshot({path:join(output,"brand-" + width + "-listening.png")});
       await links.locator('a[href$="/mentions"]').tap();
       await links.waitFor({state:"hidden"});
+    }
+    await page.goto(origin + "/brands/demo/listening/topics?team");
+    await bar();
+    const tabs = page.locator(".ui-brand-tabs");
+    await tabs.locator("a[aria-current=page]").waitFor({state:"attached"});
+    assert.equal(await tabs.locator("a").count(),3);
+    assert.equal(await tabs.isVisible(),touch);
+    if(!touch) {
+      const side = page.locator(".ui-nav");
+      assert.equal(await side.locator('a[href*="/sources/"]').count(),1);
+      assert.equal(await side.locator('a[href*="/listening"]').count(),3);
+      await side.locator(".ui-nav-head button").click();
+      await tabs.waitFor();
+      await side.getByRole("button",{name:"Fuentes"}).click();
+      await page.locator('a[href$="/sources/processing"]:visible').first().waitFor();
+      await page.screenshot({path:join(output,"brand-"+width+"-submenu.png")});
+      await page.keyboard.press("Escape");
+      await side.locator(".ui-nav-head button").click();
+      await tabs.waitFor({state:"hidden"});
     }
     await page.goto(origin + "/brands/demo/listening/topics");
     assert.deepEqual(await bar(), expected);
@@ -599,3 +632,27 @@ for (const width of [1440, 390])
   });
 
 checkStudyPreview({browser,studio,output,css,origin});
+import {processChecks} from "./studio-process.mjs";
+processChecks({browser,origin,studio,css,output},{
+  name:"steps",entry:"/brands/demo/steps",
+  fixture:`
+    import {UiStepCard,UiTeamOnly,UiPageHeader,UiSectionTabs,UiTag,UiStack,UiLinkButton} from "@/components/ui";
+    render(<UiStack>
+      <UiPageHeader level={1} title="Brief" context="Las preguntas por responder." status={<UiTag>Aprobado</UiTag>}
+        secondary={<UiLinkButton href="#brief">Leer</UiLinkButton>}
+        action={<UiLinkButton variant="primary" href="#next">Ver tópicos</UiLinkButton>}/>
+      <UiSectionTabs label="Secciones" current="#brief" items={[{href:"#brief",label:"Brief"},{href:"#next",label:"Tópicos"}]}/>
+      {Array.from({length:5},(_,i)=><UiStepCard key={i} title="Brief" metric={"Revisión "+(i+1)} status={<UiTag>Aprobado</UiTag>}
+        description="Lo que pidió el cliente y las preguntas a responder." action={<UiLinkButton href="#brief">Ver brief</UiLinkButton>}/>)}
+      <UiTeamOnly audience={audience} label="Sólo equipo">{()=>"Privado"}</UiTeamOnly>
+    </UiStack>);
+  `,
+  async verify({page,main,width,role,press}){
+    assert.equal(await main.getByText("Privado").count(),role==="client"?0:1);
+    const action=main.locator(".ui-page-primary a");
+    const y=await action.evaluate(el=>el.getBoundingClientRect().bottom);
+    if(width<768)assert.ok(y<=await page.locator(".ui-nav-dock").evaluate(el=>el.getBoundingClientRect().top)&&y>640);
+    await press(action);
+    await page.waitForURL("**#next");
+  }
+});

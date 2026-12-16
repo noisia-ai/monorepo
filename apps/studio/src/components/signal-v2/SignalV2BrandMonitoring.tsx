@@ -96,6 +96,7 @@ import { UiSectionTitleProvider } from "@/components/ui/UiPageTitle";
 import { listeningPeriod, type ListeningBounds } from "@/lib/navigation/listening-period";
 import { UiTopbar } from "@/components/ui/UiNavigation";
 import { AppSidebar,AccountLanguage } from "@/components/workspace/AppSidebar";
+import { UiBrandTabs } from "../ui/UiProcess";
 import { appBrandPath, type AppBrandSectionKey } from "@/lib/navigation/app-navigation";
 import {
   appBrandWorkspaceRoutes,
@@ -1539,6 +1540,7 @@ export function SignalV2BrandMonitoring({
         className={`signal-v2-main${appShell ? " ui-frame-main" : ""}${pendingModule && pendingModule !== currentModule ? " signal-v2-main--updating" : ""}`}
         id="signal-v2-content"
       >
+        {appShell && <UiBrandTabs navigation={appShell.navigation} onNavigateBrand={navigateAppBrandSection} active={appBrandSectionForModule(pendingModule ?? currentModule)} />}
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
         {currentModule === "study" && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (

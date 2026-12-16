@@ -285,7 +285,9 @@ export function UiNavigation({
       </div>
       <nav className="app-nav ui-nav-links" aria-label={label}>
         {sections.map(group => !group.children[0]?.parent ? link(group.children[0]!)
-          : collapsed ? button(group) : groupLinks(group))}
+          : collapsed ? button(group)
+          : group.children.some(entry => entry.active) ? groupLinks(group)
+          : link({...group.children[0]!, id:group.id, label:group.label, parent:undefined}))}
       </nav>
       <div className="ui-nav-links">{shortcuts.filter(entry=>entry.id!=="exit").map(entry => link(entry))}</div>
     </aside>
