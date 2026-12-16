@@ -313,6 +313,9 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           await main.getByRole("button",{name:"Listo",exact:true}).tap();
           await main.getByRole("button",{name:"Siguiente",exact:true}).tap();
           await main.getByText(/51–52 de 52/).waitFor();
+          assert.ok(await page.evaluate(()=>window.calls.some(url=>url.includes("cursor=more")&&url.includes("known_collected="))));
+          assert.match(await main.innerText(),/131/u);
+          assert.ok(!new URL(page.url()).searchParams.has("known_collected"));
           await main.getByRole("button",{name:"Página anterior",exact:true}).tap();
           await first.waitFor();
           await main.evaluate(el=>el.scrollTop=0);
