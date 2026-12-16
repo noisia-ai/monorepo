@@ -158,7 +158,10 @@ for (const locale of ["en-US", "es-MX"]) {
       assert.equal(nav.getAttribute("data-compact"), compact);
       const text = page.element.textContent ?? "";
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
-      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 24);
+      assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 25);
+      assert.ok(page.element.querySelector(".ui-process-step > footer a"));
+      assert.ok(page.element.querySelector(".ui-page-primary a"));
+      assert.equal(page.element.querySelectorAll('.ui-tabs a[aria-current=page]').length,1);
       assert.equal(page.element.querySelectorAll(".ui-skeleton[role=status] [aria-hidden]").length, 7);
       assert.equal(page.element.querySelectorAll('.ui-list[aria-busy=true] li .ui-skeleton').length, 3);
       for (const table of [".ui-table", ".ui-matrix"]) {
@@ -516,4 +519,16 @@ for (const locale of ["es-MX","en-US"]) test(locale + ": visible brand labels us
   assert.doesNotMatch(copy([settings,reports,corpusSummary.openSignal,d.SignalV2.workspaceTopics.workspaceTimezone,
     d.SignalV2.search.placeholder,d.SignalV2.mentions.native.allContent,d.BrandOs.form.slug]),
     /workspace|^slug$|compatibility corpora|corpora? de compatibilidad|report key|primary[- ]brand coverage|cobertura primary|llm-processing|server-owned|gobernada|governed population|corridas en review|buscar en signal|search in signal|monitoreo y tópicos|monitoring and topics/imu);
+});
+
+test("team sections never construct private children or pass them through hydration for a client", async () => {
+  const {UiTeamOnly} = await import("../components/ui/UiProcess");
+  let reads=0;
+  const client=UiTeamOnly({audience:"client",label:"Team only",children:()=>{
+    reads++;
+    return <span>{JSON.stringify({cost:7,prompt:"private",run_id:"private"})}</span>;
+  }});
+  assert.equal(reads,0);
+  assert.equal(JSON.stringify(client),"null");
+  assert.equal(previewMarkup(client),"");
 });

@@ -16,7 +16,7 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 
 import {
-  UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiReadingList, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
+  UiSectionTabs, UiTeamOnly, UiStepCard, UiPage, UiHelp, UiCardHeader, UiRefresh, UiScrollArea, UiEmpty, UiSkeleton, UiList, UiQuote, UiTable, UiReadingList, useUiIndexSelection, UiIndex, UiPageHeader, UiPanel, UiFilterBar, UiGroup, UI_ICON_NAMES, UiAddChip, UiAnswers, UiButton, UiChip, UiChipRow, UiField, UiFormGrid, UiFormGridWide, UiIcon, UiIconButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty,
   UiMetric, UiMetrics, UiChartFrame, UiChart, UiNetworkBars,
   UiSelectField, UiLabeledInput, UiFieldset, UiDisclosure, UiSection, UiSelectMany, UiSelectOne, UiSheet, UiSplit, UiStack, UiStep, UiSwitch, UiTabs, UiTag, UiTextArea, UiTextInput
 } from "./index";
@@ -218,6 +218,18 @@ export function UiGallery() {
         <UiNotice key="error" tone="error">{t("pieces.dataTable.other")} <UiButton variant="quiet">{t("pieces.dataTable.retry")}</UiButton></UiNotice>]
         .map(state => <UiTable key={state.key} caption={t("pieces.dataTable.caption")}
           columns={[{ label: t("pieces.dataTable.label") }]} rows={[]} state={state} />)}
+    </UiStack>)}
+    {piece("process", <UiStack>
+      <UiPageHeader title={t("pieces.process.title")} context={t("pieces.process.context")}
+        status={<UiTag tone="positive">{t("pieces.process.done")}</UiTag>}
+        action={<UiLinkButton variant="primary" href="#next">{t("pieces.process.action")}</UiLinkButton>}
+        secondary={<UiLinkButton href="#brief">{t("pieces.process.title")}</UiLinkButton>}/>
+      <UiSectionTabs label={t("pieces.process.name")} current="#brief" items={[
+        {href:"#brief",label:t("pieces.process.title")},{href:"#next",label:t("panel.topics")}]}/>
+      <UiStepCard title={t("pieces.process.title")} status={<UiTag>{t("pieces.process.done")}</UiTag>}
+        metric={t("pieces.process.version")} description={t("pieces.process.context")}
+        action={<UiLinkButton href="#next">{t("pieces.process.action")}</UiLinkButton>}/>
+      <UiTeamOnly audience="team" label={t("pieces.process.team")}>{()=>t("demo.estimate")}</UiTeamOnly>
     </UiStack>)}
     {piece("index", <UiStack>
       <UiIndex header={<UiPageHeader title={t("panel.topics")} context={t("panel.summary")} />}

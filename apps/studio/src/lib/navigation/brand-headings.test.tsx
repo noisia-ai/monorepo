@@ -72,7 +72,9 @@ for (const [locale, messages] of [["en-US", en], ["es-MX", es]] as const) {
         assert.doesNotMatch(html + JSON.stringify(navigation), /processing|excluded|\/settings|\/manage|sources|Procesamiento|excluidas/iu);
       } else {
         assert.equal(new Set(items.map(item => item.group ?? item.key)).size, 6);
-        assert.match(html, /sources\/processing/u);
+        assert.match(html, /sources\/searches/u);
+        assert.match(html, /listening\/mentions/u);
+        assert.doesNotMatch(html, /sources\/processing|settings\/people/u);
       }
       assert.doesNotMatch(html, /studies\/manage/u);
     });

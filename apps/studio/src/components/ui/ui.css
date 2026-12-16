@@ -190,7 +190,7 @@
   box-shadow: none;
 }
 
-.ui-input:focus-within {
+.ui-input:has(.ui-input__control:focus-visible) {
   border-color: var(--ui-color-teal-text);
   box-shadow: var(--ui-shadow-focus);
 }
@@ -1836,3 +1836,46 @@
 .ui-compact-table .ui-table tbody button { overflow:hidden; min-width:0; max-width:100%; min-height:var(--ui-layout-row); }
 .ui-compact-table .ui-table tbody .ui-cell-preview { contain:inline-size; min-width:var(--ui-layout-field); overflow:hidden; }
 .ui-compact-table .ui-table tbody td:has(.ui-cell-preview) { width:auto; }
+
+/* Process pages. Keep the primary action reachable without covering the last row. */
+.ui-page-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ui-space-2); }
+.ui-page-actions:empty { display: none; }
+.ui-frame-main .ui-page-primary {
+  position: fixed;
+  z-index: 5;
+  inset-inline: var(--ui-space-3);
+  bottom: calc(var(--ui-layout-compact) + var(--ui-space-3) + env(safe-area-inset-bottom));
+}
+.ui-frame-main .ui-page-primary > * { width: 100%; }
+.ui-frame > .ui-frame-main:has(.ui-page-primary):not(:has(.ui-doc)) { margin-bottom: var(--ui-layout-compact); }
+.ui-frame-main:has(dialog[open]) .ui-page-primary { visibility: hidden; }
+.ui-frame-main .ui-doc__stage .ui-page-primary { position: static; }
+.ui-tabs__tab[aria-current="page"] { color: var(--ui-color-ink); background: var(--ui-color-canvas); }
+.ui-tabs a.ui-tabs__tab { text-decoration: none; }
+.ui-process-step {
+  display: grid;
+  grid-template-rows: auto auto 1fr auto;
+  gap: var(--ui-space-3);
+  padding: var(--ui-space-4);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ui-process-step h2, .ui-process-step p { margin: 0; }
+.ui-process-step h2 { font-size: var(--ui-text-md); }
+.ui-process-step > strong { font-size: var(--ui-text-lg); line-height: var(--ui-leading-tight); }
+@media (min-width: 768px) {
+  .ui-frame-main .ui-page-primary { position: static; }
+  .ui-frame > .ui-frame-main:has(.ui-page-primary):not(:has(.ui-doc)) { margin-bottom: 0; }
+}
+
+.ui-scope .ui-input .ui-input__control:focus-visible { outline: none !important; }
+
+.ui-metrics:has(> .ui-process-step) { max-width: var(--ui-layout-index); }
+@media (min-width: 1280px) {
+  .ui-frame .ui-metrics > .ui-process-step { grid-column: span 3; }
+}
+
+.ui-brand-tabs { min-width: 0; }
+@media (min-width: 1280px) {
+  .ui-frame:has(.ui-nav[data-compact=false]) .ui-brand-tabs { display: none; }
+}
