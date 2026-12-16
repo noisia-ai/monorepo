@@ -14,6 +14,7 @@ import seedV39 from "./data/study-templates/triggers-barriers.r16b-v3.9.json";
 import seedV310 from "./data/study-templates/triggers-barriers.r16b-v3.10.json";
 import seedV311 from "./data/study-templates/triggers-barriers.r16b-v3.11.json";
 import seedV312 from "./data/study-templates/triggers-barriers.r16b-v3.12.json";
+import guidedRecipe from "./data/study-templates/triggers-barriers.agent-v1.json";
 import seedV313 from "./data/study-templates/triggers-barriers.r16b-v3.13.json";
 import type { JevQuestionV1 } from "./signal-mention-facets-jev-v1";
 import { signalListeningQuestionIdentityV1, type SignalListeningAskedQuestionV1 } from "./signal-listening-questions-v1";
@@ -38,6 +39,12 @@ export type SignalStudyLayerV1 = typeof SIGNAL_STUDY_LAYERS_V1[number];
 export type SignalStudyPermissionV1 = typeof SIGNAL_STUDY_PERMISSIONS_V1[number];
 const positionSide = z.object({ question: text(600), true: text(1600), false: text(600) }).strict();
 const templateSchema = z.object({
+  author: z.object({
+    model: z.enum(["claude-sonnet-5-5", "claude-sonnet-4-6"]),
+    sample_size: z.number().int().min(15).max(200), excerpt_length: z.number().int().min(80).max(600),
+    max_tokens: z.number().int().min(16000).max(64000), instructions: text(2000),
+    brief: z.object({ objective: text(600), questions: z.array(text(400)).min(1).max(12) }).strict().optional()
+  }).strict().optional(),
   contract_version: z.literal("signal-study-template-v1"), key, version: text(80), model: z.literal("jev-1.13.0"), instructions: text(2000),
   /** The three questions of every study and, with a market, the question of where the speaker is: asked only of the
    * posts whose country neither the provider nor their page gives. A question with instructions of its own is asked
@@ -321,6 +328,7 @@ export const SIGNAL_STUDY_TB_TEMPLATE_V3_12: Readonly<SignalStudyTemplateV1> = v
  */
 export const SIGNAL_STUDY_TB_TEMPLATE_V3_13: Readonly<SignalStudyTemplateV1> = validateSignalStudyTemplateV1(seedV313);
 /** The template a study is made with when its request names none. */
+export const SIGNAL_STUDY_AGENT_TEMPLATE_V1 = validateSignalStudyTemplateV1({ ...seedV313, ...guidedRecipe });
 export const SIGNAL_STUDY_DEFAULT_TEMPLATE_V1: Readonly<SignalStudyTemplateV1> = SIGNAL_STUDY_TB_TEMPLATE_V3_13;
 /** How much of the publication a comment replies to is put in front of it. */
 export const SIGNAL_STUDY_PARENT_CHARS_V1 = 600;
@@ -1038,9 +1046,14 @@ export function signalStudyDominanceV1(args: { template: SignalStudyTemplateV1; 
   const from_layers = dominant_layers.flatMap(layer => args.motives.filter(motive => motive.layer === layer).sort((a, b) => b.roots - a.roots).slice(0, 3).map(motive => motive.motive_key));
   return { dominant_motives, dominant_layers, rewrite: [...new Set([...dominant_motives, ...from_layers])].sort() };
 }
-/** Handles of users are cut from anything that is shown. */
+/** Conservative suppression before sampling, storage and authoring. */
 export function redactSignalStudyTextV1(value: string): string {
-  return value.replace(/(^|[^\p{L}\p{N}_])@[\p{L}\p{N}_.]{2,}/gu, "$1@…");
+  return value
+    .replace(/https?:\/\/\S+|[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/giu, "…")
+    .replace(/\+?(?:\d[ .()\-]*){6,}\d/gu, "…")
+    .replace(/(?:me llamo|mi nombre es|my name is|nombre|name)\s*:?\s+[\p{L}'-]+(?:\s+[\p{L}'-]+){0,2}/giu, "…")
+    .replace(/(?<![\p{L}@])\p{Lu}[\p{L}'-]+(?:\s+(?:(?:de|del|la|van)\s+)*\p{Lu}[\p{L}'-]+){1,3}(?!\p{L})/gu, "…")
+    .replace(/(^|[^\p{L}\p{N}_])@[\p{L}\p{N}_.]{2,}/gu, "$1@…");
 }
 /** A quote is only shown when it is a literal piece of the source text. This protects what is displayed; it is not a gate on labeling. */
 export function verifySignalStudyVerbatimV1(quote: string, source: string): boolean {

@@ -1,4 +1,6 @@
 "use client";
+import {UiNotice} from "../ui/UiFeedback";
+import { StudyPlan } from "./StudyPlan";
 import { UiQuote } from "../ui/UiQuote";
 import { UiChipRow } from "../ui/UiTag";
 import { UiSheet, UiSection, UiStack, UiFieldset, UiDisclosure } from "../ui/UiSheet";
@@ -16,11 +18,11 @@ import { useMfpMutation, useMfpResource } from "./useMfpResource";
 import { signalPlatformNameV1, signalPublishedDayV1 } from "../signal-v2/signal-display-text";
 
 type Wording = { name: string; definition: string };
-type StudyRow = { id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; spent_micro_usd: number;
+type StudyRow = { book?:import("@noisia/query-engine").StudyBook;estimate_basis?:{mentions:number;price:number;residual?:number}; id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; spent_micro_usd: number;
   cap_micro_usd: number; created_at: string; error_code: string | null; methodology_key: string; output: StudyOutput | null;
   /** Said by the server: whether the study can go on and why, whether it can be canceled, and what its first pass should cost. */
   can_continue?: StudyContinueKindV1 | null; can_cancel?: boolean; can_discard?: boolean; quote?: StudyQuoteV1 | null };
-type StudyOutput = { status: string; cut: { mentions: number; corpus_mentions: number };
+type StudyOutput = { priorities?:Array<{key:string;score:number}>;status: string; cut: { mentions: number; corpus_mentions: number };
   directed: { mentions: number; about_the_subject: number; with_a_motive: number; without_a_motive: number };
   layer_stability: { kappa: number | null } | null;
   layers: Array<{ layer: string; permission: string; motives: number; mentions: number; share_of_directed: number }>;
@@ -104,6 +106,7 @@ export function Studies({
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const resource = useMfpResource<List>(endpoint, "signal-studies-v1", undefined, true);
   const create = useMfpMutation(endpoint, onAccessDenied);
+  const [guided,setGuided]=useState(false);
   const [form, setForm] = useState({
     name: "",
     kind: "category" as (typeof KINDS)[number],
@@ -175,14 +178,14 @@ export function Studies({
   const chosenPeriod = useMemo(() => studyPeriodFromDaysV1(days.from, days.to, timezone), [days, timezone]);
   const input = useMemo(() => {
     if (chosenPeriod.error) return null;
-    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,
+    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,...(guided?{guided}:{}),
       ...(chosenPeriod.period ? { period: chosenPeriod.period } : {}),
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
         alternatives: studyNamesFromTextV1(form.alternatives), ...(form.kind === "alternative" ? { conventional_category: form.conventional_category } : {}) },
       ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}),
       ...(chosenBrief ? { engagement: { id: chosenBrief.id, revision: chosenBrief.revision } } : {}) });
     return parsed.success ? parsed.data : null;
-  }, [form, chosenBrief, chosenPeriod]);
+  }, [form, chosenBrief, chosenPeriod,guided]);
   if (!list)
     return resource.loading ? (
       <p role="status">{t("loading")}</p>
@@ -223,6 +226,9 @@ export function Studies({
           }
         >
           <UiStack>
+            {list.can_run && list.studies.map(study=>study.book && study.estimate_basis ?
+              <StudyPlan key={study.id+":"+study.book.revision} book={study.book} name={study.name} basis={study.estimate_basis}
+                endpoint={endpoint+"/"+study.id} onDone={()=>void resource.read()} onDenied={onAccessDenied}/> : null)}
             {list.studies.length === 0 ? (
               <p>{t("empty")}</p>
             ) : (
@@ -281,13 +287,14 @@ export function Studies({
             ) : null}
 
             {list.can_run ? (
+              <UiStack narrow>
               <UiFieldset disabled={create.busy} title={t("form.title")}>
-                <p>
+                <UiNotice>
                   {t("form.help")}
                   {/* The only figure the form gives is of a study of this brand that already finished: what it cost and how large its cut was. */}
                   {list.last_completed ? ` ${list.last_completed.cut_mentions === null ? t("form.lastCompletedCost", { cost: usd(list.last_completed.spent_micro_usd) })
             : t("form.lastCompleted", { cost: usd(list.last_completed.spent_micro_usd), mentions: list.last_completed.cut_mentions })}` : ""}
-                </p>
+                </UiNotice>
                 {briefs.length > 0 ? (
                   <UiSelectField
                     disabled={create.busy}
@@ -304,10 +311,13 @@ export function Studies({
                   />
                 ) : null}
                 {filledFrom && filledFrom.id === brief ? (
-                  <p role="status">
+                  <UiNotice>
                     {t(filledFrom.category === "brand" ? "form.fromBriefBrandCategory" : filledFrom.category === "brief" ? "form.fromBriefOwnCategory" : "form.fromBrief")}
-                  </p>
+                  </UiNotice>
                 ) : null}
+                <UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
+                  options={["classic","guided"].map(value=>({value,label:t("plan."+value)}))}
+                  onChange={value=>setGuided(value==="guided")}/>
                 {field("name", 200)}
                 <UiSelectField
                   disabled={create.busy}
@@ -325,7 +335,7 @@ export function Studies({
                 {names("competitors")}
                 {names("alternatives")}
                 {names("lexicon")}
-                <p>{t("form.lexiconHelp")}</p>
+                <UiNotice>{t("form.lexiconHelp")}</UiNotice>
                 <UiLabeledInput
                   label={t("form.periodFrom")}
                   type="date"
@@ -342,9 +352,9 @@ export function Studies({
                   disabled={create.busy}
                   onChange={(next) => setDays((current) => ({ ...current, to: next }))}
                 />
-                <p>{t("form.periodHelp", { timezone })}</p>
+                <UiNotice>{t("form.periodHelp", { timezone })}</UiNotice>
                 {chosenPeriod.error ? (
-                  <p role="alert">{t(`form.periodError.${chosenPeriod.error}`)}</p>
+                  <UiNotice tone="error">{t(`form.periodError.${chosenPeriod.error}`)}</UiNotice>
                 ) : null}
                 <UiChipRow>
                   <UiButton
@@ -358,9 +368,10 @@ export function Studies({
                     {t(create.busy ? "form.creating" : create.pending ? "form.retry" : "form.create")}
                   </UiButton>
                 </UiChipRow>
-                {!input && !create.pending ? <p>{t("form.required")}</p> : null}
-                {create.error ? <p role="alert">{t("form.error")}</p> : null}
+                {!input && !create.pending ? <UiNotice>{t("form.required")}</UiNotice> : null}
+                {create.error ? <UiNotice tone="error">{t("form.error")}</UiNotice> : null}
               </UiFieldset>
+              </UiStack>
             ) : null}
           </UiStack>
         </UiSection>
@@ -389,17 +400,28 @@ function StudyReport({
   const study = resource.data?.studies[0], output = study?.output;
   if (!study || !output) return <p role={resource.error ? "alert" : "status"}>{t(resource.error ? "unavailable" : "loading")}</p>;
   const promoted = new Set(resource.data!.promotions.map(item => item.motive_key));
+  const shortlist=output.priorities?.filter(item=>!promoted.has(item.key)).slice(0,5)??[];
   const toggle = (key: string) => setChosen(current => current.includes(key) ? current.filter(item => item !== key) : [...current, key]);
 
   return (
-    <div aria-label={study.name}>
+    <UiStack label={study.name}>
       <UiCardHeader title={study.name} />
-      <p role="note">{t("directional")}</p>
-      <p>
+      <UiNotice>{t("directional")}</UiNotice>
+      <UiNotice>
         {t("summary", { cut: output.cut.mentions.toLocaleString(), corpus: output.cut.corpus_mentions.toLocaleString(),
       directed: output.directed.about_the_subject.toLocaleString(), withMotive: output.directed.with_a_motive.toLocaleString(),
       kappa: output.layer_stability?.kappa == null ? "—" : output.layer_stability.kappa.toFixed(2) })}
-      </p>
+      </UiNotice>
+      {canPromote && shortlist.length>0 && <UiStack narrow>
+        <UiNotice>{t("priorityHint")}</UiNotice>
+        {shortlist.map(item=><UiChipRow key={item.key}>
+          {output.motives.find(m=>m.motive_key===item.key)?.wording[language].name}
+          <strong>{item.score.toFixed(1)}</strong>
+        </UiChipRow>)}
+        <UiButton disabled={promote.busy || promote.pending} onClick={()=>setChosen(shortlist.map(item=>item.key))}>
+          {t("selectPriority")}
+        </UiButton>
+      </UiStack>}
       <MatrixTable records>
         <caption>{t("layersTitle")}</caption>
         <thead><tr><th>{t("col.layer")}</th><th>{t("col.permission")}</th><th>{t("col.motives")}</th><th>{t("col.mentions")}</th><th>{t("col.share")}</th></tr></thead>
@@ -429,7 +451,7 @@ function StudyReport({
               ) : null}
               <td>
                 <UiDisclosure title={motive.wording[language].name}>
-                  <p>{motive.wording[language].definition}</p>
+                  <UiNotice>{motive.wording[language].definition}</UiNotice>
                   {motive.verbatims.map((item) => (
                     <UiQuote key={item.url + item.quote} href={item.url} source={t("source")}
                       platform={item.platform ? signalPlatformNameV1(item.platform) : null}
@@ -450,7 +472,7 @@ function StudyReport({
       </MatrixTable>
       {canPromote ? (
         <UiChipRow>
-          <p>{t("promoteHelp")}</p>
+          <UiNotice>{t("promoteHelp")}</UiNotice>
           <UiButton
             variant="primary"
             type="button"
@@ -462,6 +484,6 @@ function StudyReport({
         </UiChipRow>
       ) : null}
       {promote.error ? <p role="alert">{t("promoteError")}</p> : null}
-    </div>
+    </UiStack>
   );
 }

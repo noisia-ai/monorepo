@@ -1,4 +1,4 @@
-import { cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
+import { updateStudyBook, cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { finishedStudiesForClient, studyActionInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
@@ -30,6 +30,10 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   if (!readsWholeListeningSetup(loaded.session.appUser)) return topicResponse({ error: "studies_forbidden" }, 403);
   try {
     const input = studyActionInputSchemaV1.parse(await request.json());
+    if(input.action==="save_plan" || input.action==="measure_plan"){
+      return topicResponse(await updateStudyBook({...input,database:pool,workspace_id:workspaceId,
+        actor_user_id:loaded.session.appUser.id,study_id:studyId}),200);
+    }
     // The server checks that who asks may run studies of this brand, for both actions.
     if (input.action === "cancel") {
       return topicResponse({ contract_version: "signal-study-canceled-v1",

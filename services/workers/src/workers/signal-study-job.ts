@@ -8,6 +8,8 @@ import {
   signalStudyRulesOfV1,
 } from "@noisia/db";
 import {
+  signalStudyGroupUsesV1, studyPriorities, safeGuidedQuote, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
+  type StudyBook, type BookPacket, type BookSource,
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
   decideSignalStudyMotiveLayersV1, pickSignalStudyVerbatimV1, resolveSignalStudyAxesV1, sampleSignalStudyGroupV1, signalStudyDominanceV1, signalStudyInMotivePoolV1,
@@ -15,7 +17,7 @@ import {
   describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
-import { createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
+import { authorPrice, createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
 import { signalListeningCycleErrorCodeV1 } from "./signal-listening-cycle-job";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -29,20 +31,50 @@ type StoredMotive = { motive_key: string; wording: SignalStudyWordingV1; group_k
 type Answers = Record<string, { output: unknown } | undefined>;
 
 /** One judgment of the agent inside a study: stored and charged before anything is built on it, and never asked twice. */
-async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown }): Promise<unknown> {
+export async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown; author?: Parameters<SonnetJsonAgentV1>[0]["author"] }): Promise<unknown> {
   const { database, study, key } = args, stored = (study.state.answers as Answers | undefined)?.[key];
   if (stored) return stored.output;
-  if (study.cap_micro_usd - study.spent_micro_usd < AGENT_STEP_MIN_MICRO_USD) throw new Error("study_cap_reached");
-  if (await beginSignalStudyAgentStepV1(database, study, key) > MAX_AGENT_ATTEMPTS) throw new Error("study_agent_attempts_exhausted");
+  const price=authorPrice(args.author?.model ?? "claude-sonnet-4-6");
+  const reserve=args.author ? sonnetJsonCostMicroUsdV1({
+    input_tokens:Buffer.byteLength(args.payload+args.system+JSON.stringify(args.schema))+4096,
+    output_tokens:args.author.max_tokens
+  },price):AGENT_STEP_MIN_MICRO_USD;
+  if (study.cap_micro_usd - study.spent_micro_usd < reserve) throw new Error("study_cap_reached");
+  const attempt=await beginSignalStudyAgentStepV1(database, study, key);
+  // A restarted worker can retry a pre-send interruption or a recorded refusal.
+  // A connection lost after dispatch is not evidence of a zero-dollar call.
+  const prior = (study.state.answers ?? {}) as Answers;
+  const sent = Object.keys(prior).filter(k => k.startsWith(key + ":sent:"));
+  if (args.author && sent.some(k => !prior[k.replace(":sent:", ":unused:")]))
+    throw new Error("study_author_delivery_unknown");
+  // Manual continuation resets the worker attempt counter, never the receipt sequence.
+  const dispatch = sent.length + 1;
+  if (attempt > MAX_AGENT_ATTEMPTS) throw new Error("study_agent_attempts_exhausted");
+  if (args.author) await recordSignalStudyAgentAnswerV1(database, study, key + ":sent:" + dispatch,
+    { model: args.author.model, attempt, status: "dispatch", cost_micro_usd: 0 }, 0);
   const started = Date.now();
   let answer: Awaited<ReturnType<SonnetJsonAgentV1>>;
-  try { answer = await args.agent({ system: args.system, payload: args.payload, schema: args.schema }); }
+  try { answer = await args.agent({ system: args.system, payload: args.payload, schema: args.schema, ...(args.author ? {author:args.author}: {}) }); }
   catch (error) {
+    if (args.author && !(error instanceof SonnetJsonAgentErrorV1 && error.usage)) {
+      const status = (error as { status?: number } | null)?.status;
+      if (typeof status === "number" && [400,401,403,404,413,422,429,529].includes(status)) {
+        await recordSignalStudyAgentAnswerV1(database, study, key + ":unused:" + dispatch,
+          { model: args.author.model, attempt, status, cost_micro_usd: 0, usage: {input_tokens:0,output_tokens:0} }, 0);
+        throw new Error("study_review_http_" + status);
+      }
+      throw new Error("study_author_delivery_unknown");
+    }
     // An unusable answer was still billed: the study is charged before it stops.
-    if (error instanceof SonnetJsonAgentErrorV1 && error.usage) await chargeSignalStudyV1(database, study, sonnetJsonCostMicroUsdV1(error.usage));
+    if (error instanceof SonnetJsonAgentErrorV1 && error.usage) {
+      const cost=sonnetJsonCostMicroUsdV1(error.usage,price);
+      if(args.author) await recordSignalStudyAgentAnswerV1(database,study,key,{output:null,error:error.code,usage:error.usage,model:args.author.model,cost_micro_usd:cost},cost);
+      else await chargeSignalStudyV1(database, study, cost);
+      study.spent_micro_usd+=cost;
+    }
     throw error instanceof SonnetJsonAgentErrorV1 ? new Error(`study_${error.code}`) : error;
   }
-  const cost = sonnetJsonCostMicroUsdV1(answer.usage);
+  const cost = sonnetJsonCostMicroUsdV1(answer.usage,price);
   try {
     await recordSignalStudyAgentAnswerV1(database, study, key, { output: answer.output, usage: answer.usage, cost_micro_usd: cost, model: answer.model,
       duration_ms: Date.now() - started, payload_bytes: Buffer.byteLength(args.payload) }, cost);
@@ -224,6 +256,40 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     return "continue";
   }
 
+  if (study.step === "axes_asked" && template.author) {
+    const author=template.author;
+    const candidates=(await readSignalStudyAxesV1(database,study)).flatMap(row=>{
+      const axes=resolveSignalStudyAxesV1(study.subject,row,rules);
+      const direction=axes.direction==="none" && axes.discovery ? axes.source_direction : axes.direction;
+      if(direction==="none" || axes.aggregate==="other" || axes.aggregate==="figurative_or_ironic")return [];
+      return [{id:row.root_id,direction,target:axes.target==="competitor_as_product"?"competitor_brand":axes.target,
+        order:hash(study.id+row.root_id)}];
+    }).sort((a,b)=>a.order.localeCompare(b.order));
+    const sources:BookSource[]=[];
+    for(let from=0;from<candidates.length;from+=500){
+      const batch=candidates.slice(from,from+500),ids=batch.map(row=>row.id);
+      const roots=new Map((await readSignalStudyRootsV1(database,study,ids,{vectors:false})).map(row=>[row.root_id,row]));
+      const topics=new Map<string,string[]>();
+      for(const row of await readSignalStudyTopicMembershipsV1(database,study,ids)){
+        const list=topics.get(row.root_id)??[];
+        list.push(row.topic_key);topics.set(row.root_id,list);
+      }
+      for(const {id,direction,target,order} of batch){
+        const root=roots.get(id);
+        if(root?.text)sources.push({id:"e"+order.slice(0,20),text:cutSignalStudyTextV1(redactSignalStudyTextV1(root.text),author.excerpt_length),
+          direction,target,network:root.platform??"other",topics:(topics.get(id)??[]).sort()});
+      }
+      if(!await renewSignalStudyV1(database,study))throw new Error("study_lease_lost");
+    }
+    const packets=studyPackets(sources,author.sample_size);
+    const brief={subject:study.subject,market:study.cut.market,objective:redactSignalStudyTextV1(study.name),questions:template.axes.map(a=>a.text),...author.brief};
+    const plan=await proposeStudyBook(template,brief,packets,(key,request)=>agentStep({database,study,
+      agent:args.agent,key:"book_"+key,author:{model:author.model,max_tokens:author.max_tokens},...request}));
+    await advanceSignalStudyV1(database,study,"plan_ready",{agent_plan:{...plan,revision:1},
+      book_packets:packets,pool_roots:sources.length,
+      residual_estimate: residualEstimate(template, sources.length)});
+    return "waiting";
+  }
   if (study.step === "axes_asked") {
     const rows = await readSignalStudyAxesV1(database, study);
     const axes = new Map(rows.map(row => [row.root_id, resolveSignalStudyAxesV1(study.subject, row, rules)]));
@@ -296,10 +362,24 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     return "continue";
   }
 
+  if (study.step === "plan_approved" && template.author) {
+    const book=study.state.agent_plan as StudyBook;
+    if (!book?.motives.length) throw new Error("study_plan_invalid");
+    const motives=book.motives.map(m=>{
+      const words={name:m.name,definition:m.definition};
+      return {motive_key:m.key,wording:{original_language:"und",original:words,en:words,es:words},
+        permission:signalStudyPermissionForLayerV1(template,m.layer),layer:m.layer,
+        layer_record:{revision:book.revision,rationale:m.rationale},group_keys:[],centroid:null};
+    });
+    await saveSignalStudyMotivesV1(database,study,motives);
+    await advanceSignalStudyV1(database,study,"motives_named",{motives,naming:{revision:book.revision}});
+    return "continue";
+  }
+
   if (study.step === "motives_named") {
     if (!(await listSignalStudyMotivesV1(database, study.id)).length) { await advanceSignalStudyV1(database, study, "checked"); return "continue"; }
-    // Every post with a direction is asked its closest motives. Room is kept for reading the layers afterwards.
-    if (await jevPass(database, study, "study_motives_v1", 1, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
+    // The second request uses the same question cache, but has its own receipt.
+    if (await jevPass(database, study, "study_motives_v1", study.state.net_done ? 3 : 1, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
     await advanceSignalStudyV1(database, study, "motives_asked");
     return "continue";
   }
@@ -323,6 +403,41 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     // A study made when the layer was read before the motives were confirmed stopped at `layers_coded` without its first
     // pass. It takes it here; for a study that already has it, this only reads the finished run.
     if (study.step === "layers_coded" && await jevPass(database, study, "study_motives_v1", 1, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
+    if(template.author) {
+      const current=study.state.agent_plan as StudyBook;
+      if(!study.state.net_done){
+        const covered=new Set((await readSignalStudyMembershipsV1(database,study)).map(m=>m.root_id));
+        const pool=looseStudyRoots((await readSignalStudyAxesV1(database,study))
+          .filter(row=>signalStudyGroupUsesV1(template.rules).includes(row.use)).map(row=>({
+          id:row.root_id,direction:resolveSignalStudyAxesV1(study.subject,row,rules).direction
+        })),covered);
+        const packets=await residualPackets(database,study,pool);
+        if(packets.length){
+          const author=template.author;
+          const extra=await proposeStudyBook(template,{subject:study.subject,market:study.cut.market,
+            objective:redactSignalStudyTextV1(study.name),...author.brief,existing:current.motives,task:"Only propose missing mechanisms."},
+            packets,(key,request)=>agentStep({database,study,agent:args.agent,key:"net_"+key,
+              author:{model:author.model,max_tokens:author.max_tokens},...request})).catch((error:unknown)=>{
+              if(error instanceof Error && /^study_(book_(schema|duplicate|evidence|dominance)|agent_answer_(invalid|truncated))$/u.test(error.message))
+                return {motives:[]};
+              throw error;
+            });
+          const history=(study.state.book_history??[]) as StudyBook[];
+          const proposed=supplementStudyBook(current,history,extra.motives);
+          if(proposed.proposed.length){
+            await advanceSignalStudyV1(database,study,"plan_ready",{agent_plan:proposed,book_history:[...history,current],
+              net_done:true,net_packets:packets});
+            return "waiting";
+          }
+        }
+      }
+      // Contrast rewrites belong to automatic studies only. The team already
+      // chose the wording. Keep the independent support and literal checks.
+      const measured=await measureSupport();
+      await setAsideSignalStudyMotivesV1(database,study,measured.aside,"members_confirmed",{
+        motive_support:measured.support,net_done:true});
+      return "continue";
+    }
     if (state.contrast_done) {
       // The rewritten motives are asked again; everything else is already in the cache.
       if (await jevPass(database, study, "study_motives_v1", 2, LAYER_READINGS_RESERVE_MICRO_USD) === "waiting") return "waiting";
@@ -393,7 +508,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     const texts = new Map<string, string>();
     const wanted = [...new Set(picked.map(item => item.root_id))];
     for (let from = 0; from < wanted.length; from += 500) {
-      for (const row of await readSignalStudyRootsV1(database, study, wanted.slice(from, from + 500), { vectors: false })) texts.set(row.root_id, row.text);
+      for (const row of await readSignalStudyRootsV1(database, study, wanted.slice(from, from + 500), { vectors: false })) texts.set(row.root_id, template.author ? redactSignalStudyTextV1(row.text) : row.text);
       await renewSignalStudyV1(database, study);
     }
     const posts: SignalStudyLayerPostV1[] = picked.flatMap((item, index) => texts.has(item.root_id)
@@ -420,6 +535,13 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
         const settled = decideSignalStudyMotiveLayersV1({ template, posts: again, readings: [first, second, third], lead: rules.layer_tiebreak_margin });
         decided = both.map(item => settled.find(other => other.motive_key === item.motive_key) ?? item);
         tiebreak = { motives: open, settled: settled.filter(item => item.layer !== "unclear").map(item => item.motive_key) };
+      }
+      if(template.author){
+        const approved=(study.state.agent_plan as StudyBook).motives;
+        decided=decided.map(item=>{
+          const choice=approved.find(m=>m.key===item.motive_key);
+          return choice?{...item,layer:choice.layer,permission:signalStudyPermissionForLayerV1(template,choice.layer)}:item;
+        });
       }
       await setSignalStudyMotiveLayersV1(database, study, decided.map(item => ({ motive_key: item.motive_key, layer: item.layer, permission: item.permission,
         layer_record: { unit: "posts", posts: item.posts, votes: item.votes, share: item.share, proofs: item.proofs } })));
@@ -489,11 +611,12 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     const verbatims = [...own].sort().flatMap(root => {
       const source = meta.get(root), quote = source ? pickSignalStudyVerbatimV1(source.text, 280) : null;
       // A quote is shown only as a literal piece of its post, with its link, network and date.
-      return source && quote && source.url ? [{ quote, url: source.url, platform: source.platform, published_at: source.published_at }] : [];
+      return source && quote && source.url && (!template.author || safeGuidedQuote(quote,source.text)) ? [{ quote, url: source.url, platform: source.platform, published_at: source.published_at }] : [];
     }).slice(0, rules.verbatims_per_motive);
     return { motive_key: motive.motive_key, wording: motive.wording, layer: motive.layer, permission: motive.permission, layer_record: motive.layer_record,
       mentions: own.length, share_of_directed: subjectRoots.size ? own.length / subjectRoots.size : 0,
       mentions_with_trigger_signal: directions.trigger ?? 0, mentions_with_barrier_signal: directions.barrier ?? 0, mentions_with_tension: directions.mixed ?? 0,
+      ...(template.author?{by_target:count(all.map(root=>axes.get(root)?.target??"other"))}:{}),
       competitor_mentions: all.filter(root => axes.get(root)?.aggregate === "competitor").length,
       // Of its mentions, those where a competing brand stood for the category: counted, and shown apart.
       mentions_competitor_as_category: own.filter(root => axes.get(root)!.competitor_as_category).length,
@@ -572,6 +695,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     ...(study.state.motive_support_before_contrast ? { motive_support_before_contrast: study.state.motive_support_before_contrast } : {}),
     ...(study.state.motive_support_of_source ? { motive_support_of_source: study.state.motive_support_of_source } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
     motives: motiveRows, layers,
+    ...(template.author?{priorities:studyPriorities(motiveRows,count(directed.map(row=>axes.get(row.root_id)!.target)),rules)}:{}),
     competitor: { mentions: directed.filter(row => axes.get(row.root_id)!.aggregate === "competitor").length,
       motives: motiveRows.filter(motive => motive.competitor_mentions > 0).map(motive => ({ motive_key: motive.motive_key, mentions: motive.competitor_mentions })) },
     series: top(count(directed.filter(row => subjectRoots.has(row.root_id)).map(row => `${month(meta.get(row.root_id)?.published_at ?? null)}|${axes.get(row.root_id)!.direction}`)), 200)
@@ -620,4 +744,51 @@ export function startSignalStudyDrainerV1(options: { database?: Database; env?: 
   const timer = setInterval(start, options.interval_ms ?? 10_000); timer.unref?.();
   start();
   return { async close() { clearInterval(timer); if (active) await active; } };
+}
+
+/** Estimate one reading per potential residual cluster plus consolidation.
+ * Budget for the configured output allowance, with the live cap enforced on each request. */
+export function residualEstimate(template:SignalStudyV1["methodology"], size:number) {
+  const {author, rules}=template;
+  if(!author || size<rules.min_group)return 0;
+  const groups=Math.min(rules.max_groups,Math.max(1,Math.floor(size/rules.roots_per_group)));
+  const tokens=Math.ceil(groups*author.sample_size*(author.excerpt_length+120)/3.2);
+  return sonnetJsonCostMicroUsdV1({input_tokens:tokens+4096*(groups+1),output_tokens:(groups+1)*author.max_tokens},
+    authorPrice(author.model));
+}
+
+/** The classifier sees the eligible cut. Only a bounded sample of every
+ * sufficiently large residual vector cluster goes to the author. */
+async function residualPackets(database:Database,study:SignalStudyV1,pool:{id:string;direction:string}[]):Promise<BookPacket[]> {
+  const {author,rules}=study.methodology;
+  if(!author || pool.length<rules.min_group)return [];
+  const samples:BookSource[]=[];
+  const dimensions=1024;
+  const vectors=new Float32Array(pool.length*dimensions);
+  const axes=new Map((await readSignalStudyAxesV1(database,study)).map(row=>[row.root_id,row]));
+  for(let i=0;i<pool.length;i+=500){
+    const batch=pool.slice(i,i+500);
+    for(const row of await readSignalStudyRootsV1(database,study,batch.map(root=>root.id),{vectors:true})){
+      if(row.vector?.length!==dimensions)continue;
+      const item=axes.get(row.root_id)!;
+      vectors.set(row.vector,samples.length*dimensions);
+      samples.push({id:"n"+hash(study.id+row.root_id).slice(0,20),direction:resolveSignalStudyAxesV1(study.subject,item,signalStudyRulesOfV1(study)).direction,
+        target:item.target,network:row.platform??"other",topics:[],
+        text:cutSignalStudyTextV1(redactSignalStudyTextV1(row.text),author.excerpt_length)});
+    }
+    if(!await renewSignalStudyV1(database,study))throw new Error("study_lease_lost");
+  }
+  if(samples.length<rules.min_group)return [];
+  const groups=Math.min(rules.max_groups,Math.max(1,Math.floor(samples.length/rules.roots_per_group)));
+  const {assignments,similarities}=clusterSignalListeningOrphansV1({
+    vectors:vectors.subarray(0,samples.length*dimensions),dimensions,groups});
+  const clusters=new Map<number,number[]>();
+  assignments.forEach((group,i)=>{
+    const list=clusters.get(group)??[];
+    list.push(i);clusters.set(group,list);
+  });
+  return [...clusters].filter(([,ids])=>ids.length>=rules.min_group).map(([group,ids])=>({
+    stratum:"cluster_"+group,extracts:ids.sort((a,b)=>similarities[b]!-similarities[a]!)
+      .slice(0,author.sample_size).map(i=>samples[i]!)
+  }));
 }

@@ -1289,5 +1289,6 @@ export * from "./signal-listening-config-v1";
 export * from "./signal-listening-cycle-v1";
 export * from "./signal-category-focus-v1";
 export * from "./signal-study-v1";
+export * from "./signal-study-book";
 export * from "./signal-study-stance-v1";
 export * from "./signal-lexicon-evidence-v1";

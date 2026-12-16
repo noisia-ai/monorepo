@@ -33,3 +33,12 @@ test("a refusal, a truncated answer or broken JSON is an error that keeps its us
       (error: unknown) => error instanceof SonnetJsonAgentErrorV1 && error.code === code && error.usage?.output_tokens === 200, code);
   }
 });
+
+test("the 5.5 author uses structured output without disabled thinking or forced tool choice", async () => {
+  const { sent, agent } = fake({ stop_reason: "end_turn", content: [{ type: "thinking" }, { type: "text", text: "{}" }] });
+  await agent({ system: "rules", payload: "{}", schema: {}, author: { model: "claude-sonnet-5-5", max_tokens: 64000 } });
+  assert.equal(sent[0]?.model, "claude-sonnet-5-5");
+  assert.notDeepEqual(sent[0]?.thinking, { type: "disabled" });
+  assert.ok(!("tool_choice" in sent[0]!));
+  assert.equal(sent[0]?.output_config.format.type, "json_schema");
+});

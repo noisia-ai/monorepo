@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { SignalStudyV1 } from "@noisia/db";
-import { runSignalStudyPassV1, timedSignalStudyStepV1 } from "./signal-study-job";
+import { agentStep, residualEstimate, runSignalStudyPassV1, timedSignalStudyStepV1 } from "./signal-study-job";
 
 type Call = { sql: string; params: unknown[] };
 const market_run = "00000000-0000-4000-8000-0000000000b1";
@@ -61,4 +61,28 @@ test("each step of working out a study's cut leaves a line with how long it took
   const job = readFileSync(new URL("./signal-study-job.ts", import.meta.url), "utf8");
   for (const name of ["cut: base of the category", "cut: lexicon", "cut: comments under publications that name the category", "cut: topics of the category", "cut: outside the brand's subject",
     "cut: market, as the provider places it", "cut: market, by page", "cut: market, by local sign", "quote of the first pass"]) assert.ok(job.includes(`timedSignalStudyStepV1(study.id, "${name}"`), name);
+});
+
+test("author refuses 529 without charge, then resumes once across a reset of attempts", async () => {
+  const item = study(), receipts: Record<string, unknown> = {};
+  item.state.answers = receipts;
+  const database = { query: async (sql:string, params:unknown[]) => {
+    if (sql.includes("RETURNING")) return { rows: [{attempts:1}] };
+    const key = String(params[2]);
+    assert.ok(!Object.hasOwn(receipts, key));
+    receipts[key] = JSON.parse(String(params[3]));
+    return { rowCount:1 };
+  } } as never;
+  const args={database,study:item,key:"net_read",payload:"{}",schema:{},system:"rules",
+    author:{model:"claude-sonnet-4-6" as const,max_tokens:16000}};
+  await assert.rejects(agentStep({...args,agent:async()=>{throw {status:529};}}), /study_review_http_529/u);
+  assert.equal(item.spent_micro_usd,0);
+  assert.equal((receipts["net_read:unused:1"] as {cost_micro_usd:number}).cost_micro_usd,0);
+  let paid=0;
+  const agent=async()=>{paid++;return {model:args.author.model,usage:{input_tokens:100,output_tokens:10},output:{ok:true}};};
+  for(let i=0;i<2;i++)assert.deepEqual(await agentStep({...args,agent}),{ok:true});
+  assert.equal(paid,1);
+  assert.equal(item.spent_micro_usd,450);
+  assert.ok(residualEstimate({author:{...args.author,sample_size:100,excerpt_length:480},
+    rules:{min_group:10,max_groups:36,roots_per_group:100}} as never,300)>0);
 });
