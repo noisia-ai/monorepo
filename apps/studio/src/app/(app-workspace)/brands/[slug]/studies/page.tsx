@@ -1,6 +1,8 @@
 import { getTranslations } from "next-intl/server";
 import { AppShell } from "@/components/workspace/AppShell";
-import { UiSheet, UiPage, UiSection, UiLinkButton } from "@/components/ui";
+import { UiSheet, UiSection } from "@/components/ui/UiSheet";
+import { UiPage } from "@/components/ui/primitives/surfaces";
+import { UiLinkButton } from "@/components/ui/UiButton";
 import { appBrandPath } from "@/lib/navigation/app-navigation";
 import { notFound } from "next/navigation";
 
