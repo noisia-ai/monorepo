@@ -230,7 +230,8 @@ test("mass guides preserve the full eligible population and exact digests at 84k
     comparable[2] = JSON.stringify(optimized.seeds.map(seed=>({ ...seed, names: [
       ...seed.names, ...Array.from({length:12},(_,n)=>"alias-"+n)
     ] })));
-    for (const [version,sql] of [["before",beforeReceipt],["after",optimizedSql]] as const) {
+    const materialized = optimizedSql.replaceAll("AS NOT MATERIALIZED", "AS MATERIALIZED");
+    for (const [version,sql] of [["before",beforeReceipt],["materialized",materialized],["after",optimizedSql]] as const) {
       const plan=(await client.query("EXPLAIN (ANALYZE, BUFFERS, TIMING OFF, FORMAT JSON) "+sql,comparable)).rows[0]["QUERY PLAN"][0];
       const root=plan.Plan;
       console.log("MASS_GUIDES_PLAN",version,JSON.stringify({documents:83962,ms:plan["Execution Time"],

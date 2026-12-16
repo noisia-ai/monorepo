@@ -4,7 +4,7 @@ import { readWorkspaceAnalysis } from "./mfp-population-read";
 import { createHash } from "node:crypto";
 import type { Pool } from "pg";
 import { provisionMassLabelingProductEditorialPolicyV2, getMassLabelingStudyPolicyV1, loadSignalDiscoveryPolicyV1, discoveryStrictCapV1, replaySignalWorkspaceDiscoveryRequestV1, beginSignalWorkspaceEngineV1, loadSignalWorkspaceCapabilitiesStoreV1, signalWorkspaceFeatureEnabledV1,
-  loadSignalWorkspaceCorpusPreparationStoreV1, loadSignalWorkspaceEnginePreflightV1, loadSignalWorkspaceOverviewReadinessV1,
+  loadSignalWorkspaceCorpusPreparationStoreV1, loadSignalWorkspaceAnalysisReadinessV1, loadSignalWorkspaceOverviewReadinessV1,
   loadSignalWorkspaceEngineStatusV1, retrySignalWorkspaceEngineV1, isSignalWorkspaceEngineRetryableErrorV1, SignalWorkspaceEngineError,
   retrySignalWorkspaceEngineProgressV1, retrySignalWorkspaceNumericUpdateV1, retrySignalWorkspaceIncrementalDeliveryV1, loadSignalWorkspaceAnalysisUpdateV1, loadSignalWorkspaceNumericReadinessV1,
   loadSignalWorkspaceInterpretationAdmissionV1, authorizeSignalWorkspaceInterpretationAdmissionV1, revokeSignalWorkspaceInterpretationAdmissionV1,
@@ -221,7 +221,7 @@ async function loadAuthorizedWorkspaceAnalysisV1(args: Access & { idempotencyKey
     readWorkspaceAnalysis(() => loadSignalWorkspaceCorpusPreparationStoreV1({ queryable: access.database, workspace_id: args.workspaceId })),
     readWorkspaceAnalysis(() => access.database.query<{ received: boolean }>(`SELECT EXISTS(SELECT 1 FROM import_batches
       WHERE workspace_id=$1::uuid AND status='completed') received`, [args.workspaceId])),
-    readWorkspaceAnalysis(() => loadWorkspaceAnalysisPreflightForReadV1(() => loadSignalWorkspaceEnginePreflightV1(access))),
+    readWorkspaceAnalysis(() => loadWorkspaceAnalysisPreflightForReadV1(() => loadSignalWorkspaceAnalysisReadinessV1(access))),
     readWorkspaceAnalysis(async () => access.governedEnabled ? { ...await loadSignalDiscoveryPolicyV1(access.database,args.workspaceId) } : workspaceAnalysisInterpretationPolicyV1(process.env, Date.now(), access.massEnabled)),
     readWorkspaceAnalysis(() => loadSignalWorkspaceInterpretationAdmissionV1({ ...access, idempotency_key: args.idempotencyKey })),
     readWorkspaceAnalysis(() => loadWorkspaceIncrementalEditorialForActorV1({ ...access, idempotency_key: args.idempotencyKey }, undefined, { parallel: false }))

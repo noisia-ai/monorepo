@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type {Pool} from 'pg';
-import {loadSignalWorkspaceEnginePreflightV1,loadSignalWorkspaceEngineInputIdentityV1} from './signal-workspace-engine';
+import {loadSignalWorkspaceAnalysisReadinessV1,loadSignalWorkspaceEnginePreflightV1,loadSignalWorkspaceEngineInputIdentityV1} from './signal-workspace-engine';
 import {loadSignalWorkspaceClassificationInputV1} from './signal-workspace-classification';
 const workspace='10000000-0000-4000-8000-000000000001',actor='10000000-0000-4000-8000-000000000002',profile='10000000-0000-4000-8000-000000000003';
-for(const reader of ['preflight','identity','classification'] as const)test(`${reader}: missing bound operational profile fails without falling back to a working draft`,async()=>{
+for(const reader of ['poll','preflight','identity','classification'] as const)test(`${reader}: missing bound operational profile fails without falling back to a working draft`,async()=>{
  let boundReads=0;
  const client={release(){},async query(sql:string,values:unknown[]=[]){
     if (sql.includes("FROM signal_workspace_features")) return { rows: [{ enabled: false }] };
@@ -15,7 +15,7 @@ for(const reader of ['preflight','identity','classification'] as const)test(`${r
  }};
  const database={...client,connect:async()=>client} as unknown as Pool;
  const args={database,queryable:database,workspace_id:workspace,actor_user_id:actor,taxonomy_profile_id:profile};
- await assert.rejects(reader==='preflight'?loadSignalWorkspaceEnginePreflightV1(args):reader==='identity'?loadSignalWorkspaceEngineInputIdentityV1(args):loadSignalWorkspaceClassificationInputV1(args),
+ await assert.rejects(reader==='poll'?loadSignalWorkspaceAnalysisReadinessV1(args):reader==='preflight'?loadSignalWorkspaceEnginePreflightV1(args):reader==='identity'?loadSignalWorkspaceEngineInputIdentityV1(args):loadSignalWorkspaceClassificationInputV1(args),
   {code:reader==='classification'?'workspace_classification_catalog_unavailable':'workspace_topic_catalog_required'});
  assert.equal(boundReads,1);
 });

@@ -6,7 +6,7 @@ import { SIGNAL_WORKSPACE_MASS_LABELING_PROFILE_V3, SIGNAL_WORKSPACE_EMBEDDING_P
 import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
 import { insertSignalTaxonomyDraftCoreV1 } from "../signal-taxonomy-profile";
 import { loadSignalWorkspaceMassLabelingSeedsV1, loadSignalWorkspaceMassLabelingGuidesV1 } from "../signal-workspace-mass-labeling-profile";
-import { loadSignalWorkspaceOverviewReadinessV1, loadSignalWorkspaceEnginePreflightV1, beginSignalWorkspaceMassLabelingEngineV1, claimSignalWorkspaceEngineV1, readSignalWorkspaceEngineGuidesV1 } from "../signal-workspace-engine";
+import { loadSignalWorkspaceAnalysisReadinessV1, loadSignalWorkspaceOverviewReadinessV1, loadSignalWorkspaceEnginePreflightV1, beginSignalWorkspaceMassLabelingEngineV1, claimSignalWorkspaceEngineV1, readSignalWorkspaceEngineGuidesV1 } from "../signal-workspace-engine";
 import { assertMassLabelingProfileLocaleV1 } from "./signal-mass-labeling-profile.assertions";
 import { signalWorkspaceFeatureEnabledV1 } from "../signal-workspace-features";
 
@@ -87,10 +87,21 @@ test("mass-labeling profile selection is workspace-scoped and seeds exclude stud
     const txDatabase = Object.assign(Object.create(database) as Pool, { query: scoped.query, connect: async () => scoped });
     const access = { database: txDatabase, workspace_id, actor_user_id };
     const receipt = await loadSignalWorkspaceOverviewReadinessV1(access);
+    const status = await loadSignalWorkspaceAnalysisReadinessV1(access);
+    const numeric = await loadSignalWorkspaceAnalysisReadinessV1({...access, taxonomy_profile_id: profile.profileId});
+    await assert.rejects(loadSignalWorkspaceAnalysisReadinessV1({...access, actor_user_id: randomUUID()}));
+    await assert.rejects(loadSignalWorkspaceAnalysisReadinessV1({...access, taxonomy_profile_id: randomUUID()}));
     assert.equal(centroidReads, 0);
     await assert.rejects(loadSignalWorkspaceOverviewReadinessV1({ ...access, actor_user_id: randomUUID() }));
     const preflight = await loadSignalWorkspaceEnginePreflightV1(access);
     assert.ok(centroidReads > 0);
+    for (const read of [status, numeric]) {
+      assert.equal(read.embedding_run_id, preflight.embedding_run_id);
+      assert.equal(read.expected_context_digest, preflight.expected_context_digest);
+      assert.equal(read.expected_catalog_digest, preflight.expected_catalog_digest);
+      assert.equal(read.missing_guides, preflight.missing_guides);
+    }
+    assert.deepEqual(status.advisory_estimate, preflight.advisory_estimate);
     assert.deepEqual(receipt, { embedding_run_id: preflight.embedding_run_id, missing_guides: preflight.missing_guides });
     assert.equal(preflight.engine_configuration?.profile_version, SIGNAL_WORKSPACE_MASS_LABELING_PROFILE_V3);
     assert.equal(preflight.engine_configuration?.hdbscan_min_cluster_size, 40);
