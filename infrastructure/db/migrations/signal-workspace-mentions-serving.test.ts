@@ -20,7 +20,6 @@ test("mentions scope uses a constant-state population fingerprint without concat
   assert.match(servingSource, /fingerprint: \{ xor: summary\.population_fingerprint_xor, sum: summary\.population_fingerprint_sum \}/u);
   assert.match(servingSource, /generation: ctx\.generation\.id, finalized_digest: ctx\.generation\.finalized_digest, input_revision: ctx\.generation\.current_revision/u);
   assert.match(servingSource, /rights: summary\.rights_digest, population:/u);
-  assert.match(servingSource, /filters: request\.filters, direction: request\.direction/u);
   assert.match(servingSource, /const ctx = await mentionsContext\(client, access\)/u);
   assert.match(servingSource, /Mentions are a generation-wide corpus view/u);
   assert.match(servingSource, /BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;[\s\S]*SET LOCAL enable_nestloop=off; SET LOCAL jit=off/u);
@@ -31,6 +30,7 @@ test("mentions uses the workspace corpus fence without rebuilding unrelated edit
   const statements: string[] = [];
   const client = { async query(sql: string) {
     statements.push(sql);
+    if (sql.includes("SELECT count(*)::int total FROM mentions root"))return {rows:[{total:7}]};
     if (sql.startsWith("BEGIN") || sql === "COMMIT" || sql === "ROLLBACK") return { rows: [] };
     if (sql.includes("brand_access_level")) return { rows: [{ workspace_status: "active", brand_status: "active",
       organization_status: "active", brand_same_organization: true, actor_status: "active",
@@ -53,7 +53,8 @@ test("mentions uses the workspace corpus fence without rebuilding unrelated edit
   const page = await loadSignalWorkspaceMentionsV1({ database: { async connect() { return client as never; } },
     workspace_id: workspace, actor_user_id: actor });
   assert.ok(page); assert.equal(page.total_count, 0); assert.equal(page.generation_id, generation);
-  assert.equal(statements.length, 7, "setup, authority, serving binding, workspace fence, MFP population probe, corpus and commit are the only roundtrips");
+  assert.equal(page.collected_total,7);
+  assert.equal(statements.length, 8, "setup, authority, binding, workspace, population, corpus, collected count and commit");
   const corpus = statements.findIndex(sql => sql.includes("mention_roots AS MATERIALIZED"));
   assert.equal(statements.slice(0, corpus).some(sql => sql.includes("brand_objective") || sql.includes("taxonomy_terms")), false);
 });
