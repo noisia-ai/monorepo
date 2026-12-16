@@ -79,5 +79,13 @@ jobs:
         run: pnpm data-os:verify
       - name: Data OS local smoke
         run: |
+          # Keep Compose and local development on the original tag. Pull the
+          # same multi-platform manifest from the public mirror on this runner.
+          image=mirror.gcr.io/pgvector/pgvector@sha256:e6d8e5e37ceb25639628e11ca011b90ff6f2b7beb9c2698b2575f3b0038a4c30
+          if ! docker pull "$image"; then
+            image="${image#mirror.gcr.io/}"
+            docker pull "$image"
+          fi
+          docker tag "$image" pgvector/pgvector:pg16
           pnpm data-os:local-smoke
           pnpm data-os:validate-local-smoke
