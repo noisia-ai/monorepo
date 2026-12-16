@@ -62,6 +62,7 @@ import {
   MentionsTableSkeleton,
   pretty,
   primaryAttribution,
+  type MentionColumn,
   type MentionColumnState
 } from "@/components/mentions/MentionResourcePrimitives";
 
