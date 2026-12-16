@@ -97,11 +97,13 @@ export async function session(browser, origin, width, role, run, output) {
     await mkdir(output, { recursive: true });
     await page.screenshot({ path: join(output, role + "-" + label + ".png"), animations: "disabled" });
   };
-  const ready = async (path, title, label) => {
+  const ready = async (path, title, label, deadline = Date.now() + 10000) => {
     // Client home may commit an intermediate document before Next redirects it.
     // Read the heading in the destination document, within the same 10 s budget.
-    const deadline = Date.now() + 10000;
-    await page.waitForURL((url) => url.pathname === path, { waitUntil: "domcontentloaded" });
+    await page.waitForURL((url) => url.pathname === path, {
+      waitUntil: "domcontentloaded",
+      timeout: Math.max(1, deadline - Date.now()),
+    });
     await until(
       async () => {
         const h1 = await page.locator("h1:visible").allTextContents();
@@ -119,6 +121,7 @@ export async function session(browser, origin, width, role, run, output) {
     await verify();
   };
   const visit = async (path, title, label) => {
+    await page.bringToFront();
     const response = await page.goto(path, { waitUntil: "domcontentloaded" });
     if (response)
       assert.ok(
@@ -174,11 +177,18 @@ export async function brief(team, base, run) {
   await visit(base + "/briefs", "Briefs", "02-list");
   await press(button("New brief"));
   await page.getByRole("dialog").getByLabel("Name").fill("Journey");
-  await press(button("Create brief"));
-  await page.waitForURL(/briefs\/[\da-f-]+$/);
-  const path = new URL(page.url()).pathname;
-  assert.ok(path.startsWith(base + "/briefs/"));
-  await ready(path, "Journey", "02-new");
+  const deadline = Date.now() + 10000;
+  const [created] = await Promise.all([
+    page.waitForResponse(
+      (res) => res.request().method() === "POST" && new URL(res.url()).pathname.endsWith("/engagements"),
+    ),
+    press(button("Create brief")),
+  ]);
+  assert.equal(created.status(), 201, "brief creation");
+  const { data } = await created.json();
+  assert.match(data.id, /^[\da-f-]{36}$/);
+  const path = base + "/briefs/" + data.id;
+  await ready(path, "Journey", "02-new", deadline);
   await press(button("Edit").nth(1));
   await main.getByLabel("Company", { exact: true }).fill("Group " + run);
   await press(button("Save"));
@@ -262,6 +272,7 @@ export async function listening(actor, base, run, count) {
     await main.getByText(count + " collected mentions", { exact: true }).waitFor();
     await press(main.getByText("Open Overview", { exact: true }));
   } else {
+    await page.bringToFront();
     await page.goto(base, { waitUntil: "domcontentloaded" });
   }
   await ready(overview, "Overview", "06-overview");
@@ -377,6 +388,7 @@ export async function online(team, clients, base, run) {
     await open(client, links.get(clients.find((c) => c !== client)), false, "wrong-person");
     await open(client, links.get(client), true, "opened");
   }
+  await page.bringToFront();
   await press(button("Withdraw study and links"));
   await main.getByText("Study withdrawn.").waitFor();
   await ready(path, title, "07-withdrawn");

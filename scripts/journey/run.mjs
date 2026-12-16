@@ -30,11 +30,13 @@ try {
   // The real outbox and refresh queues are shared within this disposable server.
   // Each pair gets a newly onboarded brand and all three actors, in sequence.
   for (const engine of [chromium, webkit]) {
-    const browser = await engine.launch();
-    try {
-      for (const width of [1440, 390]) await journey(db, browser, "http://127.0.0.1:" + port, width, dir, output);
-    } finally {
-      await browser.close();
+    for (const width of [1440, 390]) {
+      const browser = await engine.launch();
+      try {
+        await journey(db, browser, "http://127.0.0.1:" + port, width, dir, output);
+      } finally {
+        await browser.close();
+      }
     }
   }
 } finally {
