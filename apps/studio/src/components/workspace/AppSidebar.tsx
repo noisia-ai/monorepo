@@ -1,7 +1,8 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { useTranslations } from "next-intl";
+import { LocaleSwitcher } from "@/components/i18n/LocaleSwitcher";
+import { useLocale, useTranslations } from "next-intl";
 import { UiNavigation, type NavigationEntry } from "@/components/ui/UiNavigation";
 import {
   activeAppNavigationKey, isCurrentAppNavigationPath, type AppBrandSectionKey, type AppNavigation
@@ -19,6 +20,8 @@ export function AppSidebar({
   const pathname = usePathname();
   const t = useTranslations("App");
   const { brand, global } = navigation;
+  const session = useTranslations("Session");
+  const locale = useLocale();
   const client = navigation.audience === "client";
   const active = brand && (pendingBrandKey ?? activeBrandKey ?? activeAppNavigationKey(brand.items, pathname));
   const globalEntries = global.map(({ key, href }) => ({
@@ -34,8 +37,14 @@ export function AppSidebar({
   })) : globalEntries;
   return <UiNavigation agent={navigation.assistantEnabled ? agent : null} entries={entries} preference={navigation.preference} brand={brand?.name} client={client}
     label={brand ? t("nav.brandNavigation", { brand: brand.name }) : t("nav.label")}
+    language={client && <LocaleSwitcher showLabel ariaLabel={session("language")} locale={locale === "en-US" ? "en-US" : "es-MX"}
+      labels={{"en-US": session("languages.en-US"), "es-MX": session("languages.es-MX")}} action={async form => {
+        const { setUserLocaleAction } = await import("@/app/actions/locale");
+        await setUserLocaleAction(form);
+      }} />}
     shortcuts={[
-      ...(brand ? globalEntries : []),
+      ...(brand && !client ? globalEntries : []),
+      ...(brand && client && navigation.canSwitchBrand ? [{id:"brands",label:t("nav.switchBrand"),href:"/brands"}] : []),
       { id: "exit", label: t("signOut"), href: "/api/auth/logout" }
     ]} />;
 }

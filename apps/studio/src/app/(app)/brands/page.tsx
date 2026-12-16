@@ -1,4 +1,6 @@
 import {isConversationalOnboardingEnabled} from "@/lib/onboarding/onboarding-api";
+import { redirect } from "next/navigation";
+import { clientBrandLinks } from "@/lib/data/app-brand";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiLinkButton } from "@/components/ui/UiButton";
 import { getTranslations } from "next-intl/server";
@@ -7,7 +9,7 @@ import { AppBrandList } from "@/components/brands/AppBrandList";
 import { requireAppUser } from "@/lib/auth/app-guards";
 import { listBrandsForUser } from "@/lib/data/brands";
 import { APP_LIST_PAGE_SIZE, appListPage, appListPaging } from "@/lib/navigation/app-list-paging";
-import { APP_NEW_BRAND_PATH, appBrandPath, appSessionAudience } from "@/lib/navigation/app-navigation";
+import { APP_NEW_BRAND_PATH, appBrandPath, appSessionAudience, clientBrandDestination } from "@/lib/navigation/app-navigation";
 import type { StudioSearchParams } from "@/lib/url/search";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +23,21 @@ export default async function BrandsPage({ searchParams }: { searchParams?: Stud
   const session = await requireAppUser("/brands");
   const isTeam = appSessionAudience(session.appUser) === "team";
   const page = appListPage((await searchParams)?.page);
+  if (!isTeam) {
+    const brands = await clientBrandLinks(session.appUser);
+    const destination = clientBrandDestination(brands);
+    if (destination) redirect(destination);
+    const t = await getTranslations("App.brands");
+    return <UiPage title={t("title")} subtitle={t("subtitle")} crumbs={t("eyebrow")}>
+      <AppBrandList
+        brands={brands.slice((page-1)*APP_LIST_PAGE_SIZE, page*APP_LIST_PAGE_SIZE).map(brand => ({
+          ...brand, href: appBrandPath(brand.slug, "knowledge")
+        }))}
+        paging={appListPaging({basePath: "/brands", page, total: brands.length})}
+        total={brands.length}
+      />
+    </UiPage>;
+  }
   const [t, brands] = await Promise.all([
     getTranslations("App.brands"),
     listBrandsForUser(session.appUser, { page, pageSize: APP_LIST_PAGE_SIZE })

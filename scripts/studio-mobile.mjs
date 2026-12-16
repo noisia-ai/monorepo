@@ -5,6 +5,7 @@ import { build } from "esbuild";
 
 async function homeBundle(studio) {
   const mocks={
+    "@/app/actions/locale":"export async function setUserLocaleAction(){}",
     "next-intl/server":'import {createTranslator} from "next-intl";import messages from "./messages/es-MX.json";export async function getLocale(){return "es-MX"};export async function getTranslations(namespace){return createTranslator({locale:"es-MX",messages,namespace})}',
     "@/lib/auth/guards":'export const requireStudioUser=async()=>({appUser:{id:"actor",primaryRole:"noisia_admin",userType:"noisia_internal"}})',
     "@/lib/data-os/signal-workspace-analysis":"export const loadOverviewAnalysis=async()=>null",
@@ -90,13 +91,41 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await page.screenshot({path:join(output,name+"-loading.png")});
         assert.deepEqual(await page.evaluate(measure),[]);
       }
-      await page.goto(origin+entry+"?"+audience);
+      const multi = path === "listening/topics";
+      await page.goto(origin+entry+"?"+audience+(multi?"&multi":""));
       await main.waitFor();
       await page.evaluate(()=>document.fonts.ready);
       if(path.endsWith("topics")) await page.locator("[data-plot=momentum] canvas").first().waitFor();
       await page.waitForTimeout(550);
       await main.locator(".ui-skeleton:visible,[aria-busy=true]:visible").first().waitFor({state:"hidden"});
       const issues=new Set();
+      const bar = page.locator(".ui-frame-top");
+      await bar.getByText("Tienda de prueba", {exact:true}).waitFor();
+      const search = bar.getByRole("button",{name:"Buscar",exact:true});
+      await search.waitFor();
+      if (path === "listening") {
+        if (width < 768) await search.tap(); else await search.click();
+        const find = page.getByRole("dialog");
+        await find.getByRole("textbox").fill("menc");
+        await find.getByRole("link",{name:"Menciones",exact:true}).waitFor();
+        await page.waitForTimeout(420);
+        await page.screenshot({path:join(output,name+"-search.png")});
+        await page.keyboard.press("Escape");
+        await find.waitFor({state:"hidden"});
+      }
+      if (width < 768 && audience === "client" && (multi || path === "listening")) {
+        await page.locator(".ui-nav-dock").getByRole("button",{name:"Más"}).tap();
+        const menu = page.getByRole("dialog");
+        await menu.getByText("Idioma", {exact:true}).waitFor();
+        assert.deepEqual(await menu.getByRole("link").allTextContents(),
+          ["Menciones", ...(multi?["Cambiar de marca"]:[]),"Cerrar sesión"]);
+        assert.match(await menu.innerText(), /Menciones[\s\S]*Idioma[\s\S]*Cerrar sesión/u);
+        assert.equal(await menu.getByRole("link",{name:"Menciones"}).getAttribute("href"),"/brands/demo/listening/mentions");
+        await page.waitForTimeout(420);
+        await page.screenshot({path:join(output,name+"-more.png")});
+        await page.keyboard.press("Escape");
+        await menu.waitFor({state:"hidden"});
+      }
       if(path==="studies" && audience==="team") await main.locator("tbody tr").first().waitFor();
       if(width<768 && path.endsWith("/mentions")){
         assert.equal(await main.locator("table:visible").count(),0);

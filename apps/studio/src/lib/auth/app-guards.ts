@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 
 import { requirePortalUser } from "@/lib/auth/guards";
-import { loadAppBrandForUser, type AppBrand } from "@/lib/data/app-brand";
+import { clientBrandLinks, loadAppBrandForUser, type AppBrand } from "@/lib/data/app-brand";
 import {
   appBrandPath,
   appSessionAudience,
@@ -63,6 +63,9 @@ export async function requireBrandSection(slug: string, section: AppBrandSection
   if (!brand) notFound();
   const navigation = buildAppNavigation({ role, brand: { slug: brand.slug, name: brand.name } });
   if (!navigation) notFound();
+  if (navigation.audience === "client") {
+    navigation.canSwitchBrand = (await clientBrandLinks(session.appUser)).length > 1;
+  }
   navigation.assistantEnabled = process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
   navigation.preference = await navigationPreference(session.appUser.id);
   return { session, brand, navigation };

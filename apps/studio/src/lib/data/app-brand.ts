@@ -135,3 +135,20 @@ export async function loadAppBrandSlugById(brandId: string) {
 }
 
 const BRAND_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
+
+/** Same organization, live grant and active brand workspace as the page guard.
+ * Only brand slugs are routable. No corpus counts or workspace identifiers. */
+export const clientBrandLinks = cache(async (user: SignalWorkspaceUser) => {
+  if (user.userType === "noisia_internal" || !user.organizationId) return [];
+  const { pool } = await import("@/lib/db");
+  const { rows } = await pool.query<{slug: string; name: string; industry: string | null}>(`
+    SELECT b.slug, COALESCE(b.display_name,b.name) AS name, b.industry
+    FROM brands b
+    WHERE b.organization_id = $1
+      AND EXISTS (SELECT 1 FROM user_brand_access g
+        WHERE g.brand_id=b.id AND g.user_id=$2 AND g.revoked_at IS NULL)
+      AND EXISTS (SELECT 1 FROM signal_workspaces w
+        WHERE w.brand_id=b.id AND w.organization_id=b.organization_id AND w.status='active')
+    ORDER BY lower(COALESCE(b.display_name,b.name)), b.slug`, [user.organizationId,user.id]);
+  return rows.filter(row => isAppBrandSlug(row.slug));
+});

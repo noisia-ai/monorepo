@@ -30,7 +30,7 @@ const bundle = await build({
         }));
         builder.onLoad({ filter: /.*/, namespace: "fixture" }, ({ path }) => ({
           contents: path.endsWith("app-brand")
-            ? 'export function loadAppBrandForUser() { throw Error("Gallery queried a brand"); }'
+            ? 'export function clientBrandLinks(){throw Error("Unexpected lookup")}; export function loadAppBrandForUser() { throw Error("Gallery queried a brand"); }'
             : `export async function requirePortalUser(route) {
                 if (route !== "/ui") throw Error("Unexpected page");
                 const client = location.search === "?client";
@@ -95,6 +95,10 @@ const css = (
 import { observeStudio, checkLayer, checkStudio, press } from "./studio-guards.mjs";
 const appBundle = await build({
   entryPoints: ["scripts/studio-shell.fixture.tsx"],
+  plugins: [{name:"offline-locale", setup(builder) {
+    builder.onResolve({filter:/^@\/app\/actions\/locale$/},({path})=>({path,namespace:"locale"}));
+    builder.onLoad({filter:/.*/,namespace:"locale"},()=>({contents:"export async function setUserLocaleAction() {}"}));
+  }}],
   bundle: true,
   write: false,
   platform: "browser",
@@ -135,7 +139,8 @@ for (const width of [1440, 390])
           });
         if (url.pathname === "/gallery.js")
           return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
-        if (url.pathname === "/assets/logos/logo_black.svg") return route.fulfill({path:join(studio,"public",url.pathname)});
+        if (url.pathname === "/assets/logos/logo_black.svg")
+          return route.fulfill({ path: join(studio, "public", url.pathname) });
         if (/^\/fonts\/ProductSans-(Bold|Regular)\.ttf$/u.test(url.pathname))
           return route.fulfill({ path: join(studio, "public", url.pathname), contentType: "font/ttf" });
         if (/^\/fonts\/GoogleSans-[a-zA-Z]+\.woff2$/u.test(url.pathname))
@@ -344,7 +349,7 @@ for (const width of [1440, 390])
     };
     await page.goto(origin + "/brands/demo/briefs?team");
     const expected = await bar();
-    assert.match(expected[0], /Synthetic operator/u);
+    assert.match(expected[0], touch ? /SO$/u : /Synthetic operator/u);
     assert.doesNotMatch(await page.locator("main").innerText(), /legacy/u);
     await page.screenshot({path:join(output,"brand-" + width + "-briefs.png")});
     if (touch) {

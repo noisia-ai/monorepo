@@ -7,6 +7,7 @@ import {
   activeAppNavigationKey,
   appBrandPath,
   appHomePath,
+  clientBrandDestination,
   isCurrentAppNavigationPath,
   appSessionAudience,
   buildAppNavigation,
@@ -119,4 +120,11 @@ test("a link is the current page only on its own address, not on a page under it
   assert.equal(isCurrentAppNavigationPath("/brands/air-fryer", "/brands/air-fryer/sources"), false);
   // The sidebar still highlights the parent, so the person sees where they are.
   assert.equal(activeAppNavigationKey([{ key: "brands", href: "/brands" }], "/brands/air-fryer"), "brands");
+});
+
+test("only one accessible brand bypasses the list and opens its overview", () => {
+  assert.equal(clientBrandDestination([]),null);
+  assert.equal(clientBrandDestination([brand]),"/brands/air-fryer/listening");
+  assert.equal(clientBrandDestination([brand,{slug:"other"}]),null);
+  assert.equal(clientBrandDestination([{slug:"../team"}]),null);
 });
