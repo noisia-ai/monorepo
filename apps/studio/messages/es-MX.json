@@ -6183,6 +6183,7 @@
       "submitting": "Invitando…",
       "adminOnly": "Sólo un administrador de Noisia puede invitar o quitar personas.",
       "sent": "Invitación enviada a {email}. Verá la marca cuando entre por primera vez con ese correo.",
+      "mailUnavailable": "La invitación de {email} está lista. El envío de correos aún no está configurado. Copia la liga y compártela sólo con esa persona.",
       "notSent": "La invitación de {email} quedó lista, pero el correo no se envió. Copia la liga de entrada y mándasela tú: debe entrar con ese mismo correo.",
       "granted": "{email} ya tenía cuenta: ve la marca desde ahora. No se le envió correo; avísale tú.",
       "already": "{email} ya tenía acceso a esta marca. No cambió nada.",

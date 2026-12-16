@@ -6183,6 +6183,7 @@
       "submitting": "Inviting…",
       "adminOnly": "Only a Noisia administrator can invite or remove people.",
       "sent": "Invitation sent to {email}. They will see the brand when they first sign in with that email.",
+      "mailUnavailable": "The invitation for {email} is ready. Email delivery hasn’t been set up yet. Copy the link and share it only with that person.",
       "notSent": "The invitation for {email} is ready, but the email was not sent. Copy the sign-in link and send it yourself: they must sign in with that same email.",
       "granted": "{email} already had an account: they see the brand from now on. No email was sent; let them know.",
       "already": "{email} already had access to this brand. Nothing changed.",

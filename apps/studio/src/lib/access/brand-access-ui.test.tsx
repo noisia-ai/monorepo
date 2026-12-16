@@ -10,6 +10,8 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { BrandAccessManager } from "../../components/access/BrandAccessManager";
+import { brandEntryPath } from "./brand-entry";
+import { postLoginPath } from "../auth/redirects";
 import { APP_BRAND_SECTIONS } from "../navigation/app-navigation";
 
 // The components are compiled with the classic JSX runtime here, which looks for React by name.
@@ -52,7 +54,7 @@ for (const locale of ["es-MX", "en-US"] as const) {
   const t = messages.BrandAccess;
 
   test(`${locale}: an administrator sees who has access, who was invited, the form and the log`, () => {
-    const html = render(<BrandAccessManager access={access} brandId="00000000-0000-4000-8000-000000000009" log={log} />);
+    const html = render(<BrandAccessManager access={access} brandSlug="tienda-demo" brandId="00000000-0000-4000-8000-000000000009" log={log} />);
     for (const email of ["ana@casa-ejemplo.test", "luis@casa-ejemplo.test", "nueva@casa-ejemplo.test", "vieja@casa-ejemplo.test"]) assert.ok(html.includes(email), email);
     assert.ok(html.includes(t.roles.client_admin) && html.includes(t.roles.client_viewer));
     assert.ok(html.includes(t.members.neverLoggedIn) && html.includes(t.members.suspended) && html.includes(t.invitations.expired));
@@ -71,14 +73,14 @@ for (const locale of ["es-MX", "en-US"] as const) {
   });
 
   test(`${locale}: someone who cannot manage reads the same lists and is offered no way to change them`, () => {
-    const html = render(<BrandAccessManager access={{ ...access, can_manage: false }} brandId="00000000-0000-4000-8000-000000000009" log={[]} />);
+    const html = render(<BrandAccessManager access={{ ...access, can_manage: false }} brandSlug="tienda-demo" brandId="00000000-0000-4000-8000-000000000009" log={[]} />);
     assert.ok(html.includes("ana@casa-ejemplo.test") && html.includes(t.invite.adminOnly) && html.includes(t.log.empty));
     for (const absent of [t.members.remove, t.invitations.remove, t.invite.submit]) assert.equal(html.includes(`>${absent}<`), false, absent);
     assert.doesNotMatch(html, /<form/u);
   });
 
   test(`${locale}: an empty brand says so`, () => {
-    const html = render(<BrandAccessManager access={{ ...access, members: [], invitations: [] }} brandId="00000000-0000-4000-8000-000000000009" log={[]} />);
+    const html = render(<BrandAccessManager access={{ ...access, members: [], invitations: [] }} brandSlug="tienda-demo" brandId="00000000-0000-4000-8000-000000000009" log={[]} />);
     assert.ok(html.includes(t.members.emptyTitle) && html.includes(t.invitations.empty));
   });
 }
@@ -131,9 +133,26 @@ test("every access route identifies a team member before it touches the database
   const invite = readFileSync(path.join(ROUTES, "route.ts"), "utf8");
   assert.match(invite, /if \(result\.value\.outcome === "invited"\) \{/u);
   assert.match(invite, /email_sent = \(await sendEmail\(/u);
-  assert.match(invite, /data: \{ \.\.\.result\.value, email_sent \}/u);
+  assert.match(invite, /data: \{ \.\.\.result\.value, email_sent, email_configured \}/u);
   // The page reads the lists as the signed-in person, behind the section's own guard.
   const page = read("../../app/(app-brand)/brands/[slug]/settings/people/page.tsx");
   assert.ok(page.indexOf('requireBrandSection(slug, "access")') < page.indexOf("listBrandClientAccessV1(scope)"));
   assert.match(page, /actor_user_id: session\.appUser\.id/u);
+});
+
+test("an invitation registers the exact address and continues to the authorized brand overview", () => {
+  const origin = "https://studio.example.test";
+  const email = "demo+uno&dos@example.test";
+  for (const account of ["invited", "granted"] as const) {
+    const entry = new URL(brandEntryPath("tienda-demo", email, account), origin);
+    assert.equal(entry.pathname, account === "invited" ? "/api/auth/register" : "/api/auth/login");
+    assert.equal(entry.searchParams.get("login_hint"), email);
+    const callback = new URL(entry.searchParams.get("post_login_redirect_url")!, origin);
+    assert.equal(callback.origin, origin);
+    assert.equal(callback.pathname, "/auth/continue");
+    assert.deepEqual([...callback.searchParams], [["next", "/brands/tienda-demo/listening"]]);
+    assert.equal(postLoginPath("client_viewer", callback.searchParams.get("next")), "/brands/tienda-demo/listening");
+  }
+  for (const slug of ["//outside.invalid", "..", "other?next=/team", "a/b"])
+    assert.throws(() => brandEntryPath(slug, email, "invited"));
 });

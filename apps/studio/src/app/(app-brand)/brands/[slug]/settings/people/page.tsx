@@ -21,7 +21,7 @@ export default async function BrandAccessPage({ params }: { params: Promise<{ sl
       subtitle={t("subtitle", { organization: access.organization.name })}
       title={t("title")}
     >
-      <BrandAccessManager access={access} brandId={brand.id} log={log} />
+      <BrandAccessManager access={access} brandId={brand.id} brandSlug={brand.slug} log={log} />
     </UiPage>
   );
 }
