@@ -517,9 +517,43 @@ export async function loadSignalWorkspaceOverviewReadinessV1(args: {
   const { embedding_run_id, missing_guides } = await loadSignalWorkspaceEnginePreflightV1(args);
   return { embedding_run_id, missing_guides };
 }
+/** Status polling needs the authorized identity and the current receipt.
+ * Mass guides already carry vectors, so missingGuides is always zero.
+ * Admission and execution still derive and validate the actual centroids. */
+export async function loadSignalWorkspaceAnalysisReadinessV1(
+  args: Parameters<typeof loadSignalWorkspaceEnginePreflightV1>[0]
+) {
+  return transaction(args.database, async client => {
+    await authorize(client, args.workspace_id, args.actor_user_id, false);
+    const scope = {queryable: client, workspace_id: args.workspace_id};
+    if (!await signalWorkspaceMassLabelingEnabledV1(scope)) return strictPreflight(client, args);
+    if (args.taxonomy_profile_id && !(await client.query(
+      "SELECT id FROM signal_taxonomy_profiles WHERE id=$1::uuid AND workspace_id=$2::uuid AND kind='topic'",
+      [args.taxonomy_profile_id, args.workspace_id])).rows.length) {
+      throw new SignalTopicCatalogError("workspace_topic_catalog_required");
+    }
+    const seeds = await loadSignalWorkspaceMassLabelingSeedsV1(scope);
+    const embedded = await currentCorpusEmbedding(client, args.workspace_id);
+    const discovery = await signalWorkspaceFeatureEnabledV1({...scope, feature: "mfp_discovery"});
+    return {
+      embedding_run_id: embedded?.id ?? null,
+      expected_context_digest: seeds.context_digest,
+      expected_catalog_digest: signalWorkspaceEmbeddingDigestV1([]),
+      missing_guides: 0,
+      advisory_estimate: discovery && embedded && !args.taxonomy_profile_id
+        ? await loadSignalDiscoveryEstimateV1({...scope, preparation_run_id: embedded.preparation_run_id}) : null
+    };
+  });
+}
+
 /** Cheap-to-transport preflight; inputs are compiled once, never a root×interest array. */
 export async function loadSignalWorkspaceEnginePreflightV1(args:{database:SignalWorkspaceEngineDatabaseV1;workspace_id:string;actor_user_id:string;taxonomy_profile_id?:string}) {
   return transaction(args.database,async client=>{await authorize(client,args.workspace_id,args.actor_user_id,false);
+    return strictPreflight(client, args);
+  });
+}
+
+async function strictPreflight(client: PoolClient, args: Parameters<typeof loadSignalWorkspaceEnginePreflightV1>[0]) {
     const discoveryEnabled=await signalWorkspaceFeatureEnabledV1({queryable:client,workspace_id:args.workspace_id,feature:"mfp_discovery"});
     let context_digest:string,catalog_digest:string,guides:Array<Omit<SignalWorkspaceEngineGuideV1,'vector'>>,total_interests:number;
     try{const input=await buildInput(client,args.workspace_id,args.actor_user_id,args.taxonomy_profile_id,discoveryEnabled);context_digest=input.context_digest;catalog_digest=input.catalog_digest;guides=input.guides;total_interests=input.plan.topics.length;}
@@ -542,7 +576,6 @@ export async function loadSignalWorkspaceEnginePreflightV1(args:{database:Signal
         ? signalWorkspaceMassLabelingConfigV3(embedded?.counts.eligible_roots ?? 0) : undefined,
       advisory_estimate:discoveryEnabled&&embedded
         ?await loadSignalDiscoveryEstimateV1({queryable:client,workspace_id:args.workspace_id,preparation_run_id:embedded.preparation_run_id}):null};
-  });
 }
 async function missingGuides(client:PoolClient,workspace:string,config:string,guides:Array<Omit<SignalWorkspaceEngineGuideV1,"vector"> & {vector?:number[]}>) {
   const cacheGuides=guides.filter(guide=>guide.vector===undefined);

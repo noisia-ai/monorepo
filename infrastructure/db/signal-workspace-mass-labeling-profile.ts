@@ -44,13 +44,13 @@ export async function loadSignalWorkspaceMassLabelingGuidesV1(args: {
         AND run.input_revision=state.input_revision AND run.config_digest=$2
         AND (run.policy_valid_until IS NULL OR run.policy_valid_until>clock_timestamp())
       ORDER BY run.completed_at DESC,run.id DESC LIMIT 1
-    ), eligible_assets AS MATERIALIZED (
+    ), eligible_assets AS NOT MATERIALIZED (
       -- Roots can share an immutable text asset. Expand and decode it once,
       -- before any 1024-dimensional vectors enter a sort or materialized CTE.
       SELECT DISTINCT item.asset_sha256,item.chunk_policy_version
       FROM embedded JOIN signal_corpus_preparation_items item ON item.run_id=embedded.preparation_run_id
         AND item.workspace_id=$1::uuid AND item.disposition='eligible'
-    ), asset_offsets AS MATERIALIZED (
+    ), asset_offsets AS NOT MATERIALIZED (
       -- Each supplementary code point adds one extra UTF-16 unit. Compute
       -- its end position once per asset, rather than rescanning the complete
       -- text and counting characters again for every fragment.
@@ -64,7 +64,9 @@ export async function loadSignalWorkspaceMassLabelingGuidesV1(args: {
       CROSS JOIN LATERAL (SELECT CASE
         WHEN asset.full_text ~ U&'[\\+010000-\\+10FFFF]' THEN regexp_split_to_array(asset.full_text,U&'[\\+010000-\\+10FFFF]')
         ELSE ARRAY[]::text[] END pieces OFFSET 0) parts
-    ), fragments AS MATERIALIZED (
+      -- Stream assets without a temporary copy, computing offsets before expansion.
+      OFFSET 0
+    ), fragments AS NOT MATERIALIZED (
       SELECT DISTINCT chunk.value->>'sha256' chunk_sha256,
         CASE WHEN bounds.start0>=0 AND bounds.end0>=bounds.start0 AND bounds.end0::bigint-bounds.start0<=1400
           AND bounds.end0::bigint<=offsets.character_count::bigint+cardinality(offsets.astral_ends)

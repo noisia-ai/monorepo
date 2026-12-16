@@ -3,7 +3,7 @@ import { inspectFacetContextChangeV1 } from './signal-mention-facets';
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from './signal-workspace-capabilities';
 import { signalWorkspaceFeatureEnabledV1 } from './signal-workspace-features';
 import { beginSignalWorkspaceIncrementalEngineV1, loadSignalWorkspaceIncrementalParentV1 } from './signal-workspace-engine-incremental';
-import { loadSignalWorkspaceEnginePreflightV1, SignalWorkspaceEngineError, isSignalWorkspaceEngineSemanticAuthorityUnavailableV1,
+import { loadSignalWorkspaceAnalysisReadinessV1, loadSignalWorkspaceEnginePreflightV1, SignalWorkspaceEngineError, isSignalWorkspaceEngineSemanticAuthorityUnavailableV1,
   type SignalWorkspaceEngineDatabaseV1 } from './signal-workspace-engine';
 
 type Queryable = Pick<PoolClient, 'query'>;
@@ -89,7 +89,8 @@ async function plan(database: SignalWorkspaceEngineDatabaseV1, workspace_id: str
       if(incomplete)return change('blocked','workspace_engine_facets_pending');
     }
     if(!opted.input_snapshot.taxonomy_profile_id)return change('blocked','workspace_engine_operational_profile_required');
-    const preflight = await loadSignalWorkspaceEnginePreflightV1({ database, workspace_id, actor_user_id: opted.actor_user_id,
+    const inspect = historical ? loadSignalWorkspaceAnalysisReadinessV1 : loadSignalWorkspaceEnginePreflightV1;
+    const preflight = await inspect({ database, workspace_id, actor_user_id: opted.actor_user_id,
       taxonomy_profile_id:opted.input_snapshot.taxonomy_profile_id });
     if (!discovery && (preflight.expected_context_digest !== opted.input_snapshot.context_digest
       || preflight.expected_catalog_digest !== opted.input_snapshot.catalog_digest)) return change('blocked', 'numeric_parent_context_changed');
