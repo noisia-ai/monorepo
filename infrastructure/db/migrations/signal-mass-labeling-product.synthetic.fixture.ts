@@ -94,7 +94,7 @@ export async function assertMassLabelingProductNativeV2(args: {
     assert.doesNotMatch(JSON.stringify(body.questions), /O texto|relevance|spam/u);
     return { body: JSON.stringify({ model: body.model, usage: { input_tokens: 120, output_tokens: 20 },
       answers: Object.fromEntries(Object.entries(body.questions).map(([key, question]) => [key, question.type === "noul"
-        ? { type: "noul", noul: key === "promotion" ? .1 : .9 }
+        ? { type: "noul", noul: key === "promotion" || (!args.concurrent_recovery && key.startsWith("interest_")) ? .1 : .9 }
         : { type: "choice", choice: key === "voice" ? "individual" : "none", confidence: .9,
           probabilities: Object.fromEntries(Object.keys(question.criteria).map(option => [option,
             option === (key === "voice" ? "individual" : "none") ? .9 : .1 / (Object.keys(question.criteria).length - 1)])) }])) }), http_status: 200, latency_ms: 1 };

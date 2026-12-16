@@ -53,6 +53,9 @@ export async function assertNativeMonitoringWidgetsV1(input: {
       [input.map_id,roots[2]]);
     const eligible=await loadSignalWorkspaceTopicsOverviewV1(access,{surface:"monitoring"});
     assert.ok(eligible?.monitoring);
+    // Interests also count as shared terms. The three-root provider answers
+    // below threshold for them so the second thread can supply a highlight.
+    assert.ok(eligible.terms.filter(term => term.basis === "defined_interest").every(term => term.mention_count === 0));
     const cards=eligible.monitoring;
     for (const entry of [...cards.drivers,...cards.highlights.positive,...cards.highlights.negative]) {
       assert.equal(entry.author, "Reporter "+entry.id.slice(0,8));
