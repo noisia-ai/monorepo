@@ -11,7 +11,7 @@ import { listOrganizationsForPicker } from "@/lib/data/team";
 import { pool } from "@/lib/db";
 import { APP_NEW_BRAND_PATH } from "@/lib/navigation/app-navigation";
 import { readWholeOnboardingConversation } from "@/lib/onboarding/conversation-service";
-import { isConversationalOnboardingEnabled, onboardingDeps } from "@/lib/onboarding/onboarding-api";
+import { agentEnabled, isConversationalOnboardingEnabled, onboardingDeps } from "@/lib/onboarding/onboarding-api";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +39,7 @@ export default async function NewBrandPage({
       actions={<UiLinkButton href="/brands">{tBrandOs("new.back")}</UiLinkButton>}
     >
       {opened ? (
-        <OnboardingConversation key={opened.conversation.id}
+        <OnboardingConversation agent={agentEnabled()} key={opened.conversation.id}
             initial={{ conversation: opened.conversation, events: opened.events }}
             organizationNames={(await listOrganizationsForPicker()).map(organization => organization.name ?? organization.legalName)} />
       ) : (

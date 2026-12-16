@@ -59,7 +59,8 @@ const answered = (field: OnboardingField, value: BrandOnboardingSheetValueV1 | u
 };
 const STEP_STATES: Record<string, UiStepState> = { started: "working", progress: "working", completed: "done", failed: "failed", unknown: "failed", paused: "paused" };
 
-export function OnboardingConversation({ initial, organizationNames = [] }: {
+export function OnboardingConversation({ agent = false, initial, organizationNames = [] }: {
+  agent?: boolean;
   initial: { conversation: BrandOnboardingConversationV1; events: BrandOnboardingEventV1[] };
   /** The organizations there are, offered while one is typed: a name that already exists is that organization. */
   organizationNames?: readonly string[];
@@ -74,7 +75,7 @@ export function OnboardingConversation({ initial, organizationNames = [] }: {
   const [panel, setPanel] = useState<"chat" | "sheet">("chat");
   const base = `/api/onboarding/conversations/${conversation.id}`;
   const take = useCallback((answer: Answer) => {
-    setConversation(answer.conversation);
+    setConversation(old => old.last_seq > answer.conversation.last_seq || old.status !== "open" ? old : answer.conversation);
     setView(current => foldOnboardingEvents(current, answer.events));
   }, []);
 
@@ -102,6 +103,17 @@ export function OnboardingConversation({ initial, organizationNames = [] }: {
     } catch { setFailure("network"); return { ok: false, code: "network", issues: [] }; }
   }, [base, take, view.last_seq]);
 
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setInterval(async () => {
+      const response = await fetch(`${base}?after=${view.last_seq}`, { cache: "no-store" }).catch(() => null);
+      const body = response?.ok ? await response.json().catch(() => null) as { data?: Answer } | null : null;
+      if (body?.data) take(body.data);
+    }, 1500);
+    return () => clearInterval(timer);
+  }, [sending, base, view.last_seq, take]);
   const created = view.items.find((item): item is OnboardingStepItem => item.type === "step" && item.step_id === "create_brand" && item.state === "completed")?.brand ?? null;
   const pending = view.items.some(item => item.type === "form" && item.state === "pending");
   const closed = conversation.status !== "open";
@@ -117,7 +129,7 @@ export function OnboardingConversation({ initial, organizationNames = [] }: {
     : t.has(`Onboarding.steps.${step.tool}.${step.state}`) ? t(`Onboarding.steps.${step.tool}.${step.state}`) : t(`Onboarding.stepStates.${step.state in STEP_STATES ? step.state : "progress"}`);
 
   const chat = <UiStack as="section" label={t("Onboarding.chatLabel")}>
-    <UiMessage author="agent" name={t("Onboarding.agentName")}>{t("Onboarding.intro")}</UiMessage>
+    <UiMessage author="agent" name={t("Onboarding.agentName")}>{t(agent ? "Onboarding.askName" : "Onboarding.intro")}</UiMessage>
     {view.items.map((item, index) => item.type === "form"
       ? item.state === "pending" && !closed
         ? <FormCard key={item.form_id} act={act} base={base} conversation={conversation} form={item} organizationNames={organizationNames} named={index > 0} />
@@ -125,6 +137,22 @@ export function OnboardingConversation({ initial, organizationNames = [] }: {
       : item.type === "step" ? <UiStep key={item.step_id} state={STEP_STATES[item.state] ?? "working"} title={stepTitle(item)} notes={item.notes} />
       : item.type === "message" ? <UiMessage key={item.seq} author={item.author === "person" ? "person" : "agent"} name={item.author === "person" ? undefined : t("Onboarding.agentName")}>{item.text}</UiMessage>
       : null)}
+    {sending && !view.items.some(item => item.type === "step" && item.state === "started")
+      ? <UiStep state="working" title={t("Onboarding.steps.prepare.started")} /> : null}
+    {!sending && !created && !closed && !pending && (agent || !view.items.length) ? <form onSubmit={async event => {
+      event.preventDefault();
+      if (sending || !text.trim()) return;
+      setSending(true);
+      try { if ((await act({ type: "message", text: text.trim() })).ok) setText(""); }
+      finally { setSending(false); }
+    }}>
+      <UiStack>
+        <UiField label={t(view.items.length ? "Onboarding.reply" : "Onboarding.publicName")} htmlFor="onboarding-reply">
+          <UiTextInput id="onboarding-reply" name="message" value={text} onChange={setText} disabled={sending} maxLength={view.items.length ? 4000 : 120} />
+        </UiField>
+        <UiButton type="submit" variant="primary" busy={sending} disabled={!text.trim()}>{t("Onboarding.sendMessage")}</UiButton>
+      </UiStack>
+    </form> : null}
     {created && !pending ? <UiSheet label={t("Onboarding.ready.title")}>
       <UiSection title={t("Onboarding.ready.title")} description={t(closed ? "Onboarding.ready.finished" : "Onboarding.ready.body")}>
         <UiChipRow>

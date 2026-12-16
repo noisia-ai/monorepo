@@ -3,7 +3,7 @@ import { getLocale } from "next-intl/server";
 
 import { pool } from "@/lib/db";
 import { runOnboardingScript } from "@/lib/onboarding/conversation-service";
-import { onboardingActor, onboardingDeps, onboardingResponse } from "@/lib/onboarding/onboarding-api";
+import { agentEnabled, onboardingActor, onboardingDeps, onboardingResponse } from "@/lib/onboarding/onboarding-api";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -12,6 +12,7 @@ export const runtime = "nodejs";
 export async function GET() {
   const access = await onboardingActor();
   if ("response" in access) return access.response;
+  await (await import("@/lib/onboarding/managed-onboarding")).cleanupSessions();
   return onboardingResponse(() => listOpenBrandOnboardingConversationsV1({ database: pool, ...access.actor }));
 }
 
@@ -21,6 +22,7 @@ export async function POST() {
   if ("response" in access) return access.response;
   return onboardingResponse(async () => {
     const opened = await openBrandOnboardingConversationV1({ database: pool, ...access.actor, locale: await getLocale() });
+    if (agentEnabled()) return { conversation: opened, events: [] };
     const scripted = await runOnboardingScript({ ...access.actor, conversation_id: opened.id, idempotency_key: `open:${opened.id}` }, onboardingDeps(access.appUser));
     return { conversation: scripted?.conversation ?? opened, events: scripted?.events ?? [] };
   }, 201);

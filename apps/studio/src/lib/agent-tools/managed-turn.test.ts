@@ -41,6 +41,7 @@ test("pinned SDK session overrides the entire tool list and uses cents", () => {
   const spec = sessionSpec(managedSettings(env), [], "system");
   assert.deepEqual(spec.agent, { type: "agent_with_overrides", id: "a", version: 2, system: "system",
     model: "claude-sonnet-5-5", tools: [], mcp_servers: [], skills: [] });
+  assert.doesNotMatch(JSON.stringify(spec), /"tool_choice"|"thinking":\{"type":"disabled"/u);
   assert.equal(spec.budget?.max_list_cost.amount, "80");
 });
 
@@ -102,4 +103,18 @@ test("SDK with an in-memory fetch refuses egress and sends only custom results",
   await transport.answer("s", "original", { data: {} });
   await deleteRemote(client, "s");
   assert.equal(seen.length, 5);
+});
+
+test("a resumed request follows the original message despite new sheet events and never initiates a send", async () => {
+  const history: RemoteEvent[] = [first];
+  const { args, calls } = fixture(history);
+  args.personMessage = "Ejemplo";
+  await assert.rejects(managedTurn({...args, resumeOnly: true}), /turn_missing/);
+  assert.equal(calls.create, 0);
+  await assert.rejects(managedTurn(args), /agent_disconnected/);
+  history.push(output("pista"), {kind:"idle", id:"end", reason:"end_turn", pending:[]});
+  const replay = {...args, resumeOnly: true, text: "newer visible events"};
+  await assert.rejects(managedTurn({...replay, personMessage:"Other"}), /delivery_unknown/);
+  assert.equal((await managedTurn(replay)).estado, "pista");
+  assert.equal(calls.send, 1);
 });

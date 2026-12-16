@@ -47,3 +47,23 @@ export async function drainOnboardingDeletions(db: Pick<Pool, "query">, remove: 
     } catch { /* lease expiry schedules the next attempt, never log provider errors */ }
   }
 }
+
+export async function onboardingAgentScope(db: Pick<Pool, "query">, { conversation, owner }: Scope) {
+  const row = (await db.query(`WITH allowed AS (${scope})
+    SELECT u.id, u.primary_role AS "primaryRole", u.user_type AS "userType", u.status,
+      u.organization_id AS "organizationId", c.sheet, c.brand_id, c.engagement_id
+    FROM allowed a JOIN brand_onboarding_conversations c ON c.id=a.id JOIN users u ON u.id=c.opened_by_user_id`,
+    [conversation, owner])).rows[0];
+  if (!row) throw Error("onboarding_forbidden");
+  const field = row.sheet.organization_id;
+  // The model cannot select a tenant. Before a person selects one, the directory is empty.
+  const org = field?.source === "person" && typeof field.value === "string" ? field.value : null;
+  const directory = org ? (await db.query(`SELECT w.id,w.organization_id AS "organizationId",w.slug,
+    w.status,w.timezone,b.name,b.countries,coalesce(b.industry,'') AS industry,
+    json_build_object('id',b.id,'type','brand') AS subject, true AS "hasBrandAccess", '[]'::json AS corpora
+    FROM signal_workspaces w JOIN brands b ON b.id=w.brand_id AND b.organization_id=w.organization_id
+    WHERE w.organization_id=$1 AND w.status='active' ORDER BY b.name,w.id`, [org])).rows : [];
+  const { id, primaryRole, userType, status, organizationId } = row;
+  return { actor: { id, primaryRole, userType, status, organizationId }, org: org as string | null, directory,
+    link: row.brand_id && row.engagement_id ? { brand_id: String(row.brand_id), engagement_id: String(row.engagement_id) } : undefined };
+}

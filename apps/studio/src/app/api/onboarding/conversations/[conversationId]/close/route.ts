@@ -15,5 +15,9 @@ export async function POST(request: Request, context: { params: Promise<{ conver
   const access = await onboardingActor(context.params);
   if ("response" in access) return access.response;
   const outcome = (await onboardingBody(request)).outcome === "completed" ? "completed" : "discarded";
-  return onboardingResponse(() => closeBrandOnboardingConversationV1({ database: pool, ...access.actor, conversation_id: access.conversationId!, outcome }));
+  return onboardingResponse(async () => {
+    const result = await closeBrandOnboardingConversationV1({ database: pool, ...access.actor, conversation_id: access.conversationId!, outcome });
+    await (await import("@/lib/onboarding/managed-onboarding")).cleanupSessions();
+    return result;
+  });
 }

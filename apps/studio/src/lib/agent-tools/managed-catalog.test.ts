@@ -66,3 +66,14 @@ test("A3: no model submission, only recover a linked human submission", async ()
   for (let i = 0; i < 2; i++) assert.deepEqual((await run("marca.crear", create)).data, { marca: "Ejemplo", estado: "creada" });
   assert.equal(calls.length, 0);
 });
+
+test("brief gaps survive separate tool requests and yield to a person", async () => {
+  const { ctx, run, memory } = fixture();
+  const input = { brief: "Brief", campo: "company", base: 1, motivo: "ausente" };
+  assert.ok(!(await run("brief.marcar_hueco", input)).error);
+  assert.equal(memory.gaps?.["brief.company"], "ausente");
+  ctx.draft.gaps = {};
+  ctx.draft.sheet["brief.company"] = { value: "Ejemplo", source: "person", seq: 2 };
+  assert.ok(!(await run("brief.leer", { encargo: "Brief" })).error);
+  assert.deepEqual(memory.gaps, {});
+});
