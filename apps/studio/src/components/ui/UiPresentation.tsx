@@ -6,8 +6,8 @@ import {UiNotice} from "./UiFeedback";
 import {UiStack} from "./UiSheet";
 
 /** Isolate the kit from Studio. The opaque frame may only report a page number. */
-export function UiPresentation({src,title,count,index,onPage,words}:{
-  src:string;title:string;count:number;index:number;onPage:(index:number)=>void;
+export function UiPresentation({src,srcDoc,title,count,index,onPage,words}:{
+  src?:string;srcDoc?:string;title:string;count:number;index:number;onPage:(index:number)=>void;
   words:{previous:string;next:string;position:string;error:string}
 }){
   const frame=useRef<HTMLIFrameElement>(null);
@@ -31,7 +31,7 @@ export function UiPresentation({src,title,count,index,onPage,words}:{
   }
   return <UiStack>
     <iframe ref={frame} className="tw:block tw:w-full tw:aspect-video tw:border-0"
-      title={title} src={src} sandbox="allow-scripts" referrerPolicy="no-referrer"
+      title={title} src={src} srcDoc={srcDoc} sandbox="allow-scripts" referrerPolicy="no-referrer"
       onLoad={()=>go(initialPage.current)}/>
     {state==="failed"?<UiNotice tone="error">{words.error}</UiNotice>:null}
     <UiChipRow>

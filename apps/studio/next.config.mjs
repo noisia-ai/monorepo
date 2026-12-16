@@ -19,6 +19,10 @@ const nextConfig = {
   // in node_modules, on the server only, instead of being rebuilt into the bundle.
   serverExternalPackages: ["unpdf"],
   outputFileTracingIncludes: {
+    "/brands/*/studies/online": [
+      ...Object.keys(studyKit.files).map(file => "./study-kit/" + file),
+      ...Object.keys(studyKit.fonts).map(file => "./public/fonts/" + file)
+    ],
     "/ui/study/render": [
       ...Object.keys(studyKit.files).map(file => "./study-kit/" + file),
       ...Object.keys(studyKit.fonts).map(file => "./public/fonts/" + file)

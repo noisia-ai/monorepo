@@ -49,6 +49,7 @@ export default async function BrandDeliverablesManagePage({ params }: { params: 
   const releases = resolvedWorkspace
     ? await loadSignalStrategicReleasesV1(resolvedWorkspace, session.appUser.userType === "noisia_internal")
     : null;
+  const online=await getTranslations("StudyExample");
   const preflight = [
     { key: "sources", passed: summary.activeSources > 0 },
     { key: "coverage", passed: summary.governedMentions > 0 && summary.coverageState === "good" },
@@ -70,6 +71,7 @@ export default async function BrandDeliverablesManagePage({ params }: { params: 
       subtitle={t("reports.subtitle")}
       title={t("reports.title")}
     >
+      <UiLinkButton href={`/brands/${slug}/studies/online`}>{online("online")}</UiLinkButton>
       <UiMetrics>
         <UiMetric
           label={t("reports.summary.current")}
