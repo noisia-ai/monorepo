@@ -53,7 +53,8 @@ export async function assertNativeMonitoringWidgetsV1(input: {
       assert.equal(entry.author, "Reporter "+entry.id.slice(0,8));
     }
     assert.ok(cards.drivers.every(item => item.text.length<=420 && item.source_sha256.startsWith("sha256:")));
-    assert.ok(cards.drivers.length+cards.highlights.positive.length+cards.highlights.negative.length<=2);
+    const count = cards.drivers.length + cards.highlights.positive.length + cards.highlights.negative.length;
+    assert.ok(count >= 1 && count <= 2, `expected one or two eligible mentions, got ${count}`);
     await query("ROLLBACK TO SAVEPOINT eligible_evidence; RELEASE SAVEPOINT eligible_evidence");
     await checkHighlightSelection(query);
     const client=await access.database.connect();
