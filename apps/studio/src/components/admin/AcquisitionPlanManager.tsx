@@ -853,6 +853,7 @@ export function AcquisitionPlanManager({
   const configuredSlots=slotViews.filter((slot)=>activeQuery(slot.draft??slot.current)).length;
   const blockers=plan?.state==="current"?[]:plan?.readiness.blockers??[];
 
+  if (loading && !plan && surface === "searches") return <AcquisitionSkeleton />;
   if (accessDenied) return <UiNotice tone="error">{common("data.selfService.errors.forbidden")}</UiNotice>;
   return (
     <>
