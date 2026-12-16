@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { previewCookie } from "@/lib/navigation/listening-preview";
 import { getLocale } from "next-intl/server";
 import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
 import { defaultListeningRange } from "@/lib/navigation/listening-period";
@@ -49,7 +51,7 @@ import {
 } from "@/lib/signal-v2/workspace-navigation";
 import { SignalV2BrandMonitoring } from "@/components/signal-v2/SignalV2BrandMonitoring";
 import { SignalAppShellProvider, type SignalAppShell } from "@/components/signal-v2/SignalAppShellContext";
-import { appBrandPath, appSessionAudience } from "@/lib/navigation/app-navigation";
+import { appBrandPath, appSessionAudience, buildAppNavigation } from "@/lib/navigation/app-navigation";
 import { loadNativeSignalTopicsPageV1 } from "@/lib/data-os/signal-workspace-topics-native";
 import { bundleForReaderV1, monitoringBundleForReaderV1, monitoringHelpForReaderV1, readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import { buildNativeSignalMonitoringV1 } from "@/lib/data-os/signal-workspace-monitoring-native";
@@ -68,9 +70,19 @@ type SignalV2WorkspacePageProps = {
 };
 
 export async function SignalV2WorkspacePage(props: SignalV2WorkspacePageProps) {
-  const content = await SignalV2WorkspaceContent(props);
-  return props.app
-    ? <SignalAppShellProvider value={props.app}>{content}</SignalAppShellProvider>
+  let app = props.app;
+  if (app?.navigation.audience === "team" && props.workspaceId && !props.activeReportKey && props.activeModule !== "settings") {
+    const clientPreview = (await cookies()).get(previewCookie(props.workspaceId))?.value === "1";
+    const navigation = clientPreview
+      ? buildAppNavigation({role:"client_viewer", brand:app.navigation.brand})
+      : app.navigation;
+    if (!navigation) notFound();
+    app = { ...app, clientPreview, navigation };
+  }
+  const content = await SignalV2WorkspaceContent({...props, app});
+  // Remount to discard every cached team payload when the reader changes.
+  return app
+    ? <SignalAppShellProvider key={app.clientPreview ? "preview" : "normal"} value={app}>{content}</SignalAppShellProvider>
     : content;
 }
 
@@ -89,8 +101,9 @@ async function SignalV2WorkspaceContent({
       ? `/signal/${workspaceSlug}`
       : `/signal/${legacyOutputId ?? ""}`;
   const session = await requirePortalUser(returnPath);
+  const preview = app?.clientPreview === true;
   // Module changes reuse the mounted dashboard, including when arriving from Topics or Mentions.
-  const coverageHelp = monitoringHelpForReaderV1(await getLocale(), readsConsumerSignalV1(session.appUser));
+  const coverageHelp = monitoringHelpForReaderV1(await getLocale(), !preview && readsConsumerSignalV1(session.appUser));
   const workspace = workspaceId
     ? await resolveSignalWorkspaceForUser(session.appUser, { workspaceId })
     : workspaceSlug
@@ -99,13 +112,13 @@ async function SignalV2WorkspaceContent({
       ? await resolveLegacyOutputSignalWorkspaceForUser(session.appUser, legacyOutputId)
       : null;
   if (!workspace || workspace.status !== "active") notFound();
-  const askBrand = app?.navigation.questionsEnabled
+  const askBrand = !preview && app?.navigation.questionsEnabled
     ? (await import("@/lib/agent-tools/insights/action")).askBrand : undefined;
   const nativeInsightsWorkspaceId = process.env.NOISIA_MONITORING_INSIGHTS_ENABLED === "true" ? workspace.id : null;
   // In the single app only the team sets up topics; a client has no such screen.
   const manageTopicsHref = app
-    ? appSessionAudience(session.appUser) === "team" ? appBrandPath(app.brandSlug, "knowledge-setup") : null
-    : session.appUser.userType === "noisia_internal"
+    ? !preview && appSessionAudience(session.appUser) === "team" ? appBrandPath(app.brandSlug, "knowledge-setup") : null
+    : !preview && session.appUser.userType === "noisia_internal"
     && workspace.subject.type === "brand"
     ? `/go/brand/${workspace.subject.id}/topics`
     : workspace.subject.type === "brand"
@@ -114,8 +127,8 @@ async function SignalV2WorkspaceContent({
   const query = {...await searchParams};
   const listening = app && !activeReportKey && ["monitoring","topics","mentions"].includes(activeModule);
   const readStudyLinks = async () => {
-    if (listening) return [];
-    const releases = await loadSignalStrategicReleasesV1(workspace, session.appUser.userType === "noisia_internal");
+    if (preview || listening) return [];
+    const releases = await loadSignalStrategicReleasesV1(workspace, !preview && session.appUser.userType === "noisia_internal");
     return buildSignalStrategicStudyNavigation({ workspace, releases: releases.history });
   };
   const loadCalendar = async () => {
@@ -131,7 +144,7 @@ async function SignalV2WorkspaceContent({
   if (query.view === "all_conversations" && !activeReportKey
     && (activeModule === "monitoring" || activeModule === "mentions" || activeModule === "topics")) {
     const [workspaceOptions, strategicStudies] = await Promise.all([
-      listSignalWorkspaceOptionsForUser(session.appUser),
+      preview ? [] : listSignalWorkspaceOptionsForUser(session.appUser),
       readStudyLinks()
     ]);
     return <SignalV2BrandMonitoring calendar={calendar} key={`${workspace.id}:${activeModule}`} activeModule={activeModule}
@@ -146,7 +159,7 @@ async function SignalV2WorkspaceContent({
   }
   if (activeModule === "mentions" && !activeReportKey) {
     const scope = { workspace_id: workspace.id, actor_user_id: session.appUser.id, timezone: workspace.timezone,
-      team: appSessionAudience(session.appUser) === "team",
+      team: !preview && appSessionAudience(session.appUser) === "team",
       imported_fallback: allowImportedSignalFallbackV1(workspace) };
     let native = null, focused = null, unavailable = false;
     try {
@@ -165,7 +178,7 @@ async function SignalV2WorkspaceContent({
     }
     if (native || unavailable) {
       const [workspaceOptions, strategicStudies] = await Promise.all([
-        listSignalWorkspaceOptionsForUser(session.appUser),
+        preview ? [] : listSignalWorkspaceOptionsForUser(session.appUser),
         readStudyLinks()
       ]);
       const empty = buildEmptySignalBrandMonitoringV1(workspace);
@@ -197,13 +210,13 @@ async function SignalV2WorkspaceContent({
     });
     // What the page sends to the browser is what its reader may have: the consumers' signal box is the team's, and so
     // are the counts of what was processed when the page is Monitoring, which shows the collected conversation.
-    const readerBundle = (activeModule === "monitoring" && !activeReportKey ? monitoringBundleForReaderV1 : bundleForReaderV1)(bundle, readsConsumerSignalV1(session.appUser));
+    const readerBundle = (activeModule === "monitoring" && !activeReportKey ? monitoringBundleForReaderV1 : bundleForReaderV1)(bundle, !preview && readsConsumerSignalV1(session.appUser));
     const native = readerBundle?.overview;
     // Deliverables of a brand served from a map are its finished studies: the page is drawn whether or not the map has
     // the signal box of consumers. Only a brand that is not served from a map goes on to the earlier reports.
     if (native && (!activeReportKey || native.consumer_indicators || native.population_segments)) {
       const [workspaceOptions, strategicStudies] = await Promise.all([
-        listSignalWorkspaceOptionsForUser(session.appUser),
+        preview ? [] : listSignalWorkspaceOptionsForUser(session.appUser),
         readStudyLinks()
       ]);
       const empty = buildEmptySignalBrandMonitoringV1(workspace);
@@ -232,7 +245,7 @@ async function SignalV2WorkspaceContent({
   if (activeModule === "settings") {
     const [initialSettings, workspaceOptions, strategicStudies] = await Promise.all([
       loadSignalClientSettingsV1(workspace),
-      listSignalWorkspaceOptionsForUser(session.appUser),
+      preview ? [] : listSignalWorkspaceOptionsForUser(session.appUser),
       readStudyLinks()
     ]);
     return (
@@ -285,14 +298,14 @@ async function SignalV2WorkspaceContent({
       && error instanceof SignalBackendContractError
       && error.code === "not_available";
     if (!isUnconfiguredLegacyWorkspace && !isUnavailableGovernedView) throw error;
-    const workspaceOptions = await listSignalWorkspaceOptionsForUser(session.appUser);
+    const workspaceOptions = preview ? [] : await listSignalWorkspaceOptionsForUser(session.appUser);
     return (
       <SignalV2BrandMonitoring
         activeModule={activeModule}
         activeStudy={null}
         brandName={workspace.name}
         coverageHelp={coverageHelp}
-        canRefreshInsights={canManageCorpus(session.appUser.primaryRole)}
+        canRefreshInsights={!preview && canManageCorpus(session.appUser.primaryRole)}
         emptyWorkspace
         emptyWorkspaceReason={workspace.corpora.some((corpus) => corpus.role === "operational")
           ? "population_unavailable"
@@ -324,12 +337,12 @@ async function SignalV2WorkspaceContent({
 
   const home = await loadSignalWorkspaceHomeV1(
     workspace,
-    session.appUser.userType === "noisia_internal",
+    !preview && session.appUser.userType === "noisia_internal",
     readScope,
     { topicsNarrativesReadScope }
   );
   if (!home.default_filter) {
-    const workspaceOptions = await listSignalWorkspaceOptionsForUser(session.appUser);
+    const workspaceOptions = preview ? [] : await listSignalWorkspaceOptionsForUser(session.appUser);
     return (
       <SignalV2BrandMonitoring
         activeModule={activeModule}
@@ -362,7 +375,7 @@ async function SignalV2WorkspaceContent({
     && topicsNarrativesServingScope.visible_source === "operational-brand-bridge"
     ? (await loadSignalBootstrapV1(
         workspace,
-        session.appUser.userType === "noisia_internal",
+        !preview && session.appUser.userType === "noisia_internal",
         topicsNarrativesReadScope
       )).coverage
     : null;
@@ -411,7 +424,7 @@ async function SignalV2WorkspaceContent({
     comparison = resolveSignalComparisonV1({ filter, mode: "previous_period" });
   }
 
-  const isInternalUser = session.appUser.userType === "noisia_internal";
+  const isInternalUser = !preview && session.appUser.userType === "noisia_internal";
   const requestedMentionId = validUuid(firstQueryValue(query.mention));
   const requestedStudyId = activeReportKey ?? (app ? undefined : firstQueryValue(query.study));
   const requestedTbStart = firstQueryValue(query.start);
@@ -503,7 +516,7 @@ async function SignalV2WorkspaceContent({
           isInternalUser
         })
       : Promise.resolve(null),
-    listSignalWorkspaceOptionsForUser(session.appUser),
+    preview ? [] : listSignalWorkspaceOptionsForUser(session.appUser),
     readStudyLinks(),
     requestedStudyId
       ? loadSignalTriggersBarriersOverviewV2({
@@ -550,7 +563,7 @@ async function SignalV2WorkspaceContent({
       coverageHelp={coverageHelp}
       canRefreshInsights={readScope.visibleSource === "legacy_corpus"
         && Boolean(primaryOutputId)
-        && canManageCorpus(session.appUser.primaryRole)}
+        && !preview && canManageCorpus(session.appUser.primaryRole)}
       initialData={scopedInitialData}
       initialMentions={scopedInitialMentions
         ? { ...scopedInitialMentions, filter, comparison }

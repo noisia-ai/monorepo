@@ -106,6 +106,11 @@ test("the consumers' signal leaves the server only for the team", async () => {
   assert.equal(readsConsumerSignalV1({ primaryRole: "client_admin", userType: "client" }), false);
   assert.equal(readsConsumerSignalV1({ primaryRole: "noisia_admin", userType: "client" }), false);
   assert.equal(readsConsumerSignalV1({ primaryRole: "unknown", userType: "noisia_internal" }), false);
+  const request = new Request("https://example.test", { headers: { cookie: "other=1; noisia-listening-preview-one=1" } });
+  const team = { primaryRole: "noisia_admin", userType: "noisia_internal" };
+  assert.equal(readsConsumerSignalV1(team, request, "one"), false);
+  assert.equal(readsConsumerSignalV1(team, request, "two"), true);
+  assert.equal(readsConsumerSignalV1({ primaryRole: "client_viewer", userType: "client" }, request, "two"), false);
   const overview = { denominator: 3, population_segments: { all: 3 }, consumer_indicators: { trigger: 1, barrier: 2 } };
   assert.equal(overviewForReaderV1(overview, true), overview, "the team reads it as it came");
   assert.deepEqual(overviewForReaderV1(overview, false), { denominator: 3, population_segments: { all: 3 } });
@@ -118,14 +123,14 @@ test("the consumers' signal leaves the server only for the team", async () => {
   assert.equal(bundleForReaderV1(null, false), null);
   // Every way a page's overview reaches a browser goes through the reader's cut, and the examples of consumers are the team's.
   const root = "../../app/api/data-os/signal/[workspaceId]/topics-narratives";
-  for (const [file, cut] of [["route.ts", "overviewForReaderV1(native, readsConsumerSignalV1(scoped.session.appUser))"],
-    ["page/route.ts", "bundleForReaderV1(bundle, readsConsumerSignalV1(scoped.session.appUser))"],
-    ["[kind]/[termKey]/inspection/route.ts", "readsConsumerSignalV1(scoped.session.appUser)));"],
-    ["monitoring/route.ts", "monitoringOverviewForReaderV1(bundle.overview, readsConsumerSignalV1(scoped.session.appUser))"],
-    ["consumers/evidence/route.ts", "if (!readsConsumerSignalV1(loaded.session.appUser)) return topicResponse({ error: \"consumer_evidence_unavailable\" }, 404);"]] as const)
+  for (const [file, cut] of [["route.ts", "overviewForReaderV1(native, readsConsumerSignalV1(scoped.session.appUser, request, workspaceId))"],
+    ["page/route.ts", "bundleForReaderV1(bundle, readsConsumerSignalV1(scoped.session.appUser, request, workspaceId))"],
+    ["[kind]/[termKey]/inspection/route.ts", "readsConsumerSignalV1(scoped.session.appUser, request, workspaceId)));"],
+    ["monitoring/route.ts", "monitoringOverviewForReaderV1(bundle.overview, readsConsumerSignalV1(scoped.session.appUser, request, workspaceId))"],
+    ["consumers/evidence/route.ts", "if (!readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)) return topicResponse({ error: \"consumer_evidence_unavailable\" }, 404);"]] as const)
     assert.ok((await readFile(new URL(`${root}/${file}`, import.meta.url), "utf8")).includes(cut), file);
   const page = await readFile(new URL("../../components/signal-v2/SignalV2WorkspacePage.tsx", import.meta.url), "utf8");
-  assert.match(page, /const readerBundle = \(activeModule === "monitoring" && !activeReportKey \? monitoringBundleForReaderV1 : bundleForReaderV1\)\(bundle, readsConsumerSignalV1\(session\.appUser\)\);\n    const native = readerBundle\?\.overview;/);
+  assert.match(page, /const readerBundle = \(activeModule === "monitoring" && !activeReportKey \? monitoringBundleForReaderV1 : bundleForReaderV1\)\(bundle, !preview && readsConsumerSignalV1\(session\.appUser\)\);\n    const native = readerBundle\?\.overview;/);
   assert.match(page, /initialNativeTopicBundle=\{readerBundle\}/);
   assert.doesNotMatch(page, /initialNativeTopicBundle=\{bundle\}/);
 });
@@ -223,7 +228,7 @@ test("a kept Monitoring view leaves for a client the same way a computed one doe
   assert.equal(monitoringOverviewForReaderV1(kept, true), kept);
   // The route cuts what the loader gave it, and the loader is the one place that reads a kept row: there is no other way out.
   const route = await readFile(new URL("../../app/api/data-os/signal/[workspaceId]/topics-narratives/monitoring/route.ts", import.meta.url), "utf8");
-  assert.match(route, /const bundle = await loadNativeSignalTopicsPageV1\([\s\S]*?\{ surface: "monitoring" \}\);\s+return bundle \? topicResponse\(monitoringOverviewForReaderV1\(bundle\.overview, readsConsumerSignalV1\(scoped\.session\.appUser\)\)\)/u);
+  assert.match(route, /const bundle = await loadNativeSignalTopicsPageV1\([\s\S]*?\{ surface: "monitoring" \}\);\s+return bundle \? topicResponse\(monitoringOverviewForReaderV1\(bundle\.overview, readsConsumerSignalV1\(scoped\.session\.appUser, request, workspaceId\)\)\)/u);
   const serving = await readFile(new URL("../../../../../infrastructure/db/signal-workspace-topics-serving.ts", import.meta.url), "utf8");
   assert.equal((serving.match(/FROM signal_workspace_monitoring_aggregates/gu) ?? []).length >= 1, true);
   assert.equal((serving.match(/SELECT payload\b/gu) ?? []).length, 1, "a kept row is read in one place");

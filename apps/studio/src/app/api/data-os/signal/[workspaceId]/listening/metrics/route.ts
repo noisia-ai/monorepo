@@ -1,4 +1,5 @@
 import { nativeTopicsQueryV1 } from "@/lib/data-os/signal-workspace-topics-native";
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { listeningMetricsForReaderV1 } from "@/lib/data-os/signal-listening-metrics-reader";
 import { readSignalListeningQuestionMetricsV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
@@ -23,6 +24,6 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, question_key: question,
       lens: { ...nativeTopicsQueryV1(params, true), timezone: loaded.workspace.timezone ?? "UTC" } });
     return topicResponse({ contract_version: "signal-listening-metrics-v1",
-      ...listeningMetricsForReaderV1(metrics, readsWholeListeningSetup(loaded.session.appUser)) });
+      ...listeningMetricsForReaderV1(metrics, readsWholeListeningSetup(loaded.session.appUser) && !previewRequested(request, workspaceId)) });
   } catch (error) { return topicError(error, "listening_metrics_unavailable"); }
 }

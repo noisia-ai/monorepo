@@ -1,3 +1,4 @@
+import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
 import {
   parseSignalAnalyticsQueryParamsV1,
   signalServingScopeIdentityHashV1
@@ -49,7 +50,7 @@ export async function GET(
         : {}),
       filter,
       comparison,
-      isInternalUser: loaded.isInternalUser
+      isInternalUser: loaded.isInternalUser && readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)
     });
     const shadow = await scheduleSignalBrandMonitoringShadowV1({
       workspace: loaded.workspace,

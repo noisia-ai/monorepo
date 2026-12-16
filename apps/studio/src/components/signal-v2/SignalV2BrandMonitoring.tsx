@@ -93,6 +93,7 @@ import { UiLinkButton } from "@/components/ui/UiButton";
 import { StudyActions } from "@/components/brands/StudyActions";
 import { SignalFinishedStudies } from "./SignalFinishedStudies";
 import { SignalAppShellContext } from "@/components/signal-v2/SignalAppShellContext";
+import { ListeningPreviewSwitch } from "./ListeningPreviewSwitch";
 import { UiSectionTitleProvider } from "@/components/ui/UiPageTitle";
 import { listeningPeriod, type ListeningBounds } from "@/lib/navigation/listening-period";
 import { UiTopbar } from "@/components/ui/UiNavigation";
@@ -1542,7 +1543,9 @@ export function SignalV2BrandMonitoring({
         id="signal-v2-content"
       >
         {appShell && <UiBrandTabs navigation={appShell.navigation} onNavigateBrand={navigateAppBrandSection} active={appBrandSectionForModule(pendingModule ?? currentModule)} />}
-        <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
+        <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}
+          accessory={appShell?.clientPreview !== undefined && currentModule !== "study" ?
+            <ListeningPreviewSwitch workspaceId={data.workspace.id} active={appShell.clientPreview} /> : null}>
         {currentModule === "study" && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
           <TopicDashboardPage brandName={brandName} calendar={calendar} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />

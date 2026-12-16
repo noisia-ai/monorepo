@@ -1,13 +1,14 @@
 import en from "../../../messages/team/monitoring.en-US.json";
 import es from "../../../messages/team/monitoring.es-MX.json";
+import { previewRequested } from "../navigation/listening-preview";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
 
 /**
  * Whether the reader is Noisia's team. The per-mention signal of motivators and barriers is the team's until it is
  * validated: for anyone else it does not leave the server, in a page's answer or in the examples of consumers.
  */
-export function readsConsumerSignalV1(user: { primaryRole: string; userType: string }): boolean {
-  return appSessionAudience(user) === "team";
+export function readsConsumerSignalV1(user: { primaryRole: string; userType: string }, request?: Request, workspaceId?: string): boolean {
+  return appSessionAudience(user) === "team" && !(request && workspaceId && previewRequested(request, workspaceId));
 }
 /** Keep even the templates out of the shared NextIntl provider and the client hydration payload. */
 export function monitoringHelpForReaderV1(locale: string, team: boolean) {

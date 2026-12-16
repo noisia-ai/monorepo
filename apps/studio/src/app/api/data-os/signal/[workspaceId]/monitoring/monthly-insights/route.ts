@@ -1,4 +1,4 @@
-import {appSessionAudience} from "@/lib/navigation/app-navigation";
+import {readsConsumerSignalV1} from "@/lib/data-os/signal-consumer-signal-reader";
 import {loadWorkspaceMonitoringInsightsV1,requestWorkspaceMonitoringInsightsV1,MonitoringInsightsError} from '@noisia/db';
 import {pool} from '@/lib/db';
 import {loadSignalWorkspaceContextForTopics,requireIdempotencyKey} from '../../topics/_lib';
@@ -11,13 +11,15 @@ export async function GET(request:Request,context:Context){
  if('response' in loaded)return loaded.response;
  try{const view=await loadWorkspaceMonitoringInsightsV1({database:pool,workspace_id:loaded.workspace.id,
   actor_user_id:loaded.session.appUser.id,...monitoringInsightContextV1(request)});
-  return Response.json(monthlyInsightsForReader(view,appSessionAudience(loaded.session.appUser)==="team"),{headers:monitoringInsightHeadersV1});}
+  return Response.json(monthlyInsightsForReader(view,readsConsumerSignalV1(loaded.session.appUser,request,loaded.workspace.id)),{headers:monitoringInsightHeadersV1});}
  catch(error){return monitoringInsightErrorV1(error);}
 }
 export async function POST(request:Request,context:Context){
  const loaded=await loadSignalWorkspaceContextForTopics((await context.params).workspaceId);
  if('response' in loaded)return loaded.response;
  try{
+  if(!readsConsumerSignalV1(loaded.session.appUser,request,loaded.workspace.id))
+    return Response.json({error:"monitoring_insights_forbidden"},{status:403,headers:monitoringInsightHeadersV1});
   requireMonitoringInsightManagerV1(loaded.session.appUser.primaryRole);
   const key=requireIdempotencyKey(request);
   if(!key)throw new MonitoringInsightsError('monitoring_insights_idempotency_key_required',422);

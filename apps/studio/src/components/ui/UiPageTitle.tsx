@@ -17,6 +17,11 @@ export function UiPageCrumbs({children}: {children: ReactNode}) {
 }
 
 const SectionTitle = createContext<string | null>(null);
+const HeaderAccessory = createContext<ReactNode>(null);
+
+export function UiPageAccessory() {
+  return useContext(HeaderAccessory);
+}
 
 /** Only exact menu destinations inherit a title. A brief or a study has its own name. */
 export function UiBrandSection({
@@ -37,13 +42,17 @@ export function UiBrandSection({
 /** In Signal the active module can change before Next updates its pathname. */
 export function UiSectionTitleProvider({
   section,
+  accessory,
   children,
 }: {
   section: AppBrandSectionKey | null;
+  accessory?: ReactNode;
   children: ReactNode;
 }) {
   const t = useTranslations("App.nav.brand");
-  return <SectionTitle.Provider value={section ? t(section) : null}>{children}</SectionTitle.Provider>;
+  return <SectionTitle.Provider value={section ? t(section) : null}>
+    <HeaderAccessory.Provider value={accessory}>{children}</HeaderAccessory.Provider>
+  </SectionTitle.Provider>;
 }
 
 export function UiPageTitle({ children }: { children: ReactNode }) {

@@ -1,4 +1,5 @@
-import { appSessionAudience } from "@/lib/navigation/app-navigation";
+import { readsConsumerSignalV1 } from "@/lib/data-os/signal-consumer-signal-reader";
+
 import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
 import {
   parseSignalAnalyticsQueryParamsV1,
@@ -35,7 +36,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
     try {
       const native = await loadNativeSignalMentionsV1({ workspace_id: scoped.workspace.id,
         actor_user_id: scoped.session.appUser.id, timezone: scoped.workspace.timezone,
-        team: appSessionAudience(scoped.session.appUser) === "team",
+        team: readsConsumerSignalV1(scoped.session.appUser, request, workspaceId),
         imported_fallback: allowImportedSignalFallbackV1(scoped.workspace) }, params);
       if (native) {
         const response = topicResponse(native);
@@ -86,7 +87,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         readScope: loaded.readScope,
         filter,
         mentionId: focusedMentionId,
-        isInternalUser: loaded.isInternalUser
+        isInternalUser: loaded.isInternalUser && readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)
       });
       if (!record) {
         return Response.json(
@@ -122,7 +123,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
         field: sortField as "published" | "platform" | "conversation_role" | "engagement",
         direction: sortDirection as "asc" | "desc"
       },
-      isInternalUser: loaded.isInternalUser
+      isInternalUser: loaded.isInternalUser && readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)
     });
     const shadow = await scheduleSignalMentionsShadowV1({
       workspace: loaded.workspace,

@@ -31,6 +31,11 @@ test("monthly insights expose the published reading without run, billing or requ
   } as unknown as Parameters<typeof monthlyInsightsForReader>[0];
   assert.equal(monthlyInsightsForReader(view, true), view);
   const visible = monthlyInsightsForReader(view, false);
+  const { readsConsumerSignalV1 } = await import("./signal-consumer-signal-reader");
+  const internal = {primaryRole:"analyst",userType:"noisia_internal"};
+  const request = new Request("https://studio.invalid/",{headers:{cookie:"noisia-listening-preview-one=1"}});
+  assert.deepEqual(monthlyInsightsForReader(view, readsConsumerSignalV1(internal,request,"one")),visible);
+  assert.equal(monthlyInsightsForReader(view, readsConsumerSignalV1(internal,request,"two")),view);
   assert.equal(visible.monthly_insights.scope_segment, "conversation");
   assert.equal(visible.authorization.can_request, false);
   assert.doesNotMatch(JSON.stringify(visible), /private|micro_usd|request_scope|error_code/);

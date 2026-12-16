@@ -13,6 +13,6 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
   try {
     const bundle = await loadNativeSignalTopicsPageV1({ workspace_id: workspaceId, actor_user_id: scoped.session.appUser.id,
       timezone: scoped.workspace.timezone, imported_fallback: allowImportedSignalFallbackV1(scoped.workspace) }, params);
-    return bundle ? topicResponse(bundleForReaderV1(bundle, readsConsumerSignalV1(scoped.session.appUser))) : topicResponse({ error: "workspace_topic_not_found" }, 404);
+    return bundle ? topicResponse(bundleForReaderV1(bundle, readsConsumerSignalV1(scoped.session.appUser, request, workspaceId))) : topicResponse({ error: "workspace_topic_not_found" }, 404);
   } catch (error) { return topicError(error, "workspace_topics_unavailable"); }
 }

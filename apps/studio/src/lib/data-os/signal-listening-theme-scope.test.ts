@@ -119,9 +119,9 @@ test("the map's own quality marks leave the server only for the team", async () 
   assert.equal(listeningMapForReaderV1({ ...map, cycle_id: null }, false).reviewed, false);
   assert.equal(map.themes[0]!.topics[0]!.probable_mentions, 4);
   const root = "../../app/api/data-os/signal/[workspaceId]/listening/map";
-  assert.ok((await readFile(new URL(`${root}/route.ts`, import.meta.url), "utf8")).includes("readsConsumerSignalV1(loaded.session.appUser)));"));
+  assert.ok((await readFile(new URL(`${root}/route.ts`, import.meta.url), "utf8")).includes("readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)));"));
   assert.ok((await readFile(new URL(`${root}/mentions/route.ts`, import.meta.url), "utf8"))
-    .includes(`if (level === "probable" && !readsConsumerSignalV1(loaded.session.appUser)) return topicResponse({ error: "listening_mentions_unavailable" }, 404);`));
+    .includes(`if (level === "probable" && !readsConsumerSignalV1(loaded.session.appUser, request, workspaceId)) return topicResponse({ error: "listening_mentions_unavailable" }, 404);`));
 });
 
 test("the head of the map says how many topics a person left outside, and the reason is read beside the mark", async () => {

@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import * as nav from "../navigation/app-navigation";
+import * as preview from "../navigation/listening-preview";
 import * as jsx from "react/jsx-runtime";
 import * as monitoringReader from "./signal-consumer-signal-reader";
 // These routes are tested here for authority and scope. The reader's cut of the consumers' signal has its own test;
@@ -119,7 +121,8 @@ function monitoringRouteFixture(denied = 0, failure = false, native = true, prim
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022
   } }).outputText)((name: string) => { assert.ok(name in dependencies, name); return dependencies[name]; }, exports);
   const get = exports.GET as (request: Request, context: { params: Promise<{ workspaceId: string }> }) => Promise<Response>;
-  return { calls, nativeOverview, read: (view = "all_conversations") => get(new Request(`https://noisia.invalid/monitoring?view=${view}`),
+  return { calls, nativeOverview, read: (view = "all_conversations", cookie = "") =>
+    get(new Request(`https://noisia.invalid/monitoring?view=${view}`, {headers:{cookie}}),
     { params: Promise.resolve({ workspaceId: "workspace" }) }) };
 }
 
@@ -129,6 +132,17 @@ test("native monitoring revalidates authority and requests its own complete over
   assert.equal(response.status, 200);
   assert.equal(response.headers.get("Cache-Control"), "private, no-store");
   assert.deepEqual(await response.json(), f.nativeOverview);
+});
+
+test("preview uses exactly the client response in this workspace and still checks access", async () => {
+  const cookie = "noisia-listening-preview-workspace=1";
+  const team = monitoringRouteFixture();
+  const client = monitoringRouteFixture(0, false, true, "client_viewer");
+  assert.deepEqual(await (await team.read(undefined, cookie)).json(), await (await client.read()).json());
+  assert.deepEqual(await (await team.read(undefined, "noisia-listening-preview-other=1")).json(), team.nativeOverview);
+  assert.equal((await monitoringRouteFixture(403).read(undefined, cookie)).status, 403);
+  assert.deepEqual(await (await client.read(undefined, "noisia-listening-preview-workspace=0")).json(),
+    await (await client.read()).json());
 });
 
 test("the monitoring GET keeps source counts off the wire for both client roles", async () => {
@@ -194,15 +208,21 @@ test("the mounted workspace carries team help regardless of the initial module, 
   } }).outputText;
   for (const primaryRole of ["analyst", "client_viewer", "client_admin"]) {
     const team = primaryRole === "analyst";
+    let requested = false;
     const dependencies: Record<string, unknown> = {
       "react/jsx-runtime": jsx,
+      "@/components/signal-v2/SignalAppShellContext": {SignalAppShellProvider: () => null},
+      "@/lib/navigation/app-navigation": nav,
+      "@/lib/navigation/listening-preview": preview,
+      "next/headers": { cookies: async () => ({ get: (key: string) =>
+        requested && key === preview.previewCookie("w") ? { value:"1" } : undefined }) },
       "next-intl/server": { getLocale: async () => "es-MX" },
       "@/lib/auth/guards": { requirePortalUser: async () => ({
         appUser: { primaryRole, userType: team ? "noisia_internal" : "client" }
       }) },
       "@/lib/data-os/signal-workspace": {
         resolveSignalWorkspaceForUser: async () => ({ id: "w", status: "active", subject: { id: "b", type: "brand" } }),
-        listSignalWorkspaceOptionsForUser: async () => []
+        listSignalWorkspaceOptionsForUser: async () => [{label:"operator-only"}]
       },
       "@/lib/data-os/workspace-management-entry": { loadClientBrandWorkspaceEntryV1: async () => null },
       "@/lib/data-os/signal-strategic-releases": { loadSignalStrategicReleasesV1: async () => ({ history: [] }) },
@@ -218,6 +238,72 @@ test("the mounted workspace carries team help regardless of the initial module, 
       const page = await render({ activeModule, workspaceId: "w", searchParams: Promise.resolve({ view: "all_conversations" }) });
       assert.equal(page.props.activeModule, activeModule);
       assert.deepEqual(page.props.coverageHelp, monitoringReader.monitoringHelpForReaderV1("es-MX", team));
+      for (requested of [false, true, false]) {
+        const navigation = nav.buildAppNavigation({role:primaryRole,brand:{slug:"demo", name:"Demo"}});
+        const shell = await render({ activeModule, workspaceId:"w", app:{brandSlug:"demo", navigation},
+          searchParams:Promise.resolve({view:"all_conversations", mention:""}) });
+        const {value, children} = shell.props as {
+          value:{clientPreview?:boolean; navigation:{audience:string}};
+          children:{props:Record<string,unknown>};
+        };
+        assert.equal(value.navigation.audience, team && !requested ? "team" : "client");
+        assert.equal(value.clientPreview, team ? requested : undefined);
+        if(team && requested){
+          assert.deepEqual(children.props.workspaceOptions,[]);
+          assert.deepEqual(children.props.strategicStudies,[]);
+          assert.equal(children.props.askBrand,undefined);
+        }
+        assert.deepEqual(children.props.coverageHelp, monitoringReader.monitoringHelpForReaderV1("es-MX", team && !requested));
+        if (!team || requested) {
+          assert.equal(children.props.manageTopicsHref,null);
+          assert.equal(JSON.stringify(shell).includes("coverageHelp"),false);
+        }
+      }
+    }
+  }
+});
+
+test("all eight module GETs pass the preview audience to their reader", async () => {
+  const read = (file:string, dependencies:Record<string,unknown>)=>{
+    const code=readFileSync(new URL("../../app/api/data-os/"+file,import.meta.url),"utf8");
+    const js=ts.transpileModule(code,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+    const exports:Record<string,unknown>={};
+    new Function("require","exports",js)((key:string)=>key==="@/lib/navigation/listening-preview"?preview:dependencies,exports);
+    return exports;
+  };
+  const {z}=await import("zod");
+  const identity=(value:unknown)=>value;
+  const scope=async()=>({readScope:{},view_key:"brand",rollout_mode:"legacy"});
+  let team=true;
+  const deps={
+    z,signalClientServingViewFromRequestV1:()=>"brand",resolveSignalTopicCatalogServingScopeV1:scope,
+    resolveSignalModuleServingScopeV1:scope,parseSignalApiFilterV1:()=>({}),canonicalSignalDimension:identity,
+    signalTaxonomyComparisonRangeV1:()=>null,signalTaxonomyKindV1:identity,
+    loadSignalWorkspaceContextWithDependencies:async(id:string)=>({
+      workspace:{id,timezone:"UTC"},session:{appUser:{id:"actor"}},isInternalUser:team
+    }),
+  };
+  const shared=read("_lib/load.ts",deps);
+  // End the test at the real reader boundary, before any database operation.
+  const stop=Error("reader reached");
+  let audience:unknown;
+  const receive=(internal:unknown)=>{audience=internal;throw stop;};
+  const reader=(args:{isInternalUser:boolean})=>receive(args.isInternalUser);
+  const routes={...deps,...shared,signalBackendErrorResponse:(error:unknown)=>{assert.equal(error,stop);return new Response();},
+    loadSignalWorkspaceHomeV1:(_:unknown,internal:boolean)=>receive(internal),
+    loadSignalTaxonomyInsightsV1:(_:unknown,args:{includeInternalContextRefs:boolean})=>receive(args.includeInternalContextRefs),
+    loadSignalTaxonomyEvidenceV1:reader,loadSignalTaxonomyTermDetailV1:reader,loadSignalFacetsV1:reader,
+    loadSignalComparisonV1:reader,loadSignalSeriesV1:reader,loadSignalBreakdownV1:reader};
+  const detail="topics-narratives/[kind]/[termKey]/";
+  const params=Promise.resolve({workspaceId:"one",kind:"topic",termKey:"demo"});
+  for(const path of ["","facets/","breakdowns/","series/","comparison/","topics-narratives/insights/",detail,detail+"evidence/"]){
+    const get=read("signal/[workspaceId]/"+path+"route.ts",routes).GET as (req:Request,ctx:{params:typeof params})=>Promise<Response>;
+    for(const internal of [true,false]) for(const key of ["one","other"]){
+      team=internal;
+      audience=undefined;
+      const url="https://example.invalid/?metric_key=volume&dimension=platform&comparison_start=2026-01-01&comparison_end=2026-01-02";
+      await get(new Request(url,{headers:{cookie:preview.previewCookie(key)+"=1"}}),{params});
+      assert.equal(audience,internal && key!=="one",path||"workspace");
     }
   }
 });

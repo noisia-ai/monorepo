@@ -1,3 +1,4 @@
+import { previewRequested } from "@/lib/navigation/listening-preview";
 import { forbidden, unauthorized } from "@/lib/api/responses";
 import { canApproveAnalysis, canManageCorpus, canViewClientOutputs } from "@/lib/auth/roles";
 import { getAuthenticatedAppUser } from "@/lib/auth/session";
@@ -112,6 +113,7 @@ export async function loadSignalWorkspaceModuleContext(
       : await resolveSignalModuleServingScopeV1(workspace, moduleKey, { viewKey });
     return {
       ...loaded,
+      isInternalUser: loaded.isInternalUser && !(request && previewRequested(request, workspace.id)),
       workspace,
       servingScope,
       readScope: servingScope.readScope,
