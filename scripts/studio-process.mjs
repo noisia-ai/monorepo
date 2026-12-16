@@ -50,7 +50,7 @@ export function processChecks({browser,origin,studio,css,output}, {name,entry,fi
       const audience=location.search.includes("team")?"team":"client";
       const nav=buildAppNavigation({role:audience==="team"?"noisia_admin":"client_admin",brand:{name:"Tienda de prueba",slug:"demo"}});
       const render=content=>createRoot(document.getElementById("root")).render(
-        <AppRouterContext.Provider value={{push:href=>location.assign(href),refresh:()=>{}}}>
+        <AppRouterContext.Provider value={{push:href=>{window.lastPush=href;if(!window.capturePush)location.assign(href);},refresh:()=>{}}}>
         <PathnameContext.Provider value={location.pathname}><SearchParamsContext.Provider value={new URLSearchParams(location.search)}>
           <NextIntlClientProvider locale="es-MX" messages={es} timeZone="UTC">
             <AppShell navigation={nav} user={{email:"actor@example.invalid",fullName:"Demo"}}>{content}</AppShell>

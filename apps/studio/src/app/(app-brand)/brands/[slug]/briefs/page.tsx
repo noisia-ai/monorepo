@@ -1,4 +1,4 @@
-import { UiPage } from "@/components/ui/primitives/surfaces";
+import { UiPageHeader } from "@/components/ui/UiProcess";
 import { UiList } from "@/components/ui/UiList";
 import { UiSheet, UiSection } from "@/components/ui/UiSheet";
 import { UiTag } from "@/components/ui/UiTag";
@@ -26,7 +26,10 @@ export default async function BrandBriefsPage({ params }: { params: Promise<{ sl
   const briefsHref = appBrandPath(brand.slug, "briefs");
 
   return (
-    <UiPage crumbs={t("eyebrow", { brand: brand.name })} subtitle={t("subtitle")} title={t("title")}>
+    <>
+      <UiPageHeader level={1} context={t("subtitle")} title={t("title")} action={
+        <NewEngagementForm brandId={brand.id} briefsHref={briefsHref} kinds={BRIEF_TEMPLATES.map(template=>template.key)} />
+      }/>
       <UiSheet>
         <UiSection title={t("listTitle", { count: engagements.length })}>
           {engagements.length === 0 ? (
@@ -66,15 +69,6 @@ export default async function BrandBriefsPage({ params }: { params: Promise<{ sl
           )}
         </UiSection>
       </UiSheet>
-      <UiSheet>
-        <UiSection description={t("create.subtitle")} title={t("create.title")}>
-          <NewEngagementForm
-            brandId={brand.id}
-            briefsHref={briefsHref}
-            kinds={BRIEF_TEMPLATES.map((template) => template.key)}
-          />
-        </UiSection>
-      </UiSheet>
-    </UiPage>
+    </>
   );
 }

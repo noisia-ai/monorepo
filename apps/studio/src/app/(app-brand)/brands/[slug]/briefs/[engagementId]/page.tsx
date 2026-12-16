@@ -1,6 +1,8 @@
-import { UiPage } from "@/components/ui/primitives/surfaces";
+import { UiPageHeader } from "@/components/ui/UiProcess";
+import { studyBookEstimate, SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe } from "@noisia/query-engine";
+import { loadSignalWorkspaceCapabilitiesStoreV1 } from "@noisia/db";
 import { UiLinkButton } from "@/components/ui/UiButton";
-import { UiSheet, UiSection, UiProperties, UiProperty, UiStack } from "@/components/ui/UiSheet";
+import { UiDisclosure, UiSheet, UiSection, UiProperties, UiProperty, UiStack } from "@/components/ui/UiSheet";
 import { UiTag, UiChipRow } from "@/components/ui/UiTag";
 import { BrandEngagementError, loadBrandEngagementV1 } from "@noisia/db";
 import { getFormatter, getTranslations } from "next-intl/server";
@@ -14,7 +16,6 @@ import { pool } from "@/lib/db";
 import {
   briefChanges,
   briefFields,
-  briefProgress,
   briefTemplateFor,
   currentBriefTemplate,
 } from "@/lib/engagements/brief";
@@ -48,10 +49,8 @@ export default async function BrandBriefPage({
     getTranslations("Briefs"),
     getFormatter(),
   ]);
-  const review = await getTranslations("BriefReview");
   const { engagement, revisions, studies } = loaded;
   const latest = revisions[0];
-  const progress = briefProgress(template, latest?.answers ?? {});
   const fields = new Map(briefFields(template).map((field) => [field.key, field]));
   const show = (field: string, value: string | string[] | null) => {
     if (value === null || value.length === 0) return t("history.empty");
@@ -63,43 +62,42 @@ export default async function BrandBriefPage({
       .join(", ");
   };
 
-  return (
-    <UiPage
-      actions={
-        <UiChipRow>
-          <UiLinkButton href={appBrandPath(brand.slug, "briefs")}>{t("editor.back")}</UiLinkButton>
-          {briefEnabled() && engagement.status!=="archived" && (
-            <UiLinkButton href={`/brief-review/${engagement.id}`}>{review("title")}</UiLinkButton>
+  const canStart=engagement.status!=="archived" && engagement.revision>=1 && brand.workspace?.status==="active"
+    && (await loadSignalWorkspaceCapabilitiesStoreV1({queryable:pool,workspace_id:brand.workspace.id,actor_user_id:session.appUser.id})).can_request_processing;
+  let estimate:number|null=null;
+  if(canStart){
+    try { estimate=studyBookEstimate(recipe,process.env).total; } catch { /* An unpriced project cannot start here. */ }
+  }
+  const related=<UiStack>
+    {engagement.approved_revision!=null?<UiSheet><UiSection title={t("editor.prepared")}>
+      <UiLinkButton href={appBrandPath(slug,"sources")}>{t("editor.searches")}</UiLinkButton>
+    </UiSection></UiSheet>:null}
+      <UiSheet>
+        <UiSection
+          title={t("studies.title")}
+        >
+          {canStart?<UiStack>
+            {estimate!==null?<><span>{t("editor.estimate",{cost:(estimate/1e6).toFixed(2)})}</span>
+            <UiLinkButton href={`${appBrandPath(brand.slug,"deliverables")}?brief=${engagement.id}`}>
+              {t("studies.start")}
+            </UiLinkButton></>:t("editor.unpriced")}
+          </UiStack>:null}
+          {studies.length === 0 ? (
+            <p>{t("studies.empty")}</p>
+          ) : (
+            <UiProperties>
+              {studies.map((study) => (
+                <UiProperty
+                  key={study.study_id}
+                  label={t("revision",{revision:study.brief_revision})}
+                >
+                  {format.dateTime(new Date(study.created_at), { dateStyle: "medium" })}
+                </UiProperty>
+              ))}
+            </UiProperties>
           )}
-          <UiTag
-            tone={
-              engagement.status === "approved"
-                ? "positive"
-                : engagement.status === "draft"
-                  ? "warning"
-                  : "neutral"
-            }
-          >
-            {t(`status.${engagement.status}`)} · {t("revision", { revision: engagement.revision })}
-          </UiTag>
-        </UiChipRow>
-      }
-      crumbs={`${brand.name} · ${briefs(`templates.${template.key}.title`)}`}
-      subtitle={`${t("progress.client", progress.client)} · ${t("progress.internal", progress.internal)}`}
-      title={engagement.title}
-    >
-      <BriefEditor
-        answers={latest?.answers ?? {}}
-        approvedRevision={engagement.approved_revision}
-        brandId={brand.id}
-        engagementId={engagement.id}
-        fieldSources={latest?.field_sources ?? {}}
-        revision={engagement.revision}
-        status={engagement.status}
-        template={template}
-        title={engagement.title}
-      />
-
+        </UiSection>
+      </UiSheet>
       <UiSheet>
         <UiSection description={t("proposal.subtitle")} title={t("proposal.title")}>
           <BrandOsProposal
@@ -117,7 +115,7 @@ export default async function BrandBriefPage({
       </UiSheet>
 
       <UiSheet>
-        <UiSection description={t("history.subtitle")} title={t("history.title")}>
+        <UiSection><UiDisclosure title={t("history.title")}>
           <UiStack>
             {revisions.map((revision, index) => {
               const previous = revisions[index + 1];
@@ -179,41 +177,26 @@ export default async function BrandBriefPage({
               );
             })}
           </UiStack>
-        </UiSection>
+        </UiDisclosure></UiSection>
       </UiSheet>
 
-      <UiSheet>
-        <UiSection
-          // A study can start from a brief nobody approved yet: the approval does not hold the work back. Only an archived
-          // brief, or one with nothing written, offers no study.
-          actions={
-            engagement.status !== "archived" && engagement.revision >= 1 ? (
-              <UiLinkButton href={`${appBrandPath(brand.slug, "deliverables")}?brief=${engagement.id}`}>
-                {t("studies.start")}
-              </UiLinkButton>
-            ) : undefined
-          }
-          title={t("studies.title")}
-        >
-          {studies.length === 0 ? (
-            <p>{t("studies.empty")}</p>
-          ) : (
-            <UiProperties>
-              {studies.map((study) => (
-                <UiProperty
-                  key={study.study_id}
-                  label={t("studies.item", {
-                    id: study.study_id.slice(0, 8),
-                    revision: study.brief_revision,
-                  })}
-                >
-                  {format.dateTime(new Date(study.created_at), { dateStyle: "medium" })}
-                </UiProperty>
-              ))}
-            </UiProperties>
-          )}
-        </UiSection>
-      </UiSheet>
-    </UiPage>
-  );
+    </UiStack>;
+  return <UiStack>
+    <UiPageHeader level={1} title={engagement.title} context={briefs(`templates.${template.key}.title`)}
+      secondary={<UiLinkButton href={appBrandPath(slug,"briefs")}>{t("editor.back")}</UiLinkButton>}/>
+      <BriefEditor
+        related={related}
+        shareHref={briefEnabled() && engagement.status!=="archived"?`/brief-review/${engagement.id}`:undefined}
+        answers={latest?.answers ?? {}}
+        approvedRevision={engagement.approved_revision}
+        brandId={brand.id}
+        engagementId={engagement.id}
+        fieldSources={latest?.field_sources ?? {}}
+        revision={engagement.revision}
+        status={engagement.status}
+        template={template}
+        title={engagement.title}
+      />
+
+  </UiStack>;
 }

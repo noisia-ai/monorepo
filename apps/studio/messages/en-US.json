@@ -6429,6 +6429,18 @@
       "error": "It could not be created. Try again."
     },
     "editor": {
+      "editSection": "Edit",
+      "closeSection": "Done",
+      "accept": "Accept",
+      "discard": "Discard",
+      "fromCall": "From the call",
+      "fromBrief": "From the brief",
+      "emptySection": "No answers yet",
+      "share": "Share",
+      "prepared": "What the assistant prepared on approval",
+      "searches": "View searches",
+      "estimate": "Preparing the questions costs about USD {cost}.",
+      "unpriced": "No estimate available.",
       "back": "All briefs",
       "name": "Name of the brief",
       "internalBadge": "Noisia only",

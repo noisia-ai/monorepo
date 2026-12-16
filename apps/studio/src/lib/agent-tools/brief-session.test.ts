@@ -33,7 +33,7 @@ test("linked review keeps the chosen copy, isolates the call and revokes pending
   const read=async()=>briefSession(client(),{action:"open",link});
   const view=await read();
   assert.deepEqual(view.result.answers,{company:"Example"});
-  assert.doesNotMatch(JSON.stringify(view.result),/PRIVATE|TRANSCRIPT|methodology|user@|llamada|team|ref"/u);
+  assert.doesNotMatch(JSON.stringify(view.result),/PRIVATE|TRANSCRIPT|methodology|user@|llamada|team|ref"|run_id|estimated_micro_usd|cap_micro_usd|sample_size|coverage|prompt|kappa/u);
   await assert.rejects(briefSession(client(),{action:"open",link,primaryRole:"noisia_admin"}));
   await assert.rejects(briefSession(client(),{action:"share",link,base:1,email:"user@example.test",edit:true}));
   const command={action:"propose",link,field:"company",base:1,value:"Correction"};

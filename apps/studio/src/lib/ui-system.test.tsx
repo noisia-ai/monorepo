@@ -159,6 +159,7 @@ for (const locale of ["en-US", "es-MX"]) {
       const text = page.element.textContent ?? "";
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
       assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 25);
+      assert.equal(page.element.querySelectorAll(".ui-review progress").length,3);
       assert.ok(page.element.querySelector(".ui-process-step > footer a"));
       assert.ok(page.element.querySelector(".ui-page-primary a"));
       assert.equal(page.element.querySelectorAll('.ui-tabs a[aria-current=page]').length,1);

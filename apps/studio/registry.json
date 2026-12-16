@@ -220,6 +220,11 @@
           "type": "registry:file"
         },
         {
+          "path": "src/components/ui/UiReview.tsx",
+          "target": "src/components/ui/UiReview.tsx",
+          "type": "registry:file"
+        },
+        {
           "path": "src/components/ui/UiSheet.tsx",
           "target": "src/components/ui/UiSheet.tsx",
           "type": "registry:file"

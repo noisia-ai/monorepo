@@ -19,6 +19,7 @@ export { UiList } from "./UiList";
 export { UiQuote } from "./UiQuote";
 export { UiTable, UiReadingList } from "./UiTable";
 export { useUiIndexSelection } from "./useUiIndexSelection";
+export { UiReview, UiProgress } from "./UiReview";
 export { UiIndex, UiPanel } from "./UiIndex";
 export { UiPageHeader, UiSectionTabs, UiStepCard, UiTeamOnly } from "./UiProcess";
 export { UiFilterBar, UiGroup } from "./UiFilterBar";
