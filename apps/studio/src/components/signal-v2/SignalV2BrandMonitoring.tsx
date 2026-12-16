@@ -68,6 +68,8 @@ import { UiSkeleton } from "../ui/UiEmpty";
 import { UiNotice } from "../ui/UiFeedback";
 import type { MonitoringAvailability } from "../../lib/data-os/signal-consumer-signal-reader";
 import {UiChart, isolatedSymbols, seriesColor} from "../ui/UiChart";
+import { UiEvidenceRow } from "../ui/UiAnalytics";
+import { UiTag } from "../ui/UiTag";
 import {UiMetric} from "../ui/UiMetric";
 import {UiFilterBar, AdaptiveFilter} from "../ui/UiFilterBar";
 import {UiPeriodEditor,listeningLabel} from "../ui/UiPeriod";
@@ -1049,6 +1051,9 @@ export function SignalV2BrandMonitoring({
   const nativeVolumeOnly = nativePopulation && ["not_available", "pending"].includes(data.conversation_structure.state);
   const nativeSentimentPending = nativePopulation && ["not_available", "pending"].includes(data.sentiment.state);
   const nativeAttentionPending = nativePopulation && ["not_available", "pending"].includes(data.attention.state);
+  const networks=data.platforms.buckets.filter(b=>b.sample_size>0).map(b=>({
+    name:prettify(b.label),value:b.sample_size,extra:formatPercent(b.sample_size/(data.volume.current_value||1))
+  }));
   const nativeHighlightsPending = nativePopulation && !data.highlights.positive.length && !data.highlights.negative.length;
   const currentStructure = data.conversation_structure.summary;
   const effectiveConversationMetric: ConversationMetric = nativeVolumeOnly || currentStructure[conversationMetric] === null
@@ -1090,7 +1095,7 @@ export function SignalV2BrandMonitoring({
       icon: "circle",
       textStyle: { color: MUTED, fontFamily: tokens.font.family, fontSize: 12 }
     },
-    grid: { top: 8, right: parseInt(tokens.space["5"], 10), bottom: 48, left: 38 },
+    grid: { top: 8, right: parseInt(tokens.space["3"], 10), bottom: 32, left: 0, containLabel:true },
     xAxis: {
       type: "category",
       boundaryGap: false,
@@ -1723,6 +1728,10 @@ export function SignalV2BrandMonitoring({
 
         <UiRefresh busy={loading}><div className="signal-v2-dashboard-stage ui-ledger">
           <ConversationKpis
+            attention={nativePopulation && !nativeAttentionPending ? {
+              interactions:hasInteractionSource?data.attention.total_interactions:null,
+              views:hasViewSource?data.attention.total_views:null,
+            }:undefined}
             current={data.conversation_structure.summary}
             hasComparison={hasComparison}
             nativeVolume={nativeVolumeOnly ? {
@@ -1759,7 +1768,7 @@ export function SignalV2BrandMonitoring({
                   ? t("cards.volume.aria")
                   : t("cards.volume.ariaNoComparison")}
                 onPick={goToCorpus}
-                plot={{kind:"configured",option:volumeOption}}
+                tall plot={{kind:"configured",option:volumeOption}}
               />
             ) : (
               <EmptyMetric message={metricEmptyMessage(nativeVolumeOnly ? data.volume.state : data.conversation_structure.state, t)} />
@@ -1768,7 +1777,7 @@ export function SignalV2BrandMonitoring({
               ? <UiNotice>{gapMessage}</UiNotice> : null}
           </MetricCard>
 
-            <MetricCard
+            {(!nativePopulation || data.sentiment.buckets.length>0) && <MetricCard
               dataState={data.sentiment.state}
               eyebrow={t("cards.sentiment.eyebrow")}
               help={metricHelp("cards.sentiment.help", nativeSourceCoverage && !nativeSentimentPending
@@ -1788,8 +1797,9 @@ export function SignalV2BrandMonitoring({
               ) : (
                 <EmptyMetric message={nativeSentimentPending ? t("metricsPending.sentiment") : metricEmptyMessage(data.sentiment.state, t)} />
               )}
-            </MetricCard>
+            </MetricCard>}
 
+          {!nativePopulation && <>
           <MetricCard
             span="wide"
             dataState={data.conversation_structure.state}
@@ -1829,6 +1839,13 @@ export function SignalV2BrandMonitoring({
             )}
           </MetricCard>
 
+          </>}
+          {nativePopulation ? networks.length>0 && <Card title={t("cards.platforms.title")}
+            help={translatedHelp(t,"cards.platforms.help")}>
+            <div className="tw:grid tw:gap-4">
+              <UiChart label={t("cards.platforms.aria")} plot={{kind:"stacked",rows:networks}} networks={networks}/>
+            </div>
+          </Card> : <>
           <MetricCard
             dataState={data.platforms.state}
             eyebrow={t("cards.platforms.eyebrow")}
@@ -1921,7 +1938,8 @@ export function SignalV2BrandMonitoring({
             <Button onClick={goToCorpus}>{t("actions.openMentions")}<ArrowRight size={14} /></Button>
           </article>
 
-          {data.emotions.buckets.length > 0 || nativeSourceCoverage || availability ? <article className="signal-v2-card">
+          </>}
+          {data.emotions.buckets.length > 0 ? <article className="signal-v2-card">
             <CardHeading
               dataState={data.emotions.state}
               eyebrow={t("cards.emotions.eyebrow")}
@@ -1935,6 +1953,7 @@ export function SignalV2BrandMonitoring({
             )}
           </article> : null}
 
+          {!nativePopulation && <>
           {mergeTopicBuckets(data.topics, data.narratives).length > 0 ? (
           <article data-span="wide" className="signal-v2-card signal-v2-card--wide signal-v2-topics-card">
             <CardHeading
@@ -1992,9 +2011,22 @@ export function SignalV2BrandMonitoring({
               />
             </div>}
           </article>
+          </>}
           </UiDashboardGrid>
-
-          <footer className="signal-v2-data-footer">
+          {nativePopulation && !nativeHighlightsPending && <>
+            <h2 className="ui-section-title">{t("cards.conversations.title")}</h2>
+            <UiDashboardGrid label={t("cards.conversations.title")}>
+              {(["positive","negative"] as const).flatMap(tone=>data.highlights[tone].map(item=>
+                <Card key={item.id} title={<UiTag tone={tone==="positive"?"positive":"barrier"}>
+                  {t("mentions.sentiment."+tone)}</UiTag>} help={translatedHelp(t,"cards.conversations.help")}>
+                  <UiEvidenceRow compact timezone={data.workspace.timezone} m={{
+                    text:item.text,platform:item.platform,published:item.occurred_at,author:item.author??null,
+                    interactions:item.engagement,url:item.url,
+                  }}/>
+                </Card>))}
+            </UiDashboardGrid>
+          </>}
+          {!nativePopulation && <footer className="signal-v2-data-footer">
             <Database size={17} />
             <p>
               <strong>{t("coverage.title")}</strong>
@@ -2006,7 +2038,7 @@ export function SignalV2BrandMonitoring({
               {newDataPending ? ` ${t("coverage.newData")}` : null}
             </p>
             <Button variant="quiet" onClick={goToCorpus}>{t("coverage.open")}</Button>
-          </footer>
+          </footer>}
         </div></UiRefresh></UiPage>
           </>
         )}
@@ -2412,6 +2444,7 @@ function NavLink({
 }
 
 function ConversationKpis({
+  attention,
   current,
   hasComparison,
   nativeVolume,
@@ -2419,6 +2452,7 @@ function ConversationKpis({
 }: {
   current: SignalBrandMonitoringV1["conversation_structure"]["summary"];
   hasComparison: boolean;
+  attention?:{interactions:number|null;views:number|null};
   nativeVolume: { current: number; previous: number | null } | null;
   previous: SignalBrandMonitoringV1["conversation_structure"]["previous_summary"];
 }) {
@@ -2449,6 +2483,9 @@ function ConversationKpis({
           </Card>
         );
       })}
+      {attention && (["interactions","views"] as const).map(key=>attention[key]===null?null:
+        <Card key={key}><UiMetric label={t(key==="views"?"cards.attention.views":"cards.attention.totalInteractions")}
+          help={translatedHelp(t,"cards.attention.help")} headline={formatNumber(attention[key])} footer={null}/></Card>)}
     </section>
   );
 }
@@ -2532,7 +2569,7 @@ function CardHeading({
   title: string;
 }) {
   const t = useTranslations("SignalV2");
-  return <UiCardHeader title={title} help={help} subtitle={eyebrow} action={<UiFilterBar>{action}{dataState !== "partial" && dataState !== "fresh" ? <span className="ui-secondary">{stateShortLabel(dataState,t)}</span> : null}</UiFilterBar>}/>;
+  return <UiCardHeader title={title} help={help} action={<UiFilterBar>{action}{dataState !== "partial" && dataState !== "fresh" ? <span className="ui-secondary">{stateShortLabel(dataState,t)}</span> : null}</UiFilterBar>}/>;
 }
 
 function AttentionComparison({
@@ -2720,9 +2757,9 @@ function SentimentDonut({
             <i style={{ backgroundColor: item.color }} />
             <span>{item.label}</span>
             <strong>{formatNumber(item.count)}</strong>
-            <small className={sentimentDeltaClass(item.delta)}>
-              {hasComparison ? formatSentimentDelta(item.delta) : "—"}
-            </small>
+            {hasComparison && item.delta!==null && <small className={sentimentDeltaClass(item.delta)}>
+              {formatSentimentDelta(item.delta)}
+            </small>}
           </button>
         ))}
       </div>

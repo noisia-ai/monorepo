@@ -61,7 +61,7 @@
     "largest": "Tópico más grande",
     "share": "% de la conversación",
     "of": "{n} de la conversación",
-    "leading": "Red principal",
+    "leading": "Principales redes",
     "split": "Cómo se reparte la conversación",
     "matrix": "Grupos por red",
     "trend": "Tendencia",
@@ -140,8 +140,8 @@
         "reading": "Su porcentaje divide sus menciones entre todas las del periodo."
       },
       "leading": {
-        "title": "Red principal",
-        "body": "La red con más menciones.",
+        "title": "Principales redes",
+        "body": "Hasta tres redes con más menciones.",
         "reading": "Su porcentaje divide las menciones de la red entre todas las de esta selección."
       },
       "share": {
@@ -5616,7 +5616,7 @@
         "briefs": "Briefs",
         "sources": "Búsquedas",
         "sources-mentions": "Procesamiento",
-        "knowledge": "Panorama",
+        "knowledge": "Resumen",
         "knowledge-topics": "Tópicos",
         "knowledge-mentions": "Menciones",
         "knowledge-setup": "Tópicos y preguntas",

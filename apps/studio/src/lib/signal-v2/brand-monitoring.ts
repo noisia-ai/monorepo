@@ -36,6 +36,7 @@ import {
 type MetricState = "fresh" | "stale" | "pending" | "partial" | "not_available";
 
 export type BrandMonitoringHighlight = {
+  author?: string | null;
   id: string;
   occurred_at: string;
   title: string | null;

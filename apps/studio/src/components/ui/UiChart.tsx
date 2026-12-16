@@ -264,6 +264,7 @@ export function UiChart({
   label,
   plot,
   fill,
+  tall,
   onHover,onCursor,
   onPick,
   networks,
@@ -271,6 +272,7 @@ export function UiChart({
   label: string;
   plot: Plot;
   fill?: boolean;
+  tall?: boolean;
   onHover?:(name:string|null)=>void;
   onCursor?: (index: number | null) => void;
   onPick?: (name: string, index: number) => void;
@@ -385,8 +387,8 @@ export function UiChart({
               : plot.kind === "spark"
                 ? "tw:h-(--ui-layout-spark)"
                 : plot.kind === "stacked"
-                  ? "tw:h-3 tw:rounded-full tw:overflow-hidden"
-                  : "tw:h-(--ui-layout-chart)",
+                  ? "tw:h-5 tw:rounded-full tw:overflow-hidden"
+                  : tall?"tw:h-[calc(var(--ui-layout-chart)+var(--ui-space-6))]":"tw:h-(--ui-layout-chart)",
         )}
       />
       {timeline && (
@@ -402,7 +404,7 @@ export function UiChart({
         </span>
       )}
       {networks && (
-        <div className="tw:flex tw:flex-wrap tw:gap-3 tw:text-ui-xs">
+        <div className="tw:grid tw:grid-cols-2 tw:gap-3 tw:text-ui-xs tw:md:flex tw:md:flex-wrap">
           {networks.map(({ name, extra, color }, i) => (
             <span key={name} className="tw:flex tw:gap-1 tw:items-center">
               <span
@@ -410,7 +412,7 @@ export function UiChart({
                 style={{ backgroundColor: color ?? seriesColor(i) }}
               />
               <SignalSourceIcon platform={name} />
-              {name} {extra}
+              <span className="tw:truncate">{name}</span> {extra}
             </span>
           ))}
         </div>

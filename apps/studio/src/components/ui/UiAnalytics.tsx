@@ -157,17 +157,21 @@ const fraction = (v: number, n: number) => (n ? v / n : 0);
 /** Always compare the same platform, even when the previous leader was different. */
 export function UiLeadingNetwork({ data: { current, previous }, period }: { data: Pair; period: string }) {
   const { t, help, pct } = useLabels();
-  const lead = current.mentions ? current.networks[0] : undefined;
-  const share = fraction(lead?.value ?? 0, current.mentions);
-  const before = lead && previous?.mentions
-    ? (previous.networks.find(network => network.name === lead.name)?.value ?? 0) / previous.mentions
-    : undefined;
-  return <UiMetric
-    help={help("leading")}
-    label={lead ? `${t("leading")} · ${signalPlatformNameV1(lead.name)}` : t("leading")}
-    headline={lead ? <><span aria-hidden="true"><SignalSourceIcon platform={lead.name} size={20}/></span>{pct(share)}</> : "—"}
-    footer={<Delta points a={share} b={before} period={period} />}
-  />;
+  const leaders=current.networks.filter(n=>n.value>0).sort((a,b)=>b.value-a.value).slice(0,3);
+  if(!current.mentions||!leaders.length)return null;
+  return <div className="tw:grid tw:gap-2 tw:min-w-0">
+    <UiCardHeader title={t("leading")} help={help("leading")}/>
+    {leaders.map(network=>{
+      const share=fraction(network.value,current.mentions);
+      const before=previous?.mentions?(previous.networks.find(n=>n.name===network.name)?.value??0)/previous.mentions:undefined;
+      return <div key={network.name} className={row}>
+        <SignalSourceIcon platform={network.name}/>
+        <span className="tw:truncate tw:grow">{signalPlatformNameV1(network.name)}</span>
+        <strong>{pct(share)}</strong>
+        {before!==undefined&&<Delta points a={share} b={before} period={period}/>}
+      </div>;
+    })}
+  </div>;
 }
 
 function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; period: string }) {
@@ -229,7 +233,8 @@ function Metrics({ data, groups, period }: { data: Pair; groups?: TopicGroup[]; 
               />,
             ]
           : []),
-        <UiLeadingNetwork key="net" data={data} period={period} />,
+        ...(data.current.mentions && data.current.networks.some(n=>n.value>0)
+          ? [<UiLeadingNetwork key="net" data={data} period={period} />] : []),
       ].map((m, i) => (
         <Card
           key={i}
@@ -780,6 +785,73 @@ export function UiReportDetail({
     </div>
   );
 }
+export function UiEvidenceRow({m,timezone,compact=false}:{
+  m:Pick<TopicDashboard["mentions"][number],"author"|"platform"|"published"|"text"|"interactions"|"views"|"url">;
+  timezone:string;compact?:boolean;
+}){
+  const { t, number, locale } = useLabels();
+  const fmt = new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    timeZone: timezone,
+  });
+  const content = (
+    <>
+      <span className={cn(row, muted, "tw:flex-wrap")}>
+        <SignalSourceIcon platform={m.platform} />
+        <strong>{m.author || m.platform}</strong> · {fmt.format(new Date(m.published))}
+        {(m.interactions > 0 || !!m.views) && (
+          <span className="tw:ml-auto">
+            {m.interactions > 0
+              ? number(m.interactions) + " " + t("interactions").toLowerCase()
+              : t("views", { n: m.views! })}
+          </span>
+        )}
+        {m.url && <ArrowUpRight aria-label={t("source")} />}
+      </span>
+    </>
+  );
+  return <>
+    {m.url ? (
+      <a
+        className="tw:grid tw:gap-2 tw:min-w-0 tw:text-foreground tw:no-underline"
+        target="_blank"
+        rel="noreferrer noopener"
+        href={m.url}
+      >
+        {content}
+      </a>
+    ) : (
+      content
+    )}
+    <span className={cn("tw:break-words tw:[overflow-wrap:anywhere]",compact&&"tw:line-clamp-4")}>
+      {signalDisplayTextV1(m.text)
+        .split(/(https?:\/\/[^\s<>"']+)/giu)
+        .map((part, i) => {
+          if (i % 2 === 0) return part;
+          try {
+            const url = new URL(part);
+            if (url.username || url.password) return part;
+            return (
+              <a
+                key={i}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="tw:text-foreground tw:underline"
+                href={url.href}
+              >
+                {url.hostname}
+              </a>
+            );
+          } catch {
+            return part;
+          }
+        })}
+    </span>
+  </>;
+}
+
 export function UiEvidence({
   data,
   href,
@@ -801,13 +873,7 @@ export function UiEvidence({
   busy?: boolean;
   timezone: string;
 }) {
-  const { t, help, number, locale } = useLabels();
-  const fmt = new Intl.DateTimeFormat(locale, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    timeZone: timezone,
-  });
+  const { t, help } = useLabels();
   return (
     <Card
       title={t("mentions")}
@@ -825,62 +891,11 @@ export function UiEvidence({
         <div className={layout}>
           {!data.mentions.length && <span className={muted}>{t("noQuotes")}</span>}
           {data.mentions.map((m, i) => {
-            const content = (
-              <>
-                <span className={cn(row, muted, "tw:flex-wrap")}>
-                  <SignalSourceIcon platform={m.platform} />
-                  <strong>{m.author || m.platform}</strong> · {fmt.format(new Date(m.published))}
-                  {(m.interactions > 0 || !!m.views) && (
-                    <span className="tw:ml-auto">
-                      {m.interactions > 0
-                        ? number(m.interactions) + " " + t("interactions").toLowerCase()
-                        : t("views", { n: m.views! })}
-                    </span>
-                  )}
-                  {m.url && <ArrowUpRight aria-label={t("source")} />}
-                </span>
-              </>
-            );
             const classes =
               "tw:grid tw:gap-2 tw:min-w-0 tw:text-foreground tw:no-underline tw:py-2 tw:border-x-0 tw:border-b-0 tw:border-t tw:border-solid tw:border-border";
             return (
               <div key={m.editKey ?? i} className={classes}>
-                {m.url ? (
-                  <a
-                    className="tw:grid tw:gap-2 tw:min-w-0 tw:text-foreground tw:no-underline"
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    href={m.url}
-                  >
-                    {content}
-                  </a>
-                ) : (
-                  content
-                )}
-                <span className="tw:break-words">
-                  {signalDisplayTextV1(m.text)
-                    .split(/(https?:\/\/[^\s<>"']+)/giu)
-                    .map((part, i) => {
-                      if (i % 2 === 0) return part;
-                      try {
-                        const url = new URL(part);
-                        if (url.username || url.password) return part;
-                        return (
-                          <a
-                            key={i}
-                            target="_blank"
-                            rel="noreferrer noopener"
-                            className="tw:text-foreground tw:underline"
-                            href={url.href}
-                          >
-                            {url.hostname}
-                          </a>
-                        );
-                      } catch {
-                        return part;
-                      }
-                    })}
-                </span>
+                <UiEvidenceRow m={m} timezone={timezone}/>
                 {data.editable && correct && m.editKey && (
                   <div className={cn(row, "tw:flex-wrap")}>
                     {canMove && (

@@ -252,17 +252,15 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await main.evaluate(e=>e.scrollTop=0);
       }
       if (path==="listening") {
-        assert.ok(await main.locator("article.signal-v2-card:visible").count()>=6);
-        const table=main.getByRole("table").filter({hasText:"Reparto local"});
-        await table.waitFor();
-        assert.equal(await table.getByRole("columnheader",{name:"Tipo",exact:true}).count(),0);
+        await main.getByText(/My parcel arrived/).first().waitFor();
+        assert.equal(await main.locator(".ui-figures .ui-kpi").count(),6);
+        assert.equal(await main.locator(".signal-v2-topics-card,.signal-v2-data-footer").count(),0);
         assert.doesNotMatch(await main.innerText(), /Sin comparación|Zona horaria del workspace/);
-        await table.getByRole("button").first().click();
-        await page.getByText("Entrega local",{exact:true}).first().waitFor();
-        await page.waitForTimeout(400);
-        await page.screenshot({path:join(output,name+"-original.png")});
-        await page.keyboard.press("Escape");
-        await page.waitForTimeout(350);
+        const tabs=main.getByRole("tablist").first();
+        for (const tab of await tabs.getByRole("tab").all()) {
+          await tab.click();
+          assert.equal(await tab.getAttribute("aria-selected"),"true");
+        }
         await main.evaluate(e=>e.scrollTop=0);
       }
       for(let i=0;i<60;i++) {
@@ -277,13 +275,10 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       assert.ok(await main.evaluate(e=>e.scrollTop+e.clientHeight>=e.scrollHeight-1),"reached end of main");
       if (audience === "client" && path === "listening") {
         await page.goto(origin+entry+"?client&english");
-        const table = main.getByRole("table").filter({hasText:"Local delivery"});
-        await table.waitFor();
-        assert.equal(await table.getByRole("columnheader",{name:"Type",exact:true}).count(),0);
+        await main.getByText(/My parcel arrived/).first().waitFor();
+        assert.equal(await main.locator(".ui-figures .ui-kpi").count(),6);
         assert.doesNotMatch(await main.innerText(), /No comparison|Live evidence|Workspace timezone|Reparto local/i);
-        await table.getByRole("button").first().click();
-        await page.getByText("Entrega local",{exact:true}).first().waitFor();
-        await page.waitForTimeout(400);
+        await main.getByText(/My parcel arrived/).first().scrollIntoViewIfNeeded();
         await page.screenshot({path:join(output,name+"-original-en.png")});
       }
       assert.deepEqual([...errors,...issues],[]);
