@@ -63,5 +63,13 @@ export async function requireBrandSection(slug: string, section: AppBrandSection
   if (!brand) notFound();
   const navigation = buildAppNavigation({ role, brand: { slug: brand.slug, name: brand.name } });
   if (!navigation) notFound();
+  navigation.assistantEnabled = process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
+  navigation.preference = await navigationPreference(session.appUser.id);
   return { session, brand, navigation };
+}
+
+/** A private per-account preference key. No email or account id in browser storage. */
+export async function navigationPreference(actor: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("navigation:" + actor));
+  return Array.from(new Uint8Array(digest, 0, 10), value => value.toString(16).padStart(2, "0")).join("");
 }

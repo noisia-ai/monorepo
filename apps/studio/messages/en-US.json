@@ -5517,6 +5517,7 @@
     "audience": { "team": "Noisia team", "client": "Client" },
     "nav": {
       "label": "Main navigation",
+      "collapse": "Collapse menu", "expand": "Expand menu", "more": "More", "agent": "Agent",
       "brandNavigation": "Sections of {brand}",
       "open": "Open navigation",
       "close": "Close navigation",

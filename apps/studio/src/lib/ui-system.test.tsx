@@ -139,6 +139,12 @@ for (const locale of ["en-US", "es-MX"]) {
   test(`${locale}: the system's page draws every piece in its states, worded, with what is to be chosen side by side`, async () => {
     const page = await mount(locale);
     try {
+      const nav = page.element.querySelector(".ui-nav-demo .ui-nav")!;
+      const compact = nav.getAttribute("data-compact");
+      await click(nav.querySelector(".ui-nav-head button"));
+      assert.notEqual(nav.getAttribute("data-compact"), compact);
+      await click(nav.querySelector(".ui-nav-head button"));
+      assert.equal(nav.getAttribute("data-compact"), compact);
       const text = page.element.textContent ?? "";
       assert.equal(/UiSystem\./u.test(text), false, "no key is shown in place of its wording");
       assert.equal(page.element.querySelectorAll(".ui-doc__piece").length, 24);

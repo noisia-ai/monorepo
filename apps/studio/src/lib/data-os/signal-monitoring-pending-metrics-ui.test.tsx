@@ -402,7 +402,7 @@ for (const locale of ["es-MX", "en-US"]) {
       assert.ok(html.includes(locale === "es-MX" ? "Las métricas de interacción todavía no están disponibles" : "Interaction metrics are not yet available"));
       assert.ok(html.includes(locale === "es-MX" ? "Todavía no hay conversaciones destacadas para este periodo" : "There are no highlighted conversations for this period yet"));
       assert.doesNotMatch(html, /0 de 0 menciones|0 of 0 mentions|signal-v2-attention-metrics|3 señales positivas|3 señales negativas|3 positive signals|3 negative signals/);
-      const evidence = html.match(/<article class="signal-v2-card signal-v2-card--full signal-v2-conversations">[\s\S]*?<\/article>/)?.[0];
+      const evidence = html.match(/<article data-span="full" class="signal-v2-card signal-v2-card--full signal-v2-conversations">[\s\S]*?<\/article>/)?.[0];
       assert.ok(evidence); assert.doesNotMatch(evidence, /LIVE|signal-v2-conversation-columns/);
       assert.match(html, /signal-v2-engagement-card/); assert.match(html, /signal-v2-dashboard-stage/);
       assert.match(html, /<strong[^>]*>3<\/strong>/);

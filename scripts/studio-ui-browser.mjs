@@ -187,7 +187,26 @@ for (const width of [1440, 390])
         throw new Error(errors.join(", ") || error.message);
       });
       await page.evaluate(() => document.fonts.ready);
-      if (!phone) await index.locator(".ui-panel").waitFor();
+      const demo = page.locator(".ui-nav-demo");
+      await demo.scrollIntoViewIfNeeded();
+      if (!phone) {
+        const toggle = demo.locator(".ui-nav-head button");
+        await toggle.click();
+        await demo.locator(".ui-nav-links button").click();
+        await page.locator("[data-side=right]").last().waitFor({ timeout: 3000 });
+        await capture("team-flyout");
+        await page.keyboard.press("Escape");
+        await page.reload();
+        await demo.locator(".ui-nav[data-compact=true]").waitFor({ timeout: 4000 });
+        await toggle.click();
+        await index.locator(".ui-panel").waitFor();
+      } else {
+        await press(demo.locator(".ui-nav-dock button").first(), "open-listening");
+        await page.getByRole("dialog").waitFor();
+        await capture("team-listening");
+        await page.keyboard.press("Escape");
+        await page.getByRole("dialog").waitFor({ state: "hidden" });
+      }
       for (const [name, selector, rows] of [
         ["pending-list", '.ui-list[aria-busy="true"]', 3],
         ["pending-table", ".ui-table:has(.ui-skeleton)", 8],
@@ -319,6 +338,23 @@ for (const width of [1440, 390])
     await page.waitForTimeout(600);
     const shot = (name) => page.screenshot({ path: join(output, "shell-" + width + "-" + name + ".png") });
     await shot("initial");
+    if (touch) {
+      await page.locator(".ui-nav-dock").getByRole("button", { name: "Más" }).tap();
+      const menu = page.getByRole("dialog");
+      await menu.waitFor();
+      assert.match(await menu.innerText(), /Menciones/u);
+      assert.doesNotMatch(await menu.innerText(), /Procesamiento|Personas|Operación/u);
+      await shot("client-navigation");
+      await page.keyboard.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+    } else {
+      const toggle = page.locator(".ui-nav-head button");
+      await toggle.click();
+      assert.equal(await page.locator(".ui-nav").evaluate(el => el.offsetWidth), 56);
+      await shot("compact");
+      await toggle.click();
+      assert.equal(await page.locator(".ui-nav").evaluate(el => el.offsetWidth), 208);
+    }
     await checkBrandHeading(page);
     await checkStudio(page);
     const click = (el) => press(page, el, touch);
@@ -472,7 +508,8 @@ for (const width of [1440, 390])
         const gray = pixels[i] === pixels[i + 1] && pixels[i] === pixels[i + 2];
         if (gray && pixels[i] < 149 && pixels[i + 3] > 245) visibleNeutral++;
       }
-      return visibleNeutral > canvas.width * canvas.height * 0.1;
+      // ECharts sizes the ring relative to the shorter edge, even in a very wide card.
+      return visibleNeutral > Math.min(canvas.width, canvas.height) ** 2 * 0.1;
     }, null, { timeout: 5000 });
     await shot("sentiment");
     console.log("STUDIO_CLS knowledge", width, await page.evaluate(() => window.studioCheck.cls));

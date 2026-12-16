@@ -80,6 +80,7 @@ import { useNativeMonitoringInsights } from "@/components/signal-v2/useNativeMon
 import { NativeMonitoringInsightControls } from "@/components/signal-v2/NativeMonitoringInsightControls";
 import { SignalV2ModuleHeader } from "@/components/signal-v2/SignalV2ModuleHeader";
 import { SignalV2Settings } from "@/components/signal-v2/SignalV2Settings";
+import { UiDashboardGrid } from "@/components/ui/UiMetric";
 import { UiLinkButton } from "@/components/ui/UiButton";
 import { Studies } from "@/components/brands/Studies";
 import { SignalAppShellContext } from "@/components/signal-v2/SignalAppShellContext";
@@ -1331,13 +1332,14 @@ export function SignalV2BrandMonitoring({
   return (
     <WorkspaceShell className={[
       "signal-v2-shell",
+      appShell ? "ui-frame" : "",
       sidebarOpen ? "signal-v2-shell--nav-open" : "",
       controlsOpen ? "signal-v2-shell--controls-open" : ""
     ].filter(Boolean).join(" ")}>
       <WorkspaceSkipLink className="signal-v2-skip" href="#signal-v2-content">{t("a11y.skip")}</WorkspaceSkipLink>
 
-      <WorkspaceTopbar className="signal-v2-topbar">
-        <button
+      <WorkspaceTopbar className={appShell ? "ui-frame-top" : "signal-v2-topbar"}>
+        {!appShell && <button
           aria-controls="signal-v2-sidebar"
           aria-expanded={sidebarOpen}
           aria-label={t("nav.open")}
@@ -1346,7 +1348,7 @@ export function SignalV2BrandMonitoring({
           type="button"
         >
           <List size={19} weight="bold" />
-        </button>
+        </button>}
         <WorkspaceProductBrand href={appShell ? appShell.navigation.global[0]?.href ?? canonicalHome : canonicalHome} product={appShell ? undefined : "Signal"} />
         <WorkspaceSearchTrigger onClick={() => setSearchOpen(true)}>
           {t("search.placeholder")}
@@ -1356,7 +1358,6 @@ export function SignalV2BrandMonitoring({
         </WorkspaceTopbarActions>
       </WorkspaceTopbar>
 
-      <WorkspaceGlobalSidebar className="signal-v2-sidebar" aria-label={t("nav.label")} id="signal-v2-sidebar">
         {appShell ? (
           <AppSidebar
             activeBrandKey={appBrandSectionForModule(pendingModule ?? currentModule)}
@@ -1365,6 +1366,7 @@ export function SignalV2BrandMonitoring({
             pendingBrandKey={pendingModule ? appBrandSectionForModule(pendingModule) : null}
           />
         ) : (<>
+      <WorkspaceGlobalSidebar className="signal-v2-sidebar" aria-label={t("nav.label")} id="signal-v2-sidebar">
         <div className="signal-v2-workspace-picker" ref={workspaceMenuRef}>
           <button
             aria-expanded={workspaceMenuOpen}
@@ -1452,7 +1454,6 @@ export function SignalV2BrandMonitoring({
             label={t("nav.settings")}
           />
         </div>
-        </>)}
       </WorkspaceGlobalSidebar>
       <WorkspaceOverlay
         aria-hidden={!sidebarOpen}
@@ -1462,9 +1463,10 @@ export function SignalV2BrandMonitoring({
         tabIndex={sidebarOpen ? 0 : -1}
       />
 
+      </>)}
       <WorkspaceMain
         aria-busy={initialModuleState === "pending" || Boolean(pendingModule && pendingModule !== currentModule)}
-        className={`signal-v2-main${pendingModule && pendingModule !== currentModule ? " signal-v2-main--updating" : ""}`}
+        className={`signal-v2-main${appShell ? " ui-frame-main" : ""}${pendingModule && pendingModule !== currentModule ? " signal-v2-main--updating" : ""}`}
         id="signal-v2-content"
       >
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
@@ -1687,9 +1689,9 @@ export function SignalV2BrandMonitoring({
             } : null}
             previous={data.conversation_structure.previous_summary}
           />
-          <section className="signal-v2-grid" aria-label={t("sections.metrics")}>
+          <UiDashboardGrid label={t("sections.metrics")}>
           <MetricCard
-            className="signal-v2-card--wide"
+            span="wide"
             dataState={nativeVolumeOnly ? data.volume.state : data.conversation_structure.state}
             eyebrow={t("cards.volume.eyebrow")}
             headingAction={(
@@ -1747,7 +1749,7 @@ export function SignalV2BrandMonitoring({
             </MetricCard>
 
           <MetricCard
-            className="signal-v2-card--wide"
+            span="wide"
             dataState={data.conversation_structure.state}
             eyebrow={t("cards.composition.eyebrow")}
             help={translatedHelp(t, "cards.composition.help")}
@@ -1892,7 +1894,7 @@ export function SignalV2BrandMonitoring({
           </article> : null}
 
           {mergeTopicBuckets(data.topics, data.narratives).length > 0 ? (
-          <article className="signal-v2-card signal-v2-card--wide signal-v2-topics-card">
+          <article data-span="wide" className="signal-v2-card signal-v2-card--wide signal-v2-topics-card">
             <CardHeading
               dataState={worstBreakdownState(data.topics.state, data.narratives.state)}
               eyebrow={t("cards.topics.eyebrow")}
@@ -1922,7 +1924,7 @@ export function SignalV2BrandMonitoring({
             )}
           </MetricCard>
 
-          <article className="signal-v2-card signal-v2-card--full signal-v2-conversations">
+          <article data-span="full" className="signal-v2-card signal-v2-card--full signal-v2-conversations">
             <CardHeading
               dataState={nativeHighlightsPending ? "not_available" : "fresh"}
               eyebrow={t("cards.conversations.eyebrow")}
@@ -1946,7 +1948,7 @@ export function SignalV2BrandMonitoring({
               />
             </div>}
           </article>
-          </section>
+          </UiDashboardGrid>
 
           <footer className="signal-v2-data-footer">
             <Database size={17} />
@@ -2429,7 +2431,8 @@ function ConversationMetricSwitch({
 
 function MetricCard({
   children,
-  className = "",
+  span,
+  className,
   dataState,
   eyebrow,
   headingAction,
@@ -2439,6 +2442,7 @@ function MetricCard({
   trend
 }: {
   children: React.ReactNode;
+  span?: "wide";
   className?: string;
   dataState: string;
   eyebrow: string;
@@ -2449,7 +2453,7 @@ function MetricCard({
   trend?: number | null;
 }) {
   return (
-    <article className={`signal-v2-card ${className}`}>
+    <article data-span={span} className={className ? `signal-v2-card ${className}` : "signal-v2-card"}>
       <CardHeading
         action={headingAction}
         dataState={dataState}

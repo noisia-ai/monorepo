@@ -75,3 +75,8 @@ function StandardMetric({
     </div>
   );
 }
+
+/** Responsive grid. A child can request two slots or the entire row via data-span. */
+export function UiDashboardGrid({ children, label }: { children: ReactNode; label: string }) {
+  return <section aria-label={label} className="ui-dashboard">{children}</section>;
+}

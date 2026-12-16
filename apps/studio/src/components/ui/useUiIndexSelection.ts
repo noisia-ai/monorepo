@@ -3,7 +3,7 @@
 import { useLayoutEffect, useState } from "react";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 
-export const wideIndex = `(min-width: ${tokens.breakpoint.wide})`;
+export const wideIndex = `(min-width: ${tokens.breakpoint.desktop})`;
 
 /** The caller supplies public selection keys, never private identifiers. */
 export function useUiIndexSelection(param: string, keys: string[], first = keys[0]) {

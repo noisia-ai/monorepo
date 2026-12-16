@@ -24,3 +24,6 @@ export { UiFilterBar, UiGroup } from "./UiFilterBar";
 
 export {UiScrollArea} from "./UiScrollArea";
 export {UiCardHeader,UiHelp,UiPage,UiRefresh} from "./primitives/surfaces";
+
+export { UiNavigation } from "./UiNavigation";
+export { UiDashboardGrid } from "./UiMetric";

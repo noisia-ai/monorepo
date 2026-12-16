@@ -1031,7 +1031,7 @@ export function UiExplorer({
       data-explore=""
       className={cn(
         layout,
-        "tw:wide:grid-cols-[minmax(20rem,var(--ui-layout-rail))_minmax(0,1fr)] tw:items-start tw:scroll-mt-2",
+        "tw:wide:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] tw:items-start tw:scroll-mt-2",
       )}
     >
       {phone && <h2 className={heading}>{t("explore")}</h2>}

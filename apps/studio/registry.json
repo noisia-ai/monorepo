@@ -190,6 +190,11 @@
           "type": "registry:file"
         },
         {
+          "path": "src/components/ui/UiNavigation.tsx",
+          "target": "src/components/ui/UiNavigation.tsx",
+          "type": "registry:file"
+        },
+        {
           "path": "src/components/ui/UiMotion.tsx",
           "target": "src/components/ui/UiMotion.tsx",
           "type": "registry:file"
