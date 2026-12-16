@@ -269,6 +269,16 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await main.getByText(/My parcel arrived/).first().waitFor();
         assert.equal(await main.locator(".ui-figures .ui-kpi").count(),6);
         assert.equal(await main.locator(".signal-v2-topics-card,.signal-v2-data-footer").count(),0);
+        const questions=main.getByRole("region",{name:"Preguntas de la marca"});
+        await questions.getByText("145",{exact:true}).waitFor();
+        assert.equal(await questions.getByRole("table").count(),0);
+        assert.ok(await questions.evaluate(box=>box.scrollWidth<=box.clientWidth+1),"question and percentages fit their column");
+        assert.equal(await questions.locator('[data-plot="stacked"]').count(),3);
+        assert.equal(await questions.locator('[data-plot="line"]').count(),1);
+        assert.match(await questions.innerText(),/72[.,]5\s?%/);
+        await questions.getByRole("button",{name:/Which delivery/}).click();
+        await page.getByRole("dialog").getByRole("button",{name:/What was/}).click();
+        await questions.getByText("140",{exact:true}).waitFor();
         assert.doesNotMatch(await main.innerText(), /Sin comparación|Zona horaria del workspace/);
         const tabs=main.getByRole("tablist").first();
         for (const tab of await tabs.getByRole("tab").all()) {
