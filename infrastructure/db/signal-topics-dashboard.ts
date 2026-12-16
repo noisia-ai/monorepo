@@ -206,10 +206,12 @@ function statement(q: DashboardQuery, cached: boolean) {
     },
   );
   const order = q.sort === "engagement" ? "amount DESC," : "";
+  // The segment fence is identical for date bounds, facets and bins. Evaluate
+  // it once even on a freshly refreshed map without usable planner statistics.
   // Keep the bind positions and the entire downstream query identical for both sources.
   const visible = cached
     ? `input_types AS (SELECT $3::uuid,$4::real,$5::text[],$6::text[],$7::text[]),
-   visible AS NOT MATERIALIZED (
+   visible AS MATERIALIZED (
      SELECT kept.root_id,topic_keys AS keys,evidence,published_at,(published_at AT TIME ZONE $8)::date AS day,
        platform,country,lang,author,amount
      FROM signal_topic_facts kept
@@ -262,8 +264,10 @@ function statement(q: DashboardQuery, cached: boolean) {
  ), excerpts AS (
    SELECT p.root_id,left(item.text,600) AS text,p.platform,p.author,p.published_at AS published,p.amount,m.url,${views} AS views,
      row_number() OVER (ORDER BY ${order} p.published_at DESC,p.root_id) AS position
-   FROM page p JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=p.root_id
-   JOIN mentions m ON m.workspace_id=$1 AND m.id=p.root_id
+   FROM page p
+   JOIN LATERAL (SELECT text FROM signal_mass_labeling_items
+     WHERE workspace_id=$1 AND map_id=$2 AND root_id=p.root_id OFFSET 0) item ON true
+   JOIN LATERAL (SELECT * FROM mentions WHERE workspace_id=$1 AND id=p.root_id OFFSET 0) m ON true
  )
  SELECT 'options' kind,jsonb_build_object('first',min(day),'last',max(day),
    'networks',array_agg(DISTINCT platform),'countries',array_agg(DISTINCT country) FILTER(WHERE country IS NOT NULL AND country<>''),
@@ -311,7 +315,8 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     if (q.detail !== undefined && !selected) unavailable();
     // 0288 enforces one segment per (map, root) and a foreign key to the map items.
     // Compare before filtering by conversation, for both cached and live membership.
-    const complete = await client.query(`SELECT 1 FROM signal_mass_labeling_maps m
+    const complete = await client.query<{loops:string}>(`SELECT current_setting('enable_nestloop') AS loops
+      FROM signal_mass_labeling_maps m
       WHERE m.workspace_id=$1 AND m.id=$2 AND m.root_count=(
         SELECT count(*) FROM signal_mass_labeling_root_segments WHERE workspace_id=$1 AND map_id=$2
       )`, [q.workspace_id, map.base_map_id]);
@@ -320,7 +325,6 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     const cached = stamp?.current === true;
     if (cached) {
       if (stamp.touch) touch = map.base_map_id;
-      await client.query("SET LOCAL work_mem='32MB'");
     } else {
       refresh = stamp !== null;
       await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);
@@ -356,6 +360,10 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
       parent.set(t.topic_key, group);
     }
     const handles = new Map([...parent.keys()].map((k) => [k, key(k)]));
+    // Avoid a per-root index probe for the full-map segment join. Only the
+    // eleven evidence lookups above need a parameterized nested loop.
+
+    if (cached) await client.query("SET LOCAL work_mem='32MB'; SET LOCAL enable_nestloop=off");
     const { rows } = await client.query<{ kind: Result["kind"]; payload: Omit<Result, "kind"> }>(
       statement(q, cached),
       [
@@ -378,6 +386,7 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
         q.offset ?? 0,
       ],
     );
+    if (cached && complete.rows[0]?.loops === "on") await client.query("SET LOCAL enable_nestloop=on");
     const candidates = new Map<string, string[]>();
     const bins: Bucket[] = [];
     const excerpt = (row: Extract<Result, { kind: "excerpt" }>): TopicExcerpt => ({
