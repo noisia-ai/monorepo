@@ -2,7 +2,7 @@
 
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { UiDashboardGrid } from "./UiMetric";
-import { UiNavigation } from "./UiNavigation";
+import { UiNavigation, UiTopbar } from "./UiNavigation";
 import { MotionGallery } from "./UiMotion";
 import { AnalyticsGallery } from "./AnalyticsGallery";
 import { ChartGallery } from "./ChartGallery";
@@ -236,6 +236,7 @@ export function UiGallery() {
       <div data-span="wide"><UiSheet><UiSection title={nav("brand.knowledge-topics")} /></UiSheet></div>
       <div data-span="full"><UiSheet><UiSection title={nav("brand.knowledge-mentions")} /></UiSheet></div>
     </UiDashboardGrid>
+    <UiTopbar home="/ui" person={nav("global.team")} />
     <div className="ui-nav-demo">
       <UiNavigation preference="gallery" brand={nav("brandLabel")} label={nav("label")} shortcuts={[]} client={false} entries={[
         { id: "overview", href: "/ui", label: nav("brand.overview"), active: true },

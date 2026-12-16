@@ -8,6 +8,14 @@ import {
   type AppBrandSectionKey,
 } from "@/lib/navigation/app-navigation";
 
+const BrandFrame = createContext(false);
+
+export function UiPageCrumbs({children}: {children: ReactNode}) {
+  const inBrand = useContext(BrandFrame);
+  const section = useContext(SectionTitle);
+  return !inBrand && !section && children ? <nav className="ui-secondary">{children}</nav> : null;
+}
+
 const SectionTitle = createContext<string | null>(null);
 
 /** Only exact menu destinations inherit a title. A brief or a study has its own name. */
@@ -21,7 +29,9 @@ export function UiBrandSection({
   children: ReactNode;
 }) {
   const section = navigation.brand?.items.find((item) => isCurrentAppNavigationPath(item.href, pathname));
-  return <UiSectionTitleProvider section={section?.key ?? null}>{children}</UiSectionTitleProvider>;
+  return <BrandFrame.Provider value={!!navigation.brand}>
+    <UiSectionTitleProvider section={section?.key ?? null}>{children}</UiSectionTitleProvider>
+  </BrandFrame.Provider>;
 }
 
 /** In Signal the active module can change before Next updates its pathname. */

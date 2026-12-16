@@ -313,12 +313,18 @@ window.fetch = async (url, opts) => {
     more: !offset,
   });
 };
-const nav = buildAppNavigation({ role: "client_admin", brand: { name: "Tienda de prueba", slug: "demo" } });
+import { AppShell } from "../apps/studio/src/components/workspace/AppShell";
+import { UiPage } from "../apps/studio/src/components/ui/primitives/surfaces";
+const nav = buildAppNavigation({ role: location.search.includes("team") ? "noisia_admin" : "client_admin", brand: { name: "Tienda de prueba", slug: "demo" } });
 const page = (
   <PathnameContext.Provider value={location.pathname}>
-    <SignalAppShellProvider value={{ brandSlug: "demo", navigation: nav }}>
+    {location.pathname.endsWith("/briefs") ? (
+      <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
+        <UiPage title="Briefs" crumbs="legacy"><span>Demo</span></UiPage>
+      </AppShell>
+    ) : <SignalAppShellProvider value={{ brandSlug: "demo", navigation: nav }}>
       <Screen />
-    </SignalAppShellProvider>
+    </SignalAppShellProvider>}
   </PathnameContext.Provider>
 );
 

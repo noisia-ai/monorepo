@@ -1,6 +1,6 @@
 "use client";
 
-import { UiPageTitle } from "@/components/ui/UiPageTitle";
+import { UiPageCrumbs, UiPageTitle } from "@/components/ui/UiPageTitle";
 import { Dialog } from "@base-ui/react/dialog";
 import { Drawer } from "@base-ui/react/drawer";
 import { Menu } from "@base-ui/react/menu";
@@ -130,7 +130,7 @@ export function UiPage({
 }) {
   return (
     <div className="ui-scope ui-content" data-ui-page="" aria-busy={busy}>
-      {crumbs && <nav className="ui-secondary">{crumbs}</nav>}
+      <UiPageCrumbs>{crumbs}</UiPageCrumbs>
       <header className="ui-page">
         <div><h1 className="ui-title"><UiPageTitle>{title}</UiPageTitle></h1>{subtitle&&<div className="ui-secondary">{subtitle}</div>}</div>
         {actions}

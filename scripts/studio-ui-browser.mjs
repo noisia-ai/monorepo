@@ -133,6 +133,7 @@ for (const width of [1440, 390])
           });
         if (url.pathname === "/gallery.js")
           return route.fulfill({ contentType: "text/javascript", body: bundle.outputFiles[0].text });
+        if (url.pathname === "/assets/logos/logo_black.svg") return route.fulfill({path:join(studio,"public",url.pathname)});
         if (/^\/fonts\/ProductSans-(Bold|Regular)\.ttf$/u.test(url.pathname))
           return route.fulfill({ path: join(studio, "public", url.pathname), contentType: "font/ttf" });
         if (/^\/fonts\/GoogleSans-[a-zA-Z]+\.woff2$/u.test(url.pathname))
@@ -318,7 +319,7 @@ for (const width of [1440, 390])
     await page.route("**/*", (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== origin) return route.abort();
-      if (url.pathname === "/brands/demo/listening/topics" || url.pathname === "/brands/demo/listening")
+      if (url.pathname === "/brands/demo/briefs" || url.pathname === "/brands/demo/listening/topics" || url.pathname === "/brands/demo/listening")
         return route.fulfill({
           contentType: "text/html",
           body: `<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Regular.ttf" crossorigin="anonymous"><link rel="preload" as="font" type="font/ttf" href="/fonts/ProductSans-Bold.ttf" crossorigin="anonymous"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/brand.js"></script></body></html>`,
@@ -332,7 +333,30 @@ for (const width of [1440, 390])
         return route.fulfill({ path: join(studio, "public", url.pathname) });
       return route.abort();
     });
+    const bar = async () => {
+      const top = page.locator(".ui-frame-top");
+      await top.waitFor();
+      await page.evaluate(() => document.fonts.ready);
+      return top.evaluate(el => [el.innerText, el.offsetHeight, getComputedStyle(el).backgroundColor,
+        el.lastElementChild.getBoundingClientRect().right]);
+    };
+    await page.goto(origin + "/brands/demo/briefs?team");
+    const expected = await bar();
+    assert.match(expected[0], /Synthetic operator/u);
+    assert.doesNotMatch(await page.locator("main").innerText(), /legacy/u);
+    await page.screenshot({path:join(output,"brand-" + width + "-briefs.png")});
+    if (touch) {
+      await page.locator(".ui-nav-dock").getByRole("button", {name:"Escucha"}).tap();
+      const links = page.getByRole("dialog");
+      await links.waitFor();
+      for (const suffix of ["", "/topics", "/mentions"])
+        await links.locator('a[href="/brands/demo/listening' + suffix + '"]').waitFor();
+      await page.screenshot({path:join(output,"brand-" + width + "-listening.png")});
+      await links.locator('a[href$="/mentions"]').tap();
+      await links.waitFor({state:"hidden"});
+    }
     await page.goto(origin + "/brands/demo/listening/topics");
+    assert.deepEqual(await bar(), expected);
     await page.locator("[data-plot=momentum] canvas").first().waitFor();
     await page.evaluate(() => document.fonts.ready);
     await page.waitForTimeout(600);

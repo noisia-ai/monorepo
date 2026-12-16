@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { WorkspaceAccount, WorkspaceProductBrand } from "@/components/workspace/WorkspaceShell";
+
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
@@ -10,6 +12,14 @@ import { ArrowLeft, Buildings, ChartLine, Chats, ClipboardText, Database, DotsTh
 
 import { Overlay, popup, layer } from "./primitives/surfaces";
 import { Button } from "./primitives/button";
+
+export function UiTopbar({home, person}: {home: string; person: string}) {
+  const initials = person.trim().split(/\s+/u).slice(0, 2).map(part => part[0]?.toUpperCase()).join("") || "N";
+  return <header className="ui-frame-top">
+    <WorkspaceProductBrand href={home} />
+    <WorkspaceAccount label={initials} name={person} />
+  </header>;
+}
 
 export type NavigationEntry = {
   id: string;
@@ -175,7 +185,7 @@ export function UiNavigation({
         if (!group) return null;
         if (group.children.length === 1) return link(group.children[0]!, true);
         return <Button key={id} variant="quiet" data-active={group.children.some(e => e.active)}
-          onClick={() => setFlyout(id)}><Glyph id={id} />{group.label}</Button>;
+          aria-expanded={flyout === id} aria-haspopup="dialog" onClick={() => { setDrawer(null); setFlyout(id); }}><Glyph id={id} />{group.label}</Button>;
       })}
       {agent && <Button variant="quiet" onClick={() => setDrawer("agent")}><Chats aria-hidden />{t("agent")}</Button>}
       <Button variant="quiet" aria-expanded={drawer === "more"} onClick={() => setDrawer("more")}>

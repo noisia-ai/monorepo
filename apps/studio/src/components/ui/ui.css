@@ -1571,8 +1571,10 @@
   overflow: hidden;
   background: var(--ui-color-work);
 }
-.ui-frame > .ui-frame-top {
-  grid-area: top;
+.ui-frame > .ui-frame-top { grid-area: top; }
+.ui-frame-top > .workspace-shell__account { display: flex; }
+.ui-frame-top {
+  height: var(--ui-layout-bar);
   display: flex;
   align-items: center;
   justify-content: space-between;
