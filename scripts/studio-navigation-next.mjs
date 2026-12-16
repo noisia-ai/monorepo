@@ -67,7 +67,7 @@ async function prepare(dir) {
     });`);
 }
 
-test("Listening hands non-listening links to the real App Router", {timeout:300000}, async t=>{
+test("Listening hands non-listening links to the real App Router", {timeout:420000}, async t=>{
   await mkdir(resolve(".data"),{recursive:true});
   const dir=await mkdtemp(join(resolve(".data"),"navigation-"));
   let server, browser;
@@ -100,7 +100,7 @@ test("Listening hands non-listening links to the real App Router", {timeout:3000
   browser=await engine.launch();
   for(const width of [1440,390]) {
     const phone=width<768;
-    const runs=[["/mentions","studies"],["","studies"],["/topics","briefs"],["/mentions","studies","palette"],["/mentions","listening","failure"]];
+    const runs=[["/mentions","studies"],["","studies"],["/topics","briefs"],["/mentions","studies","palette"],["/mentions","listening","failure"],["","studies","history"]];
     await Promise.all(runs.map(async ([source,target,mode],i)=>{
       const page=await browser.newPage({viewport:{width,height:phone?844:900},isMobile:phone,hasTouch:phone,serviceWorkers:"block"});
       const errors=[],legacy=[];
@@ -128,6 +128,13 @@ test("Listening hands non-listening links to the real App Router", {timeout:3000
       await page.locator("main [aria-busy=true]:visible").first().waitFor({state:"hidden"});
       await page.waitForTimeout(650);
       await capture("source");
+      if(mode==="history"){
+        if(phone)await press(page.locator(".ui-nav-dock").getByRole("button",{name:"Escucha"}));
+        await press(page.locator('a[href="/brands/demo/listening/mentions"]:visible').first());
+        await page.waitForURL(url=>url.pathname===from+"/mentions");
+        await heading.filter({hasText:marks["knowledge-mentions"]}).first().waitFor();
+        await capture("mentions");
+      }
       if(mode==="palette"){
         await page.keyboard.press("Meta+k");
         const dialog=page.getByRole("dialog");
@@ -143,10 +150,19 @@ test("Listening hands non-listening links to the real App Router", {timeout:3000
       const actual={path:new URL(page.url()).pathname,titles:await heading.allTextContents(),legacy,errors};
       console.log("Route",width,i,JSON.stringify(actual));
       assert.equal(await page.locator("main [role=alert]:visible").count(),mode==="failure"?1:0);
+      if(mode==="history"){
+        for(const [direction,expected,title] of [["back",from+"/mentions",marks["knowledge-mentions"]],["forward",path,name]]){
+          if(direction==="back")await page.goBack();else await page.goForward();
+          await page.waitForTimeout(10000);
+          await capture(direction);
+          assert.deepEqual({path:new URL(page.url()).pathname,titles:await heading.allTextContents(),errors,legacy},
+            {path:expected,titles:[title],errors:[],legacy:[]},direction);
+        }
+      }
       await page.close();
       assert.deepEqual(actual,{path,titles:[name],legacy:[],errors:[]},`${width} ${source} → ${target} ${mode||"menu"}: ${JSON.stringify(actual)}`);
     }));
-    console.log("Verified 5 routes after 10 s each at",width,engine.name());
+    console.log("Verified 6 routes after 10 s each at",width,engine.name());
   }
   await browser.close();
   }

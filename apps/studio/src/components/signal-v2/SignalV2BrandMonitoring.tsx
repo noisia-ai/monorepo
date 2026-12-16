@@ -131,6 +131,7 @@ export function ModuleChunkPending({ section }: { section: "topics" | "mentions"
 }
 
 const loadSignalV2WorkspaceTopics = () => import("@/components/signal-v2/SignalV2WorkspaceTopics");
+const SignalV2WorkspaceStudy = dynamic(() => loadSignalV2WorkspaceTopics().then(module => module.SignalV2WorkspaceTopics), { loading: () => <ModuleChunkPending section="study"/> });
 const SignalV2WorkspaceTopics = dynamic(() => loadSignalV2WorkspaceTopics().then(module => module.SignalV2WorkspaceTopics), { loading: () => <ModuleChunkPending section="topics"/> });
 const loadSignalV2Mentions = () => import("@/components/signal-v2/SignalV2Mentions");
 const loadSignalV2TopicsNarratives = () => import("@/components/signal-v2/SignalV2TopicsNarratives");
@@ -789,12 +790,18 @@ export function SignalV2BrandMonitoring({
   const initialNavigationRef = useRef(navigateToModule);
   useEffect(() => { initialNavigationRef.current = navigateToModule; }, [navigateToModule]);
   useEffect(() => {
-    if (!deferredInitialModule) return;
+    // Next can restore the previous page tree for a listening entry created
+    // with pushState. Only trust a matching route of this same brand.
+    const restored = routes.kind === "app" && !activeStudy && activeModule !== "study"
+      ? (["monitoring", "mentions", "topics"] as const).find(key => routes[key] === window.location.pathname)
+      : undefined;
+    const target = restored && restored !== activeModule ? restored : deferredInitialModule;
+    if (!target) return;
     const timer = window.setTimeout(() => {
-      void initialNavigationRef.current(deferredInitialModule, "none", new URLSearchParams(window.location.search));
+      void initialNavigationRef.current(target, "none", new URLSearchParams(window.location.search));
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [deferredInitialModule, data.workspace.id]);
+  }, [activeModule, activeStudy, deferredInitialModule, data.workspace.id, routes]);
 
   const navigateToStudy = useCallback(async (
     study: SignalStrategicStudyNavigationItem,
@@ -1556,7 +1563,7 @@ export function SignalV2BrandMonitoring({
               void navigateToModule("mentions", "push", params);
             }} />
         ) : currentModule === "study" && nativeConsumers && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" ? (
-          <SignalV2WorkspaceTopics brandName={brandName} data={topicsNarrativesData} loading={loading || Boolean(pendingModule)}
+          <SignalV2WorkspaceStudy brandName={brandName} data={topicsNarrativesData} loading={loading || Boolean(pendingModule)}
             manageStudies={prepareStudy}
             surface="consumers" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView} workspaceTimezone={data.workspace.timezone}
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onOpenMentions={() => void navigateToModule("mentions")} />
