@@ -14,7 +14,7 @@ function page(): SignalWorkspaceMentionsPageV1 {
     sort: { field: "published", direction: "desc" }, available_dates: { date_from: "2026-01-01", date_to: "2026-09-01" },
     available_platforms: ["web", "x"],
     metric_denominator: 8, evidence_visible_total: 6, total_count: 6, withheld_evidence_count: 1, integrity_withheld_count: 1,
-    items: [{ mention_id: mention, occurred_at: null, text_snippet: "A real unassigned conversation", text_truncated: false, title: null,
+    items: [{ mention_id: mention, author: " @sample ", occurred_at: null, text_snippet: "A real unassigned conversation", text_truncated: false, title: null,
       url: null, platform: "web", language: "es", country: "MX", content_type: null, engagement: {}, thread_key: mention,
       resolution_state: "abstained", has_unresolved_topics: true }], page_offset: 0, next_cursor: "next" };
 }
@@ -119,6 +119,7 @@ test("all-time evidence retains undated and unassigned roots without fabricating
   const result = nativeMentionsViewDataV1(page(), 50, undefined, undefined, undefined, undefined, true);
   assert.equal(result.native.filters.date_from, null);
   assert.equal(result.records[0]?.occurred_at, "");
+  assert.equal(result.records[0]?.author, "@sample");
   assert.equal(result.records[0]?.text_snippet, "A real unassigned conversation");
   assert.deepEqual(result.records[0]?.tags, []);
   assert.deepEqual(result.records[0]?.attribution, []);

@@ -58,7 +58,7 @@ export type SignalWorkspaceMentionsArgsV1 = Omit<Args, "include_unselected"> & {
   cursor?: string | null; expected_scope_digest?: string | null; focus_mention_id?: string | null; limit?: number;
 };
 export type SignalWorkspaceMentionV1 = {
-  mention_id: string; occurred_at: string | null; text_snippet: string; text_truncated: boolean;
+  mention_id: string; occurred_at: string | null; author?:string|null; text_snippet: string; text_truncated: boolean;
   title: string | null; url: string | null; platform: string | null; language: string | null; country: string | null;
   content_type: string | null; engagement: Record<string, unknown>; thread_key: string;
   resolution_state: string; has_unresolved_topics: boolean;
@@ -2225,7 +2225,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
     ) SELECT summary.*,
       CASE WHEN root.root_id IS NULL THEN NULL ELSE jsonb_build_object(
         'mention_id',root.root_id,'occurred_at',to_char(root.published_at,'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-        'text_snippet',left(mention.text_clean,2000),'text_truncated',char_length(mention.text_clean)>2000,
+        'author',mention.source_author_label,'text_snippet',left(mention.text_clean,2000),'text_truncated',char_length(mention.text_clean)>2000,
         'title',mention.title,'url',mention.url,'platform',root.platform,'language',mention.language,
         ${attributeMapId ? `'country',CASE WHEN kept_row.root_id IS NULL THEN mention.country ELSE kept_row.country END,
         'country_source',kept_row.country_source,'category_focus',COALESCE(kept_row.category_focus,'undetermined'),` : "'country',mention.country,"}

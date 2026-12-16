@@ -33,6 +33,7 @@ async function render(locale: string, payload = data, drawer = false) {
 for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: native list uses its whole readable universe and does not invent legacy enrichment`, async () => {
     const html = await render(locale, { ...data, filter: { ...data.filter, timezone: "America/Mexico_City" } });
+    assert.doesNotMatch(html, /matching the selected filters|cumplen los filtros elegidos/iu);
     // One total, the collected mentions: never a second figure for the ones whose text can be opened.
     assert.ok(html.includes(locale === "es-MX" ? "10 menciones recolectadas" : "10 mentions collected"));
     assert.ok(!html.includes(locale === "es-MX" ? "con texto disponible" : "with text available"));
@@ -74,7 +75,9 @@ test("a sentiment filter uses the matching total and survives changing another f
   const scoped = { ...data, native: { ...data.native!, filters: { ...data.native!.filters, sentiment: "neutral" as const } } };
   assert.equal(nativeMentionQueryParams(scoped, { author: "example" }).get("sentiment"), "neutral");
   assert.equal(nativeMentionQueryParams(scoped, { sentiment: undefined }).has("sentiment"), false);
-  assert.ok((await render("en-US",scoped)).includes(`${scoped.total_count} mentions collected`));
+  const withTotal = await render("en-US", { ...scoped, native: { ...scoped.native, collected_total: 10 } });
+  assert.match(withTotal, /10 mentions collected/);
+  assert.match(withTotal, /7 with visible text matching the selected filters/);
 });
 test("native paging, search and focus queries preserve the server-normalized segment", () => {
   const scoped = { ...data, native: { ...data.native!, filters: { ...data.native!.filters, conversation_segment: "advertising" as const } } };

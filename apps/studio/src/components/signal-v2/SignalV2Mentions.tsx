@@ -1,5 +1,8 @@
 "use client";
 import { RouteRequest, useRouteRequest, useOwnsPage } from "../ui/useRouteRequest";
+import { UiListeningSkeleton } from "../ui/UiListeningSkeleton";
+import { UiMention } from "../ui/UiMention";
+import { UiPageRange } from "../ui/UiTrail";
 
 import { signalDisplayTextV1 } from "./signal-display-text";
 import {UiDisclosure,UiProperties,UiProperty} from "../ui";
@@ -83,7 +86,7 @@ export type SignalNativeMentionsMetadata = {
   available_languages?: string[];
   available_platforms?: string[];
   page_cursor?: string | null;
-  filters: { sentiment?: "positive" | "neutral" | "negative" | "unclassified"; topic?:string; language?:string; author?:string; date_from: string | null; date_to: string | null; timezone?: string; search_query: string | null; platforms: string[];
+  filters: { category_focus?: string[]; sentiment?: "positive" | "neutral" | "negative" | "unclassified"; topic?:string; language?:string; author?:string; date_from: string | null; date_to: string | null; timezone?: string; search_query: string | null; platforms: string[];
     conversation_segment?: "all" | "conversation" | "advertising" | "hashtags";
     /** What the person chose in the two per-mention filters: a country code, `none` or nothing; a label, `all` or `default`. */
     country_choice?: string; focus_choice?: string };
@@ -92,6 +95,7 @@ export type SignalNativeMentionsMetadata = {
   /** True when the brand is served from a map: its mentions are classified, and the other pages read that map. */
   served_from_map?: boolean;
   sort_direction: "asc" | "desc";
+  collected_total?:number;
   metric_denominator?: number;
   evidence_visible_total?: number;
   withheld_evidence_count?: number;
@@ -141,6 +145,7 @@ const MENTION_SORT_KEYS: MentionSortKey[] = [
 type MentionTbCoding = NonNullable<SignalMentionRecordV1["tb_classification"]>["codings"][number];
 
 export function SignalV2Mentions({
+  teamView=false,
   brandName,
   coverage,
   data,
@@ -152,6 +157,7 @@ export function SignalV2Mentions({
   onOpenControls,
   workspaceId
 }: {
+  teamView?:boolean;
   brandName: string;
   coverage: { date_from: string | null; date_through: string | null };
   data: SignalMentionsViewData;
@@ -168,6 +174,7 @@ export function SignalV2Mentions({
   const native = data.native;
   const isNative = Boolean(native);
   const [search, setSearch] = useState(data.filter.search_query ?? "");
+  const [selecting,setSelecting]=useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [activeRecord, setActiveRecord] = useState<SignalMentionRecordV1 | null>(initialMention);
   const [columns, setColumns] = useState<MentionColumnState[]>(DEFAULT_COLUMNS);
@@ -466,13 +473,34 @@ export function SignalV2Mentions({
     native.source === "workspace_imported" ? t("imported.mentionsSubtitle") : t("mentions.native.subtitle");
   const selected = activeRecord && textAvailable ? activeRecord : null;
   const preview = selected ?? visibleRecords[0];
+  const { filters } = native;
+  const hasListFilters = Boolean(
+    filters.sentiment || filters.author || filters.language || filters.topic || filters.platforms.length ||
+    filters.search_query || filters.country_choice || filters.category_focus?.length ||
+    (filters.focus_choice && !["default", "all"].includes(filters.focus_choice)) ||
+    (filters.conversation_segment && filters.conversation_segment !== "all")
+  );
+  const collected = native.collected_total ?? (hasListFilters ? data.total_count : native.metric_denominator ?? data.total_count);
+  const note = signalMentionsTotalNoteV1(native);
+  const filtered = hasListFilters && data.total_count !== collected;
+  const sourceNote=note?t(`mentions.native.${note}`):"";
+  const filterNote=filtered?t(native.filters.category_focus?.length && native.filters.focus_choice==="default"
+    ?"mentions.native.focusList":"mentions.native.filteredList",{count:data.total_count}):"";
+  const selectionActions=selectedIds.length>0?<UiChipRow>
+    <UiTag>{t("mentions.selection",{count:selectedIds.length})}</UiTag>
+    <UiButton onClick={()=>void copySelectedLinks()}>{t("mentions.actions.copyLinks")}</UiButton>
+    <UiButton onClick={()=>setSelectedIds([])}>{t("mentions.actions.clearSelection")}</UiButton>
+  </UiChipRow>:null;
   return (
     <UiPage
       title={t("mentions.title")}
-      subtitle={subtitle}
+      inlineActions={phone}
+      subtitle={phone?undefined:subtitle}
       actions={
         <UiChipRow>
-          {native.is_processing && <UiTag>{t("workspaceTopics.updating")}</UiTag>}
+          {!phone && native.is_processing && <UiTag>{t("workspaceTopics.updating")}</UiTag>}
+          {phone && textAvailable && <UiButton variant="quiet" onClick={()=>{setSelectedIds([]);setSelecting(!selecting);}}>
+            {t(selecting?"mentions.doneSelecting":"mentions.selectRows")}</UiButton>}
           {!phone && <UiButton disabled={busy} onClick={() => refreshRef.current()}>
             {t("workspaceTopics.refresh")}
           </UiButton>}
@@ -503,42 +531,33 @@ export function SignalV2Mentions({
         )
       }
     >
-      <UiSheet>
-        <UiSection>
-          <UiCardHeader
-            title={t("mentions.native.counts", {
-              metrics:
-                native.filters.sentiment ||
-                native.filters.author ||
-                native.filters.language ||
-                native.filters.topic ||
-                native.filters.platforms.length ||
-                native.filters.search_query ||
-                native.filters.country_choice ||
-                (native.filters.focus_choice && native.filters.focus_choice !== "default")
-                  ? data.total_count
-                  : (native.metric_denominator ?? data.total_count),
-            })}
-            help={{ title: t("mentions.title"), body: t("mentionFilters.help") }}
-            subtitle={
-              signalMentionsTotalNoteV1(native)
-                ? t(`mentions.native.${signalMentionsTotalNoteV1(native)}`)
-                : undefined
-            }
-          />
+      <UiCardHeader title={phone?t("mentions.briefCount",{n:collected}):t("mentions.native.counts",{metrics:collected})}
+        help={{title:t("mentions.title"),body:t("mentionFilters.help"),reading:[filterNote,sourceNote].filter(Boolean).join(" ")}}
+        subtitle={phone?(filtered?t("mentions.visibleCount",{n:data.total_count}):undefined):[filterNote,sourceNote].filter(Boolean).join(" ")||undefined}/>
           {native.withheld_evidence_count ? (
             <UiNotice>{t("mentions.native.withheld", { count: native.withheld_evidence_count })}</UiNotice>
           ) : null}
           {native.integrity_withheld_count ? (
             <UiNotice>{t("mentions.native.integrity", { count: native.integrity_withheld_count })}</UiNotice>
           ) : null}
-          {native.is_processing && <UiNotice>{t("mentions.native.processing")}</UiNotice>}
-        </UiSection>
-      </UiSheet>
       {!textAvailable ? (
         <UiNotice tone="error">{t("mentions.native.refreshRequired")}</UiNotice>
       ) : (
         <>
+        {phone?<UiStack>
+          {selectionActions}
+          {pageError && <UiNotice tone="error">{pageError}</UiNotice>}
+          {busy?<UiListeningSkeleton section="mentions" label={t("actions.loading")}/>:visibleRecords.length===0?
+            <UiEmpty>{t("mentions.empty.title")}</UiEmpty>:
+            visibleRecords.map(record=><UiMention key={record.subject_id} platform={record.platform} author={record.author}
+              date={formatDate(record.occurred_at,data.filter.timezone,locale)} href={record.url}
+              text={signalDisplayTextV1(record.text_snippet||record.title||t("mentions.detail.noText"))}
+              selection={selecting?choose(record):undefined} interactions={record.interaction_count}/>)}
+          {data.total_count>0 && <UiPageRange total={data.total_count} count={visibleRecords.length}
+            offset={data.page.offset} busy={busy}
+            previous={data.page.offset>0 && cursorHistory.current.has(Math.max(0,data.page.offset-data.page.limit))?goBack:undefined}
+            next={data.page.next_offset!=null?()=>void loadPage({offset:data.page.next_offset!}):undefined}/>}
+        </UiStack>:
           <UiSheet>
             <UiSection>
               <UiStack>
@@ -549,7 +568,7 @@ export function SignalV2Mentions({
                     items={[t("mentions.layout.table"), t("mentions.layout.cards")]}
                     change={(v) => setLayout(v === t("mentions.layout.table") ? "table" : "cards")}
                   />}
-                  <AdaptiveFilter label={t("mentions.actions.columns")}>
+                  {teamView && <><AdaptiveFilter label={t("mentions.actions.columns")}>
                     {() => (
                       <UiStack>
                         {allowedColumns.map((item, i) => (
@@ -585,17 +604,8 @@ export function SignalV2Mentions({
                     checked={allSelected}
                     onChange={(v) => setSelectedIds(v ? visibleRecords.map((item) => item.subject_id) : [])}
                   />
-                  {selectedIds.length > 0 && (
-                    <>
-                      <UiTag>{t("mentions.selection", { count: selectedIds.length })}</UiTag>
-                      <UiButton onClick={() => void copySelectedLinks()}>
-                        {t("mentions.actions.copyLinks")}
-                      </UiButton>
-                      <UiButton onClick={() => setSelectedIds([])}>
-                        {t("mentions.actions.clearSelection")}
-                      </UiButton>
-                    </>
-                  )}
+                  </>}
+                  {selectionActions}
                 </UiChipRow>
               </UiStack>
               {pageError && <UiNotice tone="error">{pageError}</UiNotice>}
@@ -716,7 +726,7 @@ export function SignalV2Mentions({
                 </UiChipRow>
               </UiSection>
             )}
-          </UiSheet>
+          </UiSheet>}
           {selected && !inlinePreview && (
             <Overlay
               title={t("mentions.native.excerpt")}

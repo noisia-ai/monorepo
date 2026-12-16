@@ -954,6 +954,7 @@ export type SignalMentionTbClassificationV1 = {
 };
 
 export type SignalMentionRecordV1 = {
+  author?: string | null;
   subject_id: string;
   occurred_at: string;
   text_snippet: string;
