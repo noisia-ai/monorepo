@@ -1,5 +1,6 @@
 "use client";
 
+import { useOfferCommands } from "../ui/UiCommandEntries";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
@@ -33,6 +34,7 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
   const locale = useLocale(), language = locale.toLowerCase().startsWith("es") ? "es" : "en";
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const [studies, setStudies] = useState<Study[] | null>(null);
+  useOfferCommands((studies??[]).map(study=>({section:"deliverables",label:study.name,suffix:"?"+new URLSearchParams({study:study.id})})));
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useUiIndexSelection("study", studies?.map(study => study.id) ?? []);
   const [detail, setDetail] = useState<{ id: string; study: Study | null; failed: boolean } | null>(null);

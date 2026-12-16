@@ -1,5 +1,7 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
+
 import { useLayoutEffect, useState } from "react";
 import { useOwnsPage } from "./useRouteRequest";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
@@ -10,6 +12,7 @@ export const wideIndex = `(min-width: ${tokens.breakpoint.desktop})`;
 export function useUiIndexSelection(param: string, keys: string[], first = keys[0]) {
   const [selected, setSelected] = useState<string | null>(null);
   const ownsPage = useOwnsPage();
+  const routeKey = useSearchParams()?.get(param);
   const options = JSON.stringify(keys);
   useLayoutEffect(() => {
     const valid: string[] = JSON.parse(options);
@@ -33,7 +36,7 @@ export function useUiIndexSelection(param: string, keys: string[], first = keys[
       wide.removeEventListener("change", read);
       window.removeEventListener("popstate", read);
     };
-  }, [options, first, param, ownsPage]);
+  }, [options, first, param, ownsPage, routeKey]);
 
   function select(key: string | null) {
     if (!ownsPage() || key && !keys.includes(key)) return;

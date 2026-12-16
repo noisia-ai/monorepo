@@ -1,4 +1,6 @@
 // Bundled only in the offline browser test. Requests end here.
+import { useState } from "react";
+import { SearchParamsContext } from "next/dist/shared/lib/hooks-client-context.shared-runtime";
 import { createRoot } from "react-dom/client";
 import { NextIntlClientProvider } from "next-intl";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
@@ -251,6 +253,7 @@ window.fetch = async (url, opts) => {
   }
   if (location.search.includes('pending')) return new Promise(() => {});
   if (studies && url.includes("/studies/sample-")) {
+    window.calls.push(url);
     const name = location.search.includes("english")?"Delivery window":"Horario de entrega";
     const wording={name,definition:location.search.includes("english")?"Being able to choose the delivery time makes the service easier to use.":"Poder elegir la hora de entrega facilita el uso del servicio."};
     return Response.json({studies:[{id:url.split("/").at(-1),status:"completed",name,output:{
@@ -396,6 +399,13 @@ import WorkspaceLoading from "../apps/studio/src/app/(app-workspace)/brands/[slu
 import { AppShell } from "../apps/studio/src/components/workspace/AppShell";
 import { UiPage } from "../apps/studio/src/components/ui/primitives/surfaces";
 const nav = buildAppNavigation({ role: team ? "noisia_admin" : "client_admin", brand: { name: "Tienda de prueba", slug: "demo" } });
+if (nav && entry==="monitoring") {
+  nav.questionsEnabled=true;
+  window.addEventListener("noisia:ask",event=>{
+    event.preventDefault();
+    window.asked=event.detail;
+  });
+}
 if (nav && !team) nav.canSwitchBrand = location.search.includes("multi");
 const page = () => (
   <PathnameContext.Provider value={location.pathname}>
@@ -450,14 +460,25 @@ function Screen() {
     viewKey: "all_conversations",
   });
 }
-const root=createRoot(document.getElementById("root"));
-const render=()=>root.render(
-  <AppRouterContext.Provider value={{}}>
+function FixtureRouter() {
+  const [params, update] = useState(() => new URLSearchParams(location.search));
+  function push(url: string) {
+    window.calls.push("push:" + url);
+    if (new URL(url, location.origin).pathname === location.pathname) {
+      history.pushState({}, "", url);
+      update(new URLSearchParams(location.search));
+    }
+  }
+  return <AppRouterContext.Provider value={{push}}>
+    <SearchParamsContext.Provider value={params}>
     <NextIntlClientProvider messages={locale === "es-MX" ? es : en} locale={locale} timeZone="UTC">
       {page()}
     </NextIntlClientProvider>
-  </AppRouterContext.Provider>,
-);
+    </SearchParamsContext.Provider>
+  </AppRouterContext.Provider>;
+}
+const root=createRoot(document.getElementById("root"));
+const render=()=>root.render(<FixtureRouter/>);
 render();
 // Stand in for the client router. Retain the outgoing tree through the transition.
 if(late) document.addEventListener("click",event=>{

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { WorkspaceAccount, WorkspaceProductBrand } from "@/components/workspace/WorkspaceShell";
 
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Popover } from "@base-ui/react/popover";
 import { MagnifyingGlass, ArrowLeft, Buildings, ChartLine, Chats, ClipboardText, Database, DotsThree,
@@ -14,28 +14,62 @@ import { Overlay, popup, layer } from "./primitives/surfaces";
 import { Button } from "./primitives/button";
 
 import type { AppNavigation } from "@/lib/navigation/app-navigation";
-import { TextControl } from "./primitives/inputs";
+import { control } from "./primitives/inputs";
+import { Combobox } from "@base-ui/react/combobox";
+import { useRouter } from "next/navigation";
+import { useCommandEntries } from "./UiCommandEntries";
+import { item } from "./primitives/surfaces";
 import { UiStack } from "./UiSheet";
 import { UiEmpty } from "./UiEmpty";
 
-export function UiTopbar({ home, person, navigation }: {
+export function UiTopbar({ home, person, navigation,email,language }: {
+  language?:ReactNode;
+  email?:string|null;
   home: string;
   person: string;
-  navigation: AppNavigation;
+  navigation: AppNavigation & {questionsEnabled?:boolean};
 }) {
   const t = useTranslations("App.nav");
   const [open, setOpen] = useState(false);
+  const input=useRef<HTMLInputElement>(null);
+  const [keys,setKeys]=useState("⌘K");
+  const router=useRouter();
+  const commands=useCommandEntries();
+  const app=useTranslations("App");
   const [query, setQuery] = useState("");
   const initials = person.trim().split(/\s+/u).slice(0, 2).map(part => part[0]?.toUpperCase()).join("") || "N";
   const { brand, global } = navigation;
+  const questions=navigation.questionsEnabled && brand?.items.find(entry=>entry.key==="knowledge");
+  function choose(value:string|null){
+    if(!value)return;
+    if(value==="ask" && questions && brand){
+      const request=new CustomEvent("noisia:ask",{cancelable:true,detail:{slug:brand.slug,query:query.trim().slice(0,500)}});
+      change(false);
+      // Only the current brand's mounted reader may consume the question.
+      if(window.dispatchEvent(request))router.push(questions.href+"#ask-noisia");
+      return;
+    }
+    if(groups.some(group=>group.items.some(entry=>entry.href===value))){
+      change(false);
+      router.push(value);
+    }
+  }
   const entries = [
     ...(brand?.items ?? []).map(item => ({href: item.href, label: t(`brand.${item.key}`)})),
     ...global.filter(() => !brand || navigation.audience === "team" || navigation.canSwitchBrand)
       .map(item => ({href: item.href, label: t(`global.${item.key}`)}))
   ];
   const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
-  const results = entries.filter(entry => normalize(entry.label).includes(normalize(query)));
+  const groups=[
+    {name:t("pages"),items:entries},
+    ...(["knowledge-topics","deliverables"] as const).map(section=>{
+      const page=brand?.items.find(i=>i.key===section);
+      return {name:t("brand."+section),items:page?commands.filter(i=>i.section===section).map(i=>({label:i.label,href:page.href+i.suffix})):[]};
+    })
+  ].map(group=>({...group,items:group.items.filter(entry=>normalize(entry.label).includes(normalize(query))).slice(0,30)}))
+    .filter(group=>group.items.length);
   useEffect(() => {
+    if(/Win/i.test(navigator.platform))setKeys("Ctrl K");
     function shortcut(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -53,18 +87,41 @@ export function UiTopbar({ home, person, navigation }: {
     <WorkspaceProductBrand href={home} />
     {brand && <strong title={brand.name} className="tw:min-w-0 tw:truncate tw:grow">{brand.name}</strong>}
     <Button aria-label={t("search")} onClick={() => change(true)}>
-      <MagnifyingGlass aria-hidden size={18} />{t("search")}
+      <MagnifyingGlass aria-hidden size={18} /><span className="tw:hidden tw:md:inline">{t("search")}</span><kbd className="tw:hidden tw:md:inline tw:text-ui-xs">{keys}</kbd>
     </Button>
-    <WorkspaceAccount label={initials} name={person} />
-    <Overlay kind="dialog" title={t("search")} open={open} onOpenChange={change}>
-      <UiStack>
-        <TextControl label={t("searchSection")} value={query} change={setQuery} />
-        <div className="ui-nav-links">
-          {results.map(item => <Link key={item.href} href={item.href} prefetch={false}
-            onClick={() => change(false)}>{item.label}</Link>)}
-        </div>
-        {!results.length && <UiEmpty>{t("noResults")}</UiEmpty>}
-      </UiStack>
+    <div data-ui-filter-slot=""/>
+    <Popover.Root>
+      <Popover.Trigger aria-label={person} className="ui-account-trigger">
+        <WorkspaceAccount label={initials} name={person}/>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner className={layer} sideOffset={8} align="end">
+          <Popover.Popup className={popup}>
+            <div className="ui-nav-links">
+              <strong>{person}</strong>
+              {email&&email!==person&&<span className="ui-secondary tw:wrap-anywhere">{email}</span>}
+              {language}
+              <Link prefetch={false} href="/api/auth/logout">{app("signOut")}</Link>
+            </div>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+    <Overlay kind="dialog" initialFocus={input} title={t("search")} open={open} onOpenChange={change}>
+      <Combobox.Root inline open filter={null} inputValue={query} onInputValueChange={setQuery}
+        onValueChange={choose}>
+        <UiStack>
+          <Combobox.Input ref={input} className={control} aria-label={t("searchSection")} placeholder={t("searchSection")}/>
+          <Combobox.List>
+            {groups.map(g=><Combobox.Group key={g.name}>
+              <Combobox.GroupLabel className="ui-secondary">{g.name}</Combobox.GroupLabel>
+              {g.items.map(e=><Combobox.Item key={e.href} value={e.href} className={item}>{e.label}</Combobox.Item>)}
+            </Combobox.Group>)}
+            {questions && <Combobox.Item value="ask" className={item}>{t("askNoisia")}</Combobox.Item>}
+          </Combobox.List>
+          {!questions&&!groups.length&&<UiEmpty>{t("noResults")}</UiEmpty>}
+        </UiStack>
+      </Combobox.Root>
     </Overlay>
   </header>;
 }
@@ -230,7 +287,7 @@ export function UiNavigation({
         {sections.map(group => !group.children[0]?.parent ? link(group.children[0]!)
           : collapsed ? button(group) : groupLinks(group))}
       </nav>
-      <div className="ui-nav-links">{shortcuts.map(entry => link(entry))}</div>
+      <div className="ui-nav-links">{shortcuts.filter(entry=>entry.id!=="exit").map(entry => link(entry))}</div>
     </aside>
     <nav className="ui-nav-dock" aria-label={label}>
       {primary.map(id => {

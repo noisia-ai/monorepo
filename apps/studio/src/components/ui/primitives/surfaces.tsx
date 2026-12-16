@@ -182,6 +182,7 @@ export function Divider() {
 }
 
 type Panel = {
+  initialFocus?: React.RefObject<HTMLElement|null>;
   returnFocusRef?: React.RefObject<HTMLElement | null>;
   title: string;
   open: boolean;
@@ -204,7 +205,7 @@ export function Overlay({
   onOpenChange,
   children,
   footer,
-  returnFocusRef,
+  returnFocusRef, initialFocus,
 }: Panel & { kind: "drawer" | "sheet" | "dialog" }) {
   const t = useTranslations("Controls");
   const close = (
@@ -240,7 +241,7 @@ export function Overlay({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Backdrop className={shade} />
-        <Dialog.Popup finalFocus={returnFocusRef}
+        <Dialog.Popup initialFocus={initialFocus} finalFocus={returnFocusRef}
           aria-describedby={undefined}
           className={cn(
             surface,

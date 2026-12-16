@@ -5606,7 +5606,8 @@
     "nav": {
       "label": "Main navigation",
       "collapse": "Collapse menu", "expand": "Expand menu", "more": "More", "agent": "Agent",
-      "switchBrand": "Switch brand", "search": "Search", "searchSection": "Search for a section", "noResults": "No matching sections.",
+      "askNoisia": "Ask Noisia",
+      "switchBrand": "Switch brand", "search": "Search", "pages":"Pages", "searchSection":"Search pages, topics and studies", "noResults":"No matches. Search pages, topics or studies from the open view.",
       "brandNavigation": "Sections of {brand}",
       "open": "Open navigation",
       "close": "Close navigation",

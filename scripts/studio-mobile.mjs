@@ -167,11 +167,26 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       if (path === "listening") {
         if (width < 768) await search.tap(); else await search.click();
         const find = page.getByRole("dialog");
-        await find.getByRole("textbox").fill("menc");
-        await find.getByRole("link",{name:"Menciones",exact:true}).waitFor();
+        const field=find.getByRole("combobox");
+        await field.waitFor();
+        await page.waitForFunction(()=>document.activeElement?.getAttribute("role")==="combobox");
+        await field.fill("Pregunta de ejemplo");
+        const ask=find.getByRole("option",{name:"Pregunta a Noisia",exact:true});
+        await ask.waitFor();
+        await page.screenshot({path:join(output,name+"-ask.png")});
+        if(width<768)await ask.tap();else await ask.click();
+        await find.waitFor({state:"hidden"});
+        assert.deepEqual(await page.evaluate(()=>window.asked),{slug:"demo",query:"Pregunta de ejemplo"});
+        assert.equal(page.url().includes("Pregunta"),false);
+        if(width<768)await search.tap();else await search.click();
+        await field.fill("menc");
+        await field.press("ArrowDown");
+        await find.getByRole("option",{name:"Menciones",exact:true}).waitFor();
+        assert.ok(await field.getAttribute("aria-activedescendant"));
         await page.waitForTimeout(420);
         await page.screenshot({path:join(output,name+"-search.png")});
-        await page.keyboard.press("Escape");
+        await field.press("Enter");
+        await page.waitForFunction(()=>window.calls.includes("push:/brands/demo/listening/mentions"));
         await find.waitFor({state:"hidden"});
       }
       if (width < 768 && audience === "client" && (multi || path === "listening")) {
@@ -328,6 +343,24 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         assert.doesNotMatch(await main.innerText(), /No comparison|Live evidence|Workspace timezone|Reparto local/i);
         await main.getByText(/My parcel arrived/).first().scrollIntoViewIfNeeded();
         await page.screenshot({path:join(output,name+"-original-en.png")});
+      }
+      if (multi || (path === "studies" && audience === "client")) {
+        if (width < 768) assert.equal(await bar.locator(".ui-account-trigger:visible").count(), 0);
+        if (width < 768) await search.tap(); else await search.click();
+        const dialog = page.getByRole("dialog");
+        const option = dialog.getByRole("group").last().getByRole("option").nth(2);
+        const label = await option.innerText();
+        if (width < 768) await option.tap(); else await option.click();
+        await dialog.waitFor({state:"hidden"});
+        await page.waitForFunction(isTopic => {
+          const key = new URLSearchParams(location.search).get(isTopic ? "topico" : "study");
+          return key && window.calls.some(url => !url.startsWith("push:") && (isTopic
+            ? new URL(url, location.origin).searchParams.get("detail") === key
+            : url.endsWith("/studies/" + key)));
+        }, multi);
+        await main.getByText(label,{exact:true}).last().waitFor();
+        await page.waitForTimeout(450);
+        await page.screenshot({path:join(output,name+"-selected.png")});
       }
       assert.deepEqual([...errors,...issues],[]);
     });

@@ -1,5 +1,8 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
+
+import { useOfferCommands } from "../ui/UiCommandEntries";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TopicDashboard, TopicExcerpt, TopicGroup, TopicRow } from "@noisia/db/signal-topics-dashboard";
 import {
@@ -41,6 +44,14 @@ function useLocation() {
   const restore = useRef<number | null>(null);
   const last = useRef(query);
   last.current = query;
+  const routeQuery = useSearchParams()?.toString();
+  // Next keeps the page mounted on palette navigation and emits no popstate.
+  useLayoutEffect(() => {
+    const next = window.location.search;
+    if (last.current === next) return;
+    direction(depth(next) < depth(last.current ?? ""));
+    set(next);
+  }, [routeQuery]);
   useLayoutEffect(() => {
     const media = window.matchMedia("(min-width: 980px)"),
       root = main();
@@ -53,7 +64,6 @@ function useLocation() {
       direction(depth(next) < depth(last.current ?? ""));
       set(next);
     };
-    set(window.location.search);
     sync();
     scroll();
     media.addEventListener("change", sync);
@@ -153,6 +163,12 @@ export function TopicDashboardPage({
   const shown=overview.pending?new URLSearchParams(displayed.current??""):p;
   const s = readSelection(shown, last ?? today);
   const groups = data?.groups ?? [];
+  useOfferCommands(groups.flatMap(g=>g.topics.map(topic=>{
+    const address=selectionParams(s);
+    address.set("grupo",g.key);
+    address.set("topico",topic.key);
+    return {section:"knowledge-topics" as const,label:topic.name[lang],suffix:"?"+address};
+  })));
   const group = groups.find((g) => g.key === shown.get("grupo"));
   const chosen =
     groups.flatMap((g) => g.topics).find((t) => t.key === shown.get("topico")) ??

@@ -1,5 +1,6 @@
 "use client";
 
+import { UiCommandScope } from "../ui/UiCommandEntries";
 import { createContext, type ReactNode } from "react";
 
 import type { AppNavigation } from "@/lib/navigation/app-navigation";
@@ -24,5 +25,5 @@ export function SignalAppShellProvider({
   children: ReactNode;
   value: SignalAppShell;
 }) {
-  return <SignalAppShellContext.Provider value={value}>{children}</SignalAppShellContext.Provider>;
+  return <SignalAppShellContext.Provider value={value}><UiCommandScope key={value.navigation.preference+":"+value.brandSlug}>{children}</UiCommandScope></SignalAppShellContext.Provider>;
 }
