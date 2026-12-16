@@ -78,7 +78,8 @@ export function UiTopbar({ home, person, navigation,email,language }: {
     .filter(group=>group.items.length);
   const destination=brand?.items.find(item=>item.key==="knowledge-mentions");
   if(open && destination && query.trim() && query.trim().length<=300){
-    groups.unshift({name:t("brand.knowledge-mentions"),items:[{
+    // Keep matching destinations first for ArrowDown + Enter navigation.
+    groups.push({name:t("brand.knowledge-mentions"),items:[{
       href:mentionSearchHref(destination.href,query,window.location.search),label:t("searchMentions",{query:query.trim()})
     }]});
   }
