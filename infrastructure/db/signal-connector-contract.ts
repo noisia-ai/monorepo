@@ -40,6 +40,20 @@ export function connectorWindow(start:number, end:number, now:number, days:numbe
   return {from:new Date(from).toISOString(),until:new Date(until).toISOString(),partial:from>floor};
 }
 
+/** Subscription ceilings apply across every space on the account. Reconciled
+ * balances can reduce them. There is no production ceiling per brand. */
+export function connectorCycleLimits(account: {
+  provider: string; enterprise: boolean; request_limit: string; delivery_limit: string;
+}) {
+  const requests = BigInt(account.request_limit);
+  const deliveries = BigInt(account.delivery_limit);
+  if (account.provider !== "sentione" || account.enterprise) return {requests, deliveries};
+  return {
+    requests: requests < 500n ? requests : 500n,
+    deliveries: deliveries < 10_000n ? deliveries : 10_000n,
+  };
+}
+
 export function reservationDecision(remaining:bigint[], maximum:bigint[], spend:bigint, cost:bigint, ceiling:bigint) {
   if (remaining.length!==maximum.length || maximum.some((n,i)=>n<0n || n>remaining[i]!)) return "quota";
   if (spend+cost>ceiling) return "paused_budget";

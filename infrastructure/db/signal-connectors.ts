@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "./signal-workspace-capabilities";
-import { connectorDigest, connectorPart, connectorTestLimit, connectorWindow, reservationDecision,
+import { connectorCycleLimits, connectorDigest, connectorPart, connectorTestLimit, connectorWindow, reservationDecision,
   type ConnectorInput, type ConnectorPage, type ConnectorRegistry } from "./signal-connector-contract";
 
 type Scope={workspace:string;actor:string};
@@ -92,6 +92,11 @@ async function authority(db:PoolClient,s:Scope,query:string,mode:Mode,write:bool
   requireFact(a);
   return a;
 }
+function stillAuthorized(r:Run,a:Authority) {
+  return seal(a) === r.authority_hash && (!r.automatic ||
+    (a.auto_actor === r.actor_id && a.auto_until !== null && +a.auto_until > Date.now()));
+}
+
 function seal(a:Authority) {
   return connectorDigest([a.workspace,a.connection,a.account,a.query_id,a.definition,a.format,a.syntax,
     a.project,a.filters,a.rights,a.revision,a.enterprise,a.tariff,a.price,a.tranche,a.expiry]);
@@ -153,7 +158,7 @@ export async function connectorCommand(pool:Pick<Pool,"connect"|"query">,s:Scope
     const paused=cmd.resume?(await db.query<Run>(`SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND query_id=$2
       AND id=$3 AND mode=$4 AND status='paused_budget' AND connection_id=$5 AND actor_id=$6 FOR UPDATE`,
     [s.workspace,cmd.query,cmd.resume,cmd.mode,a.connection,s.actor])).rows[0]:undefined;
-    requireFact(!cmd.resume || (paused && paused.authority_hash===seal(a)));
+    requireFact(!cmd.resume || (paused && stillAuthorized(paused,a)));
     const now=clock();
     const offer=[now,now-60_000,now-120_000].map(at=>estimate(a,cmd.mode,at,paused)).find(item=>item?.quote===cmd.quote);
     requireFact(offer);
@@ -230,7 +235,7 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     catch(e) {if(e instanceof ConnectorUnavailable) return stop("failed","authority");throw e;}
     const adapter=adapters.get(a.format);
     const input=inputOf(a,r);
-    if((r.automatic && (a.auto_actor!==s.actor || !a.auto_until || +a.auto_until<=Date.now())) || a.account!==job.account || seal(a)!==r.authority_hash || !adapter?.supports(input)
+    if(!stillAuthorized(r,a) || a.account!==job.account || !adapter?.supports(input)
       || (!a.enterprise && +r.from_at<Date.now()-7*86400000)) return stop("failed","scope");
     const used=(await db.query(`WITH u AS (
       SELECT att.*,rc.attempt_id,coalesce(rc.requests,att.requests) req,coalesce(rc.deliveries,att.deliveries) delivered,
@@ -252,7 +257,8 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     if(Number(used.active)>=Math.min(a.parallelism,adapter.parallel)) return stop("waiting","busy",30);
     if(Number(used.recent)>=Math.min(a.window_limit,a.enterprise?20:100)) return stop("waiting","rate",900);
     if(limit!==null && Number(used.test_rows)+adapter.maxRows>limit) return stop("partial","test_limit");
-    const remaining=[BigInt(a.request_limit)-BigInt(used.requests),BigInt(a.delivery_limit)-BigInt(used.deliveries),
+    const limits=connectorCycleLimits(a);
+    const remaining=[limits.requests-BigInt(used.requests),limits.deliveries-BigInt(used.deliveries),
       BigInt(a.byte_limit)-BigInt(used.bytes)];
     const decision=reservationDecision(remaining,[1n,BigInt(adapter.maxRows),BigInt(adapter.maxBytes)],
       BigInt(used.cost),BigInt(a.price),BigInt(r.ceiling));
@@ -297,7 +303,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
     let a:Authority;
     try {a=await authority(db,scope,r.query_id,r.mode,true);}
     catch(e) {if(e instanceof ConnectorUnavailable) return stop("failed","authority");throw e;}
-    if(seal(a)!==r.authority_hash) return stop("failed","authority");
+    if(!stillAuthorized(r,a)) return stop("failed","authority");
     if(page.cursor && (page.cursor===r.cursor_private || (await db.query(
       "SELECT 1 FROM signal_connector_pages WHERE run_id=$1 AND cursor_hash=$2",[r.id,connectorDigest(page.cursor)])).rowCount))
       return stop("reconciliation_required","cursor");
@@ -372,7 +378,7 @@ export async function connectorObject(pool:Pick<Pool,"connect"|"query">,batch:st
       WHERE b.id=$1 AND b.workspace_id=$2 AND b.data_source_id=$3 AND r.status='importing'`,[batch,workspace,source])).rows[0];
     requireFact(r);
     const a=await authority(db,{workspace,actor:r.actor_id},r.query_id,r.mode,true);
-    requireFact(seal(a)===r.authority_hash);
+    requireFact(stillAuthorized(r,a));
     return {id:r.id,parts:r.page,format:a.format};
   });
   let page=0;

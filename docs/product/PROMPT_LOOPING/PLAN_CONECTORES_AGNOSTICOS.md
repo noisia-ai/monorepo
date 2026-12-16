@@ -7,7 +7,9 @@ Desde una consulta revisada por espacio se elige archivo o API. Fuentes debe exp
 ## Progreso
 
 - Leídos los límites del encargo 5, las respuestas de los dos equipos, los contratos 034 y 82, la ingesta y el compositor. Base 5761567e.
-- Pendientes el registro, el transporte, la bitácora de PostgreSQL, la integración con el importador y Fuentes.
+- Implementados el contrato, los dos adaptadores, la reserva por cuenta, los recibos, la reanudación, el importador común y el panel del equipo. El transporte externo sigue apagado.
+- El ensayo PostgreSQL 17 usa una transacción exterior que revierte el escenario completo. Detectó una diferencia en la importación de archivos anteriores a los conectores. Esos archivos conservan el esquema CSV tipado incluso cuando el lote carece de versión de adquisición.
+- Las cuotas de cuenta respetan el menor entre la franquicia gratuita y el saldo configurado. Si se retira la autorización automática con una página en vuelo, se liquida el uso y se descarta el contenido. El ensayo reproduce esa retirada antes de probar pausa y continuación.
 
 ## Sorpresas y descubrimientos
 
@@ -19,7 +21,7 @@ Una versión revisada para cada transporte preserva los sellos históricos. Una 
 
 ## Resultado y retrospectiva
 
-En curso. No activar tráfico con la instalación.
+Implementación en #547. No activar tráfico con la instalación. Consultar en el PR los resultados por revisión de verify, gallery, postgres-suites y migrated-schema. El ensayo sólo usa respuestas inventadas.
 
 ### Instalación y comprobación
 

@@ -110,6 +110,19 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
           parallel:2,maxRows:50,maxBytes:10000,count:false,days:7,supports:()=>true,fetch:async()=>{throw Error("network");}};
         const adapters=new Map([[adapter.format,adapter]]);
         const next=async()=>reserveConnector(pool,(await dueConnectors(pool)).find(x=>x.id===id)!,adapters);
+        // Simulate revocation while the provider is responding. Charge the
+        // receipt, but never retain the payload or schedule an import.
+        await client.query("BEGIN");
+        await client.query("UPDATE signal_connector_connections SET auto_actor=$2,auto_until=now()+interval '1 day' WHERE query_id=$1",[query,actor]);
+        await client.query("UPDATE signal_connector_runs SET automatic=true WHERE id=$1",[id]);
+        const held=await next();
+        assert.ok(held);
+        await client.query("UPDATE signal_connector_connections SET auto_actor=NULL,auto_until=NULL WHERE query_id=$1",[query]);
+        await settleConnector(pool,held,{page:{rows:[],bytes:10,delivered:1,cursor:null}});
+        assert.equal((await status()).status,"failed");
+        assert.equal((await status()).spent,"1");
+        assert.equal((await client.query("SELECT 1 FROM signal_connector_pages WHERE run_id=$1",[id])).rowCount,0);
+        await client.query("ROLLBACK");
         const first=await next();
         assert.ok(first);
         const row={id:"demo",text:"Synthetic connector import with sufficient text",published:first.input.from,type:"post",platform:"forum"};

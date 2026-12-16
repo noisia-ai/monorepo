@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import { connectorPart, connectorWindow, connectorTestLimit, reservationDecision, createSignalSentioneCsvIngester,
+import { connectorCycleLimits, connectorPart, connectorWindow, connectorTestLimit, reservationDecision, createSignalSentioneCsvIngester,
   type ConnectorInput } from "@noisia/db";
 import { instagramConnector,listenConnector,projectCapability,ProviderFailure } from "./mention-connectors";
 
@@ -92,4 +92,12 @@ test("rate reset and ambiguous failure never retry in the transport",async()=>{
       && (status!==429 || e.resumeAt!>=now+30000));
     assert.equal(n,1);
   }
+});
+
+test("the Free account cannot exceed its plan or a lower reconciled allowance", () => {
+  const account={provider:"sentione",enterprise:false,request_limit:"2000",delivery_limit:"30000"};
+  assert.deepEqual(connectorCycleLimits(account),{requests:500n,deliveries:10000n});
+  assert.deepEqual(connectorCycleLimits({...account,request_limit:"12",delivery_limit:"30"}),{requests:12n,deliveries:30n});
+  assert.deepEqual(connectorCycleLimits({...account,enterprise:true}),{requests:2000n,deliveries:30000n});
+  assert.deepEqual(connectorCycleLimits({...account,provider:"rapidapi"}),{requests:2000n,deliveries:30000n});
 });
