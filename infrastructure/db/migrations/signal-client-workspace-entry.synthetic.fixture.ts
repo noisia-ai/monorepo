@@ -22,10 +22,12 @@ export type SyntheticTransactionV1={database:Pool;scoped:PoolClient;query:Worksp
 /** Accepted import only: no preparation, embeddings, execution or provider receipt.
  * The caller must own an approved synthetic-only transaction and its rollback. */
 export async function syntheticImportedWorkspaceFixtureV1(tx:SyntheticTransactionV1,
- identity?:{organization_id:string;brand_id:string;actor_user_id:string;workspace_id:string},options:{root_count?:number;long_text?:boolean}={}){
+ identity?:{organization_id:string;brand_id:string;actor_user_id:string;workspace_id:string},options:{root_count?:number;long_text?:boolean;
+ rows?:readonly {text:string;exclusion_reason?:string}[]}={}){
  const {database,query}=tx;
  const roots:string[]=[];
- const texts: string[]=options.root_count===undefined?[...NOI19_SYNTHETIC_TEXTS]:
+ const excluded=options.rows?.filter(row=>row.exclusion_reason).length??0;
+ const texts: string[]=options.rows ? options.rows.map(row=>row.text) : options.root_count===undefined?[...NOI19_SYNTHETIC_TEXTS]:
   Array.from({length:options.root_count},(_,index)=>`Synthetic fixture root ${index.toString().padStart(4,'0')}.`);
  if(options.long_text&&texts.length)texts[0]=`${texts[0]} ${'Synthetic excerpt continuation. '.repeat(100)}`;
  const org=identity?.organization_id??randomUUID(),brand=identity?.brand_id??randomUUID(),actor_user_id=identity?.actor_user_id??randomUUID(),source=randomUUID(),batch=randomUUID();
@@ -40,15 +42,22 @@ export async function syntheticImportedWorkspaceFixtureV1(tx:SyntheticTransactio
  VALUES($1,$2,$3,$4,'social_listening','synthetic','manual','Synthetic fixture source',$5,'active')`,[source,workspace_id,org,brand,`source-sha256-${fixtureSha(source).slice(7)}`]);
  await query(`INSERT INTO import_batches(id,workspace_id,data_source_id,source_system,source_file_name,source_file_hash,status,
  record_count,included_count,excluded_count,duplicate_count,imported_by_user_id)
- VALUES($1,$2,$3,'synthetic','invented-synthetic-roots.txt',$4,'completed',$6,$6,0,0,$5)`,[batch,workspace_id,source,fixtureSha(texts.join('\n')),actor_user_id,texts.length]);
+ VALUES($1,$2,$3,'synthetic','invented-synthetic-roots.txt',$4,'completed',$6,$7,$8,0,$5)`,[batch,workspace_id,source,fixtureSha(texts.join('\n')),actor_user_id,texts.length,texts.length-excluded,excluded]);
  for(const [index,text] of texts.entries()){
   const root=randomUUID();roots.push(root);
+  const reason=options.rows?.[index]?.exclusion_reason??null;
+  const disposition=reason?'excluded':'included';
   await query(`INSERT INTO mentions(id,workspace_id,data_source_id,canonical_mention_id,provider_record_id,external_id,source_system,
-   source_file_id,text_hash,text_raw,text_clean,text_length,published_at,platform,resolved_platform,language,inclusion_status)
-   VALUES($1,$2,$3,$1,$4,$4,'synthetic',$5,$6,$7,$7,$8,'2026-09-01T12:00:00Z','synthetic','synthetic','en','included')`,
-   [root,workspace_id,source,`noi19-${root}-${index}`,batch,fixtureSha(text),text,text.length]);
-  await query(`INSERT INTO signal_mention_import_memberships(workspace_id,mention_id,import_batch_id,data_source_id,ingestion_disposition)
-   VALUES($1,$2,$3,$4,'included') ON CONFLICT(mention_id,import_batch_id) DO NOTHING`,[workspace_id,root,batch,source]);
+   source_file_id,text_hash,text_raw,text_clean,text_length,published_at,platform,resolved_platform,language,inclusion_status,exclusion_reason)
+   VALUES($1,$2,$3,$1,$4,$4,'synthetic',$5,$6,$7,$7,$8,'2026-09-01T12:00:00Z','synthetic','synthetic','en',$9,$10)`,
+   [root,workspace_id,source,`noi19-${root}-${index}`,batch,fixtureSha(text),text,text.length,disposition,reason]);
+  if(options.rows){
+   // The legacy trigger already created the path. Record the original import decision once.
+   await query("SELECT record_signal_workspace_import_provenance_v1($1,$2,$3)",[root,batch,disposition]);
+  }else{
+   await query(`INSERT INTO signal_mention_import_memberships(workspace_id,mention_id,import_batch_id,data_source_id,ingestion_disposition)
+    VALUES($1,$2,$3,$4,'included') ON CONFLICT(mention_id,import_batch_id) DO NOTHING`,[workspace_id,root,batch,source]);
+  }
  }
  const {quality,retention,license}=await grantSyntheticImportRights(query,org,workspace_id,actor_user_id,source);
  return {database,query,workspace_id,actor_user_id,organization_id:org,brand_id:brand,source_id:source,

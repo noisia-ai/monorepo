@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { requestSignalWorkspaceCorpusPreparationStoreV1 } from "../signal-workspace-corpus-preparation-management";
+import { signalWorkspaceCorpusPreparationJobV1 } from "../../../services/workers/src/workers/signal-workspace-corpus-preparation";
 import { createMassLabelingProductDatabaseFixtureV1 } from "./signal-mass-labeling-product-database.synthetic.fixture";
 import { syntheticImportedWorkspaceFixtureV1 } from "./signal-client-workspace-entry.synthetic.fixture";
 import { refreshRegistryFacets } from "../signal-registry-facets";
@@ -14,14 +17,16 @@ test("short replies return to Mentions before the next classification, with the 
   try {
     const f = await syntheticImportedWorkspaceFixtureV1({
       database, scoped, query: database.query.bind(database), cleanup: async () => {},
-    }, undefined, { root_count: 4 });
+    }, undefined, { rows: [
+      { text: "ok", exclusion_reason: "text_under_30_chars" },
+      { text: "held", exclusion_reason: "operator_choice" },
+      { text: "", exclusion_reason: "text_under_30_chars" },
+      { text: "A synthetic example with an ordinary length." },
+    ] });
     const [short, other, blank, ordinary] = f.roots;
     const migration = await readFile(new URL("./0325_restore_short_mentions.sql", import.meta.url), "utf8");
-    await scoped.query(`UPDATE mentions SET inclusion_status='excluded',
-      text_clean=CASE WHEN id=$3 THEN '' ELSE 'ok' END,
-      quality_flags='{"missing_platform":true,"text_under_30_chars":true}'::jsonb,
-      exclusion_reason=CASE WHEN id=$2 THEN 'operator_choice' ELSE 'text_under_30_chars' END
-      WHERE id IN ($1,$2,$3)`, [short, other, blank]);
+    await scoped.query(`UPDATE mentions SET quality_score=2,
+      quality_flags='{"missing_platform":true,"text_under_30_chars":true}'::jsonb WHERE id=$1`, [short]);
     const read = async () => {
       const page = await loadSignalWorkspaceMentionsV1({ ...f.access, imported_fallback: true });
       assert.ok(page);
@@ -31,6 +36,8 @@ test("short replies return to Mentions before the next classification, with the 
       (SELECT jsonb_agg(to_jsonb(m) ORDER BY m.mention_id) FROM signal_mention_import_memberships m
         WHERE m.import_batch_id=b.id) paths FROM import_batches b WHERE b.id=$1`, [f.batch_id])).rows;
     const original = await receipt();
+    assert.equal(original[0].batch.excluded_count, 3);
+    assert.equal(original[0].paths.find((path: { mention_id: string }) => path.mention_id === short).ingestion_disposition, "excluded");
     assert.equal(await refreshRegistryFacets(scoped, f.workspace_id), true);
     assert.deepEqual((await read()).items.map(item => item.mention_id), [ordinary]);
     assert.equal((await scoped.query(migration)).rowCount, 2);
@@ -53,6 +60,15 @@ test("short replies return to Mentions before the next classification, with the 
     });
     assert.equal(rows.find(row => row.id === other)?.exclusion_reason, "operator_choice");
     assert.equal(rows.find(row => row.id === blank)?.exclusion_reason, "missing_text");
+    // Preparation is local to the CI database. Stop before embeddings or any provider.
+    const prep = await requestSignalWorkspaceCorpusPreparationStoreV1({ ...f.access, idempotency_key: randomUUID() });
+    const job = (await scoped.query("SELECT worker_job_id FROM signal_corpus_preparation_runs WHERE id=$1", [prep.run_id])).rows[0];
+    await signalWorkspaceCorpusPreparationJobV1({
+      id: job.worker_job_id, data: { run_id: prep.run_id }, updateProgress: async () => {},
+    }, { database, page_size: 3 });
+    const eligible = await scoped.query(`SELECT root_id FROM signal_corpus_preparation_items
+      WHERE run_id=$1 AND disposition='eligible'`, [prep.run_id]);
+    assert.deepEqual(eligible.rows.map(row => row.root_id).sort(), [short, ordinary].sort());
     await scoped.query("UPDATE data_sources SET status='inactive' WHERE id=$1", [f.source_id]);
     assert.deepEqual((await read()).items, [], "an inactive source cannot disclose restored text");
   } finally {
