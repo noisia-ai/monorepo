@@ -135,11 +135,18 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           }), "Action wraps into multiple lines");
         }
       }
+      const references=main.getByRole("table",{name:"Marcas de referencia"});
+      assert.match(await references.innerText(),/Referencia Norte/);
       await capture("groups");
-      for(const [label,field] of [["Preparar brief","objective"],["Decidir","evidence"]]){
+      for(const [label,field] of [["Configurar búsquedas","objective"],["Proponer búsquedas","suggest"],["Usar búsquedas","apply"],["Decidir","evidence"]]){
         await press(main.getByRole("button",{name:label,exact:true}));
         const sheet=page.getByRole("dialog").last();
-        await sheet.locator("textarea[name="+field+"]").fill("Prueba");
+        await sheet.waitFor();
+        if(field!=="evidence"){
+          assert.ok((await sheet.innerText()).includes(label));
+          assert.doesNotMatch(await sheet.innerText(),/brief de adquisición|plan de adquisición|queries|activar el plan|no activa el plan/i);
+        }
+        if(field==="objective"||field==="evidence")await sheet.locator("textarea[name="+field+"]").fill("Prueba");
         await capture(field);
         await page.keyboard.press("Escape");
         await page.getByRole("dialog").waitFor({state:"hidden"});
@@ -151,6 +158,17 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       await panel.getByText("Ejemplo.csv").waitFor();
       await press(panel.getByRole("button",{name:"Versión 1"}));
       await capture("detail");
+      await page.goto(origin+entry+"?spaces&team&english");
+      assert.match(await main.getByRole("table",{name:"Reference brands"}).innerText(),/Referencia Norte/);
+      for(const label of ["Set up searches","Suggest searches","Use searches"]){
+        await press(main.getByRole("button",{name:label,exact:true}));
+        const sheet=page.getByRole("dialog").last();
+        assert.ok((await sheet.innerText()).includes(label));
+        assert.doesNotMatch(await sheet.innerText(),/acquisition (plan|brief|queries)|activate the plan/i);
+        await capture(label.replaceAll(" ","-"));
+        await page.keyboard.press("Escape");
+        await sheet.waitFor({state:"hidden"});
+      }
     });
   }
   test("Leaving listening survives late reads in the old tree",{timeout:45000},async t=>{
