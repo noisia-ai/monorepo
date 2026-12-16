@@ -5,7 +5,7 @@ import { useTranslations } from "next-intl";
 import { type ReactNode } from "react";
 
 import { UiBrandSection } from "@/components/ui/UiPageTitle";
-import { AppSidebar } from "@/components/workspace/AppSidebar";
+import { AppSidebar,AccountLanguage } from "@/components/workspace/AppSidebar";
 import { UiTopbar } from "@/components/ui/UiNavigation";
 import { WorkspaceMain, WorkspaceShell, WorkspaceSkipLink } from "@/components/workspace/WorkspaceShell";
 import type { AppNavigation } from "@/lib/navigation/app-navigation";
@@ -37,7 +37,7 @@ export function AppShell({
   return (
     <WorkspaceShell className="admin-shell app-shell ui-frame" data-shell="app">
       <WorkspaceSkipLink href="#app-content">{t("a11y.skip")}</WorkspaceSkipLink>
-      <UiTopbar home={home} person={name} navigation={navigation} />
+      <UiTopbar language={<AccountLanguage/>} email={user.email} home={home} person={name} navigation={navigation} />
       <AppSidebar account={{name, email:user.email}} navigation={navigation} />
       <WorkspaceMain className="admin-shell__main ui-frame-main" id="app-content">
         <div className="admin-shell__content" data-width={pathname.includes("/settings/") || pathname === "/settings" ? "settings"

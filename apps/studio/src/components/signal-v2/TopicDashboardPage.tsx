@@ -1,5 +1,6 @@
 "use client";
 
+import { useOfferCommands } from "../ui/UiCommandEntries";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TopicDashboard, TopicExcerpt, TopicGroup, TopicRow } from "@noisia/db/signal-topics-dashboard";
 import {
@@ -153,6 +154,12 @@ export function TopicDashboardPage({
   const shown=overview.pending?new URLSearchParams(displayed.current??""):p;
   const s = readSelection(shown, last ?? today);
   const groups = data?.groups ?? [];
+  useOfferCommands(groups.flatMap(g=>g.topics.map(topic=>{
+    const address=selectionParams(s);
+    address.set("grupo",g.key);
+    address.set("topico",topic.key);
+    return {section:"knowledge-topics" as const,label:topic.name[lang],suffix:"?"+address};
+  })));
   const group = groups.find((g) => g.key === shown.get("grupo"));
   const chosen =
     groups.flatMap((g) => g.topics).find((t) => t.key === shown.get("topico")) ??

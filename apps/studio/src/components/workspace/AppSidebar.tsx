@@ -21,8 +21,6 @@ export function AppSidebar({
   const pathname = usePathname();
   const t = useTranslations("App");
   const { brand, global } = navigation;
-  const session = useTranslations("Session");
-  const locale = useLocale();
   const client = navigation.audience === "client";
   const active = brand && (pendingBrandKey ?? activeBrandKey ?? activeAppNavigationKey(brand.items, pathname));
   const globalEntries = global.map(({ key, href }) => ({
@@ -38,14 +36,20 @@ export function AppSidebar({
   })) : globalEntries;
   return <UiNavigation account={account} switchBrand={brand && !client ? t("nav.switchBrand") : undefined} agent={navigation.assistantEnabled ? agent : null} entries={entries} preference={navigation.preference} brand={brand?.name} client={client}
     label={brand ? t("nav.brandNavigation", { brand: brand.name }) : t("nav.label")}
-    language={<LocaleSwitcher showLabel ariaLabel={session("language")} locale={locale === "en-US" ? "en-US" : "es-MX"}
-      labels={{"en-US": session("languages.en-US"), "es-MX": session("languages.es-MX")}} action={async form => {
-        const { setUserLocaleAction } = await import("@/app/actions/locale");
-        await setUserLocaleAction(form);
-      }} />}
+    language={<AccountLanguage/>}
     shortcuts={[
       ...(brand && !client ? globalEntries : []),
       ...(brand && client && navigation.canSwitchBrand ? [{id:"brands",label:t("nav.switchBrand"),href:"/brands"}] : []),
       { id: "exit", label: t("signOut"), href: "/api/auth/logout" }
     ]} />;
+}
+
+export function AccountLanguage(){
+  const session=useTranslations("Session");
+  const locale=useLocale();
+  return <LocaleSwitcher showLabel ariaLabel={session("language")} locale={locale === "en-US" ? "en-US" : "es-MX"}
+      labels={{"en-US": session("languages.en-US"), "es-MX": session("languages.es-MX")}} action={async form => {
+        const { setUserLocaleAction } = await import("@/app/actions/locale");
+        await setUserLocaleAction(form);
+      }} />;
 }

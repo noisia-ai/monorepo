@@ -153,11 +153,17 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       if (path === "listening") {
         if (width < 768) await search.tap(); else await search.click();
         const find = page.getByRole("dialog");
-        await find.getByRole("textbox").fill("menc");
-        await find.getByRole("link",{name:"Menciones",exact:true}).waitFor();
+        const field=find.getByRole("combobox");
+        await field.waitFor();
+        await page.waitForFunction(()=>document.activeElement?.getAttribute("role")==="combobox");
+        await field.fill("menc");
+        await field.press("ArrowDown");
+        await find.getByRole("option",{name:"Menciones",exact:true}).waitFor();
+        assert.ok(await field.getAttribute("aria-activedescendant"));
         await page.waitForTimeout(420);
         await page.screenshot({path:join(output,name+"-search.png")});
-        await page.keyboard.press("Escape");
+        await field.press("Enter");
+        await page.waitForFunction(()=>window.calls.includes("push:/brands/demo/listening/mentions"));
         await find.waitFor({state:"hidden"});
       }
       if (width < 768 && audience === "client" && (multi || path === "listening")) {

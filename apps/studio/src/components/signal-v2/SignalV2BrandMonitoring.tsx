@@ -93,7 +93,7 @@ import { SignalAppShellContext } from "@/components/signal-v2/SignalAppShellCont
 import { UiSectionTitleProvider } from "@/components/ui/UiPageTitle";
 import { listeningPeriod, type ListeningBounds } from "@/lib/navigation/listening-period";
 import { UiTopbar } from "@/components/ui/UiNavigation";
-import { AppSidebar } from "@/components/workspace/AppSidebar";
+import { AppSidebar,AccountLanguage } from "@/components/workspace/AppSidebar";
 import { appBrandPath, type AppBrandSectionKey } from "@/lib/navigation/app-navigation";
 import {
   appBrandWorkspaceRoutes,
@@ -1373,7 +1373,7 @@ export function SignalV2BrandMonitoring({
     ].filter(Boolean).join(" ")}>
       <WorkspaceSkipLink className="signal-v2-skip" href="#signal-v2-content">{t("a11y.skip")}</WorkspaceSkipLink>
 
-      {appShell ? <UiTopbar home={appShell.navigation.global[0]?.href ?? canonicalHome} person={userName} navigation={appShell.navigation} /> : (
+      {appShell ? <UiTopbar language={<AccountLanguage/>} email={userEmail} home={appShell.navigation.global[0]?.href ?? canonicalHome} person={userName} navigation={appShell.navigation} /> : (
       <WorkspaceTopbar className="signal-v2-topbar">
         <button
           aria-controls="signal-v2-sidebar"

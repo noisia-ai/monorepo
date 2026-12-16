@@ -439,7 +439,7 @@ function Screen() {
 }
 const root=createRoot(document.getElementById("root"));
 const render=()=>root.render(
-  <AppRouterContext.Provider value={{}}>
+  <AppRouterContext.Provider value={{push:(url:string)=>{window.calls.push("push:"+url);}}}>
     <NextIntlClientProvider messages={locale === "es-MX" ? es : en} locale={locale} timeZone="UTC">
       {page()}
     </NextIntlClientProvider>
