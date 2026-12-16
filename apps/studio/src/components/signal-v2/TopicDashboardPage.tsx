@@ -18,6 +18,7 @@ import {
   UiReportDetail,
   useLabels,
 } from "../ui/UiAnalytics";
+import { SignalDataScopeFilter } from "./SignalDataScopeFilter";
 import { UiAudienceFilters, type Selection } from "../ui/UiAudienceFilters";
 import { UiLinkButton } from "../ui/UiButton";
 import { formatPeriod, referencePeriod } from "../ui/UiPeriod";
@@ -115,11 +116,13 @@ function useLocation() {
 }
 
 export function TopicDashboardPage({
+  brandName,
   workspaceId,
   timezone,
   mentionsPath,
   calendar,
 }: {
+  brandName: string;
   calendar?: import("@/lib/navigation/listening-period").ListeningBounds|null;
   workspaceId: string;
   timezone: string;
@@ -207,7 +210,9 @@ export function TopicDashboardPage({
   };
   const title = phone && owner ? (chosen?.name[lang] ?? groupName(owner)) : t("title");
   const filters = (
-    <UiAudienceFilters
+    <UiAudienceFilters inFrame
+      data={data&&<SignalDataScopeFilter adaptive brandName={brandName} coverageFrom={s.period.from}
+        coverageThrough={s.period.to} mentionCount={data.current.mentions}/>}
       value={readSelection(p,last??today)}
       change={select}
       phone={phone}

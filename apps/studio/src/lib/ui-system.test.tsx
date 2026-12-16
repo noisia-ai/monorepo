@@ -352,7 +352,7 @@ test("the actual dashboard requests one overview, honors a shared group and clea
     };
     await act(async()=>root.render(createElement(AppRouterContext.Provider,{value:router},createElement(NextIntlClientProvider,
       {locale:"en-US",messages,timeZone:"UTC"} as React.ComponentProps<typeof NextIntlClientProvider>,
-      createElement(TopicDashboardPage,{workspaceId:"synthetic",timezone:"UTC",mentionsPath:"/brands/test/listening/mentions"})))));
+      createElement(TopicDashboardPage,{brandName:"Demo",workspaceId:"synthetic",timezone:"UTC",mentionsPath:"/brands/test/listening/mentions"})))));
     assert.equal(calls.length,1);
     assert.equal(calls[0]?.searchParams.get("red"),"Web");
     assert.equal(calls[0]?.searchParams.get("preview"),group.key);

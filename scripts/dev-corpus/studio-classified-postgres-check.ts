@@ -202,6 +202,13 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       assert.equal(topics.current.mentions,coverage.count);
       console.log("LISTENING_PARITY",country||"all",coverage.count,answers.answered,visiblePage?.total_count,topics.current.mentions);
     }
+    assert.ok(opening.overview.denominator > 0);
+    const absentAuthor = new URLSearchParams(monthly);
+    absentAuthor.set("author", "synthetic-author-outside-corpus");
+    absentAuthor.set("language", "es");
+    absentAuthor.append("network", "Web");
+    const absentReading = await loadNativeSignalTopicsPageV1({...access,timezone},absentAuthor,{surface:"monitoring"});
+    assert.equal(absentReading?.overview.denominator, 0);
     async function snapshot(){
       const params=new URLSearchParams("date_from=2026-10-01&date_to=2026-10-31&conversation_segment=conversation");
       return JSON.parse(JSON.stringify({
