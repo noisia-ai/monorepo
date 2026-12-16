@@ -5558,11 +5558,12 @@
       "cultural": "Cultural",
       "unclear": "Not enough evidence"
     },
+    "permissionHelp": "Permission describes how much the brand can change this motive through its own decisions.",
     "permission": {
-      "movable": "Movable",
-      "partial": "Partly movable",
-      "structural_align_or_exit": "Structural: align or exit",
-      "no_permission": "No permission"
+      "movable": "Brand can move it",
+      "partial": "Brand can move part of it",
+      "structural_align_or_exit": "Structural: align or step aside",
+      "no_permission": "Outside the brand's reach"
     },
     "form": {
       "title": "New Triggers & Barriers study",

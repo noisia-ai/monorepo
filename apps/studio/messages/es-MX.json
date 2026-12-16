@@ -5558,11 +5558,12 @@
       "cultural": "Cultural",
       "unclear": "Sin evidencia suficiente"
     },
+    "permissionHelp": "El permiso indica qué parte de este motivo puede cambiar la marca con sus decisiones.",
     "permission": {
-      "movable": "Se puede mover",
-      "partial": "Se puede mover en parte",
-      "structural_align_or_exit": "Estructural: alinearse o salir",
-      "no_permission": "Sin permiso"
+      "movable": "La marca puede moverlo",
+      "partial": "La marca puede moverlo en parte",
+      "structural_align_or_exit": "Estructural: alinearse o no entrar",
+      "no_permission": "Fuera del alcance de la marca"
     },
     "form": {
       "title": "Nuevo estudio de Triggers & Barriers",
