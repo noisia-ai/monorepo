@@ -1062,7 +1062,7 @@ export function redactSignalStudyTextV1(value:string, subject?:Pick<SignalStudyS
       const before = input.slice(Math.max(0,offset-64),offset);
       const after = input.slice(offset+match.length,offset+match.length+32);
       // A dotted local phone number can have the same shape as a date or a price.
-      if (/(?:tel(?:éfono|efono)?|cel(?:ular)?|whatsapp|móvil|contacto|llama(?:r|me)?|phone|call)(?:\s+(?:al|at))?[\s.:#-]*$/iu.test(before)) return "…";
+      if (/(?:^|[^\p{L}\p{N}_])(?:tel(?:éfono|efono)?|cel(?:ular)?|whatsapp|móvil|contacto|llama(?:r|me)?|phone|call)(?:\s+(?:al|at))?[\s.:#-]*$/iu.test(before)) return "…";
       const date = /^(?:(\d{1,2})\.(\d{1,2})\.((?:19|20)\d\d)|((?:19|20)\d\d)\.(\d{1,2})\.(\d{1,2}))$/u.exec(match);
       if (date) {
         const day = Number(date[1] ?? date[6]), month = Number(date[2] ?? date[5]), year = Number(date[3] ?? date[4]);
