@@ -246,7 +246,7 @@ export async function listOpenBrandOnboardingConversationsV1(args: { database: D
  */
 export async function appendBrandOnboardingEventsV1(args: {
   database: Database; actor_user_id: string; conversation_id: string; idempotency_key?: string;
-  events: readonly unknown[]; sheet?: { source: BrandOnboardingSheetSourceV1; changes: readonly BrandOnboardingSheetChangeV1[] };
+  expected_seq?: number; events: readonly unknown[]; sheet?: { source: BrandOnboardingSheetSourceV1; changes: readonly BrandOnboardingSheetChangeV1[] };
 }) {
   if (args.idempotency_key !== undefined && !text(args.idempotency_key, 200, 8)) fail("onboarding_idempotency_key_invalid", 422);
   if (!Array.isArray(args.events) || args.events.length > BRAND_ONBOARDING_MAX_EVENTS_PER_WRITE_V1 || (!args.events.length && !args.sheet?.changes.length)) fail("onboarding_event_invalid", 422);
@@ -263,6 +263,7 @@ export async function appendBrandOnboardingEventsV1(args: {
     if (sent.length && (await client.query("SELECT 1 FROM brand_onboarding_events WHERE conversation_id=$1::uuid AND kind='form_sent' AND payload->>'form_id'=ANY($2::text[]) LIMIT 1",
       [row.id, sent])).rows[0]) return unchanged("form_already_sent");
 
+    if (args.expected_seq !== undefined && row.last_seq !== args.expected_seq) fail("onboarding_changed", 409);
     let seq = row.last_seq;
     const written: BrandOnboardingEventV1[] = [];
     const write = async (input: { author: BrandOnboardingAuthorV1; kind: BrandOnboardingEventKindV1; payload: Record<string, unknown> }) => {

@@ -8,6 +8,10 @@ import { createBrandForActorV1, organizationSlug } from "@/lib/data-os/brand-cre
 import { createOnboardingBrand } from "@/lib/onboarding/brand-payload";
 import { OnboardingActionError, type OnboardingDeps } from "@/lib/onboarding/conversation-service";
 
+export function agentEnabled() {
+  return process.env.NOISIA_AGENT_ENABLED === "true" && process.env.NOISIA_AGENT_TOOLS_ENABLED === "true";
+}
+
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu;
 
 /** The conversation is built behind a switch: off, its routes answer as if they were not there. */
@@ -39,6 +43,7 @@ type AppUser = Parameters<typeof createBrandForActorV1>[1];
 
 /** The database and the creation of a brand, as the conversation's service asks for them. */
 export const onboardingDeps = (appUser: AppUser): OnboardingDeps => ({
+  respond: agentEnabled() ? async (args, deps, text) => (await import("./managed-onboarding")).respond(args, deps, text) : undefined,
   read: (args) => readBrandOnboardingConversationV1({ database: pool, ...args }),
   append: (args) => appendBrandOnboardingEventsV1({ database: pool, ...args }),
   // The one service that creates every brand, asked as the creation form asks it: it authorizes this person again,

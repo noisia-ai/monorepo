@@ -6472,6 +6472,10 @@
     }
   },
   "Onboarding": {
+    "askName": "Which brand would you like to add?",
+    "publicName": "Public name to research",
+    "reply": "Your reply",
+    "sendMessage": "Send",
     "openExisting": "Open brand",
     "fields": {
       "organization_id": "Existing organization",
@@ -6516,6 +6520,9 @@
       }
     },
     "steps": {
+      "research": { "started": "Researching the brand", "completed": "Research complete" },
+      "read_material": { "started": "Reading your material", "completed": "Material reviewed" },
+      "prepare": { "started": "Preparing the draft", "completed": "Proposal ready" },
       "create_brand": {
         "completed": "Brand created: {name}",
         "started": "Creating the brand",

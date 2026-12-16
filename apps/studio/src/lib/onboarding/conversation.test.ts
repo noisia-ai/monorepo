@@ -415,3 +415,23 @@ test("a collision in the requested organization stops the real creation service 
   }
   assert.deepEqual([attempts, reads], [4, 3]);
 });
+
+test("managed onboarding asks one clue, never bills a replay, and falls back on outage", async () => {
+  const { deps } = memory();
+  let turns = 0;
+  deps.respond = async (args, api) => {
+    if (++turns > 1) throw Error("offline");
+    await api.append({ ...args, idempotency_key: "agent-answer", events: [
+      { kind: "message", author: "agent", payload: { text: "¿En qué país?" } }
+    ] });
+    return true;
+  };
+  const action = { actor_user_id: actor, conversation_id: id, idempotency_key: "send-first", action: { type: "message", text: "Ejemplo" } };
+  for (let i = 0; i < 2; i++) {
+    const answer = await sendOnboardingPersonAction(action, deps);
+    assert.deepEqual(answer.events.map(e => e.kind), ["message", "message"]);
+  }
+  assert.equal(turns, 1);
+  const fallback = await sendOnboardingPersonAction({ ...action, idempotency_key: "send-next" }, deps);
+  assert.equal(fallback.events.at(-1)?.payload.form_id, "identity");
+});

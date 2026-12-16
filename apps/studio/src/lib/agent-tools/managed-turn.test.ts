@@ -41,6 +41,7 @@ test("pinned SDK session overrides the entire tool list and uses cents", () => {
   const spec = sessionSpec(managedSettings(env), [], "system");
   assert.deepEqual(spec.agent, { type: "agent_with_overrides", id: "a", version: 2, system: "system",
     model: "claude-sonnet-5-5", tools: [], mcp_servers: [], skills: [] });
+  assert.doesNotMatch(JSON.stringify(spec), /"tool_choice"|"thinking":\{"type":"disabled"/u);
   assert.equal(spec.budget?.max_list_cost.amount, "80");
 });
 
