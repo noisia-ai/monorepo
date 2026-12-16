@@ -209,6 +209,12 @@ test("the mounted workspace carries team help regardless of the initial module, 
       "@/lib/signal-v2/brand-monitoring": { buildEmptySignalBrandMonitoringV1: () => ({}) },
       "@/lib/signal-v2/workspace-navigation": { buildSignalStrategicStudyNavigation: () => [] },
       "@/components/signal-v2/SignalV2BrandMonitoring": { SignalV2BrandMonitoring: () => null },
+      "@/lib/navigation/listening-period": await import("../navigation/listening-period"),
+      "@/lib/data-os/signal-imported-serving": {allowImportedSignalFallbackV1:()=>false},
+      "@/lib/navigation/app-navigation": {appBrandPath:()=>"/",appSessionAudience:()=>team?"team":"client"},
+      "@/components/signal-v2/SignalAppShellContext": {SignalAppShellProvider:()=>null},
+      "@/lib/db": {pool:{}},
+      "@noisia/db": {listeningBounds:async()=>{throw Object.assign(Error(),{code:"workspace_topics_rebuilding",status:503});}},
       "@/lib/data-os/signal-consumer-signal-reader": monitoringReader
     };
     const exports: Record<string, unknown> = {};
@@ -219,5 +225,11 @@ test("the mounted workspace carries team help regardless of the initial module, 
       assert.equal(page.props.activeModule, activeModule);
       assert.deepEqual(page.props.coverageHelp, monitoringReader.monitoringHelpForReaderV1("es-MX", team));
     }
+    const view = await render({activeModule:"mentions",app:{brandSlug:"demo"},workspaceId:"w",
+      searchParams:Promise.resolve({view:"all_conversations"})});
+    const child = view.props.children as {props:Record<string,unknown>};
+    assert.equal(child.props.calendar,null);
+    assert.equal(child.props.initialNativeMentionsUnavailable,true);
+    assert.equal(child.props.deferredInitialModule,undefined);
   }
 });

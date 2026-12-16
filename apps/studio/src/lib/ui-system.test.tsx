@@ -508,3 +508,19 @@ test("both languages name draft and retired brands and team states", () => {
     }
   }
 });
+
+test("all conversations stays on the unavailable mentions page if the calendar is rebuilding", async () => {
+  const {initialListeningCalendar}=await import("./navigation/listening-period");
+  for(const code of ["workspace_topics_rebuilding","workspace_mentions_scope_changed"]){
+    const unavailable=async()=>{throw Object.assign(new Error(),{code,status:503});};
+    assert.deepEqual(await initialListeningCalendar("mentions","all_conversations",unavailable),
+      {calendar:null,mentionsUnavailable:true});
+    assert.deepEqual(await initialListeningCalendar("mentions",undefined,unavailable),
+      {calendar:null,mentionsUnavailable:false});
+    await assert.rejects(initialListeningCalendar("monitoring","all_conversations",unavailable));
+  }
+  const dates={date_from:"2026-11-01",date_to:"2026-12-15"};
+  assert.deepEqual(await initialListeningCalendar("mentions","all_conversations",async()=>dates),
+    {calendar:dates,mentionsUnavailable:false});
+  await assert.rejects(initialListeningCalendar("mentions","all_conversations",async()=>{throw Error("unrelated");}));
+});
