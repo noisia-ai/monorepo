@@ -195,3 +195,16 @@ test("match declared handles as a whole and mask local contact numbers across ma
     "€ 12.345.678","CLP 12 345 678","R$ 1234567890","S/ 123456789"])
     assert.equal(redactSignalStudyTextV1(keep),keep);
 });
+
+test("keep grouped prices and real dotted dates without disclosing dial strings", () => {
+  for (const text of ["15.000.000 de pesos", "un carro de 45.000.000", "costó 12.345.678",
+    "el 15.12.2026", "29.02.2024", "2026.12.15", "sale por 7.450.000"]) {
+    assert.equal(redactSignalStudyTextV1(text), text);
+  }
+  for (const contact of ["15.000.000", "45.000.000", "15.12.2026", "301.234.5678", "612.345.678"]) {
+    assert.equal(redactSignalStudyTextV1("Tel. "+contact), "Tel. …");
+  }
+  assert.equal(redactSignalStudyTextV1("un carro de 612.345.678, llama al 55 4321 5678"),"un carro de 612.345.678, llama al …");
+  assert.equal(redactSignalStudyTextV1("31.02.2026"),"…");
+  assert.equal(redactSignalStudyTextV1("612.345.678"),"…");
+});

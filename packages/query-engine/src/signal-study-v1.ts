@@ -1059,6 +1059,20 @@ export function redactSignalStudyTextV1(value:string, subject?:Pick<SignalStudyS
     .replace(phone,(match:string,offset:number,input:string)=>{
       const digits=canonical(match);
       if (digits.length>15 || digits.length<8 && !/^\d{3}-\d{4}$/u.test(match)) return match;
+      const before = input.slice(Math.max(0,offset-64),offset);
+      const after = input.slice(offset+match.length,offset+match.length+32);
+      // A dotted local phone number can have the same shape as a date or a price.
+      if (/(?:tel(?:éfono|efono)?|cel(?:ular)?|whatsapp|móvil|contacto|llama(?:r|me)?|phone|call)(?:\s+(?:al|at))?[\s.:#-]*$/iu.test(before)) return "…";
+      const date = /^(?:(\d{1,2})\.(\d{1,2})\.((?:19|20)\d\d)|((?:19|20)\d\d)\.(\d{1,2})\.(\d{1,2}))$/u.exec(match);
+      if (date) {
+        const day = Number(date[1] ?? date[6]), month = Number(date[2] ?? date[5]), year = Number(date[3] ?? date[4]);
+        const parsed = new Date(Date.UTC(year,month-1,day));
+        if (parsed.getUTCMonth() === month-1 && parsed.getUTCDate() === day) return match;
+      }
+      if (/^\d{1,3}(?:\.\d{3}){2,}$/u.test(match) && (
+        /^\s+(?:de\s+)?(?:pesos|dólares|euros|reales|soles|COP|MXN|CLP|ARS|USD|EUR|BRL|PEN)\b/iu.test(after) ||
+        /\b(?:(?:carro|auto|coche|vehículo|casa|precio|valor|costo)\s+de|costó|cuesta|vale|pagué|sale por)\s+$/iu.test(before)
+      )) return match;
       if (entities.has(digits) || /(?:[$€£]|USD|MXN|EUR|CLP|ARS|PEN|COP|BRL|S\/)\s*$/iu.test(input.slice(Math.max(0,offset-32),offset))) return match;
       if (/^(?:19|20)\d\d(?:[ -](?:19|20)\d\d)+$/u.test(match) ||
         /^(?:(?:19|20)\d\d-\d\d?-\d\d?|\d\d?-\d\d?-(?:19|20)\d\d)$/u.test(match))return match;
