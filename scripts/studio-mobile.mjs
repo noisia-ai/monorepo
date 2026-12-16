@@ -9,14 +9,11 @@ async function homeBundle(studio) {
     "@/app/actions/locale":"export async function setUserLocaleAction(){}",
     "next-intl/server":'import {createTranslator} from "next-intl";import messages from "./messages/es-MX.json";export async function getLocale(){return "es-MX"};export async function getTranslations(namespace){return createTranslator({locale:"es-MX",messages,namespace})}',
     "@/lib/auth/guards":'export const requireStudioUser=async()=>({appUser:{id:"actor",primaryRole:"noisia_admin",userType:"noisia_internal"}})',
-    "@/lib/data-os/signal-workspace-analysis":"export const loadOverviewAnalysis=async()=>null",
-    "@/lib/data/admin-workspace":`export const getAdminBrandWorkspace=async()=>({
-      summary:{brandId:"brand",brandName:"Tienda de prueba",industry:"Comercio",workspaceSlug:"demo",workspaceId:"workspace",
-        workspaceStatus:"active",organizationName:"Organización sintética",staleSources:3,failedSources:0,pendingImports:2,
-        reportsNeedingReview:3,corpus:{state:"received",measurement_state:"complete",
-        coverage:{state:"observed",from:"2026-01-02",through:"2026-12-11"},accepted_files:14,records_read:173275,received_unique_roots:150234}},
-      profiles:[],reports:[],sources:[],resources:{aliases:0,competitors:0,knowledge:0}
-    })`,
+    "@/lib/db":"export const pool={}",
+    "@noisia/db":`export const listBrandEngagementsV1=async()=>[{id:"brief",status:"approved",revision:2}],
+      listeningBounds=async()=>({date_to:"2026-12-11"}),
+      brandProgress=async()=>({slots:18,received:3,waiting:13,files:14,published:2,latest:"2026-12-08",collected:150234})`,
+    "@/lib/data/admin-workspace":'export const getAdminBrandWorkspaceIdentity=async()=>({workspaceId:"workspace",timezone:"UTC"})',
   };
   return build({
     entryPoints:["scripts/studio-home.fixture.tsx"],bundle:true,write:false,platform:"browser",jsx:"automatic",
@@ -296,7 +293,14 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         assert.equal(await main.locator(".signal-v2-filter:visible, .signal-v2-attribute-filters:visible").count(),0);
         assert.equal(await controls.evaluate(el=>el.scrollWidth>el.clientWidth+1),false);
       }
+      if(path==="home"){
+        assert.equal(await main.locator(".ui-process-step").count(),4);
+        const tops=await main.locator(".ui-process-step").evaluateAll(els=>els.map(e=>e.offsetTop));
+        assert.equal(new Set(tops).size,width>=1280?1:4);
+        assert.match(await main.innerText(),/150,234/u);
+      }
       if(path.endsWith("/mentions")){
+        assert.match(await main.innerText(),/131/u);
         const columns=main.getByRole("button",{name:/^Columnas/});
         if(width<768){
           const first=main.locator("[data-mention-row]").first();

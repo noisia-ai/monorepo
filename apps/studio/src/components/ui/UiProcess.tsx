@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import type { AppBrandSectionKey, AppNavigation } from "@/lib/navigation/app-navigation";
 import Link from "next/link";
-import { UiPageTitle } from "./UiPageTitle";
 import { UiTag } from "./UiTag";
 import { UiScrollArea } from "./UiScrollArea";
 
@@ -19,7 +18,7 @@ type Header = {
 export function UiPageHeader({title,context,status,action,secondary,level=2}:Header) {
   return <header className="ui-page">
     <div>
-      {level===1?<h1 className="ui-title"><UiPageTitle>{title}</UiPageTitle></h1>:<h2>{title}</h2>}
+      {level===1?<h1 className="ui-title">{title}</h1>:<h2>{title}</h2>}
       {context?<div className="ui-secondary">{context}</div>:null}
       {status}
     </div>

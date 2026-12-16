@@ -13,7 +13,7 @@ function page(): SignalWorkspaceMentionsPageV1 {
     filters: { date_from: null, date_to: null, search_query: null, platforms: [] },
     sort: { field: "published", direction: "desc" }, available_dates: { date_from: "2026-01-01", date_to: "2026-09-01" },
     available_platforms: ["web", "x"],
-    metric_denominator: 8, evidence_visible_total: 6, total_count: 6, withheld_evidence_count: 1, integrity_withheld_count: 1,
+    collected_total: 12, metric_denominator: 8, evidence_visible_total: 6, total_count: 6, withheld_evidence_count: 1, integrity_withheld_count: 1,
     items: [{ mention_id: mention, author: " @sample ", occurred_at: null, text_snippet: "A real unassigned conversation", text_truncated: false, title: null,
       url: null, platform: "web", language: "es", country: "MX", content_type: null, engagement: {}, thread_key: mention,
       resolution_state: "abstained", has_unresolved_topics: true }], page_offset: 0, next_cursor: "next" };
@@ -238,6 +238,7 @@ test("mentions send visible conversation and the stable key without processing t
   assert.ok(result);
   assert.equal(result.total_count, 6);
   assert.equal(result.native.generation_id, "generation");
+  assert.equal(JSON.parse(JSON.stringify(result)).native.collected_total,12);
   for (const field of ["metric_denominator", "evidence_visible_total", "withheld_evidence_count",
     "integrity_withheld_count", "is_processing", "source_engine_execution_id"]) {
     assert.equal(field in result.native, false, field);
@@ -266,4 +267,19 @@ test("sentiment is a single closed choice on the native list", () => {
   for (const invalid of ["sentiment=", "sentiment=constructor", "sentiment=positive&sentiment=negative"]) {
     assert.throws(() => nativeMentionsQueryV1(new URLSearchParams(invalid)), { status: 422 });
   }
+});
+
+test("only accept an opaque count version and forward it to the authorized reader", async () => {
+  const version = "sha256:"+"a".repeat(64);
+  const result = await loadNativeSignalMentionsV1(scope,new URLSearchParams({known_collected:version}),{
+    read:async args=>{
+      assert.equal(args.known_collected,version);
+      return {...page(),collected_total:undefined,collected_version:version};
+    }
+  });
+  assert.equal(result?.native.collected_version,version);
+  assert.equal(result?.native.collected_total,undefined);
+  await assert.rejects(loadNativeSignalMentionsV1(scope,new URLSearchParams("known_collected=42"),{
+    read:async args=>{assert.equal(args.limit,1);assert.equal(args.known_collected,undefined);return page();}
+  }),{status:422});
 });

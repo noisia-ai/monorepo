@@ -9,7 +9,7 @@ import {BrandOverview} from "../apps/studio/src/components/brands/BrandOverview"
 import es from "../apps/studio/messages/es-MX.json";
 
 const nav=buildAppNavigation({role:"noisia_admin",brand:{name:"Tienda de prueba",slug:"demo"}});
-void BrandOverview({id:"brand",slug:"demo"}).then(content=>{
+void BrandOverview({id:"brand",slug:"demo",organizationId:"org",organizationName:"Organización de prueba",organizationSlug:"example",name:"Tienda de prueba",workspace:{id:"workspace",slug:"demo",status:"active"}}).then(content=>{
   createRoot(document.getElementById("root")!).render(<AppRouterContext.Provider value={{}}>
     <PathnameContext.Provider value={location.pathname}>
       <NextIntlClientProvider locale="es-MX" messages={es} timeZone="UTC">
