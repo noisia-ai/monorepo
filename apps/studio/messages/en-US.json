@@ -6438,7 +6438,6 @@
     },
     "panels": "Conversation and sheet",
     "chatLabel": "Conversation",
-    "classic": "Use the classic form instead",
     "intro": "Let’s set up the brand. Fill each card and send it; everything you send appears on the sheet, where you can correct it.",
     "organizationPlaceholder": "Search or type the client’s organization",
     "agentName": "Noisia",

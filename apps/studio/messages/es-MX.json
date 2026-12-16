@@ -6438,7 +6438,6 @@
     },
     "panels": "Conversación y ficha",
     "chatLabel": "Conversación",
-    "classic": "Usar el formulario clásico",
     "intro": "Vamos a dar de alta la marca. Llena cada tarjeta y envíala; todo lo que envías aparece en la ficha, donde puedes corregirlo.",
     "organizationPlaceholder": "Busca o escribe la organización del cliente",
     "agentName": "Noisia",

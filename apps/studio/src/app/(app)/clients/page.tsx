@@ -1,3 +1,4 @@
+import {isConversationalOnboardingEnabled} from "@/lib/onboarding/onboarding-api";
 import { UiSheet, UiSection } from "@/components/ui/UiSheet";
 import { UiList } from "@/components/ui/UiList";
 import { UiEmpty } from "@/components/ui/UiEmpty";
@@ -20,10 +21,10 @@ export default async function ClientsPage() {
       title={t("title")}
       subtitle={t("subtitle")}
       crumbs={t("eyebrow")}
-      actions={
+      actions={isConversationalOnboardingEnabled() ?
         <UiLinkButton variant="primary" icon="add" href={APP_NEW_BRAND_PATH}>
           {t("newBrand")}
-        </UiLinkButton>
+        </UiLinkButton> : undefined
       }
     >
       <UiSheet>

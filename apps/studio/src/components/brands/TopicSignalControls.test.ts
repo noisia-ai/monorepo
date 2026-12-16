@@ -53,9 +53,9 @@ test("selection sends the working revision while removal preserves the selected 
   { definitionRevision: 1, definitionDigest: digestA });
 });
 
-test("the client Topics entry keeps Brand OS in its scoped journey", async () => {
+test("the client Topics entry uses authorized navigation after redirection", async () => {
   const page = await readFile(new URL("../../app/signal/[outputId]/manage/topics/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /brandOs:\s*entry\.navigation\.brandOsHref/u);
+  assert.ok(page.includes('redirectLegacyBrand(session.appUser, entry.brandId, "knowledge-setup")'));
   assert.match(page, /navigation=\{entry\.navigation\}/u);
   assert.doesNotMatch(page, /brandOs(?:Href)?:\s*null/u);
 });

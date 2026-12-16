@@ -4,7 +4,6 @@ import { ArrowRight, Database } from "@phosphor-icons/react/dist/ssr";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { loadAdminWorkspaceCorpusSummariesV1, signalWorkspaceFeatureEnabledV1 } from "@noisia/db";
-import { BrandMonitoringJourney } from "@/components/brands/BrandMonitoringJourney";
 import { ClientBrandWorkspaceData } from "@/components/brands/ClientBrandWorkspaceData";
 import { SignalV2ModuleHeader } from "@/components/signal-v2/SignalV2ModuleHeader";
 import { requirePortalUser } from "@/lib/auth/guards";
@@ -35,9 +34,6 @@ export default async function ClientBrandDataPage({ params }: { params: Promise<
     <SignalV2ModuleHeader title={t("data.title")} subtitle={t("data.subtitle")} icon={<Database aria-hidden size={21} weight="fill" />}
       aside={<Link className="admin-button" href={`${entry.navigation.signalHref}/mentions`} prefetch={false}>
         {t("data.actions.openMentions")}<ArrowRight aria-hidden size={14} /></Link>} />
-    <BrandMonitoringJourney brandId={entry.brandId} current="data" destinations={{
-      topics: entry.navigation.topicsHref, data: entry.navigation.dataHref, signal: entry.navigation.signalHref,
-      brandOs: entry.canManageBrandContext ? entry.navigation.brandOsHref : null }} />
     <ClientBrandWorkspaceData enableCorpusEmbeddings={enableCorpusEmbeddings} key={entry.requestScope} entry={entry} initialReadiness={readiness} corpus={corpus} />
   </div>;
 }

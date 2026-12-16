@@ -72,9 +72,8 @@ export function SignalEmergingPatternsExplorer({
 
       <div className="emerging-pattern-grid emerging-pattern-grid--three">
         {visiblePatterns.map((pattern) => (
-          <a
+          <article
             className="emerging-pattern-card"
-            href={patternCorpusHref(corpusId, pattern)}
             key={pattern.pattern_id}
           >
             <header>
@@ -94,7 +93,7 @@ export function SignalEmergingPatternsExplorer({
                 ))}
               </div>
             ) : null}
-          </a>
+          </article>
         ))}
       </div>
     </div>
@@ -139,14 +138,6 @@ function confidenceLabel(value: string) {
   if (value === "media") return "Medium";
   if (value === "baja_direccional") return "Directional";
   return value.replace(/_/g, " ");
-}
-
-function patternCorpusHref(corpusId: string, pattern: EmergingPattern) {
-  const params = new URLSearchParams();
-  params.set("search", pattern.title);
-  const topSource = pattern.source_breakdown[0]?.source;
-  if (topSource) params.set("source", topSource);
-  return `/studio/corpora/${corpusId}/mentions?${params.toString()}`;
 }
 
 function formatCompact(value: number) {

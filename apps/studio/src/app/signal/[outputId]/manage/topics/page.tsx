@@ -1,7 +1,6 @@
 import { Pulse } from "@phosphor-icons/react/dist/ssr";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
-import { BrandMonitoringJourney } from "@/components/brands/BrandMonitoringJourney";
 import { TopicsManager } from "@/components/brands/TopicsManager";
 import { SignalV2ModuleHeader } from "@/components/signal-v2/SignalV2ModuleHeader";
 import { requirePortalUser } from "@/lib/auth/guards";
@@ -28,9 +27,6 @@ export default async function ClientBrandTopicsPage({ params }: { params: Promis
   ]);
   return <div className="topics-workspace-page">
     <SignalV2ModuleHeader title={t("title")} subtitle={t("subtitle")} icon={<Pulse aria-hidden size={21} weight="fill" />} />
-    <BrandMonitoringJourney brandId={entry.brandId} current="topics" destinations={{
-      topics: entry.navigation.topicsHref, data: entry.navigation.dataHref, signal: entry.navigation.signalHref,
-      brandOs: entry.navigation.brandOsHref }} />
     <TopicsManager massLabelingEnabled={massLabelingEnabled} mfpEnabled={mfpEnabled} key={entry.requestScope} brandId={entry.brandId} workspaceId={entry.workspaceId} actorId={session.appUser.id} initial={initial}
       navigation={entry.navigation} requestScope={entry.requestScope} />
   </div>;

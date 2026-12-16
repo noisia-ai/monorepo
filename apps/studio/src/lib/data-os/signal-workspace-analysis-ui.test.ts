@@ -4,7 +4,6 @@ import test from "node:test";
 import React, { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
-import { BrandMonitoringJourney } from "../../components/brands/BrandMonitoringJourney";
 import { WorkspaceAnalysisControls } from "../../components/brands/WorkspaceAnalysisControls";
 import { workspaceAnalysisCatalogReceiptKey, latestWorkspaceAnalysis, parsePendingWorkspaceAnalysis, validWorkspaceAnalysisStatus,
   workspaceAnalysisCanReleaseChangedRequest, workspaceAnalysisCanReplay, workspaceAnalysisCanRetry, workspaceAnalysisCanRetryProgress, workspaceAnalysisProgressRequestConfirmed, workspaceAnalysisCanRetryNumeric, workspaceAnalysisNumericRequestConfirmed, workspaceAnalysisCanRetryDelivery, workspaceAnalysisDeliveryRequestConfirmed, workspaceAnalysisCanStart, workspaceAnalysisDefaultCap, workspaceAnalysisStorageKey,
@@ -431,10 +430,6 @@ for (const locale of ["es-MX", "en-US"]) {
       }
       assert.ok(!html.includes(`>${t.retry}</button>`));
     }
-    const journey = renderToStaticMarkup(createElement(NextIntlClientProvider, providerProps,
-      createElement(BrandMonitoringJourney, { brandId: "new-brand", current: "topics" })));
-    assert.ok(journey.includes(messages.AdminWorkspace.monitoringJourney.title));
-    assert.ok(!journey.includes(locale === "es-MX" ? "Prepara la monitorización" : "Prepare your brand monitoring"));
   });
   test(`${locale}: incremental associations lead while editorial failure, partial coverage and costs remain visible`, () => {
     const run = { ...progressiveRun, claude_cost: { hard_cap_micro_usd: 30_000_000, settled_micro_usd: 1_918_865,

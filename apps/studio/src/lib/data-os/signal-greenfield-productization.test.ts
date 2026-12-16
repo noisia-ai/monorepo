@@ -31,7 +31,7 @@ test("workspace-native Review never launches paused multimethod lenses",async ()
   const [button,reviewRoute,runPage,releases] = await Promise.all([
     source("src/components/analysis/ApproveAnalysisButton.tsx"),
     source("src/app/api/data-os/signal/[workspaceId]/reports/triggers-barriers/runs/[analysisId]/review/route.ts"),
-    source("src/app/studio/brands/[id]/reports/runs/[analysisId]/page.tsx"),
+    source("src/app/(app-brand)/brands/[slug]/studies/manage/review/[analysisId]/page.tsx"),
     source("src/components/admin/StrategicReleaseManager.tsx")
   ]);
   assert.match(button,/if \(!workspaceId\) \{\s*setIsLaunchingLenses/u);

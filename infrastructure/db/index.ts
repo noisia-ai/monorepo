@@ -166,6 +166,7 @@ export * from "./brand-engagements";
 export * from "./brand-intake-agent-runs";
 export * from "./brand-call-transcripts";
 export * from "./brand-client-access";
+export * from "./strategic-review";
 export * from "./brand-onboarding-conversations";
 
 export { readRegistryFacets, withStudioReport, registryPageKeys } from "./signal-registry-facets";

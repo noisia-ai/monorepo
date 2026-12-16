@@ -1,3 +1,4 @@
+import {isConversationalOnboardingEnabled} from "@/lib/onboarding/onboarding-api";
 import { UiChipRow } from "@/components/ui/UiTag";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiLinkButton } from "@/components/ui/UiButton";
@@ -39,9 +40,9 @@ export default async function ClientPage({
       actions={
         <UiChipRow>
           <UiLinkButton href="/clients">{t("back")}</UiLinkButton>
-          <UiLinkButton variant="primary" icon="add" href={APP_NEW_BRAND_PATH}>
+          {isConversationalOnboardingEnabled() ? <UiLinkButton variant="primary" icon="add" href={APP_NEW_BRAND_PATH}>
             {t("newBrand")}
-          </UiLinkButton>
+          </UiLinkButton> : null}
         </UiChipRow>
       }
     >

@@ -2060,7 +2060,7 @@ function SignalV2EmptyWorkspace({
   const contentKey = reason === "source_missing" ? "source" : reason === "empty_result" ? "empty" : "population";
   const actionHref = reason === "population_unavailable" && manageTopicsHref
     ? manageTopicsHref
-    : sourcesHref ?? `/studio/brands/${workspaceSubjectId}`;
+    : sourcesHref ?? `/go/brand/${workspaceSubjectId}`;
   return (
     <div className="signal-v2-empty-workspace">
       <SignalV2ModuleHeader

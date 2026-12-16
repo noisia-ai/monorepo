@@ -4,16 +4,16 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFormatter, useTranslations } from "next-intl";
 
-import { UiButton, UiChipRow, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty, UiSection, UiSheet, UiStack } from "@/components/ui";
+import { UiButton, UiLinkButton, UiMessage, UiNotice, UiProperties, UiProperty, UiSection, UiSheet, UiStack } from "@/components/ui";
 
 /**
  * Where creating a brand starts: a new conversation, or one this person left open. A conversation is only opened when
  * the person asks for it, so visiting the page leaves nothing behind.
  */
-export function OnboardingEntry({ open, path, classicHref, notice = null }: {
+export function OnboardingEntry({ open, path, notice = null }: {
   open: ReadonlyArray<{ id: string; name: string | null; updated_at: string }>;
   /** The page's own address; a conversation is opened at `?c=<id>`. */
-  path: string; classicHref: string;
+  path: string;
   /** Said when the conversation the address named could not be opened. */
   notice?: "not_found" | null;
 }) {
@@ -44,7 +44,6 @@ export function OnboardingEntry({ open, path, classicHref, notice = null }: {
           </UiProperty>)}</UiProperties>
         </UiSection>
       </UiSheet> : null}
-      <UiChipRow><UiLinkButton variant="quiet" href={classicHref}>{t("classic")}</UiLinkButton></UiChipRow>
     </UiStack>
   </div>;
 }

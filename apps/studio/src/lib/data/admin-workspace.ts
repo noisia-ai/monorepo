@@ -573,7 +573,7 @@ function brandPriorities(brand: AdminBrandWorkspaceRow) {
       brandName: brand.brandName,
       code: "workspace_missing",
       count: 1,
-      href: `/studio/brands/${brand.brandId}/settings`,
+      href: `/go/brand/${brand.brandId}/settings`,
       state: "danger"
     });
     return items;
@@ -584,7 +584,7 @@ function brandPriorities(brand: AdminBrandWorkspaceRow) {
       brandName: brand.brandName,
       code: brand.failedSources > 0 ? "source_failed" : "source_stale",
       count: brand.failedSources || brand.staleSources,
-      href: `/studio/brands/${brand.brandId}/data`,
+      href: `/go/brand/${brand.brandId}/data`,
       state: brand.failedSources > 0 ? "danger" : "warning"
     });
   }
@@ -594,7 +594,7 @@ function brandPriorities(brand: AdminBrandWorkspaceRow) {
       brandName: brand.brandName,
       code: "imports_pending",
       count: brand.pendingImports,
-      href: `/studio/brands/${brand.brandId}/data`,
+      href: `/go/brand/${brand.brandId}/data`,
       state: "warning"
     });
   }
@@ -605,7 +605,7 @@ function brandPriorities(brand: AdminBrandWorkspaceRow) {
       brandName: brand.brandName,
       code: receiptPriority.code,
       count: brand.corpus?.received_unique_roots ?? 0,
-      href: `/studio/brands/${brand.brandId}/data`,
+      href: `/go/brand/${brand.brandId}/data`,
       state: receiptPriority.state
     });
   }
@@ -615,7 +615,7 @@ function brandPriorities(brand: AdminBrandWorkspaceRow) {
       brandName: brand.brandName,
       code: "reports_needing_review",
       count: brand.reportsNeedingReview,
-      href: `/studio/brands/${brand.brandId}/reports`,
+      href: `/go/brand/${brand.brandId}/reports`,
       state: "warning"
     });
   }

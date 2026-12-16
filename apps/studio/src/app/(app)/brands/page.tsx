@@ -1,3 +1,4 @@
+import {isConversationalOnboardingEnabled} from "@/lib/onboarding/onboarding-api";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiLinkButton } from "@/components/ui/UiButton";
 import { getTranslations } from "next-intl/server";
@@ -30,7 +31,7 @@ export default async function BrandsPage({ searchParams }: { searchParams?: Stud
       subtitle={t(isTeam ? "teamSubtitle" : "subtitle")}
       crumbs={t("eyebrow")}
       actions={
-        isTeam ? (
+        isTeam && isConversationalOnboardingEnabled() ? (
           <UiLinkButton variant="primary" icon="add" href={APP_NEW_BRAND_PATH}>
             {t("newBrand")}
           </UiLinkButton>

@@ -569,15 +569,6 @@ export function SignalLiveComposer({
         {payload?.editorial?.updated_at ? (
           <small>{t.savedAt}: {formatSavedAt(payload.editorial.updated_at)}</small>
         ) : null}
-        {payload?.scope.study_corpus_id && variant !== "signal_pulse" ? (
-          <a
-            href={`/studio/corpora/${payload.scope.study_corpus_id}/engine?engineBeta=1&methodology=narrative-ownership`}
-            title={t.narrativeBetaHelp}
-          >
-            <Icon name="sparkle" size={15} />
-            {t.narrativeBeta}
-          </a>
-        ) : null}
       </div>
 
       {editorDraft ? (

@@ -35,7 +35,7 @@ async function render(locale: string, payload: SignalWorkspaceOverviewV1 = data,
     { locale, messages, timeZone: "UTC" } as React.ComponentProps<typeof NextIntlClientProvider>,
     createElement(SignalV2WorkspaceTopics, { brandName: "Alexa Plus", data: payload, loading: false, surface, refreshFailed,
       onRefresh: async () => true, onOpenTopics: () => undefined, onOpenMentions: () => undefined,
-      manageTopicsHref: "/studio/brands/brand/topics", onApplyFilter: async () => true, workspaceTimezone: "America/Mexico_City" })));
+      manageTopicsHref: "/brands/brand/settings/topics", onApplyFilter: async () => true, workspaceTimezone: "America/Mexico_City" })));
 }
 test("native Signal renders computed multilabel counts without claiming calibrated quality or a study corpus", async () => {
   const html = await render("es-MX");

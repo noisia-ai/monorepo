@@ -41,7 +41,7 @@ export function AdminCorpusProgress({ corpus, analysis, brandId, workspaceSlug }
   const run = analysis?.active_run ?? analysis?.latest_run;
   const step = adminCorpusAnalysisStep(corpus, analysis);
   const needsData = ["awaiting_import", "receipt_attention", "needs_preparation", "missing_embeddings"].includes(step);
-  const href = `/studio/brands/${encodeURIComponent(brandId)}/${needsData ? "data#corpus-readiness" : "topics"}`;
+  const href = `/go/brand/${encodeURIComponent(brandId)}/${needsData ? "data#corpus-readiness" : "topics"}`;
   return <div className="admin-settings-list admin-corpus-progress">
     <AdminSettingsRow title={t("received")} description={t("receivedHint")} value={<AdminCorpusStatus corpus={corpus} />} />
     <AdminSettingsRow title={t("analysis")} description={<>

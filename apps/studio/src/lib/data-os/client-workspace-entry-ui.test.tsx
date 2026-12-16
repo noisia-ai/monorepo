@@ -1,3 +1,4 @@
+import { buildAppNavigation } from "../navigation/app-navigation";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -7,7 +8,6 @@ import { NextIntlClientProvider, useTranslations } from "next-intl";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
 import { ClientBrandWorkspaceList } from "../../components/brands/ClientBrandWorkspaceList";
 import { ClientBrandWorkspaceData } from "../../components/brands/ClientBrandWorkspaceData";
-import { BrandMonitoringJourney } from "../../components/brands/BrandMonitoringJourney";
 import { TopicsManager } from "../../components/brands/TopicsManager";
 import { AcquisitionPlanManager, AcquisitionBriefForm } from "../../components/admin/AcquisitionPlanManager";
 import type { ClientBrandWorkspaceEntryV1 } from "./workspace-management-entry";
@@ -53,12 +53,6 @@ for (const locale of ["es-MX", "en-US"]) {
     const empty = render(<ClientBrandWorkspaceList entries={[]} />);
     assert.ok(empty.includes(messages.ClientWorkspaceEntry.emptyTitle));
     assert.doesNotMatch(empty, /href=|First assigned brand/u);
-  });
-  test(`${locale}: scoped journey uses client destinations without editable Brand OS`, () => {
-    const html = render(<BrandMonitoringJourney brandId={entry.brandId} current="topics" destinations={{ topics: entry.navigation.topicsHref,
-        data: entry.navigation.dataHref, signal: entry.navigation.signalHref, brandOs: null }} />);
-    assert.doesNotMatch(html, /\/studio|brand-os|\/manage\/data/u);
-    assert.equal((html.match(/aria-current="step"/gu) ?? []).length, 1);
   });
   test(`${locale}: Topics keeps draft authoring but hides processing for server-incapable client`, () => {
     const html = render(<TopicsManager brandId={entry.brandId} workspaceId={entry.workspaceId} actorId="00000000-0000-4000-8000-000000000001" initial={catalog}
@@ -115,7 +109,17 @@ test("client Data keeps legacy processing and acquisition controls outside the p
   assert.match(source, /<ClientProcessingJourney workspaceId=\{entry\.workspaceId\}/u);
 });
 
-test("client Data preserves the Brand OS destination in its monitoring journey", async () => {
+test("client Data resolves access before redirecting to the brand", async () => {
   const source = await readFile(new URL("../../app/signal/[outputId]/manage/data/page.tsx", import.meta.url), "utf8");
-  assert.match(source, /brandOs:\s*entry\.canManageBrandContext\s*\?\s*entry\.navigation\.brandOsHref\s*:\s*null/u);
+  const check=source.indexOf("if (!entry) notFound()");
+  assert.ok(check>=0 && source.indexOf('redirectLegacyBrand(session.appUser, entry.brandId, "sources")')>check);
+});
+
+test("neither client role receives internal navigation or publishing actions",()=>{
+  for (const role of ["client_viewer","client_admin"] as const) {
+    const nav=buildAppNavigation({role,brand:{slug:"sample",name:"Sample"}});
+    assert.ok(nav);
+    assert.deepEqual(nav.brand?.items.map(entry=>entry.key),["knowledge","knowledge-topics","knowledge-mentions","deliverables"]);
+    assert.doesNotMatch(JSON.stringify(nav),/processing|manage|settings|sources/u);
+  }
 });

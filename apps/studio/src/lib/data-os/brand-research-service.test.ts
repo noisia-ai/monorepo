@@ -153,9 +153,9 @@ test("the route spends only through the receipts, and the form shows the cost be
   assert.match(form, /if \(!aiContextReady \|\| !agentSpendAllowed\) return;/u);
   assert.match(form, /if \(RESEARCH_CHARGE_UNKNOWN\.includes\(json\?\.error\)\) setAiUnknown\(true\);/u);
   assert.match(form, /if \(aiUnknown\) startResearchOver\(\); else void generateIntakeDraft\(\);/u);
-  const page = read("../../components/team-pages/ClassicBrand.tsx");
-  assert.match(page, /const agentSpendAllowed = \(BRAND_INTAKE_AGENT_SPENDER_ROLES_V1 as readonly string\[\]\)\.includes\(session\.appUser\.primaryRole\);/u);
-  // A client creating its own brand is given the form without it.
+  const page = read("../../app/(app)/new/brand/page.tsx");
+  assert.ok(page.includes("await requireTeamUser(APP_NEW_BRAND_PATH)"));
+  assert.doesNotMatch(page,/ClassicBrand|agentSpendAllowed|classicHref/u);
   assert.equal(read("../../app/signal/brands/new/page.tsx").includes("agentSpendAllowed"), false);
   // Every refusal has its words in both languages.
   const es = JSON.parse(read("../../../messages/es-MX.json")).BrandOs.form, en = JSON.parse(read("../../../messages/en-US.json")).BrandOs.form;

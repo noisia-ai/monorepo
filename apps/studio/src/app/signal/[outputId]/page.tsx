@@ -7,7 +7,6 @@ import { SignalV2WorkspacePage } from "@/components/signal-v2/SignalV2WorkspaceP
 import { SignalCorpusChat } from "@/components/signal/SignalCorpusChat";
 import { FindingDetailWorkspace } from "@/components/signal/FindingDetailWorkspace";
 import { SignalCorpusExplorer } from "@/components/signal/SignalCorpusExplorer";
-import { SignalDeckButton } from "@/components/signal/SignalDeckButton";
 import { SignalDashboardCharts } from "@/components/signal/SignalDashboardCharts";
 import { SignalDataOsTimeline } from "@/components/signal/SignalDataOsTimeline";
 import { SignalEmergingPatternsExplorer } from "@/components/signal/SignalEmergingPatternsExplorer";
@@ -290,7 +289,6 @@ export default async function SignalOutputPage({
                 Demo preview
               </span>
             ) : null}
-            <SignalDeckButton outputId={output.id} />
             <SessionBadge user={session.appUser} compact />
             <button className="signal-icon-btn" type="button" aria-label="Más opciones">
               <Icon name="sort" size={14} />

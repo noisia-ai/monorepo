@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
@@ -25,7 +25,7 @@ test("each old Studio brand screen with a home in the app points to it", () => {
   assert.equal(appSectionForLegacyStudioBrand("/brand-os"), "brand-context");
 });
 
-test("old Studio screens without a home in the app stay where they are", () => {
+test("unmapped Studio paths fall back to the brand through the wildcard", () => {
   for (const rest of ["/edit", "/data/review", "/data/discovery-review", "/reports/runs/abc", "/constructor", "/__proto__"]) {
     assert.equal(appSectionForLegacyStudioBrand(rest), null, rest);
   }
@@ -51,11 +51,11 @@ test("the query the visitor arrived with is kept", () => {
   );
 });
 
-test("every old screen that is redirected exists, and so does the page it lands on", () => {
+test("old Studio pages are gone and every destination still exists", () => {
   const sections = new Map(APP_BRAND_SECTIONS.map((section) => [section.key, section]));
   const studio = ["", "/data", "/data/mentions", "/topics", "/reports", "/settings", "/brand-os"];
   for (const rest of studio) {
-    assert.ok(existsSync(path.join(APP_DIR, "studio/brands/[id]", rest, "page.tsx")), `studio ${rest}`);
+    assert.ok(!existsSync(path.join(APP_DIR, "studio/brands/[id]", rest, "page.tsx")), `studio ${rest}`);
     const key = appSectionForLegacyStudioBrand(rest);
     assert.ok(key && sections.has(key), rest);
   }
@@ -81,7 +81,7 @@ test("the config forwards exactly the old Studio screens that have a home in the
   }
   const rules = await nextConfig.redirects?.();
   const redirects = rules?.filter(rule => !rule.permanent);
-  const aliases = rules?.filter(rule => rule.permanent);
+  const aliases = rules?.filter(rule => rule.permanent && rule.source.startsWith("/brands/"));
   assert.equal(aliases?.length, 11);
   for (const alias of aliases ?? []) {
     assert.ok(APP_BRAND_SECTIONS.some(section => alias.destination === "/brands/:slug" + section.path));
@@ -108,4 +108,14 @@ test("the forwarding address answers only to the team, and checks before it look
   assert.ok(guard > 0 && lookup > guard);
   assert.match(source, /export const dynamic = "force-dynamic"/u);
   assert.equal(/export async function (POST|PUT|PATCH|DELETE)/u.test(source), false);
+});
+
+test("Studio has no outgoing links to the retired admin",()=>{
+  const root=path.join(APP_DIR,"..");
+  const broken:string[]=[];
+  for(const file of readdirSync(root,{recursive:true,encoding:"utf8"})){
+    if (!/\.[jt]sx?$/u.test(file) || file.includes(".test.") || file==="lib/navigation/legacy-routes.ts")continue;
+    if (/\/studio\//u.test(readFileSync(path.join(root,file),"utf8")))broken.push(file);
+  }
+  assert.deepEqual(broken,[]);
 });
