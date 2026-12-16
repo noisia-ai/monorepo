@@ -294,7 +294,48 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           await main.getByRole("button",{name:"Página anterior",exact:true}).tap();
           await first.waitFor();
           await main.evaluate(el=>el.scrollTop=0);
-        } else assert.equal(await columns.count(),audience==="team"?1:0);
+        } else {
+          await main.locator(".ui-mention-gallery [data-mention-row]").first().waitFor();
+          if(audience==="client"){
+            await page.clock.install();
+            await page.goto(origin+entry+"?client&incoming");
+            await main.locator(".ui-mention-gallery [data-mention-row]").first().waitFor();
+            await page.waitForTimeout(400);
+            await page.clock.fastForward(61000);
+            await page.waitForFunction(()=>window.polls===1);
+            await page.clock.fastForward(61000);
+            assert.equal(await page.evaluate(()=>window.polls),1);
+            await page.clock.fastForward(61000);
+            const incoming=main.getByRole("button",{name:"3 nuevas · Ver"});
+            await incoming.waitFor();
+            await page.screenshot({path:join(output,name+"-incoming.png")});
+            await incoming.click();
+            await incoming.waitFor({state:"hidden"});
+          }
+          assert.equal(await columns.count(),0);
+          assert.equal(await main.locator(".ui-mention-gallery").evaluate(el=>getComputedStyle(el).columnCount),
+            width>=1920?"4":width>=1440?"3":width>=1024?"2":"auto");
+          await page.screenshot({path:join(output,name+"-cards.png")});
+          await main.getByText("Mostrar tabla",{exact:true}).click();
+          assert.equal(await columns.count(),audience==="team"?1:0);
+          assert.ok(await main.locator(".ui-compact-table").evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+          const sort=main.locator("thead button");
+          assert.equal(await sort.count(),1);
+          await sort.click();
+          await page.waitForURL(url=>url.searchParams.get("direction")==="asc");
+          await main.locator('thead th[aria-sort="ascending"]').waitFor();
+          await page.screenshot({path:join(output,name+"-table.png")});
+          if(audience==="team"){
+            await columns.click();
+            const dlg=page.getByRole("dialog");
+            const grip=dlg.locator("[draggable=true]").first();
+            await grip.focus();
+            await grip.press("ArrowDown");
+            await page.screenshot({path:join(output,name+"-columns.png")});
+            await page.keyboard.press("Escape");
+            await dlg.waitFor({state:"hidden"});
+          }
+        }
       }
       if(width<768 && path.startsWith("listening")){
         assert.equal(await bar.locator(".workspace-shell__account:visible").count(),0);

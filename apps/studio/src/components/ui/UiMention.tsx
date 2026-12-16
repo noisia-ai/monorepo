@@ -7,9 +7,9 @@ import { SignalSourceIcon } from "./SignalSourceIcon";
 import { Card } from "./primitives/surfaces";
 import { UiStack } from "./UiSheet";
 
-export function UiMention({platform,author,date,text,href,interactions,selection}:{
+export function UiMention({platform,author,date,text,href,interactions,selection,actions}:{
   platform:string|null;author?:string|null;date:string;text:string;href:string|null;
-  interactions:number;selection?:ReactNode;
+  interactions:number;selection?:ReactNode;actions?:ReactNode;
 }){
   const t=useTranslations("SignalV2.mentions");
   const body=useRef<HTMLDivElement>(null);
@@ -20,6 +20,7 @@ export function UiMention({platform,author,date,text,href,interactions,selection
     if(!el || expanded)return;
     const measure=()=>setLong(el.scrollHeight>el.clientHeight+1);
     measure();
+    if(typeof ResizeObserver==="undefined")return;
     const observer=new ResizeObserver(measure);
     observer.observe(el);
     return ()=>observer.disconnect();
@@ -29,10 +30,10 @@ export function UiMention({platform,author,date,text,href,interactions,selection
       <div data-mention-row="" className="tw:flex tw:items-center tw:gap-2 tw:min-w-0 tw:text-ui-xs">
         {platform && <SignalSourceIcon platform={platform}/>}
         <strong className="tw:truncate tw:grow">{author?.trim() || t("card.mention")}</strong>
-        <span className="ui-secondary">{date}</span>
+        <span className="ui-secondary">{date}</span>{actions}
       </div>
       {selection}
-      <div ref={body} className={expanded?"tw:break-words":"tw:break-words tw:line-clamp-5"}>
+      <div ref={body} className={expanded?"tw:break-words":"tw:break-words tw:line-clamp-5 tw:md:line-clamp-6"}>
         {text.split(/(https?:\/\/[^\s<>"']+)/giu).map((part,i)=>i%2?
           <span key={i} className="tw:inline-block tw:max-w-full tw:truncate tw:align-bottom" title={part}>{part}</span>:part)}
       </div>

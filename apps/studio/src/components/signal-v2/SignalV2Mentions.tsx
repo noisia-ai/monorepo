@@ -1,7 +1,10 @@
 "use client";
 import { RouteRequest, useRouteRequest, useOwnsPage } from "../ui/useRouteRequest";
-import { UiListeningSkeleton } from "../ui/UiListeningSkeleton";
+import { UiListeningSkeleton, UiMentionGallery } from "../ui/UiListeningSkeleton";
 import { UiMention } from "../ui/UiMention";
+import { Button as Control } from "../ui/primitives/button";
+import { Actions,UiHelp } from "../ui/primitives/surfaces";
+import { ArrowClockwise,Columns, DotsSixVertical } from "@phosphor-icons/react";
 import { UiPageRange } from "../ui/UiTrail";
 
 import { signalDisplayTextV1 } from "./signal-display-text";
@@ -9,7 +12,7 @@ import {UiDisclosure,UiProperties,UiProperty} from "../ui";
 import {ListeningMentionBar} from "./ListeningMentionBar";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import {UiReadingList, UiPendingTable} from "../ui/UiTable";
-import {UiButton,UiPage,UiCardHeader,UiChipRow,UiTag,UiSheet,UiSection,UiNotice,UiStack,UiRefresh,UiSkeleton,UiEmpty,UiTable,UiFormGrid,UiQuote} from "../ui";
+import {UiButton,UiPage,UiCardHeader,UiChipRow,UiTag,UiSheet,UiSection,UiNotice,UiStack,UiRefresh,UiSkeleton,UiEmpty,UiTable,UiQuote} from "../ui";
 import {AdaptiveFilter,ChoiceFilter,UiFilterBar} from "../ui/UiFilterBar";
 import {Toggle,Segments} from "../ui/primitives/inputs";
 import {Overlay} from "../ui/primitives/surfaces";
@@ -59,7 +62,6 @@ import {
   MentionsTableSkeleton,
   pretty,
   primaryAttribution,
-  type MentionColumn,
   type MentionColumnState
 } from "@/components/mentions/MentionResourcePrimitives";
 
@@ -145,7 +147,7 @@ const MENTION_SORT_KEYS: MentionSortKey[] = [
 type MentionTbCoding = NonNullable<SignalMentionRecordV1["tb_classification"]>["codings"][number];
 
 export function SignalV2Mentions({
-  teamView=false,
+  teamView=false,brandRoute=false,
   brandName,
   coverage,
   data,
@@ -157,7 +159,7 @@ export function SignalV2Mentions({
   onOpenControls,
   workspaceId
 }: {
-  teamView?:boolean;
+  teamView?:boolean;brandRoute?:boolean;
   brandName: string;
   coverage: { date_from: string | null; date_through: string | null };
   data: SignalMentionsViewData;
@@ -187,7 +189,7 @@ export function SignalV2Mentions({
     wide.addEventListener?.("change", sync);
     return () => wide.removeEventListener?.("change", sync);
   }, []);
-  const [preferredLayout, setLayout] = useState<MentionsLayout>("table");
+  const [preferredLayout, setLayout] = useState<MentionsLayout>(brandRoute?"cards":"table");
   const [phone, setPhone] = useState(false);
   useLayoutEffect(() => {
     const media = window.matchMedia("(max-width: 767px)");
@@ -197,6 +199,8 @@ export function SignalV2Mentions({
     return () => media.removeEventListener("change", sync);
   }, []);
   const layout = phone ? "cards" : preferredLayout;
+  const [showColumns,setShowColumns]=useState(false);
+  const [pendingRows,setPendingRows]=useState(0);
   const [sortKey, setSortKey] = useState<MentionSortKey>("publishedDesc");
   const [pageLoading, setPageLoading] = useState(false);
   const [showEmptyLoadingState, setShowEmptyLoadingState] = useState(false);
@@ -398,6 +402,38 @@ export function SignalV2Mentions({
 
   refreshRef.current = () => { void loadPage({ offset: 0, fresh: true }); };
 
+  useEffect(()=>{
+    setPendingRows(0);
+    if(!native?.is_current||!brandRoute||loading||pageLoading||evidenceInvalidated||native.is_processing)return;
+    const controller=new AbortController();
+    let timer:ReturnType<typeof setTimeout>;
+    const interval = 60_000;
+    let delay = interval;
+    const backoff = () => { delay = Math.min(delay * 2, 8 * interval); };
+    const schedule=()=>{timer=setTimeout(async()=>{
+      if(!controller.signal.aborted&&document.visibilityState==="visible"){
+        const params=nativeMentionQueryParams(data);
+        params.set("limit","1");
+        try {
+          const response=await fetch(`/api/data-os/signal/${workspaceId}/mentions?${params}`,{cache:"no-store",signal:controller.signal});
+          if(controller.signal.aborted)return;
+          const next=response.ok?await response.json() as SignalMentionsViewData:null;
+          if(controller.signal.aborted)return;
+          if([401,403,404,409].includes(response.status)||next&&(next.native?.workspace_id!==workspaceId||!next.native.is_current)){
+            setEvidenceInvalidated(true);setActiveRecord(null);setSelectedIds([]);onInvalidate?.();return;
+          }
+          if(next){
+            delay = interval;
+            setPendingRows(Math.max(0,next.total_count-data.total_count));
+          } else backoff();
+        }catch{ backoff(); }
+      }
+      if(!controller.signal.aborted)schedule();
+    },delay);};
+    schedule();
+    return ()=>{clearTimeout(timer);controller.abort();};
+  },[brandRoute,data,loading,pageLoading,native,evidenceInvalidated,workspaceId,onInvalidate]);
+
   const updateSearch = (value: string) => native
     ? loadPage({ offset: 0, query: { search_query: value } })
     : onApplyFilter(selectionFromData(data, value));
@@ -472,7 +508,7 @@ export function SignalV2Mentions({
   const subtitle =
     native.source === "workspace_imported" ? t("imported.mentionsSubtitle") : t("mentions.native.subtitle");
   const selected = activeRecord && textAvailable ? activeRecord : null;
-  const preview = selected ?? visibleRecords[0];
+  const preview = selected ?? (brandRoute?null:visibleRecords[0]);
   const { filters } = native;
   const hasListFilters = Boolean(
     filters.sentiment || filters.author || filters.language || filters.topic || filters.platforms.length ||
@@ -495,13 +531,17 @@ export function SignalV2Mentions({
     <UiPage
       title={t("mentions.title")}
       inlineActions={phone}
-      subtitle={phone?undefined:subtitle}
+      subtitle={phone||brandRoute?undefined:subtitle}
       actions={
         <UiChipRow>
           {!phone && native.is_processing && <UiTag>{t("workspaceTopics.updating")}</UiTag>}
           {phone && textAvailable && <UiButton variant="quiet" onClick={()=>{setSelectedIds([]);setSelecting(!selecting);}}>
             {t(selecting?"mentions.doneSelecting":"mentions.selectRows")}</UiButton>}
-          {!phone && <UiButton disabled={busy} onClick={() => refreshRef.current()}>
+          {pendingRows>0&&<UiButton disabled={busy} onClick={()=>refreshRef.current()}>{t("mentions.newRows",{n:pendingRows})}</UiButton>}
+          {!phone && brandRoute?<><UiTag>{t("mentions.countTag",{n:collected})}</UiTag>
+            <UiHelp content={{title:t("mentions.title"),body:t("mentionFilters.help"),reading:[filterNote,sourceNote].filter(Boolean).join(" ")}}/>
+            <Control aria-label={t("workspaceTopics.refresh")} disabled={busy} onClick={()=>refreshRef.current()}><ArrowClockwise aria-hidden/></Control>
+          </>:!phone && <UiButton disabled={busy} onClick={() => refreshRef.current()}>
             {t("workspaceTopics.refresh")}
           </UiButton>}
         </UiChipRow>
@@ -531,9 +571,9 @@ export function SignalV2Mentions({
         )
       }
     >
-      <UiCardHeader title={phone?t("mentions.briefCount",{n:collected}):t("mentions.native.counts",{metrics:collected})}
+      {(phone||!brandRoute)&&<UiCardHeader title={phone?t("mentions.briefCount",{n:collected}):t("mentions.native.counts",{metrics:collected})}
         help={{title:t("mentions.title"),body:t("mentionFilters.help"),reading:[filterNote,sourceNote].filter(Boolean).join(" ")}}
-        subtitle={phone?(filtered?t("mentions.visibleCount",{n:data.total_count}):undefined):[filterNote,sourceNote].filter(Boolean).join(" ")||undefined}/>
+        subtitle={phone?(filtered?t("mentions.visibleCount",{n:data.total_count}):undefined):[filterNote,sourceNote].filter(Boolean).join(" ")||undefined}/>}
           {native.withheld_evidence_count ? (
             <UiNotice>{t("mentions.native.withheld", { count: native.withheld_evidence_count })}</UiNotice>
           ) : null}
@@ -557,59 +597,36 @@ export function SignalV2Mentions({
             offset={data.page.offset} busy={busy}
             previous={data.page.offset>0 && cursorHistory.current.has(Math.max(0,data.page.offset-data.page.limit))?goBack:undefined}
             next={data.page.next_offset!=null?()=>void loadPage({offset:data.page.next_offset!}):undefined}/>}
-        </UiStack>:
-          <UiSheet>
-            <UiSection>
-              <UiStack>
-                <UiChipRow>
-                  {!phone && <Segments
-                    label={t("mentions.layout.label")}
-                    value={t(`mentions.layout.${layout}`)}
-                    items={[t("mentions.layout.table"), t("mentions.layout.cards")]}
-                    change={(v) => setLayout(v === t("mentions.layout.table") ? "table" : "cards")}
-                  />}
-                  {teamView && <><AdaptiveFilter label={t("mentions.actions.columns")}>
-                    {() => (
-                      <UiStack>
-                        {allowedColumns.map((item, i) => (
-                          <UiChipRow key={item.key}>
-                            <Toggle
-                              disabled={item.locked}
-                              label={t(`mentions.table.${item.key}`)}
-                              checked={item.visible}
-                              onChange={(visible) =>
-                                setColumns((list) =>
-                                  list.map((v) => (v.key === item.key ? { ...v, visible } : v)),
-                                )
-                              }
-                            />
-                            <UiButton variant="quiet" disabled={i === 0} onClick={() => move(i, i - 1)}>
-                              {t("mentionFilters.up")}
-                            </UiButton>
-                            <UiButton
-                              variant="quiet"
-                              disabled={i === allowedColumns.length - 1}
-                              onClick={() => move(i, i + 1)}
-                            >
-                              {t("mentionFilters.down")}
-                            </UiButton>
-                          </UiChipRow>
-                        ))}
-                      </UiStack>
-                    )}
-                  </AdaptiveFilter>
-                  <Toggle
-                    disabled={!visibleRecords.length}
-                    label={allSelected ? t("mentions.selectionClearAll") : t("mentions.selectionAll")}
-                    checked={allSelected}
-                    onChange={(v) => setSelectedIds(v ? visibleRecords.map((item) => item.subject_id) : [])}
-                  />
-                  </>}
-                  {selectionActions}
-                </UiChipRow>
-              </UiStack>
-              {pageError && <UiNotice tone="error">{pageError}</UiNotice>}
-            </UiSection>
+        </UiStack>:<UiStack>
+          <UiChipRow>
+            {selectionActions}
+            {selecting&&<Toggle disabled={!visibleRecords.length} label={allSelected?t("mentions.selectionClearAll"):t("mentions.selectionAll")}
+              checked={allSelected} onChange={v=>setSelectedIds(v?visibleRecords.map(row=>row.subject_id):[])}/>}
+            <Segments label={t("mentions.layout.label")} value={t(`mentions.layout.${layout}`)}
+              items={[t("mentions.layout.cards"),t("mentions.layout.table")]}
+              change={value=>setLayout(value===t("mentions.layout.table")?"table":"cards")}/>
+            {layout==="table"&&teamView&&<Control aria-label={t("mentions.actions.columns")} onClick={()=>setShowColumns(true)}><Columns aria-hidden/></Control>}
+            <UiButton onClick={()=>{setSelectedIds([]);setSelecting(!selecting);}}>{t(selecting?"mentions.doneSelecting":"mentions.selectRows")}</UiButton>
+          </UiChipRow>
+          {layout==="table"&&teamView&&<Overlay kind="sheet" open={showColumns} onOpenChange={setShowColumns} title={t("mentions.actions.columns")}>
+            <UiStack>{allowedColumns.map((item,i)=>
+              <div key={item.key} className="tw:flex tw:items-center tw:gap-2" onDragOver={e=>e.preventDefault()}
+                onDrop={e=>{
+                  const from=allowedColumns.findIndex(v=>v.key===e.dataTransfer.getData("application/x-column"));
+                  if(from>=0)move(from,i);
+                }}>
+                <span draggable tabIndex={0} role="button" aria-label={t("mentions.columns.drag")+" "+t(`mentions.table.${item.key}`)}
+                  onDragStart={e=>e.dataTransfer.setData("application/x-column",item.key)}
+                  onKeyDown={e=>{
+                    if(e.key==="ArrowUp"||e.key==="ArrowDown"){
+                      e.preventDefault();move(i,Math.max(0,Math.min(allowedColumns.length-1,i+(e.key==="ArrowUp"?-1:1))));
+                    }
+                  }}><DotsSixVertical aria-hidden/></span>
+                <Toggle disabled={item.locked} label={t(`mentions.table.${item.key}`)} checked={item.visible}
+                  onChange={visible=>setColumns(list=>list.map(c=>c.key===item.key?{...c,visible}:c))}/>
+              </div>)}</UiStack>
+          </Overlay>}
+          {pageError&&<UiNotice tone="error">{pageError}</UiNotice>}
             <UiReadingList preview={inlinePreview && preview && (
               <UiSheet>
                 <UiSection title={t("mentions.native.excerpt")}>
@@ -632,25 +649,29 @@ export function SignalV2Mentions({
                   )}
                 </UiSection>
               ) : layout === "table" ? (
-                <UiTable
+                <UiTable compact
                   label={t("mentions.title")}
-                  columns={visibleColumns.map((key) => ({ label: t(`mentions.table.${key}`) }))}
+                  columns={visibleColumns.map(key=>({label:t(`mentions.table.${key}`),
+                    order:key==="published" ? (native.sort_direction==="asc" ? "ascending" : "descending") : undefined,
+                    sort:key==="published" ? () => {
+                      void loadPage({offset:0,fresh:true,sort:native.sort_direction==="asc"?"publishedDesc":"publishedAsc"});
+                    } : undefined
+                  }))}
                   rows={visibleRecords.map((record) => ({
                     key: record.subject_id,
                     onRowClick: () => activateRecord(record),
                     selected: selectedIds.includes(record.subject_id) || (inlinePreview && record.subject_id === preview?.subject_id),
                     cells: visibleColumns.map((key) =>
                       key === "mention" ? (
-                        <UiStack key={key} gap={2}>
-                          <UiButton variant="quiet" onClick={() => activateRecord(record)}>
-                            {title(record)}
+                        <div key={key} className="ui-cell-preview"><UiChipRow>
+                          {selecting&&choose(record)}
+                          <UiButton variant="quiet" title={title(record)} onClick={()=>activateRecord(record)}>
+                            <span className="tw:truncate">{title(record)}</span>
                           </UiButton>
-                          {choose(record)}
-                        </UiStack>
+                        </UiChipRow></div>
                       ) : key === "platform" ? (
                         <UiChipRow key={key}>
-                          {record.platform && <SignalSourceIcon platform={record.platform} />}
-                          {record.platform ? pretty(record.platform) : "—"}
+                          {record.platform ? <span title={pretty(record.platform)}><SignalSourceIcon platform={record.platform}/></span> : "—"}
                         </UiChipRow>
                       ) : (
                         formatDate(record.occurred_at, data.filter.timezone, locale)
@@ -659,74 +680,24 @@ export function SignalV2Mentions({
                   }))}
                 />
               ) : (
-                <UiSection>
-                  <UiFormGrid>
-                    {visibleRecords.map((record) => (
-                      <UiSheet key={record.subject_id}>
-                        <UiSection>
-                          <UiQuote
-                            platform={visibleColumns.includes("platform") ? record.platform : null}
-                            date={
-                              visibleColumns.includes("published")
-                                ? formatDate(record.occurred_at, data.filter.timezone, locale)
-                                : null
-                            }
-                            href={record.url}
-                            source={t("mentions.detail.openOriginal")}
-                            actions={
-                              <UiChipRow>
-                                {choose(record)}
-                                <UiButton onClick={() => activateRecord(record)}>
-                                  {t("mentions.native.excerpt")}
-                                </UiButton>
-                              </UiChipRow>
-                            }
-                          >
-                            {title(record)}
-                          </UiQuote>
-                        </UiSection>
-                      </UiSheet>
-                    ))}
-                  </UiFormGrid>
-                </UiSection>
+                <UiMentionGallery>
+                  {visibleRecords.map(record=><UiMention key={record.subject_id} author={record.author} platform={record.platform}
+                    date={formatDate(record.occurred_at,data.filter.timezone,locale)} href={record.url}
+                    text={signalDisplayTextV1(record.text_snippet||title(record))}
+                    selection={selecting?choose(record):undefined} interactions={record.interaction_count}
+                    actions={<Actions items={[
+                      {label:t("mentions.native.excerpt"),run:()=>activateRecord(record)},
+                      {label:t(selectedIds.includes(record.subject_id)?"mentions.selectionRemove":"mentions.selectionAdd"),
+                        run:()=>{setSelecting(true);toggle(record.subject_id);}}
+                    ]}/>}/>)}
+                </UiMentionGallery>
               )}
             </UiRefresh>
             </UiReadingList>
-            {data.total_count > 0 && (
-              <UiSection>
-                <UiChipRow>
-                  {t("mentions.pagination.range", {
-                    start: pageStart,
-                    end: pageEnd,
-                    total: data.total_count,
-                  })}
-                  <ChoiceFilter
-                    label={t("mentions.pagination.perPage")}
-                    value={String(data.page.limit)}
-                    options={[25, 50, 100].map((n) => ({ name: String(n), value: String(n) }))}
-                    change={(v) => void loadPage({ offset: 0, limit: Number(v) })}
-                    disabled={busy}
-                  />
-                  <UiButton
-                    disabled={
-                      busy ||
-                      data.page.offset === 0 ||
-                      !cursorHistory.current.has(Math.max(0, data.page.offset - data.page.limit))
-                    }
-                    onClick={goBack}
-                  >
-                    {t("mentions.pagination.previous")}
-                  </UiButton>
-                  <UiButton
-                    disabled={busy || data.page.next_offset == null}
-                    onClick={() => void loadPage({ offset: data.page.next_offset! })}
-                  >
-                    {t("mentions.pagination.next")}
-                  </UiButton>
-                </UiChipRow>
-              </UiSection>
-            )}
-          </UiSheet>}
+            {data.total_count>0 && <UiPageRange total={data.total_count} count={visibleRecords.length} offset={data.page.offset} busy={busy}
+              previous={data.page.offset>0 && cursorHistory.current.has(Math.max(0,data.page.offset-data.page.limit))?goBack:undefined}
+              next={data.page.next_offset!=null?()=>void loadPage({offset:data.page.next_offset!}):undefined}/>}
+          </UiStack>}
           {selected && !inlinePreview && (
             <Overlay
               title={t("mentions.native.excerpt")}

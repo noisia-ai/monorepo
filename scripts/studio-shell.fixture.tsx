@@ -278,6 +278,11 @@ window.fetch = async (url, opts) => {
       sentiment:params.get("sentiment"), topic:params.get("topic"),
       country_choice:params.get("country") ?? "", focus_choice:params.get("focus") ?? "default",
     };
+    if(location.search.includes("incoming") && params.get("limit")==="1") {
+      window.polls=(window.polls??0)+1;
+      if (window.polls===1) return Response.json({}, {status:503});
+      return Response.json({...list,total_count:55});
+    }
     const more=params.get("cursor")==="more";
     return Response.json({...list,...(more?{records:list.records.slice(-2).map((row,i)=>({...row,subject_id:"extra-"+i,text_snippet:"Example "+(51+i)})),page:{offset:50,limit:50,next_cursor:null,next_offset:null}}:{}),filters_hash:url, native:{...list.native, filters, sort_direction:params.get("direction")}});
   }

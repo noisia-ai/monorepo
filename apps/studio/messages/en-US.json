@@ -1895,6 +1895,8 @@
       "expandText": "Show full",
       "collapseText": "Show less",
       "interactionsCount": "{n, plural, one {# interaction} other {# interactions}}",
+      "countTag": "{n, number} mentions",
+      "newRows": "{n, number} new · Show",
       "briefCount": "{n, number} collected",
       "visibleCount": "{n, number} matching filters",
       "selectionAll": "Select all mentions on this page",

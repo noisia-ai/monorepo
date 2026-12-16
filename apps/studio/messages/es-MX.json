@@ -1895,6 +1895,8 @@
       "expandText": "Ver completa",
       "collapseText": "Ver menos",
       "interactionsCount": "{n, plural, one {# interacción} other {# interacciones}}",
+      "countTag": "{n, number} menciones",
+      "newRows": "{n, number} nuevas · Ver",
       "briefCount": "{n, number} recolectadas",
       "visibleCount": "{n, number} con filtros",
       "selectionAll": "Seleccionar todas las menciones de esta página",
