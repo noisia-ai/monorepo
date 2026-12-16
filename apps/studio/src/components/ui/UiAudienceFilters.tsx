@@ -172,7 +172,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
           <FunnelSimple />
           {t("filters")} · {active}
         </button>
-        <span>{listeningLabel(value.period,locale)}</span>
+        <span>{listeningLabel(value.period,locale,tc("monthShort"))}</span>
         {all}
         <Overlay
           kind="drawer"
@@ -215,7 +215,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
             choices(open === "networks" ? "networks" : "countries")
           ) : (
             <>
-              {row("period", t("date"), listeningLabel(draft.period, locale))}
+              {row("period", t("date"), listeningLabel(draft.period, locale,tc("monthShort")))}
               {through}
               {row(
                 "compare",

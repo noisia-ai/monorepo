@@ -14,3 +14,9 @@ export function listeningPeriod(params: URLSearchParams, last?: string|null) {
   if (!start && !end && last) return lastMonthThrough(last);
   return null;
 }
+
+export function defaultListeningRange(query: Record<string, unknown>, end?: string | null) {
+  if (!end || ["date_from","date_to","start","end","desde","hasta","mapTopic","cursor","scope_digest","mention"].some(k=>k in query))
+    return null;
+  return lastMonthThrough(end);
+}

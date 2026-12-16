@@ -179,7 +179,7 @@ export function MentionFilters({ native, disabled, workspaceId, change, timezone
           <>
             <AdaptiveFilter
               wide label={c("period")}
-              value={f.date_from || f.date_to ? listeningLabel(period, locale) : t("mentions.native.allDates")}
+              value={f.date_from || f.date_to ? listeningLabel(period, locale,c("monthShort")) : t("mentions.native.allDates")}
               disabled={disabled}
             >
               {(close, phone) => (

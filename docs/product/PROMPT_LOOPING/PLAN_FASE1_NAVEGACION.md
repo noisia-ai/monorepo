@@ -25,3 +25,7 @@ Mantener los adaptadores de ruta mientras exista algún consumidor. El acceso a 
 ## Resultado y retrospectiva
 
 El primer cambio conserva los contratos de las pantallas. Las pruebas de montaje de acceso, ficha, alta y selección de menciones ahora comprueban las direcciones nuevas. Los dos motores mostraron un título repetido en Estudios. La lista conserva su etiqueta accesible mientras la página aporta el título. Falta comprobar los destinos finales, los costes de lectura y la reducción neta tras retirar las dependencias.
+
+### Revisión 2b
+
+Una mención enlazada conserva su alcance aunque sea anterior al mes de apertura. La lectura de calendario entra en el manejo de reconstrucción y usa la vista autorizada cuando está vigente. Fuera de ella sólo agrega las dos fechas de las raíces permitidas. Se reconoce también una vista sin fechas. Las etiquetas cortas del periodo salen de los dos catálogos. Procesamiento conserva el resto de sus paneles si no se puede resolver el de vistas gobernadas.

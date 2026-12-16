@@ -1594,7 +1594,7 @@ export function SignalV2BrandMonitoring({
             ? <span className="ui-secondary">{t(topicsNarrativesData.source === "workspace_imported"
               ? "imported.status" : "definedInterest.status")}</span> : null}
           filters={<UiFilterBar compact>
-          {nativePopulation?<AdaptiveFilter wide label={periodLabel} value={listeningLabel({from:data.filter.date_range.start,to:data.filter.date_range.end},locale)}>
+          {nativePopulation?<AdaptiveFilter wide label={periodLabel} value={listeningLabel({from:data.filter.date_range.start,to:data.filter.date_range.end},locale,controls("monthShort"))}>
             {(close,phone)=><UiPeriodEditor phone={phone} value={{from:data.filter.date_range.start,to:data.filter.date_range.end}} earliest={data.coverage.date_from??data.filter.date_range.start} today={data.coverage.date_through??data.filter.date_range.end} timezone={data.workspace.timezone}
              onCancel={close} onApply={range=>{close();void loadFilter({start:range.from,end:range.to,comparisonMode:"none"})}}/>}
           </AdaptiveFilter>:

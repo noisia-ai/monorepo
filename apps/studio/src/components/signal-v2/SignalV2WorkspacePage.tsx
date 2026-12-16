@@ -1,6 +1,6 @@
 import { getLocale } from "next-intl/server";
 import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
-import { lastMonthThrough } from "@/lib/navigation/listening-period";
+import { defaultListeningRange } from "@/lib/navigation/listening-period";
 import { loadInitialSignalMonitoringV1 } from "@/lib/signal-v2/initial-monitoring";
 import { loadClientBrandWorkspaceEntryV1 } from "@/lib/data-os/workspace-management-entry";
 import { notFound } from "next/navigation";
@@ -111,15 +111,16 @@ async function SignalV2WorkspaceContent({
       : null;
   const query = {...await searchParams};
   const listening = app && !activeReportKey && ["monitoring","topics","mentions"].includes(activeModule);
-  let calendar = null;
-  if (listening) {
+  const loadCalendar = async () => {
+    if (!listening || "mention" in query) return null;
     const {listeningBounds} = await import("@noisia/db");
     const {pool} = await import("@/lib/db");
-    calendar = await listeningBounds({database:pool,workspace_id:workspace.id,actor_user_id:session.appUser.id,
+    const bounds = await listeningBounds({database:pool,workspace_id:workspace.id,actor_user_id:session.appUser.id,
       timezone:workspace.timezone,imported_fallback:allowImportedSignalFallbackV1(workspace)});
-    if (calendar?.date_to && !["date_from","date_to","start","end","desde","hasta","mapTopic","cursor","scope_digest"].some(k=>k in query))
-      Object.assign(query,lastMonthThrough(calendar.date_to));
-  }
+    Object.assign(query, defaultListeningRange(query,bounds?.date_to));
+    return bounds;
+  };
+  let calendar = activeModule === "mentions" ? null : await loadCalendar();
   if (query.view === "all_conversations" && !activeReportKey
     && (activeModule === "monitoring" || activeModule === "mentions" || activeModule === "topics")) {
     const [workspaceOptions, releases] = await Promise.all([
@@ -137,21 +138,22 @@ async function SignalV2WorkspaceContent({
       workspaceSubjectId={workspace.subject.id} viewKey="all_conversations" />;
   }
   if (activeModule === "mentions" && !activeReportKey) {
-    const params = new URLSearchParams();
-    for (const [key, value] of Object.entries(query)) {
-      for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) params.append(key, item);
-    }
     const scope = { workspace_id: workspace.id, actor_user_id: session.appUser.id, timezone: workspace.timezone,
       team: appSessionAudience(session.appUser) === "team",
       imported_fallback: allowImportedSignalFallbackV1(workspace) };
     let native = null, focused = null, unavailable = false;
     try {
+      calendar = await loadCalendar();
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(query)) {
+        for (const item of Array.isArray(value) ? value : value === undefined ? [] : [value]) params.append(key, item);
+      }
       native = await loadNativeSignalMentionsV1(scope, params);
       focused = native?.record ?? null;
     } catch (error) {
       if (!(error instanceof Error) || !("code" in error) || typeof error.code !== "string"
         || !/^(workspace_mentions_|workspace_topics_)/.test(error.code)
-        || !("status" in error) || ![403, 404, 409, 422].includes(Number(error.status))) throw error;
+        || !("status" in error) || ![403, 404, 409, 422, 503].includes(Number(error.status))) throw error;
       native = null; focused = null; unavailable = true;
     }
     if (native || unavailable) {

@@ -1269,16 +1269,24 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
 // One civil calendar per authorized brand, independent of the selected topic or segment.
 export async function listeningBounds(args: Pick<Args,"database"|"workspace_id"|"actor_user_id"|"timezone"|"imported_fallback">) {
   return transaction(args.database, async client => {
-    const ctx = await context(client,args);
+    const reader = { ...args, conversation_segment:"conversation" as const,
+      category_focus:[...SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1] };
+    const ctx = await context(client,reader);
     if (!ctx.native) return null;
-    if (ctx.studio && ctx.studio.context_hash === studioContextHash(args,ctx)) {
-      return (await client.query<{date_from:string|null;date_to:string|null}>(`SELECT
-        (min(published_at) AT TIME ZONE $2)::date::text date_from,
-        (max(published_at) AT TIME ZONE $2)::date::text date_to
-        FROM public.signal_studio_roots WHERE workspace_id=$1 AND metrics`,
-        [args.workspace_id,ctx.filters.timezone])).rows[0]!;
-    }
-    return (await topicsWithin(client,args,ctx)).available_dates;
+    // Use the very same rights, timezone, corrections and category visibility as
+    // the saved opening. Never derive a newer calendar from an unrelated cut.
+    const kept = await keptMonitoring(client,reader,ctx);
+    if (kept) return kept.available_dates;
+    if (!ctx.generation && !ctx.imported) return null;
+    const facts = Boolean(ctx.studio && ctx.studio.context_hash === studioContextHash(reader,ctx));
+    const population = facts ? studioMentions("all") :
+      populationSql(Boolean(ctx.imported),false,ctx.consolidated,false,ctx.facet_enabled,checkedProjectionSource(ctx),
+        Boolean(ctx.mass_labeling),"all",false,false,true,false,await currentImportFacts(client,args.workspace_id,ctx));
+    // Same all_roots and rights as overview, without any group, time series or membership read.
+    return (await client.query<{date_from:string|null;date_to:string|null}>(`${population}
+      SELECT (min(published_at) AT TIME ZONE $5)::date::text date_from,
+        (max(published_at) AT TIME ZONE $5)::date::text date_to FROM all_roots WHERE metrics`,
+      [args.workspace_id,ctx.mass_labeling?.id ?? ctx.generation?.id ?? null,null,null,ctx.filters.timezone,"[]"])).rows[0]!;
   });
 }
 
@@ -1535,7 +1543,7 @@ export async function refreshSignalWorkspaceMonitoringAggregateV1(args: { databa
     if (!ctx.native || !ctx.mass_labeling || !monitoringDefaultView(reader, ctx)) return null;
     const state = await monitoringState(client, reader, ctx);
     const kept = (await client.query<{ state_key: string; rights_digest: string; stance_kind: string; direction_rule: string }>(
-      "SELECT state_key,rights_digest,stance_kind,direction_rule FROM signal_workspace_monitoring_aggregates WHERE map_id=$1::uuid AND conversation_segment=$2 AND ($2<>'conversation' OR payload->'kept_state' ? 'recent' OR NOT $3::boolean)",
+      "SELECT state_key,rights_digest,stance_kind,direction_rule FROM signal_workspace_monitoring_aggregates WHERE map_id=$1::uuid AND conversation_segment=$2 AND ($2<>'conversation' OR payload->'kept_state' ? 'recent' OR payload#>'{available_dates,date_to}'='null'::jsonb OR NOT $3::boolean)",
       [state.map_id, args.conversation_segment,Boolean(ctx.studio)])).rows[0];
     if (kept && kept.state_key === state.key && kept.rights_digest === state.rights && kept.stance_kind === state.stance_kind && kept.direction_rule === state.direction_rule) {
       return { state, payload: null };
