@@ -237,3 +237,9 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 - Estudios: `packages/pitch-kit/engine/noisia-tokens.css` y `deck-components.css`, y las guías LAYOUTS, ICONS, CHARTS, COPY_RULES y CANON, en `main`.
 - Documento 43 (sistema de Signal V2 y patrones que ya fallaron).
 - Inventario de controles sin estilo, 12 de diciembre de 2026: 187 de 663, con su causa.
+
+### Barra y navegación de marca
+
+UiTopbar recibe el destino de inicio y el nombre de la persona. Se comparte en los dos grupos de rutas y en la galería. La altura viene de layout.bar. UiPageCrumbs omite las migas de contexto en la marca, donde el menú identifica la marca y el título identifica la sección. El regreso de un detalle dentro de Tópicos sigue disponible.
+
+En teléfonos, Escucha reúne Panorama, Tópicos y Menciones en una hoja para el equipo. El cliente tiene Panorama y Tópicos directos, y Menciones en Más. La navegación usa los destinos y permisos entregados por el servidor.

@@ -86,6 +86,7 @@ import { Studies } from "@/components/brands/Studies";
 import { SignalAppShellContext } from "@/components/signal-v2/SignalAppShellContext";
 import { UiSectionTitleProvider } from "@/components/ui/UiPageTitle";
 import { listeningPeriod, type ListeningBounds } from "@/lib/navigation/listening-period";
+import { UiTopbar } from "@/components/ui/UiNavigation";
 import { AppSidebar } from "@/components/workspace/AppSidebar";
 import { appBrandPath, type AppBrandSectionKey } from "@/lib/navigation/app-navigation";
 import {
@@ -1351,8 +1352,9 @@ export function SignalV2BrandMonitoring({
     ].filter(Boolean).join(" ")}>
       <WorkspaceSkipLink className="signal-v2-skip" href="#signal-v2-content">{t("a11y.skip")}</WorkspaceSkipLink>
 
-      <WorkspaceTopbar className={appShell ? "ui-frame-top" : "signal-v2-topbar"}>
-        {!appShell && <button
+      {appShell ? <UiTopbar home={appShell.navigation.global[0]?.href ?? canonicalHome} person={userName} /> : (
+      <WorkspaceTopbar className="signal-v2-topbar">
+        <button
           aria-controls="signal-v2-sidebar"
           aria-expanded={sidebarOpen}
           aria-label={t("nav.open")}
@@ -1361,15 +1363,15 @@ export function SignalV2BrandMonitoring({
           type="button"
         >
           <List size={19} weight="bold" />
-        </button>}
-        <WorkspaceProductBrand href={appShell ? appShell.navigation.global[0]?.href ?? canonicalHome : canonicalHome} product={appShell ? undefined : "Signal"} />
+        </button>
+        <WorkspaceProductBrand href={canonicalHome} product="Signal" />
         <WorkspaceSearchTrigger onClick={() => setSearchOpen(true)}>
           {t("search.placeholder")}
         </WorkspaceSearchTrigger>
         <WorkspaceTopbarActions>
           <WorkspaceAccount label={initials(userName)} name={brandName} tone="brand" />
         </WorkspaceTopbarActions>
-      </WorkspaceTopbar>
+      </WorkspaceTopbar>)}
 
         {appShell ? (
           <AppSidebar

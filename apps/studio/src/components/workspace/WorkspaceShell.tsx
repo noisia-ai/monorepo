@@ -53,6 +53,9 @@ export function WorkspaceTopbar({
   );
 }
 
+// The Node ESM gallery sees the CommonJS namespace, Next supplies the component.
+const ProductImage = (Image as typeof Image & {default?: typeof Image}).default ?? Image;
+
 export function WorkspaceProductBrand({
   href,
   product
@@ -63,7 +66,7 @@ export function WorkspaceProductBrand({
 }) {
   return (
     <Link className="workspace-shell__product-brand" href={href} prefetch={false}>
-      <Image
+      <ProductImage
         alt="Noisia"
         height={20}
         priority

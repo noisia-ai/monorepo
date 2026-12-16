@@ -6,15 +6,8 @@ import { type ReactNode } from "react";
 
 import { UiBrandSection } from "@/components/ui/UiPageTitle";
 import { AppSidebar } from "@/components/workspace/AppSidebar";
-import {
-  WorkspaceAccount,
-  WorkspaceMain,
-  WorkspaceProductBrand,
-  WorkspaceShell,
-  WorkspaceSkipLink,
-  WorkspaceTopbar,
-  WorkspaceTopbarActions
-} from "@/components/workspace/WorkspaceShell";
+import { UiTopbar } from "@/components/ui/UiNavigation";
+import { WorkspaceMain, WorkspaceShell, WorkspaceSkipLink } from "@/components/workspace/WorkspaceShell";
 import type { AppNavigation } from "@/lib/navigation/app-navigation";
 
 export type AppShellUser = {
@@ -44,12 +37,7 @@ export function AppShell({
   return (
     <WorkspaceShell className="admin-shell app-shell ui-frame" data-shell="app">
       <WorkspaceSkipLink href="#app-content">{t("a11y.skip")}</WorkspaceSkipLink>
-      <WorkspaceTopbar className="ui-frame-top">
-        <WorkspaceProductBrand href={home} />
-        <WorkspaceTopbarActions>
-          <WorkspaceAccount label={initials(name)} name={name} />
-        </WorkspaceTopbarActions>
-      </WorkspaceTopbar>
+      <UiTopbar home={home} person={name} />
 
       <AppSidebar navigation={navigation} />
       <WorkspaceMain className="admin-shell__main ui-frame-main" id="app-content">
@@ -60,8 +48,4 @@ export function AppShell({
       </WorkspaceMain>
     </WorkspaceShell>
   );
-}
-
-function initials(value: string) {
-  return value.split(/\s+/u).filter(Boolean).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "N";
 }
