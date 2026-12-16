@@ -5393,6 +5393,8 @@
       "proposed": "Propuesto · {name}",
       "method": "Método",
       "classic": "Automático",
+      "bookEstimate": "Libro de motivos · USD {total} estimados por cuatro lecturas de USD {reading} y una consolidación de USD {consolidation}. La medición y los reintentos se cobran aparte.",
+      "priceMissing": "No se pudo estimar el libro. Actualiza para volver a consultar.",
       "guided": "Revisar un plan propuesto",
       "title": "{name} · Plan {revision}",
       "motive": "Motivo",

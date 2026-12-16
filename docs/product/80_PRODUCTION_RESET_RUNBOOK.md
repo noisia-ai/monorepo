@@ -1,5 +1,9 @@
 # Producción de Studio · 12 de diciembre de 2026
 
+## Tarifas del autor de estudios
+
+Studio y worker comparten `NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK` y `NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK`. Para Sonnet 5.5, si se omiten, usan 2 y 10 USD por millón de tokens, respectivamente. Ambas son configuración de precio, sin secretos. Si cambia la tarifa, actualizar los dos servicios juntos. Un valor vacío, negativo o inválido impide la escritura guiada. La estimación cubre cuatro lecturas y una consolidación con la salida presupuestada de la receta, 4.096 tokens de contexto por llamada y aproximadamente 3,2 caracteres por token. Cada despacho sigue sujeto al tope y al recibo de consumo. El equipo ve la estimación antes de crear el estudio.
+
 ## Promover UAT
 
 **Procedimiento vigente para NOI-140, 141, 59, 142 y 160.** Studio y worker siguen en `studio-uat` y `workers-uat`. Se conserva su Postgres, Storage y Redis. Es el único ambiente de producto hasta el primer cliente. El sitio público queda en su servicio y revisión actuales. La producción anterior queda pausada durante unas dos semanas, sin borrar proyectos, datos ni código. Ninguno de estos pasos se ejecutó en ambientes para preparar el documento.

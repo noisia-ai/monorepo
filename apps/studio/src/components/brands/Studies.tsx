@@ -29,7 +29,7 @@ type StudyOutput = { priorities?:Array<{key:string;score:number}>;status: string
   motives: Array<{ motive_key: string; wording: { original: Wording; en: Wording; es: Wording }; layer: string; permission: string; mentions: number;
     share_of_directed: number; mentions_with_trigger_signal: number; mentions_with_barrier_signal: number; mentions_with_tension: number;
     verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> }> };
-type List = { contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
+type List = { book_quote?:{reading:number;consolidation:number;total:number}|null; contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
   promotions: Array<{ motive_key: string; defined_topic_key: string }>; latest?: { status: string } | null;
   /** The last study of the brand that finished: what it spent and how many mentions its cut had. */
   last_completed?: { study_id: string; spent_micro_usd: number; cut_mentions: number | null; completed_at: string } | null };
@@ -178,14 +178,15 @@ export function Studies({
   const chosenPeriod = useMemo(() => studyPeriodFromDaysV1(days.from, days.to, timezone), [days, timezone]);
   const input = useMemo(() => {
     if (chosenPeriod.error) return null;
-    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,...(guided?{guided}:{}),
+    if (guided && !list?.book_quote) return null;
+    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,...(guided?{guided,book_estimate:list?.book_quote?.total}:{}),
       ...(chosenPeriod.period ? { period: chosenPeriod.period } : {}),
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
         alternatives: studyNamesFromTextV1(form.alternatives), ...(form.kind === "alternative" ? { conventional_category: form.conventional_category } : {}) },
       ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}),
       ...(chosenBrief ? { engagement: { id: chosenBrief.id, revision: chosenBrief.revision } } : {}) });
     return parsed.success ? parsed.data : null;
-  }, [form, chosenBrief, chosenPeriod,guided]);
+  }, [form, chosenBrief, chosenPeriod,guided,list?.book_quote?.total]);
   if (!list)
     return resource.loading ? (
       <p role="status">{t("loading")}</p>
@@ -230,7 +231,7 @@ export function Studies({
               <StudyPlan key={study.id+":"+study.book.revision} book={study.book} name={study.name} basis={study.estimate_basis}
                 endpoint={endpoint+"/"+study.id} onDone={()=>void resource.read()} onDenied={onAccessDenied}/> : null)}
             {list.studies.length === 0 ? (
-              <p>{t("empty")}</p>
+              <UiNotice>{t("empty")}</UiNotice>
             ) : (
               <MatrixTable records>
                 <thead><tr><th>{t("col.name")}</th><th>{t("col.status")}</th><th>{t("col.cost")}</th><th>{t("col.created")}</th><th /></tr></thead>
@@ -280,8 +281,8 @@ export function Studies({
                 </tbody>
               </MatrixTable>
             )}
-            {list.can_run && list.studies.some(studyNeedsNewOneV1) ? <p>{t("failedHint")}</p> : null}
-            {list.can_run && list.studies.some(studyCanDiscardV1) ? <p>{t("discardHint")}</p> : null}
+            {list.can_run && list.studies.some(studyNeedsNewOneV1) ? <UiNotice>{t("failedHint")}</UiNotice> : null}
+            {list.can_run && list.studies.some(studyCanDiscardV1) ? <UiNotice>{t("discardHint")}</UiNotice> : null}
             {open ? (
               <StudyReport key={open} endpoint={`${endpoint}/${open}`} canPromote={list.can_edit} onAccessDenied={onAccessDenied} onPromoted={onPromoted} />
             ) : null}
@@ -291,7 +292,6 @@ export function Studies({
               <UiFieldset disabled={create.busy} title={t("form.title")}>
                 <UiNotice>
                   {t("form.help")}
-                  {/* The only figure the form gives is of a study of this brand that already finished: what it cost and how large its cut was. */}
                   {list.last_completed ? ` ${list.last_completed.cut_mentions === null ? t("form.lastCompletedCost", { cost: usd(list.last_completed.spent_micro_usd) })
             : t("form.lastCompleted", { cost: usd(list.last_completed.spent_micro_usd), mentions: list.last_completed.cut_mentions })}` : ""}
                 </UiNotice>
@@ -318,6 +318,9 @@ export function Studies({
                 <UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
                   options={["classic","guided"].map(value=>({value,label:t("plan."+value)}))}
                   onChange={value=>setGuided(value==="guided")}/>
+                {guided ? <UiNotice>{list.book_quote ? t("plan.bookEstimate", {
+                  reading:usd(list.book_quote.reading), consolidation:usd(list.book_quote.consolidation), total:usd(list.book_quote.total)
+                }) : t("plan.priceMissing")}</UiNotice> : null}
                 {field("name", 200)}
                 <UiSelectField
                   disabled={create.busy}

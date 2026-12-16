@@ -3,7 +3,7 @@ import { z } from "zod";
 const text = (max: number) => z.string().trim().min(1).max(max);
 /** What the Studio form sends to create a study. The database layer validates the subject and the methodology again. */
 export const studyCreateInputSchemaV1 = z.object({
-  name: text(200), guided:z.boolean().optional(),
+  name: text(200), guided:z.boolean().optional(), book_estimate:z.number().int().positive().optional(),
   subject: z.object({
     kind: z.enum(["category", "own_brand", "alternative"]), name: text(240), category: text(240), own_brand: text(240),
     competitors: z.array(text(80)).max(20), alternatives: z.array(text(80)).max(20), conventional_category: text(240).optional(),
