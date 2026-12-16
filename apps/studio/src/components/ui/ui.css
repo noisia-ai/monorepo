@@ -944,9 +944,19 @@
   gap: var(--ui-space-2);
 }
 
+@keyframes ui-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .ui-skeleton > [aria-hidden] {
+    animation: ui-shimmer calc(var(--ui-motion-base) * 5) linear infinite;
+  }
+}
 .ui-skeleton > [aria-hidden] {
   height: var(--ui-text-sm);
-  background: var(--ui-color-fill);
+  background: linear-gradient(100deg, var(--ui-color-line-strong) 30%, var(--ui-color-soft) 50%, var(--ui-color-line-strong) 70%);
+  background-size: 300% 100%;
   border-radius: var(--ui-radius-control);
 }
 

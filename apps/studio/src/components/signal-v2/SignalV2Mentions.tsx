@@ -782,7 +782,6 @@ export function SignalV2Mentions({
           </button>
         </>}
         icon={<ChatTeardropText size={20} weight="fill" />}
-        status={t("mentions.status")}
         subtitle={t("mentions.subtitle", { brand: brandName })}
         title={t("mentions.title")}
       />}

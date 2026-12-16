@@ -75,7 +75,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         const url=new URL(route.request().url());
         if(url.origin!==origin) return route.abort();
         if(url.pathname===entry) return route.fulfill({contentType:"text/html",
-          body:`<!doctype html><html lang="es-MX"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/mobile.js"></script></body></html>`});
+          body:`<!doctype html><html lang="${url.searchParams.has("english") ? "en-US" : "es-MX"}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/mobile.js"></script></body></html>`});
         if(url.pathname==="/mobile.js") return route.fulfill({contentType:"text/javascript",
           body:bundle.outputFiles[0].text.replaceAll("__toESM(require_image(), 1)","require_image()")});
         if(/^\/(fonts\/[\w-]+\.(ttf|woff2)|assets\/logos\/logo_black\.svg)$/.test(url.pathname))
@@ -83,11 +83,13 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         return route.abort();
       });
       const main=page.locator(".workspace-shell__main");
-      if (path.endsWith("/mentions")) {
+      if (path.startsWith("listening")) {
         await page.goto(origin+entry+"?"+audience+"&pending");
         await main.locator(".ui-skeleton:visible,[aria-busy=true]:visible").first().waitFor();
         await page.evaluate(()=>document.fonts.ready);
         await page.waitForTimeout(500);
+        await main.getByRole("status").filter({hasText:/Cargando/}).first().waitFor();
+        assert.equal(await page.locator(".ui-frame-top .ui-skeleton,.ui-nav-dock .ui-skeleton").count(),0);
         await page.screenshot({path:join(output,name+"-loading.png")});
         assert.deepEqual(await page.evaluate(measure),[]);
       }
@@ -139,7 +141,20 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await page.keyboard.press("Escape");
         await dialog.waitFor({state:"hidden"});
       }
-      if(path==="listening") assert.ok(await main.locator("article.signal-v2-card:visible").count()>=6);
+      if (path==="listening") {
+        assert.ok(await main.locator("article.signal-v2-card:visible").count()>=6);
+        const table=main.getByRole("table").filter({hasText:"Reparto local"});
+        await table.waitFor();
+        assert.equal(await table.getByRole("columnheader",{name:"Tipo",exact:true}).count(),0);
+        assert.doesNotMatch(await main.innerText(), /Sin comparación|Zona horaria del workspace/);
+        await table.getByRole("button").first().click();
+        await page.getByText("Entrega local",{exact:true}).first().waitFor();
+        await page.waitForTimeout(400);
+        await page.screenshot({path:join(output,name+"-original.png")});
+        await page.keyboard.press("Escape");
+        await page.waitForTimeout(350);
+        await main.evaluate(e=>e.scrollTop=0);
+      }
       for(let i=0;i<60;i++) {
         await page.waitForTimeout(100);
         for(const issue of await page.evaluate(measure)) issues.add(issue);
@@ -150,6 +165,17 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await main.evaluate(e=>e.scrollBy(0,Math.floor(e.clientHeight*0.85)));
       }
       assert.ok(await main.evaluate(e=>e.scrollTop+e.clientHeight>=e.scrollHeight-1),"reached end of main");
+      if (audience === "client" && path === "listening") {
+        await page.goto(origin+entry+"?client&english");
+        const table = main.getByRole("table").filter({hasText:"Local delivery"});
+        await table.waitFor();
+        assert.equal(await table.getByRole("columnheader",{name:"Type",exact:true}).count(),0);
+        assert.doesNotMatch(await main.innerText(), /No comparison|Live evidence|Workspace timezone|Reparto local/i);
+        await table.getByRole("button").first().click();
+        await page.getByText("Entrega local",{exact:true}).first().waitFor();
+        await page.waitForTimeout(400);
+        await page.screenshot({path:join(output,name+"-original-en.png")});
+      }
       assert.deepEqual([...errors,...issues],[]);
     });
   }

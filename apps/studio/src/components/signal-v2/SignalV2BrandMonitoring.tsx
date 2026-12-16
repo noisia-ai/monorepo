@@ -60,6 +60,9 @@ import {UiPage, UiRefresh, UiCardHeader, Card, translatedHelp, type MetricHelpCo
 import { monitoringCalendar } from "../../lib/signal-v2/monitoring-calendar";
 import { UiButton } from "../ui/UiButton";
 import { UiSection, UiSheet } from "../ui/UiSheet";
+import { RouteLoadingStatus } from "../workspace/RouteLoadingStatus";
+import { UiTable } from "../ui/UiTable";
+import { UiHelp } from "../ui/primitives/surfaces";
 import { UiSkeleton } from "../ui/UiEmpty";
 import { UiNotice } from "../ui/UiFeedback";
 import type { MonitoringAvailability } from "../../lib/data-os/signal-consumer-signal-reader";
@@ -1505,7 +1508,8 @@ export function SignalV2BrandMonitoring({
             }}>{t("workspaceTopics.refresh")}</UiButton>
           </UiPage>
         ) : initialModuleState === "pending" || pendingModule && currentModule !== pendingModule ? (
-          (pendingModule ?? deferredInitialModule ?? currentModule) === "mentions"
+          appShell ? <RouteLoadingStatus section={pendingModule ?? deferredInitialModule ?? (currentModule === "study" ? "study" : "monitoring")} />
+          : (pendingModule ?? deferredInitialModule ?? currentModule) === "mentions"
             ? <UiPage title={t("mentions.title")}><ModuleChunkPending /></UiPage>
             : <SignalV2ModuleSkeleton
             brandName={brandName}
@@ -1929,7 +1933,9 @@ export function SignalV2BrandMonitoring({
               help={translatedHelp(t, "cards.topics.help")}
               title={t("cards.topics.title")}
             />
-            <TopicTable names={nativeTopicNames} topics={mergeTopicBuckets(data.topics, data.narratives)}
+            <TopicTable names={nativeTopicNames}
+              originals={topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+                ? Object.fromEntries(topicsNarrativesData.terms.map(term => [term.term_key, term.localization?.original.name ?? term.label])) : {}} topics={mergeTopicBuckets(data.topics, data.narratives)}
               denominator={nativePopulation ? data.coverage.mentions : undefined} />
           </article>
           ) : null}
@@ -2429,7 +2435,7 @@ function ConversationKpis({
           <Card key={item.key}>
             <UiMetric label={t(`kpis.${item.key}`)} help={translatedHelp(t,`kpis.help.${item.key}`)}
               headline={item.value==null?"—":formatNumber(item.value)}
-              footer={item.value == null ? t("metricsUnavailable.measurement") : hasComparison ? formatDelta(change) : t("cards.sentiment.noComparison")}/>
+              footer={item.value == null ? t("metricsUnavailable.measurement") : hasComparison ? formatDelta(change) : null}/>
           </Card>
         );
       })}
@@ -2516,7 +2522,7 @@ function CardHeading({
   title: string;
 }) {
   const t = useTranslations("SignalV2");
-  return <UiCardHeader title={title} help={help} subtitle={eyebrow} action={<UiFilterBar>{action}{dataState !== "partial" ? <span className="ui-secondary">{stateShortLabel(dataState,t)}</span> : null}</UiFilterBar>}/>;
+  return <UiCardHeader title={title} help={help} subtitle={eyebrow} action={<UiFilterBar>{action}{dataState !== "partial" && dataState !== "fresh" ? <span className="ui-secondary">{stateShortLabel(dataState,t)}</span> : null}</UiFilterBar>}/>;
 }
 
 function AttentionComparison({
@@ -2683,9 +2689,9 @@ function SentimentDonut({
         <div className="signal-v2-sentiment__center">
           <span>{activeLabel}</span>
           <strong>{formatNumber(activeValue)}</strong>
-          <small className={sentimentDeltaClass(activeDelta)}>
-            {hasComparison ? formatSentimentDelta(activeDelta) : t("cards.sentiment.noComparison")}
-          </small>
+          {hasComparison && <small className={sentimentDeltaClass(activeDelta)}>
+            {formatSentimentDelta(activeDelta)}
+          </small>}
         </div>
       </div>
       <div aria-label={t("cards.sentiment.legend")} className="signal-v2-sentiment__legend">
@@ -2731,6 +2737,7 @@ function DistributionBars({ buckets }: { buckets: BrandMonitoringBreakdown }) {
 }
 
 function TopicTable({
+  originals,
   topics,
   denominator,
   names
@@ -2739,31 +2746,28 @@ function TopicTable({
   denominator?: number;
   /** Names already written for a reader, by topic key. A topic without one is a bare key and is spelled out. */
   names?: Record<string, string>;
+  originals: Record<string, string>;
 }) {
   const t = useTranslations("SignalV2");
   if (topics.length === 0) return <EmptyMetric message={t("cards.topics.empty")} />;
   const total = denominator ?? topics.reduce((sum, item) => sum + item.value, 0);
-  return (
-    <div className="signal-v2-topic-table" role="table">
-      <div className="signal-v2-topic-table__head" role="row">
-        <span role="columnheader">{t("cards.topics.columnName")}</span>
-        <span role="columnheader">{t("cards.topics.columnType")}</span>
-        <span role="columnheader">{t("cards.topics.columnMentions")}</span>
-        <span role="columnheader">{t("cards.topics.columnShare")}</span>
-      </div>
-      {topics.slice(0, 8).map((topic) => (
-        <div className="signal-v2-topic-table__row" key={`${topic.kind}:${topic.key}`} role="row">
-          <strong role="cell">{names?.[topic.key] ?? prettify(topic.label)}</strong>
-          <span role="cell">{topic.kind === "topic" ? t("cards.topics.topic") : t("cards.topics.narrative")}</span>
-          <span role="cell">{formatNumber(topic.value)}</span>
-          <div role="cell">
-            <i><b style={{ width: `${total > 0 ? (topic.value / total) * 100 : 0}%` }} /></i>
-            <span>{total > 0 ? `${Math.round((topic.value / total) * 100)}%` : "—"}</span>
-          </div>
-        </div>
-      ))}
-    </div>
-  );
+  const visible = topics.slice(0, 8);
+  const mixed = new Set(visible.map(item => item.kind)).size > 1;
+  return <UiTable label={t("cards.topics.title")} columns={[
+    {label: mixed ? t("cards.topics.columnName") : t(`cards.topics.${visible[0]!.kind}`)},
+    ...(mixed ? [{label:t("cards.topics.columnType")}] : []),
+    {label:t("cards.topics.columnMentions"),numeric:true},
+    {label:t("cards.topics.columnShare"),numeric:true},
+  ]} rows={visible.map(topic => {
+    const name = names?.[topic.key] ?? prettify(topic.label);
+    const original = originals[topic.key];
+    return { key: `${topic.kind}:${topic.key}`, cells: [
+      <>{name}{original && original !== name && <UiHelp content={{title:t("cards.topics.original"),body:original}} />}</>,
+      ...(mixed ? [t(`cards.topics.${topic.kind}`)] : []),
+      formatNumber(topic.value),
+      <span>{total > 0 ? `${Math.round((topic.value / total) * 100)}%` : "—"}</span>,
+    ] };
+  })} />;
 }
 
 function ConversationColumn({
