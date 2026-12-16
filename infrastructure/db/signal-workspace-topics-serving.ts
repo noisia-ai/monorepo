@@ -1066,11 +1066,12 @@ function studioPopulation(scope: PopulationScope, monitoring: boolean) {
       NULL::boolean has_unresolved_topics,relevance,has_concept,terms FROM period_roots
   ), memberships AS (SELECT unnest(terms) term_key FROM population)${monitoring ? `,
     monitoring_data AS MATERIALIZED (
-      SELECT root_id,published_at,evidence,platform,sentiment_score,text_valid,llm,
+      SELECT root_id,published_at,evidence,platform,sentiment_score,text_valid,llm,category_focus,conversation_segment,
         thread_number thread_key,thread_known,provider_observation,conversation_role,interactions,views,emotion,
         to_char((published_at AT TIME ZONE $5::text)::date,'YYYY-MM-DD') period_start
       FROM period_roots WHERE metrics
-    ), monitoring_emotions AS (SELECT root_id,emotion FROM monitoring_data WHERE emotion IS NOT NULL)
+    ), monitoring_emotions AS (SELECT root_id,emotion FROM monitoring_data WHERE emotion IS NOT NULL),
+    monitoring_terms AS (SELECT root_id,terms FROM period_roots WHERE metrics AND $8::boolean)
     ${monitoringRollupCtes}` : ""}`;
 }
 
@@ -1445,7 +1446,7 @@ async function monitoringState(client: PoolClient, args: Args, ctx: Context) {
     : asked.length ? (await client.query<{ answers: number; last: string | null }>(
     "SELECT count(*)::int answers,max(created_at)::text last FROM signal_listening_answers WHERE workspace_id=$1::uuid AND question_id=ANY($2::bigint[])", [args.workspace_id, asked])).rows[0]! : null;
   const decided = (await client.query<{ events: number; last: string | null }>(SIGNAL_MONITORING_MENTION_DECISIONS_SQL_V1, [args.workspace_id])).rows[0]!;
-  const key = hash({ contract_version: SIGNAL_MONITORING_STORED_CONTRACT_V1, workspace: args.workspace_id, map: [map.id, map.map_digest, map.input_revision],
+  const key = hash({ highlights: "conversation-about-v2", contract_version: SIGNAL_MONITORING_STORED_CONTRACT_V1, workspace: args.workspace_id, map: [map.id, map.map_digest, map.input_revision],
     current: ctx.is_current, new_data_pending: Boolean(ctx.new_data_pending), processing: ctx.is_processing, selection: ctx.selection, imported: ctx.imported,
     mass_r13_state: ctx.mass_r13_state, mass_study_policy: ctx.mass_study_policy, topics: displayedTopics(ctx), filters: ctx.filters,
     membership_state: ctx.membership_state_digest, membership_run: ctx.membership_run_id,

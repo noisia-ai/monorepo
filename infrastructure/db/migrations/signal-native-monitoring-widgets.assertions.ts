@@ -1,3 +1,4 @@
+import { monitoringPicks } from "../signal-workspace-monitoring-sql";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { signalProvenancePolicyBindingDefinitionHashV1, signalWorkspaceEmbeddingDigestV1 as digest } from "@noisia/query-engine";
@@ -38,9 +39,19 @@ export async function assertNativeMonitoringWidgetsV1(input: {
     assert.equal(data.attention.active_ratio, 0.5);
     assert.equal(data.platforms.reduce((total, item) => total + item.count, 0), data.denominator);
     assert.equal(data.series.reduce((total, item) => total + item.mentions, 0), data.denominator);
-    assert.ok(data.drivers.length > 0 && data.highlights.positive.length > 0 && data.highlights.negative.length > 0);
-    assert.ok(data.drivers.every(item => item.text.length <= 420 && item.source_sha256.startsWith("sha256:")));
-    assert.ok(data.drivers.length + data.highlights.positive.length + data.highlights.negative.length <= 10);
+    // No category decision yet: the period still counts, but has no qualified evidence.
+    assert.deepEqual(data.drivers,[]);
+    assert.deepEqual(data.highlights,{positive:[],negative:[]});
+    await query("SAVEPOINT eligible_evidence");
+    await query(`INSERT INTO signal_mass_labeling_root_attributes(workspace_id,map_id,root_id,category_focus)
+      SELECT $1,$2,id,'about' FROM unnest($3::uuid[]) id`,[access.workspace_id,input.map_id,roots]);
+    const eligible=await loadSignalWorkspaceTopicsOverviewV1(access,{surface:"monitoring"});
+    assert.ok(eligible?.monitoring);
+    const cards=eligible.monitoring;
+    assert.ok(cards.drivers.every(item => item.text.length<=420 && item.source_sha256.startsWith("sha256:")));
+    assert.ok(cards.drivers.length+cards.highlights.positive.length+cards.highlights.negative.length<=2);
+    await query("ROLLBACK TO SAVEPOINT eligible_evidence; RELEASE SAVEPOINT eligible_evidence");
+    await checkHighlightSelection(query);
     const client=await access.database.connect();
     const windowAccess={workspace_id:access.workspace_id,actor_user_id:access.actor_user_id,timezone:access.timezone};
     assert.equal(typeof loadSignalWorkspaceMonitoringWindowsForDispatchWithClientV1,"function");
@@ -277,4 +288,27 @@ export async function assertNativeMonitoringWidgetsV1(input: {
     await query("ROLLBACK TO SAVEPOINT native_monitoring_widgets");
     await query("RELEASE SAVEPOINT native_monitoring_widgets");
   }
+}
+
+async function checkHighlightSelection(query: Parameters<typeof assertNativeMonitoringWidgetsV1>[0]["query"]) {
+  const result=await query(`WITH source(n,network,amount,day,author,thread,topics,sentiment,focus,segment,allowed) AS (VALUES
+    (1,'A',1000000,10,'off','1','a',1,'other_sense','conversation',true),
+    (2,'A',999999,10,'ad','2','b',1,'about','advertising',true),
+    (3,'A',999998,10,'tags','3','c',-1,'about','hashtags',true),
+    (4,'A',999997,10,'private','4','d',1,'about','conversation',false),
+    (5,'B',9,10,'One','5','x,y',0,'about','conversation',true),
+    (6,'A',10000,1,'two','6','z',1,'about','conversation',true),
+    (7,'B',8,9,' one ','7','w',-1,'about','conversation',true),
+    (8,'B',7,9,'three','5','v',-1,'about','conversation',true),
+    (9,'B',6,9,'four','9','y',-1,'about','conversation',true),
+    (10,'B',5,8,'five','10','k',-1,'about','conversation',true),
+    (11,'B',4,7,'six','11','l',0,'about','conversation',true)
+  ), monitoring_candidates AS (
+    SELECT md5(n::text)::uuid root_id,network platform,amount interactions,date '2026-10-01'+day*interval '1 day' published_at,
+      author,thread thread_key,string_to_array(topics,',') terms,sentiment sentiment_score,focus category_focus,
+      segment conversation_segment,allowed evidence,true text_valid FROM source
+  ), ${monitoringPicks}
+  SELECT n,section FROM monitoring_picks JOIN source ON md5(n::text)::uuid=root_id ORDER BY section,rank`);
+  assert.deepEqual(result.rows,[{n:5,section:"general"},{n:11,section:"general"},
+    {n:10,section:"negative"},{n:6,section:"positive"}]);
 }

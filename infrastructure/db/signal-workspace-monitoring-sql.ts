@@ -15,7 +15,7 @@ const componentTotal = componentInteractions.map(expression => `COALESCE((${expr
 
 export const monitoringRootsCtes = `,
 monitoring_roots AS MATERIALIZED (
-  SELECT root.root_id,root.published_at,root.metrics,root.evidence,
+  SELECT root.root_id,root.published_at,root.metrics,root.evidence,root.category_focus,root.conversation_segment,
     root.llm canonical_llm,
     COALESCE(NULLIF(m.resolved_platform,''),NULLIF(m.platform,''),'unknown') platform,
     NULLIF(lower(btrim(m.content_type)),'') content_type,m.sentiment_score,
@@ -80,6 +80,46 @@ monitoring_roots AS MATERIALIZED (
     AND jsonb_typeof(feature.feature_value)='string' AND btrim(feature.feature_value#>>'{}')<>''
   ORDER BY feature.subject_id,feature.created_at DESC,feature.id DESC
 )`;
+// Seven slots at most. Reserve room for both polarities, then fill the remaining
+// slots in score order. Every chosen topic is excluded across all three cards.
+export const monitoringPicks = `monitoring_scored AS MATERIALIZED (
+  SELECT root_id,thread_key::text thread, NULLIF(lower(btrim(author)),'') author_key,
+    COALESCE(terms,'{}'::text[]) topics,published_at,
+    CASE WHEN sentiment_score>0.2 THEN 'positive' WHEN sentiment_score< -0.2 THEN 'negative' END polarity,
+    0.8*CASE WHEN interactions>0 THEN
+      cume_dist() OVER(PARTITION BY lower(btrim(platform)) ORDER BY coalesce(interactions,0))
+      ELSE 0 END
+    + 0.2*coalesce(extract(epoch FROM published_at-min(published_at) OVER()) /
+      nullif(extract(epoch FROM max(published_at) OVER()-min(published_at) OVER()),0),1) score
+  FROM monitoring_candidates
+  WHERE evidence AND text_valid AND published_at IS NOT NULL
+    AND category_focus='about' AND conversation_segment='conversation'
+), monitoring_picks AS MATERIALIZED (
+  WITH RECURSIVE slots AS (
+    SELECT * FROM (VALUES (1,'general'),(2,'positive'),(3,'negative'),(4,'general'),
+      (5,'general'),(6,'positive'),(7,'negative')) s(position,section)
+  ), picks AS (
+    SELECT 0 position,NULL::text section,NULL::uuid root_id,
+      '{}'::text[] threads,'{}'::text[] authors,'{}'::text[] topics
+    UNION ALL
+    SELECT s.position,s.section,c.root_id,
+      CASE WHEN c.thread IS NULL THEN p.threads ELSE array_append(p.threads,c.thread) END,
+      CASE WHEN c.author_key IS NULL THEN p.authors ELSE array_append(p.authors,c.author_key) END,
+      p.topics || coalesce(c.topics,'{}'::text[])
+    FROM picks p JOIN slots s ON s.position=p.position+1
+    LEFT JOIN LATERAL (
+      SELECT * FROM monitoring_scored candidate
+      WHERE (s.section='general' OR candidate.polarity=s.section)
+        AND NOT candidate.thread=ANY(p.threads)
+        AND (candidate.author_key IS NULL OR NOT candidate.author_key=ANY(p.authors))
+        AND NOT candidate.topics && p.topics
+      ORDER BY candidate.score DESC,candidate.published_at DESC,candidate.root_id LIMIT 1
+    ) c ON true
+  )
+  SELECT root_id,section,row_number() OVER(PARTITION BY section ORDER BY position) rank
+  FROM picks WHERE root_id IS NOT NULL
+)`;
+
 export const monitoringRollupCtes = `, monitoring_periods AS MATERIALIZED (
   SELECT period_start,count(*)::int mentions,count(DISTINCT thread_key)::int conversations,
     count(*) FILTER(WHERE conversation_role='root')::int root_posts,
@@ -96,22 +136,18 @@ export const monitoringRollupCtes = `, monitoring_periods AS MATERIALIZED (
     COALESCE(sum(interactions) FILTER(WHERE conversation_role='root'),0)::float8 interaction_count,
     COALESCE(sum(views) FILTER(WHERE conversation_role='root'),0)::float8 view_count
   FROM monitoring_data GROUP BY thread_key
-), monitoring_representatives AS MATERIALIZED (
-  SELECT DISTINCT ON(thread_key) thread_key,root_id
-  FROM monitoring_data WHERE evidence AND text_valid AND $8::boolean
-  ORDER BY thread_key,(conversation_role='root') DESC,published_at,root_id
-), monitoring_selected_drivers AS MATERIALIZED (
-  SELECT representative.root_id,thread.* FROM monitoring_threads thread
-  JOIN monitoring_representatives representative USING(thread_key)
-  ORDER BY thread.mention_count DESC,thread.comment_count DESC,representative.root_id LIMIT 6
-), monitoring_ranked_highlights AS MATERIALIZED (
-  SELECT root_id,CASE WHEN sentiment_score>0.2 THEN 'positive' ELSE 'negative' END polarity,
-    row_number() OVER(PARTITION BY (sentiment_score>0.2)
-      ORDER BY COALESCE(interactions,0) DESC,published_at DESC,root_id) rank
-  FROM monitoring_data WHERE evidence AND text_valid AND $8::boolean
-    AND (sentiment_score>0.2 OR sentiment_score< -0.2)
+), monitoring_candidates AS (
+  SELECT d.*,m.source_author_label author,t.terms
+  FROM monitoring_data d
+  JOIN mentions m ON m.workspace_id=$1 AND m.id=d.root_id
+  LEFT JOIN monitoring_terms t ON t.root_id=d.root_id
+  WHERE $8::boolean
+), ${monitoringPicks}, monitoring_selected_drivers AS MATERIALIZED (
+  SELECT pick.root_id,pick.rank,thread.* FROM monitoring_picks pick
+  JOIN monitoring_data d USING(root_id) JOIN monitoring_threads thread USING(thread_key)
+  WHERE pick.section='general'
 ), monitoring_selected_highlights AS MATERIALIZED (
-  SELECT * FROM monitoring_ranked_highlights WHERE rank<=2
+  SELECT root_id,section polarity,rank FROM monitoring_picks WHERE section<>'general'
 ), monitoring_selected_evidence AS MATERIALIZED (
   SELECT root_id FROM monitoring_selected_drivers UNION SELECT root_id FROM monitoring_selected_highlights
 ), monitoring_evidence AS MATERIALIZED (
@@ -133,7 +169,9 @@ export const monitoringRollupCtes = `, monitoring_periods AS MATERIALIZED (
 )
 `;
 
-export const nativeMonitoringCtesV1 = monitoringRootsCtes + monitoringRollupCtes;
+export const nativeMonitoringCtesV1 = monitoringRootsCtes + `, monitoring_terms AS (
+  SELECT root_id,array_agg(term_key) terms FROM memberships WHERE $8::boolean GROUP BY root_id
+)` + monitoringRollupCtes;
 export const monitoringMetadata = `jsonb_build_array(root_id,published_at,platform,content_type,sentiment_score,text_clean_sha256,
       thread_key,interactions,views,evidence,text_valid,llm)::text`;
 const monitoringAggregate = (metadata: string) => `(SELECT jsonb_build_object(
@@ -174,7 +212,7 @@ const monitoringAggregate = (metadata: string) => `(SELECT jsonb_build_object(
     'mention_count',selected.mention_count,'root_post_count',selected.root_post_count,
     'comment_count',selected.comment_count,'interaction_count',selected.interaction_count,
     'view_count',selected.view_count,'source_sha256',evidence.source_sha256)
-    ORDER BY selected.mention_count DESC,selected.comment_count DESC,selected.root_id)
+    ORDER BY selected.rank)
     FROM monitoring_selected_drivers selected JOIN monitoring_data root USING(root_id)
     JOIN monitoring_evidence evidence USING(root_id)),'[]'::jsonb),
   'highlights',jsonb_build_object('positive',COALESCE((SELECT jsonb_agg(item ORDER BY rank)
