@@ -7,8 +7,19 @@ import React, { act, createElement } from "react";
 import { Window } from "happy-dom";
 import { NextIntlClientProvider } from "next-intl";
 
+import { cn } from "./utils";
+import uiTokens from "../../../../packages/ui-tokens/tokens.json";
 import { UiMessage } from "../components/ui/UiFeedback";
 import { renderToStaticMarkup as previewMarkup } from "react-dom/server";
+
+test("Studio text sizes coexist with foreground colors and replace only other sizes", () => {
+  assert.equal(cn("tw:text-foreground","tw:text-ui-xs"),"tw:text-foreground tw:text-ui-xs");
+  for (const key of Object.keys(uiTokens.text)) {
+    const size = `tw:text-ui-${key}`;
+    assert.equal(cn("tw:text-inherit", "tw:text-sm", size, "tw:text-muted-foreground"), `${size} tw:text-muted-foreground`);
+    assert.equal(cn("tw:text-foreground", size, "tw:text-lg"), "tw:text-foreground tw:text-lg");
+  }
+});
 
 test("a plain preview preserves a multiline query literally, including its last unbroken term", () => {
   const query = "one OR <tag>\n" + "item".repeat(120) + "_END";
