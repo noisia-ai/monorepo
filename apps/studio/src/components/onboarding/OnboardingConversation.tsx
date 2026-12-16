@@ -130,7 +130,6 @@ export function OnboardingConversation({ agent = false, initial, organizationNam
 
   const chat = <UiStack as="section" label={t("Onboarding.chatLabel")}>
     <UiMessage author="agent" name={t("Onboarding.agentName")}>{t(agent ? "Onboarding.askName" : "Onboarding.intro")}</UiMessage>
-    {agent && !created && !closed ? <UiChipRow><UiLinkButton variant="quiet" href={classicHref}>{t("Onboarding.classic")}</UiLinkButton></UiChipRow> : null}
     {view.items.map((item, index) => item.type === "form"
       ? item.state === "pending" && !closed
         ? <FormCard key={item.form_id} act={act} base={base} conversation={conversation} form={item} organizationNames={organizationNames} named={index > 0} />
