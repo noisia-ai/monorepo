@@ -895,11 +895,24 @@ export function AcquisitionPlanManager({
         {plan?.current_plan?.effective_from?<p>{spaces(prepared?"prepared":"since",{date:date(plan.current_plan.effective_from)})}</p>:null}
         {error?<UiNotice tone="error">{spaces("error")}</UiNotice>:null}
         <UiChipRow>
+          {canConfigure && <UiButton disabled={!!busy} onClick={()=>void openBrief()}>
+            {brief && brief.status!=="missing"?t("actions.updateBrief"):t("actions.prepareBrief")}
+          </UiButton>}
           <UiLinkButton href={searchLinks.briefs}>{spaces("brief")}</UiLinkButton>
           {!activeConnectors.length?<UiButton variant="quiet" onClick={()=>setDrawer({mode:"connector"})}>{spaces("source")}</UiButton>:null}
           {plan?.draft_plan&&plan.readiness.ready_to_promote?<UiButton onClick={()=>setDrawer({mode:"promote"})}>{spaces("apply")}</UiButton>:null}
         </UiChipRow>
       </UiSection></UiSheet>
+      {canConfigure && plan?.reference_candidates.length ? <UiSheet>
+        <UiSection title={t("references.title")} description={t("references.subtitle")}>
+          <UiProperties>{plan.reference_candidates.map(reference=>
+            <UiProperty key={reference.identity_key} label={reference.label} action={
+              <UiButton disabled={!!busy} onClick={()=>setDrawer({mode:"reference",reference})}>{t("actions.decide")}</UiButton>}>
+              <UiTag>{t(`references.states.${reference.decision}`)}</UiTag>
+            </UiProperty>)}
+          </UiProperties>
+        </UiSection>
+      </UiSheet> : null}
       {(["primary_brand","competitor","category","reference"] as const).map(scope=>{
         const group=rows.filter(r=>r.entry.scope===scope);
         if(!group.length)return null;

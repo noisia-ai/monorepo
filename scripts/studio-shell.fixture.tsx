@@ -396,7 +396,11 @@ if (showSpaces) {
       if(url.includes("/connectors"))return Response.json({slots:[{slot_key:"slot0",version:1,query:"Ejemplo OR consulta",status:"accepted",records:12,duplicates:0,spent:"0",delivered:"1"}]});
       if(url.includes("/imports"))return Response.json({summary:{slots:[],totals:{}},imports:[{id:"f",source_file_name:"Ejemplo.csv",final_counts:{record_count:12}}]});
       if(url.endsWith("/sources"))return Response.json({sources:[{source_key:"csv",source_contract_version:"signal-data-source-connector-v1",status:"active",name:"CSV"}]});
-      return Response.json({slots:[],current_slots,current_plan:{version:1},state:"current",readiness:{ready_for_import:true},reference_candidates:[]});
+      if(url.endsWith("/acquisition-plan/brief"))return Response.json({status:"missing",
+        knowledge_context:{available:false},timezone:"UTC",options:{countries:[{code:"MX"}],languages:[],construction_modes:[]},
+        values:{countries:["MX"],languages:[],market_country:"MX",objective:"",purpose:""}});
+      return Response.json({slots:[],current_slots,current_plan:{version:1},draft_plan:{version:2},state:"current",readiness:{ready_for_import:true},
+        reference_candidates:[{identity_key:"optional",label:"Referencia de prueba",decision:"undecided"}]});
     };
 }
 const page = () => (
