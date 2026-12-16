@@ -1,115 +1,62 @@
 import { getLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
-import { formatAdminNumber } from "@/components/admin/AdminWorkspacePrimitives";
-import { UiChipRow, UiTag, type UiTone } from "@/components/ui/UiTag";
-import { UiSection, UiSheet } from "@/components/ui/UiSheet";
+import { brandProgress, listeningBounds, listBrandEngagementsV1 } from "@noisia/db";
+import { UiTag } from "@/components/ui/UiTag";
+import { UiStack } from "@/components/ui/UiSheet";
 import { UiLinkButton } from "@/components/ui/UiButton";
-import { UiMetric, UiMetrics } from "@/components/ui/UiMetric";
-import { UiPage } from "@/components/ui/primitives/surfaces";
-import {
-  adminCorpusDateRange,
-  adminCorpusState,
-  adminCorpusTone,
-} from "@/lib/data/admin-corpus-presentation";
+import { UiMetrics } from "@/components/ui/UiMetric";
+import { UiPageHeader, UiStepCard } from "@/components/ui/UiProcess";
 import { appBrandPath, type AppBrandSectionKey } from "@/lib/navigation/app-navigation";
-
-import { loadOverviewAnalysis } from "@/lib/data-os/signal-workspace-analysis";
-import { adminCorpusAnalysisStep } from "@/lib/data/admin-corpus-presentation";
+import { lastMonthThrough } from "@/lib/navigation/listening-period";
 import { requireStudioUser } from "@/lib/auth/guards";
-import { getAdminBrandWorkspace } from "@/lib/data/admin-workspace";
+import { getAdminBrandWorkspaceIdentity } from "@/lib/data/admin-workspace";
+import {pool} from "@/lib/db";
+import type {AppBrand} from "@/lib/data/app-brand";
 
-export async function BrandOverview({ id, slug }: { id: string; slug: string }) {
-  const [t, locale, session] = await Promise.all([
-    getTranslations("AdminWorkspace"),
-    getLocale(),
-    requireStudioUser(appBrandPath(slug)),
+import {nextBrandAction} from "@/lib/navigation/brand-progress";
+
+export async function BrandOverview({id,slug,name,organizationName,workspace}:AppBrand) {
+  const {appUser}=await requireStudioUser(appBrandPath(slug));
+  if(appUser.userType!=="noisia_internal")notFound();
+  const scope={database:pool,brand_id:id,actor_user_id:appUser.id};
+  const progress=async()=>{
+    if(workspace?.status!=="active")return null;
+    const identity=await getAdminBrandWorkspaceIdentity(appUser,id);
+    if(identity?.workspaceId!==workspace.id)notFound();
+    const access={...scope,workspace_id:workspace.id};
+    const bounds=await listeningBounds({...access,timezone:identity.timezone??"UTC",imported_fallback:true});
+    const period=bounds?.date_to?lastMonthThrough(bounds.date_to):null;
+    const totals=await brandProgress({...access,from:period?.start??null,through:period?.end??null});
+    return {...totals,period};
+  };
+  const [t,locale,briefs,data]=await Promise.all([
+    getTranslations("BrandProgress"),getLocale(),listBrandEngagementsV1(scope),progress()
   ]);
-  const workspace = await getAdminBrandWorkspace(session.appUser, id);
-  if (!workspace) notFound();
-  const { summary } = workspace;
-  const analysis = summary.workspaceId
-    ? await loadOverviewAnalysis({
-        workspaceId: summary.workspaceId,
-        actorUserId: session.appUser.id,
-        received: Boolean(summary.corpus?.accepted_files),
-      }).catch(() => null)
-    : null;
-  const path = (key: AppBrandSectionKey) => appBrandPath(slug, key);
-  const { corpus } = summary;
-  const c = await getTranslations("AdminWorkspace.corpusSummary");
-  const step = adminCorpusAnalysisStep(corpus, analysis);
-  const needsData = [
-    "awaiting_import",
-    "receipt_attention",
-    "needs_preparation",
-    "missing_embeddings",
-  ].includes(step);
-  const receipt = (
-    <UiTag tone={tone(adminCorpusTone(corpus))}>{c(`states.${adminCorpusState(corpus)}`)}</UiTag>
-  );
-  const metric = (label: string, headline: React.ReactNode, body: string, compact = false) => (
-    <UiSheet as="div">
-      <UiSection>
-        <UiMetric
-          label={label}
-          help={{ title: label, body }}
-          headline={headline}
-          footer={body}
-          compact={compact}
-        />
-      </UiSection>
-    </UiSheet>
-  );
-  return (
-    <UiPage
-      title={summary.brandName}
-      crumbs={summary.organizationName + " · " + summary.brandName}
-      subtitle={
-        <UiChipRow>
-          {summary.industry ?? t("brand.noIndustry")}
-          <UiTag tone={summary.workspaceStatus === "active" ? "positive" : "warning"}>
-            {summary.workspaceStatus ? t(`states.${summary.workspaceStatus}`) : t("states.not_available")}
-          </UiTag>
-        </UiChipRow>
-      }
-      actions={
-        <UiLinkButton variant="primary" href={path(needsData
-          ? step === "awaiting_import" ? "imports" : "sources-mentions"
-          : summary.workspaceSlug ? "knowledge" : "knowledge-setup")}>
-          {needsData ? c("openData") : summary.workspaceSlug ? c("openSignal") : c("openTopics")}
-        </UiLinkButton>
-      }
-    >
-      <UiMetrics>
-        {metric(
-          c("received"),
-          corpus?.received_unique_roots != null
-            ? formatAdminNumber(corpus.received_unique_roots, locale)
-            : "—",
-          c(corpus?.measurement_state === "partial" ? "receivedPartialHint" : "receivedHint"),
-        )}
-        {metric(
-          c("filesTitle"),
-          corpus ? formatAdminNumber(corpus.accepted_files, locale) : "—",
-          corpus ? c("rows", { count: corpus.records_read }) : c("states.unavailable"),
-        )}
-        {metric(
-          c("dates"),
-          adminCorpusDateRange(corpus, locale),
-          c(`coverage.${corpus?.coverage.state ?? "unavailable"}`),
-          true,
-        )}
-        {metric(c("reception"), receipt, c("receptionHint"), true)}
-      </UiMetrics>
-    </UiPage>
-  );
-}
-function tone(state: string): UiTone {
-  return state === "good"
-    ? "positive"
-    : state === "warning"
-      ? "warning"
-      : state === "danger"
-        ? "barrier"
-        : "neutral";
+  const brief=briefs.find(item=>item.status!=="archived");
+  const href=(key:AppBrandSectionKey)=>appBrandPath(slug,key);
+  const briefLink=href("briefs")+(brief?"/"+brief.id:"");
+  const next=nextBrandAction(brief?brief.status==="approved":null,data?.waiting??0,data?.collected??0,data?.published??0);
+  const links={write:briefLink,review:briefLink,upload:href("imports"),search:href("sources"),read:href("deliverables"),listen:href("knowledge")};
+  const day=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:"UTC"});
+  const period=data?.period?day.formatRange(new Date(data.period.start),new Date(data.period.end)):t("all");
+  const action=(url:string,label:string)=><UiLinkButton href={url}>{label}</UiLinkButton>;
+  return <UiStack>
+    <UiPageHeader level={1} title={name} context={organizationName}
+      status={<UiTag tone={data?"positive":"neutral"}>{data?t("active"):t("starting")}</UiTag>}
+      action={<UiLinkButton variant="primary" href={links[next]}>{t(next)}</UiLinkButton>}/>
+    <UiMetrics>
+      <UiStepCard title={t("brief")} status={<UiTag>{brief?t(brief.status==="approved"?"approved":"draft"):t("new")}</UiTag>}
+        metric={brief?t("revision",{n:brief.revision}):t("write")} description={t("briefBody")}
+        action={action(briefLink,t(brief?"viewBrief":"briefs"))}/>
+      <UiStepCard title={t("sources")} status={<UiTag>{t("files",{n:data?.files??0})}</UiTag>}
+        metric={t("slots",{n:data?.slots??0,ready:data?.received??0,waiting:data?.waiting??0})}
+        description={t("sourcesBody")} action={action(href("sources"),t("viewSearches"))}/>
+      <UiStepCard title={t("listening")} status={<UiTag>{period}</UiTag>}
+        metric={t("received",{n:data?.collected??0})} description={t("listeningBody")}
+        action={action(href("knowledge"),t("listen"))}/>
+      <UiStepCard title={t("studies")} status={<UiTag>{data?.latest?t("latest",{date:day.format(new Date(data.latest))}):t("new")}</UiTag>}
+        metric={t("published",{n:data?.published??0})} description={t("studyBody")}
+        action={action(href("deliverables"),t("viewStudies"))}/>
+    </UiMetrics>
+  </UiStack>;
 }

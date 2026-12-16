@@ -13,5 +13,5 @@ export default async function BrandOverviewPage({ params }: { params: Promise<{ 
   const session = await requireAppUser(appBrandPath(slug));
   if (appSessionAudience(session.appUser) !== "team") redirect(appBrandPath(slug, "knowledge"));
   const { brand } = await requireBrandSection(slug, "overview");
-  return BrandOverview({ id: brand.id, slug });
+  return BrandOverview(brand);
 }

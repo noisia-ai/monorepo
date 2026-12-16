@@ -13,6 +13,7 @@ function fixture() {
   const client = { async query(sql: string, values: unknown[] = []) {
     if (sql.includes("FROM signal_workspace_features")) return { rows: [{ enabled: false }] };
     statements.push(sql);
+    if (sql.includes("SELECT count(*)::int total FROM mentions root")) return {rows:[{total:state.metrics+5}]};
     if (/^(BEGIN|COMMIT|ROLLBACK)/u.test(sql)) return { rows: [] };
     if (sql.includes("brand_access_level")) return { rows: [{ workspace_status: "active", brand_status: "active",
       organization_status: "active", brand_same_organization: true, actor_status: state.allowed ? "active" : "suspended",
@@ -63,7 +64,18 @@ test("explicit fallback returns an imported corpus without invented classificati
   assert.ok(first && "source" in first && first.source === "workspace_imported", "mentions identifies its imported source");
   assert.equal(first.metric_denominator, view.denominator); assert.equal(first.items[0]!.resolution_state, null);
   assert.equal(first.items[0]!.has_unresolved_topics, null); assert.ok(first.next_cursor, "one-item page retains its continuation");
-  const second = await loadSignalWorkspaceMentionsV1({ ...f.imported, limit: 1, cursor: first.next_cursor });
+  assert.equal(first.collected_total,8);
+  assert.ok(first.collected_version);
+  const second = await loadSignalWorkspaceMentionsV1({ ...f.imported, limit: 1, cursor: first.next_cursor, known_collected:first.collected_version });
+  assert.equal(second?.collected_version,first.collected_version);
+  assert.equal(second?.collected_total,undefined);
+  assert.equal(f.statements.filter(sql=>sql.includes("SELECT count(*)::int total FROM mentions root")).length,1);
+  const sorted=await loadSignalWorkspaceMentionsV1({...f.imported,sort_direction:"asc",known_collected:first.collected_version});
+  assert.equal(sorted?.collected_total,undefined);
+  assert.notEqual(sorted?.scope_digest,first.scope_digest);
+  const filtered=await loadSignalWorkspaceMentionsV1({...f.imported,platforms:["synthetic"],known_collected:first.collected_version});
+  assert.equal(filtered?.collected_total,8);
+  assert.notEqual(filtered?.collected_version,first.collected_version);
   assert.equal(second?.page_offset, 1); assert.equal(second?.items[0]?.mention_id, f.roots[1]!.mention_id);
 });
 test("new receipt, rights, actor or filters invalidate imported cursors", async () => {

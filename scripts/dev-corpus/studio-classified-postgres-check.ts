@@ -177,6 +177,21 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     assert.ok(bounds?.date_to);
     const month = lastMonthThrough(bounds.date_to);
     const monthly = new URLSearchParams({...month,conversation_segment:"conversation"});
+    const countRequest = (extra:Record<string,string>) => loadNativeSignalMentionsV1({...access,timezone},
+      new URLSearchParams({...month,conversation_segment:"conversation",limit:"10",...extra}));
+    type ListRead = Awaited<ReturnType<typeof countRequest>>;
+    const firstList = await countRequest({});
+    assert.ok(firstList?.native.collected_version && firstList.page.next_cursor);
+    const known_collected = firstList.native.collected_version;
+    for (const [kind,extra] of [["sort",{direction:"asc"}],["page",{cursor:firstList.page.next_cursor}]] as const) {
+      const full = await measure("mentions",kind+"-count",()=>countRequest(extra)) as ListRead;
+      const reused = await measure("mentions",kind+"-reuse",()=>countRequest({...extra,known_collected})) as ListRead;
+      assert.ok(full && reused);
+      assert.equal(full.native.collected_total,firstList.native.collected_total);
+      assert.equal(reused.native.collected_version,known_collected);
+      assert.equal(reused.native.collected_total,undefined);
+      assert.deepEqual(reused.records,full.records);
+    }
     const opening:any = await measure("monitoring","first",()=>loadNativeSignalTopicsPageV1({...access,timezone},monthly,{surface:"monitoring"}));
     assert.equal(opening.overview.filters.date_from,month.start);
     assert.equal(opening.overview.filters.date_to,month.end);

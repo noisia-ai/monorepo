@@ -98,8 +98,9 @@ export type SignalNativeMentionsMetadata = {
   /** True when the brand is served from a map: its mentions are classified, and the other pages read that map. */
   served_from_map?: boolean;
   sort_direction: "asc" | "desc";
-  collected_total?:number;
   metric_denominator?: number;
+  collected_version?: string;
+  collected_total?: number;
   evidence_visible_total?: number;
   withheld_evidence_count?: number;
   integrity_withheld_count?: number;
@@ -344,6 +345,8 @@ export function SignalV2Mentions({
       const params = native ? nativeMentionQueryParams(data, query) : mentionQueryParams(data);
       const parsedSort = mentionSortParams(sort);
       if (native) {
+        if (!query && native.collected_version && native.collected_total !== undefined)
+          params.set("known_collected",native.collected_version);
         if (!fresh && !query && sort === sortKey && limit === data.page.limit) {
           const cursor = offset === data.page.next_offset ? data.page.next_cursor : cursorHistory.current.get(offset);
           if (offset > 0 && !cursor) throw new Error(t("mentions.native.refreshRequired"));
@@ -374,6 +377,8 @@ export function SignalV2Mentions({
         throw new Error(t("mentions.native.refreshRequired"));
       }
       if (native) {
+        if (payload.native && payload.native.collected_version && payload.native.collected_version === native.collected_version)
+          payload.native.collected_total ??= native.collected_total;
         if (query || fresh || sort !== sortKey || limit !== data.page.limit) cursorHistory.current = new Map([[0, null]]);
         cursorHistory.current.set(payload.page.offset, params.get("cursor"));
         if (payload.page.next_offset != null && payload.page.next_cursor) cursorHistory.current.set(payload.page.next_offset, payload.page.next_cursor);

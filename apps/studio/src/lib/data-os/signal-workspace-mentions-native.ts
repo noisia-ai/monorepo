@@ -24,7 +24,7 @@ function invalid(code = "workspace_mentions_filter_invalid"): never {
 /** Only controls implemented by the generation reader may reach this endpoint. */
 export function nativeMentionsQueryV1(params: URLSearchParams): Query {
   const allowed = new Set(["view", "date_from", "date_to", "start", "end", "timezone", "granularity",
-    "compare", "q", "platform", "sort", "direction", "cursor", "scope_digest", "limit", "mention", "offset", "conversation_segment",
+    "compare", "q", "platform", "sort", "direction", "cursor", "scope_digest", "known_collected", "limit", "mention", "offset", "conversation_segment",
     "country", "focus", "language", "author", "topic", "sentiment"]);
   if ([...params.keys()].some(key => !allowed.has(key)) || params.toString().length > 12_000)
     return invalid("workspace_mentions_filter_unsupported");
@@ -69,6 +69,8 @@ export function nativeMentionsQueryV1(params: URLSearchParams): Query {
   if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) return invalid();
   const cursor = params.get("cursor") ?? undefined;
   if (cursor !== undefined && (!cursor || cursor.length > 2048)) return invalid();
+  const known_collected = params.get("known_collected");
+  if (known_collected !== null && !/^sha256:[a-f0-9]{64}$/u.test(known_collected)) return invalid();
   const expected_scope_digest = params.get("scope_digest") ?? undefined;
   if (expected_scope_digest !== undefined && !/^sha256:[a-f0-9]{64}$/u.test(expected_scope_digest)) return invalid();
   const focus_mention_id = params.get("mention")?.toLowerCase() ?? undefined;
@@ -88,6 +90,7 @@ export function nativeMentionsQueryV1(params: URLSearchParams): Query {
     ...(conversation_segment ? { conversation_segment } : {}),
     ...(sentiment ? { sentiment } : {}),
     ...(topic ? {topic} : {}), ...(author ? {author} : {}), ...(language ? {language} : {}), ...(search_query ? { search_query } : {}), platforms, sort_direction, limit,
+    ...(known_collected ? {known_collected} : {}),
     ...(cursor ? { cursor } : {}), ...(expected_scope_digest ? { expected_scope_digest } : {}),
     ...(focus_mention_id ? { focus_mention_id } : {}) };
 }
@@ -157,7 +160,7 @@ export function nativeMentionsViewDataV1(page: SignalWorkspaceMentionsResultV1, 
       timezone: workspaceTimezone, granularity: "day", dimensions: page.filters.platforms.length ? { platform: page.filters.platforms } : {},
       ...(page.filters.search_query ? { search_query: page.filters.search_query } : {}) },
     comparison: { mode: "none", date_range: null },
-    native: { ...("source" in page && page.source === "workspace_imported" ? { source: page.source, classification_state: page.classification_state } : {}), workspace_id: page.workspace_id, generation_id: page.generation_id, scope_digest: page.scope_digest,
+    native: { collected_version:page.collected_version, collected_total: page.collected_total, ...("source" in page && page.source === "workspace_imported" ? { source: page.source, classification_state: page.classification_state } : {}), workspace_id: page.workspace_id, generation_id: page.generation_id, scope_digest: page.scope_digest,
       is_current: page.is_current, available_dates: page.available_dates,
       available_platforms: page.available_platforms, available_languages: page.available_languages, available_topics: page.available_topics,
       page_cursor: validatedPageCursor ?? null,

@@ -4,7 +4,7 @@ import type { TestContext } from "node:test";
 import { signalLicensingPolicyDefinitionHashV1, signalProvenancePolicyBindingDefinitionHashV1 } from "@noisia/query-engine";
 import { syntheticImportedWorkspaceFixtureV1, type SyntheticTransactionV1 } from "./signal-client-workspace-entry.synthetic.fixture";
 import { fixtureSha } from "./signal-workspace-topic-projection.fixture";
-import { loadSignalWorkspaceMentionsV1, loadSignalWorkspaceTopicsOverviewV1 } from "../signal-workspace-topics-serving";
+import { brandProgress, loadSignalWorkspaceMentionsV1, loadSignalWorkspaceTopicsOverviewV1 } from "../signal-workspace-topics-serving";
 
 /** PostgreSQL acceptance entry point, with no environment/connection/DDL/provider.
  * A reviewed runner must verify an empty synthetic target and own physical rollback.
@@ -90,14 +90,25 @@ export async function assertSignalWorkspaceImportedServingV1(t: Pick<TestContext
     await addMention(await addBatch("failed"));
     assert.equal((await read()).metric_denominator, 3);
     await tx.query("UPDATE mentions SET inclusion_status='excluded' WHERE id=$1", [f.roots[0]]);
-    assert.equal((await read()).metric_denominator, 2);
+    const filtered = await read();
+    assert.equal(filtered.metric_denominator, 2);
+    const home=await brandProgress({...f.access,brand_id:f.brand_id,from:null,through:null});
+    assert.equal(home.collected,3);
+    assert.equal(filtered.collected_total, home.collected);
+    const known_collected=filtered.collected_version;
+    assert.ok(known_collected);
+    const sorted=await read({known_collected,sort_direction:"asc"});
+    assert.equal(sorted.collected_version,known_collected);
+    assert.equal(sorted.collected_total,undefined);
+    assert.equal((await read({known_collected,date_from:"2026-10-01"})).collected_total,0);
+    assert.equal((await read({date_from:"2026-10-01"})).collected_total, 0);
     await tx.query("UPDATE data_sources SET status='inactive' WHERE id=$1", [f.source_id]);
-    const inactive = await read(); assert.equal(inactive.metric_denominator, 0); assert.deepEqual(inactive.items, []);
+    const inactive = await read({known_collected}); assert.equal(inactive.collected_total,0); assert.equal(inactive.metric_denominator, 0); assert.deepEqual(inactive.items, []);
   }));
   await t.test("second receipt deduplicates canonical roots and invalidates old cursors", () => isolate(async () => {
     const before = await read({ limit: 1 }), batch = await addBatch("completed");
     await addMention(batch, f.roots[0]);
-    const duplicated = await read(); assert.equal(duplicated.metric_denominator, 3);
+    const duplicated = await read(); assert.equal(duplicated.metric_denominator, 3); assert.equal(duplicated.collected_total,3);
     await assert.rejects(read({ cursor: before.next_cursor }), /scope_changed/u);
     const added = await addMention(batch), after = await read();
     assert.equal(after.metric_denominator, 4); assert.equal(after.items.some(item => item.mention_id === added), true);

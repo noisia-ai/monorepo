@@ -20,7 +20,7 @@ const data: SignalMentionsViewData = {
   comparison: { mode: "none", date_range: null },
   native: { workspace_id: "workspace", generation_id: "generation", scope_digest: "sha256:scope", is_current: true, is_processing: false,
     available_dates: { date_from: "2026-09-01", date_to: "2026-09-09" }, filters: { date_from: null, date_to: null, search_query: null, platforms: [] },
-    sort_direction: "desc", metric_denominator: 10, evidence_visible_total: 7, withheld_evidence_count: 2, integrity_withheld_count: 1 }
+    sort_direction: "desc", collected_total: 10, metric_denominator: 9, evidence_visible_total: 7, withheld_evidence_count: 2, integrity_withheld_count: 1 }
 };
 async function render(locale: string, payload = data, drawer = false) {
   const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
@@ -75,9 +75,9 @@ test("a sentiment filter uses the matching total and survives changing another f
   const scoped = { ...data, native: { ...data.native!, filters: { ...data.native!.filters, sentiment: "neutral" as const } } };
   assert.equal(nativeMentionQueryParams(scoped, { author: "example" }).get("sentiment"), "neutral");
   assert.equal(nativeMentionQueryParams(scoped, { sentiment: undefined }).has("sentiment"), false);
-  const withTotal = await render("en-US", { ...scoped, native: { ...scoped.native, collected_total: 10 } });
-  assert.match(withTotal, /10 mentions collected/);
-  assert.match(withTotal, /7 with visible text matching the selected filters/);
+  const html=await render("en-US",scoped);
+  assert.match(html,/10 mentions collected/);
+  assert.match(html,/7 with visible text matching the selected filters/);
 });
 test("native paging, search and focus queries preserve the server-normalized segment", () => {
   const scoped = { ...data, native: { ...data.native!, filters: { ...data.native!.filters, conversation_segment: "advertising" as const } } };

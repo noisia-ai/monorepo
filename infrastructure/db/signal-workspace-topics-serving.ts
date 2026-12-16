@@ -50,6 +50,7 @@ const sentimentPredicates = {
 };
 type MentionSentiment = keyof typeof sentimentPredicates;
 export type SignalWorkspaceMentionsArgsV1 = Omit<Args, "include_unselected"> & {
+  known_collected?: string;
   topic?: string; author?: string; language?: string; sentiment?: MentionSentiment; search_query?: string | null; platforms?: string[]; sort_direction?: "asc" | "desc";
   /** Also read what is kept per mention of the map the brand is served from: each mention then says its country and its
    * label, and the answer says whether the two filters can be offered. A list that asks for neither this nor a filter
@@ -82,6 +83,8 @@ export type SignalWorkspaceMentionsPageV1 = {
   available_dates: { date_from: string | null; date_to: string | null };
   available_topics?: Array<{key:string;name:{en:string;es:string}}>;
   available_platforms: string[]; available_languages?: string[];
+  collected_total?: number;
+  collected_version?: string;
   metric_denominator: number; evidence_visible_total: number; total_count: number;
   withheld_evidence_count: number; integrity_withheld_count: number;
   items: SignalWorkspaceMentionV1[]; focused_item?: SignalWorkspaceMentionV1 | null;
@@ -654,20 +657,7 @@ const populationScope = (ctx: Pick<Context, "filters">): PopulationScope => ({ s
   attributes: signalMentionKeptConditionSqlV1({ country: "attribute_country", category_focus: "category_focus", names_category: "names_category" }, ctx.filters) });
 // Population readers can share narrow mention metadata across provenance and
 // canonical eligibility. Complete text is fetched for search or the bounded page.
-const populationSql = (imported = false, definedInterest = false, consolidated = false, membership = false, facetEnabled = false,
-  checkedProjectionSource?: boolean, massLabeling = false, scope: SignalConversationSegmentV1 | PopulationScope = "all", includeMemberships = true, massOverview = false, compactProvenance = false, monitoring = false, importFacts = false, building = false) => `WITH source_generation AS MATERIALIZED (
-  SELECT generation.id,generation.workspace_id,generation.preparation_run_id,generation.input_snapshot
-    FROM signal_classification_generations generation WHERE generation.id=$2::uuid
-    AND generation.workspace_id=$1::uuid AND ${checkedProjectionSource === undefined
-      ? "signal_workspace_projection_source_current_v1(generation)" : checkedProjectionSource ? "true" : "false"}
-  UNION ALL
-  SELECT snapshot.id,snapshot.workspace_id,snapshot.preparation_run_id,'{}'::jsonb
-    FROM signal_topic_consolidation_snapshots snapshot WHERE snapshot.id=$2::uuid AND snapshot.workspace_id=$1::uuid
-    AND signal_topic_consolidation_snapshot_current_v1(snapshot.id)
-), ${massLabeling || compactProvenance ? `mass_mentions AS ${building ? "NOT " : ""}MATERIALIZED (
-  SELECT id,workspace_id,canonical_mention_id,inclusion_status,published_at${compactProvenance ? ",resolved_platform,platform,text_clean_sha256,language" : ""}${monitoring ? ",resolved_platform,platform,text_clean_sha256,source_file_id,content_type,sentiment_score,provider_record_id" : ""}
-  FROM mentions WHERE workspace_id=$1::uuid
-), ` : ""}received_imports AS MATERIALIZED (
+const receivedImports = (monitoring=false) => `received_imports AS MATERIALIZED (
   SELECT batch.id,batch.data_source_id FROM import_batches batch
   JOIN data_sources source ON source.id=batch.data_source_id AND source.workspace_id=$1::uuid AND source.status='active'
   WHERE batch.workspace_id=$1::uuid AND batch.status='completed'
@@ -694,7 +684,62 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
     AND retention.status='active' AND retention.retention_state='allowed' AND retention.effective_from<=now()
     AND (retention.effective_to IS NULL OR retention.effective_to>now())
     AND (retention.retention_mode='indefinite' OR retention.retention_mode='until' AND retention.retain_until>now())
-), root_rights AS MATERIALIZED (
+)`;
+
+// One receipt per canonical root. Inclusion, segment and category are list filters,
+// never part of the collected total. Metric rights and retention still apply.
+function collectedConversation(from:string,through:string,zone:string) {
+  return `WITH ${receivedImports()}
+    SELECT count(*)::int total FROM mentions root
+    WHERE root.workspace_id=$1 AND root.id=root.canonical_mention_id
+      AND (${from}::date IS NULL OR root.published_at >= (${from}::date::timestamp AT TIME ZONE ${zone}::text))
+      AND (${through}::date IS NULL OR root.published_at < ((${through}::date+1)::timestamp AT TIME ZONE ${zone}::text))
+      AND EXISTS (SELECT 1 FROM authorized_imports allowed
+        JOIN signal_mention_import_memberships member ON member.import_batch_id=allowed.id
+          AND member.workspace_id=$1 AND member.data_source_id=allowed.data_source_id
+        WHERE allowed.metrics AND member.mention_id=root.id)`;
+}
+
+export async function brandProgress(args: {database:Database;workspace_id:string;actor_user_id:string;brand_id:string;from:string|null;through:string|null}) {
+  return transaction(args.database, async client=>{
+    const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:client,...args});
+    if (!caps.can_view) return fail("workspace_topics_forbidden",403);
+    const scope=(await client.query<{timezone:string}>(`SELECT w.timezone FROM signal_workspaces w
+      JOIN users actor ON actor.id=$2 AND actor.status='active' AND actor.user_type='noisia_internal'
+      WHERE w.id=$1 AND w.brand_id=$3`,[args.workspace_id,args.actor_user_id,args.brand_id])).rows[0];
+    if(!scope)return fail("workspace_topics_forbidden",403);
+
+    const result=await client.query<{collected:number;slots:number;received:number;waiting:number;files:number;published:number;latest:string|null}>(`
+      WITH plan AS (SELECT id FROM signal_acquisition_plans WHERE workspace_id=$1 AND status IN ('current','draft')
+        ORDER BY (status='current') DESC,plan_version DESC LIMIT 1),
+      slots AS (SELECT s.id,s.definition_hash FROM signal_acquisition_slots s JOIN plan ON s.plan_id=plan.id
+        WHERE s.workspace_id=$1 AND s.desired_state='active'),
+      files AS (SELECT * FROM import_batches WHERE workspace_id=$1 AND status='completed'),
+      progress AS (SELECT s.id, bool_or(b.record_count>b.duplicate_count) received,count(b.id)=0 waiting
+        FROM slots s LEFT JOIN files b ON b.acquisition_slot_id=s.id AND b.acquisition_slot_digest=s.definition_hash GROUP BY s.id)
+      SELECT (${collectedConversation("$2","$3","$4")}) collected, count(*)::int slots,count(*) FILTER(WHERE received)::int received,count(*) FILTER(WHERE waiting)::int waiting,
+        (SELECT count(*)::int FROM files) files,
+        (SELECT count(*)::int FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'discarded') published,
+        (SELECT max(completed_at)::text FROM signal_studies WHERE workspace_id=$1 AND status='completed' AND NOT receipt ? 'discarded') latest
+      FROM progress`,[args.workspace_id,args.from,args.through,scope.timezone]);
+    return result.rows[0]!;
+  });
+}
+
+const populationSql = (imported = false, definedInterest = false, consolidated = false, membership = false, facetEnabled = false,
+  checkedProjectionSource?: boolean, massLabeling = false, scope: SignalConversationSegmentV1 | PopulationScope = "all", includeMemberships = true, massOverview = false, compactProvenance = false, monitoring = false, importFacts = false, building = false) => `WITH source_generation AS MATERIALIZED (
+  SELECT generation.id,generation.workspace_id,generation.preparation_run_id,generation.input_snapshot
+    FROM signal_classification_generations generation WHERE generation.id=$2::uuid
+    AND generation.workspace_id=$1::uuid AND ${checkedProjectionSource === undefined
+      ? "signal_workspace_projection_source_current_v1(generation)" : checkedProjectionSource ? "true" : "false"}
+  UNION ALL
+  SELECT snapshot.id,snapshot.workspace_id,snapshot.preparation_run_id,'{}'::jsonb
+    FROM signal_topic_consolidation_snapshots snapshot WHERE snapshot.id=$2::uuid AND snapshot.workspace_id=$1::uuid
+    AND signal_topic_consolidation_snapshot_current_v1(snapshot.id)
+), ${massLabeling || compactProvenance ? `mass_mentions AS ${building ? "NOT " : ""}MATERIALIZED (
+  SELECT id,workspace_id,canonical_mention_id,inclusion_status,published_at${compactProvenance ? ",resolved_platform,platform,text_clean_sha256,language" : ""}${monitoring ? ",resolved_platform,platform,text_clean_sha256,source_file_id,content_type,sentiment_score,provider_record_id" : ""}
+  FROM mentions WHERE workspace_id=$1::uuid
+), ` : ""}${receivedImports(monitoring)}, root_rights AS MATERIALIZED (
   SELECT origin.canonical_mention_id root_id,bool_or(rights.metrics) metrics,bool_or(rights.metrics AND rights.evidence) evidence
   FROM authorized_imports rights JOIN signal_mention_import_memberships path ON path.import_batch_id=rights.id
     AND path.data_source_id=rights.data_source_id AND path.workspace_id=$1::uuid
@@ -2244,14 +2289,15 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
       ORDER BY root.focus_only NULLS LAST,root.published_at ${direction} NULLS LAST,root.root_id ASC`,
       [...params, request.cursor?.root_id ?? null, request.cursor?.occurred_at ?? null, request.focus, request.limit + 1, request.filters.language ?? null, request.filters.author ?? null, ...topicArgs]);
     const summary = result.rows[0]!;
-    const scope = hash({ contract_version: "signal-workspace-mentions-v1", workspace: access.workspace_id, actor: access.actor_user_id,
+    const basis = { contract_version: "signal-workspace-mentions-v1", workspace: access.workspace_id, actor: access.actor_user_id,
       ...(ctx.generation ? { generation: ctx.generation.id, finalized_digest: ctx.generation.finalized_digest, input_revision: ctx.generation.current_revision }
         : { source: "workspace_imported", imported: ctx.imported }),
       rights: summary.rights_digest, population: {
         fingerprint: { xor: summary.population_fingerprint_xor, sum: summary.population_fingerprint_sum },
         metric_denominator: summary.metric_denominator, evidence_visible_total: summary.evidence_visible_total,
         withheld_evidence_count: summary.withheld_evidence_count, integrity_withheld_count: summary.integrity_withheld_count
-      }, filters: request.filters, direction: request.direction });
+      }, filters: request.filters };
+    const scope = hash({ ...basis, direction: request.direction });
     if (args.expected_scope_digest && args.expected_scope_digest !== scope || request.cursor && request.cursor.scope !== scope
       || !summary.cursor_exists || request.cursor && request.cursor.offset !== summary.cursor_offset) return fail("workspace_mentions_scope_changed");
     const rows = result.rows.flatMap(row => row.item ? [{ ...row.item, focus_only: Boolean(row.focus_only) }] : []);
@@ -2260,6 +2306,13 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
     if (request.focus && !focused) return fail("workspace_mentions_mention_unavailable", 404);
     const clean = ({ focus_only: _focusOnly, ...row }: SignalWorkspaceMentionV1 & { focus_only: boolean }) => row;
     const items = listed.slice(0, request.limit).map(clean), focusedItem = focused ? clean(focused) : null;
+    // The order and page don't change the collected population. Reuse only a
+    // matching version after rechecking rights and provenance inside this snapshot.
+    const collected_version = hash(basis);
+    const collected = args.known_collected === collected_version ? {} : {
+      collected_total: (await client.query<{total:number}>(collectedConversation("$2","$3","$4"),
+        [access.workspace_id,ctx.filters.date_from,ctx.filters.date_to,ctx.filters.timezone])).rows[0]!.total,
+    };
     const offset = request.cursor?.offset ?? 0, last = items.at(-1);
     const common = { contract_version: "signal-workspace-mentions-v1" as const, workspace_id: access.workspace_id,
       generation_id: ctx.generation?.id ?? null, source_engine_execution_id: ctx.generation?.source_engine_execution_id ?? null, is_current: true as const, is_processing: ctx.is_processing,
@@ -2267,6 +2320,7 @@ export async function loadSignalWorkspaceMentionsV1(args: SignalWorkspaceMention
       mention_attributes: kept ? { category_focus_asked: kept.focus_asked, current: kept.current } : null,
       ...(wantsAttributes ? { served_from_map: Boolean(attributeMapId) } : {}),
       available_dates: { date_from: summary.date_from, date_to: summary.date_to }, available_platforms: summary.available_platforms, available_languages: summary.available_languages, available_topics,
+      collected_version, ...collected,
       metric_denominator: summary.metric_denominator,
       evidence_visible_total: summary.evidence_visible_total, total_count: summary.total_count,
       withheld_evidence_count: summary.withheld_evidence_count, integrity_withheld_count: summary.integrity_withheld_count,
