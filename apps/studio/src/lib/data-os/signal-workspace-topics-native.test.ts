@@ -233,3 +233,24 @@ test("a kept Monitoring view leaves for a client the same way a computed one doe
   assert.deepEqual((meanwhile as { kept_view?: unknown }).kept_view, { updating: true, computed_at: "2026-12-12T06:42:00.000Z" });
   assert.equal("consumer_indicators" in meanwhile, false);
 });
+
+test("monitoring dimensions are bounded and are never ignored by unsupported readers",()=>{
+  const valid=new URLSearchParams("network=community&network=news&language=pt&author=demo");
+  assert.deepEqual(nativeTopicsQueryV1(valid,true).audience,{networks:["community","news"],language:"pt",author:"demo"});
+  assert.throws(()=>nativeTopicsQueryV1(valid));
+  for(const args of ["author=a&author=b","language=bad%00","network=","author="+"x".repeat(121),"network=n&".repeat(21)])
+    assert.throws(()=>nativeTopicsQueryV1(new URLSearchParams(args),true));
+});
+
+test("questions follow the applied civil period, networks, author, language and relevance", async () => {
+  const { listeningCut } = await import("../../components/signal-v2/signal-mention-attribute-choice");
+  const cut = listeningCut(19, { start:"2026-11-01", end:"2026-11-30" }, {
+    countries:["US"], category_focus:["about"], conversation_segment:"conversation",
+    audience:{networks:["Forum","News"],language:"es",author:"A & B"}
+  });
+  assert.deepEqual(nativeTopicsQueryV1(new URLSearchParams(cut.query),true), {
+    countries:["US"], category_focus:["about"], conversation_segment:"conversation",
+    date_from:"2026-11-01",date_to:"2026-11-30",
+    audience:{networks:["Forum","News"],language:"es",author:"A & B"}
+  });
+});

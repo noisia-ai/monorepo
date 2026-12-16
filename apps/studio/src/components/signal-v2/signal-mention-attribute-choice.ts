@@ -70,3 +70,15 @@ export function signalFocusNoteKeyV1(options: { category_focus_asked: boolean; c
   if (!options.current) return "behind";
   return focus === "undetermined" ? "focusUndeterminedHelp" : "focusDefaultHelp";
 }
+
+/** Reuse the applied selection, including the civil-day bounds, while another request is in flight. */
+export function listeningCut(count: number, range: {start: string; end: string}, filters?: SignalMentionAttributeFilters & {
+  conversation_segment?: string; audience?: { networks: string[]; language: string; author: string }
+}) {
+  const params = new URLSearchParams({start:range.start, end:range.end, conversation_segment: filters?.conversation_segment ?? "conversation"});
+  if (filters) setSignalMentionAttributeParamsV1(params, filters);
+  for (const network of filters?.audience?.networks ?? []) params.append("network", network);
+  if (filters?.audience?.language) params.set("language", filters.audience.language);
+  if (filters?.audience?.author) params.set("author", filters.audience.author);
+  return {count, start:range.start, end:range.end, query:params.toString()};
+}

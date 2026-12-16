@@ -124,7 +124,7 @@
     "help": {
       "mentions": {
         "title": "Mentions",
-        "body": "Posts and replies collected during the period.",
+        "body": "By default, conversation about the category excludes ads and hashtag-only posts. Each post or reply counts once.",
         "reading": "Each mention counts once in this selection. Change is the difference divided by the previous count."
       },
       "interactions": {
@@ -164,7 +164,7 @@
       },
       "trend": {
         "title": "Trend",
-        "body": "How conversation changes each day.",
+        "body": "Daily conversation about the category, excluding ads and hashtag-only posts by default. A mention counts once even if several topics apply.",
         "reading": "Daily mention counts. The previous period aligns by day from its start."
       },
       "bubble": {
@@ -893,7 +893,7 @@
     }
   },
   "SignalV2": {
-    "mentionFilters": {"scope": "Mentions you can open with the selected filters.", "topic": "Topic", "up": "Move up", "down": "Move down", "help": "A mention is one collected post or reply. The list shows those you can open with the selected filters."},
+    "mentionFilters": {"scope": "Mentions you can open with the selected filters.", "topic": "Topic", "up": "Move up", "down": "Move down", "help": "The header counts collected conversation. Filters and access rights determine which posts and replies you can open."},
     "definedInterest": {
       "status": "Defined interests",
       "subtitle": "Selected interests classified from your imported conversations. Open discovery has not been run for this corpus."
@@ -2157,7 +2157,7 @@
       "help": {
         "mentions": {
           "title": "Mentions",
-          "body": "Every public item captured in the selected period that matches the monitored brand or topic. A mention may be an original publication or a comment.",
+          "body": "By default, conversation about the category excludes ads and hashtag-only posts. Each post or reply counts once.",
           "reading": "Mentions measure how much content exists. They do not equal unique people: one person can create several mentions."
         },
         "conversations": {
@@ -5409,7 +5409,7 @@
     "metrics": {
       "sharesHelp": "Each row shows mentions by option. In the breakdown and trend, the percentage uses that row’s sum.",
       "title": "Brand questions",
-      "body": "Answers to the questions with options defined in brand profile.",
+      "body": "Answers within the selected period and filters. Some questions apply only to consumers.",
       "question": "Question",
       "loading": "Loading answers… With many mentions it takes about a minute.",
       "unavailable": "The answers could not be loaded.",

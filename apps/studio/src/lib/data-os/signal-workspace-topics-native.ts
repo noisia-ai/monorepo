@@ -11,16 +11,21 @@ import type { SignalConversationSegmentV1 } from "@noisia/query-engine";
 type ActorScope = { workspace_id: string; actor_user_id: string; timezone?: string };
 const NATIVE_CATEGORY_FOCUS = ["about", "passing", "other_sense", "undetermined"] as const;
 type NativeCategoryFocus = typeof NATIVE_CATEGORY_FOCUS[number];
-export function nativeTopicsQueryV1(params: URLSearchParams) {
+export function nativeTopicsQueryV1(params: URLSearchParams, monitoring=false) {
   const allowed = new Set(["conversation_segment", "view", "date_from", "date_to", "start", "end", "timezone", "granularity", "compare", "cursor", "scope_digest", "limit",
     "country", "focus"]);
+  if(monitoring) for(const name of ["network","language","author"]) allowed.add(name);
+  const networks=params.getAll("network"), language=params.get("language")??"", author=params.get("author")?.trim()??"";
+  if(networks.length>20||networks.some(n=>!n.trim()||n.length>100||n.includes("\0"))||author.length>120||author.includes("\0")
+    ||language&&!/^[A-Za-z][A-Za-z0-9_-]{0,11}$/u.test(language))
+    throw Object.assign(new Error("Invalid audience"),{code:"workspace_topic_filter_invalid", status:422});
   if ([...params.keys()].some(key => !allowed.has(key))
     || (params.has("granularity") && params.get("granularity") !== "day") || (params.has("compare") && params.get("compare") !== "none")) {
     throw Object.assign(new Error("Only the supported date filters can be applied to native Topics"), { code: "workspace_topic_filter_unsupported", status: 422 });
   }
   const date_from = params.get("date_from") ?? params.get("start") ?? undefined;
   const date_to = params.get("date_to") ?? params.get("end") ?? undefined;
-  if ([...params.keys()].some(key => new Set(params.getAll(key)).size > 1)
+  if ([...params.keys()].some(key => key!=="network" && new Set(params.getAll(key)).size > 1)
     || params.has("date_from") && params.has("start") && params.get("date_from") !== params.get("start")
     || params.has("date_to") && params.has("end") && params.get("date_to") !== params.get("end")
     || date_from === "" || date_to === "") throw Object.assign(new Error("Ambiguous filter"), { code: "workspace_topic_filter_invalid", status: 422 });
@@ -42,7 +47,7 @@ export function nativeTopicsQueryV1(params: URLSearchParams) {
   // label yet; `focus=all` asks for everything. Every reading of the same page sends the same two filters, so the
   // overview, a topic's detail and its evidence count the same mentions. A brand that is not served from a map ignores them.
   const category_focus: NativeCategoryFocus[] | undefined = focus === "all" ? undefined : focus ? [focus as NativeCategoryFocus] : ["about", "undetermined"];
-  return { ...(date_from ? { date_from } : {}), ...(date_to ? { date_to } : {}),
+  return { ...(networks.length||language||author?{audience:{networks, language, author}}:{}), ...(date_from ? { date_from } : {}), ...(date_to ? { date_to } : {}),
     ...(segment ? {conversation_segment:segment as SignalConversationSegmentV1} : {}),
     ...(country ? { countries: [country === "none" ? "" : country.toUpperCase()] } : {}), ...(category_focus ? { category_focus } : {}) };
 }
@@ -71,7 +76,7 @@ export async function loadNativeSignalTopicsPageV1(
       || (params.has("initial_inspection") && !["complete", "deferred"].includes(params.get("initial_inspection")!))) {
       throw Object.assign(new Error("Invalid initial inspection mode"), { code: "workspace_topic_filter_invalid", status: 422 });
     }
-    filter = nativeTopicsQueryV1(filterParams);
+    filter = nativeTopicsQueryV1(filterParams,options.surface==="monitoring");
   } catch (error) { invalid = error; }
   if (options.surface === "monitoring") {
     const native = await loadSignalWorkspaceTopicsOverviewV1({ database: pool, ...scope,

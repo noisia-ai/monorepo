@@ -1,3 +1,4 @@
+import type { SignalMentionKeptFiltersV1 } from "./signal-mention-attributes-store";
 import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
@@ -416,7 +417,10 @@ export type SignalListeningQuestionMetricsV1 = {
   trend: Array<{ period: string; option: string; roots: number }>;
 };
 /** Distribution, cross with topics and monthly trend of one question with options. */
-export async function readSignalListeningQuestionMetricsV1(access: Access & { question_key: string }): Promise<SignalListeningQuestionMetricsV1> {
+export async function readSignalListeningQuestionMetricsV1(access: Access & { question_key: string;
+  lens?: SignalMentionKeptFiltersV1 & { timezone: string; date_from?: string; date_to?: string; conversation_segment?: string;
+    audience?: { networks: string[]; language: string; author: string } }
+}): Promise<SignalListeningQuestionMetricsV1> {
   return transaction(access.database, async client => {
     await client.query("SET TRANSACTION READ ONLY");
     await authorize(client, access, "view");
@@ -434,12 +438,35 @@ export async function readSignalListeningQuestionMetricsV1(access: Access & { qu
     const cutArgs = [baseIds.get(compiled.base.voice.question_digest) ?? -1, baseIds.get(compiled.base.promotion.question_digest) ?? -1,
       SIGNAL_LISTENING_CONSUMER_CUT_V1.voice, SIGNAL_LISTENING_CONSUMER_CUT_V1.promotion_max, policy_revision];
     const consumerOnly = question.scope === "consumer_category";
-    const current = `current AS MATERIALIZED (SELECT answer.root_id,answer.choice FROM signal_listening_answers answer
+    const args: unknown[] = [access.workspace_id, target.map_id, id, ...(consumerOnly ? cutArgs : [])];
+    const {listeningAudienceSql,listeningSegmentJoin,signalMentionKeptConditionSqlV1,signalMentionNamesCategoryJoinSqlV1}
+      = await import("./signal-mention-attributes-store");
+    const {SIGNAL_LISTENING_RIGHTS_SQL_V1} = await import("./signal-workspace-topics-serving");
+    const lens = access.lens;
+    const from = `$${args.length+1}`, to = `$${args.length+2}`, zone = `$${args.length+3}`;
+    const named = signalMentionNamesCategoryJoinSqlV1({ workspace: "$1", root: "item.root_id" });
+    const condition = signalMentionKeptConditionSqlV1({ country:"kept.country",
+      category_focus:"COALESCE(kept.category_focus,'undetermined')", names_category:named.names }, lens);
+    const extra = lens ? `JOIN root_rights rights ON rights.root_id=item.root_id AND rights.metrics
+      ${listeningSegmentJoin("item.root_id", lens.conversation_segment)}
+      LEFT JOIN signal_mass_labeling_root_attributes kept ON kept.map_id=$2 AND kept.root_id=item.root_id
+      ${named.join}` : "";
+    if (lens) args.push(lens.date_from ?? null, lens.date_to ?? null, lens.timezone);
+    const audience = lens?.audience ? ` AND ${listeningAudienceSql(args.length+1,"rights.evidence")}` : "";
+    if (lens?.audience) args.push(lens.audience.networks.map(n=>n.toLowerCase()),lens.audience.language||null,lens.audience.author||null);
+    const current = `${lens ? SIGNAL_LISTENING_RIGHTS_SQL_V1+", " : ""}current AS MATERIALIZED (
+      SELECT answer.root_id,answer.choice,a.published_at${lens ? ` AT TIME ZONE ${zone}::text` : ""} AS civil
+      FROM signal_listening_answers answer
       JOIN signal_mass_labeling_items item ON item.map_id=$2 AND item.root_id=answer.root_id AND item.workspace_id=answer.workspace_id
         AND answer.input_sha=decode(substr(item.input_digest,8),'hex')
+      JOIN mentions a ON a.workspace_id=$1 AND a.id=item.root_id
+      ${extra}
       WHERE answer.workspace_id=$1 AND answer.question_id=$3 AND answer.choice IS NOT NULL
+        ${lens ? `AND a.canonical_mention_id=a.id AND a.inclusion_status='included'
+          AND (${from}::date IS NULL OR a.published_at >= (${from}::date::timestamp AT TIME ZONE ${zone}::text))
+          AND (${to}::date IS NULL OR a.published_at < ((${to}::date+1)::timestamp AT TIME ZONE ${zone}::text))
+          AND ${condition ?? "true"}${audience}` : ""}
         ${consumerOnly ? `AND answer.root_id IN (${consumerRootsSql(4)})` : ""})`;
-    const args = [access.workspace_id, target.map_id, id, ...(consumerOnly ? cutArgs : [])];
     // One statement: the answers the question covers today are read once and counted three ways. They were read three
     // times, once for each count, and on a large brand each reading is most of the wait.
     const read = (await client.query<Pick<SignalListeningQuestionMetricsV1, "distribution" | "by_topic" | "trend">>(`WITH ${current}
@@ -450,9 +477,8 @@ export async function readSignalListeningQuestionMetricsV1(access: Access & { qu
       -- Whole topics are kept or dropped, so the shares within a topic stay correct.
       , by_topic AS (SELECT crossed.topic_key,crossed.option,crossed.roots FROM crossed
         JOIN (SELECT topic_key FROM crossed GROUP BY 1 ORDER BY sum(roots) DESC,1 LIMIT 15) top USING(topic_key))
-      , trend AS (SELECT to_char(date_trunc('month',mention.published_at),'YYYY-MM') period,current.choice option,count(*)::int roots FROM current
-        JOIN mentions mention ON mention.workspace_id=$1 AND mention.id=current.root_id
-        WHERE mention.published_at IS NOT NULL GROUP BY 1,2)
+      , trend AS (SELECT to_char(date_trunc('month',current.civil),'YYYY-MM') period,current.choice option,count(*)::int roots FROM current
+        WHERE current.civil IS NOT NULL GROUP BY 1,2)
       SELECT (SELECT COALESCE(jsonb_agg(jsonb_build_object('option',option,'roots',roots) ORDER BY roots DESC,option),'[]'::jsonb) FROM distribution) distribution,
         (SELECT COALESCE(jsonb_agg(jsonb_build_object('topic_key',topic_key,'option',option,'roots',roots) ORDER BY roots DESC,topic_key,option),'[]'::jsonb) FROM by_topic) by_topic,
         (SELECT COALESCE(jsonb_agg(jsonb_build_object('period',period,'option',option,'roots',roots) ORDER BY period,option),'[]'::jsonb) FROM trend) trend`, args)).rows[0]!;

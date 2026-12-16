@@ -9,7 +9,7 @@ import {signalDiscoveryProjectionContextCurrentV1} from "./signal-workspace-disc
 import { inspectFacetContextChangeV1 } from "./signal-mention-facets";
 import { createHash } from "node:crypto";
 import { SIGNAL_MENTION_CATEGORY_FOCUS_V1, type SignalMentionCategoryFocusV1 } from "./signal-mention-attributes";
-import { loadSignalMentionAttributeStateV1, SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1, signalMentionKeptConditionSqlV1, signalMentionNamesCategoryJoinSqlV1, signalMentionNamesCategorySqlV1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, SIGNAL_MENTION_FOCUS_RULE_V1 } from "./signal-mention-attributes-store";
+import { listeningAudienceSql, loadSignalMentionAttributeStateV1, SIGNAL_MENTION_ATTRIBUTES_CHANGED_AT_SQL_V1, signalMentionKeptConditionSqlV1, signalMentionNamesCategoryJoinSqlV1, signalMentionNamesCategorySqlV1, SIGNAL_MENTION_CATEGORY_FOCUS_SHOWN_V1, SIGNAL_MENTION_FOCUS_RULE_V1 } from "./signal-mention-attributes-store";
 import { compileSignalPositionListeningV1, rankSignalLexiconEvidenceV1, signalStudyPositionDirectionSqlV1, SIGNAL_POSITION_DIRECTION_V1 } from "@noisia/query-engine";
 import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import type { Pool, PoolClient } from "pg";
@@ -33,12 +33,13 @@ import { readSignalTopicConsolidationServingBindingV1, type SignalTopicConsolida
 
 type Database = Pick<Pool, "connect">;
 type AttributeFilters = { countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[] };
-type CivilFilters = { date_from: string | null; date_to: string | null; timezone: string; conversation_segment?: SignalConversationSegmentV1 } & AttributeFilters;
+type ListeningAudience = { networks: string[]; language: string; author: string };
+type CivilFilters = { audience?: ListeningAudience; date_from: string | null; date_to: string | null; timezone: string; conversation_segment?: SignalConversationSegmentV1 } & AttributeFilters;
 type Filters = { date_from?: string | null; date_to?: string | null; timezone?: string; conversation_segment?: SignalConversationSegmentV1;
   /** Keep only the mentions of these countries (codes; the empty string is «no country») and of these labels of «about
    * the category», as they are kept per mention of the map. Only a brand served from a map can be filtered by them. */
   countries?: string[]; category_focus?: SignalMentionCategoryFocusV1[] };
-type Args = Filters & { database: Database; workspace_id: string; actor_user_id: string; include_unselected?: boolean; imported_fallback?: boolean };
+type Args = Filters & { audience?: ListeningAudience; database: Database; workspace_id: string; actor_user_id: string; include_unselected?: boolean; imported_fallback?: boolean };
 // Same provider metadata and neutral band as the topic evidence summary.
 // Only these fixed predicates can enter the query. The unfiltered path needs no extra join.
 const sentimentPredicates = {
@@ -1159,8 +1160,19 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
   // instead of joining the same rights, facet and concept evidence again.
   const useFacts = !args.include_unselected && ctx.studio?.context_hash !== undefined &&
     ctx.studio.context_hash === studioContextHash(args,ctx);
-  const population = useFacts ? studioPopulation(populationScope(ctx),monitoring)
-    : populationSql(Boolean(ctx.imported),Boolean(ctx.defined_interests?.length),ctx.consolidated,ctx.concept_membership,ctx.facet_enabled,checkedProjectionSource(ctx),Boolean(ctx.mass_labeling),populationScope(ctx),true,Boolean(ctx.mass_labeling),false,monitoring,await currentImportFacts(client,args.workspace_id,ctx)) + (monitoring ? nativeMonitoringCtesV1 : "");
+  const scope = populationScope(ctx);
+  // Extend only explicit audience reads. The default opening still uses the kept projection.
+  if (monitoring && ctx.filters.audience) {
+    const {networks,language,author}=ctx.filters.audience;
+    const audienceSql = listeningAudienceSql(params.length + 1, "evidence");
+    params.push(networks.map(n=>n.toLowerCase()),language||null,author||null);
+    scope.attributes = [scope.attributes, `root_id IN (
+      SELECT a.id FROM mentions a WHERE a.workspace_id=$1
+        AND ${audienceSql}
+    )`].filter(Boolean).join(" AND ");
+  }
+  const population = useFacts ? studioPopulation(scope,monitoring)
+    : populationSql(Boolean(ctx.imported),Boolean(ctx.defined_interests?.length),ctx.consolidated,ctx.concept_membership,ctx.facet_enabled,checkedProjectionSource(ctx),Boolean(ctx.mass_labeling),scope,true,Boolean(ctx.mass_labeling),false,monitoring,await currentImportFacts(client,args.workspace_id,ctx)) + (monitoring ? nativeMonitoringCtesV1 : "");
   // Keep the bounded period's narrow thread and metadata sorts in memory.
   // This is local to the read transaction and never changes the pool default.
   if (useFacts && monitoring) await client.query("SET LOCAL work_mem='16MB'");
@@ -1308,6 +1320,11 @@ export async function loadSignalWorkspaceTopicsOverviewV1(args: Args, options?: 
     const ctx = await context(client, args);
     if (!ctx.native) return null;
     if (options?.surface !== "monitoring") return topicsWithin(client, args, ctx);
+    if (args.audience) {
+      if (!ctx.mass_labeling) return fail("workspace_topic_filter_unsupported",422);
+      ctx.filters.audience=args.audience;
+      return monitoringWithin(client,args,ctx);
+    }
     // The default view of the page is kept. It is served only when it was computed from exactly what the page would be
     // computed from now, for the sources this reader may see; anything else is computed as before.
     return await keptMonitoring(client, args, ctx) ?? monitoringWithin(client, args, ctx);

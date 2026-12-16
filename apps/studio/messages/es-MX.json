@@ -124,7 +124,7 @@
     "help": {
       "mentions": {
         "title": "Menciones",
-        "body": "Publicaciones y respuestas recolectadas en el periodo.",
+        "body": "Por omisión, la conversación sobre la categoría excluye publicidad y publicaciones con sólo hashtags. Cada publicación o respuesta cuenta una vez.",
         "reading": "Cada mención cuenta una vez en esta selección. El cambio es la diferencia dividida entre el valor anterior."
       },
       "interactions": {
@@ -164,7 +164,7 @@
       },
       "trend": {
         "title": "Tendencia",
-        "body": "Cómo cambia la conversación día a día.",
+        "body": "Conversación diaria sobre la categoría, sin publicidad ni publicaciones con sólo hashtags por omisión. Cada mención cuenta una vez aunque tenga varios tópicos.",
         "reading": "Se suman menciones por día. La comparación alinea los días desde el inicio de cada periodo."
       },
       "bubble": {
@@ -893,7 +893,7 @@
     }
   },
   "SignalV2": {
-    "mentionFilters": {"scope": "Menciones que puedes abrir con los filtros elegidos.", "topic": "Tópico", "up": "Subir", "down": "Bajar", "help": "Cada mención es una publicación o respuesta recolectada. La lista muestra las que puedes abrir con los filtros elegidos."},
+    "mentionFilters": {"scope": "Menciones que puedes abrir con los filtros elegidos.", "topic": "Tópico", "up": "Subir", "down": "Bajar", "help": "La cabecera cuenta la conversación recolectada. Los filtros y permisos determinan qué publicaciones y respuestas puedes abrir."},
     "definedInterest": {
       "status": "Intereses definidos",
       "subtitle": "Intereses seleccionados y clasificados en las conversaciones importadas. El descubrimiento abierto aún no se ha ejecutado para este corpus."
@@ -2157,7 +2157,7 @@
       "help": {
         "mentions": {
           "title": "Menciones",
-          "body": "Cada contenido público capturado en el periodo seleccionado que coincide con la marca o tema monitoreado. Una mención puede ser una publicación original o un comentario.",
+          "body": "Por omisión, la conversación sobre la categoría excluye publicidad y publicaciones con sólo hashtags. Cada publicación o respuesta cuenta una vez.",
           "reading": "Las menciones miden cuánto contenido existe. No equivalen a personas únicas: una misma persona puede generar varias menciones."
         },
         "conversations": {
@@ -5409,7 +5409,7 @@
     "metrics": {
       "sharesHelp": "Cada fila muestra las menciones por opción. En el cruce y la tendencia, el porcentaje se calcula sobre la suma de esa fila.",
       "title": "Preguntas de la marca",
-      "body": "Respuestas a las preguntas con opciones definidas en ficha de la marca.",
+      "body": "Respuestas del periodo y los filtros elegidos. Algunas preguntas sólo se aplican a consumidores.",
       "question": "Pregunta",
       "loading": "Cargando respuestas… Con muchas menciones tarda cerca de un minuto.",
       "unavailable": "No se pudieron cargar las respuestas.",

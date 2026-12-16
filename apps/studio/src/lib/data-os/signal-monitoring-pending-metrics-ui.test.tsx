@@ -435,11 +435,14 @@ for (const locale of ["es-MX", "en-US"]) {
   });
   test(`${locale}: native Overview does not present the full corpus dates as the selected period`, async () => {
     const data = computed();
-    data.coverage.date_from = "2026-10-01";
-    data.coverage.date_through = "2026-11-26";
+    data.coverage.date_from = "2026-08-01";
+    data.coverage.date_through = "2026-12-31";
+    data.filter.date_range = { start: "2026-10-01", end: "2026-11-26" };
     const html = await render(locale, data);
     const [start, end] = locale === "es-MX" ? ["1 oct 2026", "26 nov 2026"] : ["Oct 1, 2026", "Nov 26, 2026"];
-    assert.ok(!html.includes(start) && !html.includes(end));
+    assert.ok(html.includes(start) && html.includes(end), "the caption uses the selected dates");
+    const full = locale === "es-MX" ? ["1 ago 2026", "31 dic 2026"] : ["Aug 1, 2026", "Dec 31, 2026"];
+    for (const date of full) assert.ok(!html.includes(date), "the caption excludes full corpus dates");
     const [other] = locale === "es-MX" ? ["Nov 26, 2026"] : ["26 nov 2026"];
     assert.ok(!html.includes(other), "no date is left in the other language");
   });

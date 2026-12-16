@@ -4,7 +4,7 @@ import { SignalListeningMetrics } from "./SignalListeningMetrics";
 import { signalDisplayTextV1 } from "./signal-display-text";
 import { formatSignalEvidenceDateV1 } from "./signal-evidence-date";
 import { SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
-import { setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1 } from "./signal-mention-attribute-choice";
+import { listeningCut, setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1 } from "./signal-mention-attribute-choice";
 import { localizedSignalTopic } from "./signal-topic-localization";
 import type { SignalWorkspaceTopicReadBundleV1 } from "@noisia/db";
 
@@ -1039,6 +1039,9 @@ export function SignalV2BrandMonitoring({
   const newDataPending = (data.freshness.data as { new_data_pending?: boolean }).new_data_pending === true;
   const viewUpdating = (data.freshness.data as { view_updating?: boolean }).view_updating === true;
   /** The name a reader sees for each topic of this workspace: the one in the page's language when the map has it. */
+  const questionFilters = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+    ? topicsNarrativesData.filters : undefined;
+  const cut = listeningCut(data.coverage.mentions, data.filter.date_range, questionFilters);
   const nativeTopicNames: Record<string, string> = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
     ? Object.fromEntries(topicsNarrativesData.terms.map((term) => [term.term_key, localizedSignalTopic(term, locale).label])) : {};
   const nativeSourceCoverage = data.freshness.data.source_coverage as {
@@ -2032,9 +2035,9 @@ export function SignalV2BrandMonitoring({
             <p>
               <strong>{t("coverage.title")}</strong>
               {t("coverage.body", {
-                count: formatNumber(data.coverage.mentions),
-                start: formatDate(data.coverage.date_from, locale),
-                end: formatDate(data.coverage.date_through, locale)
+                count: formatNumber(cut.count),
+                start: formatDate(nativePopulation ? cut.start : data.coverage.date_from, locale),
+                end: formatDate(nativePopulation ? cut.end : data.coverage.date_through, locale)
               })}
               {newDataPending ? ` ${t("coverage.newData")}` : null}
             </p>
@@ -2043,7 +2046,7 @@ export function SignalV2BrandMonitoring({
         </div></UiRefresh></UiPage>
           </>
         )}
-        {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} /> : null}
+        {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} query={cut.query} key={data.workspace.id + cut.query + data.read_scope?.scope_digest} /> : null}
         </div>
         )}
         {currentModule === "study" && appBrandSlug && appShell?.navigation.audience === "team" && teamView ? (
