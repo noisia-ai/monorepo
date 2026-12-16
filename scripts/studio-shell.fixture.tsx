@@ -248,6 +248,18 @@ window.sent = [];
 window.view = "ok";
 const late=location.search.includes("late");
 window.fetch = async (url, opts) => {
+  if (location.pathname.endsWith("/sources/searches") && team) {
+    window.calls.push(url);
+    if(opts?.method && opts.method!=="GET")throw new Error("Unexpected write");
+    if(url.endsWith("/acquisition-plan"))return Response.json({
+      state:"current",current_plan:{version:1},draft_plan:null,reference_candidates:[],
+      readiness:{ready_for_import:true,ready_to_promote:false,query_playbook_complete:true,blockers:[],warnings:[]},
+      slots:[{slot_key:"local",scope:"primary_brand",desired_state:"active",label:"Entrega local",plan_status:"current",plan_version:1,
+        query_versions:[{version:1,status:"active",source_key:"test",cadence:"manual",review:{status:"approved"}}]}]
+    });
+    if(url.endsWith("/slots/local/query-versions/1"))return Response.json({slot_key:"local",query_version:1,query_text:"entrega AND horario"});
+    return Response.json({sources:[]});
+  }
   if (late && /\/(mentions|monitoring|map)\?/.test(url)) {
     window.inFlight=opts?.signal;
     // Simulate a proxy which has already sent its response, even if the reader cancels.
@@ -268,7 +280,7 @@ window.fetch = async (url, opts) => {
   if (studies && url.includes("/studies")) return Response.json({
     contract_version:"signal-studies-v1",workspace_id:workspaceId,can_edit:team,can_run:team,promotions:[],...(team?{book_quote:{reading:500000,consolidation:1000000,total:3000000}}:{}),
     studies: Array.from({length: 10}, (_,i)=>({
-    id:"sample-"+i, name:"Decisiones de compra y opciones de entrega "+(i+1), status:"completed", step:"completed", spent_micro_usd:0, cap_micro_usd:0, created_at:"2026-12-02T19:00:00Z", completed_at:"2026-12-02T19:00:00Z",
+    id:"sample-"+i, name:"Decisiones de compra y opciones de entrega "+(i+1), status:"completed", step:"completed", ...(team?{spent_micro_usd:0, cap_micro_usd:0}:{}), created_at:"2026-12-02T19:00:00Z", completed_at:"2026-12-02T19:00:00Z",
   })) });
   if (entry === "mentions" && url.includes("/mentions?")) {
     window.calls.push(url);
@@ -417,6 +429,8 @@ if (nav && entry==="monitoring") {
   });
 }
 if (nav && !team) nav.canSwitchBrand = location.search.includes("multi");
+import { UiList } from "../apps/studio/src/components/ui/UiList";
+import { NewEngagementForm } from "../apps/studio/src/components/engagements/NewEngagementForm";
 import { AcquisitionPlanManager } from "../apps/studio/src/components/admin/AcquisitionPlanManager";
 const showSpaces = location.pathname.endsWith("/sources/searches") && location.search.includes("spaces");
 if (showSpaces) {
@@ -444,9 +458,20 @@ const page = () => (
         <UiPage title="Búsquedas">{nav.brand.items.some(item=>item.key==="sources")?<AcquisitionPlanManager surface="searches" workspaceId="w" timezone="UTC"
       searchLinks={{imports:"/brands/demo/sources/imports",briefs:"/brands/demo/briefs",connectors:true}}/>:<p>{nav.brand.items.map(i=>i.key).join(" ")}</p>}</UiPage>
       </AppShell>
+    ) : location.pathname.endsWith("/sources/searches") && team ? (
+      <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
+        <UiPage title="Búsquedas"><AcquisitionPlanManager surface="searches" workspaceId="workspace" timezone="UTC"/></UiPage>
+      </AppShell>
     ) : location.pathname.endsWith("/briefs") ? (
       <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
-        <UiPage title="Briefs" crumbs="legacy"><span>Demo</span></UiPage>
+        <UiPage title="Briefs" crumbs="legacy">
+          {location.search.includes("density") && team ? <>
+            <UiList preview label="Briefs" items={[1,2,3].map(i=>({
+              id:String(i),href:"/brands/demo/briefs/"+i,title:"Objetivos "+i,description:"Decisiones de entrega, revisión "+i
+            }))}/>
+            <NewEngagementForm brandId="brand" briefsHref="/brands/demo/briefs" kinds={["brand_study"]}/>
+          </> : <span>Demo</span>}
+        </UiPage>
       </AppShell>
     ) : <SignalAppShellProvider value={{ brandSlug: "demo", navigation: nav }}>
       {location.search.includes("frame") ? <WorkspaceLoading/> : <Screen />}

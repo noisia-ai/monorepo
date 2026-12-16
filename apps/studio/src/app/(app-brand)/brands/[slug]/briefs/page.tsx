@@ -38,11 +38,12 @@ export default async function BrandBriefsPage({ params }: { params: Promise<{ sl
               <p>{t("emptyBody")}</p>
             </>
           ) : (
-            <UiList
+            <UiList preview
               label={t("listTitle", { count: engagements.length })}
               items={engagements.map((engagement) => ({
                 id: engagement.id,
                 title: engagement.title,
+                detail: briefs(`${engagement.kind}.subtitle`),
                 href: briefsHref + "/" + engagement.id,
                 description: [
                   briefs(`${engagement.kind}.title`),

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { readdirSync } from "node:fs";
 import { build } from "esbuild";
+import { densityChecks } from "./studio-density.mjs";
 
 async function homeBundle(studio) {
   const mocks={
@@ -35,7 +36,7 @@ function measure() {
   for(const e of root.querySelectorAll("*")) {
     const rect=e.getBoundingClientRect();
     if(!rect.width || !rect.height || e.closest("svg, [hidden]") || getComputedStyle(e).visibility==="hidden") continue;
-    if(innerWidth<768 && e.matches(block)) {
+    if(e.matches(block)) {
       if(rect.width<160) errors.add("narrow "+label(e)+" "+rect.width);
       if(getComputedStyle(e).overflowY==="visible" && e.scrollHeight>e.clientHeight+2 && e.nextElementSibling)
         errors.add("overlap "+label(e)+" "+e.clientHeight+"/"+e.scrollHeight);
@@ -56,6 +57,7 @@ function measure() {
 }
 
 export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
+  densityChecks({browser,appBundle,studio,output,origin,css,measure});
   const home=homeBundle(studio);
   const listening=["listening","listening/topics","listening/mentions"];
   test("Listening checks cover every workspace page with its real filter bar",()=>{
