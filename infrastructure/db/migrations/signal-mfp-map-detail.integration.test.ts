@@ -314,7 +314,21 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     const combined=await readTopicsDashboard({...large,preview:"first",endAtLast:"previous"});
     const combinedMs=performance.now()-done;
     console.log("TOPICS_COMBINED_MS",combinedMs.toFixed(1));
+    assert.equal((await raw.query("SHOW enable_nestloop")).rows[0].enable_nestloop,"on");
     assert.ok(combinedMs<1000,"90k automatic period and first detail under one second");
+    // The cached join must apply the live segment fence to every consumer,
+    // including the implicit period and the preview, even before ANALYZE.
+    await raw.query("SAVEPOINT segment_cut");
+    try {
+      await raw.query("UPDATE pg_temp.signal_mass_labeling_root_segments SET conversation_segment='advertising'");
+      const excluded=await readTopicsDashboard({...large,preview:"first",endAtLast:"previous"});
+      assert.equal(excluded.current.mentions,0);
+      assert.equal(excluded.last,null);
+      assert.deepEqual(excluded.options.networks,[]);
+      assert.equal(excluded.preview?.mentions.length ?? 0,0);
+    } finally {
+      await raw.query("ROLLBACK TO SAVEPOINT segment_cut");
+    }
     const firstTopic=served.groups[0]!.topics[0]!;
     const firstPage=await readTopicsDashboard({...large,detail:firstTopic.key});
     assert.deepEqual(combined.preview,{topic:firstPage.groups[0]!.topics[0],mentions:firstPage.mentions,more:firstPage.more});
