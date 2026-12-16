@@ -147,7 +147,7 @@ async function SignalV2WorkspaceContent({
     Object.assign(query, defaultListeningRange(query,bounds?.date_to));
     return bounds;
   };
-  let calendar = activeModule === "mentions" ? null : await loadCalendar();
+  let calendar = activeModule === "mentions" && query.view !== "all_conversations" ? null : await loadCalendar();
   if (query.view === "all_conversations" && !activeReportKey
     && (activeModule === "monitoring" || activeModule === "mentions" || activeModule === "topics")) {
     const [workspaceOptions, strategicStudies] = await Promise.all([

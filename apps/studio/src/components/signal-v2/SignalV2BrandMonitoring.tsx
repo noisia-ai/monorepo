@@ -1566,14 +1566,12 @@ export function SignalV2BrandMonitoring({
       >
         {appShell && <UiBrandTabs navigation={appShell.navigation} onNavigateBrand={navigateAppBrandSection} active={appBrandSectionForModule(pendingModule ?? currentModule)} />}
         <UiSectionTitleProvider section={appBrandSlug ? appBrandSectionForModule(pendingModule ?? currentModule) : null}>
-        {/* An empty workspace draws Studies as a page of its own, with these actions beside its title. */}
-        {currentModule === "study" && !emptyWorkspace && (!nativeConsumers || topicsNarrativesData?.source === "workspace_imported" || initialModuleState === "failed") ? prepareStudy : null}
         {currentModule==="topics" && appBrandSlug && (!pendingModule || pendingModule === "topics") ? (
           <TopicDashboardPage assistant={assistant} brandName={brandName} calendar={calendar}
             emptyAction={teamView && (manageTopicsHref || canRefreshInsights) ?
               <UiLinkButton variant="primary" href={appBrandPath(appBrandSlug, "sources")}>{t("emptyWorkspace.source.action")}</UiLinkButton> : undefined} key={data.workspace.id} workspaceId={data.workspace.id} timezone={data.workspace.timezone} mentionsPath={routes.mentions} />
         ) : initialModuleState === "failed" ? (
-          <UiPage title={t(currentModule === "mentions" ? "mentions.title" : currentModule === "topics"
+          <UiPage actions={currentModule === "study" ? prepareStudy : null} title={t(currentModule === "mentions" ? "mentions.title" : currentModule === "topics"
             ? "topicsNarratives.title" : currentModule === "study" ? "nav.tb" : "title")}>
             <UiNotice tone="error">{t("errors.load")}</UiNotice>
             <UiButton onClick={() => {
@@ -1635,6 +1633,7 @@ export function SignalV2BrandMonitoring({
           />
         ) : currentModule === "study" && currentStudy && triggersBarriersData ? (
           <SignalV2TriggersBarriers
+            manageStudies={prepareStudy}
             brandName={brandName}
             data={triggersBarriersData}
             key={`${triggersBarriersData.cut.analysis_id}:${triggersBarriersData.filter.date_range.start}:${triggersBarriersData.filter.date_range.end}`}
@@ -1642,7 +1641,7 @@ export function SignalV2BrandMonitoring({
             workspaceSlug={data.workspace.slug}
           />
         ) : currentModule === "study" && currentStudy ? (
-          <StrategicStudyContent canonicalHome={canonicalHome} study={currentStudy} />
+          <StrategicStudyContent manageStudies={prepareStudy} canonicalHome={canonicalHome} study={currentStudy} />
         ) : currentModule === "mentions" && nativeMentionsUnavailable ? (
           <section className="signal-v2-mentions-page">
             <SignalV2ModuleHeader title={t("mentions.title")} subtitle={t("mentions.native.subtitle")} status={t("mentions.native.unavailable")}
@@ -1688,7 +1687,7 @@ export function SignalV2BrandMonitoring({
             ? topicsNarrativesData.source === "workspace_imported" ? "imported.classificationPending"
               : topicsNarrativesData.source === "workspace_defined_interest" ? "definedInterest.subtitle" : "subtitle"
             : "subtitle")}
-          actions={topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" &&
+          actions={currentModule === "study" ? prepareStudy : topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" &&
             (topicsNarrativesData.source === "workspace_imported" || topicsNarrativesData.source === "workspace_defined_interest")
             ? <span className="ui-secondary">{t(topicsNarrativesData.source === "workspace_imported"
               ? "imported.status" : "definedInterest.status")}</span> : null}
@@ -2249,10 +2248,12 @@ function SignalV2EmptyWorkspace({
 }
 
 function StrategicStudyContent({
+  manageStudies,
   canonicalHome,
   study
 }: {
   canonicalHome: string;
+  manageStudies: React.ReactNode;
   study: SignalStrategicStudyNavigationItem;
 }) {
   const t = useTranslations("SignalV2");
@@ -2263,6 +2264,7 @@ function StrategicStudyContent({
   return (
     <div className="signal-v2-strategic-page">
       <SignalV2ModuleHeader
+        controls={manageStudies}
         aside={<Link className="signal-v2-secondary-link" href={canonicalHome} prefetch={false}>
           {t("strategicStudy.backToMonitoring")}
         </Link>}

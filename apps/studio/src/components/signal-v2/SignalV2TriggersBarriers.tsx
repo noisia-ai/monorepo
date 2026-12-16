@@ -56,12 +56,14 @@ const POLARITY_COLORS = {
 } as const;
 
 export function SignalV2TriggersBarriers({
+  manageStudies,
   brandName,
   data,
   onOpenMentions,
   workspaceSlug
 }: {
   brandName: string;
+  manageStudies?: React.ReactNode;
   data: SignalTriggersBarriersOverviewV2;
   onOpenMentions: () => void;
   workspaceSlug: string;
@@ -351,6 +353,7 @@ export function SignalV2TriggersBarriers({
     <section className="signal-v2-tb" aria-labelledby="signal-v2-tb-title">
       <SignalV2ModuleHeader
         controls={<>
+          {manageStudies}
           <SignalAnalyticsFilter
             boundedToCoverage
             comparison={data.comparison}
