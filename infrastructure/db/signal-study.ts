@@ -1308,8 +1308,8 @@ export async function readSignalStudyMembershipsV1(database: Database, study: Si
       AND ${signalStudyDirectionProbabilitySqlV1(rules)}>=COALESCE(($${n + 5}::jsonb->>direction.choice)::real,$${n + 4}::real)
     ${study.methodology.author ? `JOIN signal_listening_answers use_ ON use_.question_id=$${n+6}
       AND use_.root_id=item.root_id AND use_.workspace_id=$1 AND use_.choice=ANY($${n+7}::text[])
-      AND use_.input_sha=decode(substr(item.input_digest,8),'hex')` : ""}
-    JOIN signal_study_motives motive ON motive.study_id=$${n + 1}
+      AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
+    ` : ""}JOIN signal_study_motives motive ON motive.study_id=$${n + 1}
     JOIN signal_listening_answers answer ON answer.question_id=motive.question_id AND answer.root_id=item.root_id AND answer.workspace_id=$1
       AND answer.probability>=$${n + 2}::real AND answer.input_sha=decode(substr(item.input_digest,8),'hex')`,
     [...cut.params, study.id, rules.motive_approval_min, ids.direction, rules.direction_min_probability ?? 0, JSON.stringify(rules.direction_min_probability_by ?? {}),
