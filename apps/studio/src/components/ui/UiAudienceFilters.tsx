@@ -237,10 +237,10 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
           <>
             {row("period",t("date"),listeningLabel(draft.period,locale,tc("monthShort")))}
             {!overview&&row("compare",t("compare"),draft.comparison==="custom"?formatPeriod(draft.custom,locale):tc(draft.comparison))}
-            {!overview&&row("networks",t("network"),draft.networks.map(signalPlatformNameV1).join(", "))}
+            {hasAudience&&row("networks",t("network"),draft.networks.map(signalPlatformNameV1).join(", "))}
             {attributes&&row("countries",t("country"),draft.countries.map(countryName).join(", "))}
-            {!overview&&row("language",t("language"),language)}
-            {!overview&&row("author",t("author"),draft.author)}
+            {hasAudience&&row("language",t("language"),language)}
+            {hasAudience&&row("author",t("author"),draft.author)}
             {attributes&&row("passing",attr("focusLabel"),attr(draft.passing?"focus.all":"focus.default"))}
             {extraFields.map(field=>row(field.key,field.label,fieldName(field,draft.extra?.[field.key]??"")))}
             <Divider/>

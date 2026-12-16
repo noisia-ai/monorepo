@@ -252,6 +252,7 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
       assert.deepEqual(reused.records,full.records);
     }
     const opening:any = await measure("monitoring","first",()=>loadNativeSignalTopicsPageV1({...access,timezone},monthly,{surface:"monitoring"}));
+    assert.deepEqual(opening.overview.available_languages,["en","es"]);
     assert.equal(opening.overview.filters.date_from,month.start);
     assert.equal(opening.overview.filters.date_to,month.end);
     assert.ok(!("kept_state" in opening.overview));

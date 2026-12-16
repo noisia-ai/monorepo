@@ -214,7 +214,7 @@ const native = {
       en:{name:"Local delivery",definition:"Delivery"},es:{name:"Reparto local",definition:"Reparto"}}}],
   limitations: [],
   coverage:{noise:null},
-  ...(location.search.includes("nomap") ? {} : {population_segments: {}}),
+  ...(location.search.includes("nomap") ? {} : {population_segments: {},available_languages:["es","fr"]}),
   series: [
     { date: "2026-12-01", mention_count: 100 },
     { date: "2026-12-02", mention_count: 34702 },

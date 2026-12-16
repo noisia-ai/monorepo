@@ -1663,7 +1663,7 @@ export function SignalV2BrandMonitoring({
             ? <span className="ui-secondary">{t(topicsNarrativesData.source === "workspace_imported"
               ? "imported.status" : "definedInterest.status")}</span> : null}
           filters={nativePopulation && topicsNarrativesData?.contract_version==="signal-workspace-topics-serving-v1"
-            ? <ListeningFilters attributes={!!topicsNarrativesData.population_segments} phone={phone} segment={topicsNarrativesData.filters.conversation_segment} networks={data.platforms.buckets.map(row=>row.key)} languages={["es","en","pt"]} last={data.coverage.date_through??undefined}
+            ? <ListeningFilters attributes={!!topicsNarrativesData.population_segments} phone={phone} segment={topicsNarrativesData.filters.conversation_segment} networks={data.platforms.buckets.map(row=>row.key)} languages={topicsNarrativesData.available_languages??[]} last={data.coverage.date_through??undefined}
               data={<SignalDataScopeFilter adaptive brandName={brandName} coverageFrom={data.filter.date_range.start} coverageThrough={data.filter.date_range.end} mentionCount={data.coverage.mentions} onOpenMentions={goToCorpus}/>}
               workspaceId={data.workspace.id} scope="overview" disabled={loading}
               today={data.coverage.date_through??data.filter.date_range.end}

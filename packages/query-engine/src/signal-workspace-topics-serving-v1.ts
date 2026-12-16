@@ -40,6 +40,7 @@ export type SignalWorkspaceTopicsOverviewV1 = {
    * assigned_unique counts visible roots and is not an additional partition. */
   membership_population?: { relevant: number; unrelated: number; spam: number; unknown: number; without_concept: number };
   interpretation_coverage: { interpreted_unit_count: number; expected_unit_count: number; complete: boolean } | null;
+  available_languages?: string[];
   population_segments?: {all: number; conversation: number; advertising: number; hashtags: number};
   /** `mixed` only for a brand whose subject is a matter of position: the mentions that support it and oppose it at once.
    * There trigger is support and barrier is opposition, read from the brand's two questions of position. */

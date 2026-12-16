@@ -480,6 +480,16 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await field("Periodo");
         await press(dialog.getByRole("button",{name:"Filtros",exact:true}));
         if(!path.endsWith("/mentions")){
+          if(path==="listening"){
+            for(const label of ["Red","Idioma","Autor"]){
+              await field(label);
+              if(label==="Idioma"){
+                await dialog.getByText("FR",{exact:true}).waitFor();
+                assert.equal(await dialog.getByText("PT",{exact:true}).count(),0);
+              }
+              await press(dialog.getByRole("button",{name:"Filtros",exact:true}));
+            }
+          }
           await field("Relevancia");
           await press(dialog.getByRole("button",{name:"Filtros",exact:true}));
           await page.keyboard.press("Escape");
