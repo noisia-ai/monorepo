@@ -37,8 +37,7 @@ export function AppShell({
   return (
     <WorkspaceShell className="admin-shell app-shell ui-frame" data-shell="app">
       <WorkspaceSkipLink href="#app-content">{t("a11y.skip")}</WorkspaceSkipLink>
-      <UiTopbar home={home} person={name} />
-
+      <UiTopbar home={home} person={name} navigation={navigation} />
       <AppSidebar navigation={navigation} />
       <WorkspaceMain className="admin-shell__main ui-frame-main" id="app-content">
         <div className="admin-shell__content" data-width={pathname.includes("/settings/") || pathname === "/settings" ? "settings"

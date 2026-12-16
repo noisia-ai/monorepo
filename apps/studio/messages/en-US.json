@@ -5562,6 +5562,7 @@
     "nav": {
       "label": "Main navigation",
       "collapse": "Collapse menu", "expand": "Expand menu", "more": "More", "agent": "Agent",
+      "switchBrand": "Switch brand", "search": "Search", "searchSection": "Search for a section", "noResults": "No matching sections.",
       "brandNavigation": "Sections of {brand}",
       "open": "Open navigation",
       "close": "Close navigation",

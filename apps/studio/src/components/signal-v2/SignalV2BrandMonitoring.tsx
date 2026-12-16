@@ -284,7 +284,7 @@ export function SignalV2BrandMonitoring({
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+      if (!appShell && (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         setSearchOpen(true);
       }
@@ -297,7 +297,7 @@ export function SignalV2BrandMonitoring({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [appShell]);
 
   useEffect(() => {
     if (searchOpen) window.setTimeout(() => searchRef.current?.focus(), 0);
@@ -1357,7 +1357,7 @@ export function SignalV2BrandMonitoring({
     ].filter(Boolean).join(" ")}>
       <WorkspaceSkipLink className="signal-v2-skip" href="#signal-v2-content">{t("a11y.skip")}</WorkspaceSkipLink>
 
-      {appShell ? <UiTopbar home={appShell.navigation.global[0]?.href ?? canonicalHome} person={userName} /> : (
+      {appShell ? <UiTopbar home={appShell.navigation.global[0]?.href ?? canonicalHome} person={userName} navigation={appShell.navigation} /> : (
       <WorkspaceTopbar className="signal-v2-topbar">
         <button
           aria-controls="signal-v2-sidebar"

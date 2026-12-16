@@ -7,12 +7,13 @@ import type { AppLocale } from "@/i18n/locales";
 
 type LocaleSwitcherProps = {
   ariaLabel?: string;
+  showLabel?: boolean;
   locale: AppLocale;
   labels: Record<AppLocale, string>;
   action: (formData: FormData) => Promise<void>;
 };
 
-export function LocaleSwitcher({ ariaLabel = "Language", locale, labels, action }: LocaleSwitcherProps) {
+export function LocaleSwitcher({ ariaLabel = "Language", showLabel, locale, labels, action }: LocaleSwitcherProps) {
   const [isPending, startTransition] = useTransition();
   const [selectedLocale, setSelectedLocale] = useState(locale);
 
@@ -38,7 +39,7 @@ export function LocaleSwitcher({ ariaLabel = "Language", locale, labels, action 
 
   return (
     <UiSelectField
-      hideLabel
+      hideLabel={!showLabel}
       label={ariaLabel}
       disabled={isPending}
       name="locale"

@@ -33,6 +33,7 @@ export type AppNavigationItem<Key extends string> = {
 };
 
 export type AppNavigation = {
+  canSwitchBrand?: boolean;
   preference?: string;
   assistantEnabled?: boolean;
   audience: "team" | "client";
@@ -167,4 +168,9 @@ export function activeAppNavigationKey<Key extends string>(
  */
 export function isCurrentAppNavigationPath(href: string, pathname: string) {
   return (pathname.replace(/\/+$/u, "") || "/") === (href.replace(/\/+$/u, "") || "/");
+}
+
+export function clientBrandDestination(brands: readonly {slug: string}[]) {
+  const only = brands.length === 1 ? brands[0] : null;
+  return only && isAppBrandSlug(only.slug) ? appBrandPath(only.slug, "knowledge") : null;
 }

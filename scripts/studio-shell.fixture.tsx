@@ -346,6 +346,7 @@ window.fetch = async (url, opts) => {
 import { AppShell } from "../apps/studio/src/components/workspace/AppShell";
 import { UiPage } from "../apps/studio/src/components/ui/primitives/surfaces";
 const nav = buildAppNavigation({ role: team ? "noisia_admin" : "client_admin", brand: { name: "Tienda de prueba", slug: "demo" } });
+if (nav && !team) nav.canSwitchBrand = location.search.includes("multi");
 const page = (
   <PathnameContext.Provider value={location.pathname}>
     {location.pathname.endsWith("/briefs") ? (

@@ -238,9 +238,9 @@ Decidido por el auditor el 12 de diciembre de 2026: los valores viven en `packag
 - Documento 43 (sistema de Signal V2 y patrones que ya fallaron).
 - Inventario de controles sin estilo, 12 de diciembre de 2026: 187 de 663, con su causa.
 
-### Barra y navegación de marca
+### UiTopbar
 
-UiTopbar recibe el destino de inicio y el nombre de la persona. Se comparte en los dos grupos de rutas y en la galería. La altura viene de layout.bar. UiPageCrumbs omite las migas de contexto en la marca, donde el menú identifica la marca y el título identifica la sección. El regreso de un detalle dentro de Tópicos sigue disponible.
+La barra de la aplicación recibe la navegación autorizada del servidor. Conserva marca e iniciales en el teléfono. Buscar abre el directorio de secciones permitidas con el botón o con ⌘/Ctrl + K. En el menú Más del cliente aparecen las secciones fuera de la barra inferior, el cambio de marca si hay varias, el idioma y la salida. La galería incluye la barra y el menú.
 
 En teléfonos, Escucha reúne Panorama, Tópicos y Menciones en una hoja para el equipo. El cliente tiene Panorama y Tópicos directos, y Menciones en Más. La navegación usa los destinos y permisos entregados por el servidor.
 

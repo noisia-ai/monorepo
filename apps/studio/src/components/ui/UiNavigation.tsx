@@ -7,17 +7,65 @@ import tokens from "../../../../../packages/ui-tokens/tokens.json";
 import { useEffect, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Popover } from "@base-ui/react/popover";
-import { ArrowLeft, Buildings, ChartLine, Chats, ClipboardText, Database, DotsThree,
+import { MagnifyingGlass, ArrowLeft, Buildings, ChartLine, Chats, ClipboardText, Database, DotsThree,
   FileText, Gear, House, SidebarSimple, SignOut, Tag, UsersThree, Waves } from "@phosphor-icons/react";
 
 import { Overlay, popup, layer } from "./primitives/surfaces";
 import { Button } from "./primitives/button";
 
-export function UiTopbar({home, person}: {home: string; person: string}) {
+import type { AppNavigation } from "@/lib/navigation/app-navigation";
+import { TextControl } from "./primitives/inputs";
+import { UiStack } from "./UiSheet";
+import { UiEmpty } from "./UiEmpty";
+
+export function UiTopbar({ home, person, navigation }: {
+  home: string;
+  person: string;
+  navigation: AppNavigation;
+}) {
+  const t = useTranslations("App.nav");
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
   const initials = person.trim().split(/\s+/u).slice(0, 2).map(part => part[0]?.toUpperCase()).join("") || "N";
+  const { brand, global } = navigation;
+  const entries = [
+    ...(brand?.items ?? []).map(item => ({href: item.href, label: t(`brand.${item.key}`)})),
+    ...global.filter(() => !brand || navigation.audience === "team" || navigation.canSwitchBrand)
+      .map(item => ({href: item.href, label: t(`global.${item.key}`)}))
+  ];
+  const normalize = (text: string) => text.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").trim();
+  const results = entries.filter(entry => normalize(entry.label).includes(normalize(query)));
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setOpen(true);
+      }
+    }
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, []);
+  function change(value: boolean) {
+    setOpen(value);
+    if (!value) setQuery("");
+  }
   return <header className="ui-frame-top">
     <WorkspaceProductBrand href={home} />
+    {brand && <strong title={brand.name} className="tw:min-w-0 tw:truncate tw:grow">{brand.name}</strong>}
+    <Button aria-label={t("search")} onClick={() => change(true)}>
+      <MagnifyingGlass aria-hidden size={18} />{t("search")}
+    </Button>
     <WorkspaceAccount label={initials} name={person} />
+    <Overlay kind="dialog" title={t("search")} open={open} onOpenChange={change}>
+      <UiStack>
+        <TextControl label={t("searchSection")} value={query} change={setQuery} />
+        <div className="ui-nav-links">
+          {results.map(item => <Link key={item.href} href={item.href} prefetch={false}
+            onClick={() => change(false)}>{item.label}</Link>)}
+        </div>
+        {!results.length && <UiEmpty>{t("noResults")}</UiEmpty>}
+      </UiStack>
+    </Overlay>
   </header>;
 }
 
@@ -55,7 +103,7 @@ function grouped(entries: NavigationEntry[]) {
 }
 
 export function UiNavigation({
-  entries, shortcuts, brand, label, preference, client, agent,
+  entries, shortcuts, brand, label, preference, client, agent, language,
 }: {
   entries: NavigationEntry[];
   shortcuts: NavigationEntry[];
@@ -64,6 +112,7 @@ export function UiNavigation({
   preference?: string;
   client: boolean;
   agent?: ReactNode;
+  language?: ReactNode;
 }) {
   const t = useTranslations("App.nav");
   const [collapsed, setCollapsed] = useState(false);
@@ -196,7 +245,11 @@ export function UiNavigation({
       open={drawer === "more" || !!flyout} onOpenChange={open => { if (!open) { setDrawer(null); setFlyout(null); } }}>
       {flyout ? <div className="ui-nav-links">{sections.find(g => g.id === flyout)?.children.map(entry => link(entry))}</div> : <>
         {more.map(groupLinks)}
-        <div className="ui-nav-links">{shortcuts.map(entry => link(entry))}</div>
+        <div className="ui-nav-links">
+          {shortcuts.filter(entry => entry.id !== "exit").map(entry => link(entry))}
+          {language}
+          {shortcuts.filter(entry => entry.id === "exit").map(entry => link(entry))}
+        </div>
       </>}
     </Overlay>}
     {agent && <>

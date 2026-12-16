@@ -240,7 +240,10 @@ export function UiGallery() {
       <div data-span="wide"><UiSheet><UiSection title={nav("brand.knowledge-topics")} /></UiSheet></div>
       <div data-span="full"><UiSheet><UiSection title={nav("brand.knowledge-mentions")} /></UiSheet></div>
     </UiDashboardGrid>
-    <UiTopbar home="/ui" person={nav("global.team")} />
+    <UiTopbar home="/ui" person={nav("brandLabel")} navigation={{
+      audience:"client", global:[], brand:{ name:nav("brandLabel"), slug:"demo",
+        items:[{key:"knowledge",href:"/ui"}] }
+    }} />
     <div className="ui-nav-demo">
       <UiNavigation preference="gallery" brand={nav("brandLabel")} label={nav("label")} shortcuts={[]} client={false} entries={[
         { id: "overview", href: "/ui", label: nav("brand.overview"), active: true },
