@@ -6,7 +6,7 @@ import { UiChipRow } from "./UiTag";
 import { UiSkeleton } from "./UiEmpty";
 import { UiButton } from "./UiButton";
 
-type Column = { label: string; numeric?: boolean; order?: "ascending" | "descending"; sort?: () => void };
+type Column = { label: string; flexible?: boolean; detail?: boolean; numeric?: boolean; order?: "ascending" | "descending"; sort?: () => void };
 type Row = { key: string; cells: ReactNode[]; tags?: ReactNode; onOpen?: () => void; onRowClick?:()=>void; selected?: boolean };
 
 /** One DOM for both widths, with an accessible opener and a full-row pointer target. */
@@ -34,7 +34,9 @@ export function UiTable({ caption, label, columns, rows, state }: {
           <th role="rowheader" scope="row">{row.onOpen ?
             <UiChipRow><UiButton variant="quiet" expanded={!!row.selected} onClick={row.onOpen}>{row.cells[0]}</UiButton>
               {row.tags}</UiChipRow> : row.cells[0]}</th>
-          {row.cells.slice(1).map((cell, i) => <td key={i} role="cell" data-numeric={columns[i + 1]!.numeric}>
+          {row.cells.slice(1).map((cell, i) => <td key={i} role="cell" data-numeric={columns[i + 1]!.numeric}
+            data-flexible={columns[i + 1]!.flexible || undefined}
+            data-detail={(!!row.onOpen && columns[i + 1]!.detail) || undefined}>
             <span className="ui-table__label" aria-hidden>{columns[i + 1]!.label}</span>
             <div>{cell}</div>
           </td>)}

@@ -1,4 +1,8 @@
 "use client";
+import {ConnectorStatus,type Slot as Capture} from "./ConnectorStatus";
+import {UiTable} from "../ui/UiTable";
+import {UiLinkButton} from "../ui/UiButton";
+import {SignalSourceIcon} from "../ui/SignalSourceIcon";
 import {
   UiSheet,
   UiSection,
@@ -227,6 +231,7 @@ export function AcquisitionPlanManager({
   timezone,
   workspaceId,
   surface,
+  searchLinks,
   importsOnly = false,
   preparedSourceKeys,
   refreshRevision = 0,
@@ -237,6 +242,7 @@ export function AcquisitionPlanManager({
   timezone: string;
   workspaceId: string;
   surface?: "imports" | "searches";
+  searchLinks?: {imports:string;briefs:string;connectors:boolean};
   importsOnly?: boolean;
   preparedSourceKeys?: string[];
   refreshRevision?: number;
@@ -245,6 +251,7 @@ export function AcquisitionPlanManager({
   canProcess?: boolean;
 }) {
   const t = useTranslations("AdminWorkspace.data.acquisition");
+  const spaces=useTranslations("SearchSpaces");
   const common = useTranslations("AdminWorkspace");
   const locale = useLocale();
   const router = useRouter();
@@ -258,6 +265,7 @@ export function AcquisitionPlanManager({
   const [busy,setBusy] = useState<string | null>(null);
   const [error,setError] = useState<string | null>(null);
   const [drawer,setDrawer] = useState<DrawerState>(null);
+  const [recent,setRecent]=useState<ImportItem[]>([]);
   const [imports,setImports] = useState<ImportItem[] | null>(null);
   const [importResult,setImportResult] = useState<ImportItem | null>(null);
   const [importSummary, setImportSummary] = useState<ImportHistoryPayload["summary"] | null>(null);
@@ -363,14 +371,15 @@ export function AcquisitionPlanManager({
   const historySlot = drawer?.mode === "history" ? drawer.slot.slotKey : null;
 
   useEffect(() => {
-    if (surface === "searches") return;
+    if (surface === "searches" && !searchLinks) return;
     const controller = new AbortController(); let timer: number | null = null;
     const load = async () => {
       try {
-        const response = await scopedFetch(`${importEndpoint}?limit=1`, { cache: "no-store", signal: controller.signal });
+        const response = await scopedFetch(`${importEndpoint}?limit=${surface==="imports"?50:1}`, { cache: "no-store", signal: controller.signal });
         if (!response.ok) throw new Error();
         const payload = await response.json() as ImportHistoryPayload;
         if (controller.signal.aborted) return;
+        if(surface==="imports")setRecent(payload.imports??[]);
         setImportSummary(payload.summary); setSummaryError(false);
         const next = payload.summary.totals;
         const refreshPage = shouldRefreshAfterImportSummary(summaryPrevious.current, next);
@@ -383,7 +392,7 @@ export function AcquisitionPlanManager({
     };
     void load();
     return () => { controller.abort(); if (timer !== null) window.clearTimeout(timer); };
-  }, [historyRevision, importEndpoint, router, scopedFetch, surface]);
+  }, [historyRevision, importEndpoint, router, scopedFetch, surface,searchLinks]);
 
   useEffect(() => {
     if (!historySlot) return;
@@ -430,6 +439,14 @@ export function AcquisitionPlanManager({
     [connectors, preparedSourceKeys]
   );
 
+  const initialSlot=useRef(false);
+  useEffect(()=>{
+    if(surface!=="imports"||initialSlot.current||!plan?.readiness.ready_for_import||!activeConnectors.length)return;
+    const key=new URLSearchParams(location.search).get("slot");
+    const slot=slotViews.find(row=>row.slotKey===key&&row.current?.desired_state==="active");
+    initialSlot.current=true;
+    if(slot)setDrawer({mode:"import",slot});
+  },[surface,slotViews,plan,activeConnectors]);
   const closeDrawer = () => {
     if (busy) return;
     uploadRef.current?.abort();
@@ -784,7 +801,7 @@ export function AcquisitionPlanManager({
   };
 
   const openHistory = (slot: SlotView) => {
-    setImports(null); setHistoryCursor(null);
+    setImports(null); setHistoryCursor(null);setPreview(null);
     setDrawer({ mode: "history", slot }); setError(null);
   };
 
@@ -848,6 +865,100 @@ export function AcquisitionPlanManager({
     finally{setBusy(null);}
   };
 
+  const board=(captures:Capture[],details:(s:Capture)=>React.ReactNode,prepared=false)=>{
+    if(!searchLinks)return null;
+    const rows=slotViews.filter(entry=>(entry.draft??entry.current)?.desired_state==="active").map(entry=>{
+      const version=activeQuery(entry.draft)??activeQuery(entry.current);
+      const capture=captures.find(c=>c.slot_key ? c.slot_key===entry.slotKey&&c.version===version?.version : c.id===entry.slotKey&&!entry.draft);
+      const summary=importSummary?.slots.find(i=>i.slot_key===entry.slotKey);
+      const source=activeConnectors.find(c=>c.source_key===version?.source_key);
+      const count=summary?.included??capture?.records??0;
+      const status=searchState(!!version||!!capture?.query,capture,summary,count,!!entry.draft && !!activeQuery(entry.draft));
+      return {entry,version,capture,source,count,status};
+    });
+    const current=rows.find(r=>r.entry.slotKey===historySlot);
+    const action=(row:typeof rows[number])=>{
+      const {entry,capture,status,version}=row;
+      if(!version&&!capture?.query)return <UiButton variant="quiet" onClick={()=>void openQuery(entry)}>{spaces("write")}</UiButton>;
+      if(version&&entry.draft&&activeQuery(entry.draft))return <UiButton variant="quiet" onClick={()=>void openReview(entry,version)}>{spaces("review")}</UiButton>;
+      if(capture?.quote)return <UiButton variant="quiet" onClick={()=>openHistory(entry)}>
+        {spaces(status==="paused"?"resume":status==="failed"?"retry":"collect")}</UiButton>;
+      if(status==="upload"||status==="failed")return <UiLinkButton href={searchLinks.imports+"?slot="+encodeURIComponent(entry.slotKey)}>{spaces("uploadFile")}</UiLinkButton>;
+      return <UiButton variant="quiet" onClick={()=>openHistory(entry)}>{spaces("view")}</UiButton>;
+    };
+    const date=(s:string)=>new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:timezone}).format(new Date(s));
+    return <UiStack>
+      <UiSheet><UiSection title={spaces("purpose")} description={spaces("summary",{
+        total:rows.length,withData:rows.filter(r=>r.count>0).length,running:rows.filter(r=>r.status==="running").length,
+        waiting:rows.filter(r=>r.status==="upload").length})}
+        actions={<UiButton variant="primary" disabled={!!busy||!canProcess} onClick={()=>void openGeneration()}>{spaces("suggest")}</UiButton>}>
+        {plan?.current_plan?.effective_from?<p>{spaces(prepared?"prepared":"since",{date:date(plan.current_plan.effective_from)})}</p>:null}
+        {error?<UiNotice tone="error">{spaces("error")}</UiNotice>:null}
+        <UiChipRow>
+          {canConfigure && <UiButton disabled={!!busy} onClick={()=>void openBrief()}>
+            {brief && brief.status!=="missing"?t("actions.updateBrief"):t("actions.prepareBrief")}
+          </UiButton>}
+          <UiLinkButton href={searchLinks.briefs}>{spaces("brief")}</UiLinkButton>
+          {!activeConnectors.length?<UiButton variant="quiet" onClick={()=>setDrawer({mode:"connector"})}>{spaces("source")}</UiButton>:null}
+          {plan?.draft_plan&&plan.readiness.ready_to_promote?<UiButton onClick={()=>setDrawer({mode:"promote"})}>{spaces("apply")}</UiButton>:null}
+        </UiChipRow>
+      </UiSection></UiSheet>
+      {canConfigure && plan?.reference_candidates.length ? <UiSheet>
+        <UiSection title={t("references.title")} description={t("references.subtitle")}>
+          <UiProperties>{plan.reference_candidates.map(reference=>
+            <UiProperty key={reference.identity_key} label={reference.label} action={
+              <UiButton disabled={!!busy} onClick={()=>setDrawer({mode:"reference",reference})}>{t("actions.decide")}</UiButton>}>
+              <UiTag>{t(`references.states.${reference.decision}`)}</UiTag>
+            </UiProperty>)}
+          </UiProperties>
+        </UiSection>
+      </UiSheet> : null}
+      {(["primary_brand","competitor","category","reference"] as const).map(scope=>{
+        const group=rows.filter(r=>r.entry.scope===scope);
+        if(!group.length)return null;
+        const pending=group.filter(r=>!r.version&&!r.capture?.query);
+        const prepared=group.filter(r=>r.version||r.capture?.query);
+        return <UiSheet key={scope}><UiSection title={spaces(scope)}>
+          {prepared.length?<UiTable label={spaces(scope)} columns={["space","query","channel","period","state","action"].map(k=>({label:spaces(k),flexible:k==="query",detail:["query","channel","period"].includes(k)}))}
+            rows={prepared.map(row=>{
+              const {entry,version,capture,source,status,count}=row;
+              const period=version?.default_period;
+              const text=capture?.query;
+              return {key:entry.slotKey,onOpen:()=>openHistory(entry),cells:[
+                entry.label,text?<UiStack>{text.length>66?text.slice(0,65)+"…":text}
+                  <CopySearch text={text}/></UiStack>:<UiButton variant="quiet" onClick={()=>openHistory(entry)}>{spaces("view")}</UiButton>,
+                <UiChipRow key="source"><SignalSourceIcon platform={source?.provider??null}/>{source?.name??"CSV"}</UiChipRow>,
+                period?date(period.start)+" – "+date(period.end):"—",
+                <UiTag key="state">{spaces("states."+status)}{status==="data"?" · "+count.toLocaleString(locale):status==="running"&&capture?.page?" · "+spaces("pages",{count:capture.page}):""}</UiTag>,
+                action(row)]};
+            })}/>:null}
+          {pending.length?<UiDisclosure title={spaces("missing",{count:pending.length})}>
+            {pending.map(row=><UiProperty key={row.entry.slotKey} label={row.entry.label} action={action(row)}>{spaces("states.empty")}</UiProperty>)}
+          </UiDisclosure>:null}
+        </UiSection></UiSheet>;
+      })}
+      {current&&drawer?.mode==="history"?<Overlay kind="sheet" open title={current.entry.label} onOpenChange={show=>{if(!show)closeDrawer();}}>
+        <UiStack>
+          <UiProperty label={spaces("channel")}>{current.source?.name??"CSV"}</UiProperty>
+          {current.version?.default_period && <UiProperty label={spaces("period")}>
+            {date(current.version.default_period.start)} – {date(current.version.default_period.end)}
+          </UiProperty>}
+          {current.capture?details(current.capture):null}
+          <UiChipRow>{[...new Set([...(current.entry.draft?.query_versions??[]),...(current.entry.current?.query_versions??[])].map(v=>v.version))].map(version=>
+            <UiButton key={version} onClick={()=>void viewQuery(current.entry.slotKey,version)}>{spaces("version",{version})}</UiButton>)}</UiChipRow>
+          {preview?.slot===historySlot?<UiStack>{preview.failed?spaces("error"):preview.text??<UiSkeleton/>}
+            {preview.text?<CopySearch text={preview.text}/>:null}</UiStack>:null}
+          <UiButton variant="quiet" onClick={()=>void openQuery(current.entry)}>{spaces("write")}</UiButton>
+          {historyLoading?<UiSkeleton/>:null}
+          {imports?.map(file=><UiProperty key={file.id} label={file.source_file_name??t("history.unnamed")}>
+            {(file.final_counts?.record_count??file.progress.records_processed).toLocaleString(locale)}
+          </UiProperty>)}
+          {historyCursor?<UiButton onClick={()=>void loadMoreHistory()}>{t("history.more")}</UiButton>:null}
+          {error?<UiNotice tone="error">{spaces("error")}</UiNotice>:null}
+        </UiStack>
+      </Overlay>:null}
+    </UiStack>;
+  };
   const currentSlots=slotViews.filter((slot)=>slot.current?.desired_state==="active").length;
   const draftSlots=slotViews.filter((slot)=>slot.draft?.desired_state==="active").length;
   const configuredSlots=slotViews.filter((slot)=>activeQuery(slot.draft??slot.current)).length;
@@ -857,6 +968,7 @@ export function AcquisitionPlanManager({
   if (accessDenied) return <UiNotice tone="error">{common("data.selfService.errors.forbidden")}</UiNotice>;
   return (
     <>
+      {searchLinks ? searchLinks.connectors?<ConnectorStatus workspace={workspaceId}>{board}</ConnectorStatus>:board([],()=>null) :
       <UiSheet>
         <UiSection
           title={t(importsOnly && surface !== "searches" ? "manualImport.title" : "title")}
@@ -1323,8 +1435,18 @@ export function AcquisitionPlanManager({
             ) : null}
           </UiStack>
         </UiSection>
-      </UiSheet>
+      </UiSheet>}
 
+      {surface==="imports"&&recent.length>0?<UiSheet><UiSection title={spaces("files")}>
+        <UiTable label={spaces("files")} columns={[spaces("files"),spaces("space"),spaces("state")].map(label=>({label}))}
+          rows={recent.map(file=>{
+            const slot=slotViews.find(row=>row.slotKey===file.acquisition?.slot_key);
+            return {key:file.id,cells:[file.source_file_name??t("history.unnamed"),slot?.label??"—",
+              (file.final_counts?.record_count??file.progress.records_processed).toLocaleString(locale)+" · "+
+              spaces("states."+(file.failure?"failed":file.final_counts?"data":"running"))],
+              ...(slot?{onOpen:()=>openHistory(slot)}:{})};
+          })}/>
+      </UiSection></UiSheet>:null}
       {canConfigure && drawer?.mode === "connector" ? (
         <Overlay
           kind="sheet"
@@ -1639,7 +1761,7 @@ export function AcquisitionPlanManager({
         </Overlay>
       ) : null}
 
-      {drawer?.mode === "history" ? (
+      {!searchLinks && drawer?.mode === "history" ? (
         <Overlay
           kind="sheet"
           open
@@ -2284,6 +2406,7 @@ export function ImportForm({
   t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
   timezone: string;
 }) {
+  const spaces=useTranslations("SearchSpaces");
   const [evidenceClass, setEvidenceClass] = useState<"operator_attested" | "unavailable">(
     !simple && queries.length ? "operator_attested" : "unavailable",
   );
@@ -2296,6 +2419,15 @@ export function ImportForm({
     result?.failure?.code === "content_already_accepted" ? null : result?.progress.percent;
   return (
     <form
+      onDragOver={event=>event.preventDefault()}
+      onDrop={event=>{
+        event.preventDefault();
+        const input=event.currentTarget.querySelector<HTMLInputElement>('input[type="file"]');
+        const files=event.dataTransfer.files;
+        if(!input||input.disabled||busy||files.length!==1||!files[0]?.name.toLowerCase().endsWith(".csv"))return;
+        input.files=files;
+        input.dispatchEvent(new Event("change",{bubbles:true}));
+      }}
       onSubmit={(event) => {
         event.preventDefault();
         onSubmit(new FormData(event.currentTarget));
@@ -2395,7 +2527,7 @@ export function ImportForm({
         ) : null}
         <UiLabeledInput
           label={t("fields.file")}
-          hint={t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}
+          hint={spaces("drop")+" · "+t(simple ? "manualImport.fileHelp" : "fields.fileHelp")}
           accept=".csv,text/csv"
           disabled={!readyForImport}
           name="file"
@@ -2612,4 +2744,22 @@ function mergeHistory(current: ImportItem[] | null, next: ImportItem[]) {
 function replaceImport(current:ImportItem[]|null,next:ImportItem){
   if(!current)return [next];const found=current.some((item)=>item.id===next.id);
   return found?current.map((item)=>item.id===next.id?next:item):[next,...current];
+}
+
+export function searchState(hasQuery:boolean,capture:Pick<Capture,"status"|"quote">|undefined,summary:Partial<ImportSummaryCounts>|undefined,count:number,draft:boolean){
+  if(!hasQuery)return "empty";
+  if(draft)return "ready";
+  if(capture?.status==="paused_budget")return "paused";
+  if(["queued","sending","importing"].includes(capture?.status??"")||summary?.processing_count||summary?.uploading_count)return "running";
+  if(["failed","partial"].includes(capture?.status??"")||(!count&&summary?.failed_count))return "failed";
+  if(count>0)return "data";
+  return capture?.quote?"ready":"upload";
+}
+
+function CopySearch({text}:{text:string}){
+  const t=useTranslations("SearchSpaces");
+  const [label,set]=useState("copy");
+  return <UiButton variant="quiet" onClick={async()=>{
+    try{await navigator.clipboard.writeText(text);set("copied");}catch{set("error");}
+  }}>{t(label)}</UiButton>;
 }

@@ -6,18 +6,21 @@ import { Button as UiButton } from "../ui/primitives/button";
 import { UiNotice } from "../ui/UiFeedback";
 import { UiSkeleton } from "../ui/UiEmpty";
 
-type Slot={
+export type Slot={
+  slot_key?:string;page?:number;
   id:string;label:string;query:string;status:string;run:string|null;version:number;coverage:boolean|null;
   records:number|null;duplicates:number|null;delivered:string|null;spent:string|null;partial:boolean;
   quote:{resume?:string;overlap?:boolean;from:string;until:string;pageMicroUsd:string;ceilingMicroUsd:string;mode:string;quote:string;partial:boolean}|null;
 };
 
-export function ConnectorStatus({workspace}:{workspace:string}) {
+export function ConnectorStatus({workspace,children}:{workspace:string;
+  children?:(slots:Slot[],details:(s:Slot)=>React.ReactNode,prepared:boolean)=>React.ReactNode}) {
   const t=useTranslations("ConnectorStatus");
   const locale=useLocale();
   const money=new Intl.NumberFormat(locale,{minimumFractionDigits:2,maximumFractionDigits:6});
   const date=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeStyle:"short",timeZone:"UTC"});
   const [slots,setSlots]=useState<Slot[]|null>(null);
+  const [prepared,setPrepared]=useState(false);
   const [refresh,setRefresh]=useState(0);
   const [busy,setBusy]=useState(false);
   const [notice,setNotice]=useState("");
@@ -29,9 +32,9 @@ export function ConnectorStatus({workspace}:{workspace:string}) {
       try {
         const response=await fetch(url,{cache:"no-store",signal:controller.signal});
         if(!response.ok) throw new Error();
-        const data=await response.json() as {slots:Slot[]};
+        const data=await response.json() as {slots:Slot[];prepared?:boolean};
         if(controller.signal.aborted) return;
-        setSlots(data.slots);
+        setSlots(data.slots);setPrepared(data.prepared===true);
         timer=setTimeout(read,data.slots.some(s=>["queued","sending","importing"].includes(s.status))?5000:60000);
       } catch {
         if(!controller.signal.aborted) {setSlots([]);setNotice("error");}
@@ -54,13 +57,8 @@ export function ConnectorStatus({workspace}:{workspace:string}) {
     finally {setBusy(false);}
   }
 
-  return <UiSheet>
-    <UiSection title={t("title")} description={t("scope")} actions={
-      <UiButton variant="secondary" disabled={busy} onClick={()=>{setNotice("");setRefresh(r=>r+1);}}>{t("refresh")}</UiButton>}>
-      {notice?<UiNotice tone={notice==="error"?"error":"success"}>{t(notice)}</UiNotice>:null}
-      {slots===null?<UiSkeleton/>:!slots.length?<UiNotice>{t("pending")}</UiNotice>:null}
-      <UiStack>{slots?.map(s=><UiDisclosure key={s.id} title={s.label+" · "+t("state."+s.status)}>
-        <UiStack>
+  const details=(s:Slot)=>(
+    <UiStack>
           <UiProperties>
             <UiProperty label={t("query",{version:s.version})} action={<UiButton variant="secondary"
               onClick={()=>navigator.clipboard.writeText(s.query).then(()=>setNotice("copied"),()=>setNotice("error"))}>{t("copy")}</UiButton>}>
@@ -78,6 +76,15 @@ export function ConnectorStatus({workspace}:{workspace:string}) {
           {s.partial || s.quote?.partial?<UiNotice>{t("gap")}</UiNotice>:null}
           {s.quote?<UiButton variant="primary" disabled={busy} onClick={()=>void submit(s)}>{t(s.status==="paused_budget"?"continue":s.status==="failed"||s.status==="partial"?"retry":"start")}</UiButton>:null}
         </UiStack>
+  );
+  if(children)return <>{notice?<UiNotice>{t(notice)}</UiNotice>:null}{children(slots??[],details,prepared)}</>;
+  return <UiSheet>
+    <UiSection title={t("title")} description={t("scope")} actions={
+      <UiButton variant="secondary" disabled={busy} onClick={()=>{setNotice("");setRefresh(r=>r+1);}}>{t("refresh")}</UiButton>}>
+      {notice?<UiNotice tone={notice==="error"?"error":"success"}>{t(notice)}</UiNotice>:null}
+      {slots===null?<UiSkeleton/>:!slots.length?<UiNotice>{t("pending")}</UiNotice>:null}
+      <UiStack>{slots?.map(s=><UiDisclosure key={s.id} title={s.label+" · "+t("state."+s.status)}>
+        {details(s)}
       </UiDisclosure>)}</UiStack>
     </UiSection>
   </UiSheet>;

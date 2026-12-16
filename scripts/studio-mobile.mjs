@@ -89,6 +89,70 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       });
       return {page,entry,errors};
   }
+  for (const role of ["team","client"]) for (const width of [375,1440,390]) {
+    test(`Source spaces ${role} ${width}`,{timeout:45000},async t=>{
+      const {page,entry,errors}=await fixture(t,"sources/searches",width);
+      await page.goto(origin+entry+"?spaces&"+role);
+      const main=page.locator(".workspace-shell__main");
+      await main.waitFor();
+      const press=locator=>width<768?locator.tap():locator.click();
+      const capture=async name=>{
+        // The background is inert while a sheet is open. Scroll its own viewport.
+        const panel=page.getByRole("dialog").last();
+        const viewport=await panel.count()?await panel.evaluateHandle(el=>{
+          for(const node of [el,...el.querySelectorAll("*")]){
+            if(/auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight>node.clientHeight)return node;
+          }
+          return el;
+        }):await main.elementHandle();
+        await viewport.evaluate(el=>el.scrollTop=0);
+        for(let i=0;i<40;i++){
+          await page.waitForTimeout(120);
+          assert.deepEqual(await page.evaluate(measure),[]);
+          await page.screenshot({path:join(output,`spaces-${role}-${width}-${name}-${i}.png`)});
+          if(await viewport.evaluate(el=>el.scrollTop+el.clientHeight>=el.scrollHeight-1))break;
+          await viewport.evaluate(el=>el.scrollBy(0,Math.floor(el.clientHeight*.85)));
+        }
+        assert.ok(await viewport.evaluate(el=>el.scrollTop+el.clientHeight>=el.scrollHeight-1));
+        assert.deepEqual(errors,[]);
+      };
+      if(role==="client"){
+        assert.doesNotMatch(await main.innerHTML(),/Ejemplo|slot0|micro_usd|receipt|coverage|prompt|query_text/);
+        await capture("hidden");
+        return;
+      }
+      await main.getByText("13 sin consulta").waitFor();
+      assert.doesNotMatch(await main.innerText(),/Plan de adquisición|lineage|queries|v2 ·/);
+      const cells=main.locator(".ui-table__row").first().locator("td:visible");
+      assert.equal(await cells.count(),width<768?2:5);
+      if(width>=768){
+        const actions=main.locator(".ui-table__row td:last-child :is(a,button)");
+        for(const action of await actions.all()) {
+          assert.ok(await action.evaluate(el=>{
+            const text=document.createRange();
+            text.selectNodeContents(el);
+            return new Set([...text.getClientRects()].map(rect=>Math.round(rect.top))).size === 1;
+          }), "Action wraps into multiple lines");
+        }
+      }
+      await capture("groups");
+      for(const [label,field] of [["Preparar brief","objective"],["Decidir","evidence"]]){
+        await press(main.getByRole("button",{name:label,exact:true}));
+        const sheet=page.getByRole("dialog").last();
+        await sheet.locator("textarea[name="+field+"]").fill("Prueba");
+        await capture(field);
+        await page.keyboard.press("Escape");
+        await page.getByRole("dialog").waitFor({state:"hidden"});
+      }
+      await press(main.getByText("13 sin consulta"));
+      await capture("empty");
+      await press(main.getByText("Espacio 0",{exact:true}));
+      const panel=page.getByRole("dialog");
+      await panel.getByText("Ejemplo.csv").waitFor();
+      await press(panel.getByRole("button",{name:"Versión 1"}));
+      await capture("detail");
+    });
+  }
   test("Leaving listening survives late reads in the old tree",{timeout:45000},async t=>{
     const width=Number(process.env.STUDIO_CAPTURE_WIDTH || 375);
     await Promise.all(listening.map(async path=>{

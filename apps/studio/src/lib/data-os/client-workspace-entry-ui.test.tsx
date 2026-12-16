@@ -9,7 +9,7 @@ import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared
 import { ClientBrandWorkspaceList } from "../../components/brands/ClientBrandWorkspaceList";
 import { ClientBrandWorkspaceData } from "../../components/brands/ClientBrandWorkspaceData";
 import { TopicsManager } from "../../components/brands/TopicsManager";
-import { AcquisitionPlanManager, AcquisitionBriefForm } from "../../components/admin/AcquisitionPlanManager";
+import { searchState, AcquisitionPlanManager, AcquisitionBriefForm } from "../../components/admin/AcquisitionPlanManager";
 import type { ClientBrandWorkspaceEntryV1 } from "./workspace-management-entry";
 import type { SignalTopicsManagementProductV1 } from "./signal-topics-management";
 Object.assign(globalThis, { React });
@@ -132,4 +132,13 @@ test("neither client role receives internal navigation or publishing actions",()
     assert.deepEqual(nav.brand?.items.map(entry=>entry.key),["knowledge","knowledge-topics","knowledge-mentions","deliverables"]);
     assert.doesNotMatch(JSON.stringify(nav),/processing|manage|settings|sources/u);
   }
+});
+
+test("a search space has one status even if earlier imports succeeded",()=>{
+  assert.equal(searchState(false,undefined,undefined,0,false),"empty");
+  assert.equal(searchState(true,undefined,undefined,0,true),"ready");
+  assert.equal(searchState(true,undefined,undefined,0,false),"upload");
+  assert.equal(searchState(true,undefined,undefined,15,false),"data");
+  for(const [status,expected] of [["queued","running"],["failed","failed"],["paused_budget","paused"]] as const)
+    assert.equal(searchState(true,{status,quote:null},undefined,15,false),expected);
 });
