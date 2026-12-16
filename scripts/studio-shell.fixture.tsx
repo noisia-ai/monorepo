@@ -269,6 +269,7 @@ window.fetch = async (url, opts) => {
       return Response.json({
         ...native,
         filters: {
+          conversation_segment: query.get("conversation_segment") ?? "conversation",
           date_from: query.get("date_from"),
           date_to: query.get("date_to"),
           countries: [query.get("country")].filter(Boolean),

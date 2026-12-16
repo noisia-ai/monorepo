@@ -521,6 +521,7 @@ for (const width of [1440, 390])
     await click(page.getByRole("button",{name:"Todo el periodo",exact:true}).first());
     await page.waitForURL(url=>url.searchParams.get("date_from")==="2025-06-01");
     await shot("knowledge-all");
+    await page.getByText(/excluye publicidad y publicaciones de sólo hashtags/).waitFor({ timeout: 4000 });
     await checkBrandHeading(page);
     await checkStudio(page);
     for (const label of ["Periodo", "Relevancia", "Datos:", "País"]) {
@@ -538,6 +539,7 @@ for (const width of [1440, 390])
     }
     assert.deepEqual(errors, []);
     // A neutral majority must paint a visible ring even when the centre label renders correctly.
+    if (touch) await click(page.locator("summary").filter({hasText:"Ver más"}));
     const ring = page.locator(".signal-v2-sentiment__donut canvas").first();
     await ring.scrollIntoViewIfNeeded();
     await page.waitForFunction(() => {
