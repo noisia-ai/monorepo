@@ -116,7 +116,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(locale === "es-MX" ? "Conversaciones importadas de tu marca" : "Imported conversations for your brand"));
     assert.doesNotMatch(html, /Conversaciones del análisis de tu marca|Conversations from your brand analysis/);
     // The line says why this total can differ from the other pages, in place of a second figure.
-    assert.ok(html.includes(locale === "es-MX" ? "todavía no tienen tópico, así que aún no cuentan en Monitoreo ni en Tópicos" : "have no topic yet, so they do not count in Monitoring or Topics"));
+    assert.ok(html.includes(locale === "es-MX" ? "todavía no tienen tópico, así que aún no cuentan en Panorama ni en Tópicos" : "have no topic yet, so they do not count in Overview or Topics"));
     assert.ok(!html.includes(locale === "es-MX" ? "con texto disponible" : "with text available"));
     assert.doesNotMatch(html, /Noise|1970|signal-v2-mentions-table__sentiment/);
   });

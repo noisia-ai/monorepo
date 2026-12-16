@@ -2,7 +2,7 @@
   "TopicsV4": {
     "through": "Datos hasta el {day}",
     "title": "Tópicos",
-    "sub": "De qué se habla en la conversación del periodo y cómo se reparte",
+    "sub": "Conversación del periodo, sin publicidad ni publicaciones de sólo hashtags.",
     "network": "Red",
     "country": "País",
     "language": "Idioma",
@@ -56,7 +56,7 @@
     "previous": "Periodo anterior",
     "versus": "vs. {period}",
     "points": "{n} pp",
-    "noCompare": "Sin comparación",
+    "noCompare": "No comparar",
     "today": "Este periodo",
     "save": "Guardar",
     "next": "Siguiente",
@@ -163,7 +163,7 @@
     "custom": "Personalizado",
     "previous": "Periodo anterior",
     "year": "Año anterior",
-    "none": "Sin comparación",
+    "none": "No comparar",
     "period": "Periodo",
     "compare": "Comparar con",
     "apply": "Aplicar",
@@ -851,6 +851,8 @@
     }
   },
   "SignalV2": {
+    "showMore": "Ver más",
+    "conversationOnly": "La conversación excluye publicidad y publicaciones de sólo hashtags.",
     "mentionFilters": {"scope": "Menciones que puedes abrir con los filtros elegidos.", "topic": "Tópico", "up": "Subir", "down": "Bajar", "help": "Cada mención es una publicación o respuesta recolectada. La lista muestra las que puedes abrir con los filtros elegidos."},
     "definedInterest": {
       "status": "Intereses definidos",
@@ -861,7 +863,7 @@
       "status": "Conversaciones importadas",
       "classificationPending": "Los tópicos de estas menciones todavía están pendientes. Puedes explorar las menciones desde ahora.",
       "topicsTitle": "Tus conversaciones ya están disponibles",
-      "topicsBody": "Hay {count, number} menciones disponibles para las métricas. Los Tópicos aparecerán después del análisis y su selección para Signal."
+      "topicsBody": "Hay {count, number} menciones disponibles para las métricas. Los Tópicos aparecerán después del análisis y su selección para Escucha."
     },
     "metricsUnavailable": {
       "measurement": "La fuente no proporciona esta medición",
@@ -1019,24 +1021,24 @@
       "denominator": "Menciones del periodo", "assigned": "En Tópicos seleccionados", "assignedEditorial": "En conceptos seleccionados", "abstained": "Sin grupo estable", "noise": "Noise", "pending": "Sin resolver", "unresolved": "Sin resolver",
       "denominatorHelp": "Cada mención se cuenta una vez en el total y puede pertenecer a varios Tópicos. Los porcentajes por Tópico pueden sumar más de 100%.",
       "denominatorHelpEditorial": "Cada mención se cuenta una vez en el total y puede pertenecer a varios Tópicos o narrativas seleccionados. Los porcentajes por concepto pueden sumar más de 100%.",
-      "withheld": "{count} menciones no están disponibles para esta consulta.", "empty": "No hay Tópicos seleccionados", "emptyBody": "Elige los Tópicos que quieres ver en Signal desde el catálogo editable de la marca.",
-      "emptyNarratives": "No hay narrativas seleccionadas", "emptyNarrativesBody": "No hay narrativas seleccionadas en esta versión de Signal.",
+      "withheld": "{count} menciones no están disponibles para esta consulta.", "empty": "No hay Tópicos seleccionados", "emptyBody": "Elige los Tópicos que quieres ver en Escucha desde el catálogo editable de la marca.",
+      "emptyNarratives": "No hay narrativas seleccionadas", "emptyNarrativesBody": "No hay narrativas seleccionadas en esta versión de Escucha.",
       "selectedTopics": "Tópicos seleccionados", "selectedNarratives": "Narrativas seleccionadas", "topic": "Tópico", "narrative": "Narrativa", "mentions": "Menciones", "share": "% del corpus", "definition": "Definición",
       "membership": "{count} menciones con pertenencia calculada.", "definedMembership": "{count} menciones con una decisión aprobada para este interés.", "definedQuality": "La pertenencia se basa en una decisión guardada para este interés y su definición vigente.", "definedEvidencePending": "Las citas de la decisión aún no están disponibles aquí. Abre la mención original desde Menciones; esta vista no presenta un fragmento genérico como cita.", "membershipEvidence": "Evidencia de pertenencia", "citedDecision": "Cita de la decisión guardada", "humanCorrection": "Corrección humana; se muestra la mención original, no una cita de Claude.", "narrativeMembership": "{count} menciones sustentan esta narrativa.", "evidence": "Ver evidencia", "trend": "Menciones en Tópicos seleccionados", "editorialTrend": "Menciones en Tópicos y narrativas seleccionados",
       "noNarratives": "Las narrativas y los insights aún no están disponibles para este análisis.", "close": "Cerrar", "loading": "Cargando…", "noEvidence": "No hay evidencia disponible en este periodo.",
       "evidenceStale": "La evidencia cambió o ya no tienes acceso. Actualiza el resultado antes de consultarla de nuevo.", "evidenceError": "No pudimos cargar la evidencia. Inténtalo de nuevo.",
       "more": "Ver más", "original": "Abrir original"
     },
-    "title": "Monitoreo de marca",
+    "title": "Panorama",
     "subtitle": "Qué se está diciendo, cómo cambia y qué conversaciones lo explican.",
     "status": { "beta": "Beta" },
     "emptyWorkspace": {
-      "subtitle": "Signal para {brand}, sin depender de un estudio.",
+      "subtitle": "Escucha para {brand}, sin depender de un estudio.",
       "source": {
         "status": "Workspace listo",
         "eyebrow": "Primer ingreso",
         "title": "Conecta una fuente para empezar a escuchar.",
-        "body": "Las menciones aceptadas vivirán una sola vez en este workspace. Después podrás usar la misma población gobernada en Monitoreo, Menciones, Tópicos y Narrativas, y estudios estratégicos.",
+        "body": "Cuando termine la importación podrás consultar las menciones en Panorama, Tópicos, Menciones y estudios.",
         "action": "Configurar datos de la marca",
         "firstTitle": "Registra una fuente",
         "firstBody": "Carga un CSV o conecta una fuente directamente a la marca.",
@@ -1046,8 +1048,8 @@
       "population": {
         "status": "Clasificación pendiente",
         "eyebrow": "Los datos ya están conectados",
-        "title": "Signal todavía no tiene una población publicada para esta vista.",
-        "body": "No necesitas volver a cargar la fuente. Revisa los tópicos y publica una clasificación completa; Signal seguirá mostrando la última versión estable mientras termina el reemplazo.",
+        "title": "Escucha todavía no tiene una población publicada para esta vista.",
+        "body": "No necesitas volver a cargar la fuente. Revisa los tópicos y publica una clasificación completa; Escucha seguirá mostrando la última versión estable mientras termina el reemplazo.",
         "action": "Gestionar tópicos",
         "firstTitle": "Fuente conservada",
         "firstBody": "El corpus operativo sigue registrado y no se interpreta como ausente.",
@@ -1068,11 +1070,11 @@
     },
     "a11y": { "skip": "Saltar al contenido" },
     "nav": {
-      "label": "Navegación de Signal",
+      "label": "Navegación de Escucha",
       "open": "Abrir navegación",
       "close": "Cerrar navegación",
-      "workspace": "Workspace de Signal",
-      "monitoring": "Monitoreo de marca",
+      "workspace": "Workspace de Escucha",
+      "monitoring": "Panorama",
       "mentions": "Menciones",
       "topics": "Tópicos y narrativas",
       "tb": "Triggers & Barriers",
@@ -1085,7 +1087,7 @@
       "settings": "Configuración"
     },
     "workspaceSwitcher": {
-      "title": "Tus workspaces de Signal",
+      "title": "Tus workspaces de Escucha",
       "brand": "Workspace de marca",
       "theme": "Workspace temático"
     },
@@ -1107,7 +1109,7 @@
       "openCurrentView": "Abrir vista T&B actual",
       "linkedStudy": "Estudio vinculado a este workspace",
       "pendingTitle": "Este estudio ya está vinculado al workspace",
-      "pendingBody": "Su reporte actual de Triggers & Barriers sigue disponible abajo. Lo único pendiente es adaptar sus componentes revisados al nuevo layout de Signal V2."
+      "pendingBody": "Su reporte actual de Triggers & Barriers sigue disponible abajo. Lo único pendiente es adaptar sus componentes revisados al nuevo layout de Escucha V2."
     },
     "triggersBarriers": {
       "status": "Análisis publicado",
@@ -1459,7 +1461,7 @@
     },
     "search": {
       "placeholder": "Buscar",
-      "label": "Búsqueda global de Signal",
+      "label": "Búsqueda global de Escucha",
       "close": "Cerrar búsqueda",
       "quick": "Ir a"
     },
@@ -1505,7 +1507,7 @@
       "more": "Más filtros",
       "comparison": {
         "label": "Comparar con",
-        "none": "Sin comparación",
+        "none": "No comparar",
         "yesterday": "Ayer",
         "previousPeriod": "Periodo anterior",
         "previousYear": "Año anterior",
@@ -1519,7 +1521,7 @@
     },
     "dataScope": {
       "eyebrow": "Alcance de datos vivos",
-      "body": "Monitoreo de marca consulta las menciones marca aprobadas de este workspace. Los estudios no cambian la población visible al cliente.",
+      "body": "Panorama muestra las menciones de esta marca con los filtros elegidos.",
       "mentions": "Menciones incluidas",
       "coverage": "Cobertura disponible",
       "open": "Abrir menciones"
@@ -1747,8 +1749,8 @@
         "unavailable": "Menciones no disponibles",
         "unavailableBody": "No se pudo abrir esta vista de menciones. Actualiza la lista para consultar el resultado disponible y tu acceso actual.",
         "subtitle": "Conversaciones del análisis de tu marca",
-        "counts": "{metrics, number} menciones recolectadas en este periodo.", "allContent": "Incluye todo lo recolectado, también la publicidad y las publicaciones de sólo hashtags. Panorama y Tópicos muestran por omisión sólo la conversación, por eso su total es menor.", "pendingTopics": "Algunas de estas menciones todavía no tienen tópico, así que aún no cuentan en Monitoreo ni en Tópicos. Puedes explorarlas desde ahora.",
-        "unassigned": "Incluye conversaciones sin tópico asignado o con resultados parciales. Seleccionar Tópicos en Signal no reduce esta lista.",
+        "counts": "{metrics, number} menciones recolectadas en este periodo.", "allContent": "Incluye todo lo recolectado, también la publicidad y las publicaciones de sólo hashtags. Panorama y Tópicos muestran por omisión sólo la conversación, por eso su total es menor.", "pendingTopics": "Algunas de estas menciones todavía no tienen tópico, así que aún no cuentan en Panorama ni en Tópicos. Puedes explorarlas desde ahora.",
+        "unassigned": "Incluye conversaciones sin tópico asignado o con resultados parciales. Seleccionar Tópicos en Escucha no reduce esta lista.",
         "withheld": "El texto de {count, number} conversaciones no está disponible con los permisos de uso actuales.",
         "integrity": "{count, plural, one {Se omitió un texto porque no se pudo verificar su contenido.} other {Se omitieron # textos porque no se pudo verificar su contenido.}}",
         "processing": "Se está preparando un nuevo resultado. Esta lista muestra el resultado disponible.",
@@ -1956,7 +1958,7 @@
       "fresh": "Datos actualizados",
       "stale": "Datos desactualizados",
       "pending": "Actualización en proceso",
-      "partial": "Cobertura parcial",
+      "partial": "Datos parciales",
       "notAvailable": "Datos no disponibles"
     },
     "insight": {
@@ -2110,7 +2112,7 @@
       "label": "Unidades de conversación del periodo",
       "mentions": "Menciones",
       "conversations": "Conversaciones",
-      "root_posts": "Publicaciones conversación",
+      "root_posts": "Publicaciones originales",
       "comments": "Comentarios",
       "help": {
         "mentions": {
@@ -2124,7 +2126,7 @@
           "reading": "Más conversaciones significa más discusiones independientes. Muchas menciones dentro de pocas conversaciones indican concentración."
         },
         "root_posts": {
-          "title": "Publicaciones conversación",
+          "title": "Publicaciones originales",
           "body": "Publicaciones originales que inician una conversación. Aquí no se cuentan respuestas ni comentarios.",
           "reading": "Muestran cuántos puntos de inicio independientes generaron discusión, no cuántas respuestas recibió cada uno."
         },
@@ -2170,7 +2172,7 @@
         "legend": "Detalle de sentimiento",
         "total": "Menciones",
         "mentions": "menciones",
-        "noComparison": "Sin comparación",
+        "noComparison": "No comparar",
         "vsPrevious": "vs. periodo anterior",
         "help": {
           "title": "Distribución de sentimiento",
@@ -2182,7 +2184,7 @@
         "eyebrow": "Estructura",
         "title": "Cómo se compone la conversación",
         "aria": "Composición temporal de publicaciones conversación y comentarios",
-        "roots": "Publicaciones conversación",
+        "roots": "Publicaciones originales",
         "comments": "Comentarios",
         "help": {
           "title": "Cómo se compone la conversación",
@@ -2305,7 +2307,7 @@
       "subtitle": "Configuración segura para cliente, frescura de datos y disponibilidad de reportes.",
       "workspace": {
         "title": "Workspace",
-        "subtitle": "La configuración que gobierna este workspace de Signal.",
+        "subtitle": "La configuración que gobierna este workspace de Escucha.",
         "status": "Estado",
         "timezone": "Zona horaria",
         "access": "Acceso",
@@ -2322,7 +2324,7 @@
       },
       "profiles": {
         "title": "Perfiles publicados",
-        "subtitle": "Los perfiles de clasificación activos que utiliza Signal.",
+        "subtitle": "Los perfiles de clasificación activos que utiliza Escucha.",
         "empty": "No hay perfiles publicados disponibles.",
         "kinds": {
           "topics": "Temas",
@@ -2370,8 +2372,8 @@
       "notAvailable": "Sin datos"
     },
     "coverage": {
-      "title": "Cobertura y trazabilidad",
-      "body": "{count} menciones recolectadas entre {start} y {end}. Puedes abrir la evidencia que sustenta cada resultado.", "newData": "Hay menciones nuevas en proceso que todavía no se cuentan aquí; ya puedes verlas en Menciones.",
+      "title": "Menciones en esta vista",
+      "body": "{count} menciones entre {start} y {end} con los filtros elegidos.", "newData": "Hay menciones nuevas en proceso que todavía no se cuentan aquí; ya puedes verlas en Menciones.",
       "open": "Abrir menciones"
     },
     "errors": {

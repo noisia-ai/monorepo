@@ -55,6 +55,7 @@ function Piece({ name, use, children }: { name: string; use: string; children: R
 export function UiGallery() {
   const t = useTranslations("UiSystem");
   const nav = useTranslations("App.nav");
+  const overview = useTranslations("SignalV2");
   const source = useTranslations("AdminWorkspace.data.acquisition.fields");
   const [retry, setRetry] = useState(false);
   const trend = [12, 20, 16, 26, 18].map((value, i) => ({ value, tick: String(i + 1), date: t("charts.date", { day: i + 1 }) }));
@@ -235,8 +236,8 @@ export function UiGallery() {
     <ControlsGallery/>
     <ChartGallery/>
     <MotionGallery/>
-    <UiDashboardGrid label={nav("brand.knowledge")}>
-      <UiSheet><UiSection title={nav("brand.knowledge")} /></UiSheet>
+    <UiDashboardGrid label={nav("brand.knowledge")} moreLabel={overview("showMore")}
+      primary={<UiSheet><UiSection title={nav("brand.knowledge")} /></UiSheet>}>
       <div data-span="wide"><UiSheet><UiSection title={nav("brand.knowledge-topics")} /></UiSheet></div>
       <div data-span="full"><UiSheet><UiSection title={nav("brand.knowledge-mentions")} /></UiSheet></div>
     </UiDashboardGrid>

@@ -2,7 +2,7 @@
   "TopicsV4": {
     "through": "Data through {day}",
     "title": "Topic map",
-    "sub": "What people talk about during this period and how the conversation breaks down",
+    "sub": "Conversation during this period, excluding ads and hashtag-only posts.",
     "network": "Network",
     "country": "Country",
     "language": "Language",
@@ -56,7 +56,7 @@
     "previous": "Previous period",
     "versus": "vs. {period}",
     "points": "{n} pp",
-    "noCompare": "No comparison",
+    "noCompare": "Do not compare",
     "today": "This period",
     "save": "Save",
     "next": "Next",
@@ -163,7 +163,7 @@
     "custom": "Custom",
     "previous": "Previous period",
     "year": "Previous year",
-    "none": "No comparison",
+    "none": "Do not compare",
     "period": "Date range",
     "compare": "Compare with",
     "apply": "Apply",
@@ -851,6 +851,8 @@
     }
   },
   "SignalV2": {
+    "showMore": "Show more",
+    "conversationOnly": "Conversation excludes ads and hashtag-only posts.",
     "mentionFilters": {"scope": "Mentions you can open with the selected filters.", "topic": "Topic", "up": "Move up", "down": "Move down", "help": "A mention is one collected post or reply. The list shows those you can open with the selected filters."},
     "definedInterest": {
       "status": "Defined interests",
@@ -861,7 +863,7 @@
       "status": "Imported conversations",
       "classificationPending": "Topics for these mentions are still pending. You can explore mentions now.",
       "topicsTitle": "Your conversations are available",
-      "topicsBody": "There are {count, number} mentions available for metrics. Topics will appear after analysis and selection for Signal."
+      "topicsBody": "There are {count, number} mentions available for metrics. Topics will appear after analysis and selection for Listening."
     },
     "metricsUnavailable": {
       "measurement": "Not supplied by the source",
@@ -1019,24 +1021,24 @@
       "denominator": "Mentions in period", "assigned": "In selected Topics", "assignedEditorial": "In selected concepts", "abstained": "Without a stable cluster", "noise": "Noise", "pending": "Unresolved", "unresolved": "Unresolved",
       "denominatorHelp": "Each mention counts once in the total and may belong to several Topics. Topic percentages may add up to more than 100%.",
       "denominatorHelpEditorial": "Each mention counts once in the total and may belong to several selected Topics or narratives. Percentages by concept may add up to more than 100%.",
-      "withheld": "{count} mentions are unavailable for this query.", "empty": "No Topics selected", "emptyBody": "Choose the Topics you want to see in Signal from the brand’s editable catalogue.",
-      "emptyNarratives": "No narratives selected", "emptyNarrativesBody": "No narrative is selected for this Signal version.",
+      "withheld": "{count} mentions are unavailable for this query.", "empty": "No Topics selected", "emptyBody": "Choose the Topics you want to see in Listening from the brand’s editable catalogue.",
+      "emptyNarratives": "No narratives selected", "emptyNarrativesBody": "No narrative is selected for this Listening version.",
       "selectedTopics": "Selected Topics", "selectedNarratives": "Selected narratives", "topic": "Topic", "narrative": "Narrative", "mentions": "Mentions", "share": "% of corpus", "definition": "Definition",
       "membership": "{count} mentions with computed membership.", "definedMembership": "{count} mentions with an approved decision for this interest.", "definedQuality": "Membership is based on a saved decision for this interest and its current definition.", "definedEvidencePending": "Decision citations are not available here yet. Open the original mention from Mentions; this view does not present a generic excerpt as a citation.", "membershipEvidence": "Membership evidence", "citedDecision": "Citation from saved decision", "humanCorrection": "Human correction; the original mention is shown, not a Claude citation.", "narrativeMembership": "{count} mentions support this narrative.", "evidence": "View evidence", "trend": "Mentions in selected Topics", "editorialTrend": "Mentions in selected Topics and narratives",
       "noNarratives": "Narratives and insights are not yet available for this analysis.", "close": "Close", "loading": "Loading…", "noEvidence": "No evidence is available in this period.",
       "evidenceStale": "The evidence changed or access is no longer available. Refresh the result before viewing it again.", "evidenceError": "We could not load the evidence. Try again.",
       "more": "Show more", "original": "Open original"
     },
-    "title": "Brand monitoring",
+    "title": "Overview",
     "subtitle": "What people are saying, how it changes, and which conversations explain it.",
     "status": { "beta": "Beta" },
     "emptyWorkspace": {
-      "subtitle": "Signal for {brand}, without requiring a study.",
+      "subtitle": "Listening for {brand}, without requiring a study.",
       "source": {
         "status": "Workspace ready",
         "eyebrow": "First setup",
         "title": "Connect a source to start listening.",
-        "body": "Accepted mentions will live once in this workspace. The same governed population can then power Monitoring, Mentions, Topics and Narratives, and strategic studies.",
+        "body": "Once imported, your mentions are available in Overview, Topics, Mentions and studies.",
         "action": "Configure brand data",
         "firstTitle": "Register a source",
         "firstBody": "Upload a CSV or connect a source directly to the brand.",
@@ -1046,8 +1048,8 @@
       "population": {
         "status": "Classification pending",
         "eyebrow": "Data is already connected",
-        "title": "Signal does not have a published population for this view yet.",
-        "body": "You do not need to upload the source again. Review topics and publish a complete classification; Signal keeps the latest stable version visible until the replacement completes.",
+        "title": "Listening does not have a published population for this view yet.",
+        "body": "You do not need to upload the source again. Review topics and publish a complete classification; Listening keeps the latest stable version visible until the replacement completes.",
         "action": "Manage topics",
         "firstTitle": "Source preserved",
         "firstBody": "The operational corpus remains registered and is not treated as missing.",
@@ -1068,11 +1070,11 @@
     },
     "a11y": { "skip": "Skip to content" },
     "nav": {
-      "label": "Signal navigation",
+      "label": "Listening navigation",
       "open": "Open navigation",
       "close": "Close navigation",
-      "workspace": "Signal workspace",
-      "monitoring": "Brand monitoring",
+      "workspace": "Listening workspace",
+      "monitoring": "Overview",
       "mentions": "Mentions",
       "topics": "Topics and narratives",
       "tb": "Triggers & Barriers",
@@ -1085,14 +1087,14 @@
       "settings": "Settings"
     },
     "workspaceSwitcher": {
-      "title": "Your Signal workspaces",
+      "title": "Your Listening workspaces",
       "brand": "Brand workspace",
       "theme": "Theme workspace"
     },
     "strategicStudy": {
       "status": "Strategic study",
       "subtitle": "A named Triggers & Barriers page inside this brand workspace.",
-      "backToMonitoring": "Back to monitoring",
+      "backToMonitoring": "Back to overview",
       "currentRelease": "Current approved version",
       "period": "{start} – {end}",
       "artifacts": "reviewed components",
@@ -1107,7 +1109,7 @@
       "openCurrentView": "Open current T&B view",
       "linkedStudy": "Study linked to this workspace",
       "pendingTitle": "This study is already linked to the workspace",
-      "pendingBody": "Its current Triggers & Barriers report remains available below. Adapting its reviewed components to the new Signal V2 layout is the only pending step."
+      "pendingBody": "Its current Triggers & Barriers report remains available below. Adapting its reviewed components to the new Listening V2 layout is the only pending step."
     },
     "triggersBarriers": {
       "status": "Published analysis",
@@ -1459,7 +1461,7 @@
     },
     "search": {
       "placeholder": "Search",
-      "label": "Global Signal search",
+      "label": "Global Listening search",
       "close": "Close search",
       "quick": "Go to"
     },
@@ -1505,7 +1507,7 @@
       "more": "More filters",
       "comparison": {
         "label": "Compare with",
-        "none": "No comparison",
+        "none": "Do not compare",
         "yesterday": "Yesterday",
         "previousPeriod": "Previous period",
         "previousYear": "Previous year",
@@ -1518,15 +1520,15 @@
       }
     },
     "dataScope": {
-      "eyebrow": "Live data scope",
-      "body": "Brand Monitoring reads this workspace's approved primary-brand mentions. Studies do not change the population visible to the client.",
+      "eyebrow": "Data in this view",
+      "body": "Overview shows mentions of this brand with the selected filters.",
       "mentions": "Included mentions",
       "coverage": "Available coverage",
       "open": "Open mentions"
     },
     "topicsNarratives": {
       "title": "Topics and narratives",
-      "status": "Live intelligence",
+      "status": "Current view",
       "subtitle": "See what people discuss, which narratives gain ground, and open the evidence to decide where to investigate or act.",
       "manage": "Manage topics",
       "states": {
@@ -1747,8 +1749,8 @@
         "unavailable": "Mentions unavailable",
         "unavailableBody": "We could not open this mention view. Refresh the list to check the available result and your current access.",
         "subtitle": "Conversations from your brand’s analysis",
-        "counts": "{metrics, number} mentions collected in this period.", "allContent": "Includes everything collected, advertising and hashtag-only posts too. Overview and Topics show only the conversation by default, so their total is smaller.", "pendingTopics": "Some of these mentions have no topic yet, so they do not count in Monitoring or Topics. You can explore them now.",
-        "unassigned": "Includes conversations without an assigned Topic or with partial results. Selecting Topics in Signal does not narrow this list.",
+        "counts": "{metrics, number} mentions collected in this period.", "allContent": "Includes everything collected, advertising and hashtag-only posts too. Overview and Topics show only the conversation by default, so their total is smaller.", "pendingTopics": "Some of these mentions have no topic yet, so they do not count in Overview or Topics. You can explore them now.",
+        "unassigned": "Includes conversations without an assigned Topic or with partial results. Selecting Topics in Listening does not narrow this list.",
         "withheld": "Text is unavailable for {count, number} conversations under the current usage permissions.",
         "integrity": "{count, plural, one {One text is withheld because its content could not be verified.} other {# texts are withheld because their content could not be verified.}}",
         "processing": "A new result is being prepared. This list shows the available result.",
@@ -1838,7 +1840,7 @@
         "reviewNote": "The role and decision layer are structured T&B classifications. Observed signals are short evidence phrases found in the mention; they are not a separate taxonomy.",
         "ambiguous": "Ambiguous",
         "compactClassification": "T&B",
-        "compactSignal": "Signal",
+        "compactSignal": "Indicator",
         "observedSignals": "Observed signals",
         "polarity": {
           "trigger": "Trigger",
@@ -1956,7 +1958,7 @@
       "fresh": "Data up to date",
       "stale": "Data out of date",
       "pending": "Update in progress",
-      "partial": "Partial coverage",
+      "partial": "Partial data",
       "notAvailable": "Data unavailable"
     },
     "insight": {
@@ -1995,7 +1997,7 @@
         "running": "Analyzing…",
         "updated": "Insights updated",
         "error": "We could not update the monthly insights.",
-        "help": "Analyzes the last 30 days with the study's approved context. Live charts remain available while it runs."
+        "help": "Analyzes the last 30 days with the study's approved context. Charts remain available while it runs."
       },
       "chart": {
         "current": "Last 30 days",
@@ -2105,7 +2107,7 @@
         }
       }
     },
-    "sections": { "metrics": "Brand monitoring metrics" },
+    "sections": { "metrics": "Overview metrics" },
     "kpis": {
       "label": "Conversation units for the period",
       "mentions": "Mentions",
@@ -2170,7 +2172,7 @@
         "legend": "Sentiment detail",
         "total": "Mentions",
         "mentions": "mentions",
-        "noComparison": "No comparison",
+        "noComparison": "Do not compare",
         "vsPrevious": "vs. previous period",
         "help": {
           "title": "Sentiment distribution",
@@ -2305,7 +2307,7 @@
       "subtitle": "Client-safe workspace configuration, data freshness and report availability.",
       "workspace": {
         "title": "Workspace",
-        "subtitle": "The settings that govern this Signal workspace.",
+        "subtitle": "The settings that govern this Listening workspace.",
         "status": "Status",
         "timezone": "Timezone",
         "access": "Access",
@@ -2322,7 +2324,7 @@
       },
       "profiles": {
         "title": "Published profiles",
-        "subtitle": "The active classification profiles used by Signal.",
+        "subtitle": "The active classification profiles used by Listening.",
         "empty": "No published profiles are available.",
         "kinds": {
           "topics": "Topics",
@@ -2363,15 +2365,15 @@
       "notAvailable": "This metric is not yet available for the selected period."
     },
     "stateShort": {
-      "fresh": "Live",
+      "fresh": "Up to date",
       "pending": "In progress",
       "partial": "Partial",
       "stale": "Out of date",
       "notAvailable": "No data"
     },
     "coverage": {
-      "title": "Coverage and traceability",
-      "body": "{count} mentions collected from {start} to {end}. You can open the evidence behind every result.", "newData": "New mentions are being processed and are not counted here yet; you can already see them in Mentions.",
+      "title": "Mentions in this view",
+      "body": "{count} mentions from {start} to {end} with the selected filters.", "newData": "New mentions are being processed and are not counted here yet; you can already see them in Mentions.",
       "open": "Open mentions"
     },
     "errors": {

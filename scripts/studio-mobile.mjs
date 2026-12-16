@@ -38,7 +38,7 @@ function measure() {
   for(const e of root.querySelectorAll("*")) {
     const rect=e.getBoundingClientRect();
     if(!rect.width || !rect.height || e.closest("svg, [hidden]") || getComputedStyle(e).visibility==="hidden") continue;
-    if(innerWidth<768 && e.matches(block)) {
+    if(e.matches(block)) {
       if(rect.width<160) errors.add("narrow "+label(e)+" "+rect.width);
       if(getComputedStyle(e).overflowY==="visible" && e.scrollHeight>e.clientHeight+2 && e.nextElementSibling)
         errors.add("overlap "+label(e)+" "+e.clientHeight+"/"+e.scrollHeight);
@@ -71,7 +71,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
     const name=audience+"-"+path.replace("/","-");
     test("Phone "+name,{timeout:45000},async t=>{
       const width=Number(process.env.STUDIO_CAPTURE_WIDTH || 375);
-      const context=await browser.newContext({viewport:{width,height:width<768?812:980},isMobile:width<768,hasTouch:width<768,serviceWorkers:"block"});
+      const context=await browser.newContext({viewport:{width,height:width<768?812:900},isMobile:width<768,hasTouch:width<768,serviceWorkers:"block"});
       t.after(()=>context.close());
       const page=await context.newPage();
       const errors=[];
@@ -227,11 +227,33 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await main.evaluate(e=>e.scrollTop=0);
       }
       if (path==="listening") {
-        assert.ok(await main.locator("article.signal-v2-card:visible").count()>=6);
+        const cards = main.locator("article.signal-v2-card:visible");
+        if (width < 768) {
+          assert.equal(await cards.count(),3);
+          assert.equal(await main.locator(".signal-v2-engagement-card").count(),0);
+          const more=main.locator("summary").filter({hasText:"Ver más"});
+          for(let i=0;i<30;i++) {
+            await page.waitForTimeout(120);
+            for(const issue of await page.evaluate(measure)) issues.add(issue);
+            await page.screenshot({path:join(output,name+"-compact-"+i+".png")});
+            if(await main.evaluate(e=>e.scrollTop+e.clientHeight>=e.scrollHeight-1))break;
+            await main.evaluate(e=>e.scrollBy(0,Math.floor(e.clientHeight*0.85)));
+          }
+          await more.tap();
+          await main.locator(".signal-v2-engagement-card").waitFor();
+          await more.tap();
+          await main.locator(".signal-v2-engagement-card").waitFor({state:"detached"});
+          await more.tap();
+          await main.locator(".signal-v2-engagement-card").waitFor();
+        }
+        assert.ok(await cards.count()>=6);
         const table=main.getByRole("table").filter({hasText:"Reparto local"});
         await table.waitFor();
         assert.equal(await table.getByRole("columnheader",{name:"Tipo",exact:true}).count(),0);
-        assert.doesNotMatch(await main.innerText(), /Sin comparación|Zona horaria del workspace/);
+        const text=await main.innerText();
+        assert.doesNotMatch(text, /Sin comparación|Zona horaria del workspace|Publicaciones conversación|Monitoreo|Lo que sabemos/);
+        assert.equal((text.match(/Datos parciales|Cobertura parcial/g)??[]).length,1);
+        assert.match(text,/excluye publicidad y publicaciones de sólo hashtags/);
         await table.getByRole("button").first().click();
         await page.getByText("Entrega local",{exact:true}).first().waitFor();
         await page.waitForTimeout(400);

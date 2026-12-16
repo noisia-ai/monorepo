@@ -78,3 +78,17 @@ for (const [locale, messages] of [["en-US", en], ["es-MX", es]] as const) {
     });
   }
 }
+
+test("Listening uses the current names and explains the conversation filter in both locales", () => {
+  for (const messages of [es, en]) {
+    const values = (value: unknown): string[] => typeof value === "string"
+      ? [value] : Object.values(value as object).flatMap(values);
+    for (const text of values([messages.SignalV2, messages.TopicsV4, messages.Listening])) {
+      assert.doesNotMatch(text, /\b(?:What we know|Lo que sabemos|Monitoreo|Monitoring|Signal|Live|Sin comparación|No comparison|Publicaciones conversación)\b/u);
+    }
+    for (const scope of [messages.TopicsV4.sub, messages.SignalV2.conversationOnly]) {
+      assert.match(scope, /ads|publicidad/u);
+      assert.match(scope, /hashtag/u);
+    }
+  }
+});

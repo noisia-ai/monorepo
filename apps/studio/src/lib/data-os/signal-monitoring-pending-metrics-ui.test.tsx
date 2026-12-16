@@ -445,10 +445,11 @@ for (const locale of ["es-MX", "en-US"]) {
       assert.equal(dated, day);
     }
   });
-  test(`${locale}: the period the data covers is written in the language of the page`, async () => {
+  test(`${locale}: the filtered count uses the selected dates in the language of the page`, async () => {
     const data = computed();
-    data.coverage.date_from = "2026-10-01";
-    data.coverage.date_through = "2026-11-26";
+    data.coverage.date_from = "2026-09-01";
+    data.coverage.date_through = "2026-12-31";
+    data.filter = { ...data.filter, date_range: { start: "2026-10-01", end: "2026-11-26" } };
     const html = await render(locale, data);
     const [start, end] = locale === "es-MX" ? ["1 oct 2026", "26 nov 2026"] : ["Oct 1, 2026", "Nov 26, 2026"];
     assert.ok(html.includes(start), `the start of the period reads ${start}`);

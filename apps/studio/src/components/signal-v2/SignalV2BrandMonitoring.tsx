@@ -1020,6 +1020,10 @@ export function SignalV2BrandMonitoring({
   const hasComparison = comparisonFilter != null;
   const nativePopulation = data.freshness.data.unit === "canonical_mention";
   /** New data came after the map on screen was made: the page still shows that map and says so. */
+  const partial = [data.volume, data.conversation_structure, data.sentiment, data.platforms, data.attention,
+    data.emotions, data.topics, data.narratives, data.conversation_drivers].some(section => section.state === "partial");
+  const conversationOnly = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+    && topicsNarrativesData.filters.conversation_segment === "conversation";
   const newDataPending = (data.freshness.data as { new_data_pending?: boolean }).new_data_pending === true;
   const viewUpdating = (data.freshness.data as { view_updating?: boolean }).view_updating === true;
   /** The name a reader sees for each topic of this workspace: the one in the page's language when the map has it. */
@@ -1678,7 +1682,7 @@ export function SignalV2BrandMonitoring({
               title={t("freshness.updatingBody")}><span />{t("freshness.updating")}</span>
             : <span className="ui-secondary">
               <span />
-              {freshnessLabel(data.freshness.state, t)}
+              {freshnessLabel(partial && data.freshness.state === "fresh" ? "partial" : data.freshness.state, t)}
             </span>}
           </UiFilterBar>}>
         {error ? (
@@ -1697,6 +1701,7 @@ export function SignalV2BrandMonitoring({
         ) : null}
         {nativeInsightsWorkspaceId ? <NativeMonitoringInsightControls insights={nativeInsights} mode="feedback" /> : null}
 
+        {conversationOnly && <span className="ui-secondary">{t("conversationOnly")}</span>}
         <MonthlyInsightCarousel
           insights={nativeInsights.view?.monthly_insights ?? data.monthly_insights}
           labels={nativeInsights.view ? { fixedWindow: t("monthlyInsights.native.fixedWindow"),
@@ -1721,43 +1726,75 @@ export function SignalV2BrandMonitoring({
             } : null}
             previous={data.conversation_structure.previous_summary}
           />
-          <UiDashboardGrid label={t("sections.metrics")}>
-          <MetricCard
-            span="wide"
-            dataState={nativeVolumeOnly ? data.volume.state : data.conversation_structure.state}
-            eyebrow={t("cards.volume.eyebrow")}
-            headingAction={(
-              nativeVolumeOnly ? null : <ConversationMetricSwitch
-                current={data.conversation_structure.summary}
-                onChange={setConversationMetric}
-                value={effectiveConversationMetric}
+          <UiDashboardGrid label={t("sections.metrics")} moreLabel={t("showMore")}
+            after={<SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} />}
+            primary={<>
+            <MetricCard
+              span="wide"
+              dataState={nativeVolumeOnly ? data.volume.state : data.conversation_structure.state}
+              eyebrow={t("cards.volume.eyebrow")}
+              headingAction={(
+                nativeVolumeOnly ? null : <ConversationMetricSwitch
+                  current={data.conversation_structure.summary}
+                  onChange={setConversationMetric}
+                  value={effectiveConversationMetric}
+                />
+              )}
+              help={metricHelp("cards.volume.help", nativeSourceCoverage && coverageText?.("structure", {
+                roles: formatNumber(nativeSourceCoverage.content_type_known),
+                threads: formatNumber(nativeSourceCoverage.thread_id_known), total: formatNumber(data.volume.current_value ?? 0)
+              }))}
+              metric={currentConversationValue}
+              title={t("cards.volume.titleByUnit", {
+                unit: t(`cards.volume.units.${effectiveConversationMetric}`)
+              })}
+              trend={conversationTrend}
+            >
+              {(nativeVolumeOnly ? data.volume.points : data.conversation_structure.points).length > 0 ? (
+                <UiChart
+                  label={hasComparison
+                    ? t("cards.volume.aria")
+                    : t("cards.volume.ariaNoComparison")}
+                  onPick={goToCorpus}
+                  plot={{kind:"configured",option:volumeOption}}
+                />
+              ) : (
+                <EmptyMetric message={metricEmptyMessage(nativeVolumeOnly ? data.volume.state : data.conversation_structure.state, t)} />
+              )}
+              {gapMessage && (nativeVolumeOnly ? data.volume.points : data.conversation_structure.points).length > 0
+                ? <UiNotice>{gapMessage}</UiNotice> : null}
+            </MetricCard>
+            <MetricCard
+              dataState={data.platforms.state}
+              eyebrow={t("cards.platforms.eyebrow")}
+              help={translatedHelp(t, "cards.platforms.help")}
+              title={t("cards.platforms.title")}
+            >
+              {data.platforms.buckets.length > 0 ? (
+                <UiChart
+                  label={t("cards.platforms.aria")}
+                  onPick={goToCorpus}
+                  plot={{kind:"configured",option:platformOption}}
+                />
+              ) : (
+                <EmptyMetric message={metricEmptyMessage(data.platforms.state, t)} />
+              )}
+            </MetricCard>
+            {mergeTopicBuckets(data.topics, data.narratives).length > 0 ? (
+            <article data-span="wide" className="signal-v2-card signal-v2-card--wide signal-v2-topics-card">
+              <CardHeading
+                dataState={worstBreakdownState(data.topics.state, data.narratives.state)}
+                eyebrow={t("cards.topics.eyebrow")}
+                help={translatedHelp(t, "cards.topics.help")}
+                title={t("cards.topics.title")}
               />
-            )}
-            help={metricHelp("cards.volume.help", nativeSourceCoverage && coverageText?.("structure", {
-              roles: formatNumber(nativeSourceCoverage.content_type_known),
-              threads: formatNumber(nativeSourceCoverage.thread_id_known), total: formatNumber(data.volume.current_value ?? 0)
-            }))}
-            metric={currentConversationValue}
-            title={t("cards.volume.titleByUnit", {
-              unit: t(`cards.volume.units.${effectiveConversationMetric}`)
-            })}
-            trend={conversationTrend}
-          >
-            {(nativeVolumeOnly ? data.volume.points : data.conversation_structure.points).length > 0 ? (
-              <UiChart
-                label={hasComparison
-                  ? t("cards.volume.aria")
-                  : t("cards.volume.ariaNoComparison")}
-                onPick={goToCorpus}
-                plot={{kind:"configured",option:volumeOption}}
-              />
-            ) : (
-              <EmptyMetric message={metricEmptyMessage(nativeVolumeOnly ? data.volume.state : data.conversation_structure.state, t)} />
-            )}
-            {gapMessage && (nativeVolumeOnly ? data.volume.points : data.conversation_structure.points).length > 0
-              ? <UiNotice>{gapMessage}</UiNotice> : null}
-          </MetricCard>
-
+              <TopicTable names={nativeTopicNames}
+                originals={topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
+                  ? Object.fromEntries(topicsNarrativesData.terms.map(term => [term.term_key, term.localization?.original.name ?? term.label])) : {}} topics={mergeTopicBuckets(data.topics, data.narratives)}
+                denominator={nativePopulation ? data.coverage.mentions : undefined} />
+            </article>
+            ) : null}
+            </>}>
             <MetricCard
               dataState={data.sentiment.state}
               eyebrow={t("cards.sentiment.eyebrow")}
@@ -1816,23 +1853,6 @@ export function SignalV2BrandMonitoring({
               />
             ) : (
               <EmptyMetric message={metricEmptyMessage(data.conversation_structure.state, t)} />
-            )}
-          </MetricCard>
-
-          <MetricCard
-            dataState={data.platforms.state}
-            eyebrow={t("cards.platforms.eyebrow")}
-            help={translatedHelp(t, "cards.platforms.help")}
-            title={t("cards.platforms.title")}
-          >
-            {data.platforms.buckets.length > 0 ? (
-              <UiChart
-                label={t("cards.platforms.aria")}
-                onPick={goToCorpus}
-                plot={{kind:"configured",option:platformOption}}
-              />
-            ) : (
-              <EmptyMetric message={metricEmptyMessage(data.platforms.state, t)} />
             )}
           </MetricCard>
 
@@ -1925,21 +1945,6 @@ export function SignalV2BrandMonitoring({
             )}
           </article> : null}
 
-          {mergeTopicBuckets(data.topics, data.narratives).length > 0 ? (
-          <article data-span="wide" className="signal-v2-card signal-v2-card--wide signal-v2-topics-card">
-            <CardHeading
-              dataState={worstBreakdownState(data.topics.state, data.narratives.state)}
-              eyebrow={t("cards.topics.eyebrow")}
-              help={translatedHelp(t, "cards.topics.help")}
-              title={t("cards.topics.title")}
-            />
-            <TopicTable names={nativeTopicNames}
-              originals={topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
-                ? Object.fromEntries(topicsNarrativesData.terms.map(term => [term.term_key, term.localization?.original.name ?? term.label])) : {}} topics={mergeTopicBuckets(data.topics, data.narratives)}
-              denominator={nativePopulation ? data.coverage.mentions : undefined} />
-          </article>
-          ) : null}
-
           <MetricCard
             className="signal-v2-drivers-card"
             dataState={data.conversation_drivers.state}
@@ -1990,8 +1995,8 @@ export function SignalV2BrandMonitoring({
               <strong>{t("coverage.title")}</strong>
               {t("coverage.body", {
                 count: formatNumber(data.coverage.mentions),
-                start: formatDate(data.coverage.date_from, locale),
-                end: formatDate(data.coverage.date_through, locale)
+                start: formatDate(data.filter.date_range.start, locale),
+                end: formatDate(data.filter.date_range.end, locale)
               })}
               {newDataPending ? ` ${t("coverage.newData")}` : null}
             </p>
@@ -2000,7 +2005,6 @@ export function SignalV2BrandMonitoring({
         </div></UiRefresh></UiPage>
           </>
         )}
-        {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} /> : null}
         </div>
         )}
         {currentModule === "study" && appBrandSlug && appShell?.navigation.audience === "team" && teamView ? (
@@ -3014,7 +3018,6 @@ function sentimentLabel(key: string, t: ReturnType<typeof useTranslations>) {
 function metricEmptyMessage(state: string, t: ReturnType<typeof useTranslations>) {
   if (state === "pending") return t("states.pending");
   if (state === "stale") return t("states.stale");
-  if (state === "partial") return t("states.partial");
   return t("states.notAvailable");
 }
 

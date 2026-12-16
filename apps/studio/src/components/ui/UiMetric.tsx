@@ -1,3 +1,8 @@
+"use client";
+
+import { useState, useSyncExternalStore } from "react";
+import tokens from "../../../../../packages/ui-tokens/tokens.json";
+import { UiDisclosure } from "./UiSheet";
 import {UiCardHeader, type MetricHelpContent} from "./primitives/surfaces";
 import type { ReactNode } from "react";
 import { UiSkeleton } from "./UiEmpty";
@@ -76,7 +81,41 @@ function StandardMetric({
   );
 }
 
-/** Responsive grid. A child can request two slots or the entire row via data-span. */
-export function UiDashboardGrid({ children, label }: { children: ReactNode; label: string }) {
-  return <section aria-label={label} className="ui-dashboard">{children}</section>;
+const tablet = `(min-width: ${tokens.breakpoint.tablet})`;
+function onResize(notify: () => void) {
+  if (!window.matchMedia) return () => {};
+  const query = window.matchMedia(tablet);
+  query.addEventListener("change", notify);
+  return () => query.removeEventListener("change", notify);
+}
+
+/** Keep primary cards first. Delay mounting secondary charts on phones until requested. */
+export function UiDashboardGrid({ children, label, primary, moreLabel, after }: {
+  children: ReactNode;
+  label: string;
+  primary?: ReactNode;
+  moreLabel?: string;
+  after?: ReactNode;
+}) {
+  if (!moreLabel) return <section aria-label={label} className="ui-dashboard">{children}</section>;
+  return <ResponsiveDashboard label={label} primary={primary} moreLabel={moreLabel} after={after}>
+    {children}
+  </ResponsiveDashboard>;
+}
+
+function ResponsiveDashboard({children, label, primary, moreLabel, after}: {
+  children: ReactNode; label: string; primary?: ReactNode; moreLabel: string; after?: ReactNode;
+}) {
+  // Render all accessible content for a reader without a viewport (including server rendering).
+  const wide = useSyncExternalStore(onResize, () => window.matchMedia?.(tablet).matches ?? true, () => true);
+  const [expanded, setExpanded] = useState(false);
+  return <>
+    <section aria-label={label} className="ui-dashboard">{primary}{wide && children}</section>
+    {wide ? after : <UiDisclosure title={moreLabel} open={expanded} onToggle={e => setExpanded(e.currentTarget.open)}>
+      {expanded && <>
+        <section aria-label={moreLabel} className="ui-dashboard">{children}</section>
+        {after}
+      </>}
+    </UiDisclosure>}
+  </>;
 }
