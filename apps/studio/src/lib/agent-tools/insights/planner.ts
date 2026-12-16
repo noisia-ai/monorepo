@@ -62,9 +62,10 @@ export async function choose(r:RequestData, identity:{actor:string;workspace:str
     const saved=a.calls[r.key];
     if(saved){
       check(saved.fingerprint===fingerprint);
-      if(saved.state!=="paused" || action!=="continue")return saved;
+      const retry=saved.state==="invalid" && saved.input===undefined && action==="ask";
+      if(!retry && (saved.state!=="paused" || action!=="continue"))return saved;
     }else check(action==="ask");
-    if(saved && a.limit<a.spent+hold)a.limit+=tranche;
+    if(saved?.state==="paused" && a.limit<a.spent+hold)a.limit+=tranche;
     if(a.spent+hold>a.limit){
       return a.calls[r.key]={fingerprint,state:"paused" as const,cost:0};
     }
@@ -82,16 +83,18 @@ export async function choose(r:RequestData, identity:{actor:string;workspace:str
     return {state:reservation.state==="paused"?"paused":"unavailable",...(reservation.state==="invalid"?{billing:{receipt:reservation.cost}}:{})};
   }
   let result:Plan|undefined;
-  const record:RecordOfCall={fingerprint,state:"unknown",cost:hold};
+  const record:RecordOfCall={fingerprint,state:"invalid",cost:0};
   try{
-    const response=receipt.parse(await deps.transport(bodyFor(r.question)));
+    const raw=await deps.transport(bodyFor(r.question));
+    const response=receipt.pick({id:true,usage:true}).parse(raw);
     record.provider=response.id;
     record.input=response.usage.input_tokens;
     record.output=response.usage.output_tokens;
     record.cost=2*record.input+10*record.output;
     record.state="invalid";
-    if(response.stop_reason==="end_turn"){
-      const parts=response.content.filter(b=>b.type==="text");
+    const message=receipt.parse(raw);
+    if(message.stop_reason==="end_turn"){
+      const parts=message.content.filter(b=>b.type==="text");
       check(parts.length===1);
       const parsed=plan.parse(JSON.parse(parts[0]!.text!));
       const offset=r.question.indexOf(parsed.term);
@@ -100,12 +103,12 @@ export async function choose(r:RequestData, identity:{actor:string;workspace:str
       record.state="done";
       result={...parsed,term:r.question.slice(offset,offset+parsed.term.length)};
     }
-  }catch{ /* No provider detail leaves the receipt. An uncertain delivery keeps the reservation. */ }
+  }catch{ /* Settle only reported usage, even if the answer failed validation. */ }
   await deps.journal(scope,a=>{
     check(a.calls[r.key]?.state==="held" && a.calls[r.key]?.fingerprint===fingerprint);
     a.spent+=record.cost-hold;
     a.calls[r.key]=record;
   });
   return {state:result?"ready":"unavailable",plan:result,
-    billing:record.state==="unknown"?undefined:{receipt:record.cost}};
+    billing:{receipt:record.cost}};
 }

@@ -24,12 +24,13 @@ const bundle=await build({bundle:true,write:false,jsx:"automatic",tsconfig:join(
     import {NextIntlClientProvider} from "next-intl";
     import messages from "./messages/es-MX.json";
     import {BrandQuestions} from "./src/components/signal-v2/BrandQuestions";
+    import {AppRouterContext} from "next/dist/shared/lib/app-router-context.shared-runtime";
     import {UiTopbar} from "./src/components/ui/UiNavigation";
     const filters={slug:"demo",start:"2026-12-01",end:"2026-12-04",country:"",segment:"conversation",focus:"default"};
     createRoot(document.getElementById("root")).render(<NextIntlClientProvider messages={messages} locale="es-MX" timeZone="UTC">
-      <UiTopbar person="A" home="/" navigation={{audience:"client",questionsEnabled:true,
+      <AppRouterContext.Provider value={{push(){throw Error("unexpected navigation")}}}><UiTopbar person="A" home="/" navigation={{audience:"client",questionsEnabled:true,
         global:[],brand:{slug:"demo",name:"Demo",items:[{key:"knowledge",href:"/brands/demo/listening"}]}}}/>
-      <main className="workspace-shell__main"><BrandQuestions filters={filters} ask={window.ask}/></main>
+      </AppRouterContext.Provider><main className="workspace-shell__main"><BrandQuestions filters={filters} ask={window.ask}/></main>
     </NextIntlClientProvider>);
   `}});
 for(const engine of [chromium,webkit]){
@@ -73,8 +74,8 @@ for(const engine of [chromium,webkit]){
       };
       await page.waitForTimeout(350);
       await page.keyboard.press("Meta+k");
-      await page.getByRole("dialog").getByRole("textbox").fill("Mi pregunta");
-      await tap(button("Pregunta a Noisia"));
+      await page.getByRole("dialog").getByRole("combobox").fill("Mi pregunta");
+      await tap(page.getByRole("option",{name:"Pregunta a Noisia"}));
       await page.getByText("Tu pregunta",{exact:true}).waitFor();
       await page.waitForTimeout(350);
       assert.equal(await page.getByLabel("Tu pregunta").inputValue(),"Mi pregunta");

@@ -1723,6 +1723,7 @@ export function SignalV2BrandMonitoring({
           data.filter.date_range.start && data.filter.date_range.end ? <BrandQuestions ask={askBrand} filters={{
             slug:appBrandSlug,start:data.filter.date_range.start,end:data.filter.date_range.end,
             country:signalCountryChoiceV1(topicsNarrativesData.filters),focus:signalFocusChoiceV1(topicsNarrativesData.filters),
+            audience:cut.audience,
             segment:topicsNarrativesData.filters.conversation_segment??"conversation"
           }}/> : null}
         <MonthlyInsightCarousel

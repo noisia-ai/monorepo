@@ -8,7 +8,7 @@ import type { Result } from "@/lib/agent-tools/insights/service";
 import type { Answer } from "@/lib/agent-tools/insights/tools";
 
 export type AskBrand=(request:unknown)=>Promise<Result>;
-type Filters={slug:string;start:string;end:string;country:string;focus:string;segment:string};
+type Filters={slug:string;start:string;end:string;country:string;focus:string;segment:string;audience?:{networks:string[];language:string;author:string}};
 const usd=(amount:number)=>"USD "+(amount/1e6).toFixed(4);
 
 export function BrandQuestions({ask,filters}:{ask:AskBrand;filters:Filters}){

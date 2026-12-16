@@ -35,7 +35,7 @@ export async function changeQuestionAccount<P,T>(
     };
     if (previous) account.calls[key] = {
       fingerprint:previous.fingerprint,state:previous.state,cost:Number(previous.amount_micro_usd),
-      provider:previous.provider_id,input:previous.input_tokens,output:previous.output_tokens,plan:previous.plan
+      provider:previous.provider_id,input:previous.input_tokens??undefined,output:previous.output_tokens??undefined,plan:previous.plan
     };
     const result = change(account);
     const current = account.calls[key];

@@ -161,13 +161,43 @@ test("I1–I3 exercise the registered tools with an isolated planner",async t=>{
     assert.equal(res.state,"unavailable");
     assert.deepEqual(f.seen,[]);
   });
-  await t.test("untrusted output never becomes a query and a failed send stays reserved",async()=>{
+  await t.test("failures before usage release the hold and allow a single retry",async()=>{
+    const f=fixture(true);
+    for(const code of [401,429,500,"timeout","missing key"]){
+      const r=request("total");
+      const failed=await ask(r,{...f.deps,transport:async()=>{throw Object.assign(Error("private"),{code});}});
+      assert.deepEqual(failed,{state:"unavailable",billing:{receipt:0}});
+      assert.equal(f.account.calls[r.key]?.cost,0);
+      assert.equal(f.account.spent,0);
+    }
+    const retry=request("total");
+    await ask(retry,{...f.deps,transport:async()=>{throw Error("timeout");}});
+    assert.equal((await ask(retry,f.deps)).state,"ready");
+    assert.equal((await ask(retry,f.deps)).state,"ready");
+    assert.equal(f.calls(),1);
+    assert.equal(f.account.spent,720);
+  });
+  await t.test("the applied audience follows the three readers and their links",async()=>{
+    const f=fixture();
+    const audience={networks:["Web","Forum"],language:"es",author:"Demo"};
+    for(const question of ["total","ejemplos","tópicos"]){
+      const reply=await ask({...request(question),audience},f.deps);
+      assert.equal(reply.state,"ready");
+      const p=new URL(reply.answer!.href,"https://studio.invalid").searchParams;
+      assert.deepEqual(p.getAll(question==="total"?"network":question==="ejemplos"?"platform":"red"),audience.networks);
+      assert.equal(p.get(question==="tópicos"?"idioma":"language"),"es");
+      assert.equal(p.get(question==="tópicos"?"autor":"author"),"Demo");
+    }
+    assert.match(f.seen[0]!,/network=Web&network=Forum/u);
+    assert.match(f.seen[1]!,/platform=Web&platform=Forum/u);
+    assert.match(f.seen.at(-1)!,/"networks":\["Web","Forum"\]/u);
+  });
+  await t.test("untrusted output never becomes a query and a failed send settles at zero",async()=>{
     const f=fixture(true),r=request("total");
     const blocked=await ask(r,{...f.deps,transport:async()=>{throw Error("private");}});
     assert.equal(blocked.state,"unavailable");
-    assert.ok(f.account.spent>0);
-    assert.equal((await ask(r,f.deps)).state,"unavailable");
-    assert.equal(f.calls(),0);
+    assert.equal(f.account.spent,0);
+    assert.equal(f.account.calls[r.key]?.state,"invalid");
     const invalid=await ask(request("total"),{...f.deps,transport:async body=>{
       const result=await f.deps.transport(body);
       return {...result,content:[{type:"text",text:JSON.stringify({...localPlan("total"),sql:"select 1"})}]};

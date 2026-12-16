@@ -16,6 +16,11 @@ export const request = z.object({
   country:z.string().regex(/^(?:[A-Z]{2,3}|none)?$/u),
   segment:z.enum(["conversation","advertising","hashtags","all"]),
   focus:z.enum(["default","","about","other_sense","passing","undetermined","all"]),
+  audience:z.object({
+    networks:z.array(z.string().trim().min(1).max(100).regex(/^[^\0]+$/u)).max(20),
+    language:z.string().regex(/^(?:[A-Za-z][A-Za-z0-9_-]{0,11})?$/u),
+    author:z.string().trim().max(120).regex(/^[^\0]*$/u)
+  }).strict().optional(),
   action:z.enum(["ask","continue"])
 }).strict().refine(r=>r.start<=r.end && Date.parse(r.end)-Date.parse(r.start)<=365*86400000);
 export type RequestData = z.infer<typeof request>;

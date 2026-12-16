@@ -8,7 +8,7 @@ import { appBrandPath } from "@/lib/navigation/app-navigation";
 import { interval, fold, type Plan, type RequestData } from "./plan";
 import type { Answer } from "./tools";
 
-type TopicFilters=Pick<DashboardQuery,"range"|"compare"|"countries"|"networks"|"preview"|"sort"|"previewGrowth">;
+type TopicFilters=Pick<DashboardQuery,"range"|"compare"|"countries"|"networks"|"preview"|"sort"|"previewGrowth"|"language"|"author">;
 export type Sources={
   timezone:string;
   overview:(p:URLSearchParams)=>Promise<Pick<SignalWorkspaceOverviewV1,"denominator"|"series"|"monitoring"|"is_current">|null>;
@@ -31,7 +31,17 @@ export function screenFilters(r:RequestData,p:Plan,today:string) {
   const params=new URLSearchParams({start:range.from,end:range.to,conversation_segment:r.segment});
   if(country)params.set("country",country);
   if(r.focus && r.focus!=="default")params.set("focus",r.focus);
+  for(const n of r.audience?.networks??[])params.append("network",n);
+  if(r.audience?.language)params.set("language",r.audience.language);
+  if(r.audience?.author)params.set("author",r.audience.author);
   return {range,compare,params,country};
+}
+
+function mentionParams(params:URLSearchParams){
+  const result=new URLSearchParams(params);
+  result.delete("network");
+  for(const n of params.getAll("network"))result.append("platform",n);
+  return result;
 }
 
 // This reference is not a capability. Rebuild the public list for the
@@ -59,15 +69,18 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
       subject:text(chapter.report+" · "+chapter.title+" — "+chapter.summary)};
   }
   if(p.intent==="mentions"){
-    if(p.term)params.set("q",p.term);
+    const mentions=mentionParams(params);
+    if(p.term)mentions.set("q",p.term);
     if(p.network){
-      const list=await source.mentions(new URLSearchParams({...Object.fromEntries(params),limit:"1"}));
+      const lookup=new URLSearchParams(mentions);
+      lookup.set("limit","1");
+      const list=await source.mentions(lookup);
       const network=list?.native.available_platforms?.find(item=>fold(item)===p.network);
       if(!network)return base;
-      params.set("platform",network);
+      mentions.set("platform",network);
     }
-    base.href=appBrandPath(r.slug,"knowledge-mentions")+"?"+params;
-    const page=await source.mentions(params);
+    base.href=appBrandPath(r.slug,"knowledge-mentions")+"?"+mentions;
+    const page=await source.mentions(mentions);
     if(!page)return base;
     const total=page.total_count;
     return {...base,kind:"mentions",total,subject:p.term,
@@ -77,7 +90,7 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
       }))};
   }
   if(p.intent==="weekday"){
-    if(!source.weekdays || country || params.has("focus") || r.segment!=="conversation" || p.network)return base;
+    if(!source.weekdays || params.has("network") || params.has("author") || params.has("language") || country || params.has("focus") || r.segment!=="conversation" || p.network)return base;
     const rows=await source.weekdays({metrica:"menciones",dimensiones:["dia_semana"],
       periodo:{desde:range.from,hasta:range.to},filtros:{},limite:7});
     return {...base,kind:"weekday",total:rows.reduce((n,row)=>n+row.valor,0),
@@ -92,7 +105,7 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
       const before=new URLSearchParams(params);
       before.set("start",compare.from);before.set("end",compare.to);
       const prior=p.period==="weekComparison"?await source.overview(before):null;
-      const evidence=await source.mentions(params);
+      const evidence=await source.mentions(mentionParams(params));
       return {...base,kind:"summary",rows,total:current.denominator,previous:prior?.is_current?prior.denominator:null,
         examples:(evidence?.records??[]).filter(x=>x.text_snippet).slice(0,3)
           .map(x=>({network:x.platform??"",date:day(x.occurred_at),text:text(x.text_snippet!)}))};
@@ -106,10 +119,14 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
   const position=p.intent==="position"?mapping.safeParse(source.position).data:undefined;
   if(p.intent==="position" && !position)return base;
   const labels=position?.flatMap(item=>[item.support,item.opposition]);
-  const query:TopicFilters={range,compare,countries:country?[country]:[],networks:[],
+  const query:TopicFilters={range,compare,countries:country?[country]:[],networks:params.getAll("network"),
+    language:r.audience?.language,author:r.audience?.author,
     preview:labels??"first",previewGrowth:!position,sort:"engagement"};
   const link=new URLSearchParams({desde:range.from,hasta:range.to,comparar:"custom",inicioRef:compare.from,finRef:compare.to});
   if(country)link.set("pais",country);
+  for(const n of query.networks??[])link.append("red",n);
+  if(query.language)link.set("idioma",query.language);
+  if(query.author)link.set("autor",query.author);
   if(p.network){
     const {options}=await source.topics({...query,preview:undefined});
     const network=options.networks.find(n=>fold(n)===p.network);
