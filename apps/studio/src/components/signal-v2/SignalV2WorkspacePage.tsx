@@ -2,7 +2,7 @@ import { cookies } from "next/headers";
 import { previewCookie } from "@/lib/navigation/listening-preview";
 import { getLocale } from "next-intl/server";
 import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-serving";
-import { defaultListeningRange } from "@/lib/navigation/listening-period";
+import { defaultListeningRange, initialListeningCalendar, unavailableListeningRead } from "@/lib/navigation/listening-period";
 import { loadInitialSignalMonitoringV1 } from "@/lib/signal-v2/initial-monitoring";
 import { loadClientBrandWorkspaceEntryV1 } from "@/lib/data-os/workspace-management-entry";
 import { notFound } from "next/navigation";
@@ -147,7 +147,8 @@ async function SignalV2WorkspaceContent({
     Object.assign(query, defaultListeningRange(query,bounds?.date_to));
     return bounds;
   };
-  let calendar = activeModule === "mentions" && query.view !== "all_conversations" ? null : await loadCalendar();
+  const initial = await initialListeningCalendar(activeModule,query.view,loadCalendar);
+  let calendar = initial.calendar;
   if (query.view === "all_conversations" && !activeReportKey
     && (activeModule === "monitoring" || activeModule === "mentions" || activeModule === "topics")) {
     const [workspaceOptions, strategicStudies] = await Promise.all([
@@ -155,7 +156,8 @@ async function SignalV2WorkspaceContent({
       readStudyLinks()
     ]);
     return <SignalV2BrandMonitoring calendar={calendar} key={`${workspace.id}:${activeModule}:${activeModule==="mentions"?firstQueryValue(query.q)??"":""}`} activeModule={activeModule}
-      brandRoute={app?.brandSlug} deferredInitialModule={app && activeModule === "topics" ? undefined : activeModule} activeStudy={null} brandName={workspace.name}
+      brandRoute={app?.brandSlug} initialNativeMentionsUnavailable={initial.mentionsUnavailable}
+      deferredInitialModule={initial.mentionsUnavailable || (app && activeModule === "topics") ? undefined : activeModule} activeStudy={null} brandName={workspace.name}
       coverageHelp={coverageHelp}
       canRefreshInsights={false} askBrand={askBrand} questionNotice={questionNotice} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={buildEmptySignalBrandMonitoringV1(workspace)}
       initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={null}
@@ -179,9 +181,7 @@ async function SignalV2WorkspaceContent({
       native = await loadNativeSignalMentionsV1(scope, params);
       focused = native?.record ?? null;
     } catch (error) {
-      if (!(error instanceof Error) || !("code" in error) || typeof error.code !== "string"
-        || !/^(workspace_mentions_|workspace_topics_)/.test(error.code)
-        || !("status" in error) || ![403, 404, 409, 422, 503].includes(Number(error.status))) throw error;
+      if (!unavailableListeningRead(error)) throw error;
       native = null; focused = null; unavailable = true;
     }
     if (native || unavailable) {
