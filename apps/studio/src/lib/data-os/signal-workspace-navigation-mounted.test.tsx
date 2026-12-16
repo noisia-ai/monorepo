@@ -422,7 +422,7 @@ test("the brand Topics shell opens the dashboard without running the native map 
 });
 
 // A DOM-only check misses the hidden resolved chunk that ships beside the fallback.
-test("streaming the module placeholder and the resolved page emits one H1 in the whole response", async () => {
+for (const section of ["mentions","topics","study"] as const) test(`${section}` + " streaming the module placeholder and the resolved page emits one H1 in the whole response", async () => {
   const { UiPage } = await import("../../components/ui/primitives/surfaces");
   let resume!: () => void;
   const waiting = new Promise<void>(resolve => { resume = resolve; });
@@ -439,7 +439,7 @@ test("streaming the module placeholder and the resolved page emits one H1 in the
     output.on("error", reject);
     const stream = renderToPipeableStream(
       <NextIntlClientProvider locale="en-US" messages={messages} timeZone="UTC">
-        <main><React.Suspense fallback={<ModuleChunkPending />}><Module /></React.Suspense></main>
+        <main><React.Suspense fallback={<ModuleChunkPending section={section}/>}><Module /></React.Suspense></main>
       </NextIntlClientProvider>,
       {
         onShellReady() {
@@ -451,6 +451,9 @@ test("streaming the module placeholder and the resolved page emits one H1 in the
     );
   });
   assert.match(html, /ui-skeleton/);
+  assert.ok(html.includes(messages.App.pending[section]));
+  assert.equal(html.includes("ui-mention-gallery"), section === "mentions");
+  assert.equal(html.includes('data-ui-skeleton="page"'), section === "topics");
   assert.match(html, /Ready/);
   assert.equal(html.match(/<h1\b/g)?.length, 1);
 });
