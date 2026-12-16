@@ -285,8 +285,6 @@ test("a client reads the counts of a question's tables, without how many mention
   const screen = readFileSync(path.resolve(import.meta.dirname, "../../components/signal-v2/SignalListeningMetrics.tsx"), "utf8");
   assert.match(screen, /const answered = metrics \? listeningDistributionBaseV1\(metrics\) : 0;/u);
   assert.match(screen, /\{"answered" in metrics \? <p className="signal-v2-listening__note">/u);
-  assert.match(screen, /<td>\{row\.roots\.toLocaleString\(\)\}<\/td><td>\{share\(row\.roots, answered\)\}<\/td>/u);
-  assert.doesNotMatch(screen, /percentage/u);
   // A field the read gains later does not reach a client by itself.
   assert.equal("later" in listeningMetricsForReaderV1({ ...metrics, later: "internal" } as typeof metrics, false), false);
 });

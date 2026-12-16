@@ -73,6 +73,11 @@
           "path": "src/components/ui/useRetainedRead.ts",
           "target": "src/components/ui/useRetainedRead.ts",
           "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/useRouteRequest.ts",
+          "target": "src/components/ui/useRouteRequest.ts",
+          "type": "registry:file"
         }
       ]
     },
@@ -252,6 +257,21 @@
         {
           "path": "src/components/ui/UiAudienceFilters.tsx",
           "target": "src/components/ui/UiAudienceFilters.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiQuestion.tsx",
+          "target": "src/components/ui/UiQuestion.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiTrail.tsx",
+          "target": "src/components/ui/UiTrail.tsx",
+          "type": "registry:file"
+        },
+        {
+          "path": "src/components/ui/UiListeningSkeleton.tsx",
+          "target": "src/components/ui/UiListeningSkeleton.tsx",
           "type": "registry:file"
         }
       ]

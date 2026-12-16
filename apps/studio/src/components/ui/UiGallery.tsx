@@ -1,6 +1,7 @@
 "use client";
 
 import { SignalSourceIcon } from "./SignalSourceIcon";
+import { UiQuestionPicker, UiShareBar, UiSeriesKey } from "./UiQuestion";
 import { UiDashboardGrid } from "./UiMetric";
 import { UiNavigation, UiTopbar } from "./UiNavigation";
 import { MotionGallery } from "./UiMotion";
@@ -68,6 +69,7 @@ export function UiGallery() {
   const [openRow, setOpenRow] = useState("second");
   const [one, setOne] = useState("Retail"), [many, setMany] = useState<string[]>(["Fashion"]);
   const choiceWords = useMemo(() => ({ remove: (item: string) => t("choice.remove", { name: item }), custom: (typed: string) => t("choice.custom", { text: typed }), empty: t("choice.empty") }), [t]);
+  const [question,setQuestion] = useState("mentions");
   const [example,setExample]=useState("one");
   const [text, setText] = useState(""), [notes, setNotes] = useState(""), [on, setOn] = useState(true), [opened, setOpened] = useState(false);
   const [panel, setPanel] = useState<"conversation" | "sheet">("conversation"), [editing, setEditing] = useState(false), [brand, setBrand] = useState("Synthetic Fryers");
@@ -181,6 +183,10 @@ export function UiGallery() {
           summary={t("charts.summary")} onRetry={() => setRetry(true)}>
           <UiChart label={t("charts.mentions")} plot={{kind:"line",labels:trend.map(p=>p.date),ticks:trend.map(p=>p.tick),tracks:[{name:t("charts.mentions"),data:trend.map(p=>p.value)}]}}/>
         </UiChartFrame>)}
+      <UiQuestionPicker label={t("charts.source")} selected={question} onSelect={setQuestion}
+        questions={[{key:"mentions",text:t("charts.mentions")},{key:"networks",text:t("charts.networks")}]}/>
+      <UiShareBar name={question==="mentions"?"Web":t("charts.blogs")} count={question==="mentions"?62:30} total={92}/>
+      <UiSeriesKey names={["Web",t("charts.blogs")]}/>
       <UiChartFrame title={t("charts.networks")} legend={t("charts.mentions")}
         source={t("charts.source")} summary={t("charts.leading")}>
         <UiNetworkBars rows={[{ label: t("charts.blogs"), value: 30 }, { label: "Web", value: 62 }]} total={92} />
