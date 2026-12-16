@@ -132,6 +132,6 @@ test("Studio requires runtime configuration at production start only",()=>{
   `],{encoding:"utf8",env:{NODE_ENV:"production",KINDE_CLIENT_SECRET:"synthetic-private"}});
   assert.match(child.stdout,/built/);
   assert.notEqual(child.status,0);
-  assert.match(child.stderr,/DATABASE_URL.*REDIS_URL.*KINDE_CLIENT_ID.*RESEND_API_KEY/);
-  assert.doesNotMatch(child.stderr,/synthetic-private/);
+  assert.match(child.stderr,/DATABASE_URL.*REDIS_URL.*KINDE_CLIENT_ID/);
+  assert.doesNotMatch(child.stderr,/RESEND_API_KEY|RESEND_FROM_EMAIL|synthetic-private/);
 });

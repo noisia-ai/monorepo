@@ -7,6 +7,7 @@
 !apps/studio/
 !apps/studio/package.json
 !apps/studio/next.config.mjs
+!apps/studio/postcss.config.mjs
 !apps/studio/next-env.d.ts
 !apps/studio/tsconfig.json
 !apps/studio/eslint.config.mjs
@@ -33,6 +34,8 @@
 !infrastructure/db/seeds/
 !infrastructure/db/seeds/connection.ts
 !packages/
+!packages/ui-tokens/
+!packages/ui-tokens/tokens.json
 !packages/query-engine/
 !packages/query-engine/package.json
 !packages/query-engine/tsconfig.json
