@@ -64,6 +64,7 @@ import { UiSection, UiSheet } from "../ui/UiSheet";
 import { RouteLoadingStatus } from "../workspace/RouteLoadingStatus";
 import { UiTable } from "../ui/UiTable";
 import { UiHelp } from "../ui/primitives/surfaces";
+import { UiSkeleton } from "../ui/UiEmpty";
 import { UiListeningSkeleton } from "../ui/UiListeningSkeleton";
 import { UiNotice } from "../ui/UiFeedback";
 import type { MonitoringAvailability } from "../../lib/data-os/signal-consumer-signal-reader";
@@ -119,28 +120,33 @@ import {
 
 // Next can stream the fallback and the resolved chunk into the same HTML.
 // Only the resolved page owns a heading. A real navigation still has its own title.
-export function ModuleChunkPending() {
+export function ModuleChunkPending({ section }: { section: "topics" | "mentions" | "study" }) {
   const t=useTranslations("App");
-  return <UiListeningSkeleton label={t("pending.mentions")} section="mentions"/>;
+  if (section === "study") return <UiSheet>
+    <UiSection><UiSkeleton label={t("pending.study")} lines={2}/></UiSection>
+    <UiSection><UiSkeleton lines={5}/></UiSection>
+    <UiSection><UiSkeleton lines={5}/></UiSection>
+  </UiSheet>;
+  return <UiListeningSkeleton label={t(`pending.${section}`)} section={section}/>;
 }
 
 const loadSignalV2WorkspaceTopics = () => import("@/components/signal-v2/SignalV2WorkspaceTopics");
-const SignalV2WorkspaceTopics = dynamic(() => loadSignalV2WorkspaceTopics().then(module => module.SignalV2WorkspaceTopics), { loading: ModuleChunkPending });
+const SignalV2WorkspaceTopics = dynamic(() => loadSignalV2WorkspaceTopics().then(module => module.SignalV2WorkspaceTopics), { loading: () => <ModuleChunkPending section="topics"/> });
 const loadSignalV2Mentions = () => import("@/components/signal-v2/SignalV2Mentions");
 const loadSignalV2TopicsNarratives = () => import("@/components/signal-v2/SignalV2TopicsNarratives");
 const loadSignalV2TriggersBarriers = () => import("@/components/signal-v2/SignalV2TriggersBarriers");
 const SignalV2Mentions = dynamic(
   () => loadSignalV2Mentions().then((module) => module.SignalV2Mentions),
-  { loading: ModuleChunkPending }
+  { loading: () => <ModuleChunkPending section="mentions"/> }
 );
 const SignalV2TopicsNarratives = dynamic(
   () => loadSignalV2TopicsNarratives().then((module) => module.SignalV2TopicsNarratives),
-  { loading: () => null }
+  { loading: () => <ModuleChunkPending section="topics"/> }
 );
 const SignalV2TriggersBarriers = dynamic(
   () => loadSignalV2TriggersBarriers().then((module) => module.SignalV2TriggersBarriers),
   {
-    loading: ModuleChunkPending
+    loading: () => <ModuleChunkPending section="study"/>
   }
 );
 
@@ -1520,7 +1526,7 @@ export function SignalV2BrandMonitoring({
         ) : initialModuleState === "pending" || pendingModule && currentModule !== pendingModule ? (
           appShell ? <RouteLoadingStatus section={pendingModule ?? deferredInitialModule ?? (currentModule === "study" ? "study" : "monitoring")} />
           : (pendingModule ?? deferredInitialModule ?? currentModule) === "mentions"
-            ? <UiPage title={t("mentions.title")}><ModuleChunkPending /></UiPage>
+            ? <UiPage title={t("mentions.title")}><ModuleChunkPending section="mentions" /></UiPage>
             : <SignalV2ModuleSkeleton
             brandName={brandName}
             showBody={showPendingModuleBody}
