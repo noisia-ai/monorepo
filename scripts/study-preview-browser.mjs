@@ -63,6 +63,103 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
     assert.equal((await request()).status,404);
   });
 
+  test("Online study keeps the sealed edition and removes private metadata",()=>{
+    const {freezeExample,present,command}=tsRequire(join(studio,"src/lib/study-preview/publication.ts"),import.meta.url);
+    const edition=freezeExample("en-US","kit",studio);
+    const view=present({kind:"reader",edition});
+    assert.deepEqual(Object.keys(view).sort(),["html","kind","pages"]);
+    assert.deepEqual(Object.keys(view.pages[0]).sort(),["text","title"]);
+    assert.deepEqual(view,present({kind:"reader",edition:freezeExample("en-US","kit",studio)}));
+    assert.equal(present({kind:"reader",edition:{...edition,snapshot:Buffer.from("changed")}}),null);
+    assert.equal(command.safeParse({op:"publish",team:true,theme:"kit"}).success,false);
+    assert.equal(command.safeParse({op:"read",recipient:"other"}).success,false);
+    assert.doesNotMatch(JSON.stringify(view),/sample_size|kappa|micro_usd|run_id|workspace_id|analysis_id|coverage_internal|processed_count|prompt_text/u);
+  });
+
+  test("Online study reads the four pages and handles a withdrawn grant",{timeout:90000},async()=>{
+    const {freezeExample,present}=tsRequire(join(studio,"src/lib/study-preview/publication.ts"),import.meta.url);
+    const bundle=await build({bundle:true,write:false,jsx:"automatic",tsconfig:join(studio,"tsconfig.json"),
+      define:{"process.env.NODE_ENV":'"production"',"process.env":"{}"},
+      stdin:{resolveDir:studio,loader:"tsx",contents:`
+        import {createRoot} from "react-dom/client";
+        import {NextIntlClientProvider} from "next-intl";
+        import en from "./messages/en-US.json";
+        import es from "./messages/es-MX.json";
+        import {OnlineStudy} from "./src/components/OnlineStudy";
+        const lang=document.documentElement.lang;
+        createRoot(document.getElementById("root")).render(
+          <NextIntlClientProvider messages={lang==="es-MX"?es:en} locale={lang} timeZone="UTC">
+            <OnlineStudy team={location.pathname==="/team"} act={window.action}/>
+          </NextIntlClientProvider>);
+      `}});
+    for(const width of [1440,390]){
+      const touch=width===390,lang=touch?"es-MX":"en-US";
+      const page=await browser.newPage({viewport:{width,height:touch?844:980},isMobile:touch,hasTouch:touch});
+      page.setDefaultTimeout(8000);
+      const token="x".repeat(43);
+      const errors=[];
+      let edition=null,granted=false;
+      await page.addInitScript(()=>Object.defineProperty(navigator,"clipboard",{value:{
+        writeText:async value=>{window.copied=value;}
+      }}));
+      await page.exposeFunction("action",cmd=>{
+        if(cmd.op==="read")return cmd.token && (!granted||cmd.token!==token)?null:edition?present({kind:"reader",edition}):{kind:"empty"};
+        if(cmd.op==="publish")edition=freezeExample(lang,cmd.theme,studio);
+        if(cmd.op==="share"){granted=true;return {kind:"link",token};}
+        if(cmd.op==="revoke")granted=false;
+        if(cmd.op==="withdraw")edition=null;
+        return {kind:"done"};
+      });
+      page.on("pageerror",e=>errors.push(e.message));
+      page.on("console",m=>{if(m.type()==="error")errors.push(m.text().slice(0,160));});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());
+        if(url.origin!==origin || url.href.includes(token)){errors.push("Unexpected request");return route.abort();}
+        if(url.pathname==="/preview.js")return route.fulfill({contentType:"application/javascript",body:bundle.outputFiles[0].text});
+        if(/^\/fonts\/[\w-]+\.(woff2|ttf)$/u.test(url.pathname))return route.fulfill({path:join(studio,"public",url.pathname)});
+        return route.fulfill({contentType:"text/html",body:`<!doctype html><html lang="${lang}"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><body class="ui-studio"><div id="root"></div><script src="/preview.js"></script></body></html>`});
+      });
+      const click=locator=>touch?locator.tap():locator.click();
+      const button=name=>page.getByRole("button",{name,exact:true});
+      const shot=async name=>{
+        assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width);
+        await page.screenshot({fullPage:true,path:join(output,`online-${width}-${name}.png`)});
+      };
+      try{
+        await page.goto(origin+"/team");
+        await click(button(touch?"Publicar con Noisia":"Publish with Noisia"));
+        await page.getByRole("textbox").fill("reader@example.test");
+        await click(button(touch?"Crear enlace":"Create link"));
+        await click(button(touch?"Copiar enlace":"Copy link"));
+        assert.equal(await page.evaluate(()=>window.copied),origin+"/team#"+token);
+        await shot("share");
+        await page.goto(origin+"/viewer#"+token);
+        const next=button(touch?"Siguiente":"Next");
+        for(let pageNo=1;pageNo<=4;pageNo++){
+          await page.getByText(pageNo+(touch?" de 4":" of 4"),{exact:true}).waitFor();
+          await page.waitForTimeout(550);
+          await shot("page-"+pageNo);
+          assert.equal(await page.getByRole("textbox").count(),0);
+          if(pageNo<4)await click(next);
+        }
+        await click(button(touch?"Anterior":"Previous"));
+        await page.goto(origin+"/team");
+        await page.getByRole("textbox").fill("reader@example.test");
+        await click(button(touch?"Revocar enlace":"Revoke link"));
+        await page.getByText(touch?"Enlace revocado.":"Link revoked.").waitFor();
+        await page.goto(origin+"/viewer#"+token);
+        await page.getByText(touch?"No se pudo abrir el estudio.":"The study could not be opened.",{exact:true}).waitFor();
+        assert.equal(await page.locator("iframe").count(),0);
+        await shot("denied");
+        await page.goto(origin+"/team");
+        await click(button(touch?"Retirar estudio y enlaces":"Withdraw study and links"));
+        await button(touch?"Publicar con Noisia":"Publish with Noisia").waitFor();
+        await shot("withdrawn");
+        assert.deepEqual(errors,[]);
+      }finally{await page.close();}
+    }
+  });
+
   test("Study reader fits, navigates and switches themes offline",{timeout:90000},async()=>{
     const bundle=await build({bundle:true,write:false,jsx:"automatic",tsconfig:join(studio,"tsconfig.json"),
       define:{"process.env.NODE_ENV":'"production"',"process.env":"{}"},
