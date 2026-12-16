@@ -22,10 +22,10 @@ export async function GET(
   const restPath = rest.length > 0 ? `/${rest.join("/")}` : "";
   const section = appSectionForLegacyStudioBrand(restPath);
   if (!section || !BRAND_ID_PATTERN.test(id)) notFound();
-  await requireTeamUser(`/studio/brands/${id.toLowerCase()}${restPath}`);
+  await requireTeamUser(`/go/brand/${id.toLowerCase()}${restPath}`);
   const slug = await loadAppBrandSlugById(id);
   if (!slug) notFound();
-  const query: Record<string, string[]> = {};
+  const query: Record<string, string[]> = Object.create(null);
   for (const [key, value] of request.nextUrl.searchParams) (query[key] ??= []).push(value);
   redirect(appBrandPathWithSearch(slug, section, query));
 }

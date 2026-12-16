@@ -5,7 +5,6 @@ import { ArrowRight, IdentificationCard } from "@phosphor-icons/react/dist/ssr";
 
 import { AdminResourceSection, AdminWorkspaceHeader } from "@/components/admin/AdminWorkspacePrimitives";
 import { BrandEditForm } from "@/components/brands/BrandEditForm";
-import { BrandMonitoringJourney } from "@/components/brands/BrandMonitoringJourney";
 import { CompetitorManager } from "@/components/brands/CompetitorManager";
 import { KnowledgeBaseManager } from "@/components/brands/KnowledgeBaseManager";
 import { requirePortalUser } from "@/lib/auth/guards";
@@ -30,12 +29,6 @@ export default async function ClientBrandOsPage({ params }: { params: Promise<{ 
   ]);
   if (!authority || !brand || authority.workspaceId !== entry.workspaceId) notFound();
 
-  const destinations = {
-    brandOs: entry.navigation.brandOsHref,
-    topics: entry.navigation.topicsHref,
-    data: entry.navigation.dataHref,
-    signal: entry.navigation.signalHref
-  };
   return <div className="admin-workspace-page">
     <AdminWorkspaceHeader
       actions={<Link className="admin-button" href={entry.navigation.signalHref} prefetch={false}>
@@ -46,7 +39,6 @@ export default async function ClientBrandOsPage({ params }: { params: Promise<{ 
       subtitle={t("brandOs.subtitle")}
       title={t("brandOs.title", { brand: brand.displayName ?? brand.name })}
     />
-    <BrandMonitoringJourney brandId={brand.id} current="brand-os" destinations={destinations} />
     <BrandEditForm
       brand={{ ...brand, timezone: entry.timezone }}
       organizations={[]}

@@ -207,7 +207,7 @@ function GalleryExamples() {
     { label: t("remove"), danger: true, run: () => setText("") },
   ];
   const links = [
-    { label: t("home"), href: "/studio" },
+    { label: t("home"), href: "/brands" },
     { label: t("components"), href: "/ui" },
   ];
   const calendar = { phone, earliest: "2025-01-01", today: "2026-12-13", timezone: "UTC" };

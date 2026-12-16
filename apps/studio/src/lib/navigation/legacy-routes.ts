@@ -4,8 +4,7 @@ type SearchParams = Record<string, string | string[] | undefined>;
 
 /**
  * Where each old brand screen lives in the single app. The key is what comes
- * after `/studio/brands/[id]`. A screen that is not listed has no home in the
- * app yet and stays where it is.
+ * after `/studio/brands/[id]`. Unmapped addresses fall back to the brand.
  */
 const STUDIO_BRAND_SECTIONS: Readonly<Record<string, AppBrandSectionKey>> = {
   "": "overview",

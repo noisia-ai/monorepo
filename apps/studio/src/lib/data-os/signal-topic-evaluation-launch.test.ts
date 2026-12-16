@@ -211,7 +211,7 @@ test("legacy Topic Evaluation stays available while Brand OS routes daily work t
     topicsProduct, topicsStore, drawer, css, es, en, openapi] = await Promise.all([
     readFile(new URL("../../components/brands/TopicEvaluationManager.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../components/team-pages/BrandProfile.tsx", import.meta.url), "utf8"),
-    readFile(new URL("../../app/studio/brands/[id]/topics/page.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../../app/(app-brand)/brands/[slug]/settings/topics/page.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../components/brands/TopicsManager.tsx", import.meta.url), "utf8"),
     readFile(new URL("../../app/api/data-os/signal/[workspaceId]/topics/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../../app/api/data-os/signal/[workspaceId]/topics/[termKey]/commands/route.ts", import.meta.url), "utf8"),

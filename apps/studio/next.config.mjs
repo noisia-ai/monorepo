@@ -37,7 +37,15 @@ const nextConfig = {
       source: `/studio/brands/:id(${BRAND_ID})${rest}`,
       destination: `/go/brand/:id${rest}`,
       permanent: false
-    })).concat(aliases);
+    })).concat(aliases, [
+      {source:"/studio/brands/new",destination:"/new/brand",permanent:true},
+      ...["team","ui","settings","brands"].map(section=>({source:"/studio/"+section,destination:"/"+section,permanent:true})),
+      {source:`/studio/brands/:id(${BRAND_ID})/:rest*`,destination:"/go/brand/:id",permanent:true},
+      {source:"/studio/:rest*",destination:"/brands",permanent:true},
+      {source:"/pulse/:rest*",destination:"/brands",permanent:true},
+      {source:"/signal-v2/:outputId",destination:"/signal/:outputId",permanent:true},
+      {source:"/signal/:outputId/deck",destination:"/signal/:outputId",permanent:true}
+    ]);
   }
 };
 

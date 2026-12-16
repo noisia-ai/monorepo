@@ -343,7 +343,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
         ? `/brands/${encodeURIComponent(json.data.slug)}/briefs/${json.intake.engagement_id}` : null;
       router.push(clientContext
         ? `/signal/${encodeURIComponent(json.signal_workspace.slug)}/manage/brand-os`
-        : briefHref ?? `/studio/brands/${json.data.id}/brand-os`);
+        : briefHref ?? `/go/brand/${json.data.id}/brand-os`);
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("fallbackCreateError"));

@@ -59,11 +59,11 @@ const answered = (field: OnboardingField, value: BrandOnboardingSheetValueV1 | u
 };
 const STEP_STATES: Record<string, UiStepState> = { started: "working", progress: "working", completed: "done", failed: "failed", unknown: "failed", paused: "paused" };
 
-export function OnboardingConversation({ initial, organizationNames = [], classicHref }: {
+export function OnboardingConversation({ initial, organizationNames = [] }: {
   initial: { conversation: BrandOnboardingConversationV1; events: BrandOnboardingEventV1[] };
   /** The organizations there are, offered while one is typed: a name that already exists is that organization. */
   organizationNames?: readonly string[];
-  classicHref: string;
+
 }) {
   const t = useTranslations();
   const [conversation, setConversation] = useState(initial.conversation);
@@ -140,7 +140,6 @@ export function OnboardingConversation({ initial, organizationNames = [], classi
       <UiLinkButton href={appBrandPath(existingSlug, "brand-context")}>{t("Onboarding.openExisting")}</UiLinkButton>
     </UiNotice> : null}
     {failure ? <UiNotice tone="error">{error(failure)}</UiNotice> : null}
-    {!created && !closed ? <UiChipRow><UiLinkButton variant="quiet" href={classicHref}>{t("Onboarding.classic")}</UiLinkButton></UiChipRow> : null}
   </UiStack>;
 
   return <div className="ui-scope">

@@ -173,7 +173,6 @@ const REQUIRED_CONTRACT_FILES = [
   "apps/studio/scripts/signal-v2-shadow.ts",
   "apps/studio/scripts/data-os-serving-smoke.ts",
   "apps/studio/src/app/api/corpora/[id]/tb-analysis/[analysisId]/signal-output/route.ts",
-  "apps/studio/src/app/pulse/[outputId]/page.tsx",
   "apps/studio/src/lib/data-os/published-signal-overview.ts",
   "apps/studio/src/lib/data-os/analysis-artifact-graph.ts",
   "apps/studio/src/lib/data-os/signal-serving.ts",
@@ -568,7 +567,6 @@ async function verifyImplementationContracts(repoRoot: string) {
     join(repoRoot, "apps", "studio", "src", "lib", "signal", "semantics.ts"),
     "utf8"
   );
-  const pulsePage = await readFile(join(repoRoot, "apps", "studio", "src", "app", "pulse", "[outputId]", "page.tsx"), "utf8");
   const loader = await readFile(join(repoRoot, "apps", "studio", "src", "app", "api", "data-os", "_lib", "load.ts"), "utf8");
   const pulseLiveRoute = await readFile(
     join(repoRoot, "apps", "studio", "src", "app", "api", "data-os", "pulse", "[outputId]", "live", "route.ts"),
@@ -2506,25 +2504,6 @@ async function verifyImplementationContracts(repoRoot: string) {
   if (!servingSmoke.includes("source_health_assets_without_fields")) missing.push("serving smoke field coverage gate");
   if (!servingSmoke.includes("getPulseLiveData")) missing.push("serving smoke pulse live check");
   if (!servingSmoke.includes("listPulseLiveCorpus")) missing.push("serving smoke corpus check");
-  if (!pulsePage.includes("PulseDataOsShadowBadge")) missing.push("Pulse page Data OS shadow badge");
-  if (!pulsePage.includes("PulseDataOsOperationsPanel")) missing.push("Pulse page Data OS operations panel");
-  if (!pulsePage.includes("getPulseLiveData")) missing.push("Pulse page live Data OS read");
-  if (!pulsePage.includes("getDataOsReviewQueue")) missing.push("Pulse page Data OS review queue read");
-  if (!pulsePage.includes("payloadCounts")) missing.push("Pulse page payload parity counts");
-  if (!pulsePage.includes("buildPulseDataOsDrift")) missing.push("Pulse page live-vs-payload drift guard");
-  if (!pulsePage.includes("liveBehindPayload")) missing.push("Pulse page live-behind-payload warning");
-  if (!pulsePage.includes("Payload parity")) missing.push("Pulse page payload parity readiness metric");
-  if (!pulsePage.includes("resolvePulseRenderData")) missing.push("Pulse page live render source resolver");
-  if (!pulsePage.includes("buildPulseLiveRenderData")) missing.push("Pulse page live render adapter");
-  if (!pulsePage.includes("data_os_live_shadow")) missing.push("Pulse page live render mode");
-  if (!pulsePage.includes("payload_fallback")) missing.push("Pulse page payload fallback render mode");
-  if (!pulsePage.includes("payloadLinkedSignals")) missing.push("Pulse page payload-linked evidence fallback");
-  if (!pulsePage.includes("isSignalPulseLiveRenderEnabled")) missing.push("Pulse page live render flag helper");
-  if (!pulsePage.includes("tagReviewEvents")) missing.push("Pulse page tag review event status");
-  if (!pulsePage.includes("knowledgeAssertionReviewEvents")) {
-    missing.push("Pulse page assertion review event status");
-  }
-  if (!pulsePage.includes("isDataOsServingEnabled")) missing.push("Pulse page Data OS serving flag");
   if (!loader.includes("canManageCorpus")) missing.push("Data OS authZ guard");
   if (!loader.includes("canViewClientOutputs")) missing.push("Pulse live output read authZ guard");
   if (!loader.includes("getAuthenticatedAppUser")) missing.push("Data OS authenticated user guard");

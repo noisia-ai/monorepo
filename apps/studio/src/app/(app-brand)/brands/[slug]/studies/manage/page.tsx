@@ -168,11 +168,7 @@ export default async function BrandDeliverablesManagePage({ params }: { params: 
             actions={
               <UiLinkButton
                 variant="primary"
-                href={
-                  report.latestRunContractVersion === "signal-tb-strategic-v2"
-                    ? `/studio/brands/${id}/reports/runs/${report.latestRunId}`
-                    : `/studio/corpora/${report.executionCorpusId}/analysis/${report.latestRunId}`
-                }
+                href={`/brands/${slug}/studies/manage/review/${report.latestRunId}`}
               >
                 {t("reports.review.open")}
               </UiLinkButton>

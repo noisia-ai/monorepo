@@ -72,7 +72,7 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     () => Response.json({ error: "onboarding_values_invalid", details: { fields: [{ key: "name", issue: "too_short" }] } }, { status: 422 }),
     () => Response.json({ data: { conversation: conversation({ last_seq: 4, sheet: { name: { value: "Synthetic Fryers", source: "person", seq: 3 }, countries: { value: ["MX"], source: "call", seq: 3, evidence: { quote: "we sell in Mexico" } } } }),
       events: [event(2, "person", "form_sent", { form_id: "identity" }), event(3, "person", "sheet", { source: "person", applied: ["name"], skipped: [] }), context], replayed: false, form_already_sent: false } }));
-  const page = await mount(createElement(OnboardingConversation, { classicHref: "/new/brand?classic=1", organizationNames: ["Synthetic Org"],
+  const page = await mount(createElement(OnboardingConversation, { organizationNames: ["Synthetic Org"],
     initial: { conversation: conversation({ form_drafts: { identity: { name: "S" } } }), events: [identity] } }));
   try {
     assert.match(page.text(), /Let’s set up the brand\./u);
@@ -80,7 +80,7 @@ test("a card keeps what was typed before the page was closed, sends a person's v
     assert.match(page.text(), /Let’s start with who the brand is\./u);
     assert.deepEqual([page.element.querySelector("form .ui-section__title"), page.element.querySelector("form .ui-section__description"), page.element.querySelector("form h3")], [null, null, null]);
     assert.equal(page.element.querySelector("form")?.getAttribute("aria-label"), "Who the brand is", "its name is still told to whoever cannot see the conversation");
-    assert.ok(page.element.querySelector('a[href="/new/brand?classic=1"]'), "the classic form is still one click away");
+    assert.equal(page.element.querySelector('a[href="/new/brand?classic=1"]'),null);
     // What was typed before closing the page is back in the card; a field still in the card says nothing on the sheet.
     const name = named(page.element, "onboarding-name");
     assert.equal(name?.value, "S");
@@ -159,7 +159,7 @@ test("a card keeps what was typed before the page was closed, sends a person's v
 
 test("what is typed into a card is kept as it is typed, without sending the card", async () => {
   answers();
-  const page = await mount(createElement(OnboardingConversation, { classicHref: "/classic", initial: { conversation: conversation(), events: [identity] } }));
+  const page = await mount(createElement(OnboardingConversation, { initial: { conversation: conversation(), events: [identity] } }));
   try {
     await type(named(page.element, "onboarding-name"), "Synthetic");
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 800)); });
@@ -173,7 +173,7 @@ test("a value on the sheet is corrected with its pencil, before the brand exists
   const before = conversation({ last_seq: 3, sheet: { name: { value: "Synthetic Fryers", source: "call", seq: 3 } } });
   answers(() => Response.json({ data: { conversation: { ...before, last_seq: 5, sheet: { name: { value: "Synthetic Fryers MX", source: "person", seq: 5 } } },
     events: [event(5, "person", "sheet", { source: "person", applied: ["name"], skipped: [] })], replayed: false, form_already_sent: false } }));
-  const page = await mount(createElement(OnboardingConversation, { classicHref: "/classic",
+  const page = await mount(createElement(OnboardingConversation, {
     initial: { conversation: before, events: [identity, event(2, "person", "form_sent", { form_id: "identity" }), event(3, "agent", "sheet", { source: "call", applied: ["name"], skipped: [] }), context] } }));
   try {
     await click(page.element.querySelector('.ui-icon-button[aria-label="Edit Brand"]'));
@@ -192,7 +192,7 @@ test("once the brand exists the page says so, offers what comes next, and the sh
   const log = [identity, event(2, "person", "form_sent", { form_id: "identity" }), context, event(5, "person", "form_sent", { form_id: "context" }),
     event(6, "system", "step", { step_id: "create_brand", tool: "create_brand", state: "completed", brand })];
   answers(() => Response.json({ data: { ...done, status: "completed", closed_at: at } }));
-  const page = await mount(createElement(OnboardingConversation, { classicHref: "/classic", initial: { conversation: done, events: log } }));
+  const page = await mount(createElement(OnboardingConversation, { initial: { conversation: done, events: log } }));
   try {
     assert.match(page.text(), /Brand created: Synthetic Fryers/u);
     assert.match(page.text(), /The brand is ready/u);
@@ -212,10 +212,10 @@ test("once the brand exists the page says so, offers what comes next, and the sh
 });
 
 test("the page is worded in Spanish too, and a step still working says so", async () => {
-  const page = await mount(createElement(OnboardingConversation, { classicHref: "/classic", initial: { conversation: conversation({ locale: "es-MX" }),
+  const page = await mount(createElement(OnboardingConversation, { initial: { conversation: conversation({ locale: "es-MX" }),
     events: [identity, event(2, "agent", "step", { step_id: "s1", tool: "read_call", state: "progress", note: "texto extraído" }), event(3, "agent", "message", { text: "Leí la llamada." })] } }), "es-MX");
   try {
-    for (const said of ["Vamos a dar de alta la marca.", "Empecemos por quién es la marca.", "Ficha de la marca", "Trabajando", "texto extraído", "Leí la llamada.", "Usar el formulario clásico", "Noisia"])
+    for (const said of ["Vamos a dar de alta la marca.", "Empecemos por quién es la marca.", "Ficha de la marca", "Trabajando", "texto extraído", "Leí la llamada.", "Noisia"])
       assert.ok(page.text().includes(said), said);
     assert.ok(page.element.querySelector(".ui-step--working .ui-spinner"));
     assert.equal(/Onboarding\.|BrandOs\./u.test(page.text()), false, "no key is shown in place of its wording");
@@ -224,7 +224,7 @@ test("the page is worded in Spanish too, and a step still working says so", asyn
 
 test("the entry opens a conversation only when asked, and lists the ones left open", async () => {
   answers(() => Response.json({ data: { conversation: { id }, events: [] } }, { status: 201 }));
-  const page = await mount(createElement(OnboardingEntry, { classicHref: "/new/brand?classic=1", path: "/new/brand", notice: "not_found",
+  const page = await mount(createElement(OnboardingEntry, { path: "/new/brand", notice: "not_found",
     open: [{ id: "00000000-0000-4000-8000-0000000000c2", name: "Synthetic Fryers", updated_at: at }, { id: "00000000-0000-4000-8000-0000000000c3", name: null, updated_at: at }] }));
   try {
     assert.equal(calls.length, 0, "visiting the page opens nothing");
@@ -237,7 +237,7 @@ test("the entry opens a conversation only when asked, and lists the ones left op
 });
 
 test("on a phone the conversation and the sheet are two panels, and the sheet's tab counts what is known", async () => {
-  const page = await mount(createElement(OnboardingConversation, { classicHref: "/classic", initial: { conversation: conversation({ last_seq: 3,
+  const page = await mount(createElement(OnboardingConversation, { initial: { conversation: conversation({ last_seq: 3,
     sheet: { name: { value: "Synthetic Fryers", source: "person", seq: 3 }, countries: { value: ["MX"], source: "person", seq: 3 }, industry: { value: null, source: "person", seq: 3 } } }),
     events: [identity, event(2, "person", "form_sent", { form_id: "identity" }), context] } }));
   try {
@@ -280,7 +280,7 @@ for (const [locale, notice, label] of [
       () => Response.json({ error: "brand_already_exists", existing_slug: "taller-nube-2" }, { status: 409 }),
       () => Response.json({ error: "brand_already_exists", existing_slug: "//untrusted.invalid" }, { status: 409 })
     );
-    const page = await mount(createElement(OnboardingConversation, { classicHref: "/classic", initial: {
+    const page = await mount(createElement(OnboardingConversation, { initial: {
       conversation: conversation({ last_seq: 4 }), events: [identity, event(2, "person", "form_sent", { form_id: "identity" }), context]
     } }), locale);
     try {

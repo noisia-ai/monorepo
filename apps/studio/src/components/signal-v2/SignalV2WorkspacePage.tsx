@@ -87,7 +87,7 @@ async function SignalV2WorkspaceContent({
     ? appBrandPath(app.brandSlug, activeReportKey ? "deliverables" : "knowledge")
     : workspaceSlug
       ? `/signal/${workspaceSlug}`
-      : `/signal-v2/${legacyOutputId ?? ""}`;
+      : `/signal/${legacyOutputId ?? ""}`;
   const session = await requirePortalUser(returnPath);
   // Module changes reuse the mounted dashboard, including when arriving from Topics or Mentions.
   const coverageHelp = monitoringHelpForReaderV1(await getLocale(), readsConsumerSignalV1(session.appUser));
@@ -105,7 +105,7 @@ async function SignalV2WorkspaceContent({
     ? appSessionAudience(session.appUser) === "team" ? appBrandPath(app.brandSlug, "knowledge-setup") : null
     : session.appUser.userType === "noisia_internal"
     && workspace.subject.type === "brand"
-    ? `/studio/brands/${workspace.subject.id}/topics`
+    ? `/go/brand/${workspace.subject.id}/topics`
     : workspace.subject.type === "brand"
       ? (await loadClientBrandWorkspaceEntryV1(session.appUser, workspace.slug))?.navigation.topicsHref ?? null
       : null;

@@ -12,7 +12,7 @@ Desde la raíz ejecutar `corepack pnpm --filter @noisia/studio` para typecheck, 
 2. Movidas las secciones y once direcciones anteriores. El catálogo agrupa seis entradas del equipo y cuatro de cliente. Preparar y publicar y el formulario de creación se ofrecen en Estudios al equipo. El Registro y las vistas gobernadas permanecen en Procesamiento.
 3. Unificado el marco de pantalla, con preferencia individual, navegación móvil, panel opcional y medidas en los tokens. La prueba de toque descubrió dos diálogos abiertos al mismo tiempo. La hoja y el menú flotante son ahora excluyentes.
 4. La última fecha con permiso de métricas ancla los treinta días civiles de Escucha. El mismo agregado de Panorama conserva la ventana y el periodo completo bajo los mismos permisos y decisiones. Fechas explícitas prevalecen al cambiar de pestaña. La prueba de escala compara respuestas completas con el lector directo.
-5. Retirar al final las páginas anteriores, sus dependencias exclusivas y las reglas sin consumidores. Verificar enlaces y API.
+5. Retiradas 32 páginas y 26 componentes antiguos. La revisión de estudios que sigue activa vive en Estudios y comprueba la última corrida de la marca. La prueba de direcciones salientes cubre todo src. El manifiesto de Next conserva las redirecciones.
 
 ## Sorpresas y descubrimientos
 
@@ -24,8 +24,6 @@ Mantener los adaptadores de ruta mientras exista algún consumidor. El acceso a 
 
 ## Resultado y retrospectiva
 
-El primer cambio conserva los contratos de las pantallas. Las pruebas de montaje de acceso, ficha, alta y selección de menciones ahora comprueban las direcciones nuevas. Los dos motores mostraron un título repetido en Estudios. La lista conserva su etiqueta accesible mientras la página aporta el título. Falta comprobar los destinos finales, los costes de lectura y la reducción neta tras retirar las dependencias.
+El primer cambio conserva los contratos de las pantallas. Las pruebas de montaje de acceso, ficha, alta y selección de menciones ahora comprueban las direcciones nuevas. Los dos motores mostraron un título repetido en Estudios. La lista conserva su etiqueta accesible mientras la página aporta el título. La limpieza reduce el CSS en 2 513 líneas netas y los controles crudos de 597 a 388. Las reglas congeladas bajan de 5 944 a 5 375. Se retira el envío de enlaces al deck eliminado. Se conservan los lectores con consumidores de API y las rutas construidas en tiempo de ejecución. La versión anterior del formulario de equipo deja de estar disponible si se apaga el alta conversacional.
 
-### Revisión 2b
-
-Una mención enlazada conserva su alcance aunque sea anterior al mes de apertura. La lectura de calendario entra en el manejo de reconstrucción y usa la vista autorizada cuando está vigente. Fuera de ella sólo agrega las dos fechas de las raíces permitidas. Se reconoce también una vista sin fechas. Las etiquetas cortas del periodo salen de los dos catálogos. Procesamiento conserva el resto de sus paneles si no se puede resolver el de vistas gobernadas.
+Se probó con identidades sintéticas a 390, 1440, 1920 y 2560 en Chromium y WebKit. Se conservan las pantallas internas, pendientes de rediseño en fase 2. Quedan fuera las sesiones reales, el correo y la publicación de estudios.

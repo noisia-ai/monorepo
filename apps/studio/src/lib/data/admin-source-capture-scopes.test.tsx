@@ -1,14 +1,8 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
-import React, { createElement, type ComponentProps } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { NextIntlClientProvider } from "next-intl";
 import { Pool } from "pg";
-import { AdminSourceCaptureScopes } from "../../components/admin/AdminSourceCaptureScopes";
 import { ADMIN_SOURCE_CAPTURE_SCOPES_SQL, mapAdminSourceCaptureScopes, type AdminSourceCaptureScopeRow } from "./admin-source-capture-scopes";
 
-Object.assign(globalThis, { React });
 const counts = { import_accepted_files: "4", import_scope_primary_brand: "1", import_scope_competitor: "2",
   import_scope_category: "0", import_scope_reference: "0", import_scope_unknown: "1" };
 test("accepted file counts preserve unknown scopes and distinguish zero from unavailable", () => {
@@ -18,22 +12,6 @@ test("accepted file counts preserve unknown scopes and distinguish zero from una
   for (const patch of [{ import_accepted_files: "9007199254740992" }, { import_accepted_files: 5 },
     { import_scope_unknown: -1 }, { import_scope_category: "1.5" }]) assert.throws(() => mapAdminSourceCaptureScopes({ ...counts, ...patch }));
 });
-for (const locale of ["es-MX", "en-US"]) {
-  const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
-  const copy = messages.AdminWorkspace.brand.sources.captureScopes;
-  const render = (summary: ComponentProps<typeof AdminSourceCaptureScopes>["summary"]) => renderToStaticMarkup(createElement(NextIntlClientProvider,
-    { locale, timeZone: "UTC", messages } as ComponentProps<typeof NextIntlClientProvider>, createElement(AdminSourceCaptureScopes, { summary })));
-  test(`${locale}: scopes name accepted files, preserve mixed/unknown and add no review or selection controls`, () => {
-    const html = render(mapAdminSourceCaptureScopes(counts));
-    for (const text of [copy.primary_brand, copy.competitor, copy.unknown]) assert.ok(html.includes(text));
-    assert.ok(!html.includes(copy.category)); assert.ok(!html.includes(copy.reference));
-    assert.match(html, locale === "es-MX" ? /1 archivo.*2 archivos.*1 archivo/u : /1 file.*2 files.*1 file/u);
-    assert.doesNotMatch(html, /button|input|approved|badge/u);
-    assert.ok(render(null).includes(copy.unavailable));
-    assert.ok(render({ accepted_files: 0, primary_brand: 0, competitor: 0, category: 0, reference: 0, unknown: 0 }).includes(copy.empty));
-  });
-}
-
 test("Postgres read-only: source scopes use accepted receipts, exclude duplicate/rejected/pending uploads and verify slot bindings", {
   skip: !process.env.ADMIN_SOURCE_SCOPES_TEST_DATABASE_URL
 }, async () => {

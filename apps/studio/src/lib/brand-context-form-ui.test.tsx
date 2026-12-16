@@ -68,7 +68,7 @@ test("a committed brand mutation does not ask the user to submit it again when p
     assert.match(source, /preparation(?:Intent)?\.forUnfundedRequest\(/u);
     assert.doesNotMatch(source, /<BrandContextPreparationNotice|preparation(?:Intent)?\.forRequest\(/u);
   }
-  assert.match(components[0]!, /`\/studio\/brands\/\$\{json\.data\.id\}\/brand-os`/u);
+  assert.match(components[0]!, /`\/go\/brand\/\$\{json\.data\.id\}\/brand-os`/u);
   assert.match(components[0]!, /knowledge_notes:\s*rawKnowledgeNotes/u);
   assert.doesNotMatch(components[0]!, /withRawContext/u);
   assert.match(components[0]!, /className="new-study-error" role="alert"/u);

@@ -57,6 +57,7 @@ test("every page of the app calls a guard itself", async () => {
 
 /** Pages under a section that show one item of it. Each guards the section it belongs to. */
 const BRAND_DETAIL_PAGES: Record<string, string> = {
+  "/studies/manage/review/[analysisId]": "deliverables-manage",
   "/briefs/[engagementId]": "briefs"
 };
 

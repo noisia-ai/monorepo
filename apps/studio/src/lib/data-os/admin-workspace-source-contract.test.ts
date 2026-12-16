@@ -153,24 +153,18 @@ test("single-brand loaders preserve access and lookup without querying workspace
   }
 });
 
-test("Admin Data reads identity before import and avoids duplicate corpus work; Topics retains its guard", async () => {
-  for (const page of ["data", "topics"]) {
-    const source = await readFile(new URL(`../../app/studio/brands/[id]/${page}/page.tsx`, import.meta.url), "utf8");
-    assert.match(source, /getAdminBrandWorkspaceIdentity\(session\.appUser, id\)/u);
-    if (page === "topics") assert.doesNotMatch(source, /getAdminBrandWorkspaceSummary|loadAdminWorkspaceCorpus/u);
-    else {
-      assert.match(source, /<SelfServiceImportManager/u);
-      assert.match(source, /<WorkspaceCorpusReadinessPanel initial=\{null\}/u);
-      assert.doesNotMatch(source, /loadAdminBrandWorkspacePageCorpus|AdminCorpusSummaryStrip/u);
-      assert.doesNotMatch(source, /await getAdminBrandWorkspaceSummary|await loadSignalGovernancePreparation/u);
+test("imports and topics check their section before resolving the brand", async () => {
+  for (const [page,section] of [["sources/imports","imports"],["settings/topics","knowledge-setup"]]) {
+    const source=await readFile(new URL(`../../app/(app-brand)/brands/[slug]/${page}/page.tsx`,import.meta.url),"utf8");
+    const guard=source.indexOf(`requireBrandSection(slug, "${section}")`);
+    assert.ok(guard>=0 && source.indexOf("await getAdminBrandWorkspaceIdentity")>guard);
+    if (section==="imports") {
+      assert.match(source,/<SelfServiceImportManager/u);
+      assert.doesNotMatch(source,/loadAdminBrandWorkspacePageCorpus|await getAdminBrandWorkspaceSummary/u);
+    } else {
+      assert.match(source,/resolveSignalWorkspaceForUser\(session\.appUser/u);
+      assert.match(source,/if \(!workspace\) notFound\(\);/u);
     }
-    assert.doesNotMatch(source, /getAdminBrandWorkspace\(/u);
-    assert.ok(source.includes('requireStudioUser(`/studio/brands/${id}/' + page + '`)'));
-    if (page === "topics") {
-      assert.match(source, /resolveSignalWorkspaceForUser\(session\.appUser/u);
-      assert.match(source, /if \(!identity\?\.workspaceId\) notFound\(\);/u);
-    } else assert.match(source, /if \(!identity\) notFound\(\);/u);
-    if (page === "topics") assert.match(source, /if \(!workspace\) notFound\(\);/u);
   }
 });
 

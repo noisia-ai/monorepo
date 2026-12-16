@@ -44,7 +44,7 @@ export default async function SignalPage() {
         </div>
         <div className="signal-home-actions">
           {isInternal ? (
-            <Link prefetch={false} className="wizard-cta" href="/studio">
+            <Link prefetch={false} className="wizard-cta" href="/brands">
               <Icon name="arrow-right" size={15} /> {t("openStudio")}
             </Link>
           ) : null}

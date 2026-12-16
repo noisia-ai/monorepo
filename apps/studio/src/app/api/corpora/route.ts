@@ -386,7 +386,7 @@ export async function POST(request: Request) {
     {
       data: {
         id: corpus.id,
-        engine_url: `/studio/corpora/${corpus.id}/engine`,
+        engine_url: subject.type==="brand" ? `/go/brand/${subject.id}/data` : "/brands",
         data_os_intake: dataOsIntake
       }
     },

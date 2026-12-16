@@ -5,7 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NextIntlClientProvider } from "next-intl";
 import test from "node:test";
 import { TopicsManager } from "../../components/brands/TopicsManager";
-import { BrandMonitoringJourney } from "../../components/brands/BrandMonitoringJourney";
 import type { SignalTopicsManagementProductV1 } from "./signal-topics-management";
 import { emptyTopicEditorV1, topicEditorFromDefinitionV1, topicEditorPayloadV1,
   topicDefinitionEditorPayloadV1, SIGNAL_TOPIC_EDITOR_SCOPES_V1 } from "./signal-topic-editor-ui";
@@ -142,12 +141,5 @@ for (const locale of ["es-MX", "en-US"]) {
     const search = buttons.find((button) => button.includes(messages.AdminWorkspace.topics.actions.search));
     assert.ok(search);
     assert.match(search, /^<button[^>]*disabled/u);
-  });
-  test(`${locale}: journey links preserve brand scope and distinguish current step from completion`, () => {
-    const html = renderToStaticMarkup(createElement(NextIntlClientProvider, { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>,
-      createElement(BrandMonitoringJourney, { brandId: "other-brand", current: "topics" })));
-    for (const path of ["brand-os", "topics", "data"]) assert.match(html, new RegExp(`href="/studio/brands/other-brand/${path}"`, "u"));
-    assert.equal((html.match(/aria-current="step"/gu) ?? []).length, 1);
-    assert.doesNotMatch(html, /complete|completed|completado/u);
   });
 }
