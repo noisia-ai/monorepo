@@ -9,6 +9,10 @@ export type SonnetJsonAnswerV1 = { output: unknown; usage: SonnetJsonUsageV1; mo
 export type SonnetJsonAgentV1 = (request: { system: string; payload: string; schema: unknown; author?: { model:"claude-sonnet-5-5"|"claude-sonnet-4-6"; max_tokens:number } }) => Promise<SonnetJsonAnswerV1>;
 
 /** An answer that was billed but cannot be used. Its usage is kept so the caller can still charge it. */
+export class StudyStreamInterrupted extends Error {
+  constructor(readonly requestId?: string) { super("study_author_delivery_unknown"); }
+}
+
 export class SonnetJsonAgentErrorV1 extends Error {
   constructor(readonly code: string, readonly usage?: SonnetJsonUsageV1) { super(code); this.name = "SonnetJsonAgentErrorV1"; }
 }
@@ -37,13 +41,21 @@ export function createSonnetJsonAgentV1(options: { apiKey: string; client?: Pick
   const client = options.client ?? new Anthropic({ apiKey: options.apiKey, maxRetries: 0 });
   return async request => {
     const guided = request.author?.model === "claude-sonnet-5-5";
-    const message = await client.messages.stream({
+    const stream = client.messages.stream({
       model: request.author?.model ?? SONNET_JSON_AGENT_MODEL_V1, max_tokens: request.author?.max_tokens ?? 64_000,
       ...(guided ? {} : { thinking: { type: "disabled" as const } }),
       system: request.system,
       output_config: { ...(guided ? { effort: "low" as const } : {}), format: { type: "json_schema", schema: request.schema as Record<string, unknown> } },
       messages: [{ role: "user", content: request.payload }],
-    }).finalMessage();
+    });
+    let started = false, requestId: string | undefined;
+    stream.on?.("streamEvent", event => {
+      if (event.type === "message_start") { started = true; requestId = event.message.id; }
+    });
+    const message = await stream.finalMessage().catch(error => {
+      if (started && request.author) throw new StudyStreamInterrupted(requestId);
+      throw error;
+    });
     if (message.stop_reason === "refusal") throw new SonnetJsonAgentErrorV1("agent_refused", message.usage);
     if (message.stop_reason === "max_tokens") throw new SonnetJsonAgentErrorV1("agent_answer_truncated", message.usage);
     const text = message.content.flatMap(block => block.type === "text" ? [block.text] : []).join("");

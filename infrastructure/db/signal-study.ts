@@ -288,6 +288,15 @@ export async function requeueSignalStudyV1(database: Database, study_id: string)
   return shared.transaction(database, async client => {
     const study = (await client.query<{ runs: Record<string, string> | null }>("SELECT state->'runs' runs FROM signal_studies WHERE id=$1 AND status='failed' FOR UPDATE", [study_id])).rows[0];
     if (!study) return false;
+    // Older workers wrote a paid failure at the successful answer key. Keep
+    // its receipt under its dispatch number, freeing only the failed step.
+    await client.query(`UPDATE signal_studies s SET state=jsonb_set(state,'{answers}',(
+        SELECT jsonb_object_agg(CASE WHEN entry.value->'output'='null'::jsonb AND entry.value ? 'error'
+          THEN entry.key||':billed:'||(SELECT count(*) FROM jsonb_object_keys(s.state->'answers') AS k
+            WHERE starts_with(k,entry.key||':sent:')) ELSE entry.key END,entry.value)
+        FROM jsonb_each(s.state->'answers') AS entry))
+      WHERE id=$1 AND EXISTS(SELECT FROM jsonb_each(state->'answers') e
+        WHERE e.value->'output'='null'::jsonb AND e.value ? 'error')`,[study_id]);
     const ids = Object.values(study.runs ?? {});
     const usable = new Set(ids.length ? (await client.query<{ id: string }>("SELECT id FROM signal_listening_runs WHERE id=ANY($1::uuid[]) AND status IN('queued','running','completed')",
       [ids])).rows.map(row => row.id) : []);
@@ -295,6 +304,30 @@ export async function requeueSignalStudyV1(database: Database, study_id: string)
       state=jsonb_set(state,'{runs}',$2::jsonb,true)-'attempts',receipt=receipt-'stumbles',updated_at=now() WHERE id=$1`,
       [study_id, JSON.stringify(Object.fromEntries(Object.entries(study.runs ?? {}).filter(([, id]) => usable.has(id))))]);
     return true;
+  });
+}
+/** Match only the outstanding dispatch to its provider statement. A
+ * continuation is separate so recording a receipt cannot itself spend. */
+export async function reconcileStudyDispatch(args: {
+  database: Database; workspace_id: string; actor_user_id: string; study_id: string;
+  dispatch: string; receipt: string; cost_micro_usd: number;
+}) {
+  const { dispatch, receipt, cost_micro_usd: cost } = args;
+  if (!uuid.test(args.study_id) || !/^(?:book|net)_[^:]{1,160}:sent:[1-9]\d*$/u.test(dispatch)
+    || !/^[\w.-]{1,128}$/u.test(receipt) || !Number.isSafeInteger(cost) || cost < 0) fail("study_receipt_invalid",422);
+  return shared.transaction(args.database, async client => {
+    await shared.authorize(client, args, "process");
+    const result = await client.query(`UPDATE signal_studies
+      SET state=jsonb_set(state,ARRAY['answers',$4::text],$5::jsonb),
+        spent_micro_usd=spent_micro_usd+$6::bigint,error_code='study_review_unreachable',updated_at=now()
+      WHERE id=$1 AND workspace_id=$2 AND status='failed' AND error_code='study_author_delivery_unknown'
+        AND state->'answers' ? $3::text AND NOT (state->'answers' ?| $7::text[])
+        AND NOT EXISTS (SELECT FROM jsonb_each(state->'answers') e WHERE e.value->>'receipt'=$8)`,
+      [args.study_id,args.workspace_id,dispatch,dispatch.replace(":sent:",":settled:"),
+        json({receipt,cost_micro_usd:cost,actor:args.actor_user_id}),cost,
+        [dispatch.split(":sent:")[0], ...[":settled:",":billed:",":unused:"].map(marker=>dispatch.replace(":sent:",marker))],receipt]);
+    if (result.rowCount !== 1) fail("study_receipt_conflict");
+    return { reconciled:true };
   });
 }
 /** A study that stopped because it reached its ceiling is paused, not lost: every other failure is a failure. */
@@ -313,7 +346,7 @@ export const SIGNAL_STUDY_PAUSED_ERROR_V1 = "study_cap_reached";
 export function signalStudyContinuableV1(status: string, error_code: string | null | undefined): "ceiling" | "retry" | null {
   if (status !== "failed" || !error_code) return null;
   if (error_code === SIGNAL_STUDY_PAUSED_ERROR_V1 || error_code === "study_run_cap_reached") return "ceiling";
-  return /^study_(?:run_(?:failed|database_unavailable|statement_timeout|jev_http_\d{3})|database_unavailable|statement_timeout|review_http_\d{3}|review_unreachable)$/u.test(error_code) ? "retry" : null;
+  return /^study_(?:run_(?:failed|database_unavailable|statement_timeout|jev_http_\d{3})|database_unavailable|statement_timeout|review_http_\d{3}|review_unreachable|agent_answer_(?:invalid|truncated)|agent_refused)$/u.test(error_code) ? "retry" : null;
 }
 /**
  * Goes on with a study that stopped for a reason it can go on from (`signalStudyContinuableV1`). The study returns to

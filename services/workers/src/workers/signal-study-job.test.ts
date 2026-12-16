@@ -1,3 +1,4 @@
+import { StudyStreamInterrupted, SonnetJsonAgentErrorV1 } from "../providers/sonnet-json-agent";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -85,4 +86,32 @@ test("author refuses 529 without charge, then resumes once across a reset of att
   assert.equal(item.spent_micro_usd,450);
   assert.ok(residualEstimate({author:{...args.author,sample_size:100,excerpt_length:480},
     rules:{min_group:10,max_groups:36,roots_per_group:100}} as never,300)>0);
+});
+
+test("retry pre-stream failures and paid invalid output without losing receipts", async () => {
+  for (const failure of [{status:500},{status:502},new Error("timeout"),new SonnetJsonAgentErrorV1("agent_answer_invalid",{input_tokens:10,output_tokens:10}),new StudyStreamInterrupted("demo")]) {
+    const item=study(), answers:Record<string,unknown>={};
+    item.state.answers=answers;
+    const database={query:async(sql:string,params:unknown[])=>{
+      if(sql.includes("RETURNING"))return {rows:[{attempts:1}]};
+      assert.ok(!Object.hasOwn(answers,String(params[2])));
+      answers[String(params[2])]=JSON.parse(String(params[3]));
+      return {rowCount:1};
+    }} as never;
+    const input={database,study:item,key:"book_consolidate",payload:"{}",schema:{},system:"rules",
+      author:{model:"claude-sonnet-4-6" as const,max_tokens:300}};
+    await assert.rejects(agentStep({...input,agent:async()=>{throw failure;}}));
+    const retry=()=>agentStep({...input,agent:async()=>({model:input.author.model,usage:{input_tokens:1,output_tokens:1},output:{ok:true}})});
+    if(failure instanceof StudyStreamInterrupted){
+      await assert.rejects(retry(),/delivery_unknown/);
+      assert.ok(answers["book_consolidate:unknown:1"]);
+      answers["book_consolidate:settled:1"]={cost_micro_usd:0};
+    } else {
+      const paid=failure instanceof SonnetJsonAgentErrorV1;
+      assert.ok(answers[paid?"book_consolidate:billed:1":"book_consolidate:unused:1"]);
+      assert.equal(item.spent_micro_usd,paid?180:0);
+    }
+    assert.deepEqual(await retry(),{ok:true});
+    assert.deepEqual(await retry(),{ok:true});
+  }
 });

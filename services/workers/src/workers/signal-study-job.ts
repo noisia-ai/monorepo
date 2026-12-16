@@ -17,7 +17,7 @@ import {
   describeSignalStudyMotiveLiteralV1, describeSignalStudyMotiveSupportV1, signalStudyMotiveLiteralV1, signalStudyMotivesSchemaV1, signalStudyMotiveSupportV1, signalStudyPermissionForLayerV1, signalStudyPoolSideV1, SIGNAL_STUDY_CONTRAST_SCHEMA_V1,
   type SignalStudyAxesV1, type SignalStudyGroupV1, type SignalStudyLayerPostV1, type SignalStudySampleRowV1, type SignalStudyWordingV1,
 } from "@noisia/query-engine";
-import { authorPrice, createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
+import { StudyStreamInterrupted, authorPrice, createSonnetJsonAgentV1, SonnetJsonAgentErrorV1, sonnetJsonCostMicroUsdV1, type SonnetJsonAgentV1 } from "../providers/sonnet-json-agent";
 import { signalListeningCycleErrorCodeV1 } from "./signal-listening-cycle-job";
 
 type Database = Pick<Pool, "connect" | "query">;
@@ -33,42 +33,47 @@ type Answers = Record<string, { output: unknown } | undefined>;
 /** One judgment of the agent inside a study: stored and charged before anything is built on it, and never asked twice. */
 export async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown; author?: Parameters<SonnetJsonAgentV1>[0]["author"] }): Promise<unknown> {
   const { database, study, key } = args, stored = (study.state.answers as Answers | undefined)?.[key];
-  if (stored) return stored.output;
+  if (stored?.output != null) return stored.output;
   const price=authorPrice(args.author?.model ?? "claude-sonnet-4-6");
   const reserve=args.author ? sonnetJsonCostMicroUsdV1({
     input_tokens:Buffer.byteLength(args.payload+args.system+JSON.stringify(args.schema))+4096,
     output_tokens:args.author.max_tokens
   },price):AGENT_STEP_MIN_MICRO_USD;
   if (study.cap_micro_usd - study.spent_micro_usd < reserve) throw new Error("study_cap_reached");
-  const attempt=await beginSignalStudyAgentStepV1(database, study, key);
   // A restarted worker can retry a pre-send interruption or a recorded refusal.
   // A connection lost after dispatch is not evidence of a zero-dollar call.
   const prior = (study.state.answers ?? {}) as Answers;
   const sent = Object.keys(prior).filter(k => k.startsWith(key + ":sent:"));
-  if (args.author && sent.some(k => !prior[k.replace(":sent:", ":unused:")]))
+  if (args.author && sent.some(k => ![":unused:",":billed:",":settled:"].some(marker => prior[k.replace(":sent:", marker)])))
     throw new Error("study_author_delivery_unknown");
   // Manual continuation resets the worker attempt counter, never the receipt sequence.
+  const attempt=await beginSignalStudyAgentStepV1(database, study, key);
   const dispatch = sent.length + 1;
   if (attempt > MAX_AGENT_ATTEMPTS) throw new Error("study_agent_attempts_exhausted");
   if (args.author) await recordSignalStudyAgentAnswerV1(database, study, key + ":sent:" + dispatch,
-    { model: args.author.model, attempt, status: "dispatch", cost_micro_usd: 0 }, 0);
+    { model: args.author.model, attempt, status: "dispatch", reserve, price, cost_micro_usd: 0 }, 0);
   const started = Date.now();
   let answer: Awaited<ReturnType<SonnetJsonAgentV1>>;
   try { answer = await args.agent({ system: args.system, payload: args.payload, schema: args.schema, ...(args.author ? {author:args.author}: {}) }); }
   catch (error) {
     if (args.author && !(error instanceof SonnetJsonAgentErrorV1 && error.usage)) {
-      const status = (error as { status?: number } | null)?.status;
-      if (typeof status === "number" && [400,401,403,404,413,422,429,529].includes(status)) {
-        await recordSignalStudyAgentAnswerV1(database, study, key + ":unused:" + dispatch,
-          { model: args.author.model, attempt, status, cost_micro_usd: 0, usage: {input_tokens:0,output_tokens:0} }, 0);
-        throw new Error("study_review_http_" + status);
+      if (error instanceof StudyStreamInterrupted) {
+        await recordSignalStudyAgentAnswerV1(database, study, key + ":unknown:" + dispatch,
+          { attempt, message_id:error.requestId, reserve, status:"unknown" }, 0);
+        throw new Error("study_author_delivery_unknown");
       }
-      throw new Error("study_author_delivery_unknown");
+      const status = (error as { status?: number } | null)?.status;
+      const http = typeof status === "number" && Number.isInteger(status) && status >= 100 && status <= 599;
+      await recordSignalStudyAgentAnswerV1(database, study, key + ":unused:" + dispatch,
+        { model: args.author.model, attempt, status:http ? status : "no_stream", cost_micro_usd: 0,
+          usage: {input_tokens:0,output_tokens:0} }, 0);
+      throw Object.assign(new Error(http ? "study_review_http_" + status : "study_review_unreachable"),
+        { retryBeforeStart:attempt < MAX_AGENT_ATTEMPTS });
     }
     // An unusable answer was still billed: the study is charged before it stops.
     if (error instanceof SonnetJsonAgentErrorV1 && error.usage) {
       const cost=sonnetJsonCostMicroUsdV1(error.usage,price);
-      if(args.author) await recordSignalStudyAgentAnswerV1(database,study,key,{output:null,error:error.code,usage:error.usage,model:args.author.model,cost_micro_usd:cost},cost);
+      if(args.author) await recordSignalStudyAgentAnswerV1(database,study,key+":billed:"+dispatch,{error:error.code,usage:error.usage,model:args.author.model,cost_micro_usd:cost},cost);
       else await chargeSignalStudyV1(database, study, cost);
       study.spent_micro_usd+=cost;
     }
@@ -80,7 +85,9 @@ export async function agentStep(args: { database: Database; study: SignalStudyV1
       duration_ms: Date.now() - started, payload_bytes: Buffer.byteLength(args.payload) }, cost);
   } catch (error) {
     // The answer was paid even if it could not be kept.
-    await chargeSignalStudyV1(database, study, cost).catch(() => undefined);
+    // A guided dispatch already has a durable marker. A lost commit response
+    // must not charge it again. Resolve an unpaired marker before redispatch.
+    if (!args.author) await chargeSignalStudyV1(database, study, cost).catch(() => undefined);
     throw error;
   }
   study.spent_micro_usd += cost;
@@ -418,7 +425,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
             objective:redactSignalStudyTextV1(study.name),...author.brief,existing:current.motives,task:"Only propose missing mechanisms."},
             packets,(key,request)=>agentStep({database,study,agent:args.agent,key:"net_"+key,
               author:{model:author.model,max_tokens:author.max_tokens},...request})).catch((error:unknown)=>{
-              if(error instanceof Error && /^study_(book_(schema|duplicate|evidence|dominance)|agent_answer_(invalid|truncated))$/u.test(error.message))
+              if(error instanceof Error && /^study_(book_(schema|duplicate|evidence|dominance)|agent_refused|agent_answer_(invalid|truncated))$/u.test(error.message))
                 return {motives:[]};
               throw error;
             });
@@ -730,7 +737,8 @@ export function startSignalStudyDrainerV1(options: { database?: Database; env?: 
     } catch (error) {
       const known = error instanceof Error && /^(?:study|listening)_[a-z0-9_]{1,70}$/u.test(error.message) ? error.message : null;
       // A failure that is not one of the study's own (a database hiccup, a provider outage) is tried again a few times.
-      if (!known && await countSignalStudyStumbleV1(database, study).catch(() => MAX_STUMBLES + 1) <= MAX_STUMBLES) {
+      const transient = error instanceof Error && "retryBeforeStart" in error && error.retryBeforeStart === true;
+      if ((!known || transient) && await countSignalStudyStumbleV1(database, study).catch(() => MAX_STUMBLES + 1) <= MAX_STUMBLES) {
         console.warn(`[study] ${study.id} stumbled; it will be tried again`);
         await releaseSignalStudyV1(database, study).catch(() => undefined);
         return;

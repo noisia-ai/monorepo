@@ -56,7 +56,7 @@ import {
   claimSignalListeningRunV1, estimateSignalListeningV1, getSignalListeningRunV1, getSignalListeningStateV1, importSignalListeningLegacyAnswersV1,
   readSignalListeningQuestionMetricsV1, requestSignalListeningRunV1, requestSignalListeningV1, requeueSignalListeningRunV1,
   saveSignalListeningQuestionsV1, SIGNAL_LISTENING_DEFAULT_PRICE_V1,
-  activateSignalCategoryFocusV1, continueSignalStudyV1, estimateSignalCategoryFocusCommentsV1, requestSignalCategoryFocusCommentsV1, refreshSignalWorkspaceMonitoringAggregateV1, SIGNAL_MONITORING_SEGMENTS_V1, type SignalMonitoringSegmentV1, getSignalStudyStanceV1, setSignalStudyStanceV1, requestSignalPositionDirectionV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
+  activateSignalCategoryFocusV1, reconcileStudyDispatch, continueSignalStudyV1, estimateSignalCategoryFocusCommentsV1, requestSignalCategoryFocusCommentsV1, refreshSignalWorkspaceMonitoringAggregateV1, SIGNAL_MONITORING_SEGMENTS_V1, type SignalMonitoringSegmentV1, getSignalStudyStanceV1, setSignalStudyStanceV1, requestSignalPositionDirectionV1, readSignalCategoryFocusActivationV1, readSignalCategoryFocusLabelsV1, readSignalCategoryScopeV1, readSignalCategoryUniverseV1, requestSignalCategoryFocusV1,
 } from "@noisia/db";
 import { resolveSignalStudyAxesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, SIGNAL_STUDY_TB_TEMPLATE_V3_13, SIGNAL_STUDY_TB_TEMPLATE_V3_6, SIGNAL_STUDY_TB_TEMPLATE_V3_7, SIGNAL_STUDY_TB_TEMPLATE_V3_8, SIGNAL_STUDY_TB_TEMPLATE_V3_9, SIGNAL_STUDY_TB_TEMPLATE_V3_10, SIGNAL_STUDY_TB_TEMPLATE_V3_11, SIGNAL_STUDY_TB_TEMPLATE_V3_12 } from "@noisia/query-engine";
 import { createJevAccountRateLimiter } from "../src/providers/jev-account-rate-limit";
@@ -125,6 +125,9 @@ async function studyStatus(study_id: string) {
     runs: state.runs ?? {}, attempts: state.attempts ?? {}, pool_roots: state.pool_roots ?? null, directed_roots: state.directed_roots ?? null,
     groups: (state.groups ?? []).map((group: { roots: number }) => group.roots), naming: state.naming ? { ...state.naming, rejected: state.naming.rejected?.length } : null,
     layer_stability: state.layer_stability ? { ...state.layer_stability, decision_rules: undefined } : null, checks: state.checks ?? null,
+    outstanding_dispatches: Object.keys(state.answers ?? {}).filter(key=>key.includes(":sent:") &&
+      !state.answers[key.split(":sent:")[0]!] && ![":billed:",":unused:",":settled:"].some(m=>state.answers[key.replace(":sent:",m)]))
+      .map(dispatch=>({dispatch,message:state.answers[dispatch.replace(":sent:",":unknown:")]?.message_id})),
     agent_costs_usd: Object.fromEntries(Object.entries(state.answers ?? {}).map(([key, value]: [string, any]) => [key, value.cost_micro_usd / 1e6])),
     motives: motives.length, layers: motives.reduce<Record<string, number>>((totals, motive) => { totals[motive.layer] = (totals[motive.layer] ?? 0) + 1; return totals; }, {}),
     output: output ? { status: output.status, cut: { mentions: output.cut?.mentions, corpus_mentions: output.cut?.corpus_mentions, answered: output.cut?.answered, market: output.cut?.market },
@@ -274,6 +277,11 @@ try {
       // whose market rule differs from the earlier ones, so a study made before it is refused.
       ...(flag("template") ? { template: recountTemplate(flag("template")!) } : rest.includes("--default-template") ? { template: SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } : {}),
       idempotency_key: flag("key") ?? randomUUID() })));
+  } else if (mode === "study-reconcile") {
+    console.log(JSON.stringify(await reconcileStudyDispatch({
+      database:pool, workspace_id:required("workspace"), actor_user_id:required("actor"), study_id:required("study"),
+      dispatch:required("dispatch"), receipt:required("receipt"), cost_micro_usd:Number(required("micro-usd"))
+    })));
   } else if (mode === "study-continue") {
     // A study stopped at its ceiling or by something outside it. The ceiling named here is the one somebody approved.
     console.log(JSON.stringify(await continueSignalStudyV1({ database: pool, workspace_id: required("workspace"), actor_user_id: required("actor"), study_id: required("study"),

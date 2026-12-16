@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
 import { continueSignalListeningCycleV1 } from "./signal-listening-cycle";
-import { cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1, signalStudyContinuableV1 } from "./signal-study";
+import { reconcileStudyDispatch, cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1, signalStudyContinuableV1 } from "./signal-study";
 import { SIGNAL_LISTENING_CYCLE_CEILING_MICRO_USD_V1, SIGNAL_SPEND_CEILING_MAX_MICRO_USD_V1, SIGNAL_STUDY_CEILING_MICRO_USD_V1 } from "./signal-spend-ceiling";
 
 type Call = { sql: string; params: unknown[] };
@@ -212,4 +212,17 @@ test("a study set aside leaves the list, and the list says which studies can be"
   assert.ok(list.sql.includes("receipt ? 'discarded' discarded"));
   // What the brand's last finished study cost does not depend on it: only a failed or stopped study is ever set aside.
   assert.ok(calls.some(call => call.sql.includes("status='completed' ORDER BY completed_at DESC LIMIT 1")));
+});
+
+test("an uncertain author dispatch needs an exact receipt before retry",async()=>{
+  const request={workspace_id,actor_user_id,study_id,dispatch:"book_read_topics:sent:2",receipt:"synthetic_2",cost_micro_usd:120};
+  assert.equal(signalStudyContinuableV1("failed","study_author_delivery_unknown"),null);
+  assert.equal(signalStudyContinuableV1("failed","study_agent_answer_invalid"),"retry");
+  const {database,calls}=fake(()=>undefined);
+  await reconcileStudyDispatch({...request,database});
+  const written=calls.find(call=>call.sql.includes("spent_micro_usd=spent_micro_usd+"));
+  assert.deepEqual(written?.params.slice(0,4),[study_id,workspace_id,request.dispatch,"book_read_topics:settled:2"]);
+  assert.equal(written?.params[5],120);
+  await assert.rejects(reconcileStudyDispatch({...request,database:fake(()=>[]).database}));
+  await assert.rejects(reconcileStudyDispatch({...request,database,cost_micro_usd:-1}));
 });
