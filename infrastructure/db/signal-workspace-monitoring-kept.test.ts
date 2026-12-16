@@ -38,10 +38,10 @@ test("a kept row is served only for the same map, segment, kind of brand, rule a
   assert.equal((source.match(/"none_the_server_itself"\)/gu) ?? []).length, 1);
   assert.match(source, /const ctx = await context\(client, reader, "none_the_server_itself"\);/u);
   // Nothing of a reader is kept: the digest of a scope is put back for each one.
-  assert.match(source, /payload: \{ \.\.\.monitoringForReader\(await monitoringWithin\(client, reader, ctx\), ""\), kept_state \}/u);
+  assert.ok(source.includes('monitoringForReader(await read(ctx),"")'));
   // What the view says of itself for the server stays on the server: it is taken out of whatever a reader is given.
   assert.match(source, /const \{ kept_state: _kept_state, \.\.\.kept \} = payload as/u);
-  assert.match(source, /const kept = monitoringForReader\(row\.payload, massScopeDigest\(args, ctx, state\.rights\)\);/u);
+  assert.match(source, /const kept = monitoringForReader\(payload, massScopeDigest\(args, ctx, state\.rights\)\);/u);
 });
 
 test("when only what the view was computed from moved, the kept view is served saying it is being updated, and not for ever", () => {
@@ -56,7 +56,7 @@ test("when only what the view was computed from moved, the kept view is served s
   // compared with the ones there are; a view kept before it said so is served only when there are none.
   assert.match(kept, /const with_decisions = row\.payload\.kept_state\?\.mention_decisions \?\? \{ events: 0, last: null \};/u);
   assert.match(kept, /const same_decisions = with_decisions\.events === state\.decided\.events && with_decisions\.last === state\.decided\.last;/u);
-  assert.match(source, /const kept_state: KeptState = \{ mention_decisions: state\.decided \};/u);
+  assert.ok(source.includes("const kept_state: KeptState = {mention_decisions:decided}"));
   assert.equal(/created_at>=kept\.computed_at/u.test(source), false, "no clock is compared: a decision and a view may be written in one transaction");
   // That age is the one at which the step computes a view again whatever happened.
   assert.equal(SIGNAL_MONITORING_KEPT_WHILE_UPDATING_V1, "6 hours");

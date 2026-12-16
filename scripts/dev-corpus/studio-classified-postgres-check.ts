@@ -171,10 +171,22 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     })).get(f.workspace);
     const timezone=(await pool.query("SELECT timezone FROM signal_workspaces WHERE id=$1",[f.workspace])).rows[0].timezone;
     assert.notEqual(timezone,access.timezone);
+    const {listeningBounds} = await import("../../infrastructure/db/signal-workspace-topics-serving");
+    const {lastMonthThrough} = await import("../../apps/studio/src/lib/navigation/listening-period");
+    const bounds = await listeningBounds({...access,timezone});
+    assert.ok(bounds?.date_to);
+    const month = lastMonthThrough(bounds.date_to);
+    const monthly = new URLSearchParams({...month,conversation_segment:"conversation"});
+    const opening:any = await measure("monitoring","first",()=>loadNativeSignalTopicsPageV1({...access,timezone},monthly,{surface:"monitoring"}));
+    assert.equal(opening.overview.filters.date_from,month.start);
+    assert.equal(opening.overview.filters.date_to,month.end);
+    assert.ok(!("kept_state" in opening.overview));
     async function snapshot(){
       const params=new URLSearchParams("date_from=2026-10-01&date_to=2026-10-31&conversation_segment=conversation");
       return JSON.parse(JSON.stringify({
         header:await header(),receipt:await receipt(),
+        month:await loadNativeSignalTopicsPageV1({...access,timezone},monthly,{surface:"monitoring"}),
+        recentMentions:await loadNativeSignalMentionsV1({...access,timezone},new URLSearchParams(month)),
         alternateClock:await loadNativeSignalTopicsPageV1(access,new URLSearchParams("conversation_segment=conversation"),{surface:"monitoring"}),
         opening:await loadNativeSignalTopicsPageV1({...access,timezone},new URLSearchParams("conversation_segment=conversation"),{surface:"monitoring"}),
         overview:await loadNativeSignalTopicsPageV1(access,new URLSearchParams(),{defer_mass_inspection:true}),

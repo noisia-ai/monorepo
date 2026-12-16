@@ -17,9 +17,9 @@ export default async function GovernedViewsPage({ params }: { params: Promise<{ 
   ]);
   if (session.appUser.userType !== "noisia_internal") notFound();
   const admin = await getAdminBrandWorkspace(session.appUser, id);
-  if (!admin?.summary.workspaceId) notFound();
+  if (!admin?.summary.workspaceId) return null;
   const workspace = await resolveSignalWorkspaceForUser(session.appUser, { workspaceId: admin.summary.workspaceId });
-  if (!workspace) notFound();
+  if (!workspace) return null;
   const preflight = await loadSignalGovernedViewsProductPreflightV1({
     queryable: pool, workspace, actor: session.appUser
   });

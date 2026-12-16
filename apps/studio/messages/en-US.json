@@ -148,6 +148,8 @@
     }
   },
   "Controls": {
+    "monthShort": "30 days",
+    "allPeriod": "All time",
     "metricHelp": "About {title}",
     "today": "Today",
     "yesterday": "Yesterday",

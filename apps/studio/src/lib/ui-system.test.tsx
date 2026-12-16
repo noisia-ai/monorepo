@@ -462,3 +462,21 @@ test("momentum compares growth factors and uses the median of eligible topics, i
  assert.equal(measureMomentum({...total,previous:null},[total]).available,false);
  assert.equal(measureMomentum(total,[total]).available,false);
 });
+
+test("listening keeps only civil dates across modules, including leap days and all-time bounds",async()=>{
+  const {lastMonthThrough,listeningPeriod,defaultListeningRange}=await import("./navigation/listening-period");
+  const {requestedPeriod}=await import("../components/signal-v2/topic-filters");
+  const {listeningLabel}=await import("../components/ui/UiPeriod");
+  assert.deepEqual(lastMonthThrough("2024-03-01"),{start:"2024-02-01",end:"2024-03-01"});
+  const month=lastMonthThrough("2026-11-29");
+  assert.equal(defaultListeningRange({mention:"older"},"2026-11-29"),null);
+  assert.deepEqual(defaultListeningRange({},"2026-11-29"),month);
+  assert.deepEqual(month,{start:"2026-10-31",end:"2026-11-29"});
+  for(const query of ["desde=2026-10-31&hasta=2026-11-29&topico=x","date_from=2026-10-31&date_to=2026-11-29&country=AA","start=2026-10-31&end=2026-11-29&cursor=x"]){
+    const p=new URLSearchParams(query);
+    assert.deepEqual(listeningPeriod(p,"2026-12-01"),month);
+    assert.match(listeningLabel(requestedPeriod(p)!,"es-MX","30 días"),/^30 días · 31 oct.*29 nov/u);
+    assert.match(listeningLabel(requestedPeriod(p)!,"en-US","30 days"),/^30 days · Oct 31/u);
+  }
+  assert.deepEqual(listeningPeriod(new URLSearchParams("start=2020-01-01&end=2026-11-29"),month.end),{...month,start:"2020-01-01"});
+});
