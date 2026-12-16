@@ -392,6 +392,7 @@ window.fetch = async (url, opts) => {
     more: !offset,
   });
 };
+import WorkspaceLoading from "../apps/studio/src/app/(app-workspace)/brands/[slug]/loading";
 import { AppShell } from "../apps/studio/src/components/workspace/AppShell";
 import { UiPage } from "../apps/studio/src/components/ui/primitives/surfaces";
 const nav = buildAppNavigation({ role: team ? "noisia_admin" : "client_admin", brand: { name: "Tienda de prueba", slug: "demo" } });
@@ -403,7 +404,7 @@ const page = () => (
         <UiPage title="Briefs" crumbs="legacy"><span>Demo</span></UiPage>
       </AppShell>
     ) : <SignalAppShellProvider value={{ brandSlug: "demo", navigation: nav }}>
-      <Screen />
+      {location.search.includes("frame") ? <WorkspaceLoading/> : <Screen />}
     </SignalAppShellProvider>}
   </PathnameContext.Provider>
 );

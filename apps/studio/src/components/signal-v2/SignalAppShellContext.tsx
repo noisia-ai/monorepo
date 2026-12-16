@@ -11,6 +11,7 @@ import type { AppNavigation } from "@/lib/navigation/app-navigation";
  */
 export type SignalAppShell = {
   brandSlug: string;
+  person?: string;
   navigation: AppNavigation;
 };
 
