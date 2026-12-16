@@ -244,10 +244,27 @@ async function insertRevision(client: Queryable, args: {
 
 /** Creates the engagement and the first revision of its brief, which may be empty. */
 export async function createBrandEngagementV1(args: Scope & {
+  linkManagedOnboarding?: boolean;
   kind: unknown; title: unknown; template_key: unknown; template_version: unknown;
   answers?: unknown; field_sources?: unknown; provenance?: "human" | "agent"; note?: unknown;
 }) {
-  return transaction(args.database, client => createBrandEngagementWithClientV1(client, args));
+  return transaction(args.database, async client => {
+    const created = await createBrandEngagementWithClientV1(client, args);
+    if (args.linkManagedOnboarding) {
+      // A conversational creation can finish without an intake. Only its owner
+      // may attach a first brief, and no browser-supplied conversation ID is used.
+      await client.query(`UPDATE brand_onboarding_conversations c SET engagement_id=$3
+        WHERE c.brand_id=$1 AND c.opened_by_user_id=$2 AND c.status='open'
+          AND c.engagement_id IS NULL AND c.id=(
+            SELECT candidate.id FROM brand_onboarding_conversations candidate
+            JOIN onboarding_agent_sessions j ON j.conversation_id=candidate.id
+            WHERE candidate.brand_id=$1 AND candidate.opened_by_user_id=$2
+              AND candidate.status='open' AND candidate.engagement_id IS NULL
+            ORDER BY candidate.linked_at DESC, candidate.id LIMIT 1
+          )`, [args.brand_id,args.actor_user_id,created.id]);
+    }
+    return created;
+  });
 }
 
 /** The same, inside a transaction the caller already opened (the one-step brand creation). */

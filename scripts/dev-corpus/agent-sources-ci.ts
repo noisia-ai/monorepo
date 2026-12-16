@@ -2,7 +2,7 @@ import {randomUUID} from "node:crypto";
 import assert from "node:assert/strict";
 import {withBrandContextSyntheticRollbackV1} from "../../infrastructure/db/migrations/signal-brand-context.rollback.fixture";
 import {seed,processingBatch,sha} from "../../infrastructure/db/migrations/signal-import-finalization.synthetic.fixture";
-import {createBrandEngagementWithClientV1,approveBrandEngagementBriefV1} from "../../infrastructure/db/brand-engagements";
+import {createBrandEngagementV1,approveBrandEngagementBriefV1,reviewManagedBrief} from "../../infrastructure/db/brand-engagements";
 import {openBrandOnboardingConversationV1,appendBrandOnboardingEventsV1,
   linkBrandOnboardingConversationWithClientV1} from "../../infrastructure/db/brand-onboarding-conversations";
 import {onboardingJournal} from "../../infrastructure/db/onboarding-agent";
@@ -38,9 +38,14 @@ async function main(){
         await db.query(`INSERT INTO competitors(brand_id,competitor_brand_seed_id,status,effective_from,updated_at)
           VALUES($1,$2,'current',clock_timestamp(),clock_timestamp())`,[brand,competitor]);
         const request={brand_id:brand,actor_user_id:actor};
-        const engagement=await createBrandEngagementWithClientV1(db,{...request,kind:"brand_study",
+        await linkBrandOnboardingConversationWithClientV1(db,{...turn,brand_id:brand});
+        const engagement=await createBrandEngagementV1({database,...request,linkManagedOnboarding:true,kind:"brand_study",
           title:"Synthetic",template_key:"brand_study",template_version:1,answers:{company:"Import brand"}});
-        await linkBrandOnboardingConversationWithClientV1(db,{...turn,brand_id:brand,engagement_id:engagement.id});
+        const second=await createBrandEngagementV1({database,...request,linkManagedOnboarding:true,kind:"brand_study",
+          title:"Second",template_key:"brand_study",template_version:1});
+        const review=(id:string)=>reviewManagedBrief(database,actor,id,async scope=>({result:scope.brand}));
+        assert.equal(await review(engagement.id),brand);
+        await assert.rejects(review(second.id),/engagement_not_found/);
         const approve=()=>approveBrandEngagementBriefV1({...request,database,engagement_id:engagement.id,
           revision:1,prepareSources:prepareApprovedSources});
         let tries=0;
