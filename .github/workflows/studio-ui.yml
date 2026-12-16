@@ -4,6 +4,8 @@ on:
     branches: [develop, main]
     paths:
       - "apps/studio/**"
+      - "packages/pitch-kit/**"
+      - "scripts/study-preview-browser.mjs"
       - "packages/ui-tokens/**"
       - "scripts/studio-ui-browser.mjs"
       - ".github/workflows/studio-ui.yml"

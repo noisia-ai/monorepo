@@ -1,0 +1,58 @@
+{
+  "commit": "7eb4ee1f2420f6a99231bb0f603b6c230d51b9bf",
+  "files": {
+    "engine/deck-template.html": {
+      "sha256": "aa63653cf7937a06881102e459a1ff8956e3c56727e55949b5e7b7d838f1254b"
+    },
+    "engine/deck-stage.js": {
+      "sha256": "f830f659e827f008e304fd2f31a30474d435bed33dd41fc5c342d3ce52d451c1"
+    },
+    "engine/noisia-tokens.css": {
+      "sha256": "15c9d6b1e79058390d1baf14856d2b95d68972ee89d5353f9513f282859a4d3d"
+    },
+    "engine/deck.css": {
+      "sha256": "5bc20e66419fd52e5c2760a164f9bdffa6f6d45ee8da82cbb7aa927907eb44c6"
+    },
+    "engine/deck-components.css": {
+      "sha256": "853daf16d0d8941d4751d4e06613b0cac3a1ab8fcd051dcff355a90145a085c9"
+    },
+    "assets/logo_norm.svg": {
+      "sha256": "2823f31ae5b68a0b48bcc87c6715c5112fff557ef251797d44667de550224ec1"
+    },
+    "assets/icons.json": {
+      "sha256": "0cf7bccfa2f91f831316c21c7a55d92dab577714c1cd45795eeacfeed58fd2b2"
+    },
+    "assets/tb-map.png": {
+      "sha256": "1ea2f32f3c475bdb078ad300c7df4bb270a4514dac695b822b60251eed165a22"
+    },
+    "assets/cover-illustration.png": {
+      "sha256": "fd56f9284df452b87b90d31b088d090c2c55f2878f27a4db979701886e9f3781"
+    },
+    "slides/catalog.json": {
+      "sha256": "28503d4339292cbfa923c7e6a70862c512447aee856201adb953261621ebfd55"
+    },
+    "slides/cover-study/cover-study.html": {
+      "sha256": "14c6c99e100de7506af2406f8e326678763622df66d2f0b3fbee24c10253f38f"
+    },
+    "slides/tb-layers/tb-layers.html": {
+      "sha256": "4e911818f133e5afec07eb636acfdb08827d0b2683825024b2e503c1f27c95b0"
+    },
+    "slides/framework-layers/framework-layers.html": {
+      "sha256": "18c756c0312ec02444a1f885f8c5dde1fa96274be6616a1cc24c0a5539c61c6c"
+    },
+    "slides/three-up/three-up.html": {
+      "sha256": "5a69ca3f682eaffd17d172ff946b6ccc5c226f8fc51d094d3db92ed5a85ce742"
+    }
+  },
+  "fonts": {
+    "GoogleSans-Regular.woff2": {
+      "sha256": "2a1927140a422ac00d63889bf367079bf1442d95ed624614453c1f243776f44c"
+    },
+    "GoogleSans-Medium.woff2": {
+      "sha256": "0249df48738eaddccd845f316c2933ddafcef0e10a122d90148b348bfd115776"
+    },
+    "GoogleSans-Bold.woff2": {
+      "sha256": "2290338e777087141e822a9f49265f8958ef96c018cc222418659e275717d1a9"
+    }
+  }
+}

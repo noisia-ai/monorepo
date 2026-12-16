@@ -1,3 +1,4 @@
+import {readFileSync} from "node:fs";
 import createNextIntlPlugin from "next-intl/plugin";
 
 const BRAND_ID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
@@ -8,12 +9,21 @@ const BRAND_ID = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0
 // compares the two.
 export const LEGACY_STUDIO_BRAND_SCREENS = ["", "/data", "/data/mentions", "/data/governed-views", "/topics", "/reports", "/settings", "/brand-os"];
 
+// These assets are read by name from the lock at request time.
+const studyKit = JSON.parse(readFileSync(new URL("./src/lib/study-preview/kit.lock.json", import.meta.url), "utf8"));
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   // The PDF reader loads its own parser when the first PDF arrives. It is left as it is
   // in node_modules, on the server only, instead of being rebuilt into the bundle.
   serverExternalPackages: ["unpdf"],
+  outputFileTracingIncludes: {
+    "/ui/study/render": [
+      ...Object.keys(studyKit.files).map(file => "./study-kit/" + file),
+      ...Object.keys(studyKit.fonts).map(file => "./public/fonts/" + file)
+    ]
+  },
   async redirects() {
     const formerPaths = {
       "/knowledge": "/listening",

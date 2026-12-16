@@ -6638,7 +6638,20 @@
       "onboarding_brand_missing": "La marca todavía no se ha creado."
     }
   },
+  "StudyExample": {
+    "title": "Estudio de ejemplo",
+    "fiction": "Ejemplo ficticio de Triggers & Barriers. Cambia el tema para comparar las mismas páginas.",
+    "gallery": "Galería",
+    "theme": "Tema",
+    "kit": "Noisia",
+    "faro": "Faro Nueve",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "position": "{page} de {total}",
+    "error": "No se pudo abrir el estudio."
+  },
   "UiSystem": {
+    "studyExample": "Estudio de ejemplo",
     "title": "Sistema de interfaz de Noisia",
     "intro": "Cada pieza de la interfaz, una sola vez. Una pantalla aporta su acomodo y toma sus piezas de aquí, así que cambiar una la cambia en todos lados.",
     "choices": {
