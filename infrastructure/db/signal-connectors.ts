@@ -172,8 +172,8 @@ export async function connectorCommand(pool:Pick<Pool,"connect"|"query">,s:Scope
     const business=connectorDigest([a.workspace,a.query_id,a.connection,cmd.mode,a.filters,a.zone,offer.from,offer.until]);
     let id=paused?.id;
     if(paused?.reason==="import_failed") {
-      // Failed imports are immutable. Reuse sealed storage through the same
-      // recovery function as CSV and keep the original receipt and pages.
+      // Failed imports are immutable. Reuse sealed storage under the CSV
+      // recovery constraints. The connector run must be present at INSERT.
       const prior=(await db.query(`SELECT id,storage_content_hash FROM import_batches
         WHERE workspace_id=$1 AND connector_run_id=$2 AND status='failed' FOR UPDATE`,[s.workspace,id])).rows[0];
       requireFact(prior);
@@ -182,10 +182,35 @@ export async function connectorCommand(pool:Pick<Pool,"connect"|"query">,s:Scope
           business_key,authority_hash,mode,from_at,until_at,partial,ceiling,automatic,status,page)
         SELECT workspace_id,connection_id,query_id,actor_id,$2,authority_hash,mode,from_at,until_at,partial,
           0,false,'importing',page FROM signal_connector_runs WHERE id=$1 RETURNING id`,[id,digest])).rows[0].id;
-      const recovered=(await db.query(`SELECT import_batch_id FROM create_signal_workspace_import_storage_recovery_v1(
-        $1,$2,$3,$3,$4)`,[prior.id,s.actor,"sha256:"+digest,prior.storage_content_hash])).rows[0];
+      const recovered=(await db.query(`INSERT INTO import_batches(
+          workspace_id,data_source_id,entity_label,source_system,source_file_name,ingestion_phase,
+          storage_bucket,storage_object_key,upload_protocol,expected_file_size_bytes,storage_part_count,
+          storage_part_size_bytes,storage_content_hash,storage_source_import_batch_id,supersedes_import_batch_id,
+          product_idempotency_key,product_request_digest,imported_by_user_id,status,
+          acquisition_contract_version,acquisition_plan_id,acquisition_slot_id,acquisition_query_version_id,
+          capture_period_start,capture_period_end,capture_timezone,acquisition_plan_digest,acquisition_slot_digest,
+          acquisition_query_digest,acquisition_brand_os_digest,acquisition_identity_catalog_digest,provider_schema_version,
+          provider_observation_projection_state,provider_observation_count,acquisition_sealed_at,
+          acquisition_query_evidence_class,acquisition_query_evidence_actor_user_id,acquisition_query_evidence_attested_at,
+          provider_execution_reference_hash,provider_execution_adapter_key,provider_execution_verified_at,
+          acquisition_import_seal_digest,content_revision_mode,connector_run_id)
+        SELECT workspace_id,data_source_id,entity_label,source_system,source_file_name,'queued',
+          storage_bucket,storage_object_key,upload_protocol,expected_file_size_bytes,storage_part_count,
+          storage_part_size_bytes,storage_content_hash,id,id,$2,$2,$3,'queued',
+          acquisition_contract_version,acquisition_plan_id,acquisition_slot_id,acquisition_query_version_id,
+          capture_period_start,capture_period_end,capture_timezone,acquisition_plan_digest,acquisition_slot_digest,
+          acquisition_query_digest,acquisition_brand_os_digest,acquisition_identity_catalog_digest,provider_schema_version,
+          'pending',0,acquisition_sealed_at,acquisition_query_evidence_class,acquisition_query_evidence_actor_user_id,
+          acquisition_query_evidence_attested_at,provider_execution_reference_hash,provider_execution_adapter_key,
+          provider_execution_verified_at,acquisition_import_seal_digest,content_revision_mode,$4
+        FROM import_batches WHERE id=$1 AND status='failed' RETURNING id`,
+        [prior.id,"sha256:"+digest,s.actor,id])).rows[0];
       requireFact(recovered);
-      await db.query("UPDATE import_batches SET connector_run_id=$2 WHERE id=$1",[recovered.import_batch_id,id]);
+      await db.query(`INSERT INTO signal_workspace_import_events(
+        workspace_id,import_batch_id,event_type,actor_user_id,detail)
+        VALUES($1,$2,'retry-created',$3,jsonb_build_object('storage_reused',true,'supersedes_import_batch_id',$4::uuid))`,
+        [s.workspace,recovered.id,s.actor,prior.id]);
+      await db.query("SELECT * FROM enqueue_signal_workspace_import_v1($1::uuid,$2::uuid)",[recovered.id,s.actor]);
     } else if(paused) {
       await db.query(`UPDATE signal_connector_runs SET status='queued',tranche=tranche+1,ceiling=ceiling+$2::bigint,
         due_at=now(),failures=0,reason=NULL,lease=NULL,lease_until=NULL,generation=generation+1 WHERE id=$1`,[id,a.tranche]);
