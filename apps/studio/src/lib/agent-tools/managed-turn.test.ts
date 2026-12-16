@@ -155,3 +155,33 @@ test("a send with a lost acknowledgement never locks the next human message",asy
   assert.equal((await managedTurn({...args,key:"new"})).estado,"pista");
   assert.equal(calls.send,1);
 });
+
+test("a failed opening never poisons the next message", async () => {
+  for (const reason of ["429", "503", "timeout", "environment_not_isolated"]) {
+    const {args,calls}=fixture([first,output("pista"),idle]);
+    const create=args.api.create;
+    args.api.create=async()=>{throw Error(reason);};
+    await assert.rejects(managedTurn(args),new RegExp(reason));
+    assert.equal(calls.send,0);
+    args.api.create=create;
+    assert.equal((await managedTurn({...args,key:"second"})).estado,"pista");
+    assert.equal(calls.send,1);
+  }
+});
+
+test("a continuation covers overshoot and reuses the recorded absolute target", async () => {
+  const history:RemoteEvent[]=[first,{...idle,reason:"budget_reached"}];
+  const {args}=fixture(history);
+  const targets:number[]=[];
+  args.api.raise=async(_,amount)=>{targets.push(amount);if(targets.length===1)throw Error("lost");};
+  await managedTurn(args);
+  const next={...args,key:"continue",continueStep:"step-"+digest(args.key)};
+  args.api.cost=async()=>null;
+  await assert.rejects(managedTurn(next),/budget_invalid/);
+  args.api.cost=async()=>"179";
+  await assert.rejects(managedTurn(next),/lost/);
+  args.api.cost=async()=>{throw Error("must reuse target");};
+  history.push({kind:"person",id:"repair"},output("propuesta"),{...idle,id:"idle2"});
+  assert.equal((await managedTurn(next)).estado,"propuesta");
+  assert.deepEqual(targets,[259,259]);
+});

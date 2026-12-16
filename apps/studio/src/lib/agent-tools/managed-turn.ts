@@ -64,7 +64,12 @@ export async function managedTurn(args: Args): Promise<Finish> {
     if (journal.raising && journal.raising.key !== key) throw Error("pause_changed");
     // Persist the absolute target before sending it. After an interrupted
     // response even a second tab can only set that same target.
-    const target = journal.raising?.target ?? (journal.ceiling ?? journal.limitCents) + journal.limitCents;
+    let target = journal.raising?.target;
+    if (target === undefined) {
+      const spent = await api.cost(journal.remote);
+      if (spent === null || !/^(0|[1-9][0-9]*)$/u.test(spent)) throw Error("budget_invalid");
+      target = Math.max(journal.ceiling ?? journal.limitCents, Number(spent)) + journal.limitCents;
+    }
     if (!Number.isSafeInteger(target)) throw Error("budget_invalid");
     journal.raising = { key, target };
     await save();
@@ -87,7 +92,15 @@ export async function managedTurn(args: Args): Promise<Finish> {
     if (journal.opening) throw Error("delivery_unknown");
     journal.opening = true;
     await save();
-    journal.remote = await api.create();
+    // Creation carries no message. Until an id is returned, no user turn
+    // has been sent and a later request may safely open a fresh session.
+    try { journal.remote = await api.create(); }
+    catch (error) {
+      delete journal.opening;
+      await save();
+      throw error;
+    }
+    delete journal.opening;
     try { await save(); }
     catch (error) {
       const latest = await storage.read().catch(() => null);
