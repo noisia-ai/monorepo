@@ -813,3 +813,24 @@ processChecks({browser,origin,studio,css,output},{
     assert.ok(await main.locator("table").evaluate(el=>el.scrollWidth<=el.parentElement.clientWidth+1));
   }
 });
+
+for(const guidedEnabled of [false,true])processChecks({browser,origin,studio,css,output},{
+  name:guidedEnabled?"guided-on":"guided-off",entry:"/brands/demo/studies/new",roles:["team"],widths:[390,1440],
+  fixture:`
+    import {Studies} from "@/components/brands/Studies";
+    window.fetch=async(_,init)=>{
+      if(init?.method&&init.method!=="GET")throw Error("unexpected write");
+      return Response.json({contract_version:"signal-studies-v1",workspace_id:"workspace",can_run:true,
+        guidedEnabled:${guidedEnabled},promotions:[],studies:[],last_completed:{spent_micro_usd:10000,cut_mentions:12},
+        book_quote:${guidedEnabled?"{reading:1000,consolidation:2000,total:6000}":"null"}});
+    };
+    render(<Studies workspaceId="workspace" mode="create"/>);
+  `,
+  async verify({main}){
+    await main.locator("input:visible").first().waitFor();
+    const text=await main.innerText();
+    assert.doesNotMatch(text,/No se pudo estimar el libro/);
+    assert.equal(text.includes("Libro de motivos"),guidedEnabled);
+    assert.equal(text.includes("Método"),guidedEnabled);
+  }
+});
