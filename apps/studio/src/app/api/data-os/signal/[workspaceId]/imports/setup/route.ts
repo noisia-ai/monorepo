@@ -30,9 +30,23 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   try { input = validateWorkspaceManualImportSetupInputV1(await request.json()); }
   catch { return rejected("invalid_manual_import_setup", 422); }
   try {
-    return Response.json(await prepareWorkspaceManualImportInTransactionV1({
+    const setup=await prepareWorkspaceManualImportInTransactionV1({
       workspace: loaded.workspace, actor: loaded.session.appUser, access: "manual-import", idempotencyKey, input
-    }), { headers });
+    });
+    // Rights may arrive after the brief. Never act on behalf of another operator.
+    if (loaded.session.appUser.userType==="noisia_internal" && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true") {
+      const actor=loaded.session.appUser.id;
+      try {
+        const {sourcesEnabled,prepareApprovedSources}=await import("@/lib/agent-tools/approved-sources");
+        if(sourcesEnabled()){
+          const {pool}=await import("@/lib/db");
+          const {pendingSourceApproval,retryApprovedSourcesV1}=await import("@noisia/db");
+          const pending=await pendingSourceApproval(pool,workspaceId,actor);
+          if(pending) await retryApprovedSourcesV1({...pending,database:pool,actor_user_id:actor,prepareSources:prepareApprovedSources});
+        }
+      } catch { console.warn("approved_source_preparation_pending"); }
+    }
+    return Response.json(setup,{headers});
   } catch (error) {
     if (error instanceof WorkspaceManualImportSetupError) return rejected(error.code, error.status);
     if (error instanceof Error && error.message.startsWith("Idempotency-Key")) return rejected("idempotency_conflict", 409);

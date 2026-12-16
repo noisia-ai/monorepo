@@ -31,7 +31,7 @@ export async function loadWorkspaceAcquisitionImportHistoryV1(args: {
         SELECT batch.id FROM import_batches batch
         JOIN data_sources source ON source.id=batch.data_source_id AND source.workspace_id=batch.workspace_id
         JOIN signal_acquisition_slots slot ON slot.id=batch.acquisition_slot_id AND slot.workspace_id=batch.workspace_id
-        WHERE batch.workspace_id=$1::uuid AND batch.id=$2::uuid
+        WHERE batch.connector_run_id IS NULL AND batch.workspace_id=$1::uuid AND batch.id=$2::uuid
           AND ($3::uuid IS NULL OR batch.data_source_id=$3::uuid)
           AND ($4::text IS NULL OR slot.slot_key=$4)
           AND batch.acquisition_contract_version IN ('signal-acquisition-import-v1','signal-acquisition-import-v2')
@@ -56,7 +56,7 @@ export async function loadWorkspaceAcquisitionImportHistoryV1(args: {
       FROM import_batches batch
       JOIN data_sources source ON source.id=batch.data_source_id AND source.workspace_id=batch.workspace_id
       LEFT JOIN signal_acquisition_slots slot ON slot.id=batch.acquisition_slot_id AND slot.workspace_id=batch.workspace_id
-      WHERE batch.workspace_id=$1::uuid AND ($2::uuid IS NULL OR batch.data_source_id=$2::uuid)
+      WHERE batch.connector_run_id IS NULL AND batch.workspace_id=$1::uuid AND ($2::uuid IS NULL OR batch.data_source_id=$2::uuid)
         AND ($3::text IS NULL OR slot.slot_key=$3)
         AND batch.acquisition_contract_version IN ('signal-acquisition-import-v1','signal-acquisition-import-v2')
         AND source.source_contract_version='signal-data-source-connector-v1'

@@ -5,7 +5,7 @@
 La base es el diario privado de alta del hito 1 y la cola de conectores. No se requiere otra migración. El agente interviene en el alta con Sonnet 5.5. El servidor valida propuestas estructuradas y ejecuta las decisiones de la persona. En paralelo, el equipo sigue pudiendo editar directamente el brief.
 
 - Hito 2 implementado para el primer encargo vinculado al alta con diario. La conversación propone con una fuente web devuelta o un archivo de llamada autorizado. El cliente propone en la revisión compartida. El equipo acepta, descarta o edita. La vista está en `/brief-review/[engagementId]`, con enlace desde el editor. Se necesita sesión y el destinatario debe tener acceso a esa marca.
-- Hito 3 pendiente de conectar a la aprobación, con ruta de captura por espacio de escucha.
+- Hito 3 implementado en la misma transacción de aprobación. Requiere también `NOISIA_AGENT_SOURCES_ENABLED` y `NOISIA_CONNECTORS_ENABLED`. El tráfico sólo se puede encolar con `NOISIA_CONNECTOR_TRAFFIC_ENABLED`. Todos nacen apagados. La propuesta de alta de Sonnet 5.5 se valida en el catálogo. La construcción de consultas a partir de identidades persistidas es determinista y no añade una llamada pagada.
 
 ## Decisiones
 
@@ -23,3 +23,16 @@ Desde `apps/studio` ejecutar `node --import tsx ../../scripts/studio-brief-brows
 ## Resultado y retrospectiva
 
 El recorrido local de revisión funciona a 375, 390 y 1440 px. Falta probar con identidad alojada y una sesión remota en un ambiente autorizado. La vista se limita al encargo vinculado al alta con agente. El editor de encargos anteriores sigue disponible.
+
+## Hito 3 · De la revisión aprobada a la captura
+
+### Progreso
+La aprobación se confirma primero. La preparación abre otra transacción, vuelve a bloquear el encargo y comprueba el actor, sus permisos, la marca, el espacio y la revisión. Ante un error revierte sólo esa preparación y hace un reintento. El aviso de pendiente no contiene material. Repetir la misma aprobación permite recuperar una preparación pendiente.
+
+### Sorpresas y decisiones
+- Un plan sin fuente autorizada permite preparar espacios y mostrar las consultas de CSV. No inventamos licencias, cuentas o proyectos. Al dar de alta una fuente gobernada el mismo operador puede completar la preparación pendiente sin aprobar de nuevo.
+- Con una fuente inequívoca y sin consultas vigentes, se crea una versión por espacio en un borrador propio. Se derivan frases literales de la identidad, con OR y hasta 500 caracteres. Se registran la revisión del brief en `origin_reference_id`, el operador y la decisión de revisión antes de promover. Se conservan los borradores y consultas de operadores. Para la primera ventana se toman siete fechas civiles del espacio. La frecuencia es manual.
+- La aprobación nunca otorga derechos de descarga. La captura automática necesita permiso de proceso, datos gobernados, cobertura, autorización para la versión y el actor, vigencia, tarifa y ambos interruptores. En otro caso se ofrece CSV.
+
+### Resultado y retrospectiva
+La prueba en PostgreSQL de CI fuerza dos fallos después de aprobar, recupera la preparación tras declarar derechos, verifica tres versiones sin duplicados y ejecuta una importación con clasificador simulado. El ensayo no contacta proveedores. Queda fuera la provisión externa de cuentas.

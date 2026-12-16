@@ -4,6 +4,7 @@ import { UiSheet, UiSection } from "@/components/ui/UiSheet";
 import { appBrandPath } from "@/lib/navigation/app-navigation";
 import { getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
+import { ConnectorStatus } from "@/components/admin/ConnectorStatus";
 import { SelfServiceImportManager } from "@/components/admin/SelfServiceImportManager";
 
 import { getAdminBrandWorkspaceIdentity } from "@/lib/data/admin-workspace";
@@ -18,6 +19,8 @@ export default async function BrandImportsPage({ params }: { params: Promise<{ s
   if (!identity) notFound();
   return (
     <UiPage title={t("data.title")}>
+      {identity.workspaceId && session.appUser.userType==="noisia_internal" && process.env.NOISIA_CONNECTORS_ENABLED==="true"
+        ? <ConnectorStatus key={identity.workspaceId} workspace={identity.workspaceId}/> : null}
       {identity.workspaceId ? (
         <SelfServiceImportManager
           surface="imports"

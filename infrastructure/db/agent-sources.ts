@@ -1,0 +1,86 @@
+import type {PoolClient, Pool} from "pg";
+import {loadSignalWorkspaceCapabilitiesStoreV1} from "./signal-workspace-capabilities";
+
+type Approval={brand:string;engagement:string;revision:number;actor:string};
+export type PreparedFile={slot:string;label:string;query:string};
+
+/** The post-commit retry holds the engagement lock and revalidates the exact revision.
+ * Do not let a supplied workspace, category or account select the target. */
+export async function approvedSourceContext(db:PoolClient,scope:Approval) {
+  const row=(await db.query<{
+    conversation:string;workspace:string;organization:string;slug:string;zone:string;name:string;industry:string|null;
+    revision_id:string;aliases:unknown;prepared:number|null;actor_org:string|null;
+  }>(`SELECT rev.id revision_id,c.id conversation,w.id workspace,w.organization_id organization,w.slug,w.timezone zone,
+      b.name,b.industry,u.organization_id actor_org,p.metadata->'aliases' aliases,
+      CASE WHEN j.journal#>>'{preparedSources,pending}' IS DISTINCT FROM 'true'
+        THEN (j.journal#>>'{preparedSources,revision}')::int END prepared
+    FROM brand_engagements e
+    JOIN brand_engagement_brief_revisions rev ON rev.engagement_id=e.id AND rev.revision=e.approved_revision
+    JOIN brands b ON b.id=e.brand_id AND b.status='active'
+    JOIN signal_workspaces w ON w.organization_id=b.organization_id AND w.brand_id=b.id AND w.status='active'
+    JOIN brand_onboarding_conversations c ON c.engagement_id=e.id AND c.brand_id=b.id AND c.status<>'discarded'
+    JOIN onboarding_agent_sessions j ON j.conversation_id=c.id
+    JOIN users u ON u.id=$4 AND u.status='active' AND u.user_type='noisia_internal'
+    JOIN brand_os_profiles p ON p.brand_id=b.id AND p.organization_id=b.organization_id AND p.status='active'
+    WHERE e.id=$1 AND b.id=$2 AND e.status='approved' AND e.approved_revision=$3 AND e.approved_by_user_id=$4
+      AND e.approved_revision=(SELECT max(revision) FROM brand_engagement_brief_revisions WHERE engagement_id=e.id)
+    ORDER BY p.version DESC,w.id LIMIT 1 FOR UPDATE OF j FOR SHARE OF b,w,u,p`,
+    [scope.engagement,scope.brand,scope.revision,scope.actor])).rows[0];
+  if(!row || row.prepared===scope.revision) return null;
+  await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["workspace-manual-import-setup:"+row.workspace]);
+  const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:db,workspace_id:row.workspace,
+    actor_user_id:scope.actor,lock_authority:true});
+  if(!caps.can_import_mentions || !caps.can_execute_topics) throw Error("source_access_denied");
+  return {...row,process:caps.can_request_processing};
+}
+
+export async function recordSourcePreparation(db:PoolClient,conversation:string,revision:number,plan:number,files:PreparedFile[],pending:boolean){
+  await db.query(`UPDATE onboarding_agent_sessions SET revision=revision+1,updated_at=clock_timestamp(),
+    journal=jsonb_set(journal,'{preparedSources}',$2::jsonb) WHERE conversation_id=$1`,
+    [conversation,JSON.stringify({revision,plan,files,pending})]);
+}
+
+/** Read only the structured query preview, never session material. */
+export async function preparedSourceFiles(db:Pick<Pool,"query">,workspace:string,actor:string){
+  const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:db,workspace_id:workspace,actor_user_id:actor});
+  if(!caps.can_import_mentions || !caps.can_execute_topics) return [];
+  const row=(await db.query<{files:PreparedFile[]}>(`SELECT j.journal#>'{preparedSources,files}' files
+    FROM signal_workspaces w JOIN brands b ON b.id=w.brand_id AND b.organization_id=w.organization_id
+    JOIN brand_engagements e ON e.brand_id=b.id AND e.status='approved'
+    JOIN brand_onboarding_conversations c ON c.engagement_id=e.id AND c.brand_id=e.brand_id AND c.status<>'discarded'
+    JOIN onboarding_agent_sessions j ON j.conversation_id=c.id
+    JOIN signal_acquisition_plans p ON p.workspace_id=w.id AND p.status='current'
+    JOIN users u ON u.id=$2 AND u.status='active' AND u.user_type='noisia_internal'
+    WHERE w.id=$1 AND w.status='active' AND b.status='active'
+      AND j.journal#>>'{preparedSources,plan}'=p.plan_version::text
+      AND j.journal#>>'{preparedSources,revision}'=e.approved_revision::text
+      AND e.approved_revision=(SELECT max(revision) FROM brand_engagement_brief_revisions WHERE engagement_id=e.id)
+    ORDER BY e.approved_at DESC LIMIT 1`,[workspace,actor])).rows[0];
+  return row?.files??[];
+}
+
+// Never infer source rights or select arbitrarily among multiple accounts.
+export async function approvedQueryTarget(db:PoolClient,workspace:string,zone:string) {
+  const targets=await db.query<{source_key:string;start:string;end:string}>(`
+    SELECT DISTINCT d.source_key, ((statement_timestamp() AT TIME ZONE $2)::date-6)::text AS start,
+      (statement_timestamp() AT TIME ZONE $2)::date::text AS "end"
+    FROM data_sources d JOIN signal_provenance_policy_bindings b
+      ON b.workspace_id=d.workspace_id AND b.data_source_id=d.id
+    WHERE d.workspace_id=$1 AND d.provider='sentione' AND d.status='active'
+      AND d.source_contract_version='signal-data-source-connector-v1'
+      AND b.import_batch_id IS NULL AND b.status='active' AND b.effective_from<=statement_timestamp()
+      AND (b.effective_to IS NULL OR b.effective_to>statement_timestamp()) LIMIT 2`,[workspace,zone]);
+  return targets.rows.length===1?targets.rows[0]:undefined;
+}
+
+export async function pendingSourceApproval(db:Pick<Pool,"query">,workspace:string,actor:string) {
+  return (await db.query<{brand_id:string;engagement_id:string;revision:number}>(`
+    SELECT e.brand_id,e.id engagement_id,e.approved_revision revision FROM signal_workspaces w
+    JOIN brand_engagements e ON e.brand_id=w.brand_id AND e.status='approved' AND e.approved_by_user_id=$2
+    JOIN brand_onboarding_conversations c ON c.engagement_id=e.id AND c.brand_id=e.brand_id
+    JOIN onboarding_agent_sessions j ON j.conversation_id=c.id
+    WHERE w.id=$1 AND w.status='active'
+      AND ((j.journal#>>'{preparedSources,revision}') IS DISTINCT FROM e.approved_revision::text
+        OR j.journal#>>'{preparedSources,pending}'='true')
+    ORDER BY e.approved_at DESC LIMIT 1`,[workspace,actor])).rows[0];
+}

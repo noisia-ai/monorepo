@@ -1,3 +1,4 @@
+import { connectorObject } from "@noisia/db";
 import { createReadStream } from "node:fs";
 import { Readable } from "node:stream";
 
@@ -60,6 +61,7 @@ export async function ingestMentionsCsvJob(job: Job<IngestMentionsCsvJobData>) {
     content_revision_mode: "append_only" | "revise_existing";
     storage_source_import_batch_id: string | null;
     storage_content_hash: string | null;
+    connector_run_id: string | null;
     capture_timezone: string | null;
     processing_metrics: unknown;
     created_at: string;
@@ -70,7 +72,7 @@ export async function ingestMentionsCsvJob(job: Job<IngestMentionsCsvJobData>) {
         ingestion_phase,storage_bucket,storage_object_key,expected_file_size_bytes,
         storage_part_count,storage_part_size_bytes,processed_bytes,worker_job_id,
         supersedes_import_batch_id,content_revision_mode,storage_source_import_batch_id,storage_content_hash,
-        capture_timezone,processing_metrics,created_at::text created_at
+        connector_run_id,capture_timezone,processing_metrics,created_at::text created_at
       FROM import_batches
       WHERE id = $1::uuid
       LIMIT 1
@@ -79,6 +81,8 @@ export async function ingestMentionsCsvJob(job: Job<IngestMentionsCsvJobData>) {
   );
   const existing = existingBatch.rows[0];
   if (!existing) throw new Error("Import batch was not found.");
+  if(existing.connector_run_id && (job.data.workspaceId!==existing.workspace_id
+    || job.data.dataSourceId!==existing.data_source_id || job.data.corpusId)) throw new Error("connector_scope");
   const ingestion = {
     workspaceId: job.data.workspaceId ?? existing.workspace_id,
     dataSourceId: job.data.dataSourceId ?? existing.data_source_id,
@@ -248,6 +252,7 @@ async function ingestWorkspaceAsyncImportJob(
     content_revision_mode: "append_only" | "revise_existing";
     storage_source_import_batch_id: string | null;
     storage_content_hash: string | null;
+    connector_run_id: string | null;
     capture_timezone: string | null;
     created_at: string;
   },
@@ -276,8 +281,10 @@ async function ingestWorkspaceAsyncImportJob(
   const processingStartedAt=performance.now();
   try {
     const verificationStartedAt=performance.now();
-    const verified=await inspectSentioneCsvStream({ sourceTimezone: existing.capture_timezone,
-      stream: openWorkspaceImportObjects({
+    const openConnector=()=>connectorObject(pool,job.data.importBatchId,existing.workspace_id,existing.data_source_id);
+    const stored=existing.connector_run_id?await openConnector():null;
+    const verified=await inspectSentioneCsvStream({ sourceTimezone: existing.capture_timezone,connectorFormat:stored?.format,
+      stream: stored?.stream ?? openWorkspaceImportObjects({
         bucket: job.data.storageBucket ?? existing.storage_bucket,
         objectPrefix: job.data.storageObjectKey ?? existing.storage_object_key,
         partCount: job.data.storagePartCount ?? existing.storage_part_count
@@ -304,7 +311,7 @@ async function ingestWorkspaceAsyncImportJob(
     // The full verification read validates dates before any canonical writes. A
     // late invalid row must not leave old timestamps behind for a corrected upload.
     if (verified.validationError) throw verified.validationError;
-    const stream = openWorkspaceImportObjects({
+    const stream = stored?(await openConnector()).stream:openWorkspaceImportObjects({
       bucket: job.data.storageBucket ?? existing.storage_bucket,
       objectPrefix: job.data.storageObjectKey ?? existing.storage_object_key,
       partCount: job.data.storagePartCount ?? existing.storage_part_count
@@ -314,6 +321,7 @@ async function ingestWorkspaceAsyncImportJob(
     const shortText = await loadSentioneShortTextTermsV1(pool,ingestion.workspaceId,existing.created_at);
     const { stats,fileHash,metrics } = await ingestSentioneCsvStream({
       ...ingestion,
+      connectorFormat:stored?.format,
       shortText,
       importBatchId: job.data.importBatchId,
       supersedesImportBatchId: existing.supersedes_import_batch_id,
@@ -347,6 +355,7 @@ async function ingestWorkspaceAsyncImportJob(
     if (fileHash !== verified.fileHash || lastBytes !== verified.sizeBytes) {
       throw new Error("Workspace import storage changed during ingestion.");
     }
+    if(stored) await (await openConnector()).stream.cancel();
     const closureStartedAt=performance.now();
     const completion = await completeWorkspaceImport(pool, {
       workspaceId: ingestion.workspaceId,
