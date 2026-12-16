@@ -5,7 +5,7 @@ import type {Pool} from "pg";
 import { signalQualityPolicyDefinitionHashV1, signalRetentionPolicyDefinitionHashV1,
   signalProvenancePolicyBindingDefinitionHashV1 } from "@noisia/query-engine";
 import { withBrandContextSyntheticRollbackV1 } from "./signal-brand-context.rollback.fixture";
-import { seed } from "./signal-import-finalization.synthetic.fixture";
+import { seed, dispatchAndBegin, processingBatch } from "./signal-import-finalization.synthetic.fixture";
 import { connectorStatus,connectorCommand,connectorObject,dueConnectors,reserveConnector,settleConnector } from "../signal-connectors";
 import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
@@ -28,7 +28,8 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
       },
       run:async({database:pool,scoped:client})=>{
         await client.query("BEGIN");
-        const {workspace,organization,actor,brand}=await seed(client);
+        const fixture=await seed(client);
+        const {workspace,organization,actor,brand}=fixture;
         const source=randomUUID(),quality=randomUUID(),retention=randomUUID(),license=randomUUID();
         await client.query(`INSERT INTO data_sources(id,workspace_id,organization_id,brand_id,source_type,provider,
           connection_method,name,source_contract_version,status,visibility)
@@ -87,7 +88,7 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
           data_source_id,provider_key,provider_syntax_version,provider_schema_version,query_text_private,structured_terms,query_hash,
           definition_hash,cadence,default_period_start,default_period_end,timezone,status,effective_from,origin_kind,created_by_user_id,
           creation_idempotency_key,request_digest) VALUES($1,$2,$3,$4,$5,1,$6,'sentione','lql-v2','sentione-listen-v2','synthetic',
-          '{}',$7,$7,'manual',current_date-2,current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
+          '{}',$7,$7,'manual',current_date-30,current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
           [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor]);
         await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
           effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,[plan,actor]);
@@ -123,10 +124,49 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
         assert.equal((await status()).spent,"1");
         assert.equal((await client.query("SELECT 1 FROM signal_connector_pages WHERE run_id=$1",[id])).rowCount,0);
         await client.query("ROLLBACK");
+        await client.query("BEGIN");
+        for(let i=0;i<2;i++) {
+          const request=await next();
+          assert.ok(request);
+          await settleConnector(pool,request,{error:"server"});
+          const backoff=(await client.query("SELECT extract(epoch FROM due_at-now()) seconds FROM signal_connector_runs WHERE id=$1",[id])).rows[0];
+          assert.ok(Number(backoff.seconds)>=2**(i+1));
+          await client.query("UPDATE signal_connector_runs SET due_at=now() WHERE id=$1",[id]);
+        }
+        const orphan=await next();
+        assert.ok(orphan);
+        await client.query("UPDATE signal_connector_runs SET lease_until=now()-interval '2 minutes' WHERE id=$1",[id]);
+        await dueConnectors(pool);
+        const failed=await status();
+        assert.equal(failed.status,"failed");
+        assert.equal(failed.spent,"1");
+        assert.equal(failed.quote?.resume,id);
+        await connectorCommand(pool,scope,{...cmd,key:randomUUID(),quote:failed.quote!.quote,resume:id});
+        assert.ok(await next());
+        await client.query("ROLLBACK");
+        await client.query("BEGIN");
+        await client.query("UPDATE signal_connector_accounts SET cycle_start=now()-interval '4 months',cycle_end=now()-interval '2 months' WHERE id=$1",[account]);
+        await dueConnectors(pool);
+        assert.equal((await client.query("SELECT 1 FROM signal_connector_accounts WHERE id=$1 AND cycle_start<=now() AND cycle_end>now()",[account])).rowCount,1);
+        await client.query("ROLLBACK");
         const first=await next();
         assert.ok(first);
         const row={id:"demo",text:"Synthetic connector import with sufficient text",published:first.input.from,type:"post",platform:"forum"};
         await settleConnector(pool,first,{page:{rows:[row],bytes:800,delivered:1,cursor:"next"}});
+        assert.equal((await status()).partial,true);
+        const original=Date.now;
+        Date.now=()=>original()+5*60_000;
+        try {
+          await client.query("BEGIN");
+          process.env.CONNECTOR_TEST_MAX_MENTIONS_PER_SLOT="50";
+          assert.equal(await next(),null);
+          const capped=await status();
+          assert.equal(capped.status,"paused_budget");
+          assert.equal(capped.quote?.from,first.input.from);
+          await connectorCommand(pool,scope,{...cmd,key:randomUUID(),quote:capped.quote!.quote,resume:id});
+          assert.equal((await next())?.input.cursor,"next");
+          await client.query("ROLLBACK");
+        } finally {Date.now=original;delete process.env.CONNECTOR_TEST_MAX_MENTIONS_PER_SLOT;}
         assert.equal(await next(),null);
         const paused=await status();
         assert.equal(paused.status,"paused_budget");
@@ -146,6 +186,37 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
         await assert.rejects(connectorObject(pool,batch,workspace,randomUUID()));
         assert.equal((await status()).delivered,"2");
         assert.equal((await status()).spent,"2");
+        const job=batches.rows[0].worker_job_id;
+        await dispatchAndBegin(client,batch,job);
+        await client.query("BEGIN");
+        await client.query("SELECT fail_signal_workspace_import_v1($1,$2,'synthetic','{}',0,0)",[batch,job]);
+        await dueConnectors(pool);
+        const retry=(await status()).quote!;
+        assert.equal(retry.pageMicroUsd,"0");
+        const recovered=await connectorCommand(pool,scope,{...cmd,key:randomUUID(),quote:retry.quote,resume:id});
+        const replay=(await client.query("SELECT id FROM import_batches WHERE connector_run_id=$1",[recovered])).rows[0];
+        const copy=await connectorObject(pool,replay.id,workspace,source);
+        assert.equal((await createSignalSentioneCsvIngester(pool).inspectSentioneCsvStream({stream:copy.stream,
+          connectorFormat:copy.format})).fileHash,checked.fileHash);
+        await client.query("ROLLBACK");
+        const reader=createSignalSentioneCsvIngester(pool);
+        const stored=await connectorObject(pool,batch,workspace,source);
+        const imported=await reader.ingestSentioneCsvStream({workspaceId:workspace,dataSourceId:source,
+          importBatchId:batch,sourceFileName:"connector.csv",sourceTimezone:"UTC",connectorFormat:stored.format,stream:stored.stream});
+        const stats=imported.stats;
+        assert.equal(stats.duplicate_count,1);
+        const accepted=await client.query("SELECT * FROM complete_signal_workspace_import_v1($1,$2,$3,$4,$5,$6,$7,$8)",
+          [batch,job,imported.fileHash,stats.record_count,stats.included_count,stats.excluded_count,stats.duplicate_count,checked.sizeBytes]);
+        assert.equal(accepted.rows[0].accepted,true);
+        await dueConnectors(pool);
+        assert.equal((await status()).status,"accepted");
+        const csv="id,Content of posts,Created,Platform\ndemo,Completely different synthetic edit from manual upload,"+row.published+",forum\n";
+        const manual=await processingBatch(client,fixture,csv,"manual.csv");
+        const deduped=await reader.ingestSentioneCsvStream({workspaceId:workspace,dataSourceId:fixture.source,
+          importBatchId:manual.id,sourceFileName:"manual.csv",sourceTimezone:"UTC",stream:new Response(csv).body!});
+        assert.equal(deduped.stats.duplicate_count,1);
+        const roots=await client.query("SELECT external_id FROM mentions WHERE workspace_id=$1 AND provider_record_id='demo'",[workspace]);
+        assert.deepEqual(roots.rows,[{external_id:workspace+":demo"}]);
       }
     });
   } finally {

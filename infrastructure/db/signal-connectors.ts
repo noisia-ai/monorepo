@@ -14,7 +14,7 @@ type Authority={
   request_limit:string; delivery_limit:string; byte_limit:string; window_limit:number; parallelism:number;
   definition:string; zone:string; cadence:string; auto_actor:string|null; auto_until:Date|null;
 };
-type Run={automatic:boolean;id:string;workspace_id:string;actor_id:string;query_id:string;authority_hash:string;connection_id:string;
+type Run={created_at:Date;partial:boolean;reason:string|null;automatic:boolean;id:string;workspace_id:string;actor_id:string;query_id:string;authority_hash:string;connection_id:string;
   mode:Mode;page:number;generation:string;tranche:number;ceiling:string;business_key:string;
   status:string;cursor_private:string|null;from_at:Date;until_at:Date;lease:string;failures:number};
 type Command={query:string;mode:Mode;quote:string;key:string;resume?:string};
@@ -108,9 +108,10 @@ function windowFor(a:Authority,mode:Mode,time:number) {
   return {...window,partial:window.partial || a.provider==="rapidapi"};
 }
 function estimate(a:Authority,mode:Mode,at:number,paused?:Run) {
-  const period=paused?{from:paused.from_at.toISOString(),until:paused.until_at.toISOString(),partial:false}:windowFor(a,mode,at);
+  const period=paused?{from:paused.from_at.toISOString(),until:paused.until_at.toISOString(),partial:paused.partial,overlap:!!a.previous && paused.from_at<a.previous}:windowFor(a,mode,at);
   if (!period) return null;
-  return {...period,pageMicroUsd:a.price,ceilingMicroUsd:a.tranche,mode,
+  const replay=paused?.reason==="import_failed";
+  return {...period,resume:paused?.id,pageMicroUsd:replay?"0":a.price,ceilingMicroUsd:replay?"0":a.tranche,mode,
     quote:connectorDigest([seal(a),mode,period,paused?.id,paused?.tranche,at])};
 }
 const clock=()=>Math.floor(Date.now()/60_000)*60_000;
@@ -136,9 +137,12 @@ export async function connectorStatus(pool:Pick<Pool,"connect"|"query">,s:Scope)
       if(t.coverage && process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED==="true" && t.format==="sentione-listen-v2") {
         try {
           const a=await authority(db,s,t.id,t.mode??"incremental",true);
-          const paused=t.status==="paused_budget"?(await db.query<Run>("SELECT * FROM signal_connector_runs WHERE id=$1 AND workspace_id=$2",[t.run,s.workspace])).rows[0]:undefined;
-          if(!t.status || paused || ["accepted","empty"].includes(t.status))
-            quote=estimate(a,t.mode??"incremental",clock(),paused);
+          const prior=t.run && ["paused_budget","failed","partial"].includes(t.status??"")
+            ?(await db.query<Run>("SELECT * FROM signal_connector_runs WHERE id=$1 AND workspace_id=$2",[t.run,s.workspace])).rows[0]:undefined;
+          if(prior && stillAuthorized(prior,a) && prior.actor_id===s.actor)
+            quote=estimate(a,prior.mode,clock(),prior);
+          else if(!t.status || ["accepted","empty","failed","partial"].includes(t.status))
+            quote=estimate(a,t.mode??"incremental",clock());
         } catch(e) {if(!(e instanceof ConnectorUnavailable)) throw e;}
       }
       slots.push({...t,status:t.status??(quote?"ready":"upload"),quote,count:null});
@@ -156,7 +160,10 @@ export async function connectorCommand(pool:Pick<Pool,"connect"|"query">,s:Scope
       [s.workspace,s.actor,cmd.key])).rows[0];
     if(prior) {requireFact(hash===prior.request_hash);return prior.run_id as string;}
     const paused=cmd.resume?(await db.query<Run>(`SELECT * FROM signal_connector_runs WHERE workspace_id=$1 AND query_id=$2
-      AND id=$3 AND mode=$4 AND status='paused_budget' AND connection_id=$5 AND actor_id=$6 FOR UPDATE`,
+      AND id=$3 AND mode=$4 AND NOT EXISTS (
+        SELECT 1 FROM signal_connector_runs newer WHERE newer.workspace_id=$1 AND newer.query_id=$2
+          AND newer.mode=$4 AND newer.created_at>signal_connector_runs.created_at)
+      AND status IN ('paused_budget','failed','partial') AND connection_id=$5 AND actor_id=$6 FOR UPDATE`,
     [s.workspace,cmd.query,cmd.resume,cmd.mode,a.connection,s.actor])).rows[0]:undefined;
     requireFact(!cmd.resume || (paused && stillAuthorized(paused,a)));
     const now=clock();
@@ -164,10 +171,26 @@ export async function connectorCommand(pool:Pick<Pool,"connect"|"query">,s:Scope
     requireFact(offer);
     const business=connectorDigest([a.workspace,a.query_id,a.connection,cmd.mode,a.filters,a.zone,offer.from,offer.until]);
     let id=paused?.id;
-    if(paused) {
+    if(paused?.reason==="import_failed") {
+      // Failed imports are immutable. Reuse sealed storage through the same
+      // recovery function as CSV and keep the original receipt and pages.
+      const prior=(await db.query(`SELECT id,storage_content_hash FROM import_batches
+        WHERE workspace_id=$1 AND connector_run_id=$2 AND status='failed' FOR UPDATE`,[s.workspace,id])).rows[0];
+      requireFact(prior);
+      const digest=connectorDigest([paused.business_key,"recover",prior.id]);
+      id=(await db.query(`INSERT INTO signal_connector_runs(workspace_id,connection_id,query_id,actor_id,
+          business_key,authority_hash,mode,from_at,until_at,partial,ceiling,automatic,status,page)
+        SELECT workspace_id,connection_id,query_id,actor_id,$2,authority_hash,mode,from_at,until_at,partial,
+          0,false,'importing',page FROM signal_connector_runs WHERE id=$1 RETURNING id`,[id,digest])).rows[0].id;
+      const recovered=(await db.query(`SELECT import_batch_id FROM create_signal_workspace_import_storage_recovery_v1(
+        $1,$2,$3,$3,$4)`,[prior.id,s.actor,"sha256:"+digest,prior.storage_content_hash])).rows[0];
+      requireFact(recovered);
+      await db.query("UPDATE import_batches SET connector_run_id=$2 WHERE id=$1",[recovered.import_batch_id,id]);
+    } else if(paused) {
       await db.query(`UPDATE signal_connector_runs SET status='queued',tranche=tranche+1,ceiling=ceiling+$2::bigint,
-        due_at=now(),generation=generation+1 WHERE id=$1`,[id,a.tranche]);
+        due_at=now(),failures=0,reason=NULL,lease=NULL,lease_until=NULL,generation=generation+1 WHERE id=$1`,[id,a.tranche]);
     } else {
+      requireFact(a.enterprise || Date.parse(offer.from)>=Date.now()-7*86_400_000);
       id=(await db.query(`INSERT INTO signal_connector_runs(workspace_id,connection_id,query_id,actor_id,business_key,
           authority_hash,mode,from_at,until_at,partial,ceiling,automatic)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
@@ -182,10 +205,35 @@ export async function connectorCommand(pool:Pick<Pool,"connect"|"query">,s:Scope
 
 export type ConnectorJob={id:string;generation:string;account:string};
 export async function dueConnectors(pool:Pick<Pool,"connect"|"query">) {
+  // Roll only expired subscriptions. Serialize with reservations on each
+  // account, preserve the configured UTC boundary and skip idle months.
+  await pool.query(`WITH expired AS (
+    SELECT id,cycle_end AT TIME ZONE 'UTC' boundary FROM signal_connector_accounts
+    WHERE active AND cycle_end<=now() FOR UPDATE SKIP LOCKED
+  ), periods AS (
+    SELECT id,boundary,
+      (extract(year FROM age(now() AT TIME ZONE 'UTC',boundary))*12+
+       extract(month FROM age(now() AT TIME ZONE 'UTC',boundary)))::int n FROM expired
+  ), current_cycle AS (
+    SELECT id,boundary,n+CASE WHEN boundary+(n+1)*interval '1 month'<=now() AT TIME ZONE 'UTC'
+      THEN 1 ELSE 0 END k FROM periods
+  ) UPDATE signal_connector_accounts a SET cycle_start=(boundary+k*interval '1 month') AT TIME ZONE 'UTC',
+    cycle_end=(boundary+(k+1)*interval '1 month') AT TIME ZONE 'UTC' FROM current_cycle c WHERE a.id=c.id`);
   // Sending has already consumed a reservation. Never transfer it to a second sender.
   await pool.query(`UPDATE signal_connector_runs SET status='reconciliation_required',reason='lost_receipt'
     WHERE status='sending' AND lease_until<now()`);
-  await pool.query(`UPDATE signal_connector_runs r SET status=CASE WHEN b.status='completed' THEN 'accepted' ELSE 'failed' END
+  // An unknown response consumes the full reservation. Free the lane,
+  // but never infer a zero charge or replay an ambiguous send on this tick.
+  await pool.query(`INSERT INTO signal_connector_receipts(attempt_id,outcome,requests,deliveries,bytes,micro_usd)
+    SELECT a.id,'reserved_maximum',a.requests,a.deliveries,a.bytes,a.micro_usd FROM signal_connector_attempts a
+    JOIN signal_connector_runs r ON r.id=a.run_id
+    WHERE NOT EXISTS (SELECT 1 FROM signal_connector_receipts rc WHERE rc.attempt_id=a.id)
+      AND (r.status<>'sending' OR r.lease IS DISTINCT FROM a.id OR r.lease_until<now())
+    ON CONFLICT DO NOTHING`);
+  await pool.query(`UPDATE signal_connector_runs SET status='failed',lease=NULL,lease_until=NULL,
+    generation=generation+1 WHERE status='reconciliation_required'`);
+  await pool.query(`UPDATE signal_connector_runs r SET status=CASE WHEN b.status='completed' THEN 'accepted' ELSE 'failed' END,
+    reason=CASE WHEN b.status='failed' THEN 'import_failed' END
     FROM import_batches b WHERE b.connector_run_id=r.id AND b.workspace_id=r.workspace_id AND r.status='importing'
     AND b.status IN ('completed','failed')`);
   await pool.query("UPDATE signal_connector_pages SET body=NULL WHERE expires_at<now() AND body IS NOT NULL");
@@ -199,9 +247,9 @@ export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
   const standing=(await pool.query<Scope & {query:string}>(`
     SELECT c.workspace_id workspace,c.auto_actor actor,q.id query FROM signal_connector_connections c
     JOIN signal_acquisition_query_versions q ON q.id=c.query_id AND q.workspace_id=c.workspace_id AND q.status='current'
-    WHERE c.active AND c.auto_actor IS NOT NULL AND c.auto_until>now() AND c.coverage_verified
+    WHERE c.active AND c.auto_actor IS NOT NULL AND c.auto_until>now() AND c.coverage_verified AND q.cadence IN ('daily','weekly','monthly')
       AND NOT EXISTS (SELECT 1 FROM signal_connector_runs r WHERE r.query_id=q.id AND
-        (r.status NOT IN ('accepted','empty') OR r.created_at>now()-CASE q.cadence WHEN 'daily' THEN interval '1 day'
+        (r.status NOT IN ('accepted','empty','partial','failed') OR r.created_at>now()-CASE q.cadence WHEN 'daily' THEN interval '1 day'
           WHEN 'weekly' THEN interval '7 days' WHEN 'monthly' THEN interval '1 month' ELSE interval '1000 years' END))
     ORDER BY c.id`)).rows;
   for(const s of standing) {
@@ -212,7 +260,7 @@ export async function scheduleConnectors(pool:Pick<Pool,"connect"|"query">) {
   }
 }
 function inputOf(a:Authority,r:Run):ConnectorInput {
-  return {provider:a.provider,format:a.format,syntax:a.syntax,query:a.query,project:a.project,filters:a.filters,
+  return {windowAnchor:r.created_at.toISOString(),provider:a.provider,format:a.format,syntax:a.syntax,query:a.query,project:a.project,filters:a.filters,
     fingerprint:a.fingerprint,enterprise:a.enterprise,axis:a.enterprise && r.mode==="incremental"?"collectedAt":"publishedAt",
     cursor:r.cursor_private,from:r.from_at.toISOString(),until:r.until_at.toISOString(),publishedFrom:a.start.toISOString(),
     publishedUntil:new Date(Math.min(+r.until_at,+a.end)).toISOString()};
@@ -236,7 +284,7 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     const adapter=adapters.get(a.format);
     const input=inputOf(a,r);
     if(!stillAuthorized(r,a) || a.account!==job.account || !adapter?.supports(input)
-      || (!a.enterprise && +r.from_at<Date.now()-7*86400000)) return stop("failed","scope");
+      || (!a.enterprise && +r.from_at<+r.created_at-7*86400000)) return stop("failed","scope");
     const used=(await db.query(`WITH u AS (
       SELECT att.*,rc.attempt_id,coalesce(rc.requests,att.requests) req,coalesce(rc.deliveries,att.deliveries) delivered,
         coalesce(rc.bytes,att.bytes) actual_bytes,coalesce(rc.micro_usd,att.micro_usd) spent
@@ -245,7 +293,8 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     ), adjustments AS (
       SELECT coalesce(sum(extra_requests),0) req,coalesce(sum(extra_deliveries),0) items,coalesce(sum(extra_bytes),0) bytes
       FROM signal_connector_reconciliations WHERE account_id=$1 AND cycle_start=$2
-    ) SELECT (SELECT count(*) FROM u WHERE attempt_id IS NULL) active,
+    ) SELECT (SELECT count(*) FROM u JOIN signal_connector_runs rr ON rr.lease=u.id
+       WHERE attempt_id IS NULL AND rr.status='sending' AND rr.lease_until>now()) active,
       (SELECT coalesce(sum(req),0) FROM u WHERE sent_at>=now()-interval '15 minutes') recent,
       (SELECT coalesce(sum(req),0) FROM u WHERE cycle_start=$2)+adjustments.req requests,
       (SELECT coalesce(sum(delivered),0) FROM u WHERE cycle_start=$2)+adjustments.items deliveries,
@@ -256,7 +305,7 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
     FROM adjustments`,[a.account,a.cycle,r.id,a.slot])).rows[0];
     if(Number(used.active)>=Math.min(a.parallelism,adapter.parallel)) return stop("waiting","busy",30);
     if(Number(used.recent)>=Math.min(a.window_limit,a.enterprise?20:100)) return stop("waiting","rate",900);
-    if(limit!==null && Number(used.test_rows)+adapter.maxRows>limit) return stop("partial","test_limit");
+    if(limit!==null && Number(used.test_rows)+adapter.maxRows>limit*r.tranche) return stop("paused_budget","test_limit");
     const limits=connectorCycleLimits(a);
     const remaining=[limits.requests-BigInt(used.requests),limits.deliveries-BigInt(used.deliveries),
       BigInt(a.byte_limit)-BigInt(used.bytes)];
@@ -275,7 +324,7 @@ export async function reserveConnector(pool:Pick<Pool,"connect"|"query">,job:Con
 }
 
 type Reservation=NonNullable<Awaited<ReturnType<typeof reserveConnector>>>;
-export type ConnectorResult={page:ConnectorPage}|{error:"rate"|"rejected"|"uncertain";resumeAt?:number};
+export type ConnectorResult={page:ConnectorPage}|{error:"rate"|"rejected"|"uncertain"|"server";resumeAt?:number};
 export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Reservation,result:ConnectorResult) {
   return transaction(pool,async db=>{
     const {token,scope,adapter}=held;
@@ -286,7 +335,7 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       await db.query(`UPDATE signal_connector_runs SET status=$2,reason=$3,failures=failures+1,
         due_at=now()+$4*interval '1 second',generation=generation+1 WHERE id=$1`,[r.id,status,reason,seconds]);
     };
-    if (+held.reset<=Date.now() || ("error" in result && result.error==="uncertain"))
+    if ("error" in result && result.error==="uncertain")
       return stop("reconciliation_required","uncertain");
     const page="page" in result?result.page:null;
     if (page && (page.delivered>adapter.maxRows || page.bytes>adapter.maxBytes || page.delivered<page.rows.length))
@@ -296,6 +345,8 @@ export async function settleConnector(pool:Pick<Pool,"connect"|"query">,held:Res
       VALUES($1,$2,$3,$4,$5,$6)`,[token,"error" in result?result.error:"received",rate?0:1,
       page?.delivered??0,page?.bytes??0,page?held.price:0]);
     if(!page) {
+      if("error" in result && result.error==="server")
+        return r.failures<3?stop("waiting","server",2**(r.failures+1)+Math.random()):stop("failed","server");
       if("error" in result && rate && result.resumeAt && r.failures<3)
         return stop("waiting","rate",Math.max(2**(r.failures+1)+Math.random(),(result.resumeAt-Date.now())/1000));
       return stop(rate?"reconciliation_required":"failed",rate?"rate":"rejected");
@@ -373,13 +424,16 @@ async function finishCapture(db:PoolClient,r:Run,a:Authority,adapter:string) {
 // object key or provider contract from Redis or an upload endpoint.
 export async function connectorObject(pool:Pick<Pool,"connect"|"query">,batch:string,workspace:string,source:string) {
   const record=await transaction(pool,async db=>{
-    const r=(await db.query<Run>(`SELECT r.* FROM signal_connector_runs r JOIN import_batches b
+    const r=(await db.query<Run & {page_run:string}>(`SELECT r.*,origin.id AS page_run FROM signal_connector_runs r JOIN import_batches b
       ON b.workspace_id=r.workspace_id AND b.connector_run_id=r.id
+      JOIN signal_connector_runs origin ON b.storage_object_key='connector-pages/'||origin.id::text
+        AND origin.workspace_id=r.workspace_id AND origin.authority_hash=r.authority_hash
+        AND origin.connection_id=r.connection_id AND origin.query_id=r.query_id
       WHERE b.id=$1 AND b.workspace_id=$2 AND b.data_source_id=$3 AND r.status='importing'`,[batch,workspace,source])).rows[0];
     requireFact(r);
     const a=await authority(db,{workspace,actor:r.actor_id},r.query_id,r.mode,true);
     requireFact(stillAuthorized(r,a));
-    return {id:r.id,parts:r.page,format:a.format};
+    return {id:r.page_run,parts:r.page,format:a.format};
   });
   let page=0;
   return {format:record.format,stream:new ReadableStream<Uint8Array>({

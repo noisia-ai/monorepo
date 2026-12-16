@@ -6,6 +6,7 @@ export const connectorDigest = (value: unknown) =>
 export type ConnectorInput = {
   provider: string; format: string; syntax: string; query: string; project: string;
   filters: Record<string,unknown>; enterprise: boolean; fingerprint: string;
+  windowAnchor?: string;
   from: string; until: string; publishedFrom: string; publishedUntil: string;
   axis: "publishedAt" | "collectedAt"; cursor: string | null;
 };
@@ -33,11 +34,12 @@ export function connectorTestLimit(env:NodeJS.ProcessEnv) {
 
 // Half-open intervals. An expired Free prefix is a gap, never an accepted watermark.
 export function connectorWindow(start:number, end:number, now:number, days:number|null, accepted?:number) {
-  const floor=Math.max(start,accepted??start);
+  const overlap=accepted!==undefined && days!==null ? 48*3_600_000 : 0;
+  const floor=Math.max(start,(accepted??start)-overlap);
   const from=days===null?floor:Math.max(floor,now-days*86_400_000+60_000);
   const until=Math.min(end,now-600_000);
-  if (![from,until].every(Number.isFinite) || from>=until) return null;
-  return {from:new Date(from).toISOString(),until:new Date(until).toISOString(),partial:from>floor};
+  if (![from,until].every(Number.isFinite) || from>=until || (accepted!==undefined && until<=accepted)) return null;
+  return {from:new Date(from).toISOString(),until:new Date(until).toISOString(),partial:from>Math.max(start,accepted??start),overlap:accepted!==undefined && from<accepted};
 }
 
 /** Subscription ceilings apply across every space on the account. Reconciled

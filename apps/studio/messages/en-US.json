@@ -1,5 +1,7 @@
 {
   "ConnectorStatus": {
+    "retry": "Retry",
+    "overlap": "The query overlaps up to 48 hours to catch late arrivals. Each ID counts once.",
     "title": "Capture by space",
     "scope": "The free plan covers the last seven days of publication. The brand count is unavailable.",
     "refresh": "Refresh captures",

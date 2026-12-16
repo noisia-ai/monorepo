@@ -2,6 +2,7 @@ import { z } from "zod";
 import { connectorCommand, connectorStatus } from "@noisia/db";
 import { loadSignalWorkspaceContextForManagement } from "@/app/api/data-os/_lib/load";
 import { loadSignalAcquisitionPlanV1 } from "@/lib/data-os/signal-acquisition-plan";
+import { getAppOrigin } from "@/lib/url/origin";
 import { pool } from "@/lib/db";
 
 type Context={params:Promise<{workspaceId:string}>};
@@ -35,7 +36,7 @@ export async function GET(_request:Request,ctx:Context) {
 export async function POST(request:Request,ctx:Context) {
   const loaded=await managed(ctx);
   if("response" in loaded) return loaded.response;
-  if(process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED!=="true" || request.headers.get("origin")!==new URL(request.url).origin)
+  if(process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED!=="true" || request.headers.get("origin")!==getAppOrigin(request))
     return reject(403);
   const key=z.string().uuid().safeParse(request.headers.get("Idempotency-Key"));
   const input=command.safeParse(await request.json().catch(()=>null));

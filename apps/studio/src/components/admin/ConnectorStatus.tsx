@@ -9,7 +9,7 @@ import { UiSkeleton } from "../ui/UiEmpty";
 type Slot={
   id:string;label:string;query:string;status:string;run:string|null;version:number;coverage:boolean|null;
   records:number|null;duplicates:number|null;delivered:string|null;spent:string|null;partial:boolean;
-  quote:{from:string;until:string;pageMicroUsd:string;ceilingMicroUsd:string;mode:string;quote:string;partial:boolean}|null;
+  quote:{resume?:string;overlap?:boolean;from:string;until:string;pageMicroUsd:string;ceilingMicroUsd:string;mode:string;quote:string;partial:boolean}|null;
 };
 
 export function ConnectorStatus({workspace}:{workspace:string}) {
@@ -47,7 +47,7 @@ export function ConnectorStatus({workspace}:{workspace:string}) {
     try {
       const response=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":crypto.randomUUID()},
         body:JSON.stringify({query:slot.id,mode:slot.quote.mode,quote:slot.quote.quote,
-          resume:slot.status==="paused_budget"?slot.run:undefined})});
+          resume:slot.quote.resume})});
       if(!response.ok) throw new Error();
       setRefresh(r=>r+1);
     } catch {setNotice("error");}
@@ -74,8 +74,9 @@ export function ConnectorStatus({workspace}:{workspace:string}) {
             {s.quote?<UiProperty label={t("estimate")}>{t("cost",{page:money.format(Number(s.quote.pageMicroUsd)/1_000_000),
               cap:money.format(Number(s.quote.ceilingMicroUsd)/1_000_000)})}</UiProperty>:null}
           </UiProperties>
+          {s.quote?.overlap?<UiNotice>{t("overlap")}</UiNotice>:null}
           {s.partial || s.quote?.partial?<UiNotice>{t("gap")}</UiNotice>:null}
-          {s.quote?<UiButton variant="primary" disabled={busy} onClick={()=>void submit(s)}>{t(s.status==="paused_budget"?"continue":"start")}</UiButton>:null}
+          {s.quote?<UiButton variant="primary" disabled={busy} onClick={()=>void submit(s)}>{t(s.status==="paused_budget"?"continue":s.status==="failed"||s.status==="partial"?"retry":"start")}</UiButton>:null}
         </UiStack>
       </UiDisclosure>)}</UiStack>
     </UiSection>

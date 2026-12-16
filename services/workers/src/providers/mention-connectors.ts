@@ -29,10 +29,11 @@ const maxBytes=8*1024*1024;
 type Request = {url:URL;init:RequestInit};
 type Send = (request:Request)=>Promise<Response>;
 export class ProviderFailure extends Error {
-  constructor(readonly kind:"rejected"|"rate"|"uncertain", readonly resumeAt?:number) {super(kind);}
+  constructor(readonly kind:"rejected"|"rate"|"uncertain"|"server", readonly resumeAt?:number) {super(kind);}
 }
 
 async function read(response:Response) {
+  if (response.status>=500 && response.status<600) throw new ProviderFailure("server");
   if (response.status===429) {
     const reset=Number(response.headers.get("x-rate-limit-reset"))*1000;
     const delay=response.headers.get("retry-after");
@@ -72,7 +73,9 @@ export function listenConnector(key:string, send:Send=network):ConnectorAdapter 
   return {provider:"sentione",format:"sentione-listen-v2",syntax:"lql-v2",adapter:"listen-search-v2",
     parallel:2,maxRows:50,maxBytes,count:false,days:7,supports,
     async fetch(i) {
-      if (!supports(i) || (!i.enterprise && Date.parse(i.from)<Date.now()-7*86_400_000)) throw new ProviderFailure("rejected");
+      const anchor=i.windowAnchor?Date.parse(i.windowAnchor):Date.now();
+      if (!supports(i) || !Number.isFinite(anchor) || !(Date.parse(i.until)<=anchor)
+          || (!i.enterprise && !(Date.parse(i.from)>=anchor-7*86_400_000))) throw new ProviderFailure("rejected");
       const endpoint=new URL(listenOrigin+"/projects/"+i.project+"/mentions/"+(i.enterprise?"":"recent/")+"search");
       if (i.cursor) endpoint.searchParams.set("cursor",i.cursor);
       const filters={...listenFilters.parse(i.filters),content:{query:i.query},

@@ -524,7 +524,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
       providerRecordId: m.externalId,
       externalId: (params.contentRevisionMode === "revise_existing"
         ? `revise:${params.workspaceId}:${params.dataSourceId}:${m.externalId}`
-        : `${params.workspaceId}:${params.dataSourceId}:${crypto.createHash("sha256").update(m.externalId).digest("hex")}`).slice(0, 500),
+        : `${params.workspaceId}:${m.externalId}`).slice(0, 500),
       sourceSystem: "listening_csv",
       sourceFileId: params.importBatchId,
       textHash: m.textHash,
@@ -689,7 +689,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
           WHERE mention.workspace_id=$1::uuid AND mention.canonical_mention_id=mention.id
             AND mention.source_system='listening_csv'
             AND mention.provider_record_id=ANY($4::text[])
-            AND mention.data_source_id=$6::uuid
+            AND ($7::boolean=false OR mention.data_source_id=$6::uuid)
         )
         SELECT mention.id,mention.text_hash,mention.provider_record_id,mention.data_source_id,mention.source_system,
           mention.inclusion_status,
@@ -734,7 +734,7 @@ export function createSignalSentioneCsvIngester(pool: Pick<Pool, "query">) {
     for (const value of values) {
       const matches=rows.filter((row)=>revisionMode==="revise_existing"
         ? row.data_source_id===value.dataSourceId && row.source_system==="listening_csv" && row.provider_record_id===value.providerRecordId
-        : row.text_hash===value.textHash || row.data_source_id===value.dataSourceId && row.source_system==="listening_csv" && row.provider_record_id===value.providerRecordId);
+        : row.text_hash===value.textHash || row.source_system==="listening_csv" && row.provider_record_id===value.providerRecordId);
       const identities=new Map(matches.map((row)=>[row.id,row]));
       if (identities.size>1) {
         throw new Error(revisionMode === "revise_existing" ? "content_revision_conflict" : "Workspace import canonical keys resolve to different roots.");

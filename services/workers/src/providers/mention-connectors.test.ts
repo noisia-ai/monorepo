@@ -48,6 +48,18 @@ test("Free declines stale windows, unsupported queries and a changed credential 
   assert.equal(connectorWindow(now-60_000,now,now,7),null);
 });
 
+test("Free keeps the initial window after a pause and overlaps only new increments",async()=>{
+  const anchor=now-3_600_000, start=now-30*86_400_000;
+  const first=connectorWindow(start,now,anchor,7)!;
+  const adapter=listenConnector(key,async()=>Response.json({data:[],cursor:null}));
+  await adapter.fetch({...base,...first,windowAnchor:new Date(anchor).toISOString(),cursor:"resume"});
+  const next=connectorWindow(start,now,now,7,Date.parse(first.until))!;
+  assert.equal(next.overlap,true);
+  assert.equal(Date.parse(next.from),Date.parse(first.until)-48*3_600_000);
+  assert.equal(connectorWindow(start,now,now,7,Date.parse(next.until)),null);
+  assert.equal(connectorWindow(start,now,now,null,Date.parse(first.until))?.from,first.until);
+});
+
 test("Profile scope, count and local filtering charge even off-window media",async()=>{
   const input={...base,provider:"rapidapi",format:"instagram-user-media-v2",syntax:"profile-v1",query:base.project};
   let owner=base.project;
@@ -85,7 +97,7 @@ test("one page needs all worst case units, even for a zero-price plan",()=>{
 });
 
 test("rate reset and ambiguous failure never retry in the transport",async()=>{
-  for(const [status,kind] of [[429,"rate"],[503,"uncertain"],[403,"rejected"]] as const) {
+  for(const [status,kind] of [[429,"rate"],[502,"server"],[503,"server"],[403,"rejected"]] as const) {
     let n=0;
     const adapter=listenConnector(key,async()=>{n++;return new Response(null,{status,headers:{"Retry-After":"30"}});});
     await assert.rejects(adapter.fetch(base),(e:unknown)=>e instanceof ProviderFailure && e.kind===kind
