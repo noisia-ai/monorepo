@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import {UiTeamOnly} from "../ui/UiProcess";
 import {UiPage,UiRefresh} from "../ui/primitives/surfaces";
 import {UiButton} from "../ui/UiButton";
 import {UiChipRow, UiTag} from "../ui/UiTag";
-import {UiSheet,UiSection} from "../ui/UiSheet";
+import {UiSheet,UiSection,UiDisclosure} from "../ui/UiSheet";
 import {UiNotice} from "../ui/UiFeedback";
 import {UiMetric,UiMetrics} from "../ui/UiMetric";
 import {UiFilterBar,AdaptiveFilter} from "../ui/UiFilterBar";
@@ -16,6 +17,7 @@ import { useLocale, useTranslations } from "next-intl";
 import type { SignalFilterV1, SignalWorkspaceOverviewV1, SignalWorkspaceImportedOverviewV1, SignalWorkspaceTopicsOverviewV1, SignalWorkspaceDefinedInterestOverviewV1, SignalWorkspaceTopicEvidencePageV1 } from "@noisia/query-engine";
 import { localizedSignalTopic } from "./signal-topic-localization";
 import { SignalV2ModuleHeader } from "./SignalV2ModuleHeader";
+import {UiStack} from "../ui/UiSheet";
 import { SignalFinishedStudies } from "./SignalFinishedStudies";
 import { SignalMentionAttributeFilters } from "./SignalMentionAttributeFilters";
 import { setSignalMentionAttributeParamsV1, signalCountryChoiceV1, signalFocusChoiceV1 } from "./signal-mention-attribute-choice";
@@ -62,6 +64,7 @@ export function selectWorkspaceTermV1(data: ComputedTopics, key: string,
 }
 
 type WorkspaceTopicsProps = {
+  studyBase?:string;
   manageStudies?: React.ReactNode;
   initialBundle?: SignalWorkspaceTopicReadBundleV1 | null;
   brandName: string;
@@ -114,7 +117,7 @@ function SignalImportedTopics({ data, loading, manageTopicsHref, onOpenMentions,
   </div>;
 }
 
-function SignalComputedWorkspaceTopics({ manageStudies, initialBundle, brandName, data, loading, manageTopicsHref, onApplyFilter, onRefresh, onConversationSegment, onAttributeChoice, surface = "topics", onOpenTopics, onOpenMention, onOpenMentions, refreshFailed = false, teamView = true, workspaceTimezone }: WorkspaceTopicsProps) {
+function SignalComputedWorkspaceTopics({ studyBase, manageStudies, initialBundle, brandName, data, loading, manageTopicsHref, onApplyFilter, onRefresh, onConversationSegment, onAttributeChoice, surface = "topics", onOpenTopics, onOpenMention, onOpenMentions, refreshFailed = false, teamView = true, workspaceTimezone }: WorkspaceTopicsProps) {
   const periodLabel = useTranslations("Controls");
   const t = useTranslations("SignalV2.workspaceTopics"), locale = useLocale();
   const [selectedKey, setSelectedKey] = useState<string | null>(data.terms[0]?.term_key ?? null);
@@ -247,16 +250,22 @@ function SignalComputedWorkspaceTopics({ manageStudies, initialBundle, brandName
   const selectSection = (next: NativeTopicSection) => {
     request.current?.abort(); sequence.current++; setReading(false); setDrawer(false); setSection(next);
   };
+  const studyWords = useTranslations("StudyPages");
   const select = (key: string) => selectWorkspaceTermV1(data, key, selectSection, setSelectedKey);
   if (surface === "consumers") {
     const range = dateFrom && dateTo ? {from:dateFrom,to:dateTo} : null;
     return <UiPage crumbs={brandName}
       title={t(teamView ? "consumers.title" : "consumers.clientTitle")}
-      subtitle={t(teamView ? "consumers.scope" : "consumers.clientScope")}
-      actions={<UiChipRow>{teamView && manageStudies}<UiTag tone={data.is_current && !newDataPending ? "positive" : "warning"}>
-        {t(data.is_current ? newDataPending ? "newData" : "current" : "stale")}
-      </UiTag></UiChipRow>}
-      filters={teamView ? <UiFilterBar>
+      subtitle={t("consumers.clientScope")}
+      actions={teamView ? manageStudies : undefined}>
+      {refreshFailed && <UiNotice tone="error">{t("refreshError")}</UiNotice>}
+      <SignalFinishedStudies key={data.workspace_id} workspaceId={data.workspace_id} team={teamView} base={studyBase} timezone={workspaceTimezone}/>
+      <UiTeamOnly audience={teamView?"team":"client"} label={studyWords("team")}>{()=>
+        <UiDisclosure title={studyWords("classification")}><UiStack>
+        <UiChipRow><UiTag tone={data.is_current && !newDataPending ? "positive" : "warning"}>
+          {t(data.is_current ? newDataPending ? "newData" : "current" : "stale")}
+        </UiTag>{t("consumers.scope")}</UiChipRow>
+        <UiFilterBar>
         {range && <AdaptiveFilter label={periodLabel("period")} value={formatPeriod(range,locale)} disabled={loading}>
           {(close,phone)=><UiPeriodEditor phone={phone} value={range} timezone={workspaceTimezone}
             earliest={data.available_dates.date_from ?? range.from} today={data.available_dates.date_to ?? range.to}
@@ -266,11 +275,9 @@ function SignalComputedWorkspaceTopics({ manageStudies, initialBundle, brandName
             }}/>}
         </AdaptiveFilter>}
         <UiButton disabled={loading} onClick={()=>void refresh()}>{t("refresh")}</UiButton>
-      </UiFilterBar> : undefined}>
-      {refreshFailed && <UiNotice tone="error">{t("refreshError")}</UiNotice>}
-      <SignalFinishedStudies key={data.workspace_id} workspaceId={data.workspace_id}/>
-      {teamView && <UiRefresh busy={loading}><SignalWorkspaceConsumerIndicators data={data} loading={loading} showHeading={false}
-        workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention}/></UiRefresh>}
+      </UiFilterBar>
+        <UiRefresh busy={loading}><SignalWorkspaceConsumerIndicators data={data} loading={loading} showHeading={false}
+        workspaceTimezone={workspaceTimezone} onOpenMention={onOpenMention}/></UiRefresh></UiStack></UiDisclosure>}</UiTeamOnly>
     </UiPage>;
   }
   return <div className="signal-v2-tn signal-v2-tn--workspace">

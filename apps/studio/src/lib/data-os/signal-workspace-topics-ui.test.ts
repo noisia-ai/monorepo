@@ -579,7 +579,7 @@ async function initialInspectionFixture(payload: SignalWorkspaceTopicsOverviewV1
       }];
     }
   };
-  const presentation = new Set(["../ui/primitives/surfaces","../ui/UiButton","../ui/UiTag","../ui/UiSheet","../ui/UiMetric","../ui/UiFeedback","../ui/UiFilterBar","next/link", "@phosphor-icons/react", "./SignalV2ModuleHeader", "./SignalAnalyticsFilter",
+  const presentation = new Set(["../ui/UiProcess","../ui/primitives/surfaces","../ui/UiButton","../ui/UiTag","../ui/UiSheet","../ui/UiMetric","../ui/UiFeedback","../ui/UiFilterBar","next/link", "@phosphor-icons/react", "./SignalV2ModuleHeader", "./SignalAnalyticsFilter",
     "./SignalDataScopeFilter", "./SignalEChart", "./SignalSourceIcon", "./SignalEvidenceDrawer", "./SignalConsumerEvidence",
     "./SignalTopicsPrimitives", "./SignalTopicChartOptions", "./SignalListeningMap", "./SignalFinishedStudies", "./SignalMentionAttributeFilters"]);
   const dependencies: Record<string, unknown> = {

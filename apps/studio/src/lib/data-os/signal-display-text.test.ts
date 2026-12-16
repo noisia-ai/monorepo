@@ -94,7 +94,7 @@ test("a date on the team's screens is written as the reader's language writes it
   const cycle = await readFile(new URL("../../components/brands/ListeningCycle.tsx", import.meta.url), "utf8");
   assert.match(cycle, /date: signalPublishedDayV1\(latest\.completed_at \?\? latest\.created_at, locale\)/u);
   const studies = await readFile(new URL("../../components/brands/Studies.tsx", import.meta.url), "utf8");
-  assert.match(studies, /<td>\{studyCreatedLabelV1\(study, list\.studies, signalPublishedDayV1\(study\.created_at, locale\)\)\}<\/td>/u);
+  // The runs browser test checks the localized day in the rendered responsive table.
   assert.match(studies, /signalPlatformNameV1\(item\.platform\)/u);
   assert.doesNotMatch(studies, /published_at\?\.slice\(0, 10\)/u);
 });

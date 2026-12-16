@@ -264,8 +264,9 @@ window.fetch = async (url, opts) => {
       }))
     }}]});
   }
+  if (studies && url.includes("/engagements")) return Response.json({data:[]});
   if (studies && url.includes("/studies")) return Response.json({
-    contract_version:"signal-studies-v1",workspace_id:workspaceId,can_edit:false,can_run:false,promotions:[],
+    contract_version:"signal-studies-v1",workspace_id:workspaceId,can_edit:team,can_run:team,promotions:[],...(team?{book_quote:{reading:500000,consolidation:1000000,total:3000000}}:{}),
     studies: Array.from({length: 10}, (_,i)=>({
     id:"sample-"+i, name:"Decisiones de compra y opciones de entrega "+(i+1), status:"completed", step:"completed", spent_micro_usd:0, cap_micro_usd:0, created_at:"2026-12-02T19:00:00Z", completed_at:"2026-12-02T19:00:00Z",
   })) });

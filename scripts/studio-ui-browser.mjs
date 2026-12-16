@@ -743,3 +743,52 @@ processChecks({browser,origin,studio,css,output},{
     assert.deepEqual(await page.evaluate(()=>window.sent),{kind:"brand_study",title:"Estudio de ejemplo"});
   }
 });
+const studyData=`
+  const wording={name:"Entregas",definition:"Horarios de recepción y tiempos de espera."};
+  const motive={motive_key:"one",layer:"personal",permission:"movable",wording:{es:wording,en:wording},verbatims:[],lean:"trigger"};
+  window.fetch=async(url,init)=>{
+    if(init?.method&&init.method!=="GET")throw Error("unexpected write");
+    if(url.includes("/topics-narratives/page")){
+      if(audience!=="team")throw Error("private read");
+      return Response.json({overview:{workspace_id:"workspace",is_current:true,filters:{timezone:"UTC"},
+        consumer_indicators:{eligible:44,processed:40,trigger:10,barrier:12,none:15,intermediate:3}}});
+    }
+    return Response.json({contract_version:"signal-studies-v1",workspace_id:"workspace",can_edit:false,can_run:audience==="team",promotions:[],
+      studies:[{id:"one",name:"Decisiones de compra",status:"completed",step:"published",created_at:"2026-12-01",completed_at:"2026-12-03",output:{motives:[motive]},
+        ...(audience==="team"?{spent_micro_usd:10000,cap_micro_usd:500000}:{})}]});
+  };
+`;
+processChecks({browser,origin,studio,css,output},{
+  name:"reader",entry:"/brands/demo/studies/one",
+  fixture:studyData+`
+    import {SignalFinishedStudies} from "@/components/signal-v2/SignalFinishedStudies";
+    render(<SignalFinishedStudies workspaceId="workspace" readerId="one" team={audience==="team"}/>);
+  `,
+  async verify({main,capture,press,role}){
+    await press(main.getByRole("button",{name:/Entregas/}).first());
+    await main.getByText(/Horarios de recepción/).first().waitFor();
+    assert.doesNotMatch(await main.innerHTML(),/micro_usd|USD|run_id|prompt|sample_size|coverage/);
+    await capture("open");
+    if(role==="team"){
+      assert.equal(await main.getByText("Intermedios",{exact:true}).count(),0);
+      await press(main.getByText("Clasificación actual de la marca"));
+      await main.getByText("Intermedios",{exact:true}).first().waitFor();
+      await capture("classification");
+    }else assert.doesNotMatch(await main.innerHTML(),/Intermedios|Sólo equipo|Clasificación actual|consumer_indicators/);
+  }
+});
+processChecks({browser,origin,studio,css,output},{
+  name:"runs",entry:"/brands/demo/studies/runs",roles:["team"],
+  fixture:studyData+`
+    import {Studies} from "@/components/brands/Studies";
+    render(<Studies workspaceId="workspace" mode="runs"/>);
+  `,
+  async verify({main}){
+    await main.getByText("Decisiones de compra").first().waitFor();
+    assert.equal(await main.locator("input:visible,textarea:visible").count(),0);
+    assert.match(await main.innerText(),/0\.01/);
+    const day = await main.evaluate(() => new Date("2026-12-01").toLocaleDateString("es-MX", {dateStyle:"medium",timeZone:"UTC"}));
+    assert.ok((await main.innerText()).includes(day), "localized study creation date");
+    assert.ok(await main.locator("table").evaluate(el=>el.scrollWidth<=el.parentElement.clientWidth+1));
+  }
+});

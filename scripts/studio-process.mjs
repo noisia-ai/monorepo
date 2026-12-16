@@ -31,7 +31,8 @@ function geometry(){
 }
 
 export function processChecks({browser,origin,studio,css,output}, {name,entry,fixture,mocks={},verify,widths=[375,390,1440],roles=["client","team"]}){
-  const bundle=build({
+  let bundle;
+  const compile=()=>build({
     bundle:true,write:false,platform:"browser",jsx:"automatic",tsconfig:join(studio,"tsconfig.json"),
     define:{"process.env.NODE_ENV":'"production"',"process.env":"{}"},
     plugins:[{name:"offline-process",setup(builder){
@@ -67,6 +68,7 @@ export function processChecks({browser,origin,studio,css,output}, {name,entry,fi
     const errors=[];
     page.on("pageerror",e=>errors.push(e.message));
     page.setDefaultTimeout(5500);
+    bundle??=compile();
     const js=(await bundle).outputFiles[0].text.replaceAll("__toESM(require_image(), 1)","require_image()");
     await page.route("**/*",route=>{
       const u=new URL(route.request().url());

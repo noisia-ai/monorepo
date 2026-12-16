@@ -33,12 +33,12 @@ export function UiProperty({ label, children, action, empty = false, editing = f
 }
 
 /** Things one under another, evenly apart. `gap` is one of the system's spaces. */
-export function UiStack({ children, gap = 3, as: Tag = "div", label, id, narrow = false }: {
+export function UiStack({ children, gap = 3, as: Tag = "div", label, id, narrow = false, reading=false }: {
   children: ReactNode; gap?: 2 | 3 | 4 | 5; as?: "div" | "section" | "span" | "ul"; label?: string; id?: string;
   /** A column of reading width, for a page that is one thing to do. */
-  narrow?: boolean;
+  narrow?: boolean; reading?:boolean;
 }) {
-  return <Tag className={`ui-stack ui-stack--${gap}${Tag === "ul" ? " tw:list-none tw:m-0 tw:p-0" : ""}${narrow ? " ui-stack--narrow" : ""}`} aria-label={label} id={id}>{children}</Tag>;
+  return <Tag className={`ui-stack ui-stack--${gap}${Tag === "ul" ? " tw:list-none tw:m-0 tw:p-0" : ""}${narrow ? " ui-stack--narrow" : ""}${reading ? " ui-stack--reading" : ""}`} aria-label={label} id={id}>{children}</Tag>;
 }
 
 /**

@@ -163,10 +163,24 @@ const clientOutput = z.object({
 });
 
 /** Deliverables only. Compute order and direction here so the underlying counts never leave the server. */
-export function finishedStudiesForClient(rows: readonly {
-  id: string; name: string; status: string; completed_at: string | null; output: unknown
-}[]) {
-  return { studies: rows.filter(row => row.status === "completed").map(({ id, name, status, completed_at, output }) => {
+type StudySummary = {name:string;subject?:unknown;cut?:unknown;methodology_key?:string};
+/** Read only the subject and civil bounds. A cut may also hold internal
+ * questions, terms and cost information, so never serialize the cut itself. */
+export function studyCard(row:StudySummary){
+  const subject=z.object({name:text(240)}).safeParse(row.subject);
+  const period=z.object({start_at:z.string().datetime({offset:true}),end_at:z.string().datetime({offset:true})}).safeParse(row.cut);
+  return {
+    name:subject.success?subject.data.name:row.name,
+    ...(period.success?{period:period.data}:{}),
+    ...(row.methodology_key?{method:"triggers_barriers" as const}:{})
+  };
+}
+
+export function finishedStudiesForClient(rows: readonly (StudySummary & {
+  id: string; status: string; completed_at: string | null; output: unknown
+})[]) {
+  return { studies: rows.filter(row => row.status === "completed").map(row => {
+    const {id,status,completed_at,output}=row;
     const parsed = clientOutput.safeParse(output);
     const motives = parsed.success ? parsed.data.motives.sort((a, b) => b.mentions - a.mentions)
       .map(({ motive_key, layer, permission, wording, mentions_with_trigger_signal: triggers, mentions_with_barrier_signal: barriers }) => ({
@@ -175,6 +189,6 @@ export function finishedStudiesForClient(rows: readonly {
         verbatims: [],
         lean: triggers > barriers ? "trigger" : barriers > triggers ? "barrier" : null
       })) : null;
-    return { id, name, status, completed_at, output: motives ? { motives } : null };
+    return { id, ...studyCard(row), status, completed_at, output: motives ? { motives } : null };
   }) };
 }
