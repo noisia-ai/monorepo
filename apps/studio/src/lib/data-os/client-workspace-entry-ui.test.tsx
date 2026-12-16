@@ -32,6 +32,15 @@ for (const locale of ["es-MX", "en-US"]) {
   const render = (children: React.ReactNode) => renderToStaticMarkup(<NextIntlClientProvider locale={locale} timeZone="UTC" messages={messages} onError={(error) => { throw error; }}>
     <AppRouterContext.Provider value={router}>{children}</AppRouterContext.Provider>
   </NextIntlClientProvider>);
+  test(`${locale}: searches mount the composer and imports mount only file actions`, () => {
+    const labels = messages.AdminWorkspace.data.acquisition;
+    const mount = (surface:"imports"|"searches") => render(<AcquisitionPlanManager surface={surface} workspaceId={entry.workspaceId} timezone="UTC" importsOnly={surface==="imports"} />);
+    const searches = mount("searches"), imports = mount("imports");
+    assert.ok(searches.includes(labels.actions.prepare));
+    assert.ok(!searches.includes(labels.manualImport.body));
+    assert.ok(imports.includes(labels.manualImport.body));
+    assert.ok(!imports.includes(labels.actions.prepare));
+  });
   test(`${locale}: Global acquisition explains availability without a failing form`, () => {
     function GlobalBrief() {
       const t = useTranslations("AdminWorkspace.data.acquisition");

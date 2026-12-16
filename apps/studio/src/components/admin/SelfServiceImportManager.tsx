@@ -310,7 +310,7 @@ function ScopedImportManager({
           />
         </div>
       ) : null}
-      <UiSheet>
+      {!surface && <UiSheet>
         <UiSection
           title={t("next.title")}
           description={t("next.body")}
@@ -320,7 +320,7 @@ function ScopedImportManager({
             </UiLinkButton>
           }
         />
-      </UiSheet>
+      </UiSheet>}
     </>
   );
 }

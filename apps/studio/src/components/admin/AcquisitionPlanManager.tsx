@@ -276,6 +276,7 @@ export function AcquisitionPlanManager({
   const [generationConfirmed,setGenerationConfirmed] = useState(false);
   const [generationHardCap,setGenerationHardCap] = useState("1.00");
   const [generationSourceKey,setGenerationSourceKey] = useState("");
+  const [preview, setPreview] = useState<{slot:string; version:number; text?:string; failed?:boolean} | null>(null);
   const [queryDetail,setQueryDetail] = useState<QueryDetail | null>(null);
   const requestRef = useRef<AbortController | null>(null);
   const previousRefreshRevision = useRef(refreshRevision);
@@ -300,6 +301,7 @@ export function AcquisitionPlanManager({
   const planLoadError = t("errors.load"), sourceLoadError = t("errors.sources"), briefLoadError = t("errors.briefLoad"), statusReadError = t("errors.statusRead");
 
   const loadState = useCallback(async (quiet = false) => {
+    setPreview(null);
     requestRef.current?.abort();
     const controller = new AbortController();
     requestRef.current = controller;
@@ -363,6 +365,7 @@ export function AcquisitionPlanManager({
   const historySlot = drawer?.mode === "history" ? drawer.slot.slotKey : null;
 
   useEffect(() => {
+    if (surface === "searches") return;
     const controller = new AbortController(); let timer: number | null = null;
     const load = async () => {
       try {
@@ -382,7 +385,7 @@ export function AcquisitionPlanManager({
     };
     void load();
     return () => { controller.abort(); if (timer !== null) window.clearTimeout(timer); };
-  }, [historyRevision, importEndpoint, router, scopedFetch]);
+  }, [historyRevision, importEndpoint, router, scopedFetch, surface]);
 
   useEffect(() => {
     if (!historySlot) return;
@@ -556,6 +559,21 @@ export function AcquisitionPlanManager({
       await loadState(true);router.refresh();
     }catch(operationError){setError(message(operationError,t("errors.generate")));}
     finally{setBusy(null);}
+  };
+
+  // Query text is private. Only request the chosen version through its management route.
+  const viewQuery = async (slot: string, version: number) => {
+    if (preview?.slot === slot && preview.version === version && !preview.failed) return setPreview(null);
+    const request = {slot, version};
+    setPreview(request);
+    try {
+      const response = await scopedFetch(`/api/data-os/signal/${workspaceId}/acquisition-plan/slots/${encodeURIComponent(slot)}/query-versions/${version}`, {cache:"no-store"});
+      const value = await response.json() as QueryDetail;
+      if (!response.ok || value.slot_key !== slot || value.query_version !== version || typeof value.query_text !== "string") throw Error();
+      setPreview(s => s === request ? {...request, text: value.query_text} : s);
+    } catch {
+      setPreview(s => s === request ? {...request, failed:true} : s);
+    }
   };
 
   const openReview = async (slot:SlotView,query:QuerySummary) => {
@@ -955,17 +973,15 @@ export function AcquisitionPlanManager({
               <>
                 {showConfiguration ? (
                   <>
-                    <UiStack>
-                      <div>
-                        <span>{t("overview.current")}</span>
+                    <UiProperties>
+                      <UiProperty label={t("overview.current")}>
                         <strong>
                           {plan.current_plan
                             ? t("overview.version", { version: plan.current_plan.version })
                             : t("states.none")}
                         </strong>
-                      </div>
-                      <div>
-                        <span>{t("overview.draft")}</span>
+                      </UiProperty>
+                      <UiProperty label={t("overview.draft")}>
                         <strong>
                           {plan.draft_plan
                             ? t("overview.revision", {
@@ -974,33 +990,30 @@ export function AcquisitionPlanManager({
                               })
                             : t("states.none")}
                         </strong>
-                      </div>
-                      <div>
-                        <span>{t("overview.slots")}</span>
+                      </UiProperty>
+                      <UiProperty label={t("overview.slots")}>
                         <strong>{draftSlots || currentSlots}</strong>
-                      </div>
-                      <div>
-                        <span>{t("overview.configured")}</span>
+                      </UiProperty>
+                      <UiProperty label={t("overview.configured")}>
                         <strong>{configuredSlots}</strong>
-                      </div>
-                      <div>
-                        <span>{t("overview.state")}</span>
+                      </UiProperty>
+                      <UiProperty label={t("overview.state")}>
                         <UiTag tone={statusTone(planTone(plan.state))}> {t(`states.${plan.state}`)}</UiTag>
-                      </div>
-                    </UiStack>
+                      </UiProperty>
+                    </UiProperties>
 
                     <UiStack>
-                      <UiStack>
+                      <UiChipRow>
                         <Plug aria-hidden size={17} />
-                        <div>
+                        <UiChipRow>
                           <strong>{t("connectors.title")}</strong>
                           <span>
                             {activeConnectors.length
                               ? t("connectors.count", { count: activeConnectors.length })
                               : t("connectors.empty")}
                           </span>
-                        </div>
-                      </UiStack>
+                        </UiChipRow>
+                      </UiChipRow>
                       <UiChipRow>
                         {activeConnectors.slice(0, 2).map((source) => (
                           <span key={source.source_key}>{source.name}</span>
@@ -1103,19 +1116,8 @@ export function AcquisitionPlanManager({
                     ) : null}
                   </UiStack>
                 ) : (
-                  <UiStack>
-                    <UiStack>
-                      <span>
-                        {t(importsOnly && !showConfiguration ? "manualImport.conversations" : "columns.slot")}
-                      </span>
-                      {showConfiguration ? (
-                        <>
-                          <span>{t("columns.query")}</span>
-                          <span>{t("columns.state")}</span>
-                        </>
-                      ) : null}
-                      <span aria-label={t("columns.actions")} />
-                    </UiStack>
+                  <UiFormGrid>
+                    {!showConfiguration && <strong>{t("manualImport.conversations")}</strong>}
                     {slotViews.map((slot) => {
                       const working = slot.draft ?? slot.current;
                       const draftQuery = activeQuery(slot.draft);
@@ -1123,6 +1125,8 @@ export function AcquisitionPlanManager({
                       const connector = activeConnectors.find(
                         (source) => source.source_key === (draftQuery ?? currentQuery)?.source_key,
                       );
+                      const query = draftQuery ?? currentQuery;
+                      const shown = preview?.slot === slot.slotKey && preview?.version === query?.version ? preview : null;
                       const isRetired = working?.desired_state === "retired";
                       const slotImports = importSummary?.slots.find((item) => item.slot_key === slot.slotKey);
                       const actions = acquisitionSlotActions({
@@ -1132,7 +1136,8 @@ export function AcquisitionPlanManager({
                         hasActiveSource: activeConnectors.length > 0,
                       });
                       return (
-                        <div data-retired={isRetired || undefined} key={slot.slotKey}>
+                        <UiSheet key={slot.slotKey}>
+                         <UiSection>
                           <UiStack>
                             <UiStack>
                               <UiChipRow>{scopeIcon(slot.scope)}<UiTag>{t(`scopes.${slot.scope}`)}</UiTag></UiChipRow><UiStack gap={2}><strong>{slot.label}</strong>
@@ -1180,7 +1185,7 @@ export function AcquisitionPlanManager({
                                   )}
                                 </UiStack>
                                 <UiStack>
-                                  <UiTag
+                                  <UiChipRow><UiTag
                                     tone={statusTone(
                                       isRetired
                                         ? "not_available"
@@ -1203,7 +1208,7 @@ export function AcquisitionPlanManager({
                                         : currentQuery
                                           ? t("states.current")
                                           : t("states.pending")}
-                                  </UiTag>
+                                  </UiTag></UiChipRow>
                                   {slot.draft && slot.current ? (
                                     <span>
                                       {t("states.currentPreserved", { version: slot.current.plan_version })}
@@ -1213,6 +1218,11 @@ export function AcquisitionPlanManager({
                               </>
                             ) : null}
                             <UiChipRow>
+                              {surface === "searches" && query && !isRetired ? (
+                                <UiButton variant="secondary" onClick={() => void viewQuery(slot.slotKey, query.version)}>
+                                  {t(shown && !shown.failed ? "actions.hideText" : "actions.showText")}
+                                </UiButton>
+                              ) : null}
                               {showConfiguration && slot.draft && draftQuery && !isRetired ? (
                                 <UiButton
                                   variant="secondary"
@@ -1250,7 +1260,7 @@ export function AcquisitionPlanManager({
                                   {t("actions.import")}
                                 </UiButton>
                               ) : null}
-                              {actions.showHistory ? (
+                              {surface !== "searches" && actions.showHistory ? (
                                 <UiButton
                                   variant="quiet"
                                   aria-label={t("actions.history")}
@@ -1263,11 +1273,16 @@ export function AcquisitionPlanManager({
                                 </UiButton>
                               ) : null}
                             </UiChipRow>
+                            {surface === "searches" && shown && !isRetired ? (
+                              shown.failed ? <UiNotice tone="error">{t("errors.queryDetail")}</UiNotice>
+                                : shown.text !== undefined ? <UiMessage>{shown.text}</UiMessage> : <AcquisitionSkeleton compact />
+                            ) : null}
                           </UiStack>
-                        </div>
+                         </UiSection>
+                        </UiSheet>
                       );
                     })}
-                  </UiStack>
+                  </UiFormGrid>
                 )}
 
                 {showConfiguration && plan.reference_candidates.length ? (
