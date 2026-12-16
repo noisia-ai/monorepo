@@ -480,3 +480,9 @@ test("listening keeps only civil dates across modules, including leap days and a
   }
   assert.deepEqual(listeningPeriod(new URLSearchParams("start=2020-01-01&end=2026-11-29"),month.end),{...month,start:"2020-01-01"});
 });
+
+test("the current study stays open through approval and publication preparation", async () => {
+  const {canOpenStudyReview}=await import("./data/admin-report-states");
+  for (const status of ["needs_review","approved_by_im","approved_by_kam"] as const) assert.ok(canOpenStudyReview(status));
+  for (const status of ["running","failed","cancelled",null] as const) assert.ok(!canOpenStudyReview(status));
+});

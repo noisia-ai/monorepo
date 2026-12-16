@@ -348,3 +348,7 @@ Inventario estático de referencias a variables en código de runtime y constant
 | studio, worker | `VERCEL_ENV` | Entorno | No | Runtime y plataforma |
 | studio, worker, db, engine | `VOYAGE_API_KEY` | Proveedor activo | Sí | Credencial de producción de Voyage |
 | engine | `VOYAGE_EMBEDDING_MODEL` | Por función | No | Configuración de modelo y proveedor del motor |
+
+### Alta de marca al promover Studio
+
+Conservar NOISIA_CONVERSATIONAL_ONBOARDING activa en Studio al promover el servicio. Verificar con equipo que se ofrece Nueva marca en Marcas, Clientes y la ficha de cliente, y que abre /new/brand. Al desactivarla los tres accesos se ocultan y la página devuelve 404. Ningún cliente adquiere este permiso. Esta bandera no activa las llamadas del agente.

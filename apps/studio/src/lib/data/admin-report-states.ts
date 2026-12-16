@@ -16,3 +16,7 @@ export type ReportSummaryState = Extract<RunState, "needs_review" | "running" | 
 export function knownReportState<T extends string>(states: readonly T[], raw: string): T | "not_available" {
   return states.find(state => state === raw) ?? "not_available";
 }
+
+export function canOpenStudyReview(state: RunState | null) {
+  return state === "needs_review" || state === "approved_by_im" || state === "approved_by_kam";
+}

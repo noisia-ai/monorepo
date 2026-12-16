@@ -1,3 +1,4 @@
+import {canOpenStudyReview} from "@/lib/data/admin-report-states";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { UiPage } from "@/components/ui/primitives/surfaces";
 import { UiSheet, UiSection, UiProperties, UiProperty, UiFormGrid } from "@/components/ui/UiSheet";
@@ -158,7 +159,7 @@ export default async function BrandDeliverablesManagePage({ params }: { params: 
         />
       ) : null}
 
-      {report?.latestRunStatus === "needs_review" &&
+      {report && canOpenStudyReview(report.latestRunStatus) &&
       report.latestRunId &&
       (report.latestRunContractVersion === "signal-tb-strategic-v2" || report.executionCorpusId) ? (
         <UiSheet>

@@ -27,3 +27,9 @@ Mantener los adaptadores de ruta mientras exista algún consumidor. El acceso a 
 El primer cambio conserva los contratos de las pantallas. Las pruebas de montaje de acceso, ficha, alta y selección de menciones ahora comprueban las direcciones nuevas. Los dos motores mostraron un título repetido en Estudios. La lista conserva su etiqueta accesible mientras la página aporta el título. La limpieza reduce el CSS en 2 513 líneas netas y los controles crudos de 597 a 388. Las reglas congeladas bajan de 5 944 a 5 375. Se retira el envío de enlaces al deck eliminado. Se conservan los lectores con consumidores de API y las rutas construidas en tiempo de ejecución. La versión anterior del formulario de equipo deja de estar disponible si se apaga el alta conversacional.
 
 Se probó con identidades sintéticas a 390, 1440, 1920 y 2560 en Chromium y WebKit. Se conservan las pantallas internas, pendientes de rediseño en fase 2. Quedan fuera las sesiones reales, el correo y la publicación de estudios.
+
+### Revisión 2b
+
+La selección de una mención explícita prima sobre el último mes. El calendario lee sólo extremos visibles, distingue un mapa vigente sin fechas y devuelve el estado temporal de Menciones si la base no está lista. Una falla al resolver Vistas gobernadas ya no esconde Procesamiento.
+
+Al aprobar se refresca la misma página. Tanto el acceso como la revisión admiten los dos estados aprobados de la corrida actual para llegar al compositor. La consulta estratégica reside en db y exige coincidencia de espacio, corrida y corte. Se retiró el correo del enlace eliminado. La lista de marcas, Clientes y su ficha consultan el mismo interruptor que la página de alta. Hay 24 capturas sintéticas de estos accesos en Chromium y WebKit, con el interruptor activo e inactivo, a 390 y 1440. Queda sin ensayar publicar en un entorno compartido.
