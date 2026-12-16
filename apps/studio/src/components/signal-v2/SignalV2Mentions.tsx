@@ -1,4 +1,5 @@
 "use client";
+import { RouteRequest, useRouteRequest, useOwnsPage } from "../ui/useRouteRequest";
 
 import { signalDisplayTextV1 } from "./signal-display-text";
 import {UiDisclosure,UiProperties,UiProperty} from "../ui";
@@ -196,7 +197,9 @@ export function SignalV2Mentions({
   const [evidenceInvalidated, setEvidenceInvalidated] = useState(false);
 
   const searchTimeoutRef = useRef<number | null>(null);
-  const pageRequestRef = useRef<AbortController | null>(null);
+  const pageRequestRef = useRef<RouteRequest | null>(null);
+  useRouteRequest(pageRequestRef);
+  const ownsPage = useOwnsPage();
   const previousFiltersHashRef = useRef(data.filters_hash);
   const cursorHistory = useRef(new Map<number, string | null>([[0, null]]));
   const requestEpoch = useRef(0);
@@ -285,6 +288,7 @@ export function SignalV2Mentions({
 
   const activateRecord = (record: SignalMentionRecordV1) => {
     setActiveRecord(record);
+    if (!ownsPage()) return;
     const next = new URL(window.location.href);
     if (native) { next.searchParams.delete("cursor"); next.searchParams.delete("offset"); }
     next.searchParams.set("mention", record.subject_id);
@@ -293,6 +297,7 @@ export function SignalV2Mentions({
 
   const closeActiveRecord = () => {
     setActiveRecord(null);
+    if (!ownsPage()) return;
     const next = new URL(window.location.href);
     next.searchParams.delete("mention");
     window.history.replaceState(null, "", next);
@@ -316,8 +321,9 @@ export function SignalV2Mentions({
     query?: Partial<SignalNativeMentionsMetadata["filters"]>;
     fresh?: boolean;
   }) => {
+    if (!ownsPage()) return false;
     pageRequestRef.current?.abort();
-    const controller = new AbortController();
+    const controller = new RouteRequest();
     pageRequestRef.current = controller;
     const epoch = ++requestEpoch.current;
     setPageLoading(true);
@@ -340,7 +346,7 @@ export function SignalV2Mentions({
         cache: "no-store",
         signal: controller.signal
       });
-      if (controller.signal.aborted || epoch !== requestEpoch.current) return false;
+      if (controller.stale || epoch !== requestEpoch.current) return false;
       if (!response.ok) {
         if (native && [401, 403, 404, 409].includes(response.status)) {
           setActiveRecord(null); setSelectedIds([]); setEvidenceInvalidated(true); cursorHistory.current.clear(); onInvalidate?.();
@@ -349,7 +355,7 @@ export function SignalV2Mentions({
         throw new Error(t("mentions.errors.load"));
       }
       const payload = await response.json() as SignalMentionsViewData;
-      if (controller.signal.aborted || epoch !== requestEpoch.current) return false;
+      if (controller.stale || epoch !== requestEpoch.current) return false;
       if (native && (!payload.native || payload.native.workspace_id !== workspaceId
         || (params.has("scope_digest") && payload.native.scope_digest !== native.scope_digest))) {
         setActiveRecord(null); setSelectedIds([]); setEvidenceInvalidated(true); cursorHistory.current.clear(); onInvalidate?.();
@@ -371,7 +377,7 @@ export function SignalV2Mentions({
       setActiveRecord(null);
       return true;
     } catch (error) {
-      if (controller.signal.aborted || epoch !== requestEpoch.current) return false;
+      if (controller.stale || epoch !== requestEpoch.current) return false;
       setPageError(error instanceof Error ? error.message : t("mentions.errors.load"));
       if (native) setSortKey(native.sort_direction === "asc" ? "publishedAsc" : "publishedDesc");
       return false;

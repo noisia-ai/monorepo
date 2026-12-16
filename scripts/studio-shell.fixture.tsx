@@ -233,7 +233,13 @@ if (studies && team) native.consumer_indicators = {
 window.calls = [];
 window.sent = [];
 window.view = "ok";
+const late=location.search.includes("late");
 window.fetch = async (url, opts) => {
+  if (late && /\/(mentions|monitoring|map)\?/.test(url)) {
+    window.inFlight=opts?.signal;
+    // Simulate a proxy which has already sent its response, even if the reader cancels.
+    await new Promise(resolve=>{window.releaseRead=resolve;});
+  }
   if (location.search.includes('pending')) return new Promise(() => {});
   if (studies && url.includes("/studies")) return Response.json({
     contract_version:"signal-studies-v1",workspace_id:workspaceId,can_edit:false,can_run:false,promotions:[],
@@ -359,7 +365,7 @@ import { AppShell } from "../apps/studio/src/components/workspace/AppShell";
 import { UiPage } from "../apps/studio/src/components/ui/primitives/surfaces";
 const nav = buildAppNavigation({ role: team ? "noisia_admin" : "client_admin", brand: { name: "Tienda de prueba", slug: "demo" } });
 if (nav && !team) nav.canSwitchBrand = location.search.includes("multi");
-const page = (
+const page = () => (
   <PathnameContext.Provider value={location.pathname}>
     {location.pathname.endsWith("/briefs") ? (
       <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
@@ -385,7 +391,7 @@ function Screen() {
         ? buildNativeSignalMonitoringV1(base, native)
         : { ...base, workspace: { ...base.workspace, id: workspaceId } },
     initialMention: null,
-    deferredInitialModule: location.search.includes("pending") ? entry : undefined,
+    deferredInitialModule: (late && entry!=="topics") || location.search.includes("pending") ? entry : undefined,
     initialMentions: entry === "mentions" && !location.search.includes("pending") ? list : null,
     initialSettings: null,
     initialTopicsNarratives: entry === "monitoring" || studies ? native : null,
@@ -412,10 +418,21 @@ function Screen() {
     viewKey: "all_conversations",
   });
 }
-void createRoot(document.getElementById("root")).render(
+const root=createRoot(document.getElementById("root"));
+const render=()=>root.render(
   <AppRouterContext.Provider value={{}}>
     <NextIntlClientProvider messages={locale === "es-MX" ? es : en} locale={locale} timeZone="UTC">
-      {page}
+      {page()}
     </NextIntlClientProvider>
   </AppRouterContext.Provider>,
 );
+render();
+// Stand in for the client router. Retain the outgoing tree through the transition.
+if(late) document.addEventListener("click",event=>{
+  const link=(event.target as Element).closest("a");
+  if(!link || !link.pathname.match(/\/(studies|briefs)$/))return;
+  event.preventDefault();
+  event.stopPropagation();
+  history.pushState({destination:true},"",link.href);
+  render();
+},true);

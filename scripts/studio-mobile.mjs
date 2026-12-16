@@ -67,10 +67,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       .map(file=>join("listening",file.slice(0,-"page.tsx".length)).replace(/\/$/u,""));
     assert.deepEqual(pages.sort(),[...listening].sort());
   });
-  for(const audience of ["client","team"]) for(const path of [...listening,"studies",...(audience==="team"?["home"]:[])]) {
-    const name=audience+"-"+path.replace("/","-");
-    test("Phone "+name,{timeout:45000},async t=>{
-      const width=Number(process.env.STUDIO_CAPTURE_WIDTH || 375);
+  async function fixture(t,path,width){
       const context=await browser.newContext({viewport:{width,height:width<768?812:980},isMobile:width<768,hasTouch:width<768,serviceWorkers:"block"});
       t.after(()=>context.close());
       const page=await context.newPage();
@@ -90,6 +87,34 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           return route.fulfill({path:join(studio,"public",url.pathname)});
         return route.abort();
       });
+      return {page,entry,errors};
+  }
+  test("Leaving listening survives late reads in the old tree",{timeout:45000},async t=>{
+    const width=Number(process.env.STUDIO_CAPTURE_WIDTH || 375);
+    await Promise.all(listening.map(async path=>{
+      const {page,entry,errors}=await fixture(t,path,width);
+      await page.goto(origin+entry+"?team&late&view=all_conversations&start=2026-08-31&end=2026-11-29");
+      await page.waitForFunction(()=>window.releaseRead && window.inFlight);
+      const target="/brands/demo/"+(path.endsWith("/topics")?"briefs":"studies");
+      // The router commits the new URL while the previous segment is still mounted.
+      const link=page.locator(`a[href="${target}"]:visible`).first();
+      if(width<768 && target.endsWith("/briefs")) await page.locator(".ui-nav-dock").getByRole("button",{name:"Más"}).tap();
+      if(width<768)await link.tap(); else await link.click();
+      await page.waitForURL(origin+target);
+      await page.waitForTimeout(250);
+      await page.evaluate(()=>window.releaseRead());
+      await page.waitForTimeout(10000);
+      assert.equal(page.url(),origin+target,path);
+      assert.equal(await page.evaluate(()=>history.state?.destination),true);
+      assert.equal(await page.evaluate(()=>window.inFlight.aborted),true,path);
+      assert.deepEqual(errors,[]);
+    }));
+  });
+  for(const audience of ["client","team"]) for(const path of [...listening,"studies",...(audience==="team"?["home"]:[])]) {
+    const name=audience+"-"+path.replace("/","-");
+    test("Phone "+name,{timeout:45000},async t=>{
+      const width=Number(process.env.STUDIO_CAPTURE_WIDTH || 375);
+      const {page,entry,errors}=await fixture(t,path,width);
       const main=page.locator(".workspace-shell__main");
       if (path.startsWith("listening")) {
         await page.goto(origin+entry+"?"+audience+"&pending");

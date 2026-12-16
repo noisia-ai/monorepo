@@ -1,6 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useState } from "react";
+import { useOwnsPage } from "./useRouteRequest";
 import tokens from "../../../../../packages/ui-tokens/tokens.json";
 
 export const wideIndex = `(min-width: ${tokens.breakpoint.desktop})`;
@@ -8,12 +9,14 @@ export const wideIndex = `(min-width: ${tokens.breakpoint.desktop})`;
 /** The caller supplies public selection keys, never private identifiers. */
 export function useUiIndexSelection(param: string, keys: string[], first = keys[0]) {
   const [selected, setSelected] = useState<string | null>(null);
+  const ownsPage = useOwnsPage();
   const options = JSON.stringify(keys);
   useLayoutEffect(() => {
     const valid: string[] = JSON.parse(options);
     if (!valid.length) { setSelected(null); return; }
     const wide = window.matchMedia(wideIndex);
     function read() {
+      if (!ownsPage()) return;
       const url = new URL(window.location.href);
       const current = url.searchParams.get(param);
       const next = current && valid.includes(current) ? current : wide.matches ? first ?? null : null;
@@ -30,10 +33,10 @@ export function useUiIndexSelection(param: string, keys: string[], first = keys[
       wide.removeEventListener("change", read);
       window.removeEventListener("popstate", read);
     };
-  }, [options, first, param]);
+  }, [options, first, param, ownsPage]);
 
   function select(key: string | null) {
-    if (key && !keys.includes(key)) return;
+    if (!ownsPage() || key && !keys.includes(key)) return;
     const url = new URL(window.location.href);
     const history = window.history;
     const phone = !window.matchMedia(wideIndex).matches;
