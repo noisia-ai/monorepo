@@ -177,3 +177,21 @@ test("what is shown is a literal piece of the post without user handles", () => 
   assert.equal(verifySignalStudyVerbatimV1("not there", source), false);
   assert.equal(verifySignalStudyVerbatimV1("  ", source), false);
 });
+
+test("match declared handles as a whole and mask local contact numbers across markets",()=>{
+  const brands={own_brand:"Mercado Lunar",competitors:["Hamburguesa Solar","Orbita.mx"]};
+  assert.equal(redactSignalStudyTextV1("@MercadoLunar @hamburguesa_solar @ORBITA.mx @MercadoLunarVIP @lector",brands),
+    "@MercadoLunar @hamburguesa_solar @ORBITA.mx @… @…");
+  for(const number of [
+    "4321-5678","55 4321 5678","+52 55 4321 5678",
+    "9 8765 4321","+56 9 8765 4321",
+    "+54 9 11 4321-5678","011 15 4321 5678",
+    "987 654 321","+51 987 654 321",
+    "+57 301 234 5678","301 234 5678",
+    "+55 (11) 98765-4321","(11) 98765-4321",
+    "+34 612 34 56 78","612345678"
+  ])assert.equal(redactSignalStudyTextV1("Tel. "+number+"."),"Tel. ….",number);
+  for(const keep of ["2019-2026","2024-12-15","2020 2021 2022","USD 987654321","$ 1,299.00",
+    "€ 12.345.678","CLP 12 345 678","R$ 1234567890","S/ 123456789"])
+    assert.equal(redactSignalStudyTextV1(keep),keep);
+});
