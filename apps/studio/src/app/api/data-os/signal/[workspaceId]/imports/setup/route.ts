@@ -33,7 +33,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
     const setup=await prepareWorkspaceManualImportInTransactionV1({
       workspace: loaded.workspace, actor: loaded.session.appUser, access: "manual-import", idempotencyKey, input
     });
-    // Rights may arrive after the brief. Never act on behalf of another operator.
+    // Rights can arrive after approval. Check the current operator’s process grant again under lock.
     if (loaded.session.appUser.userType==="noisia_internal" && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true") {
       const actor=loaded.session.appUser.id;
       try {
