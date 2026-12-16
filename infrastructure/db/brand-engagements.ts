@@ -260,6 +260,8 @@ export async function createBrandEngagementV1(args: Scope & {
             JOIN onboarding_agent_sessions j ON j.conversation_id=candidate.id
             WHERE candidate.brand_id=$1 AND candidate.opened_by_user_id=$2
               AND candidate.status='open' AND candidate.engagement_id IS NULL
+              -- The handoff expires one day after brand creation, even if the chat stays active.
+              AND candidate.linked_at > statement_timestamp() - interval '24 hours'
             ORDER BY candidate.linked_at DESC, candidate.id LIMIT 1
           )`, [args.brand_id,args.actor_user_id,created.id]);
     }
