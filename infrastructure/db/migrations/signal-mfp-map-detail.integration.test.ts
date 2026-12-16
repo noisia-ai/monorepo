@@ -22,7 +22,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     await raw.query("SET LOCAL search_path=pg_temp,public,extensions");
     await raw.query("CREATE TEMP TABLE fixture AS SELECT $1::uuid w,gen_random_uuid() m,gen_random_uuid() c,gen_random_uuid() r,gen_random_uuid() b,gen_random_uuid() q", [first.workspace_id]);
     await raw.query(`
-      CREATE TEMP TABLE signal_mass_labeling_maps AS SELECT w workspace_id,m id,NULL::uuid family_map_id FROM fixture;
+      CREATE TEMP TABLE signal_mass_labeling_maps AS SELECT w workspace_id,m id,NULL::uuid family_map_id,4001 root_count FROM fixture;
       CREATE TEMP TABLE signal_mass_labeling_selections(workspace_id uuid,map_id uuid);
       CREATE TEMP TABLE signal_listening_cycles AS SELECT w workspace_id,c id,m base_map_id,now() completed_at,'completed' status,'{"approval":0.5}'::jsonb policy FROM fixture;
       CREATE TEMP TABLE signal_listening_rounds AS SELECT c cycle_id,r id,1 round_no,NULL::jsonb review,
@@ -47,6 +47,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
       -- Match the actual primary key in 0307. Otherwise the legacy lateral join scans a heap once per root.
       ALTER TABLE pg_temp.signal_mass_labeling_root_attributes ADD PRIMARY KEY(map_id,root_id);
       CREATE TEMP TABLE signal_mass_labeling_root_segments AS SELECT workspace_id,m map_id,id root_id,CASE WHEN n<=500 THEN 'conversation' ELSE 'advertising' END conversation_segment FROM pg_temp.mentions,fixture;
+      ALTER TABLE pg_temp.signal_mass_labeling_root_segments ADD PRIMARY KEY(map_id,root_id);
       CREATE TEMP TABLE data_sources AS SELECT w workspace_id,q id,'active' status FROM fixture;
       CREATE TEMP TABLE import_batches AS SELECT w workspace_id,b id,q data_source_id,'completed' status FROM fixture;
       CREATE TEMP TABLE signal_mention_import_memberships AS SELECT w workspace_id,b import_batch_id,q data_source_id,id mention_id FROM pg_temp.mentions,fixture;
@@ -95,6 +96,13 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal((await page()).mentions.length, 1);
     const request = {database, workspace_id:first.workspace_id,actor_user_id:actors.firstAdmin,timezone:"UTC",
       range:{from:"2026-12-02",to:"2026-12-03"},compare:{from:"2026-12-02",to:"2026-12-02"},passing:true};
+    const checkIncomplete = async () => {
+      await raw.query("SAVEPOINT incomplete");
+      await raw.query("DELETE FROM pg_temp.signal_mass_labeling_root_segments WHERE root_id=(SELECT id FROM pg_temp.mentions WHERE n=1)");
+      await assert.rejects(readTopicsDashboard(request), {code:"workspace_topics_materialization_incomplete",status:503});
+      await raw.query("ROLLBACK TO SAVEPOINT incomplete");
+    };
+    await checkIncomplete();
     assert.equal((await readTopicsDashboard(request)).current.mentions,500,"exclude advertising");
     await raw.query("UPDATE pg_temp.signal_mass_labeling_root_segments SET conversation_segment='conversation'");
     await raw.query("SAVEPOINT unassigned");
@@ -150,6 +158,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     await raw.query("SET LOCAL enable_nestloop=on");
     const beforeCached=slowReads;
     for (const [i,input] of checks.entries()) assert.deepEqual(await readTopicsDashboard(input),reference[i]);
+    await checkIncomplete();
     assert.equal(cachedReads,checks.length);
     assert.equal(slowReads,beforeCached);
     const future={...request,range:{from:"2026-12-12",to:"2026-12-13"},compare:{from:"2026-12-12",to:"2026-12-12"}};
@@ -206,6 +215,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
         CASE n%3 WHEN 0 THEN 'Web' WHEN 1 THEN 'Other' ELSE 'News' END,NULL,'included',
         timestamptz '2026-12-02 02:00:00+00'+(n%30)*interval '1 day',NULL,'es','Ficticio','"2"'::jsonb
         FROM fixture,generate_series(4002,30000) n;
+      UPDATE pg_temp.signal_mass_labeling_maps SET root_count=30000;
       INSERT INTO pg_temp.signal_mass_labeling_items SELECT workspace_id,m,id,'sha256:aa','Synthetic' FROM pg_temp.mentions,fixture WHERE n>4001;
       INSERT INTO pg_temp.signal_listening_answers SELECT workspace_id,q,id,decode('aa','hex'),0.9 FROM pg_temp.mentions,fixture WHERE n>4001;
       INSERT INTO pg_temp.signal_mass_labeling_root_attributes SELECT m,id,'MX','about' FROM pg_temp.mentions,fixture WHERE n>4001;
@@ -245,6 +255,7 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
         timestamptz '2026-10-01 02:00:00+00'+(n%90)*interval '1 day',NULL,
         CASE WHEN n%7=0 THEN 'en' ELSE 'es' END,'Ficticio','"3"'::jsonb
         FROM fixture,generate_series(30001,90000) n;
+      UPDATE pg_temp.signal_mass_labeling_maps SET root_count=90000;
       INSERT INTO pg_temp.signal_mass_labeling_items SELECT workspace_id,m,id,'sha256:aa','Synthetic' FROM pg_temp.mentions,fixture WHERE n>30000;
       INSERT INTO pg_temp.signal_mass_labeling_root_attributes SELECT m,id,'MX','about' FROM pg_temp.mentions,fixture WHERE n>30000;
       INSERT INTO pg_temp.signal_mass_labeling_root_segments SELECT workspace_id,m,id,'conversation' FROM pg_temp.mentions,fixture WHERE n>30000;

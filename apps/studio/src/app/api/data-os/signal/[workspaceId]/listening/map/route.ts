@@ -36,7 +36,7 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
       }));
     } catch (error) {
       const status=error instanceof Error && "status" in error ? Number(error.status) : 500;
-      return topicResponse({error:"listening_map_unavailable"},[403,404,422].includes(status)?status:500);
+      return topicResponse({error:"listening_map_unavailable"},[403,404,422,503].includes(status)?status:500);
     }
   }
   const segment = segmentOf(query.get("segment")), attributes = signalListeningAttributesV1(query);

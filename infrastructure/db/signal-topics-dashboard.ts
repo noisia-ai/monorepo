@@ -304,13 +304,18 @@ export async function readTopicsDashboard(q: DashboardQuery): Promise<TopicDashb
     const key = (k: string) => mapHandle(q.workspace_id, "t", k);
     const selected = q.detail ? shown.find((t) => key(t.topic_key) === q.detail) : null;
     if (q.detail !== undefined && !selected) unavailable();
+    // 0288 enforces one segment per (map, root) and a foreign key to the map items.
+    // Compare before filtering by conversation, for both cached and live membership.
+    const complete = await client.query(`SELECT 1 FROM signal_mass_labeling_maps m
+      WHERE m.workspace_id=$1 AND m.id=$2 AND m.root_count=(
+        SELECT count(*) FROM signal_mass_labeling_root_segments WHERE workspace_id=$1 AND map_id=$2
+      )`, [q.workspace_id, map.base_map_id]);
+    if (!complete.rows.length) throw new SignalLabelingError("workspace_topics_materialization_incomplete", 503);
     const stamp = await topicFactStamp(client, q.workspace_id, map);
     const cached = stamp?.current === true;
     if (cached) {
       if (stamp.touch) touch = map.base_map_id;
-      // The first fetch can precede ANALYZE. A nested loop over two fresh 90k
-      // maps scanned segments once per fact and exceeded 180 seconds in CI.
-      await client.query("SET LOCAL work_mem='32MB'; SET LOCAL enable_nestloop=off");
+      await client.query("SET LOCAL work_mem='32MB'");
     } else {
       refresh = stamp !== null;
       await client.query(SIGNAL_LISTENING_VALID_JOIN_SETTING_V1);

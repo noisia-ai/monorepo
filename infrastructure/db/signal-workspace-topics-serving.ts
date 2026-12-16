@@ -1164,10 +1164,11 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
   // Extend only explicit audience reads. The default opening still uses the kept projection.
   if (monitoring && ctx.filters.audience) {
     const {networks,language,author}=ctx.filters.audience;
+    const audienceSql = listeningAudienceSql(params.length + 1, "evidence");
     params.push(networks.map(n=>n.toLowerCase()),language||null,author||null);
     scope.attributes = [scope.attributes, `root_id IN (
       SELECT a.id FROM mentions a WHERE a.workspace_id=$1
-        AND ${listeningAudienceSql(9, "evidence")}
+        AND ${audienceSql}
     )`].filter(Boolean).join(" AND ");
   }
   const population = useFacts ? studioPopulation(scope,monitoring)
