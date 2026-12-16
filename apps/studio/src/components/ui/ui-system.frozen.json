@@ -2,7 +2,7 @@
  "styles": {
   "app/globals.css": 3002,
   "app/signal-v2/signal-v2.css": 1359,
-  "app/workspace-shell.css": 1013
+  "app/workspace-shell.css": 991
  },
  "raw_controls": {
   "app/signal/[outputId]/page.tsx": 3,
@@ -64,7 +64,6 @@
   "components/signal/SignalOpportunitiesExplorer.tsx": 1,
   "components/signal/SignalReportShell.tsx": 9,
   "components/signal/SignalTriggerExplorer.tsx": 4,
-  "components/workspace/RouteLoadingStatus.tsx": 1,
   "components/workspace/WorkspaceShell.tsx": 10
  }
 }

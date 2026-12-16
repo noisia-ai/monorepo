@@ -3027,79 +3027,6 @@
   color: var(--workspace-danger);
 }
 
-.app-route-bootstrap {
-  min-height: 100dvh;
-  background: #f1f1f1;
-}
-
-.app-route-bootstrap__bar {
-  display: grid;
-  grid-template-columns: 86px minmax(180px, 520px) 1fr;
-  align-items: center;
-  gap: 24px;
-  height: 58px;
-  padding: 0 24px;
-  background: #0d0d0d;
-}
-
-.app-route-bootstrap__bar span,
-.app-route-bootstrap__bar i,
-.app-route-bootstrap__bar b,
-.app-route-bootstrap__body main > * {
-  display: block;
-  border-radius: 6px;
-  background: #2d2d2d;
-}
-
-.app-route-bootstrap__bar span { width: 70px; height: 18px; }
-.app-route-bootstrap__bar i { height: 32px; }
-.app-route-bootstrap__bar b { justify-self: end; width: 112px; height: 28px; }
-
-.app-route-bootstrap__body {
-  display: grid;
-  grid-template-columns: 236px minmax(0, 1fr);
-  min-height: calc(100dvh - 58px);
-}
-
-.app-route-bootstrap__body aside {
-  background: #e7e7e7;
-  border-right: 1px solid #d5d5d5;
-}
-
-.app-route-bootstrap__body main {
-  display: grid;
-  align-content: start;
-  gap: 9px;
-  padding: 24px;
-}
-
-.app-route-bootstrap__body main span { width: 88px; height: 11px; background: #dedede; }
-.app-route-bootstrap__body main strong { width: min(340px, 70vw); height: 28px; background: #d8d8d8; }
-.app-route-bootstrap__body main i { width: min(580px, 82vw); height: 12px; background: #e1e1e1; }
-
-/* The status line of the cold skeleton: words, not a block, and only once the wait is long. */
-.app-route-bootstrap__body main .app-route-bootstrap__status {
-  margin: 12px 0 0;
-  border-radius: 0;
-  background: none;
-  color: #616161;
-  font-size: 13px;
-  line-height: 1.4;
-  opacity: 0;
-  animation: app-route-bootstrap-status 0.2s ease-out 2s forwards;
-}
-
-@keyframes app-route-bootstrap-status { to { opacity: 1; } }
-/* After a minute the wait is no longer the usual one: say so, and offer to try again. */
-.app-route-bootstrap__body main .app-route-bootstrap__status--late { margin-top: 4px; animation-delay: 60s; }
-.app-route-bootstrap__body main .app-route-bootstrap__status--late button {
-  padding: 2px 8px; border: 1px solid #c9cccf; border-radius: 6px; background: #fff; color: inherit; font: inherit; cursor: pointer;
-}
-
-.admin-compat-loading {
-  min-height: 100%;
-}
-
 @media (max-width: 1120px) {
   .admin-table--brands th:nth-child(6),
   .admin-table--brands td:nth-child(6),
@@ -3326,14 +3253,6 @@
   .admin-index-search {
     width: 100%;
   }
-
-  .app-route-bootstrap__body {
-    grid-template-columns: 1fr;
-  }
-
-  .app-route-bootstrap__body aside {
-    display: none;
-  }
 }
 
 @media (max-width: 620px) {
@@ -3474,16 +3393,6 @@
 
   .workspace-drawer {
     width: 100vw;
-  }
-
-  .app-route-bootstrap__bar {
-    grid-template-columns: 72px minmax(0, 1fr);
-    gap: 14px;
-    padding-inline: 14px;
-  }
-
-  .app-route-bootstrap__bar b {
-    display: none;
   }
 }
 

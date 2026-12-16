@@ -128,7 +128,7 @@ export function SignalV2ModuleSkeleton({
   const page = variant === "mentions"
     ? {
         icon: <ListMagnifyingGlass size={20} weight="fill" />,
-        status: t("mentions.status"),
+        status: undefined,
         subtitle: t("mentions.subtitle", { brand: brandName }),
         title: t("mentions.title")
       }
