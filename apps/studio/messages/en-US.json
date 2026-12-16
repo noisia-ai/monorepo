@@ -714,7 +714,7 @@
     "crumb": "New study",
     "eyebrow": "Corpus setup",
     "title": "New study",
-    "subtitle": "Create the study container and open the Engine to generate queries, import CSVs, and approve the corpus.",
+    "subtitle": "Create the study and open the Engine to prepare searches, import CSV files, and approve the corpus.",
     "workspace": "Workspace",
     "newBrand": "New brand"
   },
