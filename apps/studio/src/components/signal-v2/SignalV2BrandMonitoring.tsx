@@ -751,16 +751,12 @@ export function SignalV2BrandMonitoring({
       failedNavigationRef.current = { target, query: query.toString() };
       controller.abort();
       setError(t("errors.load"));
-      if (leavingTopic || initialModuleState !== "complete") setInitialModuleState("failed");
-      if (nativeTarget && target === "mentions") {
-        setNativeMentionsUnavailable(true); setCurrentModule("mentions");
-      } else if (!cachedPayload && historyMode === "push") {
-        window.history.replaceState(
-          null,
-          "",
-          signalWorkspaceModuleHref(routes, previousModule, previousQuery)
-        );
-      }
+      // History already points at the requested page. Keep the error and retry
+      // there, without rendering the previous page's evidence under its title.
+      setCurrentModule(target);
+      setCurrentStudy(null);
+      setInitialModuleState("failed");
+      if (nativeTarget && target === "mentions") setNativeMentionsUnavailable(true);
     } finally {
       if (sequence === navigationSequenceRef.current) {
         setPendingModule(null);
@@ -798,6 +794,8 @@ export function SignalV2BrandMonitoring({
     study: SignalStrategicStudyNavigationItem,
     historyMode: "push" | "none" = "push"
   ) => {
+    // Only the standalone /signal report uses this legacy reader.
+    if (routes.kind !== "signal") return;
     if (
       pendingModule === "study"
       || (currentModule === "study" && currentStudy?.id === study.id && !pendingModule)
@@ -863,14 +861,8 @@ export function SignalV2BrandMonitoring({
       failedNavigationRef.current = { target: "study", study };
       controller.abort();
       setError(t("errors.load"));
-      if (initialModuleState !== "complete") setInitialModuleState("failed");
-      if (!cachedPayload && historyMode === "push") {
-        window.history.replaceState(
-          null,
-          "",
-          signalWorkspaceModuleHref(routes, previousModule, previousQuery)
-        );
-      }
+      setCurrentModule("study");
+      setInitialModuleState("failed");
     } finally {
       if (sequence === navigationSequenceRef.current) {
         setPendingModule(null);
@@ -893,6 +885,14 @@ export function SignalV2BrandMonitoring({
 
   useEffect(() => {
     const onPopState = () => {
+      if (routes.kind === "app") {
+        // The same component can mount for Studies, but Next owns that segment.
+        if (activeModule === "study" || activeStudy) return;
+        const target = (["monitoring", "mentions", "topics"] as const)
+          .find(key => routes[key] === window.location.pathname);
+        if (target) void navigateToModule(target, "none", new URLSearchParams(window.location.search));
+        return;
+      }
       if (![routes.monitoring, routes.mentions, routes.topics, routes.study, routes.settings].includes(window.location.pathname)) return;
       if (isSignalWorkspaceStudyPathname(window.location.pathname)
         && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
@@ -917,7 +917,7 @@ export function SignalV2BrandMonitoring({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [navigateToModule, navigateToStudy, readNativeTopics, routes, strategicStudies, topicsNarrativesData]);
+  }, [activeModule, activeStudy, navigateToModule, navigateToStudy, readNativeTopics, routes, strategicStudies, topicsNarrativesData]);
 
   const goToCorpus = useCallback(() => {
     void navigateToModule("mentions");
@@ -1351,13 +1351,10 @@ export function SignalV2BrandMonitoring({
     </UiLinkButton>
   ) : null;
   const navigateAppBrandSection = (key: AppBrandSectionKey) => {
-    if (emptyWorkspace) return undefined;
+    if (emptyWorkspace || activeModule === "study" || activeStudy) return undefined;
     if (key === "knowledge") return () => void navigateToModule("monitoring");
     if (key === "knowledge-topics") return () => void navigateToModule("topics");
     if (key === "knowledge-mentions") return () => void navigateToModule("mentions");
-    if (key === "deliverables" && !nativeConsumers && firstStrategicStudy) {
-      return () => void navigateToStudy(firstStrategicStudy);
-    }
     return undefined;
   };
   const activeGlobalFilterCount = Object.values(data.filter.dimensions)

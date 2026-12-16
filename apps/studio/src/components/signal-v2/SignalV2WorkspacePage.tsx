@@ -111,6 +111,11 @@ async function SignalV2WorkspaceContent({
       : null;
   const query = {...await searchParams};
   const listening = app && !activeReportKey && ["monitoring","topics","mentions"].includes(activeModule);
+  const readStudyLinks = async () => {
+    if (listening) return [];
+    const releases = await loadSignalStrategicReleasesV1(workspace, session.appUser.userType === "noisia_internal");
+    return buildSignalStrategicStudyNavigation({ workspace, releases: releases.history });
+  };
   const loadCalendar = async () => {
     if (!listening || "mention" in query) return null;
     const {listeningBounds} = await import("@noisia/db");
@@ -123,9 +128,9 @@ async function SignalV2WorkspaceContent({
   let calendar = activeModule === "mentions" ? null : await loadCalendar();
   if (query.view === "all_conversations" && !activeReportKey
     && (activeModule === "monitoring" || activeModule === "mentions" || activeModule === "topics")) {
-    const [workspaceOptions, releases] = await Promise.all([
+    const [workspaceOptions, strategicStudies] = await Promise.all([
       listSignalWorkspaceOptionsForUser(session.appUser),
-      loadSignalStrategicReleasesV1(workspace, session.appUser.userType === "noisia_internal")
+      readStudyLinks()
     ]);
     return <SignalV2BrandMonitoring calendar={calendar} key={`${workspace.id}:${activeModule}`} activeModule={activeModule}
       brandRoute={app?.brandSlug} deferredInitialModule={app && activeModule === "topics" ? undefined : activeModule} activeStudy={null} brandName={workspace.name}
@@ -133,7 +138,7 @@ async function SignalV2WorkspaceContent({
       canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={buildEmptySignalBrandMonitoringV1(workspace)}
       initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={null}
       initialTriggersBarriers={null} legacyOutputId={null} manageTopicsHref={manageTopicsHref}
-      strategicStudies={buildSignalStrategicStudyNavigation({ workspace, releases: releases.history })}
+      strategicStudies={strategicStudies}
       userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"} workspaceOptions={workspaceOptions}
       workspaceSubjectId={workspace.subject.id} viewKey="all_conversations" />;
   }
@@ -157,9 +162,9 @@ async function SignalV2WorkspaceContent({
       native = null; focused = null; unavailable = true;
     }
     if (native || unavailable) {
-      const [workspaceOptions, releases] = await Promise.all([
+      const [workspaceOptions, strategicStudies] = await Promise.all([
         listSignalWorkspaceOptionsForUser(session.appUser),
-        loadSignalStrategicReleasesV1(workspace, session.appUser.userType === "noisia_internal")
+        readStudyLinks()
       ]);
       const empty = buildEmptySignalBrandMonitoringV1(workspace);
       return <SignalV2BrandMonitoring calendar={calendar} activeModule="mentions" activeStudy={null} brandName={workspace.name}
@@ -170,7 +175,7 @@ async function SignalV2WorkspaceContent({
         initialMention={focused} initialMentions={native ? { ...native, record: focused } : null} initialSettings={null}
         initialNativeMentionsUnavailable={unavailable}
         initialTopicsNarratives={null} initialTriggersBarriers={null} legacyOutputId={null} manageTopicsHref={manageTopicsHref}
-        strategicStudies={buildSignalStrategicStudyNavigation({ workspace, releases: releases.history })}
+        strategicStudies={strategicStudies}
         userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"} workspaceOptions={workspaceOptions}
         workspaceSubjectId={workspace.subject.id} viewKey="all_conversations" />;
     }
@@ -195,9 +200,9 @@ async function SignalV2WorkspaceContent({
     // Deliverables of a brand served from a map are its finished studies: the page is drawn whether or not the map has
     // the signal box of consumers. Only a brand that is not served from a map goes on to the earlier reports.
     if (native && (!activeReportKey || native.consumer_indicators || native.population_segments)) {
-      const [workspaceOptions, releases] = await Promise.all([
+      const [workspaceOptions, strategicStudies] = await Promise.all([
         listSignalWorkspaceOptionsForUser(session.appUser),
-        loadSignalStrategicReleasesV1(workspace, session.appUser.userType === "noisia_internal")
+        readStudyLinks()
       ]);
       const empty = buildEmptySignalBrandMonitoringV1(workspace);
       const dateFrom = native.filters.date_from ?? native.available_dates.date_from;
@@ -210,7 +215,7 @@ async function SignalV2WorkspaceContent({
         canRefreshInsights={false} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={nativeMonitoring}
         initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={native} initialNativeTopicBundle={readerBundle} initialTriggersBarriers={null}
         legacyOutputId={null} manageTopicsHref={manageTopicsHref}
-        strategicStudies={buildSignalStrategicStudyNavigation({ workspace, releases: releases.history })}
+        strategicStudies={strategicStudies}
         userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"} workspaceOptions={workspaceOptions}
         workspaceSubjectId={workspace.subject.id} viewKey="all_conversations" />;
     }
@@ -223,11 +228,10 @@ async function SignalV2WorkspaceContent({
   }
 
   if (activeModule === "settings") {
-    const isInternalUser = session.appUser.userType === "noisia_internal";
-    const [initialSettings, workspaceOptions, releases] = await Promise.all([
+    const [initialSettings, workspaceOptions, strategicStudies] = await Promise.all([
       loadSignalClientSettingsV1(workspace),
       listSignalWorkspaceOptionsForUser(session.appUser),
-      loadSignalStrategicReleasesV1(workspace, isInternalUser)
+      readStudyLinks()
     ]);
     return (
       <SignalV2BrandMonitoring
@@ -244,7 +248,7 @@ async function SignalV2WorkspaceContent({
         initialTriggersBarriers={null}
         legacyOutputId={null}
         manageTopicsHref={manageTopicsHref}
-        strategicStudies={buildSignalStrategicStudyNavigation({ workspace, releases: releases.history })}
+        strategicStudies={strategicStudies}
         userEmail={session.appUser.email} userName={session.appUser.fullName ?? session.appUser.email ?? "Noisia"}
         workspaceOptions={workspaceOptions}
         workspaceSubjectId={workspace.subject.id}
@@ -407,7 +411,7 @@ async function SignalV2WorkspaceContent({
 
   const isInternalUser = session.appUser.userType === "noisia_internal";
   const requestedMentionId = validUuid(firstQueryValue(query.mention));
-  const requestedStudyId = activeReportKey ?? firstQueryValue(query.study);
+  const requestedStudyId = activeReportKey ?? (app ? undefined : firstQueryValue(query.study));
   const requestedTbStart = firstQueryValue(query.start);
   const requestedTbEnd = firstQueryValue(query.end);
   const [brandMonitoringServingDescriptor, mentionsServingDescriptor,
@@ -444,7 +448,7 @@ async function SignalV2WorkspaceContent({
     initialMention,
     initialTopicsNarratives,
     workspaceOptions,
-    releases,
+    strategicStudies,
     requestedTriggersBarriers
   ] = await Promise.all([
     loadInitialSignalMonitoringV1({
@@ -498,7 +502,7 @@ async function SignalV2WorkspaceContent({
         })
       : Promise.resolve(null),
     listSignalWorkspaceOptionsForUser(session.appUser),
-    loadSignalStrategicReleasesV1(workspace, isInternalUser),
+    readStudyLinks(),
     requestedStudyId
       ? loadSignalTriggersBarriersOverviewV2({
           workspace,
@@ -525,10 +529,6 @@ async function SignalV2WorkspaceContent({
         serving_scope: topicsNarrativesServingDescriptor
       }
     : initialTopicsNarratives;
-  const strategicStudies = buildSignalStrategicStudyNavigation({
-    workspace,
-    releases: releases.history
-  });
   const activeStudy = findSignalStrategicStudy(strategicStudies, requestedStudyId);
   if (requestedStudyId && !activeStudy) notFound();
   const initialTriggersBarriers = activeStudy ? requestedTriggersBarriers : null;
