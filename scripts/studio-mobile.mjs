@@ -115,6 +115,18 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       }
       await main.getByText("13 sin consulta").waitFor();
       assert.doesNotMatch(await main.innerText(),/Plan de adquisición|lineage|queries|v2 ·/);
+      const cells=main.locator(".ui-table__row").first().locator("td:visible");
+      assert.equal(await cells.count(),width<768?2:5);
+      if(width>=768){
+        const actions=main.locator(".ui-table__row td:last-child :is(a,button)");
+        for(const action of await actions.all()) {
+          assert.ok(await action.evaluate(el=>{
+            const text=document.createRange();
+            text.selectNodeContents(el);
+            return new Set([...text.getClientRects()].map(rect=>Math.round(rect.top))).size === 1;
+          }), "Action wraps into multiple lines");
+        }
+      }
       await capture("groups");
       await press(main.getByText("13 sin consulta"));
       await capture("empty");

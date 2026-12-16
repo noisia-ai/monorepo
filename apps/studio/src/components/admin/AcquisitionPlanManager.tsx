@@ -906,7 +906,7 @@ export function AcquisitionPlanManager({
         const pending=group.filter(r=>!r.version&&!r.capture?.query);
         const prepared=group.filter(r=>r.version||r.capture?.query);
         return <UiSheet key={scope}><UiSection title={spaces(scope)}>
-          {prepared.length?<UiTable label={spaces(scope)} columns={["space","query","channel","period","state","action"].map(k=>({label:spaces(k)}))}
+          {prepared.length?<UiTable label={spaces(scope)} columns={["space","query","channel","period","state","action"].map(k=>({label:spaces(k),flexible:k==="query",detail:["query","channel","period"].includes(k)}))}
             rows={prepared.map(row=>{
               const {entry,version,capture,source,status,count}=row;
               const period=version?.default_period;
@@ -926,6 +926,10 @@ export function AcquisitionPlanManager({
       })}
       {current&&drawer?.mode==="history"?<Overlay kind="sheet" open title={current.entry.label} onOpenChange={show=>{if(!show)closeDrawer();}}>
         <UiStack>
+          <UiProperty label={spaces("channel")}>{current.source?.name??"CSV"}</UiProperty>
+          {current.version?.default_period && <UiProperty label={spaces("period")}>
+            {date(current.version.default_period.start)} – {date(current.version.default_period.end)}
+          </UiProperty>}
           {current.capture?details(current.capture):null}
           <UiChipRow>{[...new Set([...(current.entry.draft?.query_versions??[]),...(current.entry.current?.query_versions??[])].map(v=>v.version))].map(version=>
             <UiButton key={version} onClick={()=>void viewQuery(current.entry.slotKey,version)}>{spaces("version",{version})}</UiButton>)}</UiChipRow>

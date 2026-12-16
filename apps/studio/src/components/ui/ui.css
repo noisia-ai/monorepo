@@ -1128,6 +1128,9 @@
   border-bottom: thin solid var(--ui-color-line);
 }
 
+@media (width < 980px) {
+  .ui-table__row td[data-detail] { display: none; }
+}
 .ui-table__row:hover {
   background: var(--ui-color-soft);
 }
@@ -1345,6 +1348,8 @@
 }
 @media (min-width: 980px) {
   .ui-table__row td { width: 1%; white-space: nowrap; }
+  .ui-table__row td[data-flexible] { width: auto; white-space: normal; }
+  .ui-table__row:has(td[data-flexible]) td .ui-button { overflow-wrap: normal; white-space: nowrap; }
   .ui-table thead th { overflow-wrap: normal; }
   .ui-panel .ui-choice__list, .ui-choice__list[data-replace] { position: static; }
 }
