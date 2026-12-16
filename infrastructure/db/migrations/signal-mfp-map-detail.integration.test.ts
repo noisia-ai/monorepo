@@ -165,8 +165,12 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     await raw.query("SAVEPOINT queue_check");
     await seedTopicRefresh(database);
     const workspace = first.workspace_id;
-    assert.equal((await nextTopicRefresh(database))?.workspace_id,workspace);
-    assert.equal(await consumeTopicRefresh(raw,workspace),"built");
+    const consumeSelected=async()=>{
+      const task=await nextTopicRefresh(database);
+      assert.deepEqual(task,{workspace_id:workspace,step:"rebuildTopicFacts"});
+      return consumeTopicRefresh(raw,workspace,undefined,task!.step);
+    };
+    assert.equal(await consumeSelected(),"built");
     assert.equal((await nextTopicRefresh(database))?.workspace_id,undefined);
     const queued = async () => (await raw.query("SELECT 1 FROM signal_map_refresh_queue WHERE workspace_id=$1",[workspace])).rowCount;
     assert.equal(await queued(),0);
@@ -174,14 +178,14 @@ test("topic detail uses the map's cut and live display rights, deduplicates and 
     assert.equal((await nextTopicRefresh(database,[{workspace_id:workspace,step:"refreshStudioMap",cooling:true}]))?.step,"rebuildTopicFacts");
     assert.equal(await nextTopicRefresh(database,[{workspace_id:workspace,step:"rebuildTopicFacts",cooling:true}]),undefined);
     assert.equal((await nextTopicRefresh(database))?.workspace_id,workspace);
-    assert.equal(await consumeTopicRefresh(raw,workspace),"built");
+    assert.equal(await consumeSelected(),"built");
     assert.equal(await queued(),0);
     assert.equal(await consumeTopicRefresh(raw,workspace),"current");
     await raw.query("INSERT INTO signal_map_refresh_queue(workspace_id,reason,completed_revision) VALUES($1,'membership',1)",[workspace]);
-    assert.equal(await consumeTopicRefresh(raw,workspace),"built");
+    assert.equal(await consumeSelected(),"built");
     assert.equal(await queued(),0);
     await raw.query("UPDATE signal_topic_fact_states SET served_at=now()-interval '8 days' WHERE workspace_id=$1",[workspace]);
-    assert.equal(await consumeTopicRefresh(raw,workspace),"expired");
+    assert.equal(await consumeSelected(),"expired");
     assert.equal((await raw.query("SELECT 1 FROM signal_topic_facts WHERE workspace_id=$1",[workspace])).rows.length,0);
     await seedTopicRefresh(database);
     assert.equal((await nextTopicRefresh(database))?.workspace_id,undefined);
