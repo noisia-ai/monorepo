@@ -45,7 +45,7 @@ La columna de ausencia describe el arranque con la función indicada activa. Las
 
 ### Orden y paridad de esquema
 
-El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 303 archivos de `41032d99b` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0324. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
+El [inventario de este corte](80_MIGRATIONS_2026-12.txt) enumera los 305 archivos de `9b0603228` en el mismo orden que `db:smoke:migrations`, desde 0000 hasta 0334. Los saltos son intencionales. No incluir reservas de otros PR antes de integrarlos. Al cerrar el corte regenerar desde el commit exacto y cotejar con el registro de aplicación del auditor. En la promoción del mismo clúster sólo corresponden los pendientes. No volver a aplicar los ya ejecutados. Los archivos que terminan en `_concurrent.sql` se ejecutan por separado en autocommit y se comprueba la validez del índice antes de continuar.
 
 ```sh
 git ls-tree -r --name-only "$COMMIT" infrastructure/db/migrations/ | LC_ALL=C sed -nE 's|^infrastructure/db/migrations/([0-9]{4}_[^/]+\.sql)$|\1|p' | LC_ALL=C sort

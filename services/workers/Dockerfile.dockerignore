@@ -9,6 +9,8 @@
 !infrastructure/
 !infrastructure/db/
 !infrastructure/db/*.ts
+!infrastructure/db/runtime-environment.mjs
+!infrastructure/db/runtime-environment.d.mts
 !infrastructure/db/package.json
 !infrastructure/db/schema/
 !infrastructure/db/schema/**
