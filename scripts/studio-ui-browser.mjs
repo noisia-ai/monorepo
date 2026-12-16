@@ -308,10 +308,16 @@ for (const width of [1440, 390])
       }
       await press(page.locator(".ui-index + .ui-button"), "edit");
       await page.keyboard.press("Tab");
-      assert.ok(await page.evaluate(() => {
+      await page.waitForFunction(() => {
         const control = document.activeElement;
-        return control.matches("dialog :focus-visible") && getComputedStyle(control).outlineStyle !== "none";
-      }), "The first control in the panel must have keyboard focus");
+        if (!control.matches("dialog :focus-visible")) return false;
+        // WebKit tabs straight to the text field. The frame owns its visible focus.
+        const frame = control.closest(".ui-input");
+        if (!frame) return getComputedStyle(control).outlineStyle !== "none";
+        const style = getComputedStyle(frame);
+        return style.boxShadow !== "none" && style.boxShadow.includes("3px") &&
+          getComputedStyle(control).outlineStyle === "none";
+      }, undefined, {timeout: 2000});
       await page.locator("dialog input").fill("Editorial");
       await press(page.locator("dialog .ui-icon-button"), "confirm");
       await press(page.locator("dialog .ui-button--danger"), "discard");

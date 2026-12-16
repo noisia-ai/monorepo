@@ -142,7 +142,9 @@ test("Listening hands non-listening links to the real App Router", {timeout:4200
       }else{
         if(phone&&target==="listening")await press(page.locator(".ui-nav-dock").getByRole("button",{name:"Escucha"}));
         if(phone&&target==="briefs")await press(page.locator(".ui-nav-dock").getByRole("button",{name:"Más"}));
-        await press(page.locator(`a[href="${path}"]:visible`).first());
+        // The current section's tabs remain mounted behind the mobile menu.
+        const menu=phone&&(target==="listening"||target==="briefs") ? page.getByRole("dialog") : page;
+        await press(menu.locator(`a[href="${path}"]:visible`).first());
       }
       await page.waitForURL(url=>url.pathname===path);
       await page.waitForTimeout(10000);
