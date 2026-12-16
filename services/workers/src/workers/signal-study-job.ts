@@ -283,13 +283,13 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       }
       for(const {id,direction,target,order} of batch){
         const root=roots.get(id);
-        if(root?.text)sources.push({id:"e"+order.slice(0,20),text:cutSignalStudyTextV1(redactSignalStudyTextV1(root.text),author.excerpt_length),
+        if(root?.text)sources.push({id:"e"+order.slice(0,20),text:cutSignalStudyTextV1(redactSignalStudyTextV1(root.text,study.subject),author.excerpt_length),
           direction,target,network:root.platform??"other",topics:(topics.get(id)??[]).sort()});
       }
       if(!await renewSignalStudyV1(database,study))throw new Error("study_lease_lost");
     }
     const packets=studyPackets(sources,author.sample_size);
-    const brief={subject:study.subject,market:study.cut.market,objective:redactSignalStudyTextV1(study.name),questions:template.axes.map(a=>a.text),...author.brief};
+    const brief={subject:study.subject,market:study.cut.market,objective:redactSignalStudyTextV1(study.name,study.subject),questions:template.axes.map(a=>a.text),...author.brief};
     const plan=await proposeStudyBook(template,brief,packets,(key,request)=>agentStep({database,study,
       agent:args.agent,key:"book_"+key,author:{model:author.model,max_tokens:author.max_tokens},...request}));
     await advanceSignalStudyV1(database,study,"plan_ready",{agent_plan:{...plan,revision:1},
@@ -422,7 +422,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
         if(packets.length){
           const author=template.author;
           const extra=await proposeStudyBook(template,{subject:study.subject,market:study.cut.market,
-            objective:redactSignalStudyTextV1(study.name),...author.brief,existing:current.motives,task:"Only propose missing mechanisms."},
+            objective:redactSignalStudyTextV1(study.name,study.subject),...author.brief,existing:current.motives,task:"Only propose missing mechanisms."},
             packets,(key,request)=>agentStep({database,study,agent:args.agent,key:"net_"+key,
               author:{model:author.model,max_tokens:author.max_tokens},...request})).catch((error:unknown)=>{
               if(error instanceof Error && /^study_(book_(schema|duplicate|evidence|dominance)|agent_refused|agent_answer_(invalid|truncated))$/u.test(error.message))
@@ -515,7 +515,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     const texts = new Map<string, string>();
     const wanted = [...new Set(picked.map(item => item.root_id))];
     for (let from = 0; from < wanted.length; from += 500) {
-      for (const row of await readSignalStudyRootsV1(database, study, wanted.slice(from, from + 500), { vectors: false })) texts.set(row.root_id, template.author ? redactSignalStudyTextV1(row.text) : row.text);
+      for (const row of await readSignalStudyRootsV1(database, study, wanted.slice(from, from + 500), { vectors: false })) texts.set(row.root_id, template.author ? redactSignalStudyTextV1(row.text,study.subject) : row.text);
       await renewSignalStudyV1(database, study);
     }
     const posts: SignalStudyLayerPostV1[] = picked.flatMap((item, index) => texts.has(item.root_id)
@@ -782,7 +782,7 @@ async function residualPackets(database:Database,study:SignalStudyV1,pool:{id:st
       vectors.set(row.vector,samples.length*dimensions);
       samples.push({id:"n"+hash(study.id+row.root_id).slice(0,20),direction:resolveSignalStudyAxesV1(study.subject,item,signalStudyRulesOfV1(study)).direction,
         target:item.target,network:row.platform??"other",topics:[],
-        text:cutSignalStudyTextV1(redactSignalStudyTextV1(row.text),author.excerpt_length)});
+        text:cutSignalStudyTextV1(redactSignalStudyTextV1(row.text,study.subject),author.excerpt_length)});
     }
     if(!await renewSignalStudyV1(database,study))throw new Error("study_lease_lost");
   }

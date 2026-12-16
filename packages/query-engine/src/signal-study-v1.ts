@@ -1046,14 +1046,26 @@ export function signalStudyDominanceV1(args: { template: SignalStudyTemplateV1; 
   const from_layers = dominant_layers.flatMap(layer => args.motives.filter(motive => motive.layer === layer).sort((a, b) => b.roots - a.roots).slice(0, 3).map(motive => motive.motive_key));
   return { dominant_motives, dominant_layers, rewrite: [...new Set([...dominant_motives, ...from_layers])].sort() };
 }
-/** Conservative suppression before sampling, storage and authoring. */
-export function redactSignalStudyTextV1(value: string): string {
+/** Keep declared brands and prices. Mask only contacts before storage and authoring. */
+export function redactSignalStudyTextV1(value:string, subject?:Pick<SignalStudySubjectV1,"own_brand"|"competitors">):string {
+  const canonical=(v:string)=>v.normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu,"");
+  const entities=new Set([subject?.own_brand,...subject?.competitors??[]].filter((v):v is string=>!!v)
+    .map(canonical).filter(Boolean));
+  // Require phone-like grouping or a national/international length. Exclude decimal prices,
+  // year ranges, dates and trailing fragments of larger formatted numbers.
+  const phone=/(?<![\p{L}\p{N}$€£.,])(?:\+\d{1,3}[ .-]?)?(?:\(\d{1,4}\)[ .-]?)?\d{1,5}(?:[ .-]\d{1,5}){1,5}(?![\p{L}\p{N}]|[.,]\d)|(?<![\p{L}\p{N}$€£.,])\+?\d{9,15}(?![\p{L}\p{N}]|[.,]\d)/gu;
   return value
-    .replace(/https?:\/\/\S+|[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/giu, "…")
-    .replace(/\+?(?:\d[ .()\-]*){6,}\d/gu, "…")
-    .replace(/(?:me llamo|mi nombre es|my name is|nombre|name)\s*:?\s+[\p{L}'-]+(?:\s+[\p{L}'-]+){0,2}/giu, "…")
-    .replace(/(?<![\p{L}@])\p{Lu}[\p{L}'-]+(?:\s+(?:(?:de|del|la|van)\s+)*\p{Lu}[\p{L}'-]+){1,3}(?!\p{L})/gu, "…")
-    .replace(/(^|[^\p{L}\p{N}_])@[\p{L}\p{N}_.]{2,}/gu, "$1@…");
+    .replace(/[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/giu,"…")
+    .replace(phone,(match:string,offset:number,input:string)=>{
+      const digits=canonical(match);
+      if (digits.length>15 || digits.length<8 && !/^\d{3}-\d{4}$/u.test(match)) return match;
+      if (entities.has(digits) || /(?:[$€£]|USD|MXN|EUR|CLP|ARS|PEN|COP|BRL|S\/)\s*$/iu.test(input.slice(Math.max(0,offset-32),offset))) return match;
+      if (/^(?:19|20)\d\d(?:[ -](?:19|20)\d\d)+$/u.test(match) ||
+        /^(?:(?:19|20)\d\d-\d\d?-\d\d?|\d\d?-\d\d?-(?:19|20)\d\d)$/u.test(match))return match;
+      return "…";
+    })
+    .replace(/(?<![\p{L}\p{N}_])@[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)*/gu,
+      handle=>entities.has(canonical(handle)) ? handle : "@…");
 }
 /** A quote is only shown when it is a literal piece of the source text. This protects what is displayed; it is not a gate on labeling. */
 export function verifySignalStudyVerbatimV1(quote: string, source: string): boolean {
