@@ -350,7 +350,10 @@ for (const width of [1440, 390])
     };
     await page.goto(origin + "/brands/demo/briefs?team");
     const expected = await bar();
-    assert.match(expected[0], touch ? /SO$/u : /Synthetic operator/u);
+    if (touch) {
+      assert.match(expected[0], /Tienda de prueba/u);
+      assert.equal(await page.locator(".ui-frame-top .ui-account-trigger:visible").count(),0);
+    } else assert.match(expected[0], /Synthetic operator/u);
     assert.doesNotMatch(await page.locator("main").innerText(), /legacy/u);
     await page.screenshot({path:join(output,"brand-" + width + "-briefs.png")});
     if (touch) {
