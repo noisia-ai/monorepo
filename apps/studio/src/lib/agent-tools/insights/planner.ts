@@ -1,3 +1,4 @@
+import type { QuestionScope, QuestionAccount } from "@noisia/db";
 import {z} from "zod";
 import {digest,check} from "../contract";
 import {plan,type Plan,type RequestData} from "./plan";
@@ -36,34 +37,19 @@ export const send:Transport=async body=>{
   return result.json();
 };
 
-type RecordOfCall={day:string;fingerprint:string;state:"held"|"paused"|"done"|"invalid"|"unknown";cost:number;
-  plan?:Plan;provider?:string;input?:number;output?:number};
-export type Account={lastActivity?:number;spent:number;limit:number;calls:Record<string,RecordOfCall>};
-export type Ledger=<T>(scope:string,transaction:(a:Account)=>T)=>Promise<T>;
-let connection:import("ioredis").default|undefined;
-// Keep receipts across sessions. Inactivity is measured on the server. CAS makes retries safe across replicas.
-// Do not store questions or excerpts. The plan's literal is restored from the matching request.
-export const ledger:Ledger=async(scope,transaction)=>{
-  const Redis=(await import("ioredis")).default;
-  check(process.env.REDIS_URL,"sin_acceso");
-  const redis=connection??=new Redis(process.env.REDIS_URL,{maxRetriesPerRequest:1,autoResendUnfulfilledCommands:false});
-  const key="noisia:insights:v1:"+scope;
-  for(let i=0;i<8;i++){
-    const old=await redis.get(key);
-    const account:Account=old?JSON.parse(old):{spent:0,limit:tranche,calls:{}};
-    const value=transaction(account);
-    const done=await redis.eval("local v=redis.call('GET',KEYS[1]) or ''; if v~=ARGV[1] then return 0 end; redis.call('SET',KEYS[1],ARGV[2],'EX',7776000); return 1",
-      1,key,old??"",JSON.stringify(account));
-    if(done===1)return value;
-  }
-  throw Error("account_busy");
+export type Account = QuestionAccount<Plan>;
+type RecordOfCall = Account["calls"][string];
+export type Ledger = <T>(scope:QuestionScope,transaction:(a:Account)=>T)=>Promise<T>;
+export const ledger:Ledger = async (scope,transaction) => {
+  const {changeQuestionAccount} = await import("@noisia/db");
+  const {pool} = await import("@/lib/db");
+  return changeQuestionAccount(pool,scope,tranche,transaction);
 };
 
 export type Billing={receipt:number};
 export type Planning={state:"paused"|"ready"|"unavailable";billing?:Billing;plan?:Plan};
-export async function choose(r:RequestData, identity:string, deps:{journal:Ledger;transport:Transport}):Promise<Planning>{
-  const scope=digest([model,identity]);
-  const day=new Date().toISOString().slice(0,10);
+export async function choose(r:RequestData, identity:{actor:string;workspace:string;hash:string}, deps:{journal:Ledger;transport:Transport}):Promise<Planning>{
+  const scope={...identity,hash:digest([model,identity.hash]),key:r.key,model};
   const {action,...input}=r;
   const fingerprint=digest(input);
   const reservation=await deps.journal(scope,a=>{
@@ -73,9 +59,6 @@ export async function choose(r:RequestData, identity:string, deps:{journal:Ledge
       a.limit=tranche;
     }
     a.lastActivity=now;
-    for(const [key,call] of Object.entries(a.calls)){
-      if(Date.parse(day)-Date.parse(call.day)>=90*86400000)delete a.calls[key];
-    }
     const saved=a.calls[r.key];
     if(saved){
       check(saved.fingerprint===fingerprint);
@@ -83,10 +66,10 @@ export async function choose(r:RequestData, identity:string, deps:{journal:Ledge
     }else check(action==="ask");
     if(saved && a.limit<a.spent+hold)a.limit+=tranche;
     if(a.spent+hold>a.limit){
-      return a.calls[r.key]={day,fingerprint,state:"paused" as const,cost:0};
+      return a.calls[r.key]={fingerprint,state:"paused" as const,cost:0};
     }
     a.spent+=hold;
-    a.calls[r.key]={day,fingerprint,state:"held",cost:hold};
+    a.calls[r.key]={fingerprint,state:"held",cost:hold};
     return null;
   });
   // A redelivery recomputes the authorized answer, never returns cached evidence.
@@ -99,7 +82,7 @@ export async function choose(r:RequestData, identity:string, deps:{journal:Ledge
     return {state:reservation.state==="paused"?"paused":"unavailable",...(reservation.state==="invalid"?{billing:{receipt:reservation.cost}}:{})};
   }
   let result:Plan|undefined;
-  const record:RecordOfCall={day,fingerprint,state:"unknown",cost:hold};
+  const record:RecordOfCall={fingerprint,state:"unknown",cost:hold};
   try{
     const response=receipt.parse(await deps.transport(bodyFor(r.question)));
     record.provider=response.id;

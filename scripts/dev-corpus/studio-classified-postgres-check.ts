@@ -246,6 +246,26 @@ async function benchmark(db:any, f:Awaited<ReturnType<typeof populate>>){
     assert.equal(mapped.total,screen.current.mentions);
     assert.equal(mapped.previous,screen.previous?.mentions);
     console.log("INSIGHT_PARITY",summary.total,listing.total,mapped.total);
+    const {changeQuestionAccount}=await import("../../infrastructure/db/brand-question-ledger");
+    const {randomUUID}=await import("node:crypto");
+    const scope={hash:randomUUID(),key:randomUUID(),model:"synthetic",actor:f.actor,workspace:f.workspace};
+    const reserve=()=>changeQuestionAccount(pool,scope,100_000,a=>{
+      if(a.calls[scope.key])return false;
+      a.lastActivity=Date.now();
+      a.calls[scope.key]={fingerprint:"synthetic",state:"held",cost:2048};
+      a.spent+=2048;
+      return true;
+    });
+    assert.equal((await Promise.all([reserve(),reserve()])).filter(Boolean).length,1);
+    await changeQuestionAccount(pool,scope,100_000,a=>{
+      assert.equal(a.spent,2048);
+      a.spent=720;
+      a.calls[scope.key]={fingerprint:"synthetic",state:"done",provider:"synthetic",input:110,output:50,cost:720};
+    });
+    assert.equal(await reserve(),false);
+    const questionReceipt=await pool.query("SELECT state,amount_micro_usd,input_tokens,output_tokens FROM brand_question_receipts WHERE scope_hash=$1",[scope.hash]);
+    assert.deepEqual(questionReceipt.rows.map(r=>[r.state,Number(r.amount_micro_usd),r.input_tokens,r.output_tokens]),[["done",720,110,50]]);
+    await assert.rejects(changeQuestionAccount(pool,{...scope,workspace:randomUUID()},100_000,()=>true),/question_scope_invalid/);
     assert.equal(projected.opening.overview.filters.timezone,timezone);
     assert.equal(projected.alternateClock.overview.filters.timezone,access.timezone);
     assert.ok(projected.header && projected.receipt && projected.opening?.overview?.monitoring && projected.overview?.overview && projected.monitoring?.overview?.monitoring && projected.mentions && projected.global);

@@ -29,7 +29,7 @@ export async function ask(raw:unknown,deps:Dependencies):Promise<Result>{
     const {actor,organization,workspace,brand}=scope;
     const identity=(s:Scope)=>digest([s.actor.id,s.actor.primaryRole,s.organization,s.brand,s.workspace]);
     const team=appSessionAudience(actor)==="team";
-    const decision=await choose(r,identity(scope),deps);
+    const decision=await choose(r,{hash:identity(scope),actor:actor.id,workspace},deps);
     const account=team && decision.billing?{billing:decision.billing}:{};
     if(!decision.plan)return {state:decision.state,...account};
     const p=decision.plan;
