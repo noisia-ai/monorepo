@@ -5514,6 +5514,18 @@
     }
   },
   "StudyStance": {"label": "How people talk about the subject", "kind": {"consumption": "It is consumed: something people buy, use or choose", "position": "People take a position: a matter they support or oppose"}, "note": {"unset": "Nobody has set it: it is read as something people consume.", "agent": "The agent proposed it when it read the brief.", "human": "A person set it."}, "help": "Studies will use it to ask about pulls and brakes; what was already counted does not change. It is saved when chosen.", "error": "It could not be saved. Try again."},
+  "StudyPages": {
+    "team": "Team only", "classification": "Current classification for the brand",
+    "noDrafts": "No drafts",
+    "back": "Back to studies",
+    "runs": "Runs",
+    "create": "New study",
+    "drafts": "Drafts",
+    "draft": "Draft",
+    "published": "Published",
+    "allDates": "All dates",
+    "method": "Triggers and barriers"
+  },
   "Studies": {
     "priorityHint": "Priority out of 100 combines weight, how specific the motive is to the brand and how much can change. Adjust the selection below.",
     "selectPriority": "Select suggested motives",
@@ -5653,6 +5665,7 @@
       "no_permission": "Outside the brand's reach"
     },
     "form": {
+      "reference": "Estimated from the last study for this brand: USD {cost}. Dates and questions can change the cost.",
       "title": "New Triggers & Barriers study",
       "brief": "Starts from a brief",
       "fromBrief": "The empty fields were filled with what the brief says. Check them before creating the study.",

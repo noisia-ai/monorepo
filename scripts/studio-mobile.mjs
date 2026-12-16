@@ -283,7 +283,49 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
         await page.keyboard.press("Escape");
         await menu.waitFor({state:"hidden"});
       }
-      if(path==="studies" && audience==="team") await main.locator("tbody tr").first().waitFor();
+      if(path==="studies"){
+        await main.locator('.ui-list a[href*="/studies/sample-"]').first().waitFor();
+        assert.equal(await main.locator("input:visible,textarea:visible").count(),0);
+        assert.equal(await main.locator('a[href$="/studies/runs"]').count(),audience==="team"?1:0);
+        if(audience==="team"){
+          const create=main.getByRole("button",{name:"Nuevo estudio"});
+          if(width<768)await create.tap();else await create.click();
+          const dialog=page.getByRole("dialog");
+          await dialog.getByText(/3\.00/).first().waitFor();
+          await page.waitForTimeout(350);
+          await page.screenshot({path:join(output,name+"-new.png")});
+          const press=button=>width<768?button.tap():button.click();
+          const close=async()=>{await page.keyboard.press("Escape");await dialog.waitFor({state:"hidden"});};
+          await page.evaluate(()=>{
+            const original=window.fetch;
+            window.creations=[];
+            window.fetch=async(url,opts)=>{
+              if(opts?.method!=="POST"||!url.endsWith("/studies"))return original(url,opts);
+              window.creations.push(JSON.parse(opts.body));
+              return new Promise(resolve=>{window.interrupt=()=>resolve(Response.json({error:"retry"},{status:503}));});
+            };
+          });
+          for(const label of ["Nombre del estudio","Sujeto exacto del estudio","Categoría","Marca propia"])
+            await dialog.getByRole("textbox",{name:label,exact:true}).fill("Ejemplo sintético");
+          await press(dialog.getByRole("button",{name:"Crear estudio",exact:true}));
+          await page.waitForFunction(()=>window.creations.length===1);
+          await close();
+          await press(create);
+          await dialog.getByRole("button",{name:"Creando…"}).waitFor();
+          await page.evaluate(()=>window.interrupt());
+          const retry=dialog.getByRole("button",{name:"Reintentar",exact:true});
+          await retry.waitFor();
+          await close();
+          await press(create);
+          await press(retry);
+          await page.waitForFunction(()=>window.creations.length===2);
+          const [first,second]=await page.evaluate(()=>window.creations);
+          assert.ok(first.idempotency_key);
+          assert.deepEqual(second,first);
+          await close();
+        }
+        if(audience==="client")assert.doesNotMatch(await main.innerHTML(),/micro_usd|USD|kappa|prompt|run_id|coverage|estimate|sample_size/);
+      }
       if(path.startsWith("listening")){
         // Require the real system bar on every Listening screen, including the phone sheet trigger.
         // Chart menus use UiFilterBar too. Count only the page audience bar on Panorama.

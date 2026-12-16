@@ -5514,6 +5514,18 @@
     }
   },
   "StudyStance": {"label": "Cómo se habla del tema", "kind": {"consumption": "Se consume: es algo que la gente compra, usa o elige", "position": "Se toma postura: es un asunto que la gente apoya o rechaza"}, "note": {"unset": "Nadie lo ha fijado: se lee como algo que se consume.", "agent": "Lo propuso el agente al leer el brief.", "human": "Lo fijó una persona."}, "help": "Los estudios lo usarán para preguntar por impulsos y frenos; lo que ya se contó no cambia. Se guarda al elegir.", "error": "No se pudo guardar. Inténtalo de nuevo."},
+  "StudyPages": {
+    "team": "Sólo equipo", "classification": "Clasificación actual de la marca",
+    "noDrafts": "Sin borradores",
+    "back": "Volver a estudios",
+    "runs": "Corridas",
+    "create": "Nuevo estudio",
+    "drafts": "Borradores",
+    "draft": "Borrador",
+    "published": "Publicado",
+    "allDates": "Todo el periodo",
+    "method": "Motivadores y barreras"
+  },
   "Studies": {
     "priorityHint": "La prioridad sobre 100 combina el peso, qué tan propio es el motivo de la marca y cuánto se puede cambiar. Ajusta la selección en la tabla.",
     "selectPriority": "Seleccionar motivos sugeridos",
@@ -5653,6 +5665,7 @@
       "no_permission": "Fuera del alcance de la marca"
     },
     "form": {
+      "reference": "Estimación de referencia basada en el último estudio de la marca: USD {cost}. El periodo y las preguntas pueden cambiar el costo.",
       "title": "Nuevo estudio de Triggers & Barriers",
       "brief": "Arranca de un brief",
       "fromBrief": "Se llenó con lo que dice el brief en los campos que estaban vacíos. Revísalo antes de crear el estudio.",

@@ -90,7 +90,8 @@ import { SignalV2ModuleHeader } from "@/components/signal-v2/SignalV2ModuleHeade
 import { SignalV2Settings } from "@/components/signal-v2/SignalV2Settings";
 import { UiDashboardGrid } from "@/components/ui/UiMetric";
 import { UiLinkButton } from "@/components/ui/UiButton";
-import { Studies } from "@/components/brands/Studies";
+import { StudyActions } from "@/components/brands/StudyActions";
+import { SignalFinishedStudies } from "./SignalFinishedStudies";
 import { SignalAppShellContext } from "@/components/signal-v2/SignalAppShellContext";
 import { UiSectionTitleProvider } from "@/components/ui/UiPageTitle";
 import { listeningPeriod, type ListeningBounds } from "@/lib/navigation/listening-period";
@@ -1384,9 +1385,9 @@ export function SignalV2BrandMonitoring({
   const nativeConsumers = topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
     && Boolean(topicsNarrativesData.consumer_indicators || topicsNarrativesData.population_segments);
   const prepareStudy = appBrandSlug && appShell?.navigation.audience === "team" && teamView ? (
-    <UiLinkButton href={appBrandPath(appBrandSlug, "deliverables-manage")}>
-      {navLabels("deliverables-manage")}
-    </UiLinkButton>
+    <StudyActions base={appBrandPath(appBrandSlug,"deliverables")} workspaceId={data.workspace.id}
+      brandId={workspaceSubjectId} timezone={data.workspace.timezone}
+      manage={appBrandPath(appBrandSlug,"deliverables-manage")} manageLabel={navLabels("deliverables-manage")}/>
   ) : null;
   const navigateAppBrandSection = (key: AppBrandSectionKey) => {
     if (emptyWorkspace || activeModule === "study" || activeStudy) return undefined;
@@ -1588,7 +1589,7 @@ export function SignalV2BrandMonitoring({
         ) : currentModule === "study" && nativeConsumers && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" ? (
           <SignalV2WorkspaceStudy brandName={brandName} data={topicsNarrativesData} loading={loading || Boolean(pendingModule)}
             manageStudies={prepareStudy}
-            surface="consumers" refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView} workspaceTimezone={data.workspace.timezone}
+            surface="consumers" studyBase={appBrandSlug?appBrandPath(appBrandSlug,"deliverables"):undefined} refreshFailed={Boolean(error)} manageTopicsHref={manageTopicsHref} teamView={teamView} workspaceTimezone={data.workspace.timezone}
             onApplyFilter={loadFilter} onRefresh={readNativeTopics} onOpenMentions={() => void navigateToModule("mentions")} />
         ) : emptyWorkspace ? (
           <SignalV2EmptyWorkspace
@@ -2099,12 +2100,9 @@ export function SignalV2BrandMonitoring({
         {currentModule === "monitoring" ? <SignalListeningMetrics workspaceId={data.workspace.id} topicNames={nativeTopicNames} query={cut.query} key={data.workspace.id + cut.query + data.read_scope?.scope_digest} /> : null}
         </div>
         )}
-        {currentModule === "study" && appBrandSlug && appShell?.navigation.audience === "team" && teamView ? (
-          <>
-            <Studies key={data.workspace.id} workspaceId={data.workspace.id} brandId={workspaceSubjectId}
-              timezone={data.workspace.timezone} />
-          </>
-        ) : null}
+        {currentModule==="study" && appBrandSlug && !nativeConsumers ?
+          <SignalFinishedStudies key={data.workspace.id} workspaceId={data.workspace.id} base={appBrandPath(appBrandSlug,"deliverables")}
+            timezone={data.workspace.timezone} team={teamView}/> : null}
         </UiSectionTitleProvider>
       </WorkspaceMain>
 

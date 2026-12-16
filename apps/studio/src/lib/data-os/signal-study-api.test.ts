@@ -204,7 +204,9 @@ test("the period of a study is two days a person means in full, sent as the inst
   assert.match(screen, /if \(chosenPeriod\.error\) return null;/u);
   assert.match(screen, /\.\.\.\(chosenPeriod\.period \? \{ period: chosenPeriod\.period \} : \{\}\)/u);
   const manager = await readFile(new URL("../../components/signal-v2/SignalV2BrandMonitoring.tsx", import.meta.url), "utf8");
-  assert.match(manager, /<Studies [^>]*timezone=\{data\.workspace\.timezone\}/u);
+  assert.match(manager, /<StudyActions [^>]*timezone=\{data\.workspace\.timezone\}/u);
+  const sheet=await readFile(new URL("../../components/brands/StudyActions.tsx",import.meta.url),"utf8");
+  assert.match(sheet, /<Studies [^>]*timezone=\{timezone\}/u);
   for (const locale of ["es-MX", "en-US"]) {
     const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
     assert.deepEqual(Object.keys(messages.Studies.form.periodError).sort(), ["incomplete", "invalid", "order"]);
@@ -242,6 +244,11 @@ test("client studies contain only completed deliverables and no processing detai
   const row = { id: "study", status: "completed", name: "Study", completed_at: null,
     output: { motives: [motive, { ...motive, motive_key: "other", mentions: 20 }], cut: { mentions: 39 } },
     spent_micro_usd: 9, cap_micro_usd: 10, quote: {}, error_code: "private" };
+  const card=finishedStudiesForClient([{...row,subject:{name:"Example",prompt:"PRIVATE"},
+    name:"INTERNAL",methodology_key:"code",cut:{start_at:"2026-01-01T00:00:00Z",end_at:"2026-02-01T00:00:00Z",questions:["PRIVATE"]}}]);
+  assert.equal(card.studies[0]?.name,"Example");
+  assert.equal(card.studies[0]?.period?.start_at,"2026-01-01T00:00:00Z");
+  assert.doesNotMatch(JSON.stringify(card),/INTERNAL|PRIVATE|questions|prompt|cost|price|micro_usd|kappa|sample|coverage|run_id/);
   const result = finishedStudiesForClient([row, { ...row, status: "running" }, { ...row, status: "failed" }]);
   assert.equal(result.studies.length, 1);
   assert.deepEqual(result.studies[0]?.output?.motives.map(item => [item.motive_key, item.lean]), [["other", "trigger"], ["ease", "trigger"]]);

@@ -7,7 +7,7 @@ import { UiSheet, UiSection, UiStack, UiFieldset, UiDisclosure } from "../ui/UiS
 import { UiLabeledInput } from "../ui/UiField";
 import { Toggle, UiSelectField } from "../ui/primitives/inputs";
 import { UiCardHeader } from "../ui/primitives/surfaces";
-import { MatrixTable } from "../ui/UiTable";
+import { UiTable,MatrixTable } from "../ui/UiTable";
 import { UiButton } from "../ui/UiButton";
 
 import { useEffect, useMemo, useState, useRef } from "react";
@@ -88,12 +88,16 @@ function StudyControl({
 }
 const usd = (micro: number) => (micro / 1e6).toFixed(2);
 export function Studies({
+  mode="all",onCreated,present=content=>content,
   brandId,
   workspaceId,
   timezone = "UTC",
   onAccessDenied,
   onPromoted,
 }: {
+  mode?:"all"|"runs"|"create";onCreated?:()=>void;
+  /** The dialog may unmount. Form data and the original submission stay with this workspace. */
+  present?:(content:React.ReactElement|null)=>React.ReactElement|null;
   /** With it, the form offers the brand's approved briefs to start the study from. */
   brandId?: string;
   workspaceId: string;
@@ -106,7 +110,7 @@ export function Studies({
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const resource = useMfpResource<List>(endpoint, "signal-studies-v1", undefined, true);
   const create = useMfpMutation(endpoint, onAccessDenied);
-  const [guided,setGuided]=useState(false);
+  const [guided,setGuided]=useState(mode==="create");
   const [form, setForm] = useState({
     name: "",
     kind: "category" as (typeof KINDS)[number],
@@ -186,14 +190,15 @@ export function Studies({
       ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}),
       ...(chosenBrief ? { engagement: { id: chosenBrief.id, revision: chosenBrief.revision } } : {}) });
     return parsed.success ? parsed.data : null;
-  }, [form, chosenBrief, chosenPeriod,guided,list?.book_quote?.total]);
+  }, [form, chosenBrief, chosenPeriod,guided,list?.book_quote]);
   if (!list)
-    return resource.loading ? (
+    return present(resource.loading ? (
       <p role="status">{t("loading")}</p>
     ) : // The feature being off answers 404 and shows nothing; any other failure is said out loud.
     resource.error && resource.error !== "forbidden" && resource.error !== "listening_not_enabled" ? (
       <p role="alert">{t("unavailable")}</p>
-    ) : null;
+    ) : null);
+  if(mode==="create"&&!list.can_run)return present(<UiNotice>{t("unavailable")}</UiNotice>);
   const field = (name: keyof typeof form, max: number) => (
     <UiLabeledInput
       label={t(`form.${name}`)}
@@ -214,12 +219,12 @@ export function Studies({
     />
   );
 
-  return (
+  return present(
     <div aria-busy={resource.loading || create.busy}>
       <UiSheet label={t("title")}>
         <UiSection
-          title={t("title")}
-          description={t("body")}
+          title={mode==="all"?t("title"):undefined}
+          description={mode==="all"?t("body"):undefined}
           actions={
             <UiButton type="button" disabled={resource.loading} onClick={() => void resource.read()}>
               {t("refresh")}
@@ -227,19 +232,18 @@ export function Studies({
           }
         >
           <UiStack>
+            {mode!=="create"&&<>
             {list.can_run && list.studies.map(study=>study.book && study.estimate_basis ?
               <StudyPlan key={study.id+":"+study.book.revision} book={study.book} name={study.name} basis={study.estimate_basis}
                 endpoint={endpoint+"/"+study.id} onDone={()=>void resource.read()} onDenied={onAccessDenied}/> : null)}
             {list.studies.length === 0 ? (
               <UiNotice>{t("empty")}</UiNotice>
             ) : (
-              <MatrixTable records>
-                <thead><tr><th>{t("col.name")}</th><th>{t("col.status")}</th><th>{t("col.cost")}</th><th>{t("col.created")}</th><th /></tr></thead>
-                <tbody>
-                  {list.studies.map((study) => (
-                    <tr key={study.id}>
-                      <td>{study.name}</td>
-                      <td>
+              <UiTable label={t("title")}
+                columns={["col.name","col.status","col.cost","col.created","open"].map(key=>({label:t(key)}))}
+                rows={list.studies.map(study=>({key:study.id,cells:[
+                  study.name,
+                  <>
                         {t(studyStatusKeyV1(study))}
                         {study.status === "running" ? ` · ${t(studyStepKeyV1(study))}` : ""}
                         {studyContinueKindV1(study) && list.can_run ? (
@@ -256,18 +260,17 @@ export function Studies({
                           <>{" "}<StudyControl action="discard" endpoint={`${endpoint}/${study.id}`}
               onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></>
                         ) : null}
-                      </td>
-                      <td>
+                      </>,
+                  <>
                         {`USD ${usd(study.spent_micro_usd)} / ${usd(study.cap_micro_usd)}`}
                         {/* What its first pass should cost, said before it spends. It is of the pass that asks the questions, not of the whole study. */}
                         {study.quote && study.status !== "completed" ? (
                           <><br /><small>{t("quote", { cost: usd(study.quote.estimated_micro_usd), toAsk: study.quote.mentions_to_ask,
               cut: study.quote.cut_mentions, paid: study.quote.answers_already_paid })}</small></>
                         ) : null}
-                      </td>
-                      <td>{studyCreatedLabelV1(study, list.studies, signalPublishedDayV1(study.created_at, locale))}</td>
-                      <td>
-                        <UiButton
+                      </>,
+                  studyCreatedLabelV1(study, list.studies, signalPublishedDayV1(study.created_at, locale)),
+                  <UiButton key="study-detail"
                           type="button"
                           disabled={study.status !== "completed"}
                           aria-expanded={open === study.id}
@@ -275,11 +278,8 @@ export function Studies({
                         >
                           {t(open === study.id ? "close" : "open")}
                         </UiButton>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </MatrixTable>
+                ]}))}
+              />
             )}
             {list.can_run && list.studies.some(studyNeedsNewOneV1) ? <UiNotice>{t("failedHint")}</UiNotice> : null}
             {list.can_run && list.studies.some(studyCanDiscardV1) ? <UiNotice>{t("discardHint")}</UiNotice> : null}
@@ -287,7 +287,8 @@ export function Studies({
               <StudyReport key={open} endpoint={`${endpoint}/${open}`} canPromote={list.can_edit} onAccessDenied={onAccessDenied} onPromoted={onPromoted} />
             ) : null}
 
-            {list.can_run ? (
+            </>}
+            {mode!=="runs" && list.can_run ? (
               <UiStack narrow>
               <UiFieldset disabled={create.busy} title={t("form.title")}>
                 <UiNotice>
@@ -315,12 +316,15 @@ export function Studies({
                     {t(filledFrom.category === "brand" ? "form.fromBriefBrandCategory" : filledFrom.category === "brief" ? "form.fromBriefOwnCategory" : "form.fromBrief")}
                   </UiNotice>
                 ) : null}
-                <UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
+                {mode!=="create"||list.last_completed?<UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
                   options={["classic","guided"].map(value=>({value,label:t("plan."+value)}))}
-                  onChange={value=>setGuided(value==="guided")}/>
+                  onChange={value=>setGuided(value==="guided")}/>:null}
                 {guided ? <UiNotice>{list.book_quote ? t("plan.bookEstimate", {
                   reading:usd(list.book_quote.reading), consolidation:usd(list.book_quote.consolidation), total:usd(list.book_quote.total)
                 }) : t("plan.priceMissing")}</UiNotice> : null}
+                {!guided&&mode==="create"&&list.last_completed?<UiNotice>
+                  {t("form.reference",{cost:usd(list.last_completed.spent_micro_usd)})}
+                </UiNotice>:null}
                 {field("name", 200)}
                 <UiSelectField
                   disabled={create.busy}
@@ -365,7 +369,7 @@ export function Studies({
                     type="button"
                     disabled={create.busy || (!create.pending && !input)}
                     onClick={() =>
-                      void create.send(create.pending ? undefined : (input ?? undefined)).then(result => { if (result) void resource.read(); })
+                      void create.send(create.pending ? undefined : (input ?? undefined)).then(result => { if (result) {if(onCreated)onCreated();else void resource.read();} })
                     }
                   >
                     {t(create.busy ? "form.creating" : create.pending ? "form.retry" : "form.create")}

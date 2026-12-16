@@ -1,10 +1,14 @@
 "use client";
 
 import { useOfferCommands } from "../ui/UiCommandEntries";
+import {UiDisclosure,UiTeamOnly,UiHelp} from "@/components/ui";
+import {lazy,Suspense} from "react";
+import type {SignalWorkspaceTopicsOverviewV1} from "@noisia/query-engine";
+import {studyCard} from "@/lib/data-os/signal-study-api";
 import { useEffect, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 
-import { UiHelp, UiChipRow, UiTag, UiEmpty, UiGroup, useUiIndexSelection, UiIndex, UiPanel, UiList, UiNotice, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
+import { UiLinkButton, UiPageHeader, UiChipRow, UiTag, UiEmpty, UiGroup, useUiIndexSelection, UiIndex, UiPanel, UiList, UiNotice, UiQuote, UiSection, UiSheet, UiSkeleton, UiStack } from "@/components/ui";
 import { signalDisplayTextV1, signalPlatformNameV1, signalPublishedDayV1 } from "./signal-display-text";
 
 type Wording = { name: string; definition: string };
@@ -12,7 +16,7 @@ type Motive = { motive_key: string; wording: { original?: Wording; en: Wording; 
   mentions_with_trigger_signal: number; mentions_with_barrier_signal: number;
   verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> };
 type ReaderMotive = Omit<Motive, "mentions" | "mentions_with_trigger_signal" | "mentions_with_barrier_signal"> & { lean: "trigger" | "barrier" | null };
-type Study = { id: string; name: string; status: string; completed_at: string | null; output?: { motives: (Motive | ReaderMotive)[] } | null };
+type Study = { period?: {start_at:string;end_at:string}; id: string; name: string; status: string; completed_at: string | null; output?: { motives: (Motive | ReaderMotive)[] } | null };
 
 /** The studies a reader of the deliverables can open: the finished ones, in the order they came (newest first). */
 export function signalFinishedStudiesV1<T extends { status: string }>(studies: readonly T[]): T[] {
@@ -29,32 +33,41 @@ export function signalStudyMotiveLeanV1(motive: { mentions_with_trigger_signal: 
  * the order of their weight, with their definition and the quotes that hold them — and none of the counts of the cut it
  * was read from: those are the team's.
  */
-export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) {
+export function SignalFinishedStudies({ workspaceId, base, team=false, readerId, timezone="UTC" }: {
+  workspaceId:string;base?:string;team?:boolean;readerId?:string;timezone?:string
+}) {
+  const words=useTranslations("StudyPages");
+  const [drafts,setDrafts]=useState<Study[]>([]);
   const t = useTranslations("SignalV2.finishedStudies"), labels = useTranslations("Studies");
   const locale = useLocale(), language = locale.toLowerCase().startsWith("es") ? "es" : "en";
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/studies`;
   const [studies, setStudies] = useState<Study[] | null>(null);
   useOfferCommands((studies??[]).map(study=>({section:"deliverables",label:study.name,suffix:"?"+new URLSearchParams({study:study.id})})));
   const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useUiIndexSelection("study", studies?.map(study => study.id) ?? []);
+  const [preview, setOpen] = useUiIndexSelection("study", studies?.map(study => study.id) ?? []);
+  const open=readerId??preview;
   const [detail, setDetail] = useState<{ id: string; study: Study | null; failed: boolean } | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
+    if(readerId)return;
     void fetch(endpoint, { cache: "no-store", signal: controller.signal }).then(async response => {
       // Without the listening feature there are no studies to list, and that is not a failure.
       if (controller.signal.aborted) return;
       if (!response.ok) { setFailed(response.status !== 404); setStudies([]); return; }
       const result = await response.json() as { studies: Study[] };
-      if (!controller.signal.aborted) setStudies(signalFinishedStudiesV1(result.studies));
+      if (!controller.signal.aborted) {
+        setStudies(signalFinishedStudiesV1(result.studies));
+        if(team)setDrafts(result.studies.filter(row=>row.status!=="completed"));
+      }
     }).catch(() => { if (!controller.signal.aborted) { setFailed(true); setStudies([]); } });
     return () => controller.abort();
-  }, [endpoint]);
+  }, [endpoint,readerId,team]);
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
     void fetch(`${endpoint}/${encodeURIComponent(open)}`, { cache: "no-store", signal: controller.signal }).then(async response => {
-      const study = response.ok ? (await response.json() as { studies: Study[] }).studies[0] ?? null : null;
+      const study = response.ok ? (await response.json() as { studies: Study[] }).studies.find(s=>s.id===open && s.status==="completed") ?? null : null;
       if (!controller.signal.aborted) setDetail({ id: open, study, failed: !study?.output });
     }).catch(() => { if (!controller.signal.aborted) setDetail({ id: open, study: null, failed: true }); });
     return () => controller.abort();
@@ -87,6 +100,17 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
         })}
     </UiStack>;
 
+  if(readerId)return <UiStack reading>
+    {shown?.study?<UiPageHeader level={1} title={studyCard(shown.study).name}/>:null}{content}
+    {shown?.study?.output && team ? <CurrentClassification workspaceId={workspaceId}/> : null}
+  </UiStack>;
+  const date=new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeZone:timezone});
+  const describe=(study:Study)=>{
+    const period=study.period??studyCard(study).period;
+    const when=period&&Date.parse(period.start_at)<Date.parse(period.end_at)?
+      date.formatRange(new Date(period.start_at),new Date(Date.parse(period.end_at)-1)):words("allDates");
+    return [words("method"),when,study.completed_at?date.format(new Date(study.completed_at)):null].filter(Boolean).join(" · ");
+  };
   const selected = studies?.find(study => study.id === open);
   return <UiIndex header={null}
     panel={selected ? <UiPanel parentTitle={t("title")} key={selected.id} title={selected.name} onBack={() => setOpen(null)}>{content}</UiPanel> : null}>
@@ -96,11 +120,44 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
           : failed ? <UiNotice tone="error">{t("unavailable")}</UiNotice>
           : !studies.length ? <UiEmpty>{t("empty")}</UiEmpty>
           : <UiList label={t("title")} items={studies.map(study => ({
-            id: study.id, title: study.name,
-            description: study.completed_at ? new Date(study.completed_at).toLocaleDateString(locale, { dateStyle: "medium" }) : undefined,
+            id: study.id, title: studyCard(study).name,
+            ...(base?{href:base+"/"+encodeURIComponent(study.id),trailing:<UiTag tone="positive">{words("published")}</UiTag>}:{}),
+            description: describe(study),
             expanded: open === study.id, onToggle: () => setOpen(study.id)
           }))} />}
       </UiSection>
+      {team&&base?<UiSection title={words("drafts")} actions={<UiLinkButton href={base+"/runs"}>{words("runs")}</UiLinkButton>}>
+        {drafts.length===0?words("noDrafts"):
+        <UiList label={words("drafts")} items={drafts.map(study=>({id:study.id,title:studyCard(study).name,
+          description:describe(study),href:base+"/runs",trailing:<UiTag>{words("draft")}</UiTag>}))}/>}
+      </UiSection>:null}
     </UiSheet>
   </UiIndex>;
+}
+
+const Indicators=lazy(async()=>({default:(await import("./SignalV2WorkspaceTopics")).SignalWorkspaceConsumerIndicators}));
+
+/** This describes the current brand, independently of the published study's period. */
+function CurrentClassification({workspaceId}:{workspaceId:string}) {
+  const words=useTranslations("StudyPages"),t=useTranslations("SignalV2.workspaceTopics");
+  const [open,show]=useState(false);
+  const [data,set]=useState<SignalWorkspaceTopicsOverviewV1|null>();
+  useEffect(()=>{
+    if(!open)return;
+    const controller=new AbortController();
+    set(undefined);
+    const path=`/api/data-os/signal/${encodeURIComponent(workspaceId)}/topics-narratives/page?view=all_conversations&conversation_segment=conversation&initial_inspection=deferred`;
+    void fetch(path,{cache:"no-store",signal:controller.signal}).then(async response=>{
+      const overview=response.ok?(await response.json()).overview:null;
+      if(!controller.signal.aborted)set(overview?.workspace_id===workspaceId&&overview.consumer_indicators?overview:null);
+    }).catch(()=>{if(!controller.signal.aborted)set(null);});
+    return ()=>controller.abort();
+  },[open,workspaceId]);
+  const loading=<UiSkeleton label={words("classification")}/>;
+  return <UiTeamOnly audience="team" label={words("team")}>{()=>
+    <UiDisclosure title={words("classification")} onToggle={e=>{show(e.currentTarget.open);set(undefined);}}>
+      {open?<Suspense fallback={loading}>{data===undefined?loading:data?
+        <Indicators data={data} loading={false} workspaceTimezone={data.filters.timezone??"UTC"}/>:
+        <UiNotice>{t("consumers.pending")}</UiNotice>}</Suspense>:null}
+    </UiDisclosure>}</UiTeamOnly>;
 }
