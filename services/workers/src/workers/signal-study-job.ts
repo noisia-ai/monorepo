@@ -8,7 +8,7 @@ import {
   signalStudyRulesOfV1,
 } from "@noisia/db";
 import {
-  safeGuidedQuote, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
+  studyPriorities, safeGuidedQuote, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
   type StudyBook, type BookPacket, type BookSource,
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
@@ -671,6 +671,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     ...(study.state.motive_support_before_contrast ? { motive_support_before_contrast: study.state.motive_support_before_contrast } : {}),
     ...(study.state.motive_support_of_source ? { motive_support_of_source: study.state.motive_support_of_source } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
     motives: motiveRows, layers,
+    ...(template.author?{priorities:studyPriorities(motiveRows,count(directed.map(row=>axes.get(row.root_id)!.target)))}:{}),
     competitor: { mentions: directed.filter(row => axes.get(row.root_id)!.aggregate === "competitor").length,
       motives: motiveRows.filter(motive => motive.competitor_mentions > 0).map(motive => ({ motive_key: motive.motive_key, mentions: motive.competitor_mentions })) },
     series: top(count(directed.filter(row => subjectRoots.has(row.root_id)).map(row => `${month(meta.get(row.root_id)?.published_at ?? null)}|${axes.get(row.root_id)!.direction}`)), 200)

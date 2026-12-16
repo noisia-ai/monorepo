@@ -139,3 +139,23 @@ export function safeGuidedQuote(quote:string,source:string) {
   return !!quote.trim() && source.includes(quote) &&
     !/(?:@|https?:\/\/|\b(?:\+?\d[\s.()-]*){7,}|(?:\p{Lu}\p{Ll}{1,}\s+){1,3}\p{Lu}\p{Ll}{1,}\b)/u.test(quote);
 }
+
+/** Brand specificity compares rates within the same directed population,
+ * so the larger target cannot win just because it has more mentions. */
+export function studyPriorities(motives:ReadonlyArray<{
+  motive_key:string;mentions:number;share_of_directed:number;layer:string;
+  layer_record:Record<string,unknown>;by_target?:Record<string,number>;
+}>, totals:Record<string,number>) {
+  return motives.flatMap(m=>{
+    const n=m.by_target;
+    if(!n || m.mentions<15 || !(Number(m.layer_record.posts)>=20))return [];
+    const others=(r:Record<string,number>)=>(r.category??0)+(r.competitor_brand??0)+(r.competitor_as_product??0);
+    const own=totals.own_brand ? (n.own_brand??0)/totals.own_brand : null;
+    const comparison=others(totals) ? others(n)/others(totals) : null;
+    const specificity=own===null || comparison===null || own+comparison===0 ? null : own/(own+comparison);
+    const action=m.layer==="personal" || m.layer==="psychological" ? 1 : m.layer==="social" ? .5 : m.layer==="cultural" ? .25 : 0;
+    if(!action)return [];
+    return [{key:m.motive_key,weight:m.share_of_directed,specificity,action,
+      score:100*m.share_of_directed*(.5+.5*(specificity??.5))*action}];
+  }).sort((a,b)=>b.score-a.score || a.key.localeCompare(b.key));
+}
