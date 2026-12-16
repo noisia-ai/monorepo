@@ -130,7 +130,8 @@ test("Listening hands non-listening links to the real App Router", {timeout:4200
       await capture("source");
       if(mode==="history"){
         if(phone)await press(page.locator(".ui-nav-dock").getByRole("button",{name:"Escucha"}));
-        await press(page.locator('a[href="/brands/demo/listening/mentions"]:visible').first());
+        const listening=phone?page.getByRole("dialog"):page;
+        await press(listening.locator('a[href="/brands/demo/listening/mentions"]:visible').first());
         await page.waitForURL(url=>url.pathname===from+"/mentions");
         await heading.filter({hasText:marks["knowledge-mentions"]}).first().waitFor();
         await capture("mentions");
