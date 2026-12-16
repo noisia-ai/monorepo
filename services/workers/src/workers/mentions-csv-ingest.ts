@@ -70,7 +70,7 @@ export async function ingestMentionsCsvJob(job: Job<IngestMentionsCsvJobData>) {
         ingestion_phase,storage_bucket,storage_object_key,expected_file_size_bytes,
         storage_part_count,storage_part_size_bytes,processed_bytes,worker_job_id,
         supersedes_import_batch_id,content_revision_mode,storage_source_import_batch_id,storage_content_hash,
-        connector_run_id,capture_timezone,processing_metrics,created_at::text created_at
+        connector_run_id,capture_timezone,processing_metrics
       FROM import_batches
       WHERE id = $1::uuid
       LIMIT 1
