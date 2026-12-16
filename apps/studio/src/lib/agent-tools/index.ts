@@ -30,7 +30,7 @@ export function catalog(actor?: Actor) {
 const appActor = async () => (await (await import("@/lib/auth/session")).getAuthenticatedAppUser())?.appUser ?? null;
 type Server = { actor?: () => Promise<Actor | null>; access: (actor: Actor, thread: string) => Promise<Grant | null> };
 
-function authorize(actor: Actor, grant: Grant | null, draft: Draft, tool: Tool): asserts grant is Grant {
+export function authorize(actor: Actor, grant: Grant | null, draft: Draft, tool: Tool): asserts grant is Grant {
   const role = normalizeRole(actor.primaryRole);
   const spec = registry[tool];
   check(actor.status === "active" && role && getUserType(role) === actor.userType && grant &&

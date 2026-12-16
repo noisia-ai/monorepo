@@ -185,3 +185,45 @@ test("expiry invalidates reads and receipts, a fresh send renews access and rema
   assert.equal((await run("brief.revocar", { brief: draft.brief, enlace })).estado, "done");
   assert.equal((await read(enlace)).status, 404);
 });
+
+test("skills share explicit facts and only the selected revision while rights remain current", async t => {
+  const old = process.env.NOISIA_AGENT_ENABLED;
+  t.after(() => {
+    if (old === undefined) delete process.env.NOISIA_AGENT_ENABLED;
+    else process.env.NOISIA_AGENT_ENABLED = old;
+  });
+  const {readSkillMemory,skillContext} = await import("./skill-memory");
+  const {draft, team, client, grant, share, run} = fixture();
+  grant.review!.link = await share();
+  const scope = { organization:"org", brand:"brand", workspace:"workspace", thread:draft.thread };
+  draft.sheet.name = {source:"person", seq:4, value:"Ejemplo"};
+  draft.sheet.industry = {source:"agent", seq:5, value:"PRIVATE_GUESS"};
+  draft.sheet["brief.company"] = {source:"person", seq:6, value:"UNSHARED"};
+  const vocabulary = [
+    {key:"term",term:"Validado",source:"person" as const,author:"editor",revision:1},
+    {key:"term",term:"SUGGESTION",source:"approved" as const,author:"reviewer",revision:2},
+  ];
+  const memory = (actor: Actor, request = scope) => readSkillMemory(request, {
+    actor:async()=>actor,
+    read:async()=>({grant:{...grant,actorId:actor.id}, draft, scope, authors:{name:"editor"}, vocabulary})
+  });
+  process.env.NOISIA_AGENT_ENABLED = "false";
+  await assert.rejects(memory(team));
+  process.env.NOISIA_AGENT_ENABLED = "true";
+  const facts = await memory(team);
+  assert.deepEqual(facts.map(f=>[f.origin,f.author,f.revision,f.value]),[
+    ["shared_brief","staff",1,"Visible"],["sheet","editor",4,"Ejemplo"],["vocabulary","editor",1,"Validado"]
+  ]);
+  assert.doesNotMatch(JSON.stringify(skillContext(facts)),/PRIVATE|UNSHARED|SUGGESTION|TRANSCRIPT|editor|staff|#brief/u);
+  assert.deepEqual(await memory(client), [facts[0]]);
+  for (const key of Object.keys(scope)) await assert.rejects(memory(team,{...scope,[key]:"another"}));
+  await assert.rejects(memory({...client,status:"suspended"}));
+  grant.directory[0]!.hasBrandAccess = false;
+  await assert.rejects(memory(team));
+  grant.directory[0]!.hasBrandAccess = true;
+  vocabulary.push({...vocabulary[0]!,revision:3, ...{withdrawn:true}});
+  assert.ok(!(await memory(team)).some(f=>f.origin==="vocabulary"));
+  assert.equal((await run("brief.revocar", {brief:draft.brief,enlace:grant.review!.link})).estado,"done");
+  await assert.rejects(memory(client));
+  await assert.rejects(memory(team));
+});

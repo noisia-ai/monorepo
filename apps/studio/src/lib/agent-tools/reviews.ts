@@ -12,7 +12,7 @@ type Proposal = { campo: string; valor: z.infer<typeof answer>; origen: z.infer<
   author: string; link?: string };
 type Snapshot = { revision: number; sheet: BrandOnboardingSheetV1 };
 const shareLifetimeMs = 30 * 86400000;
-type Share = Snapshot & { expiresAt: number; hash: string; recipient: string; access: z.infer<typeof mode> };
+type Share = Snapshot & { sharedBy?: string; expiresAt: number; hash: string; recipient: string; access: z.infer<typeof mode> };
 export type ReviewState = {
   scope: string; tick: number; proposals: Record<string, Proposal>; history: Snapshot[]; links: Share[];
 };
@@ -48,6 +48,20 @@ export function authorizeReview(actor: Actor, grant: Grant, draft: Draft, toolNa
 export function readableBrief(ctx: Context) {
   if (!ctx.client || !ctx.draft.reviews) return ctx.draft;
   return sharedCopy(ctx.actor, ctx.grant, ctx.draft);
+}
+
+// Resolve the exact currently shared revision. A live draft is never a
+// substitute, including for a team member opening another skill.
+export function memoryBrief(actor: Actor, grant: Grant, draft: Draft) {
+  const link = grant.review?.link;
+  if (!link && actor.userType !== "client") return null;
+  check(link && draft.reviews?.scope === scope(draft, grant), "sin_acceso");
+  const copy = actor.userType === "client" ? sharedCopy(actor, grant, draft)
+    : draft.reviews.links.find(item => item.hash === digest(link));
+  check(copy?.sharedBy && copy.expiresAt > Date.now(), "sin_acceso");
+  const allowed = new Set(fields(draft));
+  return { revision:copy.revision, sharedBy:copy.sharedBy,
+    sheet:Object.fromEntries(Object.entries(copy.sheet).filter(([key]) => allowed.has(key))) };
 }
 
 function state(ctx: Context, brief: string) {
@@ -149,7 +163,7 @@ export const reviews = {
     // Older editorial tools can advance the draft too. Keep the approved copy independently of its links.
     if (!s.history.some(v => v.revision === selected.revision)) s.history.push(selected);
     const enlace = "#brief=" + randomBytes(32).toString("base64url");
-    s.links.push({ ...selected, expiresAt: Date.now() + shareLifetimeMs, hash: digest(enlace), recipient: target.actor.id, access: i.acceso });
+    s.links.push({ ...selected, sharedBy: ctx.actor.id, expiresAt: Date.now() + shareLifetimeMs, hash: digest(enlace), recipient: target.actor.id, access: i.acceso });
     s.tick++;
     return { revision: i.revision, acceso: i.acceso, enlace };
   }),
