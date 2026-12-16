@@ -22,7 +22,7 @@ export function startMentionConnectors() {
   if(process.env.NOISIA_CONNECTORS_ENABLED!=="true" || process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED!=="true") return;
   connectorTestLimit(process.env);
   const namespace=process.env.NOISIA_CONNECTOR_QUEUE_NAMESPACE;
-  const key=process.env.SENTIONE_API_KEY;
+  const key=process.env.SENTIONE_FREE_API_KEY;
   if(!namespace || !key) throw new Error("connector_configuration_missing");
   const listen=listenConnector(key);
   const registry:ConnectorRegistry=new Map([[listen.format,listen]]);

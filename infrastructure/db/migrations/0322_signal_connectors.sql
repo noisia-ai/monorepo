@@ -38,6 +38,7 @@ CREATE TABLE signal_connector_runs (
   page int NOT NULL DEFAULT 0, failures int NOT NULL DEFAULT 0, generation bigint NOT NULL DEFAULT 0,
   tranche int NOT NULL DEFAULT 1, ceiling bigint NOT NULL CHECK(ceiling>=0),
   cursor_private text, due_at timestamptz NOT NULL DEFAULT now(), reason text,
+  quoted_at timestamptz NOT NULL DEFAULT now(), commanded_at timestamptz NOT NULL DEFAULT now(),
   lease uuid, lease_until timestamptz, created_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE(workspace_id,id), FOREIGN KEY(workspace_id,connection_id,query_id)
     REFERENCES signal_connector_connections(workspace_id,id,query_id)

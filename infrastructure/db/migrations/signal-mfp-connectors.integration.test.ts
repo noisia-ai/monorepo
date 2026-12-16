@@ -6,7 +6,7 @@ import { signalQualityPolicyDefinitionHashV1, signalRetentionPolicyDefinitionHas
   signalProvenancePolicyBindingDefinitionHashV1 } from "@noisia/query-engine";
 import { withBrandContextSyntheticRollbackV1 } from "./signal-brand-context.rollback.fixture";
 import { seed, dispatchAndBegin, processingBatch } from "./signal-import-finalization.synthetic.fixture";
-import { connectorStatus,connectorCommand,connectorObject,dueConnectors,reserveConnector,settleConnector } from "../signal-connectors";
+import { connectorStatus,connectorCommand,connectorObject,scheduleConnectors,dueConnectors,reserveConnector,settleConnector } from "../signal-connectors";
 import {createSignalSentioneCsvIngester} from "../sentione-csv-ingest";
 import type { ConnectorAdapter } from "../signal-connector-contract";
 const sha=(value:string)=>"sha256:"+createHash("sha256").update(value).digest("hex");
@@ -88,7 +88,7 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
           data_source_id,provider_key,provider_syntax_version,provider_schema_version,query_text_private,structured_terms,query_hash,
           definition_hash,cadence,default_period_start,default_period_end,timezone,status,effective_from,origin_kind,created_by_user_id,
           creation_idempotency_key,request_digest) VALUES($1,$2,$3,$4,$5,1,$6,'sentione','lql-v2','sentione-listen-v2','synthetic',
-          '{}',$7,$7,'manual',current_date-30,current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
+          '{}',$7,$7,'daily',current_date-30,current_date,'UTC','current',now(),'operator',$8,$7,$7)`,
           [query,workspace,plan,slot,"query-sha256-"+sha("q").slice(7),source,sha("query"),actor]);
         await client.query(`UPDATE signal_acquisition_plans SET status='current',definition_hash=draft_digest,
           effective_from=now(),promoted_at=now(),promoted_by_user_id=$2 WHERE id=$1`,[plan,actor]);
@@ -103,9 +103,19 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
         await client.query("COMMIT");
         const scope={workspace,actor};
         const status=async()=> (await connectorStatus(pool,scope)).slots[0]!;
-        const cmd={key:randomUUID(),query,mode:"incremental" as const,quote:(await status()).quote!.quote};
+        const realTime=Date.now;
+        const quotedAt=Math.floor(realTime()/60_000)*60_000-60_000;
+        const cmd={key:randomUUID(),query,mode:"incremental" as const,quote:""};
+        try {
+          Date.now=()=>quotedAt+30_000;
+          cmd.quote=(await status()).quote!.quote;
+        } finally {Date.now=realTime;}
         await assert.rejects(connectorCommand(pool,{...scope,workspace:randomUUID()},cmd));
-        const id=await connectorCommand(pool,scope,cmd);
+        let id:string;
+        try {
+          Date.now=()=>quotedAt+61_000;
+          const started=await connectorCommand(pool,scope,cmd); assert.ok(started); id=started;
+        } finally {Date.now=realTime;}
         assert.equal(await connectorCommand(pool,scope,cmd),id);
         const adapter:ConnectorAdapter={provider:"sentione",format:"sentione-listen-v2",adapter:"listen-search-v2",syntax:"lql-v2",
           parallel:2,maxRows:50,maxBytes:10000,count:false,days:7,supports:()=>true,fetch:async()=>{throw Error("network");}};
@@ -117,6 +127,7 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
         await client.query("UPDATE signal_connector_connections SET auto_actor=$2,auto_until=now()+interval '1 day' WHERE query_id=$1",[query,actor]);
         await client.query("UPDATE signal_connector_runs SET automatic=true WHERE id=$1",[id]);
         const held=await next();
+        assert.equal(held?.input.windowAnchor,new Date(quotedAt).toISOString());
         assert.ok(held);
         await client.query("UPDATE signal_connector_connections SET auto_actor=NULL,auto_until=NULL WHERE query_id=$1",[query]);
         await settleConnector(pool,held,{page:{rows:[],bytes:10,delivered:1,cursor:null}});
@@ -171,8 +182,25 @@ test("a capture reserves against one account, pauses, resumes and seals one serv
         const paused=await status();
         assert.equal(paused.status,"paused_budget");
         const resume={...cmd,key:randomUUID(),quote:paused.quote!.quote,resume:id};
-        await connectorCommand(pool,scope,resume);
-        assert.equal(await connectorCommand(pool,scope,resume),id);
+        const other={workspace,actor:randomUUID()};
+        await assert.rejects(connectorCommand(pool,other,resume));
+        await client.query(`INSERT INTO users(id,email,full_name,user_type,primary_role,organization_id,status)
+          VALUES($1,$2,'Second operator','noisia_internal','noisia_admin',$3,'active')`,
+          [other.actor,other.actor+"@example.test",organization]);
+        assert.equal((await connectorStatus(pool,other)).slots[0]?.quote?.resume,id);
+        await client.query("BEGIN");
+        await client.query("UPDATE signal_connector_connections SET auto_actor=$2,auto_until=now()+interval '1 day' WHERE query_id=$1",[query,other.actor]);
+        await scheduleConnectors(pool);
+        assert.equal((await status()).status,"paused_budget");
+        await client.query("UPDATE signal_connector_runs SET commanded_at=now()-interval '2 days' WHERE id=$1",[id]);
+        await scheduleConnectors(pool);
+        await scheduleConnectors(pool);
+        assert.deepEqual((await client.query("SELECT actor_id,automatic,tranche,status FROM signal_connector_runs WHERE id=$1",[id])).rows,
+          [{actor_id:other.actor,automatic:true,tranche:2,status:"queued"}]);
+        assert.equal((await next())?.input.cursor,"next");
+        await client.query("ROLLBACK");
+        await connectorCommand(pool,other,resume);
+        assert.equal(await connectorCommand(pool,other,resume),id);
         const second=await next();
         assert.equal(second!.input.cursor,"next");
         await settleConnector(pool,second!,{page:{rows:[row],bytes:800,delivered:1,cursor:null}});
