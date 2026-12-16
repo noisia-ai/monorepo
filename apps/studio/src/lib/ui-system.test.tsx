@@ -416,7 +416,7 @@ test("period separators are stable across Node ICU and browser locale data", asy
 
 import { measureMomentum, momentumCaption } from "../components/ui/momentum";
 
-test("the leading network appears once and compares its own share in both periods", async () => {
+test("the leading networks appear once and compare their own shares in both periods", async () => {
   const { UiLeadingNetwork } = await import("../components/ui/UiAnalytics");
   const { renderToStaticMarkup } = await import("react-dom/server");
   Object.assign(globalThis, { React });
@@ -432,12 +432,12 @@ test("the leading network appears once and compares its own share in both period
         <UiLeadingNetwork data={{current:volume(1000,741),previous}} period="2026" />
       </NextIntlClientProvider>);
     const html = render(volume(1000,150));
-    assert.equal(html.match(/ui-source-icon/gu)?.length,1);
+    assert.equal(html.match(/ui-source-icon/gu)?.length,2);
     const text = html.replace(/<svg[\s\S]*?<\/svg>/gu,"").replace(/<[^>]*>/gu,"");
     assert.equal(text.split("X").length,2);
     assert.match(text,/59[.,]1/u);
     assert.doesNotMatch(render(volume(0,0)),/59[.,]1/u);
-    assert.match(render(null),/—/u);
+    assert.doesNotMatch(render(null),/—/u);
   }
 });
 

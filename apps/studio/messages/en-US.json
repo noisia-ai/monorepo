@@ -22,7 +22,7 @@
     "largest": "Largest topic",
     "share": "% of conversation",
     "of": "{n} of the conversation",
-    "leading": "Top network",
+    "leading": "Top networks",
     "split": "Conversation breakdown",
     "matrix": "Groups by network",
     "trend": "Trend",
@@ -101,8 +101,8 @@
         "reading": "Its percentage divides its mentions by all mentions in this period."
       },
       "leading": {
-        "title": "Top network",
-        "body": "The network with the most mentions.",
+        "title": "Top networks",
+        "body": "Up to three networks with the most mentions.",
         "reading": "Its share is its count divided by all mentions in this selection."
       },
       "share": {

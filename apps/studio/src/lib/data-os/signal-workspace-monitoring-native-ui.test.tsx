@@ -203,14 +203,7 @@ async function render(locale: string, native = true, overview: SignalWorkspaceOv
 for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: imported overview keeps real volume and the dashboard but does not present pending enrichment as zero`, async () => {
     const html = await render(locale);
-    assert.ok(html.includes(locale === "es-MX" ? "El sentimiento todavía no está disponible" : "Sentiment is not yet available"));
-    assert.ok(html.includes(locale === "es-MX" ? "Las métricas de interacción todavía no están disponibles" : "Interaction metrics are not yet available"));
-    assert.ok(html.includes(locale === "es-MX" ? "Todavía no hay conversaciones destacadas para este periodo" : "There are no highlighted conversations for this period yet"));
-    assert.doesNotMatch(html, /0 de 0 menciones|0 of 0 mentions|signal-v2-attention-metrics|3 señales positivas|3 señales negativas|3 positive signals|3 negative signals/);
-    const evidence = html.match(/<article data-span="full" class="signal-v2-card signal-v2-card--full signal-v2-conversations">[\s\S]*?<\/article>/)?.[0];
-    assert.ok(evidence);
-    assert.doesNotMatch(evidence, /LIVE|signal-v2-conversation-columns/);
-    assert.match(html, /signal-v2-engagement-card/);
+    assert.doesNotMatch(html,/signal-v2-sentiment__donut|signal-v2-engagement-card|signal-v2-conversations|signal-v2-attention-metrics|0 of 0 mentions|0 de 0 menciones/);
     assert.match(html, /signal-v2-dashboard-stage/);
     assert.match(html, /<strong[^>]*>3<\/strong>/);
   });

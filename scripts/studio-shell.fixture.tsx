@@ -188,15 +188,24 @@ const native = {
     sentiment: { positive: 2722, neutral: 30403, negative: 1600, unclassified: 77 },
     source_coverage: {
       sentiment_known: 34725, thread_id_known: 34773, content_type_known: 34801,
-      emotion_classified: 0, engagement_known_root_posts: 0, views_known_root_posts: 0,
+      emotion_classified: 0, engagement_known_root_posts: 14000, views_known_root_posts: 9800,
     },
-    series: [100, 34702].map((mentions, i) => ({
-      mentions, period_start: "2026-12-0" + (i + 1), conversations: i ? 11900 : 100,
-      root_posts: i ? 13900 : 100, comments: i ? 20801 : 0,
-      sentiment: { positive: i ? 2622 : 100, neutral: i ? 30403 : 0, negative: i ? 1600 : 0, classified: i ? 34625 : 100 },
-    })),
-    emotions: [], platforms: [], drivers: [], limitations: [],
-    highlights: { positive: [], negative: [] },
+    series: Array.from({length:30}, (_, i) => {
+      const mentions=1160+Math.round(320*Math.sin(i*Math.PI/5))+(i===29?2:0);
+      const root_posts=466+(i<20?1:0);
+      const positive=90+(i<22?1:0),negative=53+(i<10?1:0),classified=mentions-2-(i<17?1:0);
+      return { mentions, period_start:new Date(Date.UTC(2026,10,13+i)).toISOString().slice(0,10),
+        conversations:400, root_posts, comments:mentions-root_posts-(i===0?1:0),
+        sentiment:{positive,negative,neutral:classified-positive-negative,classified} };
+    }),
+    attention:{root_posts:14000,total_interactions:75201,total_views:324008,viewed_root_posts:9800,
+      median_interactions:4,p90_interactions:12,active_root_posts:7000,active_ratio:0.5},
+    platforms:[{key:"instagram",count:15500},{key:"youtube",count:12030},{key:"x",count:7272}],
+    emotions: [], drivers: [], limitations: [],
+    highlights: { positive: [{ id:"good",author:"@sample",text:"My parcel arrived a day early. The smaller packaging fits in the mailbox.",
+      occurred_at:"2026-11-27T20:00:00Z",platform:"instagram",sentiment:1,engagement:710,url:null }],
+      negative: [{ id:"bad",author:"@example",text:"Still waiting on the delivery window.",
+      occurred_at:"2026-11-29T20:00:00Z",platform:"youtube",sentiment:-1,engagement:77,url:null }] },
   },
   terms: [{term_key:"delivery",selected:true,kind:"topic",label:"Delivery",mention_count:1200,definition:"Delivery",
     localization:{original_language:"pt",original:{name:"Entrega local",definition:"Entrega local"},

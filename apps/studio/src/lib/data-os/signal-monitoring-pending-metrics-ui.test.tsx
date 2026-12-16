@@ -182,6 +182,11 @@ const native: SignalWorkspaceTopicsOverviewV1 = {
   quality: "not_calibrated", interpretation_coverage: null, terms: [],
   series: [{ date: "2026-09-01", mention_count: 3, assigned_unique: 0 }], limitations: []
 };
+function figures(html:string) {
+  const doc=new Window().document;
+  doc.body.innerHTML=html;
+  return [...doc.querySelectorAll(".ui-figures .ui-kpi")].map(el=>el.textContent);
+}
 const computed = () => buildNativeSignalMonitoringV1(structuredClone(base), native);
 const fullNative: SignalWorkspaceTopicsOverviewV1 = {
   ...native,
@@ -259,28 +264,23 @@ for (const locale of ["es-MX", "en-US"]) {
     });
   }
 
-  test(`${locale}: populated native topics retain their population denominator and never show a no-data badge`, async () => {
+  test(`${locale}: populated native topics stay in Topics instead of repeating in Overview`, async () => {
     const source = structuredClone(fullNative);
     source.terms = ["first", "second"].map(key => ({ term_key: key, kind: "topic", label: `Synthetic ${key} topic`,
       definition: "Synthetic topic definition", definition_revision: 1, definition_digest: `sha256:${key}`,
       selected: true, mention_count: 1, share_of_corpus: 1 / 3, basis: "computed_cluster" }));
     const html = await render(locale, buildNativeSignalMonitoringV1(structuredClone(base), source));
-    const card = html.match(/class="signal-v2-card signal-v2-card--wide signal-v2-topics-card">([\s\S]*?)<\/article>/u)?.[1];
-    assert.ok(card);
-    assert.doesNotMatch(card, /Sin datos|No data/iu);
-    assert.equal([...card.matchAll(/<span>33%<\/span>/gu)].length, 2,
-      "each topic is one of three native roots, independently of selected topic totals");
+    assert.doesNotMatch(html,/signal-v2-topics-card|Synthetic first topic|signal-v2-data-footer/u);
   });
-  test(`${locale}: highlighted conversation headings count the two actual rows in each column`, async () => {
+  test(`${locale}: each highlighted conversation has a tone and no prioritization subtitle`, async () => {
     const source = structuredClone(fullNative);
     const example = source.monitoring!.highlights.positive[0]!;
     source.monitoring!.highlights = { positive: [1, 2].map(index => ({ ...example, id: `synthetic-positive-${index}`,
       text: `Synthetic positive highlight ${index}` })), negative: [1, 2].map(index => ({ ...example, id: `synthetic-negative-${index}`,
       text: `Synthetic negative highlight ${index}`, sentiment: -1 })) };
     const html = await render(locale, buildNativeSignalMonitoringV1(structuredClone(base), source));
-    assert.ok(html.includes(locale === "es-MX" ? "2 señales positivas" : "2 positive signals"));
-    assert.ok(html.includes(locale === "es-MX" ? "2 señales negativas" : "2 negative signals"));
-    assert.doesNotMatch(html, /3 señales positivas|3 señales negativas|3 positive signals|3 negative signals/u);
+    assert.doesNotMatch(html, /señales positivas|señales negativas|positive signals|negative signals|prioritized by/iu);
+    assert.equal(html.match(/tw:line-clamp-4/g)?.length,4);
     for (const tone of ["positive", "negative"]) for (const index of [1, 2]) {
       assert.equal(html.split(`Synthetic ${tone} highlight ${index}`).length - 1, 1);
     }
@@ -340,12 +340,10 @@ for (const locale of ["es-MX", "en-US"]) {
       const html = await render(locale, data);
       const doc = new Window().document;
       doc.body.innerHTML=html;
-      assert.deepEqual([...doc.querySelectorAll(".ui-figures .ui-kpi")].map(el=>el.textContent),
+      assert.deepEqual([...doc.querySelectorAll(".ui-figures .ui-kpi")].slice(0,4).map(el=>el.textContent),
         ["3", knownThreads ? "2" : "—", knownRoles ? "1" : "—", knownRoles ? "2" : "—"]);
       assert.deepEqual([...doc.querySelectorAll('[role="tablist"] [role="tab"]')].map(el=>el.hasAttribute("disabled")||el.getAttribute("aria-disabled")==="true"),
         [false, !knownThreads, !knownRoles, !knownRoles]);
-      const noRoleSource = locale === "es-MX" ? "La fuente no incluye tipos de publicación o comentario" : "The source does not include post or comment types";
-      assert.equal(html.includes(noRoleSource), !knownRoles);
     });
   }
   test(`${locale}: an observed zero remains a zero when its source is known`, async () => {
@@ -371,10 +369,9 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.equal(data.highlights.positive[0]?.text, "Synthetic positive source");
     const html = await render(locale, data);
     assert.match(html, /role="tablist"/);
-    assert.match(html, /signal-v2-attention-metrics/);
+    assert.deepEqual(figures(html),["3","2","1","2","123","456"]);
     assert.match(html, /Synthetic positive source/);
-    assert.doesNotMatch(html, /2 de 3 menciones|2 of 3 mentions/u);
-    assert.ok(html.includes(locale === "es-MX" ? "La fuente no incluye clasificación de emociones" : "The source does not include emotion classifications"));
+    assert.doesNotMatch(html, /2 de 3 menciones|2 of 3 mentions|signal-v2-attention-metrics|emotion classifications|clasificación de emociones/u);
     assert.equal(data.comparison_filter, null);
     assert.equal(data.comparison.mode, "none");
   });
@@ -390,22 +387,15 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.equal(data.emotions.buckets[0]?.value, 1);
     assert.equal(data.emotions.state, "partial");
     assert.ok(!html.includes(locale === "es-MX" ? "La fuente no incluye clasificación de emociones" : "The source does not include emotion classifications"));
-    assert.match(html, /signal-v2-attention-metrics/);
-    assert.match(html, /<strong>0<\/strong>/);
-    assert.match(html, /<strong>—<\/strong>/);
+    assert.deepEqual(figures(html),["3","2","1","2","0"]);
   });
   for (const state of ["not_available", "pending"] as const) {
     test(`${locale}: native ${state} metrics keep dashboard/volume without invented zero enrichment or live highlights`, async () => {
       const data = computed(); data.sentiment.state = state; data.attention.state = state;
       const html = await render(locale, data);
-      assert.ok(html.includes(locale === "es-MX" ? "El sentimiento todavía no está disponible" : "Sentiment is not yet available"));
-      assert.ok(html.includes(locale === "es-MX" ? "Las métricas de interacción todavía no están disponibles" : "Interaction metrics are not yet available"));
-      assert.ok(html.includes(locale === "es-MX" ? "Todavía no hay conversaciones destacadas para este periodo" : "There are no highlighted conversations for this period yet"));
-      assert.doesNotMatch(html, /0 de 0 menciones|0 of 0 mentions|signal-v2-attention-metrics|3 señales positivas|3 señales negativas|3 positive signals|3 negative signals/);
-      const evidence = html.match(/<article data-span="full" class="signal-v2-card signal-v2-card--full signal-v2-conversations">[\s\S]*?<\/article>/)?.[0];
-      assert.ok(evidence); assert.doesNotMatch(evidence, /LIVE|signal-v2-conversation-columns/);
-      assert.match(html, /signal-v2-engagement-card/); assert.match(html, /signal-v2-dashboard-stage/);
-      assert.match(html, /<strong[^>]*>3<\/strong>/);
+      assert.doesNotMatch(html,/signal-v2-attention-metrics|signal-v2-engagement-card|signal-v2-sentiment__donut|signal-v2-conversations|tw:line-clamp-4/);
+      assert.match(html, /signal-v2-dashboard-stage/);
+      assert.deepEqual(figures(html),["3"]);
       assert.doesNotMatch(html, /Data OS|metricsPending\./);
     });
   }
@@ -413,8 +403,7 @@ for (const locale of ["es-MX", "en-US"]) {
     test(`${locale}: real ${state} zero metrics remain visible`, async () => {
       const data = computed(); data.sentiment.state = state; data.attention.state = state;
       const html = await render(locale, data);
-      assert.match(html, /signal-v2-attention-metrics/);
-      assert.match(html, /<strong>0<\/strong>/);
+      assert.deepEqual(figures(html),["3","0","0"]);
       assert.doesNotMatch(html, /0 de 0 menciones|0 of 0 mentions/u);
       assert.ok(!html.includes(locale === "es-MX" ? "El sentimiento todavía no está disponible" : "Sentiment is not yet available"));
       assert.ok(!html.includes(locale === "es-MX" ? "Las métricas de interacción todavía no están disponibles" : "Interaction metrics are not yet available"));
@@ -427,8 +416,8 @@ for (const locale of ["es-MX", "en-US"]) {
       engagement: 0, reach: null, explanation: "Synthetic evidence" }];
     const html = await render(locale, data);
     assert.match(html, /Synthetic highlighted conversation|Synthetic evidence/);
-    assert.match(html, /signal-v2-conversation-columns/);
-    assert.ok(html.includes(locale === "es-MX" ? "1 señal positiva" : "1 positive signal"));
+    assert.match(html,/tw:line-clamp-4/);
+    assert.doesNotMatch(html,/1 señal positiva|1 positive signal/);
   });
   test(`${locale}: a highlighted conversation is dated on the workspace's clock, in the language of the page`, async () => {
     // 02:30 UTC on the 27th is still the 26th in Mexico City and already the 27th in Tokyo. Read on the
@@ -441,18 +430,16 @@ for (const locale of ["es-MX", "en-US"]) {
         text: "Synthetic highlighted conversation", url: null, platform: "Web", sentiment: 1,
         engagement: 0, reach: null, explanation: "Synthetic evidence" }];
       const html = await render(locale, data);
-      const dated = html.match(/<small>Web · ([^<]*)<\/small>/u)?.[1];
-      assert.equal(dated, day);
+      assert.ok(html.includes(day),day);
     }
   });
-  test(`${locale}: the period the data covers is written in the language of the page`, async () => {
+  test(`${locale}: native Overview does not present the full corpus dates as the selected period`, async () => {
     const data = computed();
     data.coverage.date_from = "2026-10-01";
     data.coverage.date_through = "2026-11-26";
     const html = await render(locale, data);
     const [start, end] = locale === "es-MX" ? ["1 oct 2026", "26 nov 2026"] : ["Oct 1, 2026", "Nov 26, 2026"];
-    assert.ok(html.includes(start), `the start of the period reads ${start}`);
-    assert.ok(html.includes(end), `the end of the period reads ${end}`);
+    assert.ok(!html.includes(start) && !html.includes(end));
     const [other] = locale === "es-MX" ? ["Nov 26, 2026"] : ["26 nov 2026"];
     assert.ok(!html.includes(other), "no date is left in the other language");
   });
