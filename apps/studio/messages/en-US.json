@@ -6472,6 +6472,10 @@
     }
   },
   "Onboarding": {
+    "estimate": "Estimated step cost · USD {amount}",
+    "sessionLimit": "Initial session limit · USD {amount}",
+    "raiseBudget": "Session paused. Continuing adds USD {amount} to the limit.",
+    "continueBudget": "Continue",
     "askName": "Which brand would you like to add?",
     "publicName": "Public name to research",
     "reply": "Your reply",

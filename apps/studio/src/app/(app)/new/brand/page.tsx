@@ -39,7 +39,7 @@ export default async function NewBrandPage({
       actions={<UiLinkButton href="/brands">{tBrandOs("new.back")}</UiLinkButton>}
     >
       {opened ? (
-        <OnboardingConversation agent={agentEnabled()} key={opened.conversation.id}
+        <OnboardingConversation agent={agentEnabled()} budgetCents={agentEnabled() ? Number(process.env.NOISIA_AGENT_BUDGET_CENTS) || undefined : undefined} key={opened.conversation.id}
             initial={{ conversation: opened.conversation, events: opened.events }}
             organizationNames={(await listOrganizationsForPicker()).map(organization => organization.name ?? organization.legalName)} />
       ) : (

@@ -66,6 +66,13 @@ export function managedTransport(client: Anthropic, spec: SessionCreateParams): 
         config.networking.allow_package_managers) throw Error("environment_not_isolated");
       return (await sessions.create(spec)).id;
     },
+    async raise(id, totalCents) {
+      const target = String(totalCents);
+      const existing = await sessions.retrieve(id);
+      if (existing.budget?.max_list_cost.amount === target) return;
+      if (!existing.budget || Number(existing.budget.max_list_cost.amount) >= totalCents) throw Error("budget_changed");
+      await sessions.update(id, { budget: { type:"limit", max_list_cost:{ currency:"USD", amount:target } } });
+    },
     async send(id, text) {
       const sent = await sessions.events.send(id, { events: [{ type: "user.message", content: [{ type: "text", text }] }] });
       const person = sent.data?.[0];
