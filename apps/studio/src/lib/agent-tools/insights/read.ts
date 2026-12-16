@@ -144,7 +144,9 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
     base.href=topicLink();
     base.examples=preview.mentions.slice(0,3).map(x=>({network:x.platform,date:day(x.published),text:text(x.text)}));
   }
-  return {...base,kind:p.intent,...(p.intent==="change"?{evidenceHref:base.href,
-    href:appBrandPath(r.slug,"knowledge")+"?"+params}:{}),total:p.intent==="change"?base.total:map.current.mentions,
-    previous:p.intent==="change"?null:map.previous?.mentions??null};
+  // Stance compares four labels, not the current and previous map populations.
+  if(position)return {...base,kind:"position"};
+  if(p.intent==="change")return {...base,kind:"change",evidenceHref:base.href,
+    href:appBrandPath(r.slug,"knowledge")+"?"+params};
+  return {...base,kind:"topics",total:map.current.mentions,previous:map.previous?.mentions??null};
 }

@@ -97,7 +97,23 @@ for(const engine of [chromium,webkit]){
       await page.getByText(/Encontré 3 menciones/).waitFor();
       assert.match(await page.getByRole("link",{name:"Abrir en Studio"}).getAttribute("href"),/country=MX.*q=precio/u);
       await snap("mentions");
-      assert.equal(calls,2);
+      const labels=[1,2,3,4].map(i=>({...topic,key:"t"+String(i).repeat(32),name:{es:"Postura "+i,en:"Stance "+i}}));
+      source.position=[0,2].map(i=>({label:i===0?"Primera":"Segunda",support:labels[i].key,opposition:labels[i+1].key}));
+      source.topics=async q=>{
+        const selected=Array.isArray(q.preview)?labels.find(x=>q.preview.includes(x.key)):topic;
+        return {options:{networks:["TikTok"]},groups:[{topics:[topic,...labels]}],last:"2026-12-04",current:{mentions:25},previous:{mentions:14},
+        preview:{topic:selected,mentions:[{text:selected===topic?"Ajeno al análisis":"Ejemplo comparado",platform:"TikTok",published:"2026-12-02"}]}};
+      };
+      await page.getByLabel("Tu pregunta").fill("Compara la postura en TikTok");
+      await tap(button("Preguntar"));
+      await page.getByText(/Ejemplo comparado/).waitFor();
+      const link=new URL(await page.getByRole("link",{name:"Abrir en Studio"}).getAttribute("href"),origin);
+      assert.equal(link.searchParams.get("red"),"TikTok");
+      assert.equal(link.searchParams.get("topico"),labels[0].key);
+      assert.doesNotMatch(await page.locator("main").innerText(),/Ajeno al análisis/);
+      assert.doesNotMatch(await page.locator("main").innerText(),/Periodo anterior/u);
+      await snap("stance");
+      assert.equal(calls,3);
       if(!team)assert.doesNotMatch(await page.locator("main").innerHTML(),/USD |hidden-receipt|Estimación por pregunta/u);
       assert.deepEqual(errors,[]);
       await page.close();

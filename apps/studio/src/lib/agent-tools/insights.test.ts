@@ -114,6 +114,8 @@ test("I1–I3 exercise the registered tools with an isolated planner",async t=>{
     f.source.position=[{label:"A",support:key(1),opposition:key(2)},{label:"B",support:key(3),opposition:key(4)}];
     const reply=await ask(r,f.deps);
     assert.equal(reply.answer?.rows.length,4);
+    assert.equal(reply.answer?.total,null);
+    assert.equal(reply.answer?.previous,null);
     assert.match(reply.answer!.href,/red=TikTok/u);
     assert.equal(reply.answer!.exampleTopic,"Tema 1");
     assert.equal(new URL(reply.answer!.href,"https://studio.invalid").searchParams.get("topico"),key(1));
