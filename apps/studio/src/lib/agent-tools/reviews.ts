@@ -6,7 +6,7 @@ import { onboardingSheetChanges } from "@/lib/onboarding/sheet-values";
 import { check, digest, name, revision, tool, type Actor, type Context, type Draft, type Grant } from "./contract";
 
 const answer = z.union([z.string().max(4000), z.array(name).max(50), z.null()]);
-const origin = z.enum(["persona", "agente", "material"]);
+const origin = z.enum(["persona", "agente", "material", "llamada", "web"]);
 const mode = z.enum(["leer", "editar"]);
 type Proposal = { campo: string; valor: z.infer<typeof answer>; origen: z.infer<typeof origin>; base: number;
   author: string; link?: string };
@@ -17,7 +17,7 @@ export type ReviewState = {
   scope: string; tick: number; proposals: Record<string, Proposal>; history: Snapshot[]; links: Share[];
 };
 export type ReviewGrant = {
-  brand: string; link?: string; humanIntent?: string;
+  revokeHash?:string; source?: "llamada"|"web"; brand: string; link?: string; humanIntent?: string;
   participants?: { label: string; actor: Actor; brand: string; canEdit: boolean }[];
   mayShare?: boolean;
 };
@@ -118,6 +118,7 @@ export const reviews = {
     const view = readableBrief(ctx);
     check(view.revision === i.base, "revision_cambio");
     validated(ctx.draft, i.campo, i.valor);
+    if (i.origen === "web" || i.origen === "llamada") check(!ctx.client && ctx.grant.review?.source === i.origen,"sin_acceso");
     if (i.origen === "persona") human(ctx, "brief.proponer_cambio", i);
     if (i.origen === "material") check(!ctx.client && ctx.grant.materials.length, "sin_acceso");
     const propuesta = "Cambio " + (++s.tick);
@@ -171,7 +172,7 @@ export const reviews = {
     { estado: z.literal("revocado") }, {}, (ctx, i) => {
       check(!ctx.client && ctx.grant.review?.mayShare, "sin_acceso");
       const s = state(ctx, i.brief);
-      const hash = digest(i.enlace);
+      const hash = ctx.grant.review.revokeHash ?? digest(i.enlace);
       check(s.links.some(item => item.hash === hash), "sin_acceso");
       s.links = s.links.filter(item => item.hash !== hash);
       for (const [key, p] of Object.entries(s.proposals)) if (p.link === hash) delete s.proposals[key];

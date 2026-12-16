@@ -4,7 +4,7 @@ import type { Pool, PoolClient } from "pg";
 
 import { onboardingJournal, drainOnboardingDeletions } from "../onboarding-agent";
 import { pgClientOnDrizzleV1 } from "../brand-common";
-import { createBrandEngagementWithClientV1 } from "../brand-engagements";
+import { createBrandEngagementWithClientV1,reviewManagedBrief } from "../brand-engagements";
 import {
   appendBrandOnboardingEventsV1, BrandOnboardingError, closeBrandOnboardingConversationV1, linkBrandOnboardingConversationWithClientV1,
   listOpenBrandOnboardingConversationsV1, openBrandOnboardingConversationV1, readBrandOnboardingConversationV1, saveBrandOnboardingFormDraftV1
@@ -217,6 +217,29 @@ test("a conversation is tied to its brand and engagement through a real Drizzle 
       assert.deepEqual([linked.brand_id, linked.engagement_id, linked.last_seq, linked.sheet.name?.value], [ids.first.brand_id, engagement.id, 2, "Synthetic"]);
       assert.match(linked.created_at, ISO);
       assert.match(linked.updated_at, ISO);
+      const journal=onboardingJournal(scoped,{conversation:opened.id,owner:opener});
+      await journal.save("0",{tools:{suggestions:[]}},null);
+      const saved=await reviewManagedBrief(database,opener,engagement.id,async scope=>{
+        assert.equal(scope.revision,1);
+        assert.equal(scope.workspace.id,ids.first.workspace_id);
+        return {result:true,state:{tick:1},change:{field:"company",value:"Sample"}};
+      });
+      assert.equal(saved,true);
+      await reviewManagedBrief(database,ids.actors.firstAdmin,engagement.id,async scope=>{
+        assert.equal(scope.revision,2);
+        assert.deepEqual(scope.state,{tick:1});
+        assert.deepEqual(scope.answers,{});
+        assert.deepEqual(scope.sources,{});
+        assert.equal(scope.pending,null);
+        return {result:true};
+      });
+      for(const actor of [ids.actors.suspended,ids.actors.foreignAdmin,ids.actors.secondAdmin,ids.actors.noGrant]){
+        await assert.rejects(reviewManagedBrief(database,actor,engagement.id,async()=>({result:true})));
+      }
+      await assert.rejects(reviewManagedBrief(database,ids.actors.firstAdmin,engagement.id,
+        async()=>({result:true,change:{field:"company",value:"No"}})));
+      await journal.save("2",{tools:{}},null);
+      assert.deepEqual((await journal.read()).data,{tools:{},sharedBrief:{tick:1}});
       throw undo;
     }).catch(error => { if (error !== undo) throw error; });
   } finally {

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import {BRAND_CLIENT_ROLES_V1} from "./brand-client-access";
 import type { Pool, PoolClient } from "pg";
 
 import { isoTimestampV1, NOISIA_TEAM_ROLES_SQL_V1 } from "./brand-common";
@@ -411,5 +412,70 @@ export async function linkStudyToBrandEngagementV1(args: Scope & { engagement_id
       if (existing?.engagement_id !== row.id || existing.brief_revision !== args.brief_revision) fail("engagement_study_already_linked");
     }
     return { study_id: args.study_id, engagement_id: row.id, brief_revision: args.brief_revision };
+  });
+}
+
+type BriefActor = { id:string; primaryRole:string; userType:string; organizationId:string|null; status:string };
+export type ManagedBriefScope = {
+  actor: BriefActor; brand: string; organization: string; engagement: string; owner:string;
+  workspace: { id:string; name:string; slug:string; timezone:string };
+  people: { id:string; email:string; role:string; editable:boolean; epoch:string }[];
+  revision: number; kind:string; version:number; answers:BrandBriefAnswersV1; sources:BrandBriefFieldSourcesV1;
+  pending:unknown; state:unknown;
+};
+export type ManagedBriefUpdate<T> = { result:T; state?:unknown; change?:{field:string;value:string|string[]|null} };
+
+/** The engagement lock is also taken by manual edits and approval. Store only the
+ * review namespace in the private onboarding journal, never in the share URL. */
+export async function reviewManagedBrief<T>(database: Database, actorId:string, engagementId:string,
+  run:(scope:ManagedBriefScope)=>Promise<ManagedBriefUpdate<T>>):Promise<T>{
+  return transaction(database, async client=>{
+    const actor=(await client.query<BriefActor>(`SELECT id,primary_role AS "primaryRole",status,
+      user_type AS "userType",organization_id AS "organizationId" FROM users
+      WHERE id=$1 AND status='active' AND ((user_type='noisia_internal' AND primary_role IN (${NOISIA_TEAM_ROLES_SQL_V1}))
+        OR (user_type='client' AND primary_role::text=ANY($2::text[]))) FOR SHARE`,[actorId,BRAND_CLIENT_ROLES_V1])).rows[0];
+    if(!actor) fail("engagement_forbidden",403);
+    const team=actor.userType==="noisia_internal";
+    const row=(await client.query(`SELECT e.brand_id,e.kind,b.organization_id,b.name,w.id workspace,w.slug,w.timezone,
+        c.id conversation,c.opened_by_user_id owner
+      FROM brand_engagements e JOIN brands b ON b.id=e.brand_id
+      JOIN signal_workspaces w ON w.brand_id=b.id AND w.organization_id=b.organization_id AND w.status='active'
+      JOIN brand_onboarding_conversations c ON c.brand_id=e.brand_id AND c.engagement_id=e.id AND c.status<>'discarded'
+      WHERE e.id=$1 AND e.status<>'archived' AND ($2::boolean OR b.organization_id=$3)
+      ORDER BY c.created_at,w.id LIMIT 1 FOR UPDATE OF e,c`,[engagementId,team,actor.organizationId])).rows[0];
+    if(!row) fail("engagement_not_found",404);
+    const people=(await client.query<ManagedBriefScope["people"][number]>(`SELECT u.id,lower(u.email) email,u.primary_role AS role,
+      (u.primary_role='client_admin' AND a.access_level::text IN ('comment','admin')) editable,
+      extract(epoch from a.granted_at)::text epoch FROM user_brand_access a JOIN users u ON u.id=a.user_id
+      WHERE a.brand_id=$1 AND a.revoked_at IS NULL AND u.status='active' AND u.user_type='client'
+        AND u.organization_id=$2 AND u.primary_role::text=ANY($5::text[]) AND ($3::boolean OR u.id=$4)
+      ORDER BY u.id FOR SHARE OF a,u`,[row.brand_id,row.organization_id,team,actor.id,BRAND_CLIENT_ROLES_V1])).rows;
+    if(!team && !people.length) fail("engagement_forbidden",403);
+    const current=(await client.query(`SELECT revision,template_key,template_version,
+      CASE WHEN $2 THEN answers END answers, CASE WHEN $2 THEN field_sources END field_sources
+      FROM brand_engagement_brief_revisions WHERE engagement_id=$1 ORDER BY revision DESC LIMIT 1`,[engagementId,team])).rows[0];
+    const data=(await client.query(`SELECT journal->'sharedBrief' AS state,
+      CASE WHEN $2 THEN journal#>'{tools,suggestions}' END pending
+      FROM onboarding_agent_sessions WHERE conversation_id=$1 FOR UPDATE`,[row.conversation,team])).rows[0];
+    if(!data || !current || current.template_key!==row.kind) fail("engagement_not_found",404);
+    const update=await run({actor,brand:row.brand_id,organization:row.organization_id,engagement:engagementId,
+      workspace:{id:row.workspace,name:row.name,slug:row.slug,timezone:row.timezone},owner:row.owner,people,
+      kind:row.kind,version:current.template_version,revision:current.revision,answers:current.answers??{},
+      sources:current.field_sources??{},pending:data.pending,state:data.state});
+    if(update.change){
+      if(!team) fail("engagement_forbidden",403);
+      const {field,value}=update.change;
+      const sources={...current.field_sources};
+      if(value===null) delete sources[field]; else sources[field]={by:"human"};
+      const content=normalizeBrandBriefContentV1({answers:{...current.answers,[field]:value},field_sources:sources});
+      await insertRevision(client,{...content,engagement_id:engagementId,revision:current.revision+1,
+        template_key:row.kind,template_version:current.template_version,provenance:"human",note:null,actor_user_id:actor.id});
+      await client.query("UPDATE brand_engagements SET updated_at=clock_timestamp() WHERE id=$1",[engagementId]);
+    }
+    if(update.state!==undefined){
+      await client.query(`UPDATE onboarding_agent_sessions SET revision=revision+1,updated_at=clock_timestamp(),
+        journal=jsonb_set(journal,'{sharedBrief}',$2::jsonb) WHERE conversation_id=$1`,[row.conversation,JSON.stringify(update.state)]);
+    }
+    return update.result;
   });
 }

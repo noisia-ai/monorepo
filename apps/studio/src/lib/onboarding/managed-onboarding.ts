@@ -30,6 +30,7 @@ const system = [
   "For clear identity, link each supported field using web__guardar_fuente before marca__proponer_valores.",
   "Propose identity, competitors justified by audience, offer and market, and description. Human corrections win.",
   "The server shows the final creation form. Never claim to have created or shared anything.",
+  process.env.NOISIA_AGENT_BRIEF_ENABLED==="true" ? "For supported public brief fields use brief__proponer_cambio with campo, valor, base, origen web or llamada and referencia (source key or attached filename). Paraphrase, omit quotes, names and private notes. Never invent a source or approve a change." : "",
   "Use brief__leer only with the supplied brief. Never disclose internal identifiers or quote material in closing messages.",
   'Final response must be JSON only, schema {"estado":"propuesta"|"pista"|"sin_evidencia"|"siguiente","mensaje":string (1..600)}.',
   "Use pista for one question only. The server supplies the review form after propuesta. Available fields:",
@@ -70,7 +71,9 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
     storage, authorize, profile, limitCents: config.cents, key: args.idempotency_key,
     personMessage: text, resumeOnly, continueStep,
     api: managedTransport(managedClient(), sessionSpec(config, tools, system)),
-    text: JSON.stringify({ locale, publicName, brief, material, base: now.conversation.last_seq, subject, message: text }),
+    text: JSON.stringify({ locale, publicName, brief, material,
+      fields: currentBriefTemplate(String(sheet["engagement.kind"]?.value??"brand_study"))?.sections.filter(s=>!s.internal).flatMap(s=>s.fields.map(f=>f.key)),
+      base: now.conversation.last_seq, subject, message: text }),
     async execute(call, memory) {
       const key = digest(call.id);
       const tool = call.name === "web__investigar" ? "research" : call.name.startsWith("material__") ? "read_material" : "prepare";
@@ -86,7 +89,7 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
         const draft: Draft = { thread, organizationId, revision: now.conversation.last_seq, sheet: conversation.sheet,
           template: kind, version: currentBriefTemplate(kind)?.version ?? 1, brief, gaps: {} };
         const materials: Grant["materials"] = [];
-        if (call.name.startsWith("material__")) {
+        if (call.name.startsWith("material__") || call.name==="brief__proponer_cambio") {
           for (const item of view.items) {
             if (item.type === "message" && item.author === "person") {
               materials.push({ title: "Mensaje " + item.seq, version: item.seq, lines: item.text.split("\n"), mayQuote: true });
@@ -94,6 +97,10 @@ export async function respond(args: Request, deps: OnboardingDeps, text: string,
             if (item.type !== "attachment" || item.state !== "ready" || !item.transcript_id) continue;
             const file = await loadBrandCallTranscriptV1({ database: pool, actor_user_id: actor.id, transcript_id: item.transcript_id });
             check(file.uploaded_by_user_id === actor.id && file.brand_id === conversation.brand_id && file.text_storage_key);
+            if(call.name==="brief__proponer_cambio"){
+              materials.push({title:file.file_name,version:item.seq,lines:[],mayQuote:false,transcript:true});
+              continue;
+            }
             const { getTranscriptObject } = await import("@/lib/engagements/transcript-storage");
             const body = new TextDecoder().decode(await getTranscriptObject(file.text_storage_key));
             materials.push({ title: file.file_name, version: item.seq, lines: body.split("\n"), mayQuote: true });
