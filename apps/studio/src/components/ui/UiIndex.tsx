@@ -1,6 +1,7 @@
 "use client";
 
 import {UiScrollArea} from "./UiScrollArea";
+import { UiTrail } from "./UiTrail";
 import { wideIndex } from "./useUiIndexSelection";
 import { useLayoutEffect, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
@@ -47,13 +48,13 @@ export function UiIndex({ header, filters, children, panel, busy }: {
   </div>;
 }
 
-type Panel = { title: string; children: ReactNode; actions?: ReactNode };
+type Panel = { parentTitle?:string; title: string; children: ReactNode; actions?: ReactNode };
 
 export function UiPanel(props: Panel & ({ onBack: () => void } | { onClose: () => void; dirty?: boolean })) {
   return "onBack" in props ? <Detail {...props} /> : <Overlay {...props} />;
 }
 
-function Detail({ title, children, actions, onBack }: Panel & { onBack: () => void }) {
+function Detail({ title, children, actions, onBack, parentTitle }: Panel & { onBack: () => void }) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const t = useTranslations("UiSystem.panel");
@@ -63,7 +64,8 @@ function Detail({ title, children, actions, onBack }: Panel & { onBack: () => vo
     heading.current?.closest(".ui-panel")?.scrollIntoView?.({ block: "start", behavior: "instant" });
   }, []);
   return <section className="ui-panel ui-panel--detail" aria-labelledby={id}>
-    <header><UiButton variant="quiet" icon="arrow-right" onClick={onBack}>{t("back")}</UiButton>
+    <header>{parentTitle?<UiTrail parents={[{title:parentTitle,open:onBack}]} current={title}/>:
+      <UiButton variant="quiet" icon="arrow-right" onClick={onBack}>{t("back")}</UiButton>}
       <h3 tabIndex={-1} ref={heading} id={id}>{title}</h3></header>
     <UiScrollArea className="ui-panel__body">{children}</UiScrollArea>
     {actions ? <footer>{actions}</footer> : null}

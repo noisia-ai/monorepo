@@ -15,6 +15,8 @@ import type {
   DailyVolume,
 } from "@noisia/db/signal-topics-dashboard";
 import { UiDisclosure } from "./UiSheet";
+import { UiTrail, UiPageRange } from "./UiTrail";
+import { Actions } from "./primitives/surfaces";
 import { UiList } from "./UiList";
 import { UiScrollArea } from "./UiScrollArea";
 import { UiMetric } from "./UiMetric";
@@ -26,7 +28,7 @@ import { civil, referencePeriod, type Period } from "./UiPeriod";
 import type { Selection } from "./UiAudienceFilters";
 import { SignalSourceIcon } from "./SignalSourceIcon";
 import { Segments } from "./primitives/inputs";
-import { UiRefresh, UiCardHeader, translatedHelp, Card, Hint, item, surface } from "./primitives/surfaces";
+import { UiCardHeader, translatedHelp, Card, Hint, item, surface } from "./primitives/surfaces";
 import { Button } from "./primitives/button";
 import { cn } from "@/lib/utils";
 
@@ -748,15 +750,8 @@ export function UiReportDetail({
     }));
   return (
     <div className={layout} data-detail="">
-      {(!phone || topic) && (
-        <Card
-          title={phone ? undefined : topic ? topic.name[lang] : groupName(group)}
-          action={!phone ? actions : undefined}
-          subtitle={!phone && topic ? groupName(group) : undefined}
-        >
-          {topic && <p className="ui-secondary tw:m-0">{topic.description[lang]}</p>}
-        </Card>
-      )}
+      {!phone && <UiCardHeader title={topic ? topic.name[lang] : groupName(group)} action={actions}/>}
+      {topic && <p className="tw:text-ui-lg tw:leading-normal tw:m-0">{topic.description[lang]}</p>}
       <Metrics data={data} period={period} />
       <UiSeriesCard data={data} selection={selection} network={!!topic} phone={phone} />
       {topic && (
@@ -766,12 +761,13 @@ export function UiReportDetail({
           </div>
         </Card>
       )}
+      {phone && !topic && <h2 className={heading}>{t("subtopics")}</h2>}
       {children}
       {phone && actions && (
         <div
           className={cn(
-            surface,
-            "tw:sticky tw:-bottom-3 tw:z-20 tw:flex tw:gap-3 tw:items-center tw:justify-center tw:py-3 tw:pb-[max(1.25rem,env(safe-area-inset-bottom))] tw:shadow-float",
+            "tw:sticky tw:-bottom-3 tw:z-20 tw:flex tw:gap-3 tw:items-center tw:justify-center tw:pt-5 tw:pb-[max(1.25rem,env(safe-area-inset-bottom))]",
+            "tw:bg-linear-to-t tw:from-secondary tw:via-secondary/80 tw:to-transparent tw:backdrop-blur-md",
           )}
         >
           {actions}
@@ -785,7 +781,7 @@ export function UiEvidence({
   href,
   sort,
   change,
-  more,
+  offset, total, changePage,
   correct,
   canMove,
   busy = false,
@@ -795,7 +791,7 @@ export function UiEvidence({
   href: string;
   sort: string;
   change: (next: string) => void;
-  more: () => void;
+  offset:number; total:number; changePage:(offset:number)=>void;
   correct?: (operation: "move" | "remove", mention: TopicDashboard["mentions"][number]) => void;
   canMove?: boolean;
   busy?: boolean;
@@ -821,8 +817,11 @@ export function UiEvidence({
         />
       }
     >
-      <UiRefresh busy={busy}>
-        <div className={layout}>
+      <div className="tw:relative">
+        {busy && <div className="tw:absolute tw:inset-0 tw:overflow-hidden">
+          {Array.from({length:Math.max(1,data.mentions.length)},(_,i)=><UiSkeleton key={i} lines={4}/>)}
+        </div>}
+        <div aria-hidden={busy} inert={busy} className={cn(layout,busy&&"tw:invisible")}>
           {!data.mentions.length && <span className={muted}>{t("noQuotes")}</span>}
           {data.mentions.map((m, i) => {
             const content = (
@@ -882,59 +881,31 @@ export function UiEvidence({
                     })}
                 </span>
                 {data.editable && correct && m.editKey && (
-                  <div className={cn(row, "tw:flex-wrap")}>
-                    {canMove && (
-                      <Button className="ui-tertiary" variant="quiet" onClick={() => correct("move", m)}>
-                        {t("moveMention")}
-                      </Button>
-                    )}
-                    <Button className="ui-tertiary" variant="quiet" onClick={() => correct("remove", m)}>
-                      {t("removeMention")}
-                    </Button>
+                  <div className="tw:justify-self-end" data-excerpt-menu="">
+                    <Actions menu items={[
+                      ...(canMove?[{label:t("moveMention"),run:()=>correct("move",m)}]:[]),
+                      {label:t("removeMention"),danger:true,run:()=>correct("remove",m)},
+                    ]}/>
                   </div>
                 )}
               </div>
             );
           })}
-          <div className={cn(row, "tw:flex-wrap")}>
-            {data.more && <Button onClick={more}>{t("moreQuotes")}</Button>}
-            <UiLinkButton href={href}>{t("allMentions")}</UiLinkButton>
-          </div>
+          {(offset>0 || data.more) && <UiPageRange count={data.mentions.length} total={total} offset={offset}
+            previous={offset?()=>changePage(Math.max(0,offset-10)):undefined} next={data.more?()=>changePage(offset+10):undefined} busy={busy}/>}
+          <UiLinkButton href={href} iconAfter="arrow-right" variant="quiet">{t("allMentions",{n:total})}</UiLinkButton>
         </div>
-      </UiRefresh>
+      </div>
     </Card>
   );
 }
 
-export function UiBreadcrumbs({
-  home,
-  group,
-  reset,
-  up,
-  detail,
-}: {
-  home: string;
-  group: string;
-  reset: () => void;
-  up: () => void;
-  detail: boolean;
-}) {
-  return (
-    <nav className={cn(row,"ui-secondary tw:overflow-hidden")}>
-      <Button className="ui-tertiary" variant="quiet" onClick={detail ? reset : up}>
-        {home}
-      </Button>
-      <CaretRight />
-      {detail ? (
-        <Button className="ui-tertiary tw:min-w-0 tw:overflow-hidden" variant="quiet" onClick={up}>
-          <span className="tw:truncate">{group}</span>
-        </Button>
-      ) : (
-        <span className="tw:truncate">{group}</span>
-      )}
-    </nav>
-  );
+export function UiBreadcrumbs({home,group,reset,up,current}:{
+  home:string; group:string; reset:()=>void; up:()=>void; current?:string;
+}){
+  return <UiTrail parents={current?[{title:home,open:reset},{title:group,open:up}]:[{title:home,open:up}]} current={current??group}/>;
 }
+
 export function UiAnalysisLayout({
   title,
   subtitle,
@@ -974,13 +945,14 @@ export function UiAnalysisLayout({
             "ui-sticky tw:flex-wrap tw:sticky tw:-top-3 tw:-mt-3 tw:pt-4 tw:pb-1 tw:z-30 tw:justify-between tw:bg-secondary tw:w-full",
           )}
         >
-          {back && (
+          {crumbs}
+          {back && !crumbs && (
             <button type="button" onClick={back} className={cn(item, "tw:px-1")}>
               <CaretRight className="tw:rotate-180" />
               {t("back")}
             </button>
           )}
-          {back ? (
+          {crumbs ? null : back ? (
             <strong className={cn("tw:truncate tw:font-bold", !compact && "tw:invisible")}>{title}</strong>
           ) : (
             <h1
@@ -1000,7 +972,6 @@ export function UiAnalysisLayout({
           {back && (
             <header className="tw:min-w-0">
               <h1 className="ui-title">{title}</h1>
-              {crumbs}
             </header>
           )}
           {!back && (

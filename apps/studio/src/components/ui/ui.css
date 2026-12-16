@@ -1404,7 +1404,7 @@
   box-shadow: var(--ui-shadow-rest);
 }
 .ui-panel--detail > header { flex-direction: column; align-items: start; }
-.ui-panel--detail > header svg { transform: rotate(180deg); }
+.ui-panel--detail > header > button svg { transform: rotate(180deg); }
 .ui-panel--detail > footer,
 .ui-panel--detail .ui-panel__body { max-height: none; overflow: visible; }
 .ui-index:has(> .ui-index__body > .ui-panel--detail) > .ui-page,

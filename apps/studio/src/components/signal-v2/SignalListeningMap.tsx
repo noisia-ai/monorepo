@@ -232,7 +232,7 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
   const back = () => select(null);
   const outsideButton = (name: string) => <UiButton variant="danger" expanded={action === "outside"} disabled={edit.busy}
     onClick={() => action === "outside" ? reset() : begin("outside")}>{name}</UiButton>;
-  const panel = topic ? <UiPanel key={topic.topic_key} title={topic.name[language]} onBack={back}
+  const panel = topic ? <UiPanel parentTitle={t("title")} key={topic.topic_key} title={topic.name[language]} onBack={back}
     actions={map.can_edit && !edit.pending && (!action || action === "merge" || action === "outside") ? <UiStack gap={2}>
       {topic.out_of_subject
         ? <UiButton variant="primary" disabled={edit.busy} onClick={() => scope({ topic_key: topic.topic_key }, false)}>{t("rowInside")}</UiButton>
@@ -277,7 +277,7 @@ export function SignalListeningMap({ workspaceId, period, segment, filters, refr
           {t("allMentions")}</UiLinkButton> : null}
       </UiSection>
     </UiStack>
-  </UiPanel> : group ? <UiPanel key={group.key} title={group.title} onBack={back}
+  </UiPanel> : group ? <UiPanel parentTitle={t("title")} key={group.key} title={group.title} onBack={back}
     actions={map.can_edit && !edit.pending && group.editable ? <UiStack gap={2}>
       {outsideButton(t("themeOutside"))}
       {action === "outside" ? confirm(() => scope({ theme_key: group.key }, true), "reason") : null}

@@ -305,9 +305,9 @@ export function Hint({ label, children }: { label: string; children: ReactNode }
 }
 
 export type Action = { label: string; run: () => void; danger?: boolean };
-export function Actions({ items }: { items: Action[] }) {
+export function Actions({ items,menu=false }: { items: Action[];menu?:boolean }) {
   const t = useTranslations("Controls");
-  if (items.length < 2)
+  if (!menu && items.length < 2)
     return items[0] ? (
       <Button variant={items[0].danger ? "danger" : "secondary"} onClick={items[0].run}>
         {items[0].label}
@@ -315,7 +315,11 @@ export function Actions({ items }: { items: Action[] }) {
     ) : null;
   return (
     <Menu.Root>
-      <Menu.Trigger className={pill} aria-label={t("more")}>
+      <Menu.Trigger className={pill} aria-label={t("more")} onPointerDown={event=>{
+        // Escape restores keyboard focus. A second pointer press on that same
+        // trigger needs a new focus event for :focus-visible to change modality.
+        if(event.currentTarget.matches(":focus-visible"))event.currentTarget.blur();
+      }}>
         <DotsThree size={20} weight="bold" />
       </Menu.Trigger>
       <Menu.Portal>

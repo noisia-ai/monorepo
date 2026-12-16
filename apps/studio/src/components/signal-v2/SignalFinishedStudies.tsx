@@ -86,7 +86,7 @@ export function SignalFinishedStudies({ workspaceId }: { workspaceId: string }) 
 
   const selected = studies?.find(study => study.id === open);
   return <UiIndex header={null}
-    panel={selected ? <UiPanel key={selected.id} title={selected.name} onBack={() => setOpen(null)}>{content}</UiPanel> : null}>
+    panel={selected ? <UiPanel parentTitle={t("title")} key={selected.id} title={selected.name} onBack={() => setOpen(null)}>{content}</UiPanel> : null}>
     <UiSheet label={t("title")}>
       <UiSection>
         {studies === null ? <UiList loading items={[]} label={t("loading")} />

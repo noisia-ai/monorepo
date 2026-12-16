@@ -147,7 +147,7 @@ export function AnalyticsGallery() {
                   change={sort}
                   canMove
                   correct={(action) => indicate(t(action === "move" ? "moveMention" : "removeMention"))}
-                  more={() => {}}
+                  total={data.mentions.length} offset={0} changePage={() => {}}
                   timezone="UTC"
                 />
                 <span role="status">{correction}</span>

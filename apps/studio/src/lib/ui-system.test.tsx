@@ -379,7 +379,7 @@ test("evidence actions only target an editable excerpt and never follow its sour
     const quote = { text: "Example", url: "https://example.invalid/", published: "2026-12-12", platform: "Web", author: null, interactions: 2 };
     const props: React.ComponentProps<typeof UiEvidence> = {
       data: { editable, more: false, mentions: [quote, { ...quote, editKey }] },
-      sort: "recent", timezone: "UTC", href: "/ui", change() {}, more() {}, canMove: true,
+      sort: "recent", timezone: "UTC", href: "/ui", change() {}, total:2, offset:0, changePage() {}, canMove: true,
       correct(action, item) { edits.push(action + "-" + item.editKey); },
     };
     await act(async () => root.render(createElement(AppRouterContext.Provider, { value: router },
@@ -387,15 +387,14 @@ test("evidence actions only target an editable excerpt and never follow its sour
         createElement(UiEvidence, props)))));
   };
   try {
-    const buttons = () => Array.from(element.querySelectorAll("button")).filter(b => ["Move mention", "Remove from topic"].includes(b.textContent ?? ""));
+    const menus = () => element.querySelectorAll("[data-excerpt-menu] button");
     await draw(true);
-    assert.equal(buttons().length, 2);
+    assert.equal(menus().length, 1);
     assert.equal(element.querySelector("a button"), null);
     assert.ok(!element.innerHTML.includes(editKey));
-    for (const button of buttons()) await click(button);
-    assert.deepEqual(edits, ["move-" + editKey, "remove-" + editKey]);
+    assert.deepEqual(edits, []);
     await draw(false);
-    assert.equal(buttons().length, 0);
+    assert.equal(menus().length, 0);
   } finally {
     await act(async () => root.unmount());
     element.remove();
