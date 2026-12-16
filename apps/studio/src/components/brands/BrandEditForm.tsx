@@ -273,7 +273,7 @@ export function BrandEditForm({
               />
               {!clientContext && (
                 <>
-                  <UiLabeledInput label={brandT("slug")} name="slug" required defaultValue={brand.slug} />
+                  <UiLabeledInput label={brandT("slug")} hint={`/brands/${brand.slug}`} name="slug" required defaultValue={brand.slug} />
                   <UiSelectField
                     label={t("status")}
                     name="status"

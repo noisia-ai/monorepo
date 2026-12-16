@@ -486,3 +486,14 @@ test("the current study stays open through approval and publication preparation"
   for (const status of ["needs_review","approved_by_im","approved_by_kam"] as const) assert.ok(canOpenStudyReview(status));
   for (const status of ["running","failed","cancelled",null] as const) assert.ok(!canOpenStudyReview(status));
 });
+
+for (const locale of ["es-MX","en-US"]) test(locale + ": visible brand labels use the navigation glossary", () => {
+  const d = JSON.parse(readFileSync(path.resolve(SRC, "../messages",locale + ".json"),"utf8"));
+  const {settings, reports, corpusSummary} = d.AdminWorkspace;
+  assert.equal(reports.title,d.App.nav.brand["deliverables-manage"]);
+  const copy = (data:unknown):string => typeof data === "string" ? data :
+    data && typeof data === "object" ? Object.values(data).map(copy).join("\n") : "";
+  assert.doesNotMatch(copy([settings,reports,corpusSummary.openSignal,d.SignalV2.workspaceTopics.workspaceTimezone,
+    d.SignalV2.search.placeholder,d.SignalV2.mentions.native.allContent,d.BrandOs.form.slug]),
+    /workspace|^slug$|compatibility corpora|corpora? de compatibilidad|report key|primary[- ]brand coverage|cobertura primary|llm-processing|server-owned|gobernada|governed population|corridas en review|buscar en signal|search in signal|monitoreo y tópicos|monitoring and topics/imu);
+});

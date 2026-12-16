@@ -320,7 +320,7 @@
       "brand": "Marca",
       "displayName": "Nombre visible",
       "organization": "Organización",
-      "slug": "Slug",
+      "slug": "Dirección",
       "slugPlaceholder": "se-autogenera si lo dejas vacío",
       "industry": "Industria",
       "industryPlaceholder": "Busca o escribe: Beauty & Personal Care, Retail...",
@@ -1011,7 +1011,7 @@
       "emptyPreparing": "Preparando el resultado de Tópicos",
       "emptyPreparingBody": "La clasificación está en curso. El resultado aparecerá aquí cuando termine; tus Tópicos y su selección se conservan.",
       "title": "Tópicos y narrativas", "scope": "Todas las conversaciones recibidas con derechos de consulta. Sin atribución implícita a la marca.",
-      "current": "Actualizado", "stale": "Resultado anterior", "manage": "Gestionar Tópicos", "refresh": "Actualizar", "utc": "Fechas en UTC", "workspaceTimezone": "Zona horaria del workspace: {timezone}",
+      "current": "Actualizado", "stale": "Resultado anterior", "manage": "Gestionar Tópicos", "refresh": "Actualizar", "utc": "Fechas en UTC", "workspaceTimezone": "Zona horaria de la marca: {timezone}",
       "computed": "Pertenencia calculada", "quality": "Los grupos se calcularon sobre las menciones. Su precisión semántica todavía no está calibrada.", "definedSource": "Intereses definidos",
       "newData": "Datos nuevos sin procesar", "newDataBody": "Hay datos nuevos sin procesar. Lo que ves es el último mapa válido y sigue siendo cierto para sus menciones; se actualiza cuando los datos nuevos se sumen al mapa.", "staleBody": "Se conserva el último resultado completo. La evidencia requiere una generación vigente y permisos actuales.",
       "denominator": "Menciones del periodo", "assigned": "En Tópicos seleccionados", "assignedEditorial": "En conceptos seleccionados", "abstained": "Sin grupo estable", "noise": "Noise", "pending": "Sin resolver", "unresolved": "Sin resolver",
@@ -1456,7 +1456,7 @@
       }
     },
     "search": {
-      "placeholder": "Buscar en Signal",
+      "placeholder": "Buscar",
       "label": "Búsqueda global de Signal",
       "close": "Cerrar búsqueda",
       "quick": "Ir a"
@@ -1746,7 +1746,7 @@
         "unavailable": "Menciones no disponibles",
         "unavailableBody": "No se pudo abrir esta vista de menciones. Actualiza la lista para consultar el resultado disponible y tu acceso actual.",
         "subtitle": "Conversaciones del análisis de tu marca",
-        "counts": "{metrics, number} menciones recolectadas en este periodo.", "allContent": "Incluye todo lo recolectado, también la publicidad y las publicaciones de sólo hashtags. Monitoreo y Tópicos muestran por omisión sólo la conversación, por eso su total es menor.", "pendingTopics": "Algunas de estas menciones todavía no tienen tópico, así que aún no cuentan en Monitoreo ni en Tópicos. Puedes explorarlas desde ahora.",
+        "counts": "{metrics, number} menciones recolectadas en este periodo.", "allContent": "Incluye todo lo recolectado, también la publicidad y las publicaciones de sólo hashtags. Panorama y Tópicos muestran por omisión sólo la conversación, por eso su total es menor.", "pendingTopics": "Algunas de estas menciones todavía no tienen tópico, así que aún no cuentan en Monitoreo ni en Tópicos. Puedes explorarlas desde ahora.",
         "unassigned": "Incluye conversaciones sin tópico asignado o con resultados parciales. Seleccionar Tópicos en Signal no reduce esta lista.",
         "withheld": "El texto de {count, number} conversaciones no está disponible con los permisos de uso actuales.",
         "integrity": "{count, plural, one {Se omitió un texto porque no se pudo verificar su contenido.} other {Se omitieron # textos porque no se pudo verificar su contenido.}}",
@@ -2677,7 +2677,7 @@
       "interpreted": "Interpretación: {done, number} de {total, number} grupos.",
       "previousRun": "Este avance corresponde a una versión anterior de los datos o el contexto.",
       "signalHint": "Signal muestra los tópicos que elijas y sus menciones asociadas. Un análisis completo no los selecciona automáticamente.",
-      "openSignal": "Ver Signal",
+      "openSignal": "Abrir Panorama",
       "openData": "Ver datos",
       "openTopics": "Ver Topics",
       "states": {
@@ -4606,29 +4606,29 @@
       "actions": { "open": "Abrir" }
     },
     "reports": {
-      "eyebrow": "Consumo estratégico", "title": "Reportes", "subtitle": "Ejecuta y promueve revisiones del único reporte T&B del workspace.",
+      "eyebrow": "Consumo estratégico", "title": "Preparar y publicar", "subtitle": "Revisa el estudio y elige la versión que vas a publicar.",
       "actions": { "run": "Ejecutar análisis", "update": "Actualizar reporte", "openCurrent": "Abrir reporte actual" },
-      "states": { "cancel_requested": "Cancelación solicitada", "cancelled": "Cancelada", "rejected": "Rechazado", "not_available": "No disponible", "needs_review": "Requiere Review", "running": "En ejecución", "queued": "En cola", "pending": "Pendiente", "published": "Publicado", "draft": "Borrador", "approved_by_im": "Aprobado por IM", "approved_by_kam": "Aprobado por KAM", "done": "Completado", "completed": "Completado", "failed": "Fallido", "aborted_preflight": "Detenido en revisión previa", "dead_letter": "Dispatch fallido" },
-      "summary": { "current": "Revisión actual", "review": "Corridas en Review", "reviewHint": "Revisiones candidatas esperando decisiones", "population": "Población gobernada", "lastRun": "Última corrida" },
+      "states": { "cancel_requested": "Cancelación solicitada", "cancelled": "Cancelada", "rejected": "Rechazado", "not_available": "No disponible", "needs_review": "Requiere revisión", "running": "En ejecución", "queued": "En cola", "pending": "Pendiente", "published": "Publicado", "draft": "Borrador", "approved_by_im": "Aprobado por IM", "approved_by_kam": "Aprobado por KAM", "done": "Completado", "completed": "Completado", "failed": "Fallido", "aborted_preflight": "Detenido en revisión previa", "dead_letter": "Dispatch fallido" },
+      "summary": { "current": "Revisión actual", "review": "En revisión", "reviewHint": "Revisiones candidatas esperando decisiones", "population": "Menciones que cumplen los criterios", "lastRun": "Última corrida" },
       "authority": {
         "title": "Referencia estratégica", "subtitle": "Prepara una población dedicada de análisis desde derechos explícitos; publicar el vínculo es una acción separada del operador.",
         "states": { "blocked": "Bloqueada", "ready": "Lista para promover", "current": "Current", "stale": "Desactualizada" },
-        "usages": "Usos requeridos", "usagesHelp": "LLM processing y strategic analysis deben estar permitidos explícitamente por provenance.",
-        "population": "Población de análisis", "executionCorpus": "Corpus de ejecución server-owned", "binding": "Vínculo estratégico", "blockers": "Bloqueos",
+        "usages": "Usos requeridos", "usagesHelp": "Cada fuente debe permitir ambos usos.", "textAnalysis": "Análisis de texto con IA", "strategicAnalysis": "Análisis estratégico", "additionalUse": "Uso adicional",
+        "population": "Población de análisis", "executionCorpus": "Datos del estudio", "binding": "Vínculo estratégico", "blockers": "Bloqueos",
         "actionsTitle": "Acciones de referencia", "actionsHelp": "Primero reconcilia el estado derivado; promueve sólo después de revisar denominador y vigencia.",
         "reconcile": "Preparar referencia", "promote": "Promover vínculo", "ready": "Listo", "blocked": "Bloqueado", "current": "Current", "notCurrent": "Sin promover", "error": "No se pudo preparar la referencia estratégica."
       },
       "releases": {
-        "title": "Versiones estratégicos", "subtitle": "Review prepara un draft; publicar una revisión es siempre una acción explícita y auditable.",
-        "empty": "Todavía no hay versiones preparados.", "revision": "Revisión", "period": "Periodo", "status": "Estado", "review": "Review", "actions": "Acciones",
+        "title": "Versiones estratégicos", "subtitle": "Publica el borrador cuando esté listo.",
+        "empty": "Todavía no hay versiones preparados.", "revision": "Revisión", "period": "Periodo", "status": "Estado", "review": "Revisión", "actions": "Acciones",
         "artifacts": "artefactos", "current": "Current", "promote": "Publicar revisión", "history": "Historial", "openCurrent": "Abrir versión actual", "error": "No se pudo publicar la versión."
       },
-      "registry": { "title": "Registro del reporte", "subtitle": "Identidad estable y current versión append-only.", "identity": "Report key", "status": "Estado del registro", "current": "Versión actual", "published": "Publicado el" },
-      "preflight": { "title": "Revisión previa", "subtitle": "Condiciones requeridas antes de una corrida con costo.", "ready": "Listo", "blocked": "Resolver antes de ejecutar", "items": { "sources": "Fuentes activas", "coverage": "Cobertura primary-brand", "quality": "Calidad de datos", "population": "Población aprobada", "timezone": "Zona horaria del workspace" } },
-      "review": { "title": "Review requerido", "subtitle": "La revisión candidata permanece interna hasta aprobarse y promoverse.", "open": "Abrir Review" },
+      "registry": { "title": "Registro del reporte", "subtitle": "Identidad estable y current versión append-only.", "identity": "Estudio", "studyName": "Detonantes y barreras", "status": "Estado del registro", "current": "Versión actual", "published": "Publicado el" },
+      "preflight": { "title": "Revisión previa", "subtitle": "Qué necesitas para iniciar un análisis con costo.", "ready": "Listo", "blocked": "Resolver antes de ejecutar", "items": { "sources": "Fuentes activas", "coverage": "Cobertura de la marca", "quality": "Calidad de datos", "population": "Población aprobada", "timezone": "Zona horaria de la marca" } },
+      "review": { "title": "Requiere revisión", "subtitle": "La revisión candidata permanece interna hasta aprobarse y promoverse.", "open": "Abrir revisión" },
       "launch": {
         "runTitle": "Ejecutar Triggers & Barriers", "updateTitle": "Actualizar Triggers & Barriers", "subtitle": "Congela una población estratégica y crea una revisión candidata.",
-        "periodStart": "Inicio del periodo", "periodEnd": "Fin del periodo", "timezone": "Zona horaria", "timezoneHelp": "Se hereda del workspace.", "size": "Tamaño del estudio",
+        "periodStart": "Inicio del periodo", "periodEnd": "Fin del periodo", "timezone": "Zona horaria", "timezoneHelp": "Usa la zona horaria de la marca.", "size": "Tamaño del estudio",
         "sizes": { "small": "Pequeño", "medium": "Mediano", "large": "Grande", "full": "Full power" },
         "businessQuestion": "Pregunta de negocio", "decision": "Decisión a informar", "budget": "Tope de presupuesto (USD)", "budgetHelp": "El worker no debe superar este tope explícito.",
         "confirm": "Confirmo este tope y entiendo que iniciar una corrida real puede generar costos de proveedores.", "check": "Comprobar revisión previa", "checking": "Comprobando…", "start": "Iniciar corrida", "starting": "Iniciando…",
@@ -4669,13 +4669,13 @@
       }
     },
     "settings": {
-      "eyebrow": "Administración del workspace", "title": "Acceso y configuración", "subtitle": "Configuración operativa de este workspace de marca.", "actions": { "editBrand": "Editar ficha de la marca" },
-      "workspace": { "title": "Workspace", "subtitle": "Estado, zona horaria, población y accesos.", "status": "Estado", "timezone": "Zona horaria", "population": "Conversación disponible", "populationVersion": "Versión {version}", "access": "Accesos activos", "people": "{count, plural, one {# persona} other {# personas}}" },
-      "report": { "title": "Reporte", "subtitle": "Identidad estable y estado de compatibilidad.", "registry": "Registro", "current": "Revisión actual", "review": "Corridas en Review", "compatibility": "Corpora de compatibilidad" },
-      "cadence": { "title": "Cadencia de fuentes", "subtitle": "Política de actualización por fuente del workspace.", "manage": "Gestionar fuentes", "empty": "No hay cadencia de fuentes configurada.", "cadence": "Cadencia", "values": { "manual": "Manual", "hourly": "Cada hora", "daily": "Diaria", "weekly": "Semanal", "monthly": "Mensual" } },
-      "profiles": { "title": "Perfiles", "subtitle": "Perfiles versionados activos del workspace.", "empty": "No hay perfiles activos.", "kind": "Perfil", "version": "Versión" },
-      "access": { "title": "Acceso", "subtitle": "El acceso al workspace se valida server-side.", "manage": "Gestionar equipo", "workspaceAccess": "Personas con acceso a esta marca" },
-      "archive": { "title": "Retirar marca", "subtitle": "Si tiene dependencias, se archivará; si no, se eliminará después de confirmar.", "actionTitle": "Retirar este workspace" }
+      "eyebrow": "Marca", "title": "Acceso y configuración", "subtitle": "Acceso, actualización de fuentes y publicación.", "actions": { "editBrand": "Editar ficha de la marca" },
+      "workspace": { "title": "Marca", "subtitle": "Estado, zona horaria, población y accesos.", "status": "Estado", "timezone": "Zona horaria", "population": "Conversación disponible", "populationVersion": "Versión {version}", "access": "Accesos activos", "people": "{count, plural, one {# persona} other {# personas}}" },
+      "report": { "title": "Reporte", "subtitle": "Estado del estudio y versiones anteriores.", "registry": "Registro", "current": "Revisión actual", "review": "En revisión", "compatibility": "Estudios anteriores" },
+      "cadence": { "title": "Cadencia de fuentes", "subtitle": "Frecuencia de actualización de cada fuente.", "manage": "Gestionar fuentes", "empty": "No hay cadencia de fuentes configurada.", "cadence": "Cadencia", "values": { "manual": "Manual", "hourly": "Cada hora", "daily": "Diaria", "weekly": "Semanal", "monthly": "Mensual" } },
+      "profiles": { "title": "Perfiles", "subtitle": "Perfiles activos de la marca.", "empty": "No hay perfiles activos.", "kind": "Perfil", "version": "Versión" },
+      "access": { "title": "Acceso", "subtitle": "Quién puede abrir esta marca.", "manage": "Gestionar equipo", "workspaceAccess": "Personas con acceso a esta marca" },
+      "archive": { "title": "Retirar marca", "subtitle": "Si tiene dependencias, se archivará; si no, se eliminará después de confirmar.", "actionTitle": "Retirar esta marca" }
     },
     "globalSettings": {
       "eyebrow": "Administración", "title": "Configuración", "subtitle": "Preferencias, acceso y contrato operativo del Admin.",

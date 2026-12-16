@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {UiPage,UiRefresh} from "../ui/primitives/surfaces";
 import {UiButton} from "../ui/UiButton";
-import {UiTag} from "../ui/UiTag";
+import {UiChipRow, UiTag} from "../ui/UiTag";
 import {UiSheet,UiSection} from "../ui/UiSheet";
 import {UiNotice} from "../ui/UiFeedback";
 import {UiMetric,UiMetrics} from "../ui/UiMetric";
@@ -62,6 +62,7 @@ export function selectWorkspaceTermV1(data: ComputedTopics, key: string,
 }
 
 type WorkspaceTopicsProps = {
+  manageStudies?: React.ReactNode;
   initialBundle?: SignalWorkspaceTopicReadBundleV1 | null;
   brandName: string;
   data: ComputedTopics; loading: boolean; manageTopicsHref: string | null;
@@ -113,7 +114,7 @@ function SignalImportedTopics({ data, loading, manageTopicsHref, onOpenMentions,
   </div>;
 }
 
-function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading, manageTopicsHref, onApplyFilter, onRefresh, onConversationSegment, onAttributeChoice, surface = "topics", onOpenTopics, onOpenMention, onOpenMentions, refreshFailed = false, teamView = true, workspaceTimezone }: WorkspaceTopicsProps) {
+function SignalComputedWorkspaceTopics({ manageStudies, initialBundle, brandName, data, loading, manageTopicsHref, onApplyFilter, onRefresh, onConversationSegment, onAttributeChoice, surface = "topics", onOpenTopics, onOpenMention, onOpenMentions, refreshFailed = false, teamView = true, workspaceTimezone }: WorkspaceTopicsProps) {
   const periodLabel = useTranslations("Controls");
   const t = useTranslations("SignalV2.workspaceTopics"), locale = useLocale();
   const [selectedKey, setSelectedKey] = useState<string | null>(data.terms[0]?.term_key ?? null);
@@ -252,9 +253,9 @@ function SignalComputedWorkspaceTopics({ initialBundle, brandName, data, loading
     return <UiPage crumbs={brandName}
       title={t(teamView ? "consumers.title" : "consumers.clientTitle")}
       subtitle={t(teamView ? "consumers.scope" : "consumers.clientScope")}
-      actions={<UiTag tone={data.is_current && !newDataPending ? "positive" : "warning"}>
+      actions={<UiChipRow>{teamView && manageStudies}<UiTag tone={data.is_current && !newDataPending ? "positive" : "warning"}>
         {t(data.is_current ? newDataPending ? "newData" : "current" : "stale")}
-      </UiTag>}
+      </UiTag></UiChipRow>}
       filters={teamView ? <UiFilterBar>
         {range && <AdaptiveFilter label={periodLabel("period")} value={formatPeriod(range,locale)} disabled={loading}>
           {(close,phone)=><UiPeriodEditor phone={phone} value={range} timezone={workspaceTimezone}

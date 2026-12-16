@@ -1735,3 +1735,30 @@
 @media (prefers-reduced-motion: no-preference) and (width < 768px) {
   .ui-frame-main { animation: ui-forward var(--ui-motion-slide) var(--ui-motion-ease); }
 }
+
+.ui-reading-list { min-width: 0; }
+.ui-reading-list > aside { display: none; }
+.ui-reading-list .ui-table__row[data-opens=true] .ui-button,
+.ui-reading-list .ui-quote {
+  max-width: min(100%, var(--ui-layout-reading));
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+.ui-reading-list .ui-quote p { overflow-wrap: anywhere; }
+@media (min-width: 1920px) {
+  .ui-reading-list:has(> aside) {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    gap: var(--ui-space-4);
+    align-items: start;
+  }
+  .ui-reading-list > aside {
+    display: block;
+    min-width: 0;
+    position: sticky;
+    top: var(--ui-space-4);
+    max-height: calc(100dvh - var(--ui-layout-bar) - var(--ui-space-4) * 2);
+    overflow: auto;
+  }
+}

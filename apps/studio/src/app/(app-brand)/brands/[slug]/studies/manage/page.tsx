@@ -117,7 +117,7 @@ export default async function BrandDeliverablesManagePage({ params }: { params: 
             title={t("reports.registry.title")}
           >
             <UiProperties>
-              <UiProperty label={t("reports.registry.identity")}>{"triggers-barriers"}</UiProperty>
+              <UiProperty label={t("reports.registry.identity")}>{t("reports.registry.studyName")}</UiProperty>
               <UiProperty label={t("reports.registry.status")}>
                 <UiTag tone={report?.status === "active" ? "positive" : "warning"}>
                   {report?.status ? t(`states.${report.status}`) : t("states.not_available")}
