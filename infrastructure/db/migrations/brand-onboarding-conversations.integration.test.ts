@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Pool, PoolClient } from "pg";
 
+import { onboardingJournal, drainOnboardingDeletions } from "../onboarding-agent";
 import { pgClientOnDrizzleV1 } from "../brand-common";
 import { createBrandEngagementWithClientV1 } from "../brand-engagements";
 import {
@@ -50,6 +51,20 @@ test("a conversation is its opener's until it has a brand; its log only grows, a
       await assert.rejects(scoped.query(statement, values), message);
       await scoped.query("ROLLBACK TO SAVEPOINT refused_statement");
     };
+
+    const pre = await openBrandOnboardingConversationV1({ database, actor_user_id: opener, locale: "en-US" });
+    const journal = onboardingJournal(scoped, { conversation: pre.id, owner: opener });
+    await assert.rejects(onboardingJournal(scoped, { conversation: pre.id, owner: colleague }).read());
+    const { revision } = await journal.read();
+    await journal.save(revision, { attempts: {} }, "remote-test");
+    await assert.rejects(journal.save(revision, {}, null));
+    await closeBrandOnboardingConversationV1({ database, actor_user_id: opener, conversation_id: pre.id, outcome: "discarded" });
+    await assert.rejects(journal.read());
+    const removed: string[] = [];
+    await drainOnboardingDeletions(scoped, async () => { throw Error("network"); });
+    await scoped.query("UPDATE onboarding_agent_deletions SET due_at=now() WHERE remote_id='remote-test'");
+    for (let i=0; i<2; i++) await drainOnboardingDeletions(scoped, async remote => { removed.push(remote); });
+    assert.deepEqual(removed, ["remote-test"]);
 
     // Only the team opens one, in a language the product has.
     for (const client of [ids.actors.firstAdmin, ids.actors.viewer, ids.actors.suspended])
