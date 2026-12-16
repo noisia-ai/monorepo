@@ -207,7 +207,7 @@ test("a study that failed says why in its row, in both languages, and a paused o
   assert.match(es.Studies.failedHint, /créalo de nuevo/u);
   assert.match(en.Studies.failedHint, /create it again/u);
   // It is said only while some failed study cannot go on: one that can be tried again has its own button.
-  assert.match(readFileSync(path.resolve(import.meta.dirname, "../../components/brands/Studies.tsx"), "utf8"), /list\.studies\.some\(studyNeedsNewOneV1\) \? <p[^>]*>\{t\("failedHint"\)\}/u);
+  assert.match(readFileSync(path.resolve(import.meta.dirname, "../../components/brands/Studies.tsx"), "utf8"), /list\.studies\.some\(studyNeedsNewOneV1\) \? <UiNotice[^>]*>\{t\("failedHint"\)\}/u);
   assert.match(es.Studies.stopped.database, /sin conexión a la base/u);
   assert.match(es.Studies.stopped.run, /una de sus pasadas de preguntas no terminó/u);
   assert.match(readFileSync(path.resolve(import.meta.dirname, "../../components/brands/Studies.tsx"), "utf8"), /t\(studyStatusKeyV1\(study\)\)/u);

@@ -1,3 +1,4 @@
+import { studyAuthorPrice } from "@noisia/query-engine";
 import Anthropic from "@anthropic-ai/sdk";
 
 export const SONNET_JSON_AGENT_MODEL_V1 = "claude-sonnet-4-6" as const;
@@ -17,12 +18,7 @@ export class SonnetJsonAgentErrorV1 extends Error {
   constructor(readonly code: string, readonly usage?: SonnetJsonUsageV1) { super(code); this.name = "SonnetJsonAgentErrorV1"; }
 }
 export function authorPrice(model:string, env:NodeJS.ProcessEnv=process.env) {
-  if(model===SONNET_JSON_AGENT_MODEL_V1)return SONNET_JSON_AGENT_PRICE_V1;
-  const input_usd_per_mtok=Number(env.NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK);
-  const output_usd_per_mtok=Number(env.NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK);
-  if(model!=="claude-sonnet-5-5" || ![input_usd_per_mtok,output_usd_per_mtok].every(n=>Number.isFinite(n)&&n>0))
-    throw new Error("study_author_price_required");
-  return {input_usd_per_mtok,output_usd_per_mtok};
+  return studyAuthorPrice(model,env);
 }
 
 export function sonnetJsonCostMicroUsdV1(usage: SonnetJsonUsageV1,price:{input_usd_per_mtok:number;output_usd_per_mtok:number}=SONNET_JSON_AGENT_PRICE_V1): number {

@@ -159,3 +159,27 @@ export function studyPriorities(motives:ReadonlyArray<{
       score:100*m.share_of_directed*(.5+.5*(specificity??.5))*action}];
   }).sort((a,b)=>b.score-a.score || a.key.localeCompare(b.key));
 }
+
+/** Prices in USD/MTok are numerically equal to micro-USD per token. */
+export function studyAuthorPrice(model:string, env:Record<string,string|undefined>) {
+  if (model==="claude-sonnet-4-6") return { input_usd_per_mtok:3, output_usd_per_mtok:15 };
+  const input_usd_per_mtok=Number(env.NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK ?? 2);
+  const output_usd_per_mtok=Number(env.NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK ?? 10);
+  if(model!=="claude-sonnet-5-5" || ![input_usd_per_mtok,output_usd_per_mtok].every(n=>Number.isFinite(n)&&n>0))
+    throw new Error("study_author_price_required");
+  return {input_usd_per_mtok,output_usd_per_mtok};
+}
+
+/** Estimate only the initial book. Four strata and one synthesis, before any repairs.
+ * Include prompt/schema room and the four readings in the synthesis input. */
+export function studyBookEstimate(template:SignalStudyTemplateV1, env:Record<string,string|undefined>) {
+  const author=template.author;
+  if (!author) throw new Error("study_author_required");
+  const price=studyAuthorPrice(author.model,env);
+  const cost=(input:number)=>Math.ceil(input*price.input_usd_per_mtok + author.max_tokens*price.output_usd_per_mtok);
+  const reading=cost(4096+Math.ceil(author.sample_size*(author.excerpt_length+120)/3.2));
+  const consolidation=cost(4096+4*author.max_tokens);
+  const total=4*reading+consolidation;
+  if(!Number.isSafeInteger(total)) throw new Error("study_author_price_required");
+  return {reading,consolidation,total};
+}

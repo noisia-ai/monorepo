@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { reviseStudyBook, parseBook, proposeStudyBook, studyPackets, bookSimilarity } from "./signal-study-book";
+import { studyBookEstimate, reviseStudyBook, parseBook, proposeStudyBook, studyPackets, bookSimilarity } from "./signal-study-book";
 import { SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1 } from "./signal-study-v1";
 
 const rows=Array.from({length:40},(_,i)=>({id:"e"+i,text:"synthetic "+i,direction:i===39?"mixed":"trigger",
@@ -88,4 +88,13 @@ test("priority normalizes target rates, respects both floors and ranks ties cons
   assert.equal(scores[0]?.specificity,.5/(.5+.1));
   assert.equal(studyPriorities([a],{},{...floors,motive_min_mentions:31}).length,0);
   assert.equal(studyPriorities([a],{},floors)[0]?.specificity,null);
+});
+
+test("quote includes the four strata and consolidation at the worker rates",()=>{
+  const price=studyBookEstimate(recipe,{});
+  assert.equal(price.reading, 2*(4096+18750)+64000*10);
+  assert.equal(price.consolidation,2*(4096+4*64000)+64000*10);
+  assert.equal(price.total,4*price.reading+price.consolidation);
+  assert.equal(studyBookEstimate(recipe,{NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK:"4",NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK:"20"}).total,2*price.total);
+  assert.throws(()=>studyBookEstimate(recipe,{NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK:""}));
 });
