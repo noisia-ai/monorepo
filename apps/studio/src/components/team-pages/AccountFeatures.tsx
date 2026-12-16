@@ -12,8 +12,8 @@ import {UiSelectField} from "../ui/primitives/inputs";
 import {UiTable} from "../ui/UiTable";
 import {UiTag} from "../ui/UiTag";
 
-const featureKeys=["onboarding","questions","studies","connectors"] as const satisfies readonly Feature[];
-const spendingKeys=[...featureKeys,"mentionSearch"] as const;
+import {featureKeys,defaultEnabled} from "@noisia/db/feature-keys";
+const spendingKeys=featureKeys;
 type Settings=Awaited<ReturnType<typeof readBusinessSettings>> & {available:Record<Feature,boolean>};
 
 export function byMonth(receipts:Receipt[]) {
@@ -81,7 +81,7 @@ export function AccountFeatures({initial,save,load}:{initial:Settings;load:(req:
     const update=(enabled:boolean|null)=>void change({organization,feature,enabled});
     return <UiProperty key={feature} label={label} action={
       !initial.available[feature]?<UiTag>{t("unavailable")}</UiTag>:
-      organization===null?<UiSwitch label={label} hideLabel disabled={pending} checked={value??true} onChange={update}/>:
+      organization===null?<UiSwitch label={label} hideLabel disabled={pending} checked={value??defaultEnabled(feature)} onChange={update}/>:
       <UiSelectField label={label} hideLabel disabled={pending} options={options}
         value={value==null?"inherit":value?"on":"off"} onChange={v=>update(v==="inherit"?null:v==="on")}/>
     }>{t(feature+".description")}</UiProperty>;
@@ -91,7 +91,7 @@ export function AccountFeatures({initial,save,load}:{initial:Settings;load:(req:
     <UiSheet>
       <UiSection title={t("functions")}>{switches(null)}</UiSection>
       <UiSection title={t("organizations")} description={t("help")}>
-        <UiLabeledInput label={t("search")} value={query} onChange={search}/>
+        <UiLabeledInput label={t("findOrganization")} value={query} onChange={search}/>
         {initial.organizations.filter(row=>row.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(row=>
           <UiDisclosure key={row.id} title={row.name}>{switches(row.id)}</UiDisclosure>)}
       </UiSection>

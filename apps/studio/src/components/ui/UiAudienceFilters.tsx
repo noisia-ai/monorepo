@@ -176,7 +176,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
       : /^[A-Z]{2}$/u.test(code) ? regions.of(code) ?? code : code;
     const fieldName=(field:typeof extraFields[number],v:string)=>field.choices?.find(o=>o.value===v)?.name ?? v;
     const chips = [
-      ...(hasAudience?value.networks:[]).map(n=>({label:signalPlatformNameV1(n), clear:{networks:value.networks.filter(v=>v!==n)}})),
+      ...(hasAudience?value.networks:[]).map(n=>({label:signalPlatformNameV1(n), network:n, clear:{networks:value.networks.filter(v=>v!==n)}})),
       ...(attributes?value.countries:[]).map(n=>({label:countryName(n),clear:{countries:value.countries.filter(v=>v!==n)}})),
       {label:hasAudience?value.language.toUpperCase():"",clear:{language:""}},
       {label:hasAudience?value.author:"",clear:{author:""}},
@@ -186,6 +186,11 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
       ...extraFields.map(f=>({label:value.extra?.[f.key]?fieldName(f,value.extra[f.key]!):"",
         clear:{extra:{...value.extra,[f.key]:""}}})),
     ].filter(x=>x.label);
+  const activeChips=chips.map((chip,i)=>
+    <UiChip key={i} disabled={disabled} removeLabel={t("clear")+" "+chip.label}
+      onRemove={()=>apply({...value,...chip.clear})}>
+      {"network" in chip ? <SignalSourceIcon platform={chip.network} label={chip.label}/> : chip.label}
+    </UiChip>);
   if (phone) {
     const period = open==="period", compare = open==="compare", overview = scope==="overview";
     const nested = open!=="" && open!=="filters";
@@ -211,8 +216,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
       {slot?createPortal(trigger,slot):trigger}
       <UiScrollArea axis="x" className="ui-period-line">
         <Button onClick={()=>show("period")} disabled={disabled}>{listeningLabel(value.period,locale,tc("monthShort"))}</Button>
-        {chips.map(({label,clear},i)=><UiChip key={i} disabled={disabled} removeLabel={t("clear")+" "+label}
-          onRemove={()=>apply({...value,...clear})}>{label}</UiChip>)}
+        {activeChips}
       </UiScrollArea>
       <Overlay kind="drawer" title={title} open={!!open} onOpenChange={v=>!v&&show("")}
         footer={period||compare?undefined:nested?<Button onClick={()=>show("filters")}>{t("apply")}</Button>:footer}>
@@ -290,8 +294,7 @@ export function UiAudienceFilters({ phone, today, earliest, last, timezone, valu
         {value.author || value.language || value.passing ? " •" : ""}
       </button>}
       {through}
-      {chips.length>0&&<div className="tw:flex tw:basis-full tw:flex-wrap tw:gap-2">{chips.map(({label,clear},i)=>
-        <UiChip key={i} disabled={disabled} removeLabel={t("clear")+" "+label} onRemove={()=>apply({...value,...clear})}>{label}</UiChip>)}</div>}
+      {chips.length>0&&<div className="tw:flex tw:basis-full tw:flex-wrap tw:gap-2">{activeChips}</div>}
       <Overlay
         kind="sheet"
         title={t("more")}

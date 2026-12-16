@@ -52,7 +52,7 @@
     "functions": "Features",
     "organizations": "Client organizations",
     "spend": "Spending",
-    "search": "Find an organization",
+    "findOrganization": "Find an organization",
     "inherit": "Use account setting",
     "on": "On",
     "off": "Off",
@@ -68,7 +68,7 @@
     "empty": "No receipts",
     "help": "Organization settings override the account.",
     "basis": "Amounts in USD. Onboarding uses the latest cumulative charge per session. Studies count when closed.",
-    "mentionSearch": { "name": "Mention search" },
+    "search": {"name": "Semantic search", "description": "Include mentions with similar meaning. When off, search matches words only."},
     "onboarding": {
       "name": "Onboarding agent",
       "description": "Drafts a brand profile from a conversation."
@@ -5751,6 +5751,7 @@
     "nav": {
       "label": "Main navigation",
       "collapse": "Collapse menu", "expand": "Expand menu", "more": "More", "agent": "Agent",
+      "searchMentions": "Search Mentions for “{query}”",
       "askNoisia": "Ask Noisia",
       "switchBrand": "Switch brand", "search": "Search", "pages":"Pages", "searchSection":"Search pages, topics and studies", "noResults":"No matches. Search pages, topics or studies from the open view.",
       "brandNavigation": "Sections of {brand}",

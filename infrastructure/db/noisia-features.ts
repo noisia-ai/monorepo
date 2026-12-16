@@ -1,16 +1,22 @@
 import type {Pool} from "pg";
 
-export const featureKeys = ["onboarding","questions","studies","connectors"] as const;
-export type Feature = typeof featureKeys[number];
+import {defaultEnabled,type Feature} from "./feature-keys";
+export {featureKeys,type Feature} from "./feature-keys";
 export type Change = {organization:string|null;feature:Feature;enabled:boolean|null};
-export type Receipt = {organization:string|null;at:string;feature:Feature|"mentionSearch";amount:string};
+export type Receipt = {organization:string|null;at:string;feature:Feature;amount:string};
 type Reader = Pick<Pool,"query">;
+
+export async function searchOrganization(db:Reader,workspace:string) {
+  const {rows}=await db.query<{organization_id:string}>(
+    "SELECT organization_id FROM signal_workspaces WHERE id=$1",[workspace]);
+  return rows[0]?.organization_id;
+}
 
 export async function businessFeature(db:Reader, feature:Feature, organization:string|null) {
   const result = await db.query<{enabled:boolean}>(`SELECT enabled FROM noisia_features
     WHERE feature=$1 AND (organization_id=$2 OR organization_id IS NULL)
     ORDER BY organization_id NULLS LAST LIMIT 1`,[feature,organization]);
-  return result.rows[0]?.enabled ?? true;
+  return result.rows[0]?.enabled ?? defaultEnabled(feature);
 }
 
 export async function changeBusinessFeature(pool:Pool, actor:string, input:Change) {
@@ -27,7 +33,7 @@ export async function changeBusinessFeature(pool:Pool, actor:string, input:Chang
     if(!admin.rows.length)throw Error("feature_forbidden");
     const current=(await db.query<{enabled:boolean}>(`SELECT enabled FROM noisia_features
       WHERE feature=$1 AND organization_id IS NOT DISTINCT FROM $2 FOR UPDATE`,[feature,organization])).rows[0];
-    const previous=current?.enabled ?? (organization===null ? true : null);
+    const previous=current?.enabled ?? (organization===null ? defaultEnabled(feature) : null);
     if (previous!==enabled) {
       if(enabled===null) await db.query("DELETE FROM noisia_features WHERE feature=$1 AND organization_id=$2",[feature,organization]);
       else await db.query(`INSERT INTO noisia_features (feature,organization_id,enabled) VALUES ($1,$2,$3)
@@ -72,7 +78,7 @@ export async function readSpending(db:Reader,{page,detail}:SpendingRequest):Prom
         LEFT JOIN brands b ON b.id=c.brand_id
         CROSS JOIN LATERAL (SELECT max(v::numeric) cents FROM jsonb_each_text(j.journal->'receipts') AS x(k,v)
           WHERE v ~ '^[0-9]+$') charge WHERE charge.cents IS NOT NULL
-      ${search ? `UNION ALL SELECT w.organization_id,'mentionSearch',r.micro_usd,r.created_at
+      ${search ? `UNION ALL SELECT w.organization_id,'search',r.micro_usd,r.created_at
         FROM public.mention_query_receipts r JOIN signal_workspaces w ON w.id=r.workspace_id
         WHERE r.state='done' AND r.micro_usd IS NOT NULL` : ""}
       ${questions ? `UNION ALL SELECT w.organization_id,'questions',r.amount_micro_usd,r.updated_at

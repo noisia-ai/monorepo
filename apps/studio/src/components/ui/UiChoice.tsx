@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type FocusEvent, type KeyboardEvent } from "react";
 
 import { UiScrollArea } from "./UiScrollArea";
 import { UiIcon } from "./UiIcon";
@@ -17,7 +17,7 @@ const LIMIT = 60;
 let closeTheOpenOne: (() => void) | null = null;
 
 /** A chosen value, with the way to take it away. It is one whole thing: nobody edits it a letter at a time. */
-export function UiChip({ children, onRemove, removeLabel, removeId, disabled = false }: { children: string; onRemove?: () => void; removeLabel?: string; removeId?: string; disabled?: boolean }) {
+export function UiChip({ children, onRemove, removeLabel, removeId, disabled = false }: { children: ReactNode; onRemove?: () => void; removeLabel?: string; removeId?: string; disabled?: boolean }) {
   return <span className="ui-chip">
     <span className="ui-chip__label">{children}</span>
     {onRemove ? <button className="ui-chip__remove" type="button" id={removeId} aria-label={removeLabel} disabled={disabled} onClick={onRemove}><UiIcon name="close" size={12} /></button> : null}

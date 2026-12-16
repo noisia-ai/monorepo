@@ -81,3 +81,56 @@ test("mentions cursors reject malformed scope, timestamps, extra fields and unsa
   for (const value of ["", "=padding=", "a".repeat(2049)])
     await assert.rejects(loadSignalWorkspaceMentionsV1({ ...access, cursor: value }), /workspace_mentions_cursor_invalid/u);
 });
+
+test("adding or dropping a search changes scope before making a provider request",async()=>{
+  await assert.rejects(loadSignalWorkspaceMentionsV1({...access,cursor:cursor(valid),search_query:"coffee"}),/scope_changed/u);
+  await assert.rejects(loadSignalWorkspaceMentionsV1({...access,cursor:cursor({...valid,order:sha("a")})}),/scope_changed/u);
+  await assert.rejects(loadSignalWorkspaceMentionsV1({...access,cursor:cursor({...valid,order:"invalid"})}),/cursor_invalid/u);
+});
+
+test("a query vector requires workspace access and failed calls keep their receipt",async()=>{
+  const {queryNeighbors,queryMode,orderDigest}=await import("../mention-search");
+  assert.equal(queryMode("café OR tea"),"boolean");
+  assert.equal(queryMode("café -frío"),"boolean");
+  assert.equal(queryMode('"agua fresca"'),"boolean");
+  assert.equal(queryMode("%"),"literal");
+  const calls:string[]=[];
+  let allowed=false,full=false;
+  const ids=[randomUUID()];
+  const client={release(){},async query(sql:string) {
+    if(sql.includes("brand_access_level"))return {rows:allowed?[{workspace_status:"active",brand_status:"active",
+      organization_status:"active",brand_same_organization:true,actor_status:"active",user_type:"client",
+      primary_role:"client_viewer",same_organization:true,brand_access_level:"read"}]:[]};
+    if(sql==="BEGIN READ ONLY" || sql==="ROLLBACK" || sql.startsWith("SET LOCAL") || sql.includes("SET candidate_ids"))return {rows:[]};
+    if(sql.includes("WITH nearest"))return {rows:ids.map(id=>({id}))};
+    if(sql.includes("SELECT candidate_ids"))return {rows:[{candidate_ids:ids}]};
+    if(sql.startsWith("BEGIN") || sql.includes("pg_advisory_xact_lock") || sql==="COMMIT"){
+      calls.push(sql==="COMMIT"?"commit":sql.startsWith("BEGIN")?"begin":"lock");
+      return {rows:[]};
+    }
+    if(sql.includes("INSERT INTO mention_query_receipts") && full)return {rows:[]};
+    if(sql.includes("INSERT INTO mention_query_receipts")){calls.push("reserved");return {rows:[{id:"receipt"}]};}
+    calls.push(sql.includes("state='unknown'")?"unknown":"settled");
+    return {rows:[]};
+  }};
+  const args={...access,database:{connect:async()=>client as never},embed:async()=>{calls.push("transport");throw Error("offline");}};
+  assert.equal(await queryNeighbors(args,"coffee"),null);
+  assert.deepEqual(calls,[]);
+  allowed=true;
+  assert.equal(await queryNeighbors(args,"coffee"),null);
+  assert.deepEqual(calls,["begin","lock","reserved","commit","transport","unknown"]);
+  const answer=await queryNeighbors({...args,embed:async()=>({tokens:3,embedding:Array(1024).fill(.2)})},"coffee");
+  assert.deepEqual(answer,ids);
+  // A different pool has no cached vector and no transport on page two.
+  assert.deepEqual(await queryNeighbors({...args,database:{...args.database},embed:undefined},"coffee",orderDigest(ids)),ids);
+  assert.equal(await queryNeighbors(args,"coffee",orderDigest([])),null);
+  assert.equal(calls.at(-1),"settled");
+  assert.equal(await queryNeighbors(args,"coffee"),answer);
+  assert.deepEqual(calls,["begin","lock","reserved","commit","transport","unknown","begin","lock","reserved","commit","settled"]);
+  full=true;
+  assert.equal(await queryNeighbors(args,"tea"),null);
+  assert.deepEqual(calls.slice(-3),["begin","lock","commit"]);
+  allowed=false;
+  assert.equal(await queryNeighbors(args,"coffee"),null);
+  assert.equal(await queryNeighbors(args,"coffee",orderDigest(ids)),null);
+});

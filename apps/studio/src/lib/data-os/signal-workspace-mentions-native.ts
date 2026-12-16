@@ -177,7 +177,11 @@ export async function loadNativeSignalMentionsV1(scope: ActorScope, params = new
   if (!nativeTopicsViewV1(params)) return null;
   const read = dependencies.read ?? (async (args: ReadArgs) => {
     const { pool } = await import("@/lib/db");
-    return loadSignalWorkspaceMentionsV1({ database: pool, ...args });
+    const embed=args.search_query ? await (await import("./mention-query")).queryTransport(async()=>{
+      const {searchOrganization}=await import("@noisia/db/noisia-features");
+      return searchOrganization(pool,args.workspace_id);
+    }) : undefined;
+    return loadSignalWorkspaceMentionsV1({ database: pool, ...args, embed });
   });
   let query: Query | null = null, error: unknown;
   try { query = nativeMentionsQueryV1(params); } catch (caught) { error = caught; }

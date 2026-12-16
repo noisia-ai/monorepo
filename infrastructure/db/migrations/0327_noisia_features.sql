@@ -1,7 +1,7 @@
 -- Account defaults and explicit tenant exceptions. No billing limits.
 CREATE TABLE IF NOT EXISTS public.noisia_features (
   organization_id uuid REFERENCES public.organizations(id),
-  feature text NOT NULL CHECK (feature IN ('onboarding','questions','studies','connectors')),
+  feature text NOT NULL CHECK (feature IN ('onboarding','questions','studies','connectors','search')),
   enabled boolean NOT NULL,
   UNIQUE NULLS NOT DISTINCT (organization_id,feature)
 );
