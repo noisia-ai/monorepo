@@ -26,8 +26,13 @@ El recorrido local de revisión funciona a 375, 390 y 1440 px. Falta probar con 
 
 ## Hito 3 · De la revisión aprobada a la captura
 
-1. La aprobación del equipo bloquea el encargo, comprueba la revisión y localiza la conversación, su marca activa y su espacio en la misma organización. Se vuelve a comprobar la capacidad de importación. Una repetición de la misma revisión no crea otro plan.
-2. Se toman la marca, sus alias, los competidores actuales y una sola categoría vigente. Si falta, el servicio de gobernanza la obtiene de la industria de la marca. Sin industria o con categorías ambiguas no se inventa una. Un plan manual en borrador o desactualizado se preserva para su resolución en Fuentes. El flujo no crea licencias ni conexiones.
-3. El servicio de adquisición crea y promueve los espacios de un plan inicial o utiliza el plan vigente. Sólo se admiten frases literales entre comillas y uniones OR hasta 500 caracteres. Una consulta revisada del conector tiene precedencia. No se envían instrucciones de la transcripción.
-4. Para captura automática se exige permiso de proceso, preparación de importación, cobertura, autorización anticipada para la consulta y el actor, vigencia y tarifa de la cuenta. Se calcula la oferta antes de encolar. Cada página posterior se reserva y liquida por el camino de #547. El conector gratuito cubre siete días. No se crea ni amplía un proyecto externo. El resto queda listo para copiar en Fuentes y subir por CSV con la configuración de derechos habitual. Sólo el equipo recibe las consultas.
-5. La prueba de PostgreSQL 17 en CI usa la aprobación real, el plan, una carga sintética, su cierre y el validador de JEV con respuesta simulada. La otra prueba de conectores comprueba autorización anticipada, aislamiento y no repetir. Desde `apps/studio` se puede recorrer `node --import tsx ../../scripts/studio-sources-browser.mjs`. Ejecuta las vistas de alta, aprobación, consulta y carga con rutas simuladas, inspección CSV y clasificador local simulado. No reproduce una sesión alojada, la transferencia a almacenamiento ni una corrida de pago.
+### Progreso
+La aprobación se confirma primero. La preparación abre otra transacción, vuelve a bloquear el encargo y comprueba el actor, sus permisos, la marca, el espacio y la revisión. Ante un error revierte sólo esa preparación y hace un reintento. El aviso de pendiente no contiene material. Repetir la misma aprobación permite recuperar una preparación pendiente.
+
+### Sorpresas y decisiones
+- Un plan sin fuente autorizada permite preparar espacios y mostrar las consultas de CSV. No inventamos licencias, cuentas o proyectos. Al dar de alta una fuente gobernada el mismo operador puede completar la preparación pendiente sin aprobar de nuevo.
+- Con una fuente inequívoca y sin consultas vigentes, se crea una versión por espacio en un borrador propio. Se derivan frases literales de la identidad, con OR y hasta 500 caracteres. Se registran la revisión del brief en `origin_reference_id`, el operador y la decisión de revisión antes de promover. Se conservan los borradores y consultas de operadores. Para la primera ventana se toman siete fechas civiles del espacio. La frecuencia es manual.
+- La aprobación nunca otorga derechos de descarga. La captura automática necesita permiso de proceso, datos gobernados, cobertura, autorización para la versión y el actor, vigencia, tarifa y ambos interruptores. En otro caso se ofrece CSV.
+
+### Resultado y retrospectiva
+La prueba en PostgreSQL de CI fuerza dos fallos después de aprobar, recupera la preparación tras declarar derechos, verifica tres versiones sin duplicados y ejecuta una importación con clasificador simulado. El ensayo no contacta proveedores. Queda fuera la provisión externa de cuentas.

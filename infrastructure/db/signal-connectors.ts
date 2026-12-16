@@ -233,7 +233,7 @@ async function commandInTransaction(db:PoolClient,s:Scope,cmd:Command,automatic:
     return id;
 }
 
-// Called inside approval. The caller cannot choose a project, price or credential.
+// Called after approval commits. The caller cannot choose a project, price or credential.
 // Only a pre-authorized, reviewed query may buy a first tranche.
 export async function startApprovedConnector(db:PoolClient,s:Scope,slot:string) {
   if(process.env.NOISIA_CONNECTORS_ENABLED!=="true" || process.env.NOISIA_CONNECTOR_TRAFFIC_ENABLED!=="true") return false;

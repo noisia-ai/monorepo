@@ -310,7 +310,7 @@ export async function saveBrandEngagementBriefV1(args: Scope & {
 export async function approveBrandEngagementBriefV1(args: Scope & { engagement_id: string; revision: number;
   prepareSources?: (client:PoolClient, scope:{brand:string;engagement:string;actor:string;revision:number})=>Promise<void>
 }) {
-  return transaction(args.database, async client => {
+  const approved = await transaction(args.database, async client => {
     await authorizeTeam(client, args);
     const row = await lockEngagementRow(client, args.brand_id, args.engagement_id);
     if (row.status === "archived") fail("engagement_archived");
@@ -320,9 +320,31 @@ export async function approveBrandEngagementBriefV1(args: Scope & { engagement_i
       `UPDATE brand_engagements SET status='approved', approved_revision=$2, approved_by_user_id=$3::uuid,
          approved_at=clock_timestamp(), updated_at=clock_timestamp() WHERE id=$1::uuid`,
       [row.id, args.revision, args.actor_user_id]);
-    await args.prepareSources?.(client,{brand:args.brand_id,engagement:row.id,actor:args.actor_user_id,revision:args.revision});
     return engagement(await loadEngagementRow(client, args.brand_id, row.id));
   });
+  if (args.prepareSources) await retryApprovedSourcesV1({...args,prepareSources:args.prepareSources});
+  return approved;
+}
+
+/** A retry cannot approve or modify the engagement. Revalidate after COMMIT. */
+export async function retryApprovedSourcesV1(args: Scope & {
+  engagement_id: string; revision: number;
+  prepareSources: (client:PoolClient,scope:{brand:string;engagement:string;actor:string;revision:number})=>Promise<void>
+}) {
+  for (let attempt=0;attempt<2;attempt++) {
+    try {
+      await transaction(args.database,async client=>{
+        await client.query("SET LOCAL lock_timeout='2s'");
+        await authorizeTeam(client,args);
+        const row=await lockEngagementRow(client,args.brand_id,args.engagement_id);
+        if(row.status!=="approved" || row.approved_revision!==args.revision) return;
+        await args.prepareSources(client,{brand:args.brand_id,engagement:row.id,actor:args.actor_user_id,revision:args.revision});
+      });
+      return;
+    } catch {
+      if(attempt===1) console.warn("approved_source_preparation_pending");
+    }
+  }
 }
 
 /** Archiving hides an engagement from the working list. Nothing is deleted. */

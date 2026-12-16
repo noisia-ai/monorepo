@@ -1,6 +1,6 @@
-import {approvedSourceContext, recordSourcePreparation, startApprovedConnector} from "@noisia/db";
+import {approvedQueryTarget,approvedSourceContext, recordSourcePreparation, startApprovedConnector} from "@noisia/db";
 import {loadSignalAcquisitionLiveAuthorityV1,loadSignalAcquisitionPlanV1,reconcileSignalAcquisitionPlanDraftV1,
-  promoteSignalAcquisitionPlanV1} from "@/lib/data-os/signal-acquisition-plan";
+  createApprovedBriefQueryV1,reviewSignalAcquisitionQueryVersionV1,promoteSignalAcquisitionPlanV1} from "@/lib/data-os/signal-acquisition-plan";
 import {executeSignalGovernanceControlCommandV1} from "@/lib/data-os/signal-governance-control-plane";
 import {briefEnabled} from "./brief-session";
 import {planCapture,sourceQueries} from "./source-plan";
@@ -30,20 +30,39 @@ export async function prepareApprovedSources(...[db,scope]:Parameters<typeof app
   }
   const categories=live.entities.filter(e=>e.entity_type==="category");
   if(categories.length!==1)return;
-  if(!plan.current_plan){
-    const reconciled=await reconcileSignalAcquisitionPlanDraftV1({...args,idempotencyKey:key+":plan",
-      expectedCurrentVersion:null,expectedBrandOsRevision:live.profile.version});
-    const draft=reconciled.draft_plan;
-    if(!draft || !reconciled.readiness.ready_to_promote)throw Error("source_plan_blocked");
+  const source=await approvedQueryTarget(db,row.workspace,row.zone);
+  const identity={name:row.name,aliases:row.aliases,competitors:live.competitors,categories};
+  const hasQueries=plan.current_slots.some(slot=>slot.query_versions.some(q=>q.status==="current"));
+  if(!plan.current_plan || (source && !hasQueries)){
+    const versionKey=key+":"+(plan.current_plan?.version??0);
+    const reconciled=await reconcileSignalAcquisitionPlanDraftV1({...args,idempotencyKey:versionKey+":plan",
+      expectedCurrentVersion:plan.current_plan?.version??null,expectedBrandOsRevision:live.profile.version});
+    if(source){
+      for(const file of sourceQueries(identity,reconciled.slots)){
+        const step=versionKey+":"+file.slot;
+        const terms=file.query.slice(1,-1).split('" OR "');
+        const created=await createApprovedBriefQueryV1({...args,idempotencyKey:step+":query",slotKey:file.slot,
+          input:{provider:"sentione",source_key:source.source_key,provider_syntax_version:"lql-v2",
+            provider_schema_version:"sentione-listen-v2",query_text:file.query,cadence:"manual",
+            structured_terms:{include:terms,aliases:[],exclude:[]},
+            default_period:{start:source.start,end:source.end,timezone:row.zone}}},row.revision_id);
+        await reviewSignalAcquisitionQueryVersionV1({...args,idempotencyKey:step+":review",slotKey:file.slot,
+          queryVersion:created.query_version,decision:"approved",
+          evidence:"Literal identity terms derived from approved onboarding brief revision "+scope.revision});
+      }
+    }
+    const updated=await loadSignalAcquisitionPlanV1(args);
+    const draft=updated.draft_plan;
+    if(!draft || !updated.readiness.ready_to_promote)throw Error("source_plan_blocked");
     const time=await db.query<{now:string}>("SELECT clock_timestamp()::text AS now");
-    await promoteSignalAcquisitionPlanV1({...args,idempotencyKey:key+":activate",expectedDraftVersion:draft.version,
+    await promoteSignalAcquisitionPlanV1({...args,idempotencyKey:versionKey+":activate",expectedDraftVersion:draft.version,
       expectedDraftRevision:draft.draft_revision,expectedDraftDigest:draft.draft_digest,effectiveFrom:time.rows[0]!.now,
       evidence:"Approved onboarding brief. Brand OS defines the listening spaces. No license or external project inferred."});
     plan=await loadSignalAcquisitionPlanV1(args);
   }
   if(!plan.current_plan || plan.state!=="current")throw Error("source_plan_unavailable");
-  const files=sourceQueries({name:row.name,aliases:row.aliases,competitors:live.competitors,categories},plan.current_slots);
+  const files=sourceQueries(identity,plan.current_slots);
   const waiting=await planCapture(files,row.process && plan.readiness.ready_for_import,
     slot=>startApprovedConnector(db,{workspace:workspace.id,actor:scope.actor},slot));
-  await recordSourcePreparation(db,row.conversation,scope.revision,plan.current_plan.version,waiting);
+  await recordSourcePreparation(db,row.conversation,scope.revision,plan.current_plan.version,waiting,!source && !hasQueries);
 }

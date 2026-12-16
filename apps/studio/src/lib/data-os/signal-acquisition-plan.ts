@@ -388,6 +388,11 @@ export async function createSignalAcquisitionQueryVersionV1(args: {
   });
 }
 
+/** Deterministic literal query from a person-approved brief, never from HTTP input. */
+export function createApprovedBriefQueryV1(args:Parameters<typeof createSignalAcquisitionQueryVersionV1>[0],revisionId:string) {
+  return createSignalAcquisitionQueryVersionInternalV1({...args,origin:{kind:"operator",lineage:null,revisionId}});
+}
+
 /** Server-owned entrypoint. HTTP validators never accept origin or generation lineage. */
 export async function createSignalAcquisitionQueryVersionFromEngineV1(args: {
   queryable: SignalBrandPolicyQueryable; workspace: ResolvedSignalWorkspace; actor: SignalWorkspaceUser;
@@ -407,6 +412,7 @@ async function createSignalAcquisitionQueryVersionInternalV1(args: {
   idempotencyKey: string; slotKey: string; input: SignalAcquisitionQueryVersionInputV1;
   origin: {
     kind: "operator" | "engine-generated";
+    revisionId?:string;
     lineage: QueryComposerGenerationLineageV1 | null;
   };
 }) {
@@ -414,7 +420,7 @@ async function createSignalAcquisitionQueryVersionInternalV1(args: {
   const operation = await beginSignalProductOperationV1<{ query_version: number; slot_key: string; source_key: string }>({
     ...args,action: "create-acquisition-query",input: {
       slot_key: args.slotKey,...args.input,origin_kind: args.origin.kind,
-      generation_lineage: args.origin.lineage
+      generation_lineage: args.origin.lineage, ...(args.origin.revisionId?{approved_revision:args.origin.revisionId}:{})
     }
   });
   if (operation.replay) return operation.replay;
@@ -472,11 +478,11 @@ async function createSignalAcquisitionQueryVersionInternalV1(args: {
       generation_construction_plan_digest,generation_validation_report_digest,
       generation_fallback_used,generation_fallback_reason,generation_study_reference_hash,
       generation_study_context_digest,generated_at,created_by_user_id,
-      creation_idempotency_key,request_digest
+      creation_idempotency_key,request_digest,origin_reference_id
     ) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6::uuid,$7,$8,$9,$10,$11::jsonb,
       $12,$13,$14,$15::date,$16::date,$17,'draft',clock_timestamp(),$18::uuid,$19,
       $20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31::timestamptz,
-      $32::uuid,$33,$34) RETURNING id::text
+      $32::uuid,$33,$34,$35::uuid) RETURNING id::text
   `,[args.workspace.id,target.plan_id,target.slot_id,queryKey,target.query_version,target.source_id,
     args.input.provider,args.input.provider_syntax_version,args.input.provider_schema_version,
     args.input.query_text,JSON.stringify(args.input.structured_terms),queryHash,definitionHash,
@@ -489,7 +495,7 @@ async function createSignalAcquisitionQueryVersionInternalV1(args: {
     args.origin.lineage?.fallback_reason ?? null,
     args.origin.lineage?.optional_study_context?.reference_hash ?? null,
     args.origin.lineage?.optional_study_context?.digest ?? null,args.origin.lineage?.generated_at ?? null,
-    args.actor.id,operation.key,sha256(stable({ definition,origin: args.origin }))]);
+    args.actor.id,operation.key,sha256(stable({ definition,origin: args.origin })),args.origin.revisionId??null]);
   const plan = await loadPlanById(args.queryable,args.workspace.id,target.plan_id);
   const digest = await recomputeDraftDigest(args.queryable,args.workspace,plan);
   await args.queryable.query(`UPDATE signal_acquisition_plans

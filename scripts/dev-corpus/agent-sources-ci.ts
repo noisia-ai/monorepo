@@ -6,7 +6,8 @@ import {createBrandEngagementWithClientV1,approveBrandEngagementBriefV1} from ".
 import {openBrandOnboardingConversationV1,appendBrandOnboardingEventsV1,
   linkBrandOnboardingConversationWithClientV1} from "../../infrastructure/db/brand-onboarding-conversations";
 import {onboardingJournal} from "../../infrastructure/db/onboarding-agent";
-import {preparedSourceFiles} from "../../infrastructure/db/agent-sources";
+import {prepareWorkspaceManualImportV1} from "../../apps/studio/src/lib/data-os/workspace-manual-import-setup";
+import {pendingSourceApproval,preparedSourceFiles} from "../../infrastructure/db/agent-sources";
 import {createSignalSentioneCsvIngester} from "../../infrastructure/db/sentione-csv-ingest";
 import {prepareApprovedSources} from "../../apps/studio/src/lib/agent-tools/approved-sources";
 import {createTypesafeJevClientV1,validateJevResponseV1} from "../../services/workers/src/providers/typesafe-jev";
@@ -42,7 +43,38 @@ async function main(){
         await linkBrandOnboardingConversationWithClientV1(db,{...turn,brand_id:brand,engagement_id:engagement.id});
         const approve=()=>approveBrandEngagementBriefV1({...request,database,engagement_id:engagement.id,
           revision:1,prepareSources:prepareApprovedSources});
+        let tries=0;
+        await approveBrandEngagementBriefV1({...request,database,engagement_id:engagement.id,revision:1,
+          prepareSources:async()=>{tries++;throw Error("temporary");}});
+        assert.equal(tries,2);
+        assert.equal((await db.query("SELECT status FROM brand_engagements WHERE id=$1",[engagement.id])).rows[0].status,"approved");
         await approve();await approve();
+        assert.equal((await pendingSourceApproval(database,workspace,actor))?.revision,1);
+        assert.equal(await pendingSourceApproval(database,workspace,randomUUID()),undefined);
+        await db.query("BEGIN");
+        const authority=(await db.query("SELECT slug,timezone FROM signal_workspaces WHERE id=$1",[workspace])).rows[0];
+        await prepareWorkspaceManualImportV1({queryable:db,access:"manual-import",idempotencyKey:randomUUID(),
+          workspace:{contractVersion:"signal-backend-v1",id:workspace,organizationId:organization,
+            name:"Import brand",slug:authority.slug,subject:{type:"brand",id:brand},timezone:authority.timezone,status:"active",corpora:[]},
+          actor:{id:actor,userType:"noisia_internal",organizationId:organization},
+          input:{contract_version:"signal-workspace-manual-import-setup-v1",provider:"sentione",
+            category_name:"Synthetic services",source_name:"Synthetic listening",
+            rights:{storage_and_analysis:true,external_ai_processing:false,retention_until:null}}});
+        await db.query("COMMIT");
+        await approveBrandEngagementBriefV1({...request,database,engagement_id:engagement.id,revision:1,
+          prepareSources:async(client,scope)=>{
+            if(++tries===3)throw Error("retry");
+            await prepareApprovedSources(client,scope);
+          }});
+        assert.equal(tries,4);
+        await approve();
+        assert.equal(await pendingSourceApproval(database,workspace,actor),undefined);
+        const versions=await db.query(`SELECT q.slot_id FROM signal_acquisition_query_versions q
+          JOIN brand_engagement_brief_revisions r ON r.id=q.origin_reference_id AND r.engagement_id=$2 AND r.revision=1
+          JOIN signal_acquisition_query_review_events v ON v.query_version_id=q.id AND v.decision='approved'
+          WHERE q.workspace_id=$1 AND q.status='current' AND q.provider_schema_version='sentione-listen-v2'`,[workspace,engagement.id]);
+        assert.equal(versions.rowCount,3);
+        assert.equal(new Set(versions.rows.map(r=>r.slot_id)).size,3);
         const files=await preparedSourceFiles(database,workspace,actor);
         assert.deepEqual(files.map(f=>f.query).sort(),['"Import brand"','"Synthetic rival"','"Synthetic services"']);
         assert.deepEqual(await preparedSourceFiles(database,workspace,randomUUID()),[]);
