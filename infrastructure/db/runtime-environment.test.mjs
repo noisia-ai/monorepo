@@ -46,7 +46,7 @@ test("connector traffic requires the dedicated key and namespace only in workers
 test("enabled services and partial configurations fail together without their values",()=>{
   const marker="synthetic-private";
   for(const service of ["studio","worker"]){
-    const env={DATABASE_URL:marker,SUPABASE_URL:marker,NOISIA_WORKSPACE_EMBEDDINGS_PROVIDER_ENABLED:"true",
+    const env={DATABASE_URL:marker,NOISIA_SIGNAL_LISTENING_ENABLED:"true",SUPABASE_URL:marker,NOISIA_WORKSPACE_EMBEDDINGS_PROVIDER_ENABLED:"true",
       NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK:"",NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK:marker};
     assert.throws(()=>checkStartup(service,env),error=>{
       assert.doesNotMatch(error.message,new RegExp(marker));
@@ -77,4 +77,26 @@ test("the worker build and runtime include the startup module and its declaratio
       source+" must be available before workers typecheck");
     assert.ok(readFileSync(new URL(file,import.meta.url)).length);
   }
+});
+
+test("optional email and dormant study authoring cannot prevent startup",()=>{
+  const noMail={...studio};
+  delete noMail.RESEND_API_KEY;
+  delete noMail.RESEND_FROM_EMAIL;
+  validateRuntime("studio",noMail);
+  validateRuntime("studio",{...noMail,RESEND_API_KEY:"synthetic"});
+  for (const service of ["studio","worker"]) {
+    const env={...baseline(service),NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK:"",NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK:" "};
+    validateRuntime(service,env);
+    assert.throws(()=>validateRuntime(service,{...env,NOISIA_SIGNAL_LISTENING_ENABLED:"true"}),/study-author invalid/);
+  }
+});
+
+test("the isolated Studio build includes the server configuration dependency",()=>{
+  const lines=suffix=>readFileSync(new URL("../../apps/studio/Dockerfile.mfp-dev-test"+suffix,import.meta.url),"utf8").split(/\r?\n/u);
+  const docker=lines(""), context=lines(".dockerignore");
+  const build=docker.findIndex(line=>line.includes("studio build"));
+  const source="infrastructure/db/runtime-environment.mjs";
+  assert.ok(context.indexOf("!"+source)>context.lastIndexOf("**"));
+  assert.ok(build>0 && docker.slice(0,build).includes("COPY "+source+" infrastructure/db/"));
 });

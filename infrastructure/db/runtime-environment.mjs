@@ -10,7 +10,8 @@ export function runtimeRequirements(service, env) {
   if (service==="studio") {
     requireGroup("identity","KINDE_CLIENT_ID","KINDE_CLIENT_SECRET","KINDE_ISSUER_URL","KINDE_SITE_URL",
       "KINDE_POST_LOGIN_ALLOWED_URL_REGEX","KINDE_POST_LOGIN_REDIRECT_URL","KINDE_POST_LOGOUT_REDIRECT_URL");
-    requireGroup("invitations","RESEND_API_KEY","RESEND_FROM_EMAIL");
+    // Studio also supports creating the invitation without email.
+    if (env.RESEND_API_KEY?.trim()) requireGroup("invitations","RESEND_API_KEY");
     if (on("NOISIA_AGENT_TOOLS_ENABLED","NOISIA_AGENT_ENABLED")) {
       requireGroup("managed-agent","ANTHROPIC_API_KEY","NOISIA_AGENT_ID","NOISIA_AGENT_ENVIRONMENT_ID",
         "NOISIA_AGENT_VERSION","NOISIA_AGENT_BUDGET_CENTS");
@@ -58,7 +59,7 @@ export function validateRuntime(service, env) {
     try { new RegExp(env.KINDE_POST_LOGIN_ALLOWED_URL_REGEX); }
     catch { errors.push("identity invalid KINDE_POST_LOGIN_ALLOWED_URL_REGEX"); }
   }
-  for (const name of ["NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK","NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK"]) {
+  if (env.NOISIA_SIGNAL_LISTENING_ENABLED==="true") for (const name of ["NOISIA_STUDY_AUTHOR_INPUT_USD_PER_MTOK","NOISIA_STUDY_AUTHOR_OUTPUT_USD_PER_MTOK"]) {
     if (env[name]!==undefined && !(Number.isFinite(Number(env[name])) && Number(env[name])>0))
       errors.push("study-author invalid "+name);
   }
