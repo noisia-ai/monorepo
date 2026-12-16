@@ -121,7 +121,7 @@ export function Segments({ label, items, value, change,disabledItems }: Options 
             value={text} disabled={disabledItems?.includes(text)}
             className={cn(
               item,
-              "tw:text-foreground tw:text-ui-xs tw:px-2 tw:min-h-8 tw:justify-center tw:font-normal tw:whitespace-nowrap tw:data-active:bg-background tw:data-active:shadow-rest",
+              "tw:text-muted-foreground tw:data-active:text-foreground tw:text-ui-xs tw:px-2 tw:min-h-8 tw:justify-center tw:font-normal tw:whitespace-nowrap tw:data-active:bg-background tw:data-active:shadow-rest",
             )}
           >
             {text}
