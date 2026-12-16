@@ -1,4 +1,5 @@
 "use client";
+import { RouteRequest, useRouteRequest } from "../ui/useRouteRequest";
 import { SignalListeningMetrics } from "./SignalListeningMetrics";
 import { signalDisplayTextV1 } from "./signal-display-text";
 import { formatSignalEvidenceDateV1 } from "./signal-evidence-date";
@@ -277,9 +278,11 @@ export function SignalV2BrandMonitoring({
   const searchRef = useRef<HTMLInputElement>(null);
   const workspaceMenuRef = useRef<HTMLDivElement>(null);
   const moduleCacheRef = useRef(new Map<string, SignalWorkspaceModulePayload>());
-  const filterRequestRef = useRef<AbortController | null>(null);
+  const filterRequestRef = useRef<RouteRequest | null>(null);
+  useRouteRequest(filterRequestRef);
   const filterSequenceRef = useRef(0);
-  const navigationRequestRef = useRef<AbortController | null>(null);
+  const navigationRequestRef = useRef<RouteRequest | null>(null);
+  useRouteRequest(navigationRequestRef);
   const navigationSequenceRef = useRef(0);
   const failedNavigationRef = useRef<{ target: SignalStandardModule; query: string }
     | { target: "study"; study: SignalStrategicStudyNavigationItem } | null>(null);
@@ -438,7 +441,8 @@ export function SignalV2BrandMonitoring({
     attributeChoice?: { country?: string; focus?: string }) => {
     if (topicsNarrativesData?.contract_version !== "signal-workspace-topics-serving-v1"
       || !["monitoring", "topics", "study"].includes(currentModule) || pendingModule) return false;
-    filterRequestRef.current?.abort(); const controller = new AbortController(); filterRequestRef.current = controller;
+    if (routes.kind === "app" && window.location.pathname !== routes[currentModule]) return false;
+    filterRequestRef.current?.abort(); const controller = new RouteRequest(); filterRequestRef.current = controller;
     const ticket = ++filterSequenceRef.current; setLoading(true); setError(null);
     const params = new URLSearchParams({ view: "all_conversations", timezone: data.workspace.timezone, granularity: "day", compare: "none" });
     const conversationSegment = segment ?? topicsNarrativesData.filters.conversation_segment;
@@ -454,7 +458,7 @@ export function SignalV2BrandMonitoring({
       const endpoint = monitoringRead ? "topics-narratives/monitoring" : "topics-narratives/page";
       if (monitoringRead) requestParams.delete("initial_inspection");
       const response = await fetch(`/api/data-os/signal/${data.workspace.id}/${endpoint}?${requestParams}`, { cache: "no-store", signal: controller.signal });
-      if (controller.signal.aborted || ticket !== filterSequenceRef.current) return false;
+      if (controller.stale || ticket !== filterSequenceRef.current) return false;
       if (!response.ok) {
         if ([401, 403, 404, 409].includes(response.status)) invalidateNativeTopicEvidence();
         throw new Error(t("errors.load"));
@@ -465,7 +469,7 @@ export function SignalV2BrandMonitoring({
           detail: null, evidence: null }
         : loaded as SignalWorkspaceTopicReadBundleV1;
       const payload = bundle.overview;
-      if (controller.signal.aborted || ticket !== filterSequenceRef.current) return false;
+      if (controller.stale || ticket !== filterSequenceRef.current) return false;
       if (bundle.contract_version !== "signal-workspace-topic-read-bundle-v1" || !payload || payload.contract_version !== "signal-workspace-topics-serving-v1" || payload.workspace_id !== data.workspace.id) {
         invalidateNativeTopicEvidence(); throw new Error(t("errors.load"));
       }
@@ -474,15 +478,16 @@ export function SignalV2BrandMonitoring({
       const next = new URL(window.location.href); next.search = params.toString(); window.history.replaceState(null, "", next);
       return true;
     } catch (cause) {
-      if (!controller.signal.aborted && ticket === filterSequenceRef.current) setError(cause instanceof Error ? cause.message : t("errors.load"));
+      if (!controller.stale && ticket === filterSequenceRef.current) setError(cause instanceof Error ? cause.message : t("errors.load"));
       return false;
     } finally { if (ticket === filterSequenceRef.current) { filterRequestRef.current = null; setLoading(false); } }
-  }, [topicsNarrativesData, currentModule, pendingModule, data.workspace.id, data.workspace.timezone, invalidateNativeTopicEvidence, t, applyModulePayload]);
+  }, [routes, topicsNarrativesData, currentModule, pendingModule, data.workspace.id, data.workspace.timezone, invalidateNativeTopicEvidence, t, applyModulePayload]);
 
   const loadFilter = useCallback(async (selection: SignalAnalyticsFilterSelection) => {
     if (topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" && ["monitoring", "topics", "study"].includes(currentModule)) return readNativeTopics(selection);
+    if (routes.kind === "app" && window.location.pathname !== routes[currentModule]) return false;
     filterRequestRef.current?.abort();
-    const controller = new AbortController();
+    const controller = new RouteRequest();
     filterRequestRef.current = controller;
     const sequence = filterSequenceRef.current + 1;
     filterSequenceRef.current = sequence;
@@ -532,14 +537,14 @@ export function SignalV2BrandMonitoring({
         cache: "no-store",
         signal: controller.signal
       });
-      if (filterSequenceRef.current !== sequence || controller.signal.aborted) return false;
+      if (filterSequenceRef.current !== sequence || controller.stale) return false;
       if (!response.ok && nativeMentions && [401, 403, 404, 409].includes(response.status)) {
         invalidateNativeTopicEvidence(); throw new Error(t("errors.load"));
       }
       const payload = await response.json() as (
         SignalBrandMonitoringV1 | SignalMentionsViewData | SignalTopicsNarrativesOverviewV1 | SignalWorkspaceOverviewV1
       ) & { message?: string };
-      if (filterSequenceRef.current !== sequence) return false;
+      if (controller.stale || filterSequenceRef.current !== sequence) return false;
       if (!response.ok) {
         if (currentModule === "topics" && [401, 403, 404, 409].includes(response.status)) invalidateNativeTopicEvidence();
         throw new Error(payload.message ?? t("errors.load"));
@@ -571,7 +576,7 @@ export function SignalV2BrandMonitoring({
       return true;
     } catch (loadError) {
       if (loadError instanceof DOMException && loadError.name === "AbortError") return false;
-      if (filterSequenceRef.current !== sequence) return false;
+      if (controller.stale || filterSequenceRef.current !== sequence) return false;
       setError(loadError instanceof Error ? loadError.message : t("errors.load"));
       return false;
     } finally {
@@ -590,6 +595,7 @@ export function SignalV2BrandMonitoring({
     invalidateNativeTopicEvidence,
     mentionsData?.native,
     readNativeTopics,
+    routes,
     t,
     topicsNarrativesData?.contract_version
   ]);
@@ -599,13 +605,16 @@ export function SignalV2BrandMonitoring({
     historyMode: "push" | "none" = "push",
     requestedQuery?: URLSearchParams
   ) => {
+    if (routes.kind === "app" && (historyMode === "none"
+      ? window.location.pathname !== routes[target]
+      : window.location.pathname !== routes[currentModule] && !pendingModule)) return;
     const restoringTopic = target === "mentions" && requestedQuery?.has("mapTopic");
     const leavingTopic = target === "mentions" && Boolean(mapQuery) && !restoringTopic;
     if ((pendingModule === target && !restoringTopic)
       || (target === currentModule && !pendingModule && historyMode === "push" && !leavingTopic)) return;
     filterRequestRef.current?.abort(); filterSequenceRef.current++; setLoading(false);
     navigationRequestRef.current?.abort();
-    const controller = new AbortController();
+    const controller = new RouteRequest(historyMode === "push" ? routes[target] : window.location.pathname);
     navigationRequestRef.current = controller;
     const sequence = navigationSequenceRef.current + 1;
     navigationSequenceRef.current = sequence;
@@ -707,13 +716,13 @@ export function SignalV2BrandMonitoring({
       const focus = nativeTarget && target === "mentions" ? requestQuery.get("mention") : null;
       const { response, payload } = await readSignalModule(`${endpoint}?${requestQuery}`, controller.signal,
         () => preloadSignalWorkspaceModule(target, nativeTarget));
-      if (sequence !== navigationSequenceRef.current || controller.signal.aborted) return;
+      if (sequence !== navigationSequenceRef.current || controller.stale) return;
       if (!response.ok) {
         if ((target === "topics" || nativeTarget) && [401, 403, 404, 409].includes(response.status)) invalidateNativeTopicEvidence();
         throw new Error(t("errors.load"));
       }
       const modulePayload = payload as SignalWorkspaceModulePayload;
-      if (sequence !== navigationSequenceRef.current || controller.signal.aborted) return;
+      if (sequence !== navigationSequenceRef.current || controller.stale) return;
       if (nativeTarget && target === "mentions") {
         const mentions = modulePayload as SignalMentionsViewData;
         if (!mentions.native || mentions.native.workspace_id !== data.workspace.id) {
@@ -738,7 +747,7 @@ export function SignalV2BrandMonitoring({
       setInitialModuleState("complete");
       if (historyMode === "none") window.history.replaceState(null, "", signalWorkspaceModuleHref(routes, target, query));
     } catch {
-      if (controller.signal.aborted || sequence !== navigationSequenceRef.current) return;
+      if (controller.stale || sequence !== navigationSequenceRef.current) return;
       failedNavigationRef.current = { target, query: query.toString() };
       controller.abort();
       setError(t("errors.load"));
@@ -794,7 +803,7 @@ export function SignalV2BrandMonitoring({
       || (currentModule === "study" && currentStudy?.id === study.id && !pendingModule)
     ) return;
     navigationRequestRef.current?.abort();
-    const controller = new AbortController();
+    const controller = new RouteRequest(historyMode === "push" ? routes.study : window.location.pathname);
     navigationRequestRef.current = controller;
     const sequence = navigationSequenceRef.current + 1;
     navigationSequenceRef.current = sequence;
@@ -843,14 +852,14 @@ export function SignalV2BrandMonitoring({
         () => preloadSignalWorkspaceModule("study"));
       if (!result.response.ok) throw new Error(t("errors.load"));
       const payload = result.payload as SignalTriggersBarriersOverviewV2;
-      if (sequence !== navigationSequenceRef.current) return;
+      if (controller.stale || sequence !== navigationSequenceRef.current) return;
       moduleCacheRef.current.set(moduleCacheKey("study", query), payload);
       applyModulePayload("study", payload);
       setCurrentModule("study");
       failedNavigationRef.current = null;
       setInitialModuleState("complete");
     } catch {
-      if (controller.signal.aborted || sequence !== navigationSequenceRef.current) return;
+      if (controller.stale || sequence !== navigationSequenceRef.current) return;
       failedNavigationRef.current = { target: "study", study };
       controller.abort();
       setError(t("errors.load"));
@@ -884,6 +893,7 @@ export function SignalV2BrandMonitoring({
 
   useEffect(() => {
     const onPopState = () => {
+      if (![routes.monitoring, routes.mentions, routes.topics, routes.study, routes.settings].includes(window.location.pathname)) return;
       if (isSignalWorkspaceStudyPathname(window.location.pathname)
         && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1"
         && (topicsNarrativesData.consumer_indicators || topicsNarrativesData.population_segments)) {
@@ -907,7 +917,7 @@ export function SignalV2BrandMonitoring({
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
-  }, [navigateToModule, navigateToStudy, readNativeTopics, strategicStudies, topicsNarrativesData]);
+  }, [navigateToModule, navigateToStudy, readNativeTopics, routes, strategicStudies, topicsNarrativesData]);
 
   const goToCorpus = useCallback(() => {
     void navigateToModule("mentions");

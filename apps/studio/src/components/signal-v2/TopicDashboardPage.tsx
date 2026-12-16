@@ -24,6 +24,7 @@ import { Button } from "../ui/primitives/button";
 import { useMfpMutation } from "../brands/useMfpResource";
 import { dashboardParams, readSelection, requestedPeriod, selectionParams } from "./topic-filters";
 
+import { useOwnsPage } from "../ui/useRouteRequest";
 import { useRetainedRead } from "../ui/useRetainedRead";
 import { UiRefresh } from "../ui/primitives/surfaces";
 const main = () => document.getElementById("signal-v2-content");
@@ -32,6 +33,7 @@ const depth = (query: string) => {
   return p.has("topico") ? 2 : p.has("grupo") ? 1 : 0;
 };
 function useLocation() {
+  const ownsPage = useOwnsPage();
   const [query, set] = useState<string | null>(null),
     [phone, resize] = useState(false),
     [backward, direction] = useState(false),
@@ -45,6 +47,7 @@ function useLocation() {
     const sync = () => resize(!media.matches),
       scroll = () => shrink((root?.scrollTop ?? 0) > 72);
     const pop = () => {
+    if (!ownsPage()) return;
       const next = window.location.search;
       restore.current = window.history.state?.analyticsY ?? 0;
       direction(depth(next) < depth(last.current ?? ""));
@@ -61,7 +64,7 @@ function useLocation() {
       window.removeEventListener("popstate", pop);
       root?.removeEventListener("scroll", scroll);
     };
-  }, []);
+  }, [ownsPage]);
   useLayoutEffect(() => {
     if (restore.current !== null) {
       main()?.scrollTo({ top: restore.current, behavior: "instant" });
@@ -69,6 +72,7 @@ function useLocation() {
     }
   }, [query]);
   const write = (p: URLSearchParams, replace = false) => {
+    if (!ownsPage()) return;
     const next = "?" + p;
     if (next === query) return;
     const up = depth(next) < depth(query ?? "");
@@ -88,6 +92,7 @@ function useLocation() {
     set(next);
   };
   const back = () => {
+    if (!ownsPage()) return;
     if (typeof window.history.state?.analyticsFrom === "string") {
       window.history.back();
       return;

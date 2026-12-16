@@ -375,7 +375,7 @@ test("the Mentions link preserves the cut until Clear, then Back restores the fi
     return Response.json({ total: 31, name: { en: "Pickup" }, mentions: Array.from({ length: offset ? 1 : 30 }, (_, i) =>
       ({ root_id: "row" + (i + offset), text: "Example " + (i + offset) })) });
   };
-  const app = await mount();
+  const app = await mount("mentions", false, "synthetic");
   try {
     await until(() => Boolean(app.element.querySelector(".ui-quote")));
     assert.equal(app.element.querySelectorAll(".ui-quote").length, 30);
@@ -453,4 +453,22 @@ test("streaming the module placeholder and the resolved page emits one H1 in the
   assert.match(html, /ui-skeleton/);
   assert.match(html, /Ready/);
   assert.equal(html.match(/<h1\b/g)?.length, 1);
+});
+
+test("a late response cannot restore Mentions before Next commits the new route", async () => {
+  const saved = globalThis.fetch;
+  browser.history.replaceState(null, "", "/brands/demo/listening/mentions?view=all_conversations");
+  let release: ((result: Response) => void) | undefined;
+  globalThis.fetch = async () => new Promise<Response>(resolve => { release = resolve; });
+  const app = await mount("mentions", false, "demo");
+  try {
+    await until(() => !!release);
+    const destination = "/brands/demo/studies?keep=1";
+    browser.history.pushState({ destination: true }, "", destination);
+    await act(async () => { release!(response()); });
+    await settle();
+    assert.equal(browser.location.pathname + browser.location.search, destination);
+    assert.deepEqual(browser.history.state, { destination: true });
+    assert.equal(isEvidenceVisible(), false);
+  } finally { await app.close(); globalThis.fetch = saved; }
 });
