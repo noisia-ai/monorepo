@@ -14,33 +14,51 @@ const usd=(amount:number)=>"USD "+(amount/1e6).toFixed(4);
 export function BrandQuestions({ask,filters}:{ask:AskBrand;filters:Filters}){
   const t=useTranslations("BrandQuestions");
   const [open,setOpen]=useState(false);
+  const [draft,setDraft]=useState("");
+  const [revision,revise]=useState(0);
+  useEffect(()=>{
+    function show(event?:Event){
+      if(event){
+        if(!(event instanceof CustomEvent) || event.detail?.slug!==filters.slug || typeof event.detail.query!=="string")return;
+        event.preventDefault();
+        setDraft(event.detail.query.trim().slice(0,500));
+      }else if(location.hash!=="#ask-noisia")return;
+      setOpen(true);
+      revise(n=>n+1);
+    }
+    show();
+    window.addEventListener("noisia:ask",show);
+    return ()=>window.removeEventListener("noisia:ask",show);
+  },[filters.slug]);
+  useEffect(()=>{
+    if(!open || !revision)return;
+    const timer=setTimeout(()=>{
+      const panel=document.getElementById("ask-noisia");
+      panel?.scrollIntoView({block:"center"});
+      panel?.querySelector("textarea")?.focus({preventScroll:true});
+    },250);
+    return ()=>clearTimeout(timer);
+  },[open,revision]);
   return <UiSheet><UiSection>
-    <UiDisclosure title={t("title")} onToggle={e=>setOpen(e.currentTarget.open)}>
-      {open?<Conversation key={JSON.stringify(filters)} ask={ask} filters={filters}/>:null}
+    <UiDisclosure id="ask-noisia" open={open} title={t("title")} onToggle={e=>{
+      setOpen(e.currentTarget.open);if(!e.currentTarget.open)setDraft("");
+    }}>
+      {open?<Conversation initial={draft} key={revision+JSON.stringify(filters)} ask={ask} filters={filters}/>:null}
     </UiDisclosure>
   </UiSection></UiSheet>;
 }
 
-function Conversation({ask,filters}:{ask:AskBrand;filters:Filters}){
+function Conversation({ask,filters,initial}:{ask:AskBrand;filters:Filters;initial:string}){
   const t=useTranslations("BrandQuestions"),language=useLocale()==="es-MX"?"es":"en";
   const id=useId();
-  const [quote,setup]=useState<Result>();
-  const [question,edit]=useState("");
+  const [question,edit]=useState(initial);
   const [turn,set]=useState<{key:string;question:string;result?:Result}>();
   const locked=useRef(false);
-  // The parent keys the conversation by its complete filter set.
-  const cut=useRef(filters).current;
-  useEffect(()=>{
-    let active=true;
-    ask({...cut,language,key:crypto.randomUUID(),action:"quote",question:"quote"})
-      .then(result=>{if(active)setup(result);}).catch(()=>{if(active)setup({state:"unavailable"});});
-    return ()=>{active=false;};
-  },[ask,cut,language]);
   const result=turn?.result;
   const waiting=!!turn&&!result;
   const paused=result?.state==="paused";
   async function send(){
-    if(locked.current || quote?.state!=="quote")return;
+    if(locked.current)return;
     locked.current=true;
     const pending=paused&&turn?{question:turn.question,key:turn.key}:{question:question.trim(),key:crypto.randomUUID()};
     set(pending);edit("");
@@ -56,7 +74,7 @@ function Conversation({ask,filters}:{ask:AskBrand;filters:Filters}){
     {waiting?<UiStep state="working" title={t("reading")}/>:null}
     {result?.answer?<AnswerCard value={result.answer}/>:null}
     {result?.billing?.receipt!==undefined?<UiNotice>{t("spent",{amount:usd(result.billing.receipt)})}</UiNotice>:null}
-    {result?.state==="unavailable"||quote?.state==="unavailable"?<UiNotice tone="error">{t("error")}</UiNotice>:null}
+    {result?.state==="unavailable"?<UiNotice tone="error">{t("error")}</UiNotice>:null}
     {paused?<UiNotice>{t("pause")}</UiNotice>:null}
     {!paused&&!waiting?<><UiChipRow>
       {(["growth","count","examples"] as const).map(key=><UiButton key={key} variant="quiet"
@@ -65,8 +83,7 @@ function Conversation({ask,filters}:{ask:AskBrand;filters:Filters}){
     <UiField htmlFor={id} label={t("question")}>
       <UiTextArea id={id} rows={2} maxLength={500} value={question} onChange={edit}/>
     </UiField></>:null}
-    {quote?.billing?<UiNotice>{t("estimate",{amount:usd(quote.billing.estimate)})}</UiNotice>:null}
-    <UiButton block variant="primary" disabled={waiting||quote?.state!=="quote"||(!paused&&question.trim().length<2)}
+    <UiButton block variant="primary" disabled={waiting||(!paused&&question.trim().length<2)}
       onClick={()=>void send()}>{t(paused?"continue":"ask")}</UiButton>
   </UiStack>;
 }

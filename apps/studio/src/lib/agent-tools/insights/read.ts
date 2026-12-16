@@ -91,7 +91,7 @@ export async function readCut(source:Sources,r:RequestData,p:Plan,today:string):
     if(p.intent==="summary"){
       const before=new URLSearchParams(params);
       before.set("start",compare.from);before.set("end",compare.to);
-      const prior=p.period==="twoWeeks"?await source.overview(before):null;
+      const prior=p.period==="weekComparison"?await source.overview(before):null;
       const evidence=await source.mentions(params);
       return {...base,kind:"summary",rows,total:current.denominator,previous:prior?.is_current?prior.denominator:null,
         examples:(evidence?.records??[]).filter(x=>x.text_snippet).slice(0,3)

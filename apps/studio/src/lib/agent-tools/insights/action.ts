@@ -37,7 +37,7 @@ async function resolve(slug:string):Promise<Scope|null>{
     check(canOpenAppBrandSection(actor.primaryRole,section) && (await capabilities()).can_view,"sin_acceso");
   };
   return {actor,organization:w.organizationId,workspace:w.id,brand:brand.id,slug:brand.slug,
-    visible:caps.can_view,mayProcess:team && caps.can_request_processing,
+    visible:caps.can_view,
     today:new Intl.DateTimeFormat("sv-SE",{timeZone:w.timezone}).format(new Date()),source:{
       timezone:w.timezone,
       async overview(params){

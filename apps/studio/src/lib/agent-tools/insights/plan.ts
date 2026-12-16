@@ -2,7 +2,7 @@ import { z } from "zod";
 import { COUNTRY_CATALOG } from "@/lib/country-catalog";
 
 export const question = z.string().trim().min(2).max(500);
-const period = z.enum(["screen","month","yesterday","week","twoWeeks"]);
+const period = z.enum(["screen","month","yesterday","week","twoWeeks","weekComparison"]);
 const intent = z.enum(["summary","change","topics","mentions","position","report","weekday","clarify"]);
 const networks = ["tiktok","instagram","facebook","youtube","twitter","reddit","linkedin"] as const;
 export const plan = z.object({
@@ -16,14 +16,14 @@ export const request = z.object({
   country:z.string().regex(/^(?:[A-Z]{2,3}|none)?$/u),
   segment:z.enum(["conversation","advertising","hashtags","all"]),
   focus:z.enum(["default","","about","other_sense","passing","undetermined","all"]),
-  action:z.enum(["quote","ask","continue"])
+  action:z.enum(["ask","continue"])
 }).strict().refine(r=>r.start<=r.end && Date.parse(r.end)-Date.parse(r.start)<=365*86400000);
 export type RequestData = z.infer<typeof request>;
 export function interval(p:Plan, r:RequestData, today:string) {
   const move=(day:string,n:number)=>new Date(Date.parse(day)+n*86400000).toISOString().slice(0,10);
   const to=p.period==="screen"?r.end:p.period==="yesterday"?move(today,-1):today;
   const from=p.period==="screen"?r.start:p.period==="month"?today.slice(0,8)+"01":
-    p.period==="yesterday"?to:move(to,-6);
+    p.period==="yesterday"?to:move(to,p.period==="twoWeeks"?-13:-6);
   const size=1+(Date.parse(to)-Date.parse(from))/86400000;
   return {range:{from,to},compare:{from:move(from,-size),to:move(from,-1)}};
 }
@@ -37,7 +37,8 @@ export function localPlan(text:string):Plan {
   const network=networks.find(n=>q.includes(n))??"";
   const country=countries.find(c=>(" "+q+" ").includes(" "+c.label+" "))?.code??"";
   const period=/ayer|yesterday/u.test(q)?"yesterday":/este mes|this month/u.test(q)?"month":
-    /dos semanas|two weeks/u.test(q)?"twoWeeks":/semana|week/u.test(q)?"week":"screen";
+    /dos semanas|two weeks|14 dias|14 days/u.test(q)?
+      (/compar|versus|vs\b|semana a semana|week over week/u.test(q)?"weekComparison":"twoWeeks"):/semana|week/u.test(q)?"week":"screen";
   const term=text.match(/["“]([^"”]{1,80})["”]/u)?.[1]??
     text.match(/(?:dicen (?:de|sobre)|about|busca|search for|menciones de)\s+(.+?)(?:\s+(?:en|in|on|este|this|ayer|yesterday)\s|[?.!]|$)/iu)?.[1]??
     text.match(/\b(precios?|prices?|pricing)\b/iu)?.[1]??"";

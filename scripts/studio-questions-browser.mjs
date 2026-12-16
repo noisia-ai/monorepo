@@ -24,8 +24,11 @@ const bundle=await build({bundle:true,write:false,jsx:"automatic",tsconfig:join(
     import {NextIntlClientProvider} from "next-intl";
     import messages from "./messages/es-MX.json";
     import {BrandQuestions} from "./src/components/signal-v2/BrandQuestions";
+    import {UiTopbar} from "./src/components/ui/UiNavigation";
     const filters={slug:"demo",start:"2026-12-01",end:"2026-12-04",country:"",segment:"conversation",focus:"default"};
     createRoot(document.getElementById("root")).render(<NextIntlClientProvider messages={messages} locale="es-MX" timeZone="UTC">
+      <UiTopbar person="A" home="/" navigation={{audience:"client",questionsEnabled:true,
+        global:[],brand:{slug:"demo",name:"Demo",items:[{key:"knowledge",href:"/brands/demo/listening"}]}}}/>
       <main className="workspace-shell__main"><BrandQuestions filters={filters} ask={window.ask}/></main>
     </NextIntlClientProvider>);
   `}});
@@ -68,12 +71,19 @@ for(const engine of [chromium,webkit]){
         await page.waitForTimeout(650);
         await page.screenshot({path:join(out,label+"-"+name+".png"),fullPage:true});
       };
-      await tap(page.getByText("Pregunta sobre esta marca",{exact:true}));
+      await page.waitForTimeout(350);
+      await page.keyboard.press("Meta+k");
+      await page.getByRole("dialog").getByRole("textbox").fill("Mi pregunta");
+      await tap(button("Pregunta a Noisia"));
       await page.getByText("Tu pregunta",{exact:true}).waitFor();
+      await page.waitForTimeout(350);
+      assert.equal(await page.getByLabel("Tu pregunta").inputValue(),"Mi pregunta");
+      assert.equal(calls,0);
+      assert.doesNotMatch(await page.locator("main").innerHTML(),/USD |Estimación por pregunta/u);
       await snap("open");
       await tap(button("¿Qué tópicos crecieron este mes?"));
       await tap(button("Preguntar"));
-      if(team){
+      {
         await button("Continuar").waitFor();
         await snap("pause");
         await tap(button("Continuar"));
@@ -87,7 +97,7 @@ for(const engine of [chromium,webkit]){
       await page.getByText(/Encontré 3 menciones/).waitFor();
       assert.match(await page.getByRole("link",{name:"Abrir en Studio"}).getAttribute("href"),/country=MX.*q=precio/u);
       await snap("mentions");
-      assert.equal(calls,team?2:0);
+      assert.equal(calls,2);
       if(!team)assert.doesNotMatch(await page.locator("main").innerHTML(),/USD |hidden-receipt|Estimación por pregunta/u);
       assert.deepEqual(errors,[]);
       await page.close();

@@ -36,6 +36,7 @@ export type AppNavigation = {
   canSwitchBrand?: boolean;
   preference?: string;
   assistantEnabled?: boolean;
+  questionsEnabled?: boolean;
   audience: "team" | "client";
   brand: null | {
     items: Array<AppNavigationItem<AppBrandSectionKey>>;

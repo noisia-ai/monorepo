@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import { ask,type Scope } from "./insights/service";
-import { localPlan,type RequestData } from "./insights/plan";
+import { interval,localPlan,type RequestData } from "./insights/plan";
 import { bodyFor,type Account,type Ledger } from "./insights/planner";
 import { type Sources } from "./insights/read";
 
@@ -36,7 +36,7 @@ function fixture(team=false){
     }))
   };
   const scope:Scope={actor:{id:randomUUID(),organizationId:"org",userType:team?"noisia_internal":"client",
-    primaryRole:team?"noisia_admin":"client_viewer",status:"active"},slug:"prueba",visible:true,mayProcess:true,
+    primaryRole:team?"noisia_admin":"client_viewer",status:"active"},slug:"prueba",visible:true,
     source,organization:"org",workspace:randomUUID(),brand:randomUUID(),today:"2026-12-04"};
   let calls=0;
   const deps={resolve:async()=>scope,journal,transport:async(body:ReturnType<typeof bodyFor>)=>{
@@ -67,7 +67,19 @@ test("I1–I3 exercise the registered tools with an isolated planner",async t=>{
     assert.equal(answer.answer?.exampleTopic,"Tema 4");
     assert.match(f.seen[0]!,/start=2026-12-01&end=2026-12-04/u);
     assert.doesNotMatch(JSON.stringify(answer),/private|coverage|processed|billing|receipt|estimate|execution_id/u);
-    assert.equal(f.calls(),0);
+    assert.equal(f.calls(),1);
+    assert.equal(f.account.spent,720);
+    assert.equal(Object.keys(f.account.calls).length,1);
+  });
+  await t.test("full two-week volume differs from comparing consecutive weeks",()=>{
+    for(const q of ["Total de las últimas dos semanas","How many mentions in the last two weeks?"]){
+      assert.deepEqual(interval(localPlan(q),request(q),"2026-12-04").range,{from:"2026-11-21",to:"2026-12-04"});
+    }
+    for(const q of ["Compara el volumen de las dos semanas","Compare the last two weeks"]){
+      assert.deepEqual(interval(localPlan(q),request(q),"2026-12-04"),{
+        range:{from:"2026-11-28",to:"2026-12-04"},compare:{from:"2026-11-21",to:"2026-11-27"}
+      });
+    }
   });
   await t.test("I2: the country and literal search reach the typed reader and the link",async()=>{
     const f=fixture();
@@ -102,9 +114,9 @@ test("I1–I3 exercise the registered tools with an isolated planner",async t=>{
     assert.equal(reply.answer?.rows.length,4);
     assert.match(reply.answer!.href,/red=TikTok/u);
   });
-  await t.test("the team gets a quote, a resumable stop and one receipt across concurrent deliveries",async()=>{
+  await t.test("the team gets a resumable stop and one receipt across concurrent deliveries",async()=>{
     const f=fixture(true),r=request("¿Cuántas menciones?");
-    assert.ok((await ask({...r,action:"quote"},f.deps)).billing?.estimate);
+    assert.equal((await ask({...r,action:"quote"},f.deps)).state,"unavailable");
     f.account.spent=99000;
     assert.equal((await ask(r,f.deps)).state,"paused");
     assert.equal(f.calls(),0);
@@ -114,10 +126,20 @@ test("I1–I3 exercise the registered tools with an isolated planner",async t=>{
     assert.equal(replay.billing?.receipt,720);
     assert.equal(replay.answer?.total,10);
     assert.equal(f.account.spent,99720);
-    f.account.day="2026-01-01";
+    f.account.lastActivity=Date.now()-31*60_000;
     assert.equal((await ask(r,f.deps)).billing?.receipt,720);
     assert.equal(f.account.spent,0);
     assert.equal((await ask({...r,question:"otro"},f.deps)).state,"unavailable");
+    assert.equal(f.calls(),1);
+  });
+  await t.test("a client can resume their own question without receiving the ledger",async()=>{
+    const f=fixture(),r=request("total");
+    f.account.limit=1_000_000;
+    f.account.spent=999_000;
+    assert.deepEqual(await ask(r,f.deps),{state:"paused"});
+    const resumed=await ask({...r,action:"continue"},f.deps);
+    assert.equal(resumed.state,"ready");
+    assert.equal("billing" in resumed,false);
     assert.equal(f.calls(),1);
   });
   await t.test("authority changes between planning and reading prevent access",async()=>{
