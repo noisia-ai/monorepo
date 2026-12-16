@@ -54,6 +54,7 @@ jobs:
             -e REDIS_URL=redis://127.0.0.1:1 \
             -e KINDE_ISSUER_URL=https://runtime-auth.example.invalid \
             -e KINDE_CLIENT_ID=runtime-placeholder -e KINDE_CLIENT_SECRET=runtime-placeholder \
+            -e 'KINDE_POST_LOGIN_ALLOWED_URL_REGEX=^http://127[.]0[.]0[.]1:3001/' \
             -e KINDE_SITE_URL=http://127.0.0.1:3001 \
             -e KINDE_POST_LOGOUT_REDIRECT_URL=http://127.0.0.1:3001 \
             -e KINDE_POST_LOGIN_REDIRECT_URL=http://127.0.0.1:3001/auth/continue \
