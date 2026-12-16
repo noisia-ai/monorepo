@@ -109,7 +109,7 @@ for (const locale of ["es-MX", "en-US"]) {
   test(`${locale}: one inline confirmation shows additional maximum, sealed limits, server timezone and retained liability`, () => {
     const html = render();
     assert.ok(html.includes(copy.authorize)); assert.ok(html.includes("Sonnet 4.6")); assert.ok(html.includes("America/Mexico_City"));
-    assert.ok(html.includes(copy.partial)); assert.match(html, /value="3"/u);
+    assert.ok(html.includes(copy.partial)); assert.match(html, /3[.,]00/u); assert.doesNotMatch(html, /<input/u);
     assert.doesNotMatch(html, /<form|type="checkbox"|claude-opus/u);
     assert.doesNotMatch(html, /class="admin-button admin-button--primary"[^>]*disabled/u);
     assert.match(render(status, false), /class="admin-button admin-button--primary"[^>]*disabled/u);

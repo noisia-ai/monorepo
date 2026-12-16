@@ -90,13 +90,13 @@ export async function loadSignalAcquisitionQueryGenerationPreflightV1(args:{
   configuration:SignalAcquisitionQueryComposerPlatformConfigurationV1;
 }):Promise<SignalAcquisitionQueryGenerationPreflightV1>{
   const configuration=validatePlatformConfiguration(args.configuration);
-  const hardCapMicroUsd=parseUsdToMicroUsd(args.hardCapUsd);
   const estimatedMicroUsd=signalStrategicCostUpperBoundMicroUsdV1({
     input_tokens:configuration.max_input_tokens_per_call*2,
     output_tokens:configuration.max_output_tokens_per_call*2,
     input_usd_per_million_tokens:configuration.input_usd_per_million_tokens,
     output_usd_per_million_tokens:configuration.output_usd_per_million_tokens
   });
+  const hardCapMicroUsd=args.hardCapUsd==="auto"?estimatedMicroUsd:parseUsdToMicroUsd(args.hardCapUsd);
   const context=await loadComposerContext(args);
   const blockers=[...context.blockers];
   if(estimatedMicroUsd>hardCapMicroUsd)blockers.push("hard_cap_insufficient");
@@ -155,6 +155,7 @@ export async function generateSignalAcquisitionQueryDraftsV1(args:{
  * CAS under the canonical workspace lock.
  */
 export async function generateSignalAcquisitionQueryDraftsProductV1(args:{
+  expectedCost?:string;
   workspace:ResolvedSignalWorkspace;
   actor:SignalWorkspaceUser;
   sourceKey:string;
@@ -168,6 +169,9 @@ export async function generateSignalAcquisitionQueryDraftsProductV1(args:{
   const {withSignalAcquisitionTransactionV1}=await import("@/lib/data-os/signal-acquisition-plan");
   const preflight=await loadSignalAcquisitionQueryGenerationPreflightV1({...args,queryable:pool});
   assertGenerationPreflightReady(preflight);
+  if(args.hardCapUsd==="auto" && args.expectedCost!==preflight.budget.estimated_max_cost_usd){
+    throw new SignalAcquisitionPlanError("query_generation_quote_changed",409);
+  }
   const operation=await withSignalAcquisitionTransactionV1((queryable)=>(
     reserveSignalAcquisitionQueryGenerationV1({...args,queryable},preflight)
   ));

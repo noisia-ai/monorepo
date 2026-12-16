@@ -54,13 +54,9 @@ test("product-owned readers resolve closed views without client authority ids",a
   assert.match(workspacePage,/brand-monitoring|topics-narratives|mentions/u);
   assert.match(workspacePage,/key === "study" \|\| key === "mention" \|\| key === "view"/u);
   assert.match(launcher,/method: "GET"/u);
-  assert.match(launcher,/budget_confirmed/u);
+  assert.doesNotMatch(launcher,/budget_confirmed|budget_cap_usd/u);
   assert.match(launcher,/preflight_digest/u);
-  assert.match(launcher,/const \[budgetConfirmed, setBudgetConfirmed\] = useState\(false\)/u);
-  assert.match(
-    launcher,
-    /preflight\?\.ready && preflight\.launch_authorized && !budgetConfirmed/u
-  );
+  assert.match(launcher,/!preflight\.launch_authorized/u);
 });
 
 test("Backend 09 product surfaces contain no Laika fixture identity",async () => {

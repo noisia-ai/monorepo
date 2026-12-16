@@ -40,7 +40,7 @@ export type SignalTbStrategicPreflightInput = {
   periodEnd: string;
   timezone: string;
   studySize?: AnalysisStudySize;
-  hardCapUsd: number;
+  hardCapUsd: number | "auto";
 };
 
 export type SignalTbStrategicPreflight = {
@@ -510,10 +510,11 @@ export async function prepareSignalTbStrategicRun(
     output_usd_per_million_tokens: provider.outputUsdPerMillionTokensExact
   }) : null;
   const estimatedCostUsd = providerBudgetPlan?.reservation_upper_bound_usd ?? 0;
-  if (provider && input.hardCapUsd > provider.serverMaxCapUsd) {
+  const cap = input.hardCapUsd === "auto" ? estimatedCostUsd : input.hardCapUsd;
+  if (provider && cap > provider.serverMaxCapUsd) {
     blockingReasons.push("strategic_hard_cap_exceeds_server_max");
   }
-  if (provider && input.hardCapUsd < estimatedCostUsd) {
+  if (provider && cap < estimatedCostUsd) {
     blockingReasons.push("strategic_hard_cap_below_estimate");
   }
   const ready = blockingReasons.length === 0 && authorityRow != null
@@ -585,7 +586,7 @@ export async function prepareSignalTbStrategicRun(
       budget: {
         currency: "USD",
         estimated_cost_usd: estimatedCostUsd,
-        hard_cap_usd: input.hardCapUsd,
+        hard_cap_usd: cap,
         planned_provider_calls: providerBudgetPlan!.planned_provider_calls,
         reserved_input_tokens: providerBudgetPlan!.reserved_input_tokens,
         reserved_output_tokens: providerBudgetPlan!.reserved_output_tokens
@@ -650,7 +651,7 @@ export async function prepareSignalTbStrategicRun(
     budget: provider && providerBudgetPlan ? {
       currency: "USD",
       estimated_cost_usd: estimatedCostUsd,
-      hard_cap_usd: input.hardCapUsd,
+      hard_cap_usd: cap,
       server_max_cap_usd: provider.serverMaxCapUsd,
       planned_provider_calls: providerBudgetPlan!.planned_provider_calls,
       reserved_input_tokens: providerBudgetPlan!.reserved_input_tokens,
@@ -1066,7 +1067,7 @@ function validateStrategicPreflightInput(input: SignalTbStrategicPreflightInput)
   if (!input.timezone.trim() || input.timezone.length > 100) {
     throw new SignalStrategicConsumptionError("invalid_timezone", "The workspace timezone is required.");
   }
-  if (!Number.isFinite(input.hardCapUsd) || input.hardCapUsd <= 0) {
+  if (input.hardCapUsd !== "auto" && (!Number.isFinite(input.hardCapUsd) || input.hardCapUsd <= 0)) {
     throw new SignalStrategicConsumptionError(
       "strategic_hard_cap_required",
       "A positive USD hard cap is required for the free preflight."

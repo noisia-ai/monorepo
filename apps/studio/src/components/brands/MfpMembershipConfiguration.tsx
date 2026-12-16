@@ -1,6 +1,6 @@
 "use client";
 import { UiSection, UiSheet, UiChipRow, UiButton, UiNotice, UiSkeleton } from "@/components/ui";
-import { Toggle, UiSelectField } from "@/components/ui/primitives/inputs";
+import { UiSelectField } from "@/components/ui/primitives/inputs";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { mfpMoney } from "@/lib/data-os/mfp-ui";
@@ -14,20 +14,16 @@ export function MfpMembershipConfigurationView({
   value,
   route,
   busy,
-  confirmed,
   error,
   onRoute,
-  onConfirm,
   onSave,
   onRefresh,
 }: {
   value: MembershipConfiguration | null;
   route: MembershipRoute;
   busy: boolean;
-  confirmed: boolean;
   error: string | null;
   onRoute: (route: MembershipRoute) => void;
-  onConfirm: (confirmed: boolean) => void;
   onSave: () => void;
   onRefresh: () => void;
 }) {
@@ -66,14 +62,12 @@ export function MfpMembershipConfigurationView({
                 })}
               </UiNotice>
             ) : null}
-            {confirmation ? (
-              <Toggle label={t("confirm")} checked={confirmed} disabled={busy} onChange={onConfirm} />
-            ) : null}
+            {confirmation ? <UiNotice>{t("confirm")}</UiNotice> : null}
             {!value.can_configure ? <UiNotice>{t("readOnly")}</UiNotice> : null}
             <UiChipRow>
               <UiButton
                 variant="primary"
-                disabled={busy||!value.can_configure||route===value.route||Boolean(confirmation&&!confirmed)}
+                disabled={busy||!value.can_configure||route===value.route}
                 onClick={onSave}
               >
                 {t("save")}
@@ -104,7 +98,7 @@ export function MfpMembershipConfiguration({ workspaceId }: { workspaceId: strin
   const endpoint=`/api/data-os/signal/${encodeURIComponent(workspaceId)}/memberships/configuration`;
   const [value, setValue] = useState<MembershipConfiguration|null>(null),
     [route, setRoute] = useState<MembershipRoute>("standard");
-  const [busy,setBusy]=useState(true),[confirmed,setConfirmed]=useState(false),[error,setError]=useState<string|null>(null);
+  const [busy,setBusy]=useState(true),[error,setError]=useState<string|null>(null);
   const controller=useRef<AbortController|null>(null);
   const read = useCallback(async () => {
     controller.current?.abort();
@@ -118,7 +112,6 @@ export function MfpMembershipConfiguration({ workspaceId }: { workspaceId: strin
       if(request.signal.aborted)return;
       setValue(next);
       setRoute(next.route);
-      setConfirmed(false);
       setError(null);
     } catch {
       if (!request.signal.aborted) {
@@ -132,8 +125,7 @@ export function MfpMembershipConfiguration({ workspaceId }: { workspaceId: strin
   useEffect(()=>{setValue(null);void read();return()=>controller.current?.abort();},[read]);
   const save = async () => {
     if (
-      !value||busy||!value.can_configure ||
-      (membershipRouteNeedsConfirmation(value,route)&&!confirmed)
+      !value||busy||!value.can_configure||route===value.route
     )
       return;
     const request=new AbortController();
@@ -146,7 +138,7 @@ export function MfpMembershipConfiguration({ workspaceId }: { workspaceId: strin
         signal: request.signal,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({route,expected_route_digest:value.route_digest,
-   ...(membershipRouteNeedsConfirmation(value,route)?{confirm_unresolved_jev:confirmed}:{})}),
+   ...(membershipRouteNeedsConfirmation(value,route)?{confirm_unresolved_jev:true}:{})}),
       });
       const body=await response.json();
       if(request.signal.aborted)return;
@@ -162,7 +154,7 @@ export function MfpMembershipConfiguration({ workspaceId }: { workspaceId: strin
     }
   };
   return (
-    <MfpMembershipConfigurationView value={value} route={route} busy={busy} confirmed={confirmed} error={error}
-  onRoute={next=>{setRoute(next);setConfirmed(false);}} onConfirm={setConfirmed} onSave={()=>void save()} onRefresh={()=>void read()}/>
+    <MfpMembershipConfigurationView value={value} route={route} busy={busy} error={error}
+  onRoute={setRoute} onSave={()=>void save()} onRefresh={()=>void read()}/>
   );
 }

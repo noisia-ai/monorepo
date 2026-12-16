@@ -1,6 +1,5 @@
 "use client";
 
-import { useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { embeddingCapUsdInput, formatEmbeddingMicroUsd, parseEmbeddingCapMicroUsd } from "@/lib/data-os/workspace-corpus-embeddings-ui";
 import { formatWorkspaceAdmissionExpiry, workspaceAdmissionCanSubmit,
@@ -14,11 +13,8 @@ export function WorkspaceInterpretationAdmissionControls({ status, canAuthorize,
 }) {
   const t = useTranslations("AdminWorkspace.topics.analysis.admissionGrant"), locale = useLocale();
   const admission = status.admission;
-  const [edited, setEdited] = useState<{ identity: string; value: string } | null>(null);
   if (!admission || !admission.requires_authorization && !admission.current && !admission.request) return null;
-  const identity = JSON.stringify([status.workspace_id, status.request_scope, admission.execution_id,
-    admission.current?.operation_id, admission.maximum_grant_micro_usd, admission.maximum_admission_not_after]);
-  const cap = edited?.identity === identity ? edited.value : embeddingCapUsdInput(String(admission.maximum_grant_micro_usd));
+  const cap = embeddingCapUsdInput(String(admission.maximum_grant_micro_usd));
   const amount = parseEmbeddingCapMicroUsd(cap), numeric = amount !== null && BigInt(amount) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(amount) : null;
   const money = (value: number) => formatEmbeddingMicroUsd(String(value), locale);
   const deadline = formatWorkspaceAdmissionExpiry(admission.maximum_admission_not_after, admission.budget_timezone, locale);
@@ -43,8 +39,7 @@ export function WorkspaceInterpretationAdmissionControls({ status, canAuthorize,
     })}</p> : pendingRequest?.action === "revoke_interpretation" ? <p role="status">{t("pendingStop")}</p> : null}
     {showAuthorization && admission.can_authorize && !pendingRequest ? <>
       <p className="admin-drawer-form__hint">{t("sameRun")}</p>
-      <label className="admin-field" style={{ maxWidth: 360 }}><span>{t("cap", { amount: money(admission.maximum_grant_micro_usd) })}</span>
-        <input inputMode="decimal" value={cap} disabled={!canAuthorize || submitting} onChange={event => setEdited({ identity, value: event.target.value })} /></label>
+      <p>{t("cap", { amount: money(admission.maximum_grant_micro_usd) })}</p>
       <p>{t("expires", { expiry: deadline, zone: admission.budget_timezone })}</p>
       <p className="admin-drawer-form__hint">{t("limits", { run: money(admission.run_cap_micro_usd), daily: money(admission.daily_cap_micro_usd) })}{" "}{t("partial")}</p>
       {!admission.provider_available ? <p role="status">{t("providerDisabled")}</p> : null}

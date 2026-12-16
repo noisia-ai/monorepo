@@ -21,11 +21,11 @@ test('uncertain exposure requires confirmation only when returning from H1 to st
 for(const locale of ['es-MX','en-US'] as const)test(`${locale}: save is disabled without permission or acknowledgement; assisted correction is clearly attributed`,async()=>{
  const messages=JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`,import.meta.url),'utf8'));
  const wrapper=(child:React.ReactNode)=>renderToStaticMarkup(createElement(NextIntlClientProvider,{locale,messages,timeZone:'America/Mexico_City'} as ComponentProps<typeof NextIntlClientProvider>,child));
- const render=(current=value,confirmed=false)=>wrapper(createElement(MfpMembershipConfigurationView,{value:current,route:'standard',busy:false,confirmed,error:null,onRoute:()=>{},onConfirm:()=>{},onSave:()=>{},onRefresh:()=>{}}));
- assert.match(render(),/disabled=""[^>]*>[^<]*(?:Guardar método|Save method)/);
- assert.doesNotMatch(render(value,true),/disabled=""[^>]*>[^<]*(?:Guardar método|Save method)/);
- assert.match(render({...value,can_configure:false},true),/disabled=""[^>]*>[^<]*(?:Guardar método|Save method)/);
- const released=render({...value,released_calls:3} as MembershipConfiguration,true);
+ const render=(current=value)=>wrapper(createElement(MfpMembershipConfigurationView,{value:current,route:'standard',busy:false,error:null,onRoute:()=>{},onSave:()=>{},onRefresh:()=>{}}));
+ assert.doesNotMatch(render(),/type="checkbox"|role="checkbox"/);
+ assert.doesNotMatch(render(),/disabled=""[^>]*>[^<]*(?:Guardar método|Save method)/);
+ assert.match(render({...value,can_configure:false}),/disabled=""[^>]*>[^<]*(?:Guardar método|Save method)/);
+ const released=render({...value,released_calls:3} as MembershipConfiguration);
  assert.ok(released.includes(messages.Mfp.configuration.released.split('{count}')[0]),
   'released uncertain calls and their retained exposure remain visible');
  const evidence=wrapper(createElement(MfpEvidence,{mentionHref:'/mentions',item:{root_id:'r',concept_key:'c',definition_digest:'d',verdict:'belongs',citations:[],rationale:'original rationale',source:'human',decided_via:'agent_assisted',text:'Original',title:null,url:null,platform:null}}));
