@@ -229,10 +229,7 @@ export function TopicPreparationControls({ workspaceId, catalogVersion, disabled
       {quote.recoverable_receipt_inputs > 0 ? <p>{t("recoverableInputs", { count: quote.recoverable_receipt_inputs })}</p> : null}
       {quote.requires_provider && (!quote.provider_available || !status?.provider_available) ? <p>{t("providerDisabled")}</p> : null}
       {quote.required_cap_micro_usd !== null ? <p>{t("sameCap", { amount: money(quote.required_cap_micro_usd) })}</p>
-        : quote.requires_provider && !pending ? <details><summary>{t("changeCap")}</summary>
-          <label className="workspace-form__field"><span>{t("cap", { amount: money(quote.max_run_cost_micro_usd) })}</span>
-            <input inputMode="decimal" value={cap} onChange={(event) => setCap(event.target.value)} disabled={disabled || submitting} /></label>
-        </details> : null}
+        : null}
     </> : null}
     {pending && !status?.request_run ? <p role="status">{t("pending")}</p> : null}
     {error ? <p className="team-msg team-msg--error" role="alert">{t(error === "brand_context_source_stale" ? "contextStale"

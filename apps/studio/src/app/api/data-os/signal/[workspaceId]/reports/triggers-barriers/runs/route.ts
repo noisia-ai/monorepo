@@ -21,7 +21,6 @@ const bodySchema = z.object({
   study_size: z.enum(["small", "medium", "large", "full_power"]).optional(),
   business_question: z.string().trim().max(2000).nullable().optional(),
   decision_to_inform: z.string().trim().max(2000).nullable().optional(),
-  hard_cap_usd: z.number().positive(),
   preflight_digest: z.string().regex(/^sha256:[0-9a-f]{64}$/u)
 });
 
@@ -30,7 +29,6 @@ const querySchema = z.object({
   period_end: z.string().date(),
   timezone: z.string().trim().min(1).max(100),
   study_size: z.enum(["small", "medium", "large", "full_power"]).optional(),
-  hard_cap_usd: z.coerce.number().positive()
 });
 
 export async function GET(
@@ -46,7 +44,6 @@ export async function GET(
     period_end: url.searchParams.get("period_end"),
     timezone: url.searchParams.get("timezone"),
     study_size: url.searchParams.get("study_size") ?? undefined,
-    hard_cap_usd: url.searchParams.get("hard_cap_usd")
   });
   if (!parsed.success) return validationError(parsed.error);
   if (parsed.data.timezone !== loaded.workspace.timezone) {
@@ -62,7 +59,7 @@ export async function GET(
       periodEnd: parsed.data.period_end,
       timezone: parsed.data.timezone,
       studySize: parsed.data.study_size,
-      hardCapUsd: parsed.data.hard_cap_usd
+      hardCapUsd: "auto"
     });
     return Response.json(preflight, {
       headers: { "Cache-Control": "private, no-store" }
@@ -119,7 +116,7 @@ export async function POST(
       periodEnd: parsed.data.period_end,
       timezone: parsed.data.timezone,
       studySize: parsed.data.study_size,
-      hardCapUsd: parsed.data.hard_cap_usd
+      hardCapUsd: "auto"
     });
     const preflight = prepared.public;
     if (!preflight.launch_authorized) {
@@ -133,7 +130,7 @@ export async function POST(
     assertSignalTbStrategicLaunchRequest({
       preflight,
       submittedPreflightDigest: parsed.data.preflight_digest,
-      submittedHardCapUsd: parsed.data.hard_cap_usd
+      submittedHardCapUsd: preflight.budget?.hard_cap_usd ?? 0
     });
     if (!prepared.launch) {
       throw new SignalStrategicConsumptionError(

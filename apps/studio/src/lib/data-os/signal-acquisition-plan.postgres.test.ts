@@ -239,6 +239,11 @@ test("0084-0089 Acquisition Plan supports query evidence and import-scoped strat
     sourceKey:connector.source_key,hardCapUsd:"0.000000",configuration:composerConfiguration});
   assert.equal(capped.readiness,"blocked");
   assert.deepEqual(capped.blockers,["hard_cap_insufficient"]);
+  const automatic=await loadSignalAcquisitionQueryGenerationPreflightV1({queryable:pool,workspace,actor,
+    sourceKey:connector.source_key,hardCapUsd:"auto",configuration:composerConfiguration});
+  assert.equal(automatic.readiness,"ready");
+  assert.equal(automatic.budget.hard_cap_usd,automatic.budget.estimated_max_cost_usd);
+  assert.equal(automatic.provider_calls,0);
   const preflight=await loadSignalAcquisitionQueryGenerationPreflightV1({queryable:pool,workspace,actor,
     sourceKey:connector.source_key,hardCapUsd:"5.000000",configuration:composerConfiguration});
   assert.equal(preflight.readiness,"ready");

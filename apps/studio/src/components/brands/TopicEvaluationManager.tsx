@@ -35,7 +35,7 @@ export function TopicEvaluationManager({workspaceId,readOnly=false}:{workspaceId
   const[loading,setLoading]=useState(true),[loadingMore,setLoadingMore]=useState(false);
   const[drawer,setDrawer]=useState<"launch"|"candidate"|null>(null);
   const[selected,setSelected]=useState<SignalTopicEvaluationCandidateV1|null>(null);
-  const[acknowledged,setAcknowledged]=useState(false),[submitting,setSubmitting]=useState(false);
+  const[submitting,setSubmitting]=useState(false);
   const[attemptRecorded,setAttemptRecorded]=useState(false),[sessionChecked,setSessionChecked]=useState(false);
   const[runStatus,setRunStatus]=useState<"queued"|null>(null),[error,setError]=useState<string|null>(null);
   const[title,setTitle]=useState(""),[description,setDescription]=useState("");
@@ -62,19 +62,19 @@ export function TopicEvaluationManager({workspaceId,readOnly=false}:{workspaceId
     const stored=readStoredAttempt(window.sessionStorage.getItem(storageKey),launchMode);
     setAttemptRecorded(stored!==null);setRunStatus(stored?.status??null);submitLockRef.current=stored!==null;
     setSessionChecked(true);},[launchMode,storageKey]);
-  const commandDisabled=readOnly||!sessionChecked||launchMode===null||!ready||!acknowledged||attemptRecorded||submitting;
+  const commandDisabled=readOnly||!sessionChecked||launchMode===null||!ready||attemptRecorded||submitting;
   function openCandidate(candidate:SignalTopicEvaluationCandidateV1,event:MouseEvent<HTMLButtonElement>){
     openerRef.current=event.currentTarget;setSelected(candidate);setTitle(candidate.title);setDescription(candidate.description);
     setInclusion(candidate.inclusion.join("\n"));setExclusion(candidate.exclusion.join("\n"));setDrawer("candidate");setError(null);}
   async function submitLaunch(){if(!card||!launchMode||!storageKey||commandDisabled||!acquireSignalTopicEvaluationSubmissionLockV1(submitLockRef))return;
     const idempotencyKey=launchMode==="successor"?createSignalTopicEvaluationSuccessorIdempotencyKeyV1():createSignalTopicEvaluationIdempotencyKeyV1();
-    const command=launchMode==="successor"?buildSignalTopicEvaluationSuccessorRequestV1({acknowledged,card,
-      successor:management!.successor,idempotencyKey}):buildSignalTopicEvaluationLaunchRequestV1({acknowledged,card,idempotencyKey});
+    const command=launchMode==="successor"?buildSignalTopicEvaluationSuccessorRequestV1({acknowledged:true,card,
+      successor:management!.successor,idempotencyKey}):buildSignalTopicEvaluationLaunchRequestV1({acknowledged:true,card,idempotencyKey});
     const launchEndpoint=launchMode==="successor"?`${endpoint}/successor`:endpoint;
     setSubmitting(true);setAttemptRecorded(true);setError(null);window.sessionStorage.setItem(storageKey,JSON.stringify({idempotencyKey,status:null}));
     try{const payload=await requestJson(launchEndpoint,{method:"POST",headers:command.headers,body:JSON.stringify(command.body)});
       const status=readSignalTopicEvaluationRunStatusV1(payload);setRunStatus(status);
-      window.sessionStorage.setItem(storageKey,JSON.stringify({idempotencyKey,status}));setDrawer(null);setAcknowledged(false);await load();
+      window.sessionStorage.setItem(storageKey,JSON.stringify({idempotencyKey,status}));setDrawer(null);await load();
     }catch(submitError){setError(submitError instanceof Error?submitError.message:t("errors.start"));}
     finally{setSubmitting(false);}}
   async function review(action:"save"|"reject"|"restore"|"undo"){
@@ -90,7 +90,7 @@ export function TopicEvaluationManager({workspaceId,readOnly=false}:{workspaceId
   const actions=<><button className="admin-button" disabled={loading||submitting} onClick={()=>void load()} type="button">
     {loading?<CircleNotch aria-hidden className="icon--spin" size={14}/>:null}{t("actions.refresh")}</button>
     {!readOnly?<button className="admin-button admin-button--primary" disabled={launchMode===null||attemptRecorded||loading}
-      onClick={(event)=>{openerRef.current=event.currentTarget;setAcknowledged(false);setDrawer("launch");}} type="button">
+      onClick={(event)=>{openerRef.current=event.currentTarget;setDrawer("launch");}} type="button">
       <Play aria-hidden size={15}/>{launchMode==="successor"?t("actions.openSuccessor"):t("actions.open")}</button>:null}</>;
   return<><AdminResourceSection actions={actions} className="topic-evaluation-manager" subtitle={t("subtitle")} title={t("title")}>
     {loading&&!management?<div aria-busy="true" aria-live="polite" className="semantic-context-pack__preflight-loading" role="status">
@@ -125,15 +125,12 @@ export function TopicEvaluationManager({workspaceId,readOnly=false}:{workspaceId
       {error?<p className="workspace-form__error" role="alert">{error}</p>:null}</>:null}
   </AdminResourceSection>
   {drawer==="launch"&&card&&launchMode?<WorkspaceDrawer ariaLabel={launchMode==="successor"?t("drawer.successorTitle"):t("drawer.title")} closeLabel={t("actions.close")} eyebrow={t("eyebrow")}
-    onClose={()=>{if(!submitting){setDrawer(null);setAcknowledged(false);}}} returnFocusRef={openerRef} title={launchMode==="successor"?t("drawer.successorTitle"):t("drawer.title")}>
+    onClose={()=>{if(!submitting){setDrawer(null);}}} returnFocusRef={openerRef} title={launchMode==="successor"?t("drawer.successorTitle"):t("drawer.title")}>
     <div className="admin-drawer-form"><p className="admin-drawer-form__intro">{launchMode==="successor"?t("drawer.successorBody"):t("drawer.body")}</p><div className="semantic-context-pack__preflight">
       <FlightRow label={t("summary.proposals")} value={card.proposalCount===null?"—":formatAdminNumber(card.proposalCount,locale)}/><FlightRow label={t("summary.model")} value={card.model??"—"}/>
       <FlightRow label={t("summary.estimate")} value={microUsd(card.estimatedMaxCostMicroUsd,locale)}/><FlightRow label={t("summary.hardCap")} value={microUsd(card.hardCapMicroUsd,locale)}/>
       <FlightRow label={t("drawer.calls")} value={String(card.oneCallMax)}/><FlightRow label={t("drawer.output")} value={t("drawer.pendingCandidates")}/></div>
-      <p className="admin-drawer-form__hint">{launchMode==="successor"?t("drawer.successorBoundary"):t("drawer.boundary")}</p><label className="semantic-context-pack__confirmation"><input checked={acknowledged}
-        disabled={attemptRecorded||submitting} onChange={(event)=>setAcknowledged(event.target.checked)} type="checkbox"/><span>{launchMode==="successor"?t("drawer.successorAcknowledgement",{
-          estimate:microUsd(card.estimatedMaxCostMicroUsd,locale),hardCap:microUsd(card.hardCapMicroUsd,locale)}):t("drawer.acknowledgement",{
-          estimate:microUsd(card.estimatedMaxCostMicroUsd,locale),hardCap:microUsd(card.hardCapMicroUsd,locale)})}</span></label>
+      <p className="admin-drawer-form__hint">{launchMode==="successor"?t("drawer.successorBoundary"):t("drawer.boundary")}</p>
       <button className="admin-button admin-button--primary" disabled={commandDisabled} onClick={()=>void submitLaunch()} type="button">
         {submitting?<CircleNotch aria-hidden className="icon--spin" size={15}/>:<Play aria-hidden size={15}/>} {submitting?t("actions.starting"):launchMode==="successor"?t("actions.startSuccessor"):t("actions.start")}</button></div>
   </WorkspaceDrawer>:null}

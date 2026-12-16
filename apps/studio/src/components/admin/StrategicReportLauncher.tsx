@@ -4,7 +4,7 @@ import { UiButton } from "../ui/UiButton";
 import { UiLabeledInput } from "../ui/UiField";
 import { UiProperties, UiProperty, UiFormGrid, UiStack } from "../ui/UiSheet";
 import { Overlay } from "../ui/primitives/surfaces";
-import { Toggle, UiSelectField } from "../ui/primitives/inputs";
+import { UiSelectField } from "../ui/primitives/inputs";
 import { useTranslations } from "next-intl";
 import { useRouter } from "next/navigation";
 import { type FormEvent, useCallback, useEffect, useRef, useState } from "react";
@@ -28,7 +28,6 @@ export function StrategicReportLauncher({
   const [run, setRun] = useState<StrategicRunState | null>(null);
   const [preflight, setPreflight] = useState<StrategicPreflight | null>(null);
   const [studySize, setStudySize] = useState("medium");
-  const [budgetConfirmed, setBudgetConfirmed] = useState(false);
   const requestRef = useRef<AbortController | null>(null);
   const idempotencyRef = useRef<string | null>(null);
   const ready = Boolean(
@@ -77,17 +76,12 @@ export function StrategicReportLauncher({
     event.preventDefault();
     if (!summary.workspaceId || !summary.timezone || !ready) return;
     const form = new FormData(event.currentTarget);
-    const budgetCap = Number(form.get("budget_cap_usd"));
-    if (!Number.isFinite(budgetCap) || budgetCap <= 0) {
-      setError(t("reports.launch.errors.budget"));
-      return;
-    }
     requestRef.current?.abort();
     requestRef.current = new AbortController();
     setBusy(true);
     setError(null);
     try {
-      const input = strategicInput(form, summary.timezone, budgetCap);
+      const input = strategicInput(form, summary.timezone);
       const preflightInput = strategicPreflightInput(input);
       if (
         !preflight
@@ -117,9 +111,6 @@ export function StrategicReportLauncher({
       }
       if (!preflight.launch_authorized) {
         throw new Error(t("reports.launch.errors.notAuthorized"));
-      }
-      if (form.get("budget_confirmed") !== "yes") {
-        throw new Error(t("reports.launch.errors.confirmBudget"));
       }
       idempotencyRef.current ??= globalThis.crypto.randomUUID();
       const response = await fetch(
@@ -179,7 +170,7 @@ export function StrategicReportLauncher({
             run ? undefined : (
               <UiButton
                 variant="primary"
-                disabled={busy || !ready || Boolean(preflight?.ready && preflight.launch_authorized && !budgetConfirmed)}
+                disabled={busy || !ready}
                 form="strategic-report-run-form"
                 type="submit"
               >
@@ -228,10 +219,9 @@ export function StrategicReportLauncher({
               id="strategic-report-run-form"
               onChange={(event) => {
                 const field = event.target.getAttribute("name") ?? "";
-                if (field !== "budget_confirmed") idempotencyRef.current = null;
-                if (!new Set(["budget_confirmed", "business_question", "decision_to_inform"]).has(field)) {
+                idempotencyRef.current = null;
+                if (!new Set(["business_question", "decision_to_inform"]).has(field)) {
                   setPreflight(null);
-                  setBudgetConfirmed(false);
                 }
               }}
               onSubmit={submit}
@@ -266,7 +256,6 @@ export function StrategicReportLauncher({
                     name="study_size"
                     onChange={(value) => {
                       setStudySize(value);
-                      setBudgetConfirmed(false);
                       idempotencyRef.current = null;
                       setPreflight(null);
                     }}
@@ -291,26 +280,7 @@ export function StrategicReportLauncher({
                   name="decision_to_inform"
                   rows={3}
                 />
-                <UiLabeledInput
-                  label={t("reports.launch.budget")}
-                  inputMode="decimal"
-                  min="0.01"
-                  name="budget_cap_usd"
-                  required
-                  step={0.01}
-                  type="number"
-                  hint={t("reports.launch.budgetHelp")}
-                />
                 {preflight ? <StrategicPreflightCard preflight={preflight} /> : null}
-                {preflight?.ready && preflight.launch_authorized ? (
-                  <Toggle
-                    name="budget_confirmed"
-                    value="yes"
-                    checked={budgetConfirmed}
-                    onChange={setBudgetConfirmed}
-                    label={t("reports.launch.confirm")}
-                  />
-                ) : null}
                 {error ? <p role="alert">{error}</p> : null}
               </UiStack>
             </form>
@@ -333,7 +303,6 @@ type StrategicInput = {
   study_size: string;
   business_question: string | null;
   decision_to_inform: string | null;
-  hard_cap_usd: number;
 };
 
 type StrategicPreflight = {
@@ -390,7 +359,7 @@ type StrategicRunState = StrategicRunStatus & {
   mentions: number;
 };
 
-function strategicInput(form: FormData, timezone: string, hardCapUsd: number): StrategicInput {
+function strategicInput(form: FormData, timezone: string): StrategicInput {
   return {
     period_start: String(form.get("period_start")),
     period_end: String(form.get("period_end")),
@@ -398,7 +367,6 @@ function strategicInput(form: FormData, timezone: string, hardCapUsd: number): S
     study_size: String(form.get("study_size") ?? "medium"),
     business_question: optionalString(form.get("business_question")),
     decision_to_inform: optionalString(form.get("decision_to_inform")),
-    hard_cap_usd: hardCapUsd
   };
 }
 
@@ -412,7 +380,6 @@ function strategicPreflightInput(input: StrategicInput) {
     period_end: input.period_end,
     timezone: input.timezone,
     study_size: input.study_size,
-    hard_cap_usd: input.hard_cap_usd
   };
 }
 

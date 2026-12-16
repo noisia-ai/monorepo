@@ -116,8 +116,8 @@ test("workspace Query Composer transport is server-owned, budgeted and explicitl
   const component=await readFile(join(process.cwd(),
     "src/components/admin/AcquisitionPlanManager.tsx"),"utf8");
 
-  assert.match(generation,/confirmation:z\.literal\(true\)/u);
-  assert.match(generation,/hard_cap_usd/u);
+  assert.match(generation,/estimated_max_cost_usd:cap/u);
+  assert.doesNotMatch(generation,/hard_cap_usd|confirmation:/u);
   assert.match(generation,/createAnthropicSignalAcquisitionQueryProviderV1/u);
   assert.doesNotMatch(component,/api\.anthropic\.com|ANTHROPIC_API_KEY/u);
   assert.match(component,/query-generation/u);

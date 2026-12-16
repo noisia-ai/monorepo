@@ -450,8 +450,8 @@ for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: unpaid estima
   assert.doesNotMatch(initial, /type="checkbox"/u);
   const estimated = render({...ready, quote:{...ready.quote!,estimated_micro_usd:"444000",expires_at:new Date(Date.now()+240000).toISOString(),maximum_micro_usd:null}});
   assert.match(estimated, /0[.,]444/u);
-  assert.match(estimated, /type="checkbox"/u);
-  assert.match(estimated, /<button[^>]*disabled=""[^>]*>(?:Iniciar revisión editorial|Start editorial review)/u);
+  assert.doesNotMatch(estimated, /type="checkbox"/u);
+  assert.match(estimated, /<button(?![^>]*disabled)[^>]*[^>]*>(?:Iniciar revisión editorial|Start editorial review)/u);
   assert.doesNotMatch(estimated, /30[.,]00/u, 'an unset hard cap is never presented as the forecast');
 });
 for (const locale of ["es-MX", "en-US"] as const) test(`${locale}: completed V3 screening cannot publish an unconsolidated atomic catalog`, async () => {

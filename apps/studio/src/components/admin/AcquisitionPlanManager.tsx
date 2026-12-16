@@ -273,8 +273,6 @@ export function AcquisitionPlanManager({
   const historyHasMorePages = useRef(false);
   const summaryPrevious = useRef<ImportTerminalCounts | null>(null);
   const [generationPreflight,setGenerationPreflight] = useState<QueryGenerationPreflight | null>(null);
-  const [generationConfirmed,setGenerationConfirmed] = useState(false);
-  const [generationHardCap,setGenerationHardCap] = useState("1.00");
   const [generationSourceKey,setGenerationSourceKey] = useState("");
   const [preview, setPreview] = useState<{slot:string; version:number; text?:string; failed?:boolean} | null>(null);
   const [queryDetail,setQueryDetail] = useState<QueryDetail | null>(null);
@@ -440,7 +438,6 @@ export function AcquisitionPlanManager({
     setImportResult(null);
     setMonitorImportId(null);
     setGenerationPreflight(null);
-    setGenerationConfirmed(false);
     setQueryDetail(null);
     setError(null);
   };
@@ -473,11 +470,11 @@ export function AcquisitionPlanManager({
     if (nextSlot?.draft) setDrawer({ mode: "query",slot: nextSlot });
   };
 
-  const loadGenerationPreflight = async (sourceKey=generationSourceKey,hardCap=generationHardCap) => {
-    if(!sourceKey||!hardCap.trim())return;
-    setBusy("generation-preflight");setError(null);setGenerationConfirmed(false);
+  const loadGenerationPreflight = async (sourceKey=generationSourceKey) => {
+    if(!sourceKey)return;
+    setBusy("generation-preflight");setError(null);
     try{
-      const params=new URLSearchParams({source_key:sourceKey,hard_cap_usd:hardCap.trim()});
+      const params=new URLSearchParams({source_key:sourceKey});
       const response=await scopedFetch(`/api/data-os/signal/${workspaceId}/acquisition-plan/query-generation?${params}`,{cache:"no-store"});
       const payload=await response.json() as QueryGenerationPreflight&{message?:string};
       if(!response.ok)throw new Error(payload.message??t("errors.generationPreflight"));
@@ -492,9 +489,9 @@ export function AcquisitionPlanManager({
     if(!plan?.draft_plan)next=await reconcile();
     if(!next?.draft_plan)return;
     const sourceKey=activeConnectors[0]?.source_key??"";
-    setGenerationSourceKey(sourceKey);setGenerationHardCap("1.00");setGenerationPreflight(null);
-    setGenerationConfirmed(false);setError(null);setDrawer({mode:"generate"});
-    if(sourceKey)window.setTimeout(()=>void loadGenerationPreflight(sourceKey,"1.00"),0);
+    setGenerationSourceKey(sourceKey);setGenerationPreflight(null);
+    setError(null);setDrawer({mode:"generate"});
+    if(sourceKey)window.setTimeout(()=>void loadGenerationPreflight(sourceKey),0);
   };
 
   const loadBrief = async () => {
@@ -538,9 +535,9 @@ export function AcquisitionPlanManager({
       setBrief(result);await loadState(true);router.refresh();
       const sourceKey=activeConnectors[0]?.source_key??"";
       if(sourceKey){
-        setGenerationSourceKey(sourceKey);setGenerationHardCap("1.00");setGenerationConfirmed(false);
+        setGenerationSourceKey(sourceKey);
         setDrawer({mode:"generate"});
-        window.setTimeout(()=>void loadGenerationPreflight(sourceKey,"1.00"),0);
+        window.setTimeout(()=>void loadGenerationPreflight(sourceKey),0);
       }else setDrawer(null);
     }catch(operationError){setError(message(operationError,t("errors.briefSave")));}
     finally{setBusy(null);}
@@ -548,14 +545,13 @@ export function AcquisitionPlanManager({
 
   const generateQueries = async () => {
     if (!canProcess) return;
-    if(!generationPreflight||!generationConfirmed)return;
+    if(!generationPreflight?.runtime.provider_configured||generationPreflight.readiness!=="ready")return;
     setBusy("generate");setError(null);
     try{
       await postJson(`/api/data-os/signal/${workspaceId}/acquisition-plan/query-generation`,{
-        source_key:generationSourceKey,hard_cap_usd:generationPreflight.budget.hard_cap_usd,
-        confirmation:true
+        source_key:generationSourceKey,estimated_max_cost_usd:generationPreflight.budget.estimated_max_cost_usd
       });
-      setDrawer(null);setGenerationPreflight(null);setGenerationConfirmed(false);
+      setDrawer(null);setGenerationPreflight(null);
       await loadState(true);router.refresh();
     }catch(operationError){setError(message(operationError,t("errors.generate")));}
     finally{setBusy(null);}
@@ -857,6 +853,7 @@ export function AcquisitionPlanManager({
   const configuredSlots=slotViews.filter((slot)=>activeQuery(slot.draft??slot.current)).length;
   const blockers=plan?.state==="current"?[]:plan?.readiness.blockers??[];
 
+  if (loading && !plan && surface === "searches") return <AcquisitionSkeleton />;
   if (accessDenied) return <UiNotice tone="error">{common("data.selfService.errors.forbidden")}</UiNotice>;
   return (
     <>
@@ -1416,28 +1413,16 @@ export function AcquisitionPlanManager({
                   onChange={(event) => {
                     setGenerationSourceKey(event);
                     setGenerationPreflight(null);
-                    setGenerationConfirmed(false);
                   }}
                   value={generationSourceKey}
                   options={[
                     ...activeConnectors.map((source) => ({ value: source.source_key, label: source.name })),
                   ]}
                 />
-                <UiLabeledInput
-                  label={t("generation.hardCap")}
-                  hint={t("generation.hardCapHelp")}
-                  inputMode="decimal"
-                  onChange={(event) => {
-                    setGenerationHardCap(event);
-                    setGenerationPreflight(null);
-                    setGenerationConfirmed(false);
-                  }}
-                  value={generationHardCap}
-                />
                 <UiButton
                   variant="secondary"
                   disabled={
-                    busy === "generation-preflight" || !generationSourceKey || !generationHardCap.trim()
+                    busy === "generation-preflight" || !generationSourceKey
                   }
                   onClick={() => void loadGenerationPreflight()}
                   type="button"
@@ -1448,9 +1433,7 @@ export function AcquisitionPlanManager({
               {error ? <UiNotice tone="error">{error}</UiNotice> : null}
               {generationPreflight ? (
                 <QueryGenerationFlightCard
-                  confirmed={generationConfirmed}
                   locale={locale}
-                  onConfirmedChange={setGenerationConfirmed}
                   preflight={generationPreflight}
                   t={t}
                 />
@@ -1474,7 +1457,6 @@ export function AcquisitionPlanManager({
                   variant="primary"
                   disabled={
                     busy === "generate" ||
-                    !generationConfirmed ||
                     generationPreflight?.readiness !== "ready" ||
                     !generationPreflight.runtime.provider_configured
                   }
@@ -1775,15 +1757,11 @@ export function AcquisitionPlanManager({
 }
 
 function QueryGenerationFlightCard({
-  confirmed,
   locale,
-  onConfirmedChange,
   preflight,
   t,
 }: {
-  confirmed: boolean;
   locale: string;
-  onConfirmedChange: (value: boolean) => void;
   preflight: QueryGenerationPreflight;
   t: ReturnType<typeof useTranslations<"AdminWorkspace.data.acquisition">>;
 }) {
@@ -1861,23 +1839,6 @@ function QueryGenerationFlightCard({
             </div>
           </UiStack>
         </div>
-      ) : null}
-      {preflight.readiness === "ready" && preflight.runtime.provider_configured ? (
-        <Toggle
-          checked={confirmed}
-          onChange={(event) => onConfirmedChange(event)}
-          label={
-            <>
-              {" "}
-              <span>
-                {t("generation.confirmation", {
-                  slots: preflight.slot_count,
-                  cap: formatCurrency(preflight.budget.hard_cap_usd, locale),
-                })}
-              </span>
-            </>
-          }
-        />
       ) : null}
     </UiStack>
   );

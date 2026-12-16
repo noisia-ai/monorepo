@@ -314,6 +314,25 @@ test("preflight blocks incomplete provenance and denominator drift", async () =>
   ));
 });
 
+test("the automatic ceiling matches the deterministic provider reservation", async () => {
+  const fake = exactPreflightClient();
+  const prepared = await prepareSignalTbStrategicRun({
+    workspaceId: "30000000-0000-4000-8000-000000000001",
+    periodStart: "2026-07-01",
+    periodEnd: "2026-07-31",
+    timezone: "America/Mexico_City",
+    hardCapUsd: "auto"
+  }, {
+    connect: async () => fake.client as never,
+    loadRuntimeReadiness: readyRuntime,
+    env: providerEnv
+  });
+  assert.ok(prepared.public.budget);
+  assert.ok(prepared.public.budget.estimated_cost_usd > 0);
+  assert.equal(prepared.public.budget.hard_cap_usd, prepared.public.budget.estimated_cost_usd);
+  assert.equal(prepared.public.ready, true);
+});
+
 test("preflight hard cap covers the deterministic aggregate provider plan", async () => {
   const fake = exactPreflightClient();
   const prepared = await prepareSignalTbStrategicRun({

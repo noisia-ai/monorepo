@@ -19,8 +19,6 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
 }) {
   const t = useTranslations("AdminWorkspace.topics.consolidation.editorial"), locale = useLocale();
   const money = (v: string) => new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(Number(v) / 1_000_000);
-  const [confirmed, setConfirmed] = useState(false);
-  useEffect(() => setConfirmed(false), [value.quote?.reference]);
   const [quoteExpired, setQuoteExpired] = useState(false);
   const quoteDeadline = value.quote?.expires_at;
   useEffect(() => {
@@ -52,8 +50,6 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
         <p className="admin-drawer-form__hint">{t("estimateHint")}</p>
         {!quoteReady ? <p role="status">{t("estimateExpired")}</p> : null}
         {value.quote.maximum_micro_usd !== null ? <p>{t("maximum")}: {money(value.quote.maximum_micro_usd)}</p> : null}
-        <label className="admin-checkbox"><input type="checkbox" checked={confirmed} disabled={busy || !quoteReady}
-          onChange={event => setConfirmed(event.target.checked)} />{t("confirmEstimate")}</label>
       </> : null}
       {execution ? <>
         <p>{t("progress", { done: execution.completed_screening_count, total: execution.expected_screening_count })}</p>
@@ -99,7 +95,7 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
       {value.status === "failed" && !value.can_retry && retryReady ? <p>{t("retryBlocked")}</p> : null}
       <div className="admin-form-actions">
         {pending ? <button type="button" className="admin-button admin-button--primary" disabled={busy || !onReplay} onClick={onReplay}>{t("replay")}</button>
-          : value.can_quote && !stale ? <button type="button" className="admin-button admin-button--primary" disabled={busy || !onStart || !!value.quote && (!quoteReady || !confirmed)} onClick={onStart}>{t(value.quote?"start":value.status==="start_failed"?"retry":"estimate")}</button>
+          : value.can_quote && !stale ? <button type="button" className="admin-button admin-button--primary" disabled={busy || !onStart || !!value.quote && !quoteReady} onClick={onStart}>{t(value.quote?"start":value.status==="start_failed"?"retry":"estimate")}</button>
           : value.can_complete && !stale ? <button type="button" className="admin-button admin-button--primary" disabled={busy || !onComplete} onClick={onComplete}>{t("complete")}</button>
           : value.can_retry && retryReady && !stale ? <button type="button" className="admin-button admin-button--primary" disabled={busy || !onRetry} onClick={onRetry}>{t(preparationFailed ? "retryPreparation" : "retry")}</button> : null}
         <button type="button" className="admin-button" disabled={busy || !onRefresh} onClick={onRefresh}>{t("refresh")}</button>
@@ -118,7 +114,7 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
   const [pending, setPending] = useState(false), [now, setNow] = useState(Date.now);
   const [renewal, setRenewal] = useState<{ status: string; quote_reference?: string; quote_expires_at?: string;
     grant_cap_micro_usd?: string; remaining_micro_usd?: string } | null>(null);
-  const [renewalConfirmed, setRenewalConfirmed] = useState(false), [renewalBusy, setRenewalBusy] = useState(false);
+  const [renewalBusy, setRenewalBusy] = useState(false);
   const [renewalError, setRenewalError] = useState(false);
   const renewalIntent = useRef<{ key: string; quote: string; cap: string } | null>(null);
   const readController = useRef<AbortController | null>(null), submitController = useRef<AbortController | null>(null);
@@ -175,11 +171,11 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
       if (!response.ok || !body || typeof body !== "object" || Array.isArray(body) || typeof (body as { status?: unknown }).status !== "string")
         throw new Error("renewal_quote_unavailable");
       if (current.current !== scope) return;
-      setRenewal(body as typeof renewal); setRenewalConfirmed(false);
+      setRenewal(body as typeof renewal);
     } catch { if (current.current === scope) { setRenewal(null); setRenewalError(true); } }
   }, [renewalExecution, workspaceId, scope]);
   useEffect(() => {
-    setRenewal(null); setRenewalConfirmed(false); renewalIntent.current = null;
+    setRenewal(null); renewalIntent.current = null;
     if (renewalExecution) void readRenewal();
   }, [renewalExecution, readRenewal]);
   useEffect(() => {
@@ -187,7 +183,7 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
     const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer);
   }, [renewal?.quote_expires_at]);
   const submitRenewal = async () => {
-    if (!renewalExecution || renewalBusy || !renewalConfirmed || renewal?.status !== "ready_to_authorize"
+    if (!renewalExecution || renewalBusy || renewal?.status !== "ready_to_authorize"
       || !renewal.quote_reference || !renewal.grant_cap_micro_usd || !renewal.quote_expires_at
       || Date.parse(renewal.quote_expires_at) <= Date.now()) return;
     const previous = renewalIntent.current;
@@ -203,7 +199,7 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
       if (!response.ok || !receipt || typeof receipt !== "object" || Array.isArray(receipt)
         || (receipt as { execution_id?: unknown }).execution_id !== renewalExecution) throw new Error("renewal_unconfirmed");
       if (current.current !== scope) return;
-      renewalIntent.current = null; setRenewalConfirmed(false);
+      renewalIntent.current = null;
       await Promise.all([read(), readRenewal()]);
     } catch { if (current.current === scope) setRenewalError(true); }
     finally { if (current.current === scope) setRenewalBusy(false); }
@@ -282,9 +278,7 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
             maximum: new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(Number(renewal.grant_cap_micro_usd) / 1_000_000),
             remaining: new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(Number(renewal.remaining_micro_usd) / 1_000_000)
           })}</p>
-          <label className="admin-checkbox"><input type="checkbox" checked={renewalConfirmed} disabled={renewalBusy || disabled}
-            onChange={event => setRenewalConfirmed(event.target.checked)} />{t("renewal.confirmation")}</label>
-          <button type="button" className="admin-button admin-button--primary" disabled={!renewalConfirmed || renewalBusy || disabled
+          <button type="button" className="admin-button admin-button--primary" disabled={renewalBusy || disabled
             || Date.parse(renewal.quote_expires_at) <= now} onClick={() => void submitRenewal()}>{t("renewal.authorize")}</button>
         </> : <p role="status">{t(`renewal.states.${renewal?.status === "admission_not_expired" ? "active" :
           renewal?.status === "budget_unavailable" ? "budget" : renewal?.status === "renewal_already_used_today" ? "already" :

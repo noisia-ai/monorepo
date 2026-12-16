@@ -1,7 +1,6 @@
 "use client";
 import { UiChipRow } from "../ui/UiTag";
-import { UiSheet, UiSection, UiStack, UiProperties, UiProperty, UiDisclosure } from "../ui/UiSheet";
-import { UiLabeledInput } from "../ui/UiField";
+import { UiSheet, UiSection, UiStack, UiProperties, UiProperty } from "../ui/UiSheet";
 import { UiButton, UiLinkButton } from "../ui/UiButton";
 
 import { useEffect, useRef } from "react";
@@ -310,7 +309,7 @@ export function WorkspaceAnalysisControls({
                 ) : (
                   t("estimate", { amount: money(preflight.cost.claude.estimated_upper_micro_usd) })
                 )}
-                {governedBudget && preflight.cost.claude.maximum_cap_micro_usd !== null ? (
+                {preflight.cost.claude.maximum_cap_micro_usd !== null ? (
                   <> {t("spendingLimit", { amount: money(preflight.cost.claude.maximum_cap_micro_usd) })}</>
                 ) : null}
                 {!preflight.cost.claude.provider_available ? <> {t("noInterpretation")}</> : null}
@@ -321,19 +320,6 @@ export function WorkspaceAnalysisControls({
           amount: money(preflight.cost.voyage.estimated_upper_micro_usd)
         })}
                 </p>
-              ) : null}
-              {preflight.cost.claude.provider_available && !governedBudget ? (
-                <UiDisclosure title={t("changeCap")}>
-                  {!governedBudget ? (
-                    <UiLabeledInput
-                      label={t("cap", { amount: money(preflight.cost.claude.maximum_cap_micro_usd ?? 0) })}
-                      inputMode="decimal"
-                      value={analysis.cap}
-                      disabled={disabled || analysis.submitting}
-                      onChange={analysis.setCap}
-                    />
-                  ) : null}
-                </UiDisclosure>
               ) : null}
             </>
           ) : null}
