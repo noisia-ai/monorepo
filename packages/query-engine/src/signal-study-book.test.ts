@@ -81,9 +81,11 @@ test("priority normalizes target rates, respects both floors and ranks ties cons
   const {studyPriorities}=await import("./signal-study-book");
   const a={motive_key:"a",mentions:30,share_of_directed:.3,layer:"personal",layer_record:{posts:20},
     by_target:{own_brand:10,competitor_brand:10}};
+  const floors={motive_min_mentions:15,layer_mentions_per_motive:20};
   const scores=studyPriorities([a,{...a,motive_key:"social",layer:"social"},{...a,motive_key:"cultural",layer:"cultural"},
-    {...a,mentions:14},{...a,layer_record:{posts:19}},{...a,motive_key:"b"}],{own_brand:20,category:50,competitor_brand:50});
+    {...a,mentions:14},{...a,layer_record:{posts:19}},{...a,motive_key:"b"}],{own_brand:20,category:50,competitor_brand:50},floors);
   assert.deepEqual(scores.map(x=>x.key),["a","b","social","cultural"]);
   assert.equal(scores[0]?.specificity,.5/(.5+.1));
-  assert.equal(studyPriorities([a],{})[0]?.specificity,null);
+  assert.equal(studyPriorities([a],{},{...floors,motive_min_mentions:31}).length,0);
+  assert.equal(studyPriorities([a],{},floors)[0]?.specificity,null);
 });

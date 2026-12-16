@@ -27,19 +27,21 @@ export function sonnetJsonCostMicroUsdV1(usage: SonnetJsonUsageV1,price:{input_u
 }
 
 /**
- * Product judgments run on Claude Sonnet 4.6, never a larger model. The request
- * is streamed because answers can be long. It answers without a scratchpad:
+ * Product judgments use 4.6. Guided authoring uses the recipe model. The request
+ * is streamed because answers can be long. Only 4.6 turns thinking off:
  * thinking shares the output limit with the answer and, over a whole map, left
  * no room for it. Each schema asks for its reasons before its verdict instead.
  * A refusal, a truncated answer or broken JSON is an error, never a partial result.
  */
 export function createSonnetJsonAgentV1(options: { apiKey: string; client?: Pick<Anthropic, "messages"> }): SonnetJsonAgentV1 {
-  const client = options.client ?? new Anthropic({ apiKey: options.apiKey, maxRetries: 2 });
+  const client = options.client ?? new Anthropic({ apiKey: options.apiKey, maxRetries: 0 });
   return async request => {
+    const guided = request.author?.model === "claude-sonnet-5-5";
     const message = await client.messages.stream({
-      model: request.author?.model ?? SONNET_JSON_AGENT_MODEL_V1, max_tokens: request.author?.max_tokens ?? 64_000, thinking: { type: "disabled" },
+      model: request.author?.model ?? SONNET_JSON_AGENT_MODEL_V1, max_tokens: request.author?.max_tokens ?? 64_000,
+      ...(guided ? {} : { thinking: { type: "disabled" as const } }),
       system: request.system,
-      output_config: { format: { type: "json_schema", schema: request.schema as Record<string, unknown> } },
+      output_config: { ...(guided ? { effort: "low" as const } : {}), format: { type: "json_schema", schema: request.schema as Record<string, unknown> } },
       messages: [{ role: "user", content: request.payload }],
     }).finalMessage();
     if (message.stop_reason === "refusal") throw new SonnetJsonAgentErrorV1("agent_refused", message.usage);

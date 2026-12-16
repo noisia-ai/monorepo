@@ -145,10 +145,10 @@ export function safeGuidedQuote(quote:string,source:string) {
 export function studyPriorities(motives:ReadonlyArray<{
   motive_key:string;mentions:number;share_of_directed:number;layer:string;
   layer_record:Record<string,unknown>;by_target?:Record<string,number>;
-}>, totals:Record<string,number>) {
+}>, totals:Record<string,number>, rules:Pick<SignalStudyTemplateV1["rules"],"motive_min_mentions"|"layer_mentions_per_motive">) {
   return motives.flatMap(m=>{
     const n=m.by_target;
-    if(!n || m.mentions<15 || !(Number(m.layer_record.posts)>=20))return [];
+    if(!n || m.mentions<(rules.motive_min_mentions??1) || !(Number(m.layer_record.posts)>=(rules.layer_mentions_per_motive??1)))return [];
     const others=(r:Record<string,number>)=>(r.category??0)+(r.competitor_brand??0)+(r.competitor_as_product??0);
     const own=totals.own_brand ? (n.own_brand??0)/totals.own_brand : null;
     const comparison=others(totals) ? others(n)/others(totals) : null;

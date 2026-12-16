@@ -167,7 +167,9 @@ test("what is shown is a literal piece of the post without user handles", () => 
   assert.ok(!quote.includes("@maria") && !quote.includes("http"));
   assert.ok(quote.length <= 60 && quote.length >= 20);
   assert.equal(pickSignalStudyVerbatimV1("@a_b @c_d ok", 60), null, "nothing worth showing");
-  assert.equal(redactSignalStudyTextV1("thanks @joao_1 and (@ana.b)! mail a@b.com"), "thanks @… and (@…)! mail a@b.com");
+  assert.equal(redactSignalStudyTextV1("thanks @joao_1 and (@ana.b)! mail a@b.com"), "thanks @… and (@…)! mail …");
+  for (const text of ["Ejemplo Sintético", "mail+tag@example.test", "+52 55 0101 0101", "mi nombre es ejemplo"])
+    assert.equal(redactSignalStudyTextV1(text), "…");
   assert.equal(verifySignalStudyVerbatimV1("not there", source), false);
   assert.equal(verifySignalStudyVerbatimV1("  ", source), false);
 });

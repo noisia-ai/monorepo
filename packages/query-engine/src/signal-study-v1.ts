@@ -1046,9 +1046,14 @@ export function signalStudyDominanceV1(args: { template: SignalStudyTemplateV1; 
   const from_layers = dominant_layers.flatMap(layer => args.motives.filter(motive => motive.layer === layer).sort((a, b) => b.roots - a.roots).slice(0, 3).map(motive => motive.motive_key));
   return { dominant_motives, dominant_layers, rewrite: [...new Set([...dominant_motives, ...from_layers])].sort() };
 }
-/** Handles of users are cut from anything that is shown. */
+/** Conservative suppression before sampling, storage and authoring. */
 export function redactSignalStudyTextV1(value: string): string {
-  return value.replace(/(^|[^\p{L}\p{N}_])@[\p{L}\p{N}_.]{2,}/gu, "$1@…");
+  return value
+    .replace(/https?:\/\/\S+|[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/giu, "…")
+    .replace(/\+?(?:\d[ .()\-]*){6,}\d/gu, "…")
+    .replace(/(?:me llamo|mi nombre es|my name is|nombre|name)\s*:?\s+[\p{L}'-]+(?:\s+[\p{L}'-]+){0,2}/giu, "…")
+    .replace(/(?<![\p{L}@])\p{Lu}[\p{L}'-]+(?:\s+(?:(?:de|del|la|van)\s+)*\p{Lu}[\p{L}'-]+){1,3}(?!\p{L})/gu, "…")
+    .replace(/(^|[^\p{L}\p{N}_])@[\p{L}\p{N}_.]{2,}/gu, "$1@…");
 }
 /** A quote is only shown when it is a literal piece of the source text. This protects what is displayed; it is not a gate on labeling. */
 export function verifySignalStudyVerbatimV1(quote: string, source: string): boolean {

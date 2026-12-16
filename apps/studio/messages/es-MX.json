@@ -273,6 +273,8 @@
     "archivedBrands": "Archivadas",
     "newStudy": "Nuevo estudio",
     "filters": {
+      "draft": "Borrador",
+      "retired": "Retirado",
       "organization": "Organización",
       "organizationPlaceholder": "slug o UUID",
       "industry": "Industria",
@@ -5415,7 +5417,7 @@
       "combine": "Fusionar",
       "remove": "Quitar motivo",
       "add": "Agregar motivo",
-      "estimate": "Clasificar todo el periodo costaría unos USD {cost} antes de reutilizar respuestas. No incluye la revisión editorial.",
+      "estimate": "Estimación antes de reutilizar respuestas. USD {cost} por la clasificación y USD {residual} por revisar los grupos restantes.",
       "error": "No se pudo guardar. Actualiza para ver la última versión.",
       "retry": "Reintentar",
       "save": "Guardar versión",

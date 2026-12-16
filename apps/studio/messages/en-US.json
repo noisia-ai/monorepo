@@ -2506,6 +2506,8 @@
       }
     },
     "status": {
+      "draft": "Draft",
+      "retired": "Retired",
       "active": "Active",
       "invited": "Invited",
       "suspended": "Suspended",
@@ -5415,7 +5417,7 @@
       "combine": "Merge",
       "remove": "Remove motive",
       "add": "Add motive",
-      "estimate": "Estimated classification cost for the full period is USD {cost}, before reuse. Excludes editorial review.",
+      "estimate": "Estimated before reusing answers. USD {cost} for classification and USD {residual} for reviewing remaining groups.",
       "error": "Could not save. Refresh to check the latest version.",
       "retry": "Retry",
       "save": "Save version",

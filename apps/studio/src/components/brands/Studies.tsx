@@ -18,7 +18,7 @@ import { useMfpMutation, useMfpResource } from "./useMfpResource";
 import { signalPlatformNameV1, signalPublishedDayV1 } from "../signal-v2/signal-display-text";
 
 type Wording = { name: string; definition: string };
-type StudyRow = { book?:import("@noisia/query-engine").StudyBook;estimate_basis?:{mentions:number;price:number}; id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; spent_micro_usd: number;
+type StudyRow = { book?:import("@noisia/query-engine").StudyBook;estimate_basis?:{mentions:number;price:number;residual?:number}; id: string; name: string; status: "queued" | "running" | "completed" | "failed" | "canceled"; step: string; spent_micro_usd: number;
   cap_micro_usd: number; created_at: string; error_code: string | null; methodology_key: string; output: StudyOutput | null;
   /** Said by the server: whether the study can go on and why, whether it can be canceled, and what its first pass should cost. */
   can_continue?: StudyContinueKindV1 | null; can_cancel?: boolean; can_discard?: boolean; quote?: StudyQuoteV1 | null };

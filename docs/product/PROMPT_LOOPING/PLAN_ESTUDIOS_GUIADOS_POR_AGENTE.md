@@ -36,3 +36,9 @@ La primera prueba móvil encontró Cerrar fuera de alcance al abrir el resultado
 
 ### Bloque 5
 Comparador reproducible en [scripts/eval/study-books](../../../scripts/eval/study-books/README.md). Compara cada referencia de manera independiente, permite corregir pares, calcula cobertura y coincidencias y prepara tres copias ciegas con claves aparte. El auditor conserva las referencias y el resultado fuera de Git. No hay aún evidencia de mejora en cobertura ni de calidad frente a estudios entregados. Para comprobarla se necesita un resultado real de cada caso y la lectura de los tres jueces.
+
+## Revisión del auditor · 3b
+
+El autor 5.5 usa salida estructurada y esfuerzo bajo. Se reprodujo en el doble del transporte el parámetro inválido y ahora se prueba que no hay pensamiento desactivado ni herramienta forzada. Desactivar los reintentos internos del SDK deja la decisión en el recibo de cada intento. Un rechazo HTTP sin uso deja un recibo en cero y puede continuarse. Reiniciar antes de transmitir permite seguir. Si ya se marcó el envío y se pierde la respuesta sin prueba de rechazo, corresponde conciliar el cargo, nunca declarar un cero ficticio.
+
+El pase de JEV para motivos guiados y su lector comparten dirección, probabilidad y uso, incluidas raíces sin vector. La recuperación de sobrantes se estima aparte según grupos posibles, muestra, longitud, consolidación y tarifas de la receta. La estimación es orientativa. El tope sigue aplicándose en cada solicitud. Después de una reparación fallida de JSON se conservan los motivos medidos. Las dos cantidades mínimas para ordenar vienen de la receta. El filtro de datos personales cubre contactos y nombres compuestos o presentados explícitamente. Sigue siendo heurístico y no reconoce todas las formas de nombre.

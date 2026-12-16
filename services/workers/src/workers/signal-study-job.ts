@@ -8,7 +8,7 @@ import {
   signalStudyRulesOfV1,
 } from "@noisia/db";
 import {
-  studyPriorities, safeGuidedQuote, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
+  signalStudyGroupUsesV1, studyPriorities, safeGuidedQuote, proposeStudyBook, studyPackets, looseStudyRoots, supplementStudyBook, redactSignalStudyTextV1,
   type StudyBook, type BookPacket, type BookSource,
   applySignalStudyContrastV1, applySignalStudyMentionLayersV1, applySignalStudyMotivesV1,
   buildSignalStudyContrastPayloadV1, buildSignalStudyMentionLayersPayloadV1, buildSignalStudyMotivesPayloadV1, clusterSignalListeningOrphansV1, cutSignalStudyTextV1,
@@ -31,7 +31,7 @@ type StoredMotive = { motive_key: string; wording: SignalStudyWordingV1; group_k
 type Answers = Record<string, { output: unknown } | undefined>;
 
 /** One judgment of the agent inside a study: stored and charged before anything is built on it, and never asked twice. */
-async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown; author?: Parameters<SonnetJsonAgentV1>[0]["author"] }): Promise<unknown> {
+export async function agentStep(args: { database: Database; study: SignalStudyV1; agent: SonnetJsonAgentV1; key: string; system: string; payload: string; schema: unknown; author?: Parameters<SonnetJsonAgentV1>[0]["author"] }): Promise<unknown> {
   const { database, study, key } = args, stored = (study.state.answers as Answers | undefined)?.[key];
   if (stored) return stored.output;
   const price=authorPrice(args.author?.model ?? "claude-sonnet-4-6");
@@ -41,12 +41,30 @@ async function agentStep(args: { database: Database; study: SignalStudyV1; agent
   },price):AGENT_STEP_MIN_MICRO_USD;
   if (study.cap_micro_usd - study.spent_micro_usd < reserve) throw new Error("study_cap_reached");
   const attempt=await beginSignalStudyAgentStepV1(database, study, key);
-  if(args.author && attempt>1)throw new Error("study_author_receipt_missing");
+  // A restarted worker can retry a pre-send interruption or a recorded refusal.
+  // A connection lost after dispatch is not evidence of a zero-dollar call.
+  const prior = (study.state.answers ?? {}) as Answers;
+  const sent = Object.keys(prior).filter(k => k.startsWith(key + ":sent:"));
+  if (args.author && sent.some(k => !prior[k.replace(":sent:", ":unused:")]))
+    throw new Error("study_author_delivery_unknown");
+  // Manual continuation resets the worker attempt counter, never the receipt sequence.
+  const dispatch = sent.length + 1;
   if (attempt > MAX_AGENT_ATTEMPTS) throw new Error("study_agent_attempts_exhausted");
+  if (args.author) await recordSignalStudyAgentAnswerV1(database, study, key + ":sent:" + dispatch,
+    { model: args.author.model, attempt, status: "dispatch", cost_micro_usd: 0 }, 0);
   const started = Date.now();
   let answer: Awaited<ReturnType<SonnetJsonAgentV1>>;
   try { answer = await args.agent({ system: args.system, payload: args.payload, schema: args.schema, ...(args.author ? {author:args.author}: {}) }); }
   catch (error) {
+    if (args.author && !(error instanceof SonnetJsonAgentErrorV1 && error.usage)) {
+      const status = (error as { status?: number } | null)?.status;
+      if (typeof status === "number" && [400,401,403,404,413,422,429,529].includes(status)) {
+        await recordSignalStudyAgentAnswerV1(database, study, key + ":unused:" + dispatch,
+          { model: args.author.model, attempt, status, cost_micro_usd: 0, usage: {input_tokens:0,output_tokens:0} }, 0);
+        throw new Error("study_review_http_" + status);
+      }
+      throw new Error("study_author_delivery_unknown");
+    }
     // An unusable answer was still billed: the study is charged before it stops.
     if (error instanceof SonnetJsonAgentErrorV1 && error.usage) {
       const cost=sonnetJsonCostMicroUsdV1(error.usage,price);
@@ -264,11 +282,12 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       if(!await renewSignalStudyV1(database,study))throw new Error("study_lease_lost");
     }
     const packets=studyPackets(sources,author.sample_size);
-    const brief={subject:study.subject,market:study.cut.market,objective:study.name,questions:template.axes.map(a=>a.text),...author.brief};
+    const brief={subject:study.subject,market:study.cut.market,objective:redactSignalStudyTextV1(study.name),questions:template.axes.map(a=>a.text),...author.brief};
     const plan=await proposeStudyBook(template,brief,packets,(key,request)=>agentStep({database,study,
       agent:args.agent,key:"book_"+key,author:{model:author.model,max_tokens:author.max_tokens},...request}));
     await advanceSignalStudyV1(database,study,"plan_ready",{agent_plan:{...plan,revision:1},
-      book_packets:packets,pool_roots:sources.length});
+      book_packets:packets,pool_roots:sources.length,
+      residual_estimate: residualEstimate(template, sources.length)});
     return "waiting";
   }
   if (study.step === "axes_asked") {
@@ -388,16 +407,21 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
       const current=study.state.agent_plan as StudyBook;
       if(!study.state.net_done){
         const covered=new Set((await readSignalStudyMembershipsV1(database,study)).map(m=>m.root_id));
-        const pool=looseStudyRoots((await readSignalStudyAxesV1(database,study)).map(row=>({
+        const pool=looseStudyRoots((await readSignalStudyAxesV1(database,study))
+          .filter(row=>signalStudyGroupUsesV1(template.rules).includes(row.use)).map(row=>({
           id:row.root_id,direction:resolveSignalStudyAxesV1(study.subject,row,rules).direction
         })),covered);
         const packets=await residualPackets(database,study,pool);
         if(packets.length){
           const author=template.author;
           const extra=await proposeStudyBook(template,{subject:study.subject,market:study.cut.market,
-            objective:study.name,...author.brief,existing:current.motives,task:"Only propose missing mechanisms."},
+            objective:redactSignalStudyTextV1(study.name),...author.brief,existing:current.motives,task:"Only propose missing mechanisms."},
             packets,(key,request)=>agentStep({database,study,agent:args.agent,key:"net_"+key,
-              author:{model:author.model,max_tokens:author.max_tokens},...request}));
+              author:{model:author.model,max_tokens:author.max_tokens},...request})).catch((error:unknown)=>{
+              if(error instanceof Error && /^study_(book_(schema|duplicate|evidence|dominance)|agent_answer_(invalid|truncated))$/u.test(error.message))
+                return {motives:[]};
+              throw error;
+            });
           const history=(study.state.book_history??[]) as StudyBook[];
           const proposed=supplementStudyBook(current,history,extra.motives);
           if(proposed.proposed.length){
@@ -484,7 +508,7 @@ export async function stepSignalStudyV1(args: { database: Database; study: Signa
     const texts = new Map<string, string>();
     const wanted = [...new Set(picked.map(item => item.root_id))];
     for (let from = 0; from < wanted.length; from += 500) {
-      for (const row of await readSignalStudyRootsV1(database, study, wanted.slice(from, from + 500), { vectors: false })) texts.set(row.root_id, row.text);
+      for (const row of await readSignalStudyRootsV1(database, study, wanted.slice(from, from + 500), { vectors: false })) texts.set(row.root_id, template.author ? redactSignalStudyTextV1(row.text) : row.text);
       await renewSignalStudyV1(database, study);
     }
     const posts: SignalStudyLayerPostV1[] = picked.flatMap((item, index) => texts.has(item.root_id)
@@ -671,7 +695,7 @@ async function buildStudyOutput(database: Database, study: SignalStudyV1): Promi
     ...(study.state.motive_support_before_contrast ? { motive_support_before_contrast: study.state.motive_support_before_contrast } : {}),
     ...(study.state.motive_support_of_source ? { motive_support_of_source: study.state.motive_support_of_source } : {}), ...(study.state.literal_use ? { literal_use: study.state.literal_use } : {}),
     motives: motiveRows, layers,
-    ...(template.author?{priorities:studyPriorities(motiveRows,count(directed.map(row=>axes.get(row.root_id)!.target)))}:{}),
+    ...(template.author?{priorities:studyPriorities(motiveRows,count(directed.map(row=>axes.get(row.root_id)!.target)),rules)}:{}),
     competitor: { mentions: directed.filter(row => axes.get(row.root_id)!.aggregate === "competitor").length,
       motives: motiveRows.filter(motive => motive.competitor_mentions > 0).map(motive => ({ motive_key: motive.motive_key, mentions: motive.competitor_mentions })) },
     series: top(count(directed.filter(row => subjectRoots.has(row.root_id)).map(row => `${month(meta.get(row.root_id)?.published_at ?? null)}|${axes.get(row.root_id)!.direction}`)), 200)
@@ -722,7 +746,18 @@ export function startSignalStudyDrainerV1(options: { database?: Database; env?: 
   return { async close() { clearInterval(timer); if (active) await active; } };
 }
 
-/** The classifier sees the full cut. Only a bounded sample of every
+/** Estimate one reading per potential residual cluster plus consolidation.
+ * Budget for the configured output allowance, with the live cap enforced on each request. */
+export function residualEstimate(template:SignalStudyV1["methodology"], size:number) {
+  const {author, rules}=template;
+  if(!author || size<rules.min_group)return 0;
+  const groups=Math.min(rules.max_groups,Math.max(1,Math.floor(size/rules.roots_per_group)));
+  const tokens=Math.ceil(groups*author.sample_size*(author.excerpt_length+120)/3.2);
+  return sonnetJsonCostMicroUsdV1({input_tokens:tokens+4096*(groups+1),output_tokens:(groups+1)*author.max_tokens},
+    authorPrice(author.model));
+}
+
+/** The classifier sees the eligible cut. Only a bounded sample of every
  * sufficiently large residual vector cluster goes to the author. */
 async function residualPackets(database:Database,study:SignalStudyV1,pool:{id:string;direction:string}[]):Promise<BookPacket[]> {
   const {author,rules}=study.methodology;

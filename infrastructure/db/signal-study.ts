@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { Pool, PoolClient } from "pg";
 import {
   reviseStudyBook, type StudyBook,
-  compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, SIGNAL_STUDY_PARENT_CHARS_V1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
+  redactSignalStudyTextV1, compileSignalListeningConfigurationV1, compileSignalStudyAxesV1, signalListeningMarketQuestionV1, signalStudyAskedTextV1, signalStudyGroupUsesV1, signalStudyMotiveQuestionV1, SIGNAL_LISTENING_CONSUMER_CUT_V1, signalStudyDirectionLineV1, signalStudyDirectionProbabilitySqlV1, SIGNAL_STUDY_PARENT_CHARS_V1, signalStudyPositionDirectionSqlV1, signalStudyPositionRulesV1, signalStudyRulesWithLinesV1, validateSignalStudyDirectionLinesV1, SIGNAL_STUDY_DEFAULT_TEMPLATE_V1, signalStudyCategoryTopicKeysV1, signalStudyCutIsScopedV1, signalStudyCutRulesV1, type SignalStudyDirectionLinesV1,
   signalStudyCutMarketV1, signalStudyCutMarketOfRequestV1, type SignalStudyBrandQuestionV1, signalStudyLocalTermsV1, signalStudyMarketModeV1, signalStudyPageSqlV1, validateSignalStudyCountriesV1, SIGNAL_STUDY_PAGE_PATTERN_V1, type SignalStudyCutMarketV1, type SignalStudyMarketV1,
   validateSignalListeningConfigurationV1, validateSignalStudyLexiconV1, validateSignalStudySubjectV1, validateSignalStudyTemplateV1,
   signalCategoryLeavingDigestV1, type SignalCategoryBaseV1, type SignalCategoryUniverseV1,
@@ -898,14 +898,19 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
           ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql}${cut.market ? ",included.ask_market" : ""} FROM (${cut.sql}) included
               JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
               WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`, [...cut.params, cursor, limit])).rows
-          // A guided plan measures every approved question across the cut,
+          // A guided plan measures all approved questions on eligible roots,
           // even on roots without an embedding. Cached questions are skipped below.
           : template.author
           ? (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql},
               $${page + 3}::text[] candidates FROM (${cut.sql}) included
               JOIN signal_mass_labeling_items item ON item.workspace_id=$1 AND item.map_id=$2 AND item.root_id=included.root_id${parentJoin}
+            JOIN ${directionAnswers} direction ON direction.question_id=$${page + 4} AND direction.root_id=item.root_id AND direction.workspace_id=$1
+              AND direction.choice<>'none' AND ${signalStudyDirectionProbabilitySqlV1(counted)}>=COALESCE(($${page + 8}::jsonb->>direction.choice)::real,$${page + 7}::real) AND direction.input_sha=decode(substr(item.input_digest,8),'hex')
+            JOIN signal_listening_answers use_ ON use_.question_id=$${page + 5} AND use_.root_id=item.root_id AND use_.workspace_id=$1
+              AND use_.choice=ANY($${page + 6}::text[]) AND use_.input_sha=decode(substr(item.input_digest,8),'hex')
               WHERE ($${page + 1}::uuid IS NULL OR item.root_id>$${page + 1}) ORDER BY item.root_id LIMIT $${page + 2}`,
-              [...cut.params,cursor,limit,[...motiveIds.keys()]])).rows
+              [...cut.params,cursor,limit,[...motiveIds.keys()],axisIds.direction,axisIds.use,signalStudyGroupUsesV1(template.rules),
+                counted.direction_min_probability ?? 0, JSON.stringify(counted.direction_min_probability_by ?? {})])).rows
           // Motives are only asked where the first question found a direction.
           : (await database.query<SourceRow>(`SELECT item.root_id,item.input_digest,item.text${parentSql},
               (SELECT array_agg(closest.motive_key ORDER BY closest.distance,closest.motive_key) FROM (
@@ -944,7 +949,9 @@ export async function createSignalStudySourceV1(database: Database, run: Pick<Si
           if (!pending.length) continue;
           const questions = pending.map((question, index) => ({ ...question, request_key: `q${index}` }));
           items.push({ root_id: row.root_id, input_digest: row.input_digest, questions,
-            request: { model: template.model, state: signalStudyAskedTextV1(row.text, row.parent), questions: Object.fromEntries(questions.map(question => [question.request_key, question.wire])) } });
+            request: { model: template.model, state: template.author
+              ? redactSignalStudyTextV1(signalStudyAskedTextV1(row.text, row.parent))
+              : signalStudyAskedTextV1(row.text, row.parent), questions: Object.fromEntries(questions.map(question => [question.request_key, question.wire])) } });
         }
         if (items.length) return items;
       }
@@ -1299,10 +1306,14 @@ export async function readSignalStudyMembershipsV1(database: Database, study: Si
     JOIN ${directionAnswersSql(study, ids)} direction ON direction.question_id=$${n + 3} AND direction.root_id=item.root_id AND direction.workspace_id=$1
       AND direction.input_sha=decode(substr(item.input_digest,8),'hex') AND direction.choice<>'none'
       AND ${signalStudyDirectionProbabilitySqlV1(rules)}>=COALESCE(($${n + 5}::jsonb->>direction.choice)::real,$${n + 4}::real)
+    ${study.methodology.author ? `JOIN signal_listening_answers use_ ON use_.question_id=$${n+6}
+      AND use_.root_id=item.root_id AND use_.workspace_id=$1 AND use_.choice=ANY($${n+7}::text[])
+      AND use_.input_sha=decode(substr(item.input_digest,8),'hex')` : ""}
     JOIN signal_study_motives motive ON motive.study_id=$${n + 1}
     JOIN signal_listening_answers answer ON answer.question_id=motive.question_id AND answer.root_id=item.root_id AND answer.workspace_id=$1
       AND answer.probability>=$${n + 2}::real AND answer.input_sha=decode(substr(item.input_digest,8),'hex')`,
-    [...cut.params, study.id, rules.motive_approval_min, ids.direction, rules.direction_min_probability ?? 0, JSON.stringify(rules.direction_min_probability_by ?? {})])).rows;
+    [...cut.params, study.id, rules.motive_approval_min, ids.direction, rules.direction_min_probability ?? 0, JSON.stringify(rules.direction_min_probability_by ?? {}),
+      ...(study.methodology.author ? [ids.use,signalStudyGroupUsesV1(study.methodology.rules)] : [])])).rows;
 }
 /** Listening topics each given root belongs to, from the brand's published map. Used for the cross of motives and topics. */
 export async function readSignalStudyTopicMembershipsV1(database: Database, study: Pick<SignalStudyV1, "workspace_id" | "base_map_id">, root_ids: string[]) {
@@ -1366,9 +1377,10 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
     await client.query("SET TRANSACTION READ ONLY");
     const caps = await shared.authorize(client, access, "view");
     const studies = (await client.query<Pick<SignalStudyV1, "id" | "name" | "status" | "step" | "subject" | "cut" | "spent_micro_usd" | "cap_micro_usd" | "created_at"
-      | "completed_at" | "error_code" | "output"> & { methodology_key: string; methodology_version: string; book:StudyBook|null; quote: SignalStudyQuoteV1 | null; discarded: boolean }>(
+      | "completed_at" | "error_code" | "output"> & { methodology_key: string; methodology_version: string; book:(StudyBook & {residual?:number})|null; quote: SignalStudyQuoteV1 | null; discarded: boolean }>(
       `SELECT id,name,status,step,subject,cut,spent_micro_usd::float8 spent_micro_usd,cap_micro_usd::float8 cap_micro_usd,created_at::text,completed_at::text,error_code,
         CASE WHEN $3 AND step='plan_ready' AND status='running' THEN jsonb_build_object(
+          'residual',CASE WHEN state->>'net_done'='true' THEN 0 ELSE (state->>'residual_estimate')::bigint END,
           'proposed',state#>'{agent_plan,proposed}','revision',state#>'{agent_plan,revision}','motives',state#>'{agent_plan,motives}',
           'similarity',state#>'{agent_plan,similarity}') END book,
         state->'quote' quote,receipt ? 'discarded' discarded,
@@ -1388,7 +1400,7 @@ export async function readSignalStudiesV1(access: { database: Database; workspac
       // What can be asked of each study now, said here so no screen works the rule out again: why it can go on (its
       // ceiling, or something outside it that stopped it), and whether it is still waiting or at work and can be stopped.
       studies: studies.map(study => ({ ...study, ...(study.book ? { estimate_basis:{
-        mentions:study.quote?.cut_mentions??0,price:SIGNAL_LISTENING_DEFAULT_PRICE_V1
+        mentions:study.quote?.cut_mentions??0,price:SIGNAL_LISTENING_DEFAULT_PRICE_V1,residual:study.book.residual??0
       }}:{}), can_continue: signalStudyContinuableV1(study.status, study.error_code),
         can_cancel: study.status === "queued" || study.status === "running",
         // A study that failed or was stopped can be set aside, once.
