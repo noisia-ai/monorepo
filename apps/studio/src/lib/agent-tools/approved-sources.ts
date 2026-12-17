@@ -3,6 +3,8 @@ import {approvedQueryTarget,approvedSourceContext, recordSourcePreparation, star
 import {loadSignalAcquisitionLiveAuthorityV1,loadSignalAcquisitionPlanV1,reconcileSignalAcquisitionPlanDraftV1,
   createApprovedBriefQueryV1,reviewSignalAcquisitionQueryVersionV1,promoteSignalAcquisitionPlanV1} from "@/lib/data-os/signal-acquisition-plan";
 import {executeSignalGovernanceControlCommandV1} from "@/lib/data-os/signal-governance-control-plane";
+import {featureEnabled} from "@/lib/business-features";
+import {managedSettings} from "./managed-transport";
 import {briefEnabled} from "./brief-session";
 import {planCapture,sourceQueries} from "./source-plan";
 
@@ -10,8 +12,16 @@ export function sourcesEnabled(){
   return briefEnabled() && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true" && process.env.NOISIA_CONNECTORS_ENABLED==="true";
 }
 
-export async function proposeApprovedSources(input:{workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number},pause?:string){
-  if(!sourcesEnabled())return false;
+// One whole step is the conservative estimate for a new source proposal.
+// Absence or drift skips just the optional agent step, never the human save.
+export async function sourceEstimate(organization:string){
+  if(!sourcesEnabled() || !await featureEnabled("connectors",organization))return;
+  try{return managedSettings("fuentes").cents;}catch{return;}
+}
+
+export async function proposeApprovedSources(input:{workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number},displayed:unknown,pause?:string){
+  const cents=await sourceEstimate(input.organization);
+  if(!cents || displayed!==String(cents))return false;
   const {proposeSources}=await import("./brand-skills");
   const {engagement,revision,...scope}=input;
   return proposeSources({...scope,team:true},engagement,revision,pause);

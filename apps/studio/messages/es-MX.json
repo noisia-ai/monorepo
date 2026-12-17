@@ -6911,6 +6911,8 @@
   },
   "BrandQuestions": {
     "resumeError": "No se pudo continuar. Actualiza para consultar el paso vigente.",
+    "sourceEstimate": "Si hace falta preparar fuentes, el costo estimado es de hasta USD {amount}.",
+    "stepEstimate": "El costo estimado de este paso es de hasta USD {amount}.",
     "clientPause": "Una pregunta del cliente está en pausa.",
     "sourcePause": "La preparación de fuentes del brief aprobado está en pausa.",
     "topicLink": "Explorar el tópico",

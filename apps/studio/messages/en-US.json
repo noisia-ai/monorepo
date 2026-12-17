@@ -6911,6 +6911,8 @@
   },
   "BrandQuestions": {
     "resumeError": "Could not resume. Refresh to check the current step.",
+    "sourceEstimate": "If source preparation is needed, estimated cost up to USD {amount}.",
+    "stepEstimate": "Estimated cost for this step up to USD {amount}.",
     "clientPause": "A client question is paused.",
     "sourcePause": "Preparing sources from the approved brief is paused.",
     "topicLink": "Explore topic",
