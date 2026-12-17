@@ -24,7 +24,7 @@ test("the reviewed API covers only its slot and no delegated spend is inferred f
   assert.deepEqual(sent,["0","1","2"]);
 });
 
-import { sourceThread, sourceTurn } from "./source-session";
+import { sourceThread, sourceTurn, sourceRequest } from "./source-session";
 import { digest } from "./contract";
 test("source retries bind the displayed failure to one revision and reuse its budget",()=>{
   const root=sourceThread("brand","job",1);
@@ -45,4 +45,9 @@ test("source retries bind the displayed failure to one revision and reuse its bu
   const paused={...data,paused:true,pausedAt:next};
   assert.equal(sourceTurn(root,paused,next).resume,true);
   assert.throws(()=>sourceTurn(root,paused,turn));
+});
+
+test("the source request follows the onboarding language",()=>{
+  assert.deepEqual(sourceRequest("es-MX"),{language:"es-MX",message:"Prepara las fuentes del brief aprobado."});
+  assert.deepEqual(sourceRequest("en-US"),{language:"en-US",message:"Prepare approved sources"});
 });

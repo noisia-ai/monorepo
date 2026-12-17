@@ -2,7 +2,7 @@ import {sessionTransport} from "./workspace-file";
 import {surveyFile,aggregateText,sandboxPermission,importSummary} from "./sandbox";
 import {reviewRequest,splitBudget} from "./study-intent";
 import {teamProse,readerProse} from "./conversation-prose";
-import { sourceThread, sourceTurn } from "./source-session";
+import { sourceThread, sourceTurn, sourceRequest } from "./source-session";
 import { studyJournal } from "@noisia/db/study-agent";
 import { pool } from "@/lib/db";
 import { z } from "zod";
@@ -186,12 +186,13 @@ export async function proposeSources(
   s: PublicationScope,
   engagement: string,
   revision: number,
+  language: "es-MX" | "en-US",
   pause?: string,
 ) {
   const result = await runSkill(s, "connectors", {
     key: sourceThread(s.brand, engagement, revision),
     engagement,
-    message: "Prepare approved sources",
+    ...sourceRequest(language),
     sourcePause: pause,
     resume: !!pause,
     revision,

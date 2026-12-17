@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { UiButton } from "./ui/UiButton";
-import { UiNotice } from "./ui/UiFeedback";
+import { UiNotice, UiMessage } from "./ui/UiFeedback";
 
 export function ContinueAgentNotice({
   retry,
@@ -12,10 +12,11 @@ export function ContinueAgentNotice({
   resume,
 }: {
   retry?: boolean;
-  resume: () => Promise<boolean>;
+  resume: () => Promise<boolean | {prose:string} | {refresh:true}>;
   feature: "connectors" | "questions";
 }) {
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useState<false | true | string>(false);
+  const router = useRouter();
   const working = useRef(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -24,8 +25,13 @@ export function ContinueAgentNotice({
     working.current = true;
     setPending(true);
     try {
-      if (await resume()) {
-        setDone(true);
+      const result = await resume();
+      if (result) {
+        if (typeof result === "object" && "refresh" in result) {
+          router.refresh();
+          return;
+        }
+        setDone(typeof result === "object" ? result.prose : true);
         // A route refresh can race the user's next navigation in WebKit.
         // The account's connector panel owns its own read-only refresh.
         if (feature === "connectors") window.dispatchEvent(new Event("noisia:sources-prepared"));
@@ -38,7 +44,7 @@ export function ContinueAgentNotice({
     }
   }
   const t = useTranslations("BrandQuestions");
-  if (done) return null;
+  if (done) return typeof done === "string" ? <UiMessage author="agent">{done}</UiMessage> : null;
   return (
     <UiNotice tone="warning">
       {t(feature === "questions" ? "clientPause" : retry ? "sourceEmpty" : "sourcePause")}{" "}
@@ -72,4 +78,4 @@ export function SourceProgress({ changed }: { changed: () => Promise<boolean> })
   }, [changed, router]);
   return <UiNotice>{t(pending ? "sourceChecking" : "sourceWaiting")}</UiNotice>;
 }
-export { UiMessage } from "./ui/UiFeedback";
+export { UiMessage };

@@ -29,3 +29,9 @@ export function sourceTurn(root: string, data?: Snapshot, action?: string) {
   }
   throw Error("source_history_invalid");
 }
+
+// Approval has no free-form user text. Use the originating conversation's
+// language, including when another operator resumes the same proposal.
+export function sourceRequest(language: "es-MX" | "en-US") {
+  return {language, message:language==="es-MX" ? "Prepara las fuentes del brief aprobado." : "Prepare approved sources"};
+}

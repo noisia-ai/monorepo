@@ -343,7 +343,7 @@ export async function approveBrandEngagementBriefV1(args: Scope & { engagement_i
   return approved;
 }
 
-type SourceProposal=(input:{workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number})=>Promise<boolean>;
+type SourceProposal=(input:{locale:"es-MX"|"en-US";workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number})=>Promise<boolean>;
 /** A retry cannot approve or modify the engagement. Revalidate after COMMIT. */
 export async function retryApprovedSourcesV1(args: Scope & {
   engagement_id: string; revision: number;
@@ -360,7 +360,7 @@ export async function retryApprovedSourcesV1(args: Scope & {
         await authorizeTeam(db,args);
         return approvedSourceContext(db,scope);
       });
-      if(!row || !await args.proposeSources({...scope,workspace:row.workspace,organization:row.organization}))return;
+      if(!row || !await args.proposeSources({...scope,locale:row.locale,workspace:row.workspace,organization:row.organization}))return;
     }catch{console.warn("source_proposal_pending");return;}
   }
   for (let attempt=0;attempt<2;attempt++) {
