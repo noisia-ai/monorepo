@@ -744,7 +744,8 @@ processChecks({browser,origin,studio,css,output},{
     window.fetch=async (url,init)=>{
       if(url!=="/api/brands/demo/engagements"||init.method!=="POST")throw Error("unexpected");
       window.sent=JSON.parse(init.body);
-      return Response.json({data:{id:"sample"}});
+      sessionStorage.posts=String(Number(sessionStorage.posts||0)+1);
+      return Response.json({data:{id:"sample"}},{status:201});
     };
     window.capturePush=true;
     render(<UiPageHeader title="Briefs" level={1} action={
@@ -759,9 +760,31 @@ processChecks({browser,origin,studio,css,output},{
     await dialog.locator("input[maxlength]").fill("Estudio de ejemplo");
     await capture("sheet");
     assert.equal(Math.round((await dialog.boundingBox()).width),Math.min(width,720));
+    // The router records the push but deliberately never commits the transition.
+    const target="/brands/demo/briefs/sample";
+    const methods=[];
+    await page.route("**"+target,route=>{
+      methods.push(route.request().method());
+      return route.fulfill({contentType:"text/html",body:"Brief"});
+    });
+    await page.clock.install();
     await press(dialog.locator("button[type=submit]"));
     await page.waitForFunction(()=>window.lastPush==="/brands/demo/briefs/sample");
     assert.deepEqual(await page.evaluate(()=>window.sent),{kind:"brand_study",title:"Estudio de ejemplo"});
+    if(width===375)await page.evaluate(()=>history.pushState(null,"","/brands/demo/studies"));
+    await page.clock.fastForward(5000);
+    if(width===375){
+      assert.equal(new URL(page.url()).pathname,"/brands/demo/studies");
+      assert.deepEqual(methods,[]);
+      await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent("pageshow",{persisted:true})));
+      await dialog.waitFor({state:"hidden"});
+      await press(page.getByRole("button",{name:"Nuevo brief"}));
+      assert.equal(await dialog.locator("input[maxlength]").inputValue(),"");
+    }else{
+      await page.waitForURL("**"+target);
+      assert.deepEqual(methods,["GET"]);
+    }
+    assert.equal(await page.evaluate(()=>sessionStorage.posts),"1");
   }
 });
 const studyData=`

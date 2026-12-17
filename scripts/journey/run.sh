@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+# Run from the root. Discard ambient provider, database and queue configuration.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+exec env -i PATH="$PATH" HOME="$HOME" CI="${CI:-}" RUNNER_TEMP="${RUNNER_TEMP:-}" \
+  DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" DOCKER_HOST="${DOCKER_HOST:-unix:///var/run/docker.sock}" \
+  bash -seu -o pipefail <<'JOURNEY'
+[[ $DOCKER_HOST == unix://* ]] || { echo "Local Docker socket required" >&2; exit 1; }
+node --test scripts/journey/privacy.test.mjs
+mkdir -p .data
+scratch=$(mktemp -d "$PWD/.data/test-studio-XXXXXXXX")
+pg="" redis=""
+cleanup() {
+  [[ -z "$pg" ]] || docker stop --time 3 "$pg" >/dev/null || true
+  [[ -z "$redis" ]] || docker stop --time 3 "$redis" >/dev/null || true
+  node -e 'require("node:fs").rmSync(process.argv[1],{recursive:true})' "$scratch"
+}
+trap cleanup EXIT
+pg=$(docker run --rm --label noisia.journey=disposable -d -p 127.0.0.1::5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=journey_ci \
+  mirror.gcr.io/pgvector/pgvector@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061)
+if ! docker image inspect redis:7.4.2 >/dev/null 2>&1; then
+  docker pull redis:7.4.2 || docker pull mirror.gcr.io/library/redis:7.4.2
+fi
+redis_image=redis:7.4.2
+docker image inspect "$redis_image" >/dev/null 2>&1 || redis_image=mirror.gcr.io/library/redis:7.4.2
+redis=$(docker run --rm --label noisia.journey=disposable -d -p 127.0.0.1::6379 "$redis_image" redis-server --save '' --appendonly no)
+dbhost=$(docker port "$pg" 5432/tcp)
+queuehost=$(docker port "$redis" 6379/tcp)
+[[ "$dbhost" =~ ^127\.0\.0\.1:[0-9]+$ && "$queuehost" =~ ^127\.0\.0\.1:[0-9]+$ ]]
+for i in {1..60}; do
+  if docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres -d journey_ci >/dev/null; then break; fi
+  sleep 1
+done
+docker exec "$pg" psql -U postgres -d journey_ci -Atc 'show server_version_num' | grep -q '^17'
+export DATABASE_URL="postgresql://postgres@$dbhost/journey_ci" DATABASE_SSL=false REDIS_URL="redis://$queuehost"
+# The smoke command loads dotenv relative to cwd. Run outside the developer's Studio tree.
+(
+  mkdir -p "$scratch/isolated/db"
+  cd "$scratch/isolated/db"
+  NOISIA_DB_SMOKE_RESET_SCHEMA=true NOISIA_DB_SMOKE_EMULATE_SUPABASE_ROLES=true \
+    "$OLDPWD/infrastructure/db/node_modules/.bin/tsx" "$OLDPWD/infrastructure/db/scripts/smoke-migrations.ts"
+)
+node --require ./scripts/journey/offline.cjs --import tsx scripts/journey/run.mjs "$scratch"
+JOURNEY

@@ -1,0 +1,75 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+
+// NextIntl serializes the dictionary even on pages that never use a label.
+// Exempt only identical static key/value pairs, never a container of business data.
+const labels = new Set();
+function index(value) {
+  for (const [key, v] of Object.entries(value)) {
+    if (typeof v === "string" && (privateField.test(normalize(key)) || key === "coverage"))
+      labels.add(JSON.stringify(key) + ":" + JSON.stringify(v));
+    else if (v && typeof v === "object") {
+      if (privateField.test(normalize(key)) || key === "coverage")
+        labels.add(JSON.stringify(key) + ":" + JSON.stringify(v));
+      index(v);
+    }
+  }
+}
+
+const privateField =
+  /(?:^|_)(?:sample(?:s|d|_size)?|kappa|κ|funnel|internal_coverage|source_coverage|interpretation_coverage|assigned_unique|membership_population|consumer_indicators|processed|analyzed|analysed|prompt|prompts|costs?|billing|prices?|budget|estimates?|estimated|ceiling|cap|hard_cap|micro_usd|input_tokens|output_tokens|run_id|run_ids|execution_id|job_id|processing_admission_id)(?:_|$)/i;
+const normalize = (key) => key.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
+
+index(JSON.parse(readFileSync("apps/studio/messages/en-US.json", "utf8")));
+
+export function inspectPayload(text, denied = []) {
+  const chunks = [];
+  const markup = text.replace(/<script[^>]*>self\.__next_f\.push\((\[1,.*?\])\)<\/script>/gs, (_, value) => {
+    chunks.push(JSON.parse(value)[1]);
+    return "";
+  });
+  const data = markup + "\n" + chunks.join("");
+  for (const id of denied) assert.ok(!data.includes(id), "private execution identifier");
+  const normalized = data.replace(/\\u0022/gi, '"').replace(/\\+"/g, '"');
+  for (const m of normalized.matchAll(/"([a-zA-Z_κ][\wκ-]*)"\s*:\s*(?!\s*null\b)/g)) {
+    const key = normalize(m[1]);
+    if (!privateField.test(key) && key !== "coverage") continue;
+    const tail = normalized.slice(m.index + m[0].length, m.index + m[0].length + 2000);
+    if ([...labels].some((label) => label.startsWith('"' + m[1] + '":') && normalized.startsWith(label, m.index)))
+      continue;
+    if (key === "coverage") {
+      // A public date range or an empty reader_cut is not classifier coverage.
+      const object = tail.match(/^\{[^{}]*\}/)?.[0];
+      if (
+        object &&
+        !Object.entries(JSON.parse(object)).some(
+          ([k, v]) =>
+            v !== null &&
+            !["date_from", "date_through", "date_to", "mentions", "date_start", "date_end"].includes(k),
+        )
+      )
+        continue;
+    }
+    if (key === "sample_size") {
+      // Legacy chart buckets duplicate the visible total (signal-workspace-monitoring-native).
+      // Reject an actual sample, including a smaller number or a freestanding field.
+      const prefix = normalized.slice(Math.max(0, m.index - 240), m.index);
+      const pair = prefix.match(/"value":(\d+),"denominator":\d+,$/);
+      if (
+        pair &&
+        tail.startsWith(pair[1] + ',"state":') &&
+        /"(?:period_start|key)":/.test(prefix.slice(prefix.lastIndexOf("{")))
+      )
+        continue;
+    }
+    assert.fail("private client field " + key);
+  }
+}
+
+export async function checkScreen(page) {
+  const text = await page.locator("body").innerText();
+  assert.doesNotMatch(
+    text,
+    /cost of this question|USD\s*\d|internal coverage|processed mentions|analy[sz]ed mentions|[κ]|sample size|model prompt|run id|spending cap|funnel/i,
+  );
+}

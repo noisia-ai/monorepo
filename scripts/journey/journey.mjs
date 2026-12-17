@@ -1,0 +1,71 @@
+import { randomBytes } from "node:crypto";
+import assert from "node:assert/strict";
+import { join } from "node:path";
+import { actor, grantClients } from "./actors.mjs";
+import { session, onboarding, brief, readBrief, listening, online } from "./browser.mjs";
+import { size, sources } from "./sources.mjs";
+import { classify } from "./engine.mjs";
+
+export async function journey(db, browser, origin, width, dir, output) {
+  const run = randomBytes(4).toString("hex");
+  const pair = browser.browserType().name() + "-" + width;
+  const log = (message) => console.log(pair, message);
+  const actors = [];
+  try {
+    await actor(db, run, "team");
+    for (const role of ["team", "admin", "reader"])
+      actors.push(await session(browser, origin, width, role, run, join(output, pair)));
+    const [team, ...clients] = actors;
+    const slug = await onboarding(team, run);
+    const base = "/brands/" + slug;
+    const scope = await grantClients(db, run, slug);
+    for (const client of clients) await client.visit("/new/brand", "404", "01-denied");
+    log("1 brand");
+    const links = await brief(team, base, run);
+    for (const client of clients) {
+      await client.visit(base + "/briefs", "404", "02-private");
+      await readBrief(client, links, run);
+    }
+    log("2 brief");
+    await sources(team, db, scope, base, run);
+    for (const client of clients) {
+      await client.visit(base + "/sources/searches", "404", "03-denied");
+      await client.visit(base + "/sources/imports", "404", "04-denied");
+    }
+    log("3 searches + 4 imports");
+    await classify(db, scope, 2 * size, dir);
+    const ids = await db.query(
+      `SELECT id FROM signal_labeling_runs WHERE workspace_id=$1
+      UNION SELECT id FROM signal_listening_runs WHERE workspace_id=$1
+      UNION SELECT id FROM signal_topic_catalog_executions WHERE workspace_id=$1
+      UNION SELECT id FROM signal_workspace_embedding_runs WHERE workspace_id=$1`,
+      [scope.workspace],
+    );
+    assert.ok(ids.rowCount >= 4);
+    for (const client of clients) client.denied.push(...ids.rows.map((r) => r.id));
+    await team.visit(base + "/sources/processing", "Processing", "05-processing");
+    const summary = team.main.locator("#corpus-readiness");
+    await summary.getByText("Data received", { exact: true }).waitFor();
+    assert.ok(
+      (await summary.getByText(String(2 * size), { exact: true }).count()) >= 2,
+      "expected matching rows and roots",
+    );
+    for (const client of clients) await client.visit(base + "/sources/processing", "404", "05-denied");
+    log("5 map");
+    for (const who of actors) {
+      await listening(who, base, run, 2 * size);
+      log("6 " + who.role);
+    }
+    await online(team, clients, base, run);
+    for (const who of actors) await who.verify();
+    log("7 study and withdrawal");
+  } catch (error) {
+    for (const who of actors) {
+      console.log(pair, who.role, new URL(who.page.url()).pathname, who.errors, [...who.pendingRequests.values()]);
+      await who.snap("failure").catch(() => {});
+    }
+    throw error;
+  } finally {
+    await Promise.all(actors.map((who) => who.context.close()));
+  }
+}

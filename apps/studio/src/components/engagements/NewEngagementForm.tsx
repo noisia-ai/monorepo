@@ -4,7 +4,7 @@ import { UiFormGrid, UiStack, UiButton, UiLabeledInput, UiNotice, UiSelectField 
 import { Overlay } from "@/components/ui/primitives/surfaces";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 /** Starts an engagement: its type decides which brief it gets. */
 export function NewEngagementForm({
@@ -24,10 +24,43 @@ export function NewEngagementForm({
   const [title, setTitle] = useState("");
   const [state, setState] = useState<"idle" | "submitting" | "error">("idle");
 
+  const [created, setCreated] = useState<{ from: string; href: string }>();
+
+  useEffect(() => {
+    if (!created) return;
+    // WebKit can receive the detail stream without committing the transition.
+    // Recover only on the original list, with a GET for the already saved brief.
+    const timer = window.setTimeout(() => {
+      if (window.location.href === created.from && window.location.pathname === briefsHref) {
+        window.location.assign(created.href);
+      }
+    }, 4000);
+    const cancel = () => window.clearTimeout(timer);
+    // Back can restore the submitting dialog from the browser's page cache.
+    const restore = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      show(false);
+      setCreated(undefined);
+      setTitle("");
+      setState("idle");
+      router.refresh();
+    };
+    window.addEventListener("pagehide", cancel);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      cancel();
+      window.removeEventListener("pagehide", cancel);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [briefsHref, created, router]);
+
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!title.trim() || state === "submitting") return;
+    const form = event.currentTarget;
+    const from = window.location.href;
     setState("submitting");
+    let href: string;
     try {
       const response = await fetch(`/api/brands/${brandId}/engagements`, {
         method: "POST",
@@ -36,10 +69,13 @@ export function NewEngagementForm({
       });
       if (!response.ok) throw new Error(String(response.status));
       const { data } = (await response.json()) as { data: { id: string } };
-      router.push(`${briefsHref}/${data.id}`);
+      href = `${briefsHref}/${encodeURIComponent(data.id)}`;
     } catch {
       setState("error");
+      return;
     }
+    setCreated({ from, href });
+    if (form.isConnected && window.location.href === from) router.push(href);
   }
 
   return (

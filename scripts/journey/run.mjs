@@ -1,0 +1,51 @@
+import { join, resolve } from "node:path";
+import { createServer } from "node:net";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import { chromium, webkit } from "playwright";
+import { build, start } from "./studio.mjs";
+import { storage } from "./storage.mjs";
+import { imports } from "./imports.mjs";
+import { connect } from "./actors.mjs";
+
+const dir = resolve(process.argv[2]);
+assert.equal(new URL(process.env.DATABASE_URL).pathname, "/journey_ci");
+assert.match(dir.slice(resolve(".data").length), /^\/test-studio-[a-zA-Z0-9]{8}$/);
+const output = join(process.env.RUNNER_TEMP || resolve(".data"), "journey-screens");
+const db = connect();
+const { server, origin } = await storage();
+process.env.SUPABASE_URL = origin;
+process.env.SUPABASE_SERVICE_ROLE_KEY = randomUUID();
+// Refuse off-machine browser connections without intercepting local streams.
+const deny = createServer((socket) => socket.destroy()).listen(0, "127.0.0.1");
+await once(deny, "listening");
+const proxy = { server: "http://127.0.0.1:" + deny.address().port, bypass: "127.0.0.1" };
+let app, stop;
+try {
+  await build(dir);
+  const listener = createServer().listen(0, "127.0.0.1");
+  await once(listener, "listening");
+  const { port } = listener.address();
+  await new Promise((done) => listener.close(done));
+  app = await start(dir, port);
+  stop = await imports();
+  const { journey } = await import("./journey.mjs");
+  // The real outbox and refresh queues are shared within this disposable server.
+  // Each pair gets a newly onboarded brand and all three actors, in sequence.
+  for (const engine of [chromium, webkit]) {
+    for (const width of [1440, 390]) {
+      const browser = await engine.launch({ proxy });
+      try {
+        await journey(db, browser, "http://127.0.0.1:" + port, width, dir, output);
+      } finally {
+        await browser.close();
+      }
+    }
+  }
+} finally {
+  app?.kill("SIGTERM");
+  deny.close();
+  server.close();
+  await Promise.all([stop?.(), db.end()]);
+}
