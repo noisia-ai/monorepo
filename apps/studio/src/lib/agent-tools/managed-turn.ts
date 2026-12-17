@@ -36,7 +36,7 @@ type Turn = {
   delegate?: string;
   openingCents?: string | null;
   reservedCents?:number;
-  stepEstimateMicro?:number;
+  stepQuotes?: Record<string, number>;
   hash: string;
   start?: string;
   final?: Finish;
@@ -125,9 +125,15 @@ export async function managedTurn(args: Args): Promise<Finish> {
     if(!args.meter) return;
     const delta=turnReceipt(baseline,cumulative);
     const attempt=journal.attempts[turn];
-    const estimated=args.meter.profile==="alta"
-      ? (attempt?.stepEstimateMicro===undefined ? null : attempt.stepEstimateMicro/10000)
-      : attempt?.reservedCents??journal.limitCents;
+    let estimated: number | null = attempt?.reservedCents ?? journal.limitCents;
+    if (args.meter.profile === "alta") {
+      const quotes = attempt?.stepQuotes ?? {};
+      const micro = Object.values(quotes).reduce((sum, cap) => sum + cap, 0);
+      estimated = micro > 0 ? micro / 10000 : null;
+      // Preserve the fingerprints across a disconnected cursor. A later
+      // receipt for this turn may only include newly quoted operations.
+      for (const key of Object.keys(quotes)) quotes[key] = 0;
+    }
     journal.usageReceipt={turn:digest([turn,cumulative,paused]),profile:args.meter.profile,version:args.meter.version,
       estimate:estimated,actual:delta?delta.receipt/10000:null,paused};
   }
@@ -307,9 +313,13 @@ export async function managedTurn(args: Args): Promise<Finish> {
       entry.result = event.native
         ? { data: null, permission: args.allowNative?.(event.name, event.input) ? "allow" : "deny" }
         : await args.execute(event, (journal.tools ??= {}), id, authority);
-      // Quote metadata stays in the journal. Replaying a stored result cannot increment the estimate.
-      if(args.meter?.profile==="alta" && event.name==="costo__cotizar_paso" && !entry.result.error && journal.tools?.quote)
-        current.stepEstimateMicro=(current.stepEstimateMicro??0)+journal.tools.quote.cap;
+      // A retry may arrive under a different provider event id. Count the
+      // same step once even if its quote was renewed with another expiry.
+      const quote = journal.tools?.quote;
+      if (args.meter?.profile === "alta" && event.name === "costo__cotizar_paso" && !entry.result.error && quote) {
+        const quotes = current.stepQuotes ??= {};
+        quotes[digest([quote.paso, quote.scope, quote.revision ?? null])] ??= quote.cap;
+      }
       if (!entry.result.error && entry.result.clue) current.clue = true;
       if(!entry.result.error && event.name==="estudio__compartir" && current.review?.decision?.recipient==="current"){
         const list=recipients(args.personMessage??"");
