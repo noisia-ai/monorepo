@@ -739,7 +739,7 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
     FROM signal_topic_consolidation_snapshots snapshot WHERE snapshot.id=$2::uuid AND snapshot.workspace_id=$1::uuid
     AND signal_topic_consolidation_snapshot_current_v1(snapshot.id)
 ), ${massLabeling || compactProvenance ? `mass_mentions AS ${building ? "NOT " : ""}MATERIALIZED (
-  SELECT id,workspace_id,canonical_mention_id,inclusion_status,published_at${compactProvenance ? ",resolved_platform,platform,text_clean_sha256,language" : ""}${monitoring ? ",resolved_platform,platform,text_clean_sha256,source_file_id,content_type,sentiment_score,provider_record_id" : ""}
+  SELECT id,workspace_id,canonical_mention_id,inclusion_status,published_at${compactProvenance ? ",resolved_platform,platform,text_clean_sha256,language" : ""}${monitoring && massLabeling && !compactProvenance ? ",language" : ""}${monitoring ? ",resolved_platform,platform,text_clean_sha256,source_file_id,content_type,sentiment_score,provider_record_id" : ""}
   FROM mentions WHERE workspace_id=$1::uuid
 ), ` : ""}${receivedImports(monitoring)}, root_rights AS MATERIALIZED (
   SELECT origin.canonical_mention_id root_id,bool_or(rights.metrics) metrics,bool_or(rights.metrics AND rights.evidence) evidence
@@ -765,6 +765,7 @@ const populationSql = (imported = false, definedInterest = false, consolidated =
       ${includeMemberships ? "CASE WHEN mass_concept.root_id IS NOT NULL THEN 'resolved' ELSE 'abstained' END" : "'abstained'"} ELSE 'error' END` : "NULL::text"} resolution_state,
     mention.published_at,NULL::boolean has_unresolved_topics,
     ${compactProvenance && !massLabeling ? "mention.language,mention.platform,mention.resolved_platform,mention.text_clean_sha256," : ""}
+    ${monitoring && massLabeling ? "trim(mention.language::text) lang," : ""}
     ${massLabeling ? `segment.conversation_segment,attributes.country attribute_country,COALESCE(attributes.category_focus,'undetermined') category_focus,
     ${signalMentionNamesCategoryJoinSqlV1({ workspace: "$1::uuid", root: "mention.id" }).names} names_category,` : ""}
     ${massOverview ? `CASE WHEN mass_outcome.status='labeled' THEN
@@ -1033,7 +1034,7 @@ async function currentImportFacts(client: PoolClient, workspace: string, ctx: Pa
 async function massEvidenceScope(client: PoolClient, args: Args, ctx: Context) {
   return {scope_digest:massScopeDigest(args,ctx,await rightsDigest(client,args,ctx))};
 }
-type Aggregate = { monitoring?: Omit<SignalWorkspaceMonitoringV1, "scope_digest" | "population" | "limitations">; population_segments?: SignalWorkspaceTopicsOverviewV1["population_segments"];
+type Aggregate = { available_languages?:string[]; monitoring?: Omit<SignalWorkspaceMonitoringV1, "scope_digest" | "population" | "limitations">; population_segments?: SignalWorkspaceTopicsOverviewV1["population_segments"];
   consumer_indicators?: SignalWorkspaceTopicsOverviewV1["consumer_indicators"]; denominator: number; processed: number; assigned_unique: number; abstained: number; noise: number; unresolved: number;
   unresolved_exclusive: number;
   membership_population?: SignalWorkspaceTopicsOverviewV1["membership_population"];
@@ -1233,6 +1234,8 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
       count(*) FILTER(WHERE root.metrics AND root.has_unresolved_topics)::int unresolved,
       count(*) FILTER(WHERE root.metrics AND root.resolution_state='unresolved')::int unresolved_exclusive,
       count(*) FILTER(WHERE NOT root.metrics)::int withheld,
+      ${monitoring && ctx.mass_labeling ? `ARRAY(SELECT DISTINCT lang FROM period_all_roots
+        WHERE metrics AND evidence AND lang ~ '^[A-Za-z][A-Za-z0-9_-]{0,11}$' ORDER BY 1) available_languages,` : ""}
       ${ctx.mass_labeling ? `(SELECT jsonb_build_object('all',count(*),
       'conversation',count(*) FILTER(WHERE conversation_segment='conversation'),
       'advertising',count(*) FILTER(WHERE conversation_segment='advertising'),
@@ -1283,6 +1286,7 @@ async function overview(client: PoolClient, args: Args, ctx: Context, monitoring
     corpus_id: null, scope: "all_conversations", generation_id: ctx.generation?.id ?? null,
     source_engine_execution_id: ctx.mass_labeling?.source_engine_execution_id ?? ctx.generation?.source_engine_execution_id ?? null, is_current: ctx.is_current, is_processing: ctx.is_processing,
     selection_revision: ctx.selection.revision, filters: ctx.filters,
+    ...(summary.available_languages ? {available_languages:summary.available_languages} : {}),
     ...(ctx.mass_labeling ? {population_segments:summary.population_segments,consumer_indicators:summary.consumer_indicators} : {}),
     available_dates: { date_from: summary.date_from, date_to: summary.date_to },
     scope_digest: ctx.mass_labeling ? massScopeDigest(args,ctx,summary.rights_digest) : hash({ workspace: args.workspace_id, actor: args.actor_user_id, generation: ctx.generation?.finalized_digest,

@@ -797,7 +797,7 @@ for(const authorization of ["rotation","scoped","scoped-scale","scoped-funding",
     for (const setting of ["on", "off"]) {
       await query("SELECT set_config('enable_indexscan',$1,true)", [setting]);
       const monitoring = await loadSignalWorkspaceTopicsOverviewV1(access, { surface: "monitoring" });
-      assert.deepEqual({ ...monitoring, monitoring: undefined, observed_at: null }, { ...view, monitoring: undefined, observed_at: null },
+      assert.deepEqual({ ...monitoring, monitoring: undefined, observed_at: null }, { ...view, available_languages: ["en"], monitoring: undefined, observed_at: null },
         "monitoring keeps every native aggregate, consumer indicator, scope digest and selected term");
       assert.equal((await query("SHOW enable_indexscan")).rows[0]!.enable_indexscan, setting,
         "the monitoring statement restores the incoming planner setting");
