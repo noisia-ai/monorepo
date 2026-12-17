@@ -17,6 +17,10 @@ const db = connect();
 const { server, origin } = await storage();
 process.env.SUPABASE_URL = origin;
 process.env.SUPABASE_SERVICE_ROLE_KEY = randomUUID();
+// Refuse off-machine browser connections without intercepting local streams.
+const deny = createServer((socket) => socket.destroy()).listen(0, "127.0.0.1");
+await once(deny, "listening");
+const proxy = { server: "http://127.0.0.1:" + deny.address().port, bypass: "127.0.0.1" };
 let app, stop;
 try {
   await build(dir);
@@ -31,7 +35,7 @@ try {
   // Each pair gets a newly onboarded brand and all three actors, in sequence.
   for (const engine of [chromium, webkit]) {
     for (const width of [1440, 390]) {
-      const browser = await engine.launch();
+      const browser = await engine.launch({ proxy });
       try {
         await journey(db, browser, "http://127.0.0.1:" + port, width, dir, output);
       } finally {
@@ -41,6 +45,7 @@ try {
   }
 } finally {
   app?.kill("SIGTERM");
+  deny.close();
   server.close();
   await Promise.all([stop?.(), db.end()]);
 }

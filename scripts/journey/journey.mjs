@@ -61,7 +61,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     log("7 study and withdrawal");
   } catch (error) {
     for (const who of actors) {
-      console.log(pair, who.role, new URL(who.page.url()).pathname, who.errors);
+      console.log(pair, who.role, new URL(who.page.url()).pathname, who.errors, [...who.pendingRequests.values()]);
       await who.snap("failure").catch(() => {});
     }
     throw error;

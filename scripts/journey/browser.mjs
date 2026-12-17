@@ -71,12 +71,16 @@ export async function session(browser, origin, width, role, run, output) {
     }
     assert.deepEqual(errors, []);
   };
-  await context.route("**/*", (route) => {
-    const url = new URL(route.request().url());
-    if (url.origin === origin || url.origin === process.env.SUPABASE_URL) return route.continue();
-    errors.push("external request");
-    return route.abort();
+  // Observe the native browser network. Routing every asset through Playwright
+  // disables the HTTP cache and pauses each request, including Next's RSC stream.
+  const pendingRequests = new Map();
+  context.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.origin !== origin && url.origin !== process.env.SUPABASE_URL) errors.push("external request");
+    pendingRequests.set(request, request.method() + " " + request.resourceType());
   });
+  context.on("requestfinished", (request) => pendingRequests.delete(request));
+  context.on("requestfailed", (request) => pendingRequests.delete(request));
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   page.on("pageerror", (e) => errors.push(e.name));
@@ -131,7 +135,7 @@ export async function session(browser, origin, width, role, run, output) {
     else assert.equal(page.url(), new URL(path, origin).href); // fragment-only navigation
     await ready(new URL(path, origin).pathname, title, label);
   };
-  return { context, role, page, main, button, press, snap, visit, ready, errors, verify, denied };
+  return { context, role, page, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
 }
 
 export async function onboarding(team, run) {
@@ -175,8 +179,16 @@ export async function onboarding(team, run) {
 export async function brief(team, base, run) {
   const { page, press, button, main, visit, ready } = team;
   await visit(base + "/briefs", "Briefs", "02-list");
+  await page.waitForLoadState("load");
   await press(button("New brief"));
-  await page.getByRole("dialog").getByLabel("Name").fill("Journey");
+  const title = page.getByRole("dialog").getByLabel("Name");
+  await title.fill("Journey");
+  await title.blur();
+  const navigation = [];
+  const track = (response) => {
+    if (new URL(response.url()).pathname.startsWith(base + "/briefs/")) navigation.push(response.status());
+  };
+  page.on("response", track);
   const deadline = Date.now() + 10000;
   const [created] = await Promise.all([
     page.waitForResponse(
@@ -188,7 +200,14 @@ export async function brief(team, base, run) {
   const { data } = await created.json();
   assert.match(data.id, /^[\da-f-]{36}$/);
   const path = base + "/briefs/" + data.id;
-  await ready(path, "Journey", "02-new", deadline);
+  try {
+    await ready(path, "Journey", "02-new", deadline);
+  } catch (error) {
+    console.log("Brief detail HTTP statuses", navigation);
+    throw error;
+  } finally {
+    page.off("response", track);
+  }
   await press(button("Edit").nth(1));
   await main.getByLabel("Company", { exact: true }).fill("Group " + run);
   await press(button("Save"));
