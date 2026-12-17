@@ -13,15 +13,15 @@ import { signalListeningInternalsV1 as listening } from "./signal-listening-conf
 import { surveyComparison } from "./agent-survey-batches";
 
 type Database = Pick<Pool, "connect" | "query">;
-type Scope = PublicationScope & { linkDigest?: string };
+type Scope = PublicationScope & { linkDigest?: string;skill?:"questions"|"connectors" };
 
 async function scoped<T>(pool: Database, s: Scope, run: (db: PoolClient) => Promise<T>) {
   const db = await pool.connect();
   try {
     await db.query("BEGIN");
-    if (!(await authorized(db, s)) || !(await businessFeature(db, "studies", s.organization)))
+    if (!(await authorized(db, s)) || !(await businessFeature(db, s.skill??"studies", s.organization)))
       throw Error("study_forbidden");
-    if (!s.team) {
+    if (!s.team && s.skill!=="questions") {
       const allowed = await db.query(
         `SELECT FROM study_example_links l
         JOIN study_example_publications p ON p.id=l.publication_id
@@ -46,7 +46,7 @@ async function scoped<T>(pool: Database, s: Scope, run: (db: PoolClient) => Prom
 }
 
 export function studyJournal(pool: Database, s: Scope, thread: string) {
-  const args = [s.workspace, s.organization, s.brand, s.actor, thread];
+  const args = [s.workspace, s.organization, s.brand, s.actor, thread,s.skill??"studies"];
   return {
     authorize: () => scoped(pool, s, async () => {}),
     read: () =>
@@ -54,7 +54,7 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
         const row = (
           await db.query(
             `SELECT revision::text,journal FROM study_agent_sessions
-        WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3 AND actor_id=$4 AND thread=$5`,
+        WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3 AND actor_id=$4 AND thread=$5 AND feature=$6`,
             args,
           )
         ).rows[0];
@@ -65,13 +65,13 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
         const row = (
           await db.query(
             `INSERT INTO study_agent_sessions AS j
-        (workspace_id,organization_id,brand_id,actor_id,thread,revision,journal,remote_id)
-        SELECT $1,$2,$3,$4,$5,1,$7::jsonb,$8 WHERE $6::bigint=0 OR EXISTS(
+        (workspace_id,organization_id,brand_id,actor_id,thread,feature,revision,journal,remote_id)
+        SELECT $1,$2,$3,$4,$5,$6,1,$8::jsonb,$9 WHERE $7::bigint=0 OR EXISTS(
           SELECT FROM study_agent_sessions WHERE workspace_id=$1 AND organization_id=$2 AND brand_id=$3
-          AND actor_id=$4 AND thread=$5 AND revision=$6)
+          AND actor_id=$4 AND thread=$5 AND feature=$6 AND revision=$7)
         ON CONFLICT(workspace_id,organization_id,brand_id,actor_id,thread)
         DO UPDATE SET revision=j.revision+1,journal=excluded.journal,remote_id=excluded.remote_id,updated_at=clock_timestamp()
-        WHERE j.revision=$6 AND (j.remote_id IS NULL OR j.remote_id=excluded.remote_id)
+        WHERE j.feature=$6 AND j.revision=$7 AND (j.remote_id IS NULL OR j.remote_id=excluded.remote_id)
         RETURNING revision::text`,
             [...args, revision, JSON.stringify(data), remote],
           )
@@ -93,10 +93,10 @@ export async function expireStudySessions(pool: Database) {
   await pool.query(`WITH expired AS (
     DELETE FROM study_agent_sessions WHERE ctid IN (SELECT ctid FROM study_agent_sessions
       WHERE updated_at<now()-interval '7 days' ORDER BY updated_at LIMIT 32 FOR UPDATE SKIP LOCKED)
-    RETURNING remote_id,organization_id,updated_at,journal),
+    RETURNING remote_id,organization_id,updated_at,journal,feature),
     settled AS (
-      INSERT INTO study_agent_receipts(session_digest,organization_id,cents,settled_at)
-      SELECT sha256(convert_to(remote_id,'UTF8')),organization_id,charge.cents,updated_at
+      INSERT INTO study_agent_receipts(session_digest,organization_id,cents,settled_at,feature)
+      SELECT sha256(convert_to(remote_id,'UTF8')),organization_id,charge.cents,updated_at,feature
       FROM expired CROSS JOIN LATERAL (
         SELECT max(v::numeric) cents FROM jsonb_each_text(journal->'receipts') x(k,v)
         WHERE v ~ '^[0-9]+$'

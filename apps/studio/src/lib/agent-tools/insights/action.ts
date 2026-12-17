@@ -16,7 +16,7 @@ import { allowImportedSignalFallbackV1 } from "@/lib/data-os/signal-imported-ser
 import { pool } from "@/lib/db";
 import { appSessionAudience,canOpenAppBrandSection } from "@/lib/navigation/app-navigation";
 import { check } from "../contract";
-import { ledger,send } from "./planner";
+import {planQuestion} from "../brand-skills";
 import { enabled } from "./tools";
 import { chapters } from "./read";
 import { ask,type Scope } from "./service";
@@ -69,7 +69,7 @@ async function resolve(slug:string):Promise<Scope|null>{
 
 // Next checks Origin for Server Actions. A caller may choose a slug, never the tenant, role, budget or query.
 export async function askBrand(data:unknown){
-  return ask(data,{resolve,journal:ledger,transport:send});
+  return ask(data,{resolve,managed:planQuestion});
 }
 
 export async function publishedChapter(slug:string,reference:string){

@@ -327,6 +327,7 @@ export async function saveBrandEngagementBriefV1(args: Scope & {
 
 /** A person marks a revision as good. It must be the latest one, so nobody approves what they did not see. */
 export async function approveBrandEngagementBriefV1(args: Scope & { engagement_id: string; revision: number;
+  proposeSources?: SourceProposal;
   prepareSources?: (client:PoolClient, scope:{brand:string;engagement:string;actor:string;revision:number})=>Promise<void>
 }) {
   const approved = await transaction(args.database, async client => {
@@ -345,11 +346,26 @@ export async function approveBrandEngagementBriefV1(args: Scope & { engagement_i
   return approved;
 }
 
+type SourceProposal=(input:{workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number})=>Promise<boolean>;
 /** A retry cannot approve or modify the engagement. Revalidate after COMMIT. */
 export async function retryApprovedSourcesV1(args: Scope & {
   engagement_id: string; revision: number;
+  proposeSources?: SourceProposal;
   prepareSources: (client:PoolClient,scope:{brand:string;engagement:string;actor:string;revision:number})=>Promise<void>
 }) {
+  if(args.proposeSources){
+    // No provider wait while a database lock is held. Recheck the exact
+    // approved engagement and all capabilities inside the final transaction.
+    try{
+      const {approvedSourceContext}=await import("./agent-sources");
+      const scope={brand:args.brand_id,engagement:args.engagement_id,actor:args.actor_user_id,revision:args.revision};
+      const row=await transaction(args.database,async db=>{
+        await authorizeTeam(db,args);
+        return approvedSourceContext(db,scope);
+      });
+      if(!row || !await args.proposeSources({...scope,workspace:row.workspace,organization:row.organization}))return;
+    }catch{console.warn("source_proposal_pending");return;}
+  }
   for (let attempt=0;attempt<2;attempt++) {
     try {
       await transaction(args.database,async client=>{

@@ -37,12 +37,12 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
     if (loaded.session.appUser.userType==="noisia_internal" && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true") {
       const actor=loaded.session.appUser.id;
       try {
-        const {sourcesEnabled,prepareApprovedSources}=await import("@/lib/agent-tools/approved-sources");
+        const {sourcesEnabled,prepareApprovedSources,proposeApprovedSources}=await import("@/lib/agent-tools/approved-sources");
         if(sourcesEnabled()){
           const {pool}=await import("@/lib/db");
           const {pendingSourceApproval,retryApprovedSourcesV1}=await import("@noisia/db");
           const pending=await pendingSourceApproval(pool,workspaceId,actor);
-          if(pending) await retryApprovedSourcesV1({...pending,database:pool,actor_user_id:actor,prepareSources:prepareApprovedSources});
+          if(pending) await retryApprovedSourcesV1({...pending,database:pool,actor_user_id:actor,prepareSources:prepareApprovedSources,proposeSources:proposeApprovedSources});
         }
       } catch { console.warn("approved_source_preparation_pending"); }
     }
