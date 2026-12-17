@@ -84,7 +84,7 @@ export async function readSpending(db:Reader,{page,detail}:SpendingRequest):Prom
         FROM study_agent_sessions j CROSS JOIN LATERAL (
           SELECT max(v::numeric) cents FROM jsonb_each_text(j.journal->'receipts') AS x(k,v)
           WHERE v ~ '^[0-9]+$') charge WHERE charge.cents IS NOT NULL OR (j.journal->>'reviewSpent')::numeric>0` : ""}
-      ${settled ? `UNION ALL SELECT organization_id,feature,cents*10000,settled_at FROM study_agent_receipts` : ""}
+      ${settled ? `UNION ALL SELECT organization_id,feature,trim_scale(cents*10000),settled_at FROM study_agent_receipts` : ""}
       ${search ? `UNION ALL SELECT w.organization_id,'search',r.micro_usd,r.created_at
         FROM public.mention_query_receipts r JOIN signal_workspaces w ON w.id=r.workspace_id
         WHERE r.state='done' AND r.micro_usd IS NOT NULL` : ""}
