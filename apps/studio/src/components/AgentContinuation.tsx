@@ -1,4 +1,4 @@
-import { revalidatePath } from "next/cache";
+import { digest } from "@/lib/agent-tools/contract";
 import { pendingSourceApproval, retryApprovedSourcesV1 } from "@noisia/db";
 import { clientPause } from "@noisia/db/study-agent";
 import { requireBrandSection } from "@/lib/auth/app-guards";
@@ -64,17 +64,17 @@ async function current(slug: string, feature: Feature) {
 // Only the exact pause shown on this page may be released. Resolve access
 // again on submit and never pass a session handle to a client component.
 export async function AgentContinuation({ slug, feature }: { slug: string; feature: Feature }) {
-  const expected = (await current(slug, feature).catch(() => undefined))?.pause;
-  if (!expected) return null;
+  const observed = await current(slug, feature).catch(() => undefined);
+  if (!observed) return null;
+  const { pause: expected } = observed;
   async function resume() {
     "use server";
     const next = await current(slug, feature);
-    if (next && next.pause === expected) await next.run();
-    revalidatePath(`/brands/${slug}/${feature === "questions" ? "listening" : "sources/imports"}`);
+    if (!next || next.pause !== expected) return false;
+    await next.run();
+    const remaining = await current(slug, feature);
+    if (remaining?.pause === expected) return false;
+    return true;
   }
-  return (
-    <form action={resume}>
-      <ContinueAgentNotice feature={feature} />
-    </form>
-  );
+  return <ContinueAgentNotice key={digest(expected)} feature={feature} resume={resume} />;
 }

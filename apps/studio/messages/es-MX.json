@@ -6910,6 +6910,7 @@
     "error": "No se pudo abrir el estudio."
   },
   "BrandQuestions": {
+    "resumeError": "No se pudo continuar. Actualiza para consultar el paso vigente.",
     "clientPause": "Una pregunta del cliente está en pausa.",
     "sourcePause": "La preparación de fuentes del brief aprobado está en pausa.",
     "topicLink": "Explorar el tópico",
