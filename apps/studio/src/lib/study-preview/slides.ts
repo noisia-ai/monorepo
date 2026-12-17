@@ -77,9 +77,9 @@ function middle(page:Slide,cover:string){
   }
 }
 
-export function studyFragment(page:Slide,index:number,total:number,kit:{logo:string;cover:string}){
+export function studyFragment(page:Slide,index:number,total:number,kit:{logo:string;cover:string;icon?:string}){
   return `<section class="slide" data-label="${esc(page.title)}"><div class="atmos plain"></div><div class="frame">
-    <div class="slide-header"><div class="left"><img class="logo" src="${kit.logo}" alt="Noisia"></div><div class="right"><span>noisia.ai</span></div></div>
+    <div class="slide-header"><div class="left"><img class="logo" src="${kit.logo}" alt="Noisia"></div><div class="right">${kit.icon?`<svg class="ic" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">${kit.icon}</svg>`:"<span>noisia.ai</span>"}</div></div>
     <div class="mid">${middle(page,kit.cover)}</div>
     <div class="slide-footer"><span>noisia · social intelligence architects</span><span>${index+1} / ${total}</span></div>
     </div></section>`;

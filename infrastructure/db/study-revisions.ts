@@ -1,3 +1,5 @@
+import {NOISIA_TEAM_ROLES_SQL_V1} from "./brand-common";
+import {surveyComparison} from "./agent-survey-batches";
 import {createHash} from "node:crypto";
 import type {Pool,PoolClient} from "pg";
 import {loadSignalWorkspaceCapabilitiesStoreV1} from "./signal-workspace-capabilities";
@@ -15,13 +17,14 @@ export async function authorized(db:PoolClient,s:PublicationScope,paid=false){
   return !!(await db.query(`SELECT FROM signal_workspaces w
     JOIN brands b ON w.brand_id=b.id AND b.organization_id=w.organization_id
     JOIN organizations o ON o.id=w.organization_id AND o.status='active'
-    JOIN users u ON u.id=$4 AND u.user_type=$5
+    JOIN users u ON u.id=$4 AND u.user_type=$5 AND u.status='active'
+      AND (u.user_type='client' OR u.primary_role IN (${NOISIA_TEAM_ROLES_SQL_V1}))
     WHERE w.id=$1 AND w.brand_id=$2 AND w.organization_id=$3`,
     [s.workspace,s.brand,s.organization,s.actor,s.team?"noisia_internal":"client"])).rowCount;
 }
 
 const hash=(data:unknown)=>createHash("sha256").update(JSON.stringify(data)).digest("hex");
-type Version={id:string;revision:number;document:unknown;manifest:Record<string,unknown>};
+type Version={id:string;job_id:string;revision:number;document:unknown;manifest:Record<string,unknown>};
 type Job={job:string;attempt:number;language:Language;source_digest:string;status:string};
 type Original={url:string;text:string;platform:string;published_at:string};
 
@@ -106,7 +109,7 @@ async function load(db:PoolClient,s:PublicationScope,study:string){
   const job=(await db.query<Job>(`SELECT id job,attempt,language,source_digest,status FROM study_writing_jobs
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt DESC LIMIT 1`,[s.workspace,study])).rows[0];
   if(job && job.status!=="rejected" && job.source_digest!==source.cut)return null;
-  const version=(await db.query<Version>(`SELECT id,revision,document,manifest FROM study_revisions
+  const version=(await db.query<Version>(`SELECT id,job_id,revision,document,manifest FROM study_revisions
     WHERE workspace_id=$1 AND study_id=$2 ORDER BY revision DESC LIMIT 1`,[s.workspace,study])).rows[0];
   return {source,job,version,budget};
 }
@@ -120,7 +123,7 @@ export function readStudyDraft(pool:Database,s:PublicationScope,study:string){
 
 type Budget={spent:number;cap:number};
 type Reservation={study:string;language:Language;cut:string;estimate:number;pricing:{model:string;cap:number};
-  previous?:string;resume?:boolean};
+  previous?:string;resume?:boolean;parent?:string};
 
 // Neither ceiling is a browser field. Continuing grants one server-sized
 // tranche, bounded by the absolute study limit, in the same commit as :sent:.
@@ -136,15 +139,15 @@ export function reserveWriting(pool:Database,s:PublicationScope,args:Reservation
   return transaction(pool,s,async db=>{
     if(!s.team || !await authorized(db,s,true) || !await businessFeature(db,"studies",s.organization))return null;
     const current=await load(db,s,args.study);
-    if(!current || current.version || current.job?.job!==args.previous || current.source.cut!==args.cut ||
-      (current.job && current.job.status!=="rejected"))return null;
+    if(!current || current.version?.id!==args.parent || current.job?.job!==args.previous || current.source.cut!==args.cut ||
+      (current.job && current.job.status!=="rejected" && !(args.parent && current.job.status==="written")))return null;
     const budget=writingBudget(current.budget,args.estimate,args.pricing.cap);
     if(!budget.possible || budget.paused!==Boolean(args.resume))return null;
     const attempt=(current.job?.attempt??0)+1;
     const id=(await db.query<{id:string}>(`INSERT INTO study_writing_jobs
       (workspace_id,study_id,actor_id,language,model,pricing,reserved_micro_usd,cap_micro_usd,source_digest,attempt)
       VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING RETURNING id`,
-      [s.workspace,args.study,s.actor,args.language,args.pricing.model,args.pricing,args.estimate,budget.cap,args.cut,attempt])).rows[0]?.id;
+      [s.workspace,args.study,s.actor,args.language,args.pricing.model,{...args.pricing,parent:args.parent},args.estimate,budget.cap,args.cut,attempt])).rows[0]?.id;
     if(!id)return null;
     const marker={status:"dispatch",model:args.pricing.model,attempt,reserve:args.estimate,price:args.pricing,cost_micro_usd:0};
     const saved=await db.query(`UPDATE signal_studies SET cap_micro_usd=$3,updated_at=now(),
@@ -169,11 +172,14 @@ async function append(db:PoolClient,s:PublicationScope,study:string,job:string,p
 export function settleWriting(pool:Database,s:PublicationScope,study:string,job:string,
   receipt:({charge:number;model:string;unused?:boolean}&Record<string,unknown>)|null,version:Saved|null){
   return transaction(pool,s,async db=>{
-    const held=(await db.query<{source_digest:string;attempt:number;model:string}>(`SELECT source_digest,attempt,model
+    const held=(await db.query<{source_digest:string;attempt:number;model:string;parent:string|null}>(`SELECT source_digest,attempt,model,pricing->>'parent' AS parent
       FROM study_writing_jobs WHERE workspace_id=$1 AND study_id=$2 AND actor_id=$3 AND id=$4 AND status='dispatched' FOR UPDATE`,
       [s.workspace,study,s.actor,job])).rows[0];
     if(!held)return false;
-    const allowed=version && receipt && !receipt.unused && held.model===receipt.model &&
+    // Settle even when a newer edit wins. Never overwrite it with a late rewrite.
+    const parent=(await db.query<{id:string;revision:number}>(`SELECT id,revision FROM study_revisions
+      WHERE workspace_id=$1 AND study_id=$2 ORDER BY revision DESC LIMIT 1`,[s.workspace,study])).rows[0];
+    const allowed=(parent?.id??null)===held.parent && version && receipt && !receipt.unused && held.model===receipt.model &&
       s.team && await authorized(db,s,true) && await businessFeature(db,"studies",s.organization) &&
       (await material(db,s,study))?.cut===held.source_digest;
     const status=allowed?"written":receipt?"rejected":"unknown";
@@ -190,7 +196,7 @@ export function settleWriting(pool:Database,s:PublicationScope,study:string,job:
       settled_at=CASE WHEN $2='unknown' THEN NULL ELSE clock_timestamp() END WHERE id=$1`,
       [job,status,receipt?.charge??null,receipt]);
     if(!allowed || !version)return false;
-    await append(db,s,study,job,0,version);
+    await append(db,s,study,job,parent?.revision??0,version);
     return true;
   });
 }
@@ -199,20 +205,24 @@ export function editStudyDraft(pool:Database,s:PublicationScope,study:string,par
   return transaction(pool,s,async db=>{
     if(!s.team || !await authorized(db,s))return false;
     const current=await load(db,s,study);
-    if(!current?.version || current.version.id!==parent || current.job?.status!=="written")return false;
-    await append(db,s,study,current.job.job,current.version.revision,version);
+    if(!current?.version || current.version.id!==parent)return false;
+    await append(db,s,study,current.version.job_id,current.version.revision,version);
     return true;
   });
 }
 
 // Only publication checks material and whether the revision is still current.
 export async function versionForPublication(db:PoolClient,s:PublicationScope,id:string){
-  const revision=(await db.query<{study_id:string;source_digest:string;manifest:Record<string,unknown>}>(`SELECT
-    v.study_id,j.source_digest,v.manifest FROM study_revisions v
+  const revision=(await db.query<{study_id:string;source_digest:string;survey:{batch:string;source:string;percent:number[]}|null;manifest:Record<string,unknown>}>(`SELECT
+    v.study_id,j.source_digest,v.document->'survey' survey,v.manifest FROM study_revisions v
     JOIN study_writing_jobs j ON j.id=v.job_id AND j.status='written'
     WHERE v.workspace_id=$1 AND v.id=$2 AND NOT EXISTS(
       SELECT FROM study_revisions child WHERE child.workspace_id=v.workspace_id
         AND child.study_id=v.study_id AND child.revision>v.revision)`,[s.workspace,id])).rows[0];
   if(!revision || (await material(db,s,revision.study_id))?.cut!==revision.source_digest)return null;
+  if(revision.survey){
+    const active=await surveyComparison(db,s,revision.survey.batch);
+    if(active.source!==revision.survey.source || hash(active.percent)!==hash(revision.survey.percent))return null;
+  }
   return revision.manifest;
 }

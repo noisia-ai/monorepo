@@ -1,4 +1,5 @@
-import {compileStudy,studyRecipe} from "./document";
+import {editionSchema} from "./author";
+import {compileStudy} from "./document";
 import type {Facts} from "./evidence";
 import {studyFragment} from "./slides";
 import {createHash} from "node:crypto";
@@ -112,8 +113,7 @@ export function renderTriggersAndBarriers(raw:unknown,layers:unknown[],studio=pr
   const {revision,language,pages}=document.parse(raw);
   const theme=resolveStudyTheme(...layers);
   const kit=resources(studio);
-  const mark=theme.logo==="noisia"?kit.logo:uri("image/svg+xml",
-    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7">${kit.glyph("flash")}</svg>`);
+  const mark=studyLogo(kit,theme.logo);
   const htmlPages=pages.map((page,i)=>{
     let template=kit.fragments[i]!;
     const placeholders=new Set(Array.from(template.matchAll(/\{\{([A-Z0-9_]+)\}\}/gu),match=>match[1]));
@@ -141,9 +141,14 @@ export function renderTriggersAndBarriers(raw:unknown,layers:unknown[],studio=pr
 export function renderStudy(facts:Facts,revision:unknown,studio=process.cwd()){
   const doc=compileStudy(facts,revision);
   const kit=resources(studio,true);
-  const theme=resolveStudyTheme({revision:doc.revision,values:{accent:doc.accent}});
-  const htmlPages=doc.pages.map((page,i)=>studyFragment(page,i,doc.pages.length,kit));
-  const built=assemble(kit,htmlPages,theme,doc.revision,doc.language,doc.pages[0]!.title,studyRecipe,hash(JSON.stringify(doc)));
+  const frozen=editionSchema.parse(revision).theme;
+  const theme=frozen?{...frozen,accent:doc.accent}:resolveStudyTheme({revision:doc.revision,values:{accent:doc.accent}});
+  const logo=studyLogo(kit,theme.logo);
+  const htmlPages=doc.pages.map((page,i)=>{
+    const icon=frozen && page.layout==="subcover"?kit.glyph(icons[theme.icons][i%5]!):undefined;
+    return studyFragment(page,i,doc.pages.length,{...kit,logo,icon});
+  });
+  const built=assemble(kit,htmlPages,theme,doc.revision,doc.language,doc.pages[0]!.title,doc.pages.map(page=>page.layout),hash(JSON.stringify(doc)));
   const pages=doc.pages.map(({title,text,tiles})=>({title,text,links:tiles.flatMap(t=>t.quote?[t.quote]:[])}));
   return {...built,pages,manifest:{...built.manifest,version:2,xl:lock.studyXL.commit,resources:hash(JSON.stringify(lock))}};
 }
@@ -161,4 +166,9 @@ function assemble(kit:ReturnType<typeof resources>,htmlPages:string[],theme:Retu
     .replace("<!-- SLIDES -->",()=>htmlPages.join("\n")).replace(/<!--[\s\S]*?-->/gu,"");
   const html=fillFragment(shell,{DECK_TITLE:title}).replace('<script src="deck-stage.js"></script>',()=>"<script>"+script+"</script>");
   return {html,policy,manifest:{version:1,revision,kit:lock.commit,theme,language,recipe:order,document:documentHash,html:hash(html)}};
+}
+
+function studyLogo(kit:ReturnType<typeof resources>,logo:string){
+  return logo==="noisia"?kit.logo:uri("image/svg+xml",
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.7">${kit.glyph("flash")}</svg>`);
 }

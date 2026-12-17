@@ -15,7 +15,7 @@ type Reason=Extract<StudyView,{kind:"unavailable"}>["reason"];
 const unavailable=(reason:Reason)=>({kind:"unavailable" as const,reason});
 type DraftCommand=Extract<StudyCommand,{study:string}>;
 
-async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language):Promise<StudyView>{
+export async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language,rewrite?:{id:string;chapter:0|1|2}):Promise<StudyView>{
   const {study}=cmd;
   const record=await readStudyDraft(pool,s,study);
   if(!record)return unavailable("insufficient");
@@ -23,7 +23,8 @@ async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language):Promis
   let facts;
   try{facts=measure(record.source,language);}catch{return unavailable("insufficient");}
   const previous=record.version;
-  if(previous){
+  if(rewrite && (previous?.id!==rewrite.id || !["select","write"].includes(cmd.op)))return unavailable("changed");
+  if(previous && !rewrite){
     const doc=editionSchema.parse(previous.document);
     if("revision" in cmd && cmd.revision!==previous.id)return unavailable("changed");
     if(cmd.op==="edit"){
@@ -47,7 +48,7 @@ async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language):Promis
   if(cmd.op!=="select" && cmd.op!=="write")return null;
   if(!await featureEnabled("studies",s.organization) || !process.env.ANTHROPIC_API_KEY)return unavailable("configuration");
   let plan;
-  try{plan=prepareWriting(facts,process.env);}catch{return unavailable("configuration");}
+  try{plan=prepareWriting(facts,process.env,rewrite && previous?{chapter:rewrite.chapter,parent:editionSchema.parse(previous.document)}:undefined);}catch{return unavailable("configuration");}
   const previousJob=record.job?.job;
   const budget=writingBudget(record.budget,plan.estimate,plan.pricing.cap);
   if(!budget.possible)return unavailable("hardLimit");
@@ -59,7 +60,7 @@ async function draft(s:PublicationScope,cmd:DraftCommand,locale:Language):Promis
   return writeEdition<string,StudyView>(facts,plan,{
     async dispatch(estimate){
       const job=await reserveWriting(pool,s,{study,language,cut:record.source.cut,estimate,
-        pricing:plan.pricing,resume:cmd.resume,previous:previousJob});
+        pricing:plan.pricing,parent:rewrite?.id,resume:cmd.resume,previous:previousJob});
       if(!job)throw Object.assign(Error("reservation_conflict"),{code:"23505"});
       return job;
     },

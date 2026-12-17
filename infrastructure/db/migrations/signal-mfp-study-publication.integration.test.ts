@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Pool, PoolClient } from "pg";
 
+import { createHash } from "node:crypto";
+import { studyJournal } from "../study-agent";
 import { availableStudies, reserveWriting, readStudyDraft, editStudyDraft } from "../study-revisions";
 import { studyPublication } from "../study-publication";
 import { createProcessingPolicyIdentitiesV1 } from "./signal-processing-policy.fixture";
@@ -54,6 +56,18 @@ test("only the intended live grant reads the frozen edition", {
     assert.equal(await studyPublication(database,reader,{op:"withdraw"}),null);
     assert.equal(await studyPublication(database,team,{op:"share",email:ids.actors.foreignAdmin+"@processing-policy.example.test"}),null);
     const one=await share();
+    const db={...database,query:scoped.query.bind(scoped) as Pool["query"]};
+    const thread="b".repeat(64);
+    const journal=studyJournal(db,team,thread);
+    const linkDigest=createHash("sha256").update(one.token).digest("hex");
+    const visitor=studyJournal(db,{...reader,linkDigest},thread);
+    assert.equal(await journal.save("0",{paid:false},null),"1");
+    await assert.rejects(journal.save("0",{paid:true},null),/study_session_changed/);
+    assert.deepEqual((await journal.read()).data,{paid:false});
+    assert.equal((await visitor.read()).revision,"0");
+    await assert.rejects(studyJournal(db,{...team,brand:ids.second.brand_id},thread).read(),/forbidden/);
+    await assert.rejects(studyJournal(db,{...reader,linkDigest:"0".repeat(64)},thread).read(),/forbidden/);
+    assert.equal(await studyPublication(database,team,{op:"share",email,expectedRevision:ids.second.brand_id}),null);
     assert.equal(await studyPublication(database,reader,{...one,download:"pptx"}),null);
     assert.equal(await studyPublication(database,reader,{...one,download:"pdf"}),null,"no file on historical examples");
     const inaccessible={study:ids.second.brand_id,cut:"0".repeat(64),estimate:100,language:"en-US" as const,
@@ -75,6 +89,7 @@ test("only the intended live grant reads the frozen edition", {
     assert.ok(link && !JSON.stringify(link).includes(one.token));
     await studyPublication(database,team,{op:"revoke",email});
     assert.equal(await studyPublication(database,reader,one),null);
+    await assert.rejects(visitor.read(),/forbidden/);
     const two=await share();
     await scoped.query("UPDATE study_example_links SET issued_at=now()-interval '2 days',expires_at=now()-interval '1 day' WHERE recipient_id=$1",[reader.actor]);
     assert.equal(await studyPublication(database,reader,two),null);

@@ -19,7 +19,7 @@ async function access(db:PoolClient,s:PublicationScope,email:string){
   return rows.length===1 && match && await authorized(db,{...s,actor:match.id,team:false}) ? match : null;
 }
 
-async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<PublicationResult|null>{
+async function run(db:PoolClient,s:PublicationScope,cmd:Command & {expectedRevision?:string}):Promise<PublicationResult|null>{
   if(!s.team && (cmd.op!=="read" || !cmd.token))return null;
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["study-example:"+s.workspace]);
   if(!await authorized(db,s))return null;
@@ -42,6 +42,7 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<Publica
   const publication=(await db.query<{id:string;revision_id:string|null;has_pptx:boolean}>(`SELECT id,revision_id,pptx_sha256 IS NOT NULL has_pptx FROM study_example_publications
     WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND withdrawn_at IS NULL`,scope)).rows[0];
   if(!publication)return s.team && cmd.op==="read"?{kind:"empty"}:null;
+  if(cmd.expectedRevision && cmd.expectedRevision!==publication.revision_id)return null;
   const id=publication.id;
   if(cmd.op==="read"){
     if(!s.team){
@@ -83,7 +84,7 @@ async function run(db:PoolClient,s:PublicationScope,cmd:Command):Promise<Publica
   return {kind:"link",token};
 }
 
-export async function studyPublication(pool:Pick<Pool,"connect">,scope:PublicationScope,cmd:Command){
+export async function studyPublication(pool:Pick<Pool,"connect">,scope:PublicationScope,cmd:Command & {expectedRevision?:string}){
   const db=await pool.connect();
   try{
     await db.query("BEGIN");
