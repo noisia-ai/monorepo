@@ -116,7 +116,16 @@ export async function session(browser, origin, width, role, run, output) {
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   page.on("pageerror", (e) => errors.push(e.name));
+  // A real HTTP 404 for an intentionally denied document produces a browser
+  // resource diagnostic. Never suppress errors from scripts or subresources.
+  let deniedDocument;
+  page.on("response",response=>{
+    if(response.request().resourceType()==="document" && response.url()===deniedDocument?.url)
+      deniedDocument.status=response.status();
+  });
   page.on("console", (m) => {
+    if(deniedDocument?.status===404 && m.location().url===deniedDocument.url &&
+      /^Failed to load resource:.*\b404\b/iu.test(m.text()))return;
     if (m.type() === "error") errors.push("console error");
   });
   const press = async (locator) => {
@@ -158,6 +167,7 @@ export async function session(browser, origin, width, role, run, output) {
   };
   const visit = async (path, title, label) => {
     await page.bringToFront();
+    deniedDocument=title==="404"?{url:new URL(path,origin).href}:undefined;
     const response = await page.goto(path, { waitUntil: "domcontentloaded" });
     if (response)
       assert.ok(
@@ -166,6 +176,7 @@ export async function session(browser, origin, width, role, run, output) {
       );
     else assert.equal(page.url(), new URL(path, origin).href); // fragment-only navigation
     await ready(new URL(path, origin).pathname, title, label);
+    deniedDocument=undefined;
   };
   return { context, role, page, openSource, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
 }
