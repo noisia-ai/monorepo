@@ -41,9 +41,12 @@ function command(dir, port, args) {
     NOISIA_SIGNAL_LISTENING_ENABLED: "true",
     NOISIA_CONNECTORS_ENABLED: "true",
     NOISIA_AGENT_BUDGET_CENTS: "25",
-    NOISIA_AGENT_VERSION: "1",
+    ...Object.fromEntries(["alta","fuentes","analista","estudio","cliente","redactor"].flatMap(name=>[
+      ["NOISIA_AGENT_"+name.toUpperCase()+"_ID","fixture-"+name],
+      ["NOISIA_AGENT_"+name.toUpperCase()+"_VERSION","7"]
+    ])),
     NOISIA_AGENT_ENVIRONMENT_ID: "local",
-    NOISIA_AGENT_ID: "local",
+
     ANTHROPIC_API_KEY: randomUUID(),
     KINDE_ISSUER_URL: "https://identity.example.invalid",
     KINDE_SITE_URL: origin,

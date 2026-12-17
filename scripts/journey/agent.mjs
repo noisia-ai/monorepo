@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { studyPeer } from "./study-peer.mjs";
 import { randomUUID } from "node:crypto";
 
@@ -15,7 +16,13 @@ export default class Agent {
       create: async (spec) => {
         const key = id();
         const log = [];
-        if (spec.agent.tools.some((t) => t.name.startsWith("estudio__"))) log.study = studyPeer(spec);
+        assert.deepEqual(spec.async_tools,{type:"enabled"});
+        const profile=spec.agent.id.slice("fixture-".length);
+        assert.deepEqual(spec.agent,{type:"agent",id:"fixture-"+profile,version:7});
+        assert.ok(["alta","estudio","cliente","analista","fuentes"].includes(profile));
+        if(profile==="cliente"||profile==="alta")assert.deepEqual(spec.resources,[]);
+        log.profile=profile;
+        if(profile==="estudio" || profile==="cliente") log.study=studyPeer(profile);
         sessions.set(key, log);
         return { id: key };
       },

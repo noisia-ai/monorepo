@@ -35,15 +35,16 @@ function fixture(history: RemoteEvent[]) {
   return { args, calls };
 }
 
-test("pinned SDK session overrides the entire tool list and uses cents", () => {
-  const env = { NOISIA_AGENT_ID: "a", NOISIA_AGENT_VERSION: "2", NOISIA_AGENT_ENVIRONMENT_ID: "e", NOISIA_AGENT_BUDGET_CENTS: "80" };
-  assert.equal(managedBeta, "managed-agents-2026-04-01");
-  assert.throws(() => managedSettings({ ...env, NOISIA_AGENT_MODEL: "claude-opus" }));
-  const spec = sessionSpec(managedSettings(env), [], "system");
-  assert.deepEqual(spec.agent, { type: "agent_with_overrides", id: "a", version: 2, system: "system",
-    model: "claude-sonnet-5-5", tools: [], mcp_servers: [], skills: [] });
-  assert.doesNotMatch(JSON.stringify(spec), /"tool_choice"|"thinking":\{"type":"disabled"/u);
-  assert.equal(spec.budget?.max_list_cost.amount, "80");
+test("each session pins a version with async tools and no overrides or fallback",()=>{
+  const env={NOISIA_AGENT_ALTA_ID:"one",NOISIA_AGENT_ALTA_VERSION:"2",NOISIA_AGENT_ENVIRONMENT_ID:"sandbox",NOISIA_AGENT_BUDGET_CENTS:"80"};
+  assert.equal(managedBeta,"managed-agents-2026-04-01");
+  assert.throws(()=>managedSettings("cliente",env));
+  assert.throws(()=>managedSettings("alta",{...env,NOISIA_AGENT_CLIENTE_ID:"one"}));
+  const spec=sessionSpec(managedSettings("alta",env));
+  assert.deepEqual(spec.agent,{type:"agent",id:"one",version:2});
+  assert.deepEqual(spec.async_tools,{type:"enabled"});
+  assert.equal(spec.budget?.max_list_cost.amount,"80");
+  assert.throws(()=>sessionSpec(managedSettings("alta",env),[{type:"memory_store",memory_store_id:"foreign"}]));
 });
 
 for (const estado of ["pista", "propuesta", "sin_evidencia"]) test("recover a lost response once: " + estado, async () => {

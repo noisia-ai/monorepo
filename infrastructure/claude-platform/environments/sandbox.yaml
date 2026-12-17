@@ -1,0 +1,8 @@
+name: noisia-sandbox
+config:
+  type: cloud
+  networking:
+    type: limited
+    allowed_hosts: []
+    allow_package_managers: false
+    allow_mcp_servers: false
