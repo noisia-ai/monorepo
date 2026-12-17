@@ -1,3 +1,4 @@
+import { questionContinuation } from "./file-continuation";
 import {sessionTransport} from "./workspace-file";
 import {surveyFile,aggregateText,sandboxPermission,importSummary} from "./sandbox";
 import {reviewRequest,splitBudget} from "./study-intent";
@@ -17,11 +18,13 @@ import type { PublicationScope } from "@noisia/db/study-publication";
 import type { ToolMemory } from "./managed-catalog";
 
 type Snapshot = {
+  active?: string;
+  recoverable?: string;
   pausedAt?: string;
   paused?: boolean;
   approvedPause?: string;
   tools?: ToolMemory;
-  attempts?: Record<string, { openingCents?: string | null; final?: { estado: string; mensaje?:string } }>;
+  attempts?: Record<string, { continuation?: boolean; hash?:string; openingCents?: string | null; final?: { estado: string; mensaje?:string } }>;
   receipts?: Record<string, string | null>;
 };
 async function runSkill(
@@ -62,14 +65,24 @@ async function runSkill(
   const resume = source ? source.resume :
     before?.pausedAt && before.paused && (s.team ? input.resume : before.approvedPause === before.pausedAt);
   let key = source?.key ?? input.key;
+  let resumedFrom: string | undefined;
   // Follow the already reserved continuation on redelivery, even when the
   // first turn still has its permanent "paused" outcome.
   while (!sources && before?.attempts?.[digest(key)]?.final?.estado === "pausa") {
     const next = digest([input.key, digest(key)]);
     if (!before.attempts[digest(next)]) break;
+    resumedFrom = digest(key);
     key = next;
   }
-  if (!sources && resume) key = digest([input.key, before!.pausedAt]);
+  if (!sources && resume) {
+    questionContinuation(key, input.message, before?.pausedAt, before?.attempts);
+    resumedFrom = before!.pausedAt;
+    key = digest([input.key, resumedFrom]);
+  } else if (!sources && input.resume && !before?.paused) {
+    // A redelivery can recover the in-flight continuation or its final result.
+    const reserved = before?.attempts?.[digest(key)];
+    check(reserved?.final || (resumedFrom && reserved?.continuation && (before?.active ?? before?.recoverable) === digest(key)), "revision_cambio");
+  }
   const turn = digest(key);
   const result = await managedTurn({
     key,
@@ -138,13 +151,13 @@ async function runSkill(
     },
   });
   const saved = (await storage.read()).data as Snapshot;
-  return { paused: result.estado === "pausa", saved, turn, prose:result.estado==="pausa"?"":result.mensaje };
+  return { paused: result.estado === "pausa", saved, turn, resumedFrom, prose:result.estado==="pausa"?"":result.mensaje };
 }
 
 export async function planQuestion(scope: Scope, r: RequestData): Promise<Planning> {
   const { workspace, organization, brand, actor } = scope;
   const s = { workspace, organization, brand, actor: actor.id, team: actor.userType === "noisia_internal" };
-  const { paused, saved, turn, prose } = await runSkill(s, "questions", {
+  const { paused, saved, turn, prose, resumedFrom } = await runSkill(s, "questions", {
     key: r.key,
     message: r.question,csv:r.csv,
     language: r.language,
@@ -154,7 +167,7 @@ export async function planQuestion(scope: Scope, r: RequestData): Promise<Planni
   if (paused) return { state: "paused" };
   if(r.csv){
     const record=saved.tools?.fileResult;
-    if(!s.team || record?.turn!==turn)return {state:"unavailable"};
+    if(!s.team || !record || (record.turn!==turn && record.turn!==resumedFrom))return {state:"unavailable"};
     return {state:"ready",aggregate:aggregateText(record.data,r.language==="es"),
       prose:r.language==="es"?"Comprobé el resultado con el archivo.":"I checked the result against the file."};
   }

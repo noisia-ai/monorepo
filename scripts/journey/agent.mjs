@@ -115,8 +115,9 @@ export default class Agent {
       },
       update: async (key, { budget }) => {
         const log = sessions.get(key);
-        assert.equal(log.budget.max_list_cost.amount, "25");
-        assert.equal(budget.max_list_cost.amount, "50");
+        const initial = log.csv ? 18 : 25;
+        assert.equal(log.budget.max_list_cost.amount, String(initial));
+        assert.equal(budget.max_list_cost.amount, String(initial * 2));
         log.budget = budget;
       },
       retrieve: async (key) => ({
@@ -147,6 +148,14 @@ export default class Agent {
           if(log.csv && !log.csv.startsWith("score")){
             const table=log.csv.startsWith("group,count");
             if(event.type==="user.message"){
+              if(log.fileName){
+                assert.ok(!table && log.wasPaused && outputs.has(key));
+                assert.equal(log.budget.max_list_cost.amount, "36");
+                assert.equal(log.filter(e=>e.name==="bash").length,1);
+                log.push({type:"agent.custom_tool_use",evaluated_permission:"allow",id:id(),name:"archivo__incorporar",
+                  input:{archivo:log.fileName}});
+                return {data:[message]};
+              }
               log.fileName=table?"table.json":"survey.json";
               const script=table?
                 "groups=[dict(group=r['group'],count=int(r['count'])) for r in rows];result=dict(groups=groups,rows=sum(r['count'] for r in groups))":
@@ -162,6 +171,12 @@ export default class Agent {
               const questions=["q1","q2"].map((name,i)=>({name,total:rows.reduce((n,r)=>n+Number(r[i]),0),
                 high:rows.filter(r=>Number(r[i])>=9).length}));
               outputs.set(key,table?{groups,rows:groups.reduce((n,g)=>n+g.count,0)}:{rows:rows.length,questions});
+              if(!table){
+                assert.equal(log.profile,"estudio");
+                log.wasPaused=true;
+                log.push({type:"session.status_idle",id:id(),stop_reason:{type:"budget_reached"}});
+                return {data:[message]};
+              }
               log.push({type:"agent.custom_tool_use",evaluated_permission:"allow",id:id(),name:"archivo__incorporar",
                 input:{archivo:log.fileName}});
             }else{

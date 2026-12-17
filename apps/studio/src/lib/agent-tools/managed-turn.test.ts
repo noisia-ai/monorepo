@@ -370,3 +370,36 @@ test("a reviewed profile must fund one review and one conversation before openin
     }
   }
 });
+
+test("a disconnected continuation recovers its cursor until a newer turn takes over", async () => {
+  const { studyContinuation } = await import("./file-continuation");
+  for (const replace of [false, true]) {
+    const history: RemoteEvent[] = [first, { ...idle, reason: "budget_reached" }];
+    const { args, calls } = fixture(history);
+    const raised: number[] = [];
+    args.api.raise = async (_, target) => { raised.push(target); };
+    await managedTurn(args);
+    const thread = digest("team");
+    const pause = digest(args.key);
+    const request = { key: "fresh", continuation: digest([thread, pause]), resume: true };
+    const key = studyContinuation(thread, pause, request);
+    history.push({ kind: "person", id: "repair" }, tool);
+    await assert.rejects(managedTurn({ ...args, key, continueStep: "step-" + pause }), /disconnected/);
+    const saved = (await args.storage.read()).data as {
+      active?: string; recoverable?: string;
+      attempts: Record<string, { continuation?: boolean; final?: { estado: string } }>;
+    };
+    assert.equal(saved.active, undefined);
+    const retry = studyContinuation(thread, undefined, request, saved.attempts, saved.active ?? saved.recoverable);
+    history.push(output("pista"), { ...idle, id: "finished" });
+    if (replace) {
+      await managedTurn({ ...args, key: "other" });
+      await assert.rejects(managedTurn({ ...args, key: retry }), /turn_superseded/);
+    } else {
+      assert.equal((await managedTurn({ ...args, key: retry })).estado, "pista");
+    }
+    assert.deepEqual(raised, [160]);
+    assert.equal(calls.send, replace ? 3 : 2);
+    assert.equal(calls.execute, 1);
+  }
+});

@@ -54,6 +54,7 @@ export function StudyConversation({
         ...(team && file ? { csv: file.size > uploadLimit ? "invalid" : await file.text() } : {}),
         text: question,
         resume: Boolean(paused),
+        ...(paused && last.continuation ? { continuation: last.continuation } : {}),
         ...(paused && last.writing ? {writing:last.writing} : {}),
         ...(team ? {} : { token: fragment.slice(1) }),
       });

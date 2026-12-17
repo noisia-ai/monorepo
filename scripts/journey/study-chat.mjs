@@ -84,10 +84,10 @@ async function say(who, text, expected, label) {
   const input = who.main.locator("#study-message");
   await input.fill(text);
   await who.press(who.button("Send message"));
-  if(label==="draft"){
+  if(label==="draft" || label==="questions"){
     const resume=who.button("Continue");
     await resume.waitFor();
-    await who.snap("08-writing-pause");
+    await who.snap(label==="draft"?"08-writing-pause":"08-survey-pause");
     await who.press(resume);
     await input.waitFor({timeout:50000});
   }
