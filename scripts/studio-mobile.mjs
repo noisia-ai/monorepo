@@ -170,7 +170,7 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
       }
     });
   }
-  test("Account features save on change, inherit and drill into receipts",async t=>{
+  test("Account features save on change, inherit and link to private usage",async t=>{
     const width=Number(process.env.STUDIO_CAPTURE_WIDTH||375);
     const {page,entry,errors}=await fixture(t,"settings/noisia",width);
     await page.goto(origin+entry+"?team");
@@ -200,6 +200,17 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
     await press(page.getByRole("option",{name:"Encendido"}));
     assert.deepEqual(await page.evaluate(()=>window.savedChange),{organization:"a",feature:"questions",enabled:true});
     await page.screenshot({path:join(output,"settings-organization.png")});
+    assert.equal(await main.getByRole("link",{name:"Consumo",exact:true}).getAttribute("href"),"/settings/noisia/usage");
+    assert.doesNotMatch(await main.innerHTML(),/USD|0\.45|2026-01-04/);
+    assert.deepEqual(errors,[]);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  });
+  test("Usage history opens the monthly receipts and pages in both directions",async t=>{
+    const width=Number(process.env.STUDIO_CAPTURE_WIDTH||375);
+    const {page,entry,errors}=await fixture(t,"settings/noisia/usage",width);
+    await page.goto(origin+entry+"?team");
+    const main=page.locator("main");
+    const press=locator=>width<768?locator.tap():locator.click();
     await press(main.getByRole("button",{name:"Demo Uno",exact:true}).last());
     await main.getByText("2026-01-04T11:20:00Z").waitFor();
     await page.screenshot({path:join(output,"settings-receipts.png")});
@@ -333,7 +344,8 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           const create=main.getByRole("button",{name:"Nuevo estudio"});
           if(width<768)await create.tap();else await create.click();
           const dialog=page.getByRole("dialog");
-          await dialog.getByText(/3\.00/).first().waitFor();
+          await dialog.getByRole("button",{name:"Crear estudio",exact:true}).waitFor();
+          assert.doesNotMatch(await dialog.innerHTML(),/3\.00|USD|micro_usd/);
           await page.waitForTimeout(350);
           await page.screenshot({path:join(output,name+"-new.png")});
           const press=button=>width<768?button.tap():button.click();
@@ -363,6 +375,8 @@ export function mobileChecks({browser,appBundle,studio,output,origin,css}) {
           await page.waitForFunction(()=>window.creations.length===2);
           const [first,second]=await page.evaluate(()=>window.creations);
           assert.ok(first.idempotency_key);
+          assert.equal(first.guided,true);
+          assert.equal(Object.hasOwn(first,"book_estimate"),false);
           assert.deepEqual(second,first);
           await close();
         }

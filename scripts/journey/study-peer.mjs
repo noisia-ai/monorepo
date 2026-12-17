@@ -88,7 +88,7 @@ export function studyPeer(profile) {
         const result = JSON.parse(event.content[0].text);
         assert.equal(result.estado, current.expected);
         if (result.estado === "cotizado") {
-          assert.match(result.texto, /USD [\d.]+/);
+          assert.doesNotMatch(result.texto, /USD|\$[0-9]/);
           if (current.name === "estudio__componer") quoted = true;
         }
         if (result.estado === "literal") {

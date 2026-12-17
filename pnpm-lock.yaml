@@ -98,6 +98,9 @@ importers:
       playwright:
         specifier: 1.66.0
         version: 1.66.0
+      posthog-node:
+        specifier: 5.24.0
+        version: 5.24.0
       pptxgenjs:
         specifier: 4.0.1
         version: 4.0.1
@@ -1482,6 +1485,9 @@ packages:
     peerDependencies:
       react: '>= 16.8'
       react-dom: '>= 16.8'
+
+  '@posthog/core@1.12.0':
+    resolution: {integrity: sha512-slDU/sl+kY2L48x6vIMQfa5kYM6eYCgPI9HV19fjhYyj5xRAVN6bGo+8DjrAjOnoN8xchc7ARmkHDYyxb1z1YA==}
 
   '@react-types/shared@3.36.0':
     resolution: {integrity: sha512-DkP/H0C2YjjS7gZWKNqOmU8a16qHPjQNdzMwmTq9SzplM6Iw0kVMTZ0OIoe6FOgGqa+FwMsE2QbPjh/n3g/jXQ==}
@@ -3648,6 +3654,10 @@ packages:
     resolution: {integrity: sha512-9ZhXKM/rw350N1ovuWHbGxnGh/SNJ4cnxHiM0rxE4VN41wsg8P8zWn9hv/buK00RP4WvlOyr/RBDiptyxVbkZQ==}
     engines: {node: '>=0.10.0'}
 
+  posthog-node@5.24.0:
+    resolution: {integrity: sha512-DK4vsUa4YUS6JCSlL5+qV+WdXAHcPTlqVP3Jhmprc989rAsMimtGWhBodvFoFp+BXAcK/65fUtIOevd4dWjtwA==}
+    engines: {node: ^20.20.0 || >=22.22.0}
+
   pptxgenjs@4.0.1:
     resolution: {integrity: sha512-TeJISr8wouAuXw4C1F/mC33xbZs/FuEG6nH9FG1Zj+nuPcGMP5YRHl6X+j3HSUnS1f3at6k75ZZXPMZlA5Lj9A==}
 
@@ -4987,6 +4997,10 @@ snapshots:
     dependencies:
       react: 19.3.1
       react-dom: 19.3.1(react@19.3.1)
+
+  '@posthog/core@1.12.0':
+    dependencies:
+      cross-spawn: 7.0.6
 
   '@react-types/shared@3.36.0(react@19.3.1)':
     dependencies:
@@ -7381,6 +7395,10 @@ snapshots:
   postgres-interval@1.2.0:
     dependencies:
       xtend: 4.0.2
+
+  posthog-node@5.24.0:
+    dependencies:
+      '@posthog/core': 1.12.0
 
   pptxgenjs@4.0.1:
     dependencies:

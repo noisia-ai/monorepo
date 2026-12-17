@@ -95,6 +95,11 @@ export async function session(browser, origin, width, role, run, output) {
       const responses = [...pending];
       await until(() => responses.every((p) => !pending.has(p)), "client response still pending");
     }
+    if (role!=="team" || new URL(page.url()).pathname!=="/settings/noisia/usage") {
+      assert.doesNotMatch(await page.locator("body").innerText(), /USD\s*[\d{]|\$\d+\.\d{2}|cost of this question/i);
+      const hydration=await page.locator("script:not([src])").allTextContents();
+      assert.ok(!hydration.some(script => /USD\s*\d|(?:budgetCents|sessionCents|sourceCents|questionCents|cost_micro_usd|estimated_micro_usd)\W{1,5}\d/u.test(script)), "billing in hydration");
+    }
     assert.equal(unexpected.size, 0, "external request");
     assert.deepEqual(errors, []);
   };
@@ -111,7 +116,16 @@ export async function session(browser, origin, width, role, run, output) {
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   page.on("pageerror", (e) => errors.push(e.name));
+  // A real HTTP 404 for an intentionally denied document produces a browser
+  // resource diagnostic. Never suppress errors from scripts or subresources.
+  let deniedDocument;
+  page.on("response",response=>{
+    if(response.request().resourceType()==="document" && response.url()===deniedDocument?.url)
+      deniedDocument.status=response.status();
+  });
   page.on("console", (m) => {
+    if(deniedDocument?.status===404 && m.location().url===deniedDocument.url &&
+      /^Failed to load resource:.*\b404\b/iu.test(m.text()))return;
     if (m.type() === "error") errors.push("console error");
   });
   const press = async (locator) => {
@@ -153,6 +167,7 @@ export async function session(browser, origin, width, role, run, output) {
   };
   const visit = async (path, title, label) => {
     await page.bringToFront();
+    deniedDocument=title==="404"?{url:new URL(path,origin).href}:undefined;
     const response = await page.goto(path, { waitUntil: "domcontentloaded" });
     if (response)
       assert.ok(
@@ -161,6 +176,7 @@ export async function session(browser, origin, width, role, run, output) {
       );
     else assert.equal(page.url(), new URL(path, origin).href); // fragment-only navigation
     await ready(new URL(path, origin).pathname, title, label);
+    deniedDocument=undefined;
   };
   return { context, role, page, openSource, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
 }
@@ -246,7 +262,7 @@ export async function brief(team, base, run) {
     .getByText(/Revision 2/)
     .first()
     .waitFor();
-  await main.getByText("If source preparation is needed, estimated cost up to USD 0.25.",{exact:true}).waitFor();
+
   await press(button("Mark as approved"));
   await main
     .getByText(/Approved/)
@@ -329,9 +345,6 @@ export async function listening(actor, base, run, count, team) {
   await ready(overview, "Overview", "06-overview");
   await metric();
   await press(main.locator("#ask-noisia summary"));
-  const estimate=main.locator("#ask-noisia").getByText("Estimated cost for this step up to USD 0.25.",{exact:true});
-  if(role==="team")await estimate.waitFor();
-  else assert.equal(await estimate.count(),0);
   await main.locator("#ask-noisia textarea").fill("How many mentions are in the current overview?");
   await press(button("Ask"));
   if(role!=="team"){
@@ -348,10 +361,10 @@ export async function listening(actor, base, run, count, team) {
   }
   await main.getByText("Overview recorded " + count + " mentions.", { exact: true }).waitFor();
   if(role==="team"){
-    await main.getByText("Cost of this question · USD 0.0100",{exact:true}).waitFor();
+
     await main.locator("#ask-noisia textarea").fill("What is the current total?");
     await press(button("Ask"));
-    await main.getByText("Cost of this question · USD 0.0200",{exact:true}).waitFor();
+    await main.getByText("Overview recorded " + count + " mentions.", { exact: true }).waitFor();
   }else assert.equal(await main.getByText(/Cost of this question/).count(),0);
   await ready(overview, "Overview", "06-ask");
   await navigate(topics, "Topics", "06-topics");

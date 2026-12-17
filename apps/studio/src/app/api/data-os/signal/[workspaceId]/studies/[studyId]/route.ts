@@ -1,7 +1,7 @@
 import { featureEnabled } from "@/lib/business-features";
 import { updateStudyBook, cancelSignalStudyV1, continueSignalStudyV1, discardSignalStudyV1, readSignalStudiesV1 } from "@noisia/db";
 import { isSignalListeningEnabled, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
-import { finishedStudiesForClient, studyActionInputSchemaV1 } from "@/lib/data-os/signal-study-api";
+import { teamStudies,finishedStudiesForClient, studyActionInputSchemaV1 } from "@/lib/data-os/signal-study-api";
 import { pool } from "@/lib/db";
 import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../topics/_lib";
 
@@ -17,7 +17,7 @@ export async function GET(_request: Request, context: { params: Promise<{ worksp
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iu.test(studyId)) return topicResponse({ error: "study_request_invalid" }, 422);
   try {
     const result = await readSignalStudiesV1({ database: pool, workspace_id: workspaceId, actor_user_id: loaded.session.appUser.id, study_id: studyId });
-    const visible = readsWholeListeningSetup(loaded.session.appUser) ? result : finishedStudiesForClient(result.studies);
+    const visible = readsWholeListeningSetup(loaded.session.appUser) ? teamStudies(result) : finishedStudiesForClient(result.studies);
     return visible.studies.length ? topicResponse(visible) : topicResponse({ error: "study_unavailable" }, 404);
   } catch (error) { return topicError(error, "study_unavailable"); }
 }

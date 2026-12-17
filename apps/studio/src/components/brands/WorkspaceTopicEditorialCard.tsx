@@ -46,10 +46,7 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
           : t("startFailedCode",{code:value.start_error_code})}</p> : null}
       {value.replaces_failed_v1 ? <p role="status">{t("legacySuccessor")}</p> : null}
       {value.quote?.estimated_micro_usd ? <>
-        <p>{t("estimated", { amount: money(value.quote.estimated_micro_usd), groups: value.quote.group_count })}</p>
-        <p className="admin-drawer-form__hint">{t("estimateHint")}</p>
         {!quoteReady ? <p role="status">{t("estimateExpired")}</p> : null}
-        {value.quote.maximum_micro_usd !== null ? <p>{t("maximum")}: {money(value.quote.maximum_micro_usd)}</p> : null}
       </> : null}
       {execution ? <>
         <p>{t("progress", { done: execution.completed_screening_count, total: execution.expected_screening_count })}</p>
@@ -82,12 +79,6 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
         {value.batch_progress && execution && workspaceId && numericExecutionId && mentionsHref
           ? <WorkspaceTopicEditorialOutcomes workspaceId={workspaceId} numericExecutionId={numericExecutionId}
             executionId={execution.execution_id} mentionsHref={mentionsHref} /> : null}
-        {!stale ? <dl className="admin-summary-strip admin-summary-strip--compact" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 180px), 1fr))" }}>
-          {execution.maximum_micro_usd !== null ? <div><dt>{t("maximum")}</dt><dd>{money(execution.maximum_micro_usd)}</dd></div> : null}
-          <div><dt>{t("confirmed")}</dt><dd>{money(execution.confirmed_micro_usd)}</dd></div>
-          <div><dt>{t("reserved")}</dt><dd>{money(execution.reserved_micro_usd)}</dd></div>
-          <div><dt>{t("ambiguous")}</dt><dd>{money(execution.ambiguous_micro_usd)}</dd></div>
-        </dl> : null}
       </> : null}
       {workspaceId && numericExecutionId && mentionsHref
         ? <WorkspaceTopicLegacyEditorialOutcomes workspaceId={workspaceId} numericExecutionId={numericExecutionId} mentionsHref={mentionsHref} /> : null}

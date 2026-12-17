@@ -115,10 +115,10 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.doesNotMatch(buttons.find(button => button.includes(text.refresh))!, /disabled/u);
     assert.ok(html.includes(text.previous.split("{")[0]));
   });
-  test(`${locale}: before-import inline controls quote the cost and do not claim Topics/Signal output`, () => {
+  test(`${locale}: before-import inline controls omit the cost and do not claim Topics/Signal output`, () => {
     const html = render(); assert.ok(html.includes(text.body));
     const prepare = (html.match(/<button\b[^]*?<\/button>/gu) ?? []).find(button => button.includes(locale === "es-MX" ? "Preparar guía de marca" : "Prepare brand guide"));
-    assert.ok(prepare); assert.doesNotMatch(prepare, /^<button[^>]*disabled/u); assert.match(prepare, /0[.,]00/u);
+    assert.ok(prepare); assert.doesNotMatch(prepare, /^<button[^>]*disabled/u); assert.doesNotMatch(prepare, /0[.,]00/u);
     const unavailable = render({ ...status, availability: "no_topics", current_plan_digest: null }, null);
     assert.ok(unavailable.includes(text.noInputs)); assert.ok(unavailable.includes(text.refresh));
     const calculate = (unavailable.match(/<button\b[^]*?<\/button>/gu) ?? []).find(button => button.includes(text.quote));
@@ -143,12 +143,12 @@ for (const locale of ["es-MX", "en-US"]) {
       estimated_upper_micro_usd: 1500 };
     const html = render({ ...status, latest_completed: completed, latest_run: completed, is_current: true }, originalQuote);
     assert.doesNotMatch(html, /Costo pendiente estimado|Estimated remaining cost|0 de 10 textos|0 of 10 texts/u);
-    assert.match(html, /0[.,]0008/u);
+    assert.doesNotMatch(html, /0[.,]0008/u);
     assert.ok(html.includes(text.refresh));
     assert.doesNotMatch(html, /Preparar guía de marca ·|Prepare brand guide ·/u);
     const changed = render({ ...status, current_plan_digest: `sha256:${"c".repeat(64)}`, latest_completed: completed },
       { ...originalQuote, plan_digest: `sha256:${"c".repeat(64)}` });
-    assert.match(changed, /Costo pendiente estimado|Estimated remaining cost/u);
+    assert.doesNotMatch(changed, /Costo pendiente estimado|Estimated remaining cost/u);
   });
   test(`${locale}: provider disabled and unsaved edits block submission without disabling editing or hiding receipts`, () => {
     const html = render(status, { ...quote, requires_provider: true, missing_unique_inputs: 10, estimated_upper_micro_usd: 1500 });
@@ -162,6 +162,6 @@ for (const locale of ["es-MX", "en-US"]) {
     const html = render({ ...status, latest_completed: { ...run, status: "completed" },
       active_run: { ...run, status: "running", unknown_reserved_micro_usd: 500 }, latest_run: run }, null);
     assert.ok(html.includes(text.unknown)); assert.match(html, /progress value="5" max="10"/u);
-    assert.match(html, /0[.,]0005/u); assert.ok(!html.includes(text.current));
+    assert.doesNotMatch(html, /0[.,]0005/u); assert.ok(!html.includes(text.current));
   });
 }

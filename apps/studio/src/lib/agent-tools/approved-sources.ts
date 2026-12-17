@@ -12,16 +12,16 @@ export function sourcesEnabled(){
   return briefEnabled() && process.env.NOISIA_AGENT_SOURCES_ENABLED==="true" && process.env.NOISIA_CONNECTORS_ENABLED==="true";
 }
 
-// One whole step is the conservative estimate for a new source proposal.
-// Absence or drift skips just the optional agent step, never the human save.
+// The server reserves one bounded step for an approved source proposal.
+// Missing configuration skips only the agent step.
 export async function sourceEstimate(organization:string){
   if(!sourcesEnabled() || !await featureEnabled("connectors",organization))return;
   try{return managedSettings("fuentes").cents;}catch{return;}
 }
 
-export async function proposeApprovedSources(input:{workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number},displayed:unknown,pause?:string){
+export async function proposeApprovedSources(input:{workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number},pause?:string){
   const cents=await sourceEstimate(input.organization);
-  if(!cents || displayed!==String(cents))return false;
+  if(!cents)return false;
   const {proposeSources}=await import("./brand-skills");
   const {engagement,revision,...scope}=input;
   return proposeSources({...scope,team:true},engagement,revision,pause);

@@ -69,7 +69,8 @@ async function resolve(slug:string):Promise<Scope|null>{
 
 // Next checks Origin for Server Actions. A caller may choose a slug, never the tenant, role, budget or query.
 export async function askBrand(data:unknown){
-  return ask(data,{resolve,managed:planQuestion});
+  const {state,answer} = await ask(data,{resolve,managed:planQuestion});
+  return {state,answer};
 }
 
 export async function publishedChapter(slug:string,reference:string){

@@ -4,7 +4,7 @@ import {z} from "zod";
 import {notFound} from "next/navigation";
 import {requireAppUser} from "@/lib/auth/app-guards";
 import {canConfigure,deployed} from "@/lib/business-features";
-import {changeBusinessFeature,featureKeys,readBusinessSettings,readSpending} from "@noisia/db/noisia-features";
+import {changeBusinessFeature,featureKeys,readBusinessSettings,readSpending,readUsage} from "@noisia/db/noisia-features";
 import {pool} from "@/lib/db";
 
 async function admin(){
@@ -15,7 +15,14 @@ async function admin(){
 
 export async function loadSettings(){
   await admin();
-  return {...await readBusinessSettings(pool),available:deployed()};
+  const {organizations,settings}=await readBusinessSettings(pool);
+  return {organizations,settings,available:deployed()};
+}
+
+export async function loadUsage(page:number){
+  await admin();
+  const data=await readUsage(pool,page);
+  return {data,initial:await readBusinessSettings(pool)};
 }
 
 const schema=z.object({

@@ -60,7 +60,7 @@ async function current(slug: string, feature: Feature) {
           database: pool,
           actor_user_id: user.id,
           prepareSources: prepareApprovedSources,
-          proposeSources: (input) => proposeApprovedSources(input, String(cents), pause),
+          proposeSources: (input) => proposeApprovedSources(input, pause),
         }),
     };
   // The page may win the race with after(). Poll only while this exact
@@ -92,5 +92,5 @@ export async function AgentContinuation({ slug, feature }: { slug: string; featu
     if (remaining && "pause" in remaining && remaining.pause === expected) return false;
     return true;
   }
-  return <ContinueAgentNotice key={digest(expected)} retry={expected.startsWith("retry:")} feature={feature} cents={cents} resume={resume} />;
+  return <ContinueAgentNotice key={digest(expected)} retry={expected.startsWith("retry:")} feature={feature} resume={resume} />;
 }

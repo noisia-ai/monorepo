@@ -431,7 +431,7 @@ for (const locale of ["es-MX", "en-US"]) {
       assert.ok(!html.includes(`>${t.retry}</button>`));
     }
   });
-  test(`${locale}: incremental associations lead while editorial failure, partial coverage and costs remain visible`, () => {
+  test(`${locale}: incremental associations lead while editorial failure, partial coverage remains visible without prices`, () => {
     const run = { ...progressiveRun, claude_cost: { hard_cap_micro_usd: 30_000_000, settled_micro_usd: 1_918_865,
       reserved_micro_usd: 1_681_800, unknown_reserved_micro_usd: 0, terminal_reserved_micro_usd: 1_681_800 } };
     const html = render({ ...status, latest_run: run, update: incrementalUpdate });
@@ -439,7 +439,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.indexOf(t.update.pending) < html.indexOf(t.errors.authorizationExpired));
     assert.ok(html.includes(t.update.editorial));
     assert.match(html, /4[^]*11/u); assert.match(html, /13/u);
-    assert.match(html, /1[.,]918865/u); assert.match(html, /1[.,]6818/u);
+    assert.doesNotMatch(html, /1[.,]918865/u); assert.doesNotMatch(html, /1[.,]6818/u);
     assert.ok(!html.includes(t.completedBody));
     const delivered = render({ ...status, latest_run: run, update: { ...incrementalUpdate, has_pending_work: false,
       serving: { ...incrementalUpdate.serving!, input_revision: incrementalUpdate.input_revision, is_current: true } } });
@@ -505,7 +505,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(html.includes(t.phases.interpreting)); assert.ok(html.includes(t.fitCompletePending));
     assert.ok(!html.includes(t.completedBody)); assert.ok(!html.includes(t.phases.classifying));
     assert.match(html, /4[^]*12/u);
-    assert.ok(html.includes("0.10") && html.includes("0.05"), "confirmed and reserved costs remain separately visible");
+    assert.doesNotMatch(html,/0[.,](10|05)/u);
     const materializing = render({ ...status, active_run: { ...interpreting, phase: "materializing", interpreted_units: 12, materialized_topics: 3 } });
     assert.ok(materializing.includes(t.phases.materializing)); assert.ok(!materializing.includes(t.completedBody));
     const complete = { ...interpreting, phase: "complete" as const, status: "ready" as const, interpreted_units: 12, materialized_topics: 3 };
@@ -514,8 +514,8 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(!completed.includes(t.phases.classifying));
     const uncertain = render({ ...status, latest_run: { ...interpreting, status: "failed", phase: "failed", outcome_unknown: true,
       claude_cost: { ...interpreting.claude_cost, unknown_reserved_micro_usd: 75_000 } } });
-    assert.ok(uncertain.replace(/&#x27;/gu, "'").includes(t.unknown)); assert.ok(uncertain.includes("0.075"));
-    assert.ok(!uncertain.includes(t.estimate.split("{amount}")[0]), "a new estimate must not compete with an unresolved receipt");
+    assert.ok(uncertain.replace(/&#x27;/gu, "'").includes(t.unknown)); assert.ok(!uncertain.includes("0.075"));
+    assert.ok(!uncertain.includes(t.estimateUnknown), "a new estimate must not compete with an unresolved receipt");
     assert.ok(!uncertain.includes(t.startWithCap.split("{amount}")[0]), "the disabled action does not suggest a new cap while cost is uncertain");
   });
   test(`${locale}: invalid paid editorial output retains its cost and exhausted repair never advertises a replacement run`, () => {
@@ -524,9 +524,9 @@ for (const locale of ["es-MX", "en-US"]) {
       claude_cap_micro_usd: 30_000_000, claude_cost: { hard_cap_micro_usd: 30_000_000, settled_micro_usd: 147_415, reserved_micro_usd: 0, unknown_reserved_micro_usd: 0, terminal_reserved_micro_usd: 0 } };
     const invalid = render({ ...status, latest_run: failed });
     assert.ok(invalid.includes(t.errors.editorialInvalid)); assert.ok(invalid.includes(t.retry));
-    assert.match(invalid, /0[.,]147415/u); assert.ok(!invalid.includes(t.unknown));
+    assert.doesNotMatch(invalid, /0[.,]147415/u); assert.ok(!invalid.includes(t.unknown));
     const exhausted = render({ ...status, latest_run: { ...failed, retryable: false, error_code: "workspace_engine_interpretation_repair_invalid" } });
-    assert.ok(exhausted.includes(t.errors.editorialRepairExhausted)); assert.match(exhausted, /0[.,]147415/u);
+    assert.ok(exhausted.includes(t.errors.editorialRepairExhausted)); assert.doesNotMatch(exhausted, /0[.,]147415/u);
     assert.ok(!exhausted.includes(t.retry)); assert.ok(!exhausted.includes(t.changeCap));
     assert.ok(!exhausted.includes(t.startWithCap.split("{amount}")[0]));
     assert.ok(!exhausted.includes(t.unknown));
@@ -557,7 +557,7 @@ for (const locale of ["es-MX", "en-US"]) {
     const html = render({ ...status, latest_run: failed });
     assert.ok(html.includes(t.errors.transportTerminal)); assert.ok(html.includes(t.retry));
     assert.ok(html.includes(t.transportRetry)); assert.ok(html.includes(t.terminalAmount.split("{amount}")[0]));
-    assert.match(html, /0[.,]147415/u); assert.match(html, /1[.,]6818/u);
+    assert.doesNotMatch(html, /0[.,]147415/u); assert.doesNotMatch(html, /1[.,]6818/u);
     assert.doesNotMatch(html, /1[.,]829215/u, "the unreconciled reservation is never added to settled cost");
     assert.ok(!html.includes(t.unknown)); assert.ok(!html.includes(t.changeCap));
     assert.ok(!html.includes(t.startWithCap.split("{amount}")[0]));
@@ -568,12 +568,12 @@ for (const locale of ["es-MX", "en-US"]) {
       error_code: "workspace_engine_interpretation_transport_retry_exhausted" } });
     assert.ok(exhausted.includes(t.errors.transportExhausted)); assert.ok(!exhausted.includes(t.retry));
     assert.ok(!exhausted.includes(t.changeCap)); assert.ok(!exhausted.includes(t.startWithCap.split("{amount}")[0]));
-    assert.match(exhausted, /1[.,]6818/u);
+    assert.doesNotMatch(exhausted, /1[.,]6818/u);
     const active = { ...failed, status: "running" as const, phase: "interpreting" as const, error_code: null,
       retryable: false, transport_recovery_eligible: false,
       claude_cost: { ...failed.claude_cost, reserved_micro_usd: 3_363_600 } };
     const resumed = render({ ...status, active_run: active, latest_run: active });
-    assert.match(resumed, /3[.,]3636/u); assert.match(resumed, /1[.,]6818/u);
+    assert.doesNotMatch(resumed, /3[.,]3636/u); assert.doesNotMatch(resumed, /1[.,]6818/u);
     assert.ok(resumed.includes(t.terminalAmount.split("{amount}")[0])); assert.ok(!resumed.includes(t.transportRetry));
     const uncertain = render({ ...status, latest_run: { ...failed, outcome_unknown: true } });
     assert.ok(uncertain.replace(/&#x27;/gu, "'").includes(t.unknown)); assert.ok(!uncertain.includes(t.retry));
@@ -585,21 +585,21 @@ for (const locale of ["es-MX", "en-US"]) {
         reserved_micro_usd: 1_681_800, unknown_reserved_micro_usd: 0, terminal_reserved_micro_usd: 1_681_800 } };
     const html = render({ ...status, latest_run: expired });
     assert.ok(html.includes(t.errors.authorizationExpired)); assert.ok(html.includes(t.fitCompletePending));
-    assert.match(html, /32[^]*357/u); assert.match(html, /1[.,]918865/u); assert.match(html, /1[.,]6818/u);
+    assert.match(html, /32[^]*357/u); assert.doesNotMatch(html, /1[.,]918865/u); assert.doesNotMatch(html, /1[.,]6818/u);
     assert.ok(html.includes(t.terminalAmount.split("{amount}")[0]));
     assert.ok(!html.includes(t.retry)); assert.ok(!html.includes(t.resend)); assert.ok(!html.includes(t.changeCap));
     assert.ok(!html.includes(t.unknown)); assert.ok(!html.includes(t.completedBody));
     assert.ok(!html.includes(t.startWithCap.split("{amount}")[0]));
     const generic = render({ ...status, latest_run: { ...expired, error_code: "workspace_engine_worker_failed", retryable: true } });
     assert.ok(generic.includes(t.errors.failed)); assert.ok(!generic.includes(t.errors.authorizationExpired));
-    assert.match(generic, /32[^]*357/u); assert.match(generic, /1[.,]918865/u);
+    assert.match(generic, /32[^]*357/u); assert.doesNotMatch(generic, /1[.,]918865/u);
   });
-  test(`${locale}: unknown estimate is explained as a spending limit and no-provider blocks complete analysis`, () => {
+  test(`${locale}: unknown estimate stays internal and no-provider blocks complete analysis`, () => {
     const unknown = { ...status, preflight: { ...status.preflight, cost: { ...status.preflight.cost,
       claude: { ...status.preflight.cost.claude, estimated_upper_micro_usd: null } } } };
     const html = render(unknown);
-    assert.ok(html.includes(t.estimateUnknown)); assert.ok(html.includes(t.spendingLimit.split("{amount}")[0]));
-    assert.ok(!html.includes(t.estimate.split("{amount}")[0]));
+    assert.doesNotMatch(html,/USD|\$[0-9]/u);
+    assert.ok(!html.includes(t.estimateUnknown));
     const blocked = render({ ...unknown, preflight: { ...unknown.preflight, cost: { ...unknown.preflight.cost,
       claude: { estimated_upper_micro_usd: null, maximum_cap_micro_usd: 0, provider_available: false } } } });
     assert.ok(blocked.includes(t.noInterpretation));

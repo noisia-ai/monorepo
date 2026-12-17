@@ -1,0 +1,37 @@
+import {requireTeamUser} from "@/lib/auth/app-guards";
+import {getLocale,getTranslations} from "next-intl/server";
+import {UiLinkButton} from "@/components/ui/UiButton";
+import {UiChipRow} from "@/components/ui/UiTag";
+import {UiTable} from "@/components/ui/UiTable";
+import {UiPage} from "@/components/ui/primitives/surfaces";
+import {UiSection,UiSheet} from "@/components/ui/UiSheet";
+import {ReceiptHistory} from "@/components/team-pages/AccountFeatures";
+import {loadUsage,spending} from "../actions";
+
+export const dynamic = "force-dynamic";
+
+export default async function UsagePage({searchParams}:{searchParams:Promise<{page?:string}>}){
+  await requireTeamUser("/settings/noisia/usage");
+  const raw=(await searchParams).page;
+  const page=typeof raw==="string" && /^\d{1,6}$/u.test(raw)?Number(raw):0;
+  const {data,initial}=await loadUsage(page);
+  const t=await getTranslations("AccountFeatures");
+  const format=new Intl.NumberFormat(await getLocale(),{style:"currency",currency:"USD",maximumFractionDigits:6});
+  const money=(cents:string|null)=>cents===null?"—":format.format(Number(cents)/100);
+  return <UiPage title={t("usage")} actions={<UiLinkButton href="/settings/noisia">{t("title")}</UiLinkButton>}>
+    <UiSheet>
+      <UiSection title={t("byBrand")} description={t("usageBasis")}>
+        <UiTable label={t("byBrand")} columns={["organization","brand","function","total","paused","pending"].map((key,i)=>({label:i?t(key):t("month")+" · "+t(key),numeric:i>=3}))}
+          state={data.rows.length?undefined:t("empty")} rows={data.rows.map((row,i)=>({
+            key:String(i),cells:[row.month+" · "+(row.organization??t("unassigned")),row.brand??t("unassigned"),t("areas."+row.feature),
+              money(row.actual),row.pauses,row.pending]
+          }))}/>
+        <UiChipRow>
+          {page>0 && <UiLinkButton href={`/settings/noisia/usage?page=${page-1}`}>{t("previous")}</UiLinkButton>}
+          {data.more && <UiLinkButton href={`/settings/noisia/usage?page=${page+1}`}>{t("next")}</UiLinkButton>}
+        </UiChipRow>
+      </UiSection>
+      <ReceiptHistory initial={initial} load={spending}/>
+    </UiSheet>
+  </UiPage>;
+}

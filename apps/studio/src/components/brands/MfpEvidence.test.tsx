@@ -28,9 +28,9 @@ for (const locale of ["es-MX","en-US"]) {
       citations:[],rationale:null,text:"Current text",title:null,url:null,platform:null,requires_override_review:true}}/>);
     assert.match(html,new RegExp(messages.Mfp.overrideReview));
   });
-  test(`${locale}: an absent strict maximum is distinct from a zero maximum`,()=>{
+  test(`${locale}: strict maxima stay private even when absent or zero`,()=>{
     const run={id:"run",status:"completed",estimated_micro_usd:100,settled_micro_usd:0,reserved_micro_usd:0,budget_micro_usd:null,cap_micro_usd:null,error_code:null};
-    assert.match(render(<MfpRunReceipt run={run}/>),new RegExp(messages.Mfp.noMaximum));
+    assert.doesNotMatch(render(<MfpRunReceipt run={run}/>),new RegExp(messages.Mfp.noMaximum));
     assert.doesNotMatch(render(<MfpRunReceipt run={{...run,cap_micro_usd:0}}/>),new RegExp(messages.Mfp.noMaximum));
   });
 }

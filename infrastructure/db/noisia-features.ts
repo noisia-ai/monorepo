@@ -115,3 +115,41 @@ export async function readSpending(db:Reader,{page,detail}:SpendingRequest):Prom
   return {receipts:rows.filter(row=>Number(row.position)<=(page+1)*size),
     more:rows.some(row=>Number(row.position)>(page+1)*size)};
 }
+
+export type Usage = {
+  id:string; observed_at:Date; feature:string; profile:string|null; profile_version:number|null;
+  model:string|null; actor_id:string; organization_id:string|null; brand_id:string|null; workspace_id:string|null;
+  estimated_cents:string|null; actual_cents:string|null; paused:boolean;
+};
+
+export async function leaseUsage(db:Reader){
+  return (await db.query<Usage>(`UPDATE noisia_usage_events SET retry_at=now()+interval '2 minutes'
+    WHERE id IN (SELECT id FROM noisia_usage_events WHERE sent_at IS NULL AND actor_id IS NOT NULL
+      AND retry_at<=now() ORDER BY retry_at,id LIMIT 25 FOR UPDATE SKIP LOCKED)
+    RETURNING id,observed_at,feature,profile,profile_version,model,actor_id,organization_id,brand_id,
+      workspace_id,estimated_cents,actual_cents,paused`)).rows;
+}
+
+export async function sentUsage(db:Reader,id:string){
+  await db.query("UPDATE noisia_usage_events SET sent_at=now() WHERE id=$1 AND sent_at IS NULL",[id]);
+}
+
+// Estimates are per-step upper bounds. A balance can cover several operations,
+// so adding these reservations would overstate the monthly cost.
+export async function readUsage(db:Reader,page:number){
+  if(!Number.isSafeInteger(page)||page<0||page>1_000_000)throw Error("invalid_page");
+  const {rows}=await db.query<{month:string;organization:string|null;brand:string|null;feature:string;
+    actual:string|null;pauses:string;pending:string}>(`
+    WITH totals AS (
+      SELECT to_char(observed_at AT TIME ZONE 'UTC','YYYY-MM') AS month,organization_id,brand_id,feature,
+        sum(actual_cents)::text actual,
+        count(DISTINCT session_digest) FILTER(WHERE paused) pauses,count(*) FILTER(WHERE actual_cents IS NULL) pending
+      FROM noisia_usage_events GROUP BY 1,2,3,4
+      ORDER BY 1 DESC,2,3,4 LIMIT 51 OFFSET $1
+    )
+    SELECT t.*,coalesce(o.display_name,o.legal_name) organization,b.name brand
+    FROM totals t LEFT JOIN organizations o ON o.id=t.organization_id
+    LEFT JOIN brands b ON b.id=t.brand_id AND b.organization_id=t.organization_id
+    ORDER BY t.month DESC,t.organization_id,t.brand_id,t.feature`,[page*50]);
+  return {rows:rows.slice(0,50),more:rows.length>50};
+}

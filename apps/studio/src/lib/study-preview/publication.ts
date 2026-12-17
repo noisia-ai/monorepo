@@ -55,7 +55,7 @@ export function present(result:PublicationResult|null){
 export type Reader=Extract<NonNullable<ReturnType<typeof present>>,{kind:"reader"}>;
 export type StudyView=ReturnType<typeof present>
  | {kind:"catalog";studies:{id:string;name:string}[]}
- | {kind:"offer";study:string;offer:string;estimate:number;paused:boolean}
+ | {kind:"offer";study:string;offer:string;estimate?:number;paused:boolean}
  | {kind:"preview";study:string;revision:string;number:number;questions:string[];changes:import("./author").Edit;reader:Reader}
  | {kind:"unavailable";reason:"refused"|"unknown"|"hardLimit"|"insufficient"|"reserved"|"configuration"|"changed"|"invalid"}
  | {kind:"failure";reason:StudyFailure}

@@ -65,9 +65,9 @@ test("native paid action previews an exact quote and requires confirmation befor
   };
   const mounted = await mount();
   try {
-    await until(() => mounted.element.textContent!.includes("up to USD 2"));
+    await until(() => mounted.element.textContent!.includes("Analyze insights"));
     assert.equal(posts.length, 0); await click("Analyze insights");
-    await until(() => mounted.element.textContent!.includes("Maximum: USD 2.00")); assert.equal(posts.length, 0);
+    await until(() => mounted.element.textContent!.includes("Confirm analysis")); assert.equal(posts.length, 0);
     assert.equal(mounted.element.querySelector("output")?.textContent, quote.packet_digest,
       "the governed deterministic packet reaches the carousel before any paid confirmation");
     await click("Confirm analysis"); await until(() => posts.length === 1);
@@ -83,7 +83,7 @@ test("an uncertain POST preserves its exact quote and identity without an automa
   };
   const mounted = await mount();
   try {
-    await until(() => mounted.element.textContent!.includes("up to USD 2")); await click("Analyze insights");
+    await until(() => mounted.element.textContent!.includes("Analyze insights")); await click("Analyze insights");
     await until(() => mounted.element.textContent!.includes("Confirm analysis")); await click("Confirm analysis");
     await until(() => mounted.element.textContent!.includes("Network changed")); assert.equal(posts.length, 1);
     assert.ok(![...mounted.element.querySelectorAll("button")].some(button => button.textContent === "Cancel"));
@@ -101,7 +101,7 @@ test("a segment change sends the exact selected population and rejects a late re
       authorization: { ...view.authorization, can_request: false } }); };
     await mounted.render("workspace", "advertising"); assert.equal(oldSignal?.aborted, true);
     await act(async () => release(Response.json(view)));
-    assert.ok(!mounted.element.textContent!.includes("up to USD 2"));
+    assert.ok(!mounted.element.textContent!.includes("Analyze insights"));
     assert.match(urls[0]!, /conversation_segment=conversation&locale=es-MX$/);
     assert.match(urls[1]!, /conversation_segment=advertising&locale=es-MX$/);
     assert.ok(urls.every(url => !url.includes("date_from") && !url.includes("date_to")));
@@ -124,7 +124,7 @@ test("a workspace change aborts the old read and rejects its late capability", a
     const oldSignal = signal; globalThis.fetch = async () => Response.json({ ...view, workspace_id: "other", authorization: { ...view.authorization, can_request: false } });
     await mounted.render("other"); assert.equal(oldSignal?.aborted, true);
     await act(async () => release(Response.json(view)));
-    assert.ok(!mounted.element.textContent!.includes("up to USD 2"));
+    assert.ok(!mounted.element.textContent!.includes("Analyze insights"));
   } finally { await mounted.close(); }
 });
 test("changing language aborts the previous scope and requests matching editorial copy", async () => {
@@ -136,7 +136,7 @@ test("changing language aborts the previous scope and requests matching editoria
       authorization: { ...view.authorization, can_request: false } }); };
     await mounted.render("workspace", "conversation", "en-US"); assert.equal(oldSignal?.aborted, true);
     await act(async () => release(Response.json(view)));
-    assert.ok(!mounted.element.textContent!.includes("up to USD 2"));
+    assert.ok(!mounted.element.textContent!.includes("Analyze insights"));
     assert.match(urls[0]!, /locale=es-MX$/); assert.match(urls[1]!, /locale=en-US$/);
   } finally { await mounted.close(); }
 });
@@ -152,7 +152,7 @@ test("a quote outside the capability scope or cap cannot create a paid intent", 
     };
     const mounted = await mount();
     try {
-      await until(() => mounted.element.textContent!.includes("up to USD 2")); await click("Analyze insights");
+      await until(() => mounted.element.textContent!.includes("Analyze insights")); await click("Analyze insights");
       await until(() => mounted.element.textContent!.includes("Could not load insights"));
       assert.ok(!mounted.element.textContent!.includes("Confirm analysis")); assert.equal(posts, 0);
       assert.equal(mounted.element.querySelector("output")?.textContent, "no-preview");
@@ -163,11 +163,11 @@ test("revoked authorization clears a displayed quote and capability", async () =
   globalThis.fetch = async url => Response.json(String(url).includes("/quote?") ? quote : view);
   const mounted = await mount();
   try {
-    await until(() => mounted.element.textContent!.includes("up to USD 2")); await click("Analyze insights");
+    await until(() => mounted.element.textContent!.includes("Analyze insights")); await click("Analyze insights");
     await until(() => mounted.element.textContent!.includes("Confirm analysis"));
     globalThis.fetch = async () => Response.json({ message: "Access denied" }, { status: 403 });
     await click("Confirm analysis"); await until(() => mounted.element.textContent!.includes("Access denied"));
-    assert.ok(!mounted.element.textContent!.includes("Confirm analysis")); assert.ok(!mounted.element.textContent!.includes("up to USD 2"));
+    assert.ok(!mounted.element.textContent!.includes("Confirm analysis")); assert.ok(!mounted.element.textContent!.includes("Analyze insights"));
   } finally { await mounted.close(); }
 });
 test("a definitely rejected quote may be replaced while an uncertain POST keeps its original identity", async () => {
@@ -177,7 +177,7 @@ test("a definitely rejected quote may be replaced while an uncertain POST keeps 
   };
   const mounted = await mount();
   try {
-    await until(() => mounted.element.textContent!.includes("up to USD 2")); await click("Analyze insights");
+    await until(() => mounted.element.textContent!.includes("Analyze insights")); await click("Analyze insights");
     await until(() => mounted.element.textContent!.includes("Confirm analysis")); await click("Confirm analysis");
     await until(() => mounted.element.textContent!.includes("Quote expired"));
     assert.ok(!mounted.element.textContent!.includes("Retry the same request"));

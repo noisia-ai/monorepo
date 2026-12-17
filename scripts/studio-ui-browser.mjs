@@ -716,8 +716,7 @@ processChecks({browser,origin,studio,css,output},{
       assert.doesNotMatch(await main.innerHTML(),/USD|Archivar|approval|prompt|run_id|estimate|cost|sample_size|coverage/);
       return;
     }
-    assert.match(await main.innerText(),/2\.25/);
-    assert.match(await main.innerText(),/preparar fuentes.*USD 0\.25/);
+    assert.doesNotMatch(await main.innerText(),/USD|2\.25|0\.25/);
     if(width>=1280){
       assert.ok((await main.locator(".ui-review-body").boundingBox()).width<=720);
       assert.equal((await main.locator(".ui-review-side").boundingBox()).width,320);
@@ -832,7 +831,8 @@ processChecks({browser,origin,studio,css,output},{
   async verify({main}){
     await main.getByText("Decisiones de compra").first().waitFor();
     assert.equal(await main.locator("input:visible,textarea:visible").count(),0);
-    assert.match(await main.innerText(),/0\.01/);
+    assert.match(await main.innerText(),/Terminado/);
+    assert.doesNotMatch(await main.innerHTML(),/0\.01|USD|micro_usd/);
     const day = await main.evaluate(() => new Date("2026-12-01").toLocaleDateString("es-MX", {dateStyle:"medium",timeZone:"UTC"}));
     assert.ok((await main.innerText()).includes(day), "localized study creation date");
     assert.ok(await main.locator("table").evaluate(el=>el.scrollWidth<=el.parentElement.clientWidth+1));
@@ -846,8 +846,8 @@ for(const guidedEnabled of [false,true])processChecks({browser,origin,studio,css
     window.fetch=async(_,init)=>{
       if(init?.method&&init.method!=="GET")throw Error("unexpected write");
       return Response.json({contract_version:"signal-studies-v1",workspace_id:"workspace",can_run:true,
-        guidedEnabled:${guidedEnabled},promotions:[],studies:[],last_completed:{spent_micro_usd:10000,cut_mentions:12},
-        book_quote:${guidedEnabled?"{reading:1000,consolidation:2000,total:6000}":"null"}});
+        guidedEnabled:${guidedEnabled},promotions:[],studies:[],last_completed:{cut_mentions:12},
+        book_available:${guidedEnabled}});
     };
     render(<Studies workspaceId="workspace" mode="create"/>);
   `,
@@ -855,7 +855,8 @@ for(const guidedEnabled of [false,true])processChecks({browser,origin,studio,css
     await main.locator("input:visible").first().waitFor();
     const text=await main.innerText();
     assert.doesNotMatch(text,/No se pudo estimar el libro/);
-    assert.equal(text.includes("Libro de motivos"),guidedEnabled);
+    assert.doesNotMatch(await main.innerHTML(),/USD|micro_usd|book_quote/);
+    assert.equal(text.includes("Revisar un plan propuesto"),guidedEnabled);
     assert.equal(text.includes("Método"),guidedEnabled);
   }
 });

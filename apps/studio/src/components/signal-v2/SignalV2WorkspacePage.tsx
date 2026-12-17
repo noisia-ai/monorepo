@@ -114,11 +114,6 @@ async function SignalV2WorkspaceContent({
   if (!workspace || workspace.status !== "active") notFound();
   const askBrand = !preview && app?.navigation.questionsEnabled
     ? (await import("@/lib/agent-tools/insights/action")).askBrand : undefined;
-  let questionCents:number|undefined;
-  if (askBrand && app?.navigation.audience === "team" && session.appUser.userType==="noisia_internal") {
-    try { questionCents=(await import("@/lib/agent-tools/managed-transport")).managedSettings("analista").cents; }
-    catch { /* An unavailable agent must not prevent access to the dashboard. */ }
-  }
   const AgentContinuation = askBrand && app?.navigation.audience === "team" && activeModule === "monitoring"
     ? (await import("@/components/AgentContinuation")).AgentContinuation : null;
   const questionNotice = AgentContinuation && app ? <AgentContinuation slug={app.brandSlug} feature="questions" /> : null;
@@ -158,7 +153,7 @@ async function SignalV2WorkspaceContent({
     return <SignalV2BrandMonitoring calendar={calendar} key={`${workspace.id}:${activeModule}:${activeModule==="mentions"?firstQueryValue(query.q)??"":""}`} activeModule={activeModule}
       brandRoute={app?.brandSlug} deferredInitialModule={app && activeModule === "topics" ? undefined : activeModule} activeStudy={null} brandName={workspace.name}
       coverageHelp={coverageHelp}
-      canRefreshInsights={false} askBrand={askBrand} questionNotice={questionNotice} questionCents={questionCents} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={buildEmptySignalBrandMonitoringV1(workspace)}
+      canRefreshInsights={false} askBrand={askBrand} questionNotice={questionNotice} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={buildEmptySignalBrandMonitoringV1(workspace)}
       initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={null}
       initialTriggersBarriers={null} legacyOutputId={null} manageTopicsHref={manageTopicsHref}
       strategicStudies={strategicStudies}
@@ -192,7 +187,7 @@ async function SignalV2WorkspaceContent({
       const empty = buildEmptySignalBrandMonitoringV1(workspace);
       return <SignalV2BrandMonitoring calendar={calendar} activeModule="mentions" activeStudy={null} brandName={workspace.name}
         coverageHelp={coverageHelp}
-        canRefreshInsights={false} askBrand={askBrand} questionNotice={questionNotice} questionCents={questionCents} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={native ? { ...empty, filter: native.filter, comparison: native.comparison,
+        canRefreshInsights={false} askBrand={askBrand} questionNotice={questionNotice} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={native ? { ...empty, filter: native.filter, comparison: native.comparison,
           coverage: { date_from: native.native.available_dates.date_from, date_through: native.native.available_dates.date_to,
             mentions: native.native.metric_denominator ?? native.total_count } } : empty}
         initialMention={focused} initialMentions={native ? { ...native, record: focused } : null} initialSettings={null}
@@ -235,7 +230,7 @@ async function SignalV2WorkspaceContent({
         comparison: resolveSignalComparisonV1({ filter, mode: "none" }) }, native);
       return <SignalV2BrandMonitoring calendar={calendar} activeModule={activeReportKey ? "study" : activeModule} activeStudy={null} brandName={workspace.name}
         coverageHelp={coverageHelp}
-        canRefreshInsights={false} askBrand={askBrand} questionNotice={questionNotice} questionCents={questionCents} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={nativeMonitoring}
+        canRefreshInsights={false} askBrand={askBrand} questionNotice={questionNotice} nativeInsightsWorkspaceId={nativeInsightsWorkspaceId} initialData={nativeMonitoring}
         initialMention={null} initialMentions={null} initialSettings={null} initialTopicsNarratives={native} initialNativeTopicBundle={readerBundle} initialTriggersBarriers={null}
         legacyOutputId={null} manageTopicsHref={manageTopicsHref}
         strategicStudies={strategicStudies}

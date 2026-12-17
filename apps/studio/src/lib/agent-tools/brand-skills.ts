@@ -68,7 +68,7 @@ async function runSkill(
     key,
     storage,
     profile,
-    limitCents: config.cents,
+    meter: config, limitCents: config.cents,
     continueStep: resume ? "step-" + before?.pausedAt : undefined,
     personMessage: input.message,
     text: JSON.stringify({

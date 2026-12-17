@@ -52,7 +52,7 @@ export async function publish(team,db,scope,study){
   assert.ok(measure({...draft.source,layerPosts:[]},"en-US").chapters.every(ch=>ch.layer==="unclear"));
   const before=study.spent_micro_usd;
   await press(button("Journey"));
-  await main.getByText(/Estimated writing cost up to USD/).waitFor();
+  await button("Continue").waitFor();
   assert.equal((await readStudyDraft(db,s,study.id)).job,undefined);
   await snap("07-author-estimate");
   const jobs=async()=> (await db.query(`SELECT status,spent_micro_usd::int spent FROM study_writing_jobs

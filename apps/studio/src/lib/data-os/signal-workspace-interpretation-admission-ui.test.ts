@@ -106,10 +106,10 @@ for (const locale of ["es-MX", "en-US"]) {
   const render = (value = status, allowed = true) => renderToStaticMarkup(createElement(NextIntlClientProvider, provider,
     createElement(WorkspaceInterpretationAdmissionControls, { status: value, canAuthorize: allowed, canRevoke: true,
       submitting: false, onSubmit: async () => undefined })));
-  test(`${locale}: one inline confirmation shows additional maximum, sealed limits, server timezone and retained liability`, () => {
+  test(`${locale}: one inline confirmation shows the server timezone without the internal ceiling`, () => {
     const html = render();
     assert.ok(html.includes(copy.authorize)); assert.ok(html.includes("Sonnet 4.6")); assert.ok(html.includes("America/Mexico_City"));
-    assert.ok(html.includes(copy.partial)); assert.match(html, /3[.,]00/u); assert.doesNotMatch(html, /<input/u);
+    assert.ok(html.includes(copy.partial)); assert.doesNotMatch(html, /3[.,]00/u); assert.doesNotMatch(html, /<input/u);
     assert.doesNotMatch(html, /<form|type="checkbox"|claude-opus/u);
     assert.doesNotMatch(html, /class="admin-button admin-button--primary"[^>]*disabled/u);
     assert.match(render(status, false), /class="admin-button admin-button--primary"[^>]*disabled/u);
@@ -152,7 +152,7 @@ for (const locale of ["es-MX", "en-US"]) {
     createElement(WorkspaceAnalysisControls, { workspaceId: id, brandId: "example-brand", catalogVersion: "1", initial: input })));
   test(`${locale}: equal same-run receipts appear once; partial catalog and reconciliation remain visible`, () => {
     const html = render();
-    assert.ok(html.includes(copy.receiptLabels.confirmed));
+    assert.equal(html.includes(copy.receiptLabels.confirmed),false);
     assert.ok(!html.includes(copy.admissionGrant.receipts.split("{")[0]));
     assert.ok(html.includes(copy.terminalAmount.split("{")[0]));
     assert.match(html, /32[^<]*357/u);

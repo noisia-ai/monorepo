@@ -144,20 +144,10 @@ test("the server says whether a study can go on or be canceled, and the row acts
   assert.match(screen, /study\.can_cancel === true && list\.can_run/u);
   // The rule of the pause is no longer written on the screen.
   assert.equal(/error_code === "study_cap_reached"/u.test(screen), false);
-  // The quote of a row is said to be of the question pass, and the form gives a figure only of a study that finished.
-  assert.match(screen, /study\.quote && study\.status !== "completed" \?/u);
-  assert.match(screen, /list\.last_completed \? ` \$\{list\.last_completed\.cut_mentions === null \? t\("form\.lastCompletedCost"/u);
   for (const locale of ["es-MX", "en-US"]) {
     const messages = JSON.parse(await readFile(new URL(`../../../messages/${locale}.json`, import.meta.url), "utf8"));
-    for (const key of ["retry", "cancel", "canceling", "cancelError", "continueError", "quote"]) assert.equal(typeof messages.Studies[key], "string", key);
-    assert.match(messages.Studies.quote, /\{cost\}.*\{toAsk, number\}.*\{cut, number\}.*\{paid, number\}/u);
-    assert.match(messages.Studies.quote, locale === "es-MX" ? /No es el costo del estudio entero/u : /not the cost of the whole study/u);
-    assert.match(messages.Studies.form.lastCompleted, /\{cost\}.*\{mentions, number\}/u);
-    // A finished study whose cut was not kept still says what it cost, without a number of mentions.
-    assert.match(messages.Studies.form.lastCompletedCost, /\{cost\}/u);
-    assert.doesNotMatch(messages.Studies.form.lastCompletedCost, /mentions/u);
-    // The fixed sentence gives no figure of a study; only the ceiling.
-    assert.equal(/USD 2(?!0)/u.test(messages.Studies.form.help), false);
+    for (const key of ["retry","cancel","canceling","cancelError","continueError"]) assert.equal(typeof messages.Studies[key],"string",key);
+    assert.doesNotMatch(JSON.stringify(messages.Studies), /USD|\{cost\}/u);
   }
 });
 
@@ -267,4 +257,14 @@ test("both study reads project client results and all study writes require team 
     if (!suffix.endsWith("promotions/")) assert.match(source, /finishedStudiesForClient\(result.studies\)/);
     assert.match(source.split("export async function POST")[1]!, /studies_forbidden/);
   }
+});
+
+import {teamStudies} from "./signal-study-api";
+test("list and detail keep the editable plan without residual, balances or pricing",()=>{
+  const hidden={spent_micro_usd:38,cap_micro_usd:45,quote:{price:28},estimate_basis:{residual:13}};
+  const result=teamStudies({last_completed:{study_id:"visible",...hidden},studies:[{
+    ...hidden,id:"visible",book:{revision:1,residual:13,motives:[{name:"Speed"}],...hidden}
+  }]} as unknown as Parameters<typeof teamStudies>[0]);
+  assert.equal(result.studies[0]?.book?.revision,1);
+  assert.doesNotMatch(JSON.stringify(result),/micro_usd|residual|estimate_basis|price|quote/u);
 });

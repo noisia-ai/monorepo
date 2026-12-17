@@ -29,7 +29,7 @@ type StudyOutput = { priorities?:Array<{key:string;score:number}>;status: string
   motives: Array<{ motive_key: string; wording: { original: Wording; en: Wording; es: Wording }; layer: string; permission: string; mentions: number;
     share_of_directed: number; mentions_with_trigger_signal: number; mentions_with_barrier_signal: number; mentions_with_tension: number;
     verbatims: Array<{ quote: string; url: string; platform: string | null; published_at: string | null }> }> };
-type List = { guidedEnabled?:boolean; book_quote?:{reading:number;consolidation:number;total:number}|null; contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
+type List = { guidedEnabled?:boolean; book_available?:boolean; contract_version: "signal-studies-v1"; workspace_id: string; can_edit: boolean; can_run: boolean; studies: StudyRow[];
   promotions: Array<{ motive_key: string; defined_topic_key: string }>; latest?: { status: string } | null;
   /** The last study of the brand that finished: what it spent and how many mentions its cut had. */
   last_completed?: { study_id: string; spent_micro_usd: number; cut_mentions: number | null; completed_at: string } | null };
@@ -86,7 +86,6 @@ function StudyControl({
     </>
   );
 }
-const usd = (micro: number) => (micro / 1e6).toFixed(2);
 export function Studies({
   mode="all",onCreated,present=content=>content,
   brandId,
@@ -183,15 +182,15 @@ export function Studies({
   const chosenPeriod = useMemo(() => studyPeriodFromDaysV1(days.from, days.to, timezone), [days, timezone]);
   const input = useMemo(() => {
     if (chosenPeriod.error) return null;
-    if (guided && !list?.book_quote) return null;
-    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,...(guided?{guided,book_estimate:list?.book_quote?.total}:{}),
+    if (guided && !list?.book_available) return null;
+    const parsed = studyCreateInputSchemaV1.omit({ idempotency_key: true }).safeParse({ name: form.name,...(guided?{guided}:{}),
       ...(chosenPeriod.period ? { period: chosenPeriod.period } : {}),
       subject: { kind: form.kind, name: form.subject, category: form.category, own_brand: form.own_brand, competitors: studyNamesFromTextV1(form.competitors),
         alternatives: studyNamesFromTextV1(form.alternatives), ...(form.kind === "alternative" ? { conventional_category: form.conventional_category } : {}) },
       ...(form.lexicon.trim() ? { lexicon_terms: studyNamesFromTextV1(form.lexicon, 400) } : {}),
       ...(chosenBrief ? { engagement: { id: chosenBrief.id, revision: chosenBrief.revision } } : {}) });
     return parsed.success ? parsed.data : null;
-  }, [form, chosenBrief, chosenPeriod,guided,list?.book_quote]);
+  }, [form, chosenBrief, chosenPeriod,guided,list?.book_available]);
   if (!list)
     return present(resource.loading ? (
       <p role="status">{t("loading")}</p>
@@ -234,14 +233,14 @@ export function Studies({
         >
           <UiStack>
             {mode!=="create"&&<>
-            {list.guidedEnabled && list.can_run && list.studies.map(study=>study.book && study.estimate_basis ?
-              <StudyPlan key={study.id+":"+study.book.revision} book={study.book} name={study.name} basis={study.estimate_basis}
+            {list.guidedEnabled && list.can_run && list.studies.map(study=>study.book ?
+              <StudyPlan key={study.id+":"+study.book.revision} book={study.book} name={study.name}
                 endpoint={endpoint+"/"+study.id} onDone={()=>void resource.read()} onDenied={onAccessDenied}/> : null)}
             {list.studies.length === 0 ? (
               <UiNotice>{t("empty")}</UiNotice>
             ) : (
               <UiTable label={t("title")}
-                columns={["col.name","col.status","col.cost","col.created","open"].map(key=>({label:t(key)}))}
+                columns={["col.name","col.status","col.created","open"].map(key=>({label:t(key)}))}
                 rows={list.studies.map(study=>({key:study.id,cells:[
                   study.name,
                   <>
@@ -260,14 +259,6 @@ export function Studies({
                         {studyCanDiscardV1(study) && list.can_run ? (
                           <>{" "}<StudyControl action="discard" endpoint={`${endpoint}/${study.id}`}
               onAccessDenied={onAccessDenied} onDone={() => void resource.read()} /></>
-                        ) : null}
-                      </>,
-                  <>
-                        {`USD ${usd(study.spent_micro_usd)} / ${usd(study.cap_micro_usd)}`}
-                        {/* What its first pass should cost, said before it spends. It is of the pass that asks the questions, not of the whole study. */}
-                        {study.quote && study.status !== "completed" ? (
-                          <><br /><small>{t("quote", { cost: usd(study.quote.estimated_micro_usd), toAsk: study.quote.mentions_to_ask,
-              cut: study.quote.cut_mentions, paid: study.quote.answers_already_paid })}</small></>
                         ) : null}
                       </>,
                   studyCreatedLabelV1(study, list.studies, signalPublishedDayV1(study.created_at, locale)),
@@ -294,8 +285,6 @@ export function Studies({
               <UiFieldset disabled={create.busy} title={t("form.title")}>
                 <UiNotice>
                   {t("form.help")}
-                  {list.last_completed ? ` ${list.last_completed.cut_mentions === null ? t("form.lastCompletedCost", { cost: usd(list.last_completed.spent_micro_usd) })
-            : t("form.lastCompleted", { cost: usd(list.last_completed.spent_micro_usd), mentions: list.last_completed.cut_mentions })}` : ""}
                 </UiNotice>
                 {briefs.length > 0 ? (
                   <UiSelectField
@@ -320,12 +309,6 @@ export function Studies({
                 {list.guidedEnabled && (mode!=="create"||list.last_completed)?<UiSelectField label={t("plan.method")} value={guided?"guided":"classic"}
                   options={["classic","guided"].map(value=>({value,label:t("plan."+value)}))}
                   onChange={value=>setGuided(value==="guided")}/>:null}
-                {guided ? <UiNotice>{list.book_quote ? t("plan.bookEstimate", {
-                  reading:usd(list.book_quote.reading), consolidation:usd(list.book_quote.consolidation), total:usd(list.book_quote.total)
-                }) : t("plan.priceMissing")}</UiNotice> : null}
-                {!guided&&mode==="create"&&list.last_completed?<UiNotice>
-                  {t("form.reference",{cost:usd(list.last_completed.spent_micro_usd)})}
-                </UiNotice>:null}
                 {field("name", 200)}
                 <UiSelectField
                   disabled={create.busy}

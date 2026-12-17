@@ -128,7 +128,6 @@ export function TopicEvaluationManager({workspaceId,readOnly=false}:{workspaceId
     onClose={()=>{if(!submitting){setDrawer(null);}}} returnFocusRef={openerRef} title={launchMode==="successor"?t("drawer.successorTitle"):t("drawer.title")}>
     <div className="admin-drawer-form"><p className="admin-drawer-form__intro">{launchMode==="successor"?t("drawer.successorBody"):t("drawer.body")}</p><div className="semantic-context-pack__preflight">
       <FlightRow label={t("summary.proposals")} value={card.proposalCount===null?"—":formatAdminNumber(card.proposalCount,locale)}/><FlightRow label={t("summary.model")} value={card.model??"—"}/>
-      <FlightRow label={t("summary.estimate")} value={microUsd(card.estimatedMaxCostMicroUsd,locale)}/><FlightRow label={t("summary.hardCap")} value={microUsd(card.hardCapMicroUsd,locale)}/>
       <FlightRow label={t("drawer.calls")} value={String(card.oneCallMax)}/><FlightRow label={t("drawer.output")} value={t("drawer.pendingCandidates")}/></div>
       <p className="admin-drawer-form__hint">{launchMode==="successor"?t("drawer.successorBoundary"):t("drawer.boundary")}</p>
       <button className="admin-button admin-button--primary" disabled={commandDisabled} onClick={()=>void submitLaunch()} type="button">

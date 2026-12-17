@@ -2,12 +2,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowClockwise } from "@phosphor-icons/react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { AdminStatus } from "@/components/admin/AdminWorkspacePrimitives";
 import { ClientBrandContextProcessingQuote } from "./ClientBrandContextProcessingQuote";
 import { ClientCorpusPreparationStep, type ClientCorpusPreparationViewV1 } from "./ClientCorpusPreparationStep";
-import { clientProcessingPolicyForWorkspaceV1, clientProcessingRouteMaximumMicroUsdV1, clientProcessingStageStateV1,
-  formatClientProcessingMicroUsdV1, validClientProcessingPolicyViewV1,
+import { clientProcessingPolicyForWorkspaceV1, clientProcessingStageStateV1,
+  validClientProcessingPolicyViewV1,
   type ClientProcessingPolicyViewV1, type ClientProcessingStageV1
 } from "@/lib/data-os/signal-processing-policy-ui";
 
@@ -25,7 +25,6 @@ export function ClientProcessingJourney({ workspaceId, initial = null, initialPr
   onAccessDenied?: () => void;
 }) {
   const t = useTranslations("ClientProcessing");
-  const locale = useLocale();
   const [view, setView] = useState(() => initial?.workspace_id === workspaceId ? initial : null);
   const [loading, setLoading] = useState(initial === null);
   const [error, setError] = useState(false);
@@ -67,10 +66,8 @@ export function ClientProcessingJourney({ workspaceId, initial = null, initialPr
   }, [initial, refresh, workspaceId]);
 
   const currentView = clientProcessingPolicyForWorkspaceV1(view, workspaceId);
-  const money = (value: string | null) => value === null ? t("budget.noStrictMaximum") : formatClientProcessingMicroUsdV1(value, locale);
   const status = currentView?.status ?? null;
   const canRequest = currentView?.can_request_processing === true;
-  const routeMaximum = currentView ? clientProcessingRouteMaximumMicroUsdV1(currentView) : "0";
   return <section className="admin-section client-processing-journey" data-client-processing-policy
     aria-busy={loading} aria-label={t("title")}>
     <div className="admin-section__head"><div><h3>{t("title")}</h3><p>{t("body")}</p></div>
@@ -87,17 +84,7 @@ export function ClientProcessingJourney({ workspaceId, initial = null, initialPr
       {currentView ? <>
         {!canRequest ? <p role="status">{t("readOnly")}</p> : <>
           <p role="status" className="admin-drawer-form__hint">{t(`stateHelp.${currentView.status}`)}</p>
-          {currentView.policy ? <dl className="admin-summary-strip admin-summary-strip--compact">
-            <div><dt>{t("budget.routeMaximum")}</dt><dd>{money(routeMaximum)}</dd></div>
-            <div><dt>{t("budget.availableToday")}</dt><dd>{money(currentView.remaining_micro_usd)}</dd></div>
-            <div><dt>{t("budget.usedToday")}</dt><dd>{money(currentView.exposure.total_micro_usd)}</dd></div>
-            <div><dt>{t("budget.dailyMaximum")}</dt><dd>{money(currentView.policy.daily_cap_micro_usd)}</dd></div>
-          </dl> : null}
-          {currentView.policy ? <p className="admin-drawer-form__hint">{t("budget.period", {
-            date: currentView.budget_date ?? "—", timezone: currentView.policy.budget_timezone
-          })}</p> : null}
         </>}
-        {canRequest ? <p className="admin-drawer-form__hint">{t("quoteNotice")}</p> : null}
       </> : null}
       <ClientBrandContextProcessingQuote workspaceId={workspaceId} variant={allowInterestPreparation ? "full" : "compact"}
         prototypeOnly authorizeFromEndpoint={allowInterestPreparation} disabled={preparationDisabled}

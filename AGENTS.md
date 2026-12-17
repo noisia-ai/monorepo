@@ -15,11 +15,6 @@ Lee el [mapa vivo](docs/product/78_LIVE_CODE_MAP_2026-12.md), la [revisión de p
 
 - **Ruta de etiquetado:** la de ADR 015. Vectores Voyage, luego BERTopic guiado, luego Claude sólo por grupo (sobre una muestra), luego JEV como clasificador por mención. **No uses Claude por mención ni pongas la precisión de 90% como requisito. Escucha no exige cita literal; la evidencia de T&B se rige por R16.**
 - **Separación R16:** Signal sirve la Escucha genérica configurada en Brand OS; las metodologías son Estudios versionados sobre el mismo corpus. No hay preguntas metodológicas fijas en workers. Sólo Sonnet 4.6 para juicio, sin puertas humanas intermedias; las ediciones posteriores del humano prevalecen. En T&B, R16 exige evidencia literal verificada para capas y verbatims, sin convertirla en requisito de pertenencia temática ni en Claude por mención.
-- **LLM runs cost real money** — show the estimated cost before queueing. The server sets an automatic
-  ceiling against a runaway; a run that reaches it pauses and continues with one click. No typed caps, no
-  minimum amounts, no confirmation boxes, and cost never decides whether quality is measured (founder
-  rule, 2026-12-06).
-
 - El costo nunca decide si se mide la calidad. Todo uso pagado requiere tope y recibo. Nada de Opus para juicio. El agente arma el entregable.
 - El cliente recibe la conversación recolectada y los resultados visibles. Conserva conteos de menciones por etiqueta, roots por opción y la edición de mapa para client_admin con permiso. Excluye del JSON, HTML, errores y datos de hidratación muestras, embudo, κ, cobertura interna, totales analizados o procesados, prompts, costos, estimaciones, topes e IDs de corrida.
 - Inglés primero. Mantén en-US y es-MX en `apps/studio/messages`.
@@ -34,6 +29,10 @@ Lee el [mapa vivo](docs/product/78_LIVE_CODE_MAP_2026-12.md), la [revisión de p
 6. El sitio público, KB, kit comercial y herramientas de otros agentes tienen flujos independientes. Conserva sus archivos fuera de cambios de producto. La base de conocimiento está en `packages/kb/README.md`, los contratos públicos en `docs/api/openapi.yaml` y las decisiones en `docs/adr/`.
 
 - **Do NOT re-add Kinde middleware** to `apps/studio`, and **do NOT enable `<Link>` prefetch** on protected routes — both reintroduce a prod login loop (Kinde refresh-token reuse detection). See `apps/studio/AGENTS.md` + ADR / `docs/HISTORY.md`.
+
+## Consumo · decisión del fundador del 17 de diciembre de 2026
+
+El servidor estima el costo y lo registra con el recibo. Sólo se muestra en Ajustes → Consumo y en PostHog. Nunca se muestran montos en la experiencia del equipo o del cliente, ni en la hidratación. El tope automático pausa el trabajo y Continuar lo reanuda en un clic.
 
 ## Desarrollo y validación
 

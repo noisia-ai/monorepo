@@ -278,9 +278,9 @@ window.fetch = async (url, opts) => {
   }
   if (studies && url.includes("/engagements")) return Response.json({data:[]});
   if (studies && url.includes("/studies")) return Response.json({
-    contract_version:"signal-studies-v1",workspace_id:workspaceId,can_edit:team,can_run:team,promotions:[],...(team?{guidedEnabled:true,book_quote:{reading:500000,consolidation:1000000,total:3000000}}:{}),
+    contract_version:"signal-studies-v1",workspace_id:workspaceId,can_edit:team,can_run:team,promotions:[],...(team?{guidedEnabled:true,book_available:true}:{}),
     studies: Array.from({length: 10}, (_,i)=>({
-    id:"sample-"+i, name:"Decisiones de compra y opciones de entrega "+(i+1), status:"completed", step:"completed", ...(team?{spent_micro_usd:0, cap_micro_usd:0}:{}), created_at:"2026-12-02T19:00:00Z", completed_at:"2026-12-02T19:00:00Z",
+    id:"sample-"+i, name:"Decisiones de compra y opciones de entrega "+(i+1), status:"completed", step:"completed", created_at:"2026-12-02T19:00:00Z", completed_at:"2026-12-02T19:00:00Z",
   })) });
   if (entry === "mentions" && url.includes("/mentions?")) {
     window.calls.push(url);
@@ -451,8 +451,11 @@ if (showSpaces) {
         reference_candidates:[{identity_key:"optional",label:"Referencia de prueba",decision:"undecided"}]});
     };
 }
-import {AccountFeatures} from "../apps/studio/src/components/team-pages/AccountFeatures";
-const account=location.pathname.endsWith("/settings/noisia");
+import {AccountFeatures,ReceiptHistory} from "../apps/studio/src/components/team-pages/AccountFeatures";
+const usage=location.pathname.endsWith("/settings/noisia/usage");
+const account=location.pathname.endsWith("/settings/noisia") || usage;
+const settings={organizations:[{id:"a",name:"Demo Uno"},{id:"b",name:"Demo Dos"}],settings:[],
+  available:{search:true,onboarding:false,studies:true,questions:true,connectors:true}};
 const page = () => (
   <PathnameContext.Provider value={location.pathname}>
     {showSpaces ? (
@@ -465,15 +468,15 @@ const page = () => (
         <UiPage title="Búsquedas"><AcquisitionPlanManager surface="searches" workspaceId="workspace" timezone="UTC"/></UiPage>
       </AppShell>
     ) : account ? <AppShell navigation={buildAppNavigation({role:"noisia_admin"})} user={{email:"admin@example.invalid",fullName:"Operator"}}>
-      <AccountFeatures initial={{organizations:[{id:"a",name:"Demo Uno"},{id:"b",name:"Demo Dos"}],settings:[],
-        available:{search:true,onboarding:false,studies:true,questions:true,connectors:true},
+      {usage?<UiPage title="Consumo"><ReceiptHistory initial={{...settings,
         more:false,receipts:[{feature:"search",amount:"30000",organization:"a",at:"2026-01"},{feature:"questions",amount:"420000",organization:"a",at:"2026-01"}]}}
         load={async request=>{
           if(request.detail?.organization!=="a"||request.detail?.month!=="2026-01")throw Error();
           return {more:!request.page,receipts:[{feature:"questions",amount:"210000",organization:"a",
             at:request.page?"2026-01-01T10:20:00Z":"2026-01-04T11:20:00Z"}]};
         }}
-        save={async change=>{window.savedChange=change;return true}}/>
+      /></UiPage>:<AccountFeatures initial={settings}
+        save={async change=>{window.savedChange=change;return true}}/>}
     </AppShell> : location.pathname.endsWith("/briefs") ? (
       <AppShell navigation={nav} user={{email:"demo@example.invalid",fullName:"Synthetic operator"}}>
         <UiPage title="Briefs" crumbs="legacy">

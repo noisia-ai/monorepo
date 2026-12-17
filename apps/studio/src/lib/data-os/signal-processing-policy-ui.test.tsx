@@ -150,7 +150,7 @@ for (const locale of ["es-MX", "en-US"]) {
     for (const stage of ["prepare", "vectors", "analyze"]) assert.match(html,
       new RegExp(`data-processing-stage="${stage}"[^>]*data-processing-stage-state="ready"`, "u"));
     for (const text of [messages.ClientProcessing.budget.routeMaximum,
-      messages.ClientProcessing.budget.availableToday, messages.ClientProcessing.quoteNotice]) assert.ok(html.includes(text));
+      messages.ClientProcessing.budget.availableToday, messages.ClientProcessing.quoteNotice]) assert.equal(html.includes(text),false);
     assert.match(html, /data-client-processing-policy/u);
     assert.doesNotMatch(html, /voyage|private-model|policy-private-id|sha256:|<input|<select|type="submit"/u);
     assert.equal((html.match(/<button/gu) ?? []).length, 2, "policy and free preparation expose independent refreshes");

@@ -15,7 +15,6 @@ import { AcquisitionPlanManager } from "@/components/admin/AcquisitionPlanManage
 type Setup = WorkspaceManualImportSetupV1;
 
 type Props = {
-  sourceCents?:number;
   surface?: "imports" | "searches";
   brandId: string;
   workspaceId: string;
@@ -38,10 +37,8 @@ function ScopedImportManager({
   topicsHref,
   surface,
   canProcess = true,
-  sourceCents,
   onAccessDenied,
 }: Props) {
-  const costs=useTranslations("BrandQuestions");
   const t = useTranslations("AdminWorkspace.data.selfService");
   const [setup, setSetup] = useState<Setup | null>(null);
   const [loading, setLoading] = useState(true);
@@ -151,7 +148,6 @@ function ScopedImportManager({
         headers: {
           "Content-Type": "application/json",
           "Idempotency-Key": key,
-          ...(sourceCents ? {"X-Noisia-Source-Estimate":String(sourceCents)} : {}),
         },
       });
       if (!alive.current || ticket !== epoch.current || controller.signal.aborted) return;
@@ -235,7 +231,6 @@ function ScopedImportManager({
                     <UiTextInput id="import-retention" disabled={busy} type="date" name="retention_until" />
                   </UiField>
                 </UiDisclosure>
-                {sourceCents ? <UiNotice>{costs("sourceEstimate",{amount:(sourceCents/100).toFixed(2)})}</UiNotice>:null}
                 <UiChipRow>
                   <UiButton
                     variant="primary"

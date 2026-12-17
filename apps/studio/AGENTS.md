@@ -36,6 +36,10 @@ Para cambiar una pantalla compartida consulta estos documentos.
 Do not create per-module replacements. A backend migration must keep compact/paginated
 serving; never hydrate Signal from a complete snapshot or `published_outputs.payload`.
 
+## Consumo · decisión del fundador del 17 de diciembre de 2026
+
+El servidor estima el costo y lo registra con el recibo. Sólo se muestra en Ajustes → Consumo y en PostHog. Nunca se muestran montos en la experiencia del equipo o del cliente, ni en la hidratación. El tope automático pausa el trabajo y Continuar lo reanuda en un clic.
+
 ## Pruebas
 
 Desde la raíz usa `corepack pnpm --filter @noisia/studio` seguido de typecheck, lint, test y build. Al cambiar rutas ejecuta también la suite de db. Las pruebas locales usan sesiones sintéticas y dobles de colas y proveedores. No inicies workers contra una cola compartida para verificar una pantalla.

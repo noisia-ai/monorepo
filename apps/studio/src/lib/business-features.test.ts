@@ -24,7 +24,7 @@ test("both account actions answer not found before reading or writing for every 
   const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
   const accesses:string[]=[];
   for(const primaryRole of ["client_admin","client_viewer","analyst","noisia_admin"]) {
-    const exports={} as {spending:(q:unknown)=>Promise<unknown>;loadSettings:()=>Promise<unknown>;saveSetting:(x:unknown)=>Promise<boolean>};
+    const exports={} as {loadUsage:(page:number)=>Promise<unknown>;spending:(q:unknown)=>Promise<unknown>;loadSettings:()=>Promise<unknown>;saveSetting:(x:unknown)=>Promise<boolean>};
     const deps:Record<string,unknown>={
       zod,"next/navigation":{notFound:()=>{throw Error("404");}},
       "@/lib/db":{pool:{}},
@@ -32,23 +32,25 @@ test("both account actions answer not found before reading or writing for every 
       "@/lib/auth/app-guards":{requireAppUser:async()=>({appUser:{id:"actor",primaryRole,status:"active",
         userType:primaryRole.startsWith("client")?"client":"noisia_internal"}})},
       "@noisia/db/noisia-features":{featureKeys:featureKeys,
-        readBusinessSettings:async()=>{accesses.push("read");return {receipts:[{amount:"234"}]};},
+        readUsage:async()=>({rows:[]}),readBusinessSettings:async()=>{accesses.push("read");return {organizations:[],settings:[],receipts:[{amount:"234"}]};},
         changeBusinessFeature:async(_:unknown,actor:string)=>accesses.push(actor)}
     };
     new Function("require","exports",js)((key:string)=>deps[key],exports);
     const change={organization:null,feature:"questions",enabled:false};
     if(primaryRole!=="noisia_admin"){
       await assert.rejects(exports.spending({page:0}),/^Error: 404$/);
+      await assert.rejects(exports.loadUsage(0),/^Error: 404$/);
       await assert.rejects(exports.loadSettings(),/^Error: 404$/);
       await assert.rejects(exports.saveSetting(change),/^Error: 404$/);
       assert.deepEqual(accesses,[]);
     }else{
       for(const q of [{page:-1},{page:1.5},{page:0,detail:{organization:null,month:"2026-13"}},{page:0,actor:"x"}])
         await assert.rejects(exports.spending(q));
-      assert.match(JSON.stringify(await exports.loadSettings()),/234/);
+      assert.doesNotMatch(JSON.stringify(await exports.loadSettings()),/234/);
+      assert.match(JSON.stringify(await exports.loadUsage(0)),/234/);
       assert.equal(await exports.saveSetting({...change,actor:"other"}),false);
       assert.equal(await exports.saveSetting(change),true);
-      assert.deepEqual(accesses,["read","actor"]);
+      assert.deepEqual(accesses,["read","read","actor"]);
     }
   }
 });
@@ -79,11 +81,11 @@ test("a disabled brand cannot ask from a direct server action or open a chapter"
     "@/lib/data/app-brand":{loadAppBrandForUser:async()=>({workspace:{id:"w"},organizationId:"actual"})},
     "@/lib/business-features":{featureEnabled:async(key:string,org:string)=>{reads.push(key+"/"+org);return false;}},
     "./tools":{enabled:()=>true},
-    "./service":{ask:(_:unknown,d:{resolve:(slug:string)=>unknown})=>d.resolve("demo")},
+    "./service":{ask:(_:unknown,d:{resolve:(slug:string)=>Promise<unknown>})=>d.resolve("demo").then(value=>value??{state:"unavailable"})},
     "@/lib/data-os/signal-workspace":{resolveSignalWorkspaceForUser:()=>assert.fail("disabled workspace access")}
   };
   new Function("require","exports",js)((key:string)=>deps[key]??{},actions);
-  assert.equal(await actions.askBrand({organization:"other"}),null);
+  assert.deepEqual(await actions.askBrand({organization:"other"}),{state:"unavailable",answer:undefined});
   assert.equal(await actions.publishedChapter("demo","a".repeat(64)),null);
   assert.deepEqual(reads,["questions/actual","questions/actual"]);
 });

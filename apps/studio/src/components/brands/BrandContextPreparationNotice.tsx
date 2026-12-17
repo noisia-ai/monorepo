@@ -101,18 +101,10 @@ export function useBrandContextPreparation(enabled = true) {
 
 export function BrandContextPreparationNotice({ quote, loading }: { quote: BrandContextPreparationQuote | null; loading: boolean }) {
   const t = useTranslations("BrandContextPreparation"), locale = useLocale();
-  const money = (value: bigint) => {
-    const fraction = (value % 1_000_000n).toString().padStart(6, "0").replace(/0+$/u, "").padEnd(2, "0");
-    const separator = new Intl.NumberFormat(locale).formatToParts(1.1).find(part => part.type === "decimal")?.value ?? ".";
-    return `USD ${new Intl.NumberFormat(locale).format(value / 1_000_000n)}${separator}${fraction}`;
-  };
   if (loading || !quote?.available) return <div className="brand-context-preparation-notice" role="status">
     <strong>{t(loading ? "loading" : "pending")}</strong><p>{t("pendingBody")}</p>
   </div>;
-  const semantic = BigInt(quote.semantic_cap_micro_usd), prototype = BigInt(quote.prototype_cap_micro_usd);
   return <div className="brand-context-preparation-notice" role="note">
-    <strong>{t("cap", { amount: money(semantic + prototype) })}</strong>
-    <p>{t("confirmation")}</p><small>{t("breakdown", { claude: money(semantic), embeddings: money(prototype) })}</small>
     <small>{t("expiry", { date: new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short", timeZone: "UTC" }).format(new Date(quote.admission_not_after)) })}</small>
   </div>;
 }

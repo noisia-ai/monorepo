@@ -194,7 +194,7 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: real controls distingu
   assert.match(html, /America\/Mexico_City/);
   // Nobody types a ceiling: the interpretation runs under what its policy grants, and the cost is worked out without asking.
   assert.doesNotMatch(html, /<input /);
-  assert.match(html, locale === "es-MX" ? /sin costo Claude/ : /no Claude cost/);
+  assert.match(html, locale === "es-MX" ? /Preparar evidencia/ : /Prepare evidence/);
   assert.match(html, locale === "es-MX" ? /Revisa la estimación/ : /Review the estimate/);
   assert.match(html, locale === "es-MX" ? /análisis anterior/ : /earlier analysis/);
   assert.doesNotMatch(html, /data-analysis-receipt/);
@@ -242,7 +242,7 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: execution keeps progre
   </NextIntlClientProvider>);
   const html = render(withExecution());
   assert.match(html, locale === "es-MX" ? /1 de 3 grupos/ : /1 of 3 groups/);
-  assert.match(html, /0[.,]12/); assert.match(html, /0[.,]04/); assert.match(html, /0[.,]01/);
+  assert.doesNotMatch(html, /0[.,]12/); assert.doesNotMatch(html, /0[.,]04/); assert.doesNotMatch(html, /0[.,]01/);
   assert.match(html, locale === "es-MX" ? /Recuperar resultados guardados/ : /Recover saved results/);
   assert.doesNotMatch(html, locale === "es-MX" ? /Catálogo guardado:/ : /Catalog saved:/);
   const unknown = render(withExecution({ has_unresolved_call: true, can_retry: false }));
@@ -307,7 +307,7 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: renewal uses compact e
   assert.match(html, locale === "es-MX" ? /2 grupos pendientes/ : /2 pending groups/);
   assert.match(html, locale === "es-MX" ? /Autorizar y continuar/ : /Authorize and continue/);
   assert.match(html, /America\/Mexico_City/);
-  assert.match(html, /0[.,]12/); assert.match(html, /0[.,]04/); assert.match(html, /0[.,]01/);
+  assert.doesNotMatch(html, /0[.,]12/); assert.doesNotMatch(html, /0[.,]04/); assert.doesNotMatch(html, /0[.,]01/);
   assert.doesNotMatch(html, /<details[^>]*open/);
   assert.equal((html.match(/<input /g) ?? []).length, 0, "no ceiling to type and no box to tick");
   const recovery = withRenewal({}, { can_retry: true, recorded_recovery_available: true });

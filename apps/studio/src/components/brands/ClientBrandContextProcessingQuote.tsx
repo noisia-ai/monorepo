@@ -1,5 +1,5 @@
 "use client";
-import { UiSection, UiStack, UiProperty, UiProperties } from "../ui/UiSheet";
+import { UiSection, UiStack } from "../ui/UiSheet";
 import { UiChipRow, UiTag } from "../ui/UiTag";
 import { UiNotice } from "../ui/UiFeedback";
 import { Button as UiButton } from "../ui/primitives/button";
@@ -31,7 +31,6 @@ import {
   type ClientBrandContextReconciliationCycleV1,
   type ClientBrandContextProcessingViewV1,
 } from "@/lib/data-os/client-brand-context-processing-quote";
-import { formatClientProcessingMicroUsdV1 } from "@/lib/data-os/signal-processing-policy-ui";
 
 type ErrorState = "load" | "request" | "forbidden" | null;
 type ReconciliationState = "idle" | "checking" | "waiting" | "retrying" | "exhausted";
@@ -284,14 +283,12 @@ export function ClientBrandContextProcessingQuote({ workspaceId, variant = "full
   const displayState = expired ? "temporarily_unavailable" : current?.operation?.state ?? current?.status;
   const needsExplicitRenewal = clientBrandContextProcessingNeedsExplicitRenewalV1(current);
   const canRetrySemantic = clientBrandContextProcessingCanRetrySemanticV1(current);
-  const failedWithoutAction = current?.operation?.state === "failed" && !needsExplicitRenewal && !canRetrySemantic;
   const statusState =
     displayState === "completed"
       ? "positive"
       : displayState === "temporarily_unavailable" || displayState === "failed"
         ? "neutral"
         : "warning";
-  const showAmounts = Boolean(current?.quote && (!expired || current.operation) && !failedWithoutAction);
   const showConfirmation =
     (variant === "full" || allowCompactAuthorization) &&
     Boolean(
@@ -304,8 +301,6 @@ export function ClientBrandContextProcessingQuote({ workspaceId, variant = "full
   const canConfirm = Boolean(
     !disabled && submitAuthorization && clientBrandContextProcessingCanConfirmV1(current, submitting),
   );
-  const money = (value: string | null) =>
-    value === null ? t("noStrictMaximum") : formatClientProcessingMicroUsdV1(value, locale);
   const expiry = current?.quote?.expires_at
     ? new Intl.DateTimeFormat(locale, {
         dateStyle: "medium",
@@ -346,14 +341,6 @@ export function ClientBrandContextProcessingQuote({ workspaceId, variant = "full
             </p>
           ) : null}
           {current.operation?.phase ? <p>{t(`phases.${current.operation.phase}`)}</p> : null}
-          {showAmounts && current.quote ? (
-            <UiProperties>
-              <UiProperty label={t("maximum")}>{money(current.quote.maximum_micro_usd)}</UiProperty>
-              <UiProperty label={t("availableToday")}>
-                {money(current.quote.available_today_micro_usd)}
-              </UiProperty>
-            </UiProperties>
-          ) : null}
           {expiry && !expired && (!current.operation || showConfirmation) ? (
             <p>{t("expires", { time: expiry })}</p>
           ) : null}
@@ -372,10 +359,6 @@ export function ClientBrandContextProcessingQuote({ workspaceId, variant = "full
                           : current.operation?.state === "awaiting_authorization"
                             ? "authorizationPrototypes"
                             : "authorization",
-                    {
-                      maximum: money(current.quote.maximum_micro_usd),
-                      available: money(current.quote.available_today_micro_usd),
-                    },
                   )}
                 </p>
               ) : null}
