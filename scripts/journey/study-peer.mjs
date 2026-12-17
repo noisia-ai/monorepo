@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+
+// The browser speaks ordinary messages. Only this isolated peer knows the
+// script. Every proposed call goes through the real session and registry.
+export function studyPeer(spec) {
+  const names = spec.agent.tools.map((t) => t.name);
+  const reader = names.length === 1;
+  if (reader) assert.deepEqual(names, ["estudio__leer"]);
+  else assert.equal(names.length, 11);
+  const queue = [];
+  let current,
+    quoted = false,
+    checked = false;
+  return (log, event) => {
+    if (event.type === "user.message") {
+      const { message } = JSON.parse(event.content[0].text);
+      const add = (name, input, expected) => queue.push({ name: "estudio__" + name, input, expected });
+      if (reader) {
+        if (message === "What did the study conclude?") add("leer", { parte: "conclusion" }, "lectura");
+        else if (message === "Open chapter 2") add("leer", { parte: "capitulo", capitulo: 2 }, "lectura");
+        else if (message === "Compare the survey") add("leer", { parte: "encuesta" }, "lectura");
+        else assert.fail("unexpected reader request");
+      } else if (message.startsWith("Build ")) {
+        add("preparar", { pregunta: message, sujeto: "Parcel delivery", brief: "Journey" }, "preparado");
+        add("ejecutar", { accion: "cotizar" }, "cotizado");
+      } else if (message.startsWith("Reuse ")) {
+        add("preparar", { pregunta: message, sujeto: "Parcel delivery", brief: "Journey" }, "existente");
+      } else if (message === "Start study") add("ejecutar", { accion: "iniciar" }, "en_cola");
+      else if (message === "Study status") add("ejecutar", { accion: "estado" }, "cotizado");
+      else if (message === "Continue") add("ejecutar", { accion: "continuar" }, "en_cola");
+      else if (message === "Measure plan") add("ejecutar", { accion: "medir" }, "en_cola");
+      else if (message === "Estimate the draft") add("componer", { accion: "cotizar" }, "cotizado");
+      else if (message === "Write draft") {
+        assert.ok(quoted, "missing writing quote");
+        add("componer", { accion: "escribir" }, "borrador");
+      } else if (message === "Check chapter 2") {
+        add("verbatims", { revision: 1, capitulo: 2, modo: "detallado" }, "literal");
+        add("titular", { revision: 1, capitulo: 2, clase: "hallazgo" }, "propuesta");
+      } else if (message.endsWith("What changes after delivery?")) {
+        add(
+          "versionar",
+          { revision: 4, cambio: { tipo: "titulo", capitulo: 2, texto: "What changes after delivery?" } },
+          "guardado",
+        );
+      } else if (message.startsWith("Change the title")) {
+        add(
+          "versionar",
+          {
+            revision: 1,
+            cambio: { tipo: "titulo", capitulo: 2, texto: "What happens while waiting for help?" },
+          },
+          "guardado",
+        );
+      } else if (message === "Use the brand theme")
+        add("versionar", { revision: 2, cambio: { tipo: "tema" } }, "guardado");
+      else if (message === "Add the survey to chapter 2")
+        add("versionar", { revision: 3, cambio: { tipo: "encuesta", capitulo: 2 } }, "guardado");
+      else if (message === "Preview revision 4")
+        add("renderizar", { revision: 4, modo: "detallado" }, "vista");
+      else if (message === "Withdraw revision 4")
+        add("publicar", { revision: 4, accion: "retirar" }, "retirado");
+      else if (message === "Publish revision 5") {
+        add("verificar", { revision: 5 }, "verificado");
+        add("publicar", { revision: 5 }, "publicado");
+      } else if (message === "Publish revision 4") {
+        add("verificar", { revision: 4 }, "verificado");
+        add("publicar", { revision: 4 }, "publicado");
+      } else if (message.startsWith("Share revision 4 with "))
+        add("compartir", { accion: "dar", revision: 4, correo: message.split(" ").at(-1) }, "compartido");
+      else if (message.startsWith("Revoke revision 4 from "))
+        add("compartir", { accion: "retirar", revision: 4, correo: message.split(" ").at(-1) }, "revocado");
+      else assert.fail("unexpected team request");
+    } else {
+      assert.equal(event.type, "user.custom_tool_result");
+      assert.equal(event.custom_tool_use_id, current.id);
+      if (event.is_error)
+        assert.fail("Refusal " + current.name + " " + JSON.parse(event.content[0].text).codigo);
+      const result = JSON.parse(event.content[0].text);
+      assert.equal(result.estado, current.expected);
+      if (result.estado === "cotizado") {
+        assert.match(result.texto, /USD [\d.]+/);
+        if (current.name === "estudio__componer") quoted = true;
+      }
+      if (result.estado === "literal") {
+        assert.equal(result.referencias.length, 2);
+        assert.ok(result.texto.split("\n").every((q) => q.includes("service")));
+      }
+      if (result.estado === "verificado") checked = result.revision;
+      if (result.estado === "publicado") assert.ok(checked === result.revision);
+      if (reader) {
+        assert.deepEqual(Object.keys(result).sort(), ["estado", "pagina", "texto"]);
+        assert.doesNotMatch(
+          JSON.stringify(result),
+          /sample|funnel|internal coverage|processed|analyzed|prompt|cost|estimate|ceiling|model|opus|sonnet|κ|\bUSD\b|[a-f0-9]{8}-[a-f0-9]{4}/iu,
+        );
+        if (current.input.parte === "encuesta") {
+          assert.match(result.texto, /60% of rated survey responses/);
+          assert.doesNotMatch(result.texto, /mentions|listening|5000|sentinel/i);
+        }
+      }
+    }
+    if (queue.length) {
+      current = { ...queue.shift(), id: randomUUID() };
+      assert.ok(names.includes(current.name));
+      log.push({ type: "agent.custom_tool_use", id: current.id, name: current.name, input: current.input });
+    } else {
+      // No client may receive this untrusted closing prose.
+      log.push(
+        {
+          type: "agent.message",
+          id: randomUUID(),
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                estado: "siguiente",
+                mensaje: "Untrusted closing sentinel",
+              }),
+            },
+          ],
+        },
+        { type: "session.status_idle", id: randomUUID(), stop_reason: { type: "end_turn" } },
+      );
+    }
+  };
+}

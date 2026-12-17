@@ -7,12 +7,15 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 
 export async function checkAcceptance(db) {
-  // Immediately after the first journey the isolated database contains a
-  // single finished guided study. Use its real book and measurement.
-  const { rows } = await db.query(`SELECT id, workspace_id FROM signal_studies
+  // The guided screen and managed conversation must independently produce
+  // a complete book and measurement. Neither may silently reuse the other.
+  const { rows } = await db.query(`SELECT id, workspace_id,subject->>'name' AS subject FROM signal_studies
     WHERE status='completed' AND step='published' AND methodology ? 'author'`);
-  assert.equal(rows.length, 1);
-  const [{ id, workspace_id }] = rows;
+  assert.deepEqual(rows.map(row => row.subject).sort(), ["Delivery services", "Parcel delivery"]);
+  for (const row of rows) await checkBook(row);
+}
+
+async function checkBook({id, workspace_id}) {
   const dir = await mkdtemp(join(tmpdir(), "acceptance-"));
   const ref = join(dir, "synthetic.json");
   const fixes = join(dir, "corrections.json");

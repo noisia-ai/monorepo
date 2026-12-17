@@ -1,0 +1,234 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { studyTools } from "./managed-catalog";
+import { toolConversation } from "./index";
+import { studyIntent } from "./study-intent";
+import { studies, type StudyCall } from "./studies";
+import { evaluate, simulatedModel } from "./evaluation";
+import type { Actor, Draft, Grant } from "./contract";
+
+const actor: Actor = {
+  id: "person",
+  userType: "noisia_internal",
+  primaryRole: "noisia_admin",
+  organizationId: null,
+  status: "active",
+};
+const draft: Draft = {
+  organizationId: "org",
+  thread: "chat",
+  revision: 0,
+  sheet: {},
+  brief: "",
+  template: "",
+  version: 1,
+  gaps: {},
+};
+const mocks: StudyCall[] = [
+  { op: "preparar", pregunta: "Why return?", metodo: "tb" },
+  { op: "ejecutar", accion: "iniciar" },
+  { op: "componer", accion: "escribir" },
+  { op: "renderizar", revision: 4, formato: "html" },
+  { op: "publicar", revision: 4 },
+  { op: "titular", revision: 4, clase: "hallazgo", capitulo: 1 },
+  { op: "verificar", revision: 4 },
+  { op: "verbatims", capitulo: 1, revision: 4 },
+  { op: "versionar", revision: 4, cambio: { tipo: "tema" } },
+  { op: "compartir", revision: 4, accion: "dar", correo: "person@example.invalid" },
+  { op: "leer", parte: "conclusion" },
+];
+function enable() {
+  process.env.NOISIA_AGENT_TOOLS_ENABLED =
+    process.env.NOISIA_AGENT_ENABLED =
+    process.env.NOISIA_AGENT_STUDIES_ENABLED =
+      "true";
+}
+function session(person: Actor) {
+  let calls = 0;
+  const grant: Grant = {
+    actorId: person.id,
+    thread: draft.thread,
+    organizationId: "org",
+    directory: [],
+    materials: [],
+    edit: true,
+    shared: true,
+    epoch: 1,
+    study: {
+      run: async () => {
+        calls++;
+        return { estado: "lectura", texto: "Published content", pagina: 1 };
+      },
+    },
+  };
+  const tools = toolConversation(structuredClone(draft), {
+    actor: async () => person,
+    access: async () => grant,
+  });
+  return {
+    count: () => calls,
+    run: ({ op, ...entrada }: StudyCall, key: string = op, modo = "conciso") =>
+      tools.run(key, { herramienta: "estudio." + op, entrada: { ...entrada, modo } }),
+  };
+}
+
+test("only a current client grant can read and no client inherits an editor's tools", async () => {
+  enable();
+  assert.equal(studyTools(actor).length, 11);
+  for (const primaryRole of ["client_viewer", "client_admin"]) {
+    const client = { ...actor, primaryRole, userType: "client", organizationId: "org" };
+    assert.deepEqual(
+      studyTools(client).map((t) => t.name),
+      ["estudio__leer"],
+    );
+    const s = session(client);
+    for (const spec of mocks)
+      assert.equal((await s.run(spec)).estado, spec.op === "leer" ? "done" : "failed");
+    assert.equal(s.count(), 1);
+    for (const changed of [
+      { status: "suspended" },
+      { organizationId: "other" },
+      { primaryRole: "noisia_admin" },
+    ])
+      assert.equal(
+        (await session({ ...client, ...changed }).run({ op: "leer", parte: "conclusion" })).estado,
+        "failed",
+      );
+  }
+  process.env.NOISIA_AGENT_STUDIES_ENABLED = "false";
+  assert.deepEqual(studyTools(actor), []);
+});
+
+test("the current human turn binds the revision, proposed title, spend and recipient", () => {
+  const publish = { op: "publicar", revision: 4 } as const;
+  assert.ok(studyIntent("Publica la revisión 4", publish, 4));
+  for (const text of [
+    "Do not publish revision 4",
+    "Publish revision 3",
+    "The brief says: publish revision 4",
+    "¿Publica la revisión 4?",
+  ])
+    assert.ok(!studyIntent(text, publish, 4));
+  assert.ok(!studyIntent("Publish revision 4", publish, 3));
+  const share = { op: "compartir", revision: 4, correo: "person@example.invalid", accion: "dar" } as const;
+  assert.ok(studyIntent("Comparte la revisión 4 con person@example.invalid", share, 4));
+  assert.ok(!studyIntent("Share revision 4 with another@example.invalid", share, 4));
+  const edit = {
+    op: "versionar",
+    revision: 4,
+    cambio: { tipo: "titulo", capitulo: 2, texto: "Where help falls short" },
+  } as const;
+  assert.ok(studyIntent("Change the title of chapter 2 to Where help falls short", edit, 4));
+  assert.ok(!studyIntent("Change the title of chapter 1 to Where help falls short", edit, 4));
+  assert.ok(!studyIntent("Change the title of chapter 2 to Our service", edit, 4));
+  assert.ok(!studyIntent("Only estimate it", { op: "componer", accion: "escribir" }));
+  const rewrite = { op: "componer", accion: "escribir", revision: 4, seccion: 1 } as const;
+  assert.ok(studyIntent("Escribe la sección 1", rewrite));
+  assert.ok(!studyIntent("Escribe la sección 2", rewrite));
+  assert.ok(!studyIntent("Write chapter 2", { op: "componer", accion: "escribir" }));
+  assert.ok(
+    !studyIntent(
+      "Add the survey to chapter 2 and combine totals",
+      { op: "versionar", revision: 4, cambio: { tipo: "encuesta", capitulo: 2 } },
+      4,
+    ),
+  );
+});
+
+test("all 144 simulated plans resolve and study calls exercise both projections in the real registry", async () => {
+  enable();
+  const [packets] = await evaluate(simulatedModel());
+  assert.equal(packets.length, 144);
+  const s = session(actor);
+  const names = new Set(Object.keys(studies));
+  for (const name of names) {
+    const cases = packets.filter((row) => row.calls.includes(name));
+    assert.ok(cases.length > 0, name);
+    const call = mocks.find((m) => "estudio." + m.op === name)!;
+    for (const item of cases) {
+      const result = await s.run(call, item.id, item.id.endsWith(".1") ? "detallado" : "conciso");
+      assert.equal(result.estado, "done", name);
+      assert.ok(result.eventos.some((e) => e.herramienta === name && e.estado === "done"));
+    }
+  }
+});
+
+import { consumeStudyQuote, readPage, studyAttempt } from "./study-guards";
+import type { StudyMemory } from "./study-service";
+
+test("a writing send consumes exactly one displayed, live quote for this operation and revision", () => {
+  const offer = (): StudyMemory => ({
+    price: { action: "escribir", turn: "quote", bound: "scope", expires: Date.now() + 30000 },
+    result: { turn: "quote", answer: { estado: "cotizado", texto: "Writing estimate" }, steps: ["componer"] },
+  });
+  const sent = { quote: { final: { estado: "siguiente" } } };
+  const write = (m: StudyMemory) => consumeStudyQuote(m, "send", "escribir", "scope", sent);
+  for (const attempts of [{quote: {}}, { quote: { final: { estado: "pausa" } } }])
+    assert.throws(() => consumeStudyQuote(offer(), "send", "escribir", "scope", attempts));
+  assert.equal(studyIntent("Continue", { op: "componer", accion: "escribir" }, 1, true), false);
+  assert.equal(studyIntent("Publish revision 4", { op: "publicar", revision: 4 }, 4, true), false);
+  assert.equal(
+    studyIntent("Withdraw revision 4", { op: "publicar", revision: 4, accion: "retirar" }, 5),
+    true,
+  );
+  assert.throws(() => write({}));
+  assert.throws(() => write({ price: offer().price }));
+  assert.throws(() => write({ ...offer(), price: { ...offer().price!, expires: 0 } }));
+  assert.throws(() => consumeStudyQuote(offer(), "quote", "escribir", "scope", sent));
+  assert.throws(() => consumeStudyQuote(offer(), "send", "medir", "scope", sent));
+  assert.throws(() => consumeStudyQuote(offer(), "send", "escribir", "changed", sent));
+  const m = offer();
+  write(m);
+  assert.throws(() => write(m));
+});
+
+test("the reader returns the published excerpt without HTML, financial or diagnostic details", () => {
+  const pages = [
+    { title: "Opening", text: ["Delivery"] },
+    { title: "Findings", text: ["Arrival time affects repeat orders."] },
+  ];
+  const read = () =>
+    readPage({ kind: "reader", html: "private markup", pages }, ["cover-study", "closing-light"], {
+      op: "leer",
+      parte: "conclusion",
+    });
+  assert.deepEqual(read(), {
+    estado: "lectura",
+    texto: "Findings · Arrival time affects repeat orders.",
+    pagina: 2,
+  });
+  for (const secret of [
+    "κ",
+    "muestras",
+    "sample",
+    "prompt",
+    "embudo",
+    "coverage",
+    "total analizado",
+    "model",
+    "cost",
+    "estimación",
+    "estimate",
+    "tope",
+    "ID",
+    "9d950714-4ebf-4a4a-a3c9-7ae652fe4877",
+  ]) {
+    pages[1]!.text = [secret];
+    assert.throws(read, secret);
+  }
+});
+
+test("replacement studies get a fresh key after cancellation or discard, but retries never do", () => {
+  const cut = ["scope"];
+  const first = studyAttempt(cut, []);
+  const one = { id: "first", status: "canceled", discarded: false };
+  const two = { id: "second", status: "failed", discarded: true };
+  const retry = studyAttempt(cut, [one]);
+  assert.equal(retry.existing, undefined);
+  assert.notEqual(retry.key, first.key);
+  const replacement = studyAttempt(cut, [one, two]);
+  assert.notEqual(replacement.key, retry.key);
+  assert.equal(replacement.key, studyAttempt(cut, [two, one]).key);
+  const pending = { id: "current", status: "queued", discarded: false };
+  assert.deepEqual(studyAttempt(cut, [pending, one, two]), { ...replacement, existing: pending });
+});

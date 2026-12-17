@@ -8,7 +8,8 @@ module.exports=function author(body){
   assert.equal(body.messages.length,1);
   const data=JSON.parse(body.messages[0].content);
   assert.deepEqual(data.questions,["What brings people back and what makes them leave?","How do delivery times affect repeat orders?"]);
-  assert.equal(data.subject,"Delivery services");
+  const chat=data.subject==="Parcel delivery";
+  if(!chat)assert.equal(data.subject,"Delivery services");
   assert.equal(data.chapters.length,2);
   const chapters=data.chapters.map(({key,name,balance,evidence,percentages})=>{
     assert.ok(["delivery","service"].includes(key));
@@ -33,6 +34,8 @@ module.exports=function author(body){
       actions:actions.map(([test,how])=>({test,how}))};
   });
   const story={title:data.questions[0],summary:"Early parcels encourage another order while waiting for help can put buyers off",chapters};
+  if(chat)return Response.json({model:body.model,id:"synthetic-chat",stop_reason:"end_turn",
+    usage:{input_tokens:540,output_tokens:400},content:[{type:"text",text:JSON.stringify(story)}]});
   const key=data.chapters[0].evidence[0];
   const call=(calls.get(key)??0)+1;
   calls.set(key,call);

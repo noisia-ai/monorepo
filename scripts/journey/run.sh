@@ -55,5 +55,5 @@ export DATABASE_URL="postgresql://postgres@$dbhost/journey_ci" DATABASE_SSL=fals
   NOISIA_DB_SMOKE_RESET_SCHEMA=true NOISIA_DB_SMOKE_EMULATE_SUPABASE_ROLES=true \
     "$OLDPWD/infrastructure/db/node_modules/.bin/tsx" "$OLDPWD/infrastructure/db/scripts/smoke-migrations.ts"
 )
-node --require ./scripts/journey/offline.cjs --import tsx scripts/journey/run.mjs "$scratch"
+NOISIA_AGENT_TOOLS_ENABLED=true node --require ./scripts/journey/offline.cjs --import tsx scripts/journey/run.mjs "$scratch"
 JOURNEY

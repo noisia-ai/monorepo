@@ -221,7 +221,11 @@ export async function versionForPublication(db:PoolClient,s:PublicationScope,id:
         AND child.study_id=v.study_id AND child.revision>v.revision)`,[s.workspace,id])).rows[0];
   if(!revision || (await material(db,s,revision.study_id))?.cut!==revision.source_digest)return null;
   if(revision.survey){
-    const active=await surveyComparison(db,s,revision.survey.batch);
+    const active=await surveyComparison(db,s,revision.survey.batch).catch((e:unknown)=>{
+      if(e instanceof Error && ["disabled","denied","survey_unavailable","survey_invalid"].includes(e.message))return null;
+      throw e;
+    });
+    if(!active)return null;
     if(active.source!==revision.survey.source || hash(active.percent)!==hash(revision.survey.percent))return null;
   }
   return revision.manifest;

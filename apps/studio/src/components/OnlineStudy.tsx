@@ -1,5 +1,6 @@
 "use client";
 
+import {StudyConversation,type AskStudy} from "./StudyConversation";
 import {useEffect,useState} from "react";
 import {useTranslations} from "next-intl";
 import {UiSelectField} from "./ui/primitives/inputs";
@@ -13,9 +14,10 @@ import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
 import {UiPresentation} from "./ui/UiPresentation";
 
-export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Promise<StudyView>}){
+export function OnlineStudy({team,act,ask,sessionCents,release}:{release?:()=>Promise<void>;team:boolean;ask?:AskStudy;sessionCents?:number;act:(cmd:StudyCommand)=>Promise<StudyView>}){
   const t=useTranslations("StudyExample");
   const [view,setView]=useState<StudyView>();
+  const [jump,resetFrame]=useState(0);
   const [index,go]=useState(0);
   const [email,setEmail]=useState("");
   const [link,setLink]=useState("");
@@ -96,6 +98,13 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
     <UiStack>
       {view===undefined?<UiSkeleton label={t("loading")}/>:!view?<UiNotice tone="warning">{t("error")}</UiNotice>:null}
       {team && view?.kind==="failure" && <UiNotice tone="error">{t(view.reason)}</UiNotice>}
+      {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
+      {ask && view && (team||view.kind==="reader") && <StudyConversation ask={ask} team={team} cents={sessionCents}
+        onResult={async result=>{
+          if(result.published){setView(await act({op:"read"}));go(0);}
+          if(result.preview){setView(result.preview);go(0);}
+          if(result.page){go(result.page-1);resetFrame(n=>n+1);}
+        }}/>}
       {team && view?.kind==="catalog" && <UiSheet><UiSection title={t("choose")}>
         <UiStack>{view.studies.length?view.studies.map(study=><UiButton key={study.id} disabled={busy}
           onClick={()=>void submit({op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
@@ -110,7 +119,7 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
       </UiSection></UiSheet>}
       {reader && current && <UiSheet>
         <UiSection>
-          <UiPresentation key={preview?.revision??"edition"} srcDoc={reader.html} title={t("online")} index={index} onPage={go} count={reader.pages.length}
+          <UiPresentation key={(preview?.revision??"edition")+jump} srcDoc={reader.html} title={t("online")} index={index} onPage={go} count={reader.pages.length}
             words={{previous:t("previous"),next:t("next"),position:t("position",{page:index+1,total:reader.pages.length}),error:t("error")}}/>
         </UiSection>
         <UiSection title={current.title}>

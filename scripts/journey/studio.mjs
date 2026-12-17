@@ -30,6 +30,7 @@ function command(dir, port, args) {
     NOISIA_QUERY_ENGINE_QUEUE_NAME: "journey-imports",
     NOISIA_CONVERSATIONAL_ONBOARDING: "true",
     NOISIA_AGENT_TOOLS_ENABLED: "true",
+    NOISIA_AGENT_STUDIES_ENABLED:"true",
     NOISIA_AGENT_ENABLED: "true",
     NOISIA_AGENT_INSIGHTS_ENABLED: "true",
     NOISIA_AGENT_BRIEF_ENABLED: "true",

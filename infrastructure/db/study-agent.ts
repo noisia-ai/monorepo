@@ -1,4 +1,11 @@
 import type { Pool, PoolClient } from "pg";
+import {
+  SIGNAL_STUDY_AGENT_TEMPLATE_V1 as recipe,
+  signalStudyCutRulesV1,
+  signalStudyCutMarketOfRequestV1,
+  validateSignalStudyCountriesV1,
+} from "@noisia/query-engine";
+import { readSignalStudyStanceV1 } from "./signal-study-stance";
 import type { PublicationScope } from "./study-publication";
 import { authorized } from "./study-revisions";
 import { businessFeature } from "./noisia-features";
@@ -73,9 +80,10 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
         return String(row.revision);
       }),
     async orphan(remote: string) {
-      await pool.query("INSERT INTO onboarding_agent_deletions(remote_id) VALUES($1) ON CONFLICT DO NOTHING", [
-        remote,
-      ]);
+      await pool.query(
+        "INSERT INTO onboarding_agent_deletions(remote_id) VALUES($1) ON CONFLICT DO NOTHING",
+        [remote],
+      );
     },
   };
 }
@@ -85,7 +93,15 @@ export async function expireStudySessions(pool: Database) {
   await pool.query(`WITH expired AS (
     DELETE FROM study_agent_sessions WHERE ctid IN (SELECT ctid FROM study_agent_sessions
       WHERE updated_at<now()-interval '7 days' ORDER BY updated_at LIMIT 32 FOR UPDATE SKIP LOCKED)
-    RETURNING remote_id)
+    RETURNING remote_id,organization_id,updated_at,journal),
+    settled AS (
+      INSERT INTO study_agent_receipts(session_digest,organization_id,cents,settled_at)
+      SELECT sha256(convert_to(remote_id,'UTF8')),organization_id,charge.cents,updated_at
+      FROM expired CROSS JOIN LATERAL (
+        SELECT max(v::numeric) cents FROM jsonb_each_text(journal->'receipts') x(k,v)
+        WHERE v ~ '^[0-9]+$'
+      ) charge WHERE remote_id IS NOT NULL AND charge.cents IS NOT NULL
+      ON CONFLICT DO NOTHING)
     INSERT INTO onboarding_agent_deletions(remote_id) SELECT remote_id FROM expired
       WHERE remote_id IS NOT NULL ON CONFLICT DO NOTHING`);
 }
@@ -96,7 +112,10 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
     const map = await listening.population(db, s.workspace);
     if (!map) throw Error("study_unavailable");
     const brand = (
-      await db.query("SELECT name FROM brands WHERE id=$1 AND organization_id=$2", [s.brand, s.organization])
+      await db.query("SELECT name, countries FROM brands WHERE id=$1 AND organization_id=$2", [
+        s.brand,
+        s.organization,
+      ])
     ).rows[0];
     const layers = (
       await db.query<{ revision: number; values: unknown }>(
@@ -106,6 +125,28 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
         [s.organization, s.brand],
       )
     ).rows;
+    // Reuse only a cut the guided study would actually freeze today.
+    // A changed lexicon, country set or stance changes both the search and quote.
+    const { configuration, configuration_digest, policy_revision } = await listening.compose(db, s.workspace);
+    const position =
+      recipe.position_direction &&
+      (await readSignalStudyStanceV1(db, s.workspace)).stance_kind === "position";
+    const rule = recipe.rules.cut.market;
+    const cut = {
+      ...signalStudyCutRulesV1(recipe.rules.cut, false),
+      start_at: null,
+      end_at: null,
+      ...(position ? { stance: "position" } : {}),
+      ...(rule
+        ? {
+            market: signalStudyCutMarketOfRequestV1(
+              rule,
+              null,
+              validateSignalStudyCountriesV1(brand.countries ?? []),
+            ),
+          }
+        : {}),
+    };
     const studies = (
       await db.query<{
         id: string;
@@ -113,20 +154,37 @@ export function studyAgentContext(pool: Database, s: PublicationScope) {
         brief: string;
         revision: number;
         status: string;
-        step: string;
+        discarded: boolean;
       }>(
         `
-      SELECT s.id,s.subject,e.id brief,l.brief_revision revision,s.status,s.step FROM signal_studies s
+      SELECT s.id,s.subject,e.id brief,l.brief_revision revision,s.status,s.receipt ? 'discarded' AS discarded FROM signal_studies s
+      JOIN signal_listening_configurations c ON c.id=s.configuration_id AND c.workspace_id=s.workspace_id
       JOIN brand_engagement_studies l ON l.study_id=s.id
       JOIN brand_engagements e ON e.id=l.engagement_id AND e.brand_id=$2 AND e.status<>'archived'
       WHERE s.workspace_id=$1 AND s.base_map_id=$3 AND s.methodology ? 'author'
-        AND s.cut->>'start_at' IS NULL AND s.cut->>'end_at' IS NULL
-        AND NOT s.receipt ? 'discarded' AND s.status<>'canceled'
-      ORDER BY s.created_at DESC`,
-        [s.workspace, s.brand, map.map_id],
+        AND s.cut=$4::jsonb AND s.lexicon_revision=$5 AND c.configuration_digest=$6
+        AND s.methodology->>'version'=$7 AND s.methodology->>'key'=$8
+      ORDER BY s.created_at DESC,s.id`,
+        [
+          s.workspace,
+          s.brand,
+          map.map_id,
+          JSON.stringify(cut),
+          policy_revision,
+          configuration_digest,
+          recipe.version,
+          recipe.key,
+        ],
       )
     ).rows;
-    return { map: map.map_id, brand: String(brand.name), layers, studies };
+    return {
+      map: map.map_id,
+      brand: String(brand.name),
+      layers,
+      studies,
+      category: configuration.category,
+      identity: [map.map_id, cut, policy_revision, configuration_digest],
+    };
   });
 }
 
@@ -146,5 +204,66 @@ export async function studySurvey(pool: Database, s: PublicationScope, batch?: s
     if (rows.length !== 1) throw Error("survey_ambiguous");
     const key = rows[0]!.batch_key;
     return surveyComparison(db, s, key);
+  });
+}
+
+// The reader never extends a budget. A team member releases just the pause
+// currently visible to them. The next ordinary question consumes that grant.
+export function clientPause(pool: Database, s: PublicationScope, release?: string) {
+  return scoped(pool, s, async (db) => {
+    if (!s.team || !(await authorized(db, s, true))) return null;
+    const row = (
+      await db.query<{ thread: string; pause: string }>(
+        `SELECT thread,journal->>'pausedAt' AS pause
+      FROM study_agent_sessions j JOIN users u ON u.id=j.actor_id AND u.user_type='client'
+      WHERE j.workspace_id=$1 AND j.brand_id=$2 AND j.organization_id=$3 AND journal->>'paused'='true'
+        AND journal->>'approvedPause' IS DISTINCT FROM journal->>'pausedAt'
+      ORDER BY j.updated_at LIMIT 1 FOR UPDATE OF j`,
+        [s.workspace, s.brand, s.organization],
+      )
+    ).rows[0];
+    if (!row) return null;
+    if (!release) return row.pause;
+    if (row.pause !== release) throw Error("pause_changed");
+    await db.query(
+      `UPDATE study_agent_sessions SET revision=revision+1,
+      journal=jsonb_set(journal,'{approvedPause}',journal->'pausedAt')
+      WHERE workspace_id=$1 AND brand_id=$2 AND organization_id=$3 AND thread=$4 AND journal->>'pausedAt'=$5`,
+      [s.workspace, s.brand, s.organization, row.thread, release],
+    );
+    return null;
+  });
+}
+
+// Operator entry point. Only the organization's administrator can change a
+// shared default. A stale layer cannot overwrite someone else's edit.
+export function saveStudyTheme(
+  pool: Database,
+  s: PublicationScope,
+  level: "organization" | "brand",
+  expected: number,
+  settings: unknown,
+) {
+  return scoped(pool, s, async (db) => {
+    if (
+      !s.team ||
+      !(await db.query("SELECT FROM users WHERE id=$1 AND primary_role='noisia_admin'", [s.actor])).rowCount
+    )
+      throw Error("study_forbidden");
+    const args = [s.organization, level === "organization" ? null : s.brand, JSON.stringify(settings)];
+    const row =
+      expected === 0
+        ? await db.query(
+            `INSERT INTO study_theme_layers(organization_id,brand_id,revision,settings)
+         VALUES($1,$2,1,$3) ON CONFLICT DO NOTHING RETURNING revision`,
+            args,
+          )
+        : await db.query(
+            `UPDATE study_theme_layers SET settings=$3,revision=revision+1
+         WHERE organization_id=$1 AND brand_id IS NOT DISTINCT FROM $2 AND revision=$4 RETURNING revision`,
+            [...args, expected],
+          );
+    if (!row.rowCount) throw Error("theme_changed");
+    return row.rows[0].revision as number;
   });
 }
