@@ -1,6 +1,6 @@
 import {UiMessage} from "./ContinueAgentNotice";
 import { digest } from "@/lib/agent-tools/contract";
-import { pendingSourceApproval, retryApprovedSourcesV1 } from "@noisia/db";
+import { sourceApprovalForDisplay, retryApprovedSourcesV1 } from "@noisia/db";
 import { clientPause } from "@noisia/db/study-agent";
 import { requireBrandSection } from "@/lib/auth/app-guards";
 import { canApproveAnalysis } from "@/lib/auth/roles";
@@ -47,10 +47,11 @@ async function current(slug: string, feature: Feature) {
     if (pause) return { pause, cents, run: () => clientPause(pool, s, pause) };
     return;
   }
-  const pending = await pendingSourceApproval(pool, scope.workspace, user.id);
+  const pending = await sourceApprovalForDisplay(pool, scope.workspace, user.id);
   if (!pending || pending.brand_id !== scope.brand) return;
   const pause = await sourcePause(scope, pending.engagement_id, pending.revision);
   if (typeof pause==="object") return pause;
+  if (pending.ready) return;
   if (pause)
     return {
       pause,
@@ -91,8 +92,8 @@ export async function AgentContinuation({ slug, feature }: { slug: string; featu
     if (!next || !("pause" in next) || next.cents !== cents || next.pause !== expected) return false;
     await next.run();
     const remaining = await current(slug, feature);
-    if (remaining && "pause" in remaining && remaining.pause === expected) return false;
-    return true;
+    if (remaining && "pause" in remaining) return remaining.pause === expected ? false : { refresh: true as const };
+    return remaining && "prose" in remaining && remaining.prose ? { prose: remaining.prose } : true;
   }
   return <ContinueAgentNotice key={digest(expected)} retry={expected.startsWith("retry:")} feature={feature} resume={resume} />;
 }

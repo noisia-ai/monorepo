@@ -217,6 +217,7 @@ export default class Agent {
             }
             if (request.skill === "connectors") {
               assert.equal(log.profile, "fuentes");
+              assert.equal(request.locale,"en-US");
               assert.ok(request.revision > 0);
               log.push({
                 type: "agent.custom_tool_use",

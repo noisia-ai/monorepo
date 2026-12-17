@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
-import { approvedSourceContext, pendingSourceApproval } from "../agent-sources";
+import { approvedSourceContext, pendingSourceApproval, sourceApprovalForDisplay } from "../agent-sources";
 import type { Pool, PoolClient } from "pg";
 
 import {
@@ -129,6 +129,16 @@ test("an engagement keeps every revision of its brief and stays inside its brand
     assert.equal((await approvedSourceContext(scoped,scope))?.workspace,ids.first.workspace_id);
     assert.equal(await pendingSourceApproval(scoped,ids.second.workspace_id,operator),undefined);
     assert.equal(await pendingSourceApproval(scoped,ids.first.workspace_id,ids.actors.firstAdmin),undefined);
+    // A finished proposal is still visible, but it cannot be prepared twice.
+    await scoped.query("UPDATE onboarding_agent_sessions SET journal=$2 WHERE conversation_id=$1",
+      [conversation, {sourceClaim:2,preparedSources:{revision:2,pending:false}}]);
+    assert.equal(await pendingSourceApproval(scoped,ids.first.workspace_id,operator),undefined);
+    assert.equal(await approvedSourceContext(scoped,scope),null);
+    assert.equal((await sourceApprovalForDisplay(scoped,ids.first.workspace_id,operator))?.ready,true);
+    assert.equal((await approvedSourceContext(scoped,scope,"read"))?.locale,"en-US");
+    assert.equal(await sourceApprovalForDisplay(scoped,ids.second.workspace_id,operator),undefined);
+    assert.equal(await sourceApprovalForDisplay(scoped,ids.first.workspace_id,ids.actors.firstAdmin),undefined);
+    await scoped.query("UPDATE onboarding_agent_sessions SET journal='{}' WHERE conversation_id=$1",[conversation]);
     await scoped.query("UPDATE users SET primary_role='analyst' WHERE id=$1",[operator]);
     assert.equal(await pendingSourceApproval(scoped,ids.first.workspace_id,operator),undefined);
     await assert.rejects(approvedSourceContext(scoped,scope), /source_access_denied/);

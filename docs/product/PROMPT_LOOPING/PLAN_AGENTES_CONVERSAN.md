@@ -6,7 +6,7 @@ La meta es completar un estudio en conversación, corregirlo, publicarlo y consu
 
 - Se abrieron #638–645 para la revisión de #626–636. Las ramas de propuestas diferidas y descripciones incluyen el cambio del que dependen (#639 y #642 respectivamente).
 - Consumo en revisión. Aplicar 0341 y después 0342 al desplegar. Desde 0342 el desglose mensual se computa sobre los recibos nuevos. El historial de la página cubre también periodos anteriores y se consulta aparte.
-- Sigue el alta con pistas de la persona, las instrucciones de trabajo, la separación de texto y evidencia, la autoridad, el análisis de archivos y la evaluación comparada.
+- Las pruebas de conversación, la mesa aislada y la evaluación están descritas en la continuación de este plan.
 
 ## Sorpresas y descubrimientos
 
@@ -19,3 +19,19 @@ El estudio usa el servicio de redacción directamente. Fuentes reserva por revis
 ## Resultado y retrospectiva
 
 Para comprobarlo, ejecutar typecheck y test de Studio y db y revisar el recorrido de CI con Postgres desechable. El recorrido abre la aplicación en ambos motores a 1440 y 390, recorre los tres perfiles y guarda capturas. Verificar la ausencia de importes incluso en la hidratación, los recibos de Consumo y el envío simulado. La evaluación con proveedores reales queda para el auditor.
+
+## Continuación de la revisión · 17 de diciembre
+
+- #646 conserva los estimados por turno y contabiliza sólo importes liquidados en el resumen. Si la marca se crea después de la sesión, 0342 completa su atribución a partir de la conversación del mismo actor. La relación no reenvía telemetría ya entregada.
+- #647 acota búsquedas con una pista humana, incluso tras varias pausas. #648 contiene cinco habilidades. #649 añade prosa acompañada por los datos verificados. #650 separa la interpretación de autoridad de la ejecución, comprueba el destinatario y sólo retoma la escritura reservada. #651 comprueba las salidas de los archivos en el servidor. Se conservan los CSV de una pregunta y se admiten varias preguntas y tablas agrupadas.
+- El [guion de evaluación](EVALUACION_AGENTES_CONVERSAN.md) de #652 separa la cuenta real de las pruebas con transportes simulados. #653 evita iniciar una preparación sintética al final de la ventana de cinco minutos de su cotización. El seguimiento de Fuentes conserva el idioma de la conversación y vuelve a resolver el acceso para mostrar el resultado.
+
+### Hallazgos
+
+Una primera escritura produce 21 páginas. La encuesta agrega la página 22 después de la revisión. La interfaz abre la revisión que terminó de redactarse al pulsar Continuar. No se debe sumar en un mes el saldo autorizado en cada envío porque varios turnos pueden consumir el mismo saldo. Las notificaciones ya enviadas antes de existir una marca siguen sin atribución en el destino externo. El registro interno sí asocia esos recibos al crear la marca.
+
+### Decisiones y resultado
+
+- Para Analista y Estudio se exigen cuatro centavos de configuración como mínimo. Una partición menor impedía iniciar la revisión de autoridad después de una pausa. Los demás perfiles conservan su configuración anterior.
+- La sesión con archivo tiene memoria de sólo lectura y salida cerrada. Una lectura útil debe ser reproducible desde los datos de entrada. El cliente sólo recibe hechos comprobados y puede recibir una introducción neutra en lugar de una paráfrasis del modelo.
+- El recorrido guarda capturas a 1440 y 390 en Chromium y WebKit. Verificar las pruebas de PostgreSQL, la galería, el recorrido y la compilación en los últimos commits de cada PR. La evaluación lingüística y las versiones de cuenta siguen a cargo del auditor. Sin cambiar el lock de #637, el resultado esperado de la simulación de despliegue son seis perfiles y cinco habilidades actualizados, entorno sin cambios y ninguna identidad nueva.

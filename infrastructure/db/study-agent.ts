@@ -63,7 +63,7 @@ export function studyJournal(pool: Database, s: Scope, thread: string) {
     read: () =>
       scoped(pool, s, async (db) => {
         if(shared && s.source){
-          const approval=await approvedSourceContext(db,{...s.source,brand:s.brand,actor:s.actor});
+          const approval=await approvedSourceContext(db,{...s.source,brand:s.brand,actor:s.actor},"read");
           if(!approval || approval.workspace!==s.workspace || approval.organization!==s.organization)
             throw Error("source_approval_changed");
         }

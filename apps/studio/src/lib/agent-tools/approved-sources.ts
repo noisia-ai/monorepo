@@ -19,12 +19,12 @@ export async function sourceEstimate(organization:string){
   try{return managedSettings("fuentes").cents;}catch{return;}
 }
 
-export async function proposeApprovedSources(input:{workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number},pause?:string){
+export async function proposeApprovedSources(input:{locale:"es-MX"|"en-US";workspace:string;organization:string;actor:string;brand:string;engagement:string;revision:number},pause?:string){
   const cents=await sourceEstimate(input.organization);
   if(!cents)return false;
   const {proposeSources}=await import("./brand-skills");
-  const {engagement,revision,...scope}=input;
-  return proposeSources({...scope,team:true},engagement,revision,pause);
+  const {engagement,revision,locale,...scope}=input;
+  return proposeSources({...scope,team:true},engagement,revision,locale,pause);
 }
 
 export async function prepareApprovedSources(...[db,scope]:Parameters<typeof approvedSourceContext>){

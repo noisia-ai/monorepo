@@ -6,11 +6,11 @@ export type PreparedFile={slot:string;label:string;query:string};
 
 /** The post-commit retry holds the engagement lock and revalidates the exact revision.
  * Do not let a supplied workspace, category or account select the target. */
-export async function approvedSourceContext(db:PoolClient,scope:Approval) {
+export async function approvedSourceContext(db:PoolClient,scope:Approval,mode: 'prepare'|'read'='prepare') {
   const row=(await db.query<{
-    conversation:string;workspace:string;organization:string;slug:string;zone:string;name:string;industry:string|null;
+    conversation:string;locale:"es-MX"|"en-US";workspace:string;organization:string;slug:string;zone:string;name:string;industry:string|null;
     revision_id:string;aliases:unknown;prepared:number|null;actor_org:string|null;
-  }>(`SELECT rev.id revision_id,c.id conversation,w.id workspace,w.organization_id organization,w.slug,w.timezone zone,
+  }>(`SELECT rev.id revision_id,c.id conversation,c.locale,w.id workspace,w.organization_id organization,w.slug,w.timezone zone,
       b.name,b.industry,u.organization_id actor_org,p.metadata->'aliases' aliases,
       CASE WHEN j.journal#>>'{preparedSources,pending}' IS DISTINCT FROM 'true'
         THEN (j.journal#>>'{preparedSources,revision}')::int END prepared
@@ -26,7 +26,7 @@ export async function approvedSourceContext(db:PoolClient,scope:Approval) {
       AND e.approved_revision=(SELECT max(revision) FROM brand_engagement_brief_revisions WHERE engagement_id=e.id)
     ORDER BY p.version DESC,w.id LIMIT 1 FOR UPDATE OF j FOR SHARE OF b,w,u,p`,
     [scope.engagement,scope.brand,scope.revision,scope.actor])).rows[0];
-  if(!row || row.prepared===scope.revision) return null;
+  if(!row || (mode==='prepare' && row.prepared===scope.revision)) return null;
   await db.query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))",["workspace-manual-import-setup:"+row.workspace]);
   const caps=await loadSignalWorkspaceCapabilitiesStoreV1({queryable:db,workspace_id:row.workspace,
     actor_user_id:scope.actor,lock_authority:true});
@@ -74,19 +74,32 @@ export async function approvedQueryTarget(db:PoolClient,workspace:string,zone:st
 }
 
 export async function pendingSourceApproval(db:Pick<Pool,"query">,workspace:string,actor:string) {
+  const row=await sourceApprovalForDisplay(db,workspace,actor,false);
+  if(!row)return;
+  return {brand_id:row.brand_id,engagement_id:row.engagement_id,revision:row.revision};
+}
+
+// The status panel may also show a completed proposal. Preparation still
+// requires the separate locked check for a pending approval on every write.
+export async function sourceApprovalForDisplay(db:Pick<Pool,"query">,workspace:string,actor:string,includeReady=true) {
   // This is the current operator, independently of who approved the brief.
   // Recheck under lock in approvedSourceContext before preparing anything.
   const caps = await loadSignalWorkspaceCapabilitiesStoreV1({
     queryable: db, workspace_id: workspace, actor_user_id: actor,
   });
-  if (!caps.can_request_processing) return undefined;
-  return (await db.query<{brand_id:string;engagement_id:string;revision:number}>(`
-    SELECT e.brand_id,e.id engagement_id,e.approved_revision revision FROM signal_workspaces w
+  if (!caps.can_request_processing || !caps.can_import_mentions || !caps.can_execute_topics) return undefined;
+  return (await db.query<{brand_id:string;engagement_id:string;revision:number;ready:boolean}>(`
+    SELECT e.brand_id,e.id engagement_id,e.approved_revision revision,
+      (j.journal#>>'{preparedSources,revision}'=e.approved_revision::text AND
+       j.journal#>>'{preparedSources,pending}' IS DISTINCT FROM 'true') IS TRUE ready
+    FROM signal_workspaces w
     JOIN brand_engagements e ON e.brand_id=w.brand_id AND e.status='approved'
     JOIN brand_onboarding_conversations c ON c.engagement_id=e.id AND c.brand_id=e.brand_id
     JOIN onboarding_agent_sessions j ON j.conversation_id=c.id
     WHERE w.id=$1 AND w.status='active' AND c.status<>'discarded'
-      AND ((j.journal#>>'{preparedSources,revision}') IS DISTINCT FROM e.approved_revision::text
+      AND e.approved_revision=(SELECT max(revision) FROM brand_engagement_brief_revisions WHERE engagement_id=e.id)
+      AND (($2::boolean AND j.journal->>'sourceClaim'=e.approved_revision::text)
+        OR (j.journal#>>'{preparedSources,revision}') IS DISTINCT FROM e.approved_revision::text
         OR j.journal#>>'{preparedSources,pending}'='true')
-    ORDER BY e.approved_at DESC LIMIT 1`,[workspace])).rows[0];
+    ORDER BY ready,e.approved_at DESC LIMIT 1`,[workspace,includeReady])).rows[0];
 }

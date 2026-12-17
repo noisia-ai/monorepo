@@ -116,6 +116,8 @@ export async function sources(team, db, scope, base, run) {
     return result.rowCount===1;
   },"expected the server to resume the same source proposal");
   await paused.waitFor({state:"detached"});
+  await main.getByText("I prepared the source plan.",{exact:true}).waitFor();
+  await team.snap("03-proposal");
   const reused=(await db.query("SELECT remote_id FROM study_agent_sessions WHERE workspace_id=$1 AND feature='connectors'",[scope.workspace])).rows;
   assert.deepEqual(reused,[{remote_id:claimed.remote_id}]);
   await visit(base + "/sources/searches", "Searches", "03-searches");
@@ -131,6 +133,8 @@ export async function sources(team, db, scope, base, run) {
     "source preparation did not commit after setup", Date.now()+30000);
   await capture(db, scope, run, day);
   await visit(path, "Imports", "04-api");
+  await main.getByText("I prepared the source plan.",{exact:true}).waitFor();
+  await assert.rejects(second.read());
   await upload(team,path,day,run,run);
   const batches = await db.query(
     `SELECT status,record_count,duplicate_count,connector_run_id IS NOT NULL api,
