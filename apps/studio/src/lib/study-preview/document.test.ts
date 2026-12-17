@@ -232,3 +232,11 @@ test("presentation diagnostics keep only fixed codes",async()=>{
   for(const e of [Error("invalid_source_link private"),"private",new Error("secret")])
     assert.equal(presentationFailure(e),"invalid_presentation");
 });
+
+test("source labels are not authored chapter headings",()=>{
+  const original=structuredClone(facts);
+  original.chapters[0]!.name="Budget";
+  const revision={...edition,revision:2};
+  assert.equal(compileStudy(original,revision).pages[2]!.title,"Budget");
+  assert.throws(()=>compileStudy(original,{...revision,headings:["Internal budget",null]}),/invalid_chapter_heading/);
+});
