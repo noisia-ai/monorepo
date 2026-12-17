@@ -325,6 +325,15 @@ export async function studyJourney(db, team, clients, scope, run, base) {
       ])
     ).rowCount,
   );
+  for (const op of ["UPDATE study_agent_receipts SET cents=0", "DELETE FROM study_agent_receipts"]) {
+    await assert.rejects(db.query(op + " WHERE organization_id=$1", [scope.organization]),
+      { code: "23514", message: "study_receipt_immutable" });
+  }
+  await assert.rejects(db.query(
+    "INSERT INTO study_agent_receipts VALUES ($1,$2,0,now(),'studies')",
+    [Buffer.alloc(31), scope.organization]),
+    { code: "23514", constraint: "study_receipt_digest_length" });
+  assert.deepEqual(await spending(), dated);
   assert.deepEqual(await studyPublication(db, { ...scope, team: true }, { op: "withdraw" }), {
     kind: "done",
   });

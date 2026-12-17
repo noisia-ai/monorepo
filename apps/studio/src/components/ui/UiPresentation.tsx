@@ -31,7 +31,7 @@ export function UiPresentation({
   const t = useTranslations("StudyExample");
   const shell = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
-  const initialPage = useRef(index);
+  const position = useRef({ page: index, grid: false });
   const [state, set] = useState<"waiting" | "ready" | "failed">("waiting");
   const [grid, toggle] = useState(false);
   const [full, expand] = useState(false);
@@ -39,6 +39,7 @@ export function UiPresentation({
 
   function go(page: number, thumbnails = false) {
     if (!shell.current) return;
+    position.current = { page, grid: thumbnails };
     const css = getComputedStyle(shell.current);
     const gap = parseFloat(css.rowGap);
     frame.current?.contentWindow?.postMessage(
@@ -87,7 +88,11 @@ export function UiPresentation({
       clearTimeout(timer);
       set("ready");
       onPage(page);
-      if (event.data.selected === true) toggle(false);
+      position.current.page = page;
+      if (event.data.selected === true) {
+        position.current.grid = false;
+        toggle(false);
+      }
       if (event.data.escape === true) void leave();
     }
     function changed() {
@@ -95,7 +100,7 @@ export function UiPresentation({
     }
     document.addEventListener("fullscreenchange", changed);
     window.addEventListener("message", receive);
-    go(initialPage.current);
+    go(position.current.page, position.current.grid);
     return () => {
       clearTimeout(timer);
       window.removeEventListener("message", receive);
@@ -167,7 +172,8 @@ export function UiPresentation({
         srcDoc={srcDoc}
         sandbox={srcDoc ? "allow-scripts allow-popups allow-popups-to-escape-sandbox" : "allow-scripts"}
         referrerPolicy="no-referrer"
-        onLoad={() => go(initialPage.current)}
+        // The frame can acknowledge navigation before its load event arrives.
+        onLoad={() => go(position.current.page, position.current.grid)}
       />
     </div>
   );
