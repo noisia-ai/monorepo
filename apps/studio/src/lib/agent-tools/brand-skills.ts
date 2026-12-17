@@ -1,3 +1,5 @@
+import {sessionTransport} from "./workspace-file";
+import {surveyFile,aggregateText,sandboxPermission,importSummary} from "./sandbox";
 import {reviewRequest,splitBudget} from "./study-intent";
 import {teamProse,readerProse} from "./conversation-prose";
 import { sourceThread, sourceTurn } from "./source-session";
@@ -5,9 +7,9 @@ import { studyJournal } from "@noisia/db/study-agent";
 import { pool } from "@/lib/db";
 import { z } from "zod";
 import { digest, check } from "./contract";
-import { managedClient, managedSettings, managedTransport, sessionSpec } from "./managed-transport";
+import { managedClient, managedSettings } from "./managed-transport";
 import { managedTurn, turnReceipt } from "./managed-turn";
-import { teamStore, mountMemory, remember } from "./brand-memory";
+import { teamStore, remember } from "./brand-memory";
 import { plan, type RequestData } from "./insights/plan";
 import type { Planning } from "./insights/planner";
 import type { Scope } from "./insights/service";
@@ -28,6 +30,7 @@ async function runSkill(
   input: {
     key: string;
     message: string;
+    csv?:string;
     resume?: boolean;
     sourcePause?: string;
     language?: string;
@@ -42,12 +45,13 @@ async function runSkill(
   );
   const sources = feature === "connectors";
   check(!sources || s.team, "sin_acceso");
+  if(input.csv){check(!sources && s.team,"sin_acceso");surveyFile(input.csv);}
   const config = managedSettings(!s.team ? "cliente" : sources ? "fuentes" : "analista");
   const {conversation,tranche}=splitBudget(config.cents,s.team && !sources);
   const store = s.team ? await teamStore(s) : null;
   const profile = sources
     ? digest([config, feature, store, input.key])
-    : digest([config,conversation, feature, s, input.role, store, input.language]);
+    : digest([config,conversation,feature,s,input.role,store,input.language,"read-only-v2",input.csv?digest(input.csv):null]);
   const storage = studyJournal(pool, {
     ...s, skill: feature,
     source: sources ? { engagement: input.engagement!, revision: input.revision! } : undefined,
@@ -77,12 +81,15 @@ async function runSkill(
     personMessage: input.message,
     text: JSON.stringify({
       skill: feature,
+      survey:input.csv?"/mnt/session/uploads/survey.csv":undefined,
       role: input.role,
       locale: input.language,
       message: input.message,
       revision: input.revision,
     }),
-    api: managedTransport(client, sessionSpec({...config,cents:conversation}, store ? [mountMemory(store)] : [])),
+    api: sessionTransport(client,{...config,cents:conversation},store,storage.orphan,input.csv),
+    allowNative:(name,data)=>s.team && !sources && sandboxPermission(name,data,!!input.csv),
+    discardProse:!!input.csv,
     authorize: async () => {
       await storage.authorize();
       if (store) check((await teamStore(s)) === store, "sin_acceso");
@@ -90,6 +97,15 @@ async function runSkill(
     async execute(event, memory,_remote,authority) {
       const refusal = { data: { codigo: "no_disponible" }, error: true };
       if (event.thread) return refusal;
+      if(input.csv){
+        if(event.name!=="archivo__incorporar" || memory.fileResult?.turn===turn)return refusal;
+        try{
+          const data=await importSummary(client,_remote,event.input,input.csv);
+          await storage.authorize();
+          memory.fileResult={turn,data};
+          return {data};
+        }catch{return refusal;}
+      }
       if (sources) {
         if (event.name !== "fuentes__preparar" || !z.object({}).strict().safeParse(event.input).success)
           return refusal;
@@ -130,12 +146,18 @@ export async function planQuestion(scope: Scope, r: RequestData): Promise<Planni
   const s = { workspace, organization, brand, actor: actor.id, team: actor.userType === "noisia_internal" };
   const { paused, saved, turn, prose } = await runSkill(s, "questions", {
     key: r.key,
-    message: r.question,
+    message: r.question,csv:r.csv,
     language: r.language,
     role: actor.primaryRole,
     resume: r.action === "continue",
   });
   if (paused) return { state: "paused" };
+  if(r.csv){
+    const record=saved.tools?.fileResult;
+    if(!s.team || record?.turn!==turn)return {state:"unavailable"};
+    return {state:"ready",aggregate:aggregateText(record.data,r.language==="es"),
+      prose:r.language==="es"?"Comprobé el resultado con el archivo.":"I checked the result against the file."};
+  }
   const answer = saved.tools?.readPlan;
   if (!answer || answer.turn !== turn) return { state: "unavailable" };
   const [start, length] = answer.plan.term.split(":").map(Number);

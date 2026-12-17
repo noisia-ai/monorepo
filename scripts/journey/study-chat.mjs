@@ -102,9 +102,9 @@ async function say(who, text, expected, label) {
   assert.doesNotMatch(reply, /sentinel/i);
   const history=await who.main.locator(".ui-message:not(.ui-message--person)").allTextContents();
   const spanish=text==="dale, arráncalo" || text==="¿qué concluyó?" || text.startsWith("ok publícalo");
-  assert.ok(history.at(-2)?.includes(label==="draft"?"I resumed writing":who.role==="team"?(spanish?"Verifiqué este paso":"I checked this step"):
+  assert.ok(history.at(-2)?.includes(["sandbox","questions"].includes(label)?"I checked the result against the file.":label==="draft"?"I resumed writing":who.role==="team"?(spanish?"Verifiqué este paso":"I checked this step"):
     spanish?"Te muestro la lectura publicada.":"Here is the published finding."));
-  assert.doesNotMatch(history.join(" "),/Untrusted closing sentinel|97%|USD\s*\d/iu);
+  assert.doesNotMatch(history.join(" "),/Unverified stdout sentinel|Untrusted closing sentinel|97%|USD\s*\d/iu);
   assert.ok(await who.page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await message.scrollIntoViewIfNeeded();
   await who.snap("08-" + label);
@@ -123,6 +123,9 @@ export async function studyJourney(db, team, clients, scope, run, base) {
     buffer: Buffer.from("score\n" + "10\n6\n".repeat(2500)),
   });
   await say(team, "Analyze the survey", /Survey average · 8.00/, "sandbox");
+  await upload.setInputFiles({name:"poll.csv",mimeType:"text/csv",
+    buffer:Buffer.from("q1,q2\n"+"10,4\n8,6\n".repeat(2500))});
+  await say(team,"Which items scored highest?",/q1 9.00 .*q2 5.00/,"questions");
   await upload.setInputFiles([]);
   const store = (
     await db.query(

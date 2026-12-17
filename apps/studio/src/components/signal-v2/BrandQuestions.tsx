@@ -1,16 +1,17 @@
 "use client";
 
+import {uploadLimit} from "@/lib/agent-tools/file-limits";
 import {useEffect,useId,useRef,useState} from "react";
 import {useLocale,useTranslations} from "next-intl";
 import { UiButton,UiChipRow,UiChart,UiChartFrame,UiDisclosure,UiField,UiLinkButton,
-  UiMessage,UiNotice,UiSection,UiSheet,UiStack,UiStep,UiTextArea } from "@/components/ui";
+  UiLabeledInput,UiMessage,UiNotice,UiSection,UiSheet,UiStack,UiStep,UiTextArea } from "@/components/ui";
 import type { Result } from "@/lib/agent-tools/insights/service";
 import type { Answer } from "@/lib/agent-tools/insights/tools";
 
 export type AskBrand=(request:unknown)=>Promise<Result>;
 type Filters={slug:string;start:string;end:string;country:string;focus:string;segment:string;audience?:{networks:string[];language:string;author:string}};
 
-export function BrandQuestions({ask,filters}:{ask:AskBrand;filters:Filters}){
+export function BrandQuestions({ask,filters,team=false}:{ask:AskBrand;filters:Filters;team?:boolean}){
   const t=useTranslations("BrandQuestions");
   const [open,setOpen]=useState(false);
   const [draft,setDraft]=useState("");
@@ -42,17 +43,18 @@ export function BrandQuestions({ask,filters}:{ask:AskBrand;filters:Filters}){
     <UiDisclosure id="ask-noisia" open={open} title={t("title")} onToggle={e=>{
       setOpen(e.currentTarget.open);if(!e.currentTarget.open)setDraft("");
     }}>
-      {open?<Conversation initial={draft} key={revision+JSON.stringify(filters)} ask={ask} filters={filters}/>:null}
+      {open?<Conversation team={team} initial={draft} key={revision+JSON.stringify(filters)} ask={ask} filters={filters}/>:null}
     </UiDisclosure>
   </UiSection></UiSheet>;
 }
 
-function Conversation({ask,filters,initial}:{ask:AskBrand;filters:Filters;initial:string}){
+function Conversation({ask,filters,initial,team}:{team:boolean;ask:AskBrand;filters:Filters;initial:string}){
   const t=useTranslations("BrandQuestions"),language=useLocale()==="es-MX"?"es":"en";
   const id=useId();
   const [question,edit]=useState(initial);
   const [turn,set]=useState<{key:string;question:string;result?:Result}>();
   const locked=useRef(false);
+  const file=useRef<HTMLInputElement>(null);
   const result=turn?.result;
   const waiting=!!turn&&!result;
   const paused=result?.state==="paused";
@@ -62,7 +64,9 @@ function Conversation({ask,filters,initial}:{ask:AskBrand;filters:Filters;initia
     const pending=paused&&turn?{question:turn.question,key:turn.key}:{question:question.trim(),key:crypto.randomUUID()};
     set(pending);edit("");
     try{
-      const response=await ask({...filters,...pending,language,action:paused?"continue":"ask"});
+      const attached=team?file.current?.files?.[0]:undefined;
+      const csv=attached?{csv:attached.size>uploadLimit?"invalid":await attached.text()}:{};
+      const response=await ask({...filters,...pending,...csv,language,action:paused?"continue":"ask"});
       set({...pending,result:response});
     }catch{set({...pending,result:{state:"unavailable"}});}
     finally{locked.current=false;}
@@ -72,6 +76,8 @@ function Conversation({ask,filters,initial}:{ask:AskBrand;filters:Filters;initia
     {turn?<UiMessage author="person">{turn.question}</UiMessage>:null}
     {waiting?<UiStep state="working" title={t("reading")}/>:null}
     {result?.prose?<UiMessage author="agent">{result.prose}</UiMessage>:null}
+    {result?.aggregate?<UiNotice>{result.aggregate}</UiNotice>:null}
+    {team?<UiLabeledInput type="file" label={t("survey")} accept=".csv,text/csv" ref={file} disabled={paused||waiting}/>:null}
     {result?.answer?<AnswerCard value={result.answer}/>:null}
     {result?.state==="unavailable"?<UiNotice tone="error">{t("error")}</UiNotice>:null}
     {paused?<UiNotice>{t("pause")}</UiNotice>:null}

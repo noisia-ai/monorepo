@@ -367,6 +367,15 @@ export async function listening(actor, base, run, count, team) {
     await main.getByText("Overview recorded " + count + " mentions.", { exact: true }).waitFor();
   }else assert.equal(await main.getByText(/Cost of this question/).count(),0);
   await ready(overview, "Overview", "06-ask");
+  const attachment=main.locator("#ask-noisia").getByLabel(/Optional survey CSV/);
+  if(role==="team"){
+    await attachment.setInputFiles({name:"table.csv",mimeType:"text/csv",buffer:Buffer.from("group,count\nA,3500\nB,1500\n")});
+    await main.locator("#ask-noisia textarea").fill("Compare the groups in my table");
+    await press(button("Ask"));
+    await main.getByText("Totals by group · A 3500 · B 1500",{exact:true}).waitFor();
+    assert.doesNotMatch(await main.innerText(),/Unverified stdout sentinel/);
+    await actor.snap("06-table");
+  }else assert.equal(await attachment.count(),0);
   await navigate(topics, "Topics", "06-topics");
   await metric();
   if (phone) await press(main.getByRole("button", { name: /1 subtopic/ }));

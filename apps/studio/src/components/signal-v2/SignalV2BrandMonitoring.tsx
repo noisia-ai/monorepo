@@ -1767,7 +1767,7 @@ export function SignalV2BrandMonitoring({
 
         {questionNotice}
         {askBrand && appBrandSlug && topicsNarrativesData?.contract_version === "signal-workspace-topics-serving-v1" &&
-          data.filter.date_range.start && data.filter.date_range.end ? <BrandQuestions ask={askBrand} filters={{
+          data.filter.date_range.start && data.filter.date_range.end ? <BrandQuestions team={appShell?.navigation.audience==="team"} ask={askBrand} filters={{
             slug:appBrandSlug,start:data.filter.date_range.start,end:data.filter.date_range.end,
             country:signalCountryChoiceV1(topicsNarrativesData.filters),focus:signalFocusChoiceV1(topicsNarrativesData.filters),
             audience:cut.audience,

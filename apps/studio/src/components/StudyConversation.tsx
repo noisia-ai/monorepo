@@ -1,4 +1,5 @@
 "use client";
+import {uploadLimit} from "@/lib/agent-tools/file-limits";
 import { UiQuote } from "./ui/UiQuote";
 import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
@@ -50,7 +51,7 @@ export function StudyConversation({
       const file = attachment.current?.files?.[0];
       answer = await ask({
         key,
-        ...(team && file ? { csv: file.size > 32000 ? "invalid" : await file.text() } : {}),
+        ...(team && file ? { csv: file.size > uploadLimit ? "invalid" : await file.text() } : {}),
         text: question,
         resume: Boolean(paused),
         ...(paused && last.writing ? {writing:last.writing} : {}),

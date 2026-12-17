@@ -6833,7 +6833,7 @@
       "budget": "Automatic pause",
       "unavailable": "I couldn’t complete that request. Check the revision and try one change at a time.",
       "paused": "Paused. You can continue.",
-      "survey": "Optional survey CSV · score column, 0–10, up to 5,000 rows. Changing the file switches conversations.",
+      "survey": "Optional survey CSV · score or q1–q12 (0–10), or group,count (A–Z). Up to 5,000 rows. Each file has its own chat.",
       "ready": "Your study is ready.",
       "clientPause": "A reader’s chat is paused.",
       "resume": "Continue",
@@ -6927,6 +6927,7 @@
     "error": "The study could not be opened."
   },
   "BrandQuestions": {
+    "survey": "Optional survey CSV · score or q1–q12 (0–10), or group,count (A–Z). Up to 5,000 rows. Each file has its own chat.",
     "resumeError": "Could not resume. Refresh to check the current step.",
     "sourceEstimate": "Ready to process.",
     "stepEstimate": "Ready to process.",

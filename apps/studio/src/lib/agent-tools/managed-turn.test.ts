@@ -341,6 +341,13 @@ test("unsettled review remains debited and a pause continuation never opens a fr
   assert.equal(calls,1);
 });
 
+test("file sessions discard assistant stdout before saving or returning text",async()=>{
+  const {args}=fixture([first,{kind:"message",id:"raw",text:"unverified output from a shell"},idle]);
+  const answer=await managedTurn({...args,discardProse:true});
+  assert.equal(JSON.stringify(answer).includes("unverified"),false);
+  assert.equal(JSON.stringify((await args.storage.read()).data).includes("unverified"),false);
+});
+
 test("a reviewed profile must fund one review and one conversation before opening",async()=>{
   const {intentHold,splitBudget}=await import("./study-intent");
   for(const profile of ["analista","estudio","cliente","alta","fuentes","redactor"] as const){

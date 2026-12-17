@@ -6833,7 +6833,7 @@
       "budget": "Pausa automática",
       "unavailable": "No pude completar la solicitud. Revisa la versión y pide un cambio a la vez.",
       "paused": "En pausa. Puedes continuar.",
-      "survey": "Encuesta CSV opcional · columna score, de 0 a 10, hasta 5,000 filas. Cambiar el archivo cambia la conversación.",
+      "survey": "Encuesta CSV opcional · score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
       "ready": "Tu estudio está listo.",
       "clientPause": "El chat de un lector está en pausa.",
       "resume": "Continuar",
@@ -6927,6 +6927,7 @@
     "error": "No se pudo abrir el estudio."
   },
   "BrandQuestions": {
+    "survey": "Encuesta CSV opcional · score o q1–q12 (0–10), o group,count (A–Z). Hasta 5,000 filas. Cada archivo tiene su propio chat.",
     "resumeError": "No se pudo continuar. Actualiza para consultar el paso vigente.",
     "sourceEstimate": "Listo para procesar.",
     "stepEstimate": "Listo para procesar.",

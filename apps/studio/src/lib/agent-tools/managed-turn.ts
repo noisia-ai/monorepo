@@ -95,6 +95,7 @@ type Args = {
   // immutable human message. A replay cannot start a new provider request.
   personMessage?: string;
   resumeOnly?: boolean;
+  discardProse?:boolean;
   continueStep?: string;
   authorize(): Promise<void>;
   allowNative?(name: string, input: unknown): boolean;
@@ -406,7 +407,7 @@ export async function managedTurn(args: Args): Promise<Finish> {
           return await finish({ estado: "pausa" });
         }
         if (event.reason !== "end_turn") throw Error("agent_unavailable");
-        const mensaje=finalProse(text);
+        const mensaje=args.discardProse?"":finalProse(text);
         return await finish({estado:mensaje.endsWith("?")?"pista":"siguiente",mensaje});
       }
     } finally {
