@@ -102,12 +102,22 @@ export async function sources(team, db, scope, base, run) {
   const contender = studyJournal(db, {...scope,actor:other,team:true,skill:"connectors",source}, "f".repeat(64));
   assert.equal((await contender.read()).data, undefined);
   await assert.rejects(contender.save("0", {}, null), /source_already_claimed/);
+  const claimed=(await db.query("SELECT thread,remote_id FROM study_agent_sessions WHERE workspace_id=$1 AND feature='connectors'",[scope.workspace])).rows[0];
+  const second=studyJournal(db,{...scope,actor:other,team:true,skill:"connectors",source},claimed.thread);
+  const held=await second.read();
+  assert.equal(held.data.paused,true);
+  await second.save(held.revision,held.data,claimed.remote_id);
+  await assert.rejects(second.save(held.revision,held.data,claimed.remote_id),/study_session_changed/);
+  await db.query("UPDATE users SET primary_role='analyst' WHERE id=$1",[other]);
+  await assert.rejects(second.read());
   await press(paused.getByRole("button",{name:"Continue",exact:true}));
   await until(async()=>{
     const result=await db.query(`SELECT FROM study_agent_sessions WHERE workspace_id=$1 AND feature='connectors' AND journal->>'paused' IS NULL AND journal->'tools' ? 'prepare'`,[scope.workspace]);
     return result.rowCount===1;
   },"expected the server to resume the same source proposal");
   await paused.waitFor({state:"detached"});
+  const reused=(await db.query("SELECT remote_id FROM study_agent_sessions WHERE workspace_id=$1 AND feature='connectors'",[scope.workspace])).rows;
+  assert.deepEqual(reused,[{remote_id:claimed.remote_id}]);
   await visit(base + "/sources/searches", "Searches", "03-searches");
   for (const label of ["Primary brand", "Rival " + run, "Agriculture & Agribusiness"])
     await main.getByText(label).first().waitFor();
