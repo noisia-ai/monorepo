@@ -7,50 +7,97 @@ import type { ManagedTransport, RemoteEvent } from "./managed-turn";
 
 export const managedBeta = "managed-agents-2026-04-01";
 export type CustomTool = BetaManagedAgentsCustomToolParams;
-export const profiles=["alta","fuentes","analista","estudio","redactor","cliente"] as const;
-export type Profile=typeof profiles[number];
-export function managedSettings(profile: Profile,env: Record<string, string | undefined> = process.env) {
-  const prefix="NOISIA_AGENT_"+profile.toUpperCase();
-  const id=env[prefix+"_ID"];
-  if(profiles.some(other=>other!==profile && id && id===env["NOISIA_AGENT_"+other.toUpperCase()+"_ID"]))
+export const profiles = ["alta", "fuentes", "analista", "estudio", "redactor", "cliente"] as const;
+export type Profile = (typeof profiles)[number];
+export function managedSettings(profile: Profile, env: Record<string, string | undefined> = process.env) {
+  const prefix = "NOISIA_AGENT_" + profile.toUpperCase();
+  const id = env[prefix + "_ID"];
+  if (
+    profiles.some(
+      (other) => other !== profile && id && id === env["NOISIA_AGENT_" + other.toUpperCase() + "_ID"],
+    )
+  )
     throw Error("agent_identity_collision");
-  return z.object({
-    profile:z.enum(profiles),agent: z.string().trim().min(1),environment:z.string().trim().min(1),
-    version:z.coerce.number().int().positive(),cents:z.coerce.number().int().min(1).max(10000)
-  }).parse({profile,agent:id,version:env[prefix+"_VERSION"],environment:env.NOISIA_AGENT_ENVIRONMENT_ID,cents:env.NOISIA_AGENT_BUDGET_CENTS});
+  return z
+    .object({
+      profile: z.enum(profiles),
+      agent: z.string().trim().min(1),
+      environment: z.string().trim().min(1),
+      version: z.coerce.number().int().positive(),
+      cents: z.coerce.number().int().min(1).max(10000),
+    })
+    .parse({
+      profile,
+      agent: id,
+      version: env[prefix + "_VERSION"],
+      environment: env.NOISIA_AGENT_ENVIRONMENT_ID,
+      cents: env.NOISIA_AGENT_BUDGET_CENTS,
+    });
 }
 
-export function sessionSpec(config: ReturnType<typeof managedSettings>,resources: NonNullable<SessionCreateParams["resources"]>=[]):SessionCreateParams{
-  if (resources.length && (config.profile==="cliente" || config.profile==="alta")) throw Error("isolated_session");
+export function sessionSpec(
+  config: ReturnType<typeof managedSettings>,
+  resources: NonNullable<SessionCreateParams["resources"]> = [],
+): SessionCreateParams {
+  if (resources.length && (config.profile === "cliente" || config.profile === "alta"))
+    throw Error("isolated_session");
   return {
-    agent:{type:"agent",id:config.agent,version:config.version},
-    async_tools:{type:"enabled"},
-    betas:[managedBeta],environment_id:config.environment,resources,vault_ids:[],
-    budget:{type:"limit",max_list_cost:{currency:"USD",amount:String(config.cents)}}
+    agent: { type: "agent", id: config.agent, version: config.version },
+    async_tools: { type: "enabled" },
+    betas: [managedBeta],
+    environment_id: config.environment,
+    resources,
+    vault_ids: [],
+    budget: { type: "limit", max_list_cost: { currency: "USD", amount: String(config.cents) } },
   };
 }
 
 function project(event: BetaManagedAgentsStreamSessionEvents): RemoteEvent | undefined {
   switch (event.type) {
     case "agent.custom_tool_use":
-      if(event.evaluated_permission==="deny")return;
-      if(event.evaluated_permission==="ask")return {kind:"tool",id:event.id,name:"custom",input:{},native:true};
-      if (event.session_thread_id) throw Error("unexpected_thread");
-      return { kind: "tool", id: event.id, name: event.name, input: event.input };
-    case "user.custom_tool_result": return { kind: "ack", id: event.id, ref: event.custom_tool_use_id };
-    case "user.message": return { kind: "person", id: event.id };
-    case "agent.message": return { kind: "message", id: event.id,
-      text: event.content.map(block => block.type === "text" ? block.text : "").join("") };
+      if (event.evaluated_permission === "deny") return;
+      if (event.evaluated_permission === "ask")
+        return { kind: "tool", id: event.id, name: "custom", input: {}, native: true };
+
+      return {
+        kind: "tool",
+        id: event.id,
+        name: event.name,
+        input: event.input,
+        thread: event.session_thread_id ?? undefined,
+      };
+    case "user.custom_tool_result":
+      return { kind: "ack", id: event.id, ref: event.custom_tool_use_id };
+    case "user.message":
+      return { kind: "person", id: event.id };
+    case "agent.message":
+      return {
+        kind: "message",
+        id: event.id,
+        text: event.content.map((block) => (block.type === "text" ? block.text : "")).join(""),
+      };
     case "session.status_idle": {
       const reason = event.stop_reason;
-      return { kind: "idle", id: event.id, reason: reason.type,
-        pending: reason.type === "requires_action" ? reason.event_ids : [] };
+      return {
+        kind: "idle",
+        id: event.id,
+        reason: reason.type,
+        pending: reason.type === "requires_action" ? reason.event_ids : [],
+      };
     }
-    case "user.tool_confirmation":return {kind:"ack",id:event.id,ref:event.tool_use_id};
+    case "user.tool_confirmation":
+      return { kind: "ack", id: event.id, ref: event.tool_use_id };
     case "agent.tool_use":
-      if(event.evaluated_permission!=="ask")return;
-      return {kind:"tool",id:event.id,name:event.session_thread_id?"delegate":event.name,input:event.input,native:true};
-    case "session.status_terminated": case "agent.mcp_tool_use":
+      if (event.evaluated_permission !== "ask") return;
+      return {
+        kind: "tool",
+        id: event.id,
+        name: event.session_thread_id ? "delegate" : event.name,
+        input: event.input,
+        native: true,
+      };
+    case "session.status_terminated":
+    case "agent.mcp_tool_use":
       return { kind: "idle", id: event.id, reason: "failed", pending: [] };
   }
 }
@@ -61,58 +108,113 @@ export function managedClient() {
 }
 
 export async function deleteRemote(client: Anthropic, id: string) {
-  try { await client.beta.sessions.delete(id); }
-  catch (error) { if (!(error instanceof Anthropic.NotFoundError)) throw error; }
+  try {
+    await client.beta.sessions.delete(id);
+  } catch (error) {
+    if (!(error instanceof Anthropic.NotFoundError)) throw error;
+  }
 }
 
-export function managedTransport(client: Anthropic, spec: SessionCreateParams, attach?:()=>Promise<NonNullable<SessionCreateParams["resources"]>>): ManagedTransport {
+export function managedTransport(
+  client: Anthropic,
+  spec: SessionCreateParams,
+  attach?: () => Promise<NonNullable<SessionCreateParams["resources"]>>,
+): ManagedTransport {
   const sessions = client.beta.sessions;
   return {
     async create() {
       const { config } = await client.beta.environments.retrieve(spec.environment_id);
-      if (config.type !== "cloud" || config.networking.type !== "limited" ||
-        config.networking.allowed_hosts.length || config.networking.allow_mcp_servers ||
-        config.networking.allow_package_managers) throw Error("environment_not_isolated");
-      const extra=attach?await attach():[];
-      return (await sessions.create({...spec,resources:[...spec.resources??[],...extra]})).id;
+      if (
+        config.type !== "cloud" ||
+        config.networking.type !== "limited" ||
+        config.networking.allowed_hosts.length ||
+        config.networking.allow_mcp_servers ||
+        config.networking.allow_package_managers
+      )
+        throw Error("environment_not_isolated");
+      const extra = attach ? await attach() : [];
+      return (await sessions.create({ ...spec, resources: [...(spec.resources ?? []), ...extra] })).id;
     },
     async raise(id, totalCents) {
       const target = String(totalCents);
       const existing = await sessions.retrieve(id);
       if (existing.budget?.max_list_cost.amount === target) return;
-      if (!existing.budget || Number(existing.budget.max_list_cost.amount) >= totalCents) throw Error("budget_changed");
-      await sessions.update(id, { budget: { type:"limit", max_list_cost:{ currency:"USD", amount:target } } });
+      if (!existing.budget || Number(existing.budget.max_list_cost.amount) >= totalCents)
+        throw Error("budget_changed");
+      await sessions.update(id, {
+        budget: { type: "limit", max_list_cost: { currency: "USD", amount: target } },
+      });
     },
     async send(id, text) {
-      const sent = await sessions.events.send(id, { events: [{ type: "user.message", content: [{ type: "text", text }] }] });
+      const sent = await sessions.events.send(id, {
+        events: [{ type: "user.message", content: [{ type: "text", text }] }],
+      });
       const person = sent.data?.[0];
       if (person?.type !== "user.message") throw Error("delivery_unknown");
       return person.id;
     },
     async answer(id, ref, result) {
-      if(result.permission){
-        await sessions.events.send(id,{events:[{type:"user.tool_confirmation",tool_use_id:ref,result:result.permission}]});
+      if (result.permission) {
+        await sessions.events.send(id, {
+          events: [{ type: "user.tool_confirmation", tool_use_id: ref, result: result.permission }],
+        });
         return;
       }
-      await sessions.events.send(id, { events: [{ type: "user.custom_tool_result", custom_tool_use_id: ref,
-        content: [{ type: "text", text: JSON.stringify(result.data) }], is_error: result.error }] });
+      await sessions.events.send(id, {
+        events: [
+          {
+            type: "user.custom_tool_result",
+            custom_tool_use_id: ref,
+            content: [{ type: "text", text: JSON.stringify(result.data) }],
+            is_error: result.error,
+          },
+        ],
+      });
     },
     async *events(id) {
       // Subscribe first. The overlap with paginated history is deliberate.
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 180000);
       try {
+        const checked = new Set<string>();
+        const validate = async (event: BetaManagedAgentsStreamSessionEvents) => {
+          const item = project(event);
+          if (item?.kind === "tool" && item.thread) {
+            const writer = managedSettings("redactor");
+            const parent = managedSettings("estudio");
+            if (
+              typeof spec.agent !== "object" ||
+              spec.agent.type !== "agent" ||
+              spec.agent.id !== parent.agent ||
+              spec.agent.version !== parent.version ||
+              !["estudio__leer", "estudio__componer"].includes(item.name)
+            )
+              throw Error("delegate_forbidden");
+            if (!checked.has(item.thread)) {
+              const { agent } = await sessions.threads.retrieve(item.thread, { session_id: id });
+              if (agent.type !== "agent" || agent.id !== writer.agent || agent.version !== writer.version)
+                throw Error("delegate_forbidden");
+              checked.add(item.thread);
+            }
+          }
+          return item;
+        };
         const stream = await sessions.events.stream(id, {}, { signal: controller.signal });
         for await (const event of sessions.events.list(id, { order: "asc" }, { signal: controller.signal })) {
-          const item = project(event);
+          const item = await validate(event);
           if (item) yield item;
         }
         for await (const event of stream) {
-          const item = project(event);
+          const item = await validate(event);
           if (item) yield item;
         }
-      } finally { clearTimeout(timer); controller.abort(); }
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+      }
     },
-    async cost(id) { return (await sessions.retrieve(id)).usage.list_cost?.amount ?? null; }
+    async cost(id) {
+      return (await sessions.retrieve(id)).usage.list_cost?.amount ?? null;
+    },
   };
 }

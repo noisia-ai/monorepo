@@ -186,3 +186,29 @@ test("a continuation covers overshoot and reuses the recorded absolute target", 
   assert.equal((await managedTurn(next)).estado,"propuesta");
   assert.deepEqual(targets,[259,259]);
 });
+
+test("a pending render never holds the following tool behind the idle event",async()=>{
+  const slow:RemoteEvent={kind:"tool",name:"estudio__renderizar",id:"render",input:{}};
+  const {args}=fixture([first,slow,tool,{...idle,id:"wait",reason:"requires_action",pending:["render"]},output("propuesta"),idle]);
+  const replies:string[]=[];
+  let release!:()=>void;
+  const signal=new Promise<void>(resolve=>{release=resolve});
+  args.execute=async event=>{
+    if(event.id==="render")await signal;
+    return {data:{done:true}};
+  };
+  args.api.answer=async (_,ref)=>{
+    replies.push(ref);
+    const {data}=await args.storage.read();
+    assert.ok((data as {events:Record<string,{result?:unknown}>}).events[digest(ref)]?.result);
+    if(ref==="one")release();
+  };
+  assert.equal((await managedTurn(args)).estado,"propuesta");
+  assert.deepEqual(replies,["one","render"]);
+  await managedTurn(args);
+  assert.equal(replies.length,2);
+});
+test("a second writer thread cannot inherit another delegation",async()=>{
+  const {args}=fixture([first,{...tool,thread:"a"},{...tool,id:"two",thread:"b"},idle]);
+  await assert.rejects(managedTurn(args),/delegate_limit/u);
+});

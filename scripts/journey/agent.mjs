@@ -71,12 +71,40 @@ export default class Agent {
       },
       retrieve: async () => ({ usage: { list_cost: { amount: "1" } } }),
       delete: async (key) => sessions.delete(key),
+      threads: {
+        async retrieve(thread, { session_id }) {
+          const log = sessions.get(session_id);
+          assert.equal(log.profile, "estudio");
+          assert.equal(log.writer, thread);
+          log.writerVerified = true;
+          return { agent: { type: "agent", id: "fixture-redactor", version: 7 } };
+        },
+      },
       events: {
         async send(key, { events: [event] }) {
           const log = sessions.get(key);
+          if (event.type === "user.custom_tool_result" && event.custom_tool_use_id === log.writing) {
+            assert.ok(log.writerVerified);
+            let timer;
+            try {
+              await Promise.race([
+                log.released,
+                new Promise((_, reject) => {
+                  timer = setTimeout(() => reject(Error("blocked_by_writer")), 5000);
+                }),
+              ]);
+            } finally {
+              clearTimeout(timer);
+            }
+          }
           const message = { ...event, id: id() };
           log.push(message);
           if (event.type === "user.tool_confirmation") {
+            if (event.tool_use_id === log.permission) {
+              assert.equal(event.result, "deny");
+              log.release();
+              return { data: [message] };
+            }
             assert.equal(event.result, "allow");
             const tool = log.find((e) => e.id === event.tool_use_id);
             assert.equal(tool.name, "bash");

@@ -23,3 +23,9 @@ El registro del auditor conserva las ejecuciones, límites de la simulación y r
 La 0338 conserva recibos de estudio. La 0339 crea la reserva única de memoria, la retención de adjuntos y la entrada de avisos. El alta reserva antes de crear. Si la creación se corta, reconciliar por metadata.slot y enlazar sólo el recurso original. El cambio de organización y la baja retiran el vínculo en la transacción. La siguiente limpieza vuelve a intentar el archivo remoto.
 
 Los apuntes son frases del catálogo de preferencias. El equipo puede borrar o redactar versiones históricas con forgetNote. El contenedor sólo puede ejecutar las dos instrucciones Python revisadas. Se admite score de 0 a 10 en CSV de hasta 5,000 filas. Al cambiar el archivo cambia la conversación. El servidor contrasta el resumen con la entrada. La simulación usa Python 3 sin pandas, sin afirmar qué contiene el entorno del proveedor.
+
+### Continuidad
+
+La sesión registra cada reserva antes de invocar y cada resultado antes de enviarlo. Las ediciones se ordenan en segundo plano. Las consultas independientes y el control de permisos pueden avanzar mientras se escribe. Un único hilo de redacción por turno debe coincidir en identidad y versión, también al volver a leer los eventos. Las reservas sin respuesta confirmada no se repiten.
+
+Tras aplicar 0339 y activar las herramientas, registrar en el workspace del proveedor un destino HTTPS con la ruta /api/agents/webhook de Studio para session.status_idled y session.status_terminated. Configurar ANTHROPIC_WEBHOOK_SIGNING_KEY sólo en Studio. Conservar cuerpo y encabezados webhook-id, webhook-signature y webhook-timestamp sin transformar. El SDK comprueba HMAC y antigüedad. La recepción es idempotente. El aviso del equipo requiere además un estudio terminado en el mismo contexto y autor. El lector nunca recibe esos eventos. La simulación altera un byte, envía dos veces el mismo aviso válido y exige una sola fila y un aviso.

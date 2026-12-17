@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { signingBytes } from "./studio.mjs";
+import { createHash, randomUUID, createHmac } from "node:crypto";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { gunzipSync } from "node:zlib";
@@ -171,6 +172,40 @@ export async function studyJourney(db, team, clients, scope, run, base) {
   assert.equal(paid.length, 1);
   assert.equal(paid[0].status, "written");
   assert.ok(Number(paid[0].spent_micro_usd) > 0);
+  const session = (
+    await db.query(
+      "SELECT remote_id FROM study_agent_sessions WHERE workspace_id=$1 AND actor_id=$2 AND journal#>>'{tools,study,study}'=$3",
+      [scope.workspace, scope.actor, id],
+    )
+  ).rows[0];
+  const event = randomUUID();
+  const body = JSON.stringify({
+    id: event,
+    type: "event",
+    created_at: new Date().toISOString(),
+    data: { type: "session.status_idled", session_id: session.remote_id },
+  });
+  const ts = String(Math.floor(Date.now() / 1000));
+  const signature = createHmac("sha256", signingBytes).update([event, ts, body].join(".")).digest("base64");
+  const post = async (data) =>
+    (
+      await team.page.request.post(new URL("/api/agents/webhook", team.page.url()).href, {
+        data,
+        headers: {
+          "content-type": "application/json",
+          "webhook-id": event,
+          "webhook-timestamp": ts,
+          "webhook-signature": "v1," + signature,
+        },
+      })
+    ).status();
+  assert.equal(await post(body + " "), 401);
+  assert.equal((await db.query("SELECT FROM agent_session_events WHERE event_id=$1", [event])).rowCount, 0);
+  assert.equal(await post(body), 204);
+  assert.equal(await post(body), 204);
+  assert.equal((await db.query("SELECT FROM agent_session_events WHERE event_id=$1", [event])).rowCount, 1);
+  await team.main.getByText("Your study is ready.", { exact: true }).waitFor({ timeout: 25000 });
+  await team.snap("08-ready");
   await say(team, "Check chapter 2", /Revision 1/, "excerpt");
   await say(
     team,

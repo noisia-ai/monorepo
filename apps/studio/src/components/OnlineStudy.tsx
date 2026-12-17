@@ -14,8 +14,22 @@ import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
 import {UiPresentation} from "./ui/UiPresentation";
 
-export function OnlineStudy({team,act,ask,sessionCents,release}:{release?:()=>Promise<void>;team:boolean;ask?:AskStudy;sessionCents?:number;act:(cmd:StudyCommand)=>Promise<StudyView>}){
+export function OnlineStudy({team,act,ask,sessionCents,release,ready}:{ready?:()=>Promise<boolean>;release?:()=>Promise<void>;team:boolean;ask?:AskStudy;sessionCents?:number;act:(cmd:StudyCommand)=>Promise<StudyView>}){
   const t=useTranslations("StudyExample");
+  const [finished,notify]=useState(false);
+  useEffect(()=>{
+    if(!team || !ready || finished)return;
+    let canceled=false;
+    let timer:ReturnType<typeof setTimeout>;
+    async function poll(){
+      if(canceled || !ready)return;
+      if(!document.hidden && await ready().catch(()=>false)){
+        if(!canceled)notify(true);
+      }else if(!canceled)timer=setTimeout(poll,10000);
+    }
+    void poll();
+    return ()=>{canceled=true;clearTimeout(timer);};
+  },[ready,team,finished]);
   const [view,setView]=useState<StudyView>();
   const [jump,resetFrame]=useState(0);
   const [index,go]=useState(0);
@@ -98,6 +112,7 @@ export function OnlineStudy({team,act,ask,sessionCents,release}:{release?:()=>Pr
     <UiStack>
       {view===undefined?<UiSkeleton label={t("loading")}/>:!view?<UiNotice tone="warning">{t("error")}</UiNotice>:null}
       {team && view?.kind==="failure" && <UiNotice tone="error">{t(view.reason)}</UiNotice>}
+      {team && finished && <UiNotice>{t("chat.ready")}</UiNotice>}
       {team && release && <UiNotice tone="warning">{t("chat.clientPause")} <UiButton onClick={()=>void release()}>{t("chat.resume")}</UiButton></UiNotice>}
       {ask && view && (team||view.kind==="reader") && <StudyConversation ask={ask} team={team} cents={sessionCents}
         onResult={async result=>{

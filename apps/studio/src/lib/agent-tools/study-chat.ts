@@ -200,6 +200,12 @@ export async function studyChat(
           return refuse;
         }
       }
+      if (
+        event.name === "estudio__componer" &&
+        (event.input as { accion?: string })?.accion === "escribir" &&
+        !event.thread
+      )
+        return refuse;
       if (!tools.some((tool) => tool.name === event.name)) return refuse;
       const herramienta = event.name.replace("__", ".");
       const m: NonNullable<ToolMemory["study"]> = (memory.study ??= {});
