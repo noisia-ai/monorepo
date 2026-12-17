@@ -111,7 +111,7 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
         </UiSection>
         <UiSection title={current.title}>
           <UiStack>{current.text.map((line,i)=><p key={i}>{line}</p>)}
-            {current.links?.map(link=><UiLinkButton key={link.url} href={link.url}>{link.network} · {link.date} ↗</UiLinkButton>)}
+            {current.links?.map(link=><UiLinkButton external key={link.url} href={link.url}>{link.network} · {link.date} ↗</UiLinkButton>)}
           </UiStack>
         </UiSection>
         {!preview && current.links && <UiSection><UiButton disabled={busy} busy={busy}

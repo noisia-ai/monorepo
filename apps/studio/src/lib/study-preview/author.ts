@@ -14,12 +14,18 @@ const schema=z.object({
   }).strict()).length(2)
 }).strict();
 export type Story=z.infer<typeof schema>;
+// Use the same comparison for evidence labels and the required finding.
+// The folded copy never replaces the authored text in the document.
+const fold=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
 export function validateStory(facts:Facts,raw:unknown,origin:"author"|"editor"="author"){
   const story=schema.parse(raw);
+  const labels=[facts.subject,...facts.chapters.map(c=>c.name),...facts.questions]
+    .map(fold).filter(Boolean).sort((a,b)=>b.length-a.length);
   const prose=(value:string)=>{
-    // Exact labels and questions can include units, numbers and words such as
+    // Product labels and questions can include units, numbers and words such as
     // coverage. Ignore those spans only when checking model-generated copy.
-    for(const name of [facts.subject,...facts.chapters.map(c=>c.name),...facts.questions])
+    value=fold(value);
+    for(const name of labels)
       value=value.replaceAll(name," label ");
     if(!visibleProse(value) || (origin==="author" && !modelProse(value)))throw Error("private_prose");
   };
@@ -28,7 +34,7 @@ export function validateStory(facts:Facts,raw:unknown,origin:"author"|"editor"="
   for(const [i,ch] of story.chapters.entries()){
     const source=facts.chapters[i]!;
     if(source.key!==ch.motive || source.balance!==ch.balance || !facts.questions[ch.question] ||
-      (origin==="author" && !ch.finding.toLowerCase().includes(source.name.toLowerCase())))throw Error("unsupported_finding");
+      (origin==="author" && !fold(ch.finding).includes(fold(source.name))))throw Error("unsupported_finding");
     for(const a of ch.actions)prose(a.how);
     for(const value of [ch.finding,ch.interpretation,ch.contrast,ch.limit,...ch.actions.map(a=>a.test)]){
       prose(value);

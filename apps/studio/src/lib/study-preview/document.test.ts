@@ -111,7 +111,12 @@ test("telecom facts, quoted wording and query links remain literal, with layer p
     output.motives[1]!.wording.es.name=other;
     const seen=measure(input,"es-MX");
     assert.equal(seen.chapters[1]!.name,other);
-    validateStory(seen,{...story,chapters:[story.chapters[0],{...story.chapters[1],finding:other+" cambia la decisión"}]});
+    for(const label of [other,other.toLowerCase(),other.toUpperCase().normalize("NFD").replace(/\p{M}/gu,"")]){
+      const finding="La "+label+" cambia la decisión";
+      const generated={...story,chapters:[story.chapters[0],{...story.chapters[1],finding}]};
+      assert.equal(validateStory(seen,generated).chapters[1]!.finding,finding);
+      assert.throws(()=>validateStory(seen,{...generated,summary:"Hay 83 casos de muestra"}));
+    }
   }
 });
 test("source host is unambiguous",async()=>{

@@ -182,6 +182,10 @@ export async function readEdition(client,edition){
     if(!opened && p.links.length){
       const link = page.frameLocator("iframe").locator("section.slide").nth(i).locator("a").first();
       await client.openSource(link,p.links[0].url);
+      const credit=main.getByRole("link",{name:p.links[0].network+" · "+p.links[0].date+" ↗",exact:true}).first();
+      assert.equal(await credit.getAttribute("target"),"_blank");
+      assert.equal(await credit.getAttribute("rel"),"noopener noreferrer");
+      await client.openSource(credit,p.links[0].url);
       opened = true;
     }
     await snap("07-slide-"+String(i+1).padStart(2,"0"));

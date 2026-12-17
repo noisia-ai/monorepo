@@ -27,7 +27,10 @@ export function UiButton({ children, variant = "secondary", icon, iconAfter, blo
 }
 
 /** The same piece when the action is going somewhere. Never prefetched: a protected page is opened when it is asked for. */
-export function UiLinkButton({ children, variant = "secondary", icon, iconAfter, block, href }: Common & { href: string }) {
+export function UiLinkButton({ children, variant = "secondary", icon, iconAfter, block, href, external }: Common & { href: string; external?: boolean }) {
+  if (external) return <a className={buttonVariants({ variant, block })} href={href} target="_blank" rel="noopener noreferrer">
+    {icon ? <UiIcon name={icon} /> : null}{children}{iconAfter ? <UiIcon name={iconAfter} /> : null}
+  </a>;
   return <Link className={buttonVariants({ variant, block })} href={href} prefetch={false}>
     {icon ? <UiIcon name={icon} /> : null}{children}{iconAfter ? <UiIcon name={iconAfter} /> : null}
   </Link>;
