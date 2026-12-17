@@ -41,10 +41,19 @@ async function main(){
         await linkBrandOnboardingConversationWithClientV1(db,{...turn,brand_id:brand});
         const engagement=await createBrandEngagementV1({database,...request,linkManagedOnboarding:true,kind:"brand_study",
           title:"Synthetic",template_key:"brand_study",template_version:1,answers:{company:"Import brand"}});
+        // An older managed session can still be open for the same person and brand.
+        // Recent journal activity must not extend its original handoff.
+        const stale=randomUUID();
+        await db.query(`INSERT INTO brand_onboarding_conversations
+          (id,opened_by_user_id,brand_id,locale,created_at,linked_at)
+          VALUES($1,$2,$3,'en-US',clock_timestamp()-interval '26 hours',clock_timestamp()-interval '25 hours')`,
+          [stale,actor,brand]);
+        await onboardingJournal(db,{conversation:stale,owner:actor}).save("0",{tools:{}},null);
         const second=await createBrandEngagementV1({database,...request,linkManagedOnboarding:true,kind:"brand_study",
           title:"Second",template_key:"brand_study",template_version:1});
         const review=(id:string)=>reviewManagedBrief(database,actor,id,async scope=>({result:scope.brand}));
         assert.equal(await review(engagement.id),brand);
+        assert.equal((await db.query("SELECT engagement_id FROM brand_onboarding_conversations WHERE id=$1",[stale])).rows[0].engagement_id,null);
         await assert.rejects(review(second.id),/engagement_not_found/);
         const approve=()=>approveBrandEngagementBriefV1({...request,database,engagement_id:engagement.id,
           revision:1,prepareSources:prepareApprovedSources});
