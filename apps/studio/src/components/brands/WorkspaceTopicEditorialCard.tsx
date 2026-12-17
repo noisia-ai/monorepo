@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useLocale, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { validWorkspaceTopicEditorialViewV1, workspaceTopicEditorialIntentV1, submitWorkspaceTopicEditorialIntentV1,
   restoreWorkspaceTopicEditorialIntentV1, workspaceTopicEditorialIntentStorageKeyV1,
   WorkspaceTopicEditorialRequestError, type WorkspaceTopicEditorialIntentV1, type WorkspaceTopicEditorialViewV1 } from "@/lib/data-os/workspace-topic-editorial-contract";
@@ -17,8 +17,7 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
   retryReady?: boolean;
   onStart?: () => void; onRetry?: () => void; onComplete?: () => void; onReplay?: () => void; onRefresh?: () => void;
 }) {
-  const t = useTranslations("AdminWorkspace.topics.consolidation.editorial"), locale = useLocale();
-  const money = (v: string) => new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(Number(v) / 1_000_000);
+  const t = useTranslations("AdminWorkspace.topics.consolidation.editorial");
   const [quoteExpired, setQuoteExpired] = useState(false);
   const quoteDeadline = value.quote?.expires_at;
   useEffect(() => {
@@ -99,7 +98,7 @@ export function WorkspaceTopicEditorialCard({ value, workspaceId, numericExecuti
 export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericExecutionId, mentionsHref, disabled = false, onCatalogAvailable }: {
   workspaceId: string; actorId: string; numericExecutionId: string; mentionsHref: string; disabled?: boolean; onCatalogAvailable?: (signal: AbortSignal) => Promise<unknown>;
 }) {
-  const t = useTranslations("AdminWorkspace.topics.consolidation.editorial"), locale = useLocale();
+  const t = useTranslations("AdminWorkspace.topics.consolidation.editorial");
   const [value, setValue] = useState<WorkspaceTopicEditorialViewV1 | null>(null);
   const [busy, setBusy] = useState(false), [loadError, setLoadError] = useState(false), [requestError, setRequestError] = useState(false);
   const [pending, setPending] = useState(false), [now, setNow] = useState(Date.now);
@@ -265,10 +264,7 @@ export function WorkspaceTopicEditorialControls({ workspaceId, actorId, numericE
       <div className="admin-section__head"><div><h3>{t("renewal.title")}</h3><p>{t("renewal.body")}</p></div></div>
       <div className="admin-section__body admin-drawer-form">
         {renewal?.status === "ready_to_authorize" && renewal.grant_cap_micro_usd && renewal.remaining_micro_usd && renewal.quote_expires_at ? <>
-          <p role="status">{t("renewal.available", {
-            maximum: new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(Number(renewal.grant_cap_micro_usd) / 1_000_000),
-            remaining: new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(Number(renewal.remaining_micro_usd) / 1_000_000)
-          })}</p>
+          <p role="status">{t("renewal.available")}</p>
           <button type="button" className="admin-button admin-button--primary" disabled={renewalBusy || disabled
             || Date.parse(renewal.quote_expires_at) <= now} onClick={() => void submitRenewal()}>{t("renewal.authorize")}</button>
         </> : <p role="status">{t(`renewal.states.${renewal?.status === "admission_not_expired" ? "active" :

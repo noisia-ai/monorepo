@@ -1,3 +1,5 @@
+import { operationView } from "@/lib/api/operation-view";
+import { createHmac } from "node:crypto";
 import {
   adoptSignalTopicCandidateStoreV1,
   correctSignalTopicMembershipStoreV1,
@@ -48,7 +50,11 @@ export async function loadSignalTopicCandidatesForAccessV1(args: {
   return { current, legacy };
 }
 
-export async function loadSignalTopicsManagementProductV1(args: {
+export async function loadSignalTopicsManagementProductV1(args: { workspace: ResolvedSignalWorkspace; actor: SignalWorkspaceUser }) {
+  return (await loadTopicCommandContext(args)).management;
+}
+
+export async function loadTopicCommandContext(args: {
   workspace: ResolvedSignalWorkspace;
   actor: SignalWorkspaceUser;
 }) {
@@ -67,8 +73,18 @@ export async function loadSignalTopicsManagementProductV1(args: {
   const discovered = useCurrent && currentDiscovered ? currentDiscovered : legacyDiscovered;
   const used = new Set(catalog.topics.map((topic) => topic.source
     ? `${topic.source.run_key}:${topic.source.candidate_key}` : ""));
+  const preflight = catalog.embedding_preflight;
+  // Stable across refreshes for the deterministic idempotency key. This is
+  // checked against a fresh server read before any new search starts.
+  let embedding_reference: string | null = null;
+  if (preflight.requires_paid_call && capabilities.can_execute_topics && process.env.KINDE_CLIENT_SECRET) {
+    embedding_reference = createHmac("sha256", process.env.KINDE_CLIENT_SECRET)
+      .update(JSON.stringify(["topics/embedding/v1", args.workspace.id, args.actor.id, catalog.profile?.id, preflight.estimated_micro_usd]))
+      .digest("base64url");
+  }
   return {
-    ...catalog,
+    limit: preflight.estimated_micro_usd, management: {
+    ...operationView(catalog), embedding_reference,
     topics: catalog.topics.map((topic) => ({ ...topic,
       origin: signalTopicPublicOriginV1(topic.origin, topic.source) })),
     capabilities: { can_view: capabilities.can_view,
@@ -85,7 +101,7 @@ export async function loadSignalTopicsManagementProductV1(args: {
         scope: "scope" in item ? item.scope : null,
         evidence_source: useCurrent ? "v2" as const : "legacy" as const,
         used_as_topic: used.has(`${discovered.run_key}:${item.candidate_key}`) })) }
-  };
+  }};
 }
 
 function stringArray(value: unknown) {

@@ -42,8 +42,8 @@ const industryOptions = INDUSTRY_OPTIONS.map((industry) => ({
   keywords: INDUSTRY_SEARCH_ALIASES.get(industry) ?? []
 }));
 
-type BrandResearchEstimate = { allowed: boolean; cap_micro_usd: number; limit_micro_usd: number; max_web_searches: number; model: string };
-type BrandResearchReceipt = { cost_micro_usd: number; replayed: boolean; web_searches: number };
+type BrandResearchEstimate = { allowed: boolean; reference: string | null; max_web_searches: number; model: string };
+type BrandResearchReceipt = { replayed: boolean; web_searches: number };
 /** After these the attempt is closed, or its key belongs to another request: the next one needs its own receipt. */
 const RESEARCH_ATTEMPT_CLOSED = ["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"];
 /** After these the money may be gone: the next attempt is a new charge, and only a person starts it. */
@@ -166,7 +166,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
       const res = await fetch("/api/brands/intake-suggestions", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Idempotency-Key": intent.idempotency_key },
-        body: JSON.stringify({ ...payload, cap_micro_usd: aiEstimate.cap_micro_usd })
+        body: JSON.stringify({ ...payload, reference: aiEstimate.reference })
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -207,7 +207,6 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
     t
   ]);
 
-  const usd = (micro: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(micro / 1_000_000);
   /** The cost that was shown for this very button, if it still stands. */
   const shownCost = (refine: string) => (aiEstimate && aiEstimate.refine === refine.trim() ? aiEstimate : null);
   const researchLocked = !aiContextReady || aiStatus === "loading" || !agentSpendAllowed;
@@ -436,13 +435,13 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
             {aiEstimate ? (
               <small role="status">
                 {aiEstimate.allowed
-                  ? t("aiCost", { cap: usd(aiEstimate.cap_micro_usd), model: aiEstimate.model, searches: aiEstimate.max_web_searches })
-                  : t("aiAboveLimit", { cap: usd(aiEstimate.cap_micro_usd), limit: usd(aiEstimate.limit_micro_usd) })}
+                  ? t("aiCost", { model: aiEstimate.model, searches: aiEstimate.max_web_searches })
+                  : t("aiAboveLimit")}
               </small>
             ) : null}
             {aiReceipt ? (
               <small role="status">
-                {t("aiSpent", { cost: usd(aiReceipt.cost_micro_usd), searches: aiReceipt.web_searches })}{aiReceipt.replayed ? ` ${t("aiReplayed")}` : ""}
+                {t("aiSpent", { searches: aiReceipt.web_searches })}{aiReceipt.replayed ? ` ${t("aiReplayed")}` : ""}
               </small>
             ) : null}
             {aiWithdrawnBrand ? <small role="status">{t("aiWithdrawn", { brand: aiWithdrawnBrand })}</small> : null}
@@ -462,7 +461,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
           >
             <Icon name={aiStatus === "loading" ? "spinner" : "sparkle"} size={14} /> {aiUnknown
               ? t("aiStartOver")
-              : shownCost("")?.allowed ? t("aiStartConfirm", { cap: usd(shownCost("")!.cap_micro_usd) }) : t("aiStart")}
+              : shownCost("")?.allowed ? t("aiStartConfirm") : t("aiStart")}
           </button>
         </div>
       </section>
@@ -568,7 +567,7 @@ export function BrandOsForm({ agentSpendAllowed = false, clientContext, mfpOptIn
             }}
           >
             <Icon name={aiStatus === "loading" ? "spinner" : "sparkle"} size={14} /> {aiRefineInstruction.trim() && shownCost(aiRefineInstruction)?.allowed
-              ? t("aiRegenerateConfirm", { cap: usd(shownCost(aiRefineInstruction)!.cap_micro_usd) }) : t("aiRegenerate")}
+              ? t("aiRegenerateConfirm") : t("aiRegenerate")}
           </button>
         </div>
       </section>

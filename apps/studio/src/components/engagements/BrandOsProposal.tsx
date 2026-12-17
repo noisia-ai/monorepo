@@ -5,12 +5,15 @@ import { UiLabeledInput } from "../ui/UiField";
 import { UiNotice } from "../ui/UiFeedback";
 import { Toggle } from "../ui/primitives/inputs";
 
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import type { BrandOsApplyResult, BrandOsProposalEstimate, BrandOsProposalResult } from "@/lib/engagements/brand-os-proposal-service";
+import type { OperationView } from "@/lib/api/operation-view";
+import type { BrandOsApplyResult, BrandOsProposalEstimate as Estimate, BrandOsProposalResult as Result } from "@/lib/engagements/brand-os-proposal-service";
 
 type Selection = { category: boolean; stance: boolean; lexicon_terms: string[]; questions: string[]; topics: string[] };
+type BrandOsProposalEstimate = OperationView<Estimate> & { reference: string | null };
+type BrandOsProposalResult = OperationView<Result>;
 type Busy = null | "estimate" | "run" | "apply";
 
 const KNOWN_ERRORS = [
@@ -38,7 +41,6 @@ export function BrandOsProposal({
 }) {
   const t = useTranslations("Engagements.proposal");
   const briefs = useTranslations("Briefs.fields");
-  const format = useFormatter();
   const [busy, setBusy] = useState<Busy>(null);
   const [estimate, setEstimate] = useState<BrandOsProposalEstimate | null>(null);
   const [result, setResult] = useState<BrandOsProposalResult | null>(null);
@@ -57,7 +59,6 @@ export function BrandOsProposal({
   const [unknown, setUnknown] = useState(false);
 
   const base = `/api/brands/${brandId}/engagements/${engagementId}/brand-os-proposal`;
-  const usd = (micro: number) => format.number(micro / 1_000_000, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const fieldLabel = (key: string) => (briefs.has(`${key}.label`) ? briefs(`${key}.label`) : key);
 
   async function post<T>(
@@ -104,7 +105,7 @@ export function BrandOsProposal({
     if (!estimate) return;
     setBusy("run");
     const answer = await post<BrandOsProposalResult>("", {
-      headers: { "Idempotency-Key": attempt }, body: { revision: estimate.revision, cap_micro_usd: estimate.cap_micro_usd }
+      headers: { "Idempotency-Key": attempt }, body: { revision: estimate.revision, reference: estimate.reference }
     });
     if (answer) {
       setResult(answer);
@@ -155,8 +156,8 @@ export function BrandOsProposal({
         {estimate ? (
           <UiNotice tone={estimate.allowed ? "info" : "warning"}>
             {estimate.allowed
-              ? t("cost", { cap: usd(estimate.cap_micro_usd), model: estimate.model })
-              : t("aboveLimit", { cap: usd(estimate.cap_micro_usd), limit: usd(estimate.limit_micro_usd) })}
+              ? t("cost", { model: estimate.model })
+              : t("aboveLimit")}
             {estimate.allowed && !estimate.brand_has_category && !result ? ` ${t("noCategoryYet")}` : ""}
           </UiNotice>
         ) : null}
@@ -170,7 +171,7 @@ export function BrandOsProposal({
           </UiButton>
         ) : estimate?.allowed ? (
           <UiButton variant="primary" disabled={busy !== null} onClick={() => void ask()} type="button">
-            {busy === "run" ? t("asking") : t("ask", { cap: usd(estimate.cap_micro_usd) })}
+            {busy === "run" ? t("asking") : t("ask")}
           </UiButton>
         ) : (
           <UiButton disabled={busy !== null} onClick={() => void seeCost()} type="button">
@@ -183,7 +184,7 @@ export function BrandOsProposal({
       {result && proposal ? (
         <>
           <p role="status">
-            {t("spent", { cost: usd(result.cost_micro_usd), input: result.input_tokens, output: result.output_tokens })}
+            {t("spent", { input: result.input_tokens, output: result.output_tokens })}
             {result.replayed ? ` ${t("replayed")}` : ""}
           </p>
           {nothing ? <p>{t("empty")}</p> : null}

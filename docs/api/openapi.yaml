@@ -4099,30 +4099,30 @@ components:
     SignalTopicEvaluationStartV1:
       type: object
       additionalProperties: false
-      required: [expected_envelope_digest, confirmation, hard_cap_micro_usd]
+      required: [expected_envelope_digest, confirmation, limit_reference]
       properties:
         expected_envelope_digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
         confirmation: { const: RUN_ONE_TOPIC_EVALUATION }
-        hard_cap_micro_usd: { type: string, pattern: '^[1-9][0-9]*$' }
+        limit_reference: { type: string, pattern: '^oq1\.[A-Za-z0-9_-]{48}$' }
     SignalTopicEvaluationSuccessorStartV1:
       type: object
       additionalProperties: false
-      required: [predecessor_run_key, expected_envelope_digest, confirmation, hard_cap_micro_usd]
+      required: [predecessor_run_key, expected_envelope_digest, confirmation, limit_reference]
       properties:
         predecessor_run_key: { type: string, minLength: 1, maxLength: 200 }
         expected_envelope_digest: { type: string, pattern: '^sha256:[0-9a-f]{64}$' }
         confirmation: { const: AUTHORIZE_ONE_TOPIC_EVALUATION_SUCCESSOR }
-        hard_cap_micro_usd: { type: string, pattern: '^[1-9][0-9]*$' }
+        limit_reference: { type: string, pattern: '^oq1\.[A-Za-z0-9_-]{48}$' }
     SignalTopicEvaluationPreflightV1:
       type: object
       additionalProperties: false
       required: [contract_version, preflight_status, preflight_error_code,
         execution_enabled, execution_configuration_complete,
         credential_configured, product_provider_key_name, provider, model, pricing_version,
-        input_usd_per_million_tokens, output_usd_per_million_tokens, input_authority,
+        input_authority,
         envelope_digest, proposal_count,
         historical_bertopic_proposals, one_call_max, retry_allowed, max_input_tokens,
-        max_output_tokens, hard_cap_micro_usd, estimated_input_tokens, estimated_max_cost_micro_usd,
+        max_output_tokens, limit_reference, estimated_input_tokens,
         success_minimum_candidates, topic_adoption, publication, serving, run, successor, results]
       properties:
         contract_version: { const: signal-topic-evaluation-preflight-v1 }
@@ -4137,8 +4137,6 @@ components:
         provider: { const: anthropic }
         model: { type: [string, "null"] }
         pricing_version: { type: [string, "null"] }
-        input_usd_per_million_tokens: { type: [string, "null"], pattern: '^(0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$' }
-        output_usd_per_million_tokens: { type: [string, "null"], pattern: '^(0|[1-9][0-9]*)(?:\.[0-9]{1,6})?$' }
         input_authority:
           type: [object, "null"]
           description: Server-owned frozen identifiers and digests only; null when a fresh launch authority cannot be sealed. Completed result rows remain readable.
@@ -4183,9 +4181,8 @@ components:
         retry_allowed: { const: false }
         max_input_tokens: { type: [integer, "null"], minimum: 1 }
         max_output_tokens: { type: [integer, "null"], minimum: 1 }
-        hard_cap_micro_usd: { type: [string, "null"], pattern: '^[1-9][0-9]*$' }
+        limit_reference: { type: [string, "null"], pattern: '^oq1\.[A-Za-z0-9_-]{48}$' }
         estimated_input_tokens: { type: [integer, "null"], minimum: 1 }
-        estimated_max_cost_micro_usd: { type: [string, "null"], pattern: '^[0-9]+$' }
         success_minimum_candidates: { const: 10 }
         topic_adoption: { const: false }
         publication: { const: false }
@@ -4194,7 +4191,7 @@ components:
           type: [object, "null"]
           additionalProperties: false
           required: [run_key, status, provider_call_count, provider_outcome_class, candidate_count, rubric_met, error_code,
-            settled_micro_usd, queued_at, started_at, completed_at, failed_at, updated_at]
+            queued_at, started_at, completed_at, failed_at, updated_at]
           properties:
             run_key: { type: string }
             status: { type: string, enum: [queued, in_flight, response_persisted, completed, failed, outcome_unknown] }
@@ -4213,7 +4210,6 @@ components:
             candidate_count: { type: [integer, "null"], minimum: 0, maximum: 80 }
             rubric_met: { type: [boolean, "null"] }
             error_code: { type: [string, "null"] }
-            settled_micro_usd: { type: [string, "null"], pattern: '^[0-9]+$' }
             queued_at: { type: string, format: date-time }
             started_at: { type: [string, "null"], format: date-time }
             completed_at: { type: [string, "null"], format: date-time }
@@ -4272,7 +4268,7 @@ components:
         serving: { const: false }
     SignalTopicRuleSuggestionCommandV1: {"description":"Closed save or restore. Draft revision zero iff digest null. Exact server parser validates lexical totals. Source actor/context/origin and user reasons are not accepted.","oneOf":[{"type":"object","additionalProperties":false,"required":["run_key","candidate_key","receipt_id","expected_candidate_revision","expected_candidate_state_token","expected_draft_revision","expected_draft_digest","action","lexical","filters"],"properties":{"run_key":{"type":"string","pattern":"^[a-z0-9][a-z0-9._:-]{7,199}$"},"candidate_key":{"type":"string","pattern":"^[a-z0-9][a-z0-9._:-]{0,179}$"},"receipt_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"expected_candidate_revision":{"type":"integer","minimum":1},"expected_candidate_state_token":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},"expected_draft_revision":{"type":"integer","minimum":0},"expected_draft_digest":{"oneOf":[{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},{"type":"null"}]},"action":{"const":"save"},"lexical":{"$ref":"#/components/schemas/SignalTopicRuleSpecV1/properties/lexical"},"filters":{"$ref":"#/components/schemas/SignalTopicRuleSpecV1/properties/filters"}}},{"type":"object","additionalProperties":false,"required":["run_key","candidate_key","receipt_id","expected_candidate_revision","expected_candidate_state_token","expected_draft_revision","expected_draft_digest","action","restore_draft_id"],"properties":{"run_key":{"type":"string","pattern":"^[a-z0-9][a-z0-9._:-]{7,199}$"},"candidate_key":{"type":"string","pattern":"^[a-z0-9][a-z0-9._:-]{0,179}$"},"receipt_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"expected_candidate_revision":{"type":"integer","minimum":1},"expected_candidate_state_token":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},"expected_draft_revision":{"type":"integer","minimum":0},"expected_draft_digest":{"oneOf":[{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},{"type":"null"}]},"action":{"const":"restore"},"restore_draft_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"}}}]}
     SignalTopicRuleSuggestionReceiptProjectionV1: {"type":"object","additionalProperties":false,"required":["receipt_id","origin","status","explanation","rule_spec","run_key","candidate_key","expected_candidate_revision","expected_candidate_state_token","expected_draft_revision","expected_draft_digest","is_stale","stale_reasons","current_draft","draft_changed","evidence","latest_link","created_at"],"properties":{"receipt_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"origin":{"enum":["local_fixture","provider"]},"status":{"enum":["suggested","insufficient_evidence"]},"explanation":{"type":"string","minLength":1,"maxLength":600},"rule_spec":{"oneOf":[{"$ref":"#/components/schemas/SignalTopicRuleSpecV1"},{"type":"null"}]},"run_key":{"type":"string","pattern":"^[a-z0-9][a-z0-9._:-]{7,199}$"},"candidate_key":{"type":"string","pattern":"^[a-z0-9][a-z0-9._:-]{0,179}$"},"expected_candidate_revision":{"type":"integer","minimum":1},"expected_candidate_state_token":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},"expected_draft_revision":{"type":"integer","minimum":0},"expected_draft_digest":{"oneOf":[{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},{"type":"null"}]},"is_stale":{"type":"boolean"},"stale_reasons":{"type":"array","maxItems":3,"items":{"enum":["candidate_changed","brand_os_changed","evidence_unavailable"]}},"current_draft":{"type":"object","additionalProperties":false,"required":["revision","digest"],"properties":{"revision":{"type":"integer","minimum":0},"digest":{"oneOf":[{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},{"type":"null"}]}}},"draft_changed":{"type":"boolean"},"evidence":{"type":"object","additionalProperties":false,"required":["stored","available","unavailable"],"properties":{"stored":{"type":"integer","minimum":0,"maximum":12},"available":{"type":"integer","minimum":0,"maximum":12},"unavailable":{"type":"integer","minimum":0,"maximum":12}}},"latest_link":{"oneOf":[{"type":"object","additionalProperties":false,"required":["link_id","draft_id","action"],"properties":{"link_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"draft_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"action":{"enum":["save","restore"]}}},{"type":"null"}]},"created_at":{"type":"string"}}}
-    SignalTopicRuleSuggestionManagementV1: {"type":"object","additionalProperties":false,"required":["contract_version","page","receipt","citations","prior_drafts","generation"],"properties":{"contract_version":{"const":"signal-topic-rule-suggestion-management-v1"},"page":{"$ref":"#/components/schemas/SignalTopicRuleDraftManagementV1"},"receipt":{"oneOf":[{"$ref":"#/components/schemas/SignalTopicRuleSuggestionReceiptProjectionV1"},{"type":"null"}]},"citations":{"oneOf":[{"type":"object","additionalProperties":false,"required":["receipt_id","items","availability"],"properties":{"receipt_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"items":{"type":"array","maxItems":12,"items":{"oneOf":[{"type":"object","additionalProperties":false,"required":["evidence_ref","status","excerpt","language","market","month","scope"],"properties":{"evidence_ref":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},"status":{"const":"available"},"excerpt":{"type":"string","minLength":1,"maxLength":600},"language":{"oneOf":[{"type":"string"},{"type":"null"}]},"market":{"oneOf":[{"type":"string"},{"type":"null"}]},"month":{"type":"string"},"scope":{"oneOf":[{"type":"string"},{"type":"null"}]}}},{"type":"object","additionalProperties":false,"required":["evidence_ref","status","reason"],"properties":{"evidence_ref":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},"status":{"const":"unavailable"},"reason":{"enum":["rights_changed","source_changed","reference_unavailable"]}}}]}},"availability":{"type":"object","additionalProperties":false,"required":["stored","available","unavailable"],"properties":{"stored":{"type":"integer","minimum":0,"maximum":12},"available":{"type":"integer","minimum":0,"maximum":12},"unavailable":{"type":"integer","minimum":0,"maximum":12}}}}},{"type":"null"}]},"prior_drafts":{"type":"array","maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["draft_id","revision"],"properties":{"draft_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"revision":{"type":"integer","minimum":1}}}},"generation":{"oneOf":[{"type":"object","additionalProperties":false,"required":["enabled","reason"],"properties":{"enabled":{"const":false},"reason":{"enum":["execution_not_enabled","worker_unavailable"]}}},{"type":"object","additionalProperties":false,"required":["enabled","reason","budget_micro_usd"],"properties":{"enabled":{"const":true},"reason":{"const":"ready"},"budget_micro_usd":{"type":"integer","minimum":1,"maximum":1000000}}}]}}}
+    SignalTopicRuleSuggestionManagementV1: {"type":"object","additionalProperties":false,"required":["contract_version","page","receipt","citations","prior_drafts","generation"],"properties":{"contract_version":{"const":"signal-topic-rule-suggestion-management-v1"},"page":{"$ref":"#/components/schemas/SignalTopicRuleDraftManagementV1"},"receipt":{"oneOf":[{"$ref":"#/components/schemas/SignalTopicRuleSuggestionReceiptProjectionV1"},{"type":"null"}]},"citations":{"oneOf":[{"type":"object","additionalProperties":false,"required":["receipt_id","items","availability"],"properties":{"receipt_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"items":{"type":"array","maxItems":12,"items":{"oneOf":[{"type":"object","additionalProperties":false,"required":["evidence_ref","status","excerpt","language","market","month","scope"],"properties":{"evidence_ref":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},"status":{"const":"available"},"excerpt":{"type":"string","minLength":1,"maxLength":600},"language":{"oneOf":[{"type":"string"},{"type":"null"}]},"market":{"oneOf":[{"type":"string"},{"type":"null"}]},"month":{"type":"string"},"scope":{"oneOf":[{"type":"string"},{"type":"null"}]}}},{"type":"object","additionalProperties":false,"required":["evidence_ref","status","reason"],"properties":{"evidence_ref":{"type":"string","pattern":"^sha256:[0-9a-f]{64}$"},"status":{"const":"unavailable"},"reason":{"enum":["rights_changed","source_changed","reference_unavailable"]}}}]}},"availability":{"type":"object","additionalProperties":false,"required":["stored","available","unavailable"],"properties":{"stored":{"type":"integer","minimum":0,"maximum":12},"available":{"type":"integer","minimum":0,"maximum":12},"unavailable":{"type":"integer","minimum":0,"maximum":12}}}}},{"type":"null"}]},"prior_drafts":{"type":"array","maxItems":10,"items":{"type":"object","additionalProperties":false,"required":["draft_id","revision"],"properties":{"draft_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"revision":{"type":"integer","minimum":1}}}},"generation":{"oneOf":[{"type":"object","additionalProperties":false,"required":["enabled","reason"],"properties":{"enabled":{"const":false},"reason":{"enum":["execution_not_enabled","worker_unavailable"]}}},{"type":"object","additionalProperties":false,"required":["enabled","reason"],"properties":{"enabled":{"const":true},"reason":{"const":"ready"}}}]}}}
     SignalTopicRuleSuggestionBridgeV1: {"type":"object","additionalProperties":false,"required":["link_id","receipt_id","action","draft","idempotent_replay"],"properties":{"link_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"receipt_id":{"type":"string","pattern":"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"},"action":{"enum":["save","restore"]},"draft":{"$ref":"#/components/schemas/SignalTopicContractDraftV1"},"idempotent_replay":{"type":"boolean"}}}
     SignalTopicRuleSpecV1:
       type: object

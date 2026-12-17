@@ -1,12 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { OperationView } from "@/lib/api/operation-view";
 import type { IncrementalEditorialQuote } from "@/lib/data-os/incremental-editorial-quote";
 import { useLocale, useTranslations } from "next-intl";
-import { embeddingCapUsdInput, formatEmbeddingMicroUsd, parseEmbeddingCapMicroUsd } from "@/lib/data-os/workspace-corpus-embeddings-ui";
 import { formatWorkspaceAdmissionExpiry } from "@/lib/data-os/signal-workspace-interpretation-admission-ui";
-import { workspaceIncrementalEditorialCanSubmit, type WorkspaceIncrementalEditorialRequest } from "@/lib/data-os/signal-workspace-incremental-editorial-ui";
-import type { WorkspaceAnalysisStatus } from "@/lib/data-os/signal-workspace-analysis-ui";
+import type { AnalysisScreen as WorkspaceAnalysisStatus, ScreenEditorial as WorkspaceIncrementalEditorialRequest } from "@/lib/data-os/workspace-analysis-screen";
 
 /** Uses the analysis request ledger; preparing evidence never authorizes a call. */
 export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRevoke, submitting, pendingRequest = null, canReplay, onReplay, onSubmit }: {
@@ -15,7 +14,7 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
   onSubmit: (body: WorkspaceIncrementalEditorialRequest) => Promise<unknown>;
 }) {
   const t = useTranslations("AdminWorkspace.topics.analysis.incrementalEditorial"), locale = useLocale();
-  const [quoted, setQuoted] = useState<{ identity: string; quote: IncrementalEditorialQuote } | null>(null);
+  const [quoted, setQuoted] = useState<{ identity: string; quote: OperationView<IncrementalEditorialQuote> } | null>(null);
   const [quoting, setQuoting] = useState(false), [quoteError, setQuoteError] = useState(false);
   const quoteSequence = useRef(0);
   const quoteController = useRef<AbortController | null>(null);
@@ -39,29 +38,14 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
   const hasDetails = Boolean(operation || execution || admission && (admission.can_authorize || admission.legacy_units > 0 || admission.claimed_units > 0));
   const identity = JSON.stringify([status.workspace_id, status.request_scope, admission?.numeric_execution_id,
     admission?.evidence_plan_artifact_id, admission?.history_cut_digest, admission?.target_unit_digest,
-    authorization?.maximum_grant_micro_usd, authorization?.maximum_admission_not_after,
+    authorization?.maximum_admission_not_after,
     renewal?.execution_id, renewal?.expected_admission_operation_id]);
-  // Nobody types a ceiling: the interpretation runs under the most its policy grants.
-  const cap = authorization?.maximum_grant_micro_usd===null?"":embeddingCapUsdInput(String(authorization?.maximum_grant_micro_usd ?? 0));
-  const parsed = parseEmbeddingCapMicroUsd(cap), amount = parsed !== null && BigInt(parsed) <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(parsed) : null;
-  const optionalCap=authorization?.maximum_grant_micro_usd===null && cap.trim()==="";
-  const validCap=optionalCap || amount!==null && amount>0 && (authorization?.maximum_grant_micro_usd==null || amount<=authorization.maximum_grant_micro_usd);
-  const money = (value: number|null) => value===null?t("uncapped"):formatEmbeddingMicroUsd(String(value), locale);
+  const confirmation = status.decisions.editorial;
+  const validCap = Boolean(confirmation);
   const expiry = (value: string, zone: string) => value.startsWith("9999-")?t("noDeadline"):formatWorkspaceAdmissionExpiry(value, zone, locale);
-  const begin: WorkspaceIncrementalEditorialRequest | null = admission?.evidence_plan_artifact_id && admission.target_unit_digest && validCap ? {
-    action: "begin_incremental_editorial", run_id: admission.numeric_execution_id,
-    expected_evidence_plan_artifact_id: admission.evidence_plan_artifact_id, expected_numeric_checkpoint_digest: admission.numeric_checkpoint_digest,
-    expected_target_unit_digest: admission.target_unit_digest, expected_history_cut_digest: admission.history_cut_digest,
-    cap_micro_usd: amount, admission_not_after: admission.maximum_admission_not_after
-  } : null;
-  const confirmation: WorkspaceIncrementalEditorialRequest | null = renewal && validCap ? {
-    action: "renew_incremental_editorial", run_id: renewal.execution_id,
-    expected_admission_operation_id: renewal.expected_admission_operation_id, grant_cap_micro_usd: amount,
-    admission_not_after: renewal.maximum_admission_not_after
-  } : begin;
-  const quoteIdentity = `${identity}:${cap}`;
+  const quoteIdentity = identity;
   const quote = quoted?.identity === quoteIdentity && Date.parse(quoted.quote.expires_at) > Date.now() ? quoted.quote : null;
-  // Seeing the cost and pressing the button is the request: no box is ticked on top of it.
+  // A valid quote and a deliberate click are both required.
   const paidConfirmed = Boolean(quote);
   const requestQuote = async () => {
     if (!confirmation || !authorization) return;
@@ -74,9 +58,9 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
       const response = await fetch(`/api/data-os/signal/${encodeURIComponent(status.workspace_id)}/topics/analysis/incremental-quote?${params}`, { cache: "no-store", signal: controller.signal });
       const value: unknown = await response.json();
       if (!response.ok || !value || typeof value !== "object") throw new Error("quote_unavailable");
-      const result = value as IncrementalEditorialQuote;
+      const result = value as OperationView<IncrementalEditorialQuote>;
       if (!/^iq1\.[0-9]{10}\.[a-f0-9]{64}\.[a-f0-9]{64}$/u.test(result.reference) || result.model !== "claude-sonnet-4-6"
-        || !Number.isSafeInteger(result.estimated_micro_usd) || result.estimated_micro_usd < 0 || result.target_units !== (renewal ? remaining : admission?.target_units)
+        || result.target_units !== (renewal ? remaining : admission?.target_units)
         || !Number.isFinite(Date.parse(result.expires_at)) || Date.parse(result.expires_at) <= Date.now()) throw new Error("quote_invalid");
       if (!controller.signal.aborted && sequence === quoteSequence.current) setQuoted({ identity: quoteIdentity, quote: result });
     } catch { if (!controller.signal.aborted && sequence === quoteSequence.current) setQuoteError(true); }
@@ -107,7 +91,7 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
     {prep && !prep.is_current ? <p role="status">{t("changed")}</p> : null}
     {preparationRequest && prep?.can_prepare && !pendingRequest ? <>
       <p className="admin-drawer-form__hint">{t("prepareFree")}</p>
-      <div className="admin-form-actions"><button type="button" className="admin-button" disabled={!canSubmit || submitting || !workspaceIncrementalEditorialCanSubmit(status, preparationRequest)}
+      <div className="admin-form-actions"><button type="button" className="admin-button" disabled={!canSubmit || submitting || !status.decisions.can_prepare}
         onClick={() => void onSubmit(preparationRequest)}>{t(prep.preparation?.status === "failed" ? "retryPreparation" : "prepare")}</button></div>
     </> : !prep?.preparation && prep?.blocked_reason === "forbidden" ? <p role="status">{t("permission")}</p> : null}
     {admission ? <>
@@ -125,7 +109,7 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
       {["workspace_engine_interpretation_output_invalid", "workspace_engine_interpretation_repair_invalid"].includes(execution.error_code ?? "") ? <p role="alert">{t("invalidResult")}</p> : null}
       {retry && execution.can_retry && !pendingRequest ? <>
         <p className="admin-drawer-form__hint">{t(execution.recorded_recovery_available ? "recoverSaved" : "retryEffect")}</p>
-        <button className="admin-button" type="button" disabled={!canSubmit || submitting || !workspaceIncrementalEditorialCanSubmit(status, retry)}
+        <button className="admin-button" type="button" disabled={!canSubmit || submitting || !status.decisions.retry_editorial}
           onClick={() => void onSubmit(retry)}>{t(execution.recorded_recovery_available ? "recover" : "retry")}</button>
       </> : null}
     </div> : null}
@@ -136,13 +120,13 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
         {quoteError ? <><p role="alert">{t("quoteError")}</p>
           <button type="button" className="admin-button" disabled={!canSubmit || submitting || quoting || !validCap} onClick={() => void requestQuote()}>{t("quote")}</button></> : null}
         {quote ? <>
-          <p>{t("quoteEstimate", { amount: money(quote.estimated_micro_usd), count: quote.target_units, model: "Claude Sonnet 4.6" })}</p>
+          <p>{t("quoteEstimate", { count: quote.target_units, model: "Claude Sonnet 4.6" })}</p>
           <p className="admin-drawer-form__hint">{t("quoteHelp", { expiry: formatWorkspaceAdmissionExpiry(quote.expires_at, authorization.budget_timezone, locale) })}</p>
         </> : null}
         {!admission?.provider_available || !admission.adapter_available ? <p role="status">{t("providerUnavailable")}</p> : null}
         {!validCap ? <p role="alert" className="workspace-form__error">{t("invalidCap")}</p> : null}
         <div className="admin-form-actions"><button type="button" className="admin-button admin-button--primary"
-          disabled={!canSubmit || submitting || !confirmation || !paidConfirmed || !workspaceIncrementalEditorialCanSubmit(status, confirmation)}
+          disabled={!canSubmit || submitting || !confirmation || !paidConfirmed}
           onClick={() => { if (confirmation && quote && paidConfirmed) void onSubmit({ ...confirmation, quote_reference: quote.reference, confirmed: true }); }}>{t(renewal ? "renew" : "authorize")}</button></div>
       </> : null}
       {operation?.can_revoke && operation.receipt.action === "authorize_interpretation" ? <>
@@ -151,7 +135,7 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
           run_id: operation.execution_id, expected_admission_operation_id: operation.receipt.operation_id })}>{t("revoke")}</button>
       </> : null}
     {catalog ? <p role="status">{t("catalogSaved", { count: catalog.topic_count })}</p> : null}
-    {pendingRequest ? <p role="status">{(pendingRequest.action === "begin_incremental_editorial" || pendingRequest.action === "renew_incremental_editorial") ? t(pendingRequest.action === "renew_incremental_editorial" ? "pendingRenew" : "pendingGrant", { amount: money(pendingRequest.action === "renew_incremental_editorial" ? pendingRequest.grant_cap_micro_usd : pendingRequest.cap_micro_usd),
+    {pendingRequest ? <p role="status">{(pendingRequest.action === "begin_incremental_editorial" || pendingRequest.action === "renew_incremental_editorial") ? t(pendingRequest.action === "renew_incremental_editorial" ? "pendingRenew" : "pendingGrant", {
       expiry: expiry(pendingRequest.admission_not_after, execution?.renewal?.budget_timezone ?? admission?.budget_timezone ?? "UTC"), zone: execution?.renewal?.budget_timezone ?? admission?.budget_timezone ?? "UTC" })
       : t(pendingRequest.action === "revoke_incremental_editorial" ? "pendingRevoke" : pendingRequest.action === "retry_incremental_editorial" ? "pendingRetry" : "pendingPreparation")}</p> : null}
     {canReplay && pendingRequest ? <button type="button" className="admin-button" onClick={() => void onReplay()}>{t("replay")}</button> : null}
@@ -163,18 +147,17 @@ export function WorkspaceIncrementalEditorialControls({ status, canSubmit, canRe
       {admission.legacy_units > 0 ? <p className="admin-drawer-form__hint">{t("legacyUnits", { count: admission.legacy_units })}</p> : null}
       {admission.claimed_units > 0 ? <p className="admin-drawer-form__hint">{t("claimedUnits", { count: admission.claimed_units })}</p> : null}
           {admission.can_authorize && !renewal ? <>
-        <p className="admin-drawer-form__hint">{t("budget", { confirmed: money(admission.confirmed_micro_usd), reserved: money(admission.reserved_micro_usd), daily: money(admission.daily_cap_micro_usd), date: admission.budget_date, zone: admission.budget_timezone })}</p>
-        {admission.terminal_reserved_micro_usd > 0 ? <p className="admin-drawer-form__hint">{t("terminal", { amount: money(admission.terminal_reserved_micro_usd) })}</p> : null}
+        <p className="admin-drawer-form__hint">{t("budget", { date: admission.budget_date, zone: admission.budget_timezone })}</p>
+        {status.decisions.editorial_terminal ? <p className="admin-drawer-form__hint">{t("terminal")}</p> : null}
           </> : null}
         </> : null}
       {operation?.receipt ? <p className="admin-drawer-form__hint">{t(operation.receipt.action === "revoke_interpretation" ? "revoked" : "grantReceipt", {
-        amount: money(operation.receipt.grant_cap_micro_usd), expiry: expiry(operation.receipt.admission_not_after, operation.receipt.budget_timezone), zone: operation.receipt.budget_timezone
+        expiry: expiry(operation.receipt.admission_not_after, operation.receipt.budget_timezone), zone: operation.receipt.budget_timezone
       })}</p> : null}
-        {execution?.renewal ? <p className="admin-drawer-form__hint">{t("renewLimits", { run: money(execution.renewal.run_cap_micro_usd),
-          daily: money(execution.renewal.daily_cap_micro_usd), date: execution.renewal.budget_date, zone: execution.renewal.budget_timezone })}</p> : null}
+        {execution?.renewal ? <p className="admin-drawer-form__hint">{t("renewLimits", { date: execution.renewal.budget_date, zone: execution.renewal.budget_timezone })}</p> : null}
         {execution ? <>
-      <p className="admin-drawer-form__hint">{t("executionCost", { confirmed: money(execution.costs.confirmed_micro_usd), reserved: money(execution.costs.reserved_micro_usd) })}</p>
-      {execution.costs.terminal_reserved_micro_usd > 0 ? <p className="admin-drawer-form__hint">{t("terminal", { amount: money(execution.costs.terminal_reserved_micro_usd) })}</p> : null}
+      <p className="admin-drawer-form__hint">{t("executionCost")}</p>
+      {status.decisions.execution_terminal ? <p className="admin-drawer-form__hint">{t("terminal")}</p> : null}
         </> : null}
       </div>
     </details> : null}

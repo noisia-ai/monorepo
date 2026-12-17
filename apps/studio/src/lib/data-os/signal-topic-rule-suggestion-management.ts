@@ -39,7 +39,7 @@ export const topicRuleSuggestionPageSchema=z.object({contract_version:z.literal(
   prior_drafts:z.array(z.object({draft_id:uuid,revision:z.number().int().positive()}).strict()).max(10),
   generation:z.discriminatedUnion("enabled",[
     z.object({enabled:z.literal(false),reason:z.enum(["execution_not_enabled","worker_unavailable"])}).strict(),
-    z.object({enabled:z.literal(true),reason:z.literal("ready"),budget_micro_usd:z.number().int().positive().max(1000000)}).strict()
+    z.object({enabled:z.literal(true),reason:z.literal("ready")}).strict()
   ])
 }).strict().superRefine((value,context)=>{
   const r=value.receipt,p=value.page,c=value.citations;

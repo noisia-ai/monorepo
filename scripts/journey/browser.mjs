@@ -39,8 +39,9 @@ export async function session(browser, origin, width, role, run, output) {
   const errors = [],
     pending = new Set(),
     denied = [];
-  if (role !== "team")
-    context.on("response", (response) => {
+  context.on("response", (response) => {
+      const path = new URL(response.url()).pathname;
+      if (role === "team" && !/^\/api\/(?:onboarding\/conversations|brands\/intake-suggestions|data-os\/signal\/[^/]+\/(?:listening(?:\/cycle)?|labeling|topics(?:\/analysis(?:\/incremental-quote)?|\/preparation(?:\/quote)?)?|corpus\/embeddings(?:\/quote)?|topic-evaluation|memberships\/configuration))(?:\/[^/]+)?$/u.test(path)) return;
       const type = response.headers()["content-type"] ?? "";
       if (
         !/text\/(?:html|x-component)|application\/json/i.test(type) ||
@@ -53,7 +54,8 @@ export async function session(browser, origin, width, role, run, output) {
           const failure = await response.finished();
           if (failure) return;
           const body = await response.text();
-          inspectPayload(body, denied);
+          if (role !== "team") inspectPayload(body, denied);
+          else assert.ok(!/micro_?usd|usd_per_million_tokens/iu.test(body), "operational response exposed pricing");
         } catch (e) {
           errors.push(
             new URL(response.url()).pathname +
@@ -90,11 +92,9 @@ export async function session(browser, origin, width, role, run, output) {
     }
   }
   const verify = async () => {
-    if (role !== "team") {
-      await checkScreen(page);
-      const responses = [...pending];
-      await until(() => responses.every((p) => !pending.has(p)), "client response still pending");
-    }
+    if (role !== "team") await checkScreen(page);
+    const responses = [...pending];
+    await until(() => responses.every((p) => !pending.has(p)), "response inspection still pending");
     if (role!=="team" || new URL(page.url()).pathname!=="/settings/noisia/usage") {
       assert.doesNotMatch(await page.locator("body").innerText(), /USD\s*[\d{]|\$\d+\.\d{2}|cost of this question/i);
       const hydration=await page.locator("script:not([src])").allTextContents();

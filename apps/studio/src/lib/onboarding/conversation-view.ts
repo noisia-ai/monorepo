@@ -17,7 +17,7 @@ export type OnboardingStepItem = {
   type: "step"; seq: number; step_id: string; tool: string; state: string;
   /** What the step said as it went, oldest first. */
   notes: string[];
-  estimated_micro_usd: number | null; cost_micro_usd: number | null; run_id: string | null; started_at: string; updated_at: string;
+  run_id: string | null; started_at: string; updated_at: string;
   /** The brand a step created, when it created one. */
   brand: { brand_id: string; slug: string; name: string } | null;
 };
@@ -79,8 +79,8 @@ export function foldOnboardingEvents(view: OnboardingView, events: readonly Bran
       const before = index >= 0 ? items[index] as OnboardingStepItem : null;
       const note = text(payload.note);
       const item: OnboardingStepItem = { type: "step", seq: before?.seq ?? event.seq, step_id, tool: text(payload.tool) ?? before?.tool ?? "", state: text(payload.state) ?? before?.state ?? "started",
-        notes: note ? [...(before?.notes ?? []), note] : before?.notes ?? [], estimated_micro_usd: amount(payload.estimated_micro_usd) ?? before?.estimated_micro_usd ?? null,
-        cost_micro_usd: amount(payload.cost_micro_usd) ?? before?.cost_micro_usd ?? null, run_id: text(payload.run_id) ?? before?.run_id ?? null,
+        notes: note ? [...(before?.notes ?? []), note] : before?.notes ?? [],
+        run_id: text(payload.run_id) ?? before?.run_id ?? null,
         started_at: before?.started_at ?? event.created_at, updated_at: event.created_at, brand: createdBrand(payload.brand) ?? before?.brand ?? null };
       if (index >= 0) replace(index, item); else items.push(item);
     } else if (event.kind === "sheet") {

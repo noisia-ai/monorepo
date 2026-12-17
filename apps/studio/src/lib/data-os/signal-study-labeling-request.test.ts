@@ -38,10 +38,10 @@ test("adding a load to the map names no map and no ceiling: only the key of the 
 test("the screen knows whether a load is being prepared, can be added, is being classified, or brought nothing new", async () => {
   const { studyLabelingLoadStateV2 } = await import("../../components/brands/StudyLabelingControls");
   const map = { id: "map-1", root_count: 10, topic_count: 3, extends_map_id: null }, run = { id: "run-1" } as never;
-  const fresh = { input_revision: "11", prepared: true, copied: 8, new: 5, changed: 1, retired: 0, pending: 6, pending_characters: 900, estimated_micro_usd: 120_000 };
+  const fresh = { input_revision: "11", prepared: true, copied: 8, new: 5, changed: 1, retired: 0, pending: 6, pending_characters: 900, estimate_available: true };
   assert.equal(studyLabelingLoadStateV2({ map, selected_map_id: "map-1", new_data: null, run }), "none");
   assert.equal(studyLabelingLoadStateV2({ map, selected_map_id: "map-1", new_data: { ...fresh, prepared: false, copied: null, new: null, changed: null, retired: null,
-    pending: null, pending_characters: null, estimated_micro_usd: null }, run }), "preparing");
+    pending: null, pending_characters: null, estimate_available: false }, run }), "preparing");
   assert.equal(studyLabelingLoadStateV2({ map, selected_map_id: "map-1", new_data: fresh, run }), "offer");
   // After the click the newest map is the extended one, and the brand is still served from the one it extends.
   const extended = { id: "map-2", root_count: 15, topic_count: 3, extends_map_id: "map-1" };

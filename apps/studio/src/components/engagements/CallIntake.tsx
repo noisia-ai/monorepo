@@ -1,14 +1,17 @@
 "use client";
 
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 import { FIRST_ENGAGEMENT_KINDS, type FirstEngagement } from "@/lib/engagements/first-engagement";
-import type { TranscriptIntakeEstimate, TranscriptIntakeResult } from "@/lib/engagements/transcript-intake-service";
+import type { OperationView } from "@/lib/api/operation-view";
+import type { TranscriptIntakeEstimate as Estimate, TranscriptIntakeResult as Result } from "@/lib/engagements/transcript-intake-service";
 import type { IntakeBrandField } from "@/lib/engagements/transcript-to-intake";
 import type { TranscriptUploadResult } from "@/lib/engagements/transcript-upload-service";
 
 export type CallBrandFields = Partial<Record<IntakeBrandField, string | string[]>>;
+type TranscriptIntakeEstimate = OperationView<Estimate> & { reference: string | null };
+type TranscriptIntakeResult = OperationView<Result>;
 type Busy = null | "upload" | "estimate" | "run";
 
 const KNOWN_ERRORS = [
@@ -69,7 +72,6 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
 }) {
   const t = useTranslations("Engagements.call");
   const briefs = useTranslations("Briefs");
-  const format = useFormatter();
   const [call, setCall] = useState<TranscriptUploadResult | null>(null);
   const [pasted, setPasted] = useState("");
   const [busy, setBusy] = useState<Busy>(null);
@@ -128,7 +130,6 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const usd = (micro: number) => format.number(micro / 1_000_000, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const briefLabel = (key: string) => (briefs.has(`fields.${key}.label`) ? briefs(`fields.${key}.label`) : key);
   const shown = (field: string | null, item: string | string[]) => (Array.isArray(item)
     ? item.map((entry) => (field && briefs.has(`options.${field}.${entry}`) ? briefs(`options.${field}.${entry}`) : entry)).join(", ")
@@ -194,7 +195,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
     if (!call || !estimate) return;
     setBusy("run");
     const answer = await send<TranscriptIntakeResult>(`/${call.id}/intake`,
-      json({ kind: value.kind, cap_micro_usd: estimate.cap_micro_usd }, { "Idempotency-Key": attempt }));
+      json({ kind: value.kind, reference: estimate.reference }, { "Idempotency-Key": attempt }));
     if (answer) {
       setResult(answer);
       setPassed(null);
@@ -291,8 +292,8 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
           {estimate && !result ? (
             <p className={estimate.allowed ? "brief-feedback" : "brief-feedback brief-feedback--error"}>
               {estimate.allowed
-                ? t("cost", { cap: usd(estimate.cap_micro_usd), model: estimate.model })
-                : t("aboveLimit", { cap: usd(estimate.cap_micro_usd), limit: usd(estimate.limit_micro_usd) })}
+                ? t("cost", { model: estimate.model })
+                : t("aboveLimit")}
             </p>
           ) : <span />}
           {result ? (
@@ -305,7 +306,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
             </button>
           ) : estimate?.allowed ? (
             <button className="admin-button admin-button--primary" disabled={locked} onClick={() => void ask()} type="button">
-              {busy === "run" ? t("asking") : t("ask", { cap: usd(estimate.cap_micro_usd) })}
+              {busy === "run" ? t("asking") : t("ask")}
             </button>
           ) : (
             <button className="admin-button" disabled={locked} onClick={() => void seeCost()} type="button">
@@ -319,7 +320,7 @@ export function CallIntake({ disabled, onBrandFields, onBusyChange, onChange, va
       {result && proposal ? (
         <>
           <p className="brief-feedback" role="status">
-            {t("spent", { cost: usd(result.cost_micro_usd), input: result.input_tokens, output: result.output_tokens })}
+            {t("spent", { input: result.input_tokens, output: result.output_tokens })}
             {result.replayed ? ` ${t("replayed")}` : ""}
           </p>
           {nothing ? <p className="brief-history__quiet">{t("empty")}</p> : null}

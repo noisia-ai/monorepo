@@ -79,8 +79,8 @@ test("on the screen nothing is ticked for the person, an unbacked proposal canno
   assert.equal(screen.split("disabled={!item.verified || disabled}").length - 1, 2);
   assert.match(screen, /result\.proposal\.brand\.filter\(\(item\) => item\.verified && ticks\.brand\.includes\(item\.field\)\)/u);
   assert.match(screen, /result\.proposal\.brief\.filter\(\(item\) => item\.verified && ticks\.brief\.includes\(item\.field\)\)/u);
-  // The cost that was shown and the key of the attempt travel with the paid request.
-  assert.match(screen, /json\(\{ kind: value\.kind, cap_micro_usd: estimate\.cap_micro_usd \}, \{ "Idempotency-Key": attempt \}\)/u);
+  // An opaque reference and the original attempt key travel with the request.
+  assert.match(screen, /json\(\{ kind: value\.kind, reference: estimate\.reference \}, \{ "Idempotency-Key": attempt \}\)/u);
   // An attempt whose end is unknown keeps its key; only the person starts a new one.
   assert.match(screen, /if \(CHARGE_UNKNOWN\.includes\(code\)\) setUnknown\(true\);/u);
   assert.match(screen, /const ATTEMPT_CLOSED = \["agent_run_failed", "agent_call_failed", "agent_answer_invalid", "agent_idempotency_key_conflict"\];/u);

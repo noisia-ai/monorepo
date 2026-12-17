@@ -1,3 +1,4 @@
+import { operationView } from "@/lib/api/operation-view";
 import {launchSignalTopicRuleSuggestionExecutionV1,loadSignalTopicRuleSuggestionExecutionV1} from "@noisia/db";
 import type {ResolvedSignalWorkspace,SignalWorkspaceUser} from "./signal-workspace";
 import {withTopicRuleTransaction} from "./signal-topic-rule-draft-product";
@@ -30,7 +31,7 @@ export async function loadTopicRuleExecutionProduct(args:Context&{runKey:string;
   return withTopicRuleTransaction(pool,true,async client=>{
     const row=await loadSignalTopicRuleSuggestionExecutionV1({queryable:client,workspace_id:args.workspace.id,actor:authorized,
       run_key:args.runKey,candidate_key:args.candidateKey,idempotency_key:args.idempotencyKey});
-    return row?topicRuleExecutionSchema.parse(row):null;
+    return row?topicRuleExecutionSchema.parse(operationView(row)):null;
   });
 }
 export async function launchTopicRuleExecutionProduct(args:Context&{request:TopicRuleExecutionRequest;idempotencyKey:string}){
@@ -39,9 +40,9 @@ export async function launchTopicRuleExecutionProduct(args:Context&{request:Topi
   if(!capability.enabled)throw Object.assign(new Error("topic_rule_suggestion_execution_not_enabled"),
     {code:"topic_rule_suggestion_execution_not_enabled"});
   const{pool}=await import("@/lib/db");
-  const row=await withTopicRuleTransaction(pool,false,async client=>topicRuleExecutionSchema.parse(
+  const row=await withTopicRuleTransaction(pool,false,async client=>topicRuleExecutionSchema.parse(operationView(
     await launchSignalTopicRuleSuggestionExecutionV1({client,workspace_id:args.workspace.id,actor:authorized,
-      ...args.request,idempotency_key:args.idempotencyKey,budget_micro_usd:capability.budget_micro_usd})));
+      ...args.request,idempotency_key:args.idempotencyKey,budget_micro_usd:capability.budget_micro_usd}))));
   // The committed execution is also the durable dispatch pending. Same-key recovery uses the same job ID.
   if(row.status==="pending"){
     const queue=getDataOsQueue(),existing=await queue.getJob(row.execution_id);

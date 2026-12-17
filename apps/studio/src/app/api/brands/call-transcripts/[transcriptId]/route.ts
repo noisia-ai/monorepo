@@ -1,3 +1,4 @@
+import { operationView } from "@/lib/api/operation-view";
 import { loadBrandCallTranscriptV1, loadLatestOwnTranscriptReadingV1 } from "@noisia/db";
 
 import { pool } from "@/lib/db";
@@ -16,8 +17,8 @@ export async function GET(request: Request, context: { params: Promise<{ transcr
   const access = await transcriptActor(context.params);
   if ("response" in access) return access.response;
   const kind = new URL(request.url).searchParams.get("kind") ?? "";
-  return engagementResponse(() => recoverTranscriptIntake({ ...access.actor, transcript_id: access.transcriptId!, kind }, {
+  return engagementResponse(async () => operationView(await recoverTranscriptIntake({ ...access.actor, transcript_id: access.transcriptId!, kind }, {
     loadTranscript: (args) => loadBrandCallTranscriptV1({ database: pool, ...args }),
     loadLatestReading: (args) => loadLatestOwnTranscriptReadingV1({ database: pool, ...args })
-  }));
+  })));
 }

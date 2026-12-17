@@ -387,11 +387,6 @@ function LegacySignalV2TopicsNarratives({
   const coveragePercent = section.coverage.coverage == null
     ? null
     : Math.round(section.coverage.coverage * 100);
-  const insightBudget = new Intl.NumberFormat(locale, {
-    style: "currency",
-    currency: "USD",
-    maximumFractionDigits: 0
-  }).format(4);
   const trendOption = useMemo(
     () => buildTrendOption(detail, locale, t("charts.currentPeriod")),
     [detail, locale, t]
@@ -573,7 +568,6 @@ function LegacySignalV2TopicsNarratives({
               disabled={insights?.state === "pending"}
               onClick={() => void runInsights()}
               title={t("insights.budgetHelp", {
-                budget: insightBudget,
                 limit: 200
               })}
               type="button"
@@ -586,8 +580,8 @@ function LegacySignalV2TopicsNarratives({
                 : insights?.run?.status === "running" || insights?.state === "pending"
                   ? t("insights.running")
                   : insights?.state === "ready"
-                    ? t("insights.refreshWithBudget", { budget: insightBudget })
-                    : t("insights.actionWithBudget", { budget: insightBudget })}
+                    ? t("insights.refreshWithBudget")
+                    : t("insights.actionWithBudget")}
             </button>
           ) : null}
         </>}
@@ -669,7 +663,6 @@ function LegacySignalV2TopicsNarratives({
                       population: insightQueueSample?.population_mentions ?? 0
                     })
                   : t("insights.emptyBody", {
-                      budget: insightBudget,
                       limit: 200
                     })}
             </p>

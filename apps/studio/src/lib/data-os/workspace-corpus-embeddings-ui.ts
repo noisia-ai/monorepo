@@ -1,7 +1,8 @@
 export type CorpusEmbeddingRequest = {
   preparation_run_id: string;
   quote_digest: string;
-  hard_cap_micro_usd: number | null;
+  limit_reference: string;
+  cache_only: boolean;
 };
 
 export type PendingCorpusEmbeddingRequest = {
@@ -30,25 +31,6 @@ export function embeddingCapUsdInput(microUsd: string): string {
   return `${amount / 1_000_000n}${fraction ? `.${fraction}` : ""}`;
 }
 
-export function formatEmbeddingMicroUsd(microUsd: string, locale: string): string {
-  if (!microAmount.test(microUsd) || BigInt(microUsd) > BigInt(Number.MAX_SAFE_INTEGER)) {
-    throw new Error("embedding_amount_invalid");
-  }
-  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD",
-    minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(Number(microUsd) / 1_000_000);
-}
-
-/**
- * An amount of a run as a person reads money: two decimals. Below one cent the decimals that say how much it is are
- * kept, so a small cost is never shown as nothing.
- */
-export function formatRunMicroUsd(microUsd: number | string | null | undefined, locale: string): string {
-  const micro = Number(microUsd ?? 0);
-  if (!Number.isFinite(micro) || micro < 0) throw new Error("run_amount_invalid");
-  const small = micro > 0 && micro < 10_000;
-  return new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: small ? 6 : 2 }).format(micro / 1_000_000);
-}
-
 export function embeddingRequestStorageKey(workspaceId: string, requestScope: string): string {
   return `noisia:corpus-embeddings:v1:${workspaceId}:${requestScope}`;
 }
@@ -62,10 +44,10 @@ export function parsePendingCorpusEmbeddingRequest(value: unknown, workspaceId: 
     || pending.version !== 1 || pending.workspace_id !== workspaceId || pending.request_scope !== requestScope
     || typeof pending.key !== "string" || !/^[A-Za-z0-9._:-]{8,200}$/u.test(pending.key)
     || !body || typeof body !== "object" || Array.isArray(body)
-    || Object.keys(body).sort().join(",") !== "hard_cap_micro_usd,preparation_run_id,quote_digest"
+    || Object.keys(body).sort().join(",") !== "cache_only,limit_reference,preparation_run_id,quote_digest"
     || typeof body.preparation_run_id !== "string" || !uuid.test(body.preparation_run_id)
     || typeof body.quote_digest !== "string" || !digest.test(body.quote_digest)
-    || body.hard_cap_micro_usd !== null && (!Number.isSafeInteger(body.hard_cap_micro_usd) || body.hard_cap_micro_usd < 0)) {
+    || typeof body.cache_only !== "boolean" || typeof body.limit_reference !== "string" || !/^oq1\.[\w-]{48}$/u.test(body.limit_reference)) {
     throw new Error("embedding_request_invalid");
   }
   return pending as PendingCorpusEmbeddingRequest;

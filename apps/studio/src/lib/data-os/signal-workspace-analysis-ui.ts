@@ -252,7 +252,7 @@ export function workspaceAnalysisCanReplay(status: WorkspaceAnalysisStatus, requ
     ? status.latest_run?.execution_id === request.body.run_id && workspaceAnalysisCanRetry(status, status.latest_run)
     : status.preflight.embedding_run_id === request.body.embedding_run_id
       && status.preflight.context_digest === request.body.expected_context_digest && status.preflight.catalog_digest === request.body.expected_catalog_digest
-      && workspaceAnalysisCanStart(status, embeddingCapUsdInput(String(request.body.claude_cap_micro_usd)));
+      && workspaceAnalysisCanStart(status, request.body.claude_cap_micro_usd == null ? "" : embeddingCapUsdInput(String(request.body.claude_cap_micro_usd)));
 }
 export function workspaceAnalysisUsesGovernedBudget(status: WorkspaceAnalysisStatus | null | undefined) {
   return status?.governed_enabled ?? status?.discovery_enabled ?? false;

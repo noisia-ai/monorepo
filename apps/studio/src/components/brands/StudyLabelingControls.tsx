@@ -2,8 +2,7 @@
 import { UiSheet, UiSection, UiStack } from "../ui/UiSheet";
 import { UiButton, UiLinkButton } from "../ui/UiButton";
 
-import { useLocale, useTranslations } from "next-intl";
-import { formatRunMicroUsd } from "@/lib/data-os/workspace-corpus-embeddings-ui";
+import { useTranslations } from "next-intl";
 import { useMfpMutation, useMfpResource } from "./useMfpResource";
 
 type Status = {
@@ -15,13 +14,13 @@ type Status = {
   selected_map_id?: string | null;
   /** A load that arrived after the map and nobody has added to it yet. The counts are null while it is not prepared. */
   new_data?: { input_revision: string; prepared: boolean; copied: number | null; new: number | null; changed: number | null; retired: number | null;
-    pending: number | null; pending_characters: number | null; estimated_micro_usd: number | null } | null;
+    pending: number | null; pending_characters: number | null; estimate_available: boolean } | null;
   /** A load somebody asked to add and a worker has not finished adding: waiting, being added, or failed with the code of what refused it. */
   load_request?: { status: "queued" | "running" | "failed"; error_code: string | null; requested_at: string; started_at: string | null } | null;
   run: { id: string; status: string; smoke_root_limit: number | null; smoke_metrics: { technical_failure: boolean } | null;
-    counts: Record<string, number>; estimated_micro_usd: string; cap_micro_usd: string | null;
-    paused: boolean; paused_by: "ceiling" | "daily" | null; spent_micro_usd: number | null; remaining_micro_usd: number | null } | null;
-  estimated_micro_usd: number | null; cap_micro_usd: number | null;
+    counts: Record<string, number>;
+    paused: boolean; paused_by: "ceiling" | "daily" | null } | null;
+  estimate_available: boolean;
 };
 
 /**
@@ -62,7 +61,7 @@ export function StudyLabelingControls({
   onAccessDenied?: () => void;
   disabled?: boolean;
 }) {
-  const t = useTranslations("StudyLabeling"), locale = useLocale();
+  const t = useTranslations("StudyLabeling");
   const endpoint = `/api/data-os/signal/${encodeURIComponent(workspaceId)}/labeling`;
   const resource = useMfpResource<Status>(endpoint, "mass-labeling-product-status-v2", onAccessDenied, true, refreshSignal);
   const mutation = useMfpMutation(endpoint, onAccessDenied);
@@ -73,7 +72,6 @@ export function StudyLabelingControls({
   const blocked = disabled || !data?.enabled || !data.can_request_processing || !data.provider_available || mutation.busy || resource.loading || Boolean(resource.error);
   const send = async (body?: Record<string, unknown>) => { if (await mutation.send(body)) await resource.read(); };
   const load = data ? studyLabelingLoadStateV2(data) : "none", fresh = data?.new_data ?? null;
-  const money = (micro: number | null | undefined) => formatRunMicroUsd(micro, locale);
   return (
     <div aria-busy={resource.loading || mutation.busy}>
       <UiSheet label={t("title")}>
@@ -101,8 +99,8 @@ export function StudyLabelingControls({
                 {load === "offer" && fresh ? (
                   <>
                     <p role="status">{t("load.arrived", { fresh: fresh.new ?? 0, changed: fresh.changed ?? 0, retired: fresh.retired ?? 0, kept: fresh.copied ?? 0 })}</p>
-                    <p>{fresh.estimated_micro_usd === null ? t("load.pendingNoEstimate", { pending: fresh.pending ?? 0 })
-            : t("load.pending", { pending: fresh.pending ?? 0, amount: money(fresh.estimated_micro_usd) })}</p>
+                    <p>{!fresh.estimate_available ? t("load.pendingNoEstimate", { pending: fresh.pending ?? 0 })
+            : t("load.pending", { pending: fresh.pending ?? 0 })}</p>
                     <UiButton
                       variant="primary"
                       type="button"
@@ -123,8 +121,8 @@ export function StudyLabelingControls({
                 {load === "adding" ? <p role="status">{t("load.inProgress")}</p> : null}
                 {load === "unclassified" ? (
                   <>
-                    <p role="status">{data.estimated_micro_usd === null ? t("load.unclassifiedNoEstimate", { pending: data.map.extension?.classification?.pending ?? 0 })
-            : t("load.unclassified", { pending: data.map.extension?.classification?.pending ?? 0, amount: money(data.estimated_micro_usd) })}</p>
+                    <p role="status">{!data.estimate_available ? t("load.unclassifiedNoEstimate", { pending: data.map.extension?.classification?.pending ?? 0 })
+            : t("load.unclassified", { pending: data.map.extension?.classification?.pending ?? 0 })}</p>
                     <UiButton
                       variant="primary"
                       type="button"
@@ -142,7 +140,7 @@ export function StudyLabelingControls({
                     <UiButton
                       variant="primary"
                       type="button"
-                      disabled={blocked || mutation.pending || data.estimated_micro_usd === null}
+                      disabled={blocked || mutation.pending || !data.estimate_available}
                       onClick={() => void send({ action: "start", map_id: data.map!.id })}
                     >
                       {t("start")}
@@ -173,8 +171,7 @@ export function StudyLabelingControls({
                 {data.run?.status === "failed" ? (
                   <>
                     {data.run.paused ? (
-                      <p role="status">{t(data.run.paused_by === "daily" ? "pausedDaily" : "paused", { spent: money(data.run.spent_micro_usd),
-            rest: money(data.run.remaining_micro_usd) })}</p>
+                      <p role="status">{t(data.run.paused_by === "daily" ? "pausedDaily" : "paused")}</p>
                     ) : (
                       <p role="alert">{t("failed")}</p>
                     )}

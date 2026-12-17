@@ -1,7 +1,8 @@
+import { operationResponse as topicResponse } from "@/lib/api/operation-view";
 import { continueSignalListeningCycleForWorkspaceV1, getSignalListeningCycleStateV1, requestSignalListeningCycleV1 } from "@noisia/db";
 import { isSignalListeningEnabled, listeningCycleInputSchemaV1, readsWholeListeningSetup } from "@/lib/data-os/signal-listening-api";
 import { pool } from "@/lib/db";
-import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../topics/_lib";
+import { loadSignalWorkspaceContextForTopics, topicError } from "../../topics/_lib";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

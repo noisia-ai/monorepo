@@ -15,8 +15,7 @@ export const topicRuleExecutionSchema=z.object({
   expected_candidate_revision:z.number().int().positive(),expected_candidate_state_token:digest,
   expected_draft_revision:z.number().int().nonnegative(),expected_draft_digest:digest.nullable(),
   status:z.enum(["pending","claimed","completed","definitely_not_sent","outcome_unknown","failed"]),
-  receipt_id:z.string().uuid().nullable(),budget_micro_usd:z.number().int().positive().max(1000000),
-  cost_micro_usd:z.number().int().nonnegative().nullable(),provider_calls:z.number().int().nonnegative(),
+  receipt_id:z.string().uuid().nullable(),provider_calls:z.number().int().nonnegative(),
   input_tokens:z.number().int().nonnegative(),output_tokens:z.number().int().nonnegative(),idempotent_replay:z.boolean()
 }).strict();
 export type TopicRuleExecution=z.infer<typeof topicRuleExecutionSchema>;

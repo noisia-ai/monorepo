@@ -1,3 +1,6 @@
+import ts from "typescript";
+import { randomUUID } from "node:crypto";
+import { openLimit, sealLimit } from "../api/operation-quote";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -138,14 +141,48 @@ test("the estimate of a real research request reaches the counting address witho
   assert.match(wiring, /countTokens: \(request\) => countAnthropicInputTokens\(request\),/u);
 });
 
-test("the route spends only through the receipts, and the form shows the cost before it pays", () => {
+test("brand research only accepts the reference for the exact preview and never returns amounts", async () => {
+  process.env.KINDE_CLIENT_SECRET = randomUUID();
+  const { deps, log, reserved } = harness();
+  const source = readFileSync(new URL("../../app/api/brands/intake-suggestions/route.ts", import.meta.url), "utf8");
+  const handlers: Record<string, unknown> = {};
+  let actor = "actor";
+  const bindings = { brandResearchInputSchema, estimateBrandResearch, runBrandResearch, openLimit, sealLimit,
+    getAuthenticatedAppUser: async () => actor ? { appUser: { id: actor } } : null, unauthorized: () => new Response(null, { status: 401 }),
+    canCreateBrandOrTheme: () => true, clientBrandCreationDecisionV1: () => ({ allowed: false }), brandResearchDeps: () => deps };
+  new Function("require", "exports", ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }
+  }).outputText)(() => bindings, handlers);
+  const post = handlers.POST as (request: Request) => Promise<Response>;
+  const send = (body: unknown, suffix = "") => post(new Request("https://studio.invalid/research" + suffix,
+    { method: "POST", body: JSON.stringify(body), headers: { "Idempotency-Key": "research-key-1" } }));
+  const preview = await (await send(input, "?estimate=1")).json();
+  assert.doesNotMatch(JSON.stringify(preview), /micro_usd|input_tokens/);
+  const reference = preview.estimate.reference;
+  assert.ok(reference);
+  assert.equal((await send({ ...input, cap_micro_usd: CAP })).status, 422);
+  assert.equal((await send({ ...input, reference, industry: "other" })).status, 422);
+  actor = "";
+  assert.equal((await send({ ...input, reference })).status, 401);
+  actor = "other";
+  assert.equal((await send({ ...input, reference })).status, 422);
+  assert.equal(reserved.length, 0);
+  actor = "actor";
+  for (const replayed of [false, true]) {
+    const result = await (await send({ ...input, reference })).json();
+    assert.equal(result.receipt.replayed, replayed);
+    assert.doesNotMatch(JSON.stringify(result), /micro_usd|run_id|input_tokens/);
+  }
+  assert.equal(log.filter(x => x === "call").length, 1);
+});
+
+test("the form keeps the preview and idempotency key without accepting a user-defined limit", () => {
   const read = (relative: string) => readFileSync(path.resolve(import.meta.dirname, relative), "utf8");
   const route = read("../../app/api/brands/intake-suggestions/route.ts");
   // No call to the provider of its own: counting and calling both go through the service.
   assert.equal(/fetch\(|api\.anthropic\.com/u.test(route), false);
   assert.ok(route.indexOf("if (!session) return unauthorized();") < route.indexOf("estimateBrandResearch(") && route.indexOf("estimateBrandResearch(") < route.indexOf("runBrandResearch("));
   assert.match(route, /if \(idempotency_key\.length < 8 \|\| idempotency_key\.length > 200\) return Response\.json\(\{ error: "idempotency_key_required" \}, \{ status: 400 \}\);/u);
-  assert.match(route, /if \(!Number\.isInteger\(raw\.cap_micro_usd\)\) return Response\.json\(\{ error: "agent_estimate_required" \}, \{ status: 422 \}\);/u);
   assert.match(route, /actor_user_id: session\.appUser\.id/u);
   // Who may spend is decided by the receipts, for a brand that does not exist yet.
   const wiring = read("brand-research-deps.ts");
@@ -155,7 +192,7 @@ test("the route spends only through the receipts, and the form shows the cost be
   const estimate = form.indexOf('fetch("/api/brands/intake-suggestions?estimate=1"'), pay = form.indexOf('fetch("/api/brands/intake-suggestions", {');
   assert.ok(estimate > 0 && pay > estimate);
   assert.match(form, /if \(aiEstimate\?\.signature !== signature\) \{/u);
-  assert.match(form, /headers: \{ "Content-Type": "application\/json", "Idempotency-Key": intent\.idempotency_key \},\s+body: JSON\.stringify\(\{ \.\.\.payload, cap_micro_usd: aiEstimate\.cap_micro_usd \}\)/u);
+  assert.doesNotMatch(form, /micro_usd|currency: "USD"/u);
   // It is offered only to those who may spend, and an attempt of unknown end is not repeated by itself.
   assert.match(form, /if \(!aiContextReady \|\| !agentSpendAllowed\) return;/u);
   assert.match(form, /if \(RESEARCH_CHARGE_UNKNOWN\.includes\(json\?\.error\)\) setAiUnknown\(true\);/u);

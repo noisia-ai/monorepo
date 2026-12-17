@@ -16,7 +16,7 @@ import { createOnDemandReadsV1 } from "@/lib/data-os/on-demand-reads";
 import { readMfpResource } from "@/lib/data-os/mfp-resource-read";
 import { useMfpMutation, useMfpResource, useOnDemandRead } from "./useMfpResource";
 
-type Estimate = { contract_version: "signal-listening-estimate-v1"; roots: number; requests: number; estimated_micro_usd: number;
+type Estimate = { contract_version: "signal-listening-estimate-v1"; roots: number; requests: number;
   topics_without_wording: number; questions: Array<{ label: string; scope: string; roots: number; pending: number }> };
 type State = SignalListeningStateV1;
 // `role` and `country` are not edited here. They are carried from what was read to what is saved: a question that says
@@ -276,8 +276,7 @@ export function ListeningQuestions({
                   disabled={active || run.busy || (!run.pending && (dirty || pending === 0))}
                   onClick={() => void run.send(run.pending ? undefined : {}).then(result => { if (result) void resource.read(); })}
                 >
-                  {t(listeningRunButtonKeyV1({ active, resend: run.pending, status: state.run?.status ?? null, error_code: state.run?.error_code ?? null, pending, sending: run.busy }),
-            { cost: (estimate.estimated_micro_usd / 1e6).toFixed(2) })}
+                  {t(listeningRunButtonKeyV1({ active, resend: run.pending, status: state.run?.status ?? null, error_code: state.run?.error_code ?? null, pending, sending: run.busy }))}
                 </UiButton>
               </UiChipRow>
             ) : null}
@@ -289,8 +288,7 @@ export function ListeningQuestions({
             ) : null}
             {run.error ? <p role="alert">{t("runError")}</p> : null}
             {state.run ? (
-              <p role="status">{t(listeningRunStatusKeyV1({ status: state.run.status, error_code: state.run.error_code, estimated: estimate !== null }), { done: state.run.roots_done.toLocaleString(),
-        cost: (state.run.spent_micro_usd / 1e6).toFixed(2), rest: ((estimate?.estimated_micro_usd ?? 0) / 1e6).toFixed(2) })}</p>
+              <p role="status">{t(listeningRunStatusKeyV1({ status: state.run.status, error_code: state.run.error_code, estimated: estimate !== null }), { done: state.run.roots_done.toLocaleString() })}</p>
             ) : null}
           </UiStack>
         </UiSection>

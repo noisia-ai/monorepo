@@ -1,3 +1,4 @@
+import { analysisRequest, analysisView } from "@/lib/data-os/workspace-analysis-view";
 import { loadSignalWorkspaceCapabilitiesStoreV1 } from "@noisia/db";
 import { pool } from "@/lib/db";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
@@ -29,8 +30,15 @@ export async function GET(request: Request, context: { params: Promise<{ workspa
     }
   }
   if (key !== null && !/^[A-Za-z0-9._:-]{8,200}$/u.test(key)) return topicResponse({ error: "workspace_analysis_request_invalid" }, 422);
-  try { return topicResponse(await loadWorkspaceAnalysisForActorV1({ workspaceId,
-    actorUserId: loaded.session.appUser.id, idempotencyKey: key ?? undefined })); }
+  const actor = loaded.session.appUser.id;
+  const saved = request.headers.get("X-Noisia-Pending-Action");
+  let pending;
+  if (key && saved) {
+    try { pending = { key, body: analysisRequest(JSON.parse(saved), workspaceId, actor) }; }
+    catch { return topicResponse({ error: "workspace_analysis_request_invalid" }, 422); }
+  }
+  try { return topicResponse(analysisView(await loadWorkspaceAnalysisForActorV1({ workspaceId,
+    actorUserId: loaded.session.appUser.id, idempotencyKey: key ?? undefined }), actor, pending)); }
   catch (error) { return topicError(error, "workspace_analysis_status_unavailable"); }
 }
 
@@ -41,9 +49,9 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const key = requireIdempotencyKey(request);
   if (!key || !/^[A-Za-z0-9._:-]{8,200}$/u.test(key)) return topicResponse({ error: "idempotency_key_required" }, 400);
   let body: unknown;
-  try { body = await request.json(); }
+  try { body = analysisRequest(await request.json(), workspaceId, loaded.session.appUser.id); }
   catch { return topicResponse({ error: "workspace_analysis_request_invalid" }, 422); }
-  try { return topicResponse(await requestWorkspaceAnalysisForActorV1({ workspaceId,
-    actorUserId: loaded.session.appUser.id, idempotencyKey: key, body }), 202); }
+  try { return topicResponse(analysisView(await requestWorkspaceAnalysisForActorV1({ workspaceId,
+    actorUserId: loaded.session.appUser.id, idempotencyKey: key, body }), loaded.session.appUser.id, { key, body }), 202); }
   catch (error) { return topicError(error, "workspace_analysis_request_rejected"); }
 }

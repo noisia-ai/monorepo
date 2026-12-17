@@ -33,8 +33,7 @@ function preflight() {
     historical_bertopic_proposals: 115,
     one_call_max: 1,
     retry_allowed: false,
-    hard_cap_micro_usd: "380000",
-    estimated_max_cost_micro_usd: "330000",
+    limit_reference: "oq1." + "a".repeat(48),
     success_minimum_candidates: 10,
     topic_adoption: false,
     publication: false,
@@ -66,8 +65,8 @@ test("Topic Evaluation projects only the sanitized flight card", () => {
   const card = projectSignalTopicEvaluationFlightCardV1(preflight());
   assert.equal(card.proposalCount, 115);
   assert.equal(card.model, "claude-sonnet-5");
-  assert.equal(card.estimatedMaxCostMicroUsd, "330000");
-  assert.equal(card.hardCapMicroUsd, "380000");
+  assert.equal(card.limitReference, "oq1." + "a".repeat(48));
+  assert.doesNotMatch(JSON.stringify(card), /micro_?usd/iu);
   assert.equal(canLaunchSignalTopicEvaluationV1(card), true);
   assert.doesNotMatch(JSON.stringify(card), /private|raw_prompt|credential_value/u);
 });
@@ -108,11 +107,11 @@ test("Topic Evaluation builds the unchanged closed POST contract", () => {
     body: {
       expected_envelope_digest: `sha256:${"1".repeat(64)}`,
       confirmation: "RUN_ONE_TOPIC_EVALUATION",
-      hard_cap_micro_usd: "380000"
+      limit_reference: "oq1." + "a".repeat(48)
     }
   });
   assert.deepEqual(Object.keys(command.body).sort(), [
-    "confirmation", "expected_envelope_digest", "hard_cap_micro_usd"
+    "confirmation", "expected_envelope_digest", "limit_reference"
   ]);
 });
 
@@ -136,7 +135,7 @@ test("Topic Evaluation builds one closed successor command only for the server-p
   assert.deepEqual(command,{headers:{"Content-Type":"application/json",
     "Idempotency-Key":"topic-evaluation:successor:one"},body:{
       predecessor_run_key:"topic-evaluation-ambiguous",expected_envelope_digest:`sha256:${"1".repeat(64)}`,
-      confirmation:"AUTHORIZE_ONE_TOPIC_EVALUATION_SUCCESSOR",hard_cap_micro_usd:"380000"}});
+      confirmation:"AUTHORIZE_ONE_TOPIC_EVALUATION_SUCCESSOR",limit_reference: "oq1." + "a".repeat(48)}});
   assert.equal(createSignalTopicEvaluationSuccessorIdempotencyKeyV1(()=>"two"),
     "topic-evaluation:successor:two");
   assert.throws(()=>buildSignalTopicEvaluationSuccessorRequestV1({acknowledged:true,card,
@@ -290,7 +289,7 @@ test("legacy Topic Evaluation stays available while Brand OS routes daily work t
   assert.match(JSON.parse(en).AdminWorkspace.brandOs.topicEvaluation.run.outcomeUnknownBody,
     /unknown.*No automatic retry occurred/u);
   assert.match(JSON.parse(en).AdminWorkspace.brandOs.topicEvaluation.run.definitelyNotSentBody,
-    /not sent.*settled at zero/u);
+    /never sent.*no retry/iu);
   assert.match(JSON.parse(es).AdminWorkspace.brandOs.topicEvaluation.run.knownResponseInvalidBody,
     /respuesta.*conservaron.*contrato/u);
   assert.match(openapi, /confirmation: \{ const: RUN_ONE_TOPIC_EVALUATION \}/u);

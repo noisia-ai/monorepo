@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { parseScreenPending, validScreen } from "./workspace-analysis-screen";
+import { analysisView, analysisRequest } from "./workspace-analysis-view";
+process.env.KINDE_CLIENT_SECRET = randomUUID();
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -104,7 +108,7 @@ for (const locale of ["es-MX", "en-US"]) {
   const copy = messages.AdminWorkspace.topics.analysis.admissionGrant;
   const provider = { locale, timeZone: "UTC", messages } as ComponentProps<typeof NextIntlClientProvider>;
   const render = (value = status, allowed = true) => renderToStaticMarkup(createElement(NextIntlClientProvider, provider,
-    createElement(WorkspaceInterpretationAdmissionControls, { status: value, canAuthorize: allowed, canRevoke: true,
+    createElement(WorkspaceInterpretationAdmissionControls, { status: analysisView(value,"actor"), canAuthorize: allowed, canRevoke: true,
       submitting: false, onSubmit: async () => undefined })));
   test(`${locale}: one inline confirmation shows the server timezone without the internal ceiling`, () => {
     const html = render();
@@ -149,7 +153,7 @@ for (const locale of ["es-MX", "en-US"]) {
   const value: WorkspaceAnalysisStatus = { ...status, latest_run: run };
   const render = (input = value) => renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, timeZone: "UTC", messages } as ComponentProps<typeof NextIntlClientProvider>,
-    createElement(WorkspaceAnalysisControls, { workspaceId: id, brandId: "example-brand", catalogVersion: "1", initial: input })));
+    createElement(WorkspaceAnalysisControls, { workspaceId: id, brandId: "example-brand", catalogVersion: "1", initial: analysisView(input,"actor") })));
   test(`${locale}: equal same-run receipts appear once; partial catalog and reconciliation remain visible`, () => {
     const html = render();
     assert.equal(html.includes(copy.receiptLabels.confirmed),false);
@@ -173,3 +177,19 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.ok(render({ ...value, latest_run: null }).includes(copy.admissionGrant.receipts.split("{")[0]));
   });
 }
+
+test("reading an admission hides amounts and confirms only the originally issued grant", () => {
+  const screen = analysisView(status, "actor");
+  assert.ok(validScreen(screen));
+  assert.doesNotMatch(JSON.stringify(screen), /micro_usd/);
+  const retained = parseScreenPending({ ...intent, body: screen.decisions.grant }, id, status.request_scope);
+  assert.ok(retained);
+  const original = analysisRequest(retained.body, id, "actor");
+  assert.throws(() => analysisRequest({ ...retained.body, admission_not_after: "later" }, id, "actor"));
+  for (const limit of [admission.maximum_grant_micro_usd, 1]) {
+    const request = { idempotency_key: retained.key, receipt: { ...receipt, grant_cap_micro_usd: limit } };
+    const accepted = analysisView({ ...status, admission: { ...admission, request } }, "actor", { key: retained.key, body: original });
+    assert.equal(accepted.decisions.recovery?.confirmed, limit === admission.maximum_grant_micro_usd);
+    assert.equal(accepted.decisions.recovery?.can_replay, false);
+  }
+});

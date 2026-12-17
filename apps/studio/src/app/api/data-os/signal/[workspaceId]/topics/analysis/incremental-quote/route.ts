@@ -1,5 +1,6 @@
+import { operationResponse as topicResponse } from "@/lib/api/operation-view";
 import { appSessionAudience } from "@/lib/navigation/app-navigation";
-import { loadSignalWorkspaceContextForTopics, topicError, topicResponse } from "../../_lib";
+import { loadSignalWorkspaceContextForTopics, topicError } from "../../_lib";
 import { quoteWorkspaceIncrementalEditorialForActorV1 } from "@/lib/data-os/signal-workspace-analysis";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

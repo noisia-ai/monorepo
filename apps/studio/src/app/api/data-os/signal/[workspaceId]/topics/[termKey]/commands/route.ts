@@ -1,9 +1,10 @@
+import { operationResponse } from "@/lib/api/operation-view";
 import { signalTopicCommandSchemaV1 } from "@noisia/query-engine";
 import { z } from "zod";
 import { loadNativeTopicSelectionV1, selectNativeTopicSignalV1 } from "@/lib/data-os/signal-workspace-topics-native";
 import { loadSignalWorkspaceContextForTopics,
   topicError, topicResponse } from "../../_lib";
-import { loadSignalTopicsManagementProductV1, setSignalTopicLifecycleProductV1,
+import { loadTopicCommandContext, setSignalTopicLifecycleProductV1,
   startSignalTopicCatalogExecutionProductV1 } from "@/lib/data-os/signal-topics-management";
 
 export const runtime = "nodejs";
@@ -28,7 +29,7 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
   const { workspaceId, termKey } = await context.params;
   const loaded = await loadSignalWorkspaceContextForTopics(workspaceId);
   if ("response" in loaded) return loaded.response;
-  let command;
+  let command, reference: unknown;
   try {
     const body = await request.json();
     if (body?.action === "select_signal") {
@@ -42,11 +43,14 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
           actor_user_id: loaded.session.appUser.id, timezone: loaded.workspace.timezone }, termKey, selection));
       } catch (error) { return topicError(error, "topic_selection_rejected"); }
     }
+    if ("embedding_cost_cap_micro_usd" in body) throw new Error("topic_command_invalid");
+    reference = body.embedding_reference;
+    delete body.embedding_reference;
     command = signalTopicCommandSchemaV1.parse(body);
   }
   catch { return topicResponse({ error: "topic_command_invalid", message: "The topic command is invalid." }, 422); }
   try {
-    const latest = await loadSignalTopicsManagementProductV1({
+    const { management: latest, limit } = await loadTopicCommandContext({
       workspace: loaded.workspace,
       actor: loaded.session.appUser
     });
@@ -72,12 +76,15 @@ export async function POST(request: Request, context: { params: Promise<{ worksp
     const publishWhenReady = command.action === "retry" && intent === "search"
       ? latest.execution?.publish_when_ready === true || retriesArchivedReplacement
       : undefined;
-    return topicResponse(await startSignalTopicCatalogExecutionProductV1({
+    const paid = intent === "search" && latest.embedding_preflight.requires_paid_call;
+    if (paid && (!latest.embedding_reference || reference !== latest.embedding_reference)) {
+      return topicResponse({ error: "topic_embedding_preflight_failed" }, 409);
+    }
+    return operationResponse(await startSignalTopicCatalogExecutionProductV1({
       workspace: loaded.workspace, actor: loaded.session.appUser,
       idempotencyKey: command.idempotency_key, intent,
       publishWhenReady,
-      embeddingCostCapMicroUsd: "embedding_cost_cap_micro_usd" in command
-        ? command.embedding_cost_cap_micro_usd : undefined
+      embeddingCostCapMicroUsd: paid ? limit : undefined
     }), 202);
   } catch (error) {
     return topicError(error, "topic_command_rejected");

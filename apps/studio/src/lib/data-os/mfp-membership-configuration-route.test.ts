@@ -1,3 +1,4 @@
+import { operationResponse } from "../api/operation-view";
 import './map-edits.test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
@@ -9,6 +10,7 @@ class Failure extends Error{constructor(readonly code:string,readonly status=409
 function harness(denied=false,failure?:Failure){
  const calls:Array<unknown>=[];
  const dependencies:Record<string,unknown>={
+  '@/lib/api/operation-view':{operationResponse},
   '@/lib/navigation/app-navigation':{appSessionAudience:()=> 'team'},
   '../../topics/_lib':{loadSignalWorkspaceContextForTopics:async()=>denied?{response:Response.json({error:'forbidden'},{status:403})}:{workspace:{id:workspace},session:{appUser:{id:'authenticated-actor'}}}},
   '@/lib/data-os/mfp-membership-configuration':{
@@ -27,7 +29,9 @@ function harness(denied=false,failure?:Failure){
 }
 import * as requireZod from 'zod';
 test('configuration uses session identity and forwards exact CAS; ignores no client authority fields',async()=>{
- const f=harness();assert.equal((await f.get()).status,200);
+ const f=harness(), response=await f.get();
+ assert.equal(response.status,200);
+ assert.doesNotMatch(await response.text(),/micro_usd/);
  assert.equal((await f.patch({route:'hybrid_h1',expected_route_digest:null})).status,200);
  assert.deepEqual(f.calls[1],{workspace_id:workspace,actor_user_id:'authenticated-actor',route:'hybrid_h1',expected_route_digest:null});
  for(const extra of [{actor_user_id:'other'},{provider_available:true},{workspace_id:'other'}])assert.equal((await f.patch({route:'hybrid_h1',expected_route_digest:null,...extra})).status,400);

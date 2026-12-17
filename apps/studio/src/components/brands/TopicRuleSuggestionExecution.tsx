@@ -77,8 +77,8 @@ export function TopicRuleSuggestionExecution({endpoint,workspaceId,request,capab
   return<div>
     <button type="button" className="admin-button" disabled={disabled||busy||!capability.enabled||!checked||!!pending||!!row||!!error}
       onClick={()=>void launch()}>{t("generate")}</button>
-    <p className="admin-drawer-form__hint">{capability.enabled?t("budget",{amount:(capability.budget_micro_usd/1000000).toFixed(2)}):t("disabled")}</p>
-    {row?<p role="status">{t(`status.${row.status}`)}{row.cost_micro_usd!==null?` ${t("cost",{amount:(row.cost_micro_usd/1000000).toFixed(6)})}`:""}</p>:null}
+    <p className="admin-drawer-form__hint">{capability.enabled?t("budget"):t("disabled")}</p>
+    {row?<p role="status">{t(`status.${row.status}`)}</p>:null}
     {error?<p role="alert">{t(error)}</p>:null}
     {(pending||row||error)?<button type="button" className="admin-button" disabled={busy} onClick={()=>void readStatus()}>{t("refresh")}</button>:null}
     {pending&&row?.status!=="claimed"?<button type="button" className="admin-button" disabled={busy||disabled||!checked||!capability.enabled}

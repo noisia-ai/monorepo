@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import { parseScreenPending, validScreen } from "./workspace-analysis-screen";
+import { analysisView, analysisRequest } from "./workspace-analysis-view";
+process.env.KINDE_CLIENT_SECRET = randomUUID();
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -407,7 +411,7 @@ for (const locale of ["es-MX", "en-US"]) {
   const providerProps = { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>;
   const render = (initial: WorkspaceAnalysisStatus, disabled = false) => renderToStaticMarkup(createElement(NextIntlClientProvider,
     providerProps, createElement(WorkspaceAnalysisControls, { brandId: "new-brand", workspaceId: id,
-      catalogVersion: "empty:0", initial, disabled })));
+      catalogVersion: "empty:0", initial: analysisView(initial, "actor"), disabled })));
   test(`${locale}: numeric recovery stays next to the retained update while paid interpretation history remains readable`, () => {
     const html = render({ ...numericFailure, latest_run: progressiveRun });
     assert.ok(html.includes(t.update.retry)); assert.ok(html.includes(t.update.retryBody));
@@ -675,7 +679,7 @@ for (const locale of ["es-MX", "en-US"]) {
         projection: phase === "projection" ? { ...incrementalUpdate.numeric, execution_id: id, generation_id: id, status: "failed" as const } : null };
       const html = renderToStaticMarkup(createElement(NextIntlClientProvider, provider, createElement(WorkspaceAnalysisControls,
         { brandId: "example", workspaceId: id, catalogVersion: "1", signalHref: "/signal/example/topics",
-          initial: { ...deliveryFailure, update, latest_run: progressiveRun } })));
+          initial: analysisView({ ...deliveryFailure, update, latest_run: progressiveRun }, "actor") })));
       assert.ok(html.includes(copy.update.retryDelivery)); assert.ok(html.includes(copy.update.retryDeliveryBody));
       assert.ok(html.indexOf(copy.update.retryDelivery) < html.indexOf(copy.update.editorial), "delivery action stays within its own update before editorial history");
       assert.ok(html.includes(phase === "derivation" ? copy.update.failureDerivation : copy.update.failureProjection));
@@ -738,7 +742,7 @@ for (const locale of ["es-MX", "en-US"]) {
     assert.equal(workspaceAnalysisCanRetry(value, { ...failed, outcome_unknown: true }), false);
     const render = (initial: WorkspaceAnalysisStatus) => renderToStaticMarkup(createElement(NextIntlClientProvider,
       { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>,
-      createElement(WorkspaceAnalysisControls, { workspaceId: id, brandId: id, catalogVersion: "native-retry", initial })));
+      createElement(WorkspaceAnalysisControls, { workspaceId: id, brandId: id, catalogVersion: "native-retry", initial: analysisView(initial,"actor") })));
     const native = render(value);
     assert.ok(native.includes(`>${copy.retry}</button>`));
     assert.ok(!native.includes(copy.admissionGrant.budgetUnavailable));
@@ -775,7 +779,26 @@ for (const locale of ["es-MX", "en-US"]) test(`${locale}: same-run paid global r
   assert.equal(workspaceAnalysisCanReplay({ ...value, latest_run: { ...failed, outcome_unknown: true } }, request), false);
   const html = renderToStaticMarkup(createElement(NextIntlClientProvider,
     { locale, messages, timeZone: "UTC" } as ComponentProps<typeof NextIntlClientProvider>,
-    createElement(WorkspaceAnalysisControls, { workspaceId: id, brandId: id, catalogVersion: "paid-replay", initial: value })));
+    createElement(WorkspaceAnalysisControls, { workspaceId: id, brandId: id, catalogVersion: "paid-replay", initial: analysisView(value,"actor") })));
   assert.ok(html.includes(messages.AdminWorkspace.topics.analysis.paidGlobalReplay));
   assert.ok(html.includes(`>${messages.AdminWorkspace.topics.analysis.retry}</button>`));
+});
+
+test("the screen can replay a lost start without storing or choosing the limit", () => {
+  for (const governed_enabled of [true, false]) {
+    const state = { ...status, governed_enabled };
+    const screen = analysisView(state, "actor");
+    assert.ok(validScreen(screen));
+    assert.doesNotMatch(JSON.stringify(screen), /micro_usd/);
+    const action = screen.decisions.start!;
+    const retained = parseScreenPending({ ...pending, body: action }, id, status.request_scope);
+    assert.ok(retained);
+    const restored = analysisRequest(retained.body, id, "actor");
+    assert.equal((restored as Record<string,unknown>).claude_cap_micro_usd, governed_enabled ? null : 2001);
+    assert.ok(analysisView(state, "actor", { key: retained.key, body: restored }).decisions.recovery?.can_replay);
+    assert.throws(() => analysisRequest(action, id, "other"));
+    assert.throws(() => analysisRequest({ ...action, expected_context_digest: "changed" }, id, "actor"));
+    assert.throws(() => analysisRequest({ ...action, claude_cap_micro_usd: 100 }, id, "actor"));
+    assert.equal(analysisView({ ...state, can_execute: false }, "actor").decisions.start, null);
+  }
 });
