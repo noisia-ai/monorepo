@@ -41,7 +41,7 @@ export const intentHold = 12288 * 2 + 512 * 10;
 export function decisionBody(message: string, proposal: Proposal) {
   const content = JSON.stringify({
     message,
-    offered: proposal.offered ?? null,
+    offered: proposal.offered?.trim() || null,
     shown: proposal.shown ?? null,
   });
   check(Buffer.byteLength(content) + Buffer.byteLength(policy) < 9000);

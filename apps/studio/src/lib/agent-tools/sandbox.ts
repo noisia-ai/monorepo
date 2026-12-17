@@ -139,7 +139,9 @@ export async function importSummary(
   try {
     return await readSummary(client,id,input,csv);
   } finally {
-    await clearOutputs(client,id);
+    // Preserve both the verified result and the original validation error.
+    // Session deletion retries cleanup and refuses to delete while outputs remain.
+    await clearOutputs(client,id).catch(() => console.warn("[sandbox] output cleanup pending"));
   }
 }
 

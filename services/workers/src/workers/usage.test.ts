@@ -11,8 +11,17 @@ test("agent_spend includes only typed accounting attributes and internal IDs",as
       brand_id:row.brand_id,workspace_id:row.workspace_id,estimated_cents:100,actual_cents:3.7,paused:true,$process_person_profile:false}});
   assert.equal(usageEvent({...row,model:"private"}).properties.model,null);
   assert.throws(()=>usageEvent({...row,actor_id:"private"}));
-  assert.equal(usageEvent({...row,actor_id:null}).distinctId,"system:motor");
+  for (const feature of ["fuentes","preguntas","motor","estudios"] as const)
+    assert.equal(usageEvent({...row,feature,actor_id:null}).distinctId,"system:"+feature);
+  assert.throws(()=>usageEvent({...row,feature:"invalid",actor_id:null} as unknown as typeof row));
+});
+test("disabled delivery warns once at startup without logging credentials", t=>{
+  const warnings:string[]=[];
+  t.mock.method(console,"warn",(text:string)=>warnings.push(text));
+  assert.equal(startUsageDelivery({} as never,{NODE_ENV:"test",POSTHOG_KEY:"synthetic"}),undefined);
+  assert.deepEqual(warnings,["[usage] delivery disabled, missing POSTHOG_HOST"]);
   assert.equal(startUsageDelivery({} as never,{NODE_ENV:"test"}),undefined);
+  assert.deepEqual(warnings.slice(1),["[usage] delivery disabled, missing POSTHOG_KEY, POSTHOG_HOST"]);
 });
 test("unconfirmed uploads retain the same event id for retry",async()=>{
   const sent:string[]=[];

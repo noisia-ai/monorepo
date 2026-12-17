@@ -162,6 +162,8 @@ test("cleanup removes undeclared outputs on success, rejection and session expir
   await deleteRemote(client,"mine");
   assert.deepEqual(seen,["result","copy","result","copy","result","copy","mine"]);
   Object.assign(client.beta.files,{async delete(){throw Error("unavailable");}});
+  assert.deepEqual(await importSummary(client,"mine",{archivo:"summary.json"},"score\n10"),{rows:1,total:10});
+  await assert.rejects(importSummary(client,"mine",{archivo:"summary.json"},"score\n7"),/unverified_output/);
   await assert.rejects(deleteRemote(client,"mine"),/output_cleanup/);
   assert.equal(seen.filter(id=>id==="mine").length,1);
 });
