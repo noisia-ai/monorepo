@@ -116,6 +116,10 @@ export async function managedTurn(args: Args): Promise<Finish> {
   if (journal.profile !== args.profile || journal.limitCents !== args.limitCents || args.limitCents < 1)
     throw Error("profile_changed");
   if (args.resumeOnly && (!journal.remote || !journal.attempts[key]?.start)) throw Error("turn_missing");
+  // A replay must not spend a fresh continuation on an older message.
+  const previous = journal.attempts[key];
+  if (previous && previous.hash !== digest(args.personMessage ?? args.text)) throw Error("delivery_unknown");
+  if (previous?.final) return previous.final;
   if (journal.paused) {
     if (!args.continueStep) return { estado: "pausa" };
     const pausedAt =
@@ -228,15 +232,21 @@ export async function managedTurn(args: Args): Promise<Finish> {
         : await args.execute(event, (journal.tools ??= {}), id);
       await save();
     }
-    if (!entry.sending) {
+    if (!entry.sent) {
       entry.sending = true;
       await save();
-      await args.authorize();
-      try {
-        await api.answer(id, event.id, entry.result);
-      } catch {
-        lost = true;
-        return;
+      // Resend the saved answer, never the effect. Every attempt retains
+      // the original tool use id, even after a process restart.
+      for (let attempt = 0; ; attempt++) {
+        if (attempt) await new Promise(resolve => setTimeout(resolve, 100 * 2 ** (attempt - 1)));
+        await args.authorize();
+        if (entry.sent) return;
+        try {
+          await api.answer(id, event.id, entry.result);
+          break;
+        } catch {
+          if (attempt === 2) { lost = true; return; }
+        }
       }
       entry.sent = true;
       await save();
@@ -267,7 +277,8 @@ export async function managedTurn(args: Args): Promise<Finish> {
     // Independent reads and native confirmations remain responsive. Serialize
     // mutations of the shared working draft, including calls by the writer.
     const background =
-      /^(?:estudio__(?:ejecutar|componer|renderizar|publicar|versionar|compartir)|datos__(?:subir|confirmar_mapeo)|fuentes__preparar)$/u.test(
+      (event.name.startsWith("estudio__") && event.name !== "estudio__leer") ||
+      /^(?:datos__(?:subir|confirmar_mapeo)|fuentes__preparar)$/u.test(
         event.name,
       );
     if (!background) {
@@ -300,7 +311,10 @@ export async function managedTurn(args: Args): Promise<Finish> {
         const event = next.value;
         if (seen.has(event.id)) continue;
         seen.add(event.id);
-        if (event.kind === "person" && event.id === turn.start) started = true;
+        if (event.kind === "person") {
+          if (started && event.id !== turn.start) throw Error("turn_superseded");
+          started = event.id === turn.start;
+        }
         if (!started) continue;
         await args.authorize();
         if (event.kind === "message") text = event.text;

@@ -157,22 +157,29 @@ export function managedTransport(
       return person.id;
     },
     async answer(id, ref, result) {
-      if (result.permission) {
+      try {
+        if (result.permission) {
+          await sessions.events.send(id, {
+            events: [{ type: "user.tool_confirmation", tool_use_id: ref, result: result.permission }],
+          });
+          return;
+        }
         await sessions.events.send(id, {
-          events: [{ type: "user.tool_confirmation", tool_use_id: ref, result: result.permission }],
+          events: [
+            {
+              type: "user.custom_tool_result",
+              custom_tool_use_id: ref,
+              content: [{ type: "text", text: JSON.stringify(result.data) }],
+              is_error: result.error,
+            },
+          ],
         });
-        return;
+      } catch (error) {
+        // Conflicts unrelated to an acknowledgement must not settle a call.
+        if (!(error instanceof Anthropic.APIError) ||
+            ![400,409].includes(error.status ?? 0) ||
+            !/\balready (?:been )?(?:answered|responded to|confirmed)\b/iu.test(error.message)) throw error;
       }
-      await sessions.events.send(id, {
-        events: [
-          {
-            type: "user.custom_tool_result",
-            custom_tool_use_id: ref,
-            content: [{ type: "text", text: JSON.stringify(result.data) }],
-            is_error: result.error,
-          },
-        ],
-      });
     },
     async *events(id) {
       // Subscribe first. The overlap with paginated history is deliberate.

@@ -51,10 +51,10 @@ test("each session pins a version with async tools and no overrides or fallback"
 for (const estado of ["pista", "propuesta", "sin_evidencia"]) test("recover a lost response once: " + estado, async () => {
   const { args, calls } = fixture([first, tool, tool, { kind: "idle", id: "wait", reason: "requires_action", pending: ["one"] },
     { kind: "ack", ref: "one", id: "receipt" }, output(estado), idle]);
-  args.api.answer = async () => { calls.answer++; throw Error("lost"); };
+  args.api.answer = async () => { calls.answer++; if (calls.answer===1) throw Error("lost"); };
   assert.equal((await managedTurn(args)).estado, estado);
   assert.equal((await managedTurn(args)).estado, estado);
-  assert.deepEqual(calls, { create: 1, send: 1, execute: 1, answer: 1 });
+  assert.deepEqual(calls, { create: 1, send: 1, execute: 1, answer: 2 });
   await assert.rejects(managedTurn({ ...args, text: "changed" }));
 });
 
@@ -231,4 +231,62 @@ test("the receipt for each turn excludes prior usage and survives replay",async(
  assert.equal(turnReceipt(null,"7"),undefined);
  assert.equal(turnReceipt("9","7"),undefined);
  assert.equal(turnReceipt("7",null),undefined);
+});
+
+test("a crash after recording a result retries delivery only",async()=>{
+  const {args,calls}=fixture([first,tool,output("pista"),idle]);
+  const save=args.storage.save;
+  let crashed=false;
+  args.storage.save=async (...values)=>{
+    const rev=await save(...values);
+    if(!crashed && JSON.stringify(values[1]).includes('"sending":true')) {
+      crashed=true;
+      throw Error("crash");
+    }
+    return rev;
+  };
+  await assert.rejects(managedTurn(args),/crash/);
+  assert.equal(calls.answer,0);
+  await managedTurn(args);
+  assert.deepEqual(calls,{create:1,send:1,execute:1,answer:1});
+});
+
+test("a past successful request cannot silently grant the next budget",async()=>{
+  const history:RemoteEvent[]=[first,output("pista"),idle];
+  const {args}=fixture(history);
+  await managedTurn(args);
+  history.push({kind:"person",id:"repair"},{...idle,id:"budget",reason:"budget_reached"});
+  await managedTurn({...args,key:"pause"});
+  let raises=0;
+  args.api.raise=async()=>{raises++};
+  await managedTurn({...args,continueStep:"step-"+digest("pause")});
+  assert.equal(raises,0);
+});
+
+test("verification and withdrawal wait for a draft while independent reads progress",async()=>{
+  const study=(name:string):RemoteEvent=>({...tool,kind:"tool",name:"estudio__"+name,id:name,input:{}});
+  const {args}=fixture([first,study("componer"),study("verificar"),study("publicar"),study("leer"),output("pista"),idle]);
+  let release!:()=>void;
+  const wait=new Promise<void>(resolve=>{release=resolve});
+  const order:string[]=[];
+  args.execute=async e=>{
+    if(e.id==="componer")await wait;
+    if(e.id==="leer")release();
+    order.push(e.id);
+    return {data:{}};
+  };
+  await managedTurn(args);
+  assert.deepEqual(order,["leer","componer","verificar","publicar"]);
+});
+
+test("a duplicate answer is settled but other conflicts remain errors",async()=>{
+  const {default: Anthropic}=await import("@anthropic-ai/sdk");
+  const {managedTransport}=await import("./managed-transport");
+  let message="Tool use already answered";
+  const client=new Anthropic({apiKey:"synthetic",maxRetries:0,fetch:async()=>Response.json(
+    {type:"error",error:{type:"invalid_request_error",message}},{status:409})});
+  const api=managedTransport(client,{agent:"a",environment_id:"e"});
+  await api.answer("session","ref",{data:{}});
+  message="Concurrent update";
+  await assert.rejects(api.answer("session","ref",{data:{}}));
 });
