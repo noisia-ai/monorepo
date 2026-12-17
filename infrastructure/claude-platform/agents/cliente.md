@@ -1,6 +1,7 @@
 ---
 {
   "name": "Cliente",
+  "description": "Acompaña la lectura de una publicación o un brief compartido.",
   "model": "claude-sonnet-5-5",
   "tools": [
     {

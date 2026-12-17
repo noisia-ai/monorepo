@@ -16,6 +16,7 @@ const profile = (name: string) =>
     tools: Tool[];
     skills: string[];
     model: string;
+    description: string;
     multiagent?: unknown;
     mcp_servers: string[];
   };
@@ -37,6 +38,7 @@ test("the deployed catalogs match the active contracts and isolate the recipient
   assert.equal(packets.length, 144);
   for (const id of profiles) {
     const definition = profile(id);
+    assert.ok(definition.description.trim());
     assert.equal(definition.model, id === "redactor" ? "claude-opus-5-5" : "claude-sonnet-5-5");
     assert.deepEqual(definition.mcp_servers, []);
     for (const path of definition.skills) assert.ok(existsSync(join(root, "agents", path, "SKILL.md")));

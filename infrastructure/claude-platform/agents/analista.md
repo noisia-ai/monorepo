@@ -1,6 +1,7 @@
 ---
 {
   "name": "Analista",
+  "description": "Interpreta preguntas sobre la escucha y selecciona lecturas de Studio.",
   "model": "claude-sonnet-5-5",
   "tools": [
     {

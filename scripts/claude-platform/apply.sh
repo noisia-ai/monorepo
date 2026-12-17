@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Al reaplicar Redactor sube también la versión de Estudio. Actualizar juntas
+# NOISIA_AGENT_REDACTOR_VERSION y NOISIA_AGENT_ESTUDIO_VERSION desde el lock.
 cd "$(dirname "$0")/../../infrastructure/claude-platform"
 case "$#:${1:-}" in
   0:) mode=--dry-run ;;
