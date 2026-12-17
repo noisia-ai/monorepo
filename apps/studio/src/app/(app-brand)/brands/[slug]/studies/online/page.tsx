@@ -1,10 +1,9 @@
 import {notFound} from "next/navigation";
 import {getLocale} from "next-intl/server";
-import {studyPublication} from "@noisia/db/study-publication";
-import {pool} from "@/lib/db";
+import {deliverStudy} from "@/lib/study-preview/delivery";
 import {requireBrandSection} from "@/lib/auth/app-guards";
 import {canApproveAnalysis} from "@/lib/auth/roles";
-import {command,freezeExample,present} from "@/lib/study-preview/publication";
+import {command,reportStudyFailure} from "@/lib/study-preview/publication";
 import {OnlineStudy} from "@/components/OnlineStudy";
 
 export const dynamic = "force-dynamic";
@@ -24,13 +23,9 @@ export default async function Page({params}:{params:Promise<{slug:string}>}){
     const input=command.safeParse(raw);
     if(!input.success)return null;
     const actor=await scope(slug);
-    const cmd=input.data;
-    if(!actor.team && (cmd.op!=="read" || !cmd.token))return null;
     try{
-      const request=cmd.op==="publish"?{op:"publish" as const,
-        edition:freezeExample(await getLocale()==="es-MX"?"es-MX":"en-US",cmd.theme)}:cmd;
-      return present(await studyPublication(pool,actor,request));
-    }catch{return null;}
+      return await deliverStudy(actor,input.data,await getLocale()==="es-MX"?"es-MX":"en-US");
+    }catch(error){return reportStudyFailure(error,input.data.op,actor.team);}
   }
   return <OnlineStudy key={slug} team={team} act={act}/>;
 }

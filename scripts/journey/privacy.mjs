@@ -17,7 +17,7 @@ function index(value) {
 }
 
 const privateField =
-  /(?:^|_)(?:sample(?:s|d|_size)?|kappa|κ|funnel|internal_coverage|source_coverage|interpretation_coverage|assigned_unique|membership_population|consumer_indicators|processed|analyzed|analysed|prompt|prompts|costs?|billing|prices?|budget|estimates?|estimated|ceiling|cap|hard_cap|micro_usd|input_tokens|output_tokens|run_id|run_ids|execution_id|job_id|processing_admission_id)(?:_|$)/i;
+  /(?:^|_)(?:sample(?:s|d|_size)?|kappa|κ|funnel|internal_coverage|source_coverage|interpretation_coverage|assigned_unique|membership_population|consumer_indicators|processed|analyzed|analysed|prompt|prompts|costs?|billing|prices?|budget|estimates?|estimated|ceiling|cap|hard_cap|micro_usd|input_tokens|output_tokens|run_id|run_ids|author_model|model_id|execution_id|job_id|processing_admission_id)(?:_|$)/i;
 const normalize = (key) => key.replace(/([a-z])([A-Z])/g, "$1_$2").toLowerCase();
 
 index(JSON.parse(readFileSync("apps/studio/messages/en-US.json", "utf8")));
@@ -30,6 +30,10 @@ export function inspectPayload(text, denied = []) {
   });
   const data = markup + "\n" + chunks.join("");
   for (const id of denied) assert.ok(!data.includes(id), "private execution identifier");
+  assert.ok(!/claude-(?:opus|sonnet|haiku)-[0-9]/i.test(data), "model name in client response");
+  if(/"kind":"reader"/.test(data)) {
+    assert.ok(!/"(?:manifest|revision_id|source_digest|pricing|model|receipt|usage|agent_plan|questions|private_notes)"\s*:/.test(data),"internal study payload");
+  }
   const normalized = data.replace(/\\u0022/gi, '"').replace(/\\+"/g, '"');
   for (const m of normalized.matchAll(/"([a-zA-Z_κ][\wκ-]*)"\s*:\s*(?!\s*null\b)/g)) {
     const key = normalize(m[1]);
@@ -72,4 +76,11 @@ export async function checkScreen(page) {
     text,
     /cost of this question|USD\s*\d|internal coverage|processed mentions|analy[sz]ed mentions|[κ]|sample size|model prompt|run id|spending cap|funnel/i,
   );
+}
+
+// Check actual editorial text, including text extracted in Linux from the
+// downloaded file. A safe JSON key does not make its value safe.
+export function inspectStudy(text,denied=[]){
+  for(const id of denied) assert.ok(!text.includes(id),"private study identifier");
+  assert.ok(!/(?:\b(?:claude|sonnet|opus|haiku|kappa|samples?|muestras?|funnel|embudo|prompts?|costs?|costos?|estimates?|estimated|ceilings?|topes?|presupuesto|processed|procesad[ao]s?|analy[sz]ed|analizad[ao]s?|coverage|cobertura|usd|model|modelo)\b|κ|run[_ ]id|micro_usd|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b)/iu.test(text),"private study content");
 }

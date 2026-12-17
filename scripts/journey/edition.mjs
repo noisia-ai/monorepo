@@ -1,0 +1,218 @@
+import {createRequire} from "node:module";
+import {resolve} from "node:path";
+import {readFile} from "node:fs/promises";
+import {createHash} from "node:crypto";
+import assert from "node:assert/strict";
+import {reconcileStudyDispatch} from "../../infrastructure/db/signal-study.ts";
+import {availableStudies,readStudyDraft,reserveWriting,editStudyDraft} from "../../infrastructure/db/study-revisions.ts";
+import {inspectStudy,inspectPayload} from "./privacy.mjs";
+
+const studio=resolve("apps/studio");
+const require=createRequire(resolve(studio,"package.json"));
+const {measure}=require("./src/lib/study-preview/evidence.ts");
+const {compileStudy}=require("./src/lib/study-preview/document.ts");
+const {renderStudy}=require("./src/lib/study-preview/render.ts");
+const {extractText}=require("unpdf");
+
+const cover="What makes a buyer order again?";
+// A finished analysis is insufficient while its evidence cannot be authorized.
+// Check the real screen before the isolated worker consumes the invalidation.
+export async function blockedEdition(team,db,base,scope,study){
+  const {main,button,press,visit,snap}=team;
+  assert.equal(await readStudyDraft(db,{...scope,team:true},study.id),null);
+  await visit(base+"/studies/online","Online study","07-before-refresh");
+  await press(button("Journey"));
+  await main.getByText(/There is not enough verified evidence for two chapters/).waitFor();
+  await snap("07-insufficient");
+  assert.equal(await button("Write draft").count(),0);
+  assert.equal(await button("Publish revision").count(),0);
+  assert.equal((await db.query("SELECT FROM study_writing_jobs WHERE study_id=$1",[study.id])).rowCount,0);
+}
+
+export async function publish(team,db,scope,study){
+  const {press,button,page,main,snap}=team;
+  const s={...scope,team:true};
+  assert.ok((await availableStudies(db,s)).some(item=>item.id===study.id));
+  const {rows:[rights]}=await db.query(`SELECT count(*)::int total,
+    count(*) FILTER(WHERE r.metrics AND r.llm)::int allowed,
+    count(*) FILTER(WHERE r.evidence AND r.text_valid AND i.text=m.text_clean)::int originals
+    FROM signal_studio_roots r JOIN signal_mass_labeling_items i USING(workspace_id,root_id)
+    JOIN mentions m ON m.id=r.root_id AND m.workspace_id=r.workspace_id
+    WHERE r.workspace_id=$1 AND i.map_id=$2`,[s.workspace,study.base_map_id]);
+  assert.deepEqual(rights,{total:40,allowed:40,originals:40});
+  const draft=await readStudyDraft(db,s,study.id);
+  assert.ok(draft,"no eligible source for the finished study");
+  assert.equal(draft.version,undefined);
+  const facts=measure(draft.source,"en-US");
+  assert.throws(()=>measure({...draft.source,originals:[]},"en-US"));
+  assert.ok(draft.source.layerPosts.length>0);
+  assert.ok(facts.chapters.every(ch=>ch.layer!=="unclear"));
+  assert.ok(measure({...draft.source,layerPosts:[]},"en-US").chapters.every(ch=>ch.layer==="unclear"));
+  const before=study.spent_micro_usd;
+  await press(button("Journey"));
+  await main.getByText(/Estimated writing cost up to USD/).waitFor();
+  assert.equal((await readStudyDraft(db,s,study.id)).job,undefined);
+  await snap("07-author-estimate");
+  const jobs=async()=> (await db.query(`SELECT status,spent_micro_usd::int spent FROM study_writing_jobs
+    WHERE workspace_id=$1 AND study_id=$2 ORDER BY attempt`,[s.workspace,study.id])).rows;
+  for(const [i,message] of [/refused before billing/,/did not meet the study requirements/,/reconcile the receipt/].entries()){
+    await press(button("Continue"));
+    await main.getByText(message).waitFor();
+    await snap("07-attempt-"+(i+1));
+    assert.equal((await jobs()).length,i+1);
+    await press(button("Back to study list"));
+    await press(button("Journey"));
+  }
+  await main.getByText(/reconcile the receipt/).waitFor();
+  assert.equal(await button("Continue").count(),0);
+  assert.deepEqual(await jobs(),[{status:"rejected",spent:0},{status:"rejected",spent:125},{status:"unknown",spent:null}]);
+  const receipt={database:db,workspace_id:s.workspace,actor_user_id:s.actor,study_id:study.id,
+    dispatch:"edition_xl:sent:3",receipt:"demo_reconciled",cost_micro_usd:140};
+  await assert.rejects(reconcileStudyDispatch({...receipt,dispatch:"edition_xl:sent:2"}));
+  await reconcileStudyDispatch(receipt);
+  await assert.rejects(reconcileStudyDispatch(receipt));
+  const fourth=await reserveWriting(db,s,{study:study.id,language:"en-US",cut:draft.source.cut,estimate:200,
+    previous:(await readStudyDraft(db,s,study.id)).job.job,pricing:{model:"claude-opus-5-5",cap:1},resume:true});
+  assert.ok(fourth);
+  const stale={...receipt,dispatch:"edition_xl:sent:4",receipt:"recovered",cost_micro_usd:0};
+  await assert.rejects(reconcileStudyDispatch(stale));
+  await db.query("UPDATE study_writing_jobs SET dispatched_at=now()-interval '4 minutes' WHERE id=$1",[fourth]);
+  await reconcileStudyDispatch(stale);
+  await press(button("Back to study list"));
+  await press(button("Journey"));
+  await press(button("Continue"));
+  await button("Edit text and color").waitFor({timeout:30000});
+  await main.getByText("Preview · Revision 1",{exact:true}).waitFor();
+  const first=await readStudyDraft(db,s,study.id);
+  assert.equal(first.version.revision,1);
+  assert.equal(await reserveWriting(db,s,{study:study.id,language:"en-US",cut:draft.source.cut,
+    estimate:1,pricing:{model:"claude-opus-5-5",cap:10}}),null);
+  await snap("07-preview");
+  await press(button("Edit text and color"));
+  await main.getByLabel("Cover question").fill(cover);
+  const finding="Customers notice when parcels arrive within 24 hours";
+  await main.getByLabel("Chapter 1 finding").fill(finding);
+  await press(main.getByLabel("Brief question for chapter 1"));
+  await press(page.getByRole("option",{name:"How do delivery times affect repeat orders?"}));
+  await press(page.getByText("Use dark accents",{exact:true}));
+  await snap("07-edit");
+  await press(button("Save revision"));
+  await main.getByText("Preview · Revision 2",{exact:true}).waitFor();
+  await main.getByText(cover,{exact:true}).waitFor();
+  const record=await readStudyDraft(db,s,study.id);
+  const revision=record.version;
+  // A late save from the first tab may not overwrite the human edit.
+  assert.equal(await editStudyDraft(db,s,study.id,first.version.id,revision),false);
+  const built=renderStudy(facts,revision.document,studio);
+  assert.deepEqual(revision.manifest,built.manifest);
+  assert.equal(built.manifest.theme.accent,"ink");
+  const doc=compileStudy(facts,revision.document);
+  assert.equal(doc.pages.length,21);
+  assert.equal(doc.pages[0].title,cover);
+  assert.equal(doc.pages[6].title,finding);
+  assert.equal(doc.provenance.volume.value,40);
+  const evidence=doc.pages.flatMap(p=>p.tiles.flatMap(t=>t.quote?[t.quote]:[]));
+  assert.equal(evidence.length,4);
+  const originals=(await db.query(`SELECT text_clean,platform,url,published_at FROM mentions WHERE workspace_id=$1`,[s.workspace])).rows;
+  for(const q of evidence){
+    assert.ok(originals.some(o=>o.text_clean.includes(q.text) && o.platform===q.network &&
+      o.url===q.url && o.published_at.toISOString().slice(0,10)===q.date));
+  }
+  for(const [i,chapter] of facts.chapters.entries()){
+    const pages=doc.pages.slice(2+6*i,8+6*i);
+    assert.equal(pages.length,6);
+    assert.ok(pages.every(p=>p.question===(i===0?1:0) && p.finding===chapter.key));
+    assert.ok(pages[0].text.includes(facts.questions[i===0?1:0]));
+    assert.match(pages[1].title,/Share and direction/);
+    assert.match(pages[2].title,/Monthly distribution/);
+    assert.ok(pages.slice(1,3).every(p=>p.title.includes(facts.subject)&&p.title.includes(chapter.name)));
+    assert.ok(pages[3].title.startsWith(chapter.balance==="trigger"?"Triggers outweigh":"Barriers outweigh"));
+    assert.ok(pages[5].text.includes(pages[4].title));
+    for(const t of pages[5].tiles.slice(1))assert.equal(t.metric,undefined);
+  }
+  for(const page of doc.pages)for(const tile of page.tiles)if(tile.metric){
+    const m=tile.metric;
+    assert.equal(m.cut.key,draft.source.cut);
+    assert.equal(m.value,Math.round(100*m.numerator/m.base));
+    assert.ok(page.text.includes(m.value+"% "+m.baseLabel));
+  }
+  await main.locator("h1").evaluate(el=>{
+    const box=el.getBoundingClientRect();
+    if(!el.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2)))
+      throw Error("preview heading covered after save");
+  });
+  await snap("07-child");
+  await press(button("Publish revision"));
+  await button("Create link").waitFor({timeout:45000});
+  const {rows}=await db.query(`SELECT p.manifest,p.pdf_sha256,v.parent,v.revision,s.spent_micro_usd::int spent,
+    j.model,j.spent_micro_usd::int charge,j.reserved_micro_usd::int reserved,j.status
+    FROM study_example_publications p JOIN study_revisions v ON p.revision_id=v.id
+    JOIN study_writing_jobs j ON j.id=v.job_id JOIN signal_studies s ON s.id=v.study_id
+    WHERE p.workspace_id=$1 AND p.withdrawn_at IS NULL AND v.study_id=$2`,[scope.workspace,study.id]);
+  assert.equal(rows.length,1);
+  const [row]=rows;
+  assert.equal(row.parent,1);
+  assert.equal(row.revision,2);
+  assert.equal(row.spent,before+125+140+row.charge);
+  assert.equal((await jobs()).length,5);
+  const ledger=(await db.query("SELECT state->'answers' AS ledger FROM signal_studies WHERE id=$1",[study.id])).rows[0].ledger;
+  for(const marker of ["unused:1","billed:2","unknown:3","settled:3","settled:4","billed:5"]){
+    assert.ok(ledger["edition_xl:"+marker]);
+    assert.ok(ledger["edition_xl:sent:"+marker.split(":")[1]]);
+  }
+  assert.equal(row.status,"written");
+  assert.equal(row.model,"claude-opus-5-5");
+  assert.ok(row.charge>0 && row.charge<=row.reserved);
+  assert.deepEqual(row.manifest,built.manifest);
+  return {cover,pages:built.pages,digest:row.pdf_sha256,denied:[revision.id,record.job.job,draft.source.cut]};
+}
+
+const compact=text=>text.normalize("NFKC").toLowerCase().replace(/\s+/gu,"");
+export async function readEdition(client,edition){
+  const {main,page,press,button,snap,denied}=client;
+  let opened = false;
+  assert.equal(await page.locator("iframe").getAttribute("sandbox"),"allow-scripts allow-popups allow-popups-to-escape-sandbox");
+  for(const [i,p] of edition.pages.entries()){
+    if(i)await press(button("Next"));
+    await main.getByText((i+1)+" of "+edition.pages.length,{exact:true}).waitFor();
+    await main.getByText(p.title,{exact:true}).first().waitFor();
+    const text=await main.innerText();
+    inspectStudy(text,denied);
+    for(const link of p.links)assert.ok(text.includes(link.text));
+    if(!opened && p.links.length){
+      const link = page.frameLocator("iframe").locator("section.slide").nth(i).locator("a").first();
+      await client.openSource(link,p.links[0].url);
+      const credit=main.getByRole("link",{name:p.links[0].network+" · "+p.links[0].date+" ↗",exact:true}).first();
+      assert.equal(await credit.getAttribute("target"),"_blank");
+      assert.equal(await credit.getAttribute("rel"),"noopener noreferrer");
+      await client.openSource(credit,p.links[0].url);
+      opened = true;
+    }
+    await snap("07-slide-"+String(i+1).padStart(2,"0"));
+  }
+  assert.ok(opened, "missing clickable source");
+  const [download,request]=await Promise.all([
+    page.waitForEvent("download",{timeout:30000}),
+    page.waitForRequest(r=>r.method()==="POST" && r.postData()?.includes("download")),
+    press(button("Download PDF"))
+  ]);
+  const bytes=await readFile(await download.path());
+  assert.equal(createHash("sha256").update(bytes).digest("hex"),edition.digest);
+  const pdf=await extractText(new Uint8Array(bytes));
+  assert.equal(pdf.totalPages,edition.pages.length);
+  for(const [i,text] of pdf.text.entries()){
+    inspectStudy(text,denied);
+    assert.ok(compact(text).includes(compact(edition.pages[i].title)));
+    for(const q of edition.pages[i].links)assert.ok(compact(text).includes(compact(q.text)));
+  }
+  return async()=>{
+    // Replay exactly what downloaded successfully, after withdrawal. No
+    // re-navigation, hidden button or expired browser state can fake a denial.
+    const response=await page.request.fetch(request);
+    assert.equal(response.status(),200);
+    const body=await response.text();
+    inspectPayload(body,denied);
+    assert.ok(body.length<16384 && !body.includes(edition.cover) && !body.includes("JVBER"));
+    assert.match(body,/\d+:null/);
+  };
+}

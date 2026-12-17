@@ -58,7 +58,7 @@ test("unverified text, missing cuts, unsupported directions and hidden fields ca
   for(const change of [{question:1},{balance:"even"},{motive:"wrong"},{finding:"No connection"},{cost:1}]){
     assert.throws(()=>validateStory(facts,{...story,chapters:[{...story.chapters[0],...change},story.chapters[1]]}));
   }
-  for(const title of ["Unverified 99%","Claude model","Prompt text","<script>","Coverage","Muestra"]){
+  for(const title of ["Unverified 99%","Claude model","Prompt text","<script>","Coverage","Muestra","Tope operativo","Internal model","Private run id"]){
     assert.throws(()=>validateStory(facts,{...story,title}));
   }
 });
@@ -111,7 +111,12 @@ test("telecom facts, quoted wording and query links remain literal, with layer p
     output.motives[1]!.wording.es.name=other;
     const seen=measure(input,"es-MX");
     assert.equal(seen.chapters[1]!.name,other);
-    validateStory(seen,{...story,chapters:[story.chapters[0],{...story.chapters[1],finding:other+" cambia la decisión"}]});
+    for(const label of [other,other.toLowerCase(),other.toUpperCase().normalize("NFD").replace(/\p{M}/gu,"")]){
+      const finding="La "+label+" cambia la decisión";
+      const generated={...story,chapters:[story.chapters[0],{...story.chapters[1],finding}]};
+      assert.equal(validateStory(seen,generated).chapters[1]!.finding,finding);
+      assert.throws(()=>validateStory(seen,{...generated,summary:"Hay 83 casos de muestra"}));
+    }
   }
 });
 test("source host is unambiguous",async()=>{
@@ -163,4 +168,22 @@ test("the shared step persists dispatch first, separates HTTP refusals, lost con
       settle:async(marker,result,charge)=>{assert.equal(marker,14);assert.equal(charge,amount);events.push(result.kind);}});
     assert.deepEqual(events,["sent","send",expected]);
   }
+});
+
+test("missing Chromium and database failures have actionable, redacted team-only diagnostics",async()=>{
+  const {printStudy}=await import("./pdf");
+  const {reportStudyFailure}=await import("./publication");
+  const logs:unknown[]=[];
+  const log=console.error;
+  try{
+    console.error=(...args)=>{logs.push(args);};
+    const unavailable=await printStudy({} as never,{launch:async()=>{throw Error("private secret");}}).catch(e=>e);
+    for(const [error,reason] of [[unavailable,"chromium"],[{code:"23505",detail:"private"},"conflict"],
+      [{code:"42P01",message:"private"},"database"],[Error("private"),"service"]] as const){
+      assert.deepEqual(reportStudyFailure(error,"publish",true),{kind:"failure",reason});
+      assert.equal(reportStudyFailure(error,"read",false),null);
+    }
+    assert.equal(logs.length,8);
+    assert.doesNotMatch(JSON.stringify(logs),/private|secret|42P01/u);
+  }finally{console.error=log;}
 });

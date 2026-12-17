@@ -144,9 +144,9 @@ La galería del equipo enlaza a `/ui/study`. El ejemplo de entrega en bicicleta 
 
 **Prueba.** Desde la raíz, `node --test scripts/studio-ui-browser.mjs` ejecuta el render en Chromium en el trabajo Linux de galería. Para WebKit local usar `STUDIO_BROWSER=webkit node --test scripts/studio-ui-browser.mjs`. Se comparan las huellas, se prueba la ruta del marco sin sesión y con ambos roles y se recorre el documento. Las imágenes quedan en `studio-ui` con prefijo `study-`. Se prueban los dos temas, 1440 y 390 px y las cuatro láminas a 1920 × 1080. PDF, PPTX, clips y publicación quedan fuera de la base.
 
-## Edición en línea del ejemplo · 16 de diciembre
+## Antecedente del 16 de diciembre · publicación del ejemplo
 
-Desde la gestión de estudios del equipo se llega a `/brands/[slug]/studies/online`. Publicar elige idioma de la sesión y uno de los dos temas. La acción no acepta estudios reales, campos, HTML ni datos de autoría. La migración 0334 almacena una edición vigente por espacio con el manifiesto de kit, receta, tema resuelto, idioma y huellas. Guarda también una copia comprimida del render autocontenido y la lectura móvil. El visor comprueba las huellas y muestra esa copia aunque la galería haya cambiado de versión. Se aísla en un marco opaco, sin recursos de red, con el guion autorizado por huella.
+La primera prueba de `/brands/[slug]/studies/online` permitía elegir el tema de una edición de ejemplo. Desde la integración con el estudio guiado, la ruta sólo publica revisiones de un estudio terminado. El ejemplo permanece en la galería. La migración 0334 almacena una edición vigente por espacio con el manifiesto de kit, receta, tema resuelto, idioma y huellas. Guarda también una copia comprimida del render autocontenido y la lectura móvil. El visor comprueba las huellas y muestra esa copia aunque la galería haya cambiado de versión. Se aísla en un marco opaco, sin recursos de red, con el guion autorizado por huella.
 
 Para compartir se necesita el correo de una persona activa que ya tenga permiso de cliente en esa marca. El equipo copia el enlace para enviarlo. La parte secreta viaja en el fragmento y se entrega en el cuerpo de la acción de lectura con sesión. Sólo persiste su SHA-256. Si se pide iniciar sesión, abrir de nuevo la liga recibida al terminar el ingreso. La vista de cliente requiere enlace incluso con sesión. La concesión dura siete días, queda ligada al destinatario y a la fecha de alta del permiso y se reemplaza al crear otra para la misma persona. Para revocarla se usa el mismo correo. Retirar la edición revoca todos sus enlaces en la misma transacción. Publicar de nuevo no reutiliza enlaces. El retiro bloquea lecturas posteriores. No puede recuperar el documento que alguien ya recibió.
 
@@ -159,3 +159,19 @@ La secuencia study-xl de `d2e30e66` se fija en `kit.lock.json` con la hoja de co
 El servidor separa el material del autor de las medidas y de los originales. Cada página con proporciones conserva numerador, denominador, etiqueta, medida, corte y redondeo en el documento privado. Rechazar la edición si faltan dos motivos distintos con dos citas cada uno. Una capa sin prueba literal queda como `unclear`. El modelo sólo entrega prosa, vínculos con las preguntas y acciones. La validación estructural no demuestra por sí sola la calidad de una interpretación.
 
 La receta usa `NOISIA_STUDY_XL_MODEL` (por omisión Opus 5.5), `NOISIA_STUDY_XL_INPUT_USD_PER_MTOK` y `NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK` para las tarifas y `NOISIA_STUDY_XL_CAP_MICRO_USD` para el tope. Sin tarifas válidas se conserva la lectura y no se inicia la escritura. Ni la edición ni la publicación necesitan repetir la llamada.
+
+### Edición guiada en Studio
+
+Aplicar 0335 después de 0334, antes de desplegar. El servidor de Studio necesita Chromium de Playwright 1.66.0 y sus bibliotecas Linux. Usar `pnpm exec playwright install --with-deps chromium` en la construcción de la imagen con `PLAYWRIGHT_BROWSERS_PATH` accesible al usuario de ejecución. CI usa el navegador del trabajo de recorrido. Si falla la impresión, no se publica.
+
+En Estudios, abrir el estudio guiado desde el brief y medir el plan. En Gestión, abrir Estudio en línea y elegir el estudio terminado. La estimación corresponde a una sola escritura. El servidor reserva antes del envío. Ante una respuesta desconocida, conservar el registro y conciliar la entrega antes de repetir cualquier gasto. La vista previa permite cambiar portada, redacción, hallazgos, pregunta por capítulo y acento. Guardar crea una hija sobre la revisión vista. La publicación recompila esa revisión, coteja el manifiesto e imprime el mismo HTML autocontenido sin conexiones externas. El PDF y su huella se guardan en la misma publicación que el visor.
+
+El enlace identifica un permiso de una sola persona. Al leer o descargar se verifican de nuevo la sesión, la autorización vigente y el enlace. La evidencia se valida al publicar. Un cambio del mapa no retira una publicación previa. Retirar corta ambos accesos, incluso si se repite la petición de descarga. Los archivos que alguien ya guardó en su equipo quedan fuera del alcance de la revocación.
+
+### Recuperación y operación de 0335
+
+El servidor fija `NOISIA_STUDY_CAP_MICRO_USD` (opcional) al crear. La autoría comparte el gasto del estudio. Al pulsar Continuar se calcula un margen nuevo en el servidor y se envía el paso una vez. El recibo cobra el uso real aunque resulte mayor que la previsión. Un rechazo HTTP no cobra. Un borrador pagado inválido conserva su recibo. Ambos permiten solicitar otro intento desde el estudio.
+
+Una entrega incierta bloquea la repetición. Conciliar con el modo `study-reconcile` del operador de escucha, usando la referencia del proveedor y la marca exacta `edition_xl:sent:N`. Tras un reinicio sin respuesta final la conciliación de un envío aún marcado como enviado espera tres minutos, más que el tiempo máximo de la petición. Conciliar por sí solo nunca pone trabajo en cola.
+
+En Railway usar `RAILPACK_NODE_PLAYWRIGHT_INSTALL` para incluir el navegador. Para una imagen propia basta Chromium y sus dependencias. No se fuerza `executablePath`. Si falta Chromium se guarda la revisión y el equipo ve el motivo. Tras instalarlo se puede publicar la misma revisión sin pagar otra escritura. Al retirar se eliminan los bytes del PDF y se conserva la huella.

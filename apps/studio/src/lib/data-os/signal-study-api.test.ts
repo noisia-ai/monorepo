@@ -8,7 +8,7 @@ const input = { name: "Sparkling water study", idempotency_key,
 
 test("a study is created without a ceiling: the server sets it, and there is no least amount to ask for", () => {
   assert.equal(studyCreateInputSchemaV1.safeParse(input).success, true);
-  assert.equal(studyCreateInputSchemaV1.safeParse({ ...input, cap_micro_usd: 1_000_000 }).success, true, "below what used to be the least");
+  assert.equal(studyCreateInputSchemaV1.safeParse({ ...input, cap_micro_usd: 1_000_000 }).success, false, "a caller cannot set the ceiling");
   for (const cap_micro_usd of [0, -1, 0.5, 900_000_000]) assert.equal(studyCreateInputSchemaV1.safeParse({ ...input, cap_micro_usd }).success, false);
   assert.equal(studyCreateInputSchemaV1.safeParse({ ...input, workspace_id: "injected" }).success, false);
 });

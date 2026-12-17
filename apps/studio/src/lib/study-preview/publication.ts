@@ -2,23 +2,38 @@ import {createHash} from "node:crypto";
 import {gzipSync,gunzipSync} from "node:zlib";
 import {z} from "zod";
 import {example,type Language} from "./example";
-import {renderExample} from "./render";
+import {renderExample,type renderStudy} from "./render";
+import {editSchema} from "./author";
+import {sourceLink} from "./evidence";
 import type {Edition,PublicationResult} from "@noisia/db/study-publication";
 
+const token=z.string().regex(/^[\w-]{43}$/u);
+const study=z.string().uuid();
+const parent={study,revision:z.string().uuid()};
 export const command=z.discriminatedUnion("op",[
   z.object({op:z.literal("read"),token:z.string().regex(/^[\w-]{43}$/u).optional()}).strict(),
-  z.object({op:z.literal("publish"),theme:z.enum(["kit","faro"])}).strict(),
+  z.object({op:z.literal("select"),study}).strict(),
+  z.object({op:z.literal("write"),study,resume:z.boolean(),offer:z.string().regex(/^[a-f0-9]{64}$/u)}).strict(),
+  z.object({op:z.literal("edit"),...parent,changes:editSchema}).strict(),
+  z.object({op:z.literal("publish"),...parent}).strict(),
+  z.object({op:z.literal("download"),token:token.optional()}).strict(),
   z.object({op:z.literal("share"),email:z.string().trim().max(254).email()}).strict(),
   z.object({op:z.literal("revoke"),email:z.string().trim().max(254).email()}).strict(),
   z.object({op:z.literal("withdraw")}).strict()
 ]);
 export type StudyCommand=z.infer<typeof command>;
 const hash=(value:Buffer|string)=>createHash("sha256").update(value).digest("hex");
-const content=z.object({pages:z.array(z.object({title:z.string(),text:z.array(z.string())}).strict()).length(4),
+const content=z.object({pages:z.array(z.object({title:z.string(),text:z.array(z.string()),links:z.array(z.object({
+    text:z.string(),date:z.string(),network:z.string(),url:z.string().refine(sourceLink)
+  }).strict()).optional()}).strict()).min(1).max(100),
   html:z.string(),policy:z.string()}).strict();
 
-// Only this closed synthetic source can produce an edition. Freeze the fully
-// self-contained render, including the kit script, styles, fonts and imagery.
+export function freezeStudy({manifest,html,policy,pages}:ReturnType<typeof renderStudy>):Edition{
+  const snapshot=gzipSync(JSON.stringify({pages,html,policy}));
+  return {manifest,snapshot,fingerprint:hash(snapshot)};
+}
+
+// The gallery fixture is never called by the publication action.
 export function freezeExample(lang:Language,theme:"kit"|"faro",studio=process.cwd()):Edition{
   const {manifest,html,policy}=renderExample(lang,theme,studio);
   const pages=example(lang).map(({title,text})=>({title,text}));
@@ -32,9 +47,28 @@ export function present(result:PublicationResult|null){
   const {manifest,snapshot,fingerprint}=result.edition;
   if(hash(snapshot)!==fingerprint)return null;
   const {pages,html,policy}=content.parse(JSON.parse(gunzipSync(snapshot,{maxOutputLength:32*1024*1024}).toString()));
-  if(hash(html)!==manifest.html || !html.includes("<head>"))return null;
+  if(!Array.isArray(manifest.recipe) || manifest.recipe.length!==pages.length || hash(html)!==manifest.html || !html.includes("<head>"))return null;
   // srcdoc has an opaque origin. Retain the fixed script hash in a meta CSP.
   const csp=policy.replace(" frame-ancestors 'self'; sandbox allow-scripts;","").replaceAll('"',"&quot;");
   return {kind:"reader" as const,pages,html:html.replace("<head>",()=>`<head><meta http-equiv="Content-Security-Policy" content="${csp}">`)};
 }
-export type StudyView=ReturnType<typeof present>;
+export type Reader=Extract<NonNullable<ReturnType<typeof present>>,{kind:"reader"}>;
+export type StudyView=ReturnType<typeof present>
+ | {kind:"catalog";studies:{id:string;name:string}[]}
+ | {kind:"offer";study:string;offer:string;estimate:number;paused:boolean}
+ | {kind:"preview";study:string;revision:string;number:number;questions:string[];changes:import("./author").Edit;reader:Reader}
+ | {kind:"unavailable";reason:"refused"|"unknown"|"hardLimit"|"insufficient"|"reserved"|"configuration"|"changed"|"invalid"}
+ | {kind:"failure";reason:StudyFailure}
+ | {kind:"download";file:string};
+
+export type StudyFailure="chromium"|"printError"|"conflict"|"database"|"invalidEdit"|"service";
+export function reportStudyFailure(error:unknown,op:StudyCommand["op"],team:boolean){
+  const code=typeof error==="object" && error!==null && "code" in error?String(error.code):"";
+  const reason:StudyFailure=error instanceof Error && error.message==="chromium_unavailable"?"chromium":
+    error instanceof Error && error.message==="invalid_print"?"printError":
+    code==="23505"?"conflict":/^(?:[0-9A-Z]{5}|ECONNREFUSED|ETIMEDOUT|ECONNRESET)$/.test(code)?"database":
+    op==="edit" && (error instanceof z.ZodError || (error instanceof Error && ["unsupported_finding","private_prose","duplicate_reading"].includes(error.message)))?"invalidEdit":"service";
+  // Only fixed categories. Never serialize messages, provider bodies, SQL or identifiers.
+  console.error("study_action",op,reason);
+  return team?{kind:"failure" as const,reason}:null;
+}

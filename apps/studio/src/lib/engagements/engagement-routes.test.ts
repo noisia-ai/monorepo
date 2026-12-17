@@ -57,7 +57,7 @@ test("a save names the revision and the name it was opened with, and the form is
 
 test("a study that names a brief is checked against it before the study is created", async () => {
   const { studyCreateInputSchemaV1 } = await import("../data-os/signal-study-api");
-  const base = { name: "Air fryers", cap_micro_usd: 6_000_000, idempotency_key: "study-key-1",
+  const base = { name: "Air fryers", idempotency_key: "study-key-1",
     subject: { kind: "category", name: "Air fryers", category: "Air fryers", own_brand: "Crisp", competitors: [], alternatives: [] } };
   assert.equal(studyCreateInputSchemaV1.safeParse(base).success, true, "a study without a brief is still a study");
   assert.equal(studyCreateInputSchemaV1.safeParse({ ...base, engagement: { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", revision: 2 } }).success, true);

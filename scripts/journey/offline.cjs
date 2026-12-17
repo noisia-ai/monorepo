@@ -12,6 +12,9 @@ globalThis.fetch = async (input, init) => {
   const url = new URL(input.url ?? input);
   if (url.href === "https://api.anthropic.com/v1/messages") {
     const body = JSON.parse(init?.body ?? (await input.clone().text()));
+    if(body.output_config?.format?.schema?.properties?.chapters){
+      return require("./writer.cjs")(body);
+    }
     if (!body.output_config?.format?.schema?.properties?.intent) throw Error("unexpected_model_request");
     // Only plan the intent. All values in the answer must come from Studio.
     return Response.json({

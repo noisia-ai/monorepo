@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID, randomBytes } from "node:crypto";
 import * as connector from "../../infrastructure/db/signal-connectors.ts";
+import { refreshStudioMap } from "../../infrastructure/db/signal-workspace-topics-serving.ts";
 import { until } from "./browser.mjs";
 
 export const size = 20;
@@ -100,12 +101,35 @@ export async function sources(team, db, scope, base, run) {
   const day = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
   await capture(db, scope, run, day);
   await visit(path, "Imports", "04-api");
+  await upload(team,path,day,run,run);
+  const batches = await db.query(
+    `SELECT status,record_count,duplicate_count,connector_run_id IS NOT NULL api,
+    acquisition_slot_id slot FROM import_batches WHERE workspace_id=$1 ORDER BY api`,
+    [scope.workspace],
+  );
+  assert.deepEqual(
+    batches.rows.map((b) => [b.status, b.api, +b.record_count, +b.duplicate_count]),
+    [
+      ["completed", false, size, 0],
+      ["completed", true, size, 0],
+    ],
+  );
+  assert.notEqual(batches.rows[0].slot, batches.rows[1].slot);
+  const received = await db.query("SELECT text_clean FROM mentions WHERE workspace_id=$1", [scope.workspace]);
+  const expected = ["file", "api"]
+    .flatMap((k) => rows(run, k, day))
+    .map((r) => r.text)
+    .sort();
+  assert.deepEqual(received.rows.map((r) => r.text_clean).sort(), expected);
+}
+
+async function upload({page,press,ready,button},path,day,run,prefix){
   await press(button("Import").last());
   const dialog = page.getByRole("dialog");
   await dialog.getByText("Import into Rival " + run).waitFor();
   const csv = [
     "id,Content of posts,Created,Platform,Link to the source",
-    ...rows(run, "file", day).map((r) => [r.id, r.text, r.published, r.platform, r.url].join(",")),
+    ...rows(prefix, "file", day).map((r) => [r.id, r.text, r.published, r.platform, r.url].join(",")),
     "",
   ].join("\n");
   await dialog
@@ -132,23 +156,23 @@ export async function sources(team, db, scope, base, run) {
     .first()
     .waitFor({ timeout: Math.max(1, deadline - Date.now()) });
   await ready(path, "Imports", "04-csv");
-  const batches = await db.query(
-    `SELECT status,record_count,duplicate_count,connector_run_id IS NOT NULL api,
-    acquisition_slot_id slot FROM import_batches WHERE workspace_id=$1 ORDER BY api`,
-    [scope.workspace],
-  );
-  assert.deepEqual(
-    batches.rows.map((b) => [b.status, b.api, +b.record_count, +b.duplicate_count]),
-    [
-      ["completed", false, size, 0],
-      ["completed", true, size, 0],
-    ],
-  );
-  assert.notEqual(batches.rows[0].slot, batches.rows[1].slot);
-  const received = await db.query("SELECT text_clean FROM mentions WHERE workspace_id=$1", [scope.workspace]);
-  const expected = ["file", "api"]
-    .flatMap((k) => rows(run, k, day))
-    .map((r) => r.text)
-    .sort();
-  assert.deepEqual(received.rows.map((r) => r.text_clean).sort(), expected);
+}
+
+// Exercise the real import, then the part of a refresh where the old
+// serving projection has gone away and the new registry is not ready.
+export async function refreshAfterPublication(team,db,scope,base,run){
+  const path=base+"/sources/imports";
+  await team.visit(path,"Imports","07-more");
+  await upload(team,path,new Date(Date.now()-86400000).toISOString().slice(0,10),run,run+"more");
+  const count=await db.query("SELECT count(*)::int n FROM mentions WHERE workspace_id=$1",[scope.workspace]);
+  assert.equal(count.rows[0].n,3*size);
+  const client=await db.connect();
+  try{
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ");
+    await refreshStudioMap(client,scope.workspace,db);
+    const maps=await client.query("SELECT FROM signal_studio_maps WHERE workspace_id=$1",[scope.workspace]);
+    assert.equal(maps.rowCount,0);
+    await client.query("COMMIT");
+  }catch(error){await client.query("ROLLBACK");throw error;}
+  finally{client.release();}
 }

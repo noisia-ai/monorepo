@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { refreshAfterPublication } from "./sources.mjs";
+import { publish,readEdition } from "./edition.mjs";
 import { checkScreen, inspectPayload } from "./privacy.mjs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -63,12 +65,37 @@ export async function session(browser, origin, width, role, run, output) {
       pending.add(scan);
       scan.finally(() => pending.delete(scan));
     });
+  const unexpected = new Set();
+  // Only the synthetic post actually fulfilled below may leave this set.
+  // The proxy still refuses every off-machine connection.
+  async function openSource(anchor, url) {
+    assert.equal(new URL(url).origin, "https://posts.example.invalid");
+    assert.equal(await anchor.getAttribute("href"), url);
+    const fulfill = async route => {
+      unexpected.delete(route.request());
+      await route.fulfill({contentType:"text/plain",body:"synthetic post"});
+    };
+    await context.route(url, fulfill);
+    try {
+      const [popup] = await Promise.all([
+        context.waitForEvent("page", {timeout:10000}),
+        phone ? anchor.tap() : anchor.click()
+      ]);
+      await popup.waitForURL(url, {timeout:10000});
+      assert.equal(await popup.locator("body").innerText(), "synthetic post");
+      assert.ok(await popup.evaluate(() => window.opener === null && !document.referrer));
+      await popup.close();
+    } finally {
+      await context.unroute(url, fulfill);
+    }
+  }
   const verify = async () => {
     if (role !== "team") {
       await checkScreen(page);
       const responses = [...pending];
       await until(() => responses.every((p) => !pending.has(p)), "client response still pending");
     }
+    assert.equal(unexpected.size, 0, "external request");
     assert.deepEqual(errors, []);
   };
   // Observe the native browser network. Routing every asset through Playwright
@@ -76,7 +103,7 @@ export async function session(browser, origin, width, role, run, output) {
   const pendingRequests = new Map();
   context.on("request", (request) => {
     const url = new URL(request.url());
-    if (url.origin !== origin && url.origin !== process.env.SUPABASE_URL) errors.push("external request");
+    if (url.origin !== origin && url.origin !== process.env.SUPABASE_URL) unexpected.add(request);
     pendingRequests.set(request, request.method() + " " + request.resourceType());
   });
   context.on("requestfinished", (request) => pendingRequests.delete(request));
@@ -135,7 +162,7 @@ export async function session(browser, origin, width, role, run, output) {
     else assert.equal(page.url(), new URL(path, origin).href); // fragment-only navigation
     await ready(new URL(path, origin).pathname, title, label);
   };
-  return { context, role, page, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
+  return { context, role, page, openSource, main, button, press, snap, visit, ready, errors, verify, denied, pendingRequests };
 }
 
 export async function onboarding(team, run) {
@@ -208,6 +235,8 @@ export async function brief(team, base, run) {
   } finally {
     page.off("response", track);
   }
+  await press(button("Edit").last());
+  await main.getByLabel("Final research question").fill("How do delivery times affect repeat orders?");
   await press(button("Edit").nth(3));
   await main.getByLabel("The business question, in one sentence").fill("What brings people back and what makes them leave?");
   await press(button("Edit").nth(1));
@@ -370,15 +399,21 @@ export async function listening(actor, base, run, count) {
   await ready(mentions, "Mentions", "06-filter");
 }
 
-export async function online(team, clients, base, run) {
+export async function online(team, clients, base, run, db, scope, study) {
   const path = base + "/studies/online",
     title = "Online study";
   const { main, visit, button, press, page, ready } = team;
   await visit(path, title, "07-start");
-  await press(button("Publish with Noisia"));
-  const cover = "Why choose delivery by bike?";
+  const edition=await publish(team,db,scope,study);
+  const {cover}=edition;
+  const replays=[];
+  for(const client of clients)client.denied.push(...edition.denied);
   await main.getByText(cover, { exact: true }).waitFor();
   await ready(path, title, "07-published");
+  await refreshAfterPublication(team,db,scope,base,run);
+  await visit(path,title,"07-refreshed");
+  await main.getByText(cover,{exact:true}).waitFor();
+  await button("Withdraw study and links").waitFor();
   const links = new Map();
   for (const client of clients) {
     await main.locator("#recipient").fill(client.role + "-" + run + "@example.invalid");
@@ -397,8 +432,7 @@ export async function online(team, clients, base, run) {
     await client.main.getByText(allowed ? cover : "The study could not be opened.", { exact: true }).waitFor();
     assert.equal(await client.main.locator("#recipient").count(), 0);
     if (allowed) {
-      await client.press(client.button("Next"));
-      await client.main.getByText("2 of 4", { exact: true }).waitFor();
+      replays.push(await readEdition(client,edition));
     } else {
       assert.equal(await client.main.locator("iframe").count(), 0);
       assert.ok(!(await client.main.innerText()).includes(cover));
@@ -413,6 +447,10 @@ export async function online(team, clients, base, run) {
   await press(button("Withdraw study and links"));
   await main.getByText("Study withdrawn.").waitFor();
   await ready(path, title, "07-withdrawn");
+  const removed=await db.query(`SELECT pdf IS NULL AS cleared,pdf_sha256 AS digest FROM study_example_publications
+    WHERE workspace_id=$1 AND withdrawn_at IS NOT NULL`,[scope.workspace]);
+  assert.deepEqual(removed.rows,[{cleared:true,digest:edition.digest}]);
+  for(const replay of replays)await replay();
   for (const client of clients) {
     await client.page.reload({ waitUntil: "domcontentloaded" });
     await open(client, links.get(client), false, "withdrawn");

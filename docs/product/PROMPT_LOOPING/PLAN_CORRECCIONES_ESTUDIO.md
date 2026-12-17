@@ -22,3 +22,13 @@ Conservar el vínculo en estado privado, fuera de la salida de cliente. Sin vín
 ## Resultado y retrospectiva
 
 Los resultados por revisión se registran en los PR y en la entrega local al auditor.
+
+## Recorrido del 17 de diciembre
+
+- #619 y #620 pasaron las suites de CI sobre `e6f7d64fa`. Se corrigió 0335 en el archivo aún sin aplicar. Un intento rechazado libera la reserva. Un envío incierto bloquea un segundo envío y sólo se cierra una vez con recibo.
+- #621 pasó el [recorrido integrado](https://github.com/noisia-ai/monorepo/actions/runs/49964206856) en Chromium y WebKit a 1440 y 390. En cada marca se simulan rechazo, borrador inválido con cargo, conexión interrumpida y caída tras el envío. El equipo continúa, modifica la pregunta y el hallazgo, publica e importa de nuevo. Se elimina el mapa anterior y dos personas autorizadas aún leen y descargan la revisión. La retirada corta los accesos y conserva la huella sin el PDF.
+- #622 aporta `scripts/journey/acceptance/study.mjs` en una rama independiente. Las señales medidas y el libro se evalúan por separado. Los ausentes cuentan en el denominador. El worker puede apartar motivos tras aprobar el libro. Deben identificarse como ausentes de la medición. Las referencias y los informes privados quedan fuera de Git.
+
+La revisión sólo se publica cuando se imprime correctamente. El equipo conserva la edición y puede volver a publicar tras instalar Chromium. La reproducción local con ambos navegadores comprobó también que las fuentes abren sin acceso a la ventana del lector. Esa comprobación se incorpora al recorrido con la fuente sintética interceptada y el proxy cerrado a la red.
+
+Queda fuera del ensayo la aceptación con referencias reales. El umbral de 80 % se evalúa para cada dirección por separado. Los resultados sintéticos sólo prueban el cálculo.

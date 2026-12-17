@@ -4,11 +4,12 @@ import { join } from "node:path";
 import { actor, grantClients } from "./actors.mjs";
 import { session, onboarding, brief, readBrief, listening, online } from "./browser.mjs";
 import { size, sources } from "./sources.mjs";
+import { blockedEdition } from "./edition.mjs";
 import { guided } from "./guided.mjs";
-import { classify } from "./engine.mjs";
+import { classify, serve } from "./engine.mjs";
 
 export async function journey(db, browser, origin, width, dir, output) {
-  const run = randomBytes(4).toString("hex");
+  const run = "ab" + randomBytes(3).toString("hex");
   const pair = browser.browserType().name() + "-" + width;
   const log = (message) => console.log(pair, message);
   const actors = [];
@@ -60,7 +61,11 @@ export async function journey(db, browser, origin, width, dir, output) {
     const study = await guided(db, team, base, engagement, run);
     for (const client of clients) client.denied.push(study.id, ...Object.values(study.state.runs));
     log("7 guided study");
-    await online(team, clients, base, run);
+    await blockedEdition(team,db,base,scope,study);
+    // Study questions and answers invalidate the serving projection (0320).
+    // Drain the real refresh queue as the worker does before checking rights.
+    await serve(db, scope, 2 * size);
+    await online(team, clients, base, run, db, scope, study);
     for (const who of actors) await who.verify();
     log("7 study and withdrawal");
   } catch (error) {
