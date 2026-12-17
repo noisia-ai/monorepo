@@ -43,3 +43,13 @@ test("allow only public metric counts, redacted fields and date ranges", () => {
     inspectPayload('{"key":"network","value":10,"denominator":20,"sample_size":3,"state":"available"}'),
   );
 });
+
+test("study privacy includes the publication, hydrated values and PDF text",async()=>{
+  const {inspectStudy}=await import("./privacy.mjs");
+  for(const value of ["sample","embudo","κ","USD","coverage","cost","muestra","run_id","Claude","modelo","processed"]){
+    assert.throws(()=>inspectStudy("Title "+value));
+  }
+  assert.throws(()=>inspectPayload('{"kind":"reader","model":"private"}'));
+  assert.throws(()=>inspectPayload('{"error":"claude-opus-5-5"}'));
+  inspectStudy("Delivery · 40 collected mentions");
+});

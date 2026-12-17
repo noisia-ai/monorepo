@@ -159,3 +159,11 @@ La secuencia study-xl de `d2e30e66` se fija en `kit.lock.json` con la hoja de co
 El servidor separa el material del autor de las medidas y de los originales. Cada página con proporciones conserva numerador, denominador, etiqueta, medida, corte y redondeo en el documento privado. Rechazar la edición si faltan dos motivos distintos con dos citas cada uno. Una capa sin prueba literal queda como `unclear`. El modelo sólo entrega prosa, vínculos con las preguntas y acciones. La validación estructural no demuestra por sí sola la calidad de una interpretación.
 
 La receta usa `NOISIA_STUDY_XL_MODEL` (por omisión Opus 5.5), `NOISIA_STUDY_XL_INPUT_USD_PER_MTOK` y `NOISIA_STUDY_XL_OUTPUT_USD_PER_MTOK` para las tarifas y `NOISIA_STUDY_XL_CAP_MICRO_USD` para el tope. Sin tarifas válidas se conserva la lectura y no se inicia la escritura. Ni la edición ni la publicación necesitan repetir la llamada.
+
+### Edición guiada en Studio
+
+Aplicar 0335 después de 0334, antes de desplegar. El servidor de Studio necesita Chromium de Playwright 1.66.0 y sus bibliotecas Linux. Usar `pnpm exec playwright install --with-deps chromium` en la construcción de la imagen con `PLAYWRIGHT_BROWSERS_PATH` accesible al usuario de ejecución. CI usa el navegador del trabajo de recorrido. Si falla la impresión, no se publica.
+
+En Estudios, abrir el estudio guiado desde el brief y medir el plan. En Gestión, abrir Estudio en línea y elegir el estudio terminado. La estimación corresponde a una sola escritura. El servidor reserva antes del envío. Ante una respuesta desconocida, conservar el registro y conciliar la entrega antes de repetir cualquier gasto. La vista previa permite cambiar la portada, la redacción y el acento. Guardar crea una hija sobre la revisión vista. La publicación recompila esa revisión, coteja el manifiesto e imprime el mismo HTML autocontenido sin conexiones externas. El PDF y su huella se guardan en la misma publicación que el visor.
+
+El enlace identifica un permiso de una sola persona. Al leer o descargar se verifican de nuevo la sesión, la autorización vigente, el enlace y la evidencia. Retirar corta ambos accesos, incluso si se repite la petición de descarga. Los archivos que alguien ya guardó en su equipo quedan fuera del alcance de la revocación.

@@ -60,7 +60,7 @@ export async function journey(db, browser, origin, width, dir, output) {
     const study = await guided(db, team, base, engagement, run);
     for (const client of clients) client.denied.push(study.id, ...Object.values(study.state.runs));
     log("7 guided study");
-    await online(team, clients, base, run);
+    await online(team, clients, base, run, db, scope, study);
     for (const who of actors) await who.verify();
     log("7 study and withdrawal");
   } catch (error) {

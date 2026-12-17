@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { publish,readEdition } from "./edition.mjs";
 import { checkScreen, inspectPayload } from "./privacy.mjs";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -370,13 +371,15 @@ export async function listening(actor, base, run, count) {
   await ready(mentions, "Mentions", "06-filter");
 }
 
-export async function online(team, clients, base, run) {
+export async function online(team, clients, base, run, db, scope, study) {
   const path = base + "/studies/online",
     title = "Online study";
   const { main, visit, button, press, page, ready } = team;
   await visit(path, title, "07-start");
-  await press(button("Publish with Noisia"));
-  const cover = "Why choose delivery by bike?";
+  const edition=await publish(team,db,scope,study);
+  const {cover}=edition;
+  const replays=[];
+  for(const client of clients)client.denied.push(...edition.denied);
   await main.getByText(cover, { exact: true }).waitFor();
   await ready(path, title, "07-published");
   const links = new Map();
@@ -397,8 +400,7 @@ export async function online(team, clients, base, run) {
     await client.main.getByText(allowed ? cover : "The study could not be opened.", { exact: true }).waitFor();
     assert.equal(await client.main.locator("#recipient").count(), 0);
     if (allowed) {
-      await client.press(client.button("Next"));
-      await client.main.getByText("2 of 4", { exact: true }).waitFor();
+      replays.push(await readEdition(client,edition));
     } else {
       assert.equal(await client.main.locator("iframe").count(), 0);
       assert.ok(!(await client.main.innerText()).includes(cover));
@@ -413,6 +415,7 @@ export async function online(team, clients, base, run) {
   await press(button("Withdraw study and links"));
   await main.getByText("Study withdrawn.").waitFor();
   await ready(path, title, "07-withdrawn");
+  for(const replay of replays)await replay();
   for (const client of clients) {
     await client.page.reload({ waitUntil: "domcontentloaded" });
     await open(client, links.get(client), false, "withdrawn");

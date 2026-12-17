@@ -6,12 +6,14 @@ Partir de la marca creada por el recorrido y su brief. Generar el libro guiado y
 
 ## Progreso
 
-- En curso el recorrido de creación y medición con libro guiado.
-- Pendientes el documento study-xl con procedencia, la persistencia de versiones, el visor y PDF y la verificación del retiro.
+- #618 verificó creación y medición en el recorrido con las cuatro combinaciones de navegador y ancho.
+- #619 implementa la receta, el contrato de autoría, la procedencia y el cambio de revisión.
+- #620 aporta 0335, los permisos, el registro de envíos y el almacenamiento.
+- La integración sustituye el ejemplo en la ruta real y comprueba la descarga y su denegación posterior. Pendiente el resultado de CI.
 
 ## Sorpresas y descubrimientos
 
-El libro usa cuatro lecturas y síntesis. Las preguntas por raíz se resuelven con JEV. El juicio de capas se hace sobre grupos con evidencia literal. La receta de la galería tiene cuatro láminas.
+El libro usa cuatro lecturas y síntesis. Las preguntas por raíz se resuelven con JEV. El juicio de capas se hace sobre grupos con evidencia literal. La receta de la galería tiene cuatro láminas. El primer recorrido detectó que el parámetro de navegación del brief se enviaba como filtro de Tópicos. Se separó de la población antes de la lectura.
 
 ## Registro de decisiones
 

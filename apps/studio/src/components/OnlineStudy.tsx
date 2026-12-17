@@ -5,10 +5,10 @@ import {useTranslations} from "next-intl";
 import type {StudyCommand,StudyView} from "@/lib/study-preview/publication";
 import {UiPage} from "./ui/primitives/surfaces";
 import {UiSheet,UiSection,UiStack} from "./ui/UiSheet";
-import {UiField,UiTextInput} from "./ui/UiField";
+import {UiField,UiTextInput,UiLabeledInput,UiSwitch} from "./ui/UiField";
 import {UiChipRow} from "./ui/UiTag";
 import {UiNotice} from "./ui/UiFeedback";
-import {UiButton} from "./ui/UiButton";
+import {UiButton,UiLinkButton} from "./ui/UiButton";
 import {UiSkeleton} from "./ui/UiEmpty";
 import {UiPresentation} from "./ui/UiPresentation";
 
@@ -47,6 +47,10 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
     };
   },[team,act]);
 
+  const preview=view?.kind==="preview"?view:null;
+  const reader=preview?.reader??(view?.kind==="reader"?view:null);
+  const current=reader?.pages[index];
+
   async function submit(cmd:StudyCommand){
     setBusy(true);say(null);setLink("");
     try{
@@ -54,8 +58,20 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
       if(!result){say("error");return;}
       if(result.kind==="link")setLink(window.location.origin+window.location.pathname+"#"+result.token);
       if(cmd.op==="revoke")say("revoked");
-      if(cmd.op==="withdraw"){setView({kind:"empty"});say("withdrawn");go(0);}
-      if(cmd.op==="publish")setView(await act({op:"read"}));
+      if(result.kind==="download"){
+        const bytes=Uint8Array.from(atob(result.file),c=>c.charCodeAt(0));
+        const url=URL.createObjectURL(new Blob([bytes],{type:"application/pdf"}));
+        const anchor=document.createElement("a");
+        anchor.href=url;anchor.download="study.pdf";
+        document.body.append(anchor);anchor.click();anchor.remove();
+        setTimeout(()=>URL.revokeObjectURL(url),30000);
+      }
+      if(cmd.op==="withdraw"){say("withdrawn");setEmail("");}
+      if(result.kind==="done" && (cmd.op==="publish"||cmd.op==="withdraw")){
+        go(0);setView(await act({op:"read"}));
+      }else if(["catalog","offer","preview","unavailable"].includes(result.kind)){
+        go(0);setView(result);
+      }
     }catch{say("error");}
     finally{setBusy(false);}
   }
@@ -63,22 +79,37 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
     try{await navigator.clipboard.writeText(link);say("copied");}
     catch{say("error");}
   }
-  return <UiPage title={t("online")} subtitle={t("demo")}>
+  return <UiPage title={t("online")} subtitle={team?t("teamIntro"):undefined}>
     <UiStack>
       {view===undefined?<UiSkeleton label={t("loading")}/>:!view?<UiNotice tone="warning">{t("error")}</UiNotice>:null}
-      {view?.kind==="reader" && <UiSheet>
-        <UiSection>
-          <UiPresentation srcDoc={view.html} title={t("title")} index={index} onPage={go} count={view.pages.length}
-            words={{previous:t("previous"),next:t("next"),position:t("position",{page:index+1,total:view.pages.length}),error:t("error")}}/>
-        </UiSection>
-        <UiSection title={view.pages[index]!.title}>
-          <UiStack>{view.pages[index]!.text.map(line=><p key={line}>{line}</p>)}</UiStack>
-        </UiSection>
-      </UiSheet>}
-      {team && view?.kind==="empty" && <UiSheet><UiSection title={t("theme")}>
-        <UiChipRow>{(["kit","faro"] as const).map(theme=><UiButton key={theme} disabled={busy}
-          onClick={()=>void submit({op:"publish",theme})}>{t("publish",{theme:t(theme)})}</UiButton>)}</UiChipRow>
+      {team && view?.kind==="catalog" && <UiSheet><UiSection title={t("choose")}>
+        <UiStack>{view.studies.length?view.studies.map(study=><UiButton key={study.id} disabled={busy}
+          onClick={()=>void submit({op:"select",study:study.id})}>{study.name}</UiButton>):<UiNotice>{t("none")}</UiNotice>}</UiStack>
       </UiSection></UiSheet>}
+      {team && view?.kind==="unavailable" && <UiNotice tone="warning">{t(view.reason)}</UiNotice>}
+      {team && view?.kind==="offer" && <UiSheet><UiSection title={t("writing")}>
+        <UiStack>
+          <UiNotice>{t("price",{amount:(view.estimate/1e6).toFixed(3)})}</UiNotice>
+          {view.paused?<UiNotice tone="warning">{t("paused")}</UiNotice>:null}
+          <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit(view.paused?{op:"select",study:view.study}:{op:"write",study:view.study,offer:view.offer})}>{t(view.paused?"resume":"write")}</UiButton>
+        </UiStack>
+      </UiSection></UiSheet>}
+      {reader && current && <UiSheet>
+        <UiSection>
+          <UiPresentation key={preview?.revision??"edition"} srcDoc={reader.html} title={t("online")} index={index} onPage={go} count={reader.pages.length}
+            words={{previous:t("previous"),next:t("next"),position:t("position",{page:index+1,total:reader.pages.length}),error:t("error")}}/>
+        </UiSection>
+        <UiSection title={current.title}>
+          <UiStack>{current.text.map((line,i)=><p key={i}>{line}</p>)}
+            {current.links?.map(link=><UiLinkButton key={link.url} href={link.url}>{link.network} · {link.date} ↗</UiLinkButton>)}
+          </UiStack>
+        </UiSection>
+        {!preview && current.links && <UiSection><UiButton disabled={busy} busy={busy}
+          onClick={()=>void submit(team?{op:"download"}:{op:"download",token:window.location.hash.slice(1)})}>{t("pdf")}</UiButton></UiSection>}
+      </UiSheet>}
+      {team && preview && <Draft key={preview.revision} view={preview} busy={busy} submit={submit}/>}
+      {team && view && ["offer","preview","unavailable"].includes(view.kind) &&
+        <UiChipRow><UiButton disabled={busy} onClick={()=>void submit({op:"read"})}>{t("back")}</UiButton></UiChipRow>}
       {team && view?.kind==="reader" && <UiSheet><UiSection title={t("sharing")}>
         <UiStack>
           <UiField label={t("recipient")} hint={t("expires")} htmlFor="recipient">
@@ -96,4 +127,45 @@ export function OnlineStudy({team,act}:{team:boolean;act:(cmd:StudyCommand)=>Pro
       {notice && <UiNotice tone={notice==="error"?"error":"success"}>{t(notice)}</UiNotice>}
     </UiStack>
   </UiPage>;
+}
+
+
+function Draft({view,busy,submit}:{view:Extract<StudyView,{kind:"preview"}>;busy:boolean;submit:(cmd:StudyCommand)=>Promise<void>}){
+  const t=useTranslations("StudyExample");
+  const [edit,change]=useState(view.changes);
+  const [open,toggle]=useState(false);
+  const {study,revision}=view;
+  return <UiSheet><UiSection title={t("preview",{n:view.number})}>
+    <UiStack>
+      {open?<UiStack narrow>
+        <UiLabeledInput label={t("heading")} maxLength={92} value={edit.title} disabled={busy}
+          onChange={title=>change({...edit,title})}/>
+        <UiLabeledInput label={t("summary")} rows={3} maxLength={165} value={edit.summary} disabled={busy}
+          onChange={summary=>change({...edit,summary})}/>
+        <UiSwitch label={t("ink")} disabled={busy} checked={edit.accent==="ink"}
+          onChange={checked=>change({...edit,accent:checked?"ink":"teal"})}/>
+        {edit.chapters.map((chapter,i)=>{
+          const update=(patch:Partial<typeof chapter>)=>change({...edit,chapters:edit.chapters.map((ch,j)=>i===j?{...ch,...patch}:ch)});
+          return <UiStack key={i}>
+            <strong>{t("chapter",{n:i+1})}</strong>
+            {(["interpretation","contrast","limit"] as const).map(key=><UiLabeledInput key={key} rows={3}
+              maxLength={{interpretation:205,contrast:160,limit:170}[key]} disabled={busy}
+              label={t(key)} value={chapter[key]} onChange={v=>update({[key]:v})}/>)}
+            {chapter.actions.map((a,j)=><UiStack key={j}>
+              {(["test","how"] as const).map(key=><UiLabeledInput key={key} rows={2} disabled={busy}
+                maxLength={key==="test"?65:150} label={t(key,{n:j+1})} value={a[key]}
+                onChange={value=>update({actions:chapter.actions.map((item,k)=>j===k?{...item,[key]:value}:item)})}/>)}
+            </UiStack>)}
+          </UiStack>;
+        })}
+        <UiChipRow>
+          <UiButton variant="primary" disabled={busy} onClick={()=>void submit({op:"edit",study,revision,changes:edit})}>{t("save")}</UiButton>
+          <UiButton disabled={busy} onClick={()=>{change(view.changes);toggle(false);}}>{t("cancel")}</UiButton>
+        </UiChipRow>
+      </UiStack>:<UiChipRow>
+        <UiButton disabled={busy} onClick={()=>toggle(true)}>{t("edit")}</UiButton>
+        <UiButton variant="primary" busy={busy} disabled={busy} onClick={()=>void submit({op:"publish",study,revision})}>{t("publishRevision")}</UiButton>
+      </UiChipRow>}
+    </UiStack>
+  </UiSection></UiSheet>;
 }

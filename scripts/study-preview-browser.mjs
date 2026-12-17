@@ -103,8 +103,9 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
         writeText:async value=>{window.copied=value;}
       }}));
       await page.exposeFunction("action",cmd=>{
-        if(cmd.op==="read")return cmd.token && (!granted||cmd.token!==token)?null:edition?present({kind:"reader",edition}):{kind:"empty"};
-        if(cmd.op==="publish")edition=freezeExample(lang,cmd.theme,studio);
+        if(cmd.op==="read")return cmd.token && (!granted||cmd.token!==token)?null:edition?present({kind:"reader",edition}):{kind:"catalog",studies:[{id:"example",name:"Gallery edition"}]};
+        if(cmd.op==="select")return {kind:"preview",number:1,revision:"gallery",study:"example",changes:{},reader:present({kind:"reader",edition:freezeExample(lang,"kit",studio)})};
+        if(cmd.op==="publish")edition=freezeExample(lang,"kit",studio);
         if(cmd.op==="share"){granted=true;return {kind:"link",token};}
         if(cmd.op==="revoke")granted=false;
         if(cmd.op==="withdraw")edition=null;
@@ -127,7 +128,8 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
       };
       try{
         await page.goto(origin+"/team");
-        await click(button(touch?"Publicar con Noisia":"Publish with Noisia"));
+        await click(button("Gallery edition"));
+        await click(button(touch?"Publicar revisión":"Publish revision"));
         await page.getByRole("textbox").fill("reader@example.test");
         await click(button(touch?"Crear enlace":"Create link"));
         await click(button(touch?"Copiar enlace":"Copy link"));
@@ -153,7 +155,7 @@ export function checkStudyPreview({browser,studio,output,css,origin}){
         await shot("denied");
         await page.goto(origin+"/team");
         await click(button(touch?"Retirar estudio y enlaces":"Withdraw study and links"));
-        await button(touch?"Publicar con Noisia":"Publish with Noisia").waitFor();
+        await button("Gallery edition").waitFor();
         await shot("withdrawn");
         assert.deepEqual(errors,[]);
       }finally{await page.close();}

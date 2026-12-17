@@ -17,7 +17,7 @@ const nextConfig = {
   distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   // The PDF reader loads its own parser when the first PDF arrives. It is left as it is
   // in node_modules, on the server only, instead of being rebuilt into the bundle.
-  serverExternalPackages: ["unpdf"],
+  serverExternalPackages: ["unpdf","playwright","playwright-core"],
   outputFileTracingIncludes: {
     "/brands/*/studies/online": [
       ...Object.keys(studyKit.files).map(file => "./study-kit/" + file),

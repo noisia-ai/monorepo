@@ -1,0 +1,131 @@
+import {createRequire} from "node:module";
+import {resolve} from "node:path";
+import {readFile} from "node:fs/promises";
+import {createHash} from "node:crypto";
+import assert from "node:assert/strict";
+import {readStudyDraft} from "../../infrastructure/db/study-revisions.ts";
+import {inspectStudy,inspectPayload} from "./privacy.mjs";
+
+const studio=resolve("apps/studio");
+const require=createRequire(resolve(studio,"package.json"));
+const {measure}=require("./src/lib/study-preview/evidence.ts");
+const {compileStudy}=require("./src/lib/study-preview/document.ts");
+const {renderStudy}=require("./src/lib/study-preview/render.ts");
+const {extractText}=require("unpdf");
+
+const cover="What makes a buyer order again?";
+export async function publish(team,db,scope,study){
+  const {press,button,page,main,snap}=team;
+  const s={...scope,team:true};
+  const draft=await readStudyDraft(db,s,study.id);
+  assert.ok(draft,"no eligible source for the finished study");
+  assert.equal(draft.version,undefined);
+  const facts=measure(draft.source,"en-US");
+  assert.throws(()=>measure({...draft.source,originals:[]},"en-US"));
+  const before=study.spent_micro_usd;
+  await press(button("Journey"));
+  await main.getByText(/Estimated writing cost up to USD/).waitFor();
+  assert.equal((await readStudyDraft(db,s,study.id)).job,undefined);
+  await snap("07-author-estimate");
+  await press(button("Write draft"));
+  await button("Edit text and color").waitFor({timeout:30000});
+  await main.getByText("Preview · Revision 1",{exact:true}).waitFor();
+  await snap("07-preview");
+  await press(button("Edit text and color"));
+  await main.getByLabel("Cover question").fill(cover);
+  await press(page.getByRole("switch",{name:"Use dark accents"}));
+  await snap("07-edit");
+  await press(button("Save revision"));
+  await main.getByText("Preview · Revision 2",{exact:true}).waitFor();
+  await main.getByText(cover,{exact:true}).waitFor();
+  const record=await readStudyDraft(db,s,study.id);
+  const revision=record.version;
+  const built=renderStudy(facts,revision.document,studio);
+  assert.deepEqual(revision.manifest,built.manifest);
+  assert.equal(built.manifest.theme.accent,"ink");
+  const doc=compileStudy(facts,revision.document);
+  assert.equal(doc.pages.length,21);
+  assert.equal(doc.pages[0].title,cover);
+  assert.equal(doc.provenance.volume.value,40);
+  const evidence=doc.pages.flatMap(p=>p.tiles.flatMap(t=>t.quote?[t.quote]:[]));
+  assert.equal(evidence.length,4);
+  const originals=(await db.query(`SELECT text_clean,platform,url,published_at FROM mentions WHERE workspace_id=$1`,[s.workspace])).rows;
+  for(const q of evidence){
+    assert.ok(originals.some(o=>o.text_clean.includes(q.text) && o.platform===q.network &&
+      o.url===q.url && o.published_at.toISOString().slice(0,10)===q.date));
+  }
+  for(const [i,chapter] of facts.chapters.entries()){
+    const pages=doc.pages.slice(2+6*i,8+6*i);
+    assert.equal(pages.length,6);
+    assert.ok(pages.every(p=>p.question===0 && p.finding===chapter.key));
+    assert.ok(pages[0].text.includes(facts.questions[0]));
+    assert.match(pages[1].title,/Share and direction/);
+    assert.match(pages[2].title,/Monthly distribution/);
+    assert.ok(pages.slice(1,3).every(p=>p.title.includes(facts.subject)&&p.title.includes(chapter.name)));
+    assert.ok(pages[3].title.startsWith(chapter.balance==="trigger"?"Triggers outweigh":"Barriers outweigh"));
+    assert.ok(pages[5].text.includes(pages[4].title));
+    for(const t of pages[5].tiles.slice(1))assert.equal(t.metric.motive,chapter.key);
+  }
+  for(const page of doc.pages)for(const tile of page.tiles)if(tile.metric){
+    const m=tile.metric;
+    assert.equal(m.cut.key,draft.source.cut);
+    assert.equal(m.value,Math.round(100*m.numerator/m.base));
+    assert.ok(page.text.includes(m.value+"% "+m.baseLabel));
+  }
+  await snap("07-child");
+  await press(button("Publish revision"));
+  await button("Create link").waitFor({timeout:45000});
+  const {rows}=await db.query(`SELECT p.manifest,p.pdf_sha256,v.parent,v.revision,s.spent_micro_usd::int spent,
+    j.model,j.spent_micro_usd::int charge,j.reserved_micro_usd::int reserved,j.status
+    FROM study_example_publications p JOIN study_revisions v ON p.revision_id=v.id
+    JOIN study_writing_jobs j ON j.id=v.job_id JOIN signal_studies s ON s.id=v.study_id
+    WHERE p.workspace_id=$1 AND p.withdrawn_at IS NULL AND v.study_id=$2`,[scope.workspace,study.id]);
+  assert.equal(rows.length,1);
+  const [row]=rows;
+  assert.equal(row.parent,1);
+  assert.equal(row.revision,2);
+  assert.equal(row.spent,before);
+  assert.equal(row.status,"written");
+  assert.equal(row.model,"claude-opus-5-5");
+  assert.ok(row.charge>0 && row.charge<=row.reserved);
+  assert.deepEqual(row.manifest,built.manifest);
+  return {cover,pages:built.pages,digest:row.pdf_sha256,denied:[revision.id,record.job.job,draft.source.cut]};
+}
+
+const compact=text=>text.normalize("NFKC").toLowerCase().replace(/\s+/gu,"");
+export async function readEdition(client,edition){
+  const {main,page,press,button,snap,denied}=client;
+  for(const [i,p] of edition.pages.entries()){
+    if(i)await press(button("Next"));
+    await main.getByText((i+1)+" of "+edition.pages.length,{exact:true}).waitFor();
+    await main.getByText(p.title,{exact:true}).first().waitFor();
+    const text=await main.innerText();
+    inspectStudy(text,denied);
+    for(const link of p.links)assert.ok(text.includes(link.text));
+    await snap("07-slide-"+String(i+1).padStart(2,"0"));
+  }
+  const [download,request]=await Promise.all([
+    page.waitForEvent("download",{timeout:30000}),
+    page.waitForRequest(r=>r.method()==="POST" && r.postData()?.includes("download")),
+    press(button("Download PDF"))
+  ]);
+  const bytes=await readFile(await download.path());
+  assert.equal(createHash("sha256").update(bytes).digest("hex"),edition.digest);
+  const pdf=await extractText(new Uint8Array(bytes));
+  assert.equal(pdf.totalPages,edition.pages.length);
+  for(const [i,text] of pdf.text.entries()){
+    inspectStudy(text,denied);
+    assert.ok(compact(text).includes(compact(edition.pages[i].title)));
+    for(const q of edition.pages[i].links)assert.ok(compact(text).includes(compact(q.text)));
+  }
+  return async()=>{
+    // Replay exactly what downloaded successfully, after withdrawal. No
+    // re-navigation, hidden button or expired browser state can fake a denial.
+    const response=await page.request.fetch(request);
+    assert.equal(response.status(),200);
+    const body=await response.text();
+    inspectPayload(body,denied);
+    assert.ok(body.length<16384 && !body.includes(edition.cover) && !body.includes("JVBER"));
+    assert.match(body,/\d+:null/);
+  };
+}
