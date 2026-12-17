@@ -28,13 +28,32 @@ export async function flushUsage(db:Parameters<typeof leaseUsage>[0],sink:Destin
   }));
 }
 
+// The SDK can resolve captureImmediate after a failed HTTP response.
+// A separate acknowledgement per event keeps failed deliveries in the outbox.
+export function usageDestination(key:string,host:string,transport:typeof fetch=fetch):Destination{
+  return {async captureImmediate(record){
+    const {PostHog}=await import("posthog-node");
+    let accepted=false;
+    const client=new PostHog(key,{host,disableGeoip:true,fetchRetryCount:0,requestTimeout:4000,
+      disableCompression:true,
+      fetch:async(url,options)=>{
+        const response=await transport(url,{...options,redirect:"error",cache:"no-store"});
+        accepted=response.ok;
+        await response.body?.cancel();
+        return {status:response.status,json:async()=>({}),text:async()=>""};
+      }});
+    try{
+      await client.captureImmediate(record);
+      if(!accepted)throw Error("delivery_unconfirmed");
+    }finally{await client.shutdown();}
+  }};
+}
+
 export async function deliverUsage(env:NodeJS.ProcessEnv=process.env){
   if (!env.POSTHOG_KEY?.trim() || !env.POSTHOG_HOST?.trim()) return;
   try {
-    const {PostHog}=await import("posthog-node");
     const {pool}=await import("../db");
-    const client=new PostHog(env.POSTHOG_KEY,{host:env.POSTHOG_HOST,disableGeoip:true,fetchRetryCount:0,requestTimeout:4000});
-    try {await flushUsage(pool,client);} finally {await client.shutdown();}
+    await flushUsage(pool,usageDestination(env.POSTHOG_KEY,env.POSTHOG_HOST));
   } catch {
     // The local receipt is authoritative. The lease expires even on a lost response.
   }

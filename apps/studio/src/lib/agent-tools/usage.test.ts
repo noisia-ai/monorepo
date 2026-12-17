@@ -21,3 +21,26 @@ test("unconfirmed uploads retain the same event id for retry",async()=>{
   await flushUsage(db as never,{captureImmediate:async e=>{assert.equal(e.uuid,row.id);}});
   assert.deepEqual(sent,[row.id]);
 });
+
+import {usageDestination} from "./usage";
+test("the real SDK reports delivery only on an acknowledged POST and retains its UUID",async()=>{
+  let sent=0;
+  let status=503;
+  const sink=usageDestination("synthetic","https://analytics.example.invalid",async(url,options)=>{
+    assert.equal(new URL(String(url)).origin,"https://analytics.example.invalid");
+    assert.equal(options?.method,"POST");
+    assert.equal(options?.redirect,"error");
+    const {batch}=JSON.parse(String(options?.body));
+    assert.equal(batch.length,1);
+    assert.equal(batch[0].uuid,row.id);
+    assert.equal(batch[0].event,"agent_spend");
+    assert.equal(batch[0].distinct_id,row.actor_id);
+    assert.ok(!JSON.stringify(batch).includes("private"));
+    sent++;
+    return new Response(null,{status});
+  });
+  await assert.rejects(sink.captureImmediate(usageEvent(row)),/delivery_unconfirmed/);
+  status=200;
+  await sink.captureImmediate(usageEvent(row));
+  assert.equal(sent,2);
+});

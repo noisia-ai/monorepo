@@ -74,7 +74,7 @@
     "next-intl": "^4.12.0",
     "pg": "^8.13.0",
     "playwright": "1.66.0",
-    "posthog-node": "^6.10.1",
+    "posthog-node": "5.24.0",
     "pptxgenjs": "4.0.1",
     "react": "^19.3.1",
     "react-aria-components": "1.19.0",
