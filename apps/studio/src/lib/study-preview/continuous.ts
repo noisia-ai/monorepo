@@ -16,6 +16,8 @@ const adapter = String.raw`
  style.textContent=[
    ":host{background:var(--reader-surface)}",
    ".stage{display:block;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;overflow-anchor:none;touch-action:pan-y pinch-zoom}",
+   ".stage:focus{outline:none}",
+   ":host(:not([data-touch])) .stage:focus-visible::after{content:'';position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 0 calc(var(--reader-gap)/4) var(--reader-focus)}",
    ".canvas{display:grid;transform:none!important;will-change:auto;width:100%!important;height:auto!important;overflow:clip;background:transparent;gap:var(--reader-gap);justify-content:center}",
    "slot{display:contents}",
    "::slotted(*){position:relative!important;width:var(--deck-design-w)!important;height:var(--deck-design-h)!important;inset:auto!important;visibility:visible;opacity:1;pointer-events:auto;transform:scale(var(--reader-scale));transform-origin:top left;align-self:start;justify-self:start;background-color:var(--canvas)}",
@@ -73,13 +75,14 @@ const adapter = String.raw`
  }
  window.addEventListener("click",select,true);
  window.addEventListener("keydown",e=>{
+   deck.removeAttribute("data-touch");
    if(e.key==="Escape"){parent.postMessage({page:deck.index,escape:true},"*");return;}
    if(grid && e.key==="Enter"){mode(false);parent.postMessage({page:deck.index,selected:true},"*");}
    if(e.key==="ArrowDown"||e.key==="ArrowUp"){
      e.preventDefault();deck.goTo(deck.index+(e.key==="ArrowDown"?cols:-cols));
    }
  },true);
- stage.addEventListener("touchstart",e=>{touch=e.touches.length===1?e.touches[0]:null},{passive:true});
+ stage.addEventListener("touchstart",e=>{deck.setAttribute("data-touch","");touch=e.touches.length===1?e.touches[0]:null},{passive:true});
  stage.addEventListener("touchend",e=>{
    if(!touch)return;
    const end=e.changedTouches[0],dx=end.clientX-touch.clientX;
